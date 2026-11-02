@@ -1,0 +1,9 @@
+fmt rc=0
+DEVPROP_GATES what=fmt rc=0
+test rc=0
+DEVPROP_GATES what=test rc=0
+clippy rc=0
+DEVPROP_GATES what=clippy rc=0
+build rc=0
+ptx rc=0
+DEVPROP_GATES what=bundle rc=0

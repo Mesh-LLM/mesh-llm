@@ -1,0 +1,2287 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/README.md b/crates/mesh-specialize/KNOWLEDGE/README.md
+index 849fdfb078..7f669066e6 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/README.md
++++ b/crates/mesh-specialize/KNOWLEDGE/README.md
+@@ -32,6 +32,7 @@ below retain their original scope; they do not qualify later changes.
+ | [Prefill residual/embedding norm](findings/prefill-residual-norm-20261024.md) | Default-off `MESH_SPECIALIZE_PREFILL_RESIDUAL_NORM`: 256-thread width-5120 norms, EXACT vs v2; GPU NOT RUN |
+ | [GDN verify v2](findings/gdn-verify-v2-20261024.md) | Default-off `MESH_SPECIALIZE_GDN_VERIFY_V2`: verify-round GDN record/conv without five per-layer copies; EXACT; GPU NOT RUN |
+ | [Five-row segmented FP8 projections](findings/fiverow-projection-20261030.md) | DEFAULT ON (`MESH_SPECIALIZE_FIVEROW_PROJ=off` is the control): W16 arithmetic on NInfer's 128-thread one-wave CTA; EXACT; verify 0.9957/0.9949, decode 0.9963/0.9957 (BF16/FP8 KV), IDs identical 14/14, memcheck/racecheck clean |
++| [PDL on the target verify forward](findings/pdl-verify-20261030.md) | DEFAULT `auto` (`MESH_SPECIALIZE_PDL=off` is the control): verify scope only, where cc>=9.0, driver>=12.3 and PTX qualify; EXACT; wall 0.9973 BF16 / 0.9972 FP8 paired median, IDs identical 14/14; sanitizers pending |
+ | [PDL on the MTP draft chain](findings/pdl-draft-20261030.md) | REJECTED as default: EXACT, synccheck/racecheck clean, paired decode 1.0000 BF16 / 1.0003 FP8; graph-captured draft gaps already negligible |
+ | [Device-resident proposal handoff](findings/device-proposal-20261031.md) | DEFAULT `auto` (`MESH_SPECIALIZE_DEVICE_PROPOSAL=off` is the control): verify launch no longer waits on a blocking proposal readback, matching NInfer `prepare_verify_ids`; EXACT; wall 0.9984 BF16 / 0.9987 FP8, IDs identical 14/14, memcheck/synccheck clean |
+ | [Draft-layer FP8 KV](findings/mtp-draft-fp8-kv-20261024.md) | Default-off `MESH_SPECIALIZE_MTP_DRAFT_FP8_KV`; draft K/V stored FP8, attention via grouped FP8 kernel; CHANGED; GPU NOT RUN |
+diff --git a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+index 233a804dfe..7382c53f7c 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
++++ b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+@@ -1,5 +1,93 @@
+ # Assembly inventory
+ 
++## Programmatic target verify dependencies, 2026-10-30 (default `auto` 2026-10-31)
++
++Same `grid_dependency.rs` wrappers as the draft section below (PTX 8.0, sm_90+, wait with
++memory clobber). Selected inside the target verify forward only, by unset
++`MESH_SPECIALIZE_PDL` (`auto`: applied when cc >= 9.0, driver >= 12.3, `cuLaunchKernelEx`
++resolves and every verify entry in the loaded PTX has both instructions; otherwise the
++launches stay ordinary) or by explicit `verify|all` (strict: load fails instead).
++`off` is the control. `auto` never selects the draft rows below. See [verify PDL finding](findings/pdl-verify-20261030.md). In every row the
++wait is the entry's first statement (before any global read, including device position and
++token reads) and the trigger is its last (after every global store). Bodies are unchanged.
++
++| Entry site | Wait boundary | Trigger boundary |
++| --- | --- | --- |
++| `embedding_norm_bf16_v2` (`norm_v2.rs`) | Before token/table/weight reads | After residual/normalized stores |
++| `fp8_embedding_gather` | Draft row (shared entry) | Draft row |
++| `residual_norm_bf16_v2` (`norm_v2.rs`) | Before residual/branch/weight reads | After sum/normalized stores |
++| `residual_add_bf16` | Draft row (shared entry) | Draft row |
++| `fp8_a16_small_t_w16s1`, `_w8s2`, `_w16s1_pair` (`a16_verify/fp8.rs`) | Before weight, scale and activation loads | After BF16/FP32 output stores |
++| `fp8_a16_simt_{r2v16s_t2,t3,t4, r2v16p_t2, r2v8p_t4, r1v16p_t2,t3,t4}` (`a16_verify/simt.rs` `entry!`) | Before weight, scale and activation loads | After output stores |
++| `nvfp4_verify_down_add_v2` | Before input/residual/code/scale reads | After residual-sum store |
++| `nvfp4_swiglu_small_t_w8s2_ninfer_silu` | Before code/scale/activation reads | After activation store |
++| `fp8_verify_swiglu_w4s1` | Before gate/up/activation staging | After activation store |
++| `gdn_qk_norm` | Before QKV reads | After Q/K stores |
++| `gdn_verify_conv_v2` | Before history/input/tap reads | After output, record and history stores |
++| `gdn_recurrent_ninfer_record_v2` | Before state/Q/K/V/gate reads | After state, output and record stores |
++| `gdn_norm_gating_ninfer` | Before activation/weight reads | After gate and normalized stores |
++| `gdn_gated_rms_norm_ninfer` | Before x/z/weight reads | After output stores |
++| `attention_qk_prepare`, `_position` | Before position/input reads | After prepared Q/K/gate stores |
++| `attention_kv_append`, `_position` | Before position/K/V reads | After cache append |
++| `attention_kv_append_fp8_hadamard`, `_position` | Before position/K/V reads | After code/scale/status stores |
++| `attention_split_fine_bf16_mma`, `_position` | Before position/Q/cache reads | After partial stores |
++| `fp8_kv_verify_v2_kernel`, `_position` | Before position/Q/cache reads | After partial stores |
++| `fp8_kv_verify_vector_kernel`, `_position` (`kv_fp8_verify_v2/vector.rs`, default since 040104b47b) | Before position/Q/cache reads | After partial stores |
++| `fp8_kv_verify_v2_merge` | Before partial reads | After BF16/FP32 stores |
++| `attention_gate_bf16` | Before attention/gate reads | After four output stores |
++| `fp8_a16_head_mma_rows` | Before weight/scale/activation loads | After logits stores |
++| `greedy_bf16_tiles`, `greedy_bf16_finish` | Draft rows (shared entries) | Draft rows |
++
++Early-return guards in these entries exit without the explicit trigger, and grid exit
++triggers implicitly. Eager-only entries share bodies with their `_position` forms. The
++PTX order audit and ptxas comparison versus HEAD are recorded in `.omo/notes/pdlv.md`.
++No execution test or speedup is claimed here.
++
++## Programmatic MTP dependencies, 2026-10-30 (opt-in `draft|all`; rejected as default)
++
++All sites use `griddepcontrol.wait` and `griddepcontrol.launch_dependents` through
++`grid_dependency.rs`, PTX 8.0, sm_90+. The wait has a compiler memory clobber;
++the trigger follows the final store. See [PDL finding](findings/pdl-draft-20261030.md).
++Reference: [NVIDIA PDL](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/programmatic-dependent-launch.html).
++
++| Entry site | Wait boundary | Trigger boundary |
++| --- | --- | --- |
++| `fp8_embedding_gather` | Before token and scale reads | After gathered BF16 stores |
++| `embedding_norm_bf16` | Before token and source reads | After raw/normalized stores |
++| `native_mtp_concat_rows` | Before left/right reads | After concat store |
++| `native_mtp_q8_sliced_k_fc_c4` | First staging issue, after codes/scales, before activations | After reduced output stores |
++| `native_mtp_q8_projection_qkv_c4` | First staging issue, after codes/scales, before activations | After reduced output stores |
++| `native_mtp_gather_columns` | Before QKV reads | After gathered store |
++| `attention_qk_prepare_position` | Before position/input reads | After prepare body |
++| `attention_kv_append_position` | Before position/K/V reads | After cache append |
++| `attention_split_decode_bf16_position` | Before position/query/cache reads | After partial stores |
++| `attention_kv_append_fp8_hadamard_position` | Before position/K/V reads | After code/scale/status stores |
++| `fp8_kv_grouped_mma_decode_position` | Before position/query/cache reads | After partial stores |
++| `attention_split_reduce_bf16` | Before partial reads | After BF16/raw stores |
++| `native_mtp_attention_gate` | Before attention/gate reads | After gated store |
++| `native_mtp_q8_projection_attention_output_c4` | First staging issue, after codes/scales, before activations | After reduced output stores |
++| `residual_norm_bf16` | Before residual/branch reads | After normalized/raw stores |
++| `native_mtp_q8_projection_mlp_c4` | First staging issue, after codes/scales, before activations | After reduced output stores |
++| `native_mtp_silu_mul_paired` | Before gate/up reads | After activation store |
++| `native_mtp_q8_projection_mlp_down_c4` | First staging issue, after codes/scales, before activations | After reduced output stores |
++| `residual_add_bf16` | Before residual/branch reads | After sum store |
++| `native_mtp_q4_head_gemv` | First code/scale issue, before activation reads | After raw/BF16 logits stores |
++| `greedy_bf16_tiles` | Before logits reads | After partial record stores |
++| `greedy_bf16_finish` | Before partial reads | After result record stores |
++| `native_mtp_proposal_token` | Before record reads | After ID/flag stores |
++| `mtp_embedding_norm_wide` (default-on wide norm, rebase on 6aec9da837) | Before token and table reads | After residual/normalized/raw stores |
++| `mtp_residual_norm_wide` (default-on wide norm, rebase on 6aec9da837) | Before residual/branch reads | After sum/normalized/raw stores |
++
++Shared Q8 bodies also emit these instructions in C8/KV entries, but those entries
++are not launch-attribute eligible; `native_mtp_q8_sliced_k_fc_c8_pipeline` has the
++shared wait but no trigger. Without the launch attribute the wait returns at once.
++Loaded-PTX order check on the gate build: every audited entry has one wait and one
++trigger; the trigger follows the last global store; only immutable weight `cp.async`
++(Q8) or row-map/code/scale reads (Q4) precede the wait. ptxas sm_120a versus HEAD:
++no new stack or spill in any of 306 entries; register changes only
++`attention_qk_prepare_position` 34->38 and `fp8_embedding_gather` 18->17.
++No execution test or speedup is claimed here.
++
+ ## FP8 verify vector V staging (default where v2 runs), 2026-10-30
+ 
+ | Entry | Sites and arithmetic ownership | Independent evidence |
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/pdl-verify-20261030.md b/crates/mesh-specialize/KNOWLEDGE/findings/pdl-verify-20261030.md
+new file mode 100644
+index 0000000000..835cfbb724
+--- /dev/null
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/pdl-verify-20261030.md
+@@ -0,0 +1,76 @@
++# Programmatic dependencies for the target verify forward
++
++**Status 2026-10-31: DEFAULT `auto`** (unset `MESH_SPECIALIZE_PDL`; `off` is the control).
++`auto` applies the verify scope only, and only where it is valid: compute capability
++>= 9.0, CUDA driver API >= 12.3, `cuLaunchKernelEx` resolves, and the loaded PTX has
++`griddepcontrol.wait` and `griddepcontrol.launch_dependents` in every verify entry.
++Otherwise it stays off without an error. Explicit `verify`, `draft` and `all` stay
++strict. The draft chain stays opt-in ([rejected](pdl-draft-20261030.md)). The execution
++report's `pdl` object shows `selected` (`auto|off|draft|verify|all`),
++`verify_scope_applied` and `draft_scope_applied`.
++
++Qualification (`/data/parity4-evidence-20261025/pdlv2-20261031`, bundle
++`e8d8d08e57` + pdlv combined patch, explicit `verify` vs `off`, MTP4 pg19-8k, 256
++outputs, 7 alternating pairs per KV, graphs auto):
++
++| KV | Wall ms/round off -> verify (medians) | Paired ratio median (range) | IDs, rounds, acceptance |
++| --- | --- | --- | --- |
++| BF16 | 17.017 -> 16.971 | 0.9973 (0.9964-0.9975) | identical 7/7 |
++| FP8 | 16.801 -> 16.752 | 0.9972 (0.9704-0.9975; pair 0 is the 0.9704, the other six 0.9972-0.9975) | identical 7/7 |
++
++Sanitizers (synccheck, filtered racecheck) under the `auto` default: pending,
++`RT/inputs/pdlvsan-auto-run.sh`.
++
++The original candidate description follows.
++
++Candidate on HEAD `e8d8d08e57`, stacked on `.omo/notes/pdl2.patch` (draft candidate,
++[pdl-draft-20261030.md](pdl-draft-20261030.md)); draft semantics are byte-identical to pdl2.
++`MESH_SPECIALIZE_PDL=off|draft|verify|all`, process-fixed, default `off`.
++
++- `verify`: launches of `kernels::pdl::VERIFY_ENTRIES` made while
++  `StreamForward::execute` runs a `Head::EveryRow` forward get
++  `CU_LAUNCH_ATTRIBUTE_PROGRAMMATIC_STREAM_SERIALIZATION`. That covers eager verify
++  launches and verify-graph capture (the captured node carries a programmatic edge).
++  Replay of an executable captured without the attribute is unchanged. Draft graphs,
++  decode graphs, prefill and every other forward never get it under `verify`.
++- `all`: `draft` plus `verify`, plus the existing pdl.patch behavior for audited draft
++  entries in any other capture.
++- The scope is a `Cell<bool>` on the forward's owned `Stream`, set by an RAII guard;
++  only `ActiveStream::launch_shared_pdl` reads it. Default-stream `Function::launch` and
++  `launch_on_stream` never use `cuLaunchKernelEx`.
++- With `verify|all`, module load also rejects PTX where any verify entry lacks the wait
++  or the trigger. With `draft`, the check covers only the draft list, as in pdl.patch.
++
++Device side: 40 verify entries (eager and `_position` graph forms), listed in
++`kernels::pdl::VERIFY_ENTRIES` and in the asm inventory. Each entry's first statement is
++`griddepcontrol.wait` and its last is `griddepcontrol.launch_dependents`, so no global
++read or write precedes the wait, and every store precedes the trigger. The trigger is
++not a publication fence: the dependent wait returns only after every prerequisite grid
++has completed and flushed memory, so arithmetic and memory contents are unchanged. Early
++return paths exit without the explicit trigger, and grid exit triggers implicitly.
++Weight prefetch before the wait was not attempted for verify GEMVs. The win claimed
++here is launch/prologue overlap only.
++
++NInfer reference (`/home/ndizazzo/dev/oss/ninfer-dev-2c94555b`, `2c94555b`):
++`src/core/pdl.cuh` wraps `cudaLaunchKernelEx` with
++`cudaLaunchAttributeProgrammaticStreamSerialization`, plus
++`cudaGridDependencySynchronize` and `cudaTriggerProgrammaticLaunchCompletion`. It is used
++only by Q4/Q5/Q8 SIMT/GEMV kernels and MoE routing. On this model (Qwen3.5 27B NVFP4),
++the users are the Q4/Q5 GDN input-convolution split
++(`ops/linear_attention/gated_delta_net/input_conv/q4_q5/convolution.cu:160-191`,
++`projection_independent.cu:146-160`) and `linear/split/q4_q5/.../small.cu:203-216`. These
++are Q4/Q5 weight paths that the NVFP4 checkpoint's FP8/NVFP4 verify projections do not
++take. NInfer's FP8, NVFP4, norm, GDN-recurrence and attention verify kernels launch
++with `<<<>>>` and no PDL. NInfer's verify graph therefore has no programmatic edges, and
++its 0.168 us mean intra-graph node gap (ours 0.193) is achieved without PDL.
++
++Measured opportunity (`reattr-head-e7f863fe14-20261030`): intra-graph node gaps
++0.137/0.123 ms/round (BF16/FP8), about 710 nodes per verify graph, versus NInfer
++0.112. PDL can hide launch latency only up to that gap plus prologue time, so expect
++<= 0.03-0.05 ms/round on verify. The larger levers are the 0.135 ms/round
++proposal-to-verify graph boundary and the 9.2k eager draft launches; see
++`.omo/notes/pdlv.md`.
++
++Status: EXACT candidate. The helper ran no GPU work. Compiler/resource gates are in
++`.omo/notes/pdlv.md`; qualification is parent-only `.omo/notes/pdlv-run.sh`. No speedup
++is claimed.
+diff --git a/crates/mesh-specialize/kernels/nvptx/a16_verify/down_add_v2.rs b/crates/mesh-specialize/kernels/nvptx/a16_verify/down_add_v2.rs
+index d4d96b3e8e..e17dc2dcf6 100644
+--- a/crates/mesh-specialize/kernels/nvptx/a16_verify/down_add_v2.rs
++++ b/crates/mesh-specialize/kernels/nvptx/a16_verify/down_add_v2.rs
+@@ -94,6 +94,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_verify_down_add_v2(
+     tokens: u32,
+     alpha: f32,
+ ) {
++    crate::grid_dependency::wait();
+     match tokens {
+         // SAFETY: The entry contract supplies the selected exact row count.
+         2 => unsafe { run::<2>([input, residual], [codes, scales], out, n, alpha) },
+@@ -102,6 +103,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_verify_down_add_v2(
+         5 => unsafe { run::<5>([input, residual], [codes, scales], out, n, alpha) },
+         _ => {}
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ #[inline(always)]
+diff --git a/crates/mesh-specialize/kernels/nvptx/a16_verify/fp8.rs b/crates/mesh-specialize/kernels/nvptx/a16_verify/fp8.rs
+index 0d5cc789a2..41fde37356 100644
+--- a/crates/mesh-specialize/kernels/nvptx/a16_verify/fp8.rs
++++ b/crates/mesh-specialize/kernels/nvptx/a16_verify/fp8.rs
+@@ -216,6 +216,7 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_small_t_w16s1(
+     k: u32,
+     tokens: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let operands = Operands {
+         input: input as u64,
+         weight: weight as u64,
+@@ -228,6 +229,7 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_small_t_w16s1(
+     };
+     // SAFETY: Forward the entry contract.
+     unsafe { run::<16, 1>(&operands, extra_ptx::fp8_w16s1_tile()) };
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// As `fp8_a16_small_t_w16s1` with 8 K warps and two stages
+@@ -246,6 +248,7 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_small_t_w8s2(
+     k: u32,
+     tokens: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let operands = Operands {
+         input: input as u64,
+         weight: weight as u64,
+@@ -258,6 +261,7 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_small_t_w8s2(
+     };
+     // SAFETY: Forward the entry contract.
+     unsafe { run::<8, 2>(&operands, extra_ptx::fp8_w8s2_tile()) };
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Two `fp8_a16_small_t_w16s1` projections of one input in a single launch (NInfer projects
+@@ -285,6 +289,7 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_small_t_w16s1_pair(
+     k: u32,
+     tokens: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let (_, block) = ptx::coordinates();
+     let split = n0 / ROWS;
+     let (weight, scales, out, unrounded, n, local) = if block < split {
+@@ -304,4 +309,5 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_small_t_w16s1_pair(
+     };
+     // SAFETY: Forward the entry contract for the selected matrix and its local block.
+     unsafe { run_block::<16, 1>(&operands, extra_ptx::fp8_w16s1_tile(), local) };
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/a16_verify/fp8_swiglu.rs b/crates/mesh-specialize/kernels/nvptx/a16_verify/fp8_swiglu.rs
+index af35f7c0f0..9374ffe748 100644
+--- a/crates/mesh-specialize/kernels/nvptx/a16_verify/fp8_swiglu.rs
++++ b/crates/mesh-specialize/kernels/nvptx/a16_verify/fp8_swiglu.rs
+@@ -103,6 +103,7 @@ pub unsafe extern "ptx-kernel" fn fp8_verify_swiglu_w4s1(
+     channels: u32,
+     tokens: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let (thread, block) = ptx::coordinates();
+     let t = Tile {
+         warp: Warp::new(thread, shared(), tokens),
+@@ -148,4 +149,5 @@ pub unsafe extern "ptx-kernel" fn fp8_verify_swiglu_w4s1(
+             }
+         }
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/a16_verify/nvfp4.rs b/crates/mesh-specialize/kernels/nvptx/a16_verify/nvfp4.rs
+index fc395408bf..de635fd3d3 100644
+--- a/crates/mesh-specialize/kernels/nvptx/a16_verify/nvfp4.rs
++++ b/crates/mesh-specialize/kernels/nvptx/a16_verify/nvfp4.rs
+@@ -332,6 +332,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_small_t_w8s2_ninfer_silu(
+     gate_alpha: f32,
+     up_alpha: f32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: Forward the entry contract.
+     unsafe {
+         swiglu_small_t::<true>(
+@@ -339,6 +340,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_small_t_w8s2_ninfer_silu(
+             gate_alpha, up_alpha,
+         );
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Shared body of the small-token SwiGLU entries.
+diff --git a/crates/mesh-specialize/kernels/nvptx/a16_verify/simt.rs b/crates/mesh-specialize/kernels/nvptx/a16_verify/simt.rs
+index 92f2ea5d74..49ede2e290 100644
+--- a/crates/mesh-specialize/kernels/nvptx/a16_verify/simt.rs
++++ b/crates/mesh-specialize/kernels/nvptx/a16_verify/simt.rs
+@@ -536,8 +536,10 @@ macro_rules! entry {
+                 n,
+                 k,
+             };
++            crate::grid_dependency::wait();
+             // SAFETY: Forward the entry contract.
+             unsafe { run::<$schedule, $tokens>(&operands, tokens, $tile) };
++            crate::grid_dependency::launch_dependents();
+         }
+     };
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/attention_gate.rs b/crates/mesh-specialize/kernels/nvptx/attention_gate.rs
+index ea72b43756..4064f0cff3 100644
+--- a/crates/mesh-specialize/kernels/nvptx/attention_gate.rs
++++ b/crates/mesh-specialize/kernels/nvptx/attention_gate.rs
+@@ -143,6 +143,7 @@ pub unsafe extern "ptx-kernel" fn attention_gate_bf16(
+     product_f32: *mut f32,
+     count: u32,
+ ) {
++    crate::grid_dependency::wait();
+     if count == 0 || count > MAX_COUNT {
+         return;
+     }
+@@ -172,4 +173,5 @@ pub unsafe extern "ptx-kernel" fn attention_gate_bf16(
+         product_f32.add(index).write(product);
+         output.add(index).write(output_bits);
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/attention_prepare.rs b/crates/mesh-specialize/kernels/nvptx/attention_prepare.rs
+index f35ae27983..8d5febbdc3 100644
+--- a/crates/mesh-specialize/kernels/nvptx/attention_prepare.rs
++++ b/crates/mesh-specialize/kernels/nvptx/attention_prepare.rs
+@@ -250,6 +250,7 @@ pub unsafe extern "ptx-kernel" fn attention_qk_prepare(
+     with_gate: u32,
+     epsilon: f32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: The entry's contract is exactly the shared body's contract.
+     unsafe {
+         prepare_body(
+@@ -257,6 +258,7 @@ pub unsafe extern "ptx-kernel" fn attention_qk_prepare(
+             rotary_dim, with_gate, epsilon,
+         );
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Shared exact body; callers uphold `attention_qk_prepare`'s contract.
+diff --git a/crates/mesh-specialize/kernels/nvptx/attention_split.rs b/crates/mesh-specialize/kernels/nvptx/attention_split.rs
+index fccc3dafe1..e0dbee77fc 100644
+--- a/crates/mesh-specialize/kernels/nvptx/attention_split.rs
++++ b/crates/mesh-specialize/kernels/nvptx/attention_split.rs
+@@ -386,6 +386,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_decode_bf16_position(
+     split_slots: u32,
+     scale: f32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: Position is a live initialized device scalar, stream-ordered before this launch.
+     let past = unsafe { position.read_volatile() };
+     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
+@@ -407,6 +408,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_decode_bf16_position(
+             width,
+         );
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Verify-row variant with one 16-key tile per split instead of 64 keys, so a
+diff --git a/crates/mesh-specialize/kernels/nvptx/attention_split_mma.rs b/crates/mesh-specialize/kernels/nvptx/attention_split_mma.rs
+index 6db1336bcb..cb90375254 100644
+--- a/crates/mesh-specialize/kernels/nvptx/attention_split_mma.rs
++++ b/crates/mesh-specialize/kernels/nvptx/attention_split_mma.rs
+@@ -494,6 +494,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_fine_bf16_mma(
+     split_slots: u32,
+     scale: f32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: Caller upholds the allocation, launch, and finite-input contracts above.
+     unsafe {
+         dispatch(
+@@ -513,6 +514,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_fine_bf16_mma(
+             width,
+         );
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Device-position form of attention_split_fine_bf16_mma.
+@@ -536,6 +538,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_fine_bf16_mma_position(
+     split_slots: u32,
+     scale: f32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: Position is a live initialized device scalar, stream-ordered before this launch.
+     let past = unsafe { position.read_volatile() };
+     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
+@@ -557,4 +560,5 @@ pub unsafe extern "ptx-kernel" fn attention_split_fine_bf16_mma_position(
+             width,
+         );
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/attention_split_reduce.rs b/crates/mesh-specialize/kernels/nvptx/attention_split_reduce.rs
+index b7bcadeea5..5b40b47c3d 100644
+--- a/crates/mesh-specialize/kernels/nvptx/attention_split_reduce.rs
++++ b/crates/mesh-specialize/kernels/nvptx/attention_split_reduce.rs
+@@ -17,6 +17,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_reduce_bf16(
+     rows: u32,
+     split_slots: u32,
+ ) {
++    crate::grid_dependency::wait();
+     if !(1..=8).contains(&rows) || !(1..=super::attention_split::MAX_SLOTS as u32).contains(&split_slots) {
+         return;
+     }
+@@ -58,4 +59,5 @@ pub unsafe extern "ptx-kernel" fn attention_split_reduce_bf16(
+         output.add(index).write(math::round_bf16(value));
+         unrounded.add(index).write(value);
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/causal_attention.rs b/crates/mesh-specialize/kernels/nvptx/causal_attention.rs
+index af6796066e..28705c1018 100644
+--- a/crates/mesh-specialize/kernels/nvptx/causal_attention.rs
++++ b/crates/mesh-specialize/kernels/nvptx/causal_attention.rs
+@@ -217,12 +217,14 @@ pub unsafe extern "ptx-kernel" fn attention_kv_append(
+     past: u32,
+     capacity: u32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: The entry's contract is exactly the shared body's contract.
+     unsafe {
+         append_body(
+             k, v, cache_k, cache_v, rows, kv_heads, width, past, capacity,
+         );
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Shared exact append body; callers uphold `attention_kv_append`'s contract.
+diff --git a/crates/mesh-specialize/kernels/nvptx/embedding_norm.rs b/crates/mesh-specialize/kernels/nvptx/embedding_norm.rs
+index 604af6edd0..877a7c749b 100644
+--- a/crates/mesh-specialize/kernels/nvptx/embedding_norm.rs
++++ b/crates/mesh-specialize/kernels/nvptx/embedding_norm.rs
+@@ -182,6 +182,7 @@ pub unsafe extern "ptx-kernel" fn embedding_norm_bf16(
+     width: u32,
+     epsilon: f32,
+ ) {
++    crate::grid_dependency::wait();
+     let shared = embedding_partials_base();
+     let (thread, row) = thread_and_row();
+     let width_usize = width as usize;
+@@ -256,4 +257,5 @@ pub unsafe extern "ptx-kernel" fn embedding_norm_bf16(
+         }
+         column += BLOCK_THREADS;
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/fp8_a16_head_mma.rs b/crates/mesh-specialize/kernels/nvptx/fp8_a16_head_mma.rs
+index e567a987d6..f3af524e17 100644
+--- a/crates/mesh-specialize/kernels/nvptx/fp8_a16_head_mma.rs
++++ b/crates/mesh-specialize/kernels/nvptx/fp8_a16_head_mma.rs
+@@ -298,7 +298,9 @@ pub unsafe extern "ptx-kernel" fn fp8_a16_head_mma_rows(
+     unrounded: *mut f32,
+     tokens: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let tokens = if tokens > MAX_TOKENS { MAX_TOKENS } else { tokens };
+     // SAFETY: Forwards the multi-token launch contract with tokens clamped to 8.
+     unsafe { run(input, weight, weight_scale, out, unrounded, tokens) };
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/fp8_embedding_gather.rs b/crates/mesh-specialize/kernels/nvptx/fp8_embedding_gather.rs
+index a9bbd2badb..42e5109d00 100644
+--- a/crates/mesh-specialize/kernels/nvptx/fp8_embedding_gather.rs
++++ b/crates/mesh-specialize/kernels/nvptx/fp8_embedding_gather.rs
+@@ -36,6 +36,7 @@ pub unsafe extern "ptx-kernel" fn fp8_embedding_gather(
+     output: *mut u16,
+     width: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let (thread, row) = thread_and_row();
+     // SAFETY: Each CTA has a validated token and its per-vocabulary-row scale.
+     let token = unsafe { *tokens.add(row as usize) } as usize;
+@@ -54,4 +55,5 @@ pub unsafe extern "ptx-kernel" fn fp8_embedding_gather(
+         }
+         column += 256;
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/gated_rms_norm_ninfer.rs b/crates/mesh-specialize/kernels/nvptx/gated_rms_norm_ninfer.rs
+index ce18db8907..10ddc5aab8 100644
+--- a/crates/mesh-specialize/kernels/nvptx/gated_rms_norm_ninfer.rs
++++ b/crates/mesh-specialize/kernels/nvptx/gated_rms_norm_ninfer.rs
+@@ -127,6 +127,7 @@ pub unsafe extern "ptx-kernel" fn gdn_gated_rms_norm_ninfer(
+     groups: u32,
+     epsilon: f32,
+ ) {
++    crate::grid_dependency::wait();
+     let (block, thread) = coordinates();
+     let lane = (thread & 31) as usize;
+     let row = block * WARPS_PER_BLOCK + thread / 32;
+@@ -161,4 +162,5 @@ pub unsafe extern "ptx-kernel" fn gdn_gated_rms_norm_ninfer(
+             epilogue(d, inverse, high(w1), high(z1)),
+         ));
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/gdn_norm_gating_ninfer.rs b/crates/mesh-specialize/kernels/nvptx/gdn_norm_gating_ninfer.rs
+index b1b5c3cd76..45c273730a 100644
+--- a/crates/mesh-specialize/kernels/nvptx/gdn_norm_gating_ninfer.rs
++++ b/crates/mesh-specialize/kernels/nvptx/gdn_norm_gating_ninfer.rs
+@@ -317,6 +317,7 @@ pub unsafe extern "ptx-kernel" fn gdn_norm_gating_ninfer(
+     epsilon: f32,
+     f32_params: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let shared = shared_base();
+     let (thread, head, heads, row) = coordinates();
+     let (width_usize, head_usize) = (width as usize, head as usize);
+@@ -410,4 +411,5 @@ pub unsafe extern "ptx-kernel" fn gdn_norm_gating_ninfer(
+                 .write(u32::from(low) | (u32::from(high) << 16));
+         }
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/gdn_prepare.rs b/crates/mesh-specialize/kernels/nvptx/gdn_prepare.rs
+index 0560fb2f17..065a10a2e7 100644
+--- a/crates/mesh-specialize/kernels/nvptx/gdn_prepare.rs
++++ b/crates/mesh-specialize/kernels/nvptx/gdn_prepare.rs
+@@ -267,6 +267,7 @@ pub unsafe extern "ptx-kernel" fn gdn_qk_norm(
+     value_heads: u32,
+     width: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let (q_shared, k_shared) = qk_shared_bases();
+     let (block, thread) = block_and_thread();
+     let key_heads_usize = key_heads as usize;
+@@ -327,6 +328,7 @@ pub unsafe extern "ptx-kernel" fn gdn_qk_norm(
+             k.add(output_index).write(normalized_k);
+         }
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Compute stable GDN beta, softplus gate, and exponential decay values.
+diff --git a/crates/mesh-specialize/kernels/nvptx/gdn_verify_v2.rs b/crates/mesh-specialize/kernels/nvptx/gdn_verify_v2.rs
+index 05ba011bd3..b1783f4c59 100644
+--- a/crates/mesh-specialize/kernels/nvptx/gdn_verify_v2.rs
++++ b/crates/mesh-specialize/kernels/nvptx/gdn_verify_v2.rs
+@@ -83,6 +83,7 @@ pub unsafe extern "ptx-kernel" fn gdn_verify_conv_v2(
+     rows: u32,
+     channels: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let (block, thread) = conv_coordinates();
+     let (rows, channels) = (rows as usize, channels as usize);
+     let channel = block as usize * CONV_BLOCK + thread as usize;
+@@ -148,6 +149,7 @@ pub unsafe extern "ptx-kernel" fn gdn_verify_conv_v2(
+         }
+         slot += 1;
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// `gdn_recurrent_ninfer_record` that also stores the fold's `k` and `decay` records.
+@@ -183,6 +185,7 @@ pub unsafe extern "ptx-kernel" fn gdn_recurrent_ninfer_record_v2(
+     k_record: *mut f32,
+     decay_record: *mut f32,
+ ) {
++    crate::grid_dependency::wait();
+     let (value_head, state_tile, lane, warp) = coordinates();
+     let rows = rows as usize;
+     if !(1..=RECORD_MAX_ROWS).contains(&rows)
+@@ -259,4 +262,5 @@ pub unsafe extern "ptx-kernel" fn gdn_recurrent_ninfer_record_v2(
+     }
+     // SAFETY: This lane exclusively owns its keys for this warp's value columns.
+     unsafe { store_state_tile(head, &at, &tile) };
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/graph_position.rs b/crates/mesh-specialize/kernels/nvptx/graph_position.rs
+index c5704ee802..241fe45b29 100644
+--- a/crates/mesh-specialize/kernels/nvptx/graph_position.rs
++++ b/crates/mesh-specialize/kernels/nvptx/graph_position.rs
+@@ -27,6 +27,7 @@ pub unsafe extern "ptx-kernel" fn attention_qk_prepare_position(
+     epsilon: f32,
+     past: *const u32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: The host owns the position and tables through graph destruction;
+     // stream-ordered uploads precede replay, and the validated offset is in range.
+     unsafe {
+@@ -48,6 +49,7 @@ pub unsafe extern "ptx-kernel" fn attention_qk_prepare_position(
+             epsilon,
+         );
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Exact KV append with a device-resident position in place of the by-value u32.
+@@ -68,12 +70,14 @@ pub unsafe extern "ptx-kernel" fn attention_kv_append_position(
+     past: *const u32,
+     capacity: u32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: The position and all original append contracts are upheld by the host.
+     unsafe {
+         super::causal_attention::append_body(
+             k, v, cache_k, cache_v, rows, kv_heads, width, *past, capacity,
+         );
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Exact FP64 attention with a device-resident position in place of the u32.
+diff --git a/crates/mesh-specialize/kernels/nvptx/greedy_bf16.rs b/crates/mesh-specialize/kernels/nvptx/greedy_bf16.rs
+index 7412c8bc71..0698cbe748 100644
+--- a/crates/mesh-specialize/kernels/nvptx/greedy_bf16.rs
++++ b/crates/mesh-specialize/kernels/nvptx/greedy_bf16.rs
+@@ -219,6 +219,7 @@ pub unsafe extern "ptx-kernel" fn greedy_bf16_tiles(
+     partials: *mut u32,
+     vocabulary: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let (thread, tile) = thread_and_tile();
+     let mut best_key = 0_u64;
+     let mut first_nonfinite = INVALID_INDEX;
+@@ -270,6 +271,7 @@ pub unsafe extern "ptx-kernel" fn greedy_bf16_tiles(
+             partials.add(partial_start + 3).write(0);
+         }
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Finish the deterministic reduction over tile records and report nonfinites.
+@@ -291,6 +293,7 @@ pub unsafe extern "ptx-kernel" fn greedy_bf16_finish(
+     result: *mut u32,
+     tile_count: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let thread = thread_index();
+     let mut best_key = 0_u64;
+     let mut first_nonfinite = INVALID_INDEX;
+@@ -342,4 +345,5 @@ pub unsafe extern "ptx-kernel" fn greedy_bf16_finish(
+             result.add(3).write(candidate_bits(cta_best_key));
+         }
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/grid_dependency.rs b/crates/mesh-specialize/kernels/nvptx/grid_dependency.rs
+new file mode 100644
+index 0000000000..9f34fedd94
+--- /dev/null
++++ b/crates/mesh-specialize/kernels/nvptx/grid_dependency.rs
+@@ -0,0 +1,19 @@
++//! PTX 8.0 grid dependency control, supported on sm_90 and newer.
++use core::arch::asm;
++
++/// Order dependent global reads after all prerequisite grids complete and flush.
++#[inline(always)]
++pub(super) fn wait() {
++    // SAFETY: Called before dependent memory access in an audited entry. The
++    // memory clobber is intentional: neither Rust nor LLVM may hoist reads.
++    unsafe { asm!("griddepcontrol.wait;", options(nostack)) };
++}
++
++/// Each thread reaches this after its final global store. Exiting threads also
++/// implicitly trigger; this is not a publication fence for downstream readers.
++#[inline(always)]
++pub(super) fn launch_dependents() {
++    // SAFETY: Successors must wait for completion before reading outputs. No
++    // assumption of concurrent scheduling or inter-grid forward progress is made.
++    unsafe { asm!("griddepcontrol.launch_dependents;", options(nostack)) };
++}
+diff --git a/crates/mesh-specialize/kernels/nvptx/kv_fp8_append_hadamard.rs b/crates/mesh-specialize/kernels/nvptx/kv_fp8_append_hadamard.rs
+index 9a078ce93e..9c4f548b60 100644
+--- a/crates/mesh-specialize/kernels/nvptx/kv_fp8_append_hadamard.rs
++++ b/crates/mesh-specialize/kernels/nvptx/kv_fp8_append_hadamard.rs
+@@ -88,6 +88,7 @@ pub unsafe extern "ptx-kernel" fn attention_kv_append_fp8_hadamard(
+     past: u32,
+     capacity: u32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: The entry's contract is exactly the shared body's contract.
+     unsafe {
+         append_body(
+@@ -111,6 +112,7 @@ pub unsafe extern "ptx-kernel" fn attention_kv_append_fp8_hadamard(
+             past,
+         );
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Graph form: `past` is a device u32 in place of the by-value argument.
+@@ -133,6 +135,7 @@ pub unsafe extern "ptx-kernel" fn attention_kv_append_fp8_hadamard_position(
+     position: *const u32,
+     capacity: u32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: The position is a live initialized device scalar ordered before this launch.
+     let past = unsafe { position.read_volatile() };
+     // SAFETY: Same data and launch contract as the by-value entry.
+@@ -158,6 +161,7 @@ pub unsafe extern "ptx-kernel" fn attention_kv_append_fp8_hadamard_position(
+             past,
+         );
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ #[inline(always)]
+diff --git a/crates/mesh-specialize/kernels/nvptx/kv_fp8_grouped_mma.rs b/crates/mesh-specialize/kernels/nvptx/kv_fp8_grouped_mma.rs
+index 11befd80e3..b52e962feb 100644
+--- a/crates/mesh-specialize/kernels/nvptx/kv_fp8_grouped_mma.rs
++++ b/crates/mesh-specialize/kernels/nvptx/kv_fp8_grouped_mma.rs
+@@ -286,6 +286,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_grouped_mma_decode_position(
+     split_slots: u32,
+     scale: f32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: Position is a live initialized device scalar, stream-ordered before this launch.
+     let past = unsafe { position.read_volatile() };
+     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
+@@ -309,6 +310,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_grouped_mma_decode_position(
+             width,
+         );
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Lift independent queries without changing the ordinary decode partition or body.
+diff --git a/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2.rs b/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2.rs
+index c397ba232d..c8a78031e1 100644
+--- a/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2.rs
++++ b/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2.rs
+@@ -129,6 +129,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_v2_kernel(
+     split_slots: u32,
+     scale: f32,
+ ) {
++    crate::grid_dependency::wait();
+     let input = Inputs {
+         q,
+         k,
+@@ -144,6 +145,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_v2_kernel(
+     };
+     // SAFETY: Caller upholds the allocation, launch, and finite-input contracts above.
+     unsafe { dispatch::<false>(input, query_heads, kv_heads, width) };
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Device-position form of `fp8_kv_verify_v2_kernel`.
+@@ -168,6 +170,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_v2_kernel_position(
+     split_slots: u32,
+     scale: f32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: Position is a live initialized device scalar, stream-ordered before this launch.
+     let past = unsafe { position.read_volatile() };
+     let input = Inputs {
+@@ -185,4 +188,5 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_v2_kernel_position(
+     };
+     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
+     unsafe { dispatch::<false>(input, query_heads, kv_heads, width) };
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2/merge.rs b/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2/merge.rs
+index 9558809db0..8fb4bf7b05 100644
+--- a/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2/merge.rs
++++ b/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2/merge.rs
+@@ -69,6 +69,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_v2_merge(
+     rows: u32,
+     split_slots: u32,
+ ) {
++    crate::grid_dependency::wait();
+     if !(1..=8).contains(&rows) || !(1..=MAX_SPLITS as u32).contains(&split_slots) {
+         return;
+     }
+@@ -105,4 +106,5 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_v2_merge(
+         output.add(index).write(math::round_bf16(value));
+         unrounded.add(index).write(value);
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2/vector.rs b/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2/vector.rs
+index 8094e7c08b..ac2f622d0a 100644
+--- a/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2/vector.rs
++++ b/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2/vector.rs
+@@ -23,6 +23,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_vector_kernel(
+     split_slots: u32,
+     scale: f32,
+ ) {
++    crate::grid_dependency::wait();
+     let input = Inputs {
+         q,
+         k,
+@@ -38,6 +39,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_vector_kernel(
+     };
+     // SAFETY: The caller supplies the unchanged v2 allocation and launch contract.
+     unsafe { dispatch::<true>(input, query_heads, kv_heads, width) };
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Device-position vector-staged verify partial.
+@@ -62,6 +64,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_vector_kernel_position(
+     split_slots: u32,
+     scale: f32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: The caller initializes this device scalar earlier on the same stream.
+     let past = unsafe { position.read_volatile() };
+     let input = Inputs {
+@@ -79,4 +82,5 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_vector_kernel_position(
+     };
+     // SAFETY: The caller supplies the unchanged v2 allocation and launch contract.
+     unsafe { dispatch::<true>(input, query_heads, kv_heads, width) };
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/mtp_norm.rs b/crates/mesh-specialize/kernels/nvptx/mtp_norm.rs
+index c28e950953..ab0cffa18d 100644
+--- a/crates/mesh-specialize/kernels/nvptx/mtp_norm.rs
++++ b/crates/mesh-specialize/kernels/nvptx/mtp_norm.rs
+@@ -24,6 +24,7 @@ pub unsafe extern "ptx-kernel" fn mtp_residual_norm_wide(
+     width: u32,
+     epsilon: f32,
+ ) {
++    crate::grid_dependency::wait();
+     if width != 5120 {
+         return;
+     }
+@@ -92,6 +93,7 @@ pub unsafe extern "ptx-kernel" fn mtp_residual_norm_wide(
+             unrounded.add(index).write(output);
+         }
+     });
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ #[inline(always)]
+@@ -122,6 +124,7 @@ pub unsafe extern "ptx-kernel" fn mtp_embedding_norm_wide(
+     width: u32,
+     epsilon: f32,
+ ) {
++    crate::grid_dependency::wait();
+     if width != 5120 {
+         return;
+     }
+@@ -201,4 +204,5 @@ pub unsafe extern "ptx-kernel" fn mtp_embedding_norm_wide(
+             }
+         }
+     });
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/mtp_source_ops.rs b/crates/mesh-specialize/kernels/nvptx/mtp_source_ops.rs
+index 35ce5f383c..ed216f2653 100644
+--- a/crates/mesh-specialize/kernels/nvptx/mtp_source_ops.rs
++++ b/crates/mesh-specialize/kernels/nvptx/mtp_source_ops.rs
+@@ -113,6 +113,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_attention_gate(
+     output: *mut u16,
+     count: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let (block, thread) = block_and_thread();
+     let index = block * BLOCK_THREADS + thread;
+     if index >= count {
+@@ -129,6 +130,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_attention_gate(
+     let product = multiply_rn(attention_value, source_sigmoid(gate_value));
+     // SAFETY: Each in-range lane uniquely owns this BF16 output element.
+     unsafe { output.add(index).write(encode_bf16(product)) };
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ #[unsafe(no_mangle)]
+@@ -161,6 +163,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_silu_mul_paired(
+     count: u32,
+     width: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let (block, thread) = block_and_thread();
+     let index = block * BLOCK_THREADS + thread;
+     if index >= count || width == 0 {
+@@ -180,6 +183,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_silu_mul_paired(
+     let product = multiply_rn(source_silu(gate_value), up_value);
+     // SAFETY: Each in-range lane uniquely owns this BF16 output element.
+     unsafe { output.add(index as usize).write(encode_bf16(product)) };
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Copies `rows` output rows of `width` BF16 values out of wider input rows.
+@@ -196,6 +200,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_gather_columns(
+     second: u32,
+     split: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let (block, thread) = block_and_thread();
+     let index = block * BLOCK_THREADS + thread;
+     if index >= count || width == 0 {
+@@ -212,6 +217,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_gather_columns(
+     // SAFETY: The host checks that every source column of every row lies inside
+     // an input of `rows * input_stride` BF16 values; each lane owns one output.
+     unsafe { output.add(index as usize).write(*input.add(source)) };
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Joins two `rows x width` BF16 matrices row by row into `rows x 2*width`:
+@@ -224,6 +230,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_concat_rows(
+     count: u32,
+     width: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let (block, thread) = block_and_thread();
+     let index = block * BLOCK_THREADS + thread;
+     if index >= count || width == 0 {
+@@ -248,4 +255,5 @@ pub unsafe extern "ptx-kernel" fn native_mtp_concat_rows(
+     };
+     // SAFETY: Each in-range lane uniquely owns this BF16 output element.
+     unsafe { output.add(index as usize).write(value) };
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_proposal_token.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_proposal_token.rs
+index 428847f6f0..82fc2682d5 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_proposal_token.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_proposal_token.rs
+@@ -4,8 +4,8 @@
+ //!
+ //! One thread turns the proposal head's greedy record (written earlier on the same
+ //! stream by `greedy_bf16_finish`) into the target token id the next draft step
+-//! embeds. It contains no inline assembly and no floating-point arithmetic: only
+-//! u32 loads, compares and stores.
++//! embeds. It uses grid dependency control around u32 loads, compares and stores;
++//! there is no floating-point arithmetic.
+ 
+ /// Record words: selected row, status, lowest nonfinite position, selected BF16 bits.
+ const RECORD_WORDS: usize = 4;
+@@ -52,6 +52,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_proposal_token(
+     flag: *mut u32,
+     rows: u32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: Launch contract: `record` holds four readable u32 words.
+     let words = unsafe { [*record, *record.add(1), *record.add(2), *record.add(3)] };
+     let (token, status) = match accepted_row(words, rows) {
+@@ -64,4 +65,5 @@ pub unsafe extern "ptx-kernel" fn native_mtp_proposal_token(
+         id.write(token);
+         flag.write(status);
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q4.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q4.rs
+index 7316fa37ae..773bf6cac6 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_q4.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q4.rs
+@@ -152,4 +152,5 @@ pub unsafe extern "ptx-kernel" fn native_mtp_q4_head_gemv(
+             output_bf16.add(selected_row).write(round_bf16(total));
+         }
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q4_schedule.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q4_schedule.rs
+index 865a2c2ef0..b2bda55038 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_q4_schedule.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q4_schedule.rs
+@@ -40,6 +40,11 @@ pub(super) fn dot_row(row: &WarpRow, lane: usize) -> f32 {
+         let active_groups = (row.groups_per_row - group_begin).min(16);
+         let tile = tile::Tile { row, group_begin, active_groups };
+         tile::issue(&tile, lane);
++        if group_begin == 0 {
++            // The row map and Q4 code/scale planes are immutable model weights.
++            // No activation is read until tile::consume after this wait.
++            crate::grid_dependency::wait();
++        }
+         // SAFETY: Each warp waits for its own committed code/scale copies.
+         unsafe { asm!("cp.async.wait_group 0;", options(nostack)) };
+         warp_sync();
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection.rs
+index 850b88d78b..92d752d8db 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection.rs
+@@ -177,6 +177,7 @@ unsafe fn contract<const ROWS: u32, const K: u32, const K_WARPS: u32, const SHAR
+         }
+     }
+     reduce_store::<ROWS, K_WARPS>(&tile, acc);
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ macro_rules! projection_entry {
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection/staging.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection/staging.rs
+index fd6a996f4c..3ca31334e7 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection/staging.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection/staging.rs
+@@ -106,6 +106,10 @@ pub(super) unsafe fn issue<const K: u32, const K_WARPS: u32, const SHARED_SCALES
+             item += K_WARPS * 32;
+         }
+     }
++    if iteration == 0 {
++        // Immutable weight/scale copies are issued before the dependent input.
++        crate::grid_dependency::wait();
++    }
+     let activation_base = code_bytes;
+     let mut item = lane;
+     while item < 8 * 8 {
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_sliced_k_fc.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_sliced_k_fc.rs
+index d4e47a4e51..ff41496541 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_sliced_k_fc.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_sliced_k_fc.rs
+@@ -165,6 +165,7 @@ unsafe fn contract<const SHARED_SCALES: bool>(operands: Operands) {
+         }
+     }
+     reduce_store(&tile, acc);
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Unregistered C4 FC candidate, static K10240, capacity four, ExactTokens=false.
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_sliced_k_fc/staging.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_sliced_k_fc/staging.rs
+index e92b4e9b1f..6ea52399e6 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_sliced_k_fc/staging.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_sliced_k_fc/staging.rs
+@@ -75,6 +75,10 @@ pub(super) unsafe fn issue<const SHARED_SCALES: bool>(tile: &Tile<'_>, iteration
+             )
+         };
+     }
++    if iteration == 0 {
++        // Independent code/scale prefetch precedes the first activation read.
++        crate::grid_dependency::wait();
++    }
+     let mut item = lane;
+     while item < tile.operands.tokens * 8 {
+         let col = item / 8;
+diff --git a/crates/mesh-specialize/kernels/nvptx/norm_v2.rs b/crates/mesh-specialize/kernels/nvptx/norm_v2.rs
+index 25e4a2494b..e9e6284732 100644
+--- a/crates/mesh-specialize/kernels/nvptx/norm_v2.rs
++++ b/crates/mesh-specialize/kernels/nvptx/norm_v2.rs
+@@ -160,6 +160,7 @@ pub unsafe extern "ptx-kernel" fn residual_norm_bf16_v2(
+     width: u32,
+     epsilon: f32,
+ ) {
++    crate::grid_dependency::wait();
+     let shared = residual_partials_base();
+     let (thread, row) = thread_and_row();
+     let pairs = width / 2;
+@@ -220,6 +221,7 @@ pub unsafe extern "ptx-kernel" fn residual_norm_bf16_v2(
+         }
+         slot += 1;
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Single-pass `embedding_norm_bf16`: same `residual` and `normalized` contract, no
+@@ -248,6 +250,7 @@ pub unsafe extern "ptx-kernel" fn embedding_norm_bf16_v2(
+     width: u32,
+     epsilon: f32,
+ ) {
++    crate::grid_dependency::wait();
+     let shared = embedding_partials_base();
+     let (thread, row) = thread_and_row();
+     let pairs = width / 2;
+@@ -299,4 +302,5 @@ pub unsafe extern "ptx-kernel" fn embedding_norm_bf16_v2(
+         }
+         slot += 1;
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/probes.rs b/crates/mesh-specialize/kernels/nvptx/probes.rs
+index 6f171cd97a..c7cc269c6a 100644
+--- a/crates/mesh-specialize/kernels/nvptx/probes.rs
++++ b/crates/mesh-specialize/kernels/nvptx/probes.rs
+@@ -28,6 +28,7 @@ mod embedding_norm_wide;
+ mod exponential;
+ mod exponential_probe;
+ mod exponential_unrolled;
++mod grid_dependency;
+ mod fp8_a16_add_token_rows;
+ mod fp8_a16_decode;
+ mod fp8_a16_gdn_conv;
+diff --git a/crates/mesh-specialize/kernels/nvptx/residual_add.rs b/crates/mesh-specialize/kernels/nvptx/residual_add.rs
+index 403560fdb8..d34224e9d4 100644
+--- a/crates/mesh-specialize/kernels/nvptx/residual_add.rs
++++ b/crates/mesh-specialize/kernels/nvptx/residual_add.rs
+@@ -13,6 +13,7 @@ pub unsafe extern "ptx-kernel" fn residual_add_bf16(
+     output: *mut u16,
+     count: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let block: u32;
+     let thread: u32;
+     // SAFETY: Reads device coordinates without memory effects.
+@@ -41,4 +42,5 @@ pub unsafe extern "ptx-kernel" fn residual_add_bf16(
+     unsafe {
+         output.add(index).write(rounded);
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/residual_norm.rs b/crates/mesh-specialize/kernels/nvptx/residual_norm.rs
+index 970da26f3a..7b0bb57492 100644
+--- a/crates/mesh-specialize/kernels/nvptx/residual_norm.rs
++++ b/crates/mesh-specialize/kernels/nvptx/residual_norm.rs
+@@ -190,6 +190,7 @@ pub unsafe extern "ptx-kernel" fn residual_norm_bf16(
+     width: u32,
+     epsilon: f32,
+ ) {
++    crate::grid_dependency::wait();
+     let shared = residual_norm_partials_base();
+     let (row, thread) = block_and_thread();
+     let width_usize = width as usize;
+@@ -238,4 +239,5 @@ pub unsafe extern "ptx-kernel" fn residual_norm_bf16(
+         }
+         column += BLOCK_THREADS;
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/src/kernels.rs b/crates/mesh-specialize/src/kernels.rs
+index 713af9ee6a..d6dd23a8ee 100644
+--- a/crates/mesh-specialize/src/kernels.rs
++++ b/crates/mesh-specialize/src/kernels.rs
+@@ -92,6 +92,8 @@ pub mod nvfp4_profile;
+ pub mod nvfp4_swiglu_schedule;
+ #[cfg(any(test, target_os = "linux"))]
+ mod partition_audit;
++#[cfg(any(test, target_os = "linux"))]
++pub(crate) mod pdl;
+ pub mod ptx_diagnostics;
+ mod ptx_launch_bounds;
+ pub mod request_sequence;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/driver.rs b/crates/mesh-specialize/src/kernels/cuda/driver.rs
+index 368ae47ce9..4ae2509db1 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/driver.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/driver.rs
+@@ -14,6 +14,8 @@ mod function_resources;
+ pub(super) mod graph;
+ #[path = "driver_launch_limits.rs"]
+ mod launch_limits;
++#[path = "driver_pdl.rs"]
++mod pdl;
+ #[path = "driver_vmm.rs"]
+ pub(super) mod vmm;
+ 
+@@ -130,6 +132,7 @@ struct Api {
+     cu_module_unload: CuModuleUnloadFn,
+     cu_module_get_function: CuModuleGetFunctionFn,
+     cu_launch_kernel: CuLaunchKernelFn,
++    cu_launch_kernel_ex: Option<pdl::Launch>,
+     cu_func_get_attribute: CuFuncGetAttributeFn,
+     cu_event_create: CuEventCreateFn,
+     cu_event_record: CuEventRecordFn,
+@@ -171,6 +174,7 @@ impl Api {
+             cu_module_unload: load_symbol(&library, b"cuModuleUnload\0")?,
+             cu_module_get_function: load_symbol(&library, b"cuModuleGetFunction\0")?,
+             cu_launch_kernel: load_symbol(&library, b"cuLaunchKernel\0")?,
++            cu_launch_kernel_ex: pdl::load_launch(&library)?,
+             cu_func_get_attribute: load_symbol(&library, b"cuFuncGetAttribute\0")?,
+             cu_event_create: load_symbol(&library, b"cuEventCreate\0")?,
+             cu_event_record: load_symbol(&library, b"cuEventRecord\0")?,
+@@ -620,6 +624,8 @@ pub(super) struct Module<'ctx> {
+     jit_log: String,
+     functions: function_cache::FunctionCache,
+     max_threads: launch_limits::MaxThreadsCache,
++    /// `MESH_SPECIALIZE_PDL` verify scope applies to this module's verify entries.
++    pdl_verify: bool,
+     _thread_bound: PhantomData<Rc<()>>,
+ }
+ impl<'ctx> Module<'ctx> {
+@@ -640,6 +646,7 @@ impl<'ctx> Module<'ctx> {
+         register_limit: Option<u32>,
+     ) -> Result<Self> {
+         graph::ensure_driver_operation_allowed("load module")?;
++        let pdl_verify = pdl::module_verify(context, ptx)?;
+         if register_limit.is_some_and(|limit| !(24..=256).contains(&limit) || limit % 8 != 0) {
+             bail!("register limit must be a multiple of eight from 24 through 256");
+         }
+@@ -694,9 +701,14 @@ impl<'ctx> Module<'ctx> {
+             jit_log,
+             functions: function_cache::FunctionCache::default(),
+             max_threads: launch_limits::MaxThreadsCache::default(),
++            pdl_verify,
+             _thread_bound: PhantomData,
+         })
+     }
++    /// Whether verify-forward launches of this module's verify entries take PDL.
++    pub(super) fn pdl_verify_applied(&self) -> bool {
++        self.pdl_verify
++    }
+     /// Return the bounded, labeled JIT information and error logs.
+     pub(super) fn jit_log(&self) -> &str {
+         &self.jit_log
+@@ -722,6 +734,9 @@ impl<'ctx> Module<'ctx> {
+         Ok(Function {
+             module: self,
+             raw,
++            pdl_wait: crate::kernels::pdl::ENTRIES.contains(&name.to_str()?),
++            pdl_verify: self.pdl_verify
++                && crate::kernels::pdl::VERIFY_ENTRIES.contains(&name.to_str()?),
+             name,
+             _thread_bound: PhantomData,
+         })
+@@ -753,6 +768,8 @@ pub(super) struct FunctionResources {
+ pub(super) struct Function<'module, 'ctx> {
+     module: &'module Module<'ctx>,
+     raw: CuFunction,
++    pdl_wait: bool,
++    pdl_verify: bool,
+     name: Rc<CStr>,
+     _thread_bound: PhantomData<Rc<()>>,
+ }
+@@ -933,65 +950,5 @@ fn format_jit_logs(info_log: &str, error_log: &str) -> String {
+ }
+ 
+ #[cfg(test)]
+-mod tests {
+-    use super::{
+-        check_transfer_range, checked_device_pointer_offset, decode_c_string_buffer,
+-        format_jit_logs, format_uuid,
+-    };
+-    use std::ffi::c_char;
+-    #[test]
+-    fn transfer_range_accepts_exact_end_and_rejects_overrun() {
+-        assert_eq!(check_transfer_range(8, 4, 4, "upload").unwrap(), 8);
+-        assert!(
+-            check_transfer_range(8, 7, 2, "upload")
+-                .unwrap_err()
+-                .to_string()
+-                .contains("range offset 7 length 2 exceeds allocation size 8")
+-        );
+-    }
+-    #[test]
+-    fn transfer_range_rejects_usize_overflow() {
+-        assert!(
+-            check_transfer_range(usize::MAX, usize::MAX, 1, "download")
+-                .unwrap_err()
+-                .to_string()
+-                .contains("overflows usize")
+-        );
+-    }
+-    #[test]
+-    fn empty_transfer_is_allowed_at_end_but_not_beyond_it() {
+-        assert_eq!(check_transfer_range(8, 8, 0, "upload").unwrap(), 8);
+-        assert!(check_transfer_range(8, 9, 0, "upload").is_err());
+-        assert_eq!(check_transfer_range(8, 3, 0, "download").unwrap(), 3);
+-    }
+-    #[test]
+-    fn device_pointer_offset_is_checked() {
+-        assert_eq!(checked_device_pointer_offset(32, 7, "upload").unwrap(), 39);
+-        assert!(checked_device_pointer_offset(u64::MAX, 1, "upload").is_err());
+-    }
+-    #[test]
+-    fn jit_log_buffers_are_bounded_cleaned_and_labeled() {
+-        let terminated = [b'o' as c_char, b'k' as c_char, 0, b'x' as c_char];
+-        let full = [b'a' as c_char, b'b' as c_char];
+-        assert_eq!(decode_c_string_buffer(&terminated), "ok");
+-        assert_eq!(decode_c_string_buffer(&full), "ab");
+-        assert_eq!(
+-            format_jit_logs("compiled", "warning"),
+-            "info: compiled\nerror: warning"
+-        );
+-        assert_eq!(format_jit_logs("", ""), "");
+-    }
+-
+-    #[test]
+-    fn cuda_uuid_uses_lowercase_gpu_uuid_format() {
+-        let bytes = std::array::from_fn(|index| index as u8);
+-        assert_eq!(
+-            format_uuid(&bytes),
+-            "GPU-00010203-0405-0607-0809-0a0b0c0d0e0f"
+-        );
+-        assert_eq!(
+-            format_uuid(&[0; 16]),
+-            "GPU-00000000-0000-0000-0000-000000000000"
+-        );
+-    }
+-}
++#[path = "driver_tests.rs"]
++mod tests;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/driver_graph.rs b/crates/mesh-specialize/src/kernels/cuda/driver_graph.rs
+index 6f7dfa5ce0..3cdb0538b8 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/driver_graph.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/driver_graph.rs
+@@ -166,9 +166,22 @@ pub(in super::super) struct Stream<'ctx> {
+     api: GraphApi,
+     raw: CuStream,
+     capturing: Cell<bool>,
++    pdl_verify: Cell<bool>,
+     _thread_bound: PhantomData<Rc<()>>,
+ }
+ 
++/// Marks a target verify forward's launches; restores the previous value on drop.
++pub(in super::super) struct PdlVerifyScope<'s> {
++    flag: &'s Cell<bool>,
++    previous: bool,
++}
++
++impl Drop for PdlVerifyScope<'_> {
++    fn drop(&mut self) {
++        self.flag.set(self.previous);
++    }
++}
++
+ impl<'ctx> Stream<'ctx> {
+     /// Create a nonblocking stream in `context`.
+     pub(in super::super) fn new(context: &'ctx Context) -> Result<Self> {
+@@ -196,10 +209,21 @@ impl<'ctx> Stream<'ctx> {
+             api,
+             raw,
+             capturing: Cell::new(false),
++            pdl_verify: Cell::new(false),
+             _thread_bound: PhantomData,
+         })
+     }
+ 
++    /// Admit `MESH_SPECIALIZE_PDL=auto|verify|all` for audited verify entries launched on
++    /// this stream, eager or captured, until the guard drops. `StreamForward::execute`
++    /// holds it around the target verify forward only; graph replay is unaffected.
++    pub(in super::super) fn pdl_verify_scope(&self) -> PdlVerifyScope<'_> {
++        PdlVerifyScope {
++            flag: &self.pdl_verify,
++            previous: self.pdl_verify.replace(true),
++        }
++    }
++
+     /// Return whether this stream currently owns an active capture guard.
+     pub(in super::super) fn is_capturing(&self) -> bool {
+         self.capturing.get()
+@@ -558,19 +582,14 @@ impl Function<'_, '_> {
+         // SAFETY: The caller upholds argument, buffer-retention and dimension contracts;
+         // function, stream and context remain live for this driver call.
+         let result = unsafe {
+-            (context.api.cu_launch_kernel)(
+-                self.raw,
+-                grid[0],
+-                grid[1],
+-                grid[2],
+-                block[0],
+-                block[1],
+-                block[2],
+-                shared_bytes,
++            super::pdl::launch(
++                self,
++                (grid, block, shared_bytes),
+                 stream.raw,
+                 kernel_params,
+-                ptr::null_mut(),
+-            )
++                stream.capturing.get()
++                    && crate::kernels::pdl::current()?.permits(false, self.pdl_wait),
++            )?
+         };
+         if result == super::CUDA_SUCCESS {
+             super::boundary_trace::launched(self.name.to_str()?);
+@@ -626,6 +645,29 @@ impl ActiveStream<'_, '_> {
+         block: [u32; 3],
+         shared_bytes: u32,
+         args: &mut [*mut c_void],
++    ) -> Result<()> {
++        // SAFETY: Forward the caller's launch contract; ordinary captured launches
++        // qualify only under `all`, and only with an audited kernel wait flag.
++        unsafe {
++            self.launch_shared_pdl(
++                function,
++                (grid, block, shared_bytes),
++                args,
++                crate::kernels::pdl::current()?,
++                false,
++            )
++        }
++    }
++
++    /// # Safety
++    /// Same retention, argument and dimension contract as `launch_shared`.
++    pub(in super::super) unsafe fn launch_shared_pdl(
++        &self,
++        function: &Function<'_, '_>,
++        (grid, block, shared_bytes): ([u32; 3], [u32; 3], u32),
++        args: &mut [*mut c_void],
++        mode: crate::kernels::pdl::Mode,
++        draft: bool,
+     ) -> Result<()> {
+         validate_launch_dimensions(grid, block)?;
+         let context = function.module.context;
+@@ -654,19 +696,14 @@ impl ActiveStream<'_, '_> {
+         // SAFETY: The guard keeps this stream's context current; the caller upholds the
+         // argument, retention and dimension contracts; function and stream are live.
+         let result = unsafe {
+-            (context.api.cu_launch_kernel)(
+-                function.raw,
+-                grid[0],
+-                grid[1],
+-                grid[2],
+-                block[0],
+-                block[1],
+-                block[2],
+-                shared_bytes,
++            super::pdl::launch(
++                function,
++                (grid, block, shared_bytes),
+                 self.stream.raw,
+                 kernel_params,
+-                ptr::null_mut(),
+-            )
++                (self.stream.capturing.get() && mode.permits(draft, function.pdl_wait))
++                    || (self.stream.pdl_verify.get() && mode.permits_verify(function.pdl_verify)),
++            )?
+         };
+         if result != super::CUDA_SUCCESS {
+             return check_cuda(
+diff --git a/crates/mesh-specialize/src/kernels/cuda/driver_pdl.rs b/crates/mesh-specialize/src/kernels/cuda/driver_pdl.rs
+new file mode 100644
+index 0000000000..e3babc03a1
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/driver_pdl.rs
+@@ -0,0 +1,123 @@
++//! CUDA 12.3 graph PDL launch ABI. Uninstrumented entries never receive the attribute.
++use super::{Context, CuFunction, CuResult, CuStream, Function, load_symbol};
++use crate::kernels::pdl::{self, Mode};
++use anyhow::{Result, ensure};
++use libloading::Library;
++use std::ffi::{c_uint, c_void};
++
++// CUDA's attribute union is 64 bytes with 8-byte alignment on the Linux 64-bit ABI.
++#[repr(C, align(8))]
++struct Attribute {
++    id: c_uint,
++    padding: c_uint,
++    value: [u32; 16],
++}
++
++#[repr(C)]
++pub(super) struct Config {
++    grid: [u32; 3],
++    block: [u32; 3],
++    shared: u32,
++    stream: CuStream,
++    attrs: *mut Attribute,
++    count: u32,
++}
++
++pub(super) type Launch =
++    unsafe extern "C" fn(*const Config, CuFunction, *mut *mut c_void, *mut *mut c_void) -> CuResult;
++
++const _: () = {
++    assert!(std::mem::size_of::<Attribute>() == 72);
++    assert!(std::mem::offset_of!(Attribute, value) == 8);
++    assert!(std::mem::size_of::<Config>() == 56);
++    assert!(std::mem::offset_of!(Config, stream) == 32);
++    assert!(std::mem::offset_of!(Config, attrs) == 40);
++};
++
++/// # Safety
++/// Same exact argument, context, dimension and retained-owner contract as the
++/// ordinary launch. The caller must have checked stream capture ownership.
++pub(super) unsafe fn launch(
++    function: &Function<'_, '_>,
++    geometry: ([u32; 3], [u32; 3], u32),
++    stream: CuStream,
++    args: *mut *mut c_void,
++    enabled: bool,
++) -> Result<CuResult> {
++    let (grid, block, shared) = geometry;
++    let api = &function.module.context.api;
++    if !enabled {
++        // SAFETY: Forward the caller's ordinary CUDA launch contract unchanged.
++        return Ok(unsafe {
++            (api.cu_launch_kernel)(
++                function.raw,
++                grid[0],
++                grid[1],
++                grid[2],
++                block[0],
++                block[1],
++                block[2],
++                shared,
++                stream,
++                args,
++                std::ptr::null_mut(),
++            )
++        });
++    }
++    ensure!(
++        function.pdl_wait || function.pdl_verify,
++        "PDL launch requires an audited per-entry wait flag"
++    );
++    let launch = api
++        .cu_launch_kernel_ex
++        .ok_or_else(|| anyhow::anyhow!("{} requires cuLaunchKernelEx", pdl::ENV))?;
++    let mut attribute = Attribute {
++        id: 6,
++        padding: 0,
++        value: [0; 16],
++    };
++    attribute.value[0] = 1;
++    let config = Config {
++        grid,
++        block,
++        shared,
++        stream,
++        attrs: &mut attribute,
++        count: 1,
++    };
++    // SAFETY: repr(C) layout mirrors CUDA 13.4 cuda.h; stack argument storage is
++    // live until return, and CUDA copies it into the captured kernel node.
++    Ok(unsafe { launch(&config, function.raw, args, std::ptr::null_mut()) })
++}
++
++/// `off` never resolves `cuLaunchKernelEx`; `auto` tolerates its absence (the verify
++/// scope then stays off); explicit modes require it.
++pub(super) fn load_launch(library: &Library) -> Result<Option<Launch>> {
++    Ok(match pdl::current()? {
++        Mode::Off => None,
++        Mode::Auto => load_symbol(library, b"cuLaunchKernelEx\0").ok(),
++        Mode::Draft | Mode::Verify | Mode::All => {
++            Some(load_symbol(library, b"cuLaunchKernelEx\0")?)
++        }
++    })
++}
++
++/// Validate a module load for the selected mode and return whether its verify entries
++/// take the attribute. Explicit modes fail on an ineligible device or stale PTX; `auto`
++/// returns false instead.
++pub(super) fn module_verify(context: &Context, ptx: &str) -> Result<bool> {
++    let mode = pdl::current()?;
++    let info = context.info();
++    let device = pdl::device_supports(info.major, info.driver_version);
++    ensure!(
++        matches!(mode, Mode::Off | Mode::Auto) || device,
++        "{} requires compute capability >=9.0 and CUDA driver API >=12.3",
++        pdl::ENV
++    );
++    pdl::validate_ptx(ptx, mode)?;
++    Ok(mode.verify_applies(
++        device,
++        context.api.cu_launch_kernel_ex.is_some(),
++        mode != Mode::Auto || pdl::verify_ptx_ready(ptx),
++    ))
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/driver_tests.rs b/crates/mesh-specialize/src/kernels/cuda/driver_tests.rs
+new file mode 100644
+index 0000000000..cd17176c1e
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/driver_tests.rs
+@@ -0,0 +1,61 @@
++//! Host-only unit tests for `driver.rs` helpers.
++use super::{
++    check_transfer_range, checked_device_pointer_offset, decode_c_string_buffer, format_jit_logs,
++    format_uuid,
++};
++use std::ffi::c_char;
++#[test]
++fn transfer_range_accepts_exact_end_and_rejects_overrun() {
++    assert_eq!(check_transfer_range(8, 4, 4, "upload").unwrap(), 8);
++    assert!(
++        check_transfer_range(8, 7, 2, "upload")
++            .unwrap_err()
++            .to_string()
++            .contains("range offset 7 length 2 exceeds allocation size 8")
++    );
++}
++#[test]
++fn transfer_range_rejects_usize_overflow() {
++    assert!(
++        check_transfer_range(usize::MAX, usize::MAX, 1, "download")
++            .unwrap_err()
++            .to_string()
++            .contains("overflows usize")
++    );
++}
++#[test]
++fn empty_transfer_is_allowed_at_end_but_not_beyond_it() {
++    assert_eq!(check_transfer_range(8, 8, 0, "upload").unwrap(), 8);
++    assert!(check_transfer_range(8, 9, 0, "upload").is_err());
++    assert_eq!(check_transfer_range(8, 3, 0, "download").unwrap(), 3);
++}
++#[test]
++fn device_pointer_offset_is_checked() {
++    assert_eq!(checked_device_pointer_offset(32, 7, "upload").unwrap(), 39);
++    assert!(checked_device_pointer_offset(u64::MAX, 1, "upload").is_err());
++}
++#[test]
++fn jit_log_buffers_are_bounded_cleaned_and_labeled() {
++    let terminated = [b'o' as c_char, b'k' as c_char, 0, b'x' as c_char];
++    let full = [b'a' as c_char, b'b' as c_char];
++    assert_eq!(decode_c_string_buffer(&terminated), "ok");
++    assert_eq!(decode_c_string_buffer(&full), "ab");
++    assert_eq!(
++        format_jit_logs("compiled", "warning"),
++        "info: compiled\nerror: warning"
++    );
++    assert_eq!(format_jit_logs("", ""), "");
++}
++
++#[test]
++fn cuda_uuid_uses_lowercase_gpu_uuid_format() {
++    let bytes = std::array::from_fn(|index| index as u8);
++    assert_eq!(
++        format_uuid(&bytes),
++        "GPU-00010203-0405-0607-0809-0a0b0c0d0e0f"
++    );
++    assert_eq!(
++        format_uuid(&[0; 16]),
++        "GPU-00000000-0000-0000-0000-000000000000"
++    );
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check.rs b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check.rs
+index bc5e6a12fc..b5f9ce0221 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check.rs
+@@ -11,7 +11,9 @@ use crate::{
+             resident_native_mtp::ResidentNativeMtp,
+             resident_native_mtp_forward::{ChainCompletion, Model, drain_chain_context},
+             resident_weights::ResidentWeights,
++            stream_forward::StreamForward,
+         },
++        kv_dtype::{self, KvDtype},
+     },
+     packages::qwen3_8_27b::{decoder, inventory, schedule},
+ };
+@@ -22,6 +24,7 @@ use std::{path::Path, time::Instant};
+ const PROMPT: [u32; 4] = [9707, 11, 358, 1079];
+ const ROUNDS: usize = 8;
+ 
++mod pdl;
+ mod single_launch;
+ 
+ pub(in crate::kernels) fn run(path: &Path, ptx: &str, device: i32) -> Result<Value> {
+@@ -37,26 +40,11 @@ pub(in crate::kernels) fn run(path: &Path, ptx: &str, device: i32) -> Result<Val
+         ModelArtifact::Mspec(_) => anyhow::bail!("draft graph check requires native MTP artifact"),
+     };
+     let model = Model::new(&weights, &native, &config)?;
+-    let target_model = TargetModel::new(&weights, &config)?;
+-    let mut target = crate::kernels::cuda::resident_model::Session::new(&context, &config)?;
+-    let target_output = target_model.forward_detailed(
+-        &context,
+-        &module,
+-        &PROMPT,
+-        &mut target,
+-        LogitsSelection::All,
+-        None,
+-    )?;
+-    let hidden = target_output.hidden;
++    let (hidden, next) = target_prefill(&context, &module, &weights, &config)?;
+     let normalized = model.target_hidden(&context, &module, &hidden, PROMPT.len())?;
+     let mut base = Session::new(&context, &config)?;
+     let mut shifted = PROMPT[1..].to_vec();
+-    shifted.push(
+-        *target_output
+-            .tokens
+-            .last()
+-            .ok_or_else(|| anyhow::anyhow!("target prefill produced no token"))?,
+-    );
++    shifted.push(next);
+     let mut cached = None;
+     for (row, token) in shifted.into_iter().enumerate() {
+         let input = Buffer::new(&context, HIDDEN * 2)?;
+@@ -71,16 +59,57 @@ pub(in crate::kernels) fn run(path: &Path, ptx: &str, device: i32) -> Result<Val
+         config: &config,
+     };
+     let single_launch = comparison.single_launch_rounds(&base, cached.token, &cached.hidden)?;
++    // The candidate forces `draft`, which explicit modes validate strictly at load;
++    // `auto` never selects or validates the draft chain, so it skips like `off`.
++    let pdl = if matches!(
++        crate::kernels::pdl::current()?,
++        crate::kernels::pdl::Mode::Off | crate::kernels::pdl::Mode::Auto
++    ) {
++        json!({"enabled":false,"all_passed":true})
++    } else {
++        comparison.pdl_rounds(&base, cached.token, &cached.hidden)?
++    };
+     let result = comparison.rounds(&base, cached.token, cached.hidden)?;
+     Ok(
+         json!({"schema_version": 1, "kind": "mtp-draft-graph-exact", "class": "EXACT",
+         "device": context.info(), "prompt_tokens": PROMPT, "rounds": ROUNDS,
+-        "identity": artifact.identity(), "all_passed": result["all_passed"] == true && single_launch["all_passed"] == true,
++        "identity": artifact.identity(), "all_passed": result["all_passed"] == true && single_launch["all_passed"] == true && pdl["all_passed"] == true,
++        "pdl": pdl,
+         "comparison": result, "single_launch": single_launch,
+         "timing_claim": false, "qualification": "Carrack qualification pending until this check and sanitizers pass"}),
+     )
+ }
+ 
++/// Target prompt hidden rows and last-row token. The legacy resident forward accepts only
++/// BF16 KV (`kv_dtype::ensure_bf16`), so FP8 KV (and with it the FP8 draft cache) seeds
++/// through the stream forward; BF16 keeps the legacy seed of earlier evidence.
++fn target_prefill<'ctx>(
++    context: &'ctx Context,
++    module: &Module<'ctx>,
++    weights: &ResidentWeights<'ctx>,
++    config: &DecoderConfig,
++) -> Result<(Buffer<'ctx>, u32)> {
++    let mut target = crate::kernels::cuda::resident_model::Session::new(context, config)?;
++    if kv_dtype::current()? == KvDtype::Fp8 {
++        let stream = StreamForward::new(weights, module, config, PROMPT.len())?;
++        let output = stream.forward(&PROMPT, &mut target, false)?;
++        return Ok((stream.export_hidden(0, PROMPT.len())?, output.token));
++    }
++    let output = TargetModel::new(weights, config)?.forward_detailed(
++        context,
++        module,
++        &PROMPT,
++        &mut target,
++        LogitsSelection::All,
++        None,
++    )?;
++    let next = *output
++        .tokens
++        .last()
++        .ok_or_else(|| anyhow::anyhow!("target prefill produced no token"))?;
++    Ok((output.hidden, next))
++}
++
+ struct Comparison<'a, 'w, 'ctx> {
+     context: &'ctx Context,
+     module: &'a Module<'ctx>,
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check/pdl.rs b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check/pdl.rs
+new file mode 100644
+index 0000000000..00cc5aa82a
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check/pdl.rs
+@@ -0,0 +1,133 @@
++//! Compare complete graph-owned planes and active cache bytes, PDL off vs enabled.
++use super::{Comparison, DraftGraph, HIDDEN, ROUNDS, Session, bytes};
++use crate::kernels::{cuda::driver::Buffer, pdl::Mode};
++use anyhow::{Result, ensure};
++use serde_json::{Value, json};
++
++impl Comparison<'_, '_, '_> {
++    pub(super) fn pdl_rounds(
++        &self,
++        base: &Session<'_>,
++        seed: u32,
++        initial_hidden: &Buffer<'_>,
++    ) -> Result<Value> {
++        let mut left = base.fork(self.context)?;
++        let mut right = base.fork(self.context)?;
++        let mut left_chain = self.model.token_chain(self.context, 4)?;
++        let mut right_chain = self.model.token_chain(self.context, 4)?;
++        let mut control =
++            DraftGraph::new(self.context, self.module, self.model, self.config, &left)?;
++        let mut candidate =
++            DraftGraph::new(self.context, self.module, self.model, self.config, &right)?;
++        control.program.pdl = Mode::Off;
++        candidate.program.pdl = Mode::Draft;
++        // Equal poison defines unused scratch bytes too. No timing claim: every
++        // completed step downloads every graph-owned buffer, including FP32 planes.
++        for graph in [&control, &candidate] {
++            for buffer in graph.program.buffers.values() {
++                buffer.upload(&vec![0xa5; buffer.len()])?;
++            }
++        }
++        let mut reports = Vec::new();
++        for round in 0..ROUNDS {
++            let past = left.cursor.past();
++            left_chain.validate_suffix_round(4)?;
++            right_chain.validate_suffix_round(4)?;
++            let left_start = {
++                let route = self
++                    .model
++                    .route_chain_suffix(self.context, &mut left_chain)?;
++                let out = self.model.forward(
++                    self.context,
++                    self.module,
++                    &[seed],
++                    initial_hidden,
++                    &mut left,
++                )?;
++                route.complete();
++                out.hidden
++            };
++            let right_start = {
++                let route = self
++                    .model
++                    .route_chain_suffix(self.context, &mut right_chain)?;
++                let out = self.model.forward(
++                    self.context,
++                    self.module,
++                    &[seed],
++                    initial_hidden,
++                    &mut right,
++                )?;
++                route.complete();
++                out.hidden
++            };
++            ensure!(
++                bytes(&left_start)? == bytes(&right_start)?,
++                "PDL seed mismatch"
++            );
++            control.begin_round(left.cursor.past(), &left_start)?;
++            candidate.begin_round(right.cursor.past(), &right_start)?;
++            for step in 0..2 {
++                control.recurse(self.model, &mut left, &mut left_chain)?;
++                candidate.recurse(self.model, &mut right, &mut right_chain)?;
++                control.finish_round()?;
++                candidate.finish_round()?;
++                self.context.synchronize()?;
++                let mut buffers = Vec::new();
++                for (name, buffer) in &control.program.buffers {
++                    let expected = bytes(buffer)?;
++                    let actual = bytes(candidate.program.buffer(name)?)?;
++                    let mismatch = expected.iter().zip(&actual).position(|(a, b)| a != b);
++                    buffers.push(json!({"name":name,"bytes":expected.len(),
++                        "equal":expected.len() == actual.len() && mismatch.is_none(),
++                        "first_mismatch_byte":mismatch}));
++                }
++                let mut cache_equal = true;
++                for region in &left.state.layout().regions {
++                    let length = usize::try_from(region.length)? / left.cursor.capacity()
++                        * left.cursor.past();
++                    let mut a = vec![0; length];
++                    let mut b = vec![0; a.len()];
++                    left.state.read_region_at(&region.name, 0, &mut a)?;
++                    right.state.read_region_at(&region.name, 0, &mut b)?;
++                    cache_equal &= a == b;
++                }
++                reports.push(json!({"round":round,"step":step,"buffers":buffers,
++                    "cache_equal":cache_equal}));
++            }
++            ensure!(
++                self.model.read_chain(&mut left_chain, 3)?
++                    == self.model.read_chain(&mut right_chain, 3)?,
++                "PDL proposal IDs differ"
++            );
++            // Keep prior prefix, advance teacher once, and exercise changed positions.
++            left.cursor.rewind(past)?;
++            right.cursor.rewind(past)?;
++            self.model.forward(
++                self.context,
++                self.module,
++                &[seed],
++                initial_hidden,
++                &mut left,
++            )?;
++            self.model.forward(
++                self.context,
++                self.module,
++                &[seed],
++                initial_hidden,
++                &mut right,
++            )?;
++        }
++        self.context.synchronize()?;
++        let all_passed = reports.iter().all(|r| {
++            r["cache_equal"] == true
++                && r["buffers"]
++                    .as_array()
++                    .is_some_and(|b| b.iter().all(|v| v["equal"] == true))
++        });
++        Ok(
++            json!({"all_passed":all_passed,"control":"off","candidate":"draft",
++            "hidden_bytes_per_step":HIDDEN * 2,"rounds":reports,"timing_claim":false}),
++        )
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check/single_launch.rs b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check/single_launch.rs
+index 44e9881de2..647f09fc0a 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check/single_launch.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check/single_launch.rs
+@@ -93,11 +93,15 @@ impl<'ctx> Comparison<'_, '_, 'ctx> {
+             };
+             let hidden_equal = bytes(&previous)? == bytes(final_hidden)?;
+             let mut cache_equal = true;
+-            for name in ["mtp.attention.k", "mtp.attention.v"] {
+-                let mut left = vec![0; eager.cursor.past() * 1024 * 2];
+-                let mut right = vec![0; left.len()];
+-                eager.state.read_region_at(name, 0, &mut left)?;
+-                candidate.state.read_region_at(name, 0, &mut right)?;
++            for region in &eager.state.layout().regions {
++                let length =
++                    usize::try_from(region.length)? / eager.cursor.capacity() * eager.cursor.past();
++                let mut left = vec![0; length];
++                let mut right = vec![0; length];
++                eager.state.read_region_at(&region.name, 0, &mut left)?;
++                candidate
++                    .state
++                    .read_region_at(&region.name, 0, &mut right)?;
+                 cache_equal &= left == right;
+             }
+             let launches = graph.replays - replays_before;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/mod.rs b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/mod.rs
+index 13781ca581..1c30707cbd 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/mod.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/mod.rs
+@@ -63,7 +63,7 @@ impl<'m, 'w, 'ctx> DraftGraph<'m, 'w, 'ctx> {
+         );
+         let stream = Stream::new(context)?;
+         let ordering = LegacyOrdering::new(context)?;
+-        let mut program = Program::new(module);
++        let mut program = Program::new(module)?;
+         for (name, bytes) in [
+             ("token", 4),
+             ("past", 4),
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/program.rs b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/program.rs
+index cee87961f6..dee0b67e08 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/program.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/program.rs
+@@ -30,15 +30,17 @@ pub(super) struct Program<'m, 'ctx> {
+     pub(super) module: &'m Module<'ctx>,
+     pub(super) buffers: BTreeMap<&'static str, Buffer<'ctx>>,
+     launches: Vec<Launch<'m, 'ctx>>,
++    pub(super) pdl: crate::kernels::pdl::Mode,
+ }
+ 
+ impl<'m, 'ctx> Program<'m, 'ctx> {
+-    pub(super) fn new(module: &'m Module<'ctx>) -> Self {
+-        Self {
++    pub(super) fn new(module: &'m Module<'ctx>) -> Result<Self> {
++        Ok(Self {
+             module,
+             buffers: BTreeMap::new(),
+             launches: Vec::new(),
+-        }
++            pdl: crate::kernels::pdl::current()?,
++        })
+     }
+     pub(super) fn allocate(
+         &mut self,
+@@ -110,12 +112,12 @@ impl<'m, 'ctx> Program<'m, 'ctx> {
+             // SAFETY: FFI arguments are typed storage alive for this call. The checked
+             // builder fixes every ABI and extent; the caller retains captured owners.
+             unsafe {
+-                active.launch_shared(
++                active.launch_shared_pdl(
+                     &launch.function,
+-                    launch.grid,
+-                    launch.block,
+-                    launch.shared,
++                    (launch.grid, launch.block, launch.shared),
+                     &mut args[..launch.args.len()],
++                    self.pdl,
++                    true,
+                 )?;
+             }
+         }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
+index 7f9c85babc..93ab6d31fc 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
+@@ -499,6 +499,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
+                 || verify_graph::current()? != decode_graph::Mode::On,
+             "FP8 attention v2 requires nonzero past for forced verify graph replay"
+         );
++        let _pdl_verify = (head == Head::EveryRow).then(|| self.stream.pdl_verify_scope());
+         if let Some(graph) = self
+             .decode_graph
+             .as_ref()
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/execution_report.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/execution_report.rs
+index b0c20fa110..80030dd24c 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/execution_report.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/execution_report.rs
+@@ -67,6 +67,7 @@ impl StreamForward<'_, '_, '_> {
+             ],
+             "verify_logits_enabled": self.verify_logits.is_some(),
+         });
++        report["pdl"] = crate::kernels::pdl::report(self.module.pdl_verify_applied());
+         report["prefill_chunk_head"] = json!({
+             "mode": head_schedule::chunk_head()
+                 .map_or("invalid", head_schedule::ChunkHead::name),
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify.rs
+index 01f384ca8e..8aceaba48e 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify.rs
+@@ -178,7 +178,11 @@ impl<'ctx> StreamForward<'_, '_, 'ctx> {
+ 
+     /// Copy final-residual rows `first_row..first_row + rows` of the last
+     /// completed forward (eager or graph) into a new `[rows, hidden]` BF16 buffer.
+-    pub(super) fn export_hidden(&self, first_row: usize, rows: usize) -> Result<Buffer<'ctx>> {
++    pub(in crate::kernels::cuda) fn export_hidden(
++        &self,
++        first_row: usize,
++        rows: usize,
++    ) -> Result<Buffer<'ctx>> {
+         let (_, bytes) = self.hidden_export_range(first_row, rows)?;
+         let exported = Buffer::new(self.context, bytes)?;
+         self.export_hidden_into(first_row, rows, &exported, 0)?;
+diff --git a/crates/mesh-specialize/src/kernels/pdl.rs b/crates/mesh-specialize/src/kernels/pdl.rs
+new file mode 100644
+index 0000000000..2c9933f202
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/pdl.rs
+@@ -0,0 +1,312 @@
++//! Process-fixed programmatic dependent launch (PDL) for audited kernel entries.
++//!
++//! Unset `MESH_SPECIALIZE_PDL` selects `auto`: the target verify scope (`verify`) wherever
++//! it is valid, off elsewhere. Valid means compute capability 9.0 or newer, CUDA driver
++//! API 12.3 or newer, `cuLaunchKernelEx` resolves, and the loaded PTX carries
++//! `griddepcontrol.wait` and `griddepcontrol.launch_dependents` in every verify entry;
++//! otherwise `auto` silently launches without the attribute. `auto` never enables the
++//! draft chain, which was rejected as a default (no measurable gain). Explicit `verify`,
++//! `draft` and `all` stay strict: an ineligible device, driver or PTX fails at load.
++//! `off` is the control.
++use anyhow::{Result, bail};
++use serde_json::{Value, json};
++use std::{ffi::OsStr, sync::OnceLock};
++
++pub(crate) const ENV: &str = "MESH_SPECIALIZE_PDL";
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum Mode {
++    Off,
++    Draft,
++    Verify,
++    All,
++    Auto,
++}
++
++impl Mode {
++    fn parse(value: Option<&OsStr>) -> Result<Self> {
++        match value.and_then(OsStr::to_str) {
++            None if value.is_none() => Ok(Self::Auto),
++            Some("off") => Ok(Self::Off),
++            Some("draft") => Ok(Self::Draft),
++            Some("verify") => Ok(Self::Verify),
++            Some("all") => Ok(Self::All),
++            _ => bail!("{ENV} must be Unicode off, draft, verify, or all"),
++        }
++    }
++
++    pub(crate) fn name(self) -> &'static str {
++        match self {
++            Self::Off => "off",
++            Self::Draft => "draft",
++            Self::Verify => "verify",
++            Self::All => "all",
++            Self::Auto => "auto",
++        }
++    }
++
++    pub(crate) fn permits(self, draft: bool, has_wait: bool) -> bool {
++        has_wait
++            && match self {
++                Self::Off | Self::Verify | Self::Auto => false,
++                Self::Draft => draft,
++                Self::All => true,
++            }
++    }
++
++    /// Target verify-forward launches, eager or captured; the caller marks the scope.
++    /// `eligible` is the entry's verify flag, already gated by `verify_applies` at load.
++    pub(crate) fn permits_verify(self, eligible: bool) -> bool {
++        eligible && matches!(self, Self::Verify | Self::All | Self::Auto)
++    }
++
++    /// Whether a loaded module's verify entries take the attribute. Explicit `verify|all`
++    /// were already enforced strictly; `auto` declines silently when anything is missing.
++    pub(crate) fn verify_applies(self, device: bool, launch_ex: bool, ptx: bool) -> bool {
++        match self {
++            Self::Off | Self::Draft => false,
++            Self::Verify | Self::All => true,
++            Self::Auto => device && launch_ex && ptx,
++        }
++    }
++}
++
++/// PDL needs compute capability >= 9.0 and CUDA driver API >= 12.3.
++pub(crate) fn device_supports(major: i32, driver_version: i32) -> bool {
++    major >= 9 && driver_version >= 12030
++}
++
++pub(crate) fn current() -> Result<Mode> {
++    static MODE: OnceLock<Result<Mode, String>> = OnceLock::new();
++    MODE.get_or_init(|| Mode::parse(std::env::var_os(ENV).as_deref()).map_err(|e| e.to_string()))
++        .clone()
++        .map_err(anyhow::Error::msg)
++}
++
++/// `verify_applied`: the loaded module's verify entries take the attribute.
++pub(crate) fn report(verify_applied: bool) -> Value {
++    match current() {
++        Ok(mode) => json!({"env": ENV, "selected": mode.name(), "default": "auto",
++            "verify_scope_applied": verify_applied,
++            "draft_scope_applied": matches!(mode, Mode::Draft | Mode::All),
++            "scope": "auto: verify where valid, else off; draft: recursive MTP graph launches; verify: target verify-forward launches, eager and captured; all: both plus audited entries in every other capture",
++            "eligibility": "cc>=9.0, driver>=12.3, cuLaunchKernelEx, per-entry flag and loaded PTX wait/trigger check",
++            "class": "EXACT; verify qualified by 7 alternating pairs per KV, draft rejected as default"}),
++        Err(error) => json!({"env": ENV, "error": error.to_string()}),
++    }
++}
++
++/// Only these reviewed entry bodies dominate every dependent read with a wait.
++pub(crate) const ENTRIES: &[&str] = &[
++    "fp8_embedding_gather",
++    "embedding_norm_bf16",
++    "native_mtp_concat_rows",
++    "native_mtp_q8_sliced_k_fc_c4",
++    "native_mtp_q8_projection_qkv_c4",
++    "native_mtp_gather_columns",
++    "attention_qk_prepare_position",
++    "attention_kv_append_position",
++    "attention_split_decode_bf16_position",
++    "attention_split_reduce_bf16",
++    "native_mtp_attention_gate",
++    "native_mtp_q8_projection_attention_output_c4",
++    "residual_norm_bf16",
++    "native_mtp_q8_projection_mlp_c4",
++    "native_mtp_silu_mul_paired",
++    "native_mtp_q8_projection_mlp_down_c4",
++    "residual_add_bf16",
++    "native_mtp_q4_head_gemv",
++    "greedy_bf16_tiles",
++    "greedy_bf16_finish",
++    "native_mtp_proposal_token",
++    "attention_kv_append_fp8_hadamard_position",
++    "fp8_kv_grouped_mma_decode_position",
++    // Default-on wide draft norms (`MESH_SPECIALIZE_MTP_OPS`, 6aec9da837).
++    "mtp_embedding_norm_wide",
++    "mtp_residual_norm_wide",
++];
++
++/// Target verify-forward entries (eager and graph forms) whose first statement is the
++/// wait and whose last is the trigger. Selected only inside a verify-forward scope.
++pub(crate) const VERIFY_ENTRIES: &[&str] = &[
++    "embedding_norm_bf16_v2",
++    "fp8_embedding_gather",
++    "residual_norm_bf16_v2",
++    "residual_add_bf16",
++    "fp8_a16_small_t_w16s1",
++    "fp8_a16_small_t_w8s2",
++    "fp8_a16_small_t_w16s1_pair",
++    "fp8_a16_simt_r2v16s_t2",
++    "fp8_a16_simt_r2v16s_t3",
++    "fp8_a16_simt_r2v16s_t4",
++    "fp8_a16_simt_r2v16p_t2",
++    "fp8_a16_simt_r2v8p_t4",
++    "fp8_a16_simt_r1v16p_t2",
++    "fp8_a16_simt_r1v16p_t3",
++    "fp8_a16_simt_r1v16p_t4",
++    "nvfp4_verify_down_add_v2",
++    "nvfp4_swiglu_small_t_w8s2_ninfer_silu",
++    "fp8_verify_swiglu_w4s1",
++    "gdn_qk_norm",
++    "gdn_verify_conv_v2",
++    "gdn_recurrent_ninfer_record_v2",
++    "gdn_norm_gating_ninfer",
++    "gdn_gated_rms_norm_ninfer",
++    "attention_qk_prepare",
++    "attention_qk_prepare_position",
++    "attention_kv_append",
++    "attention_kv_append_position",
++    "attention_kv_append_fp8_hadamard",
++    "attention_kv_append_fp8_hadamard_position",
++    "attention_split_fine_bf16_mma",
++    "attention_split_fine_bf16_mma_position",
++    "fp8_kv_verify_v2_kernel",
++    "fp8_kv_verify_v2_kernel_position",
++    "fp8_kv_verify_vector_kernel",
++    "fp8_kv_verify_vector_kernel_position",
++    "fp8_kv_verify_v2_merge",
++    "attention_gate_bf16",
++    "fp8_a16_head_mma_rows",
++    "greedy_bf16_tiles",
++    "greedy_bf16_finish",
++];
++
++/// First listed entry in `ptx` that lacks the wait or the trigger.
++fn stale_entry(ptx: &str, draft: bool, verify: bool) -> Option<&str> {
++    ptx.split(".entry ").skip(1).find_map(|entry| {
++        let name = entry
++            .split(['(', ' ', '\n', '\r', '\t'])
++            .next()
++            .unwrap_or("");
++        ((draft && ENTRIES.contains(&name)) || (verify && VERIFY_ENTRIES.contains(&name)))
++            .then_some(name)
++            .filter(|_| {
++                !(entry.contains("griddepcontrol.wait;")
++                    && entry.contains("griddepcontrol.launch_dependents;"))
++            })
++    })
++}
++
++/// Reject stale PTX rather than enabling early reads on an uninstrumented binary.
++/// Explicit modes check the draft list; the verify list only when `mode` can select it.
++/// `auto` never fails here; `verify_ptx_ready` decides whether it applies.
++pub(crate) fn validate_ptx(ptx: &str, mode: Mode) -> Result<()> {
++    let draft = matches!(mode, Mode::Draft | Mode::Verify | Mode::All);
++    let verify = matches!(mode, Mode::Verify | Mode::All);
++    if let Some(name) = stale_entry(ptx, draft, verify) {
++        bail!("{ENV}: entry {name} lacks dependency instructions; rebuild PTX");
++    }
++    Ok(())
++}
++
++/// Every verify entry present in `ptx` carries both dependency instructions.
++pub(crate) fn verify_ptx_ready(ptx: &str) -> bool {
++    stale_entry(ptx, false, true).is_none()
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn launch_policy_never_enables_an_unqualified_entry() {
++        for mode in [Mode::Off, Mode::Draft, Mode::Verify, Mode::All, Mode::Auto] {
++            for draft in [false, true] {
++                assert!(!mode.permits(draft, false));
++            }
++            assert!(!mode.permits_verify(false));
++        }
++        assert!(!Mode::Off.permits(true, true));
++        assert!(!Mode::Draft.permits(false, true));
++        assert!(Mode::Draft.permits(true, true));
++        assert!(Mode::All.permits(false, true));
++    }
++
++    #[test]
++    fn verify_mode_never_touches_draft_or_other_captures() {
++        for draft in [false, true] {
++            assert!(!Mode::Verify.permits(draft, true));
++        }
++        assert!(Mode::Verify.permits_verify(true));
++        assert!(Mode::All.permits_verify(true));
++        assert!(!Mode::Off.permits_verify(true));
++        assert!(!Mode::Draft.permits_verify(true));
++    }
++
++    #[test]
++    fn auto_selects_verify_only_where_valid_and_never_draft() {
++        for draft in [false, true] {
++            assert!(!Mode::Auto.permits(draft, true));
++        }
++        assert!(Mode::Auto.permits_verify(true));
++        assert!(!Mode::Auto.permits_verify(false));
++        assert!(Mode::Auto.verify_applies(true, true, true));
++        for (device, launch_ex, ptx) in [
++            (false, true, true),
++            (true, false, true),
++            (true, true, false),
++            (false, false, false),
++        ] {
++            assert!(!Mode::Auto.verify_applies(device, launch_ex, ptx));
++            // Explicit modes were enforced at load; they never decline silently.
++            assert!(Mode::Verify.verify_applies(device, launch_ex, ptx));
++            assert!(Mode::All.verify_applies(device, launch_ex, ptx));
++            assert!(!Mode::Off.verify_applies(device, launch_ex, ptx));
++            assert!(!Mode::Draft.verify_applies(device, launch_ex, ptx));
++        }
++        assert!(device_supports(9, 12030));
++        assert!(device_supports(12, 13040));
++        assert!(!device_supports(8, 13040));
++        assert!(!device_supports(12, 12020));
++    }
++
++    #[test]
++    fn entry_lists_are_unique() {
++        for list in [ENTRIES, VERIFY_ENTRIES] {
++            let mut sorted = list.to_vec();
++            sorted.sort_unstable();
++            sorted.dedup();
++            assert_eq!(sorted.len(), list.len());
++        }
++    }
++
++    #[test]
++    fn selector_defaults_auto_and_rejects_misspellings() {
++        assert_eq!(Mode::parse(None).unwrap(), Mode::Auto);
++        for mode in [Mode::Off, Mode::Draft, Mode::Verify, Mode::All] {
++            assert_eq!(Mode::parse(Some(OsStr::new(mode.name()))).unwrap(), mode);
++        }
++        // `auto` is the unset default only, as with MESH_SPECIALIZE_DEVICE_PROPOSAL.
++        for value in [
++            "", "on", "auto", "AUTO", "DRAFT", "all ", "VERIFY", "verify ",
++        ] {
++            assert!(Mode::parse(Some(OsStr::new(value))).is_err());
++        }
++    }
++
++    #[cfg(unix)]
++    #[test]
++    fn non_unicode_is_not_an_unset_selector() {
++        use std::os::unix::ffi::OsStrExt;
++        assert!(Mode::parse(Some(OsStr::from_bytes(&[255]))).is_err());
++    }
++
++    #[test]
++    fn stale_kernel_is_rejected_even_with_an_instrumented_neighbor() {
++        let stale = ".entry embedding_norm_bf16() { ret; }\n.entry other() { griddepcontrol.wait; griddepcontrol.launch_dependents; }";
++        assert!(validate_ptx(stale, Mode::Draft).is_err());
++        assert!(validate_ptx(".entry embedding_norm_bf16() { griddepcontrol.wait; griddepcontrol.launch_dependents; ret; }", Mode::Draft).is_ok());
++        let verify_only = ".entry gdn_qk_norm() { griddepcontrol.wait; ret; }";
++        assert!(validate_ptx(verify_only, Mode::Draft).is_ok());
++        assert!(validate_ptx(verify_only, Mode::Verify).is_err());
++        assert!(validate_ptx(verify_only, Mode::All).is_err());
++        // Auto never fails at load; the stale verify entry only keeps the scope off.
++        assert!(validate_ptx(stale, Mode::Auto).is_ok());
++        assert!(validate_ptx(verify_only, Mode::Auto).is_ok());
++        assert!(!verify_ptx_ready(verify_only));
++        assert!(verify_ptx_ready(stale));
++        assert!(verify_ptx_ready(
++            ".entry gdn_qk_norm() { griddepcontrol.wait; griddepcontrol.launch_dependents; ret; }"
++        ));
++    }
++}

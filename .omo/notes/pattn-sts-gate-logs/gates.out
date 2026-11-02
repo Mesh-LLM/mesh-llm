@@ -1,0 +1,38 @@
+GATES_START 2026-10-31T01:53:31-04:00
+GATE nvptx-base rc=0
+GATE nvptx rc=0
+GATE ptxas-base rc=0
+ptxas info    : Compiling entry function 'attention_prompt_fp8_mma_v3_k_rotated_vio' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_fp8_mma_v3_k_rotated_vio
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers
+ptxas info    : Compiling entry function 'attention_prompt_fp8_mma_v3_k_rotated' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_fp8_mma_v3_k_rotated
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers
+GATE ptxas-new rc=0
+ptxas info    : Compiling entry function 'attention_prompt_fp8_mma_v3_k_rotated_vio' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_fp8_mma_v3_k_rotated_vio
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers
+ptxas info    : Compiling entry function 'attention_prompt_fp8_mma_v3_k_rotated' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_fp8_mma_v3_k_rotated
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers
+base attention_prompt_fp8_mma_v3_k_rotated_vio  1 LDG.E.128; 4 LDG.E.U16; 2 LDGDEPBAR; 16 LDGSTS.E.BYPASS.128; 35 LDS; 1 LDS.64; 40 LDSM.16.M88.4; 64 LDSM.16.MT88.4; 66 STG.E.64; 3 STS; 17 STS.128; 4 STS.U16;
+base attention_prompt_fp8_mma_v3_k_rotated  12 LDG.E.U16; 2 LDGDEPBAR; 16 LDGSTS.E.BYPASS.128; 35 LDS; 1 LDS.64; 40 LDSM.16.M88.4; 64 LDSM.16.MT88.4; 132 STG.E; 3 STS; 17 STS.128; 4 STS.U16;
+new attention_prompt_fp8_mma_v3_k_rotated_vio  1 LDG.E.128; 4 LDG.E.U16; 2 LDGDEPBAR; 16 LDGSTS.E.BYPASS.128; 35 LDS; 1 LDS.64; 40 LDSM.16.M88.4; 64 LDSM.16.MT88.4; 66 STG.E.64; 1 STS; 17 STS.128; 1 STS.64; 4 STS.U16;
+new attention_prompt_fp8_mma_v3_k_rotated  12 LDG.E.U16; 2 LDGDEPBAR; 16 LDGSTS.E.BYPASS.128; 35 LDS; 1 LDS.64; 40 LDSM.16.M88.4; 64 LDSM.16.MT88.4; 132 STG.E; 3 STS; 17 STS.128; 4 STS.U16;
+vio base {'LDS': 35, 'LDS.64': 1, 'LDSM.16.M88.4': 40, 'LDSM.16.MT88.4': 64, 'STS': 3, 'STS.128': 17, 'STS.U16': 4} new {'LDS': 35, 'LDS.64': 1, 'LDSM.16.M88.4': 40, 'LDSM.16.MT88.4': 64, 'STS': 1, 'STS.128': 17, 'STS.64': 1, 'STS.U16': 4} delta {'STS.64': 1, 'STS': -2}
+rotated base {'LDS': 35, 'LDS.64': 1, 'LDSM.16.M88.4': 40, 'LDSM.16.MT88.4': 64, 'STS': 3, 'STS.128': 17, 'STS.U16': 4} new {'LDS': 35, 'LDS.64': 1, 'LDSM.16.M88.4': 40, 'LDSM.16.MT88.4': 64, 'STS': 3, 'STS.128': 17, 'STS.U16': 4} delta {}
+SASS_GATE PASS
+GATE fmt rc=0
+GATE test rc=0
+test result: ok. 1872 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 10.13s
+GATE clippy rc=0
+GATE xtask rc=0
+maxnreg_caps=3
+e8e05632b4e69acd492e3d2da3cd16fa43a892bb8b0ee0dcf1fd9ef2cfe9a86a  xtask
+e4b02adcec5d97316b21d0eca25de1274e7a7e3a43b3718fda84acafe69112e5  probes.ptx
+3a46162028efec577a728027216ab813f2d2af636376e8ad8fa9bd0dc2364573  SOURCE_REVISION
+GATES_END fail=0 2026-10-31T01:57:09-04:00

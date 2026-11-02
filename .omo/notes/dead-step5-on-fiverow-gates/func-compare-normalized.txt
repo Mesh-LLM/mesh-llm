@@ -1,0 +1,7 @@
+normalize=True
+functions base=318 step5=317 common=317
+only_in_base=['entry fp8_gap_attn_t5_w4s1']
+only_in_step5=[]
+common_byte_different=[]
+common_byte_identical=317/317
+preamble_identical=True base=bb1196773e934cd3 step5=bb1196773e934cd3

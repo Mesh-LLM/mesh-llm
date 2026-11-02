@@ -1,0 +1,11 @@
+Validation on 2026-11-02, Darwin arm64, patch .omo/notes/qualification-storage-measure.apply_patch.
+The script was extracted from patch lines 3 through the line before End Patch, removing the leading +, and piped into each command.
+
+bash -n: exit 0, PASS
+shellcheck -s bash -: exit 0, PASS
+patch --dry-run -p0 after converting the Add File patch to unified diff: exit 0; patching file '.omo/notes/qualification-storage-measure.sh'
+bash -s -- with no argument: usage: bash qualification-storage-measure.sh EVIDENCE_DIRECTORY; exit 2
+bash -s -- /qualification-storage-measure-nonexistent-01a199d7: {"status":"incomplete","error":"[Errno 2] No such file or directory: '/qualification-storage-measure-nonexistent-01a199d7'"}; exit 2
+bash -s -- /Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/.omo/evidence/st_01a199b8: exit 2; status incomplete; state_bytes_directories 0; cases []; warnings no state-bytes directory found and no finished measurable cases found; totals allocated_bytes 94208, apparent_bytes 81686, objects 8.
+
+No snapshot fixture was created: apply_patch is unavailable, and the task permits synthetic fixtures through apply_patch files only. No Carrack run, successful-case measurement, hardlink fixture, hostile path fixture, or content integrity verification was performed.

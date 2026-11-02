@@ -1,0 +1,618 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/verify-attribution.py b/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/verify-attribution.py
+index 6372353031..279a9a7d32 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/verify-attribution.py
++++ b/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/verify-attribution.py
+@@ -61,6 +61,12 @@ class Result:
+ def family(name: str) -> str:
+     """Ordered, shared rules; ambiguous matrix roles stay explicitly unresolved."""
+     n = name.lower()
++    # Classify the entry, not argument types such as QuantizedCausalCacheView.
++    entry = n.split("<", 1)[0]
++    if any(s in entry for s in (
++        "fp8_kv_", "causal_natural_merge_kernel", "::kv::write_",
++    )):
++        return "attention / KV"
+     if "quantiz" in n:
+         return "quantize"
+     if "sampling" in n or "argmax" in n or "topk" in n or "greedy" in n:
+diff --git a/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2.rs b/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2.rs
+index f40ca58e80..c397ba232d 100644
+--- a/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2.rs
++++ b/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2.rs
+@@ -14,6 +14,7 @@ use core::arch::{asm, global_asm};
+ mod merge;
+ mod query;
+ mod tile;
++mod vector;
+ 
+ const THREADS: usize = 256;
+ const WARPS: usize = THREADS / 32;
+@@ -70,7 +71,7 @@ unsafe fn write_neutral(input: Inputs, head: usize, split: usize, thread: usize)
+ }
+ 
+ #[inline(always)]
+-unsafe fn dispatch(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
++unsafe fn dispatch<const VECTOR: bool>(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
+     if !(2..=MAX_ROWS).contains(&input.rows)
+         || qheads != 24
+         || kvheads != 4
+@@ -98,7 +99,7 @@ unsafe fn dispatch(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
+         if split >= active {
+             write_neutral(input, head, split, thread);
+         } else {
+-            tile::compute(input, head, split, thread, active, shared_base());
++            tile::compute::<VECTOR>(input, head, split, thread, active, shared_base());
+         }
+     }
+ }
+@@ -142,7 +143,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_v2_kernel(
+         scale,
+     };
+     // SAFETY: Caller upholds the allocation, launch, and finite-input contracts above.
+-    unsafe { dispatch(input, query_heads, kv_heads, width) };
++    unsafe { dispatch::<false>(input, query_heads, kv_heads, width) };
+ }
+ 
+ /// Device-position form of `fp8_kv_verify_v2_kernel`.
+@@ -183,5 +184,5 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_v2_kernel_position(
+         scale,
+     };
+     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
+-    unsafe { dispatch(input, query_heads, kv_heads, width) };
++    unsafe { dispatch::<false>(input, query_heads, kv_heads, width) };
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2/tile.rs b/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2/tile.rs
+index 133e458b1b..7674dfcccd 100644
+--- a/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2/tile.rs
++++ b/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2/tile.rs
+@@ -111,6 +111,37 @@ fn stage_values(base: u32, loader: usize) {
+     }
+ }
+ 
++/// NInfer's eight-channel loader granularity, retaining the existing FP16x2 arithmetic.
++#[inline(always)]
++fn stage_values_vector(base: u32, loader: usize) {
++    let mut chunk = loader;
++    while chunk < KEYS * WIDTH / 8 {
++        let row = chunk / (WIDTH / 8);
++        let channel = (chunk % (WIDTH / 8)) * 8;
++        let scale = rotation::load(base + V_SCALES + row as u32 * 4);
++        let source = code_address(base + V_CODES, row, channel);
++        let (lo, hi): (u32, u32);
++        // SAFETY: Eight-byte aligned span of the published, padded V-code tile.
++        unsafe {
++            asm!("ld.shared.v2.b32 {{{lo}, {hi}}}, [{src}];",
++                lo=out(reg32)lo, hi=out(reg32)hi, src=in(reg32)source, options(nostack));
++        }
++        let a = dequant_half(lo as u16, scale);
++        let b = dequant_half((lo >> 16) as u16, scale);
++        let c = dequant_half(hi as u16, scale);
++        let d = dequant_half((hi >> 16) as u16, scale);
++        let destination = swizzled(base + V_OFFSET, row as u32, (channel / 8) as u32);
++        // SAFETY: Each loader owns a distinct aligned sixteen-byte destination.
++        // The existing CTA barrier publishes all chunks before PV reads them.
++        unsafe {
++            asm!("st.shared.v4.b32 [{dst}], {{{a}, {b}, {c}, {d}}};",
++                dst=in(reg32)destination, a=in(reg32)a, b=in(reg32)b,
++                c=in(reg32)c, d=in(reg32)d, options(nostack));
++        }
++        chunk += THREADS - PRODUCERS;
++    }
++}
++
+ /// Fragment geometry of one thread. `gid` selects A/C rows `gid` and `gid + 8`; `tid4`
+ /// selects the column pair `2 * tid4, 2 * tid4 + 1` of A/B/C fragments.
+ #[derive(Clone, Copy)]
+@@ -363,7 +394,7 @@ impl State {
+ }
+ 
+ #[inline(always)]
+-pub(super) unsafe fn compute(
++pub(super) unsafe fn compute<const VECTOR: bool>(
+     input: Inputs,
+     head: usize,
+     split: usize,
+@@ -398,6 +429,8 @@ pub(super) unsafe fn compute(
+         if thread < PRODUCERS {
+             let mut s = scores(input, base, start, total, g);
+             state.update(bound, input.scale, start, g, &mut s, base);
++        } else if VECTOR {
++            stage_values_vector(base, thread - PRODUCERS);
+         } else {
+             stage_values(base, thread - PRODUCERS);
+         }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/kv_fp8_grouped_trial/verify_v2.rs b/crates/mesh-specialize/src/kernels/cuda/kv_fp8_grouped_trial/verify_v2.rs
+index 9215bf29fb..fc5d40aff6 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/kv_fp8_grouped_trial/verify_v2.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/kv_fp8_grouped_trial/verify_v2.rs
+@@ -37,9 +37,9 @@ fn run_v2(
+     module: &Module<'_>,
+     cache: &Cache<'_>,
+     q: &[u16],
+-    shape: (usize, usize, bool),
++    shape: (usize, usize, bool, bool),
+ ) -> Result<Outcome> {
+-    let (rows, past, positional) = shape;
++    let (rows, past, positional, vector) = shape;
+     let slots = v2::slots(cache.capacity, v2::SM_COUNT);
+     let workspace_bytes = rows * 24 * slots * 258 * 4;
+     let q = allocate(ctx, &bytes(q))?;
+@@ -67,7 +67,12 @@ fn run_v2(
+         u64::try_from(slots)?,
+         u64::from(0.0625_f32.to_bits()),
+     ]);
+-    let partial = module.function(v2::KERNELS[usize::from(positional)])?;
++    let kernels = if vector {
++        v2::VECTOR_KERNELS
++    } else {
++        v2::KERNELS
++    };
++    let partial = module.function(kernels[usize::from(positional)])?;
+     partial.set_max_dynamic_shared(v2::shared_bytes())?;
+     launch_shared(
+         &partial,
+@@ -139,8 +144,21 @@ fn case(ctx: &Context, module: &Module<'_>, rows: usize, past: usize) -> Result<
+     let mut variants = Vec::new();
+     let mut passed = control_error.0 <= MAX_ABS && control_error.1 <= MEAN_ABS;
+     if v2::uses(rows) {
+-        let eager = run_v2(ctx, module, &cache, &q, (rows, past, false))?;
+-        let graph = run_v2(ctx, module, &cache, &q, (rows, past, true))?;
++        let vector = v2::vector_from_env()?;
++        let eager = run_v2(ctx, module, &cache, &q, (rows, past, false, vector))?;
++        let graph = run_v2(ctx, module, &cache, &q, (rows, past, true, vector))?;
++        if vector {
++            let baseline = run_v2(ctx, module, &cache, &q, (rows, past, false, false))?;
++            let exact = baseline.guards_intact
++                && eager.bf16 == baseline.bf16
++                && eager
++                    .unrounded
++                    .iter()
++                    .zip(&baseline.unrounded)
++                    .all(|(a, b)| a.to_bits() == b.to_bits());
++            passed &= exact;
++            variants.push(json!({"vector_equals_v2_bits":exact}));
++        }
+         for (positional, out) in [(false, &eager), (true, &graph)] {
+             let host = compare(&out.bf16, &expected);
+             let (dmax, dmean) = reference::errors(
+@@ -186,7 +204,8 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
+     let ptx = v2::launch_bounds(ptx)?;
+     let module = Module::load(&ctx, &ptx)?;
+     let mut resources = Vec::new();
+-    for name in [v2::KERNELS[0], v2::KERNELS[1], v2::MERGE] {
++    let kernels = v2::selected_kernels()?;
++    for name in [kernels[0], kernels[1], v2::MERGE] {
+         let r = module.function(name)?.resources()?;
+         resources.push(json!({"entry":name,"registers":r.registers,"local_bytes":r.local_bytes,
+             "static_shared_bytes":r.static_shared_bytes,"max_threads_per_block":r.max_threads_per_block}));
+@@ -203,8 +222,12 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
+             cases.push(case(&ctx, &module, rows, past)?);
+         }
+     }
++    for live in [512, 8192, 32767] {
++        cases.push(case(&ctx, &module, 5, live - 5)?);
++    }
+     let all_passed = spill_free && registers_ok && cases.iter().all(|c| c["all_passed"] == true);
+     Ok(json!({"kind":"kv-fp8-verify-v2","class":"CHANGED",
++        "vector_selected":v2::vector_from_env()?,
+         "reference":"F1b grouped partial + attention_split_reduce_bf16, and host FP64 on the dequantized unrotated cache",
+         "tolerance":{"max_abs":MAX_ABS,"mean_abs":MEAN_ABS},
+         "resources":resources,"spill_free":spill_free,"registers_within_budget":registers_ok,
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/kv_fp8/direct.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/kv_fp8/direct.rs
+index 5aff266cef..6d716829d3 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/kv_fp8/direct.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/kv_fp8/direct.rs
+@@ -69,6 +69,7 @@ pub(in super::super) struct Direct<'m, 'ctx> {
+     /// Verify v2 partial pair and its natural merge; present only under `KV_FP8_VERIFY_V2=on`.
+     verify_v2: Option<([Function<'m, 'ctx>; 2], Function<'m, 'ctx>)>,
+     verify_v2_enqueues: Cell<u64>,
++    verify_vector: bool,
+     canonical: Option<[Function<'m, 'ctx>; 2]>,
+     canonical_enqueues: Cell<usize>,
+ }
+@@ -120,10 +121,18 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
+                 Ok::<_, anyhow::Error>(functions)
+             })
+             .transpose()?;
++        let vector = v2::vector_from_env()?;
+         let verify_v2 = (v2::from_env()? == v2::Mode::On)
+             .then(|| {
+                 v2::ensure_prerequisites(grouped.is_some(), mma::from_env()? == mma::Mode::On)?;
+-                let partial = resolve(module, &v2::KERNELS)?;
++                let partial = resolve(
++                    module,
++                    if vector {
++                        &v2::VECTOR_KERNELS
++                    } else {
++                        &v2::KERNELS
++                    },
++                )?;
+                 for function in &partial {
+                     function.set_max_dynamic_shared(v2::shared_bytes())?;
+                 }
+@@ -187,6 +196,7 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
+             grouped_enqueues: Cell::new(0),
+             verify_v2,
+             verify_v2_enqueues: Cell::new(0),
++            verify_vector: vector,
+             canonical,
+             canonical_enqueues: Cell::new(0),
+         })
+@@ -471,6 +481,12 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
+                 "dispatch_count": self.verify_v2_enqueues.get(),
+                 "class": "CHANGED", "default": "on when grouped and verify MMA are enabled"
+             },
++            "kv_fp8_verify_vector": {
++                "env": v2::VECTOR_ENV,
++                "selected": self.verify_vector,
++                "kernels": v2::VECTOR_KERNELS, "merge": v2::MERGE,
++                "class": "EXACT", "default": "off"
++            },
+             "kv_fp8_verify_mma": {
+                 "env": mma::ENV, "selected": self.mma.is_some(),
+                 "kernels": mma::kernels(self.hw), "rows": [mma::MIN_ROWS, mma::MAX_ROWS],
+diff --git a/crates/mesh-specialize/src/kernels/kv_fp8_verify_v2.rs b/crates/mesh-specialize/src/kernels/kv_fp8_verify_v2.rs
+index 7af6e1467d..2b1f7d0ef5 100644
+--- a/crates/mesh-specialize/src/kernels/kv_fp8_verify_v2.rs
++++ b/crates/mesh-specialize/src/kernels/kv_fp8_verify_v2.rs
+@@ -9,6 +9,12 @@ use anyhow::{Result, anyhow, bail, ensure};
+ use std::{ffi::OsStr, sync::OnceLock};
+ 
+ pub(crate) const ENV: &str = "MESH_SPECIALIZE_KV_FP8_VERIFY_V2";
++pub(crate) const VECTOR_ENV: &str = "MESH_SPECIALIZE_KV_FP8_VERIFY_VECTOR";
++#[cfg(target_os = "linux")]
++pub(crate) const VECTOR_KERNELS: [&str; 2] = [
++    "fp8_kv_verify_vector_kernel",
++    "fp8_kv_verify_vector_kernel_position",
++];
+ #[cfg(target_os = "linux")]
+ pub(crate) const KERNELS: [&str; 2] = [
+     "fp8_kv_verify_v2_kernel",
+@@ -98,6 +104,40 @@ pub(crate) fn from_env() -> Result<Mode> {
+     })
+ }
+ 
++/// Independent default-off candidate; reject missing v2 rather than silently ignoring it.
++#[cfg(any(test, target_os = "linux"))]
++pub(crate) fn vector_from_env() -> Result<bool> {
++    static SELECTED: OnceLock<Result<Mode, String>> = OnceLock::new();
++    fixed_selection(&SELECTED, || {
++        let mode = vector_selection(std::env::var_os(VECTOR_ENV).as_deref(), from_env()?)?;
++        Ok(if mode { Mode::On } else { Mode::Off })
++    })
++    .map(|mode| mode == Mode::On)
++}
++
++fn vector_selection(value: Option<&OsStr>, parent: Mode) -> Result<bool> {
++    let enabled = match value.and_then(OsStr::to_str) {
++        None if value.is_none() => false,
++        Some("off") => false,
++        Some("on") => true,
++        _ => bail!("{VECTOR_ENV} must be off or on"),
++    };
++    ensure!(
++        !enabled || parent == Mode::On,
++        "{VECTOR_ENV}=on requires {ENV}=on"
++    );
++    Ok(enabled)
++}
++
++#[cfg(target_os = "linux")]
++pub(crate) fn selected_kernels() -> Result<&'static [&'static str; 2]> {
++    Ok(if vector_from_env()? {
++        &VECTOR_KERNELS
++    } else {
++        &KERNELS
++    })
++}
++
+ /// Startup admission for `on`: every unmet prerequisite is an error, never a fallback.
+ pub(crate) fn ensure_prerequisites(grouped_on: bool, verify_mma_on: bool) -> Result<()> {
+     ensure!(
+@@ -146,6 +186,16 @@ pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn vector_selection_is_opt_in_and_requires_v2() {
++        // Given a v2 parent, when parsing the candidate, then unset/off preserve v2.
++        assert!(!vector_selection(None, Mode::On).unwrap());
++        assert!(!vector_selection(Some(OsStr::new("off")), Mode::Off).unwrap());
++        assert!(vector_selection(Some(OsStr::new("on")), Mode::On).unwrap());
++        assert!(vector_selection(Some(OsStr::new("on")), Mode::Off).is_err());
++        assert!(vector_selection(Some(OsStr::new("ON")), Mode::On).is_err());
++    }
++
+     #[test]
+     fn selection_defaults_follow_parents_and_reject_unknown_values() {
+         // Given unset or explicit values, when parsed, then admit only off/on.
+diff --git a/crates/mesh-specialize/src/kernels/ptx_launch_bounds/verify_v2.rs b/crates/mesh-specialize/src/kernels/ptx_launch_bounds/verify_v2.rs
+index d2c6c8e86e..eabdf69cb8 100644
+--- a/crates/mesh-specialize/src/kernels/ptx_launch_bounds/verify_v2.rs
++++ b/crates/mesh-specialize/src/kernels/ptx_launch_bounds/verify_v2.rs
+@@ -11,6 +11,8 @@ pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
+     for name in [
+         "fp8_kv_verify_v2_kernel",
+         "fp8_kv_verify_v2_kernel_position",
++        "fp8_kv_verify_vector_kernel",
++        "fp8_kv_verify_vector_kernel_position",
+     ] {
+         let Some(start) = result.find(&format!(".entry {name}(")) else {
+             continue;
+diff --git a/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/fp8-verify-attention.py b/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/fp8-verify-attention.py
+new file mode 100644
+--- /dev/null
++++ b/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/fp8-verify-attention.py
+@@ -0,0 +1,72 @@
++#!/usr/bin/env python3
++"""CPU-only verify attention attribution from the audited node-level traces.
++
++Usage: python3 fp8-verify-attention.py ours=TRACE.sqlite ninfer=TRACE.sqlite
++Uses the decode windows and round counters of verify-attribution.py. Set
++VERIFY_WINDOWS for the unmarked Rust trace. Output is JSON on stdout.
++"""
++
++from __future__ import annotations
++
++import json
++import runpy
++import sqlite3
++import sys
++from contextlib import closing
++from pathlib import Path
++
++
++def main() -> None:
++    """Select target verify entries, excluding draft/teacher by entry and geometry."""
++    attribution = runpy.run_path(str(Path(__file__).with_name("verify-attribution.py")))
++    results = []
++    for arg in sys.argv[1:]:
++        engine, filename = arg.split("=", 1)
++        if engine not in ("ours", "ninfer"):
++            raise SystemExit("expected ours=TRACE.sqlite or ninfer=TRACE.sqlite")
++        path = Path(filename)
++        trace = attribution["read_trace"](engine, path)
++        entries = []
++        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
++            rows = db.execute(
++                "SELECT s.value,k.gridX,k.gridY,k.gridZ,k.blockX,k.blockY,k.blockZ,"
++                "k.graphId,count(*),sum(k.end-k.start) FROM CUPTI_ACTIVITY_KIND_KERNEL k "
++                "JOIN StringIds s ON k.demangledName=s.id WHERE k.start>=? AND k.end<=? "
++                "GROUP BY 1,2,3,4,5,6,7,8 ORDER BY 1,2,3,4,8",
++                (trace.start, trace.end),
++            )
++            for name, gx, gy, gz, bx, by, bz, graph, calls, ns in rows:
++                entry = name.split("<", 1)[0]
++                ours = engine == "ours" and entry in (
++                    "fp8_kv_verify_v2_kernel_position", "fp8_kv_verify_v2_merge",
++                )
++                ninfer = engine == "ninfer" and (
++                    ("fp8_kv_grouped_mma_kernel" in entry
++                     and "Fp8KvGroupedMmaSchedule<(int)5," in name)
++                    or ("causal_natural_merge_kernel" in entry and gz == 5)
++                )
++                if not (ours or ninfer):
++                    continue
++                if not graph:
++                    raise SystemExit(f"{engine}: expected graph-node verify entries")
++                entries.append({
++                    "name": name, "family": attribution["family"](name),
++                    "grid": [gx, gy, gz], "block": [bx, by, bz], "graph": graph,
++                    "calls": calls, "calls_per_round": calls / trace.rounds,
++                    "ms": ns / 1e6, "ms_per_round": ns / 1e6 / trace.rounds,
++                })
++        partials = sum(e["calls"] for e in entries if "merge" not in e["name"])
++        merges = sum(e["calls"] for e in entries if "merge" in e["name"])
++        if partials != 16 * trace.rounds or merges != partials:
++            raise SystemExit(f"{engine}: incomplete verify coverage: {partials=} {merges=}")
++        results.append({
++            "engine": engine, "trace": str(path), "rounds": trace.rounds,
++            "window": [trace.start, trace.end], "entries": entries,
++            "attention_ms_per_round": sum(e["ms_per_round"] for e in entries),
++            "scope": "target verify partial plus merge; append, RoPE, draft and teacher excluded",
++        })
++    print(json.dumps(results, indent=2))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/fp8-verify-vector-20261030.md b/crates/mesh-specialize/KNOWLEDGE/findings/fp8-verify-vector-20261030.md
+new file mode 100644
+--- /dev/null
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/fp8-verify-vector-20261030.md
+@@ -0,0 +1,95 @@
++# FP8 verify attention: corrected attribution and vector V staging
++
++Base: `40bf99b2637bb995298ed74c6b89afc9c837f71f`. NInfer source pin:
++`2c94555b8a74c3feff25df8a50b767c22961e559` on Carrack.
++
++The promoted FP8 verify v2 path already has grouped MMA, device-live split
++partitioning, and a parallel natural merge. Applying the BF16 repair again
++would duplicate those mechanisms. A narrower default-off candidate,
++`MESH_SPECIALIZE_KV_FP8_VERIFY_VECTOR=on`, expands eight V channels per loader
++iteration instead of two, matching NInfer's loader granularity. It retains
++the existing FP16x2 multiply, QK/PV order, shared layout, splits, and merge.
++Arithmetic class is EXACT against v2; GPU qualification remains required.
++
++## Corrected trace attribution
++
++The old mapper matched `QuantizedCausalCacheView` in a function argument
++before recognizing `fp8_kv_grouped_mma_kernel`, incorrectly assigning the
++attention producer to quantize. `causal_natural_merge_kernel` fell into
++other. Entry-name matching now precedes generic argument/name matching.
++`evidence/parity4-20261025/fp8-verify-attention.py` separates target verify
++from draft and teacher by exact entry/template and launch geometry, requires
++graph-node visibility, and checks 16 partials plus 16 merges per round.
++
++Complete node traces under `/data/parity4-evidence-20261025/`:
++
++- Ours: `ours-nsys-verify-mtp4-8192-20261029-DxJYXx/fp8.sqlite`, audited
++  window `[62857456415,64417107500]`, 89 rounds. Partial: 1424 calls,
++  34.611774 ms total; merge: 1424 calls, 3.916608 ms total.
++- NInfer: `ninfer-nsys-node-mtp4-8192-20261029/fp8.sqlite`, last generate
++  after initial sampling, window `[7324610769,8683036836]`, 82 rounds.
++  Five-row partial: 1312 calls, 27.336031 ms; five-row natural merge:
++  1312 calls, 5.280863 ms. The non-node trace named in the initial brief
++  cannot replace this complete graph-node capture for kernel attribution.
++
++Ours partial+merge is 0.432903 ms/round versus NInfer 0.397767,
++a 0.035136 ms/round difference, not the entire 0.76 ms round gap.
++Our partial is 0.388896 versus 0.333366 ms/round; our merge is already
++faster (0.044007 versus 0.064401). Ours includes one four-row final round;
++88 rounds have five rows. Append and RoPE are excluded from these totals;
++NInfer's partial fuses append, so the scopes are not identical instructions.
++
++## NInfer schedule references
++
++Paths relative to `src/ops/softmax_attention/`:
++
++- `dense/causal_cache/fp8/instances.h:8-17`: five rows select
++  `Fp8KvGroupedMmaSchedule<5,8,64,1,true>`. D256, 24 query heads,
++  four KV heads, six grouped heads, 30 packed rows in two 16-row tiles.
++- `kernels/causal/fp8/schedule.cuh:7-18`: eight warps, 256 threads,
++  64 keys per tile, one minimum resident block, dynamic arena.
++- `dense/causal_cache/fp8/plan.cpp:87-100` and
++  `kernels/causal/partition.h:10-26`: four independent tiles, one CTA per
++  SM unless complete tile groups underfill by over 10%; 170 SMs gives target
++  42. Active count is min(ceil(visible/256),42): 2/32/42 at
++  512/8192/32767. Capture reserves capacity while replay uses live count.
++- `kernels/causal/fp8/grouped_mma.cuh:121-126`: proportional ownership of
++  64-key tiles, from floor(split*tiles/active) to
++  floor((split+1)*tiles/active). The observed grid is `[4,42,1]`.
++- `grouped_mma.cuh:190-240,316-349`: warp-row Hadamard Q quantization;
++  two QK producer warps perform FP8 MMA. Q and K scales multiply FP32
++  scores after MMA, not a full-cache dequantization pass.
++- `grouped_mma.cuh:430-445`: remaining six warps expand eight V codes
++  into FP16 with the represented FP16 scale before PV, concurrently with QK.
++  `:395-401,462-501`: one FP16 P plane, all eight warps consume FP16 PV.
++- `kernels/causal/merge.cuh:12-110`: parallel maximum/denominator and
++  split weights, then a per-channel weighted sum. Observed target grid
++  `[24,1,5]`, block `[256,1,1]`.
++
++## Candidate and checks
++
++The new entries use the existing v2 workspace and merge. Off retains the old
++entry names; on requires v2 and its grouped/MMA prerequisites. The execution
++report includes `kv_fp8_verify_vector` with selector, selected state, names,
++EXACT class, and default off. No BF16 files or shared merge source change.
++
++`kv-fp8-verify-v2-check` selects the candidate when enabled and keeps the
++independent FP64 dequantized-cache reference and F1b comparison, tolerances
++max absolute 0.02 and mean absolute 0.002. It additionally demands bit-exact
++BF16 and FP32 agreement with v2, tests eager and device-position outputs,
++poison guards, and includes exactly 512/8192/32767 visible keys at five rows.
++Device-position invocation is not a captured graph replay test.
++
++GPU0 is forbidden for this helper. Operator execution, model timing,
++sanitizers and quality are parent-run gates, not claimed by host checks.
++Miri cannot execute NVPTX inline assembly. Final build/resource receipts and
++the alternating seven-pair parent runner are delivered under `.omo/notes/`.
++
++Host gates passed in a fresh pinned HEAD archive on Carrack: fmt, 1829 lib
++tests (zero failed, one existing ignored), check, warning-denying Clippy for
++mesh-specialize and xtask, release xtask, NVPTX, and offline ptxas. Vector
++partials use 172 registers versus v2's 168, both zero stack/spills. Shared
++memory remains 78,592 dynamic bytes. The unchanged merge uses 40 registers,
++2048 static shared bytes, zero stack/spills. Both HEAD and HEAD plus the
++BF16 vattn patch pass git apply --check for this patch. No GPU claim follows
++from these CPU-only gates.
+diff --git a/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2/vector.rs b/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2/vector.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/mesh-specialize/kernels/nvptx/kv_fp8_verify_v2/vector.rs
+@@ -0,0 +1,82 @@
++//! Opt-in eight-channel V staging. All arithmetic and split/merge ownership stays v2.
++use super::{Inputs, dispatch};
++
++/// Vector-staged verify partial.
++///
++/// # Safety
++/// Identical pointers, extents, alignment, and launch contract to
++/// `fp8_kv_verify_v2_kernel`; merge with `fp8_kv_verify_v2_merge`.
++#[unsafe(no_mangle)]
++pub unsafe extern "ptx-kernel" fn fp8_kv_verify_vector_kernel(
++    q: *const u16,
++    k: *const u8,
++    v: *const u8,
++    k_scale: *const u16,
++    v_scale: *const u16,
++    partial: *mut f32,
++    rows: u32,
++    query_heads: u32,
++    kv_heads: u32,
++    width: u32,
++    past: u32,
++    capacity: u32,
++    split_slots: u32,
++    scale: f32,
++) {
++    let input = Inputs {
++        q,
++        k,
++        v,
++        k_scale,
++        v_scale,
++        partial,
++        rows: rows as usize,
++        past: past as usize,
++        capacity: capacity as usize,
++        slots: split_slots as usize,
++        scale,
++    };
++    // SAFETY: The caller supplies the unchanged v2 allocation and launch contract.
++    unsafe { dispatch::<true>(input, query_heads, kv_heads, width) };
++}
++
++/// Device-position vector-staged verify partial.
++///
++/// # Safety
++/// Identical to `fp8_kv_verify_v2_kernel_position`, including an initialized,
++/// aligned, stream-ordered position scalar and workspace covering every replay.
++#[unsafe(no_mangle)]
++pub unsafe extern "ptx-kernel" fn fp8_kv_verify_vector_kernel_position(
++    q: *const u16,
++    k: *const u8,
++    v: *const u8,
++    k_scale: *const u16,
++    v_scale: *const u16,
++    partial: *mut f32,
++    position: *const u32,
++    rows: u32,
++    query_heads: u32,
++    kv_heads: u32,
++    width: u32,
++    capacity: u32,
++    split_slots: u32,
++    scale: f32,
++) {
++    // SAFETY: The caller initializes this device scalar earlier on the same stream.
++    let past = unsafe { position.read_volatile() };
++    let input = Inputs {
++        q,
++        k,
++        v,
++        k_scale,
++        v_scale,
++        partial,
++        rows: rows as usize,
++        past: past as usize,
++        capacity: capacity as usize,
++        slots: split_slots as usize,
++        scale,
++    };
++    // SAFETY: The caller supplies the unchanged v2 allocation and launch contract.
++    unsafe { dispatch::<true>(input, query_heads, kv_heads, width) };
++}
+diff --git a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+--- a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
++++ b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+@@ -1,3 +1,9 @@
+ # Assembly inventory
+ 
++## Opt-in FP8 verify vector V staging, 2026-10-30
++
++| Entry | Sites and arithmetic ownership | Independent evidence |
++| --- | --- | --- |
++| `kv_fp8_verify_v2/tile.rs::stage_values_vector` | Eight-channel `ld.shared.v2.b32` and `st.shared.v4.b32`; unchanged E4M3x2 to FP16x2 conversion and FP16x2 multiply. Aligned disjoint chunks, existing CTA barrier before PV. Selected only by `fp8_kv_verify_vector_kernel[_position]`. | Existing dequantized-cache FP64 attention and F1b tolerances, plus bit-exact v2 BF16/FP32 check in `kv-fp8-verify-v2-check`; [scope](findings/fp8-verify-vector-20261030.md). GPU NOT RUN. |
++
+ ## Opt-in W4 attention input, 2026-10-29

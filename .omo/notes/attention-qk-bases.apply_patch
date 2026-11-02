@@ -1,0 +1,177 @@
+*** Begin Patch
+*** Update File: crates/mesh-specialize/kernels/nvptx/attention_prompt_fp8_mma_v2_ops.rs
+@@
+-/// One A fragment and four paired B loads per contraction step. The alternate
++/// FP8 Q/K lane bases for four low contraction offsets; rows are 256 bytes.
++pub(super) struct QkBases {
++    q: [u32; 4],
++    k: [u32; 4],
++}
++
++impl QkBases {
++    #[inline(always)]
++    pub(super) fn new(shared: u32, lane: u32, warp: u32) -> Self {
++        let qr = warp * 16 + (lane & 7) + ((lane >> 3) & 1) * 8;
++        let kr = (lane & 7) + (lane >> 4) * 8;
++        let qb = (lane >> 4) * 16;
++        let kb = ((lane >> 3) & 1) * 16;
++        Self {
++            q: [0, 1, 2, 3]
++                .map(|lo| shared + qr * 256 + (((lo * 32) | qb) ^ ((qr & 7) << 4))),
++            k: [0, 1, 2, 3]
++                .map(|lo| shared + fp::K + kr * 256 + (((lo * 32) | kb) ^ ((kr & 7) << 4))),
++        }
++    }
++}
++
++/// Same x4 fragment order, with a compile-time byte offset in the address operand.
++#[inline(always)]
++fn load_qk_x4<const OFF: u32>(address: u32) -> [u32; 4] {
++    let (a, b, c, d): (u32, u32, u32, u32);
++    // SAFETY: All lanes execute together. QkBases plus OFF is the original aligned
++    // Q/K swizzle address in the published tile; S<8 and paired N<=6 are unrolled.
++    unsafe {
++        asm!(
++            "ldmatrix.sync.aligned.m8n8.x4.shared.b16 {{{a}, {b}, {c}, {d}}}, [{address} + {off}];",
++            a = out(reg32) a,
++            b = out(reg32) b,
++            c = out(reg32) c,
++            d = out(reg32) d,
++            address = in(reg32) address,
++            off = const OFF,
++            options(nostack),
++        );
++    }
++    [a, b, c, d]
++}
++
++/// One A fragment and four paired B loads per contraction step. The alternate
+ /// bank is loaded before consuming the current bank; MMA accumulation order is v1.
+ #[inline(always)]
+-pub(super) fn scores(shared: u32, lane: u32, warp: u32, qs: [f32; 2]) -> [[f32; 4]; 8] {
+-    let qr = warp * 16 + (lane & 7) + ((lane >> 3) & 1) * 8;
+-    let kr = (lane & 7) + (lane >> 4) * 8;
+-    let qb = (lane >> 4) * 16;
+-    let kb = ((lane >> 3) & 1) * 16;
++pub(super) fn scores(shared: u32, lane: u32, bases: &QkBases, qs: [f32; 2]) -> [[f32; 4]; 8] {
+     let mut a = [[0; 4]; 2];
+@@
+-    a[0] = ops::load_matrix_x4(shared + fp::swizzle(qr, qb));
++    a[0] = load_qk_x4::<0>(bases.q[0]);
+     unroll!(N in [0,2,4,6] {
+-        let pair = ops::load_matrix_x4(shared + fp::K + fp::swizzle(kr + N as u32 * 8, kb));
++        let pair = load_qk_x4::<{ N as u32 * 2048 }>(bases.k[0]);
+@@
+-            a[(S&1)^1] = ops::load_matrix_x4(shared + fp::swizzle(qr, (S+1) as u32 * 32 + qb));
++            a[(S&1)^1] = load_qk_x4::<{ ((S + 1) >> 2) as u32 * 128 }>(bases.q[(S+1)&3]);
+             unroll!(N in [0,2,4,6] {
+-                let pair = ops::load_matrix_x4(shared + fp::K + fp::swizzle(kr + N as u32 * 8, (S+1) as u32 * 32 + kb));
++                let pair = load_qk_x4::<{ ((S + 1) >> 2) as u32 * 128 + N as u32 * 2048 }>(bases.k[(S+1)&3]);
+*** Update File: crates/mesh-specialize/kernels/nvptx/attention_prompt_fp8_mma_v2.rs
+@@
+     let bases = LaneBases::new(shared, lane, warp * 16);
++    let qk_bases = v2::QkBases::new(shared, lane, warp);
+@@
+-        let mut score = v2::scores(shared, lane, warp, qs);
++        let mut score = v2::scores(shared, lane, &qk_bases, qs);
+*** Update File: crates/mesh-specialize/kernels/nvptx/attention_prompt_fp8_mma_v3.rs
+@@
+     let bases = LaneBases::new(shared, lane, warp * 16);
++    let qk_bases = v2::QkBases::new(shared, lane, warp);
+@@
+-        let mut score = v2::scores(shared, lane, warp, qs);
++        let mut score = v2::scores(shared, lane, &qk_bases, qs);
+*** Update File: crates/mesh-specialize/kernels/nvptx/attention_prompt_fp8_mma_vio.rs
+@@
+     let bases = LaneBases::new(shared, lane, warp * 16);
++    let qk_bases = v2::QkBases::new(shared, lane, warp);
+@@
+-        let mut score = v2::scores(shared, lane, warp, qs);
++        let mut score = v2::scores(shared, lane, &qk_bases, qs);
+*** Add File: crates/mesh-specialize/KNOWLEDGE/findings/attention-qk-bases-20261102.md
++# FP8 prompt QK address candidate, 2026-11-02
++
++Unqualified address-only candidate. No selector or exported kernel is added.
++Applying this patch changes the shared QK helper in all three existing v2,
++v3, and v3 vector-I/O producers. The unapplied artifact does not change defaults.
++No Cargo, PTX, GPU, SSH, git, service, or install command qualified this patch.
++
++## Source and exactness
++
++`kernels/nvptx/attention_prompt_fp8_mma_ops.rs::swizzle` defines
++`row*256 + (((byte>>4) ^ (row&7))<<4) + (byte&15)`.
++The old `attention_prompt_fp8_mma_v2_ops.rs::scores` passes its complete Q/K
++addresses to `attention_prompt_ops.rs::load_matrix_x4`, a register-address-only
++asm wrapper. The candidate uses a narrow `QkBases` and const-offset x4 wrapper.
++Each of the three callers constructs eight bases once before the key loop.
++
++For S=0..7, b=0 or 16, L=S&3, and H=S>>2:
++
++```text
++swizzle(row,32*S+b)
++ = row*256 + (((32*L)|b) ^ ((row&7)<<4)) + 128*H
++swizzle(kr+8*N,32*S+kb)
++ = swizzle(kr,32*S+kb) + 2048*N
++```
++
++N is 0,2,4,6 for paired B loads. Adding 8*N preserves row&7, and the
++128*H bit is disjoint from the row XOR. Load words and fragment order stay
++identical. Each score accumulator still visits S=0,1,2,3,4,5,6,7. The two-bank
++preload placement, scale arithmetic, softmax, PV, staging, waits, barriers,
++layouts, launch ABI, and split policy are unchanged.
++
++The inspected local NInfer source `/tmp/ninfer-2c94555b-mxfp8_tiled_mma.cuh`
++(caller-supplied pin 2c94555b8a74c3feff25df8a50b767c22961e559), lines
++126-134 and 243-294, separates lane bases from contraction offsets and already
++matches Rust's double-bank preload order. Its PV at 402-438 matches the Rust
++PV pipeline in `attention_prompt_fp8_mma.rs::accumulate_values`, which already
++uses immediate offsets. NInfer's included swizzle helper implementation was
++not read; the equivalence above derives from the Rust formula. Both kernels
++have two barriers inside and two outside the tile loop.
++
++The investigation `.omo/notes/attention-mainloop-exact-next.md` records the
++source comparison. Historical 87 MOV/41 IADD versus 22/22, with equal
++64 QMMA/40 LDSM, are not fresh assembly evidence or proof of this delta's
++benefit. The STS.64, copy-policy, and instruction-hoist negative candidates
++are not part of this patch.
++
++## Qualification required
++
++The CPU fixture `.omo/notes/attention-qk-address-proof.py` compares the literal
++old swizzle against the new eight-base formulas for all 8 warps, 32 lanes,
++8 steps, and N=0,2,4,6, checking address equality, alignment, and complete
++16-byte lane-row bounds in the Q/K arenas. It must reject a malformed high
++offset. This is an integer-address proof, not a CUDA operator qualification.
++
++Use separate frozen d712 old modules as device controls, with recorded full
++source/binary hashes. Compare each candidate producer against its own old
++entry because v2 has different partition/softmax behavior. The existing
++v3-versus-VIO oracle is insufficient: both consume the changed scores helper.
++Require byte-identical nonempty work, output, and raw planes, independent
++FP64 oracle limits, intact guards, full/fringe/empty split coverage, tile-edge
++rows, zero queries, and initialized-prefix/capacity tails.
++
++Before acceptance, use the authorized just build lane and inspect PTX/SASS:
++const-offset addresses, unchanged 64 QMMA/40 LDSM QK work and fragment order,
++zero stack/spills/local bytes, unchanged launch/shared resources and occupancy.
++Eight persistent bases may raise pressure or compile to the same instructions.
++Reject no useful address-path reduction or any spills. Run memcheck, racecheck,
++and synccheck on operator and real multi-tile FP8 model cases without waiving
++new failures based on historical memcheck drift. Run alternating frozen-control
++and candidate 8K/32K model comparisons with matched selectors, deterministic
++IDs/rounds/acceptance, producer/merge attribution, target prefill and full request
++timings. Require repeatable benefit without regression; synthetic timings alone
++do not qualify model performance. No device exactness, safety, or speedup is
++claimed by this patch.
+*** Update File: crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+@@
+ # Assembly inventory
++
++## FP8 prompt QK base addresses, 2026-11-02
++
++| Site | Instructions and contract |
++| --- | --- |
++| `attention_prompt_fp8_mma_v2_ops.rs::load_qk_x4` | Existing `ldmatrix.sync.aligned.m8n8.x4.shared.b16` with a const byte immediate; four FP8 256-byte-row bases per Q/K operand, computed once before the key loop by v2/v3/VIO. Same lane addresses, x4 fragment order, two-bank preload order, and ascending S=0..7 MMA chains. Integer proof only; device/build/safety/performance gates open. See [QK base candidate](findings/attention-qk-bases-20261102.md). |
+ 
+ ## NVFP4 down ws2, 2026-11-01
+*** End Patch

@@ -1,0 +1,735 @@
+--- a/crates/mesh-specialize/KNOWLEDGE/README.md
++++ b/crates/mesh-specialize/KNOWLEDGE/README.md
+@@ -16,6 +16,7 @@
+ 
+ | Entry | Status |
+ | --- | --- |
++| [BF16 grouped verify repair](findings/verify-attention-grouped-20261030.md) | Default-off existing MMA selector: single QK shared by channel-half warps, shared Q, NInfer live splits and natural merge; CHANGED; graph-synccheck divergent score barrier repaired (bit-identical scores); GPU qualification pending |
+ | [First focused follow-up checkpoint](evidence/followup-20261025/README.md) | Three serial default-off candidates; local gates, operators, ten short model runs and memcheck/synccheck pass; racecheck incomplete/unrun; no promotion |
+ | [Draft FC K64 staging](findings/mtp-fc-k64-staging-20261025.md) | Isolated FC selector; 102 registers, zero local bytes; two-pair model result negative, do not promote |
+ | [MTP chunk-head skip](findings/mtp-prefill-chunk-head-20261025.md) | User-approved default `skip`, explicit `run` opt-out; two 8K pairs retain IDs/cursor, small prefill gain; broader device equivalence pending |
+--- a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
++++ b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+@@ -1269,6 +1269,20 @@
+ | `attention_verify_qcache.rs::{attention_split_fine_bf16_v2_qcache,attention_split_fine_bf16_v2_qcache_position}` and children | `memory::shared_base` reads a dynamic `.extern .shared .align 16 attention_verify_qcache_shared[]` (global_asm) via `mov.u32`; `ld.shared.v4.b32`; butterfly/indexed full-mask shuffles; Q staged with reused `cp.async.cg.shared.global` 16B. Reuses v2 arithmetic and the unchanged reducer. | SM120a target; `reference/attention_verify_qcache.rs` ([contract](findings/attention-verify-qcache-first-batch.md)). Complete FP64 attention, v2 budgets. | Registered; opt-in only via `MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE=on` (rows2..8, past>=4096, 73728 B dynamic shared). Eager/graph, safety, quality and speed are NOTRUN. |
+ | `attention_split_mma.rs::{attention_split_fine_bf16_mma,attention_split_fine_bf16_mma_position}` | Static `.shared .align 16 attention_split_mma_tiles[49152]` via `mov.u32`; reused `ops::copy_16` (`cp.async.cg.shared.global`), `store_zero_16`, `commit`/`wait_all`, `barrier`; reused `ldmatrix.sync.aligned.m8n8.x4[.trans].shared.b16`, `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32`, `ex2.approx.f32`, `max.f32`, `cvt.rn.bf16x2.f32`, quad `shfl.sync.bfly.b32`. No new instruction; P is split into two BF16 parts (hi, lo) for PV. | SM120a target; `reference/attention_v2.rs` (complete FP64 attention) via `verify-attention-mma-check`. | Registered; opt-in only via `MESH_SPECIALIZE_VERIFY_ATTENTION_MMA=on` (rows 2..=5). PTX builds with both entries and no `.local`; ptxas, GPU correctness, timing, graph and quality are NOTRUN. |
+ 
++The BF16 grouped entry's 2026-10-30 revision uses two QK producer warps and
++four channel-half PV consumer warps,
++shared-resident Q and the existing `fp8_kv_verify_v2_merge` natural merge.
++It adds no assembly site. `shared_scores` reuses shared word stores/loads
++and two CTA barriers to publish scores in the retired K tile. All QK readers
++finish before score writes, and all score consumers finish before the next
++K load. Every warp supplies published swizzled Q/K/V addresses; high/low P
++fragments and accumulator mapping are unchanged. The independent oracle remains
++`reference/attention_v2.rs`, now explicitly exercised at 512/8192/32767 keys,
++five rows, with unchanged tolerance. See
++[BF16 grouped verify repair](findings/verify-attention-grouped-20261030.md)
++for the CHANGED contract and resource/gate evidence; earlier resource and
++qualification statements above describe the old four-warp revision only.
++
+ BF16 M1 adds no device assembly site. Its independent host selector reuses
+ `attention_split_fine_bf16_v2` and its position entry with a decode-owned fixed
+ workspace plan. BF16 M1 v2 became the user-approved default on 2026-10-16; FP8 KV defaults to v1, and verify selection is unchanged. Existing
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/verify-attention-grouped-20261030.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/verify-attention-grouped-20261030.md
+@@ -0,0 +1,109 @@
++# BF16 grouped verify attention repair
++
++Base revision `e69375f63c3866d512578454e209220294c3e86f`, 2026-10-30.
++The existing `MESH_SPECIALIZE_VERIFY_ATTENTION_MMA=off|on` selector remains
++default off. `on` now reports `grouped_mma_v2`, arithmetic `CHANGED`, the
++natural merge entry, split target and actual reserved slots. FP8 is rejected
++as before; this repair does not change the FP8 path.
++
++## Cause and change
++
++The October 17 candidate was already correct against the independent
++operator oracle and 0.664x v2 operator time at 8192 keys, but not promoted.
++Its model IDs diverged, verify NLL was unmeasured (decode NLL exercised the
++wrong path), and graph synccheck exited 11. These limitations remain until
++the parent runs the new candidate's GPU and quality checks.
++
++The old 128-thread candidate recomputed QK for two channel-half warps and
++reloaded Q for each tile. The new 128-thread candidate computes QK only in
++the first two warps, sharing scores with the two channel-half partners
++through the retired K tile. It retains Q in shared memory. Five rows times
++six grouped query heads occupy 30 of 32 packed
++rows. K, V and Q each occupy a 16 KiB tile, 48 KiB static shared.
++High+low BF16 probabilities preserve the existing oracle budget; V remains
++BF16, unlike NInfer's FP16 V cache. This is a schedule repair, not an FP16
++cache conversion or a relaxed accuracy gate.
++
++The first resident-register Q attempt spilled at 255 registers (316-byte
++spill stores, 344-byte spill loads, 288-byte stack). Shared-resident Q and
++single-buffer K/V replace that rejected resource variant. The old attempt's
++ptxas log is preserved in the helper delivery evidence. Shared Q alone and
++channel-major PV still spilled 100-byte loads/stores. Bounding QK/PV loads,
++rescale and epilogue addresses in assembly did not remove those spills;
++those attempted helpers were removed. The retained design keeps four
++channel-half warps, exchanges scores with two CTA barriers, and avoids
++duplicated QK without the two-warp accumulator pressure. Intermediate
++resource attempts are retained, not treated as correctness or timings.
++
++NInfer reference: `/home/ndizazzo/dev/oss/ninfer-dev-2c94555b` revision
++`2c94555b8a74c3feff25df8a50b767c22961e559`, files under
++`src/ops/softmax_attention/`:
++
++- `dense/causal_cache/bf16/instances.h:24` selects
++  `Bf16KvGroupedMmaSchedule<32,32,1,2,0>`; schedule.cuh gives 64 threads.
++- `kernels/causal/bf16/grouped_mma.cuh:145-289`: resident Q, BF16 QK,
++  FP16 PV, raw maxima, FMA exponent and exported log2 maxima.
++- `dense/causal_cache/bf16/plan.cpp:30-52`: single-batch five-row target
++  `2 * SM_count / 4`; on RTX 5090, 85. Its longer-context extra-CTA rule
++  does not apply to a single packed query tile.
++- `kernels/causal/bf16/partition.h:22-26`: minimum 64 keys per split,
++  rounded to 32-key tiles. This candidate uses the same live rule:
++  `max(64, ceil(ceil(live / 85) / 32) * 32)`, then ceiling-divides live.
++  512/8192/32767 keys give 8/64/79 active splits. Capture reserves
++  `min(ceil(capacity/64),85)` slots, a tested envelope for all replay lengths.
++- `kernels/causal/bf16/merge.cuh:15-48,112-132`: parallel max/denominator
++  and per-channel weighted sum. We reuse `fp8_kv_verify_v2_merge`, which
++  accepts our natural-unit maxima and existing interleaved partial layout.
++
++## Arithmetic and gates
++
++CHANGED versus default split and previous MMA due to partition and reduction
++order. NLL <= +0.1% on the verify path and determinism are required before
++promotion. Synthetic exact repeated outputs alone are not model determinism.
++
++`verify-attention-mma-check` adds five-row FP64 comparisons at exactly
++512, 8192 and 32767 visible keys, plus a repeat-eager bitwise check. It keeps
++the established component budget `5e-6 + 3e-5 * max_abs(V)` and head-relative
++L2 `1e-3`, exact BF16 RNE of raw output, poisoned tails, guards and input
++immutability. Position-entry equality is not claimed as graph replay testing.
++
++Host/PTX resource results are recorded in the delivery report and gate logs.
++On Carrack, rustc 1.100.0-nightly (2026-09-24), CUDA 13.4.92 ptxas SM120a:
++both partial entries use 207 registers, 49152 shared bytes, zero stack and
++zero spills. The reused natural merge uses 40 registers, 2048 shared bytes,
++zero stack and spills. Formatting, 1830 library tests (one existing ignored),
++warning-denying mesh-specialize/xtask Clippy, Cargo check, release xtask build,
++PTX build and ptxas pass. The supplemental no-console scan fails on existing
++archived `selected-recurrence-reference-20261017/originals/main.rs` prints.
++GPU operator, sanitizer, model NLL, determinism and performance are NOT RUN
++by the helper because GPU0 is reserved for the parent. The run script gates
++the operator before alternating seven pairs of BF16 MTP4 pg19-8k requests.
++
++## Divergent-barrier repair (2026-10-30)
++
++Graph synccheck of the first revision (BF16 KV, MTP4, 2049-token prompt,
++16 outputs, `qwen-prefill-boundary-check`) reported 6016 "Barrier error
++detected. Divergent thread(s) in block" at
++`attention_split_fine_bf16_mma_position+0x2d30`, launched by
++`forward_verify_graph`. In that cubin, `shared_scores` gated the score store
++and load on `half`, and LLVM tail-duplicated the publishing `bar.sync 0` into
++both arms. The SASS showed `@P4 BAR.SYNC` at 0x2870 (consumer warps, before
++their `LDS.128` score loads) and `@!P4 BAR.SYNC` at 0x2d30 (producer warps,
++after their stores and softmax max). Here `P4` is `half != 0`. Both
++instructions use barrier 0 and the CTA does reach the expected count, but
++the two halves of the block arrive at different PCs, and synccheck flags
++this. The by-value entry had the same `@P4`/`@!P4` pair at 0x2860/0x2d20.
++This is the same LLVM duplication `embedding_norm.rs` documents.
++
++Every warp now stores its 16 score words between the two barriers. Producers
++store at the published offset in the retired K tile. Consumers store their
++zero registers into a disjoint 4 KiB scratch range at +4096, which nobody
++reads. Every warp then reloads the producer words after the second barrier.
++No branch encloses a barrier. Producer scores make an exact FP32 bit
++round-trip through shared, so all arithmetic after QK sees the same inputs,
++and outputs are bitwise identical to the first revision. After the repair,
++both entries have five unpredicated `BAR.SYNC` and no predicated barrier.
++ptxas reports 208 registers (207 before), 49152 shared bytes and zero stack
++or spill. GPU sanitizers and the old-versus-fixed generated-ID comparison
++are pending in the parent run.
++
+--- a/crates/mesh-specialize/kernels/nvptx/attention_split_mma.rs
++++ b/crates/mesh-specialize/kernels/nvptx/attention_split_mma.rs
+@@ -1,17 +1,16 @@
+ //! Grouped tensor-core BF16 split-sequence D256 verify attention (opt-in `v2_mma`).
+ //!
+-//! Same ABI, grid `[4,slots,1]`, split partition (32-key tiles, `active =
+-//! min(ceil((past+rows)/32), slots)`), 258-float partial record and reduce contract as
+-//! `attention_split_fine_bf16_v2[_position]`; only the block differs (128 threads, four
+-//! warps). One CTA owns a (KV head, split). The `rows x 6` GQA query heads of the group
++//! Same ABI, grid `[4,slots,1]` and 258-float partial record as the v2 path.
++//! Four warps own one (KV head, split). The `rows x 6` GQA query heads of the group
+ //! are packed into the M dimension of `mma.sync.m16n8k16`: `m = row * 6 + head_in_group`,
+ //! so `rows <= 5` fits two 16-row M-tiles (rows 2..=5 are host-dispatched).
+ //!
+-//! Warp `w`: M-tile `w & 1`, channel half `w >> 1`.
++//! Warp `w` owns M-tile `w & 1` and channel half `w >> 1`.
+ //! - QK: BF16 `mma` over 16 k-steps and four 8-key n-tiles. Q fragments come straight
+-//!   from global (L1 resident); K B-fragments come from swizzled shared via `ldmatrix`.
+-//!   The two warps of an M-tile compute the same scores redundantly (no cross-warp
+-//!   exchange, no extra barrier) and keep identical online-softmax state.
++//!   from a shared cache loaded once; K B-fragments come from swizzled shared.
++//!   Only the first two warps compute QK; the other two read their shared scores.
++//!   The live partition uses NInfer's
++//!   minimum 64 keys, 32-key rounding and 85-split target for the RTX 5090.
+ //! - Softmax: v2 arithmetic (`exp2((s*scale - m) * log2 e)`), row max/sum reduced across
+ //!   the four lanes that share a row; per-row causal mask `key <= past + row`.
+ //! - PV: probabilities are split `p = hi + lo` into two BF16 values (`hi = RNE(p)`,
+@@ -19,9 +18,10 @@
+ //!   (`ldmatrix.trans`), FP32 accumulate, so P keeps ~16 mantissa bits.
+ //!   The softmax denominator sums the unrounded FP32 `p`.
+ //!
+-//! Shared layout (49,152 B static): K0, K1, V, each BF16 [32,256] = 16 KiB, all rows with
+-//! the 16-byte chunk index XOR `row & 7`. K is double-buffered and V is single-buffered
+-//! with the same `cp.async` schedule and barrier order as v2.
++//! Shared layout (49,152 B static): K, V, Q, each BF16 [32,256] = 16 KiB, all rows with
++//! the 16-byte chunk index XOR `row & 7`. Q remains resident in shared instead of
++//! registers: the high+low PV accuracy contract otherwise spills the two-warp tile.
++//! The retired K tile holds 4096 bytes of shared scores between QK and PV.
+ use super::{
+     attention_prompt_ops as ops, attention_prompt_pipelined::unroll, attention_split::MAX_SLOTS,
+ };
+@@ -36,13 +36,15 @@
+ /// Bytes of one unpadded 256-element BF16 row.
+ const ROW_BYTES: u32 = 512;
+ const TILE_BYTES: u32 = KEYS as u32 * ROW_BYTES;
+-const V_OFFSET: u32 = 2 * TILE_BYTES;
++const V_OFFSET: u32 = TILE_BYTES;
++const Q_OFFSET: u32 = 2 * TILE_BYTES;
+ /// 16-byte chunks in one K or V tile.
+ const CHUNKS: usize = KEYS * WIDTH / 8;
+ /// Channel n-tiles (8 channels) owned by one warp.
+ const CHANNEL_TILES: usize = 16;
+ const LOG2_E: f32 = core::f32::consts::LOG2_E;
+ 
++
+ #[derive(Clone, Copy)]
+ struct Inputs {
+     q: *const u16,
+@@ -59,7 +61,7 @@
+ #[inline(always)]
+ fn shared_base() -> u32 {
+     let base: u32;
+-    // SAFETY: Statically allocates K0, K1 and V (three BF16 [32,256] tiles) per CTA.
++    // SAFETY: Statically allocates K, V and Q (three BF16 [32,256] tiles) per CTA.
+     unsafe {
+         asm!(".shared .align 16 .b8 attention_split_mma_tiles[49152];",
+         "mov.u32 {base}, attention_split_mma_tiles;", base=out(reg32)base, options(nostack));
+@@ -158,78 +160,20 @@
+     }
+ }
+ 
+-/// Q rows of this thread's two fragment rows, read straight from global.
+-#[derive(Clone, Copy)]
+-struct QRows {
+-    q: *const u16,
+-    /// Element offset of `[row, qhead, 0]`.
+-    offset: [usize; 2],
+-    valid: [bool; 2],
+-    pair: usize,
+-}
+-
+-impl QRows {
+-    #[inline(always)]
+-    fn new(input: Inputs, head: usize, g: Geometry) -> Self {
+-        let m = [g.packed_row(0), g.packed_row(1)];
+-        let valid = [m[0] < input.rows * GROUP, m[1] < input.rows * GROUP];
+-        let offset = m.map(|m| ((m / GROUP) * 24 + head * GROUP + m % GROUP) * WIDTH);
+-        Self {
+-            q: input.q,
+-            offset,
+-            valid,
+-            pair: 2 * g.tid4 as usize,
+-        }
+-    }
+-
+-    /// Two consecutive BF16 of fragment row `which` starting at element `element`.
+-    ///
+-    /// # Safety
+-    /// `q` is 4-byte aligned BF16 `[rows,24,256]`; `element + pair + 1 < 256`.
+-    #[inline(always)]
+-    unsafe fn word(&self, which: usize, element: usize) -> u32 {
+-        if self.valid[which] {
+-            // SAFETY: Valid rows address inside Q; offset, element and pair are even.
+-            unsafe {
+-                self.q
+-                    .add(self.offset[which] + element + self.pair)
+-                    .cast::<u32>()
+-                    .read()
+-            }
+-        } else {
+-            0
+-        }
+-    }
+-
+-    /// A fragment of k-step `ks`: (row, k), (row+8, k), (row, k+8), (row+8, k+8).
+-    #[inline(always)]
+-    unsafe fn fragment(&self, ks: usize) -> [u32; 4] {
+-        // SAFETY: Forwarded contract of `word`.
+-        unsafe {
+-            [
+-                self.word(0, ks * 16),
+-                self.word(1, ks * 16),
+-                self.word(0, ks * 16 + 8),
+-                self.word(1, ks * 16 + 8),
+-            ]
+-        }
+-    }
+-}
+-
+ /// S = Q K^T for this warp's M-tile over the 32 keys of `kbuf`: one `[4][4]` C fragment
+ /// per 8-key n-tile.
+ ///
+ /// # Safety
+-/// `kbuf` is a K tile published by a barrier; `q` obeys `QRows::word`.
++/// `kbuf` and `qbuf` are swizzled 16 KiB tiles published by a CTA barrier.
+ #[inline(always)]
+-unsafe fn scores(q: &QRows, kbuf: u32, g: Geometry) -> [[f32; 4]; 4] {
++fn scores(qbuf: u32, kbuf: u32, g: Geometry) -> [[f32; 4]; 4] {
+     let (matrix, row) = (g.lane >> 3, g.lane & 7);
+     let mut s = [[0.0_f32; 4]; 4];
+-    unroll!(KS in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] {
+-        // SAFETY: Forwarded contract of `fragment`.
+-        let a = unsafe { q.fragment(KS) };
+-        let chunk = KS as u32 * 2 + (matrix & 1);
+-        unroll!(PAIR in [0, 1] {
++    unroll!(PAIR in [0, 1] {
++        unroll!(KS in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] {
++            let qrow = g.mtile * 16 + (g.lane & 7) + ((g.lane >> 3) & 1) * 8;
++            let a = ops::load_matrix_x4(swizzled(qbuf, qrow, KS as u32 * 2 + (g.lane >> 4)));
++            let chunk = KS as u32 * 2 + (matrix & 1);
+             // Matrices: (n-tile 2p, chunk), (2p, chunk+1), (2p+1, chunk), (2p+1, chunk+1).
+             let key = (PAIR as u32 * 2 + (matrix >> 1)) * 8 + row;
+             let b = ops::load_matrix_x4(swizzled(kbuf, key, chunk));
+@@ -240,8 +184,40 @@
+     s
+ }
+ 
+-/// Split `a`, `b` into two BF16 pairs with `hi + lo ~= value` to about 16 mantissa bits.
++/// Share producer scores with the channel-half consumer after retiring the K tile.
++///
++/// No branch may surround a barrier: LLVM tail-duplicated the publishing barrier into
++/// both `half` arms, which synccheck reports as divergent. Every warp therefore stores
++/// (consumers into a disjoint scratch 4 KiB of the retired tile) and every warp reloads
++/// the producer words, so producer scores round-trip bit-exactly through shared.
+ #[inline(always)]
++fn shared_scores(qbuf: u32, kbuf: u32, g: Geometry) -> [[f32; 4]; 4] {
++    let mut result = [[0.0; 4]; 4];
++    if g.half == 0 {
++        result = scores(qbuf, kbuf, g);
++    }
++    // Every QK reader must finish before the K tile becomes score storage.
++    ops::barrier();
++    let offset = kbuf + (g.mtile * 32 + g.lane) * 64;
++    let store = offset + g.half * 4096;
++    unroll!(N in [0, 1, 2, 3] {
++        unroll!(C in [0, 1, 2, 3] {
++            super::attention_split_math::store_word(store + (N * 4 + C) as u32 * 4,
++                result[N][C].to_bits());
++        });
++    });
++    ops::barrier();
++    unroll!(N in [0, 1, 2, 3] {
++        unroll!(C in [0, 1, 2, 3] {
++            result[N][C] = f32::from_bits(super::kv_fp8_hadamard::load(
++                offset + (N * 4 + C) as u32 * 4));
++        });
++    });
++    result
++}
++
++/// Split probabilities into high and residual BF16 pairs.
++#[inline(always)]
+ fn split_pair(a: f32, b: f32) -> (u32, u32) {
+     let hi = ops::pack_bf16x2(a, b);
+     let lo = ops::pack_bf16x2(
+@@ -346,10 +322,10 @@
+     #[inline(always)]
+     fn accumulate(&mut self, vbuf: u32, g: Geometry, hi: &PFragments, lo: &PFragments) {
+         let (matrix, row) = (g.lane >> 3, g.lane & 7);
+-        unroll!(KSTEP in [0, 1] {
+-            // Matrices: (keys 16s..+8, chunk n), (keys +8, chunk n), (.., chunk n+1), (.., n+1).
+-            let key = KSTEP as u32 * 16 + (matrix & 1) * 8 + row;
+-            unroll!(PAIR in [0, 1, 2, 3, 4, 5, 6, 7] {
++        unroll!(PAIR in [0, 1, 2, 3, 4, 5, 6, 7] {
++            unroll!(KSTEP in [0, 1] {
++                // Finish each channel pair before loading the next V fragment.
++                let key = KSTEP as u32 * 16 + (matrix & 1) * 8 + row;
+                 let chunk = g.half * CHANNEL_TILES as u32 + PAIR as u32 * 2 + (matrix >> 1);
+                 let b = ops::load_matrix_x4_trans(swizzled(vbuf, key, chunk));
+                 ops::mma_bf16(&mut self.acc[PAIR * 2], hi[KSTEP], b[0], b[1]);
+@@ -370,7 +346,7 @@
+             if m < input.rows * GROUP {
+                 let qhead = head * GROUP + m % GROUP;
+                 let offset = (((m / GROUP) * 24 + qhead) * input.slots + split) * STRIDE;
+-                // SAFETY: Valid rows only; the channel-half-zero warp owns the metadata and
++                // SAFETY: Valid rows only; channel-half-zero owns the metadata and
+                 // each warp owns its disjoint 128 channels.
+                 unsafe {
+                     if g.half == 0 && g.tid4 == 0 {
+@@ -394,14 +370,30 @@
+     head: usize,
+     split: usize,
+     thread: usize,
+-    active: usize,
++    keys_per_split: usize,
+     base: u32,
+ ) {
+     let g = Geometry::new(thread);
+-    let q = QRows::new(input, head, g);
++    let qbuf = base + Q_OFFSET;
++    let mut chunk = thread;
++    while chunk < CHUNKS {
++        let packed = chunk / (WIDTH / 8);
++        let column = chunk % (WIDTH / 8);
++        let address = swizzled(qbuf, packed as u32, column as u32);
++        if packed < input.rows * GROUP {
++            let offset = ((packed / GROUP) * 24 + head * GROUP + packed % GROUP) * WIDTH;
++            // SAFETY: Packed rows below rows*GROUP map to initialized aligned Q chunks.
++            unsafe {
++                ops::copy_16(address, input.q.add(offset + column * 8));
++            }
++        } else {
++            ops::store_zero_16(address);
++        }
++        chunk += THREADS;
++    }
+     // Exclusive causal key limit of each fragment row; padding rows see no key.
+     let bound = [0, 1].map(|which| {
+-        if q.valid[which] {
++        if g.packed_row(which as u32) < input.rows * GROUP {
+             input.past + g.packed_row(which as u32) / GROUP + 1
+         } else {
+             0
+@@ -409,39 +401,27 @@
+     });
+     let total = input.past + input.rows;
+     let tiles = total.div_ceil(KEYS);
+-    let begin = tiles * split / active;
+-    let end = tiles * (split + 1) / active;
++    let begin = split * (keys_per_split / KEYS);
++    let end = ((split + 1) * (keys_per_split / KEYS)).min(tiles);
+     let vbuf = base + V_OFFSET;
+     let mut state = State::new();
+-    // SAFETY: K0 is this CTA's tile; tails zero-fill without reading poison.
+-    unsafe {
+-        stage_tile(input.k, total, base, begin * KEYS, head, thread);
+-    }
+     ops::commit();
+     ops::wait_all();
+     ops::barrier();
+     for tile in begin..end {
+-        let step = tile - begin;
+         let start = tile * KEYS;
+-        // SAFETY: V is free (all PV of the previous tile precedes the last barrier);
+-        // K[(step+1)&1] was last read by the previous tile's QK, before its barrier.
++        // SAFETY: The previous tile's consumers finish before the loop-ending barrier.
+         unsafe {
++            stage_tile(input.k, total, base, start, head, thread);
+             stage_tile(input.v, total, vbuf, start, head, thread);
+-            if tile + 1 < end {
+-                let next = base + ((step + 1) & 1) as u32 * TILE_BYTES;
+-                stage_tile(input.k, total, next, start + KEYS, head, thread);
+-            }
+         }
+         ops::commit();
+-        let kbuf = base + (step & 1) as u32 * TILE_BYTES;
+-        // SAFETY: K(tile) was published by the barrier that ended the previous step.
+-        let s = unsafe { scores(&q, kbuf, g) };
+-        let (hi, lo) = state.update(bound, input.scale, start, g, &s);
+-        // V(tile) and K(tile+1) must be complete and visible to all warps.
+         ops::wait_all();
+         ops::barrier();
++        let s = shared_scores(qbuf, base, g);
++        let (hi, lo) = state.update(bound, input.scale, start, g, &s);
+         state.accumulate(vbuf, g, &hi, &lo);
+-        // No producer may replace V before all four consumer warps finish PV.
++        // No producer may replace K/V before all four consumer warps finish PV.
+         ops::barrier();
+     }
+     // SAFETY: This CTA owns exactly (head,split).
+@@ -467,7 +447,12 @@
+     {
+         return;
+     }
+-    let active = (input.past + input.rows).div_ceil(KEYS).min(input.slots);
++    let total = input.past + input.rows;
++    let keys_per_split = (total.div_ceil(85).div_ceil(KEYS) * KEYS).max(64);
++    let active = total.div_ceil(keys_per_split);
++    if input.slots < active {
++        return;
++    }
+     let (thread, head, split) = super::attention_split_math::coordinates();
+     let (thread, head, split) = (thread as usize, head as usize, split as usize);
+     if head >= 4 || split >= input.slots {
+@@ -480,7 +465,7 @@
+             clear_inactive(input, head, split, thread);
+             return;
+         }
+-        compute(input, head, split, thread, active, base);
++        compute(input, head, split, thread, keys_per_split, base);
+     }
+ }
+ 
+@@ -490,10 +475,10 @@
+ /// # Safety
+ /// Grid [4,slots,1], block [128,1,1], dynamic shared 0 (48 KiB static). Same data
+ /// contract as attention_split_fine_bf16_v2 with rows 1..=5 and slots>=min(85,
+-/// ceil((past+rows)/16)); splits cover 32-key tiles, active=min(ceil((past+rows)/32),
+-/// slots), inactive splits write neutral records. Q, K and V must be 16-byte aligned
++/// ceil(capacity/64)); splits use the live 85-target partition documented above.
++/// Inactive splits write neutral records. Q, K and V must be 16-byte aligned
+ /// (checked; a misaligned or out-of-range launch returns without writing, so the host
+-/// must reject it first). Use the unchanged attention_split_reduce_bf16 afterwards.
++/// must reject it first). Use fp8_kv_verify_v2_merge (natural-unit maxima) afterwards.
+ #[unsafe(no_mangle)]
+ pub unsafe extern "ptx-kernel" fn attention_split_fine_bf16_mma(
+     q: *const u16,
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/split_attention.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/split_attention.rs
+@@ -50,6 +50,7 @@
+     /// Grouped tensor-core replacements for the fine partial (eager, graph position) at
+     /// rows 2..=5; set only under `MESH_SPECIALIZE_VERIFY_ATTENTION_MMA=on`. 128-thread block.
+     mma: Option<[Function<'m, 'ctx>; 2]>,
++    mma_reduce: Option<Function<'m, 'ctx>>,
+     /// Verify enqueues that launched the MMA partial: eager launches and graph captures,
+     /// not graph replays.
+     mma_enqueues: Cell<u64>,
+@@ -200,6 +201,10 @@
+             })
+             .transpose()?;
+         let decode = decode::Decode::new(module, capacity)?;
++        let mma_reduce = mma
++            .as_ref()
++            .map(|_| module.function(mma::MERGE))
++            .transpose()?;
+         let mut bytes =
+             persistent_workspace_bytes(max_rows, capacity)?.max(decode.workspace_bytes());
+         if fine.is_some() {
+@@ -222,6 +227,7 @@
+             v2,
+             qcache,
+             mma,
++            mma_reduce,
+             mma_enqueues: Cell::new(0),
+             canonical: canonical::resolve(module)?,
+             canonical_enqueues: Cell::new(0),
+@@ -315,7 +321,12 @@
+             .ptrs(&[self.workspace.pointer(), pointers[3], pointers[4]])
+             .u32(to_u32(step.rows)?)
+             .u32(to_u32(plan.split_slots)?);
+-        e.launch(&self.reduce, plan.reduce_grid, [256, 1, 1], arguments)
++        let reduce = if grouped.is_some() {
++            self.mma_reduce.as_ref().unwrap_or(&self.reduce)
++        } else {
++            &self.reduce
++        };
++        e.launch(reduce, plan.reduce_grid, [256, 1, 1], arguments)
+     }
+ 
+     /// Also called before the first forward enqueue, so admission failures cannot append KV.
+@@ -334,7 +345,11 @@
+             Plan::new(step.rows, step.past, step.capacity, self.capacity)?
+         };
+         if self.fine.is_some() && step.rows > 1 {
+-            plan.split_slots = fine_slots(self.capacity);
++            plan.split_slots = if self.mma.is_some() && mma::uses(step.rows) {
++                mma::slots(self.capacity)
++            } else {
++                fine_slots(self.capacity)
++            };
+             plan.partial_grid[1] = to_u32(plan.split_slots)?;
+             plan.workspace_bytes =
+                 step.rows * QUERY_HEADS * plan.split_slots * PARTIAL_FLOATS * size_of::<f32>();
+@@ -371,10 +386,14 @@
+             "position_abi":"by-value u32 eagerly; device u32 with the selected decode entry under M=1 graph decode and the selected verify entry under verify graph replay",
+             "verify_schedule":if self.fine.is_some() {"fine"} else {"split"},
+             "fine_kernels":FINE_KERNELS,"fine_keys_per_split":FINE_KEYS,
+-            "verify_attention_kernel":if self.mma.is_some() {"v2_mma"} else if self.qcache.is_some() {"v2_qcache"} else if self.v2.is_some() {"v2"} else {"v1"},
++            "verify_attention_kernel":if self.mma.is_some() {"grouped_mma_v2"} else if self.qcache.is_some() {"v2_qcache"} else if self.v2.is_some() {"v2"} else {"v1"},
+             "v2_kernels":V2_KERNELS,
+             "verify_attention_mma":{"env":mma::ENV,"selected":self.mma.is_some(),
+                 "kernels":mma::KERNELS,"rows":[mma::MIN_ROWS,mma::MAX_ROWS],
++                "merge":mma::MERGE,"arithmetic":"CHANGED",
++                "split_target":mma::SPLIT_TARGET,"split_slots":mma::slots(self.capacity),
++                "split_policy":"max(64, ceil(ceil(live/85)/32)*32); target pinned to RTX 5090",
++                "probabilities":"BF16 high+low; V remains BF16",
+                 "threads":mma::THREADS,"dispatch_count":self.mma_enqueues.get(),
+                 "dispatch_count_scope":"enqueues that launched or captured the MMA partial; graph replays are not counted",
+                 "other_rows":"keep the selected v2/v1 partial"},
+--- a/crates/mesh-specialize/src/kernels/cuda/verify_attention_mma_trial.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/verify_attention_mma_trial.rs
+@@ -1,6 +1,6 @@
+ //! Bounded synthetic qualification of `attention_split_fine_bf16_mma[_position]` against
+ //! the independent FP64 oracle and the `attention_split_fine_bf16_v2` control (both
+-//! followed by the unchanged `attention_split_reduce_bf16`); CUDA-event timing is
++//! followed by their production merge, natural for MMA and online for v2); CUDA-event timing is
+ //! partial-plus-reduce on synthetic inputs, never model throughput.
+ use super::driver::{Buffer, Context, Event, Function, Module};
+ use crate::{
+@@ -25,7 +25,10 @@
+ const TIMING_MAX_DIFF: f32 = 1.0e-3;
+ /// (rows, past, magnitude, spare capacity): tails inside and across 32-key tiles, past 0,
+ /// every row count 2..=5, wide magnitude, and a wide capacity so most splits are inactive.
+-const CASES: [(usize, usize, f32, usize); 14] = [
++const CASES: [(usize, usize, f32, usize); 17] = [
++    (5, 507, 1.0, 19),
++    (5, 8187, 1.0, 19),
++    (5, 32762, 1.0, 19),
+     (2, 0, 1.0, 19),
+     (3, 1, 1.0, 19),
+     (4, 14, 1.0, 19),
+@@ -224,6 +227,7 @@
+     mma: Function<'m, 'ctx>,
+     mma_position: Function<'m, 'ctx>,
+     reduce: Function<'m, 'ctx>,
++    mma_reduce: Function<'m, 'ctx>,
+ }
+ 
+ impl<'m, 'ctx> Kernels<'m, 'ctx> {
+@@ -233,6 +237,7 @@
+             mma: module.function(selector::KERNELS[0])?,
+             mma_position: module.function(selector::KERNELS[1])?,
+             reduce: module.function("attention_split_reduce_bf16")?,
++            mma_reduce: module.function(selector::MERGE)?,
+         })
+     }
+ 
+@@ -244,7 +249,12 @@
+         f: &Fixture,
+     ) -> Result<()> {
+         launch_partial(partial, inputs, out, f)?;
+-        launch_reduce(&self.reduce, out, f)
++        let reduce = if partial.block == selector::THREADS {
++            &self.mma_reduce
++        } else {
++            &self.reduce
++        };
++        launch_reduce(reduce, out, f)
+     }
+ }
+ 
+@@ -320,12 +330,20 @@
+         context,
+     )?;
+     let identical = eager.bits == graph.bits && eager.raw == graph.raw;
++    let repeated = pass(
++        ctx,
++        kernels,
++        partial(&kernels.mma, selector::THREADS, None),
++        context,
++    )?;
++    let deterministic = eager.bits == repeated.bits && eager.raw == repeated.raw;
+     let unchanged = inputs_unchanged([(&q, &f.q), (&k, &f.k), (&v, &f.v)])?;
+     let passed = [
+         control.report["all_passed"] == true,
+         eager.report["all_passed"] == true,
+         graph.report["all_passed"] == true,
+         identical,
++        deterministic,
+         unchanged,
+     ];
+     Ok(
+@@ -334,7 +352,8 @@
+         "max_abs_error_vs_fp64": {"v2": control.report["max_abs_error_vs_fp64"],
+             "mma": eager.report["max_abs_error_vs_fp64"]},
+         "max_abs_mma_vs_v2": max_abs(&eager.raw, &control.raw),
+-        "position_bitwise_identical": identical, "inputs_unchanged": unchanged,
++        "position_bitwise_identical": identical, "repeated_bitwise_identical": deterministic,
++        "inputs_unchanged": unchanged,
+         "all_passed": passed.iter().all(|&x| x)}),
+     )
+ }
+@@ -537,7 +556,7 @@
+         "timing": timing,
+         "resources": {"v2": kernels.v2.resources()?, "mma": kernels.mma.resources()?,
+             "mma_position": kernels.mma_position.resources()?,
+-            "reduce": kernels.reduce.resources()?},
++            "reduce": kernels.reduce.resources()?, "mma_reduce": kernels.mma_reduce.resources()?},
+         "scope": "synthetic operator correctness and timing only; stream wiring, graph replay and model quality unqualified"}),
+     )
+ }
+--- a/crates/mesh-specialize/src/kernels/verify_attention_mma/tests.rs
++++ b/crates/mesh-specialize/src/kernels/verify_attention_mma/tests.rs
+@@ -84,7 +84,29 @@
+     assert!(ensure_launch(1, 8192, 40960, 85).is_err());
+     assert!(ensure_launch(6, 8192, 40960, 85).is_err());
+     assert!(ensure_launch(5, 8192, 40960, 0).is_err());
++    assert!(ensure_launch(5, 8192, 40960, 84).is_err());
++    assert!(ensure_launch(5, 8192, 40960, 257).is_err());
+     assert!(ensure_launch(5, 8192, 40960, 513).is_err());
+     assert!(ensure_launch(5, 8192, 262_145, 85).is_err());
+     assert!(ensure_launch(5, 8192, 0, 85).is_err());
++}
++
++#[test]
++fn capture_slots_cover_every_live_partition() {
++    for capacity in [5, 63, 64, 65, 512, 8192, 32767, 40960, 262144] {
++        let reserved = slots(capacity);
++        for live in 1..=capacity {
++            let keys = (live.div_ceil(SPLIT_TARGET).div_ceil(32) * 32).max(64);
++            assert!(live.div_ceil(keys) <= reserved);
++        }
++    }
++}
++
++#[test]
++fn grouped_partition_has_ninfer_key_rounding() {
++    for (live, keys, active) in [(512_usize, 64, 8), (8192, 128, 64), (32767, 416, 79)] {
++        let chunk = (live.div_ceil(SPLIT_TARGET).div_ceil(32) * 32).max(64);
++        assert_eq!(chunk, keys);
++        assert_eq!(live.div_ceil(chunk), active);
++    }
+ }
+--- a/crates/mesh-specialize/src/kernels/verify_attention_mma.rs
++++ b/crates/mesh-specialize/src/kernels/verify_attention_mma.rs
+@@ -4,7 +4,7 @@
+ //! kernel with `attention_split_fine_bf16_mma[_position]` for verify rows 2..=5 at any
+ //! past; other row counts keep the existing kernel. The entry packs `rows * 6` GQA
+ //! query heads into `mma.sync.m16n8k16` BF16 (FP32 accumulate) and writes the v2
+-//! partial layout, so `attention_split_reduce_bf16` is reused unchanged. The kernel
++//! partial layout, with the existing natural merge `fp8_kv_verify_v2_merge`. The kernel
+ //! choice depends only on `rows`, so a captured verify graph never needs to fall back.
+ use anyhow::{Result, anyhow, bail, ensure};
+ use std::{ffi::OsStr, sync::OnceLock};
+@@ -20,11 +20,20 @@
+ /// Fewest and most verify rows the kernel packs into two 16-row MMA tiles.
+ pub(crate) const MIN_ROWS: usize = 2;
+ pub(crate) const MAX_ROWS: usize = 5;
+-/// Block width of the partial kernel (four warps).
++/// Block width: two QK producer warps, four channel-half PV consumers.
+ #[cfg(target_os = "linux")]
+ pub(crate) const THREADS: u32 = 128;
++#[cfg(target_os = "linux")]
++pub(crate) const MERGE: &str = "fp8_kv_verify_v2_merge";
++/// RTX 5090: two CTAs per SM / four KV heads. Same target below/above 32768.
++pub(crate) const SPLIT_TARGET: usize = 85;
+ const MAX_CAPACITY: usize = 262_144;
+ 
++/// Graph-stable envelope covering every live length up to capacity.
++pub(crate) fn slots(capacity: usize) -> usize {
++    capacity.div_ceil(64).clamp(1, SPLIT_TARGET)
++}
++
+ #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+ pub(crate) enum Mode {
+     Off,
+@@ -93,8 +102,9 @@
+         "MMA attention interval exceeds capacity"
+     );
+     ensure!(
+-        (1..=512).contains(&slots),
+-        "MMA attention needs 1..=512 split slots (found {slots})"
++        (self::slots(capacity)..=256).contains(&slots),
++        "MMA attention needs {}..=256 split slots (found {slots})",
++        self::slots(capacity)
+     );
+     Ok(())
+ }
+--- a/crates/mesh-specialize/src/kernels/verify_attention_mma_check.rs
++++ b/crates/mesh-specialize/src/kernels/verify_attention_mma_check.rs
+@@ -1,7 +1,8 @@
+ //! Public entry for the standalone grouped tensor-core verify attention check.
+ 
+ /// Qualify `attention_split_fine_bf16_mma[_position]` against the FP64 oracle and
+-/// `attention_split_fine_bf16_v2`, then time both with AB/BA ordering; no dispatch change.
++/// `attention_split_fine_bf16_v2`, using each path's production merge, then time
++/// both with AB/BA ordering. Includes five rows at 512/8192/32767 keys.
+ pub fn verify_attention_mma_trial(
+     ptx: &str,
+     device: i32,

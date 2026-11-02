@@ -1,0 +1,4 @@
+reattr-run.sh: line 13: EVIDENCE_ROOT: EVIDENCE_ROOT required
+unset rc=1
+EVIDENCE_ROOT must be absolute
+relative rc=2

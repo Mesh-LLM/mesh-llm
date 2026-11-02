@@ -1,0 +1,27 @@
+Base revision: 40bf99b2637bb995298ed74c6b89afc9c837f71f
+Carrack source: /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/helper-mtpdec
+Carrack bundle: /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/helper-mtpdec-gates
+Build lock: /tmp/mesh-specialize-build.lock
+GPU execution: NOT RUN; prohibited for helper
+
+Observed monitor mon_MDAR1P1KCPWGVPCK, exit 0:
+PASS format
+PASS fmt
+PASS tests
+PASS clippy
+PASS host
+PASS ptx
+PASS ptxas
+PASS resources
+MTPDEC_GATES_PASS
+
+Tests: 1831 passed, 0 failed, 1 pre-existing ignored.
+ptxas: CUDA 13.4.92, sm_120a.
+QKV/attention-output/down live entries: 47 registers, 17408 shared bytes,
+one barrier, zero stack, zero spill stores, zero spill loads.
+
+git apply --check: PASS on pristine HEAD and shared working tree.
+bash -n: PASS for mtpdec-run.sh, mtpdec-gates.sh, mtpdec-attribution.sh.
+CPU SQLite attribution reproduction: PASS, retained in attribution.log.
+GPU operator and seven paired model runs: NOT RUN; parent script delivered.
+No source lint warning suppressed. Pre-existing Cargo manifest warnings retained.

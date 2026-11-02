@@ -1,0 +1,9 @@
+mtp_residual_norm_wide:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+mtp_fp8_attention_rows_position:     288 bytes stack frame, 288 bytes spill stores, 304 bytes spill loads
+mtp_fp8_attention_rows:     272 bytes stack frame, 272 bytes spill stores, 292 bytes spill loads
+mtp_fp8_attention_decode_position:     112 bytes stack frame, 112 bytes spill stores, 128 bytes spill loads
+mtp_fp8_attention_decode:     112 bytes stack frame, 112 bytes spill stores, 128 bytes spill loads
+mtp_embedding_norm_wide:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+fp8_kv_verify_v2_merge:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+attention_split_fine_bf16_mma_position:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+attention_split_fine_bf16_mma:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads

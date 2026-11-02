@@ -1,0 +1,33 @@
+== ours bf16: 98 rounds
+   verify_rows=486 rounds=98 five_row_rounds_if_all_full=97
+   gdn 5-row pair qkv+z         calls  4608  mean  53.790 us  p10  53.312  p90  54.112  sum/round 2.529225 ms
+   gdn tail t2 qkv              calls    48  mean  32.839 us  p10  32.544  p90  33.152  sum/round 0.016085 ms
+   gdn tail t2 z                calls    48  mean  20.537 us  p10  20.256  p90  20.832  sum/round 0.010059 ms
+   gdn tail t4 qkv              calls    48  mean  33.941 us  p10  33.600  p90  34.304  sum/round 0.016624 ms
+   gdn tail t4 z                calls    48  mean  21.592 us  p10  21.376  p90  21.856  sum/round 0.010576 ms
+   attn 5-row q+gate            calls  1536  mean  39.314 us  p10  38.944  p90  39.712  sum/round 0.616180 ms
+   attn 5-row k+v pair          calls  1536  mean   8.841 us  p10   8.544  p90   9.152  sum/round 0.138562 ms
+   attn tail t2 q+gate          calls    16  mean  38.798 us  p10  38.464  p90  39.200  sum/round 0.006334 ms
+   attn tail t2 k,v             calls    32  mean   6.012 us  p10   5.792  p90   6.208  sum/round 0.001963 ms
+   attn tail t4 q+gate          calls    16  mean  44.788 us  p10  43.648  p90  47.104  sum/round 0.007312 ms
+   attn tail t4 k,v             calls    32  mean   9.337 us  p10   9.152  p90   9.504  sum/round 0.003049 ms
+== ours fp8: 89 rounds
+   verify_rows=444 rounds=89 five_row_rounds_if_all_full=88
+   gdn 5-row pair qkv+z         calls  4224  mean  53.850 us  p10  53.280  p90  54.080  sum/round 2.555734 ms
+   gdn tail t4 qkv              calls    48  mean  33.899 us  p10  33.632  p90  34.272  sum/round 0.018283 ms
+   gdn tail t4 z                calls    48  mean  21.601 us  p10  21.312  p90  21.920  sum/round 0.011650 ms
+   attn 5-row q+gate            calls  1408  mean  39.329 us  p10  38.976  p90  39.712  sum/round 0.622198 ms
+   attn 5-row k+v pair          calls  1408  mean   8.845 us  p10   8.544  p90   9.152  sum/round 0.139937 ms
+   attn tail t4 q+gate          calls    16  mean  44.652 us  p10  43.840  p90  46.336  sum/round 0.008027 ms
+   attn tail t4 k,v             calls    32  mean   9.351 us  p10   9.248  p90   9.472  sum/round 0.003362 ms
+== ninfer bf16: 90 rounds
+   gdn 5-row segmented qkv+z    calls  4320  mean  52.792 us  p10  52.288  p90  53.280  sum/round 2.533995 ms
+   attn 5-row segmented q/k/v   calls  1440  mean  46.720 us  p10  46.176  p90  47.232  sum/round 0.747526 ms
+== ninfer fp8: 82 rounds
+   gdn 5-row segmented qkv+z    calls  3936  mean  52.890 us  p10  52.288  p90  53.312  sum/round 2.538721 ms
+   attn 5-row segmented q/k/v   calls  1312  mean  46.705 us  p10  46.176  p90  47.200  sum/round 0.747274 ms
+== decomposition (ms/round; 'as-5row' = every round at the 5-row per-layer cost)
+   bf16 gdn qkv/z  full_rounds 96 tail_rounds 2 5row/layer 53.790 us ninfer/layer 52.792 us | actual 2.582568 as-5row 2.581917 ninfer 2.533995 | per-call part +0.047922 tail part +0.000651 | tail cost/request 5.228 ms, same rounds at 5-row 5.164 ms
+   bf16 attn qkv   full_rounds 96 tail_rounds 2 5row/layer 48.154 us ninfer/layer 46.720 us | actual 0.773401 as-5row 0.770466 ninfer 0.747526 | per-call part +0.022940 tail part +0.002935 | tail cost/request 1.829 ms, same rounds at 5-row 1.541 ms
+   fp8 gdn qkv/z  full_rounds 88 tail_rounds 1 5row/layer 53.850 us ninfer/layer 52.890 us | actual 2.585666 as-5row 2.584776 ninfer 2.538721 | per-call part +0.046055 tail part +0.000890 | tail cost/request 2.664 ms, same rounds at 5-row 2.585 ms
+   fp8 attn qkv   full_rounds 88 tail_rounds 1 5row/layer 48.175 us ninfer/layer 46.705 us | actual 0.773525 as-5row 0.770796 ninfer 0.747274 | per-call part +0.023522 tail part +0.002729 | tail cost/request 1.014 ms, same rounds at 5-row 0.771 ms

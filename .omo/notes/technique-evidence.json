@@ -1,0 +1,469 @@
+{
+ "schema": "ninfer-technique-evidence-v1",
+ "reference_head": "2c94555b8a74c3feff25df8a50b767c22961e559",
+ "model_sha256": "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82",
+ "parity": {
+  "report": {
+   "path": "/data/parity4-evidence-20261025/recovered-live-parity-producer-proof/gate.json",
+   "sha256": "9912d3352aee40b4a853c016b8b54b6f038d3879bc0c695b61ff8861606dfde7"
+  },
+  "manifest": {
+   "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/live-producer-manifest.json",
+   "sha256": "08cc88c0be7304a802d482c774df7e3fcd3d23d16b311e04dec4dfea42aed56a"
+  },
+  "samples": {
+   "path": "/data/parity4-evidence-20261025/recovered-live-parity-producer-proof/samples.json",
+   "sha256": "4b87b6d2df212ca9662404a76db6ec718b520785ea22e7bf3ee2d6976d0b50f6"
+  },
+  "quality": {
+   "path": "/data/parity4-evidence-20261025/recovered-live-parity-producer-proof/quality.json",
+   "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+  }
+ },
+ "parity_binding_note": "closest real gate artifacts, not a final-engine-parity PASS",
+ "parity_facts": {
+  "claim": "phase-b-evidence-only",
+  "verdict": "INCOMPLETE",
+  "incomplete_reasons": 49,
+  "gating_metrics": 0
+ },
+ "rows": [
+  {
+   "mechanism": "Draft FC",
+   "status": "inferior",
+   "implementation": [
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule.rs",
+     "sha256": "4590a77c80af11a2a15b5f05ae04f7e574d2ee01a53fcf0b25e1f6ccbe991fb7",
+     "symbol": "fc_launch",
+     "repo_path": "crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule.rs"
+    }
+   ],
+   "runtime": null,
+   "background_evidence": [
+    {
+     "kd_file": "fc-vector-model-application.json",
+     "sha256": "699cce42c975809c638a1eefbdc80f3ad15abcf194854a97430c4c9e2841e6a9"
+    },
+    {
+     "kd_file": "fc-vector-first-bf16-8k-application.json",
+     "sha256": "48c5189b61f4d7c368d590f46d0e6096215a616e12c6f321ebb5a2825806c2cf"
+    },
+    {
+     "kd_file": "fc-vector-strict-focused-safety.json",
+     "sha256": "e675ea15ec7cfe925a45ac15aa3d7c72030765e5a5a552885cf57013ad8fe217"
+    },
+    {
+     "kd_file": "fc-c8-pipeline-offline-resources.json",
+     "sha256": "8cf5e2cff90c69481f3fd07d2039e061aefc18af26fdc292c338a74e16b5a20b"
+    },
+    {
+     "kd_file": "fc-assembly-observations.md",
+     "sha256": "d4bd69a69f8cf4cb1928dcbe7acbd81425d355d17f913f6d804b3c0defb1c972"
+    }
+   ],
+   "note": "no ninfer-technique-runtime-v1 report exists; background evidence is ours-only or Markdown"
+  },
+  {
+   "mechanism": "Prompt attention",
+   "status": "unmeasured",
+   "implementation": [
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/crates/mesh-specialize/src/kernels/kv_fp8_prompt_mma_v3.rs",
+     "sha256": "0d947566840de13810a4829d8fd28af534bbd07ec61115713602840b3755cf28",
+     "symbol": "entries",
+     "repo_path": "crates/mesh-specialize/src/kernels/kv_fp8_prompt_mma_v3.rs"
+    }
+   ],
+   "runtime": null,
+   "background_evidence": [
+    {
+     "kd_file": "quality-fp8-context4096-decode-summary.json",
+     "sha256": "a8fcc338b758d03e304f96b93fd35766a8aa3be3781dffd8be1454927d044f1d"
+    },
+    {
+     "kd_file": "quality-fp8-context4096-verify-summary.json",
+     "sha256": "1456a8de8bbe7aad84649b56a106fb9eef9c99ff8789dd4149468025860ff98f"
+    }
+   ],
+   "note": "no ninfer-technique-runtime-v1 report exists; background evidence is ours-only or Markdown"
+  },
+  {
+   "mechanism": "Quantization",
+   "status": "unmeasured",
+   "implementation": [
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_fp8_quantize.rs",
+     "sha256": "68386674bb57926a35eeb12897e04912105ebaffd31546db0443f3687a7d77f4",
+     "symbol": "Mode::current",
+     "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_fp8_quantize.rs"
+    },
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/crates/mesh-specialize/kernels/nvptx/fp8_quantize_rows_reciprocal.rs",
+     "sha256": "e6058efd3c324233c694075aedfa46b4a2a1a734e82afae8d7880bfa5467c293",
+     "symbol": "fp8_quantize_bf16_rows_reciprocal",
+     "repo_path": "crates/mesh-specialize/kernels/nvptx/fp8_quantize_rows_reciprocal.rs"
+    }
+   ],
+   "runtime": null,
+   "background_evidence": [],
+   "note": "no ninfer-technique-runtime-v1 report exists; background evidence is ours-only or Markdown"
+  },
+  {
+   "mechanism": "Prefill normalization",
+   "status": "unmeasured",
+   "implementation": [
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/crates/mesh-specialize/kernels/nvptx/norm_prefill.rs",
+     "sha256": "43a23ffc5fa6f7eea6eb9622590ca13108ce02c41f94c7f560ce27d501efff0d",
+     "symbol": "residual_body",
+     "repo_path": "crates/mesh-specialize/kernels/nvptx/norm_prefill.rs"
+    }
+   ],
+   "runtime": null,
+   "background_evidence": [
+    {
+     "kd_file": "norm-rsqrt-checkpoint.md",
+     "sha256": "03621b7ec475974e2cc474e45435ed78a4f7da406a23d1eea7c0e8361d9354cb"
+    }
+   ],
+   "note": "no ninfer-technique-runtime-v1 report exists; background evidence is ours-only or Markdown"
+  },
+  {
+   "mechanism": "GDN normalization/gating",
+   "status": "unmeasured",
+   "implementation": [
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_fusion_schedule.rs",
+     "sha256": "bdb50b965eb67eecff12dba6a21c130f17e7dd485d20ff8cae55f91adcd07fae",
+     "symbol": "current",
+     "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_fusion_schedule.rs"
+    }
+   ],
+   "runtime": null,
+   "background_evidence": [
+    {
+     "kd_file": "quality-fp8-context4096-decode-summary.json",
+     "sha256": "a8fcc338b758d03e304f96b93fd35766a8aa3be3781dffd8be1454927d044f1d"
+    },
+    {
+     "kd_file": "quality-fp8-context4096-verify-summary.json",
+     "sha256": "1456a8de8bbe7aad84649b56a106fb9eef9c99ff8789dd4149468025860ff98f"
+    },
+    {
+     "kd_file": "continuation-divergence.md",
+     "sha256": "70a990c8599e2dad4b019acb4e14d31c2142698ceecc4081a40182c59580a5cb"
+    }
+   ],
+   "note": "no ninfer-technique-runtime-v1 report exists; background evidence is ours-only or Markdown"
+  },
+  {
+   "mechanism": "GDN convolution precision",
+   "status": "inferior",
+   "implementation": [
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/fp32_window.rs",
+     "sha256": "5d4bf019f931760c62ff0800aa71e32c197cc755293ce66106a63af51accd81a",
+     "symbol": "resolve",
+     "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/fp32_window.rs"
+    }
+   ],
+   "runtime": null,
+   "background_evidence": [],
+   "note": "no ninfer-technique-runtime-v1 report exists; background evidence is ours-only or Markdown"
+  },
+  {
+   "mechanism": "GDN recurrence/recovery",
+   "status": "inferior",
+   "implementation": [
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture.rs",
+     "sha256": "4ef0627c9867a6760cea64b6359fb4ffdb73b586813b1ccf9165ff453ce06a1e",
+     "symbol": "Capture",
+     "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture.rs"
+    }
+   ],
+   "runtime": null,
+   "background_evidence": [
+    {
+     "kd_file": "canonical-full-boundary-matrix-summary.json",
+     "sha256": "3559b33a5a86a052cf730177e5c92f3bb8ce31dbd0cafeeea8acfdb6d594cabf"
+    },
+    {
+     "kd_file": "canonical-bf16-eager-failure-observation.json",
+     "sha256": "50b737bce8613c4fd24163c1139d23ec33d1fbf2b06aa3f747dc29e6356981f3"
+    },
+    {
+     "kd_file": "canonical-bf16-graph-failure-observation.json",
+     "sha256": "3498bf44657a8c03c7e71ce2d3767bbe3664b9dde20a10e83691006b860ec5fc"
+    },
+    {
+     "kd_file": "canonical-fp8-eager-failure-observation.json",
+     "sha256": "0ae2c6da9f85c409f52f82c1f9d703bc514c50460737a6f3cc3de9287c874785"
+    },
+    {
+     "kd_file": "canonical-fp8-graph-failure-observation.json",
+     "sha256": "dffc8a41aec53da1f4959e27f8216d5d8e2b351c4921ed0e00f4a71572db72ff"
+    },
+    {
+     "kd_file": "canonical-midround-eos-negative.json",
+     "sha256": "0ffb37c77003351a0294da2b1fd2f17645cb696099f7ef37023c3f845ca7d2f8"
+    },
+    {
+     "kd_file": "default-vs-canonical-request-ab.json",
+     "sha256": "544fb2332a0f7429316d4634756748b36e58032a4f1eb7d4fb6aac70e7820677"
+    }
+   ],
+   "note": "no ninfer-technique-runtime-v1 report exists; background evidence is ours-only or Markdown"
+  },
+  {
+   "mechanism": "Verify projections",
+   "status": "inferior",
+   "implementation": [
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs",
+     "sha256": "5a238da2066afdbd2f1e035cdb55bf4cc9f5cc94a7e7b147df0b3d036ba4a5aa",
+     "symbol": "schedule",
+     "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs"
+    }
+   ],
+   "runtime": null,
+   "background_evidence": [
+    {
+     "kd_file": "pinned-verify-shape-ledger-20261026.md",
+     "sha256": "0dc891ba9cbdedb205a1c8a496f657df16e7060e769a70b4c6e7d488e7153ca1"
+    },
+    {
+     "kd_file": "default-vs-canonical-request-ab.json",
+     "sha256": "544fb2332a0f7429316d4634756748b36e58032a4f1eb7d4fb6aac70e7820677"
+    },
+    {
+     "kd_file": "post-reboot-kernel-observations.json",
+     "sha256": "1b46d12eaf409d470545b742813c6026ff2653159e0ddcb6eb1b1acc97ba421f"
+    },
+    {
+     "kd_file": "shared-kernel-offline-resource-summary.json",
+     "sha256": "5a559b4ee536a9a4cd95b0d5d782024f34374b4057bf6f771b46786f87d5acc9"
+    }
+   ],
+   "note": "no ninfer-technique-runtime-v1 report exists; background evidence is ours-only or Markdown"
+  },
+  {
+   "mechanism": "Graph/device control",
+   "status": "unmeasured",
+   "implementation": [
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_graph.rs",
+     "sha256": "a91e3821cb0511ea411050c103ee89d0d700bdda49ff17e5889b3baa27f8cff5",
+     "symbol": "admit",
+     "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_graph.rs"
+    },
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/crates/mesh-specialize/src/kernels/cuda/stream_forward/decode_graph.rs",
+     "sha256": "3767bcb10c2a63eadb6e11413f7781f95369c79275effa8db3037cecb76261f9",
+     "symbol": "record",
+     "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/decode_graph.rs"
+    }
+   ],
+   "runtime": null,
+   "background_evidence": [
+    {
+     "kd_file": "interleaving-checkpoint.json",
+     "sha256": "db6806ea165a2a4985119b32bc115898a1539f769c5410c942999e5d3bfadc3b"
+    },
+    {
+     "kd_file": "canonical-bf16-graph-boundary-summary.json",
+     "sha256": "c908d8768605a485368f84b13820cc3a38bff10b1f57bb7a91dc2f15abde9608"
+    },
+    {
+     "kd_file": "canonical-fp8-graph-boundary-summary.json",
+     "sha256": "ccb4dd7846e48120c15eceb711a0c28021d59adc97419a39c21debdd25461455"
+    },
+    {
+     "kd_file": "paged-explicit-graph-identity-observation.json",
+     "sha256": "54f7763073348ac1b8201a7b618ef2afeed9b244291a4735a364a570bb274313"
+    },
+    {
+     "kd_file": "explicit-graph-replay-receipt.md",
+     "sha256": "ed009c5bc7825948c39ccf8a5e96fcc87deb2b370c2a4637a6cf35a3368ba91b"
+    }
+   ],
+   "note": "no ninfer-technique-runtime-v1 report exists; background evidence is ours-only or Markdown"
+  },
+  {
+   "mechanism": "Session initialization/reuse",
+   "status": "unmeasured",
+   "implementation": [
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/crates/mesh-specialize/src/kernels/cuda/resident_state/backing.rs",
+     "sha256": "b9993d77adf0cd841f63721b0d0b58b866efdabf57b1e5af09c4b727c70395c0",
+     "symbol": "Storage::current",
+     "repo_path": "crates/mesh-specialize/src/kernels/cuda/resident_state/backing.rs"
+    }
+   ],
+   "runtime": null,
+   "background_evidence": [
+    {
+     "kd_file": "canonical-full-boundary-matrix-summary.json",
+     "sha256": "3559b33a5a86a052cf730177e5c92f3bb8ce31dbd0cafeeea8acfdb6d594cabf"
+    },
+    {
+     "kd_file": "boundary-batch-loader-host-gates.json",
+     "sha256": "4ffc63ce49978527d132d49e385d185fabf59fddaae06a34e340010ab41d2f0f"
+    },
+    {
+     "kd_file": "boundary-batch-loader-native-gates.json",
+     "sha256": "784e09df14dda7cdebc27507ede9b0498a4e4c1122f602704613dfbd1f1f0fa7"
+    },
+    {
+     "kd_file": "interleaving-checkpoint.json",
+     "sha256": "db6806ea165a2a4985119b32bc115898a1539f769c5410c942999e5d3bfadc3b"
+    },
+    {
+     "kd_file": "canonical-bf16-failure-cleanup.md",
+     "sha256": "e7bfa21aff9b837e456635164b00755254050db1f9b05602b7557e12b4a6a5fb"
+    }
+   ],
+   "note": "no ninfer-technique-runtime-v1 report exists; background evidence is ours-only or Markdown"
+  },
+  {
+   "mechanism": "Scheduler/executor",
+   "status": "unmeasured",
+   "implementation": [
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/crates/mesh-specialize/src/kernels/cuda/stream_forward/executor.rs",
+     "sha256": "2a86afa1c92eef4e6f6eff212778b14761b43febf28ab6c1f0b30970a1d95b12",
+     "symbol": "Backend",
+     "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/executor.rs"
+    }
+   ],
+   "runtime": null,
+   "background_evidence": [
+    {
+     "kd_file": "live-scheduler-prefix-four-partition-proof.json",
+     "sha256": "90feedcff986041d81426384b6f25445b0b7518eaeafa9d18a92caecf9d9f72d"
+    }
+   ],
+   "note": "no ninfer-technique-runtime-v1 report exists; background evidence is ours-only or Markdown"
+  },
+  {
+   "mechanism": "Context/cache ownership",
+   "status": "unmeasured",
+   "implementation": [
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/crates/mesh-specialize/src/kernels/cuda/driver_vmm.rs",
+     "sha256": "b7813c29d3a5e1b6b52dae2b91cc6695a2456d5acb2ea5ebdf915dbad5bfe447",
+     "symbol": "PagePlan",
+     "repo_path": "crates/mesh-specialize/src/kernels/cuda/driver_vmm.rs"
+    }
+   ],
+   "runtime": null,
+   "background_evidence": [
+    {
+     "kd_file": "paged-fork-prefix-model-proof.json",
+     "sha256": "e7587031749515fdba5080da58d4355b1804745b3e210c36fa79a9a212812bcc"
+    },
+    {
+     "kd_file": "paged-explicit-graph-identity-observation.json",
+     "sha256": "54f7763073348ac1b8201a7b618ef2afeed9b244291a4735a364a570bb274313"
+    }
+   ],
+   "note": "no ninfer-technique-runtime-v1 report exists; background evidence is ours-only or Markdown"
+  },
+  {
+   "mechanism": "Prefix reuse",
+   "status": "unmeasured",
+   "implementation": [
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefix_checkpoint.rs",
+     "sha256": "9cfbe2c6b704a0216d2ed1c194088fd21f0a59fc2b2194debdabd96b8a5324f0",
+     "symbol": "Plan",
+     "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/prefix_checkpoint.rs"
+    }
+   ],
+   "runtime": null,
+   "background_evidence": [
+    {
+     "kd_file": "paged-fork-prefix-model-proof.json",
+     "sha256": "e7587031749515fdba5080da58d4355b1804745b3e210c36fa79a9a212812bcc"
+    },
+    {
+     "kd_file": "live-scheduler-prefix-four-partition-proof.json",
+     "sha256": "90feedcff986041d81426384b6f25445b0b7518eaeafa9d18a92caecf9d9f72d"
+    },
+    {
+     "kd_file": "live-prefix-scheduler-bf16-eager-observation.json",
+     "sha256": "59109ed30ecedd8c73cde1844d5ddebe2476868a6f4a751e58b785893ccf48e1"
+    }
+   ],
+   "note": "no ninfer-technique-runtime-v1 report exists; background evidence is ours-only or Markdown"
+  },
+  {
+   "mechanism": "Sampling",
+   "status": "unmeasured",
+   "implementation": [
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/crates/mesh-specialize/src/kernels/cuda/stream_forward/stochastic.rs",
+     "sha256": "d97c8f73ddbea37774c4fd3007799851d6ae1f374986d3bdc8a3fb9cae20bee6",
+     "symbol": "DraftState::round",
+     "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/stochastic.rs"
+    }
+   ],
+   "runtime": null,
+   "background_evidence": [
+    {
+     "kd_file": "optimized-sampling-real-logit-oracle.json",
+     "sha256": "d5c223a7c834288bf006d8b1cdce125c85557b0df7a4554d0c26a832efd26e3b"
+    },
+    {
+     "kd_file": "sampling-real-logit-summary.json",
+     "sha256": "4f78aa462f7fa1b98bef6ad9d9626ddc10b14b77e10bd0b8c559bae307dfefbc"
+    },
+    {
+     "kd_file": "sampled-mtp-live-request-summary.json",
+     "sha256": "aa97858d91d58edc2c30973cdbb30e157ddba04c6a6d18fd390ace0d8118da4c"
+    },
+    {
+     "kd_file": "sampling-oracle-ownership-gates.json",
+     "sha256": "4e725b5bd72a444ae91b66a76b2b64c65ac1476806438bf3a5833c8f0a2f8792"
+    }
+   ],
+   "note": "no ninfer-technique-runtime-v1 report exists; background evidence is ours-only or Markdown"
+  },
+  {
+   "mechanism": "Benchmark semantics",
+   "status": "unmeasured",
+   "implementation": [
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/tools/xtask/src/specialize/parity_contract/validate.rs",
+     "sha256": "de70cd8ea0558bb6fdbcf6136449de615c0ed6e7797e4c9884cf6719dbc85a4d",
+     "symbol": "validate",
+     "repo_path": "tools/xtask/src/specialize/parity_contract/validate.rs"
+    },
+    {
+     "path": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-equiv-integrated-20261026/tools/xtask/src/specialize/parity_contract/statistics.rs",
+     "sha256": "2b104316b3bbb07b1f7f8dbefea068bdfddcf5be9be4b8c6ef7c63188de7c2e7",
+     "symbol": "verdict",
+     "repo_path": "tools/xtask/src/specialize/parity_contract/statistics.rs"
+    }
+   ],
+   "runtime": null,
+   "background_evidence": [
+    {
+     "kd_file": "statistics-certification.md",
+     "sha256": "c80625beb05b6408864b70dc38a44be67b3dfd57d6d98a155ea4c7d99a890a49"
+    },
+    {
+     "kd_file": "ptx-export-verification.md",
+     "sha256": "ffa06da966c7426bcf64630f540c52739da3cfb17be4df4552608173022ce9b2"
+    },
+    {
+     "kd_file": "actual-raw-resource-identity.json",
+     "sha256": "8b59c7a3b18aa03b6bf9b7f3d3a90b5a2a76ab2ba9f97870ab4e9672190f4d2a"
+    }
+   ],
+   "note": "no ninfer-technique-runtime-v1 report exists; background evidence is ours-only or Markdown"
+  }
+ ],
+ "unresolved_files": []
+}

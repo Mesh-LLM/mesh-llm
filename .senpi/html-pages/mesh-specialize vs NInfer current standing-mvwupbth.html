@@ -1,0 +1,61 @@
+﻿<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; worker-src blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style id="t3-theme">:root{color-scheme:dark;--background:#0a0a0a;--foreground:#f5f5f5;--muted-foreground:#818181;--chart-1:#60a5fa;--font-sans:-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;--font-mono:"SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;--radius:0.625rem;}@media (prefers-color-scheme: light){:root{color-scheme:light;--background:#ffffff;--foreground:#0a0a0a;--muted-foreground:#525252;--chart-1:#1d4ed8;--font-sans:-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;--font-mono:"SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;--radius:0.625rem;}}html{background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none}html::-webkit-scrollbar{display:none}body{margin:0}code,kbd,pre,samp{font-family:var(--font-mono)}</style><script>(function(){var s=document.getElementById("t3-theme");if(!s)return;var b="html{background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none}html::-webkit-scrollbar{display:none}body{margin:0}code,kbd,pre,samp{font-family:var(--font-mono)}";try{var m=window.matchMedia("(prefers-color-scheme: light)");var a=function(){s.textContent=m.matches?":root{color-scheme:light;--background:#ffffff;--foreground:#0a0a0a;--muted-foreground:#525252;--chart-1:#1d4ed8;--font-sans:-apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif;--font-mono:\"SF Mono\", \"SFMono-Regular\", Menlo, Consolas, \"Liberation Mono\", monospace;--radius:0.625rem;}":":root{color-scheme:dark;--background:#0a0a0a;--foreground:#f5f5f5;--muted-foreground:#818181;--chart-1:#60a5fa;--font-sans:-apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif;--font-mono:\"SF Mono\", \"SFMono-Regular\", Menlo, Consolas, \"Liberation Mono\", monospace;--radius:0.625rem;}"+b;};a();if(m.addEventListener)m.addEventListener("change",a);}catch(e){}})();</script><meta charset="utf-8"><style>
+body{font:14px/1.45 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1d2330;margin:24px;max-width:980px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 6px}
+.sub{color:#5b6475;font-size:12.5px;margin-bottom:14px}
+table{border-collapse:collapse;width:100%;margin:6px 0 4px;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid #e3e6ec;padding:6px 8px;text-align:right}th:first-child,td:first-child{text-align:left}
+th{background:#f4f6f9;font-weight:600;font-size:12.5px;color:#3a4252}
+.w{color:#0a7a3d;font-weight:600}.l{color:#b3261e;font-weight:600}.n{color:#5b6475}
+.note{font-size:12px;color:#5b6475;margin:2px 0 0}
+.box{background:#fff7e6;border:1px solid #f0d9a8;border-radius:6px;padding:10px 12px;font-size:12.8px;margin:14px 0}
+</style></head><body>
+<h1>mesh-specialize vs NInfer (Qwen3.8-27B NVFP4, RTX 5090)</h1>
+<div class="sub">NInfer pinned at dev 2c94555b. Single request, greedy, MTP4 speculative decoding unless noted. Ratio = ours / NInfer time; below 1.00 means we are faster.</div>
+
+<div class="box"><b>Status:</b> these are the latest measured numbers, not the final verdict. The final 35-cell × 7-pair matched matrix (5 input lengths, BF16/FP8 KV, plain/MTP1/MTP4) has not run yet. The table marks numbers estimated from two separate runs.</div>
+
+<h2>Decode, per verify round (MTP4, 8K prompt)</h2>
+<table>
+<tr><th>KV cache</th><th>Ours, before today</th><th>NInfer</th><th>Gap then</th><th>Today's promotions</th><th>Ours now (est.)</th><th>Est. ratio</th></tr>
+<tr><td>BF16</td><td>17.34 ms</td><td>16.79 ms</td><td class="l">+0.55 ms (+3.3%)</td><td class="w">−0.30 ms</td><td>~17.04 ms</td><td class="l">~1.015</td></tr>
+<tr><td>FP8</td><td>17.13 ms</td><td>16.57 ms</td><td class="l">+0.57 ms (+3.4%)</td><td class="w">−0.12 ms</td><td>~17.01 ms</td><td class="l">~1.027</td></tr>
+</table>
+<p class="note">"Before today" and NInfer come from a matched nsys trace (reattr e7f863fe14, GPU-window span). Today's promotions come from a separate stacked A/B: 7 alternating pairs, token IDs identical 14/14. "Now" is an estimate that combines the two.</p>
+
+<h2>Prefill, 8K prompt</h2>
+<table>
+<tr><th>KV cache</th><th>Ours</th><th>NInfer</th><th>Gap</th><th>Ratio</th></tr>
+<tr><td>BF16</td><td>653 ms</td><td>568 ms</td><td class="l">+85 ms</td><td class="l">1.15</td></tr>
+<tr><td>FP8</td><td>657 ms</td><td>567 ms</td><td class="l">+90 ms</td><td class="l">1.16</td></tr>
+</table>
+<p class="note">From an earlier prefill attribution run. Prompt-path changes since then (stacked A/B: BF16 603.5 ms, FP8 604.3 ms in that harness) are not directly comparable. The final matrix gives the matched figure.</p>
+
+<h2>Peak GPU memory (same workload)</h2>
+<table>
+<tr><th>KV cache</th><th>Ours</th><th>NInfer</th><th>Difference</th></tr>
+<tr><td>BF16</td><td>25,056 MiB</td><td>30,686 MiB</td><td class="w">−5.6 GiB (−18%)</td></tr>
+<tr><td>FP8</td><td>24,298 MiB</td><td>30,676 MiB</td><td class="w">−6.2 GiB (−21%)</td></tr>
+</table>
+
+<h2>Where the decode gap sits (BF16, per round, before today's promotions)</h2>
+<table>
+<tr><th>Area</th><th>Ours</th><th>NInfer</th><th>Delta</th></tr>
+<tr><td>MTP draft norms / residual / SwiGLU / embedding</td><td>0.311</td><td>0.065</td><td class="l">+0.246</td></tr>
+<tr><td>MTP draft attention</td><td>0.317</td><td>0.152</td><td class="l">+0.165</td></tr>
+<tr><td>Verify MLP NVFP4 gate/up + down</td><td>5.800</td><td>5.702</td><td class="l">+0.098</td></tr>
+<tr><td>Target norms / residual</td><td>0.205</td><td>0.124</td><td class="l">+0.081</td></tr>
+<tr><td>Launch and graph gaps</td><td>0.336</td><td>0.246</td><td class="l">+0.090</td></tr>
+<tr><td>GDN QKV/Z + output projections</td><td>3.560</td><td>3.599</td><td class="w">−0.039</td></tr>
+<tr><td>Verify attention</td><td>0.637</td><td>0.659</td><td class="w">−0.022</td></tr>
+<tr><td>GDN recurrence / prepare</td><td>0.877</td><td>0.887</td><td class="w">−0.011</td></tr>
+</table>
+<p class="note">ms per verify round. Today's promoted changes target the top two rows (MTP draft small ops and draft attention).</p>
+
+<h2>Correctness</h2>
+<table>
+<tr><th>Check</th><th>Result</th></tr>
+<tr><td>Token-ID identity vs our previous stack, 14 paired requests</td><td class="w">identical</td></tr>
+<tr><td>Race check (compute-sanitizer racecheck, BF16, every shared-memory kernel in the prefill boundary case)</td><td class="w">0 hazards, 32/32 entries</td></tr>
+<tr><td>Full 406-row qualification</td><td class="n">pending (runs after the parity matrix)</td></tr>
+</table>
+</body></html>

@@ -1,0 +1,9 @@
+disc-auto-0 run_dev_regions=508 run_dev_hidden=3 run_first=b1:layers.13.gdn.recurrent skip_dev_regions=0 skip_dev_hidden=0 skip_first=None
+disc-auto-1 run_dev_regions=211 run_dev_hidden=4 run_first=b0:layers.50.gdn.recurrent skip_dev_regions=728 skip_dev_hidden=4 skip_first=b0:layers.07.attention.k
+disc-auto-2 run_dev_regions=0 run_dev_hidden=0 run_first=None skip_dev_regions=76 skip_dev_hidden=3 skip_first=b1:layers.56.gdn.recurrent
+disc-off-0 run_dev_regions=0 run_dev_hidden=0 run_first=None skip_dev_regions=635 skip_dev_hidden=4 skip_first=b0:layers.13.gdn.recurrent
+disc-off-1 run_dev_regions=675 run_dev_hidden=4 run_first=b0:layers.10.gdn.recurrent skip_dev_regions=735 skip_dev_hidden=4 skip_first=b0:layers.05.gdn.recurrent
+disc-off-2 run_dev_regions=496 run_dev_hidden=3 run_first=b1:layers.15.attention.k skip_dev_regions=462 skip_dev_hidden=4 skip_first=b0:layers.35.attention.k
+model-fp8-memcheck run_dev_regions=185 run_dev_hidden=4 run_first=b0:layers.49.gdn.recurrent skip_dev_regions=0 skip_dev_hidden=0 skip_first=None
+model-fp8-racecheck run_dev_regions=0 run_dev_hidden=0 run_first=None skip_dev_regions=0 skip_dev_hidden=0 skip_first=None
+model-fp8-synccheck run_dev_regions=0 run_dev_hidden=0 run_first=None skip_dev_regions=0 skip_dev_hidden=0 skip_first=None

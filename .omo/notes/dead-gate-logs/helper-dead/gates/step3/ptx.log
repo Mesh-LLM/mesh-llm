@@ -1,0 +1,49 @@
+   Compiling mesh-specialize-nvptx v0.1.0 (/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/helper-dead/tree/crates/mesh-specialize/kernels/nvptx)
+warning: unnecessary `unsafe` block
+  --> fp8_a8_prefill_tma_tiles.rs:62:9
+   |
+62 |         unsafe { ptx::ldmatrix_x4(address) }
+   |         ^^^^^^ unnecessary `unsafe` block
+   |
+   = note: `#[warn(unused_unsafe)]` (part of `#[warn(unused)]`) on by default
+
+warning: unnecessary `unsafe` block
+  --> fp8_a8_prefill_tma_tiles.rs:72:9
+   |
+72 |         unsafe { ptx::ldmatrix_x2(address) }
+   |         ^^^^^^ unnecessary `unsafe` block
+
+warning: function `load_scale` is never used
+  --> native_mtp_q8_projection/instructions.rs:57:15
+   |
+57 | pub(super) fn load_scale(address: u32) -> u32 {
+   |               ^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `add` is never used
+   --> native_mtp_q8_projection/instructions.rs:161:15
+    |
+161 | pub(super) fn add(left: f32, right: f32) -> f32 {
+    |               ^^^
+
+warning: function `partial` is never used
+   --> native_mtp_q8_projection/instructions.rs:172:15
+    |
+172 | pub(super) fn partial(address: u32) -> [f32; 4] {
+    |               ^^^^^^^
+
+warning: function `store_odd_partial_barrier` is never used
+   --> native_mtp_q8_projection/instructions.rs:184:15
+    |
+184 | pub(super) fn store_odd_partial_barrier(address: u32, warp: u32, acc: [f32; 4]) {
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `store_partial` is never used
+   --> native_mtp_q8_projection/instructions.rs:197:15
+    |
+197 | pub(super) fn store_partial(address: u32, values: [f32; 4]) {
+    |               ^^^^^^^^^^^^^
+
+warning: `mesh-specialize-nvptx` (lib) generated 7 warnings
+    Finished `release` profile [optimized] target(s) in 20.25s

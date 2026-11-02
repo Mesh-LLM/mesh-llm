@@ -1,0 +1,24 @@
+fp8_embedding_gather: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+embedding_norm_bf16: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+native_mtp_concat_rows: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+native_mtp_q8_sliced_k_fc_c4: waits=1 triggers=1 pre_wait_mem=['cp.async.cg.shared.global'] trigger_after_last_store=True
+native_mtp_q8_projection_qkv_c4: waits=1 triggers=1 pre_wait_mem=['cp.async.cg.shared.global'] trigger_after_last_store=True
+native_mtp_gather_columns: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+attention_qk_prepare_position: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+attention_kv_append_position: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+attention_split_decode_bf16_position: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+attention_split_reduce_bf16: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+native_mtp_attention_gate: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+native_mtp_q8_projection_attention_output_c4: waits=1 triggers=1 pre_wait_mem=['cp.async.cg.shared.global'] trigger_after_last_store=True
+residual_norm_bf16: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+native_mtp_q8_projection_mlp_c4: waits=1 triggers=1 pre_wait_mem=['cp.async.cg.shared.global'] trigger_after_last_store=True
+native_mtp_silu_mul_paired: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+native_mtp_q8_projection_mlp_down_c4: waits=1 triggers=1 pre_wait_mem=['cp.async.cg.shared.global'] trigger_after_last_store=True
+residual_add_bf16: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+native_mtp_q4_head_gemv: waits=1 triggers=1 pre_wait_mem=['cp.async.ca.shared.global', 'cp.async.commit_group', 'ld.global.b32'] trigger_after_last_store=True
+greedy_bf16_tiles: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+greedy_bf16_finish: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+native_mtp_proposal_token: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+attention_kv_append_fp8_hadamard_position: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+fp8_kv_grouped_mma_decode_position: waits=1 triggers=1 pre_wait_mem=[] trigger_after_last_store=True
+VALIDATOR_ACCEPTS_ALL

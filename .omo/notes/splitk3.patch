@@ -1,0 +1,1145 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/README.md b/crates/mesh-specialize/KNOWLEDGE/README.md
+index f931b33c..f23d4ea0 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/README.md
++++ b/crates/mesh-specialize/KNOWLEDGE/README.md
+@@ -18,6 +18,7 @@ below retain their original scope; they do not qualify later changes.
+ | --- | --- |
+ | [MTP tiny-row operators and draft attention](findings/mtp-operators-20261030.md) | Default-off exact-expected norms and BF16 attention; zero-resource repair; FP8 attention experiment withdrawn; parent GPU qualification pending |
+ | [BF16 grouped verify repair](findings/verify-attention-grouped-20261030.md) | Default-off existing MMA selector: single QK shared by channel-half warps, shared Q, NInfer live splits and natural merge; CHANGED; graph-synccheck divergent score barrier repaired (bit-identical scores); GPU qualification pending |
++| [FP8 prefill split-K for attention Q\|K\|V](findings/fp8-prefill-splitk-qkv-20261030.md) | Opt-in `MESH_SPECIALIZE_FP8_PREFILL_SPLITK=on`; CHANGED (fixed-order FP32 tail partials); first model run hit a non-finite logit from arena aliasing of the live Q quantized input, fixed by sharing the triple lifetime extension; GPU rerun pending |
+ | [First focused follow-up checkpoint](evidence/followup-20261025/README.md) | Three serial default-off candidates; local gates, operators, ten short model runs and memcheck/synccheck pass; racecheck incomplete/unrun; no promotion |
+ | [Draft FC K64 staging](findings/mtp-fc-k64-staging-20261025.md) | Isolated FC selector; 102 registers, zero local bytes; two-pair model result negative, do not promote |
+ | [MTP chunk-head skip](findings/mtp-prefill-chunk-head-20261025.md) | User-approved default `skip`, explicit `run` opt-out; two 8K pairs retain IDs/cursor, small prefill gain; broader device equivalence pending |
+diff --git a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+index fcec3de5..5f54e815 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
++++ b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+@@ -1369,6 +1369,12 @@ Reuses the existing mxf8 128x256 tile MMA/TMA/mbarrier PTX through `ptx::*`; no
+ `fp8_a8_tma_mma.cuh:24-220` (design only) and the current `fp8_a8_prefill_tma_mxf8_t128r256`. PTX `.local` count 0 for both entries.
+ Check: `fp8-gemm-tail-check`. Finding: [fp8-gemm-tail-20261024](findings/fp8-gemm-tail-20261024.md).
+ 
++Triple entries `fp8_gemm_tail_triple_partial` / `fp8_gemm_tail_triple_reduce` (2026-10-30,
++`MESH_SPECIALIZE_FP8_PREFILL_SPLITK=on`): the same `fp8_gemm_tail::{run,reduce}` bodies over a
++three-matrix block-uniform selector, null raw planes; no new inline asm. Reference: NInfer
++`split/fp8/shapes/n14336_k5120/a8.cu:11`, current `fp8_a8_prefill_tma_mxf8_t128r256` and host FP64.
++Check: `fp8-prefill-splitk-check`. Finding: [fp8-prefill-splitk-qkv-20261030](findings/fp8-prefill-splitk-qkv-20261030.md).
++
+ ## Producer-warp FP8 128x256 mainloop (opt-in, 2026-10-30, GPU NOT RUN)
+ 
+ `kernels/nvptx/fp8_gemm_tail_producer.rs`: entry `fp8_gemm_tail_partial_producer` (288 threads).
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/fp8-prefill-splitk-qkv-20261030.md b/crates/mesh-specialize/KNOWLEDGE/findings/fp8-prefill-splitk-qkv-20261030.md
+new file mode 100644
+index 00000000..74411881
+--- /dev/null
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/fp8-prefill-splitk-qkv-20261030.md
+@@ -0,0 +1,124 @@
++# FP8 prefill split-K for attention Q|K|V (2026-10-30)
++
++Status: implemented, opt-in `MESH_SPECIALIZE_FP8_PREFILL_SPLITK=on` (default `off`). Class
++**CHANGED**: final-wave FP32 partial sums are added in a fixed part order, so the result is
++deterministic but differs from the unsplit tile. Local host gates and PTX/ptxas only; the GPU
++operator check, the A/B timing and the NLL gate are prepared in `.omo/notes/splitk-run.sh` and
++**not run** by this change.
++
++## Correction to the premise
++
++The 8192-token attribution (`evidence/parity4-20261025/prefill-kernel-attribution-20261029.md`)
++lists `fp8_gemm_tail_partial` at 192 calls / 99.07 ms ("0.52 ms/call") next to 0.26 ms/call for
++`_t128r256`. That compares different grids, not a slow tail. Grid sizes from the same traces
++(`ours-prefill-nsys-20261029/{bf16,fp8}.sqlite`, `ninfer-nsys-mtp4-8192-20261029`, per request):
++
++| Projection, 2048-row chunk | Ours: entry, grid, calls, ms | NInfer: grid, calls, ms |
++| --- | --- | --- |
++| GDN qkv+z pair, 16384 rows | `fp8_gemm_tail_partial` 1036 (1020 full + 16 split), 192, 99.17 | `fp8_a8_tma_mma_kernel` 1036, 192, 89.35 |
++| Attention Q, 12288 rows | `t128r256` 768, 64, 25.75 | fused Q|K|V 14336 rows: 1020 (850 + 170), 64, 26.78 |
++| Attention K+V, 2 x 1024 | `t128r256_pair` 128, 64, 4.72 | (in the fused launch above) |
++| N=5120 outputs (attention/GDN out, K=6144/17408) | `t128r256` 320, 288, 65.0 | 320, 288, 63.6 |
++
++- The qkv+z grid is 64 x 16 = 1024 tiles = 6 full waves + 4. Our existing half-wave tail
++  (`MESH_SPECIALIZE_FP8_GEMM_TAIL`, default on) already gives it exactly NInfer's plan
++  (1020 + 16 = 1036 CTAs). It is 11% slower than NInfer per call (516.5 vs 465.4 us); that is
++  mainloop efficiency, not wave quantization, and this candidate does not change it.
++- Q alone is 768 tiles = 4 waves + 88. 88 > 85 fails the half-wave rule, so the last wave
++  runs 88 full-K CTAs on 170 SMs (52% occupancy for one full tile time). K+V (128 tiles) is a
++  0.75-wave launch. NInfer fuses Q|K|V into 896 tiles = 5 waves + 46, which its rule splits:
++  850 full CTAs plus 170 K-slice CTAs (46 tiles x ~3.7 parts of K5120/128 = 40 K-tiles),
++  then `fp8_a8_tma_split_k_reduce` with 46 x 8 = 368 blocks.
++- The remaining shapes (N=5120 at 320 tiles: 150 tail > 85) match NInfer exactly, same grid,
++  no split, within 2%.
++
++So the only wave-quantization gap is attention Q|K|V: ours 25.75 + 4.72 = 30.47 ms versus
++NInfer 26.78 + 0.44 (reduce) = 27.22 ms per 8K request, about **3.3 ms**, not 13.7 ms. The rest
++of the +13.7 ms family delta is qkv+z (+9.8 ms, same grid) and the out projections (+1.4 ms,
++same grid); those need a faster mainloop, not split-K.
++
++## NInfer split-K (2c94555b)
++
++- `src/ops/linear/kernels/fp8/fp8_schedule.cuh:197-208` `Fp8A8TmaSplitKSchedule<Tma, 170, 4, 8>`:
++  wave 170 CTAs, up to 4 K parts, 8 reduction blocks per tail tile, partial capacity
++  `170 * BT * BR * 4` bytes (caller-owned workspace, 16-byte aligned; `partial_capacity_bytes`
++  in each shape file, 0 below 385 tokens).
++- `fp8_a8_tma_mma.cuh:24-49` plan: `tail = tiles % 170`; split when `0 < tail <= 85` and
++  `min(4, K/128) >= 2`; `split_ctas = min(170, tail * parts)`, spread so tail tiles get
++  `split_ctas / tail` or one more part (`parts`, `first_part`).
++- `:100-115` K-slice CTA mapping, `:178-204` raw FP32 accumulator store into
++  `partials[partial][BT][BR]`, `:209-262` reduce: per element, `sum += partials[first+part]`
++  for part 0..parts in order, then activation x weight scale, epilogue, BF16. Fixed order:
++  deterministic. `:287-310` launch: grid `full + split_ctas`, reduce grid `tail * 8`.
++- Q|K|V: `src/ops/linear/split/fp8/shapes/n14336_k5120/a8.cu:11` uses
++  `Bulk = Fp8A8TmaSplitKSchedule<Fp8A8TmaMmaSchedule<128,256,128,2,4,2,1>,170,4,8>` over the
++  fused 14336-row weight with segmented outputs.
++
++## Design (ours)
++
++- New entries `fp8_gemm_tail_triple_partial` / `fp8_gemm_tail_triple_reduce`
++  (`kernels/nvptx/fp8_gemm_tail_entries.rs`): the existing `fp8_gemm_tail` mainloop and
++  reduce, generic over a block-uniform matrix selector (`Select` for 2 and 3 matrices). The
++  pair entries compile to the same code path as before. No raw FP32 planes on the triple.
++- Host `stream_forward/fp8_prefill_splitk.rs`: under `on`, attention Q|gate, K and V take one
++  grid when every width is a multiple of 256, the chunk takes the 128x256 Bulk tile, the raw
++  plane is off, every matrix is A8-admitted, and the fused tile count passes the existing
++  `fp8_gemm_tail::Plan` (half-wave rule). 2048 rows: 896 tiles -> 850 + 170, reduce 46 x 32
++  blocks. 512 rows: 224 tiles -> 170 + 170 (54 tail tiles). Otherwise it enqueues nothing and
++  the existing path runs. Workspace grows on demand to `partials * 128 * 256 * 4` bytes
++  (170 x 128 KiB = 21.25 MiB).
++- `MESH_SPECIALIZE_FP8_PREFILL_SPLITK` keeps its legacy `2..=8` meaning (all-CTA N=5120 split,
++  negative since 2026-10-10); `on` is the new candidate, `off`/unset is unchanged. The
++  execution report gains `stream_forward.fp8_prefill_splitk` with mode, entries, host
++  selection count and last plan.
++
++## Check
++
++`xtask specialize fp8-prefill-splitk-check --ptx P --device 0 --output F`: rows 1, 2047, 2048,
++2049 against (a) the current `fp8_a8_prefill_tma_mxf8_t128r256` per matrix and (b) host FP64.
++Exact operands (the established tail fixture, unit scales) compare every output at the
++established tail tolerance max(1 BF16 ulp, 2e-3 relative). Dense full-range E4M3 operands with
++non-unit scales compare rows {0,127,128,2047,2048,m-1} against FP64 with
++`2^-10 |scale| sum|a w| + 2^-8 |ref|`. Rows 1 (56 tiles, all split), 2047 and 2048 (896
++tiles) use the half-wave plan. 2049 rows (952 tiles, 102-tile tail) is not admissible, so the
++check forces 850 full CTAs plus a two-part tail there to still exercise the split path; in
++production a 2049-row chunk cannot occur (chunks are capped at 2048) and 1-row chunks never
++reach the Bulk tile. Each case launches the candidate twice into fresh poisoned outputs and
++requires zero byte differences (repeat determinism), intact guards and zero local bytes.
++
++## Local gates (2026-10-30, Carrack, HEAD 2094d80696 + patch)
++
++fmt, `cargo test -p mesh-specialize --lib` (1836 pass), clippy `-D warnings`, release xtask,
++NVPTX and `ptxas -arch=sm_120a -v` pass. ptxas: `fp8_gemm_tail_triple_partial` 210 registers,
++`_triple_reduce` 40, `fp8_gemm_tail_partial` 206 (unchanged), `fp8_gemm_tail_reduce` 40, all with
++0 B stack/spill. Module-wide spill list identical to plain HEAD (control build).
++
++## Limits
++
++- GPU NOT RUN in this change. Expected gain at most ~3.3 ms per 8K prefill (target only,
++  four 2048-row chunks x 16 attention layers), about 0.5% of a ~660 ms prefill; this may sit
++  inside run-to-run noise. Seven-pair A/B and NLL are in `.omo/notes/splitk-run.sh`.
++- CHANGED arithmetic: generated tokens may differ from `off`; the A/B script records IDs but
++  does not require identity.
++
++## First model run failure and fix (2026-10-31)
++
++Evidence: `/data/parity4-evidence-20261025/splitk2-20261030/` (bundle `helper-splitk2-gates`,
++`e7f863fe14` + patch). The operator check and the tail check passed, the BF16 8192 `off` arm
++completed, and the first `on` arm failed with `"nonfinite logit at 0"`.
++
++Cause: the triple launch reads the Q quantized input (`attn.q.codes` / `attn.q.scales`, or the
++shared fused-norm codes) while its full-K CTAs and the reduce write `attn.{q,k,v}.values`. The
++arena planner records Q's codes as dead after the Q projection step and K/V outputs as born at
++their own later steps (`program.rs` `attention_section`), so it may place K or V values over
++the live Q codes. `MESH_SPECIALIZE_FP8_PREFILL_TRIPLE` already owns this lifetime extension
++(`fp8_prefill_triple.rs::extend_lifetimes`); the split-K selector did not request it. The
++operator check allocates every operand separately, so it cannot see arena aliasing.
++
++Fix: `fp8_prefill_triple::prepare_selected` extends the same lifetimes when either the triple
++or `MESH_SPECIALIZE_FP8_PREFILL_SPLITK=on` is selected. Host test
++`unprepared_full_forward_template_aliases_a_fused_output_with_live_q_codes` asserts that the
++production 2048-row template without the extension violates the required lifetimes; the
++existing `full_forward_template_protects_fused_outputs_with_both_quantization_modes` covers the
++extended placement. Rebased on `6aec9da837` (producer mainloop default): the triple keeps the
++single-role 256-thread `fp8_gemm_tail::run` body; the pair/single producer path is untouched.
+diff --git a/crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail.rs b/crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail.rs
+index 1b1eff3e..bb03c3b6 100644
+--- a/crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail.rs
++++ b/crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail.rs
+@@ -75,14 +75,33 @@ pub(super) fn matrix(input: Input, matrices: [Matrix; 2], tile: u32) -> (Matrix,
+     if tile < split { (matrices[0], tile) } else { (matrices[1], tile - split) }
+ }
+ 
++/// Block-uniform matrix choice over matrices concatenated in one TokenFast grid.
++pub(super) trait Select: Copy {
++    fn select(self, input: Input, tile: u32) -> (Matrix, u32);
++}
++
++impl Select for [Matrix; 2] {
++    #[inline(always)]
++    fn select(self, input: Input, tile: u32) -> (Matrix, u32) { matrix(input, self, tile) }
++}
++
++/// Attention Q|gate, K and V (`MESH_SPECIALIZE_FP8_PREFILL_SPLITK=on`): matrix 0, then the pair.
++impl Select for [Matrix; 3] {
++    #[inline(always)]
++    fn select(self, input: Input, tile: u32) -> (Matrix, u32) {
++        let split = input.m.div_ceil(128) * (self[0].n / 256);
++        if tile < split { (self[0], tile) } else { matrix(input, [self[1], self[2]], tile - split) }
++    }
++}
++
+ /// # Safety
+ /// Entry ABI guarantees maps, output bounds, and partials * 32768 FP32 workspace.
+ #[inline(always)]
+-pub(super) unsafe fn run(input: Input, matrices: [Matrix; 2], sink: (*mut f32, Plan)) {
++pub(super) unsafe fn run<S: Select>(input: Input, matrices: S, sink: (*mut f32, Plan)) {
+     let (workspace, plan) = sink;
+     let [thread, block, ..] = ptx::coordinates();
+     let (tile, part, parts) = plan.tile(block);
+-    let (matrix, tile) = matrix(input, matrices, tile);
++    let (matrix, tile) = matrices.select(input, tile);
+     let token = tile % input.m.div_ceil(128) * 128;
+     let row = tile / input.m.div_ceil(128) * 256;
+     let first = input.k / 128 * part / parts;
+@@ -163,12 +182,12 @@ pub(super) unsafe fn run(input: Input, matrices: [Matrix; 2], sink: (*mut f32, P
+ /// # Safety
+ /// Partials are stream-ordered after run; all output pointers meet Matrix's full extents.
+ #[inline(always)]
+-pub(super) unsafe fn reduce(input: Input, matrices: [Matrix; 2], sink: (*const f32, Plan)) {
++pub(super) unsafe fn reduce<S: Select>(input: Input, matrices: S, sink: (*const f32, Plan)) {
+     let (workspace, plan) = sink;
+     let [thread, block, ..] = ptx::coordinates();
+     let tail = block / 32;
+     let index = (block % 32) * 1024 + thread * 4;
+-    let (matrix, tile) = matrix(input, matrices, plan.full + tail);
++    let (matrix, tile) = matrices.select(input, plan.full + tail);
+     let token = tile % input.m.div_ceil(128) * 128 + index / 256;
+     let row = tile / input.m.div_ceil(128) * 256 + index % 256;
+     if token >= input.m { return; }
+diff --git a/crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail_entries.rs b/crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail_entries.rs
+index 9db33323..b55b1a62 100644
+--- a/crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail_entries.rs
++++ b/crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail_entries.rs
+@@ -40,3 +40,42 @@ macro_rules! entry {
+ }
+ entry!(fp8_gemm_tail_partial, false);
+ entry!(fp8_gemm_tail_reduce, true);
++
++macro_rules! triple {
++    ($name:ident, $reduce:literal) => {
++        /// Three-matrix final-wave GEMM or reduction entry for attention Q|gate, K and V sharing
++        /// one activation (`MESH_SPECIALIZE_FP8_PREFILL_SPLITK=on`); no FP32 raw planes.
++        /// # Safety
++        /// As the pair entries above with a third matrix and null raw planes; n0, n1 and n2 are
++        /// multiples of 256 and the grid concatenates the three matrices' tiles in order.
++        #[unsafe(no_mangle)]
++        pub unsafe extern "ptx-kernel" fn $name(
++            scales: *const f32, m: u32, k: u32, map: *const u8,
++            ws0: *const u16, out0: *mut u16, n0: u32, map0: *const u8,
++            ws1: *const u16, out1: *mut u16, n1: u32, map1: *const u8,
++            ws2: *const u16, out2: *mut u16, n2: u32, map2: *const u8,
++            workspace: *mut f32, full: u32, tail: u32, partials: u32,
++        ) {
++            let [_, block, ..] = ptx::coordinates();
++            if m == 0 || k == 0 || k % 128 != 0 || n0 % 256 != 0 || n1 % 256 != 0
++                || n2 % 256 != 0 || tail == 0 || partials < tail * 2 { return; }
++            let input = Input { scales, m, k, map };
++            let raw = core::ptr::null_mut();
++            let matrices = [Matrix { scales: ws0, out: out0, raw, n: n0, map: map0 },
++                Matrix { scales: ws1, out: out1, raw, n: n1, map: map1 },
++                Matrix { scales: ws2, out: out2, raw, n: n2, map: map2 }];
++            let plan = Plan { full, tail, partials };
++            if $reduce {
++                if block >= tail * 32 { return; }
++                // SAFETY: Flat entry contract supplies live buffers and completed partials.
++                unsafe { super::gemm_tail::reduce(input, matrices, (workspace, plan)) };
++            } else {
++                if block >= full + partials { return; }
++                // SAFETY: Uniform valid block, full tile maps, and caller-sized workspace.
++                unsafe { super::gemm_tail::run(input, matrices, (workspace, plan)) };
++            }
++        }
++    };
++}
++triple!(fp8_gemm_tail_triple_partial, false);
++triple!(fp8_gemm_tail_triple_reduce, true);
+diff --git a/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial.rs b/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial.rs
+index 5d9b8ae0..cee512e9 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial.rs
+@@ -9,6 +9,8 @@ use serde_json::{Value, json};
+ use std::ffi::c_void;
+ const GUARD: usize = 256;
+ pub(in crate::kernels) mod mainloop;
++mod triple;
++pub(in crate::kernels) use triple::run as run_triple;
+ 
+ struct Guarded<'a> {
+     buffer: Buffer<'a>,
+@@ -38,10 +40,10 @@ fn upload<'a>(ctx: &'a Context, bytes: &[u8]) -> Result<Buffer<'a>> {
+     buffer.upload(bytes)?;
+     Ok(buffer)
+ }
+-fn map<'a>(ctx: &'a Context, data: &Buffer<'_>, shape: [usize; 3]) -> Result<Buffer<'a>> {
++fn map<'a>(ctx: &'a Context, address: u64, shape: [usize; 3]) -> Result<Buffer<'a>> {
+     let [rows, k, box_rows] = shape;
+     let descriptor = Tiled2d {
+-        address: data.pointer(),
++        address,
+         rows: u64::try_from(rows)?,
+         columns: u64::try_from(k)?,
+         row_bytes: u64::try_from(k)?,
+@@ -112,8 +114,8 @@ impl<'a> Fixture<'a> {
+         let [m, n, k] = shape;
+         let a = upload(ctx, &codes(m * k, 3))?;
+         let w = upload(ctx, &codes(n * k, 11))?;
+-        let amap = map(ctx, &a, [m, k, 128])?;
+-        let wmap = map(ctx, &w, [n, k, 256])?;
++        let amap = map(ctx, a.pointer(), [m, k, 128])?;
++        let wmap = map(ctx, w.pointer(), [n, k, 256])?;
+         Ok(Self {
+             a,
+             w,
+diff --git a/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial/mainloop.rs b/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial/mainloop.rs
+index eb5cc270..72b9fc66 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial/mainloop.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial/mainloop.rs
+@@ -136,13 +136,13 @@ impl<'a> Fixture<'a> {
+             upload(ctx, &all[WIDTHS[0] * K..])?,
+         ];
+         let wmaps = [
+-            map(ctx, &w[0], [WIDTHS[0], K, 256])?,
+-            map(ctx, &w[1], [WIDTHS[1], K, 256])?,
++            map(ctx, w[0].pointer(), [WIDTHS[0], K, 256])?,
++            map(ctx, w[1].pointer(), [WIDTHS[1], K, 256])?,
+         ];
+         Ok(Self {
+             case,
+             plan: case.plan().0,
+-            amap: map(ctx, &a, [m, K, 128])?,
++            amap: map(ctx, a.pointer(), [m, K, 128])?,
+             a,
+             w,
+             wmaps,
+diff --git a/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial/triple.rs b/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial/triple.rs
+new file mode 100644
+index 00000000..ad27d422
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial/triple.rs
+@@ -0,0 +1,411 @@
++//! Attention Q|gate, K and V final-wave split-K (`MESH_SPECIALIZE_FP8_PREFILL_SPLITK=on`):
++//! the triple entries against the current Bulk tile and host FP64, each case launched twice
++//! for bitwise repeat determinism.
++use super::super::driver::{Buffer, Context, Function, Module};
++use super::{GUARD, Guarded, bf16, codes, launch, map, oracle, upload};
++use crate::kernels::fp8_gemm_tail::{Plan, TILE, WAVE, tolerance};
++use anyhow::{Result, ensure};
++use serde_json::{Value, json};
++
++const WIDTHS: [usize; 3] = [12_288, 1024, 1024];
++const OFFSETS: [usize; 3] = [0, 12_288, 13_312];
++const N: usize = 14_336;
++const K: usize = 5120;
++const SHARED: u32 = 99_392;
++const ROWS: [usize; 4] = [1, 2047, 2048, 2049];
++
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Operands {
++    /// Periodic signed powers of two and unit scales (the established tail fixture): the FP64
++    /// oracle covers every output with the established tail tolerance.
++    Exact,
++    /// Full-range E4M3FN codes and non-unit scales: inexact sums make the split order visible.
++    Dense,
++}
++
++/// The production plan when admitted; otherwise full waves plus a two-part tail, so every
++/// row count exercises both the unsplit and the split CTAs.
++fn plan(tiles: usize) -> (Plan, bool) {
++    if let Some(plan) = Plan::new(tiles, K) {
++        return (plan, true);
++    }
++    let tail = match tiles % WAVE {
++        0 => tiles.min(WAVE),
++        tail => tail,
++    };
++    let plan = Plan {
++        full: tiles - tail,
++        tail,
++        partials: 2 * tail,
++    };
++    (plan, false)
++}
++
++fn dense_codes(elements: usize, seed: u64) -> Vec<u8> {
++    let mut state = seed;
++    (0..elements)
++        .map(|_| {
++            state = state
++                .wrapping_mul(6_364_136_223_846_793_005)
++                .wrapping_add(1_442_695_040_888_963_407);
++            let byte = (state >> 33) as u8;
++            // Skip the 0x7f/0xff NaN codes.
++            (byte & 0x80) | ((byte & 0x7f) % 0x7f)
++        })
++        .collect()
++}
++
++struct Host {
++    act: Vec<u8>,
++    weights: Vec<u8>,
++    row_scales: Vec<f32>,
++    weight_scales: Vec<u16>,
++}
++
++impl Host {
++    fn new(m: usize, operands: Operands) -> Self {
++        match operands {
++            Operands::Exact => Self {
++                act: codes(m * K, 3),
++                weights: codes(N * K, 11),
++                row_scales: vec![1.0; m],
++                weight_scales: vec![0x3f80; N],
++            },
++            Operands::Dense => Self {
++                act: dense_codes(m * K, 0x5eed ^ m as u64),
++                weights: dense_codes(N * K, 0xc0de),
++                row_scales: (0..m)
++                    .map(|t| 0.0625 * (1.0 + (t % 5) as f32 / 4.0))
++                    .collect(),
++                weight_scales: (0..N)
++                    .map(|r| {
++                        let sign: u16 = if r % 3 == 0 { 0x8000 } else { 0 };
++                        sign | 0x3c00 | (r * 37 % 0x80) as u16
++                    })
++                    .collect(),
++            },
++        }
++    }
++}
++
++struct Device<'a> {
++    m: usize,
++    a: Buffer<'a>,
++    w: Buffer<'a>,
++    scales: Buffer<'a>,
++    weight_scales: Buffer<'a>,
++    amap: Buffer<'a>,
++    wmaps: Vec<Buffer<'a>>,
++}
++
++impl<'a> Device<'a> {
++    fn new(ctx: &'a Context, m: usize, host: &Host) -> Result<Self> {
++        let a = upload(ctx, &host.act)?;
++        let w = upload(ctx, &host.weights)?;
++        let amap = map(ctx, a.pointer(), [m, K, 128])?;
++        let wmaps = OFFSETS
++            .iter()
++            .zip(WIDTHS)
++            .map(|(&offset, n)| map(ctx, w.pointer() + (offset * K) as u64, [n, K, 256]))
++            .collect::<Result<_>>()?;
++        let scales: Vec<u8> = host
++            .row_scales
++            .iter()
++            .flat_map(|s| s.to_le_bytes())
++            .collect();
++        let weight_scales: Vec<u8> = host
++            .weight_scales
++            .iter()
++            .flat_map(|s| s.to_le_bytes())
++            .collect();
++        Ok(Self {
++            m,
++            scales: upload(ctx, &scales)?,
++            weight_scales: upload(ctx, &weight_scales)?,
++            a,
++            w,
++            amap,
++            wmaps,
++        })
++    }
++
++    fn outputs(&self, ctx: &'a Context) -> Result<Vec<Guarded<'a>>> {
++        WIDTHS
++            .iter()
++            .map(|n| Guarded::new(ctx, self.m * n * 2))
++            .collect()
++    }
++
++    /// The current single-matrix Bulk tile, once per matrix.
++    fn baseline(&self, old: &Function<'_, '_>, outputs: &[Guarded<'_>]) -> Result<()> {
++        let matrices = WIDTHS
++            .iter()
++            .zip(OFFSETS)
++            .zip(outputs.iter().zip(&self.wmaps));
++        for ((&n, offset), (output, wmap)) in matrices {
++            let tiles = self.m.div_ceil(128) * n / 256;
++            let mut slots = [
++                self.a.pointer(),
++                self.w.pointer(),
++                self.scales.pointer(),
++                self.weight_scales.pointer() + 2 * offset as u64,
++                output.pointer(),
++                0,
++                u64::try_from(self.m)?,
++                u64::try_from(n)?,
++                u64::try_from(K)?,
++                self.amap.pointer(),
++                wmap.pointer(),
++            ];
++            launch(old, [u32::try_from(tiles)?, SHARED], &mut slots)?;
++        }
++        Ok(())
++    }
++
++    /// One candidate partial + reduce pair into `outputs`; the workspace is re-poisoned first.
++    fn candidate(
++        &self,
++        functions: [&Function<'_, '_>; 2],
++        outputs: &[Guarded<'_>],
++        workspace: &Guarded<'_>,
++        plan: Plan,
++    ) -> Result<()> {
++        workspace
++            .buffer
++            .upload(&vec![0xa5; workspace.bytes + 2 * GUARD])?;
++        let mut slots = vec![
++            self.scales.pointer(),
++            u64::try_from(self.m)?,
++            u64::try_from(K)?,
++            self.amap.pointer(),
++        ];
++        let matrices = WIDTHS
++            .iter()
++            .zip(OFFSETS)
++            .zip(outputs.iter().zip(&self.wmaps));
++        for ((&n, offset), (output, wmap)) in matrices {
++            slots.extend([
++                self.weight_scales.pointer() + 2 * offset as u64,
++                output.pointer(),
++                u64::try_from(n)?,
++                wmap.pointer(),
++            ]);
++        }
++        slots.extend([
++            workspace.pointer(),
++            u64::try_from(plan.full)?,
++            u64::try_from(plan.tail)?,
++            u64::try_from(plan.partials)?,
++        ]);
++        let grid = u32::try_from(plan.full + plan.partials)?;
++        launch(functions[0], [grid, SHARED], &mut slots)?;
++        launch(
++            functions[1],
++            [u32::try_from(plan.tail * 32)?, 0],
++            &mut slots,
++        )
++    }
++}
++
++#[derive(Default)]
++struct Tally {
++    max_abs_baseline: f64,
++    max_abs_fp64: f64,
++    baseline_mismatches: usize,
++    repeat_mismatches: usize,
++    failures: usize,
++    oracle_outputs: usize,
++    nonfinite: usize,
++}
++
++/// FP64 reference for one output and its error budget.
++struct Reference<'h> {
++    host: &'h Host,
++    operands: Operands,
++    table: [f64; 256],
++    /// The periodic oracle depends only on `(row * K) % 208` and `(col * K) % 208`.
++    memo: Vec<f64>,
++}
++
++impl<'h> Reference<'h> {
++    fn new(host: &'h Host, operands: Operands) -> Self {
++        Self {
++            host,
++            operands,
++            table: std::array::from_fn(|c| f64::from(crate::projection_reference::decode(c as u8))),
++            memo: vec![f64::NAN; 208 * 208],
++        }
++    }
++
++    /// `(expected, bound)`, or `None` for dense rows outside the sampled set.
++    fn at(&mut self, row: usize, col: usize, m: usize) -> Option<(f64, f64)> {
++        if self.operands == Operands::Exact {
++            let key = (row * K % 208) * 208 + col * K % 208;
++            if self.memo[key].is_nan() {
++                self.memo[key] = oracle(row, col, K);
++            }
++            let expected = self.memo[key];
++            return Some((expected, tolerance(expected)));
++        }
++        let sampled = [0, 127, 128, 2047, 2048, m - 1].contains(&row);
++        if !sampled {
++            return None;
++        }
++        let a = &self.host.act[row * K..(row + 1) * K];
++        let w = &self.host.weights[col * K..(col + 1) * K];
++        let (dot, absolute) = a.iter().zip(w).fold((0.0, 0.0), |(d, s), (&x, &y)| {
++            let p = self.table[usize::from(x)] * self.table[usize::from(y)];
++            (d + p, s + p.abs())
++        });
++        let weight = f64::from(f32::from_bits(
++            u32::from(self.host.weight_scales[col]) << 16,
++        ));
++        let scale = f64::from(self.host.row_scales[row]) * weight;
++        let expected = dot * scale;
++        // FP32 MMA accumulation over K plus BF16 rounding; a lost or doubled K slice or a
++        // wrong matrix is orders of magnitude larger.
++        let bound = absolute * scale.abs() * 2.0_f64.powi(-10)
++            + expected.abs() * 2.0_f64.powi(-8)
++            + 2.0_f64.powi(-133);
++        Some((expected, bound))
++    }
++}
++
++impl Tally {
++    fn matrix(&mut self, bytes: [&[u8]; 3], j: usize, m: usize, reference: &mut Reference<'_>) {
++        let [old, first, second] = bytes;
++        self.repeat_mismatches += first.iter().zip(second).filter(|(a, b)| a != b).count();
++        let words = old.as_chunks::<2>().0.iter().zip(first.as_chunks::<2>().0);
++        for (index, (a, b)) in words.enumerate() {
++            let (row, col) = (index / WIDTHS[j], OFFSETS[j] + index % WIDTHS[j]);
++            let (old, new) = (bf16(a), bf16(b));
++            self.baseline_mismatches += usize::from(a != b);
++            self.nonfinite += usize::from(!old.is_finite() || !new.is_finite());
++            self.max_abs_baseline = self.max_abs_baseline.max((old - new).abs());
++            let Some((expected, bound)) = reference.at(row, col, m) else {
++                continue;
++            };
++            self.oracle_outputs += 1;
++            self.max_abs_fp64 = self.max_abs_fp64.max((expected - new).abs());
++            let exact = reference.operands == Operands::Exact;
++            let old_bound = if exact { tolerance(old) } else { bound };
++            let old_reference = if exact { new } else { expected };
++            self.failures += usize::from(
++                (expected - new).abs() > bound || (old - old_reference).abs() > old_bound,
++            );
++        }
++    }
++}
++
++fn case(
++    ctx: &Context,
++    functions: [&Function<'_, '_>; 3],
++    m: usize,
++    operands: Operands,
++) -> Result<Value> {
++    let [old, partial, reduce] = functions;
++    let (plan, admitted) = plan(m.div_ceil(128) * N / 256);
++    let host = Host::new(m, operands);
++    let device = Device::new(ctx, m, &host)?;
++    let outputs = [
++        device.outputs(ctx)?,
++        device.outputs(ctx)?,
++        device.outputs(ctx)?,
++    ];
++    let workspace = Guarded::new(ctx, plan.partials * TILE * 4)?;
++    device.baseline(old, &outputs[0])?;
++    device.candidate([partial, reduce], &outputs[1], &workspace, plan)?;
++    ctx.synchronize()?;
++    device.candidate([partial, reduce], &outputs[2], &workspace, plan)?;
++    ctx.synchronize()?;
++    let mut tally = Tally::default();
++    let mut reference = Reference::new(&host, operands);
++    let mut guards = workspace.read()?.1;
++    let [baseline, first_run, second_run] = &outputs;
++    let runs = baseline.iter().zip(first_run).zip(second_run);
++    for (j, ((old, first), second)) in runs.enumerate() {
++        let (old, g0) = old.read()?;
++        let (first, g1) = first.read()?;
++        let (second, g2) = second.read()?;
++        guards &= g0 && g1 && g2;
++        tally.matrix([&old, &first, &second], j, m, &mut reference);
++    }
++    let passed =
++        guards && tally.nonfinite == 0 && tally.failures == 0 && tally.repeat_mismatches == 0;
++    Ok(
++        json!({"rows":m,"operands":if operands == Operands::Exact {"exact"} else {"dense"},
++        "plan":{"full":plan.full,"tail":plan.tail,"partials":plan.partials},"half_wave_plan":admitted,
++        "max_abs_diff":tally.max_abs_baseline,"max_abs_fp64":tally.max_abs_fp64,
++        "bit_mismatch_count":tally.baseline_mismatches,"repeat_byte_mismatches":tally.repeat_mismatches,
++        "tolerance_failures":tally.failures,"oracle_outputs":tally.oracle_outputs,
++        "nonfinite":tally.nonfinite,"guards":guards,"all_passed":passed}),
++    )
++}
++
++pub(in crate::kernels) fn run(ptx: &str, device: i32) -> Result<Value> {
++    let ctx = Context::new(device)?;
++    ensure!(
++        (ctx.info().major, ctx.info().minor) == (12, 0),
++        "requires SM120"
++    );
++    let module = Module::load(&ctx, ptx)?;
++    let old = module.function("fp8_a8_prefill_tma_mxf8_t128r256")?;
++    let partial = module.function("fp8_gemm_tail_triple_partial")?;
++    let reduce = module.function("fp8_gemm_tail_triple_reduce")?;
++    old.set_max_dynamic_shared(SHARED)?;
++    partial.set_max_dynamic_shared(SHARED)?;
++    let mut checks = Vec::new();
++    for operands in [Operands::Exact, Operands::Dense] {
++        for m in ROWS {
++            checks.push(case(&ctx, [&old, &partial, &reduce], m, operands)?);
++        }
++    }
++    let resources = [partial.resources()?, reduce.resources()?];
++    let spill_free = resources.iter().all(|r| r.local_bytes == 0);
++    let passed = spill_free && checks.iter().all(|c| c["all_passed"] == true);
++    Ok(
++        json!({"all_passed":passed,"checks":checks,"resources":resources,"spill_free":spill_free,
++        "gpu":ctx.info(),"widths":WIDTHS,"k":K,
++        "reference":"exact: host FP64 on periodic E4M3 powers of two, every output, tolerance max(1 BF16 ulp, 2e-3 rel) vs FP64 and vs the current t128r256 tile; dense: full-range E4M3 and non-unit scales, FP64 on rows {0,127,128,2047,2048,m-1}, bound 2^-10*|scale|*sum|a*w| + 2^-8*|ref|; both: two candidate launches bitwise equal, poisoned guards intact",
++        "arithmetic":"CHANGED: final-wave CTAs sum FP32 K-slice partials in fixed part order"}),
++    )
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn forced_plans_cover_full_waves_and_two_part_tails_when_not_admitted() {
++        // Given / When: the four checked row counts of the fused 14336-wide grid.
++        let plans = ROWS.map(|m| plan(m.div_ceil(128) * N / 256));
++        // Then: 2047/2048 use the production plan, 2049 a forced two-part tail.
++        assert_eq!(plans[1], plans[2]);
++        assert!(plans[1].1 && plans[0].1 && !plans[3].1);
++        assert_eq!(
++            plans[3].0,
++            Plan {
++                full: 850,
++                tail: 102,
++                partials: 204
++            }
++        );
++        assert_eq!(
++            plans[2].0,
++            Plan {
++                full: 850,
++                tail: 46,
++                partials: 170
++            }
++        );
++    }
++
++    #[test]
++    fn dense_codes_skip_nan_when_generated() {
++        // Given / When: a long dense stream.
++        let codes = dense_codes(1 << 16, 7);
++        // Then: no E4M3FN NaN code and both signs appear.
++        assert!(codes.iter().all(|&c| c & 0x7f != 0x7f));
++        assert!(codes.iter().any(|&c| c & 0x80 != 0) && codes.iter().any(|&c| c & 0x80 == 0));
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
+index b2526089..a98ffa21 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
+@@ -34,6 +34,7 @@ mod fp8_a16;
+ mod fp8_gemm_tail;
+ mod fp8_prefill_pair;
+ mod fp8_prefill_schedule;
++mod fp8_prefill_splitk;
+ mod fp8_prefill_tma;
+ mod fp8_prefill_triple;
+ mod fp8_residual_schedule;
+@@ -460,6 +461,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
+                 .and_then(|tma| tma.tail.as_ref())
+                 .map(fp8_gemm_tail::Tail::report)
+         );
++        report["fp8_prefill_splitk"] = fp8_prefill_splitk::report(self.fp8_tma.as_ref());
+         report["nvfp4_down_decode"] = self.kernels.nvfp4_down_decode_report();
+         report["nvfp4_a4_tile"] = json!(self.kernels.nvfp4_a4_tile.tile.name());
+         report["nvfp4_quantize"] = json!({
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs
+index 38e3b754..12bb5271 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs
+@@ -9,6 +9,9 @@ pub(super) fn enqueue(
+     first: Option<[u64; 2]>,
+ ) -> Result<()> {
+     let triple = [(&w.q, &a.q), (&w.k, &a.k), (&w.v, &a.v)];
++    if e.fp8_prefill_splitk(triple, a.norm.out, rows, first)? {
++        return Ok(());
++    }
+     if e.fp8_prefill_triple(triple, a.norm.out, rows, first)? {
+         return Ok(());
+     }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_splitk.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_splitk.rs
+new file mode 100644
+index 00000000..b6459ede
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_splitk.rs
+@@ -0,0 +1,217 @@
++//! `MESH_SPECIALIZE_FP8_PREFILL_SPLITK=on` (default `off`): attention Q|gate, K and V in one
++//! 128x256 Bulk grid whose underfilled final wave is split over K, as NInfer 2c94555b runs its
++//! fused 14336-row `Fp8A8TmaSplitKSchedule<..., 170, 4, 8>` projection.
++//!
++//! Off, a 2048-row chunk launches Q alone (768 tiles, 4.52 waves of 170 CTAs) and the K|V pair
++//! (128 tiles, 0.75 wave). On, one grid of 896 tiles keeps 850 full-K CTAs and splits the 46
++//! tail tiles into 170 K-slice CTAs; `fp8_gemm_tail_triple_reduce` adds each tile's FP32
++//! partials in part order 0, 1, ... before scaling and BF16 rounding. The order is fixed by
++//! the plan, so results repeat bitwise, but the summation differs from the unsplit tile:
++//! CHANGED arithmetic. The legacy `2..=8` all-CTA N=5120 split keeps its own path.
++use super::{
++    ops::{Args, Enqueue, to_u32},
++    program::ProjectionSlots,
++    weights::{Arithmetic, ProjectionWeights},
++};
++use crate::kernels::{
++    cuda::driver::{Buffer, Context, Function, Module},
++    fp8_gemm_tail::{Plan, TILE},
++};
++use anyhow::{Result, bail};
++use serde_json::{Value, json};
++use std::cell::{Cell, RefCell};
++
++pub(super) const ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_SPLITK";
++const PARTIAL: &str = "fp8_gemm_tail_triple_partial";
++const REDUCE: &str = "fp8_gemm_tail_triple_reduce";
++const SHARED: u32 = 99_392;
++/// Smallest row count the A8 prefill route admits.
++const MIN_ROWS: usize = 9;
++
++/// `on` selects this candidate; `off`, unset and the legacy `2..=8` leave it disabled.
++pub(super) fn parse(value: Option<&str>) -> Result<bool> {
++    match value {
++        None | Some("off") => Ok(false),
++        Some("on") => Ok(true),
++        Some(text) if matches!(text.parse::<u32>(), Ok(2..=8)) => Ok(false),
++        Some(other) => bail!("{ENV} must be off, on or 2..=8, got {other:?}"),
++    }
++}
++
++/// Partial/reduce entries, the grown FP32 workspace and dispatch counters.
++pub(super) struct Triple<'m, 'ctx> {
++    partial: Function<'m, 'ctx>,
++    reduce: Function<'m, 'ctx>,
++    workspace: RefCell<Option<Buffer<'ctx>>>,
++    selections: Cell<u64>,
++    last: Cell<Option<Plan>>,
++}
++
++impl<'m, 'ctx> Triple<'m, 'ctx> {
++    pub(super) fn load(module: &'m Module<'ctx>) -> Result<Option<Self>> {
++        if !parse(std::env::var(ENV).ok().as_deref())? {
++            return Ok(None);
++        }
++        let partial = module.function(PARTIAL)?;
++        partial.set_max_dynamic_shared(SHARED)?;
++        Ok(Some(Self {
++            partial,
++            reduce: module.function(REDUCE)?,
++            workspace: RefCell::new(None),
++            selections: Cell::new(0),
++            last: Cell::new(None),
++        }))
++    }
++
++    fn workspace(&self, context: &'ctx Context, plan: Plan) -> Result<u64> {
++        let bytes = plan.partials * TILE * 4;
++        let mut slot = self.workspace.borrow_mut();
++        if slot.as_ref().is_none_or(|buffer| buffer.len() < bytes) {
++            *slot = None;
++            *slot = Some(Buffer::new(context, bytes)?);
++        }
++        Ok(slot.as_ref().map_or(0, Buffer::pointer))
++    }
++}
++
++/// Execution report: mode, entries, and host selection decisions (not GPU launch counts).
++pub(super) fn report(tma: Option<&super::fp8_prefill_tma::Fp8Tma<'_, '_>>) -> Value {
++    let triple = tma.and_then(|tma| tma.splitk_triple.as_ref());
++    json!({
++        "env": ENV,
++        "mode": match parse(std::env::var(ENV).ok().as_deref()) {
++            Ok(true) => "on",
++            Ok(false) => "off",
++            Err(_) => "invalid",
++        },
++        "enabled": triple.is_some(),
++        "kernels": triple.map(|_| [PARTIAL, REDUCE]),
++        "selections": triple.map_or(0, |t| t.selections.get()),
++        "last_plan": triple.and_then(|t| t.last.get()).map(|p| json!({
++            "full": p.full, "tail": p.tail, "partials": p.partials,
++        })),
++        "arithmetic": "CHANGED: final-wave K-slice FP32 partials summed in fixed part order",
++        "scope": "attention q|k|v FP8 A8 prefill chunks on the 128x256 Bulk tile, raw plane off",
++    })
++}
++
++impl Enqueue<'_, '_, '_, '_> {
++    /// Launches attention Q|gate, K and V as one split-tail grid; `false` leaves them to the
++    /// existing path without enqueuing anything.
++    pub(super) fn fp8_prefill_splitk(
++        &self,
++        matrices: [(&ProjectionWeights, &ProjectionSlots); 3],
++        input: u64,
++        rows: usize,
++        quantized: Option<[u64; 2]>,
++    ) -> Result<bool> {
++        let Some((tma, triple)) = self
++            .fp8_tma
++            .and_then(|tma| tma.splitk_triple.as_ref().map(|t| (tma, t)))
++        else {
++            return Ok(false);
++        };
++        let (w0, s0) = matrices[0];
++        let channels: usize = matrices.iter().map(|(w, _)| w.channels).sum();
++        let bulk = tma
++            .tile(rows, channels)
++            .is_some_and(|t| t.tokens == 128 && t.rows == 256);
++        if tma.raw
++            || rows < MIN_ROWS
++            || !bulk
++            || matrices.iter().any(|(w, _)| {
++                !matches!(w.arithmetic, Arithmetic::Fp8)
++                    || w.width != w0.width
++                    || !w.channels.is_multiple_of(256)
++            })
++        {
++            return Ok(false);
++        }
++        let Some(plan) = Plan::new(rows.div_ceil(128) * channels / 256, w0.width) else {
++            return Ok(false);
++        };
++        let [codes, scales] = quantized.unwrap_or([s0.codes, s0.scales]);
++        let admitted = |(w, s): &(&ProjectionWeights, &ProjectionSlots)| {
++            self.kernels
++                .fp8_a8_prefill([rows, w.channels, w.width], [codes, w.weight, s.values])
++                .is_some()
++        };
++        if !matrices.iter().all(admitted) {
++            return Ok(false);
++        }
++        if quantized.is_none() {
++            self.quantize_fp8_input(input, codes, scales, rows, w0.width)?;
++        }
++        let workspace = triple.workspace(tma.context(), plan)?;
++        let mut args = Args::new()
++            .ptr(scales)
++            .u32(to_u32(rows)?)
++            .u32(to_u32(w0.width)?)
++            .ptr(tma.map(codes, rows, w0.width, 128)?);
++        for (w, s) in matrices {
++            args = args
++                .ptrs(&[w.scale, s.values])
++                .u32(to_u32(w.channels)?)
++                .ptr(tma.map(w.weight, w.channels, w.width, 256)?);
++        }
++        let args = args
++            .ptr(workspace)
++            .u32(to_u32(plan.full)?)
++            .u32(to_u32(plan.tail)?)
++            .u32(to_u32(plan.partials)?);
++        let grid = [to_u32(plan.full + plan.partials)?, 1, 1];
++        self.launch_shared(&triple.partial, [grid, [256, 1, 1]], SHARED, args.clone())?;
++        let grid = [to_u32(plan.tail * 32)?, 1, 1];
++        self.launch(&triple.reduce, grid, [256, 1, 1], args)?;
++        triple.selections.set(triple.selections.get() + 1);
++        triple.last.set(Some(plan));
++        Ok(true)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn flag_defaults_off_accepts_legacy_splits_and_rejects_junk() {
++        // Given / When: absent, explicit, legacy and malformed settings.
++        let parsed = [None, Some("off"), Some("on"), Some("2"), Some("8")].map(parse);
++        // Then: only `on` enables the triple; legacy counts stay with the old path.
++        assert_eq!(
++            parsed.map(Result::unwrap),
++            [false, false, true, false, false]
++        );
++        for junk in ["", "ON", "1", "9", "on "] {
++            assert!(parse(Some(junk)).is_err(), "{junk:?}");
++        }
++    }
++
++    #[test]
++    fn fused_grid_takes_the_half_wave_split_when_q_alone_cannot() {
++        // Given: a 2048-row chunk, Q|gate 12288, K and V 1024, K=5120.
++        let token_tiles = 2048_usize.div_ceil(128);
++        // When: plan Q alone (current launch) and the fused grid.
++        let alone = Plan::new(token_tiles * 12_288 / 256, 5120);
++        let fused = Plan::new(token_tiles * 14_336 / 256, 5120);
++        // Then: Q's 88-tile tail exceeds half a wave; the fused 46-tile tail splits 170 ways.
++        assert_eq!(alone, None);
++        assert_eq!(
++            fused,
++            Some(Plan {
++                full: 850,
++                tail: 46,
++                partials: 170
++            })
++        );
++        // 512 rows (shortest Bulk chunk): 224 tiles, 54-tile tail.
++        assert_eq!(
++            Plan::new(4 * 56, 5120),
++            Some(Plan {
++                full: 170,
++                tail: 54,
++                partials: 170
++            })
++        );
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_tma.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_tma.rs
+index c2d3a1da..0b62ab15 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_tma.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_tma.rs
+@@ -21,7 +21,8 @@
+ //! `MESH_SPECIALIZE_FP8_PREFILL_SPLITK=<2..=8>` (default `off`) runs N=5120
+ //! projections as NInfer-style split-K: `fp8_a8_prefill_splitk_partial` writes
+ //! FP32 slices, `fp8_a8_prefill_splitk_reduce` sums them in split order. The sum
+-//! order changes, so it stays opt-in until a quality score passes.
++//! order changes, so it stays opt-in until a quality score passes. `on` instead selects the
++//! attention Q|K|V final-wave split of `fp8_prefill_splitk.rs` and leaves this path off.
+ //!
+ //! `MESH_SPECIALIZE_FP8_PREFILL_LARGE=t128r256` (default; `off` disables it) launches NInfer's "Bulk"
+ //! 128x256 tile (`fp8_a8_prefill_tma_mxf8_t128r256`, 64x64 warp tiles, two stages, and its
+@@ -169,10 +170,10 @@ pub(super) const SPLITK_CHANNELS: usize = 5120;
+ 
+ fn parse_splits(value: Option<&str>) -> Result<Option<u32>> {
+     match value {
+-        None | Some("off") => Ok(None),
++        None | Some("off" | "on") => Ok(None),
+         Some(text) => match text.parse::<u32>() {
+             Ok(splits @ 2..=8) => Ok(Some(splits)),
+-            _ => bail!("{SPLITK_ENV} must be off or 2..=8, got {text:?}"),
++            _ => bail!("{SPLITK_ENV} must be off, on or 2..=8, got {text:?}"),
+         },
+     }
+ }
+@@ -319,6 +320,8 @@ pub(super) struct Fp8Tma<'m, 'ctx> {
+     pub(super) rows: usize,
+     pub(super) threads: u32,
+     pub(super) splitk: Option<SplitK<'m, 'ctx>>,
++    /// Attention Q|K|V final-wave split (`MESH_SPECIALIZE_FP8_PREFILL_SPLITK=on`).
++    pub(super) splitk_triple: Option<super::fp8_prefill_splitk::Triple<'m, 'ctx>>,
+     pub(super) raw: bool,
+     /// Two-matrix entry (`MESH_SPECIALIZE_FP8_PREFILL_PAIR=on`, mxf8 `t64r128`, 3 stages).
+     pub(super) pair: Option<Function<'m, 'ctx>>,
+@@ -407,6 +410,7 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
+             rows,
+             threads,
+             splitk,
++            splitk_triple: super::fp8_prefill_splitk::Triple::load(module)?,
+             raw: parse_raw(std::env::var(RAW_ENV).ok().as_deref())?,
+             pair,
+             triple,
+@@ -659,7 +663,8 @@ mod tests {
+         assert_eq!(parse_splits(None).unwrap(), None);
+         assert_eq!(parse_splits(Some("off")).unwrap(), None);
+         assert_eq!(parse_splits(Some("4")).unwrap(), Some(4));
+-        for junk in ["1", "9", "", "on"] {
++        assert_eq!(parse_splits(Some("on")).unwrap(), None);
++        for junk in ["1", "9", "", "ON"] {
+             assert!(parse_splits(Some(junk)).is_err());
+         }
+     }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_triple.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_triple.rs
+index 256740aa..573852a6 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_triple.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_triple.rs
+@@ -1,4 +1,7 @@
+-//! Arena lifetimes for an opt-in prefill launch that writes Q, K and V together.
++//! Arena lifetimes for an opt-in prefill launch that writes Q, K and V together:
++//! `MESH_SPECIALIZE_FP8_PREFILL_TRIPLE=on` and the split-K triple
++//! (`MESH_SPECIALIZE_FP8_PREFILL_SPLITK=on`) both read the Q quantized input while K and V
++//! are written, so neither output may reuse its bytes.
+ 
+ use super::plan::BufferSpec;
+ use anyhow::{Context as _, Result, bail};
+@@ -43,7 +46,9 @@ pub(super) fn current() -> Result<bool> {
+ 
+ #[cfg(target_os = "linux")]
+ pub(super) fn prepare_selected(specs: &mut [BufferSpec], rows: usize) -> Result<()> {
+-    prepare(specs, rows, current()?)
++    let env = std::env::var(super::fp8_prefill_splitk::ENV).ok();
++    let splitk = super::fp8_prefill_splitk::parse(env.as_deref())?;
++    prepare(specs, rows, current()? || splitk)
+ }
+ 
+ fn prepare(specs: &mut [BufferSpec], rows: usize, enabled: bool) -> Result<()> {
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_triple/tests.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_triple/tests.rs
+index 770d21c2..e72e6989 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_triple/tests.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_triple/tests.rs
+@@ -159,3 +159,36 @@ fn full_forward_template_protects_fused_outputs_with_both_quantization_modes() {
+         }
+     }
+ }
++
++/// The split-K triple (`MESH_SPECIALIZE_FP8_PREFILL_SPLITK=on`) failed its first BF16 8192
++/// model run with a non-finite logit because this placement let a fused output overwrite the
++/// live Q quantized input; `prepare_selected` now extends the lifetimes for it too.
++#[cfg(target_os = "linux")]
++#[test]
++fn unprepared_full_forward_template_aliases_a_fused_output_with_live_q_codes() {
++    use super::super::program::{Shapes, forward_program_with};
++    let shapes = Shapes {
++        hidden: 5120,
++        intermediate: 17408,
++        vocabulary: 248_320,
++        gdn_key_heads: 16,
++        gdn_value_heads: 48,
++        gdn_head_width: 128,
++        query_heads: 24,
++        kv_heads: 4,
++        attention_width: 256,
++        rotary_dim: 64,
++    };
++    // Production defaults at 2048 rows (NInfer GDN schedules, baseline quantization).
++    let specs = forward_program_with(
++        &shapes,
++        2048,
++        false,
++        crate::kernels::gdn_prefill_schedule::Schedule::Ninfer,
++        super::super::gdn_gating_ninfer::Schedule::Ninfer,
++    )
++    .unwrap();
++    let required = required_lifetimes(&specs);
++    let unprepared = ArenaPlan::place(&specs).unwrap();
++    assert!(unprepared.validate(&required).is_err());
++}
+diff --git a/crates/mesh-specialize/src/kernels/fp8_gemm_tail_check.rs b/crates/mesh-specialize/src/kernels/fp8_gemm_tail_check.rs
+index 7c5cb468..18c08b9a 100644
+--- a/crates/mesh-specialize/src/kernels/fp8_gemm_tail_check.rs
++++ b/crates/mesh-specialize/src/kernels/fp8_gemm_tail_check.rs
+@@ -19,3 +19,14 @@ pub fn mainloop(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+         anyhow::bail!("FP8 prefill mainloop qualification requires Linux CUDA");
+     }
+ }
++
++/// Attention Q|K|V triple split-K check (`MESH_SPECIALIZE_FP8_PREFILL_SPLITK=on`).
++pub fn run_triple(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
++    #[cfg(target_os = "linux")]
++    return super::cuda::fp8_gemm_tail_trial::run_triple(ptx, device);
++    #[cfg(not(target_os = "linux"))]
++    {
++        let _ = (ptx, device);
++        anyhow::bail!("FP8 prefill split-K qualification requires Linux CUDA");
++    }
++}
+diff --git a/tools/xtask/src/specialize.rs b/tools/xtask/src/specialize.rs
+index d9047a96..7d8f57d7 100644
+--- a/tools/xtask/src/specialize.rs
++++ b/tools/xtask/src/specialize.rs
+@@ -244,6 +244,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
+         [command, rest @ ..] if command == "fp8-prefill-mainloop-check" => {
+             probe::run_probe(rest, mesh_specialize::kernels::fp8_gemm_tail_check::mainloop)
+         }
++        [command, rest @ ..] if command == "fp8-prefill-splitk-check" => {
++            probe::run_probe(rest, mesh_specialize::kernels::fp8_gemm_tail_check::run_triple)
++        }
+         [command, rest @ ..] if command == "gdn-prefill-fused-check" => {
+             probe::run_probe(rest, mesh_specialize::kernels::gdn_prefill_fused_check::run)
+         }

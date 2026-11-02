@@ -1,0 +1,1248 @@
+Note: mold is unavailable or failed the active target/toolchain link probe.
+Falling back to lld or the platform linker for this build.
+
+
+warning: unused workspace dependency `mesh-llm-analytics`
+  --> Cargo.toml:92:1
+   |
+92 | mesh-llm-analytics = { path = "crates/mesh-llm-analytics", version = "0.77.0" }
+   | ^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `mesh-llm-analytics`
+warning: workspace (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-events/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-events` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/model-package/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+28 ~ tempfile = "3"
+29 + [lints]
+30 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+28 ~ tempfile = "3"
+29 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/model-package/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `model-package` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-mixture-of-agents/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+18 ~ tracing = "0.1"
+19 + [lints]
+20 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+18 ~ tracing = "0.1"
+19 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-mixture-of-agents/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-mixture-of-agents` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/openai-frontend/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+27 ~ tower = { version = "0.5", features = ["util"] }
+28 + [lints]
+29 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+27 ~ tower = { version = "0.5", features = ["util"] }
+28 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/openai-frontend/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `openai-frontend` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-runtime/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+30 ~ tempfile = "3"
+31 + [lints]
+32 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+30 ~ tempfile = "3"
+31 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-runtime/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-runtime` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-correctness/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+21 ~ sha2 = "0.11"
+22 + [lints]
+23 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+21 ~ sha2 = "0.11"
+22 + [lints]
+   |
+warning: `skippy-correctness` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-package-format/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sha2.workspace = true
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sha2.workspace = true
+14 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-package-format/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-package-format` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-quantize/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+29 ~ regex-lite = "0.1"
+30 + [lints]
+31 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+29 ~ regex-lite = "0.1"
+30 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-quantize/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-quantize` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-metrics/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ [dependencies]
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ [dependencies]
+11 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-metrics/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-metrics` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-tokenizer/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+14 ~ serde_json.workspace = true
+15 + [lints]
+16 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+14 ~ serde_json.workspace = true
+15 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-tokenizer/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-tokenizer` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-runtime-event-contracts/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-runtime-event-contracts` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-prompt/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ serde_json.workspace = true
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ serde_json.workspace = true
+17 + [lints]
+   |
+warning: `skippy-prompt` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-client/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+47 ~ tokio = { version = "1", features = ["macros", "rt"] }
+48 + [lints]
+49 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+47 ~ tokio = { version = "1", features = ["macros", "rt"] }
+48 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-client/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-client` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-skills/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-skills` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-model/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+18 ~ skippy-package-format = { path = "../skippy-package-format", version = "0.77.0" }
+19 + [lints]
+20 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+18 ~ skippy-package-format = { path = "../skippy-package-format", version = "0.77.0" }
+19 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-model/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-model` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/model-hf/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+30 ~ tokio = { version = "1", features = ["macros", "rt"] }
+31 + [lints]
+32 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+30 ~ tokio = { version = "1", features = ["macros", "rt"] }
+31 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/model-hf/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `model-hf` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-native-serving-plugin-api/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-native-serving-plugin-api` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-native-serving-plugin-host/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-native-serving-plugin-host` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+  --> crates/mesh-llm-analytics/Cargo.toml:12:12
+   |
+11 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+   |              --------------------------------------
+12 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-analytics` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-plugin/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-plugin` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-gpu-bench/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+14 ~ tracing = "0.1"
+15 + [lints]
+16 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+14 ~ tracing = "0.1"
+15 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-gpu-bench/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-gpu-bench` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-types/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+15 ~ sha2.workspace = true
+16 + [lints]
+17 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+15 ~ sha2.workspace = true
+16 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-types/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-types` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-model-package/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+25 ~ tempfile = "3"
+26 + [lints]
+27 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+25 ~ tempfile = "3"
+26 + [lints]
+   |
+warning: `skippy-model-package` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/llama-spec-bench/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+12 ~ serde_json.workspace = true
+13 + [lints]
+14 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+12 ~ serde_json.workspace = true
+13 + [lints]
+   |
+warning: `llama-spec-bench` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-guardrails/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-guardrails` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-system/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+41 ~ serial_test = "4"
+42 + [lints]
+43 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+41 ~ serial_test = "4"
+42 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-system/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-system` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-identity/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+37 ~ serial_test = "4"
+38 + [lints]
+39 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+37 ~ serial_test = "4"
+38 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-identity/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-identity` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-test-harness/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ serde_json = "1"
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ serde_json = "1"
+10 + [lints]
+   |
+warning: `mesh-llm-test-harness` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-api-client/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+22 ~ tokio = { version = "1", features = ["macros", "rt"] }
+23 + [lints]
+24 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+22 ~ tokio = { version = "1", features = ["macros", "rt"] }
+23 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-api-client/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-api-client` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-cache/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+41 ~ required-features = ["cachegen-spike"]
+42 + [lints]
+43 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+41 ~ required-features = ["cachegen-spike"]
+42 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-cache/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-cache` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-native-runtime/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-native-runtime` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-log-store/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-log-store` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-topology/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+12 ~ serde_json.workspace = true
+13 + [lints]
+14 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+12 ~ serde_json.workspace = true
+13 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-topology/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-topology` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-sdk/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-sdk` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-server/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+52 ~ tower = { version = "0.5", features = ["util"] }
+53 + [lints]
+54 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+52 ~ tower = { version = "0.5", features = ["util"] }
+53 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-server/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-server` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/model-resolver/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+19 ~ tempfile = "3"
+20 + [lints]
+21 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+19 ~ tempfile = "3"
+20 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/model-resolver/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `model-resolver` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-ui/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+20 ~ include_dir = { version = "0.7", optional = true }
+21 + [lints]
+22 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+20 ~ include_dir = { version = "0.7", optional = true }
+21 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-ui/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-ui` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-tui/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-tui` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-runtime-install/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-runtime-install` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-api-server/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+23 ~ tokio = { version = "1", features = ["macros", "rt"] }
+24 + [lints]
+25 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+23 ~ tokio = { version = "1", features = ["macros", "rt"] }
+24 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-api-server/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-api-server` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-node/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+24 ~ tokio = { version = "1", features = ["macros", "rt"] }
+25 + [lints]
+26 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+24 ~ tokio = { version = "1", features = ["macros", "rt"] }
+25 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-node/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-node` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-release-footer/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ serde_json.workspace = true
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ serde_json.workspace = true
+17 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-release-footer/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-release-footer` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-scheduler/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+26 ~ required-features = ["scheduler-lab"]
+27 + [lints]
+28 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+26 ~ required-features = ["scheduler-lab"]
+27 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-scheduler/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-scheduler` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/metrics-server/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+18 ~ tonic = "0.14"
+19 + [lints]
+20 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+18 ~ tonic = "0.14"
+19 + [lints]
+   |
+warning: `metrics-server` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-ffi/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ libloading = { version = "0.9", optional = true }
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ libloading = { version = "0.9", optional = true }
+17 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-ffi/Cargo.toml:9:12
+  |
+8 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+9 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-ffi` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-build-info/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-build-info` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-commands/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-commands` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-protocol/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+20 ~ protoc-bin-vendored = "3"
+21 + [lints]
+22 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+20 ~ protoc-bin-vendored = "3"
+21 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-protocol/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-protocol` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-bench/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+22 ~ serde_json.workspace = true
+23 + [lints]
+24 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+22 ~ serde_json.workspace = true
+23 + [lints]
+   |
+warning: `skippy-bench` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-host-runtime/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-host-runtime` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-console-server/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-console-server` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/model-artifact/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+18 ~ tokio = { version = "1", features = ["macros", "rt"] }
+19 + [lints]
+20 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+18 ~ tokio = { version = "1", features = ["macros", "rt"] }
+19 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/model-artifact/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `model-artifact` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-ffi/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+24 ~ mesh-llm-sdk = { path = "../mesh-llm-sdk", default-features = false, features = ["client", "node", "console"] }
+25 + [lints]
+26 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+24 ~ mesh-llm-sdk = { path = "../mesh-llm-sdk", default-features = false, features = ["client", "node", "console"] }
+25 + [lints]
+   |
+warning: `mesh-llm-ffi` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-routing/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+17 ~ serde_json.workspace = true
+18 + [lints]
+19 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+17 ~ serde_json.workspace = true
+18 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-routing/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-routing` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-nodejs/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+26 ~ napi-build = "2.4.1"
+27 + [lints]
+28 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+26 ~ napi-build = "2.4.1"
+27 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-nodejs/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-nodejs` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> tools/xtask/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+23 ~ syn = { version = "2", features = ["full", "visit"] }
+24 + [lints]
+25 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+23 ~ syn = { version = "2", features = ["full", "visit"] }
+24 + [lints]
+   |
+warning: `xtask` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-coordinator/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+12 ~ thiserror = "2"
+13 + [lints]
+14 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+12 ~ thiserror = "2"
+13 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-coordinator/Cargo.toml:9:12
+  |
+8 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+9 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-coordinator` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/llama-quant-ffi/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ libloading = { version = "0.9", optional = true }
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ libloading = { version = "0.9", optional = true }
+17 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/llama-quant-ffi/Cargo.toml:9:12
+  |
+8 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+9 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `llama-quant-ffi` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-cli/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-cli` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-protocol/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+17 ~ sha2.workspace = true
+18 + [lints]
+19 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+17 ~ sha2.workspace = true
+18 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-protocol/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-protocol` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-config/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-config` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/model-ref/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+12 ~ serde.workspace = true
+13 + [lints]
+14 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+12 ~ serde.workspace = true
+13 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/model-ref/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `model-ref` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-hardware-profile/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-hardware-profile` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-plugin-manager/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-plugin-manager` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-embedded-runtime/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-embedded-runtime` (manifest) generated 1 warning
+   Compiling xtask v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/helper-schedprefix/tools/xtask)
+warning: linker stderr: Note: mold is unavailable or failed the active target/toolchain link probe.
+         Falling back to lld or the platform linker for this build.
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xtask` (bin "xtask") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.78s

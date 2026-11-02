@@ -1,0 +1,2 @@
+bash -n rc=0
+shellcheck rc=0

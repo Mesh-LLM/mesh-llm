@@ -13,7 +13,7 @@ The historical M5 cleanup blocker remains.
 
 The original workload and checker exit 0. Original lifecycle FAILED:
 final exit 1, restored=false, recovery_needed=true; no original successful
-stop/wait/absence proof. Failed receipts remain byte-for-byte retained.
+stop/wait/absence proof. Failed receipts remain unchanged except the journal omission.
 
 Separate recovery records a checked exact stop, three bounded absence rounds,
 pre-restore absence, service start, port 1235 HTTP 200, workload absence,
@@ -22,18 +22,18 @@ It proves bounded current absence/restoration, not original lifecycle success,
 universal historical absence, natural observer wait, or waitpid reaping of
 the PID1-owned supervisor. Recovery does not retroactively repair evidence.
 Recovery ordering follows receipt/source order, not a syscall trace.
-
-`inventory.json` lists every actual local/remote original and all 20 recovery
-files with path, SHA256, bytes, gzip mapping, and equal before/after hashes.
-No input artifacts are excluded. Namespace `local` includes `remote-tree`
-and `LOCAL-FINAL-SEAL`; `original` is the remote original, `recovery` is separate.
-Two standalone Rust checker sources retain historical source-hash bindings.
-All payloads are lossless, deduplicated standalone gzip blobs; decompress
-the mapped blob to recover exact original bytes. No original code is executed.
-
+`inventory.json` is unchanged historical metadata for all 140 artifact bindings.
+`omissions.json` binds two local/original journal rows to one excluded gzip blob.
+This current-tree privacy omission removes credential-bearing journal content.
+Its payload is unavailable here; historical seal checks compare metadata only.
+All other payload bytes and comparison/lifecycle/recovery/source checks remain.
+An exact immutable original package is preserved outside Git under the approved
+temporary root, in `stream-control-comparison-original-dg3s1m0b/archive`.
+Historical Git commit `73a0f3425` still contains the original bytes; no history rewrite.
+Remaining gzip payloads are lossless. No original code is executed.
 Run `python3.12 -B verify.py` and `python3.12 -B -m unittest -v test_tamper` here.
 `seal.json` binds membership/hash/size; the verifier pins inventory SHA256
 independently and validates receipt semantics. Trust the externally reported
 seal hash for whole-package identity; this is not a signed attestation.
 Files are 0444 and directories 0555 after sealing. Tests mutate only temp copies.
-`collect.py` documents collection; do not rerun it against this sealed archive.
+Do not run `collect.py` or `finalize.py` against this corrected archive.

@@ -1,0 +1,42 @@
+Prefill candidate preparation, 2026-10-29
+Host: local Darwin arm64. No CUDA/GPU command executed.
+
+Command: bash -n .omo/notes/prefill-cand-ab.sh
+Tool: GNU bash 3.2.57(1)-release (arm64-apple-darwin26)
+Exit: 0
+
+Command: shellcheck .omo/notes/prefill-cand-ab.sh
+Tool: ShellCheck 0.11.0
+Exit: 0, no diagnostics
+
+CPU prompt validation of read-only Carrack input copy:
+  pg19-8k.txt: 8192 comma-separated integer IDs
+  exact prefix: 2048 IDs
+  Runtime script asserts the same count and integer format before slicing.
+
+Pinned NInfer source retrieval via scp: exit 0.
+  src/ops/linear/swiglu/fp8/shapes/n34816_k5120/a8.cu
+  src/ops/linear/projection/q8/shapes/n5120_k10240.cu
+  src/models/qwen3_5/execution/mtp.cpp
+  Files inspected using read; remote source unchanged.
+
+Static runner contract inspection:
+  GPU lock acquisition precedes evidence and artifact work.
+  Existing evidence output rejected by plain mkdir.
+  Seven alternating AB/BA pairs per KV dtype and prompt length.
+  BF16/FP8 x 8192/2048 x 7 x 2 = 56 fresh benchmark processes.
+  Only candidate switch differs: FP8_SWIGLU_TMA=off/bulk.
+  canonical target off, MTP4, raw IDs, 2048-row chunks, two output tokens.
+  Argument order: artifact, tokens, output-tokens, repetitions, ptx, device,
+    output, capacity last.
+  JSON, log, environment, SHA256 inventory, timing/ID TSV, identity receipts.
+
+Not run: full runner, CUDA, GPU lock, benchmarks, model operator checks.
+Reason: GPU0 is explicitly off limits to this helper; runner is parent-only.
+Not run: fmt --check, mesh-specialize tests, mesh-specialize/xtask Clippy,
+  PTX build.
+Reason: no Rust or kernel implementation changed; existing qualified flag only.
+No fresh archive, Cargo target directory, remote source edit, git index operation,
+  commit, or default change was needed or performed.
+Bash LSP diagnostics unavailable: bash-language-server is not installed.
+No dependency installed; bash syntax and ShellCheck provide the shell gates.

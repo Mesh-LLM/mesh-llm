@@ -1,0 +1,130 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/technique-matrix.md b/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/technique-matrix.md
+index 0d626674a5..4ba80e122f 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/technique-matrix.md
++++ b/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/technique-matrix.md
+@@ -5,6 +5,39 @@ equal performance, runtime ownership or numerical behavior. This matrix applies
+ only to Qwen3.8-27B NVFP4 on Carrack GPU0, against pinned NInfer
+ `2c94555b8a74c3feff25df8a50b767c22961e559`.
+ 
++## Refresh at 2b1543595a, 2026-10-31
++
++The mechanism table below has been re-read against local HEAD 2b1543595a and the
++pinned NInfer source on Carrack. Each row now carries one class:
++
++- MATCHED/SUPERIOR: current evidence meets every check in
++  `technique-evidence-contract.md`. No row qualifies, because the checker also
++  needs a final parity report and a two-sided runtime report for every row.
++- NEEDS-FINAL-RUN: the technique is at or ahead of NInfer on current
++  measurements. Only the final parity, qualification and technique-runtime
++  artifacts are missing.
++- OPEN: a real technique gap (measured slower), an evidence gap, or a missing
++  harness.
++
++Current count: 5 NEEDS-FINAL-RUN (Draft FC, GDN normalization/gating, GDN
++convolution precision, GDN recurrence/recovery, Benchmark semantics) and 10 OPEN.
++
++`bash verify-techniques.sh ROOT` cannot pass for any ROOT today. Against a copy
++of this directory it exits 1 with six global errors and 15/15 incomplete rows. No
++`technique-evidence.json`, `ninfer-technique-runtime-v1` report or
++`final-engine-parity` report exists. `test-techniques.sh` still passes its 53
++synthetic checker tests, which certify the checker only. The ranked gap list with
++GPU cost is kept outside the tree (`.omo/notes/technique-gaps.md`).
++
++Changes since the previous revision of this file. The two BF16 midround-EOS rows
++are met. The Prompt-attention barrier comparison is a source-line comparison, not
++a hypothesis. FP8 quality passes all six windows. NInfer peak memory at matched
++capacity removed the earlier apparent 6 GB advantage. Today's promotions are
++reflected in the rows: MTP FC MMA, verify attention auto, token-chain zero, FP8
++producer mainloop, MTP wide norms, fused prefill quant and FP8 V vector. Five-row
++projection, PDL draft/verify and device proposal are uncommitted and are named
++only as pending actions.
++
+ ## Current qualification updates
+ 
+ The BF16 context8192/stride4096 default verify and decode slices now passed their
+@@ -35,15 +68,22 @@ was checked; `combined-shared-bf16-eager-recovered.json` binds the partition.
+ Only the three unrun combined partitions were resumed in a new output root.
+ 
+ The six nearby BF16 EOS prefixes all stopped immediately and remain negative
+-midround evidence. The new short-answer prompt discovery uses the matching
+-embedded tokenizer resource and unchanged EOS IDs/gates; hardware results are
+-pending. The original two BF16 midround rows remain unmet.
++midround evidence. The short-answer discovery then passed on 2026-10-29. Fixture
++`ok` (22 input IDs, `short-eos-fixtures.json`) retained `[3793,248046]` and
++discarded four outputs under both Run and Skip, in BF16 graph off and auto, with
++the unchanged EOS IDs and gates
++(`/data/parity4-evidence-20261025/canonical-short-eos-discovery-20261029/matched-fixture.json`).
++`run-qualification.sh` has used that fixture since 785cdf8fb1, and
++`eos/bf16/{off,auto}/midround` passed in the 256/256 core qualification at
++fb5ae9ecbc. The two BF16 midround rows are met. They must be re-run on the final
++bundle.
+ 
+ `pinned-verify-shape-ledger-20261026.md` now records actual current source routes,
+ including attention-input T2..5 and FP8 MLP-down T2..4 sliced-K paths that differ
+ from the Rust baseline SIMT selection. A standalone comparison of existing
+-FP8 down projection families passed native compiler/reference tests and is queued
+-for device numerics and event timing. No selector was changed from that source
++FP8 down projection families passed native compiler/reference tests. Its device
++run never produced output: `/data/parity4-evidence-20261025/verify-down-family-comparison`
++and `-strict-safety` are empty as of 2026-10-31. No selector was changed from that source
+ observation. The inactive exact-current-C8 pipeline and real-weight checks also
+ remain queued; neither is promoted from compiler success.
+ 
+@@ -51,23 +91,23 @@ The requirement rows below retain their mechanism-level obligations. These
+ updates supersede earlier queued statements only within the named bounded
+ scopes; no row is matched or superior until all its comparison evidence passes.
+ 
+-| Required mechanism | Current source and measured evidence | Remaining acceptance evidence |
+-| --- | --- | --- |
+-| Draft FC | `mtp_q8_prefill_schedule.rs` independently selects FC and KV. Existing C8 and R64/K64 entries have actual operator/resource evidence. K64 is slower in the retained two-pair model result. The inactive vector FC passed five exact dyadic shape checks against current C8 and old R64. The full-chunk-only selector retained 256 target IDs in all eight BF16/FP8 short/8K pairs, with six actual vector enqueues in each long candidate. All three focused strict sanitizers passed five shapes and twelve runs per shape. | Keep the selector off: both FP8 long pairs increased rounds from 93 to 94 and regressed whole-request time by about 0.60%, despite about 11 ms less draft prefill. BF16 improved about 0.34% with changed acceptance. Independent quality, full-stack safety, seven-pair statistics and NInfer comparison remain required; no kernel-only acceptance-confounded claim. |
+-| Prompt attention | `kv_fp8_prompt_mma_v3.rs`, its pure launch-bound owner, and Rust device v3 contain packed V, overlapping copy/math and full/fringe softmax. Both implementations have two CTA barriers per key tile; a barrier-count advantage is not established. The default FP8 context4096 decode and verify quality slices passed all comparison gates, repeatability, and the explicit +0.1% overall NLL ceiling. | Other required KV/window quality, complete sanitizer evidence and matched kernel/request measurements. The combined quality result does not isolate the prompt kernel's cost. |
+-| Quantization | Row quantizers and FP8 codec paths retain explicit exact/reciprocal controls. Reciprocal has operator evidence but changed acceptance and no established request gain. | Keep exact default; qualify any proposed arithmetic change independently. |
+-| Prefill normalization | `norm_prefill.rs` retains virtual-512 reduction. The isolated rsqrt candidate passed 84 operator cases with unchanged resources, but three alternating pairs showed no gain. | Keep exact default; do not infer NInfer parity from the new rsqrt opcode. |
+-| GDN normalization/gating | `gdn_fusion_schedule.rs` contains the promoted verify fused-gating parser. Its process resolver had incorrectly bypassed that default. Explicit on repairs the measured 2047-row continuation failure. Default FP8 context4096 decode and verify each passed the complete 49,148-target same-KV NLL/determinism comparison and independent replay. | Complete unset/on/off selection evidence, safety and long continuation checks remain, including the historical default 8K divergence. A combined quality pass does not close those obligations. |
+-| GDN convolution precision | NInfer `input_conv/fp8/convolution.cu` fuses T2/T3 projection accumulators into convolution; `kernels/conv.cuh` retains FP32 projected history within that window and publishes BF16 records. The default local path rounds earlier. An opt-in FP32-window epilogue passed ten operator cases and actual MTP1 application. | The candidate does not fuse projection itself and its two paired model trials showed no gain. It stays off; whole-model identity, T3 application, NLL and safety are not qualified. |
+-| GDN recurrence/recovery | Actual Verify/Fold/Teacher cursor receipts, failure cleanup and exact Run/Skip boundary comparisons exist. The default-off canonical target passed all 224 literal boundary cases with exact ordinary/speculative IDs and Run/Skip state/hidden results. All twenty canonical failure-cleanup cases subsequently passed across both KV and eager/graph modes. Historical default arithmetic divergence remains retained. | Two BF16 midround-EOS scenarios remain unmet; all six nearby-prefix attempts stopped immediately. The distinct short-answer discovery is queued with unchanged EOS gates. Bounded scorer application was restarted after repairing a missing corpus path. Complete canonical quality and request performance remain open. Its prior two-pair request cost is negative, so exactness alone does not qualify a replacement. |
+-| Verify projections | `verify_schedule.rs` chooses shape-specific A16 SIMT/sliced-K paths and paired parents. `pinned-verify-shape-ledger-20261026.md` records the current fused and segmented reference routes, including differences in attention input and FP8/NVFP4 down projections. | Actual matched resources, numerical and timing evidence remain required. The existing FP8 down-family diagnostic is queued; source mapping and compiler success alone do not qualify equal or superior execution. |
+-| Graph/device control | Decode/verify graphs bind actual state addresses and capacity; device proposal chains and request-scoped draft graphs exist. Failure tests with draft graphs on retire actual reader owners and recover successfully. | Full graph/eager rejection/EOS/interleaving and sanitizer qualification; no batched-executor equivalence yet. |
+-| Session initialization/reuse | All 224 literal boundary cases passed under the explicit canonical arithmetic candidate, covering both KV formats, eager/graph, four fresh/retained/fused placements, and depths one/four. All twenty canonical injected-failure cleanup cases passed. Physical capacity rejection also has separate default-stack receipts. | Two BF16 midround-EOS cases and current affected-stack safety remain open. The boundary matrix does not establish default-stack continuation or serving performance parity. |
+-| Scheduler/executor | Real CUDA submit/poll/commit/cancel/discard/drain passed both KV formats and eager/graph settings, including fresh-owner replay. The live two-owner adapter passed twenty actual forwards per partition, rotation `[0,1,0,1,0,1]`, queued cancellation and retirement of two reservations. `live-scheduler-prefix-four-partition-proof.json` binds the actual reports. | Broad pressure, fairness/cancellation admission, affected-stack safety and paired request performance remain open; no concurrent GPU batching claim. |
+-| Context/cache ownership | Real CUDA VMM reserves stable virtual addresses and maps physical target-state pages only through the pending KV frontier. All four dense/paged model partitions retained 32 IDs and cursor state over two repetitions. Actual physical target backing was 8.05% of logical capacity for BF16 and 16.89% for FP8. Distinct-owner sparse fork, full defined-state/hidden/logit continuation, and restore after eviction also passed all four partitions. | Explicit graph replay-counter proof and affected-stack safety remain queued; broad pressure, matched request performance and actual process peak memory remain open. Mapped target bytes are not process peak memory. Dense remains default and draft stays dense. |
+-| Prefix reuse | Packed target-state/full-hidden restore and two suffix continuations after eviction passed both KV formats and eager/graph settings. Live ordinary requests also retained all 32 IDs and cursor 137, with one insert/two hits and 106 computed/212 restored prompt tokens per partition. `paged-fork-prefix-model-proof.json` and the live scheduler/prefix receipt bind separate scopes. | Paired latency, broader eviction/pressure, affected-stack safety and draft rebuild under request-level prefix reuse remain open; no complete prefix-parity claim. |
+-| Sampling | The optimized ordinary oracle compared all 248,320 probabilities at 64 actual rows with zero observed error/support mismatch. Actual mapped-q stochastic MTP passed BF16/FP8 depths one/four with rejection/residual/bonus and seeded replay. Committed-prefix reuse matched full rebuild IDs and complete round decisions across all four partitions, reducing draft rows from 1,569..2,040 to 135..150. | Broader long/tool quality, affected-stack safety, paired request performance and NInfer RNG/acceptance equivalence remain open. Bounded exact reuse is not complete sampling technique parity. |
+-| Benchmark semantics | Certified Rust statistics, source-bound raw receipt import, serial matched process runner, and shared PTX exporter are committed. All eight actual BF16/FP8 ordinary/MTP4 producer-to-collector cells passed prompt-ID/hash, same-process warmup/measure ordering, exact call-return subtraction and ordinary-target joins. Final admission correctly remained INCOMPLETE with 49 missing-evidence reasons and zero admitted metrics. | Raw NInfer input-ID/call-return proof remains unresolved; external adapter is unapproved. Actual peak memory, complete 35-cell seven-pair matrix and named-kernel attribution are absent. Older MTP raw-identity reports have null reader/release clocks and do not qualify that later integration. |
++| Required mechanism | Class at 2b1543595a | Current source and measured evidence | Remaining acceptance evidence |
++| --- | --- | --- | --- |
++| Draft FC | NEEDS-FINAL-RUN | Unset `MESH_SPECIALIZE_MTP_Q8_FC_PREFILL` selects `mma` (`src/kernels/mtp_q8_prefill_schedule.rs:69`, device `kernels/nvptx/native_mtp_q8_fc_r64t128/mma.rs`), the tiled R64T128 Q8 MMA form of NInfer `src/ops/linear/kernels/q8/q8_a16_mma.cuh:47` used by `src/models/qwen3_5/execution/mtp.cpp:97`. Committed 2094d80696 (`mtp-fc-mma-promotion-20261030.md`): 8K draft prefill 29.66 -> 11.08 ms BF16 and 29.76 -> 11.16 ms FP8, first IDs identical 30/30, sanitizers clean. The pre-promotion prefill attribution put NInfer's FC about 18.6 ms below the old C8 path, so the remaining difference is near zero but has not been re-measured. The vector-FC selector stays off, as before. | NInfer-side FC operator and resource observations (CPU: `cuobjdump --dump-resource-usage` on the pinned build), plus a post-promotion prefill re-attribution. The throughput check needs ratio <= 1, and the old gap closes to about 1.00, so this check can fail on noise. |
++| Prompt attention | OPEN (technique) | Rust v3 (`kernels/nvptx/attention_prompt_fp8_mma_v3.rs`, owner `src/kernels/kv_fp8_prompt_mma_v3.rs:20`) against NInfer `src/ops/softmax_attention/kernels/causal/mxfp8_tiled_mma.cuh:39`. The barrier statement is source-backed and not a hypothesis. Both kernels have two CTA barriers inside the key loop (ours `:72` and `:97`, NInfer `:296` and `:438`) and two outside it (ours `:45` and `:67`, NInfer `:114` and `:212`). Measured 8K prefill (`prefill-kernel-attribution-20261029.md`): FP8 `attention_prompt_fp8_mma_v3_k_rotated` 66.41 ms vs `mxfp8_kv_tiled_mma_kernel` 58.62 ms (+13%), merge +0.98 ms; BF16 `attention_prompt_bf16_tiled` 78.76 ms vs `bf16_kv_tiled_mma_kernel` (`causal/bf16/tiled_mma.cuh:15`) 75.24 ms (+4.7%). Quality now passes all 12 default-stack windows (BF16 and FP8, 512/4096/8192, verify and decode). | A faster FP8 prompt kernel, and a BF16 one. The source does not explain the cost difference; it needs SASS or ncu evidence. Sanitizer rows (qualification `sanitizer/*/kv-fp8-prompt-mma-v3-check`) are still unrun. |
++| Quantization | OPEN (evidence) | Unset `MESH_SPECIALIZE_PREFILL_FUSED_QUANT` fuses residual, RMSNorm and FP8/NVFP4 activation quantize on three prefill edges (`src/kernels/cuda/stream_forward/prefill_fused_quant.rs:20,32`, committed ddf91df6d5, EXACT, prefill 0.9920-0.9954). NInfer launches `fp8_a8_quantize_kernel` separately (`src/ops/linear/kernels/fp8/fp8_a8.cu:22`, codec `src/ops/common/quant/fp8.cuh:20`; NVFP4 `src/ops/linear/kernels/nvfp4/nvfp4_a4.cu:35`). Verify round: ours 0 vs NInfer 0.098 ms/round activation quantize (reattr e7f863fe14). Before the fusion, prefill quantize was +3.72 ms FP8 and +3.05 ms NVFP4 at 8K. Reciprocal quantizer stays opt-in. | The post-fusion prefill quantize share has not been measured. NInfer-side bytes/scale operator comparison. |
++| Prefill normalization | OPEN (technique) | `norm_kernel.rs` / `prefill_residual_norm.rs` plus the fused-quant edges, against NInfer `src/ops/normalization/rmsnorm/kernel/cta.cuh:12` (`rmsnorm_cta/warp/d128_bf16x2`). Pre-fusion 8K prefill norms 13.85 vs 10.15 ms (+3.70). The decode-side MTP wide norms were promoted in 6aec9da837 (decode round 0.9897). Target norms/residual are still +0.081 ms/round BF16 and +0.083 FP8 in verify (reattr). The rsqrt candidate showed no gain. | Post-fusion prefill norm attribution, a decode target-norm kernel that closes +0.08 ms/round, and NInfer resource observations. |
++| GDN normalization/gating | NEEDS-FINAL-RUN | Unset `MESH_SPECIALIZE_GDN_FUSION_SCHEDULE` selects `ninfer` and unset `MESH_SPECIALIZE_VERIFY_FUSED_GDN` selects `on` (`src/kernels/cuda/stream_forward/gdn_fusion_schedule.rs:49,57`). `resolve_verify` (`:62-68`) maps NotPresent to the default, so the earlier resolver bypass is not present at HEAD. NInfer `src/ops/linear_attention/gated_delta_net/control/kernels/norm.cuh:11`, plan `control/plan.cpp:14`. Verify round: GDN norm/A-B/control -0.012 and output gating/norm -0.016 ms/round (ours faster). All 12 default quality windows pass. | A default-selection receipt (unset/on/off resolved names from the execution report). The continuation check has to be redefined as quality and state recovery, because NInfer itself diverges ordinary vs MTP4 at token 4 (`speculative-identity-ours-vs-ninfer-20261029.md`). Qualification sanitizer rows are unrun. |
++| GDN convolution precision | NEEDS-FINAL-RUN | Ours rounds projected history earlier (`conv_prefill.rs:24`, verify `gdn_verify_conv_v2`); NInfer fuses T2/T3 projection accumulators (`input_conv/fp8/convolution.cu`, `input_conv/kernels/conv.cuh`). Measured verify convolution 0.064 vs 0.132 ms/round and GDN QKV/Z+output projections -0.039 ms/round (ours faster, reattr e7f863fe14). All 12 default quality windows pass despite the rounding difference. The FP32-window candidate stays off. | NInfer operator observations (`ninfer_causal_conv1d_silu_bench`), and `t2-t3-application` evidence at T3 (only MTP1 exists). The precision difference stays recorded as a structural difference, not a quality failure. |
++| GDN recurrence/recovery | NEEDS-FINAL-RUN | Midround EOS is no longer unmet. The short chat fixture `ok` (22 tokens) produced `[3793,248046]` with 4 discarded outputs under Run and Skip in both BF16 graph partitions (`/data/parity4-evidence-20261025/canonical-short-eos-discovery-20261029`). Rows `eos/bf16/{off,auto}/midround` then passed in the 256/256 core qualification at fb5ae9ecbc (`core-qualification-head-fb5ae9ecbc.md`; driver commit 785cdf8fb1). 224 boundary cases and 20 failure-cleanup cases pass. Recurrence kernel +0.050 ms/round BF16, but the recurrence/prepare/control/fold family is -0.011 (reattr). NInfer `recurrence/chunked/recurrence.cu:153`, checkpoints `src/models/qwen3_5/session/checkpoints.cpp:10`. | Re-run the core rows, including midround EOS, on the final bundle. Define the identity oracle as state-recovery equivalence; NInfer does not keep bit identity. |
++| Verify projections | OPEN (technique) | `src/kernels/cuda/stream_forward/verify_schedule.rs:39,295` against NInfer `src/ops/linear/add/nvfp4/shapes/n5120_k17408.cu:8` (`select_a16`) and `swiglu/nvfp4/shapes/n34816_k5120/a16.cu:31`. Verify round: NVFP4 MLP gate/up+down 5.80 vs 5.70 ms/round BF16 (+0.098) and +0.079 FP8. FP8 GDN projections are ours-faster. The five-row FP8 projection (`MESH_SPECIALIZE_FIVEROW_PROJ`, uncommitted) measured 0.9957 BF16 / 0.9949 FP8 verify with identical IDs. The 2026-10-26 FP8 down-family device run never executed: `/data/parity4-evidence-20261025/verify-down-family-comparison` is empty. | Close the NVFP4 MLP gap (~0.08-0.10 ms/round), and promote five-row after san5. Both-side resources and numerics per T. |
++| Graph/device control | OPEN (technique) | Graphs: `verify_graph_exec.rs:29`, `decode_graph_exec.rs:27`. The token chain is zeroed once (`resident_native_mtp_forward/device_tokens.rs:124`, e7f863fe14). The proposal-to-verify handoff still downloads on the host (`device_tokens/routing.rs:202`): 0.135 ms/round vs NInfer 0.007, because NInfer prepares verify IDs on device (`src/ops/sequence/verify.cu:95`, `src/models/qwen3_5/program/decode.cpp:116`). Further gaps: graph-boundary +0.023 BF16 / +0.097 FP8, and eager launch +0.042 ms/round (draft chain not graphed by default). NInfer graphs `src/core/decode_graph.cpp:96`, PDL `src/core/pdl.cuh:43`. | Device proposal (`devprop.patch`, queued as `parity-devprop`) and PDL draft/verify (`parity-pdl2`, `parity-pdlv`) are uncommitted. After that: stack sanitizer rows, and graph/eager, rejection and EOS observations from NInfer's `ninfer_qwen3_5_mtp_round_bench`. |
++| Session initialization/reuse | OPEN (technique) | `MESH_SPECIALIZE_SESSION_ZERO` defaults to selective (`src/kernels/session_zero.rs:11,23`, a96acf789a). Cold TTFT 159 vs 141 ms at 2080 tokens and 642 vs 574 ms at 8224 (1.12-1.13x, `session-zero-ttft-ab-20261029.md`), measured before the FP8 mainloop, MTP FC and fused-quant prefill promotions. The literal boundary and failure matrices pass (canonical). NInfer `src/models/qwen3_5/session/binding.cpp`, `capture.cpp`. | Cold-request TTFT at or below NInfer (it is a gating `target_prefill_ms`/`full_request_ms` input). Default-stack fresh-poison/retained-fused receipts. |
++| Scheduler/executor | OPEN (harness) | Live two-owner adapter `src/kernels/cuda/stream_forward/executor.rs:27`, `live-scheduler-prefix-four-partition-proof.json`. NInfer `src/runtime/executor/execution_pool.h:63` (`try_reserve`) has no bench. | Fairness, admission and in-flight cancellation harnesses on both sides. No concurrent batching exists. |
++| Context/cache ownership | OPEN (evidence) | Context storage `src/kernels/cuda/resident_state/backing.rs:14,23` (dense default; paged needs selective zero). The adapter now matches capacity (60197e8029): NInfer peak 30686 -> 24372 MiB with explicit 3540948992 B (`ninfer-matched-capacity-20261030.md`, NInfer `include/ninfer/types.h:47`, `src/runtime/engine/context_capacity.cpp:138`). Ours is about 24.3-25.1 GB, so memory is near parity, not lower. An older 32767 matched run had ours 1.03-1.06x. `paged-explicit-graph-identity-observation.json` still has `replay_counter_qualified:false`. | `peak_memory_bytes` <= 1 at every cell in the final run (32767 is at risk). Graph replay-counter receipt. |
++| Prefix reuse | OPEN (harness) | `src/kernels/cuda/stream_forward/prefix_checkpoint.rs:39`. Semantics match: both engines reuse only the exact repeat (sched/prefix 2026-10-29). The exact-hit restore was 129 ms vs NInfer 1 ms before the zero-skip fix 89fa214434 (`prefix-restore-zeroing-20261029.md`); no post-fix receipt exists. NInfer `src/runtime/engine/context_cache/prefix_index.h:14,26` has no bench. | A post-fix restore latency receipt, an in-flight-retirement case, and NInfer-side observations through the adapter. |
++| Sampling | OPEN (evidence) | `src/kernels/sampling_request.rs:16-22` (presence/frequency penalties), `src/kernels/cuda/stream_forward/stochastic.rs:574`. NInfer `src/ops/sampling/sample/entry.cpp:18`, acceptance `acceptance/greedy_drafts/kernel.cuh:8,25` (penalties are applied inside acceptance). Our 64-row real-logit oracle and seeded stochastic MTP pass. | NInfer target-distribution (`ninfer_sampling_select_bench` on the same 64 rows), penalty observations, and an RNG/acceptance equivalence definition. |
++| Benchmark semantics | NEEDS-FINAL-RUN | Adapter approved and built (`final-ninfer-adapter`, call-return clock exact in `ninfer-one-cell-job-proof.json`), matched capacity enforced by the collector, both-side named-kernel attribution (reattr e7f863fe14), final ROOT prepared with FINAL_PRECHECK_PASS on 42800f6278. Gate: `tools/xtask/src/specialize/parity_contract/validate.rs:430-475`, `statistics.rs:156` (pass needs median <= 1 and 1/upper CI >= 0.97). | Rebuild the bundle at the final HEAD, run quality-rows (8 missing rows; the task row is a 4-item smoke), then run the 490-job final parity. |
+ 
+ The standalone canonical FP8 projection now passed 535 actual cases and all
+ three sanitizers. It lifts independent token rows while preserving every raw
+@@ -155,10 +195,12 @@ arithmetic (chain count, and tensor-core accumulation for SwiGLU), so NInfer
+ does not keep ordinary/speculative bit identity. Our canonical stack adds that
+ identity as a stricter contract; it is not an NInfer mechanism. The default
+ stack's verify kernels are the matching technique and are qualified on quality
+-(BF16 512/4096/8192 verify and decode PASS); FP8 quality rows are queued.
+-A request-level default-vs-canonical A/B and a NInfer-order one-chain down
+-candidate (`nvfp4_down_simt1_t2..t5`) are queued on GPU0. No row here claims
+-equal or superior execution until those measurements land.
++(BF16 and FP8 512/4096/8192 verify and decode PASS). The request-level
++default-vs-canonical A/B landed (below). The NInfer-order one-chain down candidate
++(`nvfp4_down_simt1_t2..t5`) was rejected: 75/75 cases were within the oracle, but
++T5 ran at 1.066x the shared form. The default verify NVFP4 MLP is still
+++0.098 ms/round BF16 and +0.079 FP8 slower than NInfer (reattr e7f863fe14), so
++this row is not matched.
+ 
+ Request A/B result (`default-vs-canonical-request-ab.json`, 7 alternating pairs,
+ pg19-8k, 8192 in, 256 out, MTP4): the default verify kernels cost 17.96 ms per

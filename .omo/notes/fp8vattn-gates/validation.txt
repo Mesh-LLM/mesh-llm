@@ -1,0 +1,23 @@
+Base: 40bf99b2637bb995298ed74c6b89afc9c837f71f
+Fresh Carrack archive: RT/helper-fp8vattn
+Cargo target: RT/tmp/target-fp8vattn
+Cargo lock: /tmp/mesh-specialize-build.lock
+fmt: exit 0
+mesh-specialize lib tests: exit 0, 1829 passed, 0 failed, 1 ignored
+check -p mesh-specialize -p xtask: exit 0
+clippy -p mesh-specialize -p xtask --all-targets -- -D warnings: exit 0
+release xtask: exit 0
+SM120a PTX: exit 0
+offline parity-ptx export: exit 0
+offline ptxas: exit 0
+HEAD git apply --check: exit 0
+HEAD plus vattn.patch git apply --check: exit 0
+Changed Python modules py_compile using Homebrew Python: exit 0
+Runner and gate scripts bash -n: exit 0
+Selector LSP error diagnostics: none
+GPU operator, model pairs, sanitizers, quality: NOT RUN, GPU0 forbidden
+System Python 3.9 attribution attempt: incompatible with existing dataclass(slots=True)
+Successful attribution: Homebrew Python, immutable complete node traces
+Original NInfer opaque trace: 14516 visible kernels, zero graph-node kernels
+Patch creation failures: malformed inventory context corrected before application
+No Git index operations, commits, GPU initialization, or GPU0 lock acquisition

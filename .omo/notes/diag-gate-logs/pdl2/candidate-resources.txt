@@ -1,0 +1,4 @@
+mtp_residual_norm_wide:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+mtp_residual_norm_wide: ptxas info    : Used 80 registers, used 1 barriers, 1024 bytes smem
+mtp_embedding_norm_wide:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+mtp_embedding_norm_wide: ptxas info    : Used 105 registers, used 1 barriers, 1024 bytes smem

@@ -1,0 +1,1386 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/README.md b/crates/mesh-specialize/KNOWLEDGE/README.md
+index 6d79492..9f56130 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/README.md
++++ b/crates/mesh-specialize/KNOWLEDGE/README.md
+@@ -28,6 +28,7 @@ below retain their original scope; they do not qualify later changes.
+ | [Fused GDN prefill prepare](findings/gdn-prefill-fused-20261024.md) | Default-off `MESH_SPECIALIZE_GDN_PREFILL_FUSED`: Q/K L2 norm folded into the chunked prepare; EXACT; GPU NOT RUN |
+ | [Prefill residual/embedding norm](findings/prefill-residual-norm-20261024.md) | Default-off `MESH_SPECIALIZE_PREFILL_RESIDUAL_NORM`: 256-thread width-5120 norms, EXACT vs v2; GPU NOT RUN |
+ | [GDN verify v2](findings/gdn-verify-v2-20261024.md) | Default-off `MESH_SPECIALIZE_GDN_VERIFY_V2`: verify-round GDN record/conv without five per-layer copies; EXACT; GPU NOT RUN |
++| [Five-row segmented FP8 projections](findings/fiverow-projection-20261030.md) | Default-off `MESH_SPECIALIZE_FIVEROW_PROJ`: W16 arithmetic on NInfer's 128-thread one-wave CTA, GDN and attention one launch each; EXACT; offline gates pass; GPU NOT RUN |
+ | [Draft-layer FP8 KV](findings/mtp-draft-fp8-kv-20261024.md) | Default-off `MESH_SPECIALIZE_MTP_DRAFT_FP8_KV`; draft K/V stored FP8, attention via grouped FP8 kernel; CHANGED; GPU NOT RUN |
+ | [Small prefill row kernels](findings/prefill-small-kernels-20261023.md) | Default-off `MESH_SPECIALIZE_PREFILL_SMALL_KERNELS`; exact old/new operator check; GPU NOT RUN |
+ | [Direct FP8-KV tiled prompt attention](findings/kv-fp8-prompt-direct-20261022.md) | Opt-in `MESH_SPECIALIZE_KV_FP8_PROMPT_DIRECT`: FP8 prefill without prefix decode-to-scratch; EXACT by construction; Carrack qualification pending |
+diff --git a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+index 762efb9..49d48dd 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
++++ b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+@@ -1148,11 +1148,13 @@ all `2 <= tokens <= 8` (stream admission is 2..=5), static shared only, no scrat
+ | `fp8_a16_small_t_w8s2` | `<8, 8, 2>`, K=6144 and K=17408 | `[n/16]` / 256 | 32,768 | same |
+ | `nvfp4_a16_small_t_w4s2` | `Nvfp4A16SlicedKMmaSchedule<4, 8, 2>`, K=17408 down | `[n/16]` / 128 | 12,800 | `(input, codes, scales, out, unrounded, n, k, tokens, alpha)` |
+ | `nvfp4_swiglu_small_t_w8s2` | `<8, 8, 2>` + `Nvfp4SwiGluRows<8>`, K=5120 | `[channels/8]` / 256 | 25,600 | `(input, gate codes, gate scales, up codes, up scales, out, channels, k, tokens, gate alpha, up alpha)` |
++| `fp8_a16_small_t_w4v16_segments` | `fp8_a16_small_t_w16s1` arithmetic (16 virtual K slices) on NInfer's `<4, 16, 7>` 128-thread CTA, up to 3 output segments, `k % 1024 == 0` | `[sum(n)/16]` / 128 | 8,192 | `(input, {weight, scale, out, unrounded, n} x 3, k, tokens)`; unused segments pass `n = 0` |
+ 
+ | Source symbol | Operation | Required target | Reference | Status |
+ | --- | --- | --- | --- | --- |
+ | `a16_verify/fp8.rs`, `common.rs`, and the shared `fp8_a16_head_mma/ptx.rs` wrappers | `cp.async.cg` 16-byte code copies, `cp.async.ca` 16-byte zero-filled activation copies (src-size 16/0 for inactive token columns), `commit_group`, `wait_group 0`, `bar.sync 0` (predicated odd-warp `st.shared.v4.f32` before an unconditional barrier), `ld.shared.u16`, `cvt.rn.f16x2.e4m3x2` + `cvt.f32.f16` + `cvt.rn.bf16x2.f32` exact widening, `ldmatrix.sync.aligned.m8n8.x2.shared.b16`, `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32`, `shfl.sync.idx.b32`, `ld.global.nc.u16` row scales, `add.rn.f32`/`mul.rn.f32`, `cvt.rn.bf16.f32` + `st.global.b16`, `st.global.f32` | SM89+, SM120a target | Same as the head port: FP64 logical dot times BF16 scale with tolerance; BF16 MMA fragment order and the K-warp split-K differ from the GEMV chains | Source only |
+ | `a16_verify/extra_ptx.rs` | per-entry `.shared .align 16 .b8 a16_verify_*_tile[N]` (names above); `cp.async.wait_group 1` (two-stage); `cp.async.ca.shared.global ..., 4` four-byte scale groups; `ld.shared.u8`; `cvt.rn.f16x2.e2m1x2` + `cvt.f32.f16` + `cvt.u16.u32` + `cvt.rn.f16x2.e4m3x2` + `mul.rn.f32` + `cvt.rn.bf16x2.f32` (`nvfp4_scaled_pair_bf16`: exact for finite codes) | SM100a/SM120a for E2M1 | Same reference; NVFP4 weight scales in NInfer's native M128x4 swizzled layout (each 4-byte `cp.async.ca` group is still contiguous; only the source offset changed, via `nvfp4_linear::swizzled_scale_offset`) | Source only |
++| `a16_verify/fp8_w4v16.rs` (`MESH_SPECIALIZE_FIVEROW_PROJ`, default off) | No new instruction forms: reuses `ptx.rs` `cp.async.cg`/`commit_group`/`wait_group 0`/`bar.sync 0`, `ld.shared.u16` + E4M3 widening, `ldmatrix.x2`, `mma.sync.m16n8k16.bf16`, `st/ld.shared.v4.f32`, `add.rn.f32`/`mul.rn.f32`, scale/BF16/FP32 stores; `common::stage_activation` zero-filled `cp.async.ca`; new static `.shared .align 16 .b8 a16_verify_fp8_w4v16_tile[8192]` (`extra_ptx.rs`) | SM89+, SM120a target | Bitwise against `fp8_a16_small_t_w16s1` and `_pair` on identical operands plus the unchanged W16 FP64 bound (`fiverow-projection-check`, [finding](findings/fiverow-projection-20261030.md)) | ptxas sm_120a: 64 registers, 0 stack/spill, 8,192 B smem; GPU NOT RUN |
+ | `a16_verify/nvfp4.rs` | `silu` (repository FP64 arithmetic, `silu.rs`) then `mul.rn.f32` by `up`; `st.global.b16` activation | SM120a | `nvfp4_swiglu_a16` mainloop reference per token (tolerance: BF16 MMA, not chains) | Source only |
+ 
+ | `a16_verify/simt.rs` (SIMT M=2..4 port of `fp8_a16_simt.cuh`) | per-entry `.shared .align 16 .b8 a16_verify_simt_t{2,3,4}_tile[2048/3072/4096]` (shared-phase entries); `cvta.to.global.u64`; `ld.global.nc.v4.u32` / `ld.global.nc.v2.u32` code and token-packed activation loads (`load_ldg`); `ld.global.v4.u32` + `st.shared.v4.u32` shared-phase staging; `ld.shared.v4.u32`; `bar.sync 0` before and after each shared phase; `cvt.u16.u32` + `cvt.rn.f16x2.e4m3x2` + `cvt.f32.f16` (exact E4M3 decode); `fma.rn.f32`, `add.rn.f32`, `shfl.sync.down.b32` (reused `fp8_a16_decode.rs` wrappers); reused `ptx.rs` `ld.global.nc.u16` scale, `mul.rn.f32`, `cvt.rn.bf16.f32` + `st.global.b16`, `st.global.f32` | SM89+, SM120a target | FP64 logical dot times BF16 scale (`reference/fp8_a16_decode.rs` per token) with a tolerance; one FP32 chain per lane in K order then a warp tree, not bit-identical to the reference or to sliced-K | Built PTX `0cd1f4ca`, 0 `.local`, default for 2..=4-row FP8 verify since 2026-10-05; chain-equal in spec runs; no oracle or sanitizer |
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/fiverow-projection-20261030.md b/crates/mesh-specialize/KNOWLEDGE/findings/fiverow-projection-20261030.md
+new file mode 100644
+index 0000000..1689448
+--- /dev/null
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/fiverow-projection-20261030.md
+@@ -0,0 +1,135 @@
++# Five-row segmented FP8 projections (`MESH_SPECIALIZE_FIVEROW_PROJ`)
++
++Date 2026-10-30. Base HEAD `f001625a15851426fe10176d58c9947f4cede576`. Device for
++the source measurements: RTX 5090 (SM120, 170 SMs, 102,400 B shared and 65,536
++registers per SM, 48 warps per SM). Toolchain: nightly-2026-09-25, ptxas from
++`/opt/cuda/bin` on Carrack. Classification: **EXACT**. GPU: **NOT RUN** (parent
++queues `.omo/notes/fiverow-run.sh`).
++
++## Gap being closed
++
++These numbers cover five-row verify rounds only (`.omo/notes/tail-count.txt`):
++
++| Site | Ours | NInfer |
++| --- | --- | --- |
++| GDN QKV/Z per layer | `fp8_a16_small_t_w16s1_pair` 53.79 us (p10-p90 53.31-54.11) | `fp8_a16_sliced_k_mma_kernel` segmented `<10240,6144>` 52.79 us (52.29-53.28) |
++| Attention QKV per layer | `w16s1` 39.31 + `w16s1_pair` 8.84 = 48.15 us, two launches | segmented `<6144,1024,6144,1024>` 46.72 us, one launch |
++
++## Per-call explanation (GDN, 1.0 us)
++
++The launch columns come from the immutable nsys sqlite (`CUPTI_ACTIVITY_KIND_KERNEL`
++joined with `StringIds`). Query: `.omo/notes/fiverow-gates/launchcfg.sh`. Output:
++`launchcfg.txt`.
++
++| | Ours `w16s1_pair` | NInfer `<4,16,7,ca,cg,PaddedZero,1>` |
++| --- | --- | --- |
++| grid / block | 1024 / 512 | 1024 / 128 |
++| registers / static shared | 40 / 32,768 B | 64 / 12,288 B |
++| K warps, K per group | 16, 1024 (5 groups) | 4, 256 (20 groups) |
++| pipeline stages | 1 | 1 (the 7 is `MinBlocksPerSm`) |
++| token tile | 8 (one n8 MMA) | 16 (two n8 MMAs, second all zero at T5) |
++| per-output chain | 16 slices x 20 MMAs, 16-way pairwise reduction | 4 slices x 80 MMAs, 4-way reduction |
++| bytes per CTA | 81,920 code + 51,200 live activation | same |
++| resident CTAs per SM | 3 (threads 1536/512, shared 3 x 33 KiB) | 7 (`__launch_bounds__(128, 7)`; shared 7 x 13 KiB) |
++| waves for 1024 CTAs on 170 SMs | 1024 / 510 = 2 full waves + 4 CTAs | 1024 / 1190 = one wave |
++
++Both kernels read the same 80 MiB of FP8 codes. That is 46.8 us at the 1.79 TB/s
++bandwidth nsys reports, so both run at 87-89% of DRAM bandwidth. The bytes,
++arithmetic, and pipeline depth are the same. What differs is residency. NInfer's
++min-blocks bound keeps all 1024 tiles resident at once, and memory stays busy until
++the last tile finishes. Our 512-thread CTA fits only three per SM. That leaves two
++full waves and a 4-CTA third wave, with a drain at each wave boundary.
++
++NInfer's per-output reduction order is W4. A faithful W4 port is therefore CHANGED.
++That port is the rejected `fp8_a16_gdn_t16_w4s7`, which misread the template's 7 as
++a stage count and allocated 86,016 B of shared memory. It is not repeated here.
++
++The attention gap has the same occupancy cause in a different shape. `w16s1` at 768
++CTAs is 1.5 waves. The separate 128-CTA `k`+`v` pair launch adds a second drain and
++a launch boundary. NInfer runs one 896-CTA wave.
++
++## Change (EXACT)
++
++`kernels/nvptx/a16_verify/fp8_w4v16.rs::fp8_a16_small_t_w4v16_segments` uses
++NInfer's 128-thread, 16-row CTA with one 256-wide K stage. Each of the four physical
++warps holds four `[f32; 4]` accumulators. Step `4g + q` stages K
++`[g*1024 + q*256, +256)`, so physical warp `w` computes the slice
++`g*1024 + (4q + w)*64`. That slice belongs to `w16s1` warp `v = 4q + w` in group
++`g`, and it is accumulated into accumulator `q` in ascending group and k-step order.
++The sixteen accumulators therefore reproduce the `w16s1` MMA chains operand for
++operand.
++
++The reduction stores all sixteen into the aliased partial plane. Warp zero then forms
++`(s0+s1) + (s2+s3) + ... + (s14+s15)` left to right, which is the
++`common::reduce::<16>` order. Scale, BF16 RNE, and the FP32 raw plane reuse the same
++`mul.rn`/store sequence. The entry takes up to three segments, so GDN (`qkv`, `z`)
++and attention (`q`+gate, `k`, `v`) each become one launch.
++
++| Resource (ptxas sm_120a) | Value |
++| --- | --- |
++| registers / stack / spills | 64 / 0 / 0 |
++| shared | 8,192 B static (one stage: 4,096 code + 4,096 activation; partials alias it) |
++| residency | 8 CTAs per SM by registers, so 1,360 slots: one wave for 1024 and 896 tiles |
++
++The host side is `stream_forward/verify_schedule/fiverow.rs` and
++`kernels/verify_fiverow_projection.rs`. Default is off; `on` is admitted only for
++non-canonical `ninfer` verify with FP8 at T5 and K5120, and only for the exact
++segment sets `[10240,6144]` and `[12288,1024,1024]`. Every segment must be the
++`Fp8W16S1` selection it replaces. The launch is declined when the GDN T16 or
++attention W4 CHANGED overrides would have taken it.
++
++The plan widens the later segments' output lifetimes (`gdn.z.*`, `attn.{k,v}.*`) so
++they start at the first segment's step. Unit tests cover non-aliasing at rows
++2/5/16/512 and rejection before mutation.
++
++The execution report adds `verify_schedule.fiverow_projection` with requested,
++resolved, `gdn_enqueues`, `attention_enqueues`, and resources. `on` lowers
++`selected_fp8_w16s1` and `fp8_pair.launches` by the replaced launches.
++
++## Operator check
++
++`xtask specialize fiverow-projection-check --ptx P --device 0 --output NEW` runs 48
++cases. It covers the GDN and attention segment sets at T 1, 2, 3, 4, 5, 8, plus
++small multi-segment shapes `{48,32,16}`, `{16}`, `{32,16}`, `{16,16,16}` at
++K 1024/2048/5120 and T 1/5/8.
++
++The gate requires, for every segment, zero BF16 and FP32 word mismatches against:
++
++- `fp8_a16_small_t_w16s1`
++- `fp8_a16_small_t_w16s1_pair` on the dispatched pairs
++- a second poisoned candidate launch
++
++It also requires:
++
++- FP64 oracle error within the unchanged W16 bound
++- finite outputs
++- BF16 equal to RNE of raw
++- intact guards and no unwritten words
++
++The check also records synthetic standalone event timing, current launches against
++the segmented launch: 7 alternating pairs x 32 launches. That timing is not model
++throughput.
++
++## Offline gates (helper, CPU only)
++
++All gates ran on Carrack in a fresh `git archive` of HEAD at
++`RT/helper-fiverow/` plus this patch. Logs are in `RT/helper-fiverow-gates/`:
++
++- `cargo fmt --all --check` passed.
++- Device rustfmt passed.
++- `just with-lld cargo test -p mesh-specialize --lib`: 1832 passed, 1 ignored.
++- clippy with `-D warnings` passed.
++- The release `xtask` build passed.
++- The NVPTX build used the `inputs/headbundle2.sh` recipe and perl constraints.
++- `parity-ptx` export passed.
++- `ptxas -v` on the transformed PTX passed, with zero stack and spill for the
++  candidate, `w16s1`, and `w16s1_pair`.
++
++## Limitations
++
++- GPU not run: no operator result, timing, sanitizer, or model identity yet.
++- The one-wave residency argument predicts the gain but has not measured it. Per-CTA
++  latency is longer, because 20 sequential single-stage steps run on 4 warps instead
++  of 5 steps on 16, and that cost may offset it. The parent's seven alternating
++  pairs decide.
++- The T 2..4 tails still use SIMT (`simt_fp8`); they are out of scope.
+diff --git a/crates/mesh-specialize/kernels/nvptx/a16_verify.rs b/crates/mesh-specialize/kernels/nvptx/a16_verify.rs
+index 6022214..e31220e 100644
+--- a/crates/mesh-specialize/kernels/nvptx/a16_verify.rs
++++ b/crates/mesh-specialize/kernels/nvptx/a16_verify.rs
+@@ -23,6 +23,7 @@ mod extra_ptx;
+ mod fp8;
+ mod fp8_swiglu;
+ mod fp8_t16;
++mod fp8_w4v16;
+ mod gap_attention;
+ mod nvfp4;
+ mod simt;
+diff --git a/crates/mesh-specialize/kernels/nvptx/a16_verify/extra_ptx.rs b/crates/mesh-specialize/kernels/nvptx/a16_verify/extra_ptx.rs
+index 6103754..8585a8a 100644
+--- a/crates/mesh-specialize/kernels/nvptx/a16_verify/extra_ptx.rs
++++ b/crates/mesh-specialize/kernels/nvptx/a16_verify/extra_ptx.rs
+@@ -32,6 +32,13 @@ shared_tile!(
+     "{{ .shared .align 16 .b8 a16_verify_fp8_w8s2_tile[32768];",
+     "mov.u32 {base}, a16_verify_fp8_w8s2_tile; }}"
+ );
++// `fp8_a16_small_t_w4v16_segments`: 16 * 256 codes + 4 * 8 * 64 * 2 activations, aliased
++// by the 16 W16 slice partials (16 * 32 * 16).
++shared_tile!(
++    fp8_w4v16_tile,
++    "{{ .shared .align 16 .b8 a16_verify_fp8_w4v16_tile[8192];",
++    "mov.u32 {base}, a16_verify_fp8_w4v16_tile; }}"
++);
+ // `Nvfp4A16SlicedKMmaSchedule<4, 8, 2>`: 2 * (16 * (128 + 16) + 4 * 8 * 64 * 2) = 12,800.
+ shared_tile!(
+     nvfp4_w4s2_tile,
+diff --git a/crates/mesh-specialize/kernels/nvptx/a16_verify/fp8_w4v16.rs b/crates/mesh-specialize/kernels/nvptx/a16_verify/fp8_w4v16.rs
+new file mode 100644
+index 0000000..5c89a96
+--- /dev/null
++++ b/crates/mesh-specialize/kernels/nvptx/a16_verify/fp8_w4v16.rs
+@@ -0,0 +1,269 @@
++// SPDX-License-Identifier: Apache-2.0
++// See `../a16_verify.rs` for the NInfer source pin and modification notice.
++// `fp8_a16_small_t_w16s1` arithmetic on the CTA geometry of NInfer's
++// `Fp8A16SlicedKMmaSchedule<4, 16, 7, ca, cg, PaddedZero, 1>` (pin 2c94555b,
++// src/ops/linear_attention/gated_delta_net/input_conv/fp8/projection_a16.cu
++// `launch_sliced16`, src/ops/linear/kernels/fp8/fp8_a16_sliced_k_mma.cuh): 128 threads,
++// one 256-wide K stage, 16 rows per CTA, segmented outputs in one grid. Each of the four
++// physical K warps carries four of the sixteen W16 K-slice accumulators, so every output
++// keeps the W16 per-slice MMA chains and the W16 pairwise reduction tree bit for bit.
++use super::{
++    common::{self, ACTIVATION_WARP_BYTES, Planes, ROWS, TILE_K, Warp},
++    extra_ptx, ptx,
++};
++
++/// Physical K warps per CTA.
++const W: u32 = 4;
++/// K warps of `fp8_a16_small_t_w16s1` whose accumulators are reproduced.
++const V: u32 = 16;
++/// K values staged per step: one 64-wide slice per physical warp.
++const BLOCK_K: u32 = W * TILE_K;
++const CODE_BYTES: u32 = ROWS * BLOCK_K;
++
++struct Tile<'a> {
++    w: &'a Warp,
++    input: *const u16,
++    weight: *const u8,
++    k: u32,
++    row0: u32,
++}
++
++#[inline(always)]
++fn activation_slot(t: &Tile<'_>) -> u32 {
++    t.w.shared + CODE_BYTES + t.w.warp * ACTIVATION_WARP_BYTES
++}
++
++/// Stage K step `sub` (`[sub * 256, sub * 256 + 256)`): 16 code rows of 256 bytes,
++/// 16-byte chunks XOR-swizzled by `row & 7`, and this warp's activation slice.
++///
++/// # Safety
++/// `row0 + 16 <= N` and `(sub + 1) * 256 <= K`.
++#[inline(always)]
++unsafe fn stage(t: &Tile<'_>, sub: u32) {
++    let k0 = sub * BLOCK_K;
++    for item in 0..ROWS / W {
++        let row = t.w.warp * (ROWS / W) + item;
++        if t.w.lane < BLOCK_K / 16 {
++            let source = u64::from(t.row0 + row) * u64::from(t.k) + u64::from(k0 + t.w.lane * 16);
++            let destination = t.w.shared + row * BLOCK_K + (t.w.lane ^ (row & 7)) * 16;
++            // SAFETY: Forwarded range contract; 16-byte aligned source and slot.
++            unsafe { ptx::copy_cg(destination, t.weight, source) };
++        }
++    }
++    // SAFETY: Forwarded range contract.
++    unsafe { common::stage_activation(t.w, t.input, t.k, activation_slot(t), k0) };
++    ptx::commit();
++}
++
++/// The four k16 MMAs of this warp's 64-value slice, in `fp8_a16_small_t_w16s1` order.
++#[inline(always)]
++fn consume(t: &Tile<'_>, acc: [f32; 4]) -> [f32; 4] {
++    let gid = t.w.lane >> 2;
++    let lid = t.w.lane & 3;
++    let slot = activation_slot(t);
++    let operand = |row: u32, col: u32| {
++        let chunk = (t.w.warp * TILE_K + col) >> 4;
++        let offset = (chunk ^ (row & 7)) * 16 + (col & 15);
++        ptx::widen_pair(ptx::code_pair(t.w.shared + row * BLOCK_K + offset))
++    };
++    let mut accumulator = acc;
++    for k_step in 0..TILE_K / 16 {
++        let col = k_step * 16 + lid * 2;
++        let a = [
++            operand(gid, col),
++            operand(gid + 8, col),
++            operand(gid, col + 8),
++            operand(gid + 8, col + 8),
++        ];
++        accumulator = ptx::mma(a, common::b_operand(t.w, slot, k_step), accumulator);
++    }
++    accumulator
++}
++
++/// One single-stage step: stage, drain, consume into `acc`, release the stage.
++///
++/// # Safety
++/// As `stage`.
++#[inline(always)]
++unsafe fn step(t: &Tile<'_>, sub: u32, acc: [f32; 4]) -> [f32; 4] {
++    // SAFETY: Forwarded; the previous step's trailing barrier released the stage.
++    unsafe { stage(t, sub) };
++    ptx::wait_all();
++    ptx::barrier();
++    let acc = consume(t, acc);
++    ptx::barrier();
++    acc
++}
++
++/// Step `4 g + q` covers K `[g * 1024 + (4 q + warp) * 64, +64)`: W16 warp `4 q + warp`'s
++/// slice of W16 group `g`. Accumulator `q` therefore receives exactly that W16 warp's MMA
++/// chain, groups in ascending order. Indices are literals, so the four stay in registers.
++///
++/// # Safety
++/// `k % 1024 == 0` and the entry range contract.
++#[inline(always)]
++unsafe fn mainloop(t: &Tile<'_>) -> [[f32; 4]; 4] {
++    let mut acc = [[0.0; 4]; 4];
++    let mut sub = 0;
++    while sub < t.k / BLOCK_K {
++        // SAFETY: `k % 1024 == 0`, so all four steps of this W16 group are in range.
++        unsafe {
++            acc[0] = step(t, sub, acc[0]);
++            acc[1] = step(t, sub + 1, acc[1]);
++            acc[2] = step(t, sub + 2, acc[2]);
++            acc[3] = step(t, sub + 3, acc[3]);
++        }
++        sub += V / W;
++    }
++    acc
++}
++
++/// `common::reduce::<16>` over the sixteen W16 slice sums: slot `4 q + warp` holds W16 warp
++/// `4 q + warp`; warp zero forms `p_v = s_v + s_(v+1)` for even `v` and then
++/// `((p_0 + p_2) + p_4) + ... + p_14`, the W16 order. The plane aliases the stage at byte
++/// zero; the mainloop's trailing barrier ended every staged read.
++#[inline(always)]
++fn reduce(w: &Warp, acc: [[f32; 4]; 4]) -> Option<[f32; 4]> {
++    let slot = |v: u32| w.shared + (v * 32 + w.lane) * 16;
++    ptx::store_partial(slot(w.warp), acc[0]);
++    ptx::store_partial(slot(W + w.warp), acc[1]);
++    ptx::store_partial(slot(2 * W + w.warp), acc[2]);
++    ptx::store_partial(slot(3 * W + w.warp), acc[3]);
++    ptx::barrier();
++    if w.warp != 0 {
++        // Warp-uniform exit after the final CTA barrier.
++        return None;
++    }
++    let pair = |v: u32| ptx::add4(ptx::partial(slot(v)), ptx::partial(slot(v + 1)));
++    let mut sum = pair(0);
++    let mut v = 2;
++    while v < V {
++        sum = ptx::add4(sum, pair(v));
++        v += 2;
++    }
++    Some(sum)
++}
++
++struct Segment {
++    weight: *const u8,
++    scales: *const u16,
++    out: *mut u16,
++    unrounded: *mut f32,
++    n: u32,
++}
++
++/// `fp8_a16_small_t_w16s1`'s scale and store epilogue for one 16-row block of `s`.
++///
++/// # Safety
++/// The entry contract for `s`, with `block < s.n / 16`.
++#[inline(always)]
++unsafe fn run(s: &Segment, input: *const u16, [k, tokens, block]: [u32; 3]) {
++    let (thread, _) = ptx::coordinates();
++    let warp = Warp::new(thread, extra_ptx::fp8_w4v16_tile(), tokens);
++    let tile = Tile {
++        w: &warp,
++        input,
++        weight: s.weight,
++        k,
++        row0: block * ROWS,
++    };
++    // SAFETY: The entry contract covers every copy.
++    let acc = unsafe { mainloop(&tile) };
++    let Some(sum) = reduce(&warp, acc) else {
++        return;
++    };
++    let gid = warp.lane >> 2;
++    let lid = warp.lane & 3;
++    let mut lane_scale = 0;
++    if lid < 2 {
++        // SAFETY: row < N; one aligned BF16 scale per output row.
++        lane_scale = unsafe { ptx::scale_bits(s.scales, u64::from(tile.row0 + gid + lid * 8) * 2) };
++    }
++    let top = f32::from_bits(ptx::shuffle(lane_scale, warp.lane & !3) << 16);
++    let bottom = f32::from_bits(ptx::shuffle(lane_scale, (warp.lane & !3) + 1) << 16);
++    let planes = Planes {
++        out: s.out,
++        unrounded: s.unrounded,
++        n: s.n,
++    };
++    let (row_a, row_b) = (tile.row0 + gid, tile.row0 + gid + 8);
++    let [first, second] = common::token_pair(&warp);
++    // SAFETY: Warp zero lane `gid * 4 + lid` exclusively owns these elements.
++    unsafe {
++        if first < warp.live {
++            planes.store(row_a, first, ptx::mul(sum[0], top));
++            planes.store(row_b, first, ptx::mul(sum[2], bottom));
++        }
++        if second < warp.live {
++            planes.store(row_a, second, ptx::mul(sum[1], top));
++            planes.store(row_b, second, ptx::mul(sum[3], bottom));
++        }
++    }
++}
++
++/// Up to three `fp8_a16_small_t_w16s1` projections of one input in one grid, bit-identical
++/// to that kernel per output, on 128-thread CTAs. Blocks below `n0 / 16` compute matrix 0,
++/// the next `n1 / 16` matrix 1, the rest matrix 2. A segment with `n == 0` owns no block.
++///
++/// # Safety
++/// Launch `grid = [(n0 + n1 + n2) / 16, 1, 1]`, `block = [128, 1, 1]`, zero dynamic shared
++/// bytes, on an SM89+ device, with `k % 1024 == 0` and `1 <= tokens <= 8`. Each segment
++/// with `n > 0` satisfies the `fp8_a16_small_t_w16s1` contract with the shared `input`,
++/// `k`, and `tokens`, and all output planes are pairwise disjoint.
++#[unsafe(no_mangle)]
++#[allow(clippy::too_many_arguments)]
++pub unsafe extern "ptx-kernel" fn fp8_a16_small_t_w4v16_segments(
++    input: *const u16,
++    weight0: *const u8,
++    scale0: *const u16,
++    out0: *mut u16,
++    unrounded0: *mut f32,
++    n0: u32,
++    weight1: *const u8,
++    scale1: *const u16,
++    out1: *mut u16,
++    unrounded1: *mut f32,
++    n1: u32,
++    weight2: *const u8,
++    scale2: *const u16,
++    out2: *mut u16,
++    unrounded2: *mut f32,
++    n2: u32,
++    k: u32,
++    tokens: u32,
++) {
++    let (_, block) = ptx::coordinates();
++    let (first, second) = (n0 / ROWS, (n0 + n1) / ROWS);
++    let (segment, local) = if block < first {
++        (
++            Segment {
++                weight: weight0,
++                scales: scale0,
++                out: out0,
++                unrounded: unrounded0,
++                n: n0,
++            },
++            block,
++        )
++    } else if block < second {
++        let s = Segment {
++            weight: weight1,
++            scales: scale1,
++            out: out1,
++            unrounded: unrounded1,
++            n: n1,
++        };
++        (s, block - first)
++    } else {
++        let s = Segment {
++            weight: weight2,
++            scales: scale2,
++            out: out2,
++            unrounded: unrounded2,
++            n: n2,
++        };
++        (s, block - second)
++    };
++    // SAFETY: Forward the entry contract for the selected segment and its local block.
++    unsafe { run(&segment, input, [k, tokens, local]) };
++}
+diff --git a/crates/mesh-specialize/src/kernels.rs b/crates/mesh-specialize/src/kernels.rs
+index 54df60a..4730e9b 100644
+--- a/crates/mesh-specialize/src/kernels.rs
++++ b/crates/mesh-specialize/src/kernels.rs
+@@ -27,6 +27,7 @@ pub mod gdn_t5_projection_check;
+ pub mod gdn_verify_fp32_window_check;
+ pub mod verify_down_v2;
+ pub mod verify_epilogues;
++pub mod verify_fiverow_projection;
+ pub mod verify_gdn_conv_arithmetic;
+ pub mod verify_gdn_projection;
+ pub use device_probes::{
+diff --git a/crates/mesh-specialize/src/kernels/cuda/fiverow_projection_trial.rs b/crates/mesh-specialize/src/kernels/cuda/fiverow_projection_trial.rs
+new file mode 100644
+index 0000000..ffeea86
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/fiverow_projection_trial.rs
+@@ -0,0 +1,427 @@
++//! Operator check of `fp8_a16_small_t_w4v16_segments` against the current kernels.
++//!
++//! EXACT gate: every output word of every segment equals, bit for bit, both the
++//! single-matrix `fp8_a16_small_t_w16s1` launch and (for the dispatched pairs) the
++//! `fp8_a16_small_t_w16s1_pair` launch on identical operands, in both the BF16 and FP32
++//! planes, across two poisoned candidate launches. Also checked: the independent FP64
++//! oracle under the unchanged W16 sliced-K bound, finiteness, BF16 == RNE(raw), guard
++//! words and no unwritten output. Event timings are synthetic standalone launches and
++//! never model throughput.
++use super::driver::{Buffer, Context, Event, Function, Module};
++use super::verify_small_t_trial::fixture::Stream;
++use crate::{
++    entry_reference::{bf16_to_f32, round_bf16},
++    kernels::verify_fiverow_projection::{self as candidate, ATTENTION, GDN},
++    kernels::verify_gdn_projection::relative_bound,
++    stream_verify_small_t_reference::{self as oracle, Fp8Projection, Shape},
++};
++use anyhow::{Result, ensure};
++use serde_json::{Value, json};
++use std::ffi::c_void;
++
++const SINGLE: &str = "fp8_a16_small_t_w16s1";
++const PAIR: &str = "fp8_a16_small_t_w16s1_pair";
++const GUARD: usize = 64;
++
++/// One kernel parameter: a device address or a 32-bit scalar.
++#[derive(Clone, Copy)]
++enum Arg {
++    P(u64),
++    U(u32),
++}
++
++/// Little-endian 8-byte slots; CUDA reads each parameter's own size (as `ops::Args`).
++fn launch(f: &Function<'_, '_>, grid: u32, threads: u32, args: &[Arg]) -> Result<()> {
++    let mut slots: Vec<u64> = args
++        .iter()
++        .map(|a| match *a {
++            Arg::P(p) => p,
++            Arg::U(u) => u64::from(u),
++        })
++        .collect();
++    let mut pointers: Vec<*mut c_void> = slots
++        .iter_mut()
++        .map(|s| std::ptr::from_mut(s).cast())
++        .collect();
++    // SAFETY: Parameters are in each entry's declared order (u64 pointers, u32 scalars in
++    // the low bytes of little-endian slots); every buffer covers its documented extent and
++    // outlives the caller's synchronize; grid/block are the entry's contract.
++    unsafe { f.launch([grid, 1, 1], [threads, 1, 1], 0, &mut pointers) }
++}
++
++struct Matrix<'c> {
++    n: usize,
++    weight: Buffer<'c>,
++    scale: Buffer<'c>,
++    host_weight: Vec<u8>,
++    host_scale: Vec<u16>,
++}
++
++struct Out<'c> {
++    values: Buffer<'c>,
++    raw: Buffer<'c>,
++}
++
++struct Planes {
++    values: Vec<u16>,
++    raw: Vec<u32>,
++    guards: bool,
++}
++
++fn words(values: &[u16]) -> Vec<u8> {
++    values.iter().flat_map(|v| v.to_le_bytes()).collect()
++}
++
++fn upload<'c>(ctx: &'c Context, bytes: &[u8]) -> Result<Buffer<'c>> {
++    let buffer = Buffer::new(ctx, bytes.len().max(16))?;
++    buffer.upload(bytes)?;
++    Ok(buffer)
++}
++
++fn poisoned<'c>(ctx: &'c Context, elements: usize) -> Result<Out<'c>> {
++    Ok(Out {
++        values: upload(ctx, &vec![0xff; (elements + GUARD) * 2])?,
++        raw: upload(ctx, &vec![0xff; (elements + GUARD) * 4])?,
++    })
++}
++
++fn download(out: &Out<'_>, elements: usize) -> Result<Planes> {
++    let mut v = vec![0; (elements + GUARD) * 2];
++    out.values.download(&mut v)?;
++    let mut r = vec![0; (elements + GUARD) * 4];
++    out.raw.download(&mut r)?;
++    let guards = v[elements * 2..]
++        .iter()
++        .chain(&r[elements * 4..])
++        .all(|&b| b == 0xff);
++    let values = v[..elements * 2]
++        .as_chunks::<2>()
++        .0
++        .iter()
++        .map(|b| u16::from_le_bytes(*b))
++        .collect();
++    let raw = r[..elements * 4]
++        .as_chunks::<4>()
++        .0
++        .iter()
++        .map(|b| u32::from_le_bytes(*b))
++        .collect();
++    Ok(Planes {
++        values,
++        raw,
++        guards,
++    })
++}
++
++struct Kernels<'m, 'c> {
++    candidate: Function<'m, 'c>,
++    single: Function<'m, 'c>,
++    pair: Function<'m, 'c>,
++}
++
++struct Case<'c> {
++    k: usize,
++    tokens: usize,
++    input: Buffer<'c>,
++    host_input: Vec<u16>,
++    matrices: Vec<Matrix<'c>>,
++}
++
++impl<'c> Case<'c> {
++    fn new(ctx: &'c Context, channels: &[usize], k: usize, tokens: usize) -> Result<Self> {
++        let seed = channels.iter().fold(k * 131 + tokens, |a, n| a * 31 + n);
++        let mut stream = Stream::new(u64::try_from(seed)?);
++        let host_input = stream.activations(tokens * k);
++        let mut matrices = Vec::new();
++        for &n in channels {
++            let host_weight = stream.e4m3_weights(n * k);
++            let host_scale = stream.bf16_scales(n);
++            matrices.push(Matrix {
++                n,
++                weight: upload(ctx, &host_weight)?,
++                scale: upload(ctx, &words(&host_scale))?,
++                host_weight,
++                host_scale,
++            });
++        }
++        Ok(Self {
++            k,
++            tokens,
++            input: upload(ctx, &words(&host_input))?,
++            host_input,
++            matrices,
++        })
++    }
++
++    fn dims(&self) -> Result<[u32; 2]> {
++        Ok([u32::try_from(self.k)?, u32::try_from(self.tokens)?])
++    }
++
++    fn segments(&self, f: &Function<'_, '_>, outs: &[Out<'_>]) -> Result<()> {
++        let mut args = vec![Arg::P(self.input.pointer())];
++        let mut rows = 0;
++        for index in 0..candidate::MAX_SEGMENTS {
++            match (self.matrices.get(index), outs.get(index)) {
++                (Some(m), Some(o)) => {
++                    args.extend([
++                        Arg::P(m.weight.pointer()),
++                        Arg::P(m.scale.pointer()),
++                        Arg::P(o.values.pointer()),
++                        Arg::P(o.raw.pointer()),
++                        Arg::U(u32::try_from(m.n)?),
++                    ]);
++                    rows += m.n;
++                }
++                _ => args.extend([Arg::P(0), Arg::P(0), Arg::P(0), Arg::P(0), Arg::U(0)]),
++            }
++        }
++        let [k, tokens] = self.dims()?;
++        args.extend([Arg::U(k), Arg::U(tokens)]);
++        let grid = u32::try_from(rows / candidate::ROWS_PER_CTA)?;
++        launch(f, grid, candidate::THREADS, &args)
++    }
++
++    fn single(&self, f: &Function<'_, '_>, index: usize, out: &Out<'_>) -> Result<()> {
++        let m = &self.matrices[index];
++        let [k, tokens] = self.dims()?;
++        let args = [
++            Arg::P(self.input.pointer()),
++            Arg::P(m.weight.pointer()),
++            Arg::P(m.scale.pointer()),
++            Arg::P(out.values.pointer()),
++            Arg::P(out.raw.pointer()),
++            Arg::U(u32::try_from(m.n)?),
++            Arg::U(k),
++            Arg::U(tokens),
++        ];
++        launch(f, u32::try_from(m.n / 16)?, 512, &args)
++    }
++
++    fn pair(&self, f: &Function<'_, '_>, [a, b]: [usize; 2], outs: [&Out<'_>; 2]) -> Result<()> {
++        let [k, tokens] = self.dims()?;
++        let mut args = vec![Arg::P(self.input.pointer())];
++        for (index, out) in [a, b].into_iter().zip(outs) {
++            let m = &self.matrices[index];
++            args.extend([
++                Arg::P(m.weight.pointer()),
++                Arg::P(m.scale.pointer()),
++                Arg::P(out.values.pointer()),
++                Arg::P(out.raw.pointer()),
++                Arg::U(u32::try_from(m.n)?),
++            ]);
++        }
++        args.extend([Arg::U(k), Arg::U(tokens)]);
++        let rows = self.matrices[a].n + self.matrices[b].n;
++        launch(f, u32::try_from(rows / 16)?, 512, &args)
++    }
++}
++
++pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
++    let ctx = Context::new(device)?;
++    ensure!(
++        (ctx.info().major, ctx.info().minor) == (12, 0),
++        "five-row projection check requires SM120"
++    );
++    let module = Module::load(&ctx, ptx)?;
++    let kernels = Kernels {
++        candidate: module.function(candidate::KERNEL)?,
++        single: module.function(SINGLE)?,
++        pair: module.function(PAIR)?,
++    };
++    let mut cases = Vec::new();
++    for channels in [&GDN[..], &ATTENTION] {
++        for tokens in [1, 2, 3, 4, 5, 8] {
++            cases.push(exact_case(&ctx, &kernels, channels, 5120, tokens)?);
++        }
++    }
++    for channels in [&[48, 32, 16][..], &[16][..], &[32, 16][..], &[16, 16, 16]] {
++        for k in [1024, 2048, 5120] {
++            for tokens in [1, 5, 8] {
++                cases.push(exact_case(&ctx, &kernels, channels, k, tokens)?);
++            }
++        }
++    }
++    let timing = [&GDN[..], &ATTENTION]
++        .into_iter()
++        .map(|channels| time(&ctx, &kernels, channels))
++        .collect::<Result<Vec<_>>>()?;
++    Ok(json!({
++        "kind": "fiverow-projection-check", "classification": "EXACT",
++        "all_passed": cases.iter().all(|c| c["passed"] == true),
++        "case_count": cases.len(), "device": ctx.info(), "kernel": candidate::KERNEL,
++        "geometry": {"block": [candidate::THREADS, 1, 1], "grid": "[sum(n)/16,1,1]",
++            "static_shared_bytes": 8192, "k_warps": 4, "virtual_w16_slices": 16, "stages": 1},
++        "resources": {"candidate": kernels.candidate.resources()?,
++            "single": kernels.single.resources()?, "pair": kernels.pair.resources()?},
++        "cases": cases, "timing": timing,
++        "gate": "bitwise BF16 and FP32 planes equal fp8_a16_small_t_w16s1 per segment and fp8_a16_small_t_w16s1_pair for dispatched pairs; repeat bitwise; FP64 oracle within the unchanged W16 bound; finite; BF16 == RNE(raw); guards; no unwritten words",
++        "timing_scope": "synthetic standalone CUDA events, 7 alternating pairs x 32 launches; not model throughput",
++    }))
++}
++
++/// Downloaded planes of one case: two candidate repeats, per-segment single launches,
++/// and the dispatched pair (GDN qkv+z, attention k+v) where the case has one.
++struct Results {
++    repeats: [Vec<Planes>; 2],
++    single: Vec<Planes>,
++    pair: Option<([usize; 2], [Planes; 2])>,
++}
++
++fn fresh<'c>(ctx: &'c Context, sizes: &[usize]) -> Result<Vec<Out<'c>>> {
++    sizes.iter().map(|&e| poisoned(ctx, e)).collect()
++}
++
++fn download_all(outs: &[Out<'_>], sizes: &[usize]) -> Result<Vec<Planes>> {
++    outs.iter()
++        .zip(sizes)
++        .map(|(o, &e)| download(o, e))
++        .collect()
++}
++
++fn launch_all(ctx: &Context, kernels: &Kernels<'_, '_>, case: &Case<'_>) -> Result<Results> {
++    let sizes: Vec<usize> = case.matrices.iter().map(|m| m.n * case.tokens).collect();
++    let mut repeats = [Vec::new(), Vec::new()];
++    for planes in &mut repeats {
++        let outs = fresh(ctx, &sizes)?;
++        case.segments(&kernels.candidate, &outs)?;
++        ctx.synchronize()?;
++        *planes = download_all(&outs, &sizes)?;
++    }
++    let controls = fresh(ctx, &sizes)?;
++    for (index, out) in controls.iter().enumerate() {
++        case.single(&kernels.single, index, out)?;
++    }
++    let indices = match case.matrices.len() {
++        2 => Some([0, 1]),
++        3 => Some([1, 2]),
++        _ => None,
++    };
++    let mut pair = None;
++    if let Some([a, b]) = indices {
++        let outs = [poisoned(ctx, sizes[a])?, poisoned(ctx, sizes[b])?];
++        case.pair(&kernels.pair, [a, b], [&outs[0], &outs[1]])?;
++        ctx.synchronize()?;
++        let planes = [download(&outs[0], sizes[a])?, download(&outs[1], sizes[b])?];
++        pair = Some(([a, b], planes));
++    }
++    ctx.synchronize()?;
++    Ok(Results {
++        repeats,
++        single: download_all(&controls, &sizes)?,
++        pair,
++    })
++}
++
++fn mismatches(x: &Planes, y: &Planes) -> usize {
++    let values = x.values.iter().zip(&y.values).filter(|(a, b)| a != b);
++    let raw = x.raw.iter().zip(&y.raw).filter(|(a, b)| a != b);
++    values.count() + raw.count()
++}
++
++fn judge(case: &Case<'_>, results: &Results, index: usize) -> Result<Value> {
++    let m = &case.matrices[index];
++    let first = &results.repeats[0][index];
++    let shape = Shape {
++        n: m.n,
++        k: case.k,
++        tokens: case.tokens,
++    };
++    let expected = oracle::fp8_projection(&Fp8Projection {
++        input: &case.host_input,
++        weight: &m.host_weight,
++        scale: &m.host_scale,
++        shape,
++    })?;
++    let relative = relative_bound(case.k, 16)?;
++    let within = expected.iter().zip(&first.raw).all(|(dot, &raw)| {
++        let error = (f64::from(f32::from_bits(raw)) - dot.value).abs();
++        error.is_finite() && error <= relative * dot.absolute
++    });
++    let finite = first.raw.iter().all(|&r| f32::from_bits(r).is_finite())
++        && first.values.iter().all(|&v| bf16_to_f32(v).is_finite());
++    let rne =
++        (first.values.iter().zip(&first.raw)).all(|(&v, &r)| v == round_bf16(f32::from_bits(r)));
++    let unwritten = first.values.iter().filter(|&&v| v == 0xffff).count()
++        + first.raw.iter().filter(|&&r| r == u32::MAX).count();
++    let vs_single = mismatches(first, &results.single[index]);
++    let vs_repeat = mismatches(first, &results.repeats[1][index]);
++    let vs_pair = results.pair.as_ref().and_then(|(indices, planes)| {
++        let slot = indices.iter().position(|&i| i == index)?;
++        Some(mismatches(first, &planes[slot]))
++    });
++    let guards = first.guards && results.repeats[1][index].guards && results.single[index].guards;
++    let exact = vs_single == 0 && vs_repeat == 0 && vs_pair.unwrap_or(0) == 0;
++    let passed = within && finite && rne && unwritten == 0 && guards && exact;
++    Ok(
++        json!({"n": m.n, "passed": passed, "mismatches_vs_w16s1": vs_single,
++        "mismatches_vs_w16s1_pair": vs_pair, "repeat_mismatches": vs_repeat,
++        "within_fp64_bound": within, "relative_bound": relative, "finite": finite,
++        "bf16_matches_raw_rne": rne, "unwritten_words": unwritten, "guards_intact": guards}),
++    )
++}
++
++fn exact_case(
++    ctx: &Context,
++    kernels: &Kernels<'_, '_>,
++    channels: &[usize],
++    k: usize,
++    tokens: usize,
++) -> Result<Value> {
++    let case = Case::new(ctx, channels, k, tokens)?;
++    let results = launch_all(ctx, kernels, &case)?;
++    let segments = (0..channels.len())
++        .map(|index| judge(&case, &results, index))
++        .collect::<Result<Vec<_>>>()?;
++    let passed = segments.iter().all(|s| s["passed"] == true);
++    Ok(
++        json!({"channels": channels, "k": k, "tokens": tokens, "passed": passed,
++        "segments": segments}),
++    )
++}
++
++fn time(ctx: &Context, kernels: &Kernels<'_, '_>, channels: &[usize]) -> Result<Value> {
++    let case = Case::new(ctx, channels, 5120, 5)?;
++    let outs = channels
++        .iter()
++        .map(|n| poisoned(ctx, n * 5))
++        .collect::<Result<Vec<_>>>()?;
++    // Arm 0: the launches the current dispatch makes; arm 1: one segmented launch.
++    let enqueue = |arm: usize| -> Result<()> {
++        match (arm, channels.len()) {
++            (0, 2) => case.pair(&kernels.pair, [0, 1], [&outs[0], &outs[1]]),
++            (0, _) => {
++                case.single(&kernels.single, 0, &outs[0])?;
++                case.pair(&kernels.pair, [1, 2], [&outs[1], &outs[2]])
++            }
++            _ => case.segments(&kernels.candidate, &outs),
++        }
++    };
++    for arm in 0..2 {
++        enqueue(arm)?;
++    }
++    ctx.synchronize()?;
++    let (start, end) = (Event::new(ctx)?, Event::new(ctx)?);
++    let mut samples = [Vec::new(), Vec::new()];
++    for pair in 0..7 {
++        let order = if pair % 2 == 0 { [0, 1] } else { [1, 0] };
++        for arm in order {
++            start.record()?;
++            for _ in 0..32 {
++                enqueue(arm)?;
++            }
++            end.record()?;
++            end.synchronize()?;
++            samples[arm].push(f64::from(end.elapsed_since(&start)?) * 1000.0 / 32.0);
++        }
++    }
++    let median = |v: &[f64]| {
++        let mut s = v.to_vec();
++        s.sort_by(f64::total_cmp);
++        s[s.len() / 2]
++    };
++    Ok(json!({"channels": channels, "tokens": 5, "k": 5120,
++        "current_launches": if channels.len() == 2 { "w16s1_pair grid 1024" } else { "w16s1 grid 768 + w16s1_pair grid 128" },
++        "candidate_launch": format!("{} grid {}", candidate::KERNEL, channels.iter().sum::<usize>() / 16),
++        "current_us": samples[0], "candidate_us": samples[1],
++        "current_median_us": median(&samples[0]), "candidate_median_us": median(&samples[1])}))
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/mod.rs b/crates/mesh-specialize/src/kernels/cuda/mod.rs
+index ae3ca51..d5e2ec8 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/mod.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/mod.rs
+@@ -31,6 +31,7 @@ mod causal_conv4;
+ mod device_view;
+ mod driver;
+ pub(super) mod embedding_norm;
++pub(super) mod fiverow_projection_trial;
+ mod fp8_decode_trial;
+ pub(super) mod fp8_exact_trial;
+ pub(super) mod fp8_gemm_tail_trial;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs
+index 38e3b75..c312025 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs
+@@ -9,7 +9,9 @@ pub(super) fn enqueue(
+     first: Option<[u64; 2]>,
+ ) -> Result<()> {
+     let triple = [(&w.q, &a.q), (&w.k, &a.k), (&w.v, &a.v)];
+-    if e.fp8_prefill_triple(triple, a.norm.out, rows, first)? {
++    if e.fp8_prefill_triple(triple, a.norm.out, rows, first)?
++        || e.verify_fiverow(&triple, a.norm.out, rows)?
++    {
+         return Ok(());
+     }
+     if !e.verify_attention_w4(&w.q, a.norm.out, &a.q, rows)? {
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs
+index 5900084..e5d6a82 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs
+@@ -94,7 +94,8 @@ fn gdn_input_projections(
+         };
+         let shared_fp8 = first.filter(|_| e.kernels.fp8_quantize_schedule.reuses_inputs());
+         let pair = [(&w.qkv, &g.qkv), (&w.z, &g.z)];
+-        if !e.verify_fp8_pair(pair, g.norm.out, rows)?
++        if !e.verify_fiverow(&pair, g.norm.out, rows)?
++            && !e.verify_fp8_pair(pair, g.norm.out, rows)?
+             && !e.fp8_prefill_pair(pair, g.norm.out, rows, first)?
+         {
+             e.projection_with_input(&w.qkv, g.norm.out, &g.qkv, rows, first)?;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs
+index 62d6e99..0e36e2d 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs
+@@ -15,6 +15,7 @@
+ 
+ mod attention_w4;
+ mod epilogues;
++mod fiverow;
+ mod fp8_pair;
+ mod gdn_projection;
+ mod round_control;
+@@ -312,6 +313,7 @@ pub(super) struct Verify<'m, 'ctx> {
+     attention_w4: attention_w4::AttentionW4<'m, 'ctx>,
+     gdn_projection: gdn_projection::GdnProjection<'m, 'ctx>,
+     epilogues: epilogues::Epilogues<'m, 'ctx>,
++    fiverow: fiverow::Fiverow<'m, 'ctx>,
+     schedule: Schedule,
+     handles: Option<Handles<'m, 'ctx>>,
+     selected: [Cell<usize>; KERNELS.len()],
+@@ -353,6 +355,7 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
+             attention_w4: attention_w4::AttentionW4::new(module, schedule)?,
+             gdn_projection: gdn_projection::GdnProjection::new(module, schedule)?,
+             epilogues: epilogues::Epilogues::new(module, schedule.is_ninfer())?,
++            fiverow: fiverow::Fiverow::new(module, schedule)?,
+             schedule,
+             handles,
+             selected: Default::default(),
+@@ -396,6 +399,7 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
+             "attention_w4": self.attention_w4.report(),
+             "gdn_projection": self.gdn_projection.report().unwrap_or_else(|error| json!({"error": error.to_string()})),
+             "epilogues": self.epilogues.report(),
++            "fiverow_projection": self.fiverow.report().unwrap_or_else(|error| json!({"error": error.to_string()})),
+             "env": ENV,
+             "kernels": KERNELS.map(Kernel::name),
+             "scope": "stream forwards of 2..=5 rows: FP8 projections at 2..=4 rows on NInfer's exact-token SIMT kernels for the shapes NInfer runs SIMT on, at 5 rows (and other 2..=4 shapes with K 5120/6144/17408, N % 16 == 0) on sliced-K; NVFP4 gate/up SwiGLU (K 5120, N % 8 == 0) and NVFP4 down (K 17408) on sliced-K; BF16 activations, no quantize launch; everything else uses the baseline path",
+@@ -584,6 +588,7 @@ pub(super) fn prepare_selected(specs: &mut [BufferSpec]) -> Result<()> {
+         super::nvfp4_swiglu_a16::extend_lifetimes(specs)?;
+         extend_down_input(specs)?;
+         epilogues::prepare_selected(specs)?;
++        fiverow::prepare_selected(specs)?;
+     }
+     Ok(())
+ }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/attention_w4.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/attention_w4.rs
+index ab39cb2..ef42fc4 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/attention_w4.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/attention_w4.rs
+@@ -30,7 +30,7 @@ fn admitted(enabled: bool, rows: usize, shape: [usize; 2], current: Option<Kerne
+ }
+ 
+ pub(super) struct AttentionW4<'m, 'ctx> {
+-    requested: bool,
++    pub(super) requested: bool,
+     function: Option<Function<'m, 'ctx>>,
+     applied: Cell<usize>,
+ }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/fiverow.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/fiverow.rs
+new file mode 100644
+index 0000000..f189c49
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/fiverow.rs
+@@ -0,0 +1,243 @@
++//! `MESH_SPECIALIZE_FIVEROW_PROJ=on`: one EXACT segmented launch for the five-row GDN
++//! `qkv`+`z` and attention `q`+gate/`k`/`v` projections (see
++//! `kernels/verify_fiverow_projection.rs`). Every segment must be the K=5120 sliced-K
++//! selection it replaces, so outputs equal `fp8_a16_small_t_w16s1` bit for bit.
++use super::super::{
++    ops::{Args, Enqueue, to_u32},
++    program::ProjectionSlots,
++    weights::{Arithmetic, ProjectionWeights},
++};
++use super::{Kernel, Pointers, Schedule};
++use crate::kernels::{
++    cuda::driver::{Function, Module},
++    verify_fiverow_projection as selection,
++};
++use anyhow::{Context as _, Result};
++use serde_json::{Value, json};
++use std::cell::Cell;
++
++pub(super) struct Fiverow<'m, 'ctx> {
++    requested: bool,
++    function: Option<Function<'m, 'ctx>>,
++    gdn: Cell<usize>,
++    attention: Cell<usize>,
++}
++
++impl<'m, 'ctx> Fiverow<'m, 'ctx> {
++    pub(super) fn new(module: &'m Module<'ctx>, schedule: Schedule) -> Result<Self> {
++        let requested = selection::current()?;
++        let function = (requested && schedule.is_ninfer())
++            .then(|| module.function(selection::KERNEL))
++            .transpose()
++            .context("resolve five-row projection kernel")?;
++        Ok(Self {
++            requested,
++            function,
++            gdn: Cell::new(0),
++            attention: Cell::new(0),
++        })
++    }
++
++    pub(super) fn report(&self) -> Result<Value> {
++        Ok(json!({
++            "env": selection::ENV, "requested": if self.requested { "on" } else { "off" },
++            "classification": "EXACT", "kernel": selection::KERNEL,
++            "resolved": self.function.is_some(),
++            "gdn_enqueues": self.gdn.get(), "attention_enqueues": self.attention.get(),
++            "counts_are": "successful host enqueues including capture, excluding graph replays",
++            "live_scope": "noncanonical ninfer verify, FP8, T5, K5120: GDN [10240,6144] and attention [12288,1024,1024] where every segment selects fp8_a16_small_t_w16s1",
++            "block": [selection::THREADS, 1, 1], "grid": "[sum(N)/16,1,1]", "static_shared_bytes": 8192,
++            "resources": self.function.as_ref().map(Function::resources).transpose()?,
++        }))
++    }
++}
++
++type Segment<'a> = (&'a ProjectionWeights, &'a ProjectionSlots);
++
++impl Enqueue<'_, '_, '_, '_> {
++    /// Launch all segments in one grid when admitted, and report whether it did.
++    pub(in crate::kernels::cuda::stream_forward) fn verify_fiverow(
++        &self,
++        segments: &[Segment<'_>],
++        input: u64,
++        rows: usize,
++    ) -> Result<bool> {
++        let verify = &self.kernels.verify;
++        let candidate = &verify.fiverow;
++        let Some(function) = candidate.function.as_ref() else {
++            return Ok(false);
++        };
++        let channels: Vec<usize> = segments.iter().map(|(w, _)| w.channels).collect();
++        let attention = segments.len() == selection::ATTENTION.len();
++        if self.canonical
++            || segments.len() > selection::MAX_SEGMENTS
++            || (attention && verify.attention_w4.requested)
++            || !selection::admits(candidate.requested, rows, segments[0].0.width, &channels)
++        {
++            return Ok(false);
++        }
++        let admitted = |(w, s): &Segment<'_>| {
++            matches!(w.arithmetic, Arithmetic::Fp8)
++                && w.width == segments[0].0.width
++                && !verify.gdn_projection.selected(verify.schedule, rows, w)
++                && verify.schedule.admit_fp8(
++                    rows,
++                    [w.width, w.channels],
++                    &Pointers {
++                        input,
++                        weight: w.weight,
++                        scale: w.scale,
++                        values: s.values,
++                        raw: s.raw,
++                    },
++                ) == Some(Kernel::Fp8W16S1)
++        };
++        if !segments.iter().all(admitted) {
++            return Ok(false);
++        }
++        let mut args = Args::new().ptr(input);
++        for index in 0..selection::MAX_SEGMENTS {
++            args = match segments.get(index) {
++                Some((w, s)) => args
++                    .ptrs(&[w.weight, w.scale, s.values, s.raw])
++                    .u32(to_u32(w.channels)?),
++                None => args.ptrs(&[0, 0, 0, 0]).u32(0),
++            };
++        }
++        let args = args.u32(to_u32(segments[0].0.width)?).u32(to_u32(rows)?);
++        let grid = to_u32(channels.iter().sum::<usize>() / selection::ROWS_PER_CTA)?;
++        self.launch(function, [grid, 1, 1], [selection::THREADS, 1, 1], args)?;
++        let counter = if attention {
++            &candidate.attention
++        } else {
++            &candidate.gdn
++        };
++        counter.set(counter.get().saturating_add(1));
++        Ok(true)
++    }
++}
++
++/// Outputs the segmented launch writes at the first segment's template step.
++const EARLY_OUTPUTS: [(&str, &[&str]); 2] = [
++    ("gdn.qkv.values", &["gdn.z.values", "gdn.z.raw"]),
++    (
++        "attn.q.values",
++        &["attn.k.values", "attn.k.raw", "attn.v.values", "attn.v.raw"],
++    ),
++];
++
++/// The segmented launch writes later segments' outputs at the first segment's step,
++/// earlier than the template ops that first wrote them; start their intervals there so
++/// nothing live at that step can alias them. Its only input (the shared norm output) is
++/// already read through the last segment's step. Lifetimes only grow; every name is
++/// validated before any mutation.
++pub(super) fn prepare_selected(specs: &mut [super::BufferSpec]) -> Result<()> {
++    if selection::current()? {
++        extend_lifetimes(specs)?;
++    }
++    Ok(())
++}
++
++fn extend_lifetimes(specs: &mut [super::BufferSpec]) -> Result<()> {
++    let first = |specs: &[super::BufferSpec], name: &str| {
++        specs
++            .iter()
++            .find(|spec| spec.name == name)
++            .map(|spec| spec.first)
++            .with_context(|| format!("five-row projection plan is missing {name}"))
++    };
++    let mut steps = Vec::new();
++    for (anchor, outputs) in EARLY_OUTPUTS {
++        let step = first(specs, anchor)?;
++        for name in outputs {
++            first(specs, name)?;
++            steps.push((*name, step));
++        }
++    }
++    for (name, step) in steps {
++        for spec in specs.iter_mut().filter(|spec| spec.name == name) {
++            spec.first = spec.first.min(step);
++        }
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::super::super::{
++        plan::ArenaPlan,
++        program::{Shapes, forward_program},
++    };
++    use super::*;
++
++    fn qwen() -> Shapes {
++        Shapes {
++            hidden: 5120,
++            intermediate: 17408,
++            vocabulary: 248_320,
++            gdn_key_heads: 16,
++            gdn_value_heads: 48,
++            gdn_head_width: 128,
++            query_heads: 24,
++            kv_heads: 4,
++            attention_width: 256,
++            rotary_dim: 64,
++        }
++    }
++
++    #[test]
++    fn early_outputs_are_disjoint_from_everything_live_at_their_write_step() {
++        for rows in [2, 5, 16, 512] {
++            let original = forward_program(&qwen(), rows, false).unwrap();
++            let mut specs = original.clone();
++            extend_lifetimes(&mut specs).unwrap();
++            for (before, after) in original.iter().zip(&specs) {
++                assert!(after.first <= before.first && after.last == before.last);
++            }
++            let plan = ArenaPlan::place(&specs).unwrap();
++            plan.validate(&specs).unwrap();
++            let find = |name: &str| specs.iter().find(|s| s.name == name).unwrap();
++            for (anchor, outputs) in EARLY_OUTPUTS {
++                let step = find(anchor).first;
++                let input = find(if anchor.starts_with("gdn") {
++                    "gdn.norm.out"
++                } else {
++                    "attn.norm.out"
++                });
++                assert!(input.first <= step);
++                for name in outputs {
++                    let output = find(name);
++                    assert!(input.last >= output.first.max(step), "{name}");
++                    assert_eq!(output.first, step, "{name} at {rows}");
++                    for other in specs
++                        .iter()
++                        .filter(|s| s.name != *name && s.first <= step && step <= s.last)
++                    {
++                        let (a, b) = (plan.get(name).unwrap(), plan.get(&other.name).unwrap());
++                        assert!(
++                            a.offset + a.bytes <= b.offset || b.offset + b.bytes <= a.offset,
++                            "{name} aliases {} at {rows}",
++                            other.name
++                        );
++                    }
++                }
++            }
++        }
++    }
++
++    #[test]
++    fn missing_buffer_is_rejected_before_any_mutation() {
++        for missing in [
++            "gdn.qkv.values",
++            "gdn.z.raw",
++            "attn.q.values",
++            "attn.v.values",
++        ] {
++            let mut specs = forward_program(&qwen(), 5, false).unwrap();
++            specs.retain(|spec| spec.name != missing);
++            let before = specs.clone();
++            assert!(extend_lifetimes(&mut specs).is_err(), "{missing}");
++            assert_eq!(specs, before, "{missing}");
++        }
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/verify_fiverow_projection.rs b/crates/mesh-specialize/src/kernels/verify_fiverow_projection.rs
+new file mode 100644
+index 0000000..b530eef
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/verify_fiverow_projection.rs
+@@ -0,0 +1,98 @@
++//! Default-off EXACT five-row FP8 projection launch (`MESH_SPECIALIZE_FIVEROW_PROJ`).
++//!
++//! `on` replaces the five-row GDN `qkv`+`z` pair launch and the attention `q`+gate
++//! single plus `k`+`v` pair launches with one `fp8_a16_small_t_w4v16_segments` grid
++//! each. The entry keeps `fp8_a16_small_t_w16s1`'s sixteen K-slice MMA chains and
++//! pairwise reduction per output (bit-identical) on NInfer's 128-thread
++//! `Fp8A16SlicedKMmaSchedule<4, 16, 7, ...>` CTA, so the 1024/896 row tiles fit one
++//! wave. No device work here.
++use anyhow::{Result, bail};
++use std::{ffi::OsStr, sync::OnceLock};
++
++pub const ENV: &str = "MESH_SPECIALIZE_FIVEROW_PROJ";
++pub const KERNEL: &str = "fp8_a16_small_t_w4v16_segments";
++pub const THREADS: u32 = 128;
++pub const ROWS_PER_CTA: usize = 16;
++/// Segments the entry accepts; unused trailing segments pass `n = 0`.
++pub const MAX_SEGMENTS: usize = 3;
++/// GDN `qkv`, `z` and attention `q`+gate, `k`, `v` output channels (Qwen3.8-27B).
++pub const GDN: [usize; 2] = [10_240, 6144];
++pub const ATTENTION: [usize; 3] = [12_288, 1024, 1024];
++
++fn parse(value: Option<&OsStr>) -> Result<bool> {
++    match value {
++        None => Ok(false),
++        Some(v) if v == "off" => Ok(false),
++        Some(v) if v == "on" => Ok(true),
++        Some(v) => bail!("{ENV} must be off or on (found {v:?})"),
++    }
++}
++
++pub fn current() -> Result<bool> {
++    static VALUE: OnceLock<Result<bool, String>> = OnceLock::new();
++    VALUE
++        .get_or_init(|| parse(std::env::var_os(ENV).as_deref()).map_err(|e| e.to_string()))
++        .clone()
++        .map_err(anyhow::Error::msg)
++}
++
++/// Live scope: the two measured five-row K=5120 segment sets only.
++pub fn admits(enabled: bool, rows: usize, width: usize, channels: &[usize]) -> bool {
++    enabled && rows == 5 && width == 5120 && (channels == GDN || channels == ATTENTION)
++}
++
++/// Independent bitwise/oracle operator check (Linux CUDA only).
++pub fn check(ptx: &str, device: i32) -> Result<serde_json::Value> {
++    #[cfg(target_os = "linux")]
++    return super::cuda::fiverow_projection_trial::run(ptx, device);
++    #[cfg(not(target_os = "linux"))]
++    {
++        let _ = (ptx, device);
++        bail!("five-row projection check requires Linux CUDA");
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn strict_default_off_selection() {
++        assert!(!parse(None).unwrap());
++        assert!(!parse(Some(OsStr::new("off"))).unwrap());
++        assert!(parse(Some(OsStr::new("on"))).unwrap());
++        for bad in ["", "ON", "1", "auto", " on", "off "] {
++            assert!(parse(Some(OsStr::new(bad))).is_err(), "{bad:?}");
++        }
++    }
++
++    #[test]
++    fn admission_is_only_the_two_five_row_segment_sets() {
++        for enabled in [false, true] {
++            for rows in 0..=9 {
++                for width in [5120, 6144, 17_408] {
++                    for channels in [
++                        &[10_240, 6144][..],
++                        &[12_288, 1024, 1024],
++                        &[1024, 1024],
++                        &[6144, 10_240],
++                        &[17_408, 17_408],
++                        &[12_288],
++                    ] {
++                        let expected = enabled
++                            && rows == 5
++                            && width == 5120
++                            && (channels == GDN || channels == ATTENTION);
++                        assert_eq!(admits(enabled, rows, width, channels), expected);
++                    }
++                }
++            }
++        }
++        for set in [&GDN[..], &ATTENTION] {
++            assert!(set.len() <= MAX_SEGMENTS);
++            assert!(set.iter().all(|n| n % ROWS_PER_CTA == 0));
++        }
++        assert_eq!(GDN.iter().sum::<usize>() / ROWS_PER_CTA, 1024);
++        assert_eq!(ATTENTION.iter().sum::<usize>() / ROWS_PER_CTA, 896);
++    }
++}
+diff --git a/tools/xtask/src/specialize.rs b/tools/xtask/src/specialize.rs
+index 07a3ccb..0225b77 100644
+--- a/tools/xtask/src/specialize.rs
++++ b/tools/xtask/src/specialize.rs
+@@ -267,6 +267,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
+         [command, rest @ ..] if command == "gdn-t5-projection-check" => {
+             probe::run_probe(rest, mesh_specialize::kernels::gdn_t5_projection_check::check)
+         }
++        [command, rest @ ..] if command == "fiverow-projection-check" => {
++            probe::run_probe(rest, mesh_specialize::kernels::verify_fiverow_projection::check)
++        }
+         [command, rest @ ..] if command == "canonical-fp8-rows-check" => {
+             probe::run_probe(rest, mesh_specialize::kernels::canonical_fp8_rows::check)
+         }

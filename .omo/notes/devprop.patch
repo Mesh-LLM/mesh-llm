@@ -1,0 +1,896 @@
+diff --git a/crates/mesh-specialize/src/kernels.rs b/crates/mesh-specialize/src/kernels.rs
+index 8f2f17e57a..328a7908bc 100644
+--- a/crates/mesh-specialize/src/kernels.rs
++++ b/crates/mesh-specialize/src/kernels.rs
+@@ -33,6 +33,8 @@ pub use device_probes::{
+     device_probe, instruction_probe, nvfp4_probe, workload_check, workload_probe,
+ };
+ #[cfg(any(test, target_os = "linux"))]
++pub(crate) mod device_proposal;
++#[cfg(any(test, target_os = "linux"))]
+ pub(crate) mod fp8_attention_schedule;
+ pub mod fp8_decode_schedule;
+ pub mod fp8_gemm_tail;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/device_tokens.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/device_tokens.rs
+index 95c6c1f9c4..e752c5b58e 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/device_tokens.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/device_tokens.rs
+@@ -149,6 +149,15 @@ impl<'ctx> TokenChain<'ctx> {
+         self.progress.validate_suffix_round(count)
+     }
+ 
++    /// Target-id lane addresses of exactly the produced `count` slots, in slot order,
++    /// for a device consumer ordered after the producing launches.
++    pub(in crate::kernels::cuda) fn id_lanes(&self, count: usize) -> Result<Vec<u64>> {
++        self.progress.validate_read(count)?;
++        (0..count)
++            .map(|slot| Ok(slot_lanes(self.buffer.pointer(), slot)?.id))
++            .collect()
++    }
++
+     /// One synchronous download of the first `count` slots. It is ordered after
+     /// every draft launch on the legacy stream, so it also completes the chain.
+     pub(super) fn read(&self, count: usize) -> Result<Vec<u8>> {
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
+index cdf0ce8543..a5b382cf9e 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
+@@ -85,6 +85,7 @@ mod staged_attention;
+ pub(in crate::kernels::cuda) mod stochastic;
+ mod verify;
+ pub(in crate::kernels) mod verify_check;
++pub(in crate::kernels::cuda) mod verify_device;
+ mod verify_graph;
+ mod verify_graph_exec;
+ mod verify_logits;
+@@ -556,7 +557,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
+         head: Head,
+         read: impl FnOnce(&Self) -> Result<T>,
+     ) -> Result<(T, usize)> {
+-        self.execute_checked(tokens, session, head, None, read)
++        self.execute_checked(tokens, session, head, None, None, read)
+     }
+ 
+     fn execute_checked<T>(
+@@ -565,6 +566,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
+         session: &mut Session<'_>,
+         head: Head,
+         check: Option<(&mut prefill_boundary_check::CheckContext<'_>, usize)>,
++        device: Option<&verify_device::DeviceRows<'_, 'ctx>>,
+         read: impl FnOnce(&Self) -> Result<T>,
+     ) -> Result<(T, usize)> {
+         let rows = tokens.len();
+@@ -659,10 +661,12 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
+             .as_ref()
+             .filter(|_| head == Head::EveryRow && verify_admitted && qcache_admitted)
+         {
+-            self.forward_verify_graph(graph, tokens, &session.state, &step)?;
++            self.forward_verify_graph(graph, tokens, &session.state, &step, device)?;
+         } else {
+             let active = self.stream.enter()?;
+-            let enqueued = self.enqueue(&active, &token_bytes, &session.state, &step, head);
++            let enqueued = self
++                .enqueue(&active, &token_bytes, &session.state, &step, head, device)
++                .and_then(|()| device.map_or(Ok(()), verify_device::DeviceRows::resolve));
+             let synchronized = active.synchronize();
+             drop(active);
+             complete(enqueued, synchronized)?;
+@@ -685,6 +689,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
+         state: &ResidentState<'_>,
+         step: &Step,
+         head: Head,
++        device: Option<&verify_device::DeviceRows<'_, 'ctx>>,
+     ) -> Result<()> {
+         ensure!(
+             tokens.len() <= self.max_rows * 4,
+@@ -693,6 +698,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
+         // SAFETY: The token slot lies in the owned arena with max_rows*4 bytes; the
+         // previous forward synchronized this stream and no other stream uses the arena.
+         unsafe { active.copy_from_host(self.slots.tokens, tokens)? };
++        if let Some(device) = device {
++            self.enqueue_device_rows(active, self.slots.tokens, step.rows, device)?;
++        }
+         self.enqueue_body(
+             active,
+             state,
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_boundary_check/live.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_boundary_check/live.rs
+index 184169e6b9..95db5a5bfc 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_boundary_check/live.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_boundary_check/live.rs
+@@ -119,10 +119,14 @@ impl StreamForward<'_, '_, '_> {
+         } else {
+             Head::Discarded
+         };
+-        let (token, past) =
+-            self.execute_checked(tokens, target, head, Some((check, index)), |forward| {
+-                selected.then(|| forward.read_selection()).transpose()
+-            })?;
++        let (token, past) = self.execute_checked(
++            tokens,
++            target,
++            head,
++            Some((check, index)),
++            None,
++            |forward| selected.then(|| forward.read_selection()).transpose(),
++        )?;
+         let entries = trace.take();
+         let dispatch = dispatch(entries)?;
+         check.last_dispatch = Some(dispatch);
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
+index 3c7c3db3f0..c1af31b085 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
+@@ -166,6 +166,12 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
+                 "error": error.to_string(),
+             }),
+         };
++        report["device_proposal"] = json!({
++            "env": crate::kernels::device_proposal::ENV,
++            "selected": crate::kernels::device_proposal::current().map_or("invalid", |m| m.name()),
++            "rounds": self.engines.device_proposal_rounds.get(),
++            "scope": "host-seed-device-suffix rounds with 2..=4 proposals; eager and graph verify",
++        });
+         report["mtp_session_reuse"] = json!({
+             "env": crate::kernels::mtp_session_reuse::ENV,
+             "selected": if self.engines.reuse_enabled {
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode.rs
+index 5080fe3987..c08a074cfe 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode.rs
+@@ -24,6 +24,7 @@
+ mod boundary_execution;
+ #[path = "../prefill_boundary_check/interleaving.rs"]
+ mod boundary_interleaving;
++mod device_proposal;
+ mod draft_prefill;
+ mod fused_prefill;
+ mod suffix;
+@@ -40,7 +41,7 @@ use crate::kernels::{
+     DecoderConfig,
+     committed_output_timing::{CommittedOutputTiming, CommittedOutputTimingReport},
+     cuda::{
+-        driver::{Buffer, Context, Module},
++        driver::{Buffer, Context, Module, graph::ordering::LegacyOrdering},
+         resident_model::Session,
+         resident_mtp,
+         resident_native_mtp_forward::{
+@@ -52,7 +53,7 @@ use crate::kernels::{
+ };
+ use anyhow::{Context as _, Result, ensure};
+ use std::{
+-    cell::{Cell, RefCell},
++    cell::{Cell, OnceCell, RefCell},
+     time::Instant,
+ };
+ 
+@@ -69,6 +70,9 @@ pub(in crate::kernels::cuda) struct Engines<'a, 'm, 'w, 'dw, 'ctx> {
+     pub(super) reuse_enabled: bool,
+     pub(super) request_clock: RefCell<Option<super::request_clock::RequestClock>>,
+     pub(in crate::kernels::cuda) boundary_path: Option<Path>,
++    /// Draft-to-verify event ordering, created on the first device-proposal round.
++    pub(super) proposal_ordering: OnceCell<LegacyOrdering<'ctx>>,
++    pub(super) device_proposal_rounds: Cell<usize>,
+ }
+ 
+ /// Prefilled target: session at the prompt length, its greedy token, and the
+@@ -214,6 +218,8 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Engines<'a, 'm, 'w, 'dw, 'ctx> {
+             reuse_enabled: false,
+             request_clock: RefCell::new(None),
+             boundary_path: None,
++            proposal_ordering: OnceCell::new(),
++            device_proposal_rounds: Cell::new(0),
+         }
+     }
+ }
+@@ -537,17 +543,27 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
+             "target and draft cursors differ before drafting"
+         );
+         let mut phase = PhaseSeconds::default();
+-        let start = Instant::now();
+-        let proposals = self.propose(state, count, graph)?;
+-        phase.draft = seconds_since(start);
++        let diagnosed = check
++            .as_ref()
++            .is_some_and(|c| c.diagnoses_round(round_index));
++        let device = if diagnosed {
++            None
++        } else {
++            self.verify_device_proposals(state, count, graph, &mut phase)?
++        };
++        let proposals = if let Some(device) = &device {
++            device.proposals.clone()
++        } else {
++            let start = Instant::now();
++            let proposals = self.propose(state, count, graph)?;
++            phase.draft = seconds_since(start);
++            proposals
++        };
+ 
+         let mut inputs = Vec::with_capacity(count + 1);
+         inputs.push(state.pending);
+         inputs.extend_from_slice(&proposals);
+-        let checkpoint = if check
+-            .as_ref()
+-            .is_some_and(|c| c.diagnoses_round(round_index))
+-        {
++        let checkpoint = if diagnosed {
+             Some(state.target.fork(self.context)?)
+         } else {
+             None
+@@ -568,8 +584,15 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
+             None
+         };
+         let start = Instant::now();
+-        let (verify_past, verify_tokens, accepted, correction) =
+-            if self.stream.device_round_enabled() {
++        let (verify_past, verify_tokens, accepted, correction) = if let Some(device) = device {
++            (
++                device.past,
++                device.chain,
++                device.accepted,
++                device.correction,
++            )
++        } else {
++            let verified = if self.stream.device_round_enabled() {
+                 let decided = self
+                     .stream
+                     .forward_verify_decided(&inputs, &mut state.target)?;
+@@ -588,7 +611,9 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
+                 let correction = verify.tokens[accepted];
+                 (verify.past, verify.tokens, accepted, correction)
+             };
+-        phase.verify = seconds_since(start);
++            phase.verify = seconds_since(start);
++            verified
++        };
+         if let Some(check) = check.as_deref_mut() {
+             if check.diagnoses_round(round_index) {
+                 let (serial_ids, serial_top_two, serial) =
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode/device_proposal.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode/device_proposal.rs
+new file mode 100644
+index 0000000000..3b869fe533
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode/device_proposal.rs
+@@ -0,0 +1,78 @@
++//! `MESH_SPECIALIZE_DEVICE_PROPOSAL=on`: enqueue the draft suffix and the verify
++//! back to back, then read the suffix on the host while verify executes.
++use super::{DraftCache, Engines, State};
++use crate::kernels::{
++    cuda::{
++        driver::graph::ordering::LegacyOrdering,
++        native_draft_graph::DraftGraph,
++        resident_native_mtp_forward::{ChainCompletion, drain_chain_context},
++        stream_forward::verify_device::{DeviceRows, DeviceVerified, FIRST_DEVICE_ROW},
++    },
++    device_proposal::{self, Mode},
++};
++use anyhow::{Context as _, Result, bail};
++use std::time::Instant;
++
++use super::super::accounting::PhaseSeconds;
++
++impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
++    fn proposal_ordering(&self) -> Result<&LegacyOrdering<'ctx>> {
++        if let Some(ordering) = self.proposal_ordering.get() {
++            return Ok(ordering);
++        }
++        let ordering = LegacyOrdering::new(self.context)?;
++        Ok(self.proposal_ordering.get_or_init(|| ordering))
++    }
++
++    /// Draft and verify one round with device-resident proposal rows, or `None` when
++    /// the selector is off or the round has no device suffix (`count < 2`).
++    pub(super) fn verify_device_proposals(
++        &self,
++        state: &mut State<'ctx>,
++        count: usize,
++        graph: &mut Option<DraftGraph<'m, 'a, 'ctx>>,
++        phase: &mut PhaseSeconds,
++    ) -> Result<Option<DeviceVerified>> {
++        if device_proposal::current()? == Mode::Off || count < FIRST_DEVICE_ROW {
++            return Ok(None);
++        }
++        let DraftCache::HostSeedDeviceSuffix { ready, chain } = &mut state.cache else {
++            bail!(
++                "{}=on requires host-seed-device-suffix token mode",
++                device_proposal::ENV
++            );
++        };
++        let cache = ready
++            .as_ref()
++            .context("draft proposal cache is not initialized")?;
++        let ordering = self.proposal_ordering()?;
++        let start = Instant::now();
++        let scratch = self.enqueue_suffix(&mut state.draft, chain, cache, count, graph.as_mut())?;
++        // Declared after `scratch`, so an error drains the context before it drops.
++        let completion = ChainCompletion::new(|| drain_chain_context(self.context));
++        phase.draft = seconds_since(start);
++        let suffix = count - 1;
++        let sources = chain.id_lanes(suffix)?;
++        let draft = &self.draft;
++        let rows = DeviceRows::new(ordering, sources, move || draft.read_chain(chain, suffix))?;
++        let mut inputs = vec![0; count + 1];
++        inputs[0] = state.pending;
++        inputs[1] = cache.token;
++        let start = Instant::now();
++        let verified = self
++            .stream
++            .forward_verify_device(&inputs, &mut state.target, &rows)?;
++        phase.verify = seconds_since(start);
++        // The resolved read completed every draft launch that used `scratch`.
++        drop(rows);
++        drop(scratch);
++        completion.complete();
++        self.device_proposal_rounds
++            .set(self.device_proposal_rounds.get() + 1);
++        Ok(Some(verified))
++    }
++}
++
++fn seconds_since(start: Instant) -> f64 {
++    start.elapsed().as_secs_f64()
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode/suffix.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode/suffix.rs
+index b6bc8a9697..880f2901bd 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode/suffix.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode/suffix.rs
+@@ -29,8 +29,7 @@ fn propose(seed: u32, count: usize, draft: &mut impl SuffixDraft) -> Result<Vec<
+     if count == 1 {
+         return Ok(proposals);
+     }
+-    draft.start(seed)?;
+-    draft.recurse_steps(count - 2)?;
++    enqueue_suffix(seed, count, draft)?;
+     let suffix = draft.read(count - 1)?;
+     ensure!(
+         suffix.len() == count - 1,
+@@ -40,6 +39,16 @@ fn propose(seed: u32, count: usize, draft: &mut impl SuffixDraft) -> Result<Vec<
+     Ok(proposals)
+ }
+ 
++/// Enqueue the `count - 1` suffix proposals without reading them.
++fn enqueue_suffix(seed: u32, count: usize, draft: &mut impl SuffixDraft) -> Result<()> {
++    ensure!(
++        (2..=4).contains(&count),
++        "device suffix proposal count must be 2..=4"
++    );
++    draft.start(seed)?;
++    draft.recurse_steps(count - 2)
++}
++
+ struct NativeSuffix<'run, 'a, 'm, 'w, 'dw, 'ctx> {
+     engines: &'run Engines<'a, 'm, 'w, 'dw, 'ctx>,
+     session: &'run mut resident_mtp::Session<'ctx>,
+@@ -136,6 +145,38 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
+         completion.complete();
+         Ok(proposals)
+     }
++
++    /// `propose_suffix` for `count >= 2` that leaves the suffix unread on the device.
++    /// Graph writes are published to the legacy stream. The returned hidden rows are
++    /// still read by enqueued draft work: keep them, under a whole-context drain
++    /// guard, until the chain read completes the draft.
++    pub(super) fn enqueue_suffix(
++        &self,
++        session: &mut resident_mtp::Session<'ctx>,
++        chain: &mut TokenChain<'ctx>,
++        cache: &HostCache<'ctx>,
++        count: usize,
++        graph: Option<&mut DraftGraph<'m, 'a, 'ctx>>,
++    ) -> Result<Vec<Buffer<'ctx>>> {
++        chain.validate_suffix_round(count)?;
++        let base = session.cursor.past();
++        let mut draft = NativeSuffix {
++            engines: self,
++            session,
++            chain,
++            cached: &cache.last_hidden,
++            scratch: Vec::with_capacity(count - 1),
++            graph,
++        };
++        let completion = ChainCompletion::new(|| drain_chain_context(self.context));
++        enqueue_suffix(cache.token, count, &mut draft)?;
++        if let Some(graph) = &draft.graph {
++            graph.finish_round()?;
++        }
++        draft.session.cursor.rewind(base)?;
++        completion.complete();
++        Ok(std::mem::take(&mut draft.scratch))
++    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode/suffix/tests.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode/suffix/tests.rs
+index 7ef53fc3e2..79f7d08325 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode/suffix/tests.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode/suffix/tests.rs
+@@ -1,4 +1,4 @@
+-use super::{SuffixDraft, propose};
++use super::{SuffixDraft, enqueue_suffix, propose};
+ use anyhow::{Result, bail};
+ 
+ #[derive(Debug, PartialEq, Eq)]
+@@ -140,3 +140,26 @@ fn bulk_recursion_receives_the_entire_suffix_once() {
+         assert_eq!(proposals, [vec![87], vec![5; count - 1]].concat());
+     }
+ }
++
++#[test]
++fn deferred_suffix_enqueues_every_step_and_never_reads() {
++    for count in 2..=4 {
++        let mut draft = Draft::default();
++
++        enqueue_suffix(87, count, &mut draft).unwrap();
++
++        let mut events = vec![Event::Start(87)];
++        events.extend((2..count).map(|_| Event::Recurse));
++        assert_eq!(draft.events, events);
++    }
++}
++
++#[test]
++fn deferred_suffix_rejects_counts_without_a_device_suffix() {
++    for count in [0, 1, 5] {
++        let mut draft = Draft::default();
++
++        assert!(enqueue_suffix(87, count, &mut draft).is_err());
++        assert!(draft.events.is_empty());
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify.rs
+index 54eea455b1..01f384ca8e 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify.rs
+@@ -164,7 +164,7 @@ impl<'ctx> StreamForward<'_, '_, 'ctx> {
+             .context("verify export buffers are not allocated")
+     }
+ 
+-    fn read_selections(&self, rows: usize) -> Result<Vec<u32>> {
++    pub(super) fn read_selections(&self, rows: usize) -> Result<Vec<u32>> {
+         let mut bytes = vec![0_u8; rows * SELECTION_BYTES];
+         self.arena
+             .download_at(self.slots.result_offset, &mut bytes)?;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_device.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_device.rs
+new file mode 100644
+index 0000000000..eb87def8a1
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_device.rs
+@@ -0,0 +1,273 @@
++//! Verify forward whose proposal rows come from the device token chain
++//! (`MESH_SPECIALIZE_DEVICE_PROPOSAL=on`).
++//!
++//! Rows 0 (pending) and 1 (host seed) are uploaded as usual. Rows `2..` hold
++//! placeholders on the host; after the upload, the target stream waits on an event
++//! recorded on the legacy stream after the last draft launch, and one 4-byte device
++//! copy per row moves the chain's target-id lane into the token slot (eager) or the
++//! graph ingress (replay). The host then reads the chain while verify executes, and
++//! the decision is computed from the resolved IDs. The captured graph is unchanged.
++
++use super::{
++    ActiveStream, Head, StreamForward, gdn_record::Recorded, program::VERIFY_ROWS,
++    verify::MIN_VERIFY_ROWS,
++};
++use crate::kernels::{
++    cuda::{
++        driver::graph::ordering::LegacyOrdering, resident_model::Session, resident_speculation,
++    },
++    kv_dtype::KvDtype,
++};
++use anyhow::{Context as _, Result, ensure};
++use std::cell::RefCell;
++
++/// Rows 0 (pending) and 1 (host seed) come from the host.
++pub(in crate::kernels::cuda) const FIRST_DEVICE_ROW: usize = 2;
++
++type Read<'a> = Box<dyn FnOnce() -> Result<Vec<u32>> + 'a>;
++
++/// The host read of the device rows: run once, after the verify is enqueued.
++struct Deferred<'a> {
++    rows: usize,
++    read: RefCell<Option<Read<'a>>>,
++    resolved: RefCell<Option<Vec<u32>>>,
++}
++
++impl<'a> Deferred<'a> {
++    fn new(rows: usize, read: Read<'a>) -> Self {
++        Self {
++            rows,
++            read: RefCell::new(Some(read)),
++            resolved: RefCell::new(None),
++        }
++    }
++
++    fn resolve(&self) -> Result<()> {
++        let read = self
++            .read
++            .borrow_mut()
++            .take()
++            .context("device proposal rows were already resolved")?;
++        let ids = read()?;
++        ensure!(
++            ids.len() == self.rows,
++            "device proposal read returned {} rows, expected {}",
++            ids.len(),
++            self.rows
++        );
++        *self.resolved.borrow_mut() = Some(ids);
++        Ok(())
++    }
++
++    fn tokens(&self, host: &[u32]) -> Result<Vec<u32>> {
++        let resolved = self.resolved.borrow();
++        let ids = resolved
++            .as_ref()
++            .context("device proposal rows are not resolved")?;
++        merge_rows(host, ids)
++    }
++}
++
++/// `host` with rows `FIRST_DEVICE_ROW..` replaced by the device-produced `ids`.
++fn merge_rows(host: &[u32], ids: &[u32]) -> Result<Vec<u32>> {
++    ensure!(
++        host.len() == FIRST_DEVICE_ROW + ids.len(),
++        "device proposal rows do not complete the verify input"
++    );
++    let mut tokens = host[..FIRST_DEVICE_ROW].to_vec();
++    tokens.extend_from_slice(ids);
++    Ok(tokens)
++}
++
++/// Byte offsets of the device rows in a `rows`-row token buffer.
++fn row_offsets(rows: usize, device_rows: usize) -> Result<Vec<u64>> {
++    ensure!(
++        device_rows > 0 && rows == FIRST_DEVICE_ROW + device_rows && rows <= VERIFY_ROWS,
++        "device proposal rows {device_rows} do not fit a {rows}-row verify"
++    );
++    (FIRST_DEVICE_ROW..rows)
++        .map(|row| Ok(u64::try_from(row * 4)?))
++        .collect()
++}
++
++/// Device sources and deferred host read of a verify's proposal rows.
++pub(in crate::kernels::cuda) struct DeviceRows<'a, 'ctx> {
++    ordering: &'a LegacyOrdering<'ctx>,
++    sources: Vec<u64>,
++    deferred: Deferred<'a>,
++}
++
++impl<'a, 'ctx> DeviceRows<'a, 'ctx> {
++    /// `sources` are the 4-byte target-id lanes for rows `FIRST_DEVICE_ROW..`, in row
++    /// order, written by legacy-stream work enqueued before this call. `read` returns
++    /// the same IDs on the host and completes that work.
++    pub(in crate::kernels::cuda) fn new(
++        ordering: &'a LegacyOrdering<'ctx>,
++        sources: Vec<u64>,
++        read: impl FnOnce() -> Result<Vec<u32>> + 'a,
++    ) -> Result<Self> {
++        row_offsets(FIRST_DEVICE_ROW + sources.len(), sources.len())?;
++        Ok(Self {
++            ordering,
++            deferred: Deferred::new(sources.len(), Box::new(read)),
++            sources,
++        })
++    }
++
++    pub(super) fn resolve(&self) -> Result<()> {
++        self.deferred.resolve()
++    }
++}
++
++/// One verify forward fed by device rows: resolved proposals and the decision.
++pub(in crate::kernels::cuda) struct DeviceVerified {
++    pub(in crate::kernels::cuda) proposals: Vec<u32>,
++    pub(in crate::kernels::cuda) chain: Vec<u32>,
++    pub(in crate::kernels::cuda) accepted: usize,
++    pub(in crate::kernels::cuda) correction: u32,
++    pub(in crate::kernels::cuda) past: usize,
++}
++
++impl<'ctx> StreamForward<'_, '_, 'ctx> {
++    /// Order the draft before this stream, then copy each device row into the
++    /// `rows`-row token buffer at `destination`.
++    pub(super) fn enqueue_device_rows(
++        &self,
++        active: &ActiveStream<'_, 'ctx>,
++        destination: u64,
++        rows: usize,
++        device: &DeviceRows<'_, 'ctx>,
++    ) -> Result<()> {
++        let offsets = row_offsets(rows, device.sources.len())?;
++        device.ordering.wait_for_legacy(&self.stream)?;
++        for (offset, &source) in offsets.iter().zip(&device.sources) {
++            let target = destination
++                .checked_add(*offset)
++                .context("device proposal row address overflows")?;
++            // SAFETY: `source` is a 4-byte id lane of the live request token chain,
++            // ordered by the event wait above; `target` lies in the arena token slot or
++            // the graph ingress (both planned for VERIFY_ROWS words, checked above). The
++            // chain outlives the stream synchronize that ends this forward.
++            unsafe { active.copy_device(target, source, 4)? };
++        }
++        Ok(())
++    }
++
++    /// Recorded verify of `tokens` (`[pending, seed, placeholders..]`) whose rows
++    /// `FIRST_DEVICE_ROW..` are written on the device. Uses the device round decision
++    /// when it is enabled, otherwise the host longest-prefix rule, as the host path does.
++    pub(in crate::kernels::cuda) fn forward_verify_device(
++        &self,
++        tokens: &[u32],
++        session: &mut Session<'_>,
++        device: &DeviceRows<'_, 'ctx>,
++    ) -> Result<DeviceVerified> {
++        let rows = tokens.len();
++        ensure!(
++            (MIN_VERIFY_ROWS..=VERIFY_ROWS).contains(&rows),
++            "verify forward rows must be in {MIN_VERIFY_ROWS}..={VERIFY_ROWS}"
++        );
++        ensure!(
++            self.kv_dtype == KvDtype::Bf16 || self.kv_direct.is_some(),
++            "verify forward requires BF16 KV storage (found {})",
++            self.kv_dtype.name()
++        );
++        ensure!(
++            self.record.is_some(),
++            "recorded verify requires enable_gdn_record"
++        );
++        let decided = self.device_round_enabled();
++        let base_past = session.cursor.past();
++        let state = session.state.extent().0;
++        self.recorded.set(None);
++        self.recording.set(true);
++        let result = self.execute_checked(
++            tokens,
++            session,
++            Head::EveryRow,
++            None,
++            Some(device),
++            |forward| {
++                let tokens = device.deferred.tokens(tokens)?;
++                let proposals = tokens[1..].to_vec();
++                let (accepted, correction, chain) = if decided {
++                    let (decision, chain) = forward.read_decision(&tokens)?;
++                    (decision.accepted, decision.correction, chain)
++                } else {
++                    let selected = forward.read_selections(rows)?;
++                    let accepted =
++                        resident_speculation::longest_accepted_prefix(&proposals, &selected)?;
++                    (accepted, selected[accepted], selected)
++                };
++                Ok(DeviceVerified {
++                    proposals,
++                    chain,
++                    accepted,
++                    correction,
++                    past: 0,
++                })
++            },
++        );
++        self.recording.set(false);
++        let (mut verified, past) = result?;
++        self.recorded.set(Some(Recorded {
++            rows,
++            base_past,
++            state,
++        }));
++        verified.past = past;
++        Ok(verified)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::{Deferred, FIRST_DEVICE_ROW, merge_rows, row_offsets};
++    use anyhow::bail;
++    use std::cell::Cell;
++
++    #[test]
++    fn device_rows_follow_the_pending_token_and_host_seed() {
++        assert_eq!(FIRST_DEVICE_ROW, 2);
++        assert_eq!(row_offsets(3, 1).unwrap(), [8]);
++        assert_eq!(row_offsets(5, 3).unwrap(), [8, 12, 16]);
++        for (rows, device) in [(2, 0), (3, 2), (5, 2), (6, 4), (1, 0)] {
++            assert!(row_offsets(rows, device).is_err(), "{rows} {device}");
++        }
++    }
++
++    #[test]
++    fn merged_rows_keep_host_rows_and_replace_placeholders() {
++        assert_eq!(merge_rows(&[7, 87, 0, 0], &[5, 6]).unwrap(), [7, 87, 5, 6]);
++        assert!(merge_rows(&[7, 87, 0], &[5, 6]).is_err());
++        assert!(merge_rows(&[7], &[]).is_err());
++    }
++
++    #[test]
++    fn host_read_runs_once_and_only_when_resolved() {
++        let reads = Cell::new(0);
++        let deferred = Deferred::new(
++            2,
++            Box::new(|| {
++                reads.set(reads.get() + 1);
++                Ok(vec![5, 6])
++            }),
++        );
++        assert!(deferred.tokens(&[7, 87, 0, 0]).is_err());
++        assert_eq!(reads.get(), 0);
++        deferred.resolve().unwrap();
++        assert_eq!(deferred.tokens(&[7, 87, 0, 0]).unwrap(), [7, 87, 5, 6]);
++        assert!(deferred.resolve().is_err());
++        assert_eq!(reads.get(), 1);
++    }
++
++    #[test]
++    fn failed_or_short_reads_never_resolve() {
++        let failed = Deferred::new(2, Box::new(|| bail!("chain decode failed")));
++        assert!(failed.resolve().is_err());
++        assert!(failed.tokens(&[7, 87, 0, 0]).is_err());
++        let short = Deferred::new(2, Box::new(|| Ok(vec![5])));
++        assert!(short.resolve().is_err());
++        assert!(short.tokens(&[7, 87, 0, 0]).is_err());
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_graph_exec.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_graph_exec.rs
+index ef23b51d6a..93be68af16 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_graph_exec.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_graph_exec.rs
+@@ -13,6 +13,7 @@ use super::{
+     decode_graph_exec::install_executable,
+     graph_position::Position,
+     layers::Step,
++    verify_device::DeviceRows,
+     verify_graph::{self, INGRESS_BYTES, KEYS, Key, PAST_OFFSET, ROW_COUNTS},
+ };
+ use crate::kernels::cuda::{
+@@ -73,6 +74,7 @@ impl<'m, 'ctx> VerifyGraph<'m, 'ctx> {
+         stream: &Stream<'ctx>,
+         key: Key,
+         ingress: &[u8; INGRESS_BYTES],
++        device: impl FnOnce(u64) -> Result<()>,
+     ) -> Result<()> {
+         let executable = self.executables[key.index()]
+             .as_ref()
+@@ -80,10 +82,12 @@ impl<'m, 'ctx> VerifyGraph<'m, 'ctx> {
+         // SAFETY: `ingress` lives in the caller's frame through the stream synchronize;
+         // the destination is this graph's own buffer, used by no other stream. The
+         // executable's captured resources are retained as described in `install_executable`.
+-        unsafe {
+-            active.copy_from_host(self.ingress.pointer(), ingress)?;
+-            executable.launch(stream)
+-        }
++        unsafe { active.copy_from_host(self.ingress.pointer(), ingress)? };
++        // Device-produced rows overwrite their ingress words, stream-ordered after the
++        // upload and before the captured ingress copy.
++        device(self.ingress.pointer())?;
++        // SAFETY: As above.
++        unsafe { executable.launch(stream) }
+     }
+ 
+     fn record(&mut self, key: Key, action: Action) {
+@@ -113,6 +117,7 @@ impl<'m, 'ctx> StreamForward<'m, '_, 'ctx> {
+         tokens: &[u32],
+         state: &ResidentState<'_>,
+         step: &Step,
++        device: Option<&DeviceRows<'_, 'ctx>>,
+     ) -> Result<()> {
+         let mut graph = cell
+             .try_borrow_mut()
+@@ -130,7 +135,13 @@ impl<'m, 'ctx> StreamForward<'m, '_, 'ctx> {
+         }
+         let ingress = verify_graph::ingress_bytes(tokens, step.past)?;
+         let active = self.stream.enter()?;
+-        let launched = graph.launch(&active, &self.stream, key, &ingress);
++        let launched = graph
++            .launch(&active, &self.stream, key, &ingress, |destination| {
++                device.map_or(Ok(()), |device| {
++                    self.enqueue_device_rows(&active, destination, step.rows, device)
++                })
++            })
++            .and_then(|()| device.map_or(Ok(()), DeviceRows::resolve));
+         let synchronized = active.synchronize();
+         drop(active);
+         super::complete(launched, synchronized)?;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/round_control.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/round_control.rs
+index b0302f4506..5f4a8e0cef 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/round_control.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/round_control.rs
+@@ -218,7 +218,10 @@ impl<'m, 'ctx> StreamForward<'m, '_, 'ctx> {
+         })
+     }
+ 
+-    fn read_decision(&self, tokens: &[u32]) -> Result<(Decision, Vec<u32>)> {
++    pub(in crate::kernels::cuda::stream_forward) fn read_decision(
++        &self,
++        tokens: &[u32],
++    ) -> Result<(Decision, Vec<u32>)> {
+         let rows = tokens.len();
+         let slot = self
+             .kernels
+diff --git a/crates/mesh-specialize/src/kernels/device_proposal.rs b/crates/mesh-specialize/src/kernels/device_proposal.rs
+new file mode 100644
+index 0000000000..ac4b4d5af8
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/device_proposal.rs
+@@ -0,0 +1,83 @@
++//! Device-resident proposal handoff to the target verify. Unset preserves `off`.
++//!
++//! `off` reads the native host-seed device-suffix proposals on the host (one blocking
++//! chain download) before the verify forward is enqueued. `on` enqueues the verify
++//! forward first: the target stream waits on an event recorded after the draft, the
++//! suffix IDs are copied on the device from the token chain into the verify ingress,
++//! and the host reads the chain for acceptance bookkeeping while verify executes.
++//! The verify reads the same token words, so generated IDs and acceptance are unchanged.
++use anyhow::{Result, bail};
++use std::{ffi::OsStr, sync::OnceLock};
++
++pub(crate) const ENV: &str = "MESH_SPECIALIZE_DEVICE_PROPOSAL";
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum Mode {
++    Off,
++    On,
++}
++
++impl Mode {
++    fn parse(value: Option<&OsStr>) -> Result<Self> {
++        match value.and_then(OsStr::to_str) {
++            None if value.is_none() => Ok(Self::Off),
++            Some("off") => Ok(Self::Off),
++            Some("on") => Ok(Self::On),
++            _ => bail!("{ENV} must be Unicode off or on"),
++        }
++    }
++
++    pub(crate) const fn name(self) -> &'static str {
++        match self {
++            Self::Off => "off",
++            Self::On => "on",
++        }
++    }
++}
++
++fn fixed(
++    cell: &OnceLock<Result<Mode, String>>,
++    read: impl FnOnce() -> Result<Mode>,
++) -> Result<Mode> {
++    cell.get_or_init(|| read().map_err(|error| error.to_string()))
++        .clone()
++        .map_err(anyhow::Error::msg)
++}
++
++#[cfg(target_os = "linux")]
++pub(crate) fn current() -> Result<Mode> {
++    static VALUE: OnceLock<Result<Mode, String>> = OnceLock::new();
++    fixed(&VALUE, || Mode::parse(std::env::var_os(ENV).as_deref()))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn mode_defaults_off_and_rejects_invalid_values() {
++        assert_eq!(Mode::parse(None).unwrap(), Mode::Off);
++        assert_eq!(Mode::parse(Some(OsStr::new("on"))).unwrap(), Mode::On);
++        assert_eq!(Mode::parse(Some(OsStr::new("off"))).unwrap(), Mode::Off);
++        for value in ["", "ON", "true", "1", "on "] {
++            assert!(Mode::parse(Some(OsStr::new(value))).is_err());
++        }
++    }
++
++    #[cfg(unix)]
++    #[test]
++    fn non_unicode_is_not_an_unset_flag() {
++        use std::os::unix::ffi::OsStrExt;
++        assert!(Mode::parse(Some(OsStr::from_bytes(&[255]))).is_err());
++    }
++
++    #[test]
++    fn value_and_error_are_cached() {
++        let value = OnceLock::new();
++        assert_eq!(fixed(&value, || Ok(Mode::On)).unwrap(), Mode::On);
++        assert_eq!(fixed(&value, || panic!("reread")).unwrap(), Mode::On);
++        let error = OnceLock::new();
++        assert!(fixed(&error, || bail!("invalid")).is_err());
++        assert!(fixed(&error, || panic!("reread")).is_err());
++    }
++}

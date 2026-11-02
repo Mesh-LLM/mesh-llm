@@ -1,0 +1,11 @@
+CONTROL_SPILLS_IDENTICAL
+attention_prompt_bf16_tiled
+attention_prompt_fp8_mma_k_rotated
+fp8_a16_shared_tokens_r80
+fp8_kv_grouped_mma_canonical
+fp8_kv_grouped_mma_canonical_position
+fp8_kv_grouped_mma_decode
+fp8_kv_grouped_mma_decode_position
+fp8_kv_grouped_mma_kernel
+fp8_kv_grouped_mma_kernel_position
+EXIT=0

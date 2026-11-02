@@ -1,0 +1,8 @@
+*** Begin Patch
+*** Update File: .omo/notes/current-nll-quality-rows-test.py
+@@
+     def setUpClass(cls):
+         cls.temp = tempfile.TemporaryDirectory()
+-        cls.f = FullFixture(Path(cls.temp.name))
++        cls.f = FullFixture(Path(cls.temp.name).resolve())
+*** End Patch

@@ -1,0 +1,6 @@
+PASS bash -n
+PASS shellcheck
+PASS pending: compact fields match parsed full output; default unchanged; compact smaller
+PASS partial: compact fields match parsed full output; default unchanged; compact smaller
+PASS failed: compact fields match parsed full output; default unchanged; compact smaller
+PASS unknown option rejected

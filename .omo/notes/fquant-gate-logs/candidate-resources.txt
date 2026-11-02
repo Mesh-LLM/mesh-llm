@@ -1,0 +1,2 @@
+prefill_fused_quant:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+prefill_fused_quant: ptxas info    : Used 56 registers, used 1 barriers, 11264 bytes smem

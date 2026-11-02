@@ -1,0 +1,26 @@
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/README.md:126:`run-head-edges.sh` passed 1 and 4096 rows but failed ordinary/speculative
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/README.md:142:memcheck/synccheck/racecheck is now running through `run-head-safety.sh`; no
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/continuation-divergence.md:39:`head-divergence-cases.json` freezes fresh and retained 2047-row cases for that
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-default-proof.sh:3:ROOT=$(cd "${1:?usage: run-default-proof.sh ROOT}" && pwd)
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-default-proof.sh:4:OUT="$ROOT/default-proof"
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-default-proof.sh:30:        --cases "$ROOT/src/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/head-default-proof-cases.json" \
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-eos-check.sh:4:OUT="$ROOT/head-eos"
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-eos-check.sh:24:    --cases "$ROOT/src/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/head-eos-cases.json" \
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-eos-check.sh:25:    --output "$OUT" > "$ROOT/head-eos.log" 2>&1
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-failures.sh:4:OUT="$ROOT/failure-smoke"
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-gdn-fusion-diagnostic.sh:4:LABEL=${2:-verify-fused-gdn-on}
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-gdn-fusion-diagnostic.sh:5:CASES=${3:-head-divergence-eager-cases.json}
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-head-edges.sh:3:ROOT=$(cd "${1:?usage: run-head-edges.sh ROOT}" && pwd)
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-head-edges.sh:4:OUT="$ROOT/head-edges"
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-head-long.sh:3:ROOT=$(cd "${1:?usage: run-head-long.sh ROOT}" && pwd)
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-head-long.sh:4:OUT="$ROOT/head-long"
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-head-long.sh:37:    --cases "$ROOT/src/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/head-long-cases.json" \
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-head-safety.sh:3:ROOT=$(cd "${1:?usage: run-head-safety.sh ROOT}" && pwd)
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-head-safety.sh:4:OUT="$ROOT/head-safety"
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-head-safety.sh:29:    --cases "$ROOT/src/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/head-safety-case.json")
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-smoke.sh:4:OUT="$ROOT/smoke"
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-verify-diagnostic.sh:4:LABEL=${2:-verify-same-state}
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-verify-diagnostic.sh:5:CASES=${3:-head-divergence-eager-cases.json}
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-verify-fusion-quality.sh:3:ROOT=$(cd "${1:?usage: run-verify-fusion-quality.sh ROOT}" && pwd)
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-verify-fusion-quality.sh:4:OUT="$ROOT/verify-fusion-quality"
+crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/verify-default-restoration.md:49:explicit off reproduced the retained failure at index 7. `run-default-proof.sh`

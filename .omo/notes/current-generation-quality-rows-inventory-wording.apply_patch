@@ -1,0 +1,15 @@
+*** Begin Patch
+*** Update File: .omo/notes/current-generation-quality-rows.py
+@@
+-inventory is an original sha256sum inventory covering EVERY consumed input except
+-AUTH itself and inventory. source_listing is the original sorted Rust-source
++inventory is a sha256sum consistency index covering EVERY consumed input except
++AUTH itself and inventory; it may be computed after the run from retained files.
++Original process command/status/launch/raw receipts must not be reconstructed.
++External review authenticates those retained receipts and their source/build chain.
++source_listing is the original sorted Rust-source
+*** Update File: .omo/notes/current-generation-inventory-contract.md
+@@
+-A caller may hash retained files now to create a consistency inventory, but that act does not turn it into an original producer inventory or authenticate process capture. The current exporter contract requires an original inventory and external authentication. If the original inventory is absent, report the prerequisite missing; do not relabel a newly assembled inventory as original. External review must establish source/build linkage and authenticate the frozen manifest/inventory and receipt chain. The exporter only verifies byte consistency and joins, not that the review is truthful or that a particular source tree produced executable bytes.
++A caller may compute the checksum inventory after the run from retained files. It is a consistency index, not an original producer receipt, and hashing alone does not authenticate process capture. Original process commands, statuses, launches, raw reports, and request receipts must remain actual retained producer evidence; never reconstruct missing originals. External review must establish source/build linkage and authenticate the frozen manifest and retained receipt chain, binding the consistency index to those reviewed bytes. Absence of a historical whole-run inventory is not a missing prerequisite. The exporter only verifies byte consistency and joins, not that the review is truthful or that a particular source tree produced executable bytes.
+*** End Patch

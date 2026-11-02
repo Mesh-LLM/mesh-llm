@@ -1,0 +1,13 @@
+GDN_GATE fmt exit=0
+GDN_GATE device-fmt exit=1
+GDN_GATE fmt exit=0
+GDN_GATE device-fmt exit=0
+GDN_GATE test exit=101
+GDN_GATE fmt exit=0
+GDN_GATE device-fmt exit=0
+GDN_GATE test exit=0
+GDN_GATE check exit=0
+GDN_GATE clippy exit=0
+GDN_GATE build exit=0
+GDN_GATE ptx exit=0
+GDN_GATE ptxas exit=0

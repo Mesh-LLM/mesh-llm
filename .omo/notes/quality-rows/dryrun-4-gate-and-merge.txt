@@ -1,0 +1,60 @@
+{
+  "schema": "ninfer-parity-v2",
+  "claim": "final-engine-parity",
+  "speculative_identity": "quality",
+  "speculative_identity_comparisons": [],
+  "verdict": "INCOMPLETE",
+  "statistics_verified": true,
+  "incomplete": [
+    "missing pair 0 for ScenarioKey { profile: Fastest, input_tokens: 106 }",
+    "missing pair 1 for ScenarioKey { profile: Fastest, input_tokens: 106 }",
+    "missing pair 2 for ScenarioKey { profile: Fastest, input_tokens: 106 }",
+    "missing pair 3 for ScenarioKey { profile: Fastest, input_tokens: 106 }",
+    "missing pair 4 for ScenarioKey { profile: Fastest, input_tokens: 106 }",
+    "missing pair 5 for ScenarioKey { profile: Fastest, input_tokens: 106 }",
+    "missing pair 6 for ScenarioKey { profile: Fastest, input_tokens: 106 }",
+    "missing required target_prefill_ms pairs for ScenarioKey { profile: Fastest, input_tokens: 106 }",
+    "missing required decode_tok_s pairs for ScenarioKey { profile: Fastest, input_tokens: 106 }",
+    "missing required full_request_ms pairs for ScenarioKey { profile: Fastest, input_tokens: 106 }",
+    "insufficient qualification pairs for ScenarioKey { profile: Fastest, input_tokens: 106 }",
+    "missing pair 0 for ScenarioKey { profile: Fastest, input_tokens: 2048 }",
+    "missing pair 1 for ScenarioKey { profile: Fastest, input_tokens: 2048 }",
+    "missing pair 2 for ScenarioKey { profile: Fastest, input_tokens: 2048 }",
+    "missing pair 3 for ScenarioKey { profile: Fastest, input_tokens: 2048 }",
+    "missing pair 4 for ScenarioKey { profile: Fastest, input_tokens: 2048 }",
+    "missing pair 5 for ScenarioKey { profile: Fastest, input_tokens: 2048 }",
+    "missing pair 6 for ScenarioKey { profile: Fastest, input_tokens: 2048 }",
+    "missing required target_prefill_ms pairs for ScenarioKey { profile: Fastest, input_tokens: 2048 }",
+    "missing required decode_tok_s pairs for ScenarioKey { profile: Fastest, input_tokens: 2048 }",
+    "missing required full_request_ms pairs for ScenarioKey { profile: Fastest, input_tokens: 2048 }",
+    "insufficient qualification pairs for ScenarioKey { profile: Fastest, input_tokens: 2048 }",
+    "missing pair 0 for ScenarioKey { profile: Fastest, input_tokens: 32767 }",
+    "missing pair 1 for ScenarioKey { profile: Fastest, input_tokens: 32767 }",
+    "missing pair 2 for ScenarioKey { profile: Fastest, input_tokens: 32767 }",
+    "missing pair 3 for ScenarioKey { profile: Fastest, input_tokens: 32767 }",
+    "missing pair 4 for ScenarioKey { profile: Fastest, input_tokens: 32767 }",
+    "missing pair 5 for ScenarioKey { profile: Fastest, input_tokens: 32767 }",
+    "missing pair 6 for ScenarioKey { profile: Fastest, input_tokens: 32767 }",
+    "missing required target_prefill_ms pairs for ScenarioKey { profile: Fastest, input_tokens: 32767 }",
+    "missing required decode_tok_s pairs for ScenarioKey { profile: Fastest, input_tokens: 32767 }",
+    "missing required full_request_ms pairs for ScenarioKey { profile: Fastest, input_tokens: 32767 }",
+    "insufficient qualification pairs for ScenarioKey { profile: Fastest, input_tokens: 32767 }",
+    "missing pair 0 for ScenarioKey { profile: Fastest, input_tokens: 512 }",
+    "missing pair 1 for ScenarioKey { profile: Fastest, input_tokens: 512 }",
+    "missing pair 2 for ScenarioKey { profile: Fastest, input_tokens: 512 }",
+    "missing pair 3 for ScenarioKey { profile: Fastest, input_tokens: 512 }",
+    "missing pair 4 for ScenarioKey { profile: Fastest, input_tokens: 512 }",
+    "missing pair 5 for ScenarioKey { profile: Fastest, input_tokens: 512 }",
+    "missing pair 6 for ScenarioKey { profile: Fastest, input_tokens: 512 }",
+    "missing required target_prefill_ms pairs for ScenarioKey { profile: Fastest, input_tokens: 512 }",
+    "missing required decode_tok_s pairs for ScenarioKey { profile: Fastest, input_tokens: 512 }",
+    "missing required full_request_ms pairs for ScenarioKey { profile: Fastest, input_tokens: 512 }",
+    "insufficient qualification pairs for ScenarioKe
+MERGED rows=68 (nll=60, produced=8)
+cc2237839959137d074db4922198e61445b647fdfa23cdfeb2323b37c374888f  manifest.json
+9a18090400c26fa30cea6f4c0988ce29a81fefd728020920b4c8bdb967ab7971  commands.json
+b68a03aadf32a79407aacd1842a222d89fc220ef600cf2a46429ef36a0cba1c4  quality.json
+858b3dc6ec9f1e82ff62c84285181cb45252d97ff62e0df9bb395b40897a0b4c  quality-provenance.json
+GATE verdict=INCOMPLETE failures=0 incomplete=385 quality_failures=0 quality_incomplete=0
+QUALITY_GATE_COMPLETE gate=/tmp/qrows-gate.BGjF3L/gate.json
+{"evidence_root":"/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/tmp/qrows-dryrun-4/ev","producer":"/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/tmp/qrows-dryrun-4/ev/quality-rows-run.sh","builder":"/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/tmp/qrows-dryrun-4/ev/quality-rows-build.py","inputs_sha256":"9896ca6401d53c32380c85c37eda207a705d0e8349e92e0606fb0527f0d80c23","quality_rows_sha256":"041ddfd067d6209dcf3ef05e62755ce49b596604a4e9221263f9677d4d95cb7e","binding_note":".omo/notes/quality-rows.md"}

@@ -1,0 +1,2141 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/a4-linear-add-pair-columns-first-batch.md b/crates/mesh-specialize/KNOWLEDGE/findings/a4-linear-add-pair-columns-first-batch.md
+index cd78202755..4b2cacce16 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/a4-linear-add-pair-columns-first-batch.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/a4-linear-add-pair-columns-first-batch.md
+@@ -161,3 +161,5 @@ are not relabeled as this candidate. Their receipts and option-off control remai
+ Source baseline is the current worktree file read during this task; no new revision
+ hash was asserted. Parent must bind final evidence to its immutable revision plus
+ owned overlay. Device/driver/clocks/compiler for this candidate are not measured.
++
++Source removed in this change (refactor(mesh-specialize): drop unregistered device candidate sources); see git history.
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/a4-swiglu-pair-columns-first-batch.md b/crates/mesh-specialize/KNOWLEDGE/findings/a4-swiglu-pair-columns-first-batch.md
+index af08847ef7..2c04a1b75f 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/a4-swiglu-pair-columns-first-batch.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/a4-swiglu-pair-columns-first-batch.md
+@@ -155,3 +155,5 @@ Parent integration required, not performed:
+ Stop condition met: private source, reference, prepared fixtures, and this handoff
+ exist. Registration, compilation, executable tests, GPU identity/safety/quality,
+ and performance qualification are explicitly NOT RUN. No default promotion.
++
++Source removed in this change (refactor(mesh-specialize): drop unregistered device candidate sources); see git history.
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/fp8-mlp-verify-fused-first-batch.md b/crates/mesh-specialize/KNOWLEDGE/findings/fp8-mlp-verify-fused-first-batch.md
+index a23923b413..c301fa5dc1 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/fp8-mlp-verify-fused-first-batch.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/fp8-mlp-verify-fused-first-batch.md
+@@ -179,3 +179,5 @@ long quality/NLL and determinism at matched KV dtype; peak-memory checks; and
+ seven alternating full-request control/candidate pairs including combined MTP.
+ Token identity does not close state, NLL, safety, or performance gates.
+ Preserve all historical failures and every new failed receipt.
++
++Source removed in this change (refactor(mesh-specialize): drop unregistered device candidate sources); see git history.
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/mtp-graph-and-fused-mlp-deferral-20261015.md b/crates/mesh-specialize/KNOWLEDGE/findings/mtp-graph-and-fused-mlp-deferral-20261015.md
+index 5a213a4cf9..dd9e72ce56 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/mtp-graph-and-fused-mlp-deferral-20261015.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/mtp-graph-and-fused-mlp-deferral-20261015.md
+@@ -15,3 +15,5 @@
+ - `findings/fp8-mlp-verify-fused-first-batch.md:12-13` shows separate `fp8_a16_decode::mainloop` calls for gate and up: activation-level fusion only, with no shared-input load reuse.
+ - Verify share is unmeasured.
+ - Reopen only with a shared-load design plus a measured verify MLP share.
++
++Source removed in this change (refactor(mesh-specialize): drop unregistered device candidate sources); see git history.
+diff --git a/crates/mesh-specialize/kernels/nvptx/fp8_mlp_verify_fused.rs b/crates/mesh-specialize/kernels/nvptx/fp8_mlp_verify_fused.rs
+deleted file mode 100644
+index a4f01d7707..0000000000
+--- a/crates/mesh-specialize/kernels/nvptx/fp8_mlp_verify_fused.rs
++++ /dev/null
+@@ -1,84 +0,0 @@
+-//! Private small-row candidate; parent registration and selector default remain off.
+-use super::fp8_a16_decode::{
+-    bf16_rn, chain_total, load_scale, mainloop, warp_reduce_sum, warp_rows,
+-};
+-
+-#[path = "fp8_mlp_verify_fused/arithmetic.rs"]
+-mod arithmetic;
+-use arithmetic::{decode_bf16, encode_bf16, multiply_rn, token_index};
+-
+-/// Fuse two original T1 projections with the unfused MLP activation boundaries.
+-///
+-/// # Safety
+-/// Launch grid `[n.div_ceil(16), rows, 1]`, block `[256, 1, 1]`, dynamic shared 0.
+-/// `rows` is 2..=5, `n` is 1..=32768, `k` is 256..=32768 divisible by 256.
+-/// `input` is token-major `[rows,k]`, initialized finite BF16, 16-byte aligned.
+-/// Both code planes are full row-major `[n,k]`, initialized finite E4M3FN,
+-/// 8-byte aligned; each scale plane is `[n]`, initialized finite signed BF16.
+-/// `output`/`activated_output` each cover `rows*n` writable u16 elements;
+-/// `silu_output`/`unrounded_output` each cover `rows*n` writable f32 elements.
+-/// All four outputs are token-major `[rows,n]`, nonnull, pairwise disjoint,
+-/// disjoint from every input, and aligned to their element type. Scales are
+-/// 2-byte aligned. Input spans stay immutable and all spans stay allocated
+-/// through kernel completion and any graph replay. Each extent fits usize.
+-/// Parent must reject nonfinite/overflowed projection and activation results
+-/// before accepting output. This entry has no device status or nullable outputs.
+-/// The T1 reduction differs from rows2..4 SIMT and rows5 sliced verify.
+-#[unsafe(no_mangle)]
+-#[expect(clippy::too_many_arguments, reason = "frozen ordered device ABI")]
+-pub unsafe extern "ptx-kernel" fn fp8_mlp_verify_fused(
+-    input: *const u16,
+-    gate_codes: *const u8,
+-    gate_scales: *const u16,
+-    up_codes: *const u8,
+-    up_scales: *const u16,
+-    output: *mut u16,
+-    silu_output: *mut f32,
+-    activated_output: *mut u16,
+-    unrounded_output: *mut f32,
+-    n: u32,
+-    k: u32,
+-    rows: u32,
+-) {
+-    let token = token_index();
+-    if token >= rows {
+-        return;
+-    }
+-    let Some(warp) = warp_rows(n) else {
+-        return;
+-    };
+-    // SAFETY: token < rows, K bounded; token*K stays inside the immutable input
+-    // allocation. K*2 is divisible by 512, preserving 16-byte vector alignment.
+-    let token_input = unsafe { input.add((token * k) as usize) };
+-    // SAFETY: Full [N,K] codes and token's [K] input meet original mainloop
+-    // extents/alignment. Entire warp executes; helper clamps the second tail row.
+-    let gate = unsafe { mainloop(token_input, gate_codes, &warp, k) };
+-    // SAFETY: The same full-warp and live-span guarantees hold for up_codes.
+-    let up = unsafe { mainloop(token_input, up_codes, &warp, k) };
+-    for slot in 0..2 {
+-        let channel = warp.rows[slot];
+-        let gate_total = warp_reduce_sum(chain_total(gate[slot]));
+-        let up_total = warp_reduce_sum(chain_total(up[slot]));
+-        if warp.lane == 0 && channel < warp.n {
+-            // SAFETY: channel < N; each scale address is 2-byte aligned,
+-            // initialized, immutable, and live through completion by contract.
+-            let gate_scale = unsafe { load_scale(gate_scales.add(channel)) };
+-            // SAFETY: Same [N] extent, alignment, and lifetime for up scales.
+-            let up_scale = unsafe { load_scale(up_scales.add(channel)) };
+-            let gate_value = decode_bf16(bf16_rn(multiply_rn(gate_total, gate_scale)));
+-            let up_value = decode_bf16(bf16_rn(multiply_rn(up_total, up_scale)));
+-            let silu = super::silu::silu(gate_value);
+-            let activated = encode_bf16(silu);
+-            let product = multiply_rn(decode_bf16(activated), up_value);
+-            let index = token as usize * warp.n + channel;
+-            // SAFETY: Lane0 uniquely owns (token,channel); four disjoint live
+-            // allocations cover rows*N with element alignment. No output read.
+-            unsafe {
+-                output.add(index).write(encode_bf16(product));
+-                silu_output.add(index).write(silu);
+-                activated_output.add(index).write(activated);
+-                unrounded_output.add(index).write(product);
+-            }
+-        }
+-    }
+-}
+diff --git a/crates/mesh-specialize/kernels/nvptx/fp8_mlp_verify_fused/arithmetic.rs b/crates/mesh-specialize/kernels/nvptx/fp8_mlp_verify_fused/arithmetic.rs
+deleted file mode 100644
+index 27a561e591..0000000000
+--- a/crates/mesh-specialize/kernels/nvptx/fp8_mlp_verify_fused/arithmetic.rs
++++ /dev/null
+@@ -1,39 +0,0 @@
+-use core::arch::asm;
+-
+-#[inline(always)]
+-pub(super) fn token_index() -> u32 {
+-    let token: u32;
+-    // SAFETY: Register-only CTA-y read; no memory, alignment, or lifetime access.
+-    unsafe {
+-        asm!("mov.u32 {token}, %ctaid.y;", token = out(reg32) token, options(pure, nomem, nostack))
+-    };
+-    token
+-}
+-
+-#[inline(always)]
+-pub(super) fn multiply_rn(left: f32, right: f32) -> f32 {
+-    let result: f32;
+-    // SAFETY: Register-only scalar RN multiply; no convergence or memory contract.
+-    unsafe {
+-        asm!("mul.rn.f32 {result}, {left}, {right};",
+-            result = out(reg32) result, left = in(reg32) left, right = in(reg32) right,
+-            options(pure, nomem, nostack));
+-    }
+-    result
+-}
+-
+-#[inline(always)]
+-pub(super) fn decode_bf16(bits: u16) -> f32 {
+-    f32::from_bits(u32::from(bits) << 16)
+-}
+-
+-/// Same bit-rounding boundary as mlp_activation::encode_bf16_rne, including NaN.
+-#[inline(always)]
+-#[expect(clippy::cast_possible_truncation, reason = "high 16 bits encode BF16")]
+-pub(super) fn encode_bf16(value: f32) -> u16 {
+-    let bits = value.to_bits();
+-    if bits & 0x7f80_0000 == 0x7f80_0000 && bits & 0x007f_ffff != 0 {
+-        return 0x7fc0;
+-    }
+-    (bits.wrapping_add(0x7fff + ((bits >> 16) & 1)) >> 16) as u16
+-}
+diff --git a/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_linear_add_pair_columns.rs b/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_linear_add_pair_columns.rs
+deleted file mode 100644
+index 8c835f130e..0000000000
+--- a/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_linear_add_pair_columns.rs
++++ /dev/null
+@@ -1,81 +0,0 @@
+-#[path = "nvfp4_a4_linear_add_pair_columns/consumer.rs"]
+-mod consumer;
+-#[path = "nvfp4_a4_linear_add/epilogue.rs"]
+-mod epilogue;
+-#[path = "nvfp4_a4_linear_add_pair_columns/pipeline.rs"]
+-mod pipeline;
+-
+-use crate::nvfp4_a4_swiglu_tma::ptx;
+-use pipeline::{Maps, STAGES, Work, empty, full};
+-pub const SHARED_BYTES: u32 = pipeline::SHARED_BYTES;
+-
+-/// Private operand-scheduling candidate against default tma128_ldm.
+-///
+-/// # Safety
+-/// SM120a, grid [n/128, ceil(m/128), 1], token-fast raster, block [256,1,1],
+-/// 83,008 dynamic shared bytes with the function limit raised. n is a positive
+-/// multiple of 128; k is a multiple of 256 and at least 512; factor positive finite.
+-/// residual/out cover m*n BF16 values, 16-byte aligned, disjoint or exactly equal.
+-/// Partial overlap is forbidden. All residual tile reads precede all tile stores.
+-/// The first four legacy pointers are unused. Maps are 64-byte-aligned encoded
+-/// 128-byte CUtensorMaps, u8 rank 2, zero OOB fill, element strides 1:
+-/// map_a [k/2,m] and map_w [k/2,n], box [64,128], swizzle 64B;
+-/// map_sa [k/16,m], box [16,128], unswizzled;
+-/// map_sw [256,2*(n/128)*(k/64)], stride 256, box [256,8], unswizzled,
+-/// containing the unchanged native M128x4 weight scales. Allocations live through
+-/// completion. Output is BF16 RNE of ADD.RN(MUL.RN(acc,factor), residual), not FMA.
+-#[unsafe(no_mangle)]
+-pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma128_ldm_pair_columns(
+-    _a: *const u8,
+-    _w: *const u8,
+-    _sa: *const u8,
+-    _sw: *const u8,
+-    residual: *const u16,
+-    out: *mut u16,
+-    m: u32,
+-    n: u32,
+-    k: u32,
+-    global_factor: f32,
+-    map_a: *const u8,
+-    map_sa: *const u8,
+-    map_w: *const u8,
+-    map_sw: *const u8,
+-) {
+-    let [thread, block_x, block_y, grid_x, grid_y] = ptx::coordinates();
+-    let linear = block_y * grid_x + block_x;
+-    let (tile_m, tile_n) = (linear % grid_y, linear / grid_y);
+-    if m == 0 || n % 128 != 0 || k % 256 != 0 || k < 512 || tile_n * 128 >= n || tile_m * 128 >= m {
+-        return;
+-    }
+-    let base = (ptx::shared_base() + 1023) & !1023;
+-    let work = Work {
+-        base,
+-        row: tile_m * 128,
+-        column: tile_n * 128,
+-        k,
+-    };
+-    if thread == 0 {
+-        for stage in 0..STAGES {
+-            ptx::init_barrier(full(base, stage), 1);
+-            ptx::init_barrier(empty(base, stage), 8);
+-        }
+-        ptx::fence_barrier_init();
+-    }
+-    ptx::sync_all();
+-    let maps = Maps {
+-        a: map_a,
+-        sa: map_sa,
+-        w: map_w,
+-        sw: map_sw,
+-    };
+-    let epilogue = epilogue::Epilogue {
+-        shared: base,
+-        factor: global_factor,
+-        residual,
+-        out,
+-        shape: [m, n],
+-        origin: [work.row, work.column],
+-    };
+-    // SAFETY: CTA-uniform call after init; unchanged maps, geometry, and output contract.
+-    unsafe { consumer::consume(maps, work, epilogue, thread) };
+-}
+diff --git a/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_linear_add_pair_columns/consumer.rs b/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_linear_add_pair_columns/consumer.rs
+deleted file mode 100644
+index 54d15e17b8..0000000000
+--- a/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_linear_add_pair_columns/consumer.rs
++++ /dev/null
+@@ -1,104 +0,0 @@
+-use super::{
+-    epilogue,
+-    pipeline::{Maps, STAGES, Work, empty, full, issue, tile_at},
+-};
+-use crate::nvfp4_a4_prefill::ZERO;
+-use crate::nvfp4_a4_swiglu_tma::{
+-    fragment::{Lanes, Origin, Who, accumulate_loaded},
+-    ptx,
+-};
+-
+-macro_rules! pair_row {
+-    ($acc:ident, $lanes:ident, $tile:ident, $half:literal, $left:ident, $right:ident,
+-     $row:literal, $first:literal, $second:literal) => {{
+-        let activation = $lanes.activation::<$half>($tile, $row * 16);
+-        $acc[$row][$first] = accumulate_loaded(activation, $left, $acc[$row][$first]);
+-        $acc[$row][$second] = accumulate_loaded(activation, $right, $acc[$row][$second]);
+-    }};
+-}
+-
+-macro_rules! pair {
+-    ($acc:ident, $lanes:ident, $tile:ident, $half:literal, $first:literal, $second:literal) => {{
+-        let left =
+-            $lanes.weight::<$half>($tile, [$first * 8, ($first % 4) * 128 + ($first / 4) * 4]);
+-        let right = $lanes.weight::<$half>(
+-            $tile,
+-            [$second * 8, ($second % 4) * 128 + ($second / 4) * 4],
+-        );
+-        pair_row!($acc, $lanes, $tile, $half, left, right, 0, $first, $second);
+-        pair_row!($acc, $lanes, $tile, $half, left, right, 1, $first, $second);
+-    }};
+-}
+-
+-macro_rules! half {
+-    ($acc:ident, $lanes:ident, $tile:ident, $half:literal) => {
+-        pair!($acc, $lanes, $tile, $half, 0, 1);
+-        pair!($acc, $lanes, $tile, $half, 2, 3);
+-        pair!($acc, $lanes, $tile, $half, 4, 5);
+-        pair!($acc, $lanes, $tile, $half, 6, 7);
+-    };
+-}
+-
+-macro_rules! stage_row {
+-    ($acc:ident, $epilogue:ident, $who:ident, $column:ident, $row:literal) => {
+-        stage_row!(@columns $acc, $epilogue, $who, $column, $row; 0, 1, 2, 3, 4, 5, 6, 7);
+-    };
+-    (@columns $acc:ident, $epilogue:ident, $who:ident, $column:ident, $row:literal; $($col:literal),*) => {
+-        $(
+-            // SAFETY: All MMA reads retired; each lane owns a distinct residual pair.
+-            unsafe { $epilogue.stage([$who.token + $row * 16, $column + $col * 8], $acc[$row][$col]) };
+-        )*
+-    };
+-}
+-
+-/// Uniform 256-thread consumer; preserves tile/half order for every accumulator.
+-#[inline(always)]
+-pub(super) unsafe fn consume(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thread: u32) {
+-    let lane = thread & 31;
+-    let warp = thread / 32;
+-    let who = Who {
+-        lane,
+-        warp_n: warp % 2,
+-        token: (warp / 2) * 32 + lane / 4,
+-    };
+-    let origin = Origin {
+-        token_row: (warp / 2) * 32,
+-        weight_row: who.warp_n * 64,
+-        scale_block: who.warp_n * 2,
+-    };
+-    let lanes = Lanes::new(lane, origin);
+-    let mut acc = [[ZERO; 8]; 2];
+-    let tiles = work.k / 128;
+-    if thread == 0 {
+-        for k_tile in 0..STAGES {
+-            // SAFETY: Fresh initialized stages have no readers; entry guard gives four tiles.
+-            unsafe { issue(maps, work, k_tile) };
+-        }
+-    }
+-    ptx::sync_warp();
+-    for k_tile in 0..tiles {
+-        let stage = k_tile % STAGES;
+-        ptx::wait_barrier(full(work.base, stage), (k_tile / STAGES) & 1);
+-        ptx::sync_warp();
+-        let tile = tile_at(work.base, k_tile);
+-        half!(acc, lanes, tile, 0);
+-        half!(acc, lanes, tile, 1);
+-        ptx::sync_warp();
+-        if lane == 0 {
+-            ptx::arrive(empty(work.base, stage));
+-        }
+-        if thread == 0 && k_tile + STAGES < tiles {
+-            ptx::wait_barrier(empty(work.base, stage), (k_tile / STAGES) & 1);
+-            // SAFETY: Eight warp arrivals retired every code reader of this stage.
+-            unsafe { issue(maps, work, k_tile + STAGES) };
+-        }
+-        ptx::sync_warp();
+-    }
+-    ptx::sync_consumers();
+-    let column = who.warp_n * 64 + (lane & 3) * 2;
+-    stage_row!(acc, epilogue, who, column, 0);
+-    stage_row!(acc, epilogue, who, column, 1);
+-    ptx::sync_consumers();
+-    // SAFETY: Every residual tile read precedes this CTA barrier, including exact in-place.
+-    unsafe { epilogue.finish::<128>(thread) };
+-}
+diff --git a/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_linear_add_pair_columns/pipeline.rs b/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_linear_add_pair_columns/pipeline.rs
+deleted file mode 100644
+index 38c187f616..0000000000
+--- a/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_linear_add_pair_columns/pipeline.rs
++++ /dev/null
+@@ -1,90 +0,0 @@
+-use crate::nvfp4_a4_swiglu_tma::{
+-    fragment::{Tile, WEIGHT_REGION_BYTES},
+-    ptx,
+-};
+-
+-pub(super) const STAGES: u32 = 4;
+-const STAGE_A: u32 = 128 * 64;
+-const STAGE_B: u32 = 128 * 64;
+-const STAGE_BYTES: u32 = STAGE_A + STAGE_B;
+-const SCALE_BASE: u32 = STAGES * STAGE_BYTES;
+-const SCALE_A: u32 = 128 * 16;
+-const SLOT_BYTES: u32 = SCALE_A + WEIGHT_REGION_BYTES;
+-const SLOTS: u32 = 4;
+-const BARRIER_BASE: u32 = SCALE_BASE + SLOTS * SLOT_BYTES;
+-pub(super) const SHARED_BYTES: u32 = 1024 + BARRIER_BASE + 64;
+-const _: () = assert!(SHARED_BYTES == 83_008 && SHARED_BYTES <= 99 * 1024);
+-const _: () =
+-    assert!(128 * 136 * 2 <= SCALE_BASE && STAGE_BYTES % 1024 == 0 && STAGE_A % 1024 == 0);
+-const _: () = assert!(16 * STAGES <= 64 && BARRIER_BASE % 8 == 0);
+-
+-#[derive(Clone, Copy)]
+-pub(super) struct Maps {
+-    pub a: *const u8,
+-    pub sa: *const u8,
+-    pub w: *const u8,
+-    pub sw: *const u8,
+-}
+-
+-#[derive(Clone, Copy)]
+-pub(super) struct Work {
+-    pub base: u32,
+-    pub row: u32,
+-    pub column: u32,
+-    pub k: u32,
+-}
+-
+-#[inline(always)]
+-pub(super) fn full(base: u32, stage: u32) -> u32 {
+-    base + BARRIER_BASE + 8 * stage
+-}
+-
+-#[inline(always)]
+-pub(super) fn empty(base: u32, stage: u32) -> u32 {
+-    base + BARRIER_BASE + 8 * (STAGES + stage)
+-}
+-
+-#[inline(always)]
+-pub(super) fn tile_at(base: u32, k_tile: u32) -> Tile {
+-    let a = base + (k_tile % STAGES) * STAGE_BYTES;
+-    let slot = base + SCALE_BASE + ((k_tile / 2) % SLOTS) * SLOT_BYTES;
+-    Tile {
+-        a,
+-        b: a + STAGE_A,
+-        sa: slot + (k_tile & 1) * 8,
+-        sb: slot + SCALE_A + (k_tile & 1) * 1024,
+-        region_shift: 7,
+-        row_bias: 0,
+-    }
+-}
+-
+-/// Thread 0 issues only fresh stages or stages whose empty barrier completed.
+-#[inline(always)]
+-pub(super) unsafe fn issue(maps: Maps, work: Work, k_tile: u32) {
+-    let [row, column] = [work.row as i32, work.column as i32];
+-    let barrier = full(work.base, k_tile % STAGES);
+-    let scales = k_tile & 1 == 0;
+-    ptx::expect_tx(
+-        barrier,
+-        if scales {
+-            STAGE_BYTES + SLOT_BYTES
+-        } else {
+-            STAGE_BYTES
+-        },
+-    );
+-    let tile = tile_at(work.base, k_tile);
+-    let k = (k_tile * 64) as i32;
+-    // SAFETY: The full barrier is initialized; the empty wait retired all code readers.
+-    unsafe { ptx::load_tile([tile.a, barrier], maps.a, [k, row]) };
+-    // SAFETY: Same retired stage, aligned weight box, and encoded map contract.
+-    unsafe { ptx::load_tile([tile.b, barrier], maps.w, [k, column]) };
+-    if scales {
+-        let group = ((k_tile / 2) * 16) as i32;
+-        let scale_row = ((work.column / 128) * (work.k / 32) + (k_tile / 2) * 8) as i32;
+-        // SAFETY: Four scale slots preserve the baseline retirement: the previous
+-        // slot pair finished before tile k_tile - 4 released its code stage.
+-        unsafe { ptx::load_tile([tile.sa, barrier], maps.sa, [group, row]) };
+-        // SAFETY: Same retired scale slot; native M128x4 box and map are unchanged.
+-        unsafe { ptx::load_tile([tile.sb, barrier], maps.sw, [0, scale_row]) };
+-    }
+-}
+diff --git a/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_swiglu_pair_columns.rs b/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_swiglu_pair_columns.rs
+deleted file mode 100644
+index 6b871b85df..0000000000
+--- a/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_swiglu_pair_columns.rs
++++ /dev/null
+@@ -1,84 +0,0 @@
+-use crate::nvfp4_a4_swiglu_tma::{fragment, ptx};
+-#[path = "nvfp4_a4_swiglu_pair_columns/consumer.rs"]
+-mod consumer;
+-#[path = "nvfp4_a4_swiglu/epilogue.rs"]
+-mod epilogue;
+-#[path = "nvfp4_a4_swiglu_pair_columns/pipeline.rs"]
+-mod pipeline;
+-use pipeline::{Maps, STAGES, Work, empty, full};
+-
+-pub const SHARED_BYTES: u32 = pipeline::SHARED_BYTES;
+-
+-/// Private pair-column consumer of the default `_ldm` pipeline.
+-///
+-/// # Safety
+-/// SM120a, grid [n/64, ceil(m/256), 1], block [256,1,1], dynamic shared 91,200
+-/// bytes with the function limit raised. Token-fast raster, three code stages,
+-/// two scale slots, no register cap. K is a multiple of 256 and >=384; N is a
+-/// multiple of 64; factor is positive finite. Output covers m*n BF16, aligned 16B.
+-/// Six legacy operand pointers are unused. Six maps are aligned 64B, encoded 128B
+-/// CUtensorMaps, u8 rank 2, stride-1 elements, zero OOB fill, no interleave or L2
+-/// promotion, with aligned 16B allocation bases:
+-/// A [k/2,m], stride k/2, box [64,256], 64B swizzle;
+-/// gate/up [k/2,n], stride k/2, box [64,64], 64B swizzle;
+-/// SA [k/16,m], stride k/16, box [16,256], no swizzle;
+-/// gate/up SW [256,2*ceil(n/128)*(k/64)], stride 256, box [256,8], no swizzle.
+-/// SW uses native M128x4 tiles, N padded to 128. All buffers/maps remain live
+-/// and disjoint until completion. Coordinate arithmetic must fit i32/u32.
+-#[unsafe(no_mangle)]
+-pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill_tma_ldm_pair_columns(
+-    _a: *const u8,
+-    _sa: *const u8,
+-    _gate_w: *const u8,
+-    _gate_sw: *const u8,
+-    _up_w: *const u8,
+-    _up_sw: *const u8,
+-    out: *mut u16,
+-    m: u32,
+-    n: u32,
+-    k: u32,
+-    global_factor: f32,
+-    map_a: *const u8,
+-    map_sa: *const u8,
+-    map_gate: *const u8,
+-    map_gate_sw: *const u8,
+-    map_up: *const u8,
+-    map_up_sw: *const u8,
+-) {
+-    let [thread, block_x, block_y, grid_x, grid_y] = ptx::coordinates();
+-    let linear = block_y * grid_x + block_x;
+-    let (tile_m, tile_n) = (linear % grid_y, linear / grid_y);
+-    if m == 0 || n % 64 != 0 || k % 256 != 0 || k < 384 || tile_n * 64 >= n || tile_m * 256 >= m {
+-        return;
+-    }
+-    let base = (ptx::shared_base() + 1023) & !1023;
+-    let work = Work {
+-        base,
+-        row: tile_m * 256,
+-        channel: tile_n * 64,
+-        k,
+-    };
+-    if thread == 0 {
+-        for stage in 0..STAGES {
+-            ptx::init_barrier(full(base, stage), 1);
+-            ptx::init_barrier(empty(base, stage), 8);
+-        }
+-        ptx::fence_barrier_init();
+-    }
+-    ptx::sync_all();
+-    let maps = Maps {
+-        a: map_a,
+-        sa: map_sa,
+-        w: [map_gate, map_up],
+-        sw: [map_gate_sw, map_up_sw],
+-    };
+-    let epilogue = epilogue::Epilogue {
+-        shared: base,
+-        factor: global_factor,
+-        out,
+-        shape: [m, n],
+-        origin: [work.row, work.channel],
+-    };
+-    // SAFETY: All 256 threads call uniformly after initialization; maps/output obey entry contract.
+-    unsafe { consumer::consume(maps, work, epilogue, thread) };
+-}
+diff --git a/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_swiglu_pair_columns/consumer.rs b/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_swiglu_pair_columns/consumer.rs
+deleted file mode 100644
+index 41c68107aa..0000000000
+--- a/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_swiglu_pair_columns/consumer.rs
++++ /dev/null
+@@ -1,111 +0,0 @@
+-use super::{
+-    epilogue,
+-    fragment::{Lanes, Origin, Who, accumulate_loaded},
+-    pipeline::{Maps, STAGES, Work, empty, full, issue, tile_at},
+-    ptx,
+-};
+-use crate::nvfp4_a4_prefill::ZERO;
+-
+-macro_rules! pair_row {
+-    ($acc:ident, $lanes:ident, $tile:ident, $half:literal, $gate:ident, $up:ident, $column:literal, $row:literal) => {{
+-        let activation = $lanes.activation::<$half>($tile, $row * 16);
+-        $acc[$row][$column] = accumulate_loaded(activation, $gate, $acc[$row][$column]);
+-        $acc[$row][$column + 4] = accumulate_loaded(activation, $up, $acc[$row][$column + 4]);
+-    }};
+-}
+-
+-macro_rules! pair_columns {
+-    ($acc:ident, $lanes:ident, $tile:ident, $half:literal, $column:literal) => {{
+-        let gate = $lanes.weight::<$half>($tile, [$column * 8, $column * 128]);
+-        let up = $lanes.weight::<$half>($tile, [64 + $column * 8, 2048 + $column * 128]);
+-        pair_row!($acc, $lanes, $tile, $half, gate, up, $column, 0);
+-        pair_row!($acc, $lanes, $tile, $half, gate, up, $column, 1);
+-        pair_row!($acc, $lanes, $tile, $half, gate, up, $column, 2);
+-        pair_row!($acc, $lanes, $tile, $half, gate, up, $column, 3);
+-    }};
+-}
+-
+-macro_rules! half {
+-    ($acc:ident, $lanes:ident, $tile:ident, $half:literal) => {
+-        pair_columns!($acc, $lanes, $tile, $half, 0);
+-        pair_columns!($acc, $lanes, $tile, $half, 1);
+-        pair_columns!($acc, $lanes, $tile, $half, 2);
+-        pair_columns!($acc, $lanes, $tile, $half, 3);
+-    };
+-}
+-
+-macro_rules! stage_pair {
+-    ($acc:ident, $epilogue:ident, $who:ident, $channel:ident, $row:literal, $column:literal) => {
+-        // SAFETY: CTA retirement barrier precedes disjoint per-lane epilogue writes.
+-        unsafe {
+-            $epilogue.stage(
+-                [$who.token + $row * 16, $channel + $column * 8],
+-                [$acc[$row][$column], $acc[$row][$column + 4]],
+-            )
+-        };
+-    };
+-}
+-
+-macro_rules! stage_row {
+-    ($acc:ident, $epilogue:ident, $who:ident, $channel:ident, $row:literal) => {
+-        stage_pair!($acc, $epilogue, $who, $channel, $row, 0);
+-        stage_pair!($acc, $epilogue, $who, $channel, $row, 1);
+-        stage_pair!($acc, $epilogue, $who, $channel, $row, 2);
+-        stage_pair!($acc, $epilogue, $who, $channel, $row, 3);
+-    };
+-}
+-
+-/// # Safety
+-/// Uniform call by all 256 threads after initialization; entry owns maps/output.
+-#[inline(always)]
+-pub(super) unsafe fn consume(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thread: u32) {
+-    let lane = thread & 31;
+-    let warp = thread / 32;
+-    let who = Who {
+-        lane,
+-        warp_n: warp % 2,
+-        token: (warp / 2) * 64 + lane / 4,
+-    };
+-    let origin = Origin {
+-        token_row: (warp / 2) * 64,
+-        weight_row: who.warp_n * 32,
+-        scale_block: (work.channel % 128) / 32 + who.warp_n,
+-    };
+-    let lanes = Lanes::new(lane, origin);
+-    let mut acc = [[ZERO; 8]; 4];
+-    let tiles = work.k / 128;
+-    if thread == 0 {
+-        for k_tile in 0..STAGES {
+-            // SAFETY: Fresh stages have no readers; thread 0 after initialization barrier.
+-            unsafe { issue(maps, work, k_tile) };
+-        }
+-    }
+-    ptx::sync_warp();
+-    for k_tile in 0..tiles {
+-        let stage = k_tile % STAGES;
+-        ptx::wait_barrier(full(work.base, stage), (k_tile / STAGES) & 1);
+-        ptx::sync_warp();
+-        let tile = tile_at(work.base, k_tile, work.channel);
+-        half!(acc, lanes, tile, 0);
+-        half!(acc, lanes, tile, 1);
+-        ptx::sync_warp();
+-        if lane == 0 {
+-            ptx::arrive(empty(work.base, stage));
+-        }
+-        if thread == 0 && k_tile + STAGES < tiles {
+-            ptx::wait_barrier(empty(work.base, stage), (k_tile / STAGES) & 1);
+-            // SAFETY: Empty wait retired all eight consumer warps' reads of this stage.
+-            unsafe { issue(maps, work, k_tile + STAGES) };
+-        }
+-        ptx::sync_warp();
+-    }
+-    ptx::sync_consumers();
+-    let channel = who.warp_n * 32 + (lane & 3) * 2;
+-    stage_row!(acc, epilogue, who, channel, 0);
+-    stage_row!(acc, epilogue, who, channel, 1);
+-    stage_row!(acc, epilogue, who, channel, 2);
+-    stage_row!(acc, epilogue, who, channel, 3);
+-    ptx::sync_consumers();
+-    // SAFETY: CTA barrier publishes every staged pair; entry covers output extent/alignment.
+-    unsafe { epilogue.finish::<256>(thread) };
+-}
+diff --git a/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_swiglu_pair_columns/pipeline.rs b/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_swiglu_pair_columns/pipeline.rs
+deleted file mode 100644
+index a594ad2ef5..0000000000
+--- a/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_swiglu_pair_columns/pipeline.rs
++++ /dev/null
+@@ -1,100 +0,0 @@
+-use super::{
+-    fragment::{Tile, WEIGHT_REGION_BYTES},
+-    ptx,
+-};
+-
+-pub(super) const STAGES: u32 = 3;
+-const STAGE_A: u32 = 256 * 64;
+-const STAGE_B: u32 = 128 * 64;
+-const STAGE_BYTES: u32 = STAGE_A + STAGE_B;
+-const SCALE_BASE: u32 = STAGES * STAGE_BYTES;
+-const SCALE_A: u32 = 256 * 16;
+-const SLOT_BYTES: u32 = SCALE_A + 2 * WEIGHT_REGION_BYTES;
+-const BARRIER_BASE: u32 = SCALE_BASE + 2 * SLOT_BYTES;
+-const CODE_BYTES: u32 = STAGE_BYTES;
+-const SCALE_BYTES: u32 = SLOT_BYTES;
+-pub(super) const SHARED_BYTES: u32 = 1024 + BARRIER_BASE + 64;
+-const _: () = assert!(SHARED_BYTES == 91_200 && SHARED_BYTES <= 99 * 1024);
+-const _: () = assert!(256 * 72 * 2 <= SCALE_BASE && STAGE_BYTES % 1024 == 0 && STAGE_A % 1024 == 0);
+-
+-#[derive(Clone, Copy)]
+-pub(super) struct Maps {
+-    pub a: *const u8,
+-    pub sa: *const u8,
+-    pub w: [*const u8; 2],
+-    pub sw: [*const u8; 2],
+-}
+-
+-#[derive(Clone, Copy)]
+-pub(super) struct Work {
+-    pub base: u32,
+-    pub row: u32,
+-    pub channel: u32,
+-    pub k: u32,
+-}
+-
+-#[inline(always)]
+-pub(super) fn full(base: u32, stage: u32) -> u32 {
+-    base + BARRIER_BASE + 8 * stage
+-}
+-
+-#[inline(always)]
+-pub(super) fn empty(base: u32, stage: u32) -> u32 {
+-    base + BARRIER_BASE + 8 * (STAGES + stage)
+-}
+-
+-#[inline(always)]
+-pub(super) fn tile_at(base: u32, k_tile: u32, channel: u32) -> Tile {
+-    let a = base + (k_tile % STAGES) * STAGE_BYTES;
+-    let slot = base + SCALE_BASE + ((k_tile / 2) % 2) * SLOT_BYTES;
+-    Tile {
+-        a,
+-        b: a + STAGE_A,
+-        sa: slot + (k_tile & 1) * 8,
+-        sb: slot + SCALE_A + (k_tile & 1) * 1024,
+-        region_shift: 6,
+-        row_bias: channel % 128,
+-    }
+-}
+-
+-/// Copied default pipeline issue: one thread after initialization or stage retirement.
+-/// # Safety
+-/// Maps satisfy the entry contract; the stage and its scale slot have no readers.
+-#[inline(always)]
+-pub(super) unsafe fn issue(maps: Maps, work: Work, k_tile: u32) {
+-    // NVPTX TMA coordinates are i32; entry bounds require these u32 values to fit.
+-    let [row, channel] = [work.row as i32, work.channel as i32];
+-    let stage = k_tile % STAGES;
+-    let barrier = full(work.base, stage);
+-    let scales = k_tile & 1 == 0;
+-    ptx::expect_tx(
+-        barrier,
+-        if scales {
+-            CODE_BYTES + SCALE_BYTES
+-        } else {
+-            CODE_BYTES
+-        },
+-    );
+-    let tile = tile_at(work.base, k_tile, work.channel);
+-    let column = (k_tile * 64) as i32;
+-    // SAFETY: Empty wait or initial fill guarantees retired stage, aligned destinations and initialized barrier.
+-    unsafe {
+-        ptx::load_tile([tile.a, barrier], maps.a, [column, row]);
+-        ptx::load_tile([tile.b, barrier], maps.w[0], [column, channel]);
+-        ptx::load_tile([tile.b + 4096, barrier], maps.w[1], [column, channel]);
+-    }
+-    if scales {
+-        let group = ((k_tile / 2) * 16) as i32;
+-        let scale_row = ((work.channel / 128) * (work.k / 32) + (k_tile / 2) * 8) as i32;
+-        // SAFETY: Two scale slots and three code stages retire both prior slot readers before reuse.
+-        unsafe {
+-            ptx::load_tile([tile.sa, barrier], maps.sa, [group, row]);
+-            ptx::load_tile([tile.sb, barrier], maps.sw[0], [0, scale_row]);
+-            ptx::load_tile(
+-                [tile.sb + WEIGHT_REGION_BYTES, barrier],
+-                maps.sw[1],
+-                [0, scale_row],
+-            );
+-        }
+-    }
+-}
+diff --git a/crates/mesh-specialize/reference/fp8_mlp_verify_fused.rs b/crates/mesh-specialize/reference/fp8_mlp_verify_fused.rs
+deleted file mode 100644
+index 2059206a63..0000000000
+--- a/crates/mesh-specialize/reference/fp8_mlp_verify_fused.rs
++++ /dev/null
+@@ -1,94 +0,0 @@
+-//! Logical FP64-dot oracle, not an emulation of the device reduction.
+-use anyhow::{Result, ensure};
+-
+-#[path = "fp8_mlp_verify_fused/projection.rs"]
+-mod projection;
+-#[cfg(test)]
+-#[path = "fp8_mlp_verify_fused/tests.rs"]
+-mod tests;
+-
+-#[derive(Clone, Copy, Debug)]
+-pub struct Shape {
+-    pub rows: usize,
+-    pub n: usize,
+-    pub k: usize,
+-}
+-
+-#[derive(Clone, Copy)]
+-pub struct Matrix<'a> {
+-    pub codes: &'a [u8],
+-    pub scales: &'a [u16],
+-}
+-
+-pub struct Inputs<'a> {
+-    pub shape: Shape,
+-    pub input: &'a [u16],
+-    pub gate: Matrix<'a>,
+-    pub up: Matrix<'a>,
+-}
+-
+-#[derive(Debug)]
+-pub struct Output {
+-    pub gate: Vec<u16>,
+-    pub up: Vec<u16>,
+-    pub gate_scaled: Vec<f32>,
+-    pub up_scaled: Vec<f32>,
+-    pub activation: crate::mlp_activation_reference::Activation,
+-}
+-
+-/// FP64 logical dot -> FP32 RNE -> represented BF16 scale multiply in FP32
+-/// -> BF16 RNE gate/up -> independent stable FP64 logistic -> FP32 -> BF16
+-/// activated -> FP32 multiply with rounded up -> BF16 RNE product.
+-/// General FP32 device-dot errors and quality budgets remain unspecified.
+-pub fn run(inputs: &Inputs<'_>) -> Result<Output> {
+-    validate(inputs)?;
+-    let (gate_scaled, gate) = projection::run(inputs, inputs.gate)?;
+-    let (up_scaled, up) = projection::run(inputs, inputs.up)?;
+-    let activation = crate::mlp_activation_reference::run(&gate, &up)?;
+-    Ok(Output {
+-        gate,
+-        up,
+-        gate_scaled,
+-        up_scaled,
+-        activation,
+-    })
+-}
+-
+-fn validate(inputs: &Inputs<'_>) -> Result<()> {
+-    let Shape { rows, n, k } = inputs.shape;
+-    ensure!((2..=5).contains(&rows), "rows must be 2..=5");
+-    ensure!((1..=32768).contains(&n), "N must be 1..=32768");
+-    ensure!(
+-        (256..=32768).contains(&k) && k.is_multiple_of(256),
+-        "invalid K"
+-    );
+-    ensure!(inputs.input.len() == rows * k, "input extent mismatch");
+-    ensure!(
+-        inputs
+-            .input
+-            .iter()
+-            .all(|&bits| projection::bf16(bits).is_some()),
+-        "nonfinite input"
+-    );
+-    for matrix in [inputs.gate, inputs.up] {
+-        ensure!(
+-            matrix.codes.len() == n * k && matrix.scales.len() == n,
+-            "matrix extent mismatch"
+-        );
+-        ensure!(
+-            matrix
+-                .codes
+-                .iter()
+-                .all(|&code| projection::e4m3(code).is_some()),
+-            "nonfinite code"
+-        );
+-        ensure!(
+-            matrix
+-                .scales
+-                .iter()
+-                .all(|&bits| projection::bf16(bits).is_some()),
+-            "nonfinite scale"
+-        );
+-    }
+-    Ok(())
+-}
+diff --git a/crates/mesh-specialize/reference/fp8_mlp_verify_fused/projection.rs b/crates/mesh-specialize/reference/fp8_mlp_verify_fused/projection.rs
+deleted file mode 100644
+index 11fc2ac4c4..0000000000
+--- a/crates/mesh-specialize/reference/fp8_mlp_verify_fused/projection.rs
++++ /dev/null
+@@ -1,63 +0,0 @@
+-use super::{Inputs, Matrix};
+-use crate::entry_reference::{bf16_to_f32, round_bf16};
+-use anyhow::{Result, anyhow, ensure};
+-
+-/// Decode logical sign, exponent, and fraction, including signed subnormal zero.
+-pub(super) fn bf16(bits: u16) -> Option<f64> {
+-    let exponent = (bits >> 7) & 255;
+-    let fraction = bits & 127;
+-    if exponent == 255 {
+-        return None;
+-    }
+-    let magnitude = if exponent == 0 {
+-        f64::from(fraction) * 2.0_f64.powi(-133)
+-    } else {
+-        f64::from(128 + fraction) * 2.0_f64.powi(i32::from(exponent) - 134)
+-    };
+-    Some(if bits & 0x8000 == 0 {
+-        magnitude
+-    } else {
+-        -magnitude
+-    })
+-}
+-
+-pub(super) fn e4m3(code: u8) -> Option<f64> {
+-    let magnitude = code & 127;
+-    if magnitude == 127 {
+-        return None;
+-    }
+-    let exponent = magnitude >> 3;
+-    let fraction = magnitude & 7;
+-    let value = if exponent == 0 {
+-        f64::from(fraction) / 512.0
+-    } else {
+-        f64::from(8 + fraction) * 2.0_f64.powi(i32::from(exponent) - 10)
+-    };
+-    Some(if code & 128 == 0 { value } else { -value })
+-}
+-
+-#[expect(
+-    clippy::cast_possible_truncation,
+-    reason = "FP64 to FP32 is the explicit oracle dot rounding boundary"
+-)]
+-pub(super) fn run(inputs: &Inputs<'_>, matrix: Matrix<'_>) -> Result<(Vec<f32>, Vec<u16>)> {
+-    let shape = inputs.shape;
+-    let mut scaled = Vec::with_capacity(shape.rows * shape.n);
+-    let mut rounded = Vec::with_capacity(shape.rows * shape.n);
+-    for token in inputs.input.chunks_exact(shape.k) {
+-        for (codes, &scale) in matrix.codes.chunks_exact(shape.k).zip(matrix.scales) {
+-            let mut dot = 0.0_f64;
+-            for (&input, &code) in token.iter().zip(codes) {
+-                dot += bf16(input).ok_or_else(|| anyhow!("nonfinite input"))?
+-                    * e4m3(code).ok_or_else(|| anyhow!("nonfinite code"))?;
+-            }
+-            let value = (dot as f32) * bf16_to_f32(scale);
+-            ensure!(value.is_finite(), "projection overflows FP32");
+-            let bits = round_bf16(value);
+-            ensure!(bf16_to_f32(bits).is_finite(), "projection overflows BF16");
+-            scaled.push(value);
+-            rounded.push(bits);
+-        }
+-    }
+-    Ok((scaled, rounded))
+-}
+diff --git a/crates/mesh-specialize/reference/fp8_mlp_verify_fused/tests.rs b/crates/mesh-specialize/reference/fp8_mlp_verify_fused/tests.rs
+deleted file mode 100644
+index a0e082d451..0000000000
+--- a/crates/mesh-specialize/reference/fp8_mlp_verify_fused/tests.rs
++++ /dev/null
+@@ -1,260 +0,0 @@
+-use super::*;
+-
+-#[test]
+-fn token_and_channel_outputs_when_all_small_rows_and_tile_tails() {
+-    // Given: gate selects token[0], up selects token[1], signed channel scales.
+-    for rows in 2..=5 {
+-        for n in [15, 16, 17, 31, 32, 33] {
+-            let shape = Shape { rows, n, k: 256 };
+-            let mut input = vec![0; rows * 256];
+-            let token_bits = [0x3f80, 0xbf80, 0x4000, 0xc000, 0x4040];
+-            let mut gate = vec![0; n * 256];
+-            let mut up = gate.clone();
+-            let mut scales = vec![0x3f80; n];
+-            for token in 0..rows {
+-                input[token * 256] = token_bits[token];
+-                input[token * 256 + 1] = 0x4000;
+-            }
+-            for channel in 0..n {
+-                gate[channel * 256] = 0x38;
+-                up[channel * 256 + 1] = 0x38;
+-                if channel % 2 == 1 {
+-                    scales[channel] = 0xbf80;
+-                }
+-            }
+-            let inputs = Inputs {
+-                shape,
+-                input: &input,
+-                gate: Matrix {
+-                    codes: &gate,
+-                    scales: &scales,
+-                },
+-                up: Matrix {
+-                    codes: &up,
+-                    scales: &scales,
+-                },
+-            };
+-            // When
+-            let result = run(&inputs).unwrap();
+-            // Then: each token is distinct, including the final masked channel tile.
+-            let activated = [0x3f3b, 0xbe8a, 0x3fe2, 0xbe74, 0x4037];
+-            for (token, &bits) in token_bits.iter().take(rows).enumerate() {
+-                for channel in 0..n {
+-                    let index = token * n + channel;
+-                    let sign = if channel % 2 == 0 { 0 } else { 0x8000 };
+-                    assert_eq!(result.gate[index], bits ^ sign);
+-                    assert_eq!(result.up[index], 0x4000 ^ sign);
+-                    if sign == 0 {
+-                        assert_eq!(result.activation.activated[index], activated[token]);
+-                        assert_eq!(result.activation.output[index], activated[token] + 0x80);
+-                    }
+-                }
+-            }
+-            assert_eq!(result.activation.output.len(), rows * n);
+-        }
+-    }
+-}
+-
+-#[test]
+-fn exact_projection_when_signed_cancellation_subnormal_and_ties() {
+-    // Given: 2^24 + 1 - 2^24 + 1 = 2 in FP64; separate channels are BF16 ties.
+-    let mut input = vec![0; 512];
+-    for token in input.chunks_exact_mut(256) {
+-        token[..6].copy_from_slice(&[0x4b80, 0x3f80, 0xcb80, 0x3f80, 0x3b80, 0x3c40]);
+-    }
+-    let mut codes = vec![0; 4 * 256];
+-    codes[..4].fill(0x38);
+-    codes[256 + 1] = 0x38;
+-    codes[256 + 4] = 0x38;
+-    codes[512 + 1] = 0x38;
+-    codes[512 + 5] = 0x38;
+-    codes[768 + 1] = 0x01;
+-    let scales = [0xbf00, 0x3f80, 0x3f80, 0x3f80];
+-    let inputs = Inputs {
+-        shape: Shape {
+-            rows: 2,
+-            n: 4,
+-            k: 256,
+-        },
+-        input: &input,
+-        gate: Matrix {
+-            codes: &codes,
+-            scales: &scales,
+-        },
+-        up: Matrix {
+-            codes: &codes,
+-            scales: &scales,
+-        },
+-    };
+-    // When
+-    let result = run(&inputs).unwrap();
+-    // Then: -1, ties 1+1/256 -> 1 and 1+3/256 -> 1+2/128, E4M3 min subnormal.
+-    assert_eq!(result.gate, [0xbf80, 0x3f80, 0x3f82, 0x3b00].repeat(2));
+-    assert_eq!(
+-        result.gate_scaled,
+-        [-1.0, 1.00390625, 1.01171875, 0.001953125].repeat(2)
+-    );
+-}
+-
+-#[test]
+-fn signed_zero_when_negative_zero_scale_and_subnormal_input() {
+-    // Given: BF16 minimum subnormal times E4M3 one, plus a negative-zero scale.
+-    let mut input = vec![0; 512];
+-    input[0] = 1;
+-    input[256] = 1;
+-    let mut codes = vec![0; 512];
+-    codes[0] = 0x38;
+-    codes[256] = 0x38;
+-    let scales = [0x3f80, 0x8000];
+-    let inputs = Inputs {
+-        shape: Shape {
+-            rows: 2,
+-            n: 2,
+-            k: 256,
+-        },
+-        input: &input,
+-        gate: Matrix {
+-            codes: &codes,
+-            scales: &scales,
+-        },
+-        up: Matrix {
+-            codes: &codes,
+-            scales: &scales,
+-        },
+-    };
+-    // When
+-    let result = run(&inputs).unwrap();
+-    // Then: SiLU of minimum BF16 subnormal ties to zero; -0 * -0 is +0.
+-    assert_eq!(result.gate, [1, 0x8000, 1, 0x8000]);
+-    assert_eq!(result.activation.activated, [0, 0x8000, 0, 0x8000]);
+-    assert_eq!(result.activation.output, [0; 4]);
+-}
+-
+-#[test]
+-fn rejects_when_shape_extent_or_finite_contract_is_invalid() {
+-    // Given
+-    let input = vec![0; 512];
+-    let codes = vec![0; 256];
+-    let scales = [0x3f80];
+-    let mut inputs = Inputs {
+-        shape: Shape {
+-            rows: 2,
+-            n: 1,
+-            k: 256,
+-        },
+-        input: &input,
+-        gate: Matrix {
+-            codes: &codes,
+-            scales: &scales,
+-        },
+-        up: Matrix {
+-            codes: &codes,
+-            scales: &scales,
+-        },
+-    };
+-    // When/Then: each independent invalid boundary must reject before arithmetic.
+-    for shape in [
+-        Shape {
+-            rows: 1,
+-            n: 1,
+-            k: 256,
+-        },
+-        Shape {
+-            rows: 6,
+-            n: 1,
+-            k: 256,
+-        },
+-        Shape {
+-            rows: 2,
+-            n: 0,
+-            k: 256,
+-        },
+-        Shape {
+-            rows: 2,
+-            n: 32769,
+-            k: 256,
+-        },
+-        Shape {
+-            rows: 2,
+-            n: 1,
+-            k: 0,
+-        },
+-        Shape {
+-            rows: 2,
+-            n: 1,
+-            k: 255,
+-        },
+-        Shape {
+-            rows: 2,
+-            n: 1,
+-            k: 33024,
+-        },
+-    ] {
+-        inputs.shape = shape;
+-        assert!(run(&inputs).is_err());
+-    }
+-    inputs.shape = Shape {
+-        rows: 2,
+-        n: 1,
+-        k: 256,
+-    };
+-    inputs.input = &input[..511];
+-    assert!(run(&inputs).is_err());
+-    inputs.input = &input;
+-    inputs.gate.codes = &codes[..255];
+-    assert!(run(&inputs).is_err());
+-    inputs.gate.codes = &codes;
+-    inputs.up.scales = &[];
+-    assert!(run(&inputs).is_err());
+-    inputs.up.scales = &scales;
+-    for bad in [0x7f80, 0xff80, 0x7fc0] {
+-        let mut poisoned = input.clone();
+-        poisoned[511] = bad;
+-        inputs.input = &poisoned;
+-        assert!(run(&inputs).is_err());
+-        inputs.input = &input;
+-        let poisoned_scale = [bad];
+-        inputs.up.scales = &poisoned_scale;
+-        assert!(run(&inputs).is_err());
+-        inputs.up.scales = &scales;
+-    }
+-    for bad in [0x7f, 0xff] {
+-        let mut poisoned = codes.clone();
+-        poisoned[255] = bad;
+-        inputs.up.codes = &poisoned;
+-        assert!(run(&inputs).is_err());
+-        inputs.up.codes = &codes;
+-    }
+-}
+-
+-#[test]
+-fn includes_last_phase_when_k_is_odd_even_or_maximum_phase_count() {
+-    // Given: only the very last K element contributes, including K=32768.
+-    for k in [256, 512, 768, 32768] {
+-        let mut input = vec![0; 2 * k];
+-        input[k - 1] = 0x4000;
+-        input[2 * k - 1] = 0x4000;
+-        let mut codes = vec![0; k];
+-        codes[k - 1] = 0x38;
+-        let scales = [0x3f80];
+-        let inputs = Inputs {
+-            shape: Shape { rows: 2, n: 1, k },
+-            input: &input,
+-            gate: Matrix {
+-                codes: &codes,
+-                scales: &scales,
+-            },
+-            up: Matrix {
+-                codes: &codes,
+-                scales: &scales,
+-            },
+-        };
+-        // When
+-        let result = run(&inputs).unwrap();
+-        // Then: gate=up=2, BF16 SiLU=1.765625, product=3.53125.
+-        assert_eq!(result.gate, [0x4000; 2]);
+-        assert_eq!(result.activation.activated, [0x3fe2; 2]);
+-        assert_eq!(result.activation.unrounded, [3.53125; 2]);
+-        assert_eq!(result.activation.output, [0x4062; 2]);
+-    }
+-}
+diff --git a/crates/mesh-specialize/reference/nvfp4_a4_linear_add_pair_columns.rs b/crates/mesh-specialize/reference/nvfp4_a4_linear_add_pair_columns.rs
+deleted file mode 100644
+index 1dacaf8d0c..0000000000
+--- a/crates/mesh-specialize/reference/nvfp4_a4_linear_add_pair_columns.rs
++++ /dev/null
+@@ -1,151 +0,0 @@
+-//! Logical G16 oracle, independent of device fragments and tensor-core reduction.
+-
+-#[path = "nvfp4_a4_linear_add_pair_columns/codec.rs"]
+-mod codec;
+-#[path = "nvfp4_a4_linear_add_pair_columns/fixtures.rs"]
+-pub mod fixtures;
+-#[cfg(test)]
+-#[path = "nvfp4_a4_linear_add_pair_columns/tests.rs"]
+-mod tests;
+-
+-#[derive(Clone, Copy, Debug)]
+-pub struct Shape {
+-    pub m: usize,
+-    pub n: usize,
+-    pub k: usize,
+-}
+-
+-#[derive(Clone, Copy)]
+-pub struct Inputs<'a> {
+-    pub shape: Shape,
+-    pub factor: f32,
+-    pub a: &'a [u8],
+-    pub w: &'a [u8],
+-    pub sa: &'a [u8],
+-    pub sw: &'a [u8],
+-    pub residual: &'a [u16],
+-}
+-
+-#[derive(Debug, PartialEq, Eq)]
+-pub enum Error {
+-    Extent,
+-    Nonfinite,
+-}
+-
+-fn output_count(shape: Shape) -> Result<usize, Error> {
+-    if shape.m == 0
+-        || shape.n == 0
+-        || !shape.n.is_multiple_of(128)
+-        || shape.k < 512
+-        || !shape.k.is_multiple_of(256)
+-    {
+-        return Err(Error::Extent);
+-    }
+-    shape.m.checked_mul(shape.n).ok_or(Error::Extent)
+-}
+-
+-fn validate(inputs: Inputs<'_>) -> Result<(), Error> {
+-    let shape = inputs.shape;
+-    let count = output_count(shape)?;
+-    for (rows, width, actual) in [
+-        (shape.m, shape.k / 2, inputs.a.len()),
+-        (shape.n, shape.k / 2, inputs.w.len()),
+-        (shape.m, shape.k / 16, inputs.sa.len()),
+-        (shape.n, shape.k / 16, inputs.sw.len()),
+-    ] {
+-        if rows.checked_mul(width) != Some(actual) {
+-            return Err(Error::Extent);
+-        }
+-    }
+-    if inputs.residual.len() != count {
+-        return Err(Error::Extent);
+-    }
+-    if !inputs.factor.is_finite()
+-        || inputs.factor <= 0.0
+-        || inputs
+-            .sa
+-            .iter()
+-            .chain(inputs.sw)
+-            .any(|code| code & 0x7f == 0x7f)
+-        || inputs
+-            .residual
+-            .iter()
+-            .any(|&bits| !codec::bf16(bits).is_finite())
+-    {
+-        return Err(Error::Nonfinite);
+-    }
+-    Ok(())
+-}
+-
+-pub const fn native_scale_offset(row: usize, group: usize, k: usize) -> usize {
+-    let block = row / 128;
+-    let quartet = group / 4;
+-    let lane_row = row % 32;
+-    let row_quarter = row % 128 / 32;
+-    block * (k / 16) * 128 + quartet * 512 + lane_row * 16 + row_quarter * 4 + group % 4
+-}
+-
+-pub fn logical(inputs: Inputs<'_>, [token, column]: [usize; 2]) -> Result<f64, Error> {
+-    validate(inputs)?;
+-    let shape = inputs.shape;
+-    if token >= shape.m || column >= shape.n {
+-        return Err(Error::Extent);
+-    }
+-    let mut total = 0.0;
+-    for group in 0..shape.k / 16 {
+-        let scale_a = codec::e4m3(inputs.sa[token * (shape.k / 16) + group]);
+-        let scale_w = codec::e4m3(inputs.sw[native_scale_offset(column, group, shape.k)]);
+-        for element in 0..16 {
+-            let inner = group * 16 + element;
+-            let shift = (inner % 2) * 4;
+-            let code_a = (inputs.a[token * (shape.k / 2) + inner / 2] >> shift) & 15;
+-            let code_w = (inputs.w[column * (shape.k / 2) + inner / 2] >> shift) & 15;
+-            total += codec::e2m1(code_a) * scale_a * codec::e2m1(code_w) * scale_w;
+-        }
+-    }
+-    Ok(total)
+-}
+-
+-/// Mathematical dot rounded to FP32, then the separate-rounding residual epilogue.
+-/// This does not model tensor-core internal reduction rounding.
+-pub fn output_at(inputs: Inputs<'_>, coordinate: [usize; 2]) -> Result<u16, Error> {
+-    let total = logical(inputs, coordinate)?;
+-    let index = coordinate[0] * inputs.shape.n + coordinate[1];
+-    Ok(epilogue(
+-        total as f32,
+-        inputs.factor,
+-        inputs.residual[index],
+-    ))
+-}
+-
+-/// Each f64 conversion rounds an exact FP32 product/sum separately, preventing FMA.
+-pub fn epilogue(accumulator: f32, factor: f32, residual: u16) -> u16 {
+-    let product = (f64::from(accumulator) * f64::from(factor)) as f32;
+-    let sum = (f64::from(product) + f64::from(codec::bf16(residual))) as f32;
+-    codec::bf16_rne(sum)
+-}
+-
+-/// Snapshot all residuals of each tile before writing it; leave tail canaries intact.
+-pub fn finish_in_place(
+-    shape: Shape,
+-    factor: f32,
+-    accumulators: &[f32],
+-    residual: &mut [u16],
+-) -> Result<(), Error> {
+-    let count = output_count(shape)?;
+-    if accumulators.len() != count || residual.len() < count {
+-        return Err(Error::Extent);
+-    }
+-    if !factor.is_finite() || factor <= 0.0 {
+-        return Err(Error::Nonfinite);
+-    }
+-    for tile in (0..shape.m).step_by(128) {
+-        let start = tile * shape.n;
+-        let end = (tile + 128).min(shape.m) * shape.n;
+-        let before = residual[start..end].to_vec();
+-        for (index, bits) in before.into_iter().enumerate() {
+-            residual[start + index] = epilogue(accumulators[start + index], factor, bits);
+-        }
+-    }
+-    Ok(())
+-}
+diff --git a/crates/mesh-specialize/reference/nvfp4_a4_linear_add_pair_columns/codec.rs b/crates/mesh-specialize/reference/nvfp4_a4_linear_add_pair_columns/codec.rs
+deleted file mode 100644
+index 3de7963be5..0000000000
+--- a/crates/mesh-specialize/reference/nvfp4_a4_linear_add_pair_columns/codec.rs
++++ /dev/null
+@@ -1,35 +0,0 @@
+-pub fn e2m1(code: u8) -> f64 {
+-    let magnitude = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0][usize::from(code & 7)];
+-    if code & 8 == 0 { magnitude } else { -magnitude }
+-}
+-
+-pub fn e4m3(code: u8) -> f64 {
+-    let exponent = i32::from((code >> 3) & 15);
+-    let fraction = f64::from(code & 7);
+-    let magnitude = if exponent == 0 {
+-        fraction * 2.0_f64.powi(-9)
+-    } else {
+-        (1.0 + fraction / 8.0) * 2.0_f64.powi(exponent - 7)
+-    };
+-    if code & 128 == 0 {
+-        magnitude
+-    } else {
+-        -magnitude
+-    }
+-}
+-
+-pub fn bf16(bits: u16) -> f32 {
+-    f32::from_bits(u32::from(bits) << 16)
+-}
+-
+-pub fn bf16_rne(value: f32) -> u16 {
+-    let bits = value.to_bits();
+-    if value.is_nan() {
+-        return 0x7fc0;
+-    }
+-    let upper = u16::from_le_bytes([bits.to_le_bytes()[2], bits.to_le_bytes()[3]]);
+-    let lower = bits & 0xffff;
+-    upper.wrapping_add(u16::from(
+-        lower > 0x8000 || (lower == 0x8000 && upper & 1 != 0),
+-    ))
+-}
+diff --git a/crates/mesh-specialize/reference/nvfp4_a4_linear_add_pair_columns/fixtures.rs b/crates/mesh-specialize/reference/nvfp4_a4_linear_add_pair_columns/fixtures.rs
+deleted file mode 100644
+index 7701088747..0000000000
+--- a/crates/mesh-specialize/reference/nvfp4_a4_linear_add_pair_columns/fixtures.rs
++++ /dev/null
+@@ -1,75 +0,0 @@
+-use super::{Inputs, Shape};
+-
+-pub const TAIL_ROWS: [usize; 9] = [127, 128, 129, 255, 256, 257, 511, 512, 513];
+-
+-pub struct Fixture {
+-    pub shape: Shape,
+-    pub a: Vec<u8>,
+-    pub w: Vec<u8>,
+-    pub sa: Vec<u8>,
+-    pub sw: Vec<u8>,
+-    pub residual: Vec<u16>,
+-}
+-
+-impl Fixture {
+-    pub fn inputs(&self) -> Inputs<'_> {
+-        Inputs {
+-            shape: self.shape,
+-            factor: 0.25,
+-            a: &self.a,
+-            w: &self.w,
+-            sa: &self.sa,
+-            sw: &self.sw,
+-            residual: &self.residual,
+-        }
+-    }
+-}
+-
+-/// Scatter by native tile traversal, independently of the consumer offset formula.
+-pub fn native_scales(shape: Shape, logical: &[u8]) -> Vec<u8> {
+-    let groups = shape.k / 16;
+-    let mut native = Vec::with_capacity(shape.n * groups);
+-    for block in 0..shape.n / 128 {
+-        for quartet in 0..groups / 4 {
+-            for row_low in 0..32 {
+-                for row_high in 0..4 {
+-                    for group_low in 0..4 {
+-                        let row = block * 128 + row_high * 32 + row_low;
+-                        native.push(logical[row * groups + quartet * 4 + group_low]);
+-                    }
+-                }
+-            }
+-        }
+-    }
+-    native
+-}
+-
+-/// Two nonzero G16 groups, including the final group, with signed codes/scales.
+-pub fn sparse(m: usize, n: usize, k: usize) -> Fixture {
+-    let shape = Shape { m, n, k };
+-    let groups = k / 16;
+-    let mut a = vec![0; m * k / 2];
+-    let mut w = vec![0; n * k / 2];
+-    let mut sa = vec![0x38; m * groups];
+-    let mut sw = vec![0x38; n * groups];
+-    for row in 0..m {
+-        a[row * k / 2] = 0x21;
+-        a[(row + 1) * k / 2 - 8] = 0xfa;
+-        sa[row * groups] = 0x40;
+-        sa[(row + 1) * groups - 1] = 0xb8;
+-    }
+-    for row in 0..n {
+-        w[row * k / 2] = 0x12;
+-        w[(row + 1) * k / 2 - 8] = 0x12;
+-        sw[row * groups] = if row < 128 { 0xb0 } else { 0x38 };
+-        sw[(row + 1) * groups - 1] = if row < 128 { 0xc0 } else { 0x48 };
+-    }
+-    Fixture {
+-        shape,
+-        a,
+-        w,
+-        sa,
+-        sw: native_scales(shape, &sw),
+-        residual: vec![0xbf00; m * n],
+-    }
+-}
+diff --git a/crates/mesh-specialize/reference/nvfp4_a4_linear_add_pair_columns/tests.rs b/crates/mesh-specialize/reference/nvfp4_a4_linear_add_pair_columns/tests.rs
+deleted file mode 100644
+index 89db913f45..0000000000
+--- a/crates/mesh-specialize/reference/nvfp4_a4_linear_add_pair_columns/tests.rs
++++ /dev/null
+@@ -1,148 +0,0 @@
+-use super::{Error, Inputs, Shape, codec, epilogue, fixtures, logical, native_scale_offset};
+-
+-#[test]
+-fn separate_rounding_when_product_cancels_signed_residual() {
+-    let accumulator = f32::from_bits(0x3f80_0001);
+-    let factor = f32::from_bits(0x3f7f_fffe);
+-    let residual = 0xbf80;
+-    let result = epilogue(accumulator, factor, residual);
+-    assert_eq!(result, 0);
+-    assert_eq!(codec::bf16_rne(accumulator.mul_add(factor, -1.0)), 0xa880);
+-}
+-
+-#[test]
+-fn factor_multiplies_when_not_reciprocal() {
+-    let result = epilogue(4.0, 0.25, 0xbf00);
+-    assert_eq!(result, 0x3f00);
+-}
+-
+-#[test]
+-fn bf16_ties_round_even_when_residual_is_signed() {
+-    let result = [epilogue(1.0, 1.0, 0x3b80), epilogue(-1.0, 1.0, 0xbb80)];
+-    assert_eq!(result, [0x3f80, 0xbf80]);
+-}
+-
+-#[test]
+-fn native_offsets_match_when_crossing_row_and_group_blocks() {
+-    let cases = [
+-        (0, 0, 512, 0),
+-        (31, 3, 512, 499),
+-        (32, 0, 512, 4),
+-        (63, 7, 512, 1015),
+-        (64, 4, 512, 520),
+-        (127, 31, 512, 4095),
+-        (128, 0, 512, 4096),
+-        (255, 31, 512, 8191),
+-        (128, 1087, 17408, 278019),
+-    ];
+-    let result: Vec<_> = cases
+-        .iter()
+-        .map(|&(r, g, k, _)| native_scale_offset(r, g, k))
+-        .collect();
+-    assert_eq!(result, cases.map(|(_, _, _, offset)| offset));
+-}
+-
+-#[test]
+-fn signed_nonuniform_g16_products_match_when_native_scales_are_packed_independently() {
+-    for k in [512, 17408] {
+-        for m in fixtures::TAIL_ROWS {
+-            let fixture = fixtures::sparse(m, 256, k);
+-            let inputs = fixture.inputs();
+-            let result = [
+-                logical(inputs, [m - 1, 31]).unwrap(),
+-                logical(inputs, [m - 1, 128]).unwrap(),
+-            ];
+-            assert_eq!(result, [-9.0, 18.0]);
+-        }
+-    }
+-}
+-
+-#[test]
+-fn full_epilogue_matches_when_signed_dot_and_factor_are_combined() {
+-    let fixture = fixtures::sparse(127, 256, 17408);
+-    let result = [
+-        super::output_at(fixture.inputs(), [126, 31]).unwrap(),
+-        super::output_at(fixture.inputs(), [126, 128]).unwrap(),
+-    ];
+-    assert_eq!(result, [0xc030, 0x4080]);
+-}
+-
+-#[test]
+-fn live_rows_only_change_when_epilogue_runs_exactly_in_place() {
+-    for m in fixtures::TAIL_ROWS {
+-        let shape = Shape { m, n: 128, k: 512 };
+-        let mut residual = vec![0xbf00; m * 128 + 128];
+-        let accumulators = vec![4.0; m * 128];
+-        super::finish_in_place(shape, 0.25, &accumulators, &mut residual).unwrap();
+-        assert!(residual[..m * 128].iter().all(|&bits| bits == 0x3f00));
+-        assert!(residual[m * 128..].iter().all(|&bits| bits == 0xbf00));
+-    }
+-}
+-
+-#[test]
+-fn rejects_extents_when_shape_or_buffers_cannot_cover_live_output() {
+-    let fixture = fixtures::sparse(1, 128, 512);
+-    let valid = fixture.inputs();
+-    for shape in [
+-        Shape {
+-            m: 0,
+-            ..valid.shape
+-        },
+-        Shape {
+-            n: 127,
+-            ..valid.shape
+-        },
+-        Shape {
+-            k: 256,
+-            ..valid.shape
+-        },
+-        Shape {
+-            k: 513,
+-            ..valid.shape
+-        },
+-        Shape {
+-            m: usize::MAX,
+-            ..valid.shape
+-        },
+-    ] {
+-        assert_eq!(
+-            logical(Inputs { shape, ..valid }, [0, 0]),
+-            Err(Error::Extent)
+-        );
+-    }
+-    for bad in [
+-        Inputs {
+-            a: &valid.a[..255],
+-            ..valid
+-        },
+-        Inputs { w: &[], ..valid },
+-        Inputs { sa: &[], ..valid },
+-        Inputs { sw: &[], ..valid },
+-        Inputs {
+-            residual: &[],
+-            ..valid
+-        },
+-    ] {
+-        assert_eq!(logical(bad, [0, 0]), Err(Error::Extent));
+-    }
+-    assert_eq!(logical(valid, [1, 0]), Err(Error::Extent));
+-}
+-
+-#[test]
+-fn rejects_nonfinite_when_factor_or_scale_is_invalid() {
+-    let mut fixture = fixtures::sparse(1, 128, 512);
+-    for factor in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+-        assert_eq!(
+-            logical(
+-                Inputs {
+-                    factor,
+-                    ..fixture.inputs()
+-                },
+-                [0, 0]
+-            ),
+-            Err(Error::Nonfinite)
+-        );
+-    }
+-    fixture.sw[0] = 0xff;
+-    assert_eq!(logical(fixture.inputs(), [0, 0]), Err(Error::Nonfinite));
+-}
+diff --git a/crates/mesh-specialize/reference/nvfp4_a4_swiglu_pair_columns.rs b/crates/mesh-specialize/reference/nvfp4_a4_swiglu_pair_columns.rs
+deleted file mode 100644
+index 5604fe80ec..0000000000
+--- a/crates/mesh-specialize/reference/nvfp4_a4_swiglu_pair_columns.rs
++++ /dev/null
+@@ -1,113 +0,0 @@
+-//! Logical group-16 oracle, not a simulation of tensor-core reduction or ex2.approx.
+-use anyhow::{Context, Result, ensure};
+-
+-#[path = "nvfp4_a4_swiglu_pair_columns/arithmetic.rs"]
+-mod arithmetic;
+-#[path = "nvfp4_a4_swiglu_pair_columns/scales.rs"]
+-mod scales;
+-pub use arithmetic::{bf16_rne, epilogue};
+-pub use scales::{logical_to_native, native_to_logical};
+-
+-#[derive(Clone, Copy)]
+-pub struct Matrix<'a> {
+-    pub codes: &'a [u8],
+-    pub scales: &'a [u8],
+-}
+-
+-pub struct Input<'a> {
+-    pub shape: [usize; 3],
+-    pub activation: Matrix<'a>,
+-    pub gate: Matrix<'a>,
+-    pub up: Matrix<'a>,
+-    pub factor: f32,
+-}
+-
+-pub struct Output {
+-    pub raw: Vec<[f64; 2]>,
+-    pub absolute: Vec<[f64; 2]>,
+-    pub scaled: Vec<[f32; 2]>,
+-    pub product: Vec<f32>,
+-    pub bf16: Vec<u16>,
+-}
+-
+-/// Validate exact planes, decode native weight scales, then sum logical products.
+-pub fn run(input: &Input<'_>) -> Result<Output> {
+-    let [rows, channels, width] = input.shape;
+-    ensure!(
+-        rows > 0 && channels > 0 && channels.is_multiple_of(64),
+-        "invalid M/N"
+-    );
+-    ensure!(width >= 384 && width.is_multiple_of(256), "invalid K");
+-    ensure!(
+-        input.factor.is_finite() && input.factor > 0.0,
+-        "invalid factor"
+-    );
+-    let output_count = rows
+-        .checked_mul(channels)
+-        .context("output extent overflow")?;
+-    for (matrix, count) in [
+-        (input.activation, rows),
+-        (input.gate, channels),
+-        (input.up, channels),
+-    ] {
+-        let bytes = count
+-            .checked_mul(width / 2)
+-            .context("code extent overflow")?;
+-        ensure!(matrix.codes.len() == bytes, "wrong code extent");
+-        ensure!(
+-            matrix.scales.iter().all(|&code| code <= 126),
+-            "invalid UE4M3 scale"
+-        );
+-    }
+-    let activation_scales = rows
+-        .checked_mul(width / 16)
+-        .context("scale extent overflow")?;
+-    ensure!(
+-        input.activation.scales.len() == activation_scales,
+-        "wrong activation scale extent"
+-    );
+-    let gate_scales = native_to_logical([channels, width], input.gate.scales)?;
+-    let up_scales = native_to_logical([channels, width], input.up.scales)?;
+-    let mut output = Output {
+-        raw: Vec::with_capacity(output_count),
+-        absolute: Vec::with_capacity(output_count),
+-        scaled: Vec::with_capacity(output_count),
+-        product: Vec::with_capacity(output_count),
+-        bf16: Vec::with_capacity(output_count),
+-    };
+-    for row in 0..rows {
+-        let activation = Matrix {
+-            codes: &input.activation.codes[row * width / 2..(row + 1) * width / 2],
+-            scales: &input.activation.scales[row * width / 16..(row + 1) * width / 16],
+-        };
+-        for channel in 0..channels {
+-            let branches = [
+-                (input.gate.codes, &gate_scales),
+-                (input.up.codes, &up_scales),
+-            ];
+-            let dots = branches.map(|(codes, scales)| {
+-                arithmetic::dot(
+-                    activation,
+-                    Matrix {
+-                        codes: &codes[channel * width / 2..(channel + 1) * width / 2],
+-                        scales: &scales[channel * width / 16..(channel + 1) * width / 16],
+-                    },
+-                )
+-            });
+-            let raw = dots.map(|(sum, _)| sum);
+-            // The oracle rounds the mathematical dot to FP32, not a GPU MMA simulation.
+-            let fp32 = raw.map(|sum| sum as f32);
+-            let (scaled, product, bf16) = epilogue(fp32, input.factor);
+-            output.raw.push(raw);
+-            output.absolute.push(dots.map(|(_, absolute)| absolute));
+-            output.scaled.push(scaled);
+-            output.product.push(product);
+-            output.bf16.push(bf16);
+-        }
+-    }
+-    Ok(output)
+-}
+-
+-#[cfg(test)]
+-#[path = "nvfp4_a4_swiglu_pair_columns/tests.rs"]
+-mod tests;
+diff --git a/crates/mesh-specialize/reference/nvfp4_a4_swiglu_pair_columns/arithmetic.rs b/crates/mesh-specialize/reference/nvfp4_a4_swiglu_pair_columns/arithmetic.rs
+deleted file mode 100644
+index f55e64a808..0000000000
+--- a/crates/mesh-specialize/reference/nvfp4_a4_swiglu_pair_columns/arithmetic.rs
++++ /dev/null
+@@ -1,52 +0,0 @@
+-use super::Matrix;
+-
+-pub(super) fn e2m1(code: u8) -> f64 {
+-    let magnitude = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0][usize::from(code & 7)];
+-    if code & 8 == 0 { magnitude } else { -magnitude }
+-}
+-
+-pub(super) fn e4m3(code: u8) -> f64 {
+-    let exponent = i32::from(code >> 3);
+-    let fraction = f64::from(code & 7);
+-    if exponent == 0 {
+-        fraction / 512.0
+-    } else {
+-        (1.0 + fraction / 8.0) * 2.0_f64.powi(exponent - 7)
+-    }
+-}
+-
+-pub(super) fn dot(activation: Matrix<'_>, weight: Matrix<'_>) -> (f64, f64) {
+-    let mut sum = 0.0;
+-    let mut absolute = 0.0;
+-    for (group, (&a_scale, &w_scale)) in activation.scales.iter().zip(weight.scales).enumerate() {
+-        for byte in 0..8 {
+-            for shift in [0, 4] {
+-                let a_code = activation.codes[group * 8 + byte] >> shift;
+-                let w_code = weight.codes[group * 8 + byte] >> shift;
+-                let product = e2m1(a_code) * e4m3(a_scale) * e2m1(w_code) * e4m3(w_scale);
+-                sum += product;
+-                absolute += product.abs();
+-            }
+-        }
+-    }
+-    (sum, absolute)
+-}
+-
+-pub fn bf16_rne(value: f32) -> u16 {
+-    if value.is_nan() {
+-        return 0x7fc0;
+-    }
+-    let bits = value.to_bits();
+-    let rounded = bits.wrapping_add(0x7fff + ((bits >> 16) & 1)).to_be_bytes();
+-    u16::from_be_bytes([rounded[0], rounded[1]])
+-}
+-
+-/// Separate FP32 multiplies on both branches; CPU exp2 is only an arithmetic oracle.
+-pub fn epilogue(raw: [f32; 2], factor: f32) -> ([f32; 2], f32, u16) {
+-    let scaled = raw.map(|value| value * factor);
+-    let exponent = scaled[0] * f32::from_bits(0xbfb8_aa3b);
+-    let denominator = exponent.exp2() + 1.0_f32;
+-    let silu = scaled[0] / denominator;
+-    let product = silu * scaled[1];
+-    (scaled, product, bf16_rne(product))
+-}
+diff --git a/crates/mesh-specialize/reference/nvfp4_a4_swiglu_pair_columns/fixtures.rs b/crates/mesh-specialize/reference/nvfp4_a4_swiglu_pair_columns/fixtures.rs
+deleted file mode 100644
+index 755133d2eb..0000000000
+--- a/crates/mesh-specialize/reference/nvfp4_a4_swiglu_pair_columns/fixtures.rs
++++ /dev/null
+@@ -1,73 +0,0 @@
+-use super::{Input, Matrix, logical_to_native};
+-
+-pub(super) struct Fixture {
+-    shape: [usize; 3],
+-    pub activation_codes: Vec<u8>,
+-    pub activation_scales: Vec<u8>,
+-    pub gate_codes: Vec<u8>,
+-    pub gate_scales: Vec<u8>,
+-    pub up_codes: Vec<u8>,
+-    pub up_scales: Vec<u8>,
+-}
+-
+-impl Fixture {
+-    pub fn new(shape: [usize; 3]) -> Self {
+-        let [rows, channels, width] = shape;
+-        let mut activation_codes = vec![0; rows * width / 2];
+-        let mut activation_scales = vec![0; rows * width / 16];
+-        let mut gate_codes = vec![0; channels * width / 2];
+-        let mut up_codes = vec![0; channels * width / 2];
+-        let mut gate_scales = vec![0; channels * width / 16];
+-        let mut up_scales = vec![0; channels * width / 16];
+-        // Hand products 1,-2,4,-1,1 cross both halves, stages, and scale slots.
+-        let terms = [
+-            (0, 2, 0x38),
+-            (17, 10, 0x40),
+-            (64, 2, 0x48),
+-            (129, 10, 0x38),
+-            (width - 16, 2, 0x38),
+-        ];
+-        for row in 0..rows {
+-            for &(position, code, scale) in &terms {
+-                activation_codes[row * width / 2 + position / 2] |= code << ((position % 2) * 4);
+-                activation_scales[row * width / 16 + position / 16] = scale;
+-            }
+-        }
+-        for channel in 0..channels {
+-            for &(position, _, _) in &terms {
+-                gate_codes[channel * width / 2 + position / 2] |= 2 << ((position % 2) * 4);
+-                up_codes[channel * width / 2 + position / 2] |= 4 << ((position % 2) * 4);
+-                gate_scales[channel * width / 16 + position / 16] = 0x38;
+-                up_scales[channel * width / 16 + position / 16] = 0x38;
+-            }
+-        }
+-        Self {
+-            shape,
+-            activation_codes,
+-            activation_scales,
+-            gate_codes,
+-            up_codes,
+-            gate_scales: logical_to_native([channels, width], &gate_scales).unwrap(),
+-            up_scales: logical_to_native([channels, width], &up_scales).unwrap(),
+-        }
+-    }
+-
+-    pub fn input(&self) -> Input<'_> {
+-        Input {
+-            shape: self.shape,
+-            factor: 0.5,
+-            activation: Matrix {
+-                codes: &self.activation_codes,
+-                scales: &self.activation_scales,
+-            },
+-            gate: Matrix {
+-                codes: &self.gate_codes,
+-                scales: &self.gate_scales,
+-            },
+-            up: Matrix {
+-                codes: &self.up_codes,
+-                scales: &self.up_scales,
+-            },
+-        }
+-    }
+-}
+diff --git a/crates/mesh-specialize/reference/nvfp4_a4_swiglu_pair_columns/scales.rs b/crates/mesh-specialize/reference/nvfp4_a4_swiglu_pair_columns/scales.rs
+deleted file mode 100644
+index 39da4ec164..0000000000
+--- a/crates/mesh-specialize/reference/nvfp4_a4_swiglu_pair_columns/scales.rs
++++ /dev/null
+@@ -1,52 +0,0 @@
+-use anyhow::{Context, Result, ensure};
+-
+-/// Independent coordinate decomposition: 128 rows x four groups in each 512-byte tile.
+-pub(super) fn offset([row, group, width]: [usize; 3]) -> usize {
+-    let row_block = row / 128;
+-    let quartet = group / 4;
+-    let row_quarter = (row / 32) % 4;
+-    let interleaved_row = row % 32;
+-    (row_block * (width / 64) + quartet) * 512 + interleaved_row * 16 + row_quarter * 4 + group % 4
+-}
+-
+-fn extents([rows, width]: [usize; 2]) -> Result<[usize; 2]> {
+-    ensure!(
+-        rows > 0 && width > 0 && width.is_multiple_of(64),
+-        "invalid scale shape"
+-    );
+-    let logical = rows
+-        .checked_mul(width / 16)
+-        .context("logical scale overflow")?;
+-    let native = rows
+-        .div_ceil(128)
+-        .checked_mul(128)
+-        .and_then(|padded| padded.checked_mul(width / 16))
+-        .context("native scale overflow")?;
+-    Ok([logical, native])
+-}
+-
+-pub fn native_to_logical(shape: [usize; 2], native: &[u8]) -> Result<Vec<u8>> {
+-    let [logical_len, native_len] = extents(shape)?;
+-    ensure!(native.len() == native_len, "wrong native scale extent");
+-    let [rows, width] = shape;
+-    let mut logical = Vec::with_capacity(logical_len);
+-    for row in 0..rows {
+-        for group in 0..width / 16 {
+-            logical.push(native[offset([row, group, width])]);
+-        }
+-    }
+-    Ok(logical)
+-}
+-
+-pub fn logical_to_native(shape: [usize; 2], logical: &[u8]) -> Result<Vec<u8>> {
+-    let [logical_len, native_len] = extents(shape)?;
+-    ensure!(logical.len() == logical_len, "wrong logical scale extent");
+-    let [rows, width] = shape;
+-    let mut native = vec![0; native_len];
+-    for row in 0..rows {
+-        for group in 0..width / 16 {
+-            native[offset([row, group, width])] = logical[row * (width / 16) + group];
+-        }
+-    }
+-    Ok(native)
+-}
+diff --git a/crates/mesh-specialize/reference/nvfp4_a4_swiglu_pair_columns/tests.rs b/crates/mesh-specialize/reference/nvfp4_a4_swiglu_pair_columns/tests.rs
+deleted file mode 100644
+index 41b7b0f6a0..0000000000
+--- a/crates/mesh-specialize/reference/nvfp4_a4_swiglu_pair_columns/tests.rs
++++ /dev/null
+@@ -1,172 +0,0 @@
+-use super::*;
+-
+-#[test]
+-fn signed_levels_and_scale_edges_when_decoded() {
+-    let magnitudes: [f64; 8] = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0];
+-    for code in 0..16_u8 {
+-        let expected = magnitudes[usize::from(code & 7)] * if code < 8 { 1.0 } else { -1.0 };
+-        assert_eq!(arithmetic::e2m1(code).to_bits(), expected.to_bits());
+-    }
+-    for (code, expected) in [
+-        (0, 0.0),
+-        (1, 1.0 / 512.0),
+-        (0x38, 1.0),
+-        (0x40, 2.0),
+-        (126, 448.0),
+-    ] {
+-        assert_eq!(arithmetic::e4m3(code), expected);
+-    }
+-}
+-
+-#[test]
+-fn native_coordinates_when_crossing_row_and_group_tiles() {
+-    let fixtures = [
+-        (0, 0, 0),
+-        (31, 3, 499),
+-        (32, 0, 4),
+-        (63, 4, 1012),
+-        (64, 7, 523),
+-        (127, 7, 1023),
+-        (128, 0, 4096),
+-        (129, 5, 4625),
+-    ];
+-    let mut native = vec![0; 8192];
+-    for (index, &(row, group, expected)) in fixtures.iter().enumerate() {
+-        assert_eq!(scales::offset([row, group, 512]), expected);
+-        native[expected] = u8::try_from(index + 1).unwrap();
+-    }
+-    let logical = native_to_logical([256, 512], &native).unwrap();
+-    for (index, &(row, group, _)) in fixtures.iter().enumerate() {
+-        assert_eq!(logical[row * 32 + group], u8::try_from(index + 1).unwrap());
+-    }
+-    assert_eq!(logical_to_native([256, 512], &logical).unwrap(), native);
+-}
+-
+-#[test]
+-fn both_branches_round_factor_before_silu_when_near_fp32_tie() {
+-    let raw = [f32::from_bits(0x3f80_0001); 2];
+-    let (scaled, _, _) = epilogue(raw, f32::from_bits(0x3f80_0001));
+-    assert_eq!(scaled.map(f32::to_bits), [0x3f80_0002; 2]);
+-}
+-
+-#[test]
+-fn bf16_rounds_even_when_product_is_a_halfway_value() {
+-    for (bits, expected) in [
+-        (0x3f80_8000, 0x3f80),
+-        (0x3f81_8000, 0x3f82),
+-        (0xbf81_8000, 0xbf82),
+-        (0x7fc0_0001, 0x7fc0),
+-    ] {
+-        assert_eq!(bf16_rne(f32::from_bits(bits)), expected);
+-    }
+-}
+-
+-#[test]
+-fn fp32_silu_has_single_bf16_rounding_when_gate_is_fractional() {
+-    let (scaled, product, rounded) = epilogue([3.0, 6.0], 0.5);
+-    assert_eq!(scaled, [1.5, 3.0]);
+-    assert!((product - 3.679_085).abs() < 0.000_002);
+-    assert_eq!(rounded, 0x406b);
+-}
+-
+-#[path = "fixtures.rs"]
+-mod fixtures;
+-
+-#[test]
+-fn cancellation_and_tails_when_three_stage_and_scale_slots_wrap() {
+-    for rows in [255, 256, 257, 511, 512, 513] {
+-        let fixture = fixtures::Fixture::new([rows, 64, 512]);
+-        let output = run(&fixture.input()).unwrap();
+-        assert_eq!(output.raw, vec![[3.0, 6.0]; rows * 64]);
+-        assert_eq!(output.absolute, vec![[9.0, 18.0]; rows * 64]);
+-        assert_eq!(output.bf16, vec![0x406b; rows * 64]);
+-    }
+-}
+-
+-#[test]
+-fn full_k_extent_when_width_is_5120() {
+-    let fixture = fixtures::Fixture::new([1, 64, 5120]);
+-    let output = run(&fixture.input()).unwrap();
+-    assert_eq!(output.raw, vec![[3.0, 6.0]; 64]);
+-}
+-
+-#[test]
+-fn row_and_channel_identity_when_crossing_token_and_native_scale_boundaries() {
+-    let [rows, channels, width] = [257, 192, 512];
+-    let mut activation_codes = vec![0; rows * width / 2];
+-    let mut activation_scales = vec![0x38; rows * width / 16];
+-    let mut gate_codes = vec![0; channels * width / 2];
+-    let mut up_codes = vec![0; channels * width / 2];
+-    let mut gate_logical = vec![0x38; channels * width / 16];
+-    let mut up_logical = vec![0x38; channels * width / 16];
+-    for row in 0..rows {
+-        let position = (row % 32) * 16;
+-        activation_codes[row * width / 2 + position / 2] = 2;
+-        activation_scales[row * width / 16 + position / 16] = if row >= 256 { 0x40 } else { 0x38 };
+-    }
+-    for channel in 0..channels {
+-        for group in 0..32 {
+-            gate_codes[channel * width / 2 + group * 8] = if channel % 2 == 0 { 2 } else { 10 };
+-            up_codes[channel * width / 2 + group * 8] = 2;
+-            gate_logical[channel * 32 + group] = if group % 2 == 0 { 0x38 } else { 0x40 };
+-            up_logical[channel * 32 + group] = if channel >= 128 { 0x48 } else { 0x38 };
+-        }
+-    }
+-    let gate_scales = logical_to_native([channels, width], &gate_logical).unwrap();
+-    let up_scales = logical_to_native([channels, width], &up_logical).unwrap();
+-    let input = Input {
+-        shape: [rows, channels, width],
+-        factor: 0.5,
+-        activation: Matrix {
+-            codes: &activation_codes,
+-            scales: &activation_scales,
+-        },
+-        gate: Matrix {
+-            codes: &gate_codes,
+-            scales: &gate_scales,
+-        },
+-        up: Matrix {
+-            codes: &up_codes,
+-            scales: &up_scales,
+-        },
+-    };
+-    let output = run(&input).unwrap();
+-    for row in 0..rows {
+-        for channel in 0..channels {
+-            let activation = if row >= 256 { 2.0 } else { 1.0 };
+-            let gate = activation
+-                * if row % 2 == 0 { 1.0 } else { 2.0 }
+-                * if channel % 2 == 0 { 1.0 } else { -1.0 };
+-            let up = activation * if channel >= 128 { 4.0 } else { 1.0 };
+-            assert_eq!(output.raw[row * channels + channel], [gate, up]);
+-        }
+-    }
+-}
+-
+-#[test]
+-fn rejects_wrong_extents_and_admission_when_constructed() {
+-    let fixture = fixtures::Fixture::new([1, 64, 512]);
+-    for shape in [[0, 64, 512], [1, 63, 512], [1, 64, 256], [1, 64, 384]] {
+-        let mut input = fixture.input();
+-        input.shape = shape;
+-        assert!(run(&input).is_err());
+-    }
+-    for plane in 0..6 {
+-        let mut input = fixture.input();
+-        match plane {
+-            0 => input.activation.codes = &fixture.activation_codes[1..],
+-            1 => input.activation.scales = &fixture.activation_scales[1..],
+-            2 => input.gate.codes = &fixture.gate_codes[1..],
+-            3 => input.gate.scales = &fixture.gate_scales[1..],
+-            4 => input.up.codes = &fixture.up_codes[1..],
+-            5 => input.up.scales = &fixture.up_scales[1..],
+-            _ => unreachable!(),
+-        }
+-        assert!(run(&input).is_err());
+-    }
+-    for factor in [0.0, -1.0, f32::INFINITY, f32::NAN] {
+-        let mut input = fixture.input();
+-        input.factor = factor;
+-        assert!(run(&input).is_err());
+-    }
+-}

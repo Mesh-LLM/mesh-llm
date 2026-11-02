@@ -1,0 +1,96 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/stream-prefill-a4-small-tiles-20261010.md b/crates/mesh-specialize/KNOWLEDGE/findings/stream-prefill-a4-small-tiles-20261010.md
+index db8ba7d..9803cfe 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/stream-prefill-a4-small-tiles-20261010.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/stream-prefill-a4-small-tiles-20261010.md
+@@ -23,3 +23,5 @@ The t96 kernel stays in the PTX but is not routed. The 106-token story-128
+ prompt still uses t128.
+ 
+ Evidence: [stream-prefill-a4-small-tiles-20261010](../evidence/stream-prefill-a4-small-tiles-20261010/).
++
++Source removed in this change (refactor(mesh-specialize): remove unrouted M96 NVFP4 A4 prefill entries); see git history.
+diff --git a/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_small.rs b/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_small.rs
+index e36be79..bcdb4a7 100644
+--- a/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_small.rs
++++ b/crates/mesh-specialize/kernels/nvptx/nvfp4_a4_small.rs
+@@ -1,12 +1,12 @@
+ // SPDX-License-Identifier: Apache-2.0
+ // Derived from NInfer d44ab584, src/ops/linear/nvfp4/nvfp4_a4_mma.cuh
+ // (Nvfp4A4MmaSchedule M32/M64/M96 x N128).
+-// Modification notice: Rust NVPTX small-token prefill entries (32, 64 and 96 tokens x
++// Modification notice: Rust NVPTX small-token prefill entries (32 and 64 tokens x
+ // 128 output channels) for the residual-add and SwiGLU A4 GEMMs. They reuse the
+ // cooperative three-stage staging, the block-scaled MMA helpers and the epilogues of
+ // nvfp4_a4_prefill, nvfp4_a4_linear_add and nvfp4_a4_swiglu unchanged; only the warp
+ // partition differs (two token groups of `TOKENS / 2` tokens x four column groups of
+-// 32 W rows, instead of four x two), because 32 and 96 tokens do not divide into the
++// 32 W rows, instead of four x two), because 32 tokens do not divide into the
+ // four 16-row token groups of the t128 mainloop. The per-element K order (tile, then
+ // half), the MMA and the epilogue arithmetic are those of the t128 entries, so every
+ // token's result is bit-identical. The SwiGLU form gives each warp 16 gate and the 16
+@@ -23,16 +23,11 @@ mod swiglu_staging;
+ pub const SHARED_BYTES_T32: u32 = 3 * staging::stage_bytes(32);
+ /// Dynamic shared bytes of the 64-token entries: three 13,824-byte stages.
+ pub const SHARED_BYTES_T64: u32 = 3 * staging::stage_bytes(64);
+-/// Dynamic shared bytes of the 96-token entries: three 16,128-byte stages.
+-pub const SHARED_BYTES_T96: u32 = 3 * staging::stage_bytes(96);
+-const _: () = assert!(SHARED_BYTES_T32 == 34_560 && SHARED_BYTES_T64 == 41_472
+-    && SHARED_BYTES_T96 == 48_384 && SHARED_BYTES_T96 <= 99 * 1024);
++const _: () = assert!(SHARED_BYTES_T32 == 34_560 && SHARED_BYTES_T64 == 41_472);
+ // The epilogue tile (TOKENS x 136 BF16 for linear+add, TOKENS x 72 for SwiGLU)
+ // aliases the stages after the last MMA read.
+-const _: () = assert!(32 * 136 * 2 <= SHARED_BYTES_T32 && 64 * 136 * 2 <= SHARED_BYTES_T64
+-    && 96 * 136 * 2 <= SHARED_BYTES_T96);
+-const _: () = assert!(32 * 72 * 2 <= SHARED_BYTES_T32 && 64 * 72 * 2 <= SHARED_BYTES_T64
+-    && 96 * 72 * 2 <= SHARED_BYTES_T96);
++const _: () = assert!(32 * 136 * 2 <= SHARED_BYTES_T32 && 64 * 136 * 2 <= SHARED_BYTES_T64);
++const _: () = assert!(32 * 72 * 2 <= SHARED_BYTES_T32 && 64 * 72 * 2 <= SHARED_BYTES_T64);
+ 
+ // Each expansion names literal indices, so LLVM need not materialize a local
+ // accumulator array. JIT register/spill qualification remains the parent's gate.
+@@ -234,24 +229,6 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t64(
+         shape: [m, n, k], factor: global_factor }) };
+ }
+ 
+-/// 96-token-tile form of `nvfp4_a4_linear_add_prefill_t128` (NInfer M96N128): identical
+-/// arguments, arithmetic and per-token results.
+-///
+-/// # Safety
+-/// SM120a. Grid `[n/128, ceil(m/96), 1]`, block `[256,1,1]`, dynamic shared 48,384
+-/// bytes (`SHARED_BYTES_T96`) with the function's dynamic shared limit raised before
+-/// launch. Guards and operand contracts are those of `nvfp4_a4_linear_add_prefill_t128`.
+-#[unsafe(no_mangle)]
+-pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t96(
+-    a: *const u8, w: *const u8, sa: *const u8, sw: *const u8,
+-    residual: *const u16, out: *mut u16,
+-    m: u32, n: u32, k: u32, global_factor: f32,
+-) {
+-    // SAFETY: The entry contract above is `linear_add`'s contract.
+-    unsafe { linear_add::<96, 3>(LinearAdd { a, w, sa, sw, residual, out,
+-        shape: [m, n, k], factor: global_factor }) };
+-}
+-
+ #[derive(Clone, Copy)]
+ struct Swiglu {
+     a: *const u8,
+@@ -341,21 +318,3 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill_t64(
+     unsafe { swiglu::<64, 2>(Swiglu { a, sa, gate_w, gate_sw, up_w, up_sw, out,
+         shape: [m, n, k], factor: global_factor }) };
+ }
+-
+-/// 96-token-tile form of `nvfp4_a4_swiglu_prefill_t128` (NInfer M96N128): identical
+-/// arguments, arithmetic and per-token results.
+-///
+-/// # Safety
+-/// SM120a. Grid `[n/64, ceil(m/96), 1]`, block `[256,1,1]`, dynamic shared 48,384
+-/// bytes (`SHARED_BYTES_T96`) with the function's dynamic shared limit raised before
+-/// launch. Guards and operand contracts are those of `nvfp4_a4_swiglu_prefill_t128`.
+-#[unsafe(no_mangle)]
+-pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill_t96(
+-    a: *const u8, sa: *const u8, gate_w: *const u8, gate_sw: *const u8,
+-    up_w: *const u8, up_sw: *const u8, out: *mut u16,
+-    m: u32, n: u32, k: u32, global_factor: f32,
+-) {
+-    // SAFETY: The entry contract above is `swiglu`'s contract.
+-    unsafe { swiglu::<96, 3>(Swiglu { a, sa, gate_w, gate_sw, up_w, up_sw, out,
+-        shape: [m, n, k], factor: global_factor }) };
+-}

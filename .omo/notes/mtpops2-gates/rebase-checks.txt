@@ -1,0 +1,34 @@
+## git apply --check on fresh git archive HEAD (88e269f4eb0a809260944d7fab7278594ed24c06)
+APPLY_CHECK_OK rc=0
+## files touched
+a/crates/mesh-specialize/KNOWLEDGE/README.md
+a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+a/crates/mesh-specialize/KNOWLEDGE/findings/mtp-operators-20261030.md
+a/crates/mesh-specialize/kernels/nvptx/mtp_norm.rs
+a/crates/mesh-specialize/kernels/nvptx/probes.rs
+a/crates/mesh-specialize/src/kernels.rs
+a/crates/mesh-specialize/src/kernels/candidate_checks.rs
+a/crates/mesh-specialize/src/kernels/cuda/mod.rs
+a/crates/mesh-specialize/src/kernels/cuda/mtp_ops_trial.rs
+a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/attention.rs
+a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/output.rs
+a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/stem.rs
+a/crates/mesh-specialize/src/kernels/cuda/resident_attention_core.rs
+a/crates/mesh-specialize/src/kernels/cuda/resident_attention_split.rs
+a/crates/mesh-specialize/src/kernels/cuda/resident_embedding.rs
+a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs
+a/crates/mesh-specialize/src/kernels/cuda/resident_norm/norm.rs
+a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
+a/crates/mesh-specialize/src/kernels/cuda/verify_attention_mma_trial.rs
+a/crates/mesh-specialize/src/kernels/mtp_ops.rs
+a/tools/xtask/src/specialize.rs
+## attention_split_mma.rs diff headers in patch (expect 0)
+0
+## kernel sha256 HEAD vs gated tree
+ce455db3444db109725915bb3266bd70c7d28abef3f919f8e99114826ba6eebc  -
+ce455db3444db109725915bb3266bd70c7d28abef3f919f8e99114826ba6eebc  /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/helper-mtpops2/crates/mesh-specialize/kernels/nvptx/attention_split_mma.rs
+## selector defaults
+10:        None => Ok(false),
+test kernels::mtp_ops::tests::selectors_default_off_and_reject_unknown_values ... ok
+## run script syntax
+BASH_N_OK

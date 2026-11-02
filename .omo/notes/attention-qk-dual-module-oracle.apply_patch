@@ -1,0 +1,319 @@
+*** Begin Patch
+*** Update File: tools/xtask/src/specialize.rs
+@@
+         [command, rest @ ..] if command == "prefill-attn-vector-io-check" => {
+-            probe::run_probe(rest, mesh_specialize::kernels::prefill_attn_vector_io_check::run)
++            probe::prefill_attn_vector_io(rest)
+         }
+*** Update File: tools/xtask/src/specialize/probe.rs
+@@
+ pub(super) fn candidate_fp8_add(args: &[String]) -> DynResult<()> {
+     run_probe(args, mesh_specialize::kernels::candidate_checks::fp8_add)
+ }
++
++fn vector_io_options(args: &[String]) -> DynResult<(&[String], Option<&str>)> {
++    match args {
++        [_, _, _, _, _, _] => Ok((args, None)),
++        [_, _, _, _, _, _, flag, path] if flag == "--control-ptx" && !path.is_empty() => {
++            Ok((&args[..6], Some(path.as_str())))
++        }
++        _ => Err("expected --ptx PATH --device N --output NEW_FILE [--control-ptx PATH]".into()),
++    }
++}
++
++pub(super) fn prefill_attn_vector_io(args: &[String]) -> DynResult<()> {
++    let (args, control_path) = vector_io_options(args)?;
++    let Some(control_path) = control_path else {
++        return run_probe(args, mesh_specialize::kernels::prefill_attn_vector_io_check::run);
++    };
++    let control = fs::read_to_string(control_path)?;
++    run_probe(args, |ptx, device| {
++        let mut report = mesh_specialize::kernels::prefill_attn_vector_io_check::run_with_control(
++            ptx, &control, device,
++        ).map_err(|error| error.to_string())?;
++        report["control_ptx_path"] = json!(control_path);
++        report["candidate_ptx_path"] = json!(&args[1]);
++        Ok::<_, String>(report)
++    })
++}
++
++#[cfg(test)]
++mod vector_io_tests {
++    use super::vector_io_options;
++
++    fn args(extra: &[&str]) -> Vec<String> {
++        ["--ptx", "candidate.ptx", "--device", "0", "--output", "new.json"]
++            .into_iter()
++            .chain(extra.iter().copied())
++            .map(str::to_owned)
++            .collect()
++    }
++
++    #[test]
++    fn optional_control_preserves_default_and_rejects_malformed_options() {
++        assert!(vector_io_options(&args(&[])).unwrap().1.is_none());
++        let with_control = args(&["--control-ptx", "old.ptx"]);
++        let (base, path) = vector_io_options(&with_control).unwrap();
++        assert_eq!(base, &with_control[..6]);
++        assert_eq!(path, Some("old.ptx"));
++        for extra in [
++            vec!["--control-ptx"],
++            vec!["--control-ptx", ""],
++            vec!["--unknown", "old.ptx"],
++            vec!["--control-ptx", "old.ptx", "--control-ptx", "other.ptx"],
++        ] {
++            assert!(vector_io_options(&args(&extra)).is_err());
++        }
++    }
++}
+*** Update File: crates/mesh-specialize/src/kernels/prefill_attn_vector_io_check.rs
+@@
+-/// Byte-exact comparison of two device downloads; `all_passed` requires equal, non-empty data.
++/// Compare matching producers from separately loaded frozen and candidate modules.
++/// The original `run` API and its single-module v3/VIO behavior are unchanged.
++pub fn run_with_control(
++    ptx: &str,
++    control_ptx: &str,
++    device: i32,
++) -> anyhow::Result<serde_json::Value> {
++    let provenance = module_provenance(ptx, control_ptx)?;
++    #[cfg(target_os = "linux")]
++    {
++        let mut report = match super::cuda::kv_fp8_prompt_mma_trial::vector_io::run_dual(
++            ptx, control_ptx, device,
++        ) {
++            Ok(report) => report,
++            Err(error) => serde_json::json!({"all_passed":false,"error":error.to_string()}),
++        };
++        report["modules"] = provenance;
++        Ok(report)
++    }
++    #[cfg(not(target_os = "linux"))]
++    {
++        let _ = (provenance, device);
++        anyhow::bail!("prefill attention dual-module qualification requires Linux SM120a");
++    }
++}
++
++fn module_provenance(ptx: &str, control: &str) -> anyhow::Result<serde_json::Value> {
++    use sha2::{Digest, Sha256};
++    anyhow::ensure!(!ptx.is_empty() && !control.is_empty(), "PTX inputs must be nonempty");
++    anyhow::ensure!(ptx != control, "frozen control and candidate PTX must differ");
++    let digest = |text: &str| format!("{:x}", Sha256::digest(text.as_bytes()));
++    Ok(serde_json::json!({
++        "control":{"role":"frozen_old","ptx_sha256":digest(control)},
++        "candidate":{"role":"candidate","ptx_sha256":digest(ptx)},
++        "loading":"separate Module::load calls in one Context",
++        "hash_scope":"supplied UTF-8 PTX bytes before module loading",
++    }))
++}
++
++/// Byte-exact comparison of two device downloads; `all_passed` requires equal, non-empty data.
+@@
+ mod tests {
+-    use super::identical;
++    use super::{identical, module_provenance};
++
++    #[test]
++    fn module_hashes_bind_distinct_nonempty_inputs() {
++        let report = module_provenance("abc", "old").unwrap();
++        assert_eq!(report["candidate"]["ptx_sha256"],
++            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
++        assert_ne!(report["candidate"]["ptx_sha256"], report["control"]["ptx_sha256"]);
++        assert!(module_provenance("same", "same").is_err());
++        assert!(module_provenance("", "old").is_err());
++        assert!(module_provenance("new", "").is_err());
++    }
+*** Update File: crates/mesh-specialize/src/kernels/cuda/prefill_attn_vector_io_trial.rs
+@@
+ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
+@@
+     )
+ }
++
++/// Immutable input bytes, including poisoned capacity tails where allocated.
++/// Outputs are deliberately excluded: launch_all resets their poison per arm.
++fn input_snapshot(b: &Buffers<'_>) -> Result<Vec<Vec<u8>>> {
++    [&b.q, &b.input, &b.k, &b.v, &b.ks, &b.vs, &b.status]
++        .into_iter()
++        .map(download)
++        .collect()
++}
++
++fn dual_partition(
++    ctx: &Context,
++    kernels: [&Kernels<'_, '_>; 2],
++    b: &Buffers<'_>,
++    f: &Fixture,
++    splits: usize,
++    expected: &[f64],
++) -> Result<Value> {
++    let before = input_snapshot(b)?;
++    let (control, cg) = launch_all(ctx, kernels[0], b, f, splits)?;
++    let control_inputs = input_snapshot(b)? == before;
++    let (candidate, ng) = launch_all(ctx, kernels[1], b, f, splits)?;
++    let candidate_inputs = input_snapshot(b)? == before;
++    let [work, output, raw] = [0, 1, 2].map(|i| identical(&candidate[i], &control[i]));
++    // Keep the existing independent FP64 limits, repeat, and null-raw checks.
++    // Check both modules rather than letting a common old/new error certify itself.
++    let control_host = partition(ctx, kernels[0], b, f, splits, expected)?;
++    let control_host_inputs = input_snapshot(b)? == before;
++    let candidate_host = partition(ctx, kernels[1], b, f, splits, expected)?;
++    let immutable = control_inputs && candidate_inputs && control_host_inputs
++        && input_snapshot(b)? == before;
++    let pass = cg && ng && immutable
++        && [&work, &output, &raw, &control_host, &candidate_host]
++            .iter().all(|v| v["all_passed"] == true);
++    Ok(json!({"splits":splits,"work":work,"output":output,"raw":raw,
++        "control_host_fp64":control_host,"candidate_host_fp64":candidate_host,
++        "guards_intact":cg&&ng,"inputs_immutable":immutable,"all_passed":pass}))
++}
++
++fn dual_case(ctx: &Context, kernels: [&Kernels<'_, '_>; 2], f: &Fixture) -> Result<Value> {
++    let b = Buffers::new(ctx, f)?;
++    // Encode once with the frozen append kernel; both arms consume the same bytes.
++    kernels[0].append(&b, f)?;
++    ctx.synchronize()?;
++    let live = (f.rows + f.past) * 4;
++    let status = download(&b.status)?;
++    let append_ok = status[..live * 4].iter().all(|&x| x == 0);
++    let key = decoded(&download(&b.k)?, &download(&b.ks)?, live, true);
++    let value = decoded(&download(&b.v)?, &download(&b.vs)?, live, false);
++    let expected = reference::oracle(&f.q, &key, &value, f.rows, f.past);
++    let chosen = v2::splits(f.rows, f.rows + f.past);
++    let mut splits = vec![1, chosen, 8];
++    splits.sort_unstable();
++    splits.dedup();
++    let mut checks = Vec::new();
++    for count in splits {
++        checks.push(dual_partition(ctx, kernels, &b, f, count, &expected)?);
++    }
++    Ok(json!({"rows":f.rows,"past":f.past,"selected_splits":chosen,
++        "zero_queries":f.q.iter().all(|&v| v == 0),"append_status_ok":append_ok,
++        "partitions":checks,"all_passed":append_ok&&checks.iter().all(|v|v["all_passed"]==true)}))
++}
++
++fn dual_producer<'m, 'a>(
++    module: &'m Module<'a>,
++    entry: &str,
++    merge: &str,
++) -> Result<Kernels<'m, 'a>> {
++    let partial = module.function(entry)?;
++    partial.set_max_dynamic_shared(v3::SHARED)?;
++    Ok(Kernels {
++        v2: true,
++        partial,
++        merge: module.function(merge)?,
++        ..Kernels::new(module)?
++    })
++}
++
++pub(crate) fn run_dual(ptx: &str, control_ptx: &str, device: i32) -> Result<Value> {
++    let ctx = Context::new(device)?;
++    let info = ctx.info();
++    ensure!((info.major, info.minor) == (12, 0), "dual-module check requires SM120a");
++    let old_module = Module::load(&ctx, control_ptx)?;
++    let new_module = Module::load(&ctx, ptx)?;
++    let mut entries = Vec::new();
++    for (entry, merge) in [(v2::KERNEL, v2::MERGE), (v3::KERNEL, v3::MERGE),
++        (vio::KERNEL, v3::MERGE)] {
++        let control = dual_producer(&old_module, entry, merge)?;
++        let candidate = dual_producer(&new_module, entry, merge)?;
++        let mut resources = Vec::new();
++        let mut spill_free = true;
++        for (arm, kernels) in [("frozen_old", &control), ("candidate", &candidate)] {
++            for (name, function) in [(entry, &kernels.partial), (merge, &kernels.merge)] {
++                let resource = function.resources()?;
++                spill_free &= resource.local_bytes == 0;
++                resources.push(json!({"module":arm,"kernel":name,"resources":resource}));
++            }
++        }
++        let mut cases = Vec::new();
++        for rows in [9, 64, 127, 128, 129, 513, 2048] {
++            for past in [0, 2047, 8191, 30719] {
++                let mut fixture = Fixture::new(rows, past);
++                cases.push(dual_case(&ctx, [&control, &candidate], &fixture)?);
++                // Fixture fields are owned and support an explicit all-zero Q case.
++                fixture.q.fill(0);
++                cases.push(dual_case(&ctx, [&control, &candidate], &fixture)?);
++            }
++        }
++        entries.push(json!({"kernel":entry,"merge":merge,"resources":resources,
++            "spill_free":spill_free,"cases":cases,
++            "all_passed":spill_free&&cases.iter().all(|v|v["all_passed"]==true)}));
++    }
++    Ok(json!({"kind":"prefill-attn-dual-module","device":info,
++        "arithmetic_class":"EXACT matching entries across frozen/candidate modules",
++        "entries":entries,"all_passed":entries.iter().all(|v|v["all_passed"]==true),
++        "dynamic_shared_bytes":v3::SHARED,
++        "reference":"byte-exact work/output/raw; independent FP64 oracle in both arms",
++        "scope":"operator only; no timing or model-performance claim"}))
++}
+*** Add File: crates/mesh-specialize/KNOWLEDGE/findings/attention-qk-dual-module-oracle-20261102.md
++# Independent QK address operator oracle, 2026-11-02
++
++Unqualified host-side oracle patch. The default prefill-attn-vector-io-check
++path still uses its existing single-module v3/VIO comparison and timing fields.
++The optional trailing `--control-ptx PATH` loads two independent modules in one
++CUDA context and compares matching V2, V3, and VIO producers. V2 uses V2 merge;
++V3/VIO use V3 merge. No device kernel, production selector, or tolerance changes.
++
++## Sources inspected
++
++LSP references to `prefill_attn_vector_io_check.rs::run` identify dispatch in
++`tools/xtask/src/specialize.rs`. The owning `specialize/probe.rs::run_probe`
++requires six ordered arguments, saves candidate PTX provenance, creates output
++exclusively, and fails on `all_passed != true`. A narrow command adapter appends
++the optional control argument without changing other probes or default behavior.
++
++`cuda/prefill_attn_vector_io_trial.rs` owns existing poison/guards and exact
++comparison. `cuda/kv_fp8_prompt_mma_trial.rs` provides Fixture, Buffers, partition,
++and the independent decoded-cache FP64 oracle. Its Fixture owns mutable query
++bits, so all-zero Q fixtures are supported without changing common fixtures.
++Its partition keeps max error 2e-2, mean error 2e-3, finiteness, repeat, null-raw,
++and guards unchanged. `kv_fp8_prompt_mma_v2.rs` declares a distinct V2 merge;
++the inspected device V2 merge has the same host launch ABI. Match entry names
++across modules, never V2 against V3 arithmetic or partition policy.
++
++## Contract
++
++Each module pair runs rows 9/64/127/128/129/513/2048, past
++0/2047/8191/30719, random and all-zero queries, and deduplicated splits
++1/selected/8. Past=0 with forced eight splits naturally includes empty
++partitions. One frozen append populates each fixture's cache. Both producers
++read identical buffers; snapshots before/after each exact and FP64 arm include
++Q, original K input, K/V codes/scales, status, and allocated poison tails.
++Every exact arm resets work/output/raw poison and checks existing guards.
++Work, raw FP32, and BF16 output must match byte for byte with nonempty planes.
++Both modules must pass the existing independent FP64 partition checks and zero
++reported local bytes for producer and merge. No shared guard is weakened.
++
++The report binds SHA256 of both supplied PTX byte strings before loading,
++control/candidate input paths, roles, entries/merge names, and module loading
++provenance. Device/load failures also retain both hashes and paths in the saved
++failure report. Identical or empty PTX inputs reject before loading. Separate
++hashes do not prove the control came from d712: parent must bind the frozen
++archive, bundle manifest, and full source/binary hashes externally. Single-module
++V3/VIO remains insufficient because both share the changed helper.
++
++## Parent validation instructions (not run by patch author)
++
++Integrate in the parent's isolated candidate host tree and run repository-required
++format/lint/tests serially through the authorized just lane. Run the neighbor
++unit fixtures for optional CLI parsing, SHA256 binding/rejection, and existing
++nonempty byte comparison; no Cargo or device execution occurred preparing this
++artifact. Build the host once under the parent's build slot. Preserve frozen
++d712 PTX and its manifest, and use candidate PTX from the isolated codegen screen.
++
++```text
++xtask specialize prefill-attn-vector-io-check --ptx CANDIDATE_PTX --device 0 --output NEW_DUAL_JSON --control-ptx FROZEN_D712_PTX
++xtask specialize prefill-attn-vector-io-check --ptx CANDIDATE_PTX --device 0 --output NEW_DEFAULT_JSON
++```
++
++Require three entries, 56 cases per entry, both query classes, complete split
++coverage, exact planes, immutable inputs, both FP64 arms, guards, and spill-free
++resources. Test identical/missing/malformed control PTX and absent entry failures;
++retain failure reports where produced and command exit codes. Run scoped
++memcheck/racecheck/synccheck under the parent's GPU lock before model A/B.
++Optional mode adds no timing fields and makes no model identity or speedup claim.
+*** End Patch

@@ -1,0 +1,6 @@
+D5F_GATE_PASS ptx-base
+D5F_GATE_PASS ptx-step5
+D5F_GATE_PASS fmt
+D5F_GATE_PASS test-mesh-specialize
+D5F_GATE_PASS clippy
+D5F_GATES_DONE base=311 step5=310

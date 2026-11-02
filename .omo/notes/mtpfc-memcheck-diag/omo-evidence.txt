@@ -1,0 +1,35 @@
+## 1. Per-trial boundary-0 digests (target chunk 0, rows 0..2047, before any draft work)
+mtpfc auto-synccheck   run  all_passed=True hidden=dc7b473d88c9 L62.rec=3c354aedf9b1 L63.k=0f342fd5064c ids16=True
+mtpfc auto-synccheck   skip all_passed=True hidden=dc7b473d88c9 L62.rec=3c354aedf9b1 L63.k=0f342fd5064c ids16=True
+mtpfc auto-racecheck   run  all_passed=True hidden=dc7b473d88c9 L62.rec=3c354aedf9b1 L63.k=0f342fd5064c ids16=True
+mtpfc auto-racecheck   skip all_passed=True hidden=dc7b473d88c9 L62.rec=3c354aedf9b1 L63.k=0f342fd5064c ids16=True
+mtpfc auto-memcheck    run  all_passed=False hidden=254008cf2bf5 L62.rec=5b41d2967c58 L63.k=47f36e92eac7 ids16=True
+mtpfc auto-memcheck    skip all_passed=False hidden=dc7b473d88c9 L62.rec=3c354aedf9b1 L63.k=0f342fd5064c ids16=True
+mtpfc off-synccheck    run  all_passed=True hidden=dc7b473d88c9 L62.rec=3c354aedf9b1 L63.k=0f342fd5064c ids16=True
+mtpfc off-synccheck    skip all_passed=True hidden=dc7b473d88c9 L62.rec=3c354aedf9b1 L63.k=0f342fd5064c ids16=True
+mtpfc off-racecheck    run  all_passed=True hidden=dc7b473d88c9 L62.rec=3c354aedf9b1 L63.k=0f342fd5064c ids16=True
+mtpfc off-racecheck    skip all_passed=True hidden=dc7b473d88c9 L62.rec=3c354aedf9b1 L63.k=0f342fd5064c ids16=True
+mtpfc off-memcheck     run  all_passed=True hidden=dc7b473d88c9 L62.rec=3c354aedf9b1 L63.k=0f342fd5064c ids16=True
+mtpfc off-memcheck     skip all_passed=True hidden=dc7b473d88c9 L62.rec=3c354aedf9b1 L63.k=0f342fd5064c ids16=True
+vattn auto-synccheck   run  all_passed=True hidden=dc7b473d88c9 L62.rec=3c354aedf9b1 L63.k=0f342fd5064c ids16=True
+vattn auto-synccheck   skip all_passed=True hidden=dc7b473d88c9 L62.rec=3c354aedf9b1 L63.k=0f342fd5064c ids16=True
+vattn auto-memcheck    run  all_passed=True hidden=dc7b473d88c9 L62.rec=3c354aedf9b1 L63.k=0f342fd5064c ids16=True
+vattn auto-memcheck    skip all_passed=True hidden=dc7b473d88c9 L62.rec=3c354aedf9b1 L63.k=0f342fd5064c ids16=True
+
+## 2. Failing case: run vs skip at boundary 0
+error: target/layers.62.gdn.recurrent: first mismatch byte 65536: 166 != 138
+body_entries identical: True count 1082
+native_mtp kernels in boundary 0/1 body: []
+differing target regions: ['layers.62.gdn.recurrent', 'layers.63.attention.k', 'layers.63.attention.v'] of 128
+hidden rows differing: 1744 first 304 last 2047 (row 304 = GDN chunk 304/16 = 19.0 )
+L62 recurrent FP32 values differing: 501041 max abs diff 0.0006082598119974136 max |value| 3.8675501346588135 NaN 0
+per-value-head differing counts (16384 each): [0, 16384, 0, 16347, 16381, 16384, 0, 16381, 0, 2149, 16381, 16383, 0, 16383, 4757, 16383, 16384, 16384, 0, 16127, 0, 1060, 0, 16382, 16383, 16381, 16382, 9745, 16381, 0, 16383, 16383, 16383, 16382, 16382, 16381, 16383, 16383, 16383, 0, 16381, 0, 0, 16281, 16249, 0, 0, 8765]
+L62 history equal: True
+
+## 3. PTX: boundary-0 body kernels, mtpfc vs vattn bundle
+entries only in mtpfc: ['native_mtp_q8_fc_mma']
+nvfp4_a4_linear_add_prefill_tma_ldm: 34 diff lines, label-renumbering only=False
+nvfp4_a4_swiglu_prefill_tma_ldm: 34 diff lines, label-renumbering only=False
+nvfp4_quantize_ninfer: 2 diff lines, label-renumbering only=True
+residual_add_bf16: 4 diff lines, label-renumbering only=True
+residual_norm_bf16_prefill: 8 diff lines, label-renumbering only=True

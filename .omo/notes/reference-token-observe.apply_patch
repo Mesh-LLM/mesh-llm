@@ -1,0 +1,345 @@
+*** Begin Patch
+*** Add File: .omo/notes/reference-token-observe.py
++"""Observe four real token returns; parent-reviewed x86_64 Linux ABI only."""
++import hashlib
++import json
++import os
++from pathlib import Path
++import struct
++import traceback
++import gdb
++
++SYMBOL = "_ZNK6ninfer6Engine13tokenize_textESt17basic_string_viewIcSt11char_traitsIcEE"
++DOMAINS = {"wikitext-00": "english_reference", "pg19-00": "english_long_form",
++           "ninfer-00": "ninfer_code", "zhwiki-00": "chinese_reference"}
++OUT = Path(os.environ["TOKEN_OBSERVE_OUT"])
++rows = []
++entered = 0
++active = False
++error = None
++ending = False
++owned = None
++
++def sha(data):
++    return hashlib.sha256(data).hexdigest()
++
++def write_json(name, value):
++    with (OUT / name).open("x") as target:
++        json.dump(value, target, indent=2)
++        target.write("\n")
++
++def pointer(value):
++    if not 4096 <= value < (1 << 47):
++        raise ValueError("invalid userspace pointer: %s" % hex(value))
++    return value
++
++def vector_bytes(inferior, result, max_tokens):
++    start, end, capacity = struct.unpack("<QQQ", bytes(inferior.read_memory(pointer(result), 24)))
++    pointer(start)
++    pointer(end)
++    pointer(capacity)
++    if start % 4 or end % 4 or capacity % 4 or not start < end <= capacity:
++        raise ValueError("invalid vector bounds/alignment")
++    if end - start > max_tokens * 4 or capacity - start > max_tokens * 16:
++        raise ValueError("vector exceeds bounded corpus allocation")
++    return bytes(inferior.read_memory(start, end - start)), [start, end, capacity]
++
++def finish_run():
++    global ending, error
++    if ending:
++        return
++    ending = True
++    try:
++        inferior = gdb.selected_inferior()
++        if inferior.pid:
++            if owned is None or inferior.num != owned:
++                raise RuntimeError("refusing to kill an unowned inferior")
++            gdb.execute("kill", to_string=True)
++            if inferior.pid:
++                raise RuntimeError("owned inferior remains alive after kill")
++        complete = error is None and entered == 4 and len(rows) == 4 and not active
++        if not complete and error is None:
++            error = "inferior stopped/exited before exactly four completed calls"
++        write_json("observation.json", {
++            "schema": "ninfer-token-observation-v1", "observer_complete": complete,
++            "tokens_match_candidate": complete and all(r["matches_candidate"] for r in rows),
++            "entered_calls": entered, "completed_calls": len(rows), "streams": rows,
++            "error": error, "inferior_terminated": True, "scoring_completed": False,
++            "exit_scope": "GDB observer receipt only; owned scorer intentionally killed before scoring"})
++        code = 0 if complete and all(r["matches_candidate"] for r in rows) else 2
++    except BaseException:
++        gdb.write(traceback.format_exc(), gdb.STDERR)
++        code = 2
++    gdb.execute("quit %d" % code)
++
++def fail():
++    global error
++    error = traceback.format_exc()
++    gdb.write(error, gdb.STDERR)
++    gdb.post_event(finish_run)
++    return True
++
++class Returned(gdb.FinishBreakpoint):
++    def __init__(self, result, source, text, index):
++        super().__init__(gdb.newest_frame(), internal=True)
++        self.result, self.source, self.text, self.index = result, source, text, index
++
++    def stop(self):
++        global active
++        try:
++            if int(gdb.parse_and_eval("$rax")) != self.result:
++                raise ValueError("sret return register does not match result object")
++            raw, bounds = vector_bytes(gdb.selected_inferior(), self.result, 4 * len(self.text) + 1024)
++            ids = list(struct.unpack("<%dI" % (len(raw) // 4), raw))
++            expected = candidate[self.source["id"]]
++            name = "%02d-%s" % (self.index, self.source["id"])
++            (OUT / (name + ".u32le")).write_bytes(raw)
++            write_json(name + ".tokens.json", ids)
++            rows.append({"id": self.source["id"], "domain": self.source["domain"],
++                         "text_bytes": len(self.text), "text_sha256": sha(self.text),
++                         "tokens": len(ids), "sha256_le_u32": sha(raw),
++                         "candidate_tokens": expected["tokens"],
++                         "candidate_sha256_le_u32": expected["sha256_le_u32"],
++                         "matches_candidate": len(ids) == expected["tokens"] and sha(raw) == expected["sha256_le_u32"],
++                         "vector_object": self.result, "vector_bounds": bounds,
++                         "raw_artifact": name + ".u32le", "ids_artifact": name + ".tokens.json"})
++            active = False
++            if len(rows) == 4:
++                gdb.post_event(finish_run)
++                return True
++            return False
++        except BaseException:
++            return fail()
++
++    def out_of_scope(self):
++        global error
++        error = "tokenize_text frame unwound without a normal return"
++        gdb.post_event(finish_run)
++
++class Entered(gdb.Breakpoint):
++    def stop(self):
++        global entered, active, owned
++        try:
++            inferior = gdb.selected_inferior()
++            owned = inferior.num
++            if active or entered >= 4:
++                raise ValueError("nested or excess tokenize_text invocation")
++            if gdb.newest_frame().architecture().name() != "i386:x86-64":
++                raise ValueError("requires reviewed x86_64 ABI")
++            length = int(gdb.parse_and_eval("$rdx"))
++            if length not in {len(text) for _, text in sources}:
++                raise ValueError("rdx is not one of the four captured byte lengths")
++            source, expected_text = sources[entered]
++            if length != len(expected_text):
++                raise ValueError("call order/text length differs from full-mode manifest")
++            address = pointer(int(gdb.parse_and_eval("$rcx")))
++            if address + length >= (1 << 47):
++                raise ValueError("text range exceeds userspace")
++            text = bytes(inferior.read_memory(address, length))
++            if sha(text) != sha(expected_text) or text != expected_text:
++                raise ValueError("actual tokenize_text input differs from captured corpus bytes")
++            result = pointer(int(gdb.parse_and_eval("$rdi")))
++            entered += 1
++            active = True
++            (OUT / ("%02d-%s.input.bin" % (entered, source["id"]))).write_bytes(text)
++            write_json("%02d-entry.json" % entered, {
++                "id": source["id"], "text_bytes": length, "text_sha256": sha(text),
++                "rdi_sret": result, "rsi_this": int(gdb.parse_and_eval("$rsi")),
++                "rdx_length": length, "rcx_pointer": address})
++            Returned(result, source, text, entered)
++            return False
++        except BaseException:
++            return fail()
++
++try:
++    manifest = Path(os.environ["TOKEN_OBSERVE_MANIFEST"]).resolve(strict=True)
++    root = json.loads(manifest.read_bytes())
++    contract = json.loads(Path(os.environ["TOKEN_OBSERVE_CANDIDATE"]).read_bytes())
++    candidate = {s["id"]: s for s in contract["streams"]}
++    metadata = {s["id"]: s for s in root["streams"]}
++    if root["corpus_id"] != "ninfer-ppl-1m-v1-slice12k" or contract["corpus_id"] != root["corpus_id"]:
++        raise ValueError("unexpected corpus identity")
++    ids = root["modes"]["full"]
++    if len(ids) != 4 or len(metadata) != 4 or len(root["streams"]) != 4 or set(ids) != set(DOMAINS):
++        raise ValueError("manifest must select exactly the four distinct domains")
++    if len(contract["streams"]) != 4 or set(candidate) != set(DOMAINS):
++        raise ValueError("candidate must contain exactly the four distinct streams")
++    sources = []
++    for stream_id in ids:
++        source, expected = metadata[stream_id], candidate[stream_id]
++        if source["domain"] != DOMAINS[stream_id] or expected["domain"] != source["domain"]:
++            raise ValueError("stream/domain mismatch")
++        if type(expected["tokens"]) is not int or expected["tokens"] <= 0:
++            raise ValueError("invalid candidate token count")
++        digest = expected["sha256_le_u32"]
++        if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
++            raise ValueError("invalid candidate digest")
++        relative = Path(source["path"])
++        if relative.is_absolute() or ".." in relative.parts:
++            raise ValueError("unsafe corpus path")
++        path = (manifest.parent / relative).resolve(strict=True)
++        if not path.is_relative_to(manifest.parent):
++            raise ValueError("corpus path escapes manifest root")
++        text = path.read_bytes()
++        text.decode("utf-8", errors="strict")
++        if not text or b"\0" in text:
++            raise ValueError("corpus must be nonempty NUL-free UTF-8")
++        sources.append((source, text))
++    write_json("preflight.json", {"symbol": SYMBOL, "gdb_python": __import__("sys").version,
++                                 "abi": "rdi=sret,rsi=this,rdx=byte_length,rcx=text_pointer; vector=3 LE u64",
++                                 "manifest_sha256": sha(manifest.read_bytes()),
++                                 "candidate_sha256": sha(Path(os.environ["TOKEN_OBSERVE_CANDIDATE"]).read_bytes())})
++    gdb.execute("set pagination off")
++    gdb.execute("set confirm off")
++    gdb.execute("set startup-with-shell off")
++    gdb.execute("set non-stop off")
++    gdb.execute("set breakpoint pending off")
++    gdb.execute("set detach-on-fork on")
++    gdb.execute("set follow-fork-mode parent")
++    gdb.write(gdb.execute("info functions " + SYMBOL, to_string=True))
++    breakpoint = Entered("*" + SYMBOL, internal=False)
++    if not breakpoint.locations:
++        raise RuntimeError("exact entry symbol did not resolve")
++    owned = gdb.selected_inferior().num
++    gdb.execute("run")
++    finish_run()
++except BaseException:
++    error = traceback.format_exc()
++    gdb.write(error, gdb.STDERR)
++    finish_run()
+*** Add File: .omo/notes/reference-token-observe.sh
++#!/usr/bin/env bash
++# Parent GPU queue only; caller holds /tmp/mesh-specialize-gpu0.lock throughout.
++# No scorer completion is claimed. GDB intentionally kills only its own inferior.
++set -euo pipefail
++[[ $# == 2 ]] || { printf 'usage: RUNNER_E=... TOKEN_OBSERVE_CANDIDATE=... TOKEN_OBSERVE_ABI=... TOKEN_OBSERVE_SOURCE_LIST=... bash %s RT NEW_OUT\n' "$0" >&2; exit 2; }
++RT=$(realpath -e "$1")
++E=$(realpath -e "${RUNNER_E:?reviewed runner overlay}")
++CANDIDATE=$(realpath -e "${TOKEN_OBSERVE_CANDIDATE:?candidate streams JSON}")
++ABI=$(realpath -e "${TOKEN_OBSERVE_ABI:?parent-reviewed disassembly receipt}")
++SOURCE_LIST=$(realpath -e "${TOKEN_OBSERVE_SOURCE_LIST:?newline-delimited absolute source paths}")
++[[ ${TOKEN_OBSERVE_ABI_REVIEWED:-} == rdi-sret_rdx-len_rcx-ptr_x86_64 ]] || exit 2
++[[ ${TOKEN_OBSERVE_PARENT_GPU_LOCK_HELD:-} == 1 ]] || exit 2
++[[ $2 == /* && ! -e $2 && ! -L $2 ]] || exit 2
++PARENT=$(realpath -e "$(dirname "$2")")
++EVIDENCE=$(realpath -e "$RT/evidence")
++[[ $PARENT == "$EVIDENCE" || $PARENT == "$EVIDENCE/"* ]] || exit 2
++[[ $(basename "$2") != . && $(basename "$2") != .. ]] || exit 2
++OUT="$PARENT/$(basename "$2")"
++NI=/home/ndizazzo/dev/oss/ninfer-dev-2c94555b
++BUILD="$NI/build/rtx5090-dev"
++PPL="$BUILD/apps/ninfer-perplexity"
++MODEL=/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer
++CORPUS=/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ppl-slice/manifest.json
++SCRIPT=$(realpath -e "$0")
++OBSERVER=$(realpath -e "$(dirname "$SCRIPT")/reference-token-observe.py")
++SYMBOL=_ZNK6ninfer6Engine13tokenize_textESt17basic_string_viewIcSt11char_traitsIcEE
++for p in "$PPL" "$MODEL" "$CORPUS" "$CANDIDATE" "$ABI" "$SOURCE_LIST" "$OBSERVER" "$E/run-qualification.sh"; do test -s "$p"; done
++test -x /usr/bin/gdb
++source "$E/run-qualification.sh"
++for helper in snapshot_environment clear_specialize_environment; do declare -F "$helper" >/dev/null; done
++umask 077
++mkdir "$OUT"
++observed=0
++ready=0
++finish() {
++    local rc=$? post=0
++    trap - EXIT
++    if [[ $observed == 1 ]]; then
++        snapshot_environment after > "$OUT/snapshot-after.log" 2>&1 || post=1
++        for name in services containers comfy; do
++            cmp -s "$OUT/$name-before.txt" "$OUT/$name-after.txt" || post=1
++        done
++    fi
++    if [[ $ready == 1 ]]; then
++        sha256sum -c "$OUT/inputs.sha256" > "$OUT/input-recheck.log" 2>&1 || post=1
++    fi
++    [[ $post == 0 ]] || rc=2
++    printf '%s\n' "$post" > "$OUT/postcheck.exit-code"
++    printf '%s\n' "$rc" > "$OUT/runner.exit-code"
++    exit "$rc"
++}
++trap finish EXIT
++observed=1
++snapshot_environment before > "$OUT/snapshot-before.log" 2>&1
++clear_specialize_environment
++for key in ${!MESH_@}; do unset "$key"; done
++mkdir "$OUT/home" "$OUT/tmp" "$OUT/cuda-cache" "$OUT/cache" "$OUT/corpus"
++python3 - "$CORPUS" "$OUT/corpus" <<'PY'
++import json
++from pathlib import Path
++import shutil
++import sys
++src, dst = map(Path, sys.argv[1:])
++root = json.loads(src.read_bytes())
++shutil.copyfile(src, dst / 'manifest.json')
++for stream in root['streams']:
++    rel = Path(stream['path'])
++    if rel.is_absolute() or '..' in rel.parts:
++        raise SystemExit('unsafe stream path')
++    original = (src.parent / rel).resolve(strict=True)
++    if not original.is_relative_to(src.parent.resolve()):
++        raise SystemExit('stream escapes corpus')
++    target = dst / rel
++    target.parent.mkdir(parents=True, exist_ok=True)
++    shutil.copyfile(original, target)
++    if original.read_bytes() != target.read_bytes():
++        raise SystemExit('copy differs')
++PY
++cp "$ABI" "$OUT/abi-reviewed.txt"
++cp "$CANDIDATE" "$OUT/candidate-streams.json"
++sha256sum "$SCRIPT" "$OBSERVER" "$E/run-qualification.sh" "$PPL" "$MODEL" "$CORPUS" \
++    "$CANDIDATE" "$ABI" "$SOURCE_LIST" /usr/bin/gdb > "$OUT/inputs.sha256"
++source_count=0
++while IFS= read -r path || [[ -n $path ]]; do
++    [[ $path == /* && -s $path ]] || exit 2
++    sha256sum "$path" >> "$OUT/inputs.sha256"
++    source_count=$((source_count + 1))
++done < "$SOURCE_LIST"
++(( source_count >= 3 )) || { printf 'list must include actual main, corpus, and engine source\n' >&2; exit 2; }
++while IFS= read -r -d '' path; do sha256sum "$path" >> "$OUT/inputs.sha256"; done \
++    < <(find "$OUT/corpus" -type f -print0)
++sha256sum "$OUT/candidate-streams.json" "$OUT/abi-reviewed.txt" >> "$OUT/inputs.sha256"
++ready=1
++printf '%s  %s\n' \
++    18324c39dbc5e7302838c8a2e4fd1c70f0e927c07798f3233c3cba1b75709451 "$PPL" \
++    74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82 "$MODEL" \
++    6cb683e5fd7c2712586a1c1d7d7134ff7341ce627b20c61b1832a8fbc480d260 "$CORPUS" \
++    > "$OUT/expected-inputs.sha256"
++sha256sum -c "$OUT/expected-inputs.sha256" > "$OUT/expected-inputs-check.log"
++nm --defined-only "$PPL" > "$OUT/symbols.txt"
++python3 - "$OUT/symbols.txt" "$SYMBOL" <<'PY'
++from pathlib import Path
++import sys
++matches = [line for line in Path(sys.argv[1]).read_text().splitlines() if line.split()[-1:] == [sys.argv[2]]]
++if len(matches) != 1:
++    raise SystemExit('expected exactly one defined tokenize_text symbol')
++PY
++ENV_VARS=("HOME=$OUT/home" 'PATH=/usr/bin:/bin' 'LC_ALL=C' 'PYTHONDONTWRITEBYTECODE=1'
++    "LD_LIBRARY_PATH=$BUILD/lib:/opt/cuda/targets/x86_64-linux/lib" 'CUDA_VISIBLE_DEVICES=0'
++    "TMPDIR=$OUT/tmp" "CUDA_CACHE_PATH=$OUT/cuda-cache" "XDG_CACHE_HOME=$OUT/cache"
++    "TOKEN_OBSERVE_OUT=$OUT" "TOKEN_OBSERVE_MANIFEST=$OUT/corpus/manifest.json"
++    "TOKEN_OBSERVE_CANDIDATE=$OUT/candidate-streams.json")
++printf '%s\n' "${ENV_VARS[@]}" > "$OUT/environment.txt"
++printf '%s\n' 'parent reviewed rdi=sret rdx=len rcx=ptr; parent owns GPU lock; scorer completion NOT requested' > "$OUT/scope.txt"
++args=(/usr/bin/gdb --nx --nh --batch -iex 'set auto-load off' -iex 'set debuginfod enabled off'
++    -ex "source $OBSERVER" --args "$PPL" "$MODEL" --corpus "$OUT/corpus/manifest.json"
++    --context 512 --stride 256 --kv-dtype bf16 --device 0 --output "$OUT/unused-scoring-output")
++printf '%q ' env -i "${ENV_VARS[@]}" timeout --kill-after=15s 600 "${args[@]}" > "$OUT/command.txt"
++printf '\n' >> "$OUT/command.txt"
++rc=0
++env -i "${ENV_VARS[@]}" timeout --kill-after=15s 600 "${args[@]}" > "$OUT/gdb.log" 2>&1 || rc=$?
++printf '%s\n' "$rc" > "$OUT/gdb-timeout.exit-code"
++printf '%s\n' 'timeout/GDB observer status, not scorer exit; 124/137 are timeout/kill' > "$OUT/gdb-timeout.exit-scope"
++(( rc == 0 )) || exit "$rc"
++python3 - "$OUT/observation.json" <<'PY'
++import json
++from pathlib import Path
++import sys
++r = json.loads(Path(sys.argv[1]).read_bytes())
++if not (r['observer_complete'] and r['tokens_match_candidate'] and r['inferior_terminated']
++        and not r['scoring_completed'] and r['entered_calls'] == r['completed_calls'] == 4):
++    raise SystemExit('observer receipt incomplete or tokens differ')
++PY
++printf 'TOKEN_OBSERVATION_COMPLETE; scorer intentionally terminated before scoring\n'
+*** End Patch

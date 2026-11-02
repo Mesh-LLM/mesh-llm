@@ -1,0 +1,7 @@
+test kernels::cuda::prefill_fused_quant_trial::tests::byte_checker_detects_corruption_and_omitted_writes ... ok
+test kernels::cuda::stream_forward::prefill_fused_quant::tests::admits_only_explicit_prefill_rows_at_width_5120 ... ok
+test kernels::cuda::stream_forward::prefill_fused_quant::tests::defaults_off_and_rejects_unknown ... ok
+test kernels::cuda::stream_forward::prefill_fused_quant::tests::extension_starts_codes_at_the_norm_and_ends_at_the_consumer ... ok
+test kernels::cuda::stream_forward::prefill_fused_quant::tests::misaligned_pointers_fall_back ... ok
+test kernels::cuda::stream_forward::prefill_fused_quant::tests::extended_plans_keep_shared_codes_apart_from_live_buffers ... ok
+test result: ok. 1834 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 9.98s

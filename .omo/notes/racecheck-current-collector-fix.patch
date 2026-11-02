@@ -1,0 +1,114 @@
+*** Begin Patch
+*** Update File: .omo/notes/racecheck-current-collect.sh
+@@
+-SOURCE="$RT/attention-source-d712954489"
+ BUNDLE="$RT/attention-bundle-d712954489"
+-E="$SOURCE/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025"
++E=${RUNNER_E:?absolute directory containing the separately staged reviewed runner/checker overlay}
++[[ $E == /* && -d $E && -r $E/run-qualification.sh && -r $E/racecheck-validation/check.py ]]
+@@
+-# The d712 source must contain the parent-reviewed 8bb15bd613 runner overlay.
+-# Do not silently fall back to an older collector.
++# Never modify or source the frozen d712 source tree as the runner overlay.
+ source "$E/run-qualification.sh"
++declare -F racecheck_coverage >/dev/null
+@@
+-nvidia-smi -i 0 -q -x > "$OUT/gpu.xml"
+ exec 9>/tmp/mesh-specialize-gpu0.lock
+-flock -n 9
++flock -w "${GPU_LOCK_WAIT:-0}" 9
++# Read-only snapshots: require comfyui stopped and preserve service/container states.
++# Do not use the runner's finish trap: precollection is deliberately incomplete.
++collection_finish() {
++    local rc=$? postcheck=0
++    trap - EXIT
++    if [[ ${COLLECTION_OBSERVED:-0} == 1 ]]; then
++        snapshot_environment after || postcheck=1
++        cmp -s "$OUT/services-before.txt" "$OUT/services-after.txt" || postcheck=1
++        cmp -s "$OUT/containers-before.txt" "$OUT/containers-after.txt" || postcheck=1
++        if [[ $postcheck != 0 ]]; then
++            printf 'collection service/container postcheck failed\n' >&2
++            rc=2
++        fi
++    fi
++    exit "$rc"
++}
++trap collection_finish EXIT
++COLLECTION_OBSERVED=1
++snapshot_environment before
++nvidia-smi -i 0 -q -x > "$OUT/gpu.xml"
+@@
+     [[ $COMMAND_RC == 0 ]]
++    jq -e '.all_passed == true and .cases == 1' "$OUT/trace-native/summary.json" >/dev/null
++    case_passed "$OUT/trace-native/case-0000.json" boundary "$cases"
+@@
+-    [[ $COMMAND_RC == 0 ]]
++    dump_rc=$COMMAND_RC
++    printf '%s\n' "$dump_rc" > "$OUT/globaldump.exit"
++    # Dump instrumentation is useful even for the established memcheck-only
++    # identity drift. It never becomes numerical or native replay PASS evidence.
++    sanitizer_passed memcheck "$OUT/global.dump"
++    if [[ $dump_rc == 0 ]] && case_passed "$OUT/global-native/case-0000.json" boundary "$cases"; then
++        printf 'exact boundary receipt; instrumentation inventory only\n' > "$OUT/globaldump.scope.txt"
++    elif [[ $dump_rc == 0 || $dump_rc == 1 ]] &&
++        memcheck_only_identity_drift "$OUT/global-native/case-0000.json"; then
++        printf 'memcheck-only identity drift; instrumentation inventory only; not numerical or replay acceptance\n' \
++            > "$OUT/globaldump.scope.txt"
++    else
++        printf 'global dump lacks exact receipt or established memcheck-only identity drift\n' >&2
++        exit 1
++    fi
+*** Update File: .omo/notes/racecheck-current-collection.md
+@@
+-E=$S/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025
++export RUNNER_E=${RUNNER_E:?absolute separately staged reviewed runner/checker overlay directory}
++E=$RUNNER_E
++test "${E#/}" != "$E" && test -r "$E/racecheck-validation/check.py"
++source "$E/run-qualification.sh"
++declare -F racecheck_coverage >/dev/null
++export GPU_LOCK_WAIT=86400
+@@
+-declare -f racecheck_coverage >/dev/null 2>&1 || true
+@@
+-Parent copies the new collector to `$COLLECT` without changing the frozen
+-bundle. Parent must verify `$E/run-qualification.sh` is the reviewed 8bb15bd613
+-runner and has `racecheck_coverage`, retaining raw dumps. A d712 source snapshot
+-may predate that runner: supply a separately frozen reviewed runner overlay at
+-that location before using this recipe, or adjust only the collector's `E` to
+-its actual frozen path and record its hash. Never claim old d712 collector code
+-is the current admission runner. The replay path above follows the supplied
++Parent copies the new collector to `$COLLECT` without changing either frozen
++bundle or `$S` source. `RUNNER_E` is mandatory and points to a separately staged
++evidence-only 8bb15bd613 runner/checker overlay; record its hash. The helper
++requires an absolute directory, readable runner/checker, and the sourced
++`racecheck_coverage` function. Never modify the frozen attention source tree
++hashed by the matrix. The replay path above follows the supplied
+@@
+-Each invocation acquires `/tmp/mesh-specialize-gpu0.lock` nonblocking and runs
+-serially. The nsys invocation uses the existing repository command shape:
++Each invocation acquires `/tmp/mesh-specialize-gpu0.lock` with
++`flock -w "${GPU_LOCK_WAIT:-0}" 9` and runs serially. Set `GPU_LOCK_WAIT=86400`
++to queue once for at most a day; the default remains immediate refusal.
++After obtaining the lock, read-only runner snapshots require comfyui stopped
++and record service/container state. An EXIT trap snapshots again and fails on
++state changes or probe failures. No service writes occur. The nsys invocation
++uses the existing repository command shape:
+@@
+-Tools must support the flags; installed nsys path/version is discovered, not
++Trace-native must exit zero, report one passing case, and pass the exact
++ordinary boundary predicate. Global memcheck records its exit separately in
++`globaldump.exit`, requires its own clean memcheck summary in `global.dump`,
++and requires either the exact boundary predicate with exit zero or the existing
++`memcheck_only_identity_drift` predicate with exit zero/one. The latter is
++retained only as instrumentation inventory, labeled in `globaldump.scope.txt`.
++It is not numerical evidence: a mismatched native report remains rejected by
++native replay and must not be used as a passing family receipt. No checker or
++qualification acceptance gate is weakened.
++
++Tools must support the flags; installed nsys path/version is discovered, not
+@@
+-The collector calls the runner directly, so it does not run service prechecks;
+-parent retains responsibility for the approved host/GPU operating conditions.
++The collector uses the runner's read-only before/after snapshots while holding
++the GPU lock; parent retains responsibility for approved host/GPU conditions.
+*** End Patch

@@ -1,0 +1,216 @@
+Original numbered task contract, copied verbatim from the first user message.
+The procedural ultrawork block that followed it is not reproduced in this file.
+Later user decisions and the current verified state are in the companion handoff.
+
+ultrawork
+
+Close the remaining single-request performance gap between our Rust NInfer-derived runtime (crates/mesh-specialize) and upstream NInfer for dense Qwen3.8-27B NVFP4 on the RTX 5090 (Carrack GPU0, SM120a). Implement, measure, and iterate until the completion gates in section 9 pass. A plan, isolated kernel win, or partial speedup does not complete this task.
+
+1. Location and starting state
+
+Work in /Users/ndizazzo/dev/worktrees/ninfer-direct-runtime on branch codex/issue-1393-feasibility. Commit locally; never push or open a PR. Refresh HEAD and `git status` first. Never revert work you did not make.
+
+Read ~/.agents/AGENTS.md, crates/mesh-specialize/AGENTS.md, PLAN.md, KNOWLEDGE/README.md, KNOWLEDGE/quality-gates.md and KNOWLEDGE/findings/ninfer-gap-summary-20261010.md. That summary is the most recent status. Where PLAN.md disagrees with it, believe current source and evidence, then fix PLAN.md.
+
+Scope: prefill, plain decode and native MTP for one request. Skippy ABI, HTTP serving, multi-request scheduling and MoE offload are out of scope; report them separately as not done.
+
+2. What already exists (verify against HEAD, then build on it)
+
+- Weights load directly from the NInfer artifact as byte ranges:
+  - native M128x4 swizzled NVFP4 scales
+  - tap-major GDN convolution weights
+  - [all query rows | all gate rows] attention projection
+  - gate and up as two ranges of NInfer's fused parent (NInfer's paired-row kernels also read two row streams)
+  There is no remaining loader re-layout. Do not reintroduce one.
+- Persistent target arena; decode and verify graphs; GPU greedy selection returning 16 bytes per row.
+- Verification: batched output head, small-row GDN gating, fine verification-attention splits. Forwards support at most five rows.
+- MTP draft: device proposal selection is the default, and earlier teacher rows skip the proposal head.
+- Prefill:
+  - TMA kernels for A4 SwiGLU (256 rows and up), A4 linear+add (256-token boxes for 1024 rows and up, 128-token boxes for 256–1023) and FP8 A8 (64x128 tile).
+  - NInfer M32/M64 A4 tiles for short inputs.
+  - Hardware E4M3 conversion in the FP8 quantizer.
+- FP8 KV still decompresses the whole prefix into BF16 scratch and cannot use graphs.
+- GDN record/fold rollback exists, but recording runs an extra scratch recurrence.
+
+3. Current numbers (same-day sweep, 2026-10-10; historical, not thresholds)
+
+| Metric | Ours | NInfer d44ab584 |
+| --- | --- | --- |
+| Prefill, 106 tokens | 3,375 | ~3,530 |
+| Prefill, 512 | 8,372 | ~10,600 |
+| Prefill, 2K | 9,506 | ~15,170 |
+| Prefill, 8K | 8,671 | ~14,400 |
+| Decode | 63.0 (15.9 ms/token) | 77.1 (13.0 ms/token) |
+| MTP4, PG19-512 | 115.8 | 196.9 |
+| MTP4, story-106 | 90.1 | 150.8 |
+
+All figures are tok/s. Acceptance is identical on both sides (0.545 and 0.365), so the MTP gap is entirely round cost:
+
+| Per round | Ours | NInfer |
+| --- | --- | --- |
+| Whole round | ~27 ms | ~16 ms |
+| Five-row verify | ~21 ms, ~940 launches | — |
+| Draft + teacher | ~6.5 ms | — |
+
+NInfer's MTP4 uses FP8 KV; ours is BF16. Our MTP rates exclude draft prefill.
+
+4. Do not repeat these without new evidence
+
+Each item below was measured and either changed nothing or made things slower. Evidence is under KNOWLEDGE/evidence and findings/. Retry one only if you can show why the earlier measurement was wrong.
+
+- Decode SwiGLU: static K unroll (+0.8%, kept), plain code loads (no change), software prefetch (slower).
+- FP8 decode: full static-K unroll, 58.6 tok/s against 63.0.
+- Removing success-path syncs from draft modules: noise, because each op's buffer free synchronizes the GPU anyway.
+- 384-thread warp-specialized A4 TMA prefill: 19% slower. A 168-register cap is forced by the register file and spills about 300 B.
+- 288-thread variant: cannot launch. Each SM sub-partition holds 16K registers; 3 warps × 224 registers exceeds that.
+- `setmaxnreg`: requires full warpgroups.
+- FP8 A8 tile table (32x64, 64x256, 96x256, 192x128): all slower than 64x128.
+- FP8 split-K: 5–12% slower and changes arithmetic.
+- Fused RMSNorm + FP8 quantize: 0.4% slower.
+- A4 M96 tile: 5.7% slower at 96 rows.
+- A4 linear+add 256-token TMA at 512 rows: 3.8% slower.
+
+5. Baseline and runner (first deliverable)
+
+Pin NInfer d44ab58408aa389728cd8b1ee50179527e1f3e0d (built at /home/ndizazzo/dev/oss/ninfer on Carrack). Do not mix its performance with claims about other revisions. Record the following provenance:
+- model SHA256 on both sides (expected 74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82)
+- driver, compiler and build flags
+- PTX hash and xtask hash
+- runtime settings
+
+Extend KNOWLEDGE/evidence/combined-sweep-20261010/sweep.sh and run-ninfer-rebase.sh into one runner and manifest:
+- Identical token inputs of 106, 512, 2048, 8192 and 32767.
+- 256 output tokens; identical stop and sampling settings.
+- MTP0, MTP1 and MTP4 wherever both sides support them.
+- A matched BF16-KV control.
+- Matched FP8-KV once ours supports it.
+- Each side's fastest quality-qualified configuration, compared separately.
+- Same context capacity and cache-reuse policy.
+- Alternate the run order.
+- At least seven measured repetitions per final cell. Keep raw samples and report a paired 95% CI.
+
+Report each of these separately:
+- target prefill
+- draft prefill
+- time to first token
+- steady decode
+- MTP round latency
+- full-request latency
+- graph capture vs replay
+- peak memory, allocations, transfers and synchronizations
+
+Use identical timing boundaries on both sides. Never move work outside a timed region to improve a number.
+
+6. Gap budget (rebuild before choosing work, every round)
+
+Keep a table of milliseconds for:
+- each plain decode token
+- each MTP4 round (draft, verify, teacher, fold, host)
+- prefill at 512, 2K and 8K
+
+Each row shows our time, NInfer's time for the same operation (op benches in /home/ndizazzo/dev/oss/ninfer/build/bench/ninfer_*_bench, run cold and warm), the difference, and its cause. Profile 2K and 8K prefill; they have not been profiled since the TMA work. Choose the next experiment from the largest unexplained or unclosed row.
+
+7. Work streams, ordered by current budget
+
+A. MTP round cost (largest gap)
+- Give draft and teacher persistent per-session buffers across every resident module they use:
+  - resident_norm, resident_embedding
+  - resident_attention_{prepare,core,gate}
+  - native_mtp_q4/q8 launch
+  - resident_native_mtp_forward
+  Remove every per-op `Buffer::new` and free from the round. Then remove host syncs, putting all work on one stream.
+- Move draft steps, teacher updates, acceptance length, correction tokens and rollback decisions onto the device. Capture the whole round in a graph if bindings can stay stable.
+- Batch draft prefill instead of running prompts over five rows serially.
+- Fuse GDN recording into the live recurrence.
+- Target: about 16 ms per round. Report allocations, syncs and transfers removed per round.
+
+B. Decode kernels (verify inherits these)
+For each of NVFP4 SwiGLU (80 vs 65 µs), GDN input projection (65 vs 53 µs) and FP8 linear+add (27.8 vs 22.5 µs):
+- Dump SASS for ours (ptxas, cuobjdump) and NInfer's built kernel.
+- Compare instruction mix, load widths, cache operators, register count, occupancy, unrolling and how loads are interleaved with FMAs.
+- Write the diagnosis, then change the code. The schedules already match NInfer at source level, so the gap is in codegen.
+
+Also:
+- Fuse or widen the 82 single-CTA embedding-norm launches per token (about 1 ms).
+- Evaluate the gated RMSNorm variant behind the quality gate.
+
+C. Prefill kernels
+- A4 TMA: SwiGLU 266 vs 168 µs; linear+add ~150 vs 106 µs at 512 rows.
+- FP8 A8 TMA: n=5120 ~114 vs 53 µs, about 26 of ~61 ms at 512.
+- Fix register pressure inside the existing 256-thread design first: ldmatrix fragments, accumulator layout, fewer live values. Warp specialization only pays off once a full producer warpgroup plus 232-register consumers fit the register file. Check that before writing it.
+- Try NInfer's newer FP8 MMA (mxf8f6f4 with unit UE8M0 scales). Verify the generated SASS, the numerics and the measured gain.
+- Add a body-only prefill for non-final chunks; it currently computes a discarded output-head selection.
+- Re-tune dispatch thresholds using whole-model measurements.
+
+D. FP8 KV
+- Attention reads compressed KV directly, with graph-compatible append and position handling.
+- Keep a qualified BF16 control.
+- Required for the matched MTP4 comparison.
+
+8. Correctness, validation and process
+
+Correctness rules:
+- Changes that keep tokens bit-identical become defaults after token checks and sanitizers pass.
+- Changes that alter arithmetic stay behind a MESH_SPECIALIZE_* switch until the decode and verify quality score passes. Thresholds are in quality-gates.md and must not change.
+- Speculative output must equal serial greedy output, with verify_argmax_chain_equal true. Test rejection at every draft position, EOS, the output limit, repeated rejection, and graph replay across positions, row counts and sessions.
+- Test row boundaries 1, 2, 4, 5, 8, 9, 15 and 16 where supported. Test partial tiles, chunk boundaries and long-context continuation.
+- Run memcheck, synccheck and racecheck on every new kernel. For long racecheck runs, use --launch-count.
+- Resolve the graph-mode exit-11 sanitizer failure on speculative GDN, or produce a minimal reproducer showing it is a tooling defect.
+
+Token references, all at HEAD a957d4237:
+
+| Run | md5 |
+| --- | --- |
+| Decode rep0, story-128 | e3266aa9 |
+| Decode rep0, pg19-512 | 44ce928a |
+| Prefill, pg19-512 | fc866aa3 |
+| Prefill, story-128 | f85b8435 |
+| Chunked, wiki-2k | eb383a56 |
+| Chunked, pg19-8k | dc620de6 |
+| MTP4, pg19-512 | b6696b46 |
+| MTP4, story-128 | 2ccc9624 |
+
+Process:
+- Carrack mirror: /home/ndizazzo/dev/mesh/worktrees/ninfer-perf-20261003.
+- Before every GPU run, check that the sha256 of every changed file matches local. A stale mirror caused a false MTP regression earlier.
+- `touch` files after rsync, then rebuild the PTX and xtask.
+- Never rebuild while a run is using the build.
+- Monitor runs with /tmp/progress.log, /tmp/status.sh, /tmp/watch.sh and the tmux session carrack-runs. Surface failures as they happen.
+- Use the gpu_exclusive helpers and restore ninfer-qwen38 afterwards.
+- Subagents get owned files, exact interfaces and a stop condition: write the file within about 15 reads, never run cargo, ssh or git. The parent owns integration, Cargo, SSH, GPU scheduling and commits.
+
+Repository rules:
+- Rust only. Upstream attribution and a modification notice on every port. A SAFETY comment on every unsafe block. Every asm site listed in asm-inventory.md. Files under 1000 lines.
+- Commits use GIT_MASTER=1, in feat/test/docs triples, with evidence under 1 MB per file and no binaries.
+- Before each commit: clippy -D warnings, cargo test, and just no-console-print.
+
+9. Completion criteria
+
+Against the pinned baseline, on every required cell:
+- Our median matches or beats NInfer (throughput, or latency for latency metrics), and the paired CI excludes a regression larger than 3%.
+- Overlapping intervals count as parity, not a speedup.
+- Full-request timing including draft prefill passes alongside steady decode.
+- Optimized defaults, with no per-prompt switches.
+- Same quality and memory limits as NInfer.
+- Any wrong token, quality-gate failure, OOM, missing cell or unresolved sanitizer finding fails the run.
+
+Op benches explain results; they never replace these gates. If a real blocker stops completion, report per cell:
+- the remaining gap in milliseconds
+- its measured cause, with SASS or op-bench evidence
+- what was tried
+
+Never declare success because of a large improvement or one cell at parity.
+
+10. Deliverables
+
+- Qualified defaults.
+- The pinned manifest and runner.
+- Raw samples, plus a before/after/NInfer table for every cell.
+- The gap budget.
+- Updated findings, README, PLAN.md and asm-inventory.
+- Which commits produced model-level gains.
+- Full provenance.
+- Open limitations.
+- Skippy integration status, reported separately.
+
+Progress updates cover only measured bottlenecks, gates passed and the next experiment. Finish with a pass or fail for every criterion.

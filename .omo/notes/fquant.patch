@@ -1,0 +1,1411 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/README.md b/crates/mesh-specialize/KNOWLEDGE/README.md
+index 6d79492222..17d1eabbc3 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/README.md
++++ b/crates/mesh-specialize/KNOWLEDGE/README.md
+@@ -26,6 +26,7 @@ below retain their original scope; they do not qualify later changes.
+ | [FP8 prompt attention v2](findings/prompt-mma-v2-20261023.md) | Default-off pipelined QK, resident Q scales, native FP16 scale staging, warp-row merge, NInfer split selector; GPU qualification pending |
+ | [Fused prefill attention preparation](findings/attn-prep-fused-20261024.md) | Default-off `MESH_SPECIALIZE_ATTN_PREP_FUSED`; Q/K prep, FP8 KV encode and gate in fewer launches; EXACT target; GPU NOT RUN |
+ | [Fused GDN prefill prepare](findings/gdn-prefill-fused-20261024.md) | Default-off `MESH_SPECIALIZE_GDN_PREFILL_FUSED`: Q/K L2 norm folded into the chunked prepare; EXACT; GPU NOT RUN |
++| [Fused prefill residual/norm/quantize](findings/prefill-fused-quant-20261030.md) | Default-off `MESH_SPECIALIZE_PREFILL_FUSED_QUANT`: v2 norm plus exact FP8/NVFP4 quantize in one prefill launch; EXACT by construction; CPU gates pass, GPU NOT RUN |
+ | [Prefill residual/embedding norm](findings/prefill-residual-norm-20261024.md) | Default-off `MESH_SPECIALIZE_PREFILL_RESIDUAL_NORM`: 256-thread width-5120 norms, EXACT vs v2; GPU NOT RUN |
+ | [GDN verify v2](findings/gdn-verify-v2-20261024.md) | Default-off `MESH_SPECIALIZE_GDN_VERIFY_V2`: verify-round GDN record/conv without five per-layer copies; EXACT; GPU NOT RUN |
+ | [Draft-layer FP8 KV](findings/mtp-draft-fp8-kv-20261024.md) | Default-off `MESH_SPECIALIZE_MTP_DRAFT_FP8_KV`; draft K/V stored FP8, attention via grouped FP8 kernel; CHANGED; GPU NOT RUN |
+diff --git a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+index 762efb9b54..44cfe15b34 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
++++ b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+@@ -1401,3 +1401,11 @@ CHANGED and unqualified; host/device, operator, quality and safety gates apply.
+ | `kv_fp8_verify_v2/merge.rs` | Natural merge: `shfl.sync.bfly` block max/sum, `ex2.approx`, `div.rn`, `cvt.rn.bf16.f32`; static shared 1,056 B `kv_fp8_verify_v2_merge_scratch` | SM120a | Same op check | Replaces `attention_split_reduce_bf16` only under the flag |
+ | `kv_fp8_verify_v2.rs::launch_bounds` | Adds `.maxntid 256` and `.maxnreg 232` to the two v2 partial entries before JIT; no other entry changes | SM120a | Host idempotence test | Raw rustc PTX needs the same directives for offline ptxas |
+ | `kv_fp8_verify_v2/tile.rs::opaque` | Register-only `mov.u32` hiding the QK k-loop bound so the loop stays rolled | SM120a | Same op check; ptxas at cap 232: 168 regs, 0 B spill (was 292 B) | No arithmetic change |
++
++### Fused prefill residual/norm/quantize, 2026-10-30
++
++| Source symbol | New sites | Target and independent reference | Status |
++| --- | --- | --- | --- |
++| `prefill_fused_quant.rs::{scratch,store_word,load_word}` | `.shared .align 16 .b8 prefill_fused_quant_scratch[10304]` (16 reduction words, 2560-word rounded row), `mov.u32` base, `st.shared.u32`/`ld.shared.u32` | SM120a; separate `*_norm_bf16_prefill` + `fp8_quantize_bf16_rows` / `nvfp4_quantize_ninfer` bitwise (`prefill-fused-quant-check`) | Default off; ptxas 56 regs, 0 stack/spill; GPU NOT RUN |
++| `prefill_fused_quant.rs::prefill_fused_quant` | No other new sites: reuses `norm_prefill.rs` (`block_sum_halves`, `pair_of`), `norm_v2.rs`, `embedding_norm.rs` (`add.rn`, BF16 RNE, partials, `bar.sync 0`), `prefill_small_ops.rs` (`div.rn`, full-mask `shfl.sync.bfly`), `fp8_quantize.rs::encode_e4m3fn_rne`, `nvfp4_quantize_ninfer::quantize_group` | Same | Same |
++| `nvfp4_quantize_ninfer.rs::quantize_group` | Existing group arithmetic moved unchanged out of the entry; entry stores its result | Existing NVFP4 quantizer checks | No arithmetic change |
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/prefill-fused-quant-20261030.md b/crates/mesh-specialize/KNOWLEDGE/findings/prefill-fused-quant-20261030.md
+new file mode 100644
+index 0000000000..c8ba23268c
+--- /dev/null
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/prefill-fused-quant-20261030.md
+@@ -0,0 +1,87 @@
++# Fused prefill residual-add + RMSNorm + activation quantize, 2026-10-30
++
++Opt-in `MESH_SPECIALIZE_PREFILL_FUSED_QUANT=off|on` (unset = off; other values fail
++startup; cached with OnceLock). Class: **EXACT** by construction: the codes, row/group
++scales, effective scales, residual sum and any kept BF16 plane match the separate
++v2 norm + quantize launches bit for bit. Base revision
++`f001625a15851426fe10176d58c9947f4cede576`. GPU operator check and model timing NOT RUN.
++
++## Why
++
++`prefill-kernel-attribution-20261029.md` (pg19-8k, 8192 rows, RTX 5090) puts our prefill
++quantize at 8.27 ms FP8 (`fp8_quantize_bf16_rows` x640) and 10.67 ms NVFP4
++(`nvfp4_quantize_ninfer` x448), +3.72 and +3.05 ms over NInfer; norms add +3.70 ms. NInfer
++also launches a norm and a separate quantizer per edge
++(`fp8_a8_quantize_kernel`, `nvfp4_a4_quantize_kernel`), so removing the separate pass is
++beyond parity (kernel-research item 7). Each fused edge saves one launch plus one
++2048 x 5120 BF16 global write and re-read.
++
++## Edges
++
++| Edge | Before | Fused | BF16 plane |
++| --- | --- | --- | --- |
++| GDN input norm -> FP8 QKV/Z | `embedding_norm_bf16_prefill` + `fp8_quantize_bf16_rows` | one launch | kept: A/B projections and NInfer gating read it |
++| Attention input norm -> FP8 Q/K/V | same | one launch, codes shared by Q/K/V | omitted only when Q, K and V are all FP8 |
++| Post-block residual norm -> fused FP8/NVFP4 SwiGLU prefill | `residual_norm_bf16_prefill` + quantizer | one launch; SwiGLU skips its quantize | `post.x` omitted |
++
++MLP activation -> down quantize is not a norm edge and is unchanged. Admission
++(`fused_quant_admits`): flag on, explicit prefill, not canonical, rows 9..=2048, width
++5120, v2 norm schedule, prefill norm arithmetic exact (rsqrt refused), prefill FP8
++quantizer exact (reciprocal refused), `MESH_SPECIALIZE_FUSED_NORM_FP8` off, and
++four-byte BF16 / two- or eight-byte code alignment. The MLP edge additionally mirrors
++`fp8_swiglu_prefill` / `nvfp4_swiglu_prefill` admission (gate/up geometry, identical
++NVFP4 input scale and factor). Anything else takes the unchanged separate path. If a
++fused MLP edge ever ran without its SwiGLU consumer, the separate MLP path returns an
++error instead of reading the unwritten `post.x`.
++
++## Bit-identity argument
++
++- Norm: the `norm_prefill.rs` 256-thread body (two virtual v2 lanes, v2 slot order,
++  `block_sum_halves`, `inverse_rms_rn`, `normalize_pair`), reused, not re-derived. The
++  residual add is the same per-element `add.rn` + BF16 RNE. The embedding gather reads
++  through the row-ID table, as the separate entry does.
++- FP8: each thread owns pairs `thread + 256k` (k = 0..9), the exact ownership of
++  `fp8_quantize_bf16_rows` at width 5120, so the per-thread maximum, the full-mask
++  butterfly, the 8 warp-maximum shared reduction, `div.rn(max, 448)`, the zero-row scale
++  1.0, and the per-value `div.rn` + `cvt.rn.satfinite.e4m3x2` are the same operations
++  on the same values. Max is order-independent for finite nonnegative values anyway.
++- NVFP4: the rounded row is staged in CTA shared memory and each of the 320 groups calls
++  `nvfp4_quantize_ninfer::quantize_group`, extracted unchanged from the standalone entry,
++  which now calls it too.
++- Arena: the quantized slots live from the norm op through the last consumer
++  (`gdn.z.values`, `attn.v.values`, `mlp*.act.values`). Host tests place 9/16/512/2048-row
++  plans, baseline and reuse-input, and assert the codes/scales/effective never overlap the
++  norm input, projection outputs, `post.sum` or the SwiGLU activation.
++
++## Evidence (CPU only)
++
++Carrack, nightly-2026-09-25, CUDA 13.4 ptxas, source = HEAD archive + patch at
++`RT/helper-fquant`, gates in `RT/helper-fquant-gates/status.txt`:
++`cargo fmt --all --check` 0; `cargo test -p mesh-specialize --lib` 1834 passed, 0 failed,
++1 ignored; clippy `-D warnings` on mesh-specialize and xtask 0; release xtask 0; PTX 0;
++`parity-ptx` export 0; `ptxas -arch=sm_120a -v`: `prefill_fused_quant` 56 registers,
++0 bytes stack, 0 spill stores/loads, 11264 bytes static shared, 1 barrier.
++
++## Operator check (written, NOT RUN)
++
++`xtask specialize prefill-fused-quant-check` runs 64 cases: rows 1, 2047, 2048, 2049 x
++{embedding gather with reversed IDs, residual add} x {BF16 kept, omitted} x {FP8, NVFP4
++global scale 0.5, 1, 16}. Reference is the existing separate entries
++(`residual_norm_bf16_prefill`/`embedding_norm_bf16_prefill`, then
++`fp8_quantize_bf16_rows` or `nvfp4_quantize_ninfer` chunked at its 2048-row limit). It
++compares residual, normalized, codes, scales and effective bytes with poisoned guards,
++and requires an omitted plane to stay untouched. Inputs include a zero row and a
++signed-zero group. Rows 1 and 2049 lie outside runtime admission; they check the kernel
++contract only.
++
++Parent command (GPU0, takes `/tmp/mesh-specialize-gpu0.lock`):
++`EVIDENCE_ROOT=/data/parity4-evidence-20261025/<fresh> bash .omo/notes/fquant-run.sh`.
++It runs the operator check and 7 alternating off/on pairs at pg19-8k 8192 and its first
++2048 raw IDs, BF16 and FP8 KV, 2 output tokens, recording `prefill_seconds` and
++requiring identical generated IDs and actual FP8, NVFP4 and kept-BF16 selections.
++
++## Limitations
++
++- No GPU execution: exactness, launch safety and speed are unverified on device.
++- Decode, verify, canonical and MTP draft paths are untouched by construction.
++- `MESH_SPECIALIZE_FUSED_NORM_FP8=on` disables this candidate, it does not compose.
+diff --git a/crates/mesh-specialize/kernels/nvptx/norm_prefill.rs b/crates/mesh-specialize/kernels/nvptx/norm_prefill.rs
+index eceac1ba92..3898698964 100644
+--- a/crates/mesh-specialize/kernels/nvptx/norm_prefill.rs
++++ b/crates/mesh-specialize/kernels/nvptx/norm_prefill.rs
+@@ -60,7 +60,7 @@ fn embedding_partials_base() -> u32 {
+ /// The v2 block sum for 512 virtual threads: warp `w` of the lower half is virtual warp
+ /// `w`, of the upper half virtual warp `w + 8`. Totals are added in ascending warp order.
+ #[inline(always)]
+-fn block_sum_halves(partials: [f32; 2], base: u32, thread: u32) -> f32 {
++pub(super) fn block_sum_halves(partials: [f32; 2], base: u32, thread: u32) -> f32 {
+     let lower = warp_butterfly_sum(partials[0]);
+     let upper = warp_butterfly_sum(partials[1]);
+     if thread % 32 == 0 {
+@@ -79,7 +79,7 @@ fn block_sum_halves(partials: [f32; 2], base: u32, thread: u32) -> f32 {
+ 
+ /// Pair index of `slot` in virtual half `half` for `thread`.
+ #[inline(always)]
+-fn pair_of(thread: u32, half: usize, slot: usize) -> usize {
++pub(super) fn pair_of(thread: u32, half: usize, slot: usize) -> usize {
+     thread as usize + half * HALF_STRIDE + slot * SLOT_STRIDE
+ }
+ 
+diff --git a/crates/mesh-specialize/kernels/nvptx/nvfp4_quantize_ninfer.rs b/crates/mesh-specialize/kernels/nvptx/nvfp4_quantize_ninfer.rs
+index 7ab563bf13..ebe86f23ae 100644
+--- a/crates/mesh-specialize/kernels/nvptx/nvfp4_quantize_ninfer.rs
++++ b/crates/mesh-specialize/kernels/nvptx/nvfp4_quantize_ninfer.rs
+@@ -165,9 +165,22 @@ pub unsafe extern "ptx-kernel" fn nvfp4_quantize_ninfer(
+     let first = load_v4(unsafe { input.add(group * GROUP_VALUES) });
+     // SAFETY: Same group, second 16-byte half.
+     let second = load_v4(unsafe { input.add(group * GROUP_VALUES + 8) });
+-    let [w0, w1, w2, w3] = first;
+-    let [w4, w5, w6, w7] = second;
++    let (codes, scale_code, effective_scale) = quantize_group(first, second, global_scale);
++    // SAFETY: This thread owns the aligned output group and its scale slots.
++    unsafe {
++        packed.cast::<u64>().add(group).write(codes);
++        scales.add(group).write(scale_code);
++        effective.add(group).write(effective_scale);
++    }
++}
+ 
++/// Existing quantizer arithmetic shared with the fused norm row epilogue.
++#[inline(always)]
++pub(super) fn quantize_group(
++    [w0, w1, w2, w3]: [u32; 4],
++    [w4, w5, w6, w7]: [u32; 4],
++    global_scale: f32,
++) -> (u64, u8, f32) {
+     let magnitude = |word: u32| ((word << 16) & 0x7fff_0000).max(word & 0x7fff_0000);
+     let amax_bits = magnitude(w0)
+         .max(magnitude(w1))
+@@ -198,11 +211,5 @@ pub unsafe extern "ptx-kernel" fn nvfp4_quantize_ninfer(
+         | (byte(w5) << 40)
+         | (byte(w6) << 48)
+         | (byte(w7) << 56);
+-    // SAFETY: Each thread owns its group's 8 code bytes, scale byte and effective slot;
+-    // the packed buffer is 8-byte aligned so the group's code word is aligned.
+-    unsafe {
+-        packed.cast::<u64>().add(group).write(codes);
+-        scales.add(group).write(scale_code);
+-        effective.add(group).write(effective_scale);
+-    }
++    (codes, scale_code, effective_scale)
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/prefill_fused_quant.rs b/crates/mesh-specialize/kernels/nvptx/prefill_fused_quant.rs
+new file mode 100644
+index 0000000000..5b19a6d48c
+--- /dev/null
++++ b/crates/mesh-specialize/kernels/nvptx/prefill_fused_quant.rs
+@@ -0,0 +1,253 @@
++//! Width-5120 v2 RMSNorm (optionally after the BF16 residual add) followed by the
++//! existing exact activation quantizers, in one 256-thread CTA per row.
++//!
++//! The norm half is `norm_prefill::residual_body`/`embedding_body` arithmetic: two
++//! virtual 512-thread lanes per thread, the v2 per-lane order, `block_sum_halves`, and
++//! `normalize_pair`. Each thread owns BF16 pairs `thread + k * 256` for k in 0..10,
++//! exactly the pairs `fp8_quantize_bf16_rows` assigns it, so the FP8 epilogue runs from
++//! registers with that kernel's warp/CTA maximum, `div.rn` scale and E4M3 encode. The
++//! NVFP4 epilogue needs eight consecutive pairs per group, so the rounded row is staged
++//! in CTA shared memory and `nvfp4_quantize_ninfer::quantize_group` runs per group.
++//! No arithmetic differs from the separate launches; only the global BF16 plane may be
++//! omitted.
++use super::embedding_norm::{
++    encode_bf16_rne, fp32_add_rn, inverse_rms_rn, load_partial, reduction_barrier, store_partial,
++    thread_and_row,
++};
++use super::fp8_quantize::{encode_e4m3fn_rne, fp32_abs_max};
++use super::norm_prefill::{block_sum_halves, pair_of};
++use super::norm_v2::{add_square, high, low, normalize_pair, pack};
++use super::prefill_small_ops::{div, shuffle, unroll};
++use core::arch::asm;
++
++const PAIRS: usize = 2560;
++const GROUPS: usize = 320;
++/// 16 FP32 reduction words, then the 2560-word rounded row (NVFP4 only).
++const ROW_OFFSET: u32 = 64;
++
++#[inline(always)]
++fn scratch() -> u32 {
++    let base: u32;
++    // SAFETY: One CTA-private declaration: 16 reduction words and 2560 BF16 pairs.
++    unsafe {
++        asm!(".shared .align 16 .b8 prefill_fused_quant_scratch[10304];",
++        "mov.u32 {b}, prefill_fused_quant_scratch;", b = out(reg32) base, options(nostack))
++    };
++    base
++}
++
++#[inline(always)]
++fn store_word(base: u32, pair: usize, word: u32) {
++    // SAFETY: Caller assigns one distinct pair in the 2560-word CTA row.
++    unsafe {
++        asm!("st.shared.u32 [{a}], {w};", a = in(reg32) base + pair as u32 * 4,
++        w = in(reg32) word, options(nostack))
++    };
++}
++
++#[inline(always)]
++fn load_word(base: u32, pair: usize) -> u32 {
++    let word: u32;
++    // SAFETY: Caller reads a published pair in the 2560-word CTA row after its barrier.
++    unsafe {
++        asm!("ld.shared.u32 {w}, [{a}];", a = in(reg32) base + pair as u32 * 4,
++        w = out(reg32) word, options(nostack))
++    };
++    word
++}
++
++/// # Safety
++/// Launch `grid = [rows, 1, 1]`, `block = [256, 1, 1]`, width fixed at 5120. A
++/// non-null `ids` holds one source-row index per grid row (embedding-norm gather) and
++/// requires a null `branch`; null reads source row = grid row. `input` covers every
++/// source row and a non-null `branch` `rows * 5120` BF16 values, `weight` 5120; all are
++/// four-byte aligned. `sum` and `normalized` are null or cover `rows * 5120` BF16
++/// values. FP8 (`nvfp4 == 0`): `codes` covers `rows * 5120` bytes, `scales` `rows`
++/// FP32 values (two-byte-aligned codes), `effective` is unused. NVFP4: `codes` is
++/// eight-byte aligned and covers `rows * 2560` bytes, `scales` `rows * 320` bytes,
++/// `effective` `rows * 320` FP32 values, and `global_scale` is finite and positive.
++/// Outputs are disjoint from the inputs and each other, inputs and normalized
++/// values are finite, and every buffer stays live until completion.
++#[unsafe(no_mangle)]
++pub unsafe extern "ptx-kernel" fn prefill_fused_quant(
++    input: *const u32,
++    ids: *const u32,
++    branch: *const u32,
++    weight: *const u32,
++    sum: *mut u32,
++    normalized: *mut u32,
++    codes: *mut u8,
++    scales: *mut u8,
++    effective: *mut f32,
++    global_scale: f32,
++    nvfp4: u32,
++) {
++    let (thread, row) = thread_and_row();
++    let base = scratch();
++    let row_base = row as usize * PAIRS;
++    let source = if ids.is_null() {
++        row_base
++    } else {
++        // SAFETY: A non-null ids table supplies one valid source row per grid row.
++        unsafe { *ids.add(row as usize) as usize * PAIRS }
++    };
++    let mut words = [[0_u32; 5]; 2];
++    let mut weights = [[0_u32; 5]; 2];
++    unroll!(slot in [0, 1, 2, 3, 4] {
++        unroll!(half in [0, 1] {
++            let pair = pair_of(thread, half, slot);
++            // SAFETY: Fixed row geometry covers every input and weight pair once.
++            unsafe {
++                words[half][slot] = *input.add(source + pair);
++                weights[half][slot] = *weight.add(pair);
++            }
++        });
++    });
++    let mut partials = [0.0_f32; 2];
++    unroll!(slot in [0, 1, 2, 3, 4] {
++        unroll!(half in [0, 1] {
++            let pair = pair_of(thread, half, slot);
++            let mut word = words[half][slot];
++            if !branch.is_null() {
++                // SAFETY: A non-null branch has the same extent as input.
++                let b = unsafe { *branch.add(row_base + pair) };
++                word = pack(
++                    encode_bf16_rne(fp32_add_rn(low(word), low(b))),
++                    encode_bf16_rne(fp32_add_rn(high(word), high(b))),
++                );
++                words[half][slot] = word;
++            }
++            if !sum.is_null() {
++                // SAFETY: This lane exclusively owns the pair in the output row.
++                unsafe { sum.add(row_base + pair).write(word) };
++            }
++            partials[half] = add_square(add_square(partials[half], low(word)), high(word));
++        });
++    });
++    let factor = inverse_rms_rn(block_sum_halves(partials, base, thread), 5120, 1.0e-6);
++    unroll!(slot in [0, 1, 2, 3, 4] {
++        unroll!(half in [0, 1] {
++            let pair = pair_of(thread, half, slot);
++            let word = normalize_pair(words[half][slot], weights[half][slot], factor);
++            words[half][slot] = word;
++            if !normalized.is_null() {
++                // SAFETY: Optional global BF16 output has the same exclusive pair owner.
++                unsafe { normalized.add(row_base + pair).write(word) };
++            }
++            if nvfp4 != 0 {
++                store_word(base + ROW_OFFSET, pair, word);
++            }
++        });
++    });
++    // Every thread has read the 16 norm partials before any reuse of the scratch.
++    reduction_barrier();
++    if nvfp4 != 0 {
++        // SAFETY: The entry contract supplies the NVFP4 output extents.
++        unsafe {
++            quantize_nvfp4(
++                base + ROW_OFFSET,
++                thread,
++                row,
++                [codes, scales],
++                effective,
++                global_scale,
++            )
++        };
++    } else {
++        // SAFETY: The entry contract supplies the FP8 output extents.
++        unsafe { quantize_fp8(&words, base, thread, row, codes, scales.cast()) };
++    }
++}
++
++/// `fp8_quantize_bf16_rows` at width 5120 on this thread's ten register pairs.
++#[inline(always)]
++unsafe fn quantize_fp8(
++    words: &[[u32; 5]; 2],
++    base: u32,
++    thread: u32,
++    row: u32,
++    codes: *mut u8,
++    scales: *mut f32,
++) {
++    let mut maximum = 0.0_f32;
++    unroll!(slot in [0, 1, 2, 3, 4] {
++        unroll!(half in [0, 1] {
++            let word = words[half][slot];
++            maximum = fp32_abs_max(maximum, low(word).abs());
++            maximum = fp32_abs_max(maximum, high(word).abs());
++        });
++    });
++    let mut offset = 16;
++    while offset > 0 {
++        maximum = fp32_abs_max(maximum, shuffle(maximum, offset));
++        offset /= 2;
++    }
++    if thread % 32 == 0 {
++        store_partial(base, thread / 32, maximum);
++    }
++    reduction_barrier();
++    maximum = 0.0;
++    let mut warp = 0;
++    while warp < 8 {
++        maximum = fp32_abs_max(maximum, load_partial(base, warp));
++        warp += 1;
++    }
++    let raw = div(maximum, 448.0);
++    let scale = if raw == 0.0 { 1.0 } else { raw };
++    if thread == 0 {
++        // SAFETY: This CTA owns its row scale.
++        unsafe { scales.add(row as usize).write(scale) };
++    }
++    let encode = |b: u16| {
++        let scaled = div(f32::from_bits(u32::from(b) << 16), scale);
++        ((b & 0x8000) >> 8) as u8 | encode_e4m3fn_rne(scaled.abs())
++    };
++    let codes = codes.cast::<u16>();
++    unroll!(slot in [0, 1, 2, 3, 4] {
++        unroll!(half in [0, 1] {
++            let w = words[half][slot];
++            let pair = u16::from(encode(w as u16)) | u16::from(encode((w >> 16) as u16)) << 8;
++            let index = row as usize * PAIRS + pair_of(thread, half, slot);
++            // SAFETY: Each lane owns its aligned code pair in this row.
++            unsafe { codes.add(index).write(pair) };
++        });
++    });
++}
++
++/// `nvfp4_quantize_ninfer` groups of this row from the staged rounded row.
++#[inline(always)]
++unsafe fn quantize_nvfp4(
++    row_words: u32,
++    thread: u32,
++    row: u32,
++    [codes, scales]: [*mut u8; 2],
++    effective: *mut f32,
++    global_scale: f32,
++) {
++    let mut group = thread as usize;
++    while group < GROUPS {
++        let p = group * 8;
++        let first = [
++            load_word(row_words, p),
++            load_word(row_words, p + 1),
++            load_word(row_words, p + 2),
++            load_word(row_words, p + 3),
++        ];
++        let second = [
++            load_word(row_words, p + 4),
++            load_word(row_words, p + 5),
++            load_word(row_words, p + 6),
++            load_word(row_words, p + 7),
++        ];
++        let (packed, scale, decoded) =
++            super::nvfp4_quantize_ninfer::quantize_group(first, second, global_scale);
++        let output = row as usize * GROUPS + group;
++        // SAFETY: Disjoint lane groups index the validated output extents.
++        unsafe {
++            codes.cast::<u64>().add(output).write(packed);
++            scales.add(output).write(scale);
++            effective.add(output).write(decoded);
++        }
++        group += 256;
++    }
++}
+diff --git a/crates/mesh-specialize/kernels/nvptx/probes.rs b/crates/mesh-specialize/kernels/nvptx/probes.rs
+index 976cbe9483..c7f38e0d32 100644
+--- a/crates/mesh-specialize/kernels/nvptx/probes.rs
++++ b/crates/mesh-specialize/kernels/nvptx/probes.rs
+@@ -91,6 +91,7 @@ mod nvfp4_a4_swiglu;
+ mod nvfp4_a4_swiglu_tma;
+ mod nvfp4_gemm;
+ mod ordinary_mma;
++mod prefill_fused_quant;
+ mod prefill_norm_rsqrt;
+ mod prefill_small_ops;
+ mod register_budget;
+diff --git a/crates/mesh-specialize/src/kernels/candidate_checks.rs b/crates/mesh-specialize/src/kernels/candidate_checks.rs
+index 40aa51af63..8920d1b796 100644
+--- a/crates/mesh-specialize/src/kernels/candidate_checks.rs
++++ b/crates/mesh-specialize/src/kernels/candidate_checks.rs
+@@ -8,6 +8,16 @@ pub fn prefill_fp8_quantize(ptx: &str, device: i32) -> anyhow::Result<serde_json
+     }
+ }
+ 
++pub fn prefill_fused_quant(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
++    #[cfg(target_os = "linux")]
++    return super::cuda::prefill_fused_quant_trial::run(ptx, device);
++    #[cfg(not(target_os = "linux"))]
++    {
++        let _ = (ptx, device);
++        anyhow::bail!("prefill fused quant qualification requires Linux and CUDA")
++    }
++}
++
+ pub fn draft_fc_k64(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+     #[cfg(target_os = "linux")]
+     return super::cuda::native_mtp_q8_fc_operator::run_k64(ptx, device);
+diff --git a/crates/mesh-specialize/src/kernels/cuda/mod.rs b/crates/mesh-specialize/src/kernels/cuda/mod.rs
+index ae3ca5126a..2d9ab7d63e 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/mod.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/mod.rs
+@@ -55,6 +55,7 @@ mod nvfp4_decode_prmt_trial;
+ mod nvfp4_exact_trial;
+ pub(super) mod nvfp4_swiglu_a16_operator;
+ pub(super) mod prefill_fp8_quantize_trial;
++pub(super) mod prefill_fused_quant_trial;
+ pub(super) mod prefill_norm_rsqrt_trial;
+ pub(super) mod prefill_residual_norm_trial;
+ pub(super) mod prefill_small_trial;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/prefill_fused_quant_trial.rs b/crates/mesh-specialize/src/kernels/cuda/prefill_fused_quant_trial.rs
+new file mode 100644
+index 0000000000..f7e1c9019f
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/prefill_fused_quant_trial.rs
+@@ -0,0 +1,282 @@
++//! Compare fused rows with the independent, existing separate device entries.
++use super::driver::{Buffer, Context, Module};
++use anyhow::{Result, ensure};
++use serde_json::{Value, json};
++use std::ffi::c_void;
++
++const WIDTH: usize = 5120;
++const GUARD: usize = 64;
++const POISON: u8 = 0xa5;
++
++fn upload<'a>(ctx: &'a Context, bytes: &[u8]) -> Result<Buffer<'a>> {
++    let buffer = Buffer::new(ctx, bytes.len())?;
++    buffer.upload(bytes)?;
++    Ok(buffer)
++}
++
++fn fixture(ctx: &Context, count: usize, seed: u32) -> Result<Buffer<'_>> {
++    let mut state = seed;
++    let mut bytes = Vec::with_capacity(count * 2);
++    for i in 0..count {
++        state ^= state << 13;
++        state ^= state >> 17;
++        state ^= state << 5;
++        let value = (f32::from(u16::try_from(state & 4095)?) - 2048.0) / 1024.0;
++        // Zero last row, signed-zero group, and ordinary finite rows.
++        let bits = if count > WIDTH && i >= count - WIDTH {
++            0
++        } else if i % WIDTH < 16 {
++            0x8000
++        } else {
++            crate::entry_reference::round_bf16(value)
++        };
++        bytes.extend(bits.to_le_bytes());
++    }
++    upload(ctx, &bytes)
++}
++
++struct Output<'a> {
++    old: Buffer<'a>,
++    new: Buffer<'a>,
++    bytes: usize,
++}
++
++impl<'a> Output<'a> {
++    fn new(ctx: &'a Context, bytes: usize) -> Result<Self> {
++        let poison = vec![POISON; bytes + GUARD];
++        Ok(Self {
++            old: upload(ctx, &poison)?,
++            new: upload(ctx, &poison)?,
++            bytes,
++        })
++    }
++
++    fn compare(&self, omitted: bool) -> Result<Value> {
++        let mut a = vec![0; self.bytes + GUARD];
++        let mut b = a.clone();
++        self.old.download(&mut a)?;
++        self.new.download(&mut b)?;
++        Ok(compare(&a, &b, self.bytes, omitted))
++    }
++}
++
++fn compare(a: &[u8], b: &[u8], bytes: usize, omitted: bool) -> Value {
++    let guards = a[bytes..].iter().chain(&b[bytes..]).all(|&v| v == POISON);
++    let mismatches = if omitted {
++        b[..bytes].iter().filter(|&&v| v != POISON).count()
++    } else {
++        a[..bytes]
++            .iter()
++            .zip(&b[..bytes])
++            .filter(|(a, b)| a != b)
++            .count()
++    };
++    json!({"all_passed": guards && mismatches == 0, "bitwise_byte_mismatches": mismatches,
++        "guards": guards, "omitted_plane_untouched": omitted && mismatches == 0})
++}
++
++fn launch(
++    module: &Module<'_>,
++    name: &str,
++    rows: u32,
++    threads: u32,
++    mut values: Vec<u64>,
++) -> Result<()> {
++    let mut args: Vec<*mut c_void> = values
++        .iter_mut()
++        .map(|v| std::ptr::from_mut(v).cast())
++        .collect();
++    // SAFETY: Callers supply the exact ABI in little-endian u64 storage. The owned
++    // buffers outlive Context::synchronize in the case, and grids cover their extents.
++    unsafe {
++        module
++            .function(name)?
++            .launch([rows, 1, 1], [threads, 1, 1], 0, &mut args)
++    }
++}
++
++struct Case {
++    rows: u32,
++    residual: bool,
++    nvfp4: bool,
++    keep: bool,
++    scale: f32,
++}
++
++fn case(ctx: &Context, module: &Module<'_>, c: Case) -> Result<Value> {
++    let n = usize::try_from(c.rows)? * WIDTH;
++    let input = fixture(ctx, n, 71)?;
++    let branch = fixture(ctx, n, 73)?;
++    let weight = fixture(ctx, WIDTH * 2, 79)?;
++    let weight = weight.pointer();
++    // Reversed source rows exercise the embedding-norm gather, not just identity IDs.
++    let ids: Vec<u8> = (0..c.rows).rev().flat_map(u32::to_le_bytes).collect();
++    let ids = upload(ctx, &ids)?;
++    let sum = Output::new(ctx, n * 2)?;
++    let norm = Output::new(ctx, n * 2)?;
++    let codes = Output::new(ctx, if c.nvfp4 { n / 2 } else { n })?;
++    let scales = Output::new(
++        ctx,
++        if c.nvfp4 {
++            n / 16
++        } else {
++            usize::try_from(c.rows)? * 4
++        },
++    )?;
++    let effective = Output::new(ctx, n / 16 * 4)?;
++    let norm_name = if c.residual {
++        "residual_norm_bf16_prefill"
++    } else {
++        "embedding_norm_bf16_prefill"
++    };
++    let second = if c.residual {
++        branch.pointer()
++    } else {
++        ids.pointer()
++    };
++    launch(
++        module,
++        norm_name,
++        c.rows,
++        256,
++        vec![
++            input.pointer(),
++            second,
++            weight,
++            sum.old.pointer(),
++            norm.old.pointer(),
++            0,
++            u64::try_from(WIDTH)?,
++            u64::from(1.0e-6_f32.to_bits()),
++        ],
++    )?;
++    separate_quantize(module, &c, &norm, &codes, &scales, &effective)?;
++    launch(
++        module,
++        "prefill_fused_quant",
++        c.rows,
++        256,
++        vec![
++            input.pointer(),
++            if c.residual { 0 } else { ids.pointer() },
++            if c.residual { branch.pointer() } else { 0 },
++            weight,
++            sum.new.pointer(),
++            if c.keep { norm.new.pointer() } else { 0 },
++            codes.new.pointer(),
++            scales.new.pointer(),
++            effective.new.pointer(),
++            u64::from(c.scale.to_bits()),
++            u64::from(c.nvfp4),
++        ],
++    )?;
++    ctx.synchronize()?;
++    let outputs = json!({"residual": sum.compare(false)?, "normalized": norm.compare(!c.keep)?,
++        "codes": codes.compare(false)?, "scales": scales.compare(false)?,
++        "effective": effective.compare(!c.nvfp4)?});
++    let passed = outputs
++        .as_object()
++        .is_some_and(|o| o.values().all(|v| v["all_passed"] == true));
++    Ok(
++        json!({"rows": c.rows, "residual_add": c.residual, "nvfp4": c.nvfp4,
++        "keep_bf16": c.keep, "global_scale": c.scale, "all_passed": passed, "outputs": outputs}),
++    )
++}
++
++fn separate_quantize(
++    module: &Module<'_>,
++    c: &Case,
++    norm: &Output<'_>,
++    codes: &Output<'_>,
++    scales: &Output<'_>,
++    effective: &Output<'_>,
++) -> Result<()> {
++    if !c.nvfp4 {
++        return launch(
++            module,
++            "fp8_quantize_bf16_rows",
++            c.rows,
++            256,
++            vec![
++                norm.old.pointer(),
++                codes.old.pointer(),
++                scales.old.pointer(),
++                u64::try_from(WIDTH)?,
++            ],
++        );
++    }
++    // Respect the standalone NVFP4 quantizer's maximum 2048-row launch contract.
++    let mut start = 0;
++    while start < c.rows {
++        let rows = (c.rows - start).min(2048);
++        let values = u64::from(start) * u64::try_from(WIDTH)?;
++        launch(
++            module,
++            "nvfp4_quantize_ninfer",
++            (rows * 320).div_ceil(256),
++            256,
++            vec![
++                norm.old.pointer() + values * 2,
++                codes.old.pointer() + values / 2,
++                scales.old.pointer() + values / 16,
++                effective.old.pointer() + values / 4,
++                u64::from(rows),
++                u64::try_from(WIDTH)?,
++                u64::from(c.scale.to_bits()),
++            ],
++        )?;
++        start += rows;
++    }
++    Ok(())
++}
++
++pub(in crate::kernels) fn run(ptx: &str, device: i32) -> Result<Value> {
++    let ctx = Context::new(device)?;
++    ensure!(
++        (ctx.info().major, ctx.info().minor) == (12, 0),
++        "requires SM120"
++    );
++    let module = Module::load(&ctx, ptx)?;
++    let mut checks = Vec::new();
++    for rows in [1, 2047, 2048, 2049] {
++        for residual in [false, true] {
++            for keep in [false, true] {
++                for (nvfp4, scale) in [(false, 1.0), (true, 0.5), (true, 1.0), (true, 16.0)] {
++                    checks.push(case(
++                        &ctx,
++                        &module,
++                        Case {
++                            rows,
++                            residual,
++                            keep,
++                            nvfp4,
++                            scale,
++                        },
++                    )?);
++                }
++            }
++        }
++    }
++    Ok(
++        json!({"all_passed": checks.iter().all(|c| c["all_passed"] == true), "checks": checks,
++        "reference": "separate norm_prefill + fp8_quantize_bf16_rows / nvfp4_quantize_ninfer",
++        "resources": module.function("prefill_fused_quant")?.resources()?, "gpu": ctx.info()}),
++    )
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn byte_checker_detects_corruption_and_omitted_writes() {
++        let a = vec![POISON; 16 + GUARD];
++        let mut b = a.clone();
++        assert_eq!(compare(&a, &b, 16, false)["all_passed"], true);
++        b[0] ^= 1;
++        assert_eq!(compare(&a, &b, 16, false)["all_passed"], false);
++        assert_eq!(compare(&a, &b, 16, true)["all_passed"], false);
++        b[0] = POISON;
++        b[16] = 0;
++        assert_eq!(compare(&a, &b, 16, false)["all_passed"], false);
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs
+index 38e3b7548b..1cb0f618f6 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs
+@@ -15,7 +15,8 @@ pub(super) fn enqueue(
+     if !e.verify_attention_w4(&w.q, a.norm.out, &a.q, rows)? {
+         e.projection_with_input(&w.q, a.norm.out, &a.q, rows, first)?;
+     }
+-    let shared = first.filter(|_| e.kernels.fp8_quantize_schedule.reuses_inputs());
++    let fused_quant = e.fused_quant_admits(rows, w.q.width)?;
++    let shared = first.filter(|_| fused_quant || e.kernels.fp8_quantize_schedule.reuses_inputs());
+     let pair = [(&w.k, &a.k), (&w.v, &a.v)];
+     if !e.verify_fp8_pair(pair, a.norm.out, rows)?
+         && !e.fp8_prefill_pair(pair, a.norm.out, rows, shared)?
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_swiglu_prefill.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_swiglu_prefill.rs
+index 8ef9977399..d5a70ec985 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_swiglu_prefill.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_swiglu_prefill.rs
+@@ -121,7 +121,9 @@ impl Enqueue<'_, '_, '_, '_> {
+             return Ok(false);
+         }
+         let g = &s.gate;
+-        self.quantize_fp8_input(input, g.codes, g.scales, rows, w.gate.width)?;
++        if !self.fquant_ready.get() {
++            self.quantize_fp8_input(input, g.codes, g.scales, rows, w.gate.width)?;
++        }
+         let args = Args::new()
+             .ptrs(&[
+                 g.codes,
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/functions.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/functions.rs
+index ad3c5791e1..19f07505da 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/functions.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/functions.rs
+@@ -23,6 +23,7 @@ pub(super) struct Functions<'m, 'ctx> {
+     pub(super) attn_prep: Option<super::attn_prep_fused::Kernels<'m, 'ctx>>,
+     pub(super) small: Option<super::prefill_small::Kernels<'m, 'ctx>>,
+     pub(super) prefill_norm: Option<super::prefill_residual_norm::Kernels<'m, 'ctx>>,
++    pub(super) fused_quant: Option<super::prefill_fused_quant::Kernels<'m, 'ctx>>,
+     decode_symbols: Symbols,
+     pub(super) fp8_embedding_gather: Function<'m, 'ctx>,
+     pub(super) embedding_norm: Function<'m, 'ctx>,
+@@ -629,6 +630,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
+             small: super::prefill_small::Kernels::resolve(module)?,
+             attn_prep: super::attn_prep_fused::Kernels::resolve(module)?,
+             prefill_norm: super::prefill_residual_norm::Kernels::resolve(module)?,
++            fused_quant: super::prefill_fused_quant::Kernels::resolve(get)?,
+             fused_norm_fp8,
+             fp8_decode_decisions: Decisions::default(),
+             fp8_embedding_gather: get("fp8_embedding_gather")?,
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/fused_norm_fp8.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/fused_norm_fp8.rs
+index 298a900cdd..22e469989e 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/fused_norm_fp8.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/fused_norm_fp8.rs
+@@ -77,8 +77,20 @@ impl Enqueue<'_, '_, '_, '_> {
+         out: &NormSlots,
+         [rows, width]: [usize; 2],
+         projection: (&ProjectionWeights, &ProjectionSlots),
++        keep_bf16: bool,
+     ) -> Result<Option<[u64; 2]>> {
+         let (weights, slots) = projection;
++        if matches!(weights.arithmetic, Arithmetic::Fp8)
++            && self.fused_quant_norm_input(
++                [table, ids, weight],
++                out,
++                [rows, width],
++                slots,
++                keep_bf16,
++            )?
++        {
++            return Ok(Some([slots.codes, slots.scales]));
++        }
+         let fused = self.kernels.fused_norm_fp8.as_ref().filter(|_| {
+             matches!(weights.arithmetic, Arithmetic::Fp8)
+                 && rows >= PREFILL_MIN_ROWS
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs
+index 59000842d5..04cb69cc56 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs
+@@ -81,7 +81,7 @@ fn gdn_input_projections(
+     let normalized = if ninfer {
+         None
+     } else {
+-        Some(e.norm_projection_input(norm, &g.norm, [rows, h], (&w.qkv, &g.qkv))?)
++        Some(e.norm_projection_input(norm, &g.norm, [rows, h], (&w.qkv, &g.qkv), true)?)
+     };
+     if ninfer && !fused_gating {
+         e.embedding_norm(norm, &g.norm, rows, h)?;
+@@ -92,7 +92,9 @@ fn gdn_input_projections(
+             Some(first) => first,
+             None => e.prepare_projection_input(&w.qkv, g.norm.out, &g.qkv, rows)?,
+         };
+-        let shared_fp8 = first.filter(|_| e.kernels.fp8_quantize_schedule.reuses_inputs());
++        let fused_quant = e.fused_quant_admits(rows, h)?;
++        let shared_fp8 =
++            first.filter(|_| fused_quant || e.kernels.fp8_quantize_schedule.reuses_inputs());
+         let pair = [(&w.qkv, &g.qkv), (&w.z, &g.z)];
+         if !e.verify_fp8_pair(pair, g.norm.out, rows)?
+             && !e.fp8_prefill_pair(pair, g.norm.out, rows, first)?
+@@ -408,7 +410,12 @@ pub(super) fn attention(
+         )
+     };
+     let norm = [s.hidden, s.row_ids, w.norm];
+-    let first = e.norm_projection_input(norm, &a.norm, [rows, h], (&w.q, &a.q))?;
++    // Only the fused norm/quantize path may omit the BF16 plane, and only when every
++    // consumer reads the shared FP8 codes instead (all-FP8 Q/K/V at prefill rows).
++    let keep = ![&w.q, &w.k, &w.v]
++        .iter()
++        .all(|p| matches!(p.arithmetic, super::weights::Arithmetic::Fp8));
++    let first = e.norm_projection_input(norm, &a.norm, [rows, h], (&w.q, &a.q), keep)?;
+     super::attention_projections::enqueue(e, w, a, rows, first)?;
+     prepare_qk(e, (w, a), (shapes, step))?;
+     let (past, capacity) = (to_u32(step.past)?, to_u32(step.capacity)?);
+@@ -623,6 +630,10 @@ pub(super) fn mlp(
+         e.projection(&w.down, m.activation[0], &m.down, rows)?;
+         return e.residual_add(s.post_sum, m.down.values, s.hidden, rows * shapes.hidden);
+     }
++    anyhow::ensure!(
++        !e.fquant_ready.get(),
++        "fused prefill quantize omitted post.x but no fused SwiGLU consumed its codes"
++    );
+     let shared_fp8 = e.prepare_projection_input(&w.gate, s.post_x, &m.gate, rows)?;
+     let pair = [(&w.gate, &m.gate), (&w.up, &m.up)];
+     if !e.verify_fp8_pair(pair, s.post_x, rows)?
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/nvfp4_swiglu_prefill.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/nvfp4_swiglu_prefill.rs
+index 36e1bf8a49..f2c7d9ae5e 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/nvfp4_swiglu_prefill.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/nvfp4_swiglu_prefill.rs
+@@ -110,12 +110,14 @@ impl Enqueue<'_, '_, '_, '_> {
+             return Ok(false);
+         }
+         let g = &s.gate;
+-        self.nvfp4_quantize(
+-            [input, g.codes, g.scales, g.effective],
+-            rows,
+-            w.gate.width,
+-            input_scale,
+-        )?;
++        if !self.fquant_ready.get() {
++            self.nvfp4_quantize(
++                [input, g.codes, g.scales, g.effective],
++                rows,
++                w.gate.width,
++                input_scale,
++            )?;
++        }
+         let args = Args::new()
+             .ptrs(&[
+                 g.codes,
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/ops.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/ops.rs
+index 64b0e96d05..bdbffa9fc0 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/ops.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/ops.rs
+@@ -103,6 +103,8 @@ pub(super) fn nvfp4_schedule(rows: usize) -> (bool, usize, usize, u32) {
+ 
+ /// Stream enqueue context for one forward.
+ pub(super) struct Enqueue<'a, 's, 'm, 'ctx> {
++    pub(super) fquant_mlp: Option<(&'a super::weights::MlpWeights, &'a super::program::Slots)>,
++    pub(super) fquant_ready: std::cell::Cell<bool>,
+     pub(super) canonical: bool,
+     pub(super) prefill: bool,
+     active: &'a ActiveStream<'s, 'ctx>,
+@@ -130,6 +132,8 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
+         kernels: &'a Functions<'m, 'ctx>,
+     ) -> Self {
+         Self {
++            fquant_mlp: None,
++            fquant_ready: std::cell::Cell::new(false),
+             canonical: false,
+             prefill: false,
+             active,
+@@ -257,6 +261,9 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
+         rows: usize,
+         width: usize,
+     ) -> Result<()> {
++        if self.fused_quant_mlp([residual, branch, weight], outputs, rows, width)? {
++            return Ok(());
++        }
+         let shape = super::prefill_residual_norm::Shape {
+             rows,
+             width,
+@@ -435,6 +442,9 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
+         width: usize,
+         shared: Option<[u64; 2]>,
+     ) -> Result<Option<[u64; 2]>> {
++        if shared.is_some() && self.fused_quant_admits(rows, width)? {
++            return Ok(shared);
++        }
+         if self.kernels.fp8_quantize_schedule != Fp8QuantizeSchedule::ReuseInput {
+             return Ok(None);
+         }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_fused_quant.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_fused_quant.rs
+new file mode 100644
+index 0000000000..cb7edf8be1
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_fused_quant.rs
+@@ -0,0 +1,357 @@
++//! Exact residual-add + RMSNorm + activation-quantize fusion for explicit prefill
++//! (`MESH_SPECIALIZE_PREFILL_FUSED_QUANT=off|on`, default off).
++//!
++//! `prefill_fused_quant` replaces a v2 norm launch and the quantize launch that reads
++//! its output, writing bitwise the same codes and scales. Three edges take it:
++//! GDN input norm -> FP8 QKV/Z (normalized BF16 kept for A/B and gating), attention
++//! input norm -> FP8 Q/K/V (BF16 omitted when all three are FP8), and post-block
++//! residual norm -> admitted FP8/NVFP4 fused SwiGLU (`post.x` omitted). Every other
++//! schedule, row count or width keeps the separate launches.
++use super::super::driver::Function;
++use super::{
++    ops::{Args, Enqueue, to_u32},
++    plan::BufferSpec,
++    program::{NormSlots, ProjectionSlots},
++    weights::{Arithmetic, MlpWeights},
++};
++use anyhow::{Context as _, Result, anyhow, bail};
++use std::{cell::Cell, sync::OnceLock};
++
++const ENV: &str = "MESH_SPECIALIZE_PREFILL_FUSED_QUANT";
++const KERNEL: &str = "prefill_fused_quant";
++const WIDTH: usize = 5120;
++const ROWS: std::ops::RangeInclusive<usize> = 9..=2048;
++/// `(norm output, quantized projection, last consumer output)` per fused edge.
++const EDGES: [(&str, &str, &str); 4] = [
++    ("gdn.norm.out", "gdn.qkv", "gdn.z.values"),
++    ("attn.norm.out", "attn.q", "attn.v.values"),
++    ("post.x", "mlp8.gate", "mlp8.act.values"),
++    ("post.x", "mlp4.gate", "mlp4.act.values"),
++];
++
++fn parse(value: Option<&std::ffi::OsStr>) -> Result<bool> {
++    match value {
++        None => Ok(false),
++        Some(v) if v == "off" => Ok(false),
++        Some(v) if v == "on" => Ok(true),
++        Some(v) => bail!("{ENV} must be off or on (found {v:?})"),
++    }
++}
++
++fn enabled() -> Result<bool> {
++    static MODE: OnceLock<Result<bool, String>> = OnceLock::new();
++    match MODE.get_or_init(|| parse(std::env::var_os(ENV).as_deref()).map_err(|e| e.to_string())) {
++        Ok(mode) => Ok(*mode),
++        Err(error) => Err(anyhow!(error.clone())),
++    }
++}
++
++/// Launch-shape admission independent of resolved handles and other selectors.
++const fn shape_admits(prefill: bool, canonical: bool, rows: usize, width: usize) -> bool {
++    prefill && !canonical && rows >= *ROWS.start() && rows <= *ROWS.end() && width == WIDTH
++}
++
++/// The kernel's bf16x2 loads/stores need four-byte BF16 pointers; FP8 codes are
++/// written as pairs and NVFP4 codes as eight-byte groups. Null pointers are skipped.
++fn aligned(bf16: &[u64], codes: u64, nvfp4: bool) -> bool {
++    bf16.iter().all(|p| p.is_multiple_of(4)) && codes.is_multiple_of(if nvfp4 { 8 } else { 2 })
++}
++
++pub(super) struct Kernels<'m, 'ctx> {
++    function: Function<'m, 'ctx>,
++    fp8: Cell<usize>,
++    nvfp4: Cell<usize>,
++    kept: Cell<usize>,
++}
++
++impl<'m, 'ctx> Kernels<'m, 'ctx> {
++    pub(super) fn resolve(
++        get: impl Fn(&str) -> Result<Function<'m, 'ctx>>,
++    ) -> Result<Option<Self>> {
++        enabled()?
++            .then(|| {
++                Ok(Self {
++                    function: get(KERNEL)?,
++                    fp8: Cell::new(0),
++                    nvfp4: Cell::new(0),
++                    kept: Cell::new(0),
++                })
++            })
++            .transpose()
++    }
++}
++
++pub(super) fn report(k: Option<&Kernels<'_, '_>>) -> serde_json::Value {
++    serde_json::json!({"env": ENV, "enabled": k.is_some(), "classification": "EXACT",
++        "kernel": KERNEL, "selected_fp8": k.map_or(0, |k| k.fp8.get()),
++        "selected_nvfp4": k.map_or(0, |k| k.nvfp4.get()),
++        "kept_bf16": k.map_or(0, |k| k.kept.get()),
++        "counts_are": "host enqueue decisions, not GPU timings",
++        "scope": "explicit prefill, 9..=2048 rows, width 5120, v2 exact norm, exact quantizers; GDN keeps BF16; attention (all-FP8 Q/K/V) and admitted fused SwiGLU omit BF16"})
++}
++
++pub(super) fn prepare_selected(specs: &mut [BufferSpec]) -> Result<()> {
++    if enabled()? {
++        extend_lifetimes(specs)?;
++    }
++    Ok(())
++}
++
++/// The fused launch writes the quantized slots at the norm op and the shared codes
++/// are read by every projection of the edge, so they live from the norm output's
++/// first write through the last consumer's output.
++fn extend_lifetimes(specs: &mut [BufferSpec]) -> Result<()> {
++    let first_step = |specs: &[BufferSpec], name: &str| {
++        specs
++            .iter()
++            .find(|s| s.name == name)
++            .map(|s| s.first)
++            .with_context(|| format!("fused quant plan is missing {name}"))
++    };
++    for (norm, projection, consumer) in EDGES {
++        let (first, last) = (first_step(specs, norm)?, first_step(specs, consumer)?);
++        for suffix in ["codes", "scales", "effective"] {
++            let name = format!("{projection}.{suffix}");
++            if let Some(s) = specs.iter_mut().find(|s| s.name == name) {
++                s.first = s.first.min(first);
++                s.last = s.last.max(last);
++            }
++        }
++    }
++    Ok(())
++}
++
++impl Enqueue<'_, '_, '_, '_> {
++    pub(super) fn fused_quant_admits(&self, rows: usize, width: usize) -> Result<bool> {
++        use crate::kernels::prefill_residual_norm::{self as norm, Arithmetic as NormArithmetic};
++        Ok(self.kernels.fused_quant.is_some()
++            && shape_admits(self.prefill, self.canonical, rows, width)
++            && self.kernels.norm_kernel_schedule.admits(width, &[])
++            && (!norm::enabled()? || norm::arithmetic()? == NormArithmetic::Exact)
++            && super::prefill_small::fp8_quantize_exact()?
++            && self.kernels.fused_norm_fp8.is_none())
++    }
++
++    fn fused_quant_launch(
++        &self,
++        inputs: [u64; 4],
++        outputs: [u64; 2],
++        slots: &ProjectionSlots,
++        rows: usize,
++        scale: Option<f32>,
++    ) -> Result<()> {
++        let k = self
++            .kernels
++            .fused_quant
++            .as_ref()
++            .context("fused quant kernel not resolved")?;
++        let args = Args::new()
++            .ptrs(&inputs)
++            .ptrs(&outputs)
++            .ptrs(&[slots.codes, slots.scales, slots.effective])
++            .f32(scale.unwrap_or(1.0))
++            .u32(u32::from(scale.is_some()));
++        self.launch(&k.function, [to_u32(rows)?, 1, 1], [256, 1, 1], args)?;
++        let count = if scale.is_some() { &k.nvfp4 } else { &k.fp8 };
++        count.set(count.get() + 1);
++        k.kept.set(k.kept.get() + usize::from(outputs[1] != 0));
++        Ok(())
++    }
++
++    /// Input-norm edge (`table` gathered through `ids`), FP8 projection codes/scales.
++    pub(super) fn fused_quant_norm_input(
++        &self,
++        [table, ids, weight]: [u64; 3],
++        out: &NormSlots,
++        [rows, width]: [usize; 2],
++        slots: &ProjectionSlots,
++        keep: bool,
++    ) -> Result<bool> {
++        let normalized = if keep { out.out } else { 0 };
++        if !self.fused_quant_admits(rows, width)?
++            || !aligned(&[table, weight, normalized], slots.codes, false)
++        {
++            return Ok(false);
++        }
++        self.fused_quant_launch([table, ids, 0, weight], [0, normalized], slots, rows, None)?;
++        Ok(true)
++    }
++
++    /// Post-block residual-norm edge feeding an admitted fused SwiGLU prefill. On
++    /// success `post.x` is not written and the SwiGLU must skip its own quantize.
++    pub(super) fn fused_quant_mlp(
++        &self,
++        [residual, branch, weight]: [u64; 3],
++        outputs: [u64; 3],
++        rows: usize,
++        width: usize,
++    ) -> Result<bool> {
++        let Some((w, s)) = self.fquant_mlp else {
++            return Ok(false);
++        };
++        if !self.fused_quant_admits(rows, width)? || !self.fquant_swiglu_admits(w, rows) {
++            return Ok(false);
++        }
++        let (m, scale) = match w.gate.arithmetic {
++            Arithmetic::Fp8 => (&s.mlp_fp8, None),
++            Arithmetic::Nvfp4 { input_scale, .. } => (&s.mlp_nvfp4, Some(input_scale)),
++        };
++        let bf16 = [residual, branch, weight, outputs[0]];
++        if !aligned(&bf16, m.gate.codes, scale.is_some()) {
++            return Ok(false);
++        }
++        self.fused_quant_launch(
++            [residual, 0, branch, weight],
++            [outputs[0], 0],
++            &m.gate,
++            rows,
++            scale,
++        )?;
++        self.fquant_ready.set(true);
++        Ok(true)
++    }
++
++    /// Mirrors the admission of `fp8_swiglu_prefill` / `nvfp4_swiglu_prefill`; the
++    /// A16 and verify SwiGLU routes that precede them only admit rows 1..=5.
++    fn fquant_swiglu_admits(&self, w: &MlpWeights, rows: usize) -> bool {
++        if w.gate.width != w.up.width || w.gate.channels != w.up.channels {
++            return false;
++        }
++        let k = self.kernels;
++        match (w.gate.arithmetic, w.up.arithmetic) {
++            (Arithmetic::Fp8, Arithmetic::Fp8) => {
++                !w.nvfp4
++                    && k.fp8_swiglu_prefill.is_some()
++                    && k.fp8_swiglu_prefill_schedule
++                        .admits(rows, w.gate.channels, w.gate.width)
++            }
++            (
++                Arithmetic::Nvfp4 {
++                    input_scale: a,
++                    factor: af,
++                    ..
++                },
++                Arithmetic::Nvfp4 {
++                    input_scale: b,
++                    factor: bf,
++                    ..
++                },
++            ) => {
++                w.nvfp4
++                    && a.to_bits() == b.to_bits()
++                    && af.to_bits() == bf.to_bits()
++                    && k.nvfp4_swiglu_prefill.is_some()
++                    && k.nvfp4_swiglu_prefill_schedule
++                        .admits(rows, w.gate.channels, w.gate.width)
++            }
++            _ => false,
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::super::{
++        fp8_swiglu_prefill, nvfp4_swiglu_prefill,
++        plan::ArenaPlan,
++        program::{Shapes, forward_program},
++    };
++    use super::*;
++
++    #[test]
++    fn defaults_off_and_rejects_unknown() {
++        assert!(!parse(None).unwrap());
++        assert!(!parse(Some("off".as_ref())).unwrap());
++        assert!(parse(Some("on".as_ref())).unwrap());
++        for value in ["", "true", "ON", "1"] {
++            assert!(parse(Some(value.as_ref())).is_err());
++        }
++    }
++
++    #[test]
++    fn admits_only_explicit_prefill_rows_at_width_5120() {
++        for rows in [9, 10, 2047, 2048] {
++            assert!(shape_admits(true, false, rows, 5120));
++            assert!(!shape_admits(false, false, rows, 5120));
++            assert!(!shape_admits(true, true, rows, 5120));
++            assert!(!shape_admits(true, false, rows, 6144));
++        }
++        for rows in [0, 1, 2, 5, 8, 2049, 4096] {
++            assert!(!shape_admits(true, false, rows, 5120));
++        }
++    }
++
++    #[test]
++    fn misaligned_pointers_fall_back() {
++        assert!(aligned(&[256, 0, 4], 2, false));
++        assert!(!aligned(&[258], 256, false));
++        assert!(!aligned(&[256], 257, false));
++        assert!(aligned(&[256], 8, true));
++        assert!(!aligned(&[256], 4, true));
++    }
++
++    fn qwen() -> Shapes {
++        Shapes {
++            hidden: 5120,
++            intermediate: 17408,
++            vocabulary: 248_320,
++            gdn_key_heads: 16,
++            gdn_value_heads: 48,
++            gdn_head_width: 128,
++            query_heads: 24,
++            kv_heads: 4,
++            attention_width: 256,
++            rotary_dim: 64,
++        }
++    }
++
++    fn disjoint(plan: &ArenaPlan, a: &str, b: &str) -> bool {
++        let (a, b) = (plan.get(a).unwrap(), plan.get(b).unwrap());
++        a.offset + a.bytes <= b.offset || b.offset + b.bytes <= a.offset
++    }
++
++    #[test]
++    fn extended_plans_keep_shared_codes_apart_from_live_buffers() {
++        for rows in [9, 16, 512, 2048] {
++            for reuse in [false, true] {
++                let mut specs = forward_program(&qwen(), rows, reuse).unwrap();
++                nvfp4_swiglu_prefill::extend_lifetimes(&mut specs).unwrap();
++                fp8_swiglu_prefill::extend_lifetimes(&mut specs).unwrap();
++                extend_lifetimes(&mut specs).unwrap();
++                let plan = ArenaPlan::place(&specs).unwrap();
++                plan.validate(&specs).unwrap();
++                for (codes, live) in [
++                    ("gdn.qkv.codes", "gdn.norm.out"),
++                    ("gdn.qkv.codes", "gdn.qkv.values"),
++                    ("gdn.qkv.codes", "gdn.z.values"),
++                    ("gdn.qkv.scales", "gdn.z.values"),
++                    ("attn.q.codes", "attn.q.values"),
++                    ("attn.q.codes", "attn.k.values"),
++                    ("attn.q.codes", "attn.v.values"),
++                    ("attn.q.scales", "attn.v.values"),
++                    ("mlp8.gate.codes", "post.sum"),
++                    ("mlp8.gate.codes", "mlp8.act.values"),
++                    ("mlp8.gate.scales", "mlp8.act.values"),
++                    ("mlp4.gate.codes", "post.sum"),
++                    ("mlp4.gate.codes", "mlp4.act.values"),
++                    ("mlp4.gate.effective", "mlp4.act.values"),
++                    ("mlp4.gate.scales", "post.sum"),
++                ] {
++                    assert!(disjoint(&plan, codes, live), "{codes}/{live} rows={rows}");
++                }
++            }
++        }
++    }
++
++    #[test]
++    fn extension_starts_codes_at_the_norm_and_ends_at_the_consumer() {
++        let mut specs = forward_program(&qwen(), 2048, false).unwrap();
++        extend_lifetimes(&mut specs).unwrap();
++        let get = |name: &str| specs.iter().find(|s| s.name == name).unwrap();
++        for (norm, projection, consumer) in EDGES {
++            let codes = get(&format!("{projection}.codes"));
++            assert!(codes.first <= get(norm).first, "{projection}");
++            assert!(codes.last >= get(consumer).first, "{projection}");
++        }
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_small.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_small.rs
+index 2c853066db..241809d92b 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_small.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_small.rs
+@@ -43,6 +43,12 @@ pub(super) fn report(enabled: bool) -> serde_json::Value {
+     })
+ }
+ 
++/// Whether prefill FP8 activation quantization keeps the exact `div.rn` arithmetic
++/// (not the CHANGED reciprocal candidate); fused quantizers require it.
++pub(super) fn fp8_quantize_exact() -> Result<bool> {
++    Ok(fp8_selection::current()? == fp8_selection::Mode::Exact)
++}
++
+ impl StreamForward<'_, '_, '_> {
+     /// Target MTP chunk forward. A skipped head has no selected token, but the
+     /// completed forward still commits its cursor and makes hidden rows exportable.
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs
+index 5090d46843..91b81ee2f8 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_check/layer00_diagnostic/selected_path.rs
+@@ -43,6 +43,7 @@ pub(super) fn normalization(
+             &g.norm,
+             [rows, 5120],
+             (&w.qkv, &g.qkv),
++            true,
+         )?;
+         ensure!(first.is_none(), "unsupported quantized preparation");
+         Ok(first)
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
+index 4bc9a46a66..197d302a61 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
+@@ -70,6 +70,7 @@ mod ops;
+ mod plan;
+ pub(in crate::kernels) mod prefill_boundary_check;
+ mod prefill_dispatch_table;
++mod prefill_fused_quant;
+ mod prefill_residual_norm;
+ mod prefill_small;
+ pub(in crate::kernels::cuda) mod prefix_checkpoint;
+@@ -281,6 +282,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
+         fp8_swiglu_prefill::prepare_selected(&mut specs)?;
+         fp8_a16::prepare_selected(&mut specs)?;
+         fused_norm_fp8::prepare_selected(&mut specs)?;
++        prefill_fused_quant::prepare_selected(&mut specs)?;
+         fp8_prefill_triple::prepare_selected(&mut specs, max_rows)?;
+         verify_schedule::prepare_selected(&mut specs)?;
+         gdn_fusion::prepare_selected(gdn_fusion_schedule::current()?, &mut specs)?;
+@@ -447,6 +449,8 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
+         report["prefill_small_kernels"] = prefill_small::report(self.kernels.small.is_some());
+         report["prefill_residual_norm"] =
+             prefill_residual_norm::report(self.kernels.prefill_norm.is_some());
++        report["prefill_fused_quant"] =
++            prefill_fused_quant::report(self.kernels.fused_quant.as_ref());
+         report["fp8_prefill_tma_resources"] = json!(self.fp8_tma.as_ref().map(|tma| {
+             [Some(&tma.function), tma.pair.as_ref()]
+                 .into_iter()
+@@ -741,6 +745,8 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
+         let (slots, shapes) = (&self.slots, &self.shapes);
+         layers::entry(&e, &self.bound, slots, shapes, step.rows)?;
+         for layer in &self.bound.layers {
++            e.fquant_mlp = Some((&layer.mlp, slots));
++            e.fquant_ready.set(false);
+             match &layer.block {
+                 Block::Gdn(weights) => {
+                     e.record = recording.map(|record| (record, gdn_ordinal));
+diff --git a/tools/xtask/src/specialize.rs b/tools/xtask/src/specialize.rs
+index 07a3ccbce5..ceff2f50ee 100644
+--- a/tools/xtask/src/specialize.rs
++++ b/tools/xtask/src/specialize.rs
+@@ -220,6 +220,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
+         [command, rest @ ..] if command == "prefill-residual-norm-check" => {
+             probe::run_probe(rest, mesh_specialize::kernels::prefill_residual_norm_check::run)
+         }
++        [command, rest @ ..] if command == "prefill-fused-quant-check" => {
++            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::prefill_fused_quant)
++        }
+         [command, rest @ ..] if command == "prefill-norm-rsqrt-check" => {
+             probe::run_probe(rest, mesh_specialize::kernels::prefill_norm_rsqrt_check::run)
+         }

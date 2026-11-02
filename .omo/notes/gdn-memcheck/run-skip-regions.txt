@@ -1,0 +1,56 @@
+== /data/parity4-evidence-20261025/gdn-disc-20261031/disc-auto-0/case-0000.json
+error: target/layers.13.gdn.recurrent: first mismatch byte 0: 159 != 57
+b0 target_exported first=0 rows=2048 regions=192 mismatched=0 []
+b1 target_exported first=2048 rows=2048 regions=192 mismatched=127 ['layers.13.gdn.recurrent', 'layers.14.gdn.history', 'layers.14.gdn.recurrent', 'layers.15.attention.k', 'layers.15.attention.k_scale
+b2 target_exported first=4096 rows=1 regions=192 mismatched=127 ['layers.13.gdn.recurrent', 'layers.14.gdn.history', 'layers.14.gdn.recurrent', 'layers.15.attention.k', 'layers.15.attention.k_scale', 
+b3 draft_initialized first=4096 rows=1 regions=192 mismatched=127 ['layers.13.gdn.recurrent', 'layers.14.gdn.history', 'layers.14.gdn.recurrent', 'layers.15.attention.k', 'layers.15.attention.k_scale'
+b4 continuation first=- rows=- regions=192 mismatched=127 ['layers.13.gdn.recurrent', 'layers.14.gdn.history', 'layers.14.gdn.recurrent', 'layers.15.attention.k', 'layers.15.attention.k_scale', 'layer
+ordinary ids equal: True speculative ids equal: True
+== /data/parity4-evidence-20261025/gdn-disc-20261031/disc-auto-1/case-0000.json
+error: target/layers.07.attention.k: first mismatch byte 314624: 100 != 99
+b0 target_exported first=0 rows=2048 regions=192 mismatched=142 ['layers.07.attention.k', 'layers.07.attention.k_scale', 'layers.08.gdn.history', 'layers.08.gdn.recurrent', 'layers.09.gdn.history', 'l
+b1 target_exported first=2048 rows=2048 regions=192 mismatched=142 ['layers.07.attention.k', 'layers.07.attention.k_scale', 'layers.08.gdn.history', 'layers.08.gdn.recurrent', 'layers.09.gdn.history',
+b2 target_exported first=4096 rows=1 regions=192 mismatched=142 ['layers.07.attention.k', 'layers.07.attention.k_scale', 'layers.08.gdn.history', 'layers.08.gdn.recurrent', 'layers.09.gdn.history', 'l
+b3 draft_initialized first=4096 rows=1 regions=192 mismatched=142 ['layers.07.attention.k', 'layers.07.attention.k_scale', 'layers.08.gdn.history', 'layers.08.gdn.recurrent', 'layers.09.gdn.history', 
+b4 continuation first=- rows=- regions=192 mismatched=160 ['layers.00.gdn.history', 'layers.00.gdn.recurrent', 'layers.01.gdn.history', 'layers.01.gdn.recurrent', 'layers.02.gdn.history', 'layers.02.g
+ordinary ids equal: True speculative ids equal: True
+== /data/parity4-evidence-20261025/gdn-disc-20261031/disc-auto-2/case-0000.json
+error: target/layers.56.gdn.recurrent: first mismatch byte 196608: 205 != 212
+b0 target_exported first=0 rows=2048 regions=192 mismatched=0 []
+b1 target_exported first=2048 rows=2048 regions=192 mismatched=19 ['layers.56.gdn.recurrent', 'layers.57.gdn.history', 'layers.57.gdn.recurrent', 'layers.58.gdn.history', 'layers.58.gdn.recurrent', 'l
+b2 target_exported first=4096 rows=1 regions=192 mismatched=19 ['layers.56.gdn.recurrent', 'layers.57.gdn.history', 'layers.57.gdn.recurrent', 'layers.58.gdn.history', 'layers.58.gdn.recurrent', 'laye
+b3 draft_initialized first=4096 rows=1 regions=192 mismatched=19 ['layers.56.gdn.recurrent', 'layers.57.gdn.history', 'layers.57.gdn.recurrent', 'layers.58.gdn.history', 'layers.58.gdn.recurrent', 'la
+b4 continuation first=- rows=- regions=192 mismatched=19 ['layers.56.gdn.recurrent', 'layers.57.gdn.history', 'layers.57.gdn.recurrent', 'layers.58.gdn.history', 'layers.58.gdn.recurrent', 'layers.59.
+ordinary ids equal: True speculative ids equal: True
+== /data/parity4-evidence-20261025/gdn-disc-20261031/disc-off-0/case-0000.json
+error: target/layers.13.gdn.recurrent: first mismatch byte 0: 88 != 120
+b0 target_exported first=0 rows=2048 regions=192 mismatched=127 ['layers.13.gdn.recurrent', 'layers.14.gdn.history', 'layers.14.gdn.recurrent', 'layers.15.attention.k', 'layers.15.attention.k_scale', 
+b1 target_exported first=2048 rows=2048 regions=192 mismatched=127 ['layers.13.gdn.recurrent', 'layers.14.gdn.history', 'layers.14.gdn.recurrent', 'layers.15.attention.k', 'layers.15.attention.k_scale
+b2 target_exported first=4096 rows=1 regions=192 mismatched=127 ['layers.13.gdn.recurrent', 'layers.14.gdn.history', 'layers.14.gdn.recurrent', 'layers.15.attention.k', 'layers.15.attention.k_scale', 
+b3 draft_initialized first=4096 rows=1 regions=192 mismatched=127 ['layers.13.gdn.recurrent', 'layers.14.gdn.history', 'layers.14.gdn.recurrent', 'layers.15.attention.k', 'layers.15.attention.k_scale'
+b4 continuation first=- rows=- regions=192 mismatched=127 ['layers.13.gdn.recurrent', 'layers.14.gdn.history', 'layers.14.gdn.recurrent', 'layers.15.attention.k', 'layers.15.attention.k_scale', 'layer
+ordinary ids equal: True speculative ids equal: True
+== /data/parity4-evidence-20261025/gdn-disc-20261031/disc-off-1/case-0000.json
+error: target/layers.05.gdn.recurrent: first mismatch byte 0: 12 != 223
+b0 target_exported first=0 rows=2048 regions=192 mismatched=147 ['layers.05.gdn.recurrent', 'layers.06.gdn.history', 'layers.06.gdn.recurrent', 'layers.07.attention.k', 'layers.07.attention.k_scale', 
+b1 target_exported first=2048 rows=2048 regions=192 mismatched=147 ['layers.05.gdn.recurrent', 'layers.06.gdn.history', 'layers.06.gdn.recurrent', 'layers.07.attention.k', 'layers.07.attention.k_scale
+b2 target_exported first=4096 rows=1 regions=192 mismatched=147 ['layers.05.gdn.recurrent', 'layers.06.gdn.history', 'layers.06.gdn.recurrent', 'layers.07.attention.k', 'layers.07.attention.k_scale', 
+b3 draft_initialized first=4096 rows=1 regions=192 mismatched=147 ['layers.05.gdn.recurrent', 'layers.06.gdn.history', 'layers.06.gdn.recurrent', 'layers.07.attention.k', 'layers.07.attention.k_scale'
+b4 continuation first=- rows=- regions=192 mismatched=147 ['layers.05.gdn.recurrent', 'layers.06.gdn.history', 'layers.06.gdn.recurrent', 'layers.07.attention.k', 'layers.07.attention.k_scale', 'layer
+ordinary ids equal: True speculative ids equal: True
+== /data/parity4-evidence-20261025/gdn-disc-20261031/disc-off-2/case-0000.json
+error: target/layers.35.attention.k: first mismatch byte 966663: 239 != 240
+b0 target_exported first=0 rows=2048 regions=192 mismatched=74 ['layers.35.attention.k', 'layers.35.attention.k_scale', 'layers.35.attention.v', 'layers.35.attention.v_scale', 'layers.36.gdn.history',
+b1 target_exported first=2048 rows=2048 regions=192 mismatched=124 ['layers.15.attention.k', 'layers.15.attention.k_scale', 'layers.15.attention.v', 'layers.15.attention.v_scale', 'layers.16.gdn.histo
+b2 target_exported first=4096 rows=1 regions=192 mismatched=124 ['layers.15.attention.k', 'layers.15.attention.k_scale', 'layers.15.attention.v', 'layers.15.attention.v_scale', 'layers.16.gdn.history'
+b3 draft_initialized first=4096 rows=1 regions=192 mismatched=124 ['layers.15.attention.k', 'layers.15.attention.k_scale', 'layers.15.attention.v', 'layers.15.attention.v_scale', 'layers.16.gdn.histor
+b4 continuation first=- rows=- regions=192 mismatched=124 ['layers.15.attention.k', 'layers.15.attention.k_scale', 'layers.15.attention.v', 'layers.15.attention.v_scale', 'layers.16.gdn.history', 'lay
+ordinary ids equal: True speculative ids equal: True
+== /data/parity4-evidence-20261025/prefill-attn-san-20261031/model-fp8-memcheck/case-0000.json
+error: target/layers.49.gdn.recurrent: first mismatch byte 0: 187 != 235
+b0 target_exported first=0 rows=2048 regions=192 mismatched=37 ['layers.49.gdn.recurrent', 'layers.50.gdn.history', 'layers.50.gdn.recurrent', 'layers.51.attention.k', 'layers.51.attention.k_scale', '
+b1 target_exported first=2048 rows=2048 regions=192 mismatched=37 ['layers.49.gdn.recurrent', 'layers.50.gdn.history', 'layers.50.gdn.recurrent', 'layers.51.attention.k', 'layers.51.attention.k_scale'
+b2 target_exported first=4096 rows=1 regions=192 mismatched=37 ['layers.49.gdn.recurrent', 'layers.50.gdn.history', 'layers.50.gdn.recurrent', 'layers.51.attention.k', 'layers.51.attention.k_scale', '
+b3 draft_initialized first=4096 rows=1 regions=192 mismatched=37 ['layers.49.gdn.recurrent', 'layers.50.gdn.history', 'layers.50.gdn.recurrent', 'layers.51.attention.k', 'layers.51.attention.k_scale',
+b4 continuation first=- rows=- regions=192 mismatched=37 ['layers.49.gdn.recurrent', 'layers.50.gdn.history', 'layers.50.gdn.recurrent', 'layers.51.attention.k', 'layers.51.attention.k_scale', 'layers
+ordinary ids equal: True speculative ids equal: True

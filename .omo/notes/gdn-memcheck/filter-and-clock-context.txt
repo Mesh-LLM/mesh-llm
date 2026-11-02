@@ -1,0 +1,29 @@
+sha256sum $X $P $0 > $OUT/inputs.sha256
+for graph in auto off; do export MESH_SPECIALIZE_DECODE_GRAPH=$graph MESH_SPECIALIZE_VERIFY_GRAPH=$graph; for tool in synccheck racecheck memcheck; do
+  c=$OUT/$graph-$tool-cases.json
+  jq -n --arg graph $graph '[{prompt_tokens:2049,chunk_rows:2048,capacity:40960,output_tokens:16,path:"fresh",depth:4,graph:$graph,kv:"bf16",stop_tokens:[],failure:"none"}]' > $c
+  filt=(); [[ $tool == racecheck ]] && filt=(--kernel-name kns=native_mtp_q8); timeout --kill-after=30s 7200 $SAN --tool $tool "${filt[@]}" --error-exitcode 3 $X specialize qwen-prefill-boundary-check --artifact $ART --tokens @$RT/inputs/wiki-32k.txt --ptx $P --device 0 --cases $c --output $OUT/$graph-$tool > $OUT/$graph-$tool.log 2>&1
+  rc=$?; errs=$(grep -oE "ERROR SUMMARY: [0-9]+" $OUT/$graph-$tool.log | tail -1); haz=$(grep -oE "RACECHECK SUMMARY: [0-9]+ hazard" $OUT/$graph-$tool.log | tail -1)
+  pass=$(jq -r '.passed // .all_passed // "?"' $OUT/$graph-$tool/case-0000.json 2>/dev/null)
+/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/vattnfix-eager.sh:3:# 1) operator gate, 2) sanitizer matrix (synccheck/racecheck/memcheck x graph auto/off),
+/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/vattnfix-eager.sh:29:for tool in synccheck racecheck memcheck; do graph=off
+/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/vattnfix-eager.sh:30:    c=$OUT/san-$graph-$tool-cases.json
+/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/vattnfix-eager.sh:32:    filt=(); [[ $tool == racecheck ]] && filt=(--kernel-name kns=attention_split_fine_bf16_mma --kernel-name kns=fp8_kv_verify_v2_merge)
+/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/vattnfix-eager.sh:33:    MESH_SPECIALIZE_VERIFY_ATTENTION_MMA=on timeout --kill-after=30s 7200 "$SAN" --tool "$tool" "${filt[@]}" \
+/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/vattnfix-eager.sh:36:        --output "$OUT/san-$graph-$tool" > "$OUT/san-$graph-$tool.log" 2>&1
+/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/vattnfix-eager.sh:38:    errs=$(grep -oE "ERROR SUMMARY: [0-9]+" "$OUT/san-$graph-$tool.log" | tail -1)
+/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/vattnfix-eager.sh:39:    haz=$(grep -oE "RACECHECK SUMMARY: [0-9]+ hazard" "$OUT/san-$graph-$tool.log" | tail -1)
+clocks_event_reasons.active, clocks_event_reasons.supported
+0x0000000000000400, 0x00000000000007FF
+
+"clocks_event_reasons.reliability" or "clocks_throttle_reasons.reliability"
+Reliability: Clocks are being lowered to ensure part lifetime reliability projections.
+
+Section about clocks_event_reasons_counters properties
+Retrieves counters in microseconds for events which have reduced the frequency of clocks.
+--
+Section about retired_pages properties
+NVIDIA GPUs can retire pages of GPU device memory when they become unreliable. This can happen when multiple single bit ECC errors occur for the same page, or on a double bit ECC error. When a page is retired, the NVIDIA driver will hide it such that no driver, or application memory allocations can access it.
+
+"retired_pages.single_bit_ecc.count" or "retired_pages.sbe"
+The number of GPU device memory pages that have been retired due to multiple single bit ECC errors.

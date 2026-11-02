@@ -1,0 +1,3483 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/borrowed-norm-rows-first-batch.md b/crates/mesh-specialize/KNOWLEDGE/findings/borrowed-norm-rows-first-batch.md
+index f4e2c04..43d2f6c 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/borrowed-norm-rows-first-batch.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/borrowed-norm-rows-first-batch.md
+@@ -331,3 +331,5 @@ relative to `completion/`, but the existing files are under `completion/tests/`.
+ `#[path = "tests/fatal.rs"]` and `#[path = "tests/submission.rs"]` paths.
+ No test bodies or failure expectations changed. The suite remains `NOTRUN` until
+ the parent reruns it; no passing test or CUDA validation is claimed.
++
++Source removed in this change (refactor(mesh-specialize): drop unregistered host trial sources); see git history.
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/candidate-attention-operator-first-batch.md b/crates/mesh-specialize/KNOWLEDGE/findings/candidate-attention-operator-first-batch.md
+index 3ac56af..cd93834 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/candidate-attention-operator-first-batch.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/candidate-attention-operator-first-batch.md
+@@ -89,3 +89,5 @@ Each file has fewer than150 total lines, hence fewer than250 pure source lines.
+ Functions are below the workspace200-line limit. Prepared host tests cover
+ neutral-record poison rejection, compressed-prefix staging with invalid future
+ tails, and persistent replay bounds. Tests were not run.
++
++Source removed in this change (refactor(mesh-specialize): drop unregistered host trial sources); see git history.
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/candidate-q8-prefill-operator-first-batch.md b/crates/mesh-specialize/KNOWLEDGE/findings/candidate-q8-prefill-operator-first-batch.md
+index 9cdc470..53e1d12 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/candidate-q8-prefill-operator-first-batch.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/candidate-q8-prefill-operator-first-batch.md
+@@ -137,3 +137,5 @@ arithmetic, CUDA submission, completion, reporting, and pure tests. The only
+ new unsafe operation is the frozen-ABI launch; no numeric casts or production
+ unwrap/expect calls were added. Parent formatting, Clippy, tests, and GPU checks
+ remain required before qualification.
++
++Source removed in this change (refactor(mesh-specialize): drop unregistered host trial sources); see git history.
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/mtp-norm-selector-first-batch.md b/crates/mesh-specialize/KNOWLEDGE/findings/mtp-norm-selector-first-batch.md
+index 64a963c..9762b9c 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/mtp-norm-selector-first-batch.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/mtp-norm-selector-first-batch.md
+@@ -134,3 +134,5 @@ driver, clocks and compiler execution are not measured. The plan's recorded
+ `20315d79ba8bc74f1f7d35049638247335ff9e03` is a historical checkpoint, not an
+ assertion of this dirty worktree's current revision. Unrelated teacher and row-guard
+ qualification do not gate writing this private contract and were not awaited.
++
++Source removed in this change (refactor(mesh-specialize): drop unregistered host trial sources); see git history.
+diff --git a/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial.rs b/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial.rs
+deleted file mode 100644
+index 391fa1f..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial.rs
++++ /dev/null
+@@ -1,81 +0,0 @@
+-use super::driver::{Context, Module};
+-use anyhow::{Result, ensure};
+-use serde_json::{Value, json};
+-
+-mod buffers;
+-mod execution;
+-mod fixture;
+-mod launch;
+-mod partial;
+-#[cfg(test)]
+-mod tests;
+-
+-pub(super) const CAPACITY: usize = 40960;
+-pub(super) const SLOTS: usize = if CAPACITY.div_ceil(16) < 85 {
+-    CAPACITY.div_ceil(16)
+-} else {
+-    85
+-};
+-
+-#[derive(Clone, Copy, Debug)]
+-pub(super) enum Candidate {
+-    M1,
+-    Fp8,
+-}
+-
+-impl Candidate {
+-    pub(super) const fn entries(self) -> [&'static str; 3] {
+-        match self {
+-            Self::M1 => ["attention_split_fine_bf16_v2",
+-                "attention_split_fine_bf16_v2_position", "attention_split_reduce_bf16"],
+-            Self::Fp8 => ["attention_split_fine_fp8_v2",
+-                "attention_split_fine_fp8_v2_position", "attention_split_reduce_bf16"],
+-        }
+-    }
+-
+-    pub(super) fn positions(self, rows: usize) -> Vec<usize> {
+-        let mut positions = match self {
+-            Self::M1 => vec![0, 1, 31, 32, 63, 64, 105, 511, 2047, 8191, 32767],
+-            Self::Fp8 => vec![1, 23, 31, 32, 63, 65, 8190, 32767],
+-        };
+-        positions.extend([CAPACITY - rows - 1, CAPACITY - rows]);
+-        positions
+-    }
+-}
+-
+-pub(crate) fn run_m1(ptx: &str, device: i32) -> Result<Value> {
+-    run(ptx, device, Candidate::M1)
+-}
+-
+-pub(crate) fn run_fp8(ptx: &str, device: i32) -> Result<Value> {
+-    run(ptx, device, Candidate::Fp8)
+-}
+-
+-fn run(ptx: &str, device: i32, candidate: Candidate) -> Result<Value> {
+-    let context = Context::new(device)?;
+-    let info = context.info();
+-    ensure!((info.major, info.minor) == (12, 0), "candidate attention requires SM120");
+-    let module = Module::load(&context, ptx)?;
+-    let mut resources = Vec::new();
+-    for entry in candidate.entries() {
+-        resources.push(json!({"entry":entry,"resources":module.function(entry)?.resources()?}));
+-    }
+-    let rows = match candidate {
+-        Candidate::M1 => vec![1],
+-        Candidate::Fp8 => (2..=8).collect(),
+-    };
+-    let mut cases = Vec::new();
+-    for rows in rows {
+-        for uniform in [true, false] {
+-            cases.push(execution::run(&context, &module, fixture::Spec {
+-                candidate, rows, uniform,
+-            })?);
+-        }
+-    }
+-    Ok(json!({"all_passed":cases.iter().all(|case| case["all_passed"] == true),
+-        "device":info,"entries":resources,"capacity":CAPACITY,"split_slots":SLOTS,
+-        "partial_grid":[4,SLOTS,1],"partial_block":[192,1,1],
+-        "reduce_block":[256,1,1],"dynamic_shared_bytes":0,"partial_fields":258,
+-        "scale":0.0625,"cases":cases,"model_speed_claim":false,
+-        "fp8_past_zero":"outside candidate admission; host v1 fallback, not tested as a candidate pass"}))
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/buffers.rs b/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/buffers.rs
+deleted file mode 100644
+index e926a06..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/buffers.rs
++++ /dev/null
+@@ -1,69 +0,0 @@
+-use super::{SLOTS, fixture::Fixture};
+-use super::super::driver::{Buffer, Context};
+-use anyhow::{Result, ensure};
+-
+-const GUARD: usize = 64;
+-const CANARY: u8 = 0x5a;
+-
+-pub(super) struct Buffers<'ctx> {
+-    pub inputs: Vec<Buffer<'ctx>>,
+-    pub partial: Buffer<'ctx>,
+-    pub output: Buffer<'ctx>,
+-    pub raw: Buffer<'ctx>,
+-    pub position: Buffer<'ctx>,
+-}
+-
+-impl<'ctx> Buffers<'ctx> {
+-    pub(super) fn new(context: &'ctx Context, fixture: &Fixture) -> Result<Self> {
+-        let inputs = fixture.input_bytes().iter()
+-            .map(|bytes| Buffer::new(context, bytes.len() + GUARD)).collect::<Result<Vec<_>>>()?;
+-        let elements = fixture.spec.rows * 24 * 256;
+-        Ok(Self { inputs, partial: Buffer::new(context, fixture.spec.rows * 24 * SLOTS * 258 * 4 + GUARD)?,
+-            output: Buffer::new(context, elements * 2 + GUARD)?,
+-            raw: Buffer::new(context, elements * 4 + GUARD)?,
+-            position: Buffer::new(context, 4 + GUARD)? })
+-    }
+-
+-    pub(super) fn ingress(&self, fixture: &Fixture, poison: u8) -> Result<()> {
+-        for (buffer, bytes) in self.inputs.iter().zip(fixture.input_bytes()) {
+-            let mut initialized = bytes;
+-            initialized.extend([CANARY; GUARD]);
+-            let _completion = super::execution::Completion(buffer.context());
+-            buffer.upload(&initialized)?;
+-        }
+-        let mut position = u32::try_from(fixture.past)?.to_le_bytes().to_vec();
+-        position.extend([CANARY; GUARD]);
+-        let _position_completion = super::execution::Completion(self.position.context());
+-        self.position.upload(&position)?;
+-        for buffer in [&self.partial, &self.output, &self.raw] {
+-            let mut initialized = vec![poison; buffer.len() - GUARD];
+-            initialized.extend([CANARY; GUARD]);
+-            let _completion = super::execution::Completion(buffer.context());
+-            buffer.upload(&initialized)?;
+-        }
+-        Ok(())
+-    }
+-
+-    pub(super) fn unchanged(&self, fixture: &Fixture) -> Result<bool> {
+-        let mut unchanged = true;
+-        for (buffer, expected) in self.inputs.iter().zip(fixture.input_bytes()) {
+-            unchanged &= read(buffer)? == expected;
+-        }
+-        unchanged &= read(&self.position)? == u32::try_from(fixture.past)?.to_le_bytes();
+-        Ok(unchanged)
+-    }
+-}
+-
+-pub(super) fn read(buffer: &Buffer<'_>) -> Result<Vec<u8>> {
+-    let mut bytes = vec![0; buffer.len()];
+-    let _completion = super::execution::Completion(buffer.context());
+-    buffer.download(&mut bytes)?;
+-    ensure!(bytes[bytes.len() - GUARD..].iter().all(|byte| *byte == CANARY),
+-        "candidate attention trailing guard changed");
+-    bytes.truncate(bytes.len() - GUARD);
+-    Ok(bytes)
+-}
+-
+-pub(super) fn floats(bytes: &[u8]) -> Vec<f32> {
+-    bytes.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)).collect()
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/execution.rs b/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/execution.rs
+deleted file mode 100644
+index 81b9d42..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/execution.rs
++++ /dev/null
+@@ -1,112 +0,0 @@
+-use super::{Candidate, SLOTS, buffers::{self, Buffers}, fixture::{Fixture, Spec}, launch::Launch, partial};
+-use super::super::driver::{Context, Module, graph::Stream};
+-use anyhow::Result;
+-use serde_json::{Value, json};
+-use std::panic::{AssertUnwindSafe, catch_unwind};
+-
+-pub(super) struct Completion<'a>(pub(super) &'a Context);
+-
+-impl Completion<'_> {
+-    fn drain(&self) {
+-        match catch_unwind(AssertUnwindSafe(|| self.0.synchronize())) {
+-            Ok(Ok(())) => {}
+-            Ok(Err(_)) | Err(_) => std::process::abort(),
+-        }
+-    }
+-}
+-
+-impl Drop for Completion<'_> {
+-    fn drop(&mut self) {
+-        self.drain();
+-    }
+-}
+-
+-pub(super) fn run(context: &Context, module: &Module<'_>, spec: Spec) -> Result<Value> {
+-    let positions = spec.candidate.positions(spec.rows);
+-    let first = Fixture::new(spec, positions[0])?;
+-    let buffers = Buffers::new(context, &first)?;
+-    let stream = Stream::new(context)?;
+-    let [eager_name, position_name, reduce_name] = spec.candidate.entries();
+-    let eager = module.function(eager_name)?;
+-    let position = module.function(position_name)?;
+-    let reduce = module.function(reduce_name)?;
+-    let launch = Launch { eager: &eager, position: &position, reduce: &reduce,
+-        buffers: &buffers, stream: &stream };
+-    let completion = Completion(context);
+-    let mut eager_checks = Vec::new();
+-    for &past in &positions {
+-        let fixture = Fixture::new(spec, past)?;
+-        let ingress_completion = Completion(context);
+-        for poison in [0xff, 0x7f] {
+-            buffers.ingress(&fixture, poison)?;
+-            launch.pair(&fixture, false)?;
+-            ingress_completion.drain();
+-            let fixed = check(&buffers, &fixture)?;
+-            buffers.ingress(&fixture, poison)?;
+-            launch.pair(&fixture, true)?;
+-            ingress_completion.drain();
+-            let device_position = check(&buffers, &fixture)?;
+-            eager_checks.push(json!({"past":past,"poison":poison,"eager":fixed,
+-                "device_position":device_position,
+-                "all_passed":fixed["all_passed"]==true && device_position["all_passed"]==true}));
+-        }
+-    }
+-    buffers.ingress(&first, 0xff)?;
+-    completion.drain();
+-    let capture = stream.begin_capture()?;
+-    launch.pair(&first, true)?;
+-    // SAFETY: Capture copies only kernel arguments. Module, stream and all
+-    // referenced allocations remain owned here until every replay has drained.
+-    let graph = unsafe { capture.finish()? };
+-    // SAFETY: The graph's module and stable allocations remain live in this scope.
+-    let executable = unsafe { graph.instantiate()? };
+-    let graph_completion = Completion(context);
+-    let mut replay_checks = Vec::new();
+-    let mut replay_positions = vec![super::CAPACITY - spec.rows, 1,
+-        super::CAPACITY - spec.rows - 1];
+-    replay_positions.extend(positions.iter().copied());
+-    replay_positions.extend([1, super::CAPACITY - spec.rows]);
+-    for past in replay_positions {
+-        let fixture = Fixture::new(spec, past)?;
+-        let ingress_completion = Completion(context);
+-        for poison in [0xff, 0x7f] {
+-            buffers.ingress(&fixture, poison)?;
+-            // SAFETY: Same graph, grid and addresses; ingress is outside capture,
+-            // and this iteration drains before fixture or any CUDA owner can drop.
+-            unsafe { executable.launch(&stream)?; }
+-            ingress_completion.drain();
+-            replay_checks.push(json!({"past":past,"poison":poison,
+-                "check":check(&buffers, &fixture)?}));
+-        }
+-    }
+-    graph_completion.drain();
+-    Ok(json!({"rows":spec.rows,"uniform_scores":spec.uniform,
+-        "tested_past":positions,"reduce_grid":[spec.rows*24,1,1],
+-        "workspace_bytes":spec.rows*24*SLOTS*258*4,
+-        "input_bytes":first.input_bytes().iter().map(Vec::len).collect::<Vec<_>>(),
+-        "output_elements":spec.rows*24*256,"partial_elements":spec.rows*24*SLOTS*258,
+-        "eager_and_device_position":eager_checks,"same_address_graph_replay":replay_checks,
+-        "graph_instances":1,"ingress_outside_capture":true,
+-        "all_passed":eager_checks.iter().all(|check|check["all_passed"]==true)
+-            && replay_checks.iter().all(|check|check["check"]["all_passed"]==true)}))
+-}
+-
+-fn check(buffers: &Buffers<'_>, fixture: &Fixture) -> Result<Value> {
+-    let expected = fixture.expected()?;
+-    let raw = buffers::floats(&buffers::read(&buffers.raw)?);
+-    let bits = buffers::read(&buffers.output)?.as_chunks::<2>().0.iter()
+-        .map(|word| u16::from_le_bytes(*word)).collect::<Vec<_>>();
+-    let workspace = buffers::floats(&buffers::read(&buffers.partial)?);
+-    partial::validate(&workspace, fixture)?;
+-    let mut result = match fixture.spec.candidate {
+-        Candidate::M1 => crate::attention_v2_reference::compare(&raw, &bits, &expected)?,
+-        Candidate::Fp8 => crate::attention_split_fp8_v2_reference::compare(&raw, &bits, &expected)?,
+-    };
+-    let unchanged = buffers.unchanged(fixture)?;
+-    result["inputs_unchanged"] = json!(unchanged);
+-    result["all_partial_elements_checked"] = json!(workspace.len());
+-    result["active_and_neutral_partial_passed"] = json!(true);
+-    result["all_trailing_guards_passed"] = json!(true);
+-    result["all_passed"] = json!(unchanged && result["all_passed"] == true);
+-    Ok(result)
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/fixture.rs b/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/fixture.rs
+deleted file mode 100644
+index 5518ab3..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/fixture.rs
++++ /dev/null
+@@ -1,110 +0,0 @@
+-use super::{CAPACITY, Candidate};
+-use crate::{attention_online_reference::Attention, attention_split_fp8_v2_reference as fp8,
+-    attention_v2_reference as bf16, entry_reference::round_bf16};
+-use anyhow::Result;
+-
+-#[derive(Clone, Copy)]
+-pub(super) struct Spec {
+-    pub candidate: Candidate,
+-    pub rows: usize,
+-    pub uniform: bool,
+-}
+-
+-pub(super) struct Fixture {
+-    pub spec: Spec,
+-    pub past: usize,
+-    pub q: Vec<u16>,
+-    pub k: Vec<u16>,
+-    pub v: Vec<u16>,
+-    pub codes_k: Vec<u8>,
+-    pub codes_v: Vec<u8>,
+-    pub ks: Vec<u16>,
+-    pub vs: Vec<u16>,
+-}
+-
+-fn hash(index: usize, seed: u32) -> Result<u32> {
+-    let mut hash = u32::try_from(index)?.wrapping_add(seed);
+-    hash = (hash ^ (hash >> 16)).wrapping_mul(0x7feb_352d);
+-    hash = (hash ^ (hash >> 15)).wrapping_mul(0x846c_a68b);
+-    Ok(hash ^ (hash >> 16))
+-}
+-
+-fn signed(index: usize, seed: u32) -> Result<f32> {
+-    let value = i16::try_from(hash(index, seed)? % 1025)? - 512;
+-    Ok(f32::from(value) / 512.0)
+-}
+-
+-impl Fixture {
+-    pub(super) fn new(spec: Spec, past: usize) -> Result<Self> {
+-        let mut fixture = Self { spec, past, q: vec![0; spec.rows * 24 * 256],
+-            k: Vec::new(), v: Vec::new(), codes_k: Vec::new(), codes_v: Vec::new(),
+-            ks: Vec::new(), vs: Vec::new() };
+-        if !spec.uniform {
+-            for (index, value) in fixture.q.iter_mut().enumerate() {
+-                *value = round_bf16(signed(index, 17)? * 0.25);
+-            }
+-        }
+-        match spec.candidate {
+-            Candidate::M1 => fixture.bf16()?,
+-            Candidate::Fp8 => fixture.compressed()?,
+-        }
+-        Ok(fixture)
+-    }
+-
+-    fn bf16(&mut self) -> Result<()> {
+-        self.k = vec![0x7fc1; CAPACITY * 4 * 256];
+-        self.v = self.k.clone();
+-        for index in 0..(self.past + self.spec.rows) * 4 * 256 {
+-            self.k[index] = round_bf16(signed(index, 311)? * 0.25);
+-            self.v[index] = round_bf16(signed(index, 971)?);
+-        }
+-        Ok(())
+-    }
+-
+-    fn compressed(&mut self) -> Result<()> {
+-        self.codes_k = vec![0x7f; CAPACITY * 4 * 256];
+-        self.codes_v = vec![0xff; CAPACITY * 4 * 256];
+-        self.ks = vec![0x7c00; CAPACITY * 4];
+-        self.vs = vec![0; CAPACITY * 4];
+-        let scales = [1, 0x03ff, 0x0400, 0x3000, 0x3800, 0x3c00];
+-        let codes = [0, 0x80, 1, 0x81, 7, 0x87, 0x30, 0xb0, 0x38, 0xb8, 0x40, 0xc0];
+-        for row in 0..(self.past + self.spec.rows) * 4 {
+-            self.ks[row] = scales[row % scales.len()];
+-            self.vs[row] = scales[(row + 3) % scales.len()];
+-            for channel in 0..256 {
+-                let index = row * 256 + channel;
+-                let kh = usize::try_from(hash(index, 311)? % 12)?;
+-                let vh = usize::try_from(hash(index, 971)? % 12)?;
+-                self.codes_k[index] = codes[kh];
+-                self.codes_v[index] = codes[vh];
+-            }
+-        }
+-        Ok(())
+-    }
+-
+-    pub(super) fn shape(&self) -> fp8::Shape {
+-        fp8::Shape { rows: self.spec.rows, past: self.past, capacity: CAPACITY, scale: 0.0625 }
+-    }
+-
+-    pub(super) fn expected(&self) -> Result<Attention> {
+-        match self.spec.candidate {
+-            Candidate::M1 => bf16::run(&self.q, &self.k, &self.v, 1, self.past, CAPACITY),
+-            Candidate::Fp8 => fp8::run(fp8::Inputs { q: &self.q, k: &self.codes_k,
+-                v: &self.codes_v, k_scale: &self.ks, v_scale: &self.vs }, self.shape()),
+-        }
+-    }
+-
+-    pub(super) fn input_bytes(&self) -> Vec<Vec<u8>> {
+-        let mut planes = vec![words(&self.q)];
+-        match self.spec.candidate {
+-            Candidate::M1 => planes.extend([words(&self.k), words(&self.v)]),
+-            Candidate::Fp8 => planes.extend([self.codes_k.clone(), self.codes_v.clone(),
+-                words(&self.ks), words(&self.vs)]),
+-        }
+-        planes
+-    }
+-}
+-
+-pub(super) fn words(values: &[u16]) -> Vec<u8> {
+-    values.iter().flat_map(|value| value.to_le_bytes()).collect()
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/launch.rs b/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/launch.rs
+deleted file mode 100644
+index 4823cbf..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/launch.rs
++++ /dev/null
+@@ -1,56 +0,0 @@
+-use super::{Candidate, SLOTS, buffers::Buffers, fixture::Fixture};
+-use super::super::driver::{Function, graph::Stream};
+-use anyhow::{Result, ensure};
+-use std::{ffi::c_void, ptr};
+-
+-pub(super) struct Launch<'a, 'module, 'ctx> {
+-    pub eager: &'a Function<'module, 'ctx>,
+-    pub position: &'a Function<'module, 'ctx>,
+-    pub reduce: &'a Function<'module, 'ctx>,
+-    pub buffers: &'a Buffers<'ctx>,
+-    pub stream: &'a Stream<'ctx>,
+-}
+-
+-impl Launch<'_, '_, '_> {
+-    pub(super) fn pair(&self, fixture: &Fixture, device_position: bool) -> Result<()> {
+-        let buffers = self.buffers;
+-        ensure!(buffers.inputs[0].pointer() % 16 == 0, "Q alignment");
+-        match fixture.spec.candidate {
+-            Candidate::M1 => ensure!(buffers.inputs[1].pointer() % 16 == 0
+-                && buffers.inputs[2].pointer() % 16 == 0, "BF16 KV alignment"),
+-            Candidate::Fp8 => {}
+-        }
+-        let mut pointers: Vec<u64> = buffers.inputs.iter().map(|buffer| buffer.pointer()).collect();
+-        pointers.push(buffers.partial.pointer());
+-        if device_position {
+-            pointers.push(buffers.position.pointer());
+-        }
+-        let mut dimensions = vec![u32::try_from(fixture.spec.rows)?, 24, 4, 256];
+-        if !device_position {
+-            dimensions.push(u32::try_from(fixture.past)?);
+-        }
+-        dimensions.extend([u32::try_from(super::CAPACITY)?, u32::try_from(SLOTS)?]);
+-        let mut scale = 0.0625_f32;
+-        let mut args: Vec<*mut c_void> = pointers.iter_mut().map(|value| ptr::from_mut(value).cast()).collect();
+-        args.extend(dimensions.iter_mut().map(|value| ptr::from_mut(value).cast()));
+-        args.push(ptr::from_mut(&mut scale).cast());
+-        let function = if device_position { self.position } else { self.eager };
+-        // SAFETY: Exact BF16/FP8 ABI, disjoint same-context capacity-wide planes,
+-        // aligned arguments and live owners retained by execution's completion guard.
+-        unsafe { function.launch_on_stream(self.stream, [4, u32::try_from(SLOTS)?, 1],
+-            [192, 1, 1], 0, &mut args)?; }
+-        self.reduction(fixture.spec.rows)
+-    }
+-
+-    fn reduction(&self, rows: usize) -> Result<()> {
+-        let mut pointers = [self.buffers.partial.pointer(), self.buffers.output.pointer(),
+-            self.buffers.raw.pointer()];
+-        let mut dimensions = [u32::try_from(rows)?, u32::try_from(SLOTS)?];
+-        let mut args: Vec<*mut c_void> = pointers.iter_mut().map(|value| ptr::from_mut(value).cast()).collect();
+-        args.extend(dimensions.iter_mut().map(|value| ptr::from_mut(value).cast()));
+-        // SAFETY: Same stream orders partial before the unchanged reducer; all
+-        // referenced allocations and the module remain live through graph completion.
+-        unsafe { self.reduce.launch_on_stream(self.stream, [u32::try_from(rows * 24)?, 1, 1],
+-            [256, 1, 1], 0, &mut args) }
+-    }
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/partial.rs b/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/partial.rs
+deleted file mode 100644
+index 396cccf..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/partial.rs
++++ /dev/null
+@@ -1,25 +0,0 @@
+-use super::{SLOTS, fixture::Fixture, Candidate};
+-use anyhow::{Result, ensure};
+-
+-pub(super) fn validate(values: &[f32], fixture: &Fixture) -> Result<()> {
+-    match fixture.spec.candidate {
+-        Candidate::Fp8 => crate::attention_split_fp8_v2_reference::validate_partial(
+-            values, fixture.shape(), SLOTS),
+-        Candidate::M1 => validate_m1(values, fixture.past),
+-    }
+-}
+-
+-pub(super) fn validate_m1(values: &[f32], past: usize) -> Result<()> {
+-    ensure!(values.len() == 24 * SLOTS * 258, "M1 partial extent");
+-    let active = (past + 1).div_ceil(32).min(SLOTS);
+-    for (index, record) in values.chunks_exact(258).enumerate() {
+-        if index % SLOTS < active {
+-            ensure!(record[0].is_finite() && record[1].is_finite() && record[1] > 0.0
+-                && record[2..].iter().all(|value| value.is_finite()), "M1 active partial {index}");
+-        } else {
+-            ensure!(record[0] == f32::NEG_INFINITY
+-                && record[1..].iter().all(|value| value.to_bits() == 0), "M1 neutral partial {index}");
+-        }
+-    }
+-    Ok(())
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/tests.rs b/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/tests.rs
+deleted file mode 100644
+index a279c64..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/candidate_attention_trial/tests.rs
++++ /dev/null
+@@ -1,42 +0,0 @@
+-use super::{Candidate, SLOTS, CAPACITY, fixture::{Fixture, Spec}, partial::validate_m1};
+-
+-#[test]
+-fn neutral_validation_rejects_unwritten_channel_when_short_position_reuses_workspace() {
+-    let mut records = vec![0.0; 24 * SLOTS * 258];
+-    for (index, record) in records.chunks_exact_mut(258).enumerate() {
+-        record[0] = if index % SLOTS == 0 { 0.0 } else { f32::NEG_INFINITY };
+-        record[1] = if index % SLOTS == 0 { 1.0 } else { 0.0 };
+-    }
+-    records[258 + 257] = f32::NAN;
+-    let result = validate_m1(&records, 0);
+-    assert!(result.is_err());
+-}
+-
+-#[test]
+-fn compressed_fixture_keeps_future_tail_invalid_when_prefix_is_admitted() {
+-    let spec = Spec { candidate: Candidate::Fp8, rows: 2, uniform: false };
+-    let fixture = Fixture::new(spec, 1).unwrap();
+-    let staged = crate::attention_split_fp8_v2_reference::stage(
+-        crate::attention_split_fp8_v2_reference::Inputs { q: &fixture.q,
+-            k: &fixture.codes_k, v: &fixture.codes_v, k_scale: &fixture.ks, v_scale: &fixture.vs },
+-        fixture.shape()).unwrap();
+-    assert_eq!(staged.k.len(), 3 * 4 * 256);
+-    assert!(fixture.codes_k[3 * 4 * 256..].iter().all(|code| *code == 0x7f));
+-    assert!(fixture.ks[3 * 4..].iter().all(|scale| *scale == 0x7c00));
+-    assert!(fixture.codes_v[..3 * 4 * 256].iter().any(|code| *code == 0x81));
+-}
+-
+-#[test]
+-fn replay_extents_respect_admission_when_capacity_tail_is_tested() {
+-    let positions = Candidate::Fp8.positions(8);
+-    assert!(positions.iter().all(|past| *past > 0 && *past + 8 <= CAPACITY));
+-    assert!(positions.contains(&(CAPACITY - 8)));
+-    let plan = crate::kernels::decode_attention_plan::Plan::new(
+-        crate::kernels::decode_attention_plan::Kernel::V2,
+-        crate::kernels::decode_attention_plan::ReplayInterval {
+-            past: 0, capacity: CAPACITY, max_length: CAPACITY,
+-        }).unwrap();
+-    assert_eq!(plan.launch_plan().split_slots, SLOTS);
+-    assert_eq!(plan.active_splits(0).unwrap(), 1);
+-    assert_eq!(plan.active_splits(CAPACITY - 1).unwrap(), SLOTS);
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial.rs b/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial.rs
+deleted file mode 100644
+index 535ee80..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial.rs
++++ /dev/null
+@@ -1,53 +0,0 @@
+-//! Private direct checks, independent of model admission and teacher execution.
+-mod completion;
+-mod fixture;
+-mod launch;
+-mod oracle;
+-mod report;
+-#[cfg(test)]
+-mod tests;
+-
+-use super::driver::{Context, Module};
+-use anyhow::{Result, ensure};
+-use fixture::{Fixture, Kind, Shape};
+-use serde_json::{Value, json};
+-
+-pub(crate) fn run_fc(ptx: &str, device: i32) -> Result<Value> {
+-    run(ptx, device, Shape::Fc)
+-}
+-
+-pub(crate) fn run_kv(ptx: &str, device: i32) -> Result<Value> {
+-    run(ptx, device, Shape::Kv)
+-}
+-
+-fn run(ptx: &str, device: i32, shape: Shape) -> Result<Value> {
+-    let pool_env = std::env::var("MESH_SPECIALIZE_DEVICE_POOL").ok();
+-    let pool_enabled = pool_env.as_deref() != Some("off");
+-    let context = Context::new(device)?;
+-    ensure!(context.info().major >= 8, "candidate requires sm80+");
+-    let module = Module::load(&context, ptx)?;
+-    let resources = module.function(shape.entry())?.resources()?;
+-    ensure!(resources.static_shared_bytes == shape.shared(), "static shared ABI mismatch");
+-    ensure!(resources.max_threads_per_block >= 256, "block exceeds function limit");
+-    let mut cases = Vec::new();
+-    for kind in [Kind::Boundaries, Kind::Ties] {
+-        let fixture = Fixture::new(shape, kind)?;
+-        let crosscheck = oracle::crosscheck(&fixture)?;
+-        let table = oracle::table(&fixture)?;
+-        for tokens in [1, 5, 6, 7, 15, 16, 17, 127, 128, 129, 255, 256, 257, 2047, 2048] {
+-            cases.push(launch::run(&context, &module, launch::Case {
+-                fixture: &fixture, table: &table, tokens, crosscheck,
+-            })?);
+-        }
+-    }
+-    Ok(json!({
+-        "kind": "candidate-q8-prefill-direct-exact-v1", "entry": shape.entry(),
+-        "device": context.info(), "kernel_resources": resources,
+-        "pool_enabled": pool_enabled, "pool_env": pool_env,
+-        "ptx_sha256": report::hash(ptx.as_bytes()), "jit_log": module.jit_log(),
+-        "block": [256, 1, 1], "dynamic_shared_bytes": 0,
+-        "all_passed": cases.iter().all(|case| case["all_passed"] == true),
+-        "cases": cases,
+-        "scope": "bounded exact dyadic operator fixtures only; no arbitrary model arithmetic, quality, performance or promotion qualification",
+-    }))
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/completion.rs b/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/completion.rs
+deleted file mode 100644
+index c914c9d..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/completion.rs
++++ /dev/null
+@@ -1,20 +0,0 @@
+-use super::super::driver::Context;
+-
+-pub(super) struct Completion<'a> { context: &'a Context, armed: bool }
+-
+-impl<'a> Completion<'a> {
+-    pub(super) const fn new(context: &'a Context) -> Self { Self { context, armed: true } }
+-    pub(super) fn finish(&mut self) {
+-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.context.synchronize())) {
+-            Ok(Ok(())) => {}
+-            Ok(Err(_)) | Err(_) => std::process::exit(70),
+-        }
+-        self.armed = false;
+-    }
+-}
+-
+-impl Drop for Completion<'_> {
+-    fn drop(&mut self) {
+-        if self.armed { self.finish(); }
+-    }
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/fixture.rs b/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/fixture.rs
+deleted file mode 100644
+index c42d80e..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/fixture.rs
++++ /dev/null
+@@ -1,108 +0,0 @@
+-use anyhow::{Result, ensure};
+-
+-#[derive(Clone, Copy)]
+-pub(super) enum Shape { Fc, Kv }
+-
+-impl Shape {
+-    pub(super) const fn entry(self) -> &'static str {
+-        match self {
+-            Self::Fc => "native_mtp_q8_fc_r64t128",
+-            Self::Kv => "native_mtp_q8_kv_c128_pair",
+-        }
+-    }
+-    pub(super) const fn width(self) -> usize { match self { Self::Fc => 10240, Self::Kv => 5120 } }
+-    pub(super) const fn parents(self) -> usize { match self { Self::Fc => 5120, Self::Kv => 14336 } }
+-    pub(super) const fn rows(self) -> usize { match self { Self::Fc => 5120, Self::Kv => 1024 } }
+-    pub(super) const fn first(self) -> &'static [usize] {
+-        match self { Self::Fc => &[0], Self::Kv => &[6144, 13312] }
+-    }
+-    pub(super) const fn grid_x(self) -> u32 { match self { Self::Fc => 80, Self::Kv => 64 } }
+-    pub(super) const fn shared(self) -> i32 { match self { Self::Fc => 10496, Self::Kv => 18432 } }
+-}
+-
+-#[derive(Clone, Copy)]
+-pub(super) enum Kind { Boundaries, Ties }
+-
+-impl Kind {
+-    pub(super) const fn name(self) -> &'static str {
+-        match self {
+-            Self::Boundaries => "signed-g32-boundaries-cancellation-parent-decoys",
+-            Self::Ties => "positive-negative-even-odd-bf16-rne-ties",
+-        }
+-    }
+-}
+-
+-pub(super) struct Term {
+-    pub(super) column: usize,
+-    pub(super) code: i8,
+-    pub(super) scale_units: i16,
+-}
+-
+-pub(super) struct Fixture {
+-    pub(super) shape: Shape,
+-    pub(super) kind: Kind,
+-    pub(super) codes: Vec<u8>,
+-    pub(super) scales: Vec<u16>,
+-}
+-
+-impl Fixture {
+-    pub(super) fn new(shape: Shape, kind: Kind) -> Result<Self> {
+-        let width = shape.width();
+-        let groups = width / 32;
+-        let mut codes = vec![0x7f; shape.parents() * width];
+-        let mut scales: Vec<_> = (0..shape.parents() * groups)
+-            .map(|index| if index.is_multiple_of(2) { 0 } else { 0x8000 }).collect();
+-        for row in 0..shape.parents() {
+-            let terms = terms(shape, kind, row)?;
+-            for term in &terms {
+-                codes[row * width + term.column / 32 * 32..row * width + term.column / 32 * 32 + 32].fill(0);
+-                scales[row * groups + term.column / 32] = scale_bits(term.scale_units)?;
+-            }
+-            for term in terms { codes[row * width + term.column] = term.code.to_ne_bytes()[0]; }
+-        }
+-        Ok(Self { shape, kind, codes, scales })
+-    }
+-
+-    pub(super) fn input(&self, tokens: usize) -> Result<Vec<u16>> {
+-        ensure!((1..=2048).contains(&tokens), "trial token extent invalid");
+-        Ok((0..tokens * self.shape.width()).map(|index| {
+-            activation(self.kind, index / self.shape.width(), index % self.shape.width())
+-        }).collect())
+-    }
+-
+-    pub(super) fn admit(&self, input: &[u16]) -> Result<()> {
+-        let width = self.shape.width();
+-        ensure!(self.codes.len() == self.shape.parents() * width, "full code parent required");
+-        ensure!(self.scales.len() == self.shape.parents() * (width / 32), "full scale parent required");
+-        ensure!(self.scales.iter().all(|word| word & 0x7c00 != 0x7c00), "finite scales required");
+-        ensure!(input.len().is_multiple_of(width) && (1..=2048).contains(&(input.len() / width)), "input extent invalid");
+-        ensure!(input.iter().all(|word| matches!(word, 0 | 0x8000 | 0x3f00 | 0xbf00 | 0x3f80 | 0xbf80 | 0x4000 | 0xc000)), "input outside exact domain");
+-        Ok(())
+-    }
+-}
+-
+-pub(super) fn activation(kind: Kind, token: usize, column: usize) -> u16 {
+-    let shift = match kind { Kind::Boundaries => column % 8, Kind::Ties => 0 };
+-    [0, 0x8000, 0x3f00, 0xbf00, 0x3f80, 0xbf80, 0x4000, 0xc000][(token + shift) % 8]
+-}
+-
+-pub(super) fn terms(shape: Shape, kind: Kind, row: usize) -> Result<Vec<Term>> {
+-    let term = |column, code, scale_units| Term { column, code, scale_units };
+-    let signature = i8::try_from(row % 61 + 1)?;
+-    Ok(match kind {
+-        Kind::Boundaries => vec![
+-            term(31, -128, -256), term(32, 127, 128), term(63, -1, 128),
+-            term(64, signature, 256), term(96, signature, -256),
+-            term((4 + row % (shape.width() / 32 - 5)) * 32 + row % 16, signature, 512),
+-            term(shape.width() - 1, -signature, 1),
+-        ],
+-        Kind::Ties => vec![term(0, 1, 256), term(32, if row.is_multiple_of(2) { 1 } else { 3 }, 1)],
+-    })
+-}
+-
+-fn scale_bits(units: i16) -> Result<u16> {
+-    Ok(match units {
+-        -256 => 0xbc00, 128 => 0x3800, 256 => 0x3c00, 512 => 0x4000, 1 => 0x1c00,
+-        _ => anyhow::bail!("fixture scale is not a declared power of two"),
+-    })
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/launch.rs b/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/launch.rs
+deleted file mode 100644
+index 714f8a1..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/launch.rs
++++ /dev/null
+@@ -1,81 +0,0 @@
+-use super::{completion::Completion, fixture::Fixture, report};
+-use super::super::driver::{Buffer, Context, Function, Module};
+-use anyhow::{Result, ensure};
+-use serde_json::{Value, json};
+-use std::ffi::c_void;
+-
+-pub(super) struct Case<'a> {
+-    pub(super) fixture: &'a Fixture,
+-    pub(super) table: &'a [Vec<u16>],
+-    pub(super) tokens: usize,
+-    pub(super) crosscheck: usize,
+-}
+-
+-pub(super) fn run(context: &Context, module: &Module<'_>, case: Case<'_>) -> Result<Value> {
+-    let fixture = case.fixture;
+-    let input = fixture.input(case.tokens)?;
+-    fixture.admit(&input)?;
+-    let scale_bytes = report::bytes(&fixture.scales);
+-    let input_bytes = report::bytes(&input);
+-    let sources = [fixture.codes.as_slice(), scale_bytes.as_slice(), input_bytes.as_slice()];
+-    let mut inputs = Vec::new();
+-    for source in sources { inputs.push(Buffer::new(context, source.len())?); }
+-    let count = case.tokens * fixture.shape.rows();
+-    let extent = (count + 2 * report::GUARD_WORDS) * 2;
+-    let mut outputs = Vec::new();
+-    for _ in fixture.shape.first() { outputs.push(Buffer::new(context, extent)?); }
+-    ensure!(inputs.iter().chain(&outputs).all(|buffer| buffer.pointer().is_multiple_of(16)), "unaligned plane");
+-    let function = module.function(fixture.shape.entry())?;
+-    let grid = [fixture.shape.grid_x(), u32::try_from(case.tokens.div_ceil(128))?, 1];
+-    let mut runs = Vec::new();
+-    let mut completion = Completion::new(context);
+-    for (buffer, source) in inputs.iter().zip(sources) { buffer.upload(source)?; }
+-    for poison in [0x7fc1_u16, 0xffc2] {
+-        let mut words = vec![report::GUARD; count + 2 * report::GUARD_WORDS];
+-        words[report::GUARD_WORDS..report::GUARD_WORDS + count].fill(poison);
+-        let initial = report::bytes(&words);
+-        for output in &outputs { output.upload(&initial)?; }
+-        for repeat in 0..2 {
+-            submit(&function, grid, (&inputs, &outputs, case.tokens))?;
+-            context.synchronize()?;
+-            let mut planes = Vec::new();
+-            for (output, table) in outputs.iter().zip(case.table) {
+-                let mut actual = vec![0; extent];
+-                output.download(&mut actual)?;
+-                planes.push(report::output(&actual, table, fixture.shape.rows()));
+-            }
+-            let mut unchanged = Vec::new();
+-            for (buffer, source) in inputs.iter().zip(sources) {
+-                let mut actual = vec![0; source.len()];
+-                buffer.download(&mut actual)?;
+-                unchanged.push(report::unchanged(&actual, source));
+-            }
+-            runs.push(json!({ "poison_bits": poison, "same_buffer_repeat": repeat,
+-                "all_passed": planes.iter().chain(&unchanged).all(|item| item["all_passed"] == true),
+-                "planes": planes, "inputs": unchanged }));
+-        }
+-    }
+-    completion.finish();
+-    Ok(json!({ "fixture": fixture.kind.name(), "tokens": case.tokens,
+-        "grid": grid, "block": [256, 1, 1], "dynamic_shared_bytes": 0,
+-        "full_parent_code_bytes": fixture.codes.len(), "full_parent_scale_words": fixture.scales.len(),
+-        "input_words": input.len(), "output_plane_live_words": count,
+-        "output_planes": outputs.len(), "output_prefix_bytes": report::GUARD_WORDS * 2,
+-        "independent_reference_words_checked": case.crosscheck,
+-        "all_passed": runs.iter().all(|run| run["all_passed"] == true), "runs": runs }))
+-}
+-
+-fn submit(function: &Function<'_, '_>, grid: [u32; 3], planes: (&[Buffer<'_>], &[Buffer<'_>], usize)) -> Result<()> {
+-    let (inputs, outputs, tokens) = planes;
+-    let mut pointers: Vec<_> = inputs.iter().map(Buffer::pointer).collect();
+-    for output in outputs {
+-        pointers.push(output.pointer().checked_add(u64::try_from(report::GUARD_WORDS * 2)?)
+-            .ok_or_else(|| anyhow::anyhow!("output prefix pointer overflow"))?);
+-    }
+-    let mut tokens = u32::try_from(tokens)?;
+-    let mut arguments: Vec<_> = pointers.iter_mut().map(|pointer| std::ptr::from_mut(pointer).cast::<c_void>()).collect();
+-    arguments.push(std::ptr::from_mut(&mut tokens).cast::<c_void>());
+-    // SAFETY: Exact full-parent bases and separate guarded output allocations match
+-    // the frozen five/six-argument ABI. The caller's armed drain retains all owners.
+-    unsafe { function.launch(grid, [256, 1, 1], 0, &mut arguments) }
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/oracle.rs b/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/oracle.rs
+deleted file mode 100644
+index 711022b..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/oracle.rs
++++ /dev/null
+@@ -1,56 +0,0 @@
+-use super::fixture::{Fixture, Shape, activation, terms};
+-use anyhow::{Result, ensure};
+-
+-pub(super) fn expected(fixture: &Fixture, token: usize, parent: usize) -> Result<u16> {
+-    let mut units = 0_i32;
+-    for term in terms(fixture.shape, fixture.kind, parent)? {
+-        let doubled = match activation(fixture.kind, token, term.column) {
+-            0 | 0x8000 => 0, 0x3f00 => 1, 0xbf00 => -1,
+-            0x3f80 => 2, 0xbf80 => -2, 0x4000 => 4, 0xc000 => -4,
+-            _ => anyhow::bail!("undeclared activation"),
+-        };
+-        units += i32::from(term.code) * doubled * i32::from(term.scale_units);
+-    }
+-    ensure!(units.abs() < (1 << 24), "exact dyadic proof bound exceeded");
+-    let value = f32::from(i16::try_from(units / 512)?)
+-        + f32::from(i16::try_from(units % 512)?) / 512.0;
+-    let bits = value.to_bits();
+-    let bytes = bits.wrapping_add(0x7fff + ((bits >> 16) & 1)).to_le_bytes();
+-    Ok(u16::from_le_bytes([bytes[2], bytes[3]]))
+-}
+-
+-pub(super) fn table(fixture: &Fixture) -> Result<Vec<Vec<u16>>> {
+-    fixture.shape.first().iter().map(|first| {
+-        (0..8 * fixture.shape.rows()).map(|index| {
+-            expected(fixture, index / fixture.shape.rows(), first + index % fixture.shape.rows())
+-        }).collect()
+-    }).collect()
+-}
+-
+-pub(super) fn crosscheck(fixture: &Fixture) -> Result<usize> {
+-    let input = fixture.input(8)?;
+-    fixture.admit(&input)?;
+-    match fixture.shape {
+-        Shape::Fc => {
+-            use crate::native_mtp_q8_fc_r64t128_reference::{Parent, run};
+-            let rows = [0, 1, 31, 63, 64, 2559, 2560, 5119];
+-            let parent = Parent::new(&fixture.codes, &fixture.scales)?;
+-            let reference = run(&parent, &input, &rows)?;
+-            for (index, word) in reference.output_bf16.iter().enumerate() {
+-                ensure!(*word == expected(fixture, index / rows.len(), rows[index % rows.len()])?, "FC independent crosscheck failed");
+-            }
+-            Ok(reference.output_bf16.len())
+-        }
+-        Shape::Kv => {
+-            use crate::native_mtp_q8_kv_c128_pair_reference::{Request, run};
+-            let reference = run(Request { codes: &fixture.codes, scales: &fixture.scales, input: &input[4 * 5120..6 * 5120] })
+-                .map_err(|error| anyhow::anyhow!("KV independent crosscheck: {error:?}"))?;
+-            for (plane, first) in [reference.key, reference.value].iter().zip([6144, 13312]) {
+-                for (index, word) in plane.output_bf16.iter().enumerate() {
+-                    ensure!(*word == expected(fixture, 4 + index / 1024, first + index % 1024)?, "KV independent crosscheck failed");
+-                }
+-            }
+-            Ok(2 * 1024 * 2)
+-        }
+-    }
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/report.rs b/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/report.rs
+deleted file mode 100644
+index 99c0f64..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/report.rs
++++ /dev/null
+@@ -1,43 +0,0 @@
+-use serde_json::{Value, json};
+-use sha2::{Digest, Sha256};
+-
+-pub(super) const GUARD_WORDS: usize = 128;
+-pub(super) const GUARD: u16 = 0x5a93;
+-
+-pub(super) fn hash(bytes: &[u8]) -> String { hex::encode(Sha256::digest(bytes)) }
+-
+-pub(super) fn bytes(words: &[u16]) -> Vec<u8> {
+-    words.iter().flat_map(|word| word.to_le_bytes()).collect()
+-}
+-
+-pub(super) fn output(actual: &[u8], table: &[u16], rows: usize) -> Value {
+-    let words: Vec<_> = actual.as_chunks::<2>().0.iter().map(|word| u16::from_le_bytes(*word)).collect();
+-    let live = &words[GUARD_WORDS..words.len() - GUARD_WORDS];
+-    let mut mismatches = 0;
+-    let mut poisoned = 0;
+-    let mut first = None;
+-    for (index, &word) in live.iter().enumerate() {
+-        let expected = table[index % table.len()];
+-        poisoned += usize::from(word & 0x7f80 == 0x7f80);
+-        if word != expected {
+-            mismatches += 1;
+-            if first.is_none() {
+-                first = Some(json!({ "token": index / rows, "row": index % rows,
+-                    "actual_bits": word, "expected_bits": expected }));
+-            }
+-        }
+-    }
+-    let guards = words[..GUARD_WORDS].iter().chain(&words[words.len() - GUARD_WORDS..])
+-        .filter(|&&word| word != GUARD).count();
+-    json!({ "live_words_checked": live.len(), "mismatches": mismatches,
+-        "nonfinite_or_poisoned_words": poisoned, "guard_mismatches": guards,
+-        "guard_words_checked": 2 * GUARD_WORDS, "first_mismatch": first,
+-        "allocation_sha256": hash(actual), "all_passed": mismatches == 0 && poisoned == 0 && guards == 0 })
+-}
+-
+-pub(super) fn unchanged(actual: &[u8], expected: &[u8]) -> Value {
+-    let mismatches = actual.iter().zip(expected).filter(|(a, b)| a != b).count();
+-    let first = actual.iter().zip(expected).position(|(a, b)| a != b);
+-    json!({ "bytes_checked": actual.len(), "mismatches": mismatches,
+-        "first_mismatch_byte": first, "sha256": hash(actual), "all_passed": mismatches == 0 })
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/tests.rs b/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/tests.rs
+deleted file mode 100644
+index b8627a6..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/candidate_q8_prefill_trial/tests.rs
++++ /dev/null
+@@ -1,99 +0,0 @@
+-use super::{fixture::{Fixture, Kind, Shape}, oracle, report};
+-
+-#[test]
+-fn g32_boundary_when_adjacent_groups_have_different_signed_scales() {
+-    // Given
+-    let fixture = Fixture::new(Shape::Fc, Kind::Boundaries).expect("fixture");
+-    let input = fixture.input(8).expect("input");
+-    let parent = crate::native_mtp_q8_fc_r64t128_reference::Parent::new(&fixture.codes, &fixture.scales).expect("parent");
+-    // When
+-    let actual = crate::native_mtp_q8_fc_r64t128_reference::run(&parent, &input, &[0]).expect("reference");
+-    // Then
+-    assert_eq!(actual.output_bf16[0], oracle::expected(&fixture, 0, 0).expect("analytic"));
+-    let mut wrong = Fixture::new(Shape::Fc, Kind::Boundaries).expect("fixture");
+-    wrong.scales.swap(0, 1);
+-    let parent = crate::native_mtp_q8_fc_r64t128_reference::Parent::new(&wrong.codes, &wrong.scales).expect("parent");
+-    let mutated = crate::native_mtp_q8_fc_r64t128_reference::run(&parent, &input[..10240], &[0]).expect("reference");
+-    assert_ne!(mutated.output_bf16[0], actual.output_bf16[0]);
+-}
+-
+-#[test]
+-fn parent_offsets_when_decoy_rows_have_distinct_signatures() {
+-    // Given
+-    let fixture = Fixture::new(Shape::Kv, Kind::Boundaries).expect("fixture");
+-    // When
+-    let expected = [0, 1024, 6143, 6144, 7168, 13311, 13312].map(|row|
+-        oracle::expected(&fixture, 4, row).expect("analytic"));
+-    // Then
+-    assert_ne!(expected[3], expected[0]);
+-    assert_ne!(expected[3], expected[1]);
+-    assert_ne!(expected[3], expected[2]);
+-    assert_ne!(expected[6], expected[4]);
+-    assert_ne!(expected[6], expected[5]);
+-    assert_ne!(expected[3], expected[6]);
+-    assert_eq!(oracle::crosscheck(&fixture).expect("independent full-parent run"), 4096);
+-}
+-
+-#[test]
+-fn rne_when_signed_results_land_on_even_and_odd_ties() {
+-    // Given
+-    let fixture = Fixture::new(Shape::Fc, Kind::Ties).expect("fixture");
+-    // When
+-    let words = [(4, 0), (4, 1), (5, 0), (5, 1)].map(|(token, row)|
+-        oracle::expected(&fixture, token, row).expect("analytic"));
+-    // Then
+-    assert_eq!(words, [0x3f80, 0x3f82, 0xbf80, 0xbf82]);
+-    assert_eq!(oracle::crosscheck(&fixture).expect("independent run"), 64);
+-}
+-
+-#[test]
+-fn admission_when_parent_input_or_scale_boundary_is_malformed() {
+-    // Given
+-    let mut fixture = Fixture::new(Shape::Fc, Kind::Ties).expect("fixture");
+-    let mut input = fixture.input(1).expect("input");
+-    // When
+-    let empty = fixture.admit(&[]);
+-    let short = fixture.admit(&input[..input.len() - 1]);
+-    let oversized = fixture.input(2049);
+-    input[0] = 0x7fc1;
+-    let nonfinite = fixture.admit(&input);
+-    input[0] = 0x3fc0;
+-    let outside_domain = fixture.admit(&input);
+-    input[0] = 0;
+-    fixture.scales[0] = 0x7c00;
+-    let scale = fixture.admit(&input);
+-    fixture.scales[0] = 0;
+-    fixture.codes.truncate(fixture.codes.len() - 1);
+-    let parent = fixture.admit(&input);
+-    // Then
+-    assert!(empty.is_err() && short.is_err() && oversized.is_err());
+-    assert!(nonfinite.is_err() && outside_domain.is_err() && scale.is_err() && parent.is_err());
+-}
+-
+-#[test]
+-fn full_plane_check_when_last_live_word_or_guard_is_corrupted() {
+-    // Given
+-    let mut words = vec![report::GUARD; 2 * report::GUARD_WORDS + 2];
+-    words[report::GUARD_WORDS..report::GUARD_WORDS + 2].copy_from_slice(&[0x3f80, 0x7fc1]);
+-    words[0] = 0;
+-    // When
+-    let result = report::output(&report::bytes(&words), &[0x3f80, 0x4000], 2);
+-    // Then
+-    assert_eq!(result["all_passed"], false);
+-    assert_eq!(result["mismatches"], 1);
+-    assert_eq!(result["guard_mismatches"], 1);
+-    assert_eq!(result["nonfinite_or_poisoned_words"], 1);
+-    assert_eq!(result["first_mismatch"]["row"], 1);
+-}
+-
+-#[test]
+-fn admission_when_kv_parent_planes_are_pre_offset_rejects_them() {
+-    // Given
+-    let mut fixture = Fixture::new(Shape::Kv, Kind::Ties).expect("fixture");
+-    let input = fixture.input(1).expect("input");
+-    fixture.scales = fixture.scales[6144 * 160..].to_vec();
+-    // When
+-    let sliced = fixture.admit(&input);
+-    // Then
+-    assert!(sliced.is_err());
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_bench.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_bench.rs
+deleted file mode 100644
+index b6fd595..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_bench.rs
++++ /dev/null
+@@ -1,171 +0,0 @@
+-//! Callable loaded-model measurements, deliberately not registered in a runtime.
+-
+-mod accounting;
+-mod evidence;
+-mod execution;
+-
+-use super::{
+-    driver::{Context, Module},
+-    resident_model::Model,
+-    resident_native_mtp_forward::Model as NativeModel,
+-};
+-use crate::kernels::DecoderConfig;
+-use anyhow::{Result, ensure};
+-use serde_json::{Value, json};
+-
+-pub(super) use accounting::{EvidenceStatus, Prerequisites};
+-
+-pub(super) struct LoadedModels<'a, 'w, 'ctx> {
+-    pub context: &'ctx Context,
+-    pub module: &'a Module<'ctx>,
+-    pub target: &'a Model<'w, 'ctx>,
+-    pub draft: &'a NativeModel<'w, 'ctx>,
+-    pub config: &'a DecoderConfig,
+-}
+-
+-pub(super) struct Request<'a> {
+-    pub prompt: &'a [u32],
+-    pub output_tokens: usize,
+-    pub warmups: usize,
+-    pub repetitions: usize,
+-    pub prerequisites: Prerequisites,
+-}
+-
+-pub(super) fn run(models: &LoadedModels<'_, '_, '_>, request: &Request<'_>) -> Result<Value> {
+-    validate(models, request)?;
+-    let profiles = profiles()?;
+-    let mut warmups = Vec::with_capacity(request.warmups);
+-    for index in 0..request.warmups {
+-        warmups.push(matched(models, request, index + 1)?);
+-    }
+-    let mut repetitions = Vec::with_capacity(request.repetitions);
+-    for index in 0..request.repetitions {
+-        repetitions.push(matched(models, request, index + 1)?);
+-    }
+-    ensure!(
+-        profiles == self::profiles()?,
+-        "benchmark profiles changed during runs"
+-    );
+-    let matched_evidence = warmups
+-        .iter()
+-        .chain(&repetitions)
+-        .all(|sample| sample.matched);
+-    Ok(json!({
+-        "schema_version": 1, "kind": "loaded-target-versus-native-mtp-fixed-output",
+-        "completed": true, "device": models.context.info(), "profiles": profiles,
+-        "prompt_token_ids": request.prompt, "fixed_output_tokens": request.output_tokens,
+-        "capacity": models.config.capacity, "prerequisites": request.prerequisites,
+-        "warmup_count": request.warmups, "repetition_count": request.repetitions,
+-        "warmups": warmups, "repetitions": repetitions,
+-        "matched_evidence_passed": matched_evidence,
+-        "performance_qualified": request.prerequisites.qualifies(matched_evidence),
+-        "native_mtp_admitted": false,
+-        "method": {
+-            "baseline": "Model::forward prompt, then Model::forward_decode with decode=true for every generated input; host full logits greedy selection",
+-            "native": "resident_speculation::run_native, unforced depths 1 and 4, complete draft/verify/recovery/teacher/fork loop",
+-            "warmup": "full requested prompt and full fixed output generation for every route on disposable fresh sessions, before repetitions",
+-            "sessions": "fresh per route per warmup/repetition; same borrowed loaded weights/context/module/config and captured profiles",
+-            "timers": "Instant host seconds; context synchronize before and after outer intervals and baseline prefill/decode; native internal host timers returned unchanged",
+-            "device_elapsed_seconds": null,
+-            "decode_numerator": "actual emitted outputs minus first output selected during prefill",
+-            "eos_termination_ignored": true,
+-            "final_output_pending_unconsumed": true,
+-            "continuation": "one additional ordinary decode on each final target fork, using that route's pending final token; logits and every state region compared outside timing",
+-            "state": "SHA256 of all bytes in every named region, including inactive capacity; exact byte differences retained",
+-            "timing_excludes": ["weight loading", "post-run state readback/comparison", "continuation forks and decode", "session destruction"],
+-            "proposal_vocabulary_rows": 131072, "target_vocabulary": 248320,
+-            "proposal_mapping": "native forward returns mapped target token IDs; benchmark never reinterprets proposal row as a target ID",
+-            "native_serial_routes": "prefill above five rows is serial; native rows 2..4 are serial; no acceleration claim",
+-            "ninfer_measurement": null, "quality_pass_claim": false,
+-            "speedup_claim": false, "source_parity_claim": false,
+-            "admission": "measurement component only; no runtime admission decision"
+-        }
+-    }))
+-}
+-
+-#[derive(serde::Serialize)]
+-struct Matched {
+-    index: usize,
+-    matched: bool,
+-    target: Value,
+-    native: Vec<Value>,
+-}
+-
+-fn matched(
+-    models: &LoadedModels<'_, '_, '_>,
+-    request: &Request<'_>,
+-    index: usize,
+-) -> Result<Matched> {
+-    let baseline = execution::baseline(models, request)?;
+-    let target = execution::describe(models, &baseline)?;
+-    let mut native = Vec::with_capacity(2);
+-    let mut matched = baseline.tokens.len() == request.output_tokens
+-        && baseline.target.cursor.past() == request.prompt.len() + request.output_tokens - 1
+-        && !baseline.target.cursor.is_poisoned();
+-    for depth in [1, 4] {
+-        let candidate = execution::native(models, request, depth)?;
+-        let comparison = evidence::compare(models, &baseline, &candidate)?;
+-        matched &= comparison.matches();
+-        native.push(json!({"depth": depth, "run": execution::describe(models, &candidate)?, "comparison": comparison}));
+-        drop(candidate);
+-        models.context.synchronize()?;
+-    }
+-    drop(baseline);
+-    models.context.synchronize()?;
+-    Ok(Matched {
+-        index,
+-        matched,
+-        target,
+-        native,
+-    })
+-}
+-
+-fn validate(models: &LoadedModels<'_, '_, '_>, request: &Request<'_>) -> Result<()> {
+-    let config = models.config;
+-    ensure!(
+-        config.layers.len() == 64 && config.vocabulary == 248_320,
+-        "benchmark requires the complete 64-layer target248320 model"
+-    );
+-    ensure!(
+-        (1..=2048).contains(&config.capacity),
+-        "benchmark capacity must be 1..=2048"
+-    );
+-    ensure!(
+-        (1..=512).contains(&request.prompt.len()),
+-        "prompt must contain 1..=512 tokens"
+-    );
+-    ensure!(
+-        (2..=128).contains(&request.output_tokens),
+-        "matched output must be 2..=128 tokens"
+-    );
+-    ensure!(
+-        (1..=3).contains(&request.repetitions) && (1..=3).contains(&request.warmups),
+-        "warmups and repetitions must be 1..=3"
+-    );
+-    ensure!(
+-        request.prompt.iter().all(|&token| token < 248_320),
+-        "prompt token outside target vocabulary"
+-    );
+-    let continuation_past = request.prompt.len().checked_add(request.output_tokens);
+-    ensure!(
+-        continuation_past.is_some_and(|past| past <= config.capacity),
+-        "fixed generation plus continuation exceeds capacity"
+-    );
+-    ensure!(
+-        models.target.belongs_to(models.context) && models.module.belongs_to(models.context),
+-        "loaded target/module context mismatch"
+-    );
+-    request.prerequisites.validate()
+-}
+-
+-fn profiles() -> Result<Value> {
+-    Ok(json!({
+-        "fp8": crate::kernels::fp8_profile::current()?.name(),
+-        "attention": crate::kernels::attention_profile::current()?.name(),
+-        "nvfp4": crate::kernels::nvfp4_profile::current()?.name(),
+-        "nvfp4_decode": crate::kernels::nvfp4_decode_schedule::current()?.name(),
+-        "nvfp4_mlp": crate::kernels::nvfp4_mlp_schedule::current()?.name(),
+-        "ab": crate::kernels::ab_schedule::current()?.name(),
+-        "compact_recovery": super::resident_speculation::compact_recovery_enabled()?
+-    }))
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_bench/accounting.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_bench/accounting.rs
+deleted file mode 100644
+index fe9cfab..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_bench/accounting.rs
++++ /dev/null
+@@ -1,184 +0,0 @@
+-use anyhow::{Result, ensure};
+-use serde::Serialize;
+-
+-#[derive(Serialize)]
+-pub(crate) enum EvidenceStatus {
+-    Missing,
+-    Failed { evidence: String },
+-    Qualified { evidence: String },
+-}
+-
+-impl EvidenceStatus {
+-    const fn qualified(&self) -> bool {
+-        match self {
+-            Self::Qualified { .. } => true,
+-            Self::Missing | Self::Failed { .. } => false,
+-        }
+-    }
+-
+-    fn validate(&self) -> Result<()> {
+-        match self {
+-            Self::Missing => Ok(()),
+-            Self::Qualified { evidence } | Self::Failed { evidence } => {
+-                ensure!(
+-                    !evidence.trim().is_empty(),
+-                    "prerequisite evidence reference is empty"
+-                );
+-                Ok(())
+-            }
+-        }
+-    }
+-}
+-
+-#[derive(Serialize)]
+-pub(crate) struct Prerequisites {
+-    pub full_native_path: EvidenceStatus,
+-    pub target_batch: EvidenceStatus,
+-    pub meaningful_quality: EvidenceStatus,
+-}
+-
+-impl Prerequisites {
+-    pub(super) fn validate(&self) -> Result<()> {
+-        self.full_native_path.validate()?;
+-        self.target_batch.validate()?;
+-        self.meaningful_quality.validate()
+-    }
+-
+-    pub(super) const fn qualifies(&self, matched: bool) -> bool {
+-        matched
+-            && self.full_native_path.qualified()
+-            && self.target_batch.qualified()
+-            && self.meaningful_quality.qualified()
+-    }
+-}
+-
+-#[derive(Serialize)]
+-pub(super) struct OutputCounts {
+-    pub emitted: usize,
+-    pub emitted_during_decode: usize,
+-    pub decode_tokens_per_second: Option<f64>,
+-}
+-
+-pub(super) fn counts(tokens: &[u32], decode_seconds: f64) -> Result<OutputCounts> {
+-    let emitted_during_decode = tokens
+-        .len()
+-        .checked_sub(1)
+-        .ok_or_else(|| anyhow::anyhow!("complete run omitted its prefill output"))?;
+-    Ok(OutputCounts {
+-        emitted: tokens.len(),
+-        emitted_during_decode,
+-        decode_tokens_per_second: ratio(emitted_during_decode, decode_seconds),
+-    })
+-}
+-
+-pub(super) fn ratio(numerator: usize, denominator: f64) -> Option<f64> {
+-    let numerator = f64::from(u32::try_from(numerator).ok()?);
+-    (denominator.is_finite() && denominator > 0.0).then_some(numerator / denominator)
+-}
+-
+-#[derive(Serialize)]
+-pub(super) struct Attribution {
+-    pub reported_phase_seconds: f64,
+-    pub unassigned_decode_seconds: Option<f64>,
+-    pub exceeds_decode_interval: bool,
+-}
+-
+-pub(super) fn attribution(
+-    decode: f64,
+-    phases: &[f64],
+-    nonoverlapping_host_intervals: bool,
+-) -> Attribution {
+-    let sum = phases.iter().sum::<f64>();
+-    let usable = decode.is_finite()
+-        && decode >= 0.0
+-        && phases
+-            .iter()
+-            .all(|value| value.is_finite() && *value >= 0.0);
+-    Attribution {
+-        reported_phase_seconds: sum,
+-        unassigned_decode_seconds: (usable && nonoverlapping_host_intervals && sum <= decode)
+-            .then_some(decode - sum),
+-        exceeds_decode_interval: usable && sum > decode,
+-    }
+-}
+-
+-#[cfg(test)]
+-mod tests {
+-    use super::*;
+-
+-    #[test]
+-    fn rate_uses_actual_emissions_when_budget_is_not_the_observed_count() {
+-        let observed = [7, 8, 9, 10];
+-        let result = counts(&observed, 1.5).unwrap();
+-        assert_eq!((result.emitted, result.emitted_during_decode), (4, 3));
+-        assert!((result.decode_tokens_per_second.unwrap() - 2.0).abs() < f64::EPSILON);
+-    }
+-
+-    #[test]
+-    fn overlapping_attribution_does_not_create_a_total_or_residual() {
+-        let result = attribution(3.0, &[2.0, 2.0], false);
+-        assert!(result.unassigned_decode_seconds.is_none());
+-        assert!(result.exceeds_decode_interval);
+-    }
+-
+-    #[test]
+-    fn nonoverlapping_attribution_retains_unassigned_host_time() {
+-        let result = attribution(4.0, &[1.0, 0.5], true);
+-        assert!((result.unassigned_decode_seconds.unwrap() - 2.5).abs() < f64::EPSILON);
+-    }
+-
+-    #[test]
+-    fn overlapping_phases_below_total_still_have_no_inferred_residual() {
+-        let result = attribution(4.0, &[1.0, 0.5], false);
+-        assert!(result.unassigned_decode_seconds.is_none());
+-    }
+-
+-    #[test]
+-    fn absent_output_and_zero_time_cannot_produce_throughput() {
+-        assert!(counts(&[], 1.0).is_err());
+-        assert!(
+-            counts(&[1, 2], 0.0)
+-                .unwrap()
+-                .decode_tokens_per_second
+-                .is_none()
+-        );
+-    }
+-
+-    #[test]
+-    fn failed_or_missing_prerequisites_prevent_qualification_despite_matched_runs() {
+-        for full_native_path in [
+-            EvidenceStatus::Missing,
+-            EvidenceStatus::Failed {
+-                evidence: "failed-run".into(),
+-            },
+-        ] {
+-            let prerequisites = Prerequisites {
+-                full_native_path,
+-                target_batch: EvidenceStatus::Qualified {
+-                    evidence: "batch-run".into(),
+-                },
+-                meaningful_quality: EvidenceStatus::Qualified {
+-                    evidence: "quality-run".into(),
+-                },
+-            };
+-            assert!(!prerequisites.qualifies(true));
+-        }
+-    }
+-
+-    #[test]
+-    fn mismatched_runs_prevent_qualification_even_with_external_prerequisites() {
+-        let prerequisites = Prerequisites {
+-            full_native_path: EvidenceStatus::Qualified {
+-                evidence: "native-run".into(),
+-            },
+-            target_batch: EvidenceStatus::Qualified {
+-                evidence: "batch-run".into(),
+-            },
+-            meaningful_quality: EvidenceStatus::Qualified {
+-                evidence: "quality-run".into(),
+-            },
+-        };
+-        assert!(!prerequisites.qualifies(false));
+-        assert!(prerequisites.qualifies(true));
+-    }
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_bench/evidence.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_bench/evidence.rs
+deleted file mode 100644
+index 6a44bda..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_bench/evidence.rs
++++ /dev/null
+@@ -1,214 +0,0 @@
+-use super::{
+-    LoadedModels,
+-    execution::{self, Observed},
+-};
+-use crate::{engine::session::Cursor, kernels::cuda::resident_state::ResidentState};
+-use anyhow::Result;
+-use serde::Serialize;
+-use serde_json::{Value, json};
+-use sha2::{Digest, Sha256};
+-
+-const CHUNK_BYTES: usize = 1024 * 1024;
+-
+-pub(super) fn snapshot(state: &ResidentState<'_>, cursor: &Cursor) -> Result<Value> {
+-    let mut regions = Vec::with_capacity(state.layout().regions.len());
+-    let mut scratch = vec![0; CHUNK_BYTES];
+-    for region in &state.layout().regions {
+-        let length = usize::try_from(region.length)?;
+-        let mut digest = Sha256::new();
+-        for offset in (0..length).step_by(CHUNK_BYTES) {
+-            let bytes = &mut scratch[..(length - offset).min(CHUNK_BYTES)];
+-            state.read_region_at(&region.name, offset, bytes)?;
+-            digest.update(bytes);
+-        }
+-        regions.push(json!({"name": region.name, "bytes": region.length,
+-            "sha256": format!("{:x}", digest.finalize())}));
+-    }
+-    Ok(json!({"past": cursor.past(), "capacity": cursor.capacity(),
+-        "poisoned": cursor.is_poisoned(), "regions": regions}))
+-}
+-
+-#[derive(Serialize)]
+-pub(super) struct Comparison {
+-    output_differences: Vec<Difference<u32>>,
+-    complete_fixed_outputs: bool,
+-    target_cursor_matches: bool,
+-    draft_cursor_matches_target: bool,
+-    target_state_differences: Vec<RegionDifference>,
+-    continuation_token_differences: Vec<Difference<u32>>,
+-    continuation_logit_differences: Vec<Difference<u16>>,
+-    continuation_cursor_matches: bool,
+-    continuation_state_differences: Vec<RegionDifference>,
+-    baseline_continuation: Value,
+-    native_continuation: Value,
+-}
+-
+-impl Comparison {
+-    pub(super) fn matches(&self) -> bool {
+-        self.complete_fixed_outputs
+-            && self.output_differences.is_empty()
+-            && self.target_cursor_matches
+-            && self.draft_cursor_matches_target
+-            && self.target_state_differences.is_empty()
+-            && self.continuation_token_differences.is_empty()
+-            && self.continuation_logit_differences.is_empty()
+-            && self.continuation_cursor_matches
+-            && self.continuation_state_differences.is_empty()
+-    }
+-}
+-
+-pub(super) fn compare(
+-    models: &LoadedModels<'_, '_, '_>,
+-    baseline: &Observed<'_>,
+-    native: &Observed<'_>,
+-) -> Result<Comparison> {
+-    models.context.synchronize()?;
+-    let target_state_differences = state_differences(&baseline.target.state, &native.target.state)?;
+-    let (baseline_branch, baseline_output) = execution::continuation(models, baseline)?;
+-    let (native_branch, native_output) = execution::continuation(models, native)?;
+-    Ok(Comparison {
+-        output_differences: differences(&baseline.tokens, &native.tokens),
+-        complete_fixed_outputs: baseline.tokens.len() == baseline.requested_output_tokens
+-            && native.tokens.len() == native.requested_output_tokens,
+-        target_cursor_matches: cursors_match(&baseline.target.cursor, &native.target.cursor),
+-        draft_cursor_matches_target: match &native.draft {
+-            Some(draft) => cursors_match(&native.target.cursor, &draft.cursor),
+-            None => false,
+-        },
+-        target_state_differences,
+-        continuation_token_differences: differences(
+-            &[baseline_output.token],
+-            &[native_output.token],
+-        ),
+-        continuation_logit_differences: differences(&baseline_output.logits, &native_output.logits),
+-        continuation_cursor_matches: cursors_match(&baseline_branch.cursor, &native_branch.cursor),
+-        continuation_state_differences: state_differences(
+-            &baseline_branch.state,
+-            &native_branch.state,
+-        )?,
+-        baseline_continuation: json!({"token": baseline_output.token, "logits_bf16_bits": baseline_output.logits,
+-            "target": snapshot(&baseline_branch.state, &baseline_branch.cursor)?}),
+-        native_continuation: json!({"token": native_output.token, "logits_bf16_bits": native_output.logits,
+-            "target": snapshot(&native_branch.state, &native_branch.cursor)?}),
+-    })
+-}
+-
+-fn cursors_match(left: &Cursor, right: &Cursor) -> bool {
+-    left.past() == right.past()
+-        && left.capacity() == right.capacity()
+-        && left.is_poisoned() == right.is_poisoned()
+-        && !left.is_poisoned()
+-}
+-
+-#[derive(Serialize)]
+-struct Difference<T> {
+-    offset: usize,
+-    baseline: Option<T>,
+-    native: Option<T>,
+-}
+-
+-fn differences<T: Copy + Eq>(left: &[T], right: &[T]) -> Vec<Difference<T>> {
+-    (0..left.len().max(right.len()))
+-        .filter_map(|offset| {
+-            let baseline = left.get(offset).copied();
+-            let native = right.get(offset).copied();
+-            (baseline != native).then_some(Difference {
+-                offset,
+-                baseline,
+-                native,
+-            })
+-        })
+-        .collect()
+-}
+-
+-#[derive(Serialize)]
+-struct RegionDifference {
+-    name: String,
+-    baseline_bytes: Option<u64>,
+-    native_bytes: Option<u64>,
+-    byte_differences: Vec<Difference<u8>>,
+-}
+-
+-fn state_differences(
+-    left: &ResidentState<'_>,
+-    right: &ResidentState<'_>,
+-) -> Result<Vec<RegionDifference>> {
+-    let mut result = Vec::new();
+-    let mut left_chunk = vec![0; CHUNK_BYTES];
+-    let mut right_chunk = vec![0; CHUNK_BYTES];
+-    let names: std::collections::BTreeSet<_> = left
+-        .layout()
+-        .regions
+-        .iter()
+-        .chain(&right.layout().regions)
+-        .map(|region| region.name.as_str())
+-        .collect();
+-    for name in names {
+-        let left_region = left
+-            .layout()
+-            .regions
+-            .iter()
+-            .find(|region| region.name == name);
+-        let right_region = right
+-            .layout()
+-            .regions
+-            .iter()
+-            .find(|region| region.name == name);
+-        let left_length = left_region.map(|region| region.length);
+-        let right_length = right_region.map(|region| region.length);
+-        let mut byte_differences = Vec::new();
+-        let length = usize::try_from(left_length.unwrap_or(0).max(right_length.unwrap_or(0)))?;
+-        for offset in (0..length).step_by(CHUNK_BYTES) {
+-            let left_size = usize::try_from(left_length.unwrap_or(0))?
+-                .saturating_sub(offset)
+-                .min(CHUNK_BYTES);
+-            let right_size = usize::try_from(right_length.unwrap_or(0))?
+-                .saturating_sub(offset)
+-                .min(CHUNK_BYTES);
+-            if left_size > 0 {
+-                left.read_region_at(name, offset, &mut left_chunk[..left_size])?;
+-            }
+-            if right_size > 0 {
+-                right.read_region_at(name, offset, &mut right_chunk[..right_size])?;
+-            }
+-            byte_differences.extend(
+-                differences(&left_chunk[..left_size], &right_chunk[..right_size])
+-                    .into_iter()
+-                    .map(|difference| Difference {
+-                        offset: offset + difference.offset,
+-                        ..difference
+-                    }),
+-            );
+-        }
+-        if left_length != right_length || !byte_differences.is_empty() {
+-            result.push(RegionDifference {
+-                name: name.to_owned(),
+-                baseline_bytes: left_length,
+-                native_bytes: right_length,
+-                byte_differences,
+-            });
+-        }
+-    }
+-    Ok(result)
+-}
+-
+-#[cfg(test)]
+-mod tests {
+-    use super::differences;
+-
+-    #[test]
+-    fn exact_differences_retain_values_and_missing_outputs() {
+-        let baseline = [1_u32, 2, 3];
+-        let native = [1_u32, 4];
+-        let result = differences(&baseline, &native);
+-        assert_eq!(result.len(), 2);
+-        assert_eq!(
+-            (result[0].offset, result[0].baseline, result[0].native),
+-            (1, Some(2), Some(4))
+-        );
+-        assert_eq!(
+-            (result[1].offset, result[1].baseline, result[1].native),
+-            (2, Some(3), None)
+-        );
+-    }
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_bench/execution.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_bench/execution.rs
+deleted file mode 100644
+index e801f3a..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_bench/execution.rs
++++ /dev/null
+@@ -1,162 +0,0 @@
+-use super::{LoadedModels, Request, accounting, evidence};
+-use crate::kernels::cuda::{resident_model::Session, resident_speculation};
+-use anyhow::{Result, ensure};
+-use serde_json::{Value, json};
+-use std::time::Instant;
+-
+-pub(super) struct Observed<'ctx> {
+-    pub tokens: Vec<u32>,
+-    pub target: Session<'ctx>,
+-    pub draft: Option<crate::kernels::cuda::resident_mtp::Session<'ctx>>,
+-    pub costs: Value,
+-    pub decode_seconds: f64,
+-    pub requested_output_tokens: usize,
+-}
+-
+-pub(super) fn baseline<'ctx>(
+-    models: &LoadedModels<'_, '_, 'ctx>,
+-    request: &Request<'_>,
+-) -> Result<Observed<'ctx>> {
+-    let context = models.context;
+-    context.synchronize()?;
+-    let wall_start = Instant::now();
+-    let mut session = Session::new(context, models.config)?;
+-    context.synchronize()?;
+-    let setup_seconds = wall_start.elapsed().as_secs_f64();
+-    let prefill_start = Instant::now();
+-    let prefill =
+-        models
+-            .target
+-            .forward(context, models.module, request.prompt, &mut session, None)?;
+-    context.synchronize()?;
+-    let prefill_seconds = prefill_start.elapsed().as_secs_f64();
+-    let mut tokens = Vec::with_capacity(request.output_tokens);
+-    tokens.push(prefill.token);
+-    let mut pending = prefill.token;
+-    context.synchronize()?;
+-    let decode_start = Instant::now();
+-    for _ in 1..request.output_tokens {
+-        let output =
+-            models
+-                .target
+-                .forward_decode(context, models.module, &[pending], &mut session)?;
+-        pending = output.token;
+-        tokens.push(pending);
+-    }
+-    context.synchronize()?;
+-    let decode_seconds = decode_start.elapsed().as_secs_f64();
+-    let wall_seconds = wall_start.elapsed().as_secs_f64();
+-    Ok(Observed {
+-        tokens,
+-        target: session,
+-        draft: None,
+-        decode_seconds,
+-        requested_output_tokens: request.output_tokens,
+-        costs: json!({
+-            "prefill_seconds": prefill_seconds, "decode_seconds": decode_seconds,
+-            "wall_seconds_including_setup": wall_seconds, "session_setup_seconds": setup_seconds,
+-            "phase_seconds": null, "device_elapsed_seconds": null,
+-            "decode_method": "one synchronized outer host interval around all ordinary decode forwards and token collection",
+-            "prefill_scope": "target prompt forward and final logits/first greedy token, excluding session allocation"
+-        }),
+-    })
+-}
+-
+-pub(super) fn native<'ctx>(
+-    models: &LoadedModels<'_, '_, 'ctx>,
+-    request: &Request<'_>,
+-    depth: usize,
+-) -> Result<Observed<'ctx>> {
+-    let context = models.context;
+-    context.synchronize()?;
+-    let wall_start = Instant::now();
+-    let run = resident_speculation::run_native(
+-        context,
+-        models.module,
+-        models.target,
+-        models.draft,
+-        models.config,
+-        &resident_speculation::Request {
+-            tokens: request.prompt,
+-            output_tokens: request.output_tokens,
+-            depth,
+-            forced_first_round: None,
+-        },
+-    )?;
+-    context.synchronize()?;
+-    let wall_seconds = wall_start.elapsed().as_secs_f64();
+-    let phases = &run.phase_seconds;
+-    let attribution = accounting::attribution(
+-        run.decode_seconds,
+-        &[
+-            phases.draft,
+-            phases.verification,
+-            phases.replay,
+-            phases.teacher,
+-            phases.fork_copy,
+-        ],
+-        true,
+-    );
+-    let costs = json!({
+-        "prefill_seconds": run.prefill_seconds, "decode_seconds": run.decode_seconds,
+-        "wall_seconds_including_setup": wall_seconds,
+-        "session_setup_seconds": null, "device_elapsed_seconds": null,
+-        "phase_seconds": run.phase_seconds, "attribution": attribution,
+-        "phase_scope": "run_native host attribution: draft excludes measured draft fork; verification/replay/teacher and explicit branch forks are sequential, not added to decode total",
+-        "fork_copy_scope": "only explicit proposal/verification branch forks; hidden copies and native serial forks inside teacher/prefill remain inside those intervals, not separately exposed",
+-        "unavailable_costs": ["session allocation alone", "prefill target versus draft split", "hidden-copy alone", "native internal serial fork alone", "device elapsed"],
+-        "prefill_scope": "target and shifted native draft prefill, final selection and hidden copies; excludes initial session allocations",
+-        "decode_method": "run_native complete-loop Instant interval; per-forward host logits downloads complete work; outer wall interval additionally CUDA synchronized",
+-        "rounds": run.rounds, "all_accepted_rounds": run.all_accepted_rounds,
+-        "first_round_accepted": run.first_round_accepted,
+-        "drafted": run.drafted, "accepted": run.accepted,
+-        "accepted_drafted_ratio": accounting::ratio(run.accepted, f64::from(u32::try_from(run.drafted)?)),
+-        "verify_rows": run.verify_rows, "replay_rows": run.replay_rows,
+-        "compact_recovery": run.compact_recovery
+-    });
+-    Ok(Observed {
+-        tokens: run.tokens,
+-        target: run.target_session,
+-        draft: Some(run.draft_session),
+-        costs,
+-        decode_seconds: run.decode_seconds,
+-        requested_output_tokens: request.output_tokens,
+-    })
+-}
+-
+-pub(super) fn describe(models: &LoadedModels<'_, '_, '_>, run: &Observed<'_>) -> Result<Value> {
+-    models.context.synchronize()?;
+-    let draft = match &run.draft {
+-        Some(session) => Some(evidence::snapshot(&session.state, &session.cursor)?),
+-        None => None,
+-    };
+-    Ok(json!({
+-        "generated_token_ids": run.tokens,
+-        "counts": accounting::counts(&run.tokens, run.decode_seconds)?,
+-        "costs": run.costs,
+-        "target": evidence::snapshot(&run.target.state, &run.target.cursor)?,
+-        "draft": draft,
+-        "complete_fixed_output": run.tokens.len() == run.requested_output_tokens
+-    }))
+-}
+-
+-pub(super) fn continuation<'ctx>(
+-    models: &LoadedModels<'_, '_, 'ctx>,
+-    run: &Observed<'_>,
+-) -> Result<(Session<'ctx>, crate::kernels::cuda::resident_model::Output)> {
+-    let pending = *run
+-        .tokens
+-        .last()
+-        .ok_or_else(|| anyhow::anyhow!("run omitted pending final output"))?;
+-    let mut branch = run.target.fork(models.context)?;
+-    let output =
+-        models
+-            .target
+-            .forward_decode(models.context, models.module, &[pending], &mut branch)?;
+-    models.context.synchronize()?;
+-    ensure!(
+-        output.past == branch.cursor.past(),
+-        "continuation output/session cursor differs"
+-    );
+-    Ok((branch, output))
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_norm_trial.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_norm_trial.rs
+deleted file mode 100644
+index c970152..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_norm_trial.rs
++++ /dev/null
+@@ -1,156 +0,0 @@
+-//! Bounded real-weight norm qualification. No source arithmetic or model admission.
+-
+-#[path = "../../../reference/native_mtp_norm.rs"]
+-mod reference;
+-mod comparison;
+-mod fixtures;
+-#[cfg(test)]
+-mod tests;
+-
+-use super::{
+-    driver::{Buffer, Context, Module},
+-    resident_native_mtp::ResidentNativeMtp,
+-    resident_norm::Norm,
+-};
+-use anyhow::{Result, ensure};
+-use comparison::{compare, diagnostic};
+-use reference::{Gain, Request, evaluate};
+-use serde_json::{Value, json};
+-use sha2::{Digest, Sha256};
+-
+-const EPSILON: f32 = 1e-6;
+-
+-pub(super) fn run(
+-    context: &Context,
+-    module: &Module<'_>,
+-    native: &ResidentNativeMtp<'_>,
+-) -> Result<Value> {
+-    ensure!(native.belongs_to(context), "native norm trial context mismatch");
+-    ensure!(module.belongs_to(context), "native norm trial module context mismatch");
+-    let norms = &native.views().norms;
+-    let mut roles = Vec::with_capacity(7);
+-    for (role, view, width, heads) in [
+-        ("embedding", &norms.embedding, 5120, 1),
+-        ("hidden", &norms.hidden, 5120, 1),
+-        ("final", &norms.final_norm, 5120, 1),
+-        ("input", &norms.input, 5120, 1),
+-        ("post_attention", &norms.post_attention, 5120, 1),
+-        ("query", &norms.query, 256, 24),
+-        ("key", &norms.key, 256, 4),
+-    ] {
+-        let result = (|| -> Result<Value> {
+-            ensure!(view.elements == width, "native norm role width mismatch");
+-            let norm = Norm::from_native_mtp(native.norm(view)?, width, EPSILON)?;
+-            let parent = native.parent(&view.object_id)?;
+-            ensure!(parent.bytes() == u64::try_from(width * 2)?, "norm parent extent mismatch");
+-            let mut bytes = vec![0; width * 2];
+-            parent.read_range(0, &mut bytes)?;
+-            let resident_hash = hex::encode(Sha256::digest(&bytes));
+-            let hash_matches = resident_hash == parent.sha256();
+-            let weights = fixtures::words(&bytes);
+-            let mut cases = Vec::with_capacity(4);
+-            for tokens in [1, 5] {
+-                for fixture in [fixtures::Fixture::ExactSquares, fixtures::Fixture::DenseSigned] {
+-                    let rows = tokens * heads;
+-                    let input = fixtures::input(fixture, rows, width)?;
+-                    let result = run_case(
+-                        &Execution { context, module, norm: &norm },
+-                        &Case { input: &input, weights: &weights, rows },
+-                    );
+-                    cases.push(match result {
+-                        Ok(report) => json!({"tokens": tokens, "head_rows": rows,
+-                            "fixture": fixture, "report": report}),
+-                        Err(error) => json!({"tokens": tokens, "head_rows": rows,
+-                            "fixture": fixture, "error": format!("{error:#}"), "passed": false}),
+-                    });
+-                }
+-            }
+-            let passed = hash_matches && cases.iter().all(|case| case["report"]["passed"] == true);
+-            Ok(json!({"role": role, "width": width, "object_id": view.object_id,
+-                "source_parent_sha256": parent.sha256(), "resident_sha256": resident_hash,
+-                "source_resident_hash_matches": hash_matches, "cases": cases, "passed": passed}))
+-        })();
+-        roles.push(match result {
+-            Ok(report) => report,
+-            Err(error) => json!({"role": role, "width": width,
+-                "error": format!("{error:#}"), "passed": false}),
+-        });
+-    }
+-    let passed = roles.iter().all(|role| role["passed"] == true);
+-    let gain_observed = roles.iter().all(|role| role["cases"].as_array().is_some_and(|cases|
+-        cases.iter().all(|case| case["report"]["gain_semantics_observed"] == true)));
+-    Ok(json!({
+-        "kind": "native-mtp-norm-rust-schedule-qualification", "schema_version": 1,
+-        "all_passed": passed, "rust_schedule_numerically_qualified": passed,
+-        "source_gain_semantics": "unit_offset=true: FP32(1+BF16 weight)",
+-        "offset_gain_observed_in_all_cases": gain_observed,
+-        "native_weight_words_unchanged": true, "roles": roles, "epsilon": EPSILON,
+-        "repeat_executions_per_case": 2, "poison_initialization_available": false,
+-        "poison_runs": 0, "poison_limitation": "Norm::run allocates outputs internally",
+-        "maximum_readback_bytes": 61440, "ideal_fp64_is_diagnostic_only": true,
+-        "source_schedule": "BF16 pairs and rsqrtf; launcher unavailable locally",
+-        "rust_schedule": "256 scalar strided partials/shared tree/sqrt.rn/div.rn",
+-        "source_arithmetic_qualified": false, "native_mtp_admitted": false,
+-        "model_executable": false, "timing_claim": false,
+-    }))
+-}
+-
+-struct Execution<'a, 'w, 'ctx> {
+-    context: &'a Context,
+-    module: &'a Module<'ctx>,
+-    norm: &'a Norm<'w, 'ctx>,
+-}
+-
+-struct Case<'a> {
+-    input: &'a [u16],
+-    weights: &'a [u16],
+-    rows: usize,
+-}
+-
+-fn run_case(execution: &Execution<'_, '_, '_>, case: &Case<'_>) -> Result<Value> {
+-    let request = Request { input: case.input, weight: case.weights, epsilon: EPSILON };
+-    let offset = evaluate(&request, Gain::Offset)?;
+-    let plain = evaluate(&request, Gain::Plain)?;
+-    let bytes: Vec<u8> = case.input.iter().flat_map(|word| word.to_le_bytes()).collect();
+-    let input = Buffer::new(execution.context, bytes.len())?;
+-    input.upload(&bytes)?;
+-    let mut runs = Vec::with_capacity(2);
+-    let mut outputs = Vec::with_capacity(2);
+-    for repeat in 0..2 {
+-        let result = (|| -> Result<Vec<u16>> {
+-            let output = execution.norm.run(execution.context, execution.module, &input, case.rows)?;
+-            let mut bytes = vec![0; case.input.len() * 2];
+-            output.download(&mut bytes)?;
+-            Ok(fixtures::words(&bytes))
+-        })();
+-        match result {
+-            Ok(words) => {
+-                runs.push(json!({"repeat": repeat,
+-                    "scheduled_offset": compare(&offset.scheduled, &words),
+-                    "scheduled_plain_gamma": compare(&plain.scheduled, &words),
+-                    "ideal_fp64": diagnostic(&offset.ideal, &words)}));
+-                outputs.push(Some(words));
+-            }
+-            Err(error) => {
+-                runs.push(json!({"repeat": repeat, "passed": false,
+-                    "error": format!("{error:#}")}));
+-                outputs.push(None);
+-            }
+-        }
+-    }
+-    let discriminating_words = compare(&offset.scheduled, &plain.scheduled).mismatches;
+-    let repeat_errors = outputs.iter().filter(|output| output.is_none()).count();
+-    let repeat = match (&outputs[0], &outputs[1]) {
+-        (Some(first), Some(second)) => Some(compare(first, second)),
+-        (Some(_), None) | (None, Some(_)) | (None, None) => None,
+-    };
+-    let passed = outputs.iter().all(|output| output.as_ref().is_some_and(|words|
+-        compare(&offset.scheduled, words).passed()))
+-        && repeat.as_ref().is_some_and(comparison::Comparison::passed);
+-    Ok(json!({"passed": passed, "output_words": case.input.len(), "runs": runs,
+-        "repeat_comparison": repeat,
+-        "repeat_mismatch_count": repeat.as_ref().map(|report| report.mismatches),
+-        "repeat_error_count": repeat_errors,
+-        "gain_semantics_observed": passed && discriminating_words > 0,
+-        "offset_plain_discriminating_words": discriminating_words}))
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_norm_trial/comparison.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_norm_trial/comparison.rs
+deleted file mode 100644
+index 20cdd19..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_norm_trial/comparison.rs
++++ /dev/null
+@@ -1,71 +0,0 @@
+-use super::reference::decode;
+-use serde::Serialize;
+-
+-#[derive(Serialize)]
+-pub(super) struct Difference {
+-    index: usize,
+-    expected_word: Option<u16>,
+-    actual_word: Option<u16>,
+-}
+-
+-#[derive(Serialize)]
+-pub(super) struct Comparison {
+-    pub mismatches: usize,
+-    expected_nonfinite: usize,
+-    actual_nonfinite: usize,
+-    extent_matches: bool,
+-    first_16: Vec<Difference>,
+-}
+-
+-impl Comparison {
+-    pub(super) const fn passed(&self) -> bool {
+-        self.extent_matches && self.mismatches == 0
+-            && self.expected_nonfinite == 0 && self.actual_nonfinite == 0
+-    }
+-}
+-
+-pub(super) fn compare(expected: &[u16], actual: &[u16]) -> Comparison {
+-    let mut result = Comparison {
+-        mismatches: 0,
+-        expected_nonfinite: expected.iter().filter(|&&word| !decode(word).is_finite()).count(),
+-        actual_nonfinite: actual.iter().filter(|&&word| !decode(word).is_finite()).count(),
+-        extent_matches: expected.len() == actual.len(),
+-        first_16: Vec::with_capacity(16),
+-    };
+-    for index in 0..expected.len().max(actual.len()) {
+-        let expected_word = expected.get(index).copied();
+-        let actual_word = actual.get(index).copied();
+-        if expected_word != actual_word {
+-            result.mismatches += 1;
+-            if result.first_16.len() < 16 {
+-                result.first_16.push(Difference { index, expected_word, actual_word });
+-            }
+-        }
+-    }
+-    result
+-}
+-
+-#[derive(Serialize)]
+-pub(super) struct Diagnostic {
+-    max_absolute_error: f64,
+-    squared_error_sum: f64,
+-    ideal_squared_sum: f64,
+-    nonfinite_pairs: usize,
+-}
+-
+-pub(super) fn diagnostic(ideal: &[f64], actual: &[u16]) -> Diagnostic {
+-    let mut result = Diagnostic { max_absolute_error: 0.0, squared_error_sum: 0.0,
+-        ideal_squared_sum: 0.0, nonfinite_pairs: 0 };
+-    for (&expected, &word) in ideal.iter().zip(actual) {
+-        let observed = f64::from(decode(word));
+-        if expected.is_finite() && observed.is_finite() {
+-            let error = observed - expected;
+-            result.max_absolute_error = result.max_absolute_error.max(error.abs());
+-            result.squared_error_sum += error * error;
+-            result.ideal_squared_sum += expected * expected;
+-        } else {
+-            result.nonfinite_pairs += 1;
+-        }
+-    }
+-    result
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_norm_trial/fixtures.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_norm_trial/fixtures.rs
+deleted file mode 100644
+index 6d17e27..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_norm_trial/fixtures.rs
++++ /dev/null
+@@ -1,33 +0,0 @@
+-use anyhow::{Result, ensure};
+-use serde::Serialize;
+-
+-#[derive(Clone, Copy, Serialize)]
+-#[serde(rename_all = "snake_case")]
+-pub(super) enum Fixture {
+-    ExactSquares,
+-    DenseSigned,
+-}
+-
+-pub(super) fn words(bytes: &[u8]) -> Vec<u16> {
+-    bytes.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect()
+-}
+-
+-pub(super) fn input(fixture: Fixture, rows: usize, width: usize) -> Result<Vec<u16>> {
+-    ensure!(matches!(width, 256 | 5120) && (1..=120).contains(&rows), "fixture extent invalid");
+-    let count = rows.checked_mul(width).ok_or_else(|| anyhow::anyhow!("fixture overflow"))?;
+-    ensure!(count <= 30_720, "fixture exceeds readback bound");
+-    (0..count).map(|index| {
+-        let row = index / width;
+-        let column = index % width;
+-        let sign = if (row + column).is_multiple_of(2) { 0 } else { 0x8000 };
+-        let magnitude = match fixture {
+-            Fixture::ExactSquares => [0x3f00, 0x3f80, 0x4000, 0x4080, 0x4100][row % 5],
+-            Fixture::DenseSigned => {
+-                let fraction = u16::try_from((column * 37 + row * 19) % 128)?;
+-                let exponent = u16::try_from((column / 7 + row * 3) % 9)?;
+-                0x3b80 + exponent * 128 + fraction
+-            }
+-        };
+-        Ok(sign | magnitude)
+-    }).collect()
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_norm_trial/tests.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_norm_trial/tests.rs
+deleted file mode 100644
+index e70d88f..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_norm_trial/tests.rs
++++ /dev/null
+@@ -1,44 +0,0 @@
+-use super::{comparison::compare, fixtures::{self, Fixture}};
+-
+-#[test]
+-fn gate_rejects_corruption_when_interior_row_changes() {
+-    let expected = fixtures::input(Fixture::DenseSigned, 5, 5120).unwrap();
+-    let mut actual = expected.clone();
+-    actual[2 * 5120 + 123] ^= 1;
+-
+-    let report = compare(&expected, &actual);
+-
+-    assert!(!report.passed());
+-    assert_eq!(report.mismatches, 1);
+-    let serialized = serde_json::to_value(report).unwrap();
+-    assert_eq!(serialized["first_16"][0]["index"], 10363);
+-}
+-
+-#[test]
+-fn identical_wrong_repeats_do_not_qualify_against_oracle() {
+-    let expected = vec![0x3f00; 256];
+-    let first = vec![0; 256];
+-    let second = first.clone();
+-
+-    let oracle_first = compare(&expected, &first);
+-    let oracle_second = compare(&expected, &second);
+-    let repeat = compare(&first, &second);
+-
+-    assert!(repeat.passed());
+-    assert!(!oracle_first.passed() && !oracle_second.passed());
+-    assert_eq!(oracle_first.mismatches, 256);
+-}
+-
+-#[test]
+-fn gate_retains_counts_when_many_words_or_nonfinite_words_fail() {
+-    let expected = vec![0x3f80; 32];
+-    let actual = vec![0x7f80; 32];
+-
+-    let report = compare(&expected, &actual);
+-
+-    assert!(!report.passed());
+-    let serialized = serde_json::to_value(report).unwrap();
+-    assert_eq!(serialized["mismatches"], 32);
+-    assert_eq!(serialized["actual_nonfinite"], 32);
+-    assert_eq!(serialized["first_16"].as_array().unwrap().len(), 16);
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial.rs
+deleted file mode 100644
+index 94bbb55..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial.rs
++++ /dev/null
+@@ -1,64 +0,0 @@
+-//! Correctness-only native recovery trial. Serial reconstruction is not acceleration.
+-mod execute;
+-mod fixture;
+-mod oracle;
+-mod report;
+-#[path = "resident_target_batch_trial/state.rs"]
+-mod state;
+-#[cfg(test)]
+-mod tests;
+-
+-use super::{
+-    driver::{Context, Module},
+-    resident_model::Model,
+-    resident_native_mtp_forward::Model as NativeModel,
+-};
+-use crate::kernels::DecoderConfig;
+-use anyhow::{Context as _, Result, ensure};
+-use report::{Case, CaseReport, Report};
+-
+-pub(super) struct Request<'a, 'tw, 'dw, 'ctx> {
+-    pub target: &'a Model<'tw, 'ctx>,
+-    pub draft: &'a NativeModel<'dw, 'ctx>,
+-    pub context: &'ctx Context,
+-    pub module: &'a Module<'ctx>,
+-    pub config: &'a DecoderConfig,
+-    pub prompt: &'a [u32],
+-}
+-
+-pub(super) fn run(request: Request<'_, '_, '_, '_>) -> Result<serde_json::Value> {
+-    validate(&request)?;
+-    let cases = fixture::cases().into_iter().map(|case| {
+-        let mut report = CaseReport::new(case);
+-        if let Err(error) = execute::case(&request, &mut report) {
+-            report.errors.push(format!("{}: {error:#}", report.stage));
+-        }
+-        report.passed = report.is_correct();
+-        report
+-    }).collect::<Vec<_>>();
+-    let capacity = fixture::capacity_check(request.config.capacity)?;
+-    serde_json::to_value(Report {
+-        kind: "resident-native-speculation-recovery-correctness",
+-        all_passed: cases.iter().all(|case| case.passed) && capacity.passed,
+-        native_mtp_admitted: false,
+-        source_arithmetic_parity: false,
+-        performance_claim: false,
+-        target_batch_gate_replaced: false,
+-        eos_coverage: "blocked: run_native Request has no authoritative EOS contract",
+-        oracle: "ordinary forward_detailed_decode plus complete serial native shifted-token teacher forcing; correctness only",
+-        capacity,
+-        cases,
+-    }).context("serialize native speculation trial")
+-}
+-
+-fn validate(request: &Request<'_, '_, '_, '_>) -> Result<()> {
+-    ensure!((1..=512).contains(&request.prompt.len()), "prompt must contain 1..=512 rows");
+-    ensure!(request.config.vocabulary >= 2, "forced rejection needs two valid target tokens");
+-    ensure!(request.prompt.iter().all(|token| usize::try_from(*token)
+-        .is_ok_and(|id| id < request.config.vocabulary)), "prompt token outside target vocabulary");
+-    ensure!(request.target.belongs_to(request.context) && request.module.belongs_to(request.context),
+-        "target or module context mismatch");
+-    let extent = request.prompt.len().checked_add(9).context("trial cursor extent overflow")?;
+-    ensure!(extent <= request.config.capacity, "trial needs eight outputs and two continuation inputs");
+-    Ok(())
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial/execute.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial/execute.rs
+deleted file mode 100644
+index 6c6b78f..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial/execute.rs
++++ /dev/null
+@@ -1,82 +0,0 @@
+-use super::{Request, fixture, oracle::{self, Oracle}, report::{self, CaseReport, Phase}, state};
+-use crate::kernels::cuda::resident_speculation::{self, Run};
+-use anyhow::{Context as _, Result, ensure};
+-
+-pub(super) fn case(request: &Request<'_, '_, '_, '_>, report: &mut CaseReport) -> Result<()> {
+-    report.capacity = request.config.capacity;
+-    let mut expected = oracle::prepare(request)?;
+-    report.stage = "target-derived forced proposals";
+-    if let Some(accepted) = report.case.requested_acceptance {
+-        let target = oracle::proposals(request, &expected)?;
+-        report.forced_proposals = Some(fixture::forced(&target, accepted, request.config.vocabulary)?);
+-    }
+-    report.stage = "ordinary target decode and serial native teacher oracle";
+-    for _ in 1..report.case.output_tokens {
+-        oracle::advance(request, &mut expected)?;
+-    }
+-    report.expected_tokens.clone_from(&expected.tokens);
+-    report.stage = "run_native (errors discard sessions in runner API)";
+-    let mut actual = resident_speculation::run_native(request.context, request.module,
+-        request.target, request.draft, request.config, &resident_speculation::Request {
+-            tokens: request.prompt, output_tokens: report.case.output_tokens,
+-            depth: report.case.depth, forced_first_round: report.forced_proposals.as_deref(),
+-        })?;
+-    report.actual_tokens = Some(actual.tokens.clone());
+-    report.first_round_accepted = actual.first_round_accepted;
+-    report.compact_recovery = Some(actual.compact_recovery);
+-    report.acceptance_equal = report::acceptance_equal(report.case.requested_acceptance,
+-        actual.first_round_accepted);
+-    if !report.acceptance_equal {
+-        report.errors.push("first_round_accepted mismatch; target-batch arithmetic/recovery gate failure, not a fixture waiver".to_owned());
+-    }
+-    report.stage = "recovery comparison";
+-    let expected_past = request.prompt.len().checked_add(report.case.output_tokens - 1)
+-        .context("expected recovery cursor overflow")?;
+-    report.recovery = Some(compare(&actual, &expected, (expected_past, actual.tokens == expected.tokens)));
+-    report.stage = "ordinary continuation with native teacher forcing";
+-    let mut pending = *actual.tokens.last().context("native run emitted no pending token")?;
+-    let continuation = continue_pair(request, (&mut actual, &mut expected),
+-        (&mut pending, report));
+-    let end = expected_past.checked_add(2).context("continuation cursor overflow")?;
+-    let mut phase = compare(&actual, &expected, (end,
+-        report.actual_continuation == report.expected_continuation));
+-    if let Err(error) = continuation { phase.errors.push(format!("continuation: {error:#}")); }
+-    report.continuation = Some(phase);
+-    report.stage = "complete";
+-    Ok(())
+-}
+-
+-fn continue_pair(request: &Request<'_, '_, '_, '_>, pair: (&mut Run<'_>, &mut Oracle<'_>),
+-    output: (&mut u32, &mut CaseReport)) -> Result<()> {
+-    for _ in 0..2 {
+-        let expected = oracle::advance(request, pair.1).context("expected continuation")?;
+-        output.1.expected_continuation.push(expected);
+-        let target = request.target.forward_detailed_decode(request.context, request.module,
+-            *output.0, &mut pair.0.target_session, None).context("actual continuation target")?;
+-        ensure!(target.tokens.len() == 1, "actual continuation selection extent differs");
+-        let next = *target.tokens.first().context("actual continuation selected no token")?;
+-        oracle::teacher(request, &mut pair.0.draft_session, (next, &target.hidden))
+-            .context("actual continuation native teacher")?;
+-        *output.0 = next;
+-        output.1.actual_continuation.push(next);
+-    }
+-    Ok(())
+-}
+-
+-fn compare(actual: &Run<'_>, expected: &Oracle<'_>, outcome: (usize, bool)) -> Phase {
+-    let mut phase = Phase {
+-        expected_past: outcome.0, outputs_equal: outcome.1,
+-        target_cursors: [(&actual.target_session.cursor).into(), (&expected.target.cursor).into()],
+-        draft_cursors: [(&actual.draft_session.cursor).into(), (&expected.draft.cursor).into()],
+-        target_state: None, draft_state: None, errors: Vec::new(),
+-    };
+-    match state::compare_states(&actual.target_session.state, &expected.target.state) {
+-        Ok(comparison) => phase.target_state = Some(comparison),
+-        Err(error) => phase.errors.push(format!("all target state readback: {error:#}")),
+-    }
+-    match state::compare_states(&actual.draft_session.state, &expected.draft.state) {
+-        Ok(comparison) => phase.draft_state = Some(comparison),
+-        Err(error) => phase.errors.push(format!("all draft state readback: {error:#}")),
+-    }
+-    phase
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial/fixture.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial/fixture.rs
+deleted file mode 100644
+index 08187a1..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial/fixture.rs
++++ /dev/null
+@@ -1,48 +0,0 @@
+-use super::{Case, report::CapacityReport};
+-use crate::engine::session::Cursor;
+-use anyhow::{Result, ensure};
+-
+-pub(super) fn cases() -> Vec<Case> {
+-    let mut cases = (0..=4).map(|accepted| Case {
+-        depth: 4, output_tokens: 6, requested_acceptance: Some(accepted),
+-    }).collect::<Vec<_>>();
+-    for depth in [1, 4] {
+-        for output_tokens in [8, 2, 3, 4, 5] {
+-            cases.push(Case { depth, output_tokens, requested_acceptance: None });
+-        }
+-    }
+-    cases
+-}
+-
+-pub(super) fn forced(target: &[u32], accepted: usize, vocabulary: usize) -> Result<Vec<u32>> {
+-    ensure!(target.len() == 4 && accepted <= 4, "invalid depth-four forced fixture extent");
+-    ensure!(vocabulary >= 2 && target.iter().all(|token| usize::try_from(*token)
+-        .is_ok_and(|id| id < vocabulary)), "invalid target-derived fixture token");
+-    let mut proposals = target.to_vec();
+-    if accepted < 4 {
+-        let token = proposals[accepted];
+-        proposals[accepted] = if token == 0 { 1 } else { token - 1 };
+-    }
+-    Ok(proposals)
+-}
+-
+-pub(super) fn capacity_check(capacity: usize) -> Result<CapacityReport> {
+-    let mut cursor = Cursor::new(capacity)?;
+-    let mut remaining = capacity;
+-    while remaining > 0 {
+-        let rows = remaining.min(2048);
+-        cursor.begin(rows)?.commit();
+-        remaining -= rows;
+-    }
+-    let before = super::report::CursorReport::from(&cursor);
+-    let rejected = match cursor.begin(1) {
+-        Err(error) => Some(format!("{error:#}")),
+-        Ok(transaction) => { transaction.commit(); None }
+-    };
+-    let after = super::report::CursorReport::from(&cursor);
+-    Ok(CapacityReport {
+-        passed: rejected.is_some() && before == after && !after.poisoned,
+-        exercised: "public Cursor::begin(1) at full capacity; no run_native or device-state rejection invocation",
+-        before, after, rejection: rejected,
+-    })
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial/oracle.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial/oracle.rs
+deleted file mode 100644
+index 3b0c96d..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial/oracle.rs
++++ /dev/null
+@@ -1,62 +0,0 @@
+-use super::Request;
+-use crate::kernels::cuda::{driver::Buffer, resident_model::{Session, LogitsSelection}, resident_mtp};
+-use anyhow::{Context as _, Result, ensure};
+-
+-pub(super) struct Oracle<'ctx> {
+-    pub target: Session<'ctx>,
+-    pub draft: resident_mtp::Session<'ctx>,
+-    pub pending: u32,
+-    pub tokens: Vec<u32>,
+-}
+-
+-pub(super) fn prepare<'ctx>(request: &Request<'_, '_, '_, 'ctx>) -> Result<Oracle<'ctx>> {
+-    let mut base = Session::new(request.context, request.config)?;
+-    let prefill = request.target.forward_detailed(request.context, request.module,
+-        request.prompt, &mut base, LogitsSelection::Last, None)?;
+-    let pending = *prefill.tokens.first().context("prefill selected no token")?;
+-    ensure!(prefill.tokens.len() == 1, "prefill selection extent differs");
+-    let mut draft = resident_mtp::Session::new(request.context, request.config)?;
+-    let row_bytes = request.config.hidden.checked_mul(2).context("hidden row overflow")?;
+-    let bytes = row_bytes.checked_mul(request.prompt.len()).context("prefill hidden overflow")?;
+-    ensure!(prefill.hidden.len() == bytes, "prefill raw hidden extent differs");
+-    for (row, token) in request.prompt.iter().skip(1).copied()
+-        .chain(std::iter::once(pending)).enumerate() {
+-        let raw = Buffer::new(request.context, row_bytes)?;
+-        raw.copy_from_at(0, &prefill.hidden, row.checked_mul(row_bytes)
+-            .context("prefill row offset overflow")?, row_bytes)?;
+-        teacher(request, &mut draft, (token, &raw))?;
+-    }
+-    Ok(Oracle { target: base.fork(request.context)?, draft, pending, tokens: vec![pending] })
+-}
+-
+-pub(super) fn teacher(request: &Request<'_, '_, '_, '_>,
+-    draft: &mut resident_mtp::Session<'_>, input: (u32, &Buffer<'_>)) -> Result<()> {
+-    let normalized = request.draft.target_hidden(request.context, request.module, input.1, 1)?;
+-    request.draft.forward(request.context, request.module, &[input.0], &normalized, draft)?;
+-    Ok(())
+-}
+-
+-pub(super) fn advance(request: &Request<'_, '_, '_, '_>, oracle: &mut Oracle<'_>) -> Result<u32> {
+-    let output = request.target.forward_detailed_decode(request.context, request.module,
+-        oracle.pending, &mut oracle.target, None)?;
+-    let next = *output.tokens.first().context("ordinary decode selected no token")?;
+-    ensure!(output.tokens.len() == 1, "ordinary decode selection extent differs");
+-    teacher(request, &mut oracle.draft, (next, &output.hidden))?;
+-    oracle.pending = next;
+-    oracle.tokens.push(next);
+-    Ok(next)
+-}
+-
+-pub(super) fn proposals(request: &Request<'_, '_, '_, '_>, base: &Oracle<'_>) -> Result<Vec<u32>> {
+-    let mut target = base.target.fork(request.context)?;
+-    let mut pending = base.pending;
+-    let mut tokens = Vec::with_capacity(4);
+-    for _ in 0..4 {
+-        let output = request.target.forward_detailed_decode(request.context, request.module,
+-            pending, &mut target, None)?;
+-        ensure!(output.tokens.len() == 1, "fixture ordinary decode selection extent differs");
+-        pending = *output.tokens.first().context("fixture selected no token")?;
+-        tokens.push(pending);
+-    }
+-    Ok(tokens)
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial/report.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial/report.rs
+deleted file mode 100644
+index 25fd5cc..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial/report.rs
++++ /dev/null
+@@ -1,108 +0,0 @@
+-use super::state::StateComparison;
+-use crate::engine::session::Cursor;
+-use serde::Serialize;
+-
+-#[derive(Clone, Copy, Serialize)]
+-pub(super) struct Case {
+-    pub depth: usize,
+-    pub output_tokens: usize,
+-    pub requested_acceptance: Option<usize>,
+-}
+-
+-#[derive(Debug, PartialEq, Eq, Serialize)]
+-pub(super) struct CursorReport {
+-    pub past: usize,
+-    pub capacity: usize,
+-    pub poisoned: bool,
+-}
+-impl From<&Cursor> for CursorReport {
+-    fn from(cursor: &Cursor) -> Self {
+-        Self { past: cursor.past(), capacity: cursor.capacity(), poisoned: cursor.is_poisoned() }
+-    }
+-}
+-
+-pub(super) fn cursors_valid(pair: &[CursorReport; 2], expected: (usize, usize)) -> bool {
+-    pair.iter().all(|cursor| cursor.past == expected.0
+-        && cursor.capacity == expected.1 && !cursor.poisoned)
+-}
+-
+-#[derive(Serialize)]
+-pub(super) struct Phase {
+-    pub expected_past: usize,
+-    pub target_cursors: [CursorReport; 2],
+-    pub draft_cursors: [CursorReport; 2],
+-    pub target_state: Option<StateComparison>,
+-    pub draft_state: Option<StateComparison>,
+-    pub outputs_equal: bool,
+-    pub errors: Vec<String>,
+-}
+-impl Phase {
+-    pub fn passed(&self, capacity: usize) -> bool {
+-        self.errors.is_empty() && self.outputs_equal
+-            && cursors_valid(&self.target_cursors, (self.expected_past, capacity))
+-            && cursors_valid(&self.draft_cursors, (self.expected_past, capacity))
+-            && self.target_state.as_ref().is_some_and(|state| state.equal)
+-            && self.draft_state.as_ref().is_some_and(|state| state.equal)
+-    }
+-}
+-
+-#[derive(Serialize)]
+-pub(super) struct CaseReport {
+-    pub case: Case,
+-    pub passed: bool,
+-    pub stage: &'static str,
+-    pub capacity: usize,
+-    pub forced_proposals: Option<Vec<u32>>,
+-    pub first_round_accepted: Option<usize>,
+-    pub acceptance_equal: bool,
+-    pub compact_recovery: Option<bool>,
+-    pub expected_tokens: Vec<u32>,
+-    pub actual_tokens: Option<Vec<u32>>,
+-    pub recovery: Option<Phase>,
+-    pub continuation: Option<Phase>,
+-    pub expected_continuation: Vec<u32>,
+-    pub actual_continuation: Vec<u32>,
+-    pub errors: Vec<String>,
+-}
+-impl CaseReport {
+-    pub fn new(case: Case) -> Self {
+-        Self { case, passed: false, stage: "prepare", capacity: 0,
+-            forced_proposals: None, first_round_accepted: None, acceptance_equal: false,
+-            compact_recovery: None, expected_tokens: Vec::new(), actual_tokens: None,
+-            recovery: None, continuation: None, expected_continuation: Vec::new(),
+-            actual_continuation: Vec::new(), errors: Vec::new() }
+-    }
+-    pub fn is_correct(&self) -> bool {
+-        self.errors.is_empty() && self.acceptance_equal
+-            && self.recovery.as_ref().is_some_and(|phase| phase.passed(self.capacity))
+-            && self.continuation.as_ref().is_some_and(|phase| phase.passed(self.capacity))
+-            && self.expected_continuation.len() == 2 && self.actual_continuation.len() == 2
+-    }
+-}
+-
+-pub(super) fn acceptance_equal(requested: Option<usize>, actual: Option<usize>) -> bool {
+-    match requested { Some(count) => actual == Some(count), None => actual.is_some() }
+-}
+-
+-#[derive(Serialize)]
+-pub(super) struct CapacityReport {
+-    pub passed: bool,
+-    pub exercised: &'static str,
+-    pub before: CursorReport,
+-    pub after: CursorReport,
+-    pub rejection: Option<String>,
+-}
+-
+-#[derive(Serialize)]
+-pub(super) struct Report {
+-    pub kind: &'static str,
+-    pub all_passed: bool,
+-    pub native_mtp_admitted: bool,
+-    pub source_arithmetic_parity: bool,
+-    pub performance_claim: bool,
+-    pub target_batch_gate_replaced: bool,
+-    pub eos_coverage: &'static str,
+-    pub oracle: &'static str,
+-    pub capacity: CapacityReport,
+-    pub cases: Vec<CaseReport>,
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial/tests.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial/tests.rs
+deleted file mode 100644
+index f54ef64..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_speculation_trial/tests.rs
++++ /dev/null
+@@ -1,127 +0,0 @@
+-use super::{fixture, report::{self, Case, CaseReport, CursorReport, Phase}, state};
+-
+-fn cursor(past: usize) -> CursorReport {
+-    CursorReport { past, capacity: 20, poisoned: false }
+-}
+-
+-fn phase() -> Phase {
+-    let region = state::compare_region_bytes("cache.k", &[0, 1, 2, 3], &[0, 1, 2, 3]).unwrap();
+-    let comparison = state::aggregate_state(vec![region], true, ("equal".into(), "equal".into()));
+-    Phase {
+-        expected_past: 5, target_cursors: [cursor(5), cursor(5)],
+-        draft_cursors: [cursor(5), cursor(5)], target_state: Some(comparison.clone()),
+-        draft_state: Some(comparison), outputs_equal: true, errors: Vec::new(),
+-    }
+-}
+-
+-#[test]
+-fn forced_rejection_changes_only_requested_position_when_target_prefix_is_valid() {
+-    let target = [2, 5, 0, 7];
+-
+-    let proposals = (0..=4).map(|accepted| fixture::forced(&target, accepted, 8).unwrap())
+-        .collect::<Vec<_>>();
+-
+-    for (accepted, proposal) in proposals.iter().enumerate() {
+-        let first_rejection = proposal.iter().zip(target).position(|(actual, expected)| *actual != expected);
+-        assert_eq!(first_rejection, (accepted < 4).then_some(accepted));
+-        assert_eq!(proposal.iter().zip(target).filter(|(actual, expected)| **actual != *expected).count(),
+-            usize::from(accepted < 4));
+-        assert!(proposal.iter().all(|token| *token < 8));
+-    }
+-}
+-
+-#[test]
+-fn forced_fixture_rejects_invalid_geometry_when_target_token_is_outside_vocabulary() {
+-    let target = [1, 2, 3, 8];
+-
+-    let result = fixture::forced(&target, 2, 8);
+-
+-    assert!(result.is_err());
+-}
+-
+-#[test]
+-fn complete_region_comparison_fails_when_an_interior_byte_changes() {
+-    let mut actual = vec![0; 4096];
+-    actual[2037] = 91;
+-    let expected = vec![0; 4096];
+-
+-    let region = state::compare_region_bytes("layer.07.attention.v", &actual, &expected).unwrap();
+-    let comparison = state::aggregate_state(vec![region], true, ("a".into(), "b".into()));
+-
+-    assert!(!comparison.equal);
+-    assert_eq!(comparison.regions[0].length, 4096);
+-    assert_eq!(comparison.regions[0].first_difference, Some(2037));
+-    assert_eq!(comparison.regions[0].differing_bytes, 1);
+-    assert_ne!(comparison.regions[0].left_sha256, comparison.regions[0].right_sha256);
+-}
+-
+-#[test]
+-fn phase_rejects_matching_wrong_cursors_when_both_sides_have_same_wrong_past() {
+-    let mut report = phase();
+-    report.target_cursors = [cursor(4), cursor(4)];
+-    report.draft_cursors = [cursor(4), cursor(4)];
+-
+-    let passed = report.passed(20);
+-
+-    assert!(!passed);
+-}
+-
+-#[test]
+-fn phase_rejects_matching_wrong_capacity_when_both_sides_disagree_with_config() {
+-    let mut report = phase();
+-    for cursor in report.target_cursors.iter_mut().chain(&mut report.draft_cursors) {
+-        cursor.capacity = 19;
+-    }
+-
+-    let passed = report.passed(20);
+-
+-    assert!(!passed);
+-}
+-
+-#[test]
+-fn phase_rejects_poison_when_state_bytes_and_past_agree() {
+-    let mut report = phase();
+-    report.draft_cursors[1].poisoned = true;
+-
+-    let passed = report.passed(20);
+-
+-    assert!(!passed);
+-}
+-
+-#[test]
+-fn case_fails_when_only_continuation_output_differs() {
+-    let mut report = CaseReport::new(Case { depth: 4, output_tokens: 6, requested_acceptance: Some(4) });
+-    report.capacity = 20;
+-    report.acceptance_equal = true;
+-    report.recovery = Some(phase());
+-    let mut continuation = phase();
+-    continuation.outputs_equal = false;
+-    report.continuation = Some(continuation);
+-    report.expected_continuation = vec![2, 3];
+-    report.actual_continuation = vec![2, 4];
+-
+-    let passed = report.is_correct();
+-
+-    assert!(!passed);
+-}
+-
+-#[test]
+-fn acceptance_gate_fails_when_run_reports_wrong_first_round_count() {
+-    let requested = Some(3);
+-    let actual = Some(4);
+-
+-    let equal = report::acceptance_equal(requested, actual);
+-
+-    assert!(!equal);
+-}
+-
+-#[test]
+-fn capacity_probe_preserves_cursor_when_public_begin_rejects_overflow() {
+-    let capacity = 7;
+-
+-    let report = fixture::capacity_check(capacity).unwrap();
+-
+-    assert!(report.passed);
+-    assert_eq!(report.after.past, capacity);
+-    assert!(report.rejection.is_some());
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_norm/queued_rows.rs b/crates/mesh-specialize/src/kernels/cuda/resident_norm/queued_rows.rs
+deleted file mode 100644
+index 579b236..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_norm/queued_rows.rs
++++ /dev/null
+@@ -1,137 +0,0 @@
+-//! Legacy-default-stream norm work retaining its dependencies until a context drain.
+-
+-use self::completion::PendingRows;
+-use super::Norm;
+-use super::row_input::{Bf16RowRange, Bf16Rows, checked_pointer_end, validate_contexts};
+-use crate::kernels::cuda::driver::{Buffer, Context, Module};
+-use anyhow::{Context as _, Result};
+-use std::ffi::c_void;
+-
+-#[path = "queued_rows/completion.rs"]
+-mod completion;
+-
+-struct RowOwners<'borrow, 'weights, 'ctx> {
+-    context: &'ctx Context,
+-    source: Bf16Rows<'borrow, 'ctx>,
+-    norm: &'borrow Norm<'weights, 'ctx>,
+-    module: &'borrow Module<'ctx>,
+-}
+-
+-struct RowStorage<'ctx> {
+-    normalized: Buffer<'ctx>,
+-    residual: Buffer<'ctx>,
+-    unrounded: Buffer<'ctx>,
+-    row_ids: Buffer<'ctx>,
+-}
+-
+-/// A non-cloneable completion owner for a borrowed source row range.
+-///
+-/// Dropping this guard drains the context before any storage can enter the pool.
+-/// Keep it through downstream consumption of `normalized()`. Explicit-stream
+-/// producers must finish before enqueue; source writes must wait for completion.
+-#[must_use = "keep the guard until its normalized output has been consumed"]
+-pub(in crate::kernels::cuda) struct QueuedNormRows<'borrow, 'weights, 'ctx> {
+-    pending: PendingRows<RowOwners<'borrow, 'weights, 'ctx>, RowStorage<'ctx>>,
+-}
+-
+-impl<'ctx> QueuedNormRows<'_, '_, 'ctx> {
+-    /// Borrow the output for legacy-stream consumers while retaining the guard.
+-    pub(in crate::kernels::cuda) fn normalized(&self) -> &Buffer<'ctx> {
+-        &self.pending.storage().normalized
+-    }
+-
+-    /// Drain all submitted context work, then release the borrows and return output.
+-    /// A failed drain exits with the prototype's status 70 before releasing storage.
+-    pub(in crate::kernels::cuda) fn complete(self) -> Buffer<'ctx> {
+-        self.pending.complete().normalized
+-    }
+-}
+-
+-/// Enqueue the unchanged six-pointer BF16 norm ABI on the legacy default stream.
+-///
+-/// # Safety
+-/// Source data must be initialized and any explicit-stream producer completed.
+-/// Do not overwrite source or weights until this guard completes. Consumers of
+-/// `normalized()` must use legacy-stream ordering or an explicit dependency.
+-/// If the guard is forgotten, its borrowed source, norm and module must still
+-/// outlive all submitted work; Rust permits `mem::forget` to bypass `Drop`.
+-/// Graph capture must remain inactive from entry until completion.
+-pub(super) unsafe fn enqueue<'borrow, 'weights, 'ctx>(
+-    norm: &'borrow Norm<'weights, 'ctx>,
+-    context: &'ctx Context,
+-    module: &'borrow Module<'ctx>,
+-    source: &'borrow Buffer<'ctx>,
+-    range: Bf16RowRange,
+-) -> Result<QueuedNormRows<'borrow, 'weights, 'ctx>> {
+-    validate_contexts(
+-        norm.belongs_to(context),
+-        module.belongs_to(context),
+-        source.belongs_to(context),
+-    )?;
+-    let source = Bf16Rows::new(source, range, norm.width)?;
+-    let weight_bytes = usize::try_from(source.extents.width)?
+-        .checked_mul(2)
+-        .context("resident norm weight extent overflows usize")?;
+-    checked_pointer_end(norm.weight, weight_bytes, 2)?;
+-    // Declared before the guard: host upload bytes survive error/unwind draining.
+-    let ids = super::super::extents::row_ids(range.rows)?;
+-    let row_ids = Buffer::new(context, ids.len())?;
+-    let normalized = Buffer::new(context, source.extents.bf16_bytes)?;
+-    let residual = Buffer::new(context, source.extents.bf16_bytes)?;
+-    let unrounded = Buffer::new(context, source.extents.fp32_bytes)?;
+-    checked_pointer_end(row_ids.pointer(), row_ids.len(), 4)?;
+-    checked_pointer_end(normalized.pointer(), normalized.len(), 2)?;
+-    checked_pointer_end(residual.pointer(), residual.len(), 2)?;
+-    checked_pointer_end(unrounded.pointer(), unrounded.len(), 4)?;
+-    let pending = PendingRows::new(
+-        RowOwners {
+-            context,
+-            source,
+-            norm,
+-            module,
+-        },
+-        |owners| owners.context.synchronize(),
+-        RowStorage {
+-            normalized,
+-            residual,
+-            unrounded,
+-            row_ids,
+-        },
+-    );
+-    let pending = pending.submit(|pending| {
+-        pending.storage().row_ids.upload(&ids)?;
+-        launch(pending)
+-    })?;
+-    Ok(QueuedNormRows { pending })
+-}
+-
+-fn launch(pending: &PendingRows<RowOwners<'_, '_, '_>, RowStorage<'_>>) -> Result<()> {
+-    let owners = pending.owner();
+-    let storage = pending.storage();
+-    let mut pointers = [
+-        owners.source.pointer,
+-        storage.row_ids.pointer(),
+-        owners.norm.weight,
+-        storage.residual.pointer(),
+-        storage.normalized.pointer(),
+-        storage.unrounded.pointer(),
+-    ];
+-    let [table, ids, weight, residual, normalized, unrounded] = &mut pointers;
+-    let mut width = owners.source.extents.width;
+-    let mut epsilon = owners.norm.epsilon;
+-    let mut args: [*mut c_void; 8] = [
+-        std::ptr::from_mut(table).cast(),
+-        std::ptr::from_mut(ids).cast(),
+-        std::ptr::from_mut(weight).cast(),
+-        std::ptr::from_mut(residual).cast(),
+-        std::ptr::from_mut(normalized).cast(),
+-        std::ptr::from_mut(unrounded).cast(),
+-        std::ptr::from_mut(&mut width).cast(),
+-        std::ptr::from_mut(&mut epsilon).cast(),
+-    ];
+-    let function = owners.module.function("embedding_norm_bf16")?;
+-    // SAFETY: FFI arguments match the legacy ABI. Checked rows use local IDs;
+-    // aligned, disjoint allocations and borrowed owners survive the armed drain,
+-    // including launch/profile errors and unwind. The enqueue caller orders writes.
+-    unsafe { function.launch([owners.source.extents.rows, 1, 1], [256, 1, 1], 0, &mut args) }
+-}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_norm/row_input.rs b/crates/mesh-specialize/src/kernels/cuda/resident_norm/row_input.rs
+deleted file mode 100644
+index dcf34d6..0000000
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_norm/row_input.rs
++++ /dev/null
+@@ -1,29 +0,0 @@
+-//! Checked BF16 row selection without taking ownership of the source allocation.
+-
+-pub(in crate::kernels::cuda::resident_norm) use super::super::row_selection::{
+-    Bf16RowRange, RowExtents, checked_pointer_end, validate_contexts,
+-};
+-use crate::kernels::cuda::driver::Buffer;
+-use anyhow::Result;
+-
+-pub(super) struct Bf16Rows<'source, 'ctx> {
+-    _source: &'source Buffer<'ctx>,
+-    pub(super) extents: RowExtents,
+-    pub(super) pointer: u64,
+-}
+-
+-impl<'source, 'ctx> Bf16Rows<'source, 'ctx> {
+-    pub(super) fn new(
+-        source: &'source Buffer<'ctx>,
+-        range: Bf16RowRange,
+-        width: usize,
+-    ) -> Result<Self> {
+-        let extents = RowExtents::new(source.len(), range, width)?;
+-        let pointer = extents.pointer(source.pointer())?;
+-        Ok(Self {
+-            _source: source,
+-            extents,
+-            pointer,
+-        })
+-    }
+-}
+diff --git a/crates/mesh-specialize/src/kernels/mtp_norm_schedule.rs b/crates/mesh-specialize/src/kernels/mtp_norm_schedule.rs
+deleted file mode 100644
+index b7af9bb..0000000
+--- a/crates/mesh-specialize/src/kernels/mtp_norm_schedule.rs
++++ /dev/null
+@@ -1,98 +0,0 @@
+-//! Private native-MTP norm routing contract, not device or numerical qualification.
+-//! No allocation, upload, pointer dereference, or enqueue occurs in this module.
+-
+-use std::ffi::{OsStr, OsString};
+-use std::sync::OnceLock;
+-
+-mod admission;
+-pub(crate) use admission::{Error, Launch, Operands, Parameters, Shape};
+-
+-pub(crate) const ENV: &str = "MESH_SPECIALIZE_MTP_NORM_KERNEL";
+-
+-/// Explicit draft choice; neither variant certifies native-MTP execution.
+-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+-pub(crate) enum Kernel {
+-    Legacy,
+-    V2,
+-}
+-
+-/// The raw FP32 ABI slot's device behavior, not proof of successful execution.
+-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+-pub(crate) enum RawOutput {
+-    Written,
+-    Ignored,
+-}
+-
+-impl Kernel {
+-    fn parse(value: Option<&OsStr>) -> Result<Self, Error> {
+-        match value {
+-            None => Ok(Self::Legacy),
+-            Some(value) => match value.to_str() {
+-                Some("legacy") => Ok(Self::Legacy),
+-                Some("v2") => Ok(Self::V2),
+-                Some(_) => Err(Error::UnknownSelection),
+-                None => Err(Error::NonUnicodeSelection),
+-            },
+-        }
+-    }
+-
+-    /// Existing embedding entry name only; GPU/numerical qualification remains open.
+-    pub(crate) const fn embedding_symbol(self) -> &'static str {
+-        match self {
+-            Self::Legacy => "embedding_norm_bf16",
+-            Self::V2 => "embedding_norm_bf16_v2",
+-        }
+-    }
+-
+-    /// Existing residual entry name only; GPU/numerical qualification remains open.
+-    pub(crate) const fn residual_symbol(self) -> &'static str {
+-        match self {
+-            Self::Legacy => "residual_norm_bf16",
+-            Self::V2 => "residual_norm_bf16_v2",
+-        }
+-    }
+-
+-    /// Required CTA size; this does not qualify a device launch.
+-    pub(crate) const fn threads(self) -> u32 {
+-        match self {
+-            Self::Legacy => 256,
+-            Self::V2 => 512,
+-        }
+-    }
+-
+-    /// V2 ignores raw FP32 output entirely; never certify that slot as written.
+-    pub(crate) const fn raw_output(self) -> RawOutput {
+-        match self {
+-            Self::Legacy => RawOutput::Written,
+-            Self::V2 => RawOutput::Ignored,
+-        }
+-    }
+-
+-    /// Check scalar admission before allocation; data, ownership and GPU remain unqualified.
+-    ///
+-    /// # Errors
+-    /// Rejects invalid rows, width or epsilon, without falling back to legacy.
+-    pub(crate) fn parameters(self, shape: Shape) -> Result<Parameters, Error> {
+-        Parameters::new(self, shape)
+-    }
+-}
+-
+-fn fixed_choice(
+-    cache: &OnceLock<Result<Kernel, Error>>,
+-    read: impl FnOnce() -> Option<OsString>,
+-) -> Result<Kernel, Error> {
+-    *cache.get_or_init(|| Kernel::parse(read().as_deref()))
+-}
+-
+-/// Read only this selector once, caching success or failure for the process.
+-/// No MTP input, teacher, Q8, borrowed-row or GPU behavior is qualified here.
+-///
+-/// # Errors
+-/// Unknown and non-Unicode values remain errors for the process lifetime.
+-pub(crate) fn current() -> Result<Kernel, Error> {
+-    static CHOICE: OnceLock<Result<Kernel, Error>> = OnceLock::new();
+-    fixed_choice(&CHOICE, || std::env::var_os(ENV))
+-}
+-
+-#[cfg(test)]
+-mod tests;
+diff --git a/crates/mesh-specialize/src/kernels/mtp_norm_schedule/admission.rs b/crates/mesh-specialize/src/kernels/mtp_norm_schedule/admission.rs
+deleted file mode 100644
+index 157c87c..0000000
+--- a/crates/mesh-specialize/src/kernels/mtp_norm_schedule/admission.rs
++++ /dev/null
+@@ -1,246 +0,0 @@
+-use super::{Kernel, RawOutput};
+-use std::fmt;
+-
+-/// Untrusted host scalars, checked before any operation-owned allocation.
+-#[derive(Clone, Copy, Debug)]
+-pub(crate) struct Shape {
+-    pub(crate) rows: usize,
+-    pub(crate) width: usize,
+-    pub(crate) epsilon: f32,
+-}
+-
+-/// Six device addresses in the existing ABI's order; no host pointers are created.
+-/// Addresses do not prove allocation extents, initialized data, aliasing or lifetime.
+-#[derive(Clone, Copy, Debug)]
+-pub(crate) enum Operands {
+-    Embedding {
+-        table: u64,
+-        tokens: u64,
+-        weight: u64,
+-        residual: u64,
+-        normalized: u64,
+-        unrounded: u64,
+-    },
+-    Residual {
+-        residual: u64,
+-        branch: u64,
+-        weight: u64,
+-        sum: u64,
+-        normalized: u64,
+-        unrounded: u64,
+-    },
+-}
+-
+-/// Scalar-admitted plan; operand admission is still required before allocation/enqueue.
+-#[derive(Clone, Copy, Debug)]
+-pub(crate) struct Parameters {
+-    kernel: Kernel,
+-    shape: Shape,
+-}
+-
+-/// Fully host-admitted launch metadata, not a CUDA safety or arithmetic certificate.
+-/// Parent must retain owners, check extents/tokens/finite data/aliases and ordering.
+-#[derive(Clone, Copy, Debug, PartialEq)]
+-pub(crate) struct Launch {
+-    entry: &'static str,
+-    grid: [u32; 3],
+-    block: [u32; 3],
+-    pointers: [u64; 6],
+-    width: u32,
+-    epsilon: f32,
+-    raw_output: RawOutput,
+-}
+-
+-/// Admission failures only; device qualification remains outside this contract.
+-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+-pub(crate) enum Error {
+-    UnknownSelection,
+-    NonUnicodeSelection,
+-    Rows,
+-    Width {
+-        kernel: Kernel,
+-    },
+-    Epsilon,
+-    Address {
+-        operand: &'static str,
+-        alignment: u64,
+-    },
+-    AddressOverflow {
+-        operand: &'static str,
+-    },
+-}
+-
+-impl fmt::Display for Error {
+-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+-        match self {
+-            Self::UnknownSelection => write!(formatter, "{} must be legacy or v2", super::ENV),
+-            Self::NonUnicodeSelection => write!(formatter, "{} must be Unicode", super::ENV),
+-            Self::Rows => formatter.write_str("MTP norm requires 1..=2048 rows"),
+-            Self::Width { kernel } => write!(formatter, "invalid MTP norm width for {kernel:?}"),
+-            Self::Epsilon => formatter.write_str("MTP norm epsilon must be positive and finite"),
+-            Self::Address { operand, alignment } => write!(
+-                formatter,
+-                "{operand} must be nonzero and {alignment}-byte aligned"
+-            ),
+-            Self::AddressOverflow { operand } => {
+-                write!(formatter, "{operand} address range overflows u64")
+-            }
+-        }
+-    }
+-}
+-
+-impl std::error::Error for Error {}
+-
+-impl Parameters {
+-    /// Check scalar limits only; operand addresses and GPU behavior remain unqualified.
+-    ///
+-    /// # Errors
+-    /// Rejects invalid rows, width or epsilon before any allocation or enqueue.
+-    pub(super) fn new(kernel: Kernel, shape: Shape) -> Result<Self, Error> {
+-        if !(1..=2048).contains(&shape.rows) {
+-            return Err(Error::Rows);
+-        }
+-        let valid_width = match kernel {
+-            Kernel::Legacy => (1..=32768).contains(&shape.width),
+-            Kernel::V2 => (2..=6144).contains(&shape.width) && shape.width.is_multiple_of(2),
+-        };
+-        if !valid_width {
+-            return Err(Error::Width { kernel });
+-        }
+-        if !shape.epsilon.is_finite() || shape.epsilon <= 0.0 {
+-            return Err(Error::Epsilon);
+-        }
+-        Ok(Self { kernel, shape })
+-    }
+-
+-    /// Admit every dereferenced address before operation-owned allocation or enqueue.
+-    /// Use already-owned output storage; this cannot check future allocation addresses.
+-    /// Checks minimum address spans, not actual extents, token IDs, aliasing or GPU safety.
+-    ///
+-    /// # Errors
+-    /// Rejects null, misaligned or overflowing dereferenced address spans.
+-    pub(crate) fn launch(self, operands: Operands) -> Result<Launch, Error> {
+-        let row_bytes = u64::try_from(self.shape.width).map_err(|_| Error::Width {
+-            kernel: self.kernel,
+-        })? * 2;
+-        let matrix_bytes = row_bytes * u64::try_from(self.shape.rows).map_err(|_| Error::Rows)?;
+-        let (entry, pointers, names, spans) = match operands {
+-            Operands::Embedding {
+-                table,
+-                tokens,
+-                weight,
+-                residual,
+-                normalized,
+-                unrounded,
+-            } => (
+-                self.kernel.embedding_symbol(),
+-                [table, tokens, weight, residual, normalized, unrounded],
+-                [
+-                    "table",
+-                    "tokens",
+-                    "weight",
+-                    "residual",
+-                    "normalized",
+-                    "unrounded",
+-                ],
+-                [
+-                    row_bytes,
+-                    u64::try_from(self.shape.rows).map_err(|_| Error::Rows)? * 4,
+-                    row_bytes,
+-                    matrix_bytes,
+-                    matrix_bytes,
+-                    matrix_bytes * 2,
+-                ],
+-            ),
+-            Operands::Residual {
+-                residual,
+-                branch,
+-                weight,
+-                sum,
+-                normalized,
+-                unrounded,
+-            } => (
+-                self.kernel.residual_symbol(),
+-                [residual, branch, weight, sum, normalized, unrounded],
+-                [
+-                    "residual",
+-                    "branch",
+-                    "weight",
+-                    "sum",
+-                    "normalized",
+-                    "unrounded",
+-                ],
+-                [
+-                    matrix_bytes,
+-                    matrix_bytes,
+-                    row_bytes,
+-                    matrix_bytes,
+-                    matrix_bytes,
+-                    matrix_bytes * 2,
+-                ],
+-            ),
+-        };
+-        for (index, ((address, operand), bytes)) in
+-            pointers.iter().zip(names).zip(spans).enumerate()
+-        {
+-            let alignment = match (self.kernel, operands, index) {
+-                (Kernel::V2, _, 5) => continue,
+-                (_, Operands::Embedding { .. }, 1) | (_, _, 5) => 4,
+-                (Kernel::Legacy, _, _) => 2,
+-                (Kernel::V2, _, _) => 4,
+-            };
+-            if *address == 0 || !address.is_multiple_of(alignment) {
+-                return Err(Error::Address { operand, alignment });
+-            }
+-            address
+-                .checked_add(bytes)
+-                .ok_or(Error::AddressOverflow { operand })?;
+-        }
+-        Ok(Launch {
+-            entry,
+-            grid: [
+-                u32::try_from(self.shape.rows).map_err(|_| Error::Rows)?,
+-                1,
+-                1,
+-            ],
+-            block: [self.kernel.threads(), 1, 1],
+-            pointers,
+-            width: u32::try_from(self.shape.width).map_err(|_| Error::Width {
+-                kernel: self.kernel,
+-            })?,
+-            epsilon: self.shape.epsilon,
+-            raw_output: self.kernel.raw_output(),
+-        })
+-    }
+-}
+-
+-impl Launch {
+-    /// Existing entry name, not evidence that CUDA resolved or executed it.
+-    pub(crate) const fn entry(self) -> &'static str {
+-        self.entry
+-    }
+-    /// One CTA per row; execution and row data remain unqualified.
+-    pub(crate) const fn grid(self) -> [u32; 3] {
+-        self.grid
+-    }
+-    /// Required thread geometry, not GPU qualification.
+-    pub(crate) const fn block(self) -> [u32; 3] {
+-        self.block
+-    }
+-    /// Original six-pointer ABI order; ownership and alias safety remain parent obligations.
+-    pub(crate) const fn pointers(self) -> [u64; 6] {
+-        self.pointers
+-    }
+-    /// Admitted scalar width; allocation extents remain unqualified.
+-    pub(crate) const fn width(self) -> u32 {
+-        self.width
+-    }
+-    /// Positive finite epsilon; input finiteness and arithmetic remain unqualified.
+-    pub(crate) const fn epsilon(self) -> f32 {
+-        self.epsilon
+-    }
+-    /// V2's raw slot is ignored, never qualified as written.
+-    pub(crate) const fn raw_output(self) -> RawOutput {
+-        self.raw_output
+-    }
+-}
+diff --git a/crates/mesh-specialize/src/kernels/mtp_norm_schedule/tests.rs b/crates/mesh-specialize/src/kernels/mtp_norm_schedule/tests.rs
+deleted file mode 100644
+index 74543c9..0000000
+--- a/crates/mesh-specialize/src/kernels/mtp_norm_schedule/tests.rs
++++ /dev/null
+@@ -1,254 +0,0 @@
+-use super::*;
+-use std::cell::Cell;
+-
+-fn shape(width: usize) -> Shape {
+-    Shape {
+-        rows: 2,
+-        width,
+-        epsilon: 1e-6,
+-    }
+-}
+-
+-fn embedding(pointers: [u64; 6]) -> Operands {
+-    let [table, tokens, weight, residual, normalized, unrounded] = pointers;
+-    Operands::Embedding {
+-        table,
+-        tokens,
+-        weight,
+-        residual,
+-        normalized,
+-        unrounded,
+-    }
+-}
+-
+-fn residual(pointers: [u64; 6]) -> Operands {
+-    let [residual, branch, weight, sum, normalized, unrounded] = pointers;
+-    Operands::Residual {
+-        residual,
+-        branch,
+-        weight,
+-        sum,
+-        normalized,
+-        unrounded,
+-    }
+-}
+-
+-const POINTERS: [u64; 6] = [0x10000, 0x20000, 0x30000, 0x40000, 0x50000, 0x60000];
+-
+-#[test]
+-fn legacy_when_selection_is_absent_or_explicit() {
+-    for value in [None, Some(OsStr::new("legacy"))] {
+-        let choice = Kernel::parse(value).unwrap();
+-
+-        let launch = choice
+-            .parameters(shape(3))
+-            .unwrap()
+-            .launch(embedding(POINTERS))
+-            .unwrap();
+-
+-        assert_eq!(choice, Kernel::Legacy);
+-        assert_eq!(launch.entry(), "embedding_norm_bf16");
+-        assert_eq!(launch.block(), [256, 1, 1]);
+-        assert_eq!(launch.raw_output(), RawOutput::Written);
+-    }
+-}
+-
+-#[test]
+-fn v2_symbols_and_geometry_when_enabled() {
+-    let choice = Kernel::parse(Some(OsStr::new("v2"))).unwrap();
+-    for (operands, expected) in [
+-        (embedding(POINTERS), "embedding_norm_bf16_v2"),
+-        (residual(POINTERS), "residual_norm_bf16_v2"),
+-    ] {
+-        let launch = choice
+-            .parameters(shape(5120))
+-            .unwrap()
+-            .launch(operands)
+-            .unwrap();
+-
+-        assert_eq!(launch.entry(), expected);
+-        assert_eq!(launch.block(), [512, 1, 1]);
+-        assert_eq!(launch.grid(), [2, 1, 1]);
+-        assert_eq!(launch.pointers(), POINTERS);
+-        assert_eq!(launch.width(), 5120);
+-        assert_eq!(launch.epsilon().to_bits(), 1e-6_f32.to_bits());
+-        assert_eq!(launch.raw_output(), RawOutput::Ignored);
+-    }
+-}
+-
+-#[test]
+-fn legacy_residual_symbol_when_explicit() {
+-    let plan = Kernel::Legacy.parameters(shape(32768)).unwrap();
+-
+-    let launch = plan.launch(residual(POINTERS)).unwrap();
+-
+-    assert_eq!(launch.entry(), "residual_norm_bf16");
+-    assert_eq!(launch.block(), [256, 1, 1]);
+-}
+-
+-#[test]
+-fn width_admission_when_at_boundaries() {
+-    for (width, legacy, v2) in [
+-        (0, false, false),
+-        (1, true, false),
+-        (2, true, true),
+-        (3, true, false),
+-        (6144, true, true),
+-        (6145, true, false),
+-        (32768, true, false),
+-        (32769, false, false),
+-        (usize::MAX, false, false),
+-    ] {
+-        let outcomes =
+-            [Kernel::Legacy, Kernel::V2].map(|kernel| kernel.parameters(shape(width)).is_ok());
+-
+-        assert_eq!(outcomes, [legacy, v2], "width {width}");
+-    }
+-}
+-
+-#[test]
+-fn rejected_when_epsilon_is_invalid() {
+-    for kernel in [Kernel::Legacy, Kernel::V2] {
+-        for epsilon in [0.0, -0.0, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+-            let input = Shape {
+-                epsilon,
+-                ..shape(2)
+-            };
+-
+-            let result = kernel.parameters(input);
+-
+-            assert!(matches!(result, Err(Error::Epsilon)));
+-        }
+-    }
+-}
+-
+-#[test]
+-fn rejected_when_row_count_is_invalid() {
+-    for rows in [0, 2049, usize::MAX] {
+-        let input = Shape { rows, ..shape(2) };
+-
+-        let result = Kernel::Legacy.parameters(input);
+-
+-        assert!(matches!(result, Err(Error::Rows)));
+-    }
+-}
+-
+-#[test]
+-fn rejected_when_selection_is_malformed_unicode() {
+-    for input in ["", "V2", " v2", "v2 ", "v2\n", "on", "lé gacy", "ｖ２"] {
+-        let value = OsStr::new(input);
+-
+-        let result = Kernel::parse(Some(value));
+-
+-        assert_eq!(result, Err(Error::UnknownSelection));
+-    }
+-}
+-
+-#[cfg(unix)]
+-#[test]
+-fn rejected_when_selection_is_non_unicode() {
+-    use std::os::unix::ffi::OsStrExt;
+-    let value = OsStr::from_bytes(b"v2\xff");
+-
+-    let result = Kernel::parse(Some(value));
+-
+-    assert_eq!(result, Err(Error::NonUnicodeSelection));
+-}
+-
+-#[test]
+-fn choice_remains_fixed_when_reader_changes() {
+-    for initial in [None, Some("legacy"), Some("v2"), Some("bad")] {
+-        let cache = OnceLock::new();
+-        let reads = Cell::new(0);
+-        let expected = Kernel::parse(initial.map(OsStr::new));
+-        let first = fixed_choice(&cache, || {
+-            reads.set(reads.get() + 1);
+-            initial.map(OsString::from)
+-        });
+-
+-        let second = fixed_choice(&cache, || {
+-            reads.set(reads.get() + 1);
+-            Some(OsString::from("v2"))
+-        });
+-
+-        assert_eq!(first, expected);
+-        assert_eq!(second, expected);
+-        assert_eq!(reads.get(), 1);
+-    }
+-}
+-
+-#[cfg(unix)]
+-#[test]
+-fn failure_remains_fixed_when_non_unicode_is_replaced() {
+-    use std::os::unix::ffi::OsStringExt;
+-    let cache = OnceLock::new();
+-    let first = fixed_choice(&cache, || Some(OsString::from_vec(vec![0xff])));
+-
+-    let second = fixed_choice(&cache, || Some(OsString::from("legacy")));
+-
+-    assert_eq!(first, Err(Error::NonUnicodeSelection));
+-    assert_eq!(second, first);
+-}
+-
+-#[test]
+-fn v2_rejects_when_any_dereferenced_bf16_operand_is_only_two_byte_aligned() {
+-    for make in [embedding, residual] {
+-        for index in 0..5 {
+-            let mut pointers = POINTERS;
+-            pointers[index] += 2;
+-            let plan = Kernel::V2.parameters(shape(2)).unwrap();
+-
+-            let result = plan.launch(make(pointers));
+-
+-            assert!(matches!(result, Err(Error::Address { alignment: 4, .. })));
+-        }
+-    }
+-}
+-
+-#[test]
+-fn legacy_accepts_when_bf16_operands_are_only_two_byte_aligned() {
+-    let pointers = [0x10002, 0x20000, 0x30002, 0x40002, 0x50002, 0x60000];
+-    let plan = Kernel::Legacy.parameters(shape(3)).unwrap();
+-
+-    let result = plan.launch(embedding(pointers));
+-
+-    assert!(result.is_ok());
+-}
+-
+-#[test]
+-fn raw_slot_is_ignored_only_when_v2_is_selected() {
+-    for make in [embedding, residual] {
+-        for raw in [0, 1, u64::MAX] {
+-            let mut pointers = POINTERS;
+-            pointers[5] = raw;
+-
+-            let results = [Kernel::Legacy, Kernel::V2].map(|kernel| {
+-                kernel
+-                    .parameters(shape(2))
+-                    .unwrap()
+-                    .launch(make(pointers))
+-                    .is_ok()
+-            });
+-
+-            assert_eq!(results, [false, true]);
+-        }
+-    }
+-}
+-
+-#[test]
+-fn rejected_when_dereferenced_address_is_null_misaligned_or_overflows() {
+-    for kernel in [Kernel::Legacy, Kernel::V2] {
+-        for make in [embedding, residual] {
+-            for index in 0..5 {
+-                for address in [0, 1, u64::MAX - 3] {
+-                    let mut pointers = POINTERS;
+-                    pointers[index] = address;
+-
+-                    let result = kernel.parameters(shape(2)).unwrap().launch(make(pointers));
+-
+-                    assert!(result.is_err(), "{kernel:?} slot {index} address {address}");
+-                }
+-            }
+-        }
+-    }
+-}

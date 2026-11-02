@@ -1,0 +1,745 @@
+310749,311492d310748
+< 	// .globl	fp8_gap_attn_t5_w4s1    // -- Begin function fp8_gap_attn_t5_w4s1
+< .visible .entry fp8_gap_attn_t5_w4s1(
+< 	.param .u64 .ptr .align 1 fp8_gap_attn_t5_w4s1_param_0,
+< 	.param .u64 .ptr .align 1 fp8_gap_attn_t5_w4s1_param_1,
+< 	.param .u64 .ptr .align 1 fp8_gap_attn_t5_w4s1_param_2,
+< 	.param .u64 .ptr .align 1 fp8_gap_attn_t5_w4s1_param_3,
+< 	.param .u64 .ptr .align 1 fp8_gap_attn_t5_w4s1_param_4,
+< 	.param .u32 fp8_gap_attn_t5_w4s1_param_5,
+< 	.param .u32 fp8_gap_attn_t5_w4s1_param_6,
+< 	.param .u32 fp8_gap_attn_t5_w4s1_param_7
+< )                                       // @fp8_gap_attn_t5_w4s1
+< {
+< 	.reg .pred 	%p<14>;
+< 	.reg .b32 	%r<240>;
+< 	.reg .b64 	%rd<62>;
+< 
+< // %bb.0:
+< 	ld.param.b32 	%r19, [fp8_gap_attn_t5_w4s1_param_7];
+< 	ld.param.b32 	%r18, [fp8_gap_attn_t5_w4s1_param_6];
+< 	// begin inline asm
+< 	{ .shared .align 16 .b8 gap_attn_tile[8192];
+< mov.u32 %r20, gap_attn_tile; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	mov.u32 %r21, %tid.x;
+< mov.u32 %r22, %ctaid.x;
+< 	// end inline asm
+< 	shr.u32 	%r191, %r21, 5;
+< 	and.b32 	%r1, %r21, 31;
+< 	shl.b32 	%r2, %r22, 4;
+< 	shr.u32 	%r3, %r18, 8;
+< 	setp.eq.b32 	%p1, %r3, 0;
+< 	@%p1 bra 	$L__BBF_3;
+< // %bb.1:
+< 	ld.param.b64 	%rd6, [fp8_gap_attn_t5_w4s1_param_1];
+< 	ld.param.b64 	%rd5, [fp8_gap_attn_t5_w4s1_param_0];
+< 	cvt.u64.u32 	%rd1, %r18;
+< 	setp.lt.u32 	%p2, %r1, 16;
+< 	shl.b32 	%r23, %r191, 10;
+< 	shl.b32 	%r4, %r1, 3;
+< 	and.b32 	%r5, %r4, 56;
+< 	add.s32 	%r24, %r20, %r23;
+< 	add.s32 	%r6, %r24, 4096;
+< 	shl.b32 	%r7, %r191, 6;
+< 	or.b32 	%r25, %r5, %r7;
+< 	cvt.u64.u32 	%rd2, %r25;
+< 	@!%p2 bra 	$L__BBF_2;
+< // %bb.4:
+< 	shl.b32 	%r238, %r1, 4;
+< 	cvt.u64.u32 	%rd17, %r238;
+< 	shl.b32 	%r230, %r191, 2;
+< 	add.s32 	%r49, %r230, %r2;
+< 	cvt.u64.u32 	%rd18, %r49;
+< 	mul.lo.s64 	%rd61, %rd18, %rd1;
+< 	add.s32 	%r50, %r6, -4096;
+< 	and.b32 	%r51, %r230, 4;
+< 	xor.b32 	%r52, %r51, %r1;
+< 	shl.b32 	%r53, %r52, 4;
+< 	add.s32 	%r229, %r50, %r53;
+< 	add.s64 	%rd13, %rd61, %rd17;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global; add.s64 generic, %rd6, %rd13;
+< cvta.to.global.u64 global, generic;
+< cp.async.cg.shared.global [%r229], [global], 16; }
+< 	// end inline asm
+< 	or.b32 	%r54, %r230, 1;
+< 	add.s32 	%r55, %r49, 1;
+< 	cvt.u64.u32 	%rd19, %r55;
+< 	mul.lo.s64 	%rd60, %rd19, %rd1;
+< 	and.b32 	%r56, %r54, 5;
+< 	xor.b32 	%r57, %r56, %r1;
+< 	shl.b32 	%r58, %r57, 4;
+< 	add.s32 	%r59, %r50, %r58;
+< 	add.s32 	%r228, %r59, 256;
+< 	add.s64 	%rd14, %rd60, %rd17;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global; add.s64 generic, %rd6, %rd14;
+< cvta.to.global.u64 global, generic;
+< cp.async.cg.shared.global [%r228], [global], 16; }
+< 	// end inline asm
+< 	or.b32 	%r60, %r230, 2;
+< 	add.s32 	%r61, %r49, 2;
+< 	cvt.u64.u32 	%rd20, %r61;
+< 	mul.lo.s64 	%rd59, %rd20, %rd1;
+< 	and.b32 	%r62, %r60, 6;
+< 	xor.b32 	%r63, %r62, %r1;
+< 	shl.b32 	%r64, %r63, 4;
+< 	add.s32 	%r65, %r50, %r64;
+< 	add.s32 	%r227, %r65, 512;
+< 	add.s64 	%rd15, %rd59, %rd17;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global; add.s64 generic, %rd6, %rd15;
+< cvta.to.global.u64 global, generic;
+< cp.async.cg.shared.global [%r227], [global], 16; }
+< 	// end inline asm
+< 	or.b32 	%r66, %r230, 3;
+< 	add.s32 	%r67, %r49, 3;
+< 	cvt.u64.u32 	%rd21, %r67;
+< 	mul.lo.s64 	%rd58, %rd21, %rd1;
+< 	and.b32 	%r68, %r66, 7;
+< 	xor.b32 	%r69, %r68, %r1;
+< 	shl.b32 	%r70, %r69, 4;
+< 	add.s32 	%r71, %r50, %r70;
+< 	add.s32 	%r226, %r71, 768;
+< 	add.s64 	%rd16, %rd58, %rd17;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global; add.s64 generic, %rd6, %rd16;
+< cvta.to.global.u64 global, generic;
+< cp.async.cg.shared.global [%r226], [global], 16; }
+< 	// end inline asm
+< 	bra.uni 	$L__BBF_5;
+< $L__BBF_3:
+< 	shl.b32 	%r238, %r1, 4;
+< 	mov.b32 	%r233, 0f00000000;
+< 	mov.b32 	%r234, %r233;
+< 	mov.b32 	%r235, %r233;
+< 	mov.b32 	%r237, %r233;
+< $L__BBF_11:                           // %.loopexit
+< 	shl.b32 	%r192, %r191, 9;
+< 	add.s32 	%r8, %r238, %r20;
+< 	add.s32 	%r205, %r8, %r192;
+< 	// begin inline asm
+< 	bar.sync 0;
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b32 parity; .reg .pred odd;
+< and.b32 parity, %r191, 1; setp.ne.u32 odd, parity, 0;
+< @odd st.shared.v4.f32 [%r205], {%r237, %r235, %r234, %r233};
+< bar.sync 0; }
+< 	// end inline asm
+< 	and.b32 	%r193, %r21, 32;
+< 	setp.ne.b32 	%p8, %r193, 0;
+< 	@%p8 bra 	$L__BBF_14;
+< // %bb.12:
+< 	shl.b32 	%r203, %r21, 4;
+< 	add.s32 	%r204, %r20, %r203;
+< 	add.s32 	%r198, %r204, 512;
+< 	// begin inline asm
+< 	ld.shared.v4.f32 {%r194, %r195, %r196, %r197}, [%r198];
+< 	// end inline asm
+< 	mov.b32 	%r199, %r237;
+< 	// begin inline asm
+< 	add.rn.f32 %r237, %r199, %r194;
+< 	// end inline asm
+< 	mov.b32 	%r200, %r235;
+< 	// begin inline asm
+< 	add.rn.f32 %r235, %r200, %r195;
+< 	// end inline asm
+< 	mov.b32 	%r201, %r234;
+< 	// begin inline asm
+< 	add.rn.f32 %r234, %r201, %r196;
+< 	// end inline asm
+< 	mov.b32 	%r202, %r233;
+< 	// begin inline asm
+< 	add.rn.f32 %r233, %r202, %r197;
+< 	// end inline asm
+< 	setp.eq.b32 	%p9, %r191, 0;
+< 	@%p9 bra 	$L__BBF_14;
+< // %bb.13:
+< 	// begin inline asm
+< 	st.shared.v4.f32 [%r205], {%r237, %r235, %r234, %r233};
+< 	// end inline asm
+< $L__BBF_14:
+< 	// begin inline asm
+< 	bar.sync 0;
+< 	// end inline asm
+< 	setp.ne.b32 	%p10, %r191, 0;
+< 	@%p10 bra 	$L__BBF_19;
+< // %bb.15:
+< 	add.s32 	%r210, %r8, 1024;
+< 	// begin inline asm
+< 	ld.shared.v4.f32 {%r206, %r207, %r208, %r209}, [%r210];
+< 	// end inline asm
+< 	// begin inline asm
+< 	add.rn.f32 %r211, %r237, %r206;
+< 	// end inline asm
+< 	// begin inline asm
+< 	add.rn.f32 %r222, %r235, %r207;
+< 	// end inline asm
+< 	// begin inline asm
+< 	add.rn.f32 %r212, %r234, %r208;
+< 	// end inline asm
+< 	// begin inline asm
+< 	add.rn.f32 %r224, %r233, %r209;
+< 	// end inline asm
+< 	shr.u32 	%r9, %r21, 2;
+< 	and.b32 	%r10, %r21, 3;
+< 	setp.lt.u32 	%p11, %r10, 2;
+< 	mov.b32 	%r239, 0;
+< 	@!%p11 bra 	$L__BBF_16;
+< // %bb.20:
+< 	ld.param.b64 	%rd38, [fp8_gap_attn_t5_w4s1_param_2];
+< 	shl.b32 	%r213, %r10, 3;
+< 	or.b32 	%r214, %r213, %r9;
+< 	or.b32 	%r215, %r214, %r2;
+< 	mul.wide.u32 	%rd39, %r215, 2;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global; add.s64 generic, %rd38, %rd39;
+< cvta.to.global.u64 global, generic;
+< ld.global.nc.u16 %r239, [global]; }
+< 	// end inline asm
+< $L__BBF_16:
+< 	ld.param.b32 	%r17, [fp8_gap_attn_t5_w4s1_param_5];
+< 	ld.param.b64 	%rd8, [fp8_gap_attn_t5_w4s1_param_4];
+< 	ld.param.b64 	%rd7, [fp8_gap_attn_t5_w4s1_param_3];
+< 	and.b32 	%r217, %r21, 28;
+< 	// begin inline asm
+< 	shfl.sync.idx.b32 %r216, %r239, %r217, 0x1f, 0xffffffff;
+< 	// end inline asm
+< 	shl.b32 	%r11, %r216, 16;
+< 	or.b32 	%r219, %r217, 1;
+< 	// begin inline asm
+< 	shfl.sync.idx.b32 %r218, %r239, %r219, 0x1f, 0xffffffff;
+< 	// end inline asm
+< 	shl.b32 	%r12, %r218, 16;
+< 	or.b32 	%r13, %r2, %r9;
+< 	or.b32 	%r14, %r13, 8;
+< 	shl.b32 	%r15, %r10, 1;
+< 	or.b32 	%r16, %r15, 1;
+< 	setp.lt.u32 	%p12, %r15, %r19;
+< 	@!%p12 bra 	$L__BBF_17;
+< // %bb.21:
+< 	// begin inline asm
+< 	mul.rn.f32 %r220, %r211, %r11;
+< 	// end inline asm
+< 	mul.wide.u32 	%rd44, %r15, %r17;
+< 	cvt.u64.u32 	%rd45, %r13;
+< 	add.s64 	%rd46, %rd44, %rd45;
+< 	shl.b64 	%rd40, %rd46, 1;
+< 	// begin inline asm
+< 	{ .reg .b16 bits; .reg .b64 generic, global;
+< add.s64 generic, %rd7, %rd40; cvta.to.global.u64 global, generic;
+< cvt.rn.bf16.f32 bits, %r220;
+< st.global.b16 [global], bits; }
+< 	// end inline asm
+< 	shl.b64 	%rd41, %rd46, 2;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global;
+< add.s64 generic, %rd8, %rd41; cvta.to.global.u64 global, generic;
+< st.global.f32 [global], %r220; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	mul.rn.f32 %r221, %r212, %r12;
+< 	// end inline asm
+< 	cvt.u64.u32 	%rd47, %r14;
+< 	add.s64 	%rd48, %rd44, %rd47;
+< 	shl.b64 	%rd42, %rd48, 1;
+< 	// begin inline asm
+< 	{ .reg .b16 bits; .reg .b64 generic, global;
+< add.s64 generic, %rd7, %rd42; cvta.to.global.u64 global, generic;
+< cvt.rn.bf16.f32 bits, %r221;
+< st.global.b16 [global], bits; }
+< 	// end inline asm
+< 	shl.b64 	%rd43, %rd48, 2;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global;
+< add.s64 generic, %rd8, %rd43; cvta.to.global.u64 global, generic;
+< st.global.f32 [global], %r221; }
+< 	// end inline asm
+< $L__BBF_17:
+< 	setp.lt.u32 	%p13, %r16, %r19;
+< 	@!%p13 bra 	$L__BBF_19;
+< // %bb.18:
+< 	// begin inline asm
+< 	mul.rn.f32 %r223, %r222, %r11;
+< 	// end inline asm
+< 	mul.wide.u32 	%rd53, %r16, %r17;
+< 	cvt.u64.u32 	%rd54, %r13;
+< 	add.s64 	%rd55, %rd53, %rd54;
+< 	shl.b64 	%rd49, %rd55, 1;
+< 	// begin inline asm
+< 	{ .reg .b16 bits; .reg .b64 generic, global;
+< add.s64 generic, %rd7, %rd49; cvta.to.global.u64 global, generic;
+< cvt.rn.bf16.f32 bits, %r223;
+< st.global.b16 [global], bits; }
+< 	// end inline asm
+< 	shl.b64 	%rd50, %rd55, 2;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global;
+< add.s64 generic, %rd8, %rd50; cvta.to.global.u64 global, generic;
+< st.global.f32 [global], %r223; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	mul.rn.f32 %r225, %r224, %r12;
+< 	// end inline asm
+< 	cvt.u64.u32 	%rd56, %r14;
+< 	add.s64 	%rd57, %rd53, %rd56;
+< 	shl.b64 	%rd51, %rd57, 1;
+< 	// begin inline asm
+< 	{ .reg .b16 bits; .reg .b64 generic, global;
+< add.s64 generic, %rd7, %rd51; cvta.to.global.u64 global, generic;
+< cvt.rn.bf16.f32 bits, %r225;
+< st.global.b16 [global], bits; }
+< 	// end inline asm
+< 	shl.b64 	%rd52, %rd57, 2;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global;
+< add.s64 generic, %rd8, %rd52; cvta.to.global.u64 global, generic;
+< st.global.f32 [global], %r225; }
+< 	// end inline asm
+< $L__BBF_19:
+< 	ret;
+< $L__BBF_2:                            // %._crit_edge
+< 	shl.b32 	%r230, %r191, 2;
+< 	shl.b32 	%r238, %r1, 4;
+< 	add.s32 	%r26, %r230, %r2;
+< 	cvt.u64.u32 	%rd9, %r26;
+< 	mul.lo.s64 	%rd61, %rd9, %rd1;
+< 	add.s32 	%r27, %r6, -4096;
+< 	and.b32 	%r28, %r230, 4;
+< 	xor.b32 	%r29, %r28, %r1;
+< 	shl.b32 	%r30, %r29, 4;
+< 	add.s32 	%r229, %r27, %r30;
+< 	or.b32 	%r31, %r230, 1;
+< 	add.s32 	%r32, %r26, 1;
+< 	cvt.u64.u32 	%rd10, %r32;
+< 	mul.lo.s64 	%rd60, %rd10, %rd1;
+< 	and.b32 	%r33, %r31, 5;
+< 	xor.b32 	%r34, %r33, %r1;
+< 	shl.b32 	%r35, %r34, 4;
+< 	add.s32 	%r36, %r27, %r35;
+< 	add.s32 	%r228, %r36, 256;
+< 	or.b32 	%r37, %r230, 2;
+< 	add.s32 	%r38, %r26, 2;
+< 	cvt.u64.u32 	%rd11, %r38;
+< 	mul.lo.s64 	%rd59, %rd11, %rd1;
+< 	and.b32 	%r39, %r37, 6;
+< 	xor.b32 	%r40, %r39, %r1;
+< 	shl.b32 	%r41, %r40, 4;
+< 	add.s32 	%r42, %r27, %r41;
+< 	add.s32 	%r227, %r42, 512;
+< 	or.b32 	%r43, %r230, 3;
+< 	add.s32 	%r44, %r26, 3;
+< 	cvt.u64.u32 	%rd12, %r44;
+< 	mul.lo.s64 	%rd58, %rd12, %rd1;
+< 	and.b32 	%r45, %r43, 7;
+< 	xor.b32 	%r46, %r45, %r1;
+< 	shl.b32 	%r47, %r46, 4;
+< 	add.s32 	%r48, %r27, %r47;
+< 	add.s32 	%r226, %r48, 768;
+< $L__BBF_5:
+< 	shr.u32 	%r72, %r1, 3;
+< 	xor.b32 	%r73, %r4, %r1;
+< 	shl.b32 	%r74, %r72, 7;
+< 	shl.b32 	%r75, %r73, 1;
+< 	and.b32 	%r76, %r75, 112;
+< 	add.s32 	%r77, %r6, %r74;
+< 	add.s32 	%r187, %r77, %r76;
+< 	setp.lt.u32 	%p3, %r72, %r19;
+< 	selp.b32 	%r78, %r72, 0, %p3;
+< 	cvt.u64.u32 	%rd24, %r78;
+< 	mul.lo.s64 	%rd3, %rd24, %rd1;
+< 	add.s64 	%rd25, %rd3, %rd2;
+< 	shl.b64 	%rd22, %rd25, 1;
+< 	selp.b32 	%r188, 16, 0, %p3;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global; add.s64 generic, %rd5, %rd22;
+< cvta.to.global.u64 global, generic;
+< cp.async.ca.shared.global [%r187], [global], 16, %r188; }
+< 	// end inline asm
+< 	or.b32 	%r79, %r1, 32;
+< 	shr.u32 	%r80, %r79, 3;
+< 	xor.b32 	%r81, %r79, %r4;
+< 	shl.b32 	%r82, %r80, 7;
+< 	shl.b32 	%r83, %r81, 1;
+< 	and.b32 	%r84, %r83, 112;
+< 	add.s32 	%r85, %r82, %r6;
+< 	add.s32 	%r189, %r85, %r84;
+< 	setp.lt.u32 	%p4, %r80, %r19;
+< 	selp.b32 	%r86, %r80, 0, %p4;
+< 	cvt.u64.u32 	%rd26, %r86;
+< 	mul.lo.s64 	%rd4, %rd26, %rd1;
+< 	add.s64 	%rd27, %rd4, %rd2;
+< 	shl.b64 	%rd23, %rd27, 1;
+< 	selp.b32 	%r190, 16, 0, %p4;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global; add.s64 generic, %rd5, %rd23;
+< cvta.to.global.u64 global, generic;
+< cp.async.ca.shared.global [%r189], [global], 16, %r190; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	cp.async.commit_group;
+< 	// end inline asm
+< 	shr.u32 	%r87, %r1, 2;
+< 	shl.b32 	%r88, %r1, 1;
+< 	and.b32 	%r89, %r88, 6;
+< 	and.b32 	%r90, %r230, 268435452;
+< 	shl.b32 	%r91, %r87, 8;
+< 	add.s32 	%r92, %r91, %r20;
+< 	or.b32 	%r93, %r89, 8;
+< 	add.s32 	%r94, %r92, 2048;
+< 	and.b32 	%r95, %r21, 7;
+< 	shl.b32 	%r96, %r95, 7;
+< 	shl.b32 	%r97, %r95, 4;
+< 	and.b32 	%r98, %r88, 16;
+< 	add.s32 	%r99, %r6, %r96;
+< 	xor.b32 	%r100, %r90, %r87;
+< 	shl.b32 	%r101, %r100, 4;
+< 	or.b32 	%r102, %r101, %r89;
+< 	add.s32 	%r128, %r102, %r92;
+< 	add.s32 	%r131, %r102, %r94;
+< 	or.b32 	%r103, %r101, %r93;
+< 	add.s32 	%r134, %r103, %r92;
+< 	add.s32 	%r137, %r103, %r94;
+< 	xor.b32 	%r104, %r98, %r97;
+< 	add.s32 	%r141, %r99, %r104;
+< 	or.b32 	%r105, %r90, 1;
+< 	xor.b32 	%r106, %r105, %r87;
+< 	shl.b32 	%r107, %r106, 4;
+< 	or.b32 	%r108, %r107, %r89;
+< 	add.s32 	%r143, %r108, %r92;
+< 	add.s32 	%r146, %r108, %r94;
+< 	or.b32 	%r109, %r107, %r93;
+< 	add.s32 	%r149, %r109, %r92;
+< 	add.s32 	%r152, %r109, %r94;
+< 	or.b32 	%r110, %r98, 32;
+< 	xor.b32 	%r111, %r110, %r97;
+< 	add.s32 	%r156, %r111, %r99;
+< 	or.b32 	%r112, %r90, 2;
+< 	xor.b32 	%r113, %r112, %r87;
+< 	shl.b32 	%r114, %r113, 4;
+< 	or.b32 	%r115, %r114, %r89;
+< 	add.s32 	%r158, %r115, %r92;
+< 	add.s32 	%r161, %r115, %r94;
+< 	or.b32 	%r116, %r114, %r93;
+< 	add.s32 	%r164, %r116, %r92;
+< 	add.s32 	%r167, %r116, %r94;
+< 	or.b32 	%r117, %r98, 64;
+< 	xor.b32 	%r118, %r117, %r97;
+< 	add.s32 	%r171, %r118, %r99;
+< 	or.b32 	%r119, %r90, 3;
+< 	xor.b32 	%r120, %r119, %r87;
+< 	shl.b32 	%r121, %r120, 4;
+< 	or.b32 	%r122, %r121, %r89;
+< 	add.s32 	%r173, %r122, %r92;
+< 	add.s32 	%r176, %r122, %r94;
+< 	or.b32 	%r123, %r121, %r93;
+< 	add.s32 	%r179, %r123, %r92;
+< 	add.s32 	%r182, %r123, %r94;
+< 	or.b32 	%r124, %r98, 96;
+< 	xor.b32 	%r125, %r124, %r97;
+< 	add.s32 	%r186, %r125, %r99;
+< 	add.s32 	%r126, %r7, %r5;
+< 	add.s32 	%r232, %r126, 256;
+< 	add.s32 	%r231, %r238, 256;
+< 	mov.b32 	%r236, 0;
+< 	mov.b32 	%r233, 0f00000000;
+< 	setp.gt.u32 	%p6, %r1, 15;
+< 	mov.b32 	%r234, %r233;
+< 	mov.b32 	%r235, %r233;
+< 	mov.b32 	%r237, %r233;
+< 	bra.uni 	$L__BBF_6;
+< $L__BBF_9:                            //   in Loop: Header=BBF_6 Depth=1
+< 	cvt.u64.u32 	%rd35, %r232;
+< 	add.s64 	%rd36, %rd3, %rd35;
+< 	shl.b64 	%rd33, %rd36, 1;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global; add.s64 generic, %rd5, %rd33;
+< cvta.to.global.u64 global, generic;
+< cp.async.ca.shared.global [%r187], [global], 16, %r188; }
+< 	// end inline asm
+< 	add.s64 	%rd37, %rd4, %rd35;
+< 	shl.b64 	%rd34, %rd37, 1;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global; add.s64 generic, %rd5, %rd34;
+< cvta.to.global.u64 global, generic;
+< cp.async.ca.shared.global [%r189], [global], 16, %r190; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	cp.async.commit_group;
+< 	// end inline asm
+< $L__BBF_10:                           //   in Loop: Header=BBF_6 Depth=1
+< 	add.s32 	%r232, %r232, 256;
+< 	add.s32 	%r231, %r231, 256;
+< 	setp.ne.b32 	%p7, %r3, %r236;
+< 	@!%p7 bra 	$L__BBF_11;
+< $L__BBF_6:                            // =>This Inner Loop Header: Depth=1
+< 	// begin inline asm
+< 	cp.async.wait_group 0;
+< 	// end inline asm
+< 	// begin inline asm
+< 	bar.sync 0;
+< 	// end inline asm
+< 	// begin inline asm
+< 	ld.shared.u16 %r127, [%r128];
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b16 codes, low, high; .reg .b32 halves; .reg .f32 flo, fhi;
+< cvt.u16.u32 codes, %r127;
+< cvt.rn.f16x2.e4m3x2 halves, codes;
+< mov.b32 {low, high}, halves;
+< cvt.f32.f16 flo, low;
+< cvt.f32.f16 fhi, high;
+< cvt.rn.bf16x2.f32 %r129, fhi, flo; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	ld.shared.u16 %r130, [%r131];
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b16 codes, low, high; .reg .b32 halves; .reg .f32 flo, fhi;
+< cvt.u16.u32 codes, %r130;
+< cvt.rn.f16x2.e4m3x2 halves, codes;
+< mov.b32 {low, high}, halves;
+< cvt.f32.f16 flo, low;
+< cvt.f32.f16 fhi, high;
+< cvt.rn.bf16x2.f32 %r132, fhi, flo; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	ld.shared.u16 %r133, [%r134];
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b16 codes, low, high; .reg .b32 halves; .reg .f32 flo, fhi;
+< cvt.u16.u32 codes, %r133;
+< cvt.rn.f16x2.e4m3x2 halves, codes;
+< mov.b32 {low, high}, halves;
+< cvt.f32.f16 flo, low;
+< cvt.f32.f16 fhi, high;
+< cvt.rn.bf16x2.f32 %r135, fhi, flo; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	ld.shared.u16 %r136, [%r137];
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b16 codes, low, high; .reg .b32 halves; .reg .f32 flo, fhi;
+< cvt.u16.u32 codes, %r136;
+< cvt.rn.f16x2.e4m3x2 halves, codes;
+< mov.b32 {low, high}, halves;
+< cvt.f32.f16 flo, low;
+< cvt.f32.f16 fhi, high;
+< cvt.rn.bf16x2.f32 %r138, fhi, flo; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	ldmatrix.sync.aligned.m8n8.x2.shared.b16 {%r139, %r140}, [%r141];
+< 	// end inline asm
+< 	// begin inline asm
+< 	mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 
+< {%r237, %r235, %r234, %r233}, {%r129, %r132, %r135, %r138}, 
+< {%r139, %r140}, {%r237, %r235, %r234, %r233};
+< 	// end inline asm
+< 	// begin inline asm
+< 	ld.shared.u16 %r142, [%r143];
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b16 codes, low, high; .reg .b32 halves; .reg .f32 flo, fhi;
+< cvt.u16.u32 codes, %r142;
+< cvt.rn.f16x2.e4m3x2 halves, codes;
+< mov.b32 {low, high}, halves;
+< cvt.f32.f16 flo, low;
+< cvt.f32.f16 fhi, high;
+< cvt.rn.bf16x2.f32 %r144, fhi, flo; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	ld.shared.u16 %r145, [%r146];
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b16 codes, low, high; .reg .b32 halves; .reg .f32 flo, fhi;
+< cvt.u16.u32 codes, %r145;
+< cvt.rn.f16x2.e4m3x2 halves, codes;
+< mov.b32 {low, high}, halves;
+< cvt.f32.f16 flo, low;
+< cvt.f32.f16 fhi, high;
+< cvt.rn.bf16x2.f32 %r147, fhi, flo; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	ld.shared.u16 %r148, [%r149];
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b16 codes, low, high; .reg .b32 halves; .reg .f32 flo, fhi;
+< cvt.u16.u32 codes, %r148;
+< cvt.rn.f16x2.e4m3x2 halves, codes;
+< mov.b32 {low, high}, halves;
+< cvt.f32.f16 flo, low;
+< cvt.f32.f16 fhi, high;
+< cvt.rn.bf16x2.f32 %r150, fhi, flo; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	ld.shared.u16 %r151, [%r152];
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b16 codes, low, high; .reg .b32 halves; .reg .f32 flo, fhi;
+< cvt.u16.u32 codes, %r151;
+< cvt.rn.f16x2.e4m3x2 halves, codes;
+< mov.b32 {low, high}, halves;
+< cvt.f32.f16 flo, low;
+< cvt.f32.f16 fhi, high;
+< cvt.rn.bf16x2.f32 %r153, fhi, flo; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	ldmatrix.sync.aligned.m8n8.x2.shared.b16 {%r154, %r155}, [%r156];
+< 	// end inline asm
+< 	// begin inline asm
+< 	mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 
+< {%r237, %r235, %r234, %r233}, {%r144, %r147, %r150, %r153}, 
+< {%r154, %r155}, {%r237, %r235, %r234, %r233};
+< 	// end inline asm
+< 	// begin inline asm
+< 	ld.shared.u16 %r157, [%r158];
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b16 codes, low, high; .reg .b32 halves; .reg .f32 flo, fhi;
+< cvt.u16.u32 codes, %r157;
+< cvt.rn.f16x2.e4m3x2 halves, codes;
+< mov.b32 {low, high}, halves;
+< cvt.f32.f16 flo, low;
+< cvt.f32.f16 fhi, high;
+< cvt.rn.bf16x2.f32 %r159, fhi, flo; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	ld.shared.u16 %r160, [%r161];
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b16 codes, low, high; .reg .b32 halves; .reg .f32 flo, fhi;
+< cvt.u16.u32 codes, %r160;
+< cvt.rn.f16x2.e4m3x2 halves, codes;
+< mov.b32 {low, high}, halves;
+< cvt.f32.f16 flo, low;
+< cvt.f32.f16 fhi, high;
+< cvt.rn.bf16x2.f32 %r162, fhi, flo; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	ld.shared.u16 %r163, [%r164];
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b16 codes, low, high; .reg .b32 halves; .reg .f32 flo, fhi;
+< cvt.u16.u32 codes, %r163;
+< cvt.rn.f16x2.e4m3x2 halves, codes;
+< mov.b32 {low, high}, halves;
+< cvt.f32.f16 flo, low;
+< cvt.f32.f16 fhi, high;
+< cvt.rn.bf16x2.f32 %r165, fhi, flo; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	ld.shared.u16 %r166, [%r167];
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b16 codes, low, high; .reg .b32 halves; .reg .f32 flo, fhi;
+< cvt.u16.u32 codes, %r166;
+< cvt.rn.f16x2.e4m3x2 halves, codes;
+< mov.b32 {low, high}, halves;
+< cvt.f32.f16 flo, low;
+< cvt.f32.f16 fhi, high;
+< cvt.rn.bf16x2.f32 %r168, fhi, flo; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	ldmatrix.sync.aligned.m8n8.x2.shared.b16 {%r169, %r170}, [%r171];
+< 	// end inline asm
+< 	// begin inline asm
+< 	mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 
+< {%r237, %r235, %r234, %r233}, {%r159, %r162, %r165, %r168}, 
+< {%r169, %r170}, {%r237, %r235, %r234, %r233};
+< 	// end inline asm
+< 	// begin inline asm
+< 	ld.shared.u16 %r172, [%r173];
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b16 codes, low, high; .reg .b32 halves; .reg .f32 flo, fhi;
+< cvt.u16.u32 codes, %r172;
+< cvt.rn.f16x2.e4m3x2 halves, codes;
+< mov.b32 {low, high}, halves;
+< cvt.f32.f16 flo, low;
+< cvt.f32.f16 fhi, high;
+< cvt.rn.bf16x2.f32 %r174, fhi, flo; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	ld.shared.u16 %r175, [%r176];
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b16 codes, low, high; .reg .b32 halves; .reg .f32 flo, fhi;
+< cvt.u16.u32 codes, %r175;
+< cvt.rn.f16x2.e4m3x2 halves, codes;
+< mov.b32 {low, high}, halves;
+< cvt.f32.f16 flo, low;
+< cvt.f32.f16 fhi, high;
+< cvt.rn.bf16x2.f32 %r177, fhi, flo; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	ld.shared.u16 %r178, [%r179];
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b16 codes, low, high; .reg .b32 halves; .reg .f32 flo, fhi;
+< cvt.u16.u32 codes, %r178;
+< cvt.rn.f16x2.e4m3x2 halves, codes;
+< mov.b32 {low, high}, halves;
+< cvt.f32.f16 flo, low;
+< cvt.f32.f16 fhi, high;
+< cvt.rn.bf16x2.f32 %r180, fhi, flo; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	ld.shared.u16 %r181, [%r182];
+< 	// end inline asm
+< 	// begin inline asm
+< 	{ .reg .b16 codes, low, high; .reg .b32 halves; .reg .f32 flo, fhi;
+< cvt.u16.u32 codes, %r181;
+< cvt.rn.f16x2.e4m3x2 halves, codes;
+< mov.b32 {low, high}, halves;
+< cvt.f32.f16 flo, low;
+< cvt.f32.f16 fhi, high;
+< cvt.rn.bf16x2.f32 %r183, fhi, flo; }
+< 	// end inline asm
+< 	// begin inline asm
+< 	ldmatrix.sync.aligned.m8n8.x2.shared.b16 {%r184, %r185}, [%r186];
+< 	// end inline asm
+< 	// begin inline asm
+< 	mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 
+< {%r237, %r235, %r234, %r233}, {%r174, %r177, %r180, %r183}, 
+< {%r184, %r185}, {%r237, %r235, %r234, %r233};
+< 	// end inline asm
+< 	// begin inline asm
+< 	bar.sync 0;
+< 	// end inline asm
+< 	add.s32 	%r236, %r236, 1;
+< 	setp.ge.u32 	%p5, %r236, %r3;
+< 	@%p5 bra 	$L__BBF_10;
+< // %bb.7:                               //   in Loop: Header=BBF_6 Depth=1
+< 	@%p6 bra 	$L__BBF_9;
+< // %bb.8:                               //   in Loop: Header=BBF_6 Depth=1
+< 	cvt.u64.u32 	%rd32, %r231;
+< 	add.s64 	%rd28, %rd61, %rd32;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global; add.s64 generic, %rd6, %rd28;
+< cvta.to.global.u64 global, generic;
+< cp.async.cg.shared.global [%r229], [global], 16; }
+< 	// end inline asm
+< 	add.s64 	%rd29, %rd60, %rd32;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global; add.s64 generic, %rd6, %rd29;
+< cvta.to.global.u64 global, generic;
+< cp.async.cg.shared.global [%r228], [global], 16; }
+< 	// end inline asm
+< 	add.s64 	%rd30, %rd59, %rd32;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global; add.s64 generic, %rd6, %rd30;
+< cvta.to.global.u64 global, generic;
+< cp.async.cg.shared.global [%r227], [global], 16; }
+< 	// end inline asm
+< 	add.s64 	%rd31, %rd58, %rd32;
+< 	// begin inline asm
+< 	{ .reg .b64 generic, global; add.s64 generic, %rd6, %rd31;
+< cvta.to.global.u64 global, generic;
+< cp.async.cg.shared.global [%r226], [global], 16; }
+< 	// end inline asm
+< 	bra.uni 	$L__BBF_9;
+<                                         // -- End function
+< }

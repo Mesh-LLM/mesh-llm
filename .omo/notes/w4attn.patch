@@ -1,0 +1,535 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+index 99624724aa..762efb9b54 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
++++ b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+@@ -1,5 +1,14 @@
+ # Assembly inventory
+ 
++## Opt-in W4 attention input, 2026-10-29
++
++| Entry | Sites and arithmetic ownership | Independent evidence |
++| --- | --- | --- |
++| `a16_verify/gap_attention.rs::fp8_gap_attn_t5_w4s1` | W4/S1 capacity8, ca activation/cg weight copies, BF16 m16n8k16 MMA, CTA split-K reduction, BF16 RNE and FP32 raw output; 128 threads, 8192 static shared bytes | T5/K5120 decoded FP64 oracle, finite/RNE/repeat/poison/guard checks; [measurement and scope](findings/fp8-attention-w4-20261029.md) |
++
++The measured entry is retained verbatim from the kernel-gap patch. Runtime
++selection is default off and limited to attention-input T5/K5120/N>=10240.
++
+ ## Standalone canonical grouped FP8 attention, 2026-10-26
+ 
+ | Source symbol | Sites and arithmetic ownership | Independent evidence |
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/fp8-attention-w4-20261029.md b/crates/mesh-specialize/KNOWLEDGE/findings/fp8-attention-w4-20261029.md
+new file mode 100644
+index 0000000000..f274ee772c
+--- /dev/null
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/fp8-attention-w4-20261029.md
+@@ -0,0 +1,31 @@
++# Opt-in W4 attention input
++
++Based on HEAD `785cdf8fb1cfb18e21a499c2d7ea6d8dae1320cf`.
++`MESH_SPECIALIZE_FP8_ATTN_W4=on|off` defaults off and rejects other values.
++The noncanonical attention-input caller selects `fp8_gap_attn_t5_w4s1` only
++for FP8, five verify rows, K5120, N>=10240, and an otherwise admitted W16
++projection. Alignment and N%16 admission remain required. GDN, MLP, head,
++paired K/V, other row counts, and the baseline schedule retain their paths.
++The execution report's `verify_schedule.attention_w4` records the requested
++switch, resolution, kernel, geometry, and successful host enqueue count.
++Counts include capture, not graph replay launches.
++
++Operator evidence from RTX5090, T5/K5120, alternating CUDA events:
++`/data/parity4-evidence-20261025/kernel-gap-t5-20261029-sTWpXK/operators.json`.
++All operator correctness checks passed in that parent run.
++
++| N | W4 time / current W16 time |
++| --- | --- |
++| 1024 | 1.430 |
++| 6144 | 1.120 |
++| 10240 | 0.893 |
++| 12288 | 0.932 |
++| 14336 | 0.947 |
++| 16384 | 0.925 |
++
++The measured Rust entry uses capacity8 and 8192 static shared bytes, not the
++NInfer capacity16 segmented attention implementation. It changes accumulation
++order and is classified CHANGED. These operator ratios do not establish request
++speedup or quality. The parent A/B script uses seven alternating pairs per KV
++dtype, pg19-8k, MTP4, 256 outputs, and raw-ids-v2 timing. No GPU was used by the
++integration helper. Host/PTX gate evidence is in `.omo/notes/w4attn.md`.
+diff --git a/crates/mesh-specialize/kernels/nvptx/a16_verify/gap_attention.rs b/crates/mesh-specialize/kernels/nvptx/a16_verify/gap_attention.rs
+new file mode 100644
+index 0000000000..03958a1ffa
+--- /dev/null
++++ b/crates/mesh-specialize/kernels/nvptx/a16_verify/gap_attention.rs
+@@ -0,0 +1,239 @@
++// SPDX-License-Identifier: Apache-2.0
++// See `../a16_verify.rs` for the NInfer source pin and modification notice.
++// Ports `fp8_a16_sliced_k_mma_kernel` (src/ops/linear/fp8/fp8_a16_sliced_k_mma.cuh) for
++// `Fp8A16SlicedKMmaSchedule<W, 8, S>` (`Fp8SlicedInstance` of fp8_instances.cuh) with ca
++// activation / cg weight copies and masked, zero-filled inactive token columns.
++use super::{
++    common::{self, ACTIVATION_WARP_BYTES, Planes, ROWS, TILE_K, Warp},
++    extra_ptx, ptx,
++};
++
++struct Tile<'a> {
++    w: &'a Warp,
++    input: *const u16,
++    weight: *const u8,
++    k: u32,
++    row0: u32,
++}
++
++/// Bytes of one code stage: `codes[kStages][16][kBlockK]`.
++const fn code_stage_bytes(warps: u32) -> u32 {
++    ROWS * warps * TILE_K
++}
++
++/// `activations[stage][warp]` slot: they follow the `S` code stages.
++#[inline(always)]
++fn activation_slot<const W: u32, const S: u32>(t: &Tile<'_>, stage: u32) -> u32 {
++    t.w.shared + S * code_stage_bytes(W) + (stage * W + t.w.warp) * ACTIVATION_WARP_BYTES
++}
++
++/// `stage_codes`: `kRowsPerLoaderWarp = 16 / W` rows per warp, 16-byte chunks
++/// XOR-swizzled by `row & 7`.
++///
++/// # Safety
++/// `row0 + 16 <= N` and `group_k0 + W * 64 <= K`.
++#[inline(always)]
++unsafe fn stage_codes<const W: u32>(t: &Tile<'_>, stage: u32, group_k0: u32) {
++    let block_k = W * TILE_K;
++    let chunks = block_k / 16;
++    for item in 0..ROWS / W {
++        let row = t.w.warp * (ROWS / W) + item;
++        let source = u64::from(t.row0 + row) * u64::from(t.k) + u64::from(group_k0);
++        let base = t.w.shared + stage * code_stage_bytes(W) + row * block_k;
++        for pass in 0..chunks.div_ceil(32) {
++            let chunk = t.w.lane + pass * 32;
++            if chunk < chunks {
++                // SAFETY: Forwarded range contract; 16-byte aligned source and slot.
++                unsafe {
++                    ptx::copy_cg(
++                        base + (chunk ^ (row & 7)) * 16,
++                        t.weight,
++                        source + u64::from(chunk * 16),
++                    );
++                }
++            }
++        }
++    }
++}
++
++#[inline(always)]
++unsafe fn stage_group<const W: u32, const S: u32>(t: &Tile<'_>, stage: u32, group: u32) {
++    let group_k0 = group * W * TILE_K;
++    // SAFETY: The caller passes an in-range group.
++    unsafe {
++        stage_codes::<W>(t, stage, group_k0);
++        common::stage_activation(
++            t.w,
++            t.input,
++            t.k,
++            activation_slot::<W, S>(t, stage),
++            group_k0,
++        );
++    }
++    ptx::commit();
++}
++
++/// Four k16 MMAs over this warp's 64-value K slice of the staged group.
++#[inline(always)]
++fn consume<const W: u32, const S: u32>(t: &Tile<'_>, stage: u32, acc: [f32; 4]) -> [f32; 4] {
++    let block_k = W * TILE_K;
++    let gid = t.w.lane >> 2;
++    let lid = t.w.lane & 3;
++    let codes = t.w.shared + stage * code_stage_bytes(W);
++    let slot = activation_slot::<W, S>(t, stage);
++    let operand = |row: u32, col: u32| {
++        let chunk = (t.w.warp * TILE_K + col) >> 4;
++        let offset = (chunk ^ (row & 7)) * 16 + (col & 15);
++        ptx::widen_pair(ptx::code_pair(codes + row * block_k + offset))
++    };
++    let mut accumulator = acc;
++    for k_step in 0..TILE_K / 16 {
++        let col = k_step * 16 + lid * 2;
++        let a = [
++            operand(gid, col),
++            operand(gid + 8, col),
++            operand(gid, col + 8),
++            operand(gid + 8, col + 8),
++        ];
++        accumulator = ptx::mma(a, common::b_operand(t.w, slot, k_step), accumulator);
++    }
++    accumulator
++}
++
++#[inline(always)]
++unsafe fn mainloop<const W: u32, const S: u32>(t: &Tile<'_>) -> [f32; 4] {
++    let groups = t.k / (W * TILE_K);
++    let mut acc = [0.0; 4];
++    let mut stage = 0;
++    while stage < S && stage < groups {
++        // SAFETY: stage < groups.
++        unsafe { stage_group::<W, S>(t, stage, stage) };
++        stage += 1;
++    }
++    let mut group = 0;
++    while group < groups {
++        let stage = group % S;
++        if S > 1 && group + S - 1 < groups {
++            extra_ptx::wait_one();
++        } else {
++            ptx::wait_all();
++        }
++        ptx::barrier();
++        acc = consume::<W, S>(t, stage, acc);
++        ptx::barrier();
++        if group + S < groups {
++            // SAFETY: Every consumer passed the barrier before this stage is reused.
++            unsafe { stage_group::<W, S>(t, stage, group + S) };
++        }
++        group += 1;
++    }
++    acc
++}
++
++struct Operands {
++    input: u64,
++    weight: u64,
++    scales: u64,
++    out: u64,
++    unrounded: u64,
++    n: u32,
++    k: u32,
++    tokens: u32,
++}
++
++#[inline(always)]
++unsafe fn run<const W: u32, const S: u32>(o: &Operands, shared: u32) {
++    let (_, block) = ptx::coordinates();
++    // SAFETY: Forward the caller's contract with the launch block index.
++    unsafe { run_block::<W, S>(o, shared, block) };
++}
++
++/// `run` for an explicit 16-row block index of `o`.
++#[inline(always)]
++unsafe fn run_block<const W: u32, const S: u32>(o: &Operands, shared: u32, block: u32) {
++    let (thread, _) = ptx::coordinates();
++    let warp = Warp::new(thread, shared, o.tokens);
++    let tile = Tile {
++        w: &warp,
++        input: o.input as *const u16,
++        weight: o.weight as *const u8,
++        k: o.k,
++        row0: block * ROWS,
++    };
++    // SAFETY: The entry contract covers every copy.
++    let acc = unsafe { mainloop::<W, S>(&tile) };
++    let Some(sum) = common::reduce::<W>(&warp, acc) else {
++        return;
++    };
++    let gid = warp.lane >> 2;
++    let lid = warp.lane & 3;
++    let mut lane_scale = 0;
++    if lid < 2 {
++        // SAFETY: row < N; one aligned BF16 scale per output row.
++        lane_scale = unsafe {
++            ptx::scale_bits(
++                o.scales as *const u16,
++                u64::from(tile.row0 + gid + lid * 8) * 2,
++            )
++        };
++    }
++    let top = f32::from_bits(ptx::shuffle(lane_scale, warp.lane & !3) << 16);
++    let bottom = f32::from_bits(ptx::shuffle(lane_scale, (warp.lane & !3) + 1) << 16);
++    let planes = Planes {
++        out: o.out as *mut u16,
++        unrounded: o.unrounded as *mut f32,
++        n: o.n,
++    };
++    let (row_a, row_b) = (tile.row0 + gid, tile.row0 + gid + 8);
++    let [first, second] = common::token_pair(&warp);
++    // SAFETY: Warp zero lane `gid * 4 + lid` exclusively owns these elements.
++    unsafe {
++        if first < warp.live {
++            planes.store(row_a, first, ptx::mul(sum[0], top));
++            planes.store(row_b, first, ptx::mul(sum[2], bottom));
++        }
++        if second < warp.live {
++            planes.store(row_a, second, ptx::mul(sum[1], top));
++            planes.store(row_b, second, ptx::mul(sum[3], bottom));
++        }
++    }
++}
++
++/// Five-row attention projection, W4/S1, capacity eight.
++///
++/// # Safety
++/// Contract of fp8_a16_small_t_w16s1 with block 128 and K divisible by 256.
++#[unsafe(no_mangle)]
++pub unsafe extern "ptx-kernel" fn fp8_gap_attn_t5_w4s1(
++    input: *const u16,
++    weight: *const u8,
++    weight_scale: *const u16,
++    out: *mut u16,
++    unrounded: *mut f32,
++    n: u32,
++    k: u32,
++    tokens: u32,
++) {
++    let operands = Operands {
++        input: input as u64,
++        weight: weight as u64,
++        scales: weight_scale as u64,
++        out: out as u64,
++        unrounded: unrounded as u64,
++        n,
++        k,
++        tokens,
++    };
++    // SAFETY: Forward the entry contract.
++    unsafe { run::<4, 1>(&operands, shared()) };
++}
++
++#[inline(always)]
++fn shared() -> u32 {
++    let base;
++    // SAFETY: One CTA-local 8192-byte staging/reduction union.
++    unsafe {
++        core::arch::asm!("{{ .shared .align 16 .b8 gap_attn_tile[8192];", "mov.u32 {base}, gap_attn_tile; }}", base=out(reg32) base, options(nostack))
++    };
++    base
++}
+diff --git a/crates/mesh-specialize/kernels/nvptx/a16_verify.rs b/crates/mesh-specialize/kernels/nvptx/a16_verify.rs
+index 11e7df20dd..602221465d 100644
+--- a/crates/mesh-specialize/kernels/nvptx/a16_verify.rs
++++ b/crates/mesh-specialize/kernels/nvptx/a16_verify.rs
+@@ -23,5 +23,6 @@ mod extra_ptx;
+ mod fp8;
+ mod fp8_swiglu;
+ mod fp8_t16;
++mod gap_attention;
+ mod nvfp4;
+ mod simt;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs
+index 5ae97a10ef..38e3b7548b 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs
+@@ -12,7 +12,9 @@ pub(super) fn enqueue(
+     if e.fp8_prefill_triple(triple, a.norm.out, rows, first)? {
+         return Ok(());
+     }
+-    e.projection_with_input(&w.q, a.norm.out, &a.q, rows, first)?;
++    if !e.verify_attention_w4(&w.q, a.norm.out, &a.q, rows)? {
++        e.projection_with_input(&w.q, a.norm.out, &a.q, rows, first)?;
++    }
+     let shared = first.filter(|_| e.kernels.fp8_quantize_schedule.reuses_inputs());
+     let pair = [(&w.k, &a.k), (&w.v, &a.v)];
+     if !e.verify_fp8_pair(pair, a.norm.out, rows)?
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/attention_w4.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/attention_w4.rs
+new file mode 100644
+index 0000000000..ab39cb2032
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/attention_w4.rs
+@@ -0,0 +1,166 @@
++//! Opt-in measured W4 projection for the attention input only.
++use super::super::{
++    ops::{Args, Enqueue, to_u32},
++    program::ProjectionSlots,
++    weights::{Arithmetic, ProjectionWeights},
++};
++use super::{Kernel, Pointers, Schedule};
++use crate::kernels::cuda::driver::{Function, Module};
++use anyhow::{Context as _, Result, bail};
++use serde_json::{Value, json};
++use std::cell::Cell;
++
++const ENV: &str = "MESH_SPECIALIZE_FP8_ATTN_W4";
++const KERNEL: &str = "fp8_gap_attn_t5_w4s1";
++
++fn parse(value: Option<&str>) -> Result<bool> {
++    match value {
++        None | Some("off") => Ok(false),
++        Some("on") => Ok(true),
++        Some(other) => bail!("{ENV} must be on or off, got {other:?}"),
++    }
++}
++
++fn admitted(enabled: bool, rows: usize, shape: [usize; 2], current: Option<Kernel>) -> bool {
++    enabled
++        && rows == 5
++        && shape[0] == 5120
++        && shape[1] >= 10_240
++        && current == Some(Kernel::Fp8W16S1)
++}
++
++pub(super) struct AttentionW4<'m, 'ctx> {
++    requested: bool,
++    function: Option<Function<'m, 'ctx>>,
++    applied: Cell<usize>,
++}
++
++impl<'m, 'ctx> AttentionW4<'m, 'ctx> {
++    pub(super) fn new(module: &'m Module<'ctx>, schedule: Schedule) -> Result<Self> {
++        let requested = parse(std::env::var(ENV).ok().as_deref())?;
++        let function = if requested && schedule.is_ninfer() {
++            Some(
++                module
++                    .function(KERNEL)
++                    .context("resolve attention W4 kernel")?,
++            )
++        } else {
++            None
++        };
++        Ok(Self {
++            requested,
++            function,
++            applied: Cell::new(0),
++        })
++    }
++
++    pub(super) fn report(&self) -> Value {
++        json!({
++            "env": ENV, "requested": if self.requested { "on" } else { "off" },
++            "kernel": KERNEL, "resolved": self.function.is_some(),
++            "actual_enqueues": self.applied.get(), "classification": "CHANGED",
++            "live_scope": "noncanonical attention input, ninfer verify, FP8, T5, K5120, N >= 10240, N % 16 == 0",
++            "block": [128, 1, 1], "grid": "[N/16,1,1]", "static_shared_bytes": 8192,
++            "counts_are": "successful host enqueues including capture, excluding graph replays",
++        })
++    }
++}
++
++impl Enqueue<'_, '_, '_, '_> {
++    pub(in crate::kernels::cuda::stream_forward) fn verify_attention_w4(
++        &self,
++        w: &ProjectionWeights,
++        input: u64,
++        s: &ProjectionSlots,
++        rows: usize,
++    ) -> Result<bool> {
++        if self.canonical || !matches!(w.arithmetic, Arithmetic::Fp8) {
++            return Ok(false);
++        }
++        let verify = &self.kernels.verify;
++        let candidate = &verify.attention_w4;
++        let pointers = Pointers {
++            input,
++            weight: w.weight,
++            scale: w.scale,
++            values: s.values,
++            raw: s.raw,
++        };
++        let shape = [w.width, w.channels];
++        if !admitted(
++            candidate.requested,
++            rows,
++            shape,
++            verify.schedule.admit_fp8(rows, shape, &pointers),
++        ) {
++            return Ok(false);
++        }
++        let function = candidate
++            .function
++            .as_ref()
++            .context("attention W4 function unresolved")?;
++        let args = Args::new()
++            .ptrs(&[input, w.weight, w.scale, s.values, s.raw])
++            .u32(to_u32(w.channels)?)
++            .u32(to_u32(w.width)?)
++            .u32(to_u32(rows)?);
++        self.launch(
++            function,
++            [to_u32(w.channels / 16)?, 1, 1],
++            [128, 1, 1],
++            args,
++        )?;
++        candidate
++            .applied
++            .set(candidate.applied.get().saturating_add(1));
++        Ok(true)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn switch_defaults_off_and_rejects_unknown_values() {
++        assert!(!parse(None).unwrap());
++        assert!(!parse(Some("off")).unwrap());
++        assert!(parse(Some("on")).unwrap());
++        assert!(parse(Some("auto")).is_err());
++    }
++
++    #[test]
++    fn attention_selection_requires_measured_shape_and_parent_admission() {
++        let pointers = Pointers {
++            input: 16,
++            weight: 32,
++            scale: 2,
++            values: 2,
++            raw: 4,
++        };
++        for n in [1024, 6144, 10_224, 10_240, 12_288, 14_336, 16_384] {
++            for rows in 1..=6 {
++                for enabled in [false, true] {
++                    let shape = [5120, n];
++                    let current = Schedule::Ninfer.admit_fp8(rows, shape, &pointers);
++                    assert_eq!(
++                        admitted(enabled, rows, shape, current),
++                        enabled && rows == 5 && n >= 10_240
++                    );
++                }
++            }
++        }
++        assert!(!admitted(true, 5, [5120, 12_288], None));
++        assert!(!admitted(true, 5, [6144, 12_288], Some(Kernel::Fp8W8S2)));
++        let bad = Pointers {
++            input: 1,
++            ..pointers
++        };
++        assert!(!admitted(
++            true,
++            5,
++            [5120, 12_288],
++            Schedule::Ninfer.admit_fp8(5, [5120, 12_288], &bad)
++        ));
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs
+index dfe0ab4692..62d6e9973c 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs
+@@ -13,6 +13,7 @@
+ //! fragments, an in-CTA split-K reduction) and read BF16 activations, so verify logits are
+ //! not bit-identical to `baseline`.
+ 
++mod attention_w4;
+ mod epilogues;
+ mod fp8_pair;
+ mod gdn_projection;
+@@ -308,6 +309,7 @@ struct Handles<'m, 'ctx>([Function<'m, 'ctx>; KERNELS.len()]);
+ 
+ /// Selector state and dispatch counters held by `Functions`.
+ pub(super) struct Verify<'m, 'ctx> {
++    attention_w4: attention_w4::AttentionW4<'m, 'ctx>,
+     gdn_projection: gdn_projection::GdnProjection<'m, 'ctx>,
+     epilogues: epilogues::Epilogues<'m, 'ctx>,
+     schedule: Schedule,
+@@ -348,6 +350,7 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
+             None
+         };
+         Ok(Self {
++            attention_w4: attention_w4::AttentionW4::new(module, schedule)?,
+             gdn_projection: gdn_projection::GdnProjection::new(module, schedule)?,
+             epilogues: epilogues::Epilogues::new(module, schedule.is_ninfer())?,
+             schedule,
+@@ -390,6 +393,7 @@ impl<'m, 'ctx> Verify<'m, 'ctx> {
+     pub(super) fn report(&self) -> Value {
+         json!({
+             "requested": self.schedule.name(),
++            "attention_w4": self.attention_w4.report(),
+             "gdn_projection": self.gdn_projection.report().unwrap_or_else(|error| json!({"error": error.to_string()})),
+             "epilogues": self.epilogues.report(),
+             "env": ENV,

@@ -1,0 +1,549 @@
+--- a/tools/xtask/src/specialize/parity_contract/model.rs
++++ b/tools/xtask/src/specialize/parity_contract/model.rs
+@@ -107,6 +107,7 @@
+ pub struct Manifest {
+     pub schema: String,
+     pub claim: Claim,
++    pub speculative_identity: SpeculativeIdentity,
+     pub statistical_contract: String,
+     pub stats_source_sha256: String,
+     pub pairs: usize,
+@@ -159,8 +160,46 @@
+     pub ordinary_target_receipt_id: Option<String>,
+     /// Ordinary target at identical local arithmetic/KV for speculative outputs.
+     pub ordinary_target_token_ids: Option<Vec<u32>>,
++    pub ordinary_target_identity: Option<IdentityComparison>,
+ }
+ 
++#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
++#[serde(rename_all = "lowercase")]
++pub enum SpeculativeIdentity {
++    Exact,
++    Quality,
++}
++
++#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
++#[serde(deny_unknown_fields)]
++pub struct IdentityComparison {
++    pub matches: bool,
++    /// Zero-based index, including a length-only divergence at the shorter length.
++    pub first_divergence_index: Option<usize>,
++}
++
++impl IdentityComparison {
++    pub fn compare(tokens: &[u32], target: &[u32]) -> Self {
++        let first_divergence_index = tokens
++            .iter()
++            .zip(target)
++            .position(|(a, b)| a != b)
++            .or_else(|| (tokens.len() != target.len()).then_some(tokens.len().min(target.len())));
++        Self {
++            matches: first_divergence_index.is_none(),
++            first_divergence_index,
++        }
++    }
++}
++
++#[derive(Debug, Serialize)]
++pub struct SpeculativeIdentityReport {
++    pub receipt_id: String,
++    pub ordinary_target_receipt_id: String,
++    #[serde(flatten)]
++    pub comparison: IdentityComparison,
++}
++
+ #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+ #[serde(rename_all = "kebab-case")]
+ pub enum QualityKind {
+@@ -264,6 +303,8 @@
+ pub struct GateReport {
+     pub schema: String,
+     pub claim: Claim,
++    pub speculative_identity: Option<SpeculativeIdentity>,
++    pub speculative_identity_comparisons: Vec<SpeculativeIdentityReport>,
+     pub verdict: Verdict,
+     pub statistics_verified: bool,
+     pub incomplete: Vec<String>,
+--- a/tools/xtask/src/specialize/parity_contract/collect.rs
++++ b/tools/xtask/src/specialize/parity_contract/collect.rs
+@@ -116,7 +116,8 @@
+         && let Some(tokens) = &sample.ordinary_target_token_ids
+     {
+         require(
+-            tokens == &measured.generated_token_ids,
++            manifest.speculative_identity == SpeculativeIdentity::Quality
++                || tokens == &measured.generated_token_ids,
+             "local MTP differs from ordinary target IDs",
+         )?;
+     }
+@@ -171,6 +172,7 @@
+             warmup: warmup.clone(),
+             ordinary_target_receipt_id: None,
+             ordinary_target_token_ids: None,
++            ordinary_target_identity: None,
+         };
+         // Ordinary-target evidence is joined by validate() from the local off profile below.
+         validate_receipt(measured, cell, manifest)?;
+@@ -215,6 +217,10 @@
+         {
+             sample.ordinary_target_receipt_id = Some(receipt_id.clone());
+             sample.ordinary_target_token_ids = Some(tokens.clone());
++            sample.ordinary_target_identity = Some(IdentityComparison::compare(
++                &sample.measured.generated_token_ids,
++                tokens,
++            ));
+         }
+     }
+ }
+--- a/tools/xtask/src/specialize/parity_contract/validate.rs
++++ b/tools/xtask/src/specialize/parity_contract/validate.rs
+@@ -170,6 +170,8 @@
+     let mut report = GateReport {
+         schema: SCHEMA.into(),
+         claim: manifest.claim,
++        speculative_identity: Some(manifest.speculative_identity),
++        speculative_identity_comparisons: Vec::new(),
+         verdict: Verdict::Incomplete,
+         statistics_verified: statistics::VERIFIED,
+         incomplete: Vec::new(),
+@@ -177,7 +179,7 @@
+         metrics: Vec::new(),
+     };
+     let indexed = index_samples(manifest, samples, &mut report)?;
+-    validate_target_joins(samples, &mut report)?;
++    validate_target_joins(samples, manifest.speculative_identity, &mut report)?;
+     quality::validate(quality_rows, manifest, &mut report)?;
+     let mut rng = statistics::PythonRandom::new(1393);
+     // New primary metrics must not perturb the registered attribution stream.
+@@ -216,7 +218,11 @@
+ 
+ type SampleIndex<'a> = BTreeMap<(ScenarioKey, usize, Side), &'a Sample>;
+ 
+-fn validate_target_joins(samples: &[Sample], report: &mut GateReport) -> DynResult<()> {
++fn validate_target_joins(
++    samples: &[Sample],
++    identity: SpeculativeIdentity,
++    report: &mut GateReport,
++) -> DynResult<()> {
+     for sample in samples
+         .iter()
+         .filter(|s| s.measured.side == Side::Ours && s.measured.resolved.mtp_depth > 0)
+@@ -248,9 +254,26 @@
+                 && target.resolved.kv == measured.resolved.kv
+                 && target.prompt_token_ids == measured.prompt_token_ids
+                 && target.pair == measured.pair
+-                && target.generated_token_ids == measured.generated_token_ids,
++                && sample.ordinary_target_token_ids.as_ref() == Some(&target.generated_token_ids),
+             "ordinary target receipt join mismatch",
+         )?;
++        let comparison =
++            IdentityComparison::compare(&measured.generated_token_ids, &target.generated_token_ids);
++        require(
++            sample.ordinary_target_identity.as_ref() == Some(&comparison),
++            "ordinary target identity evidence mismatch",
++        )?;
++        require(
++            identity == SpeculativeIdentity::Quality || comparison.matches,
++            "local MTP differs from ordinary target IDs",
++        )?;
++        report
++            .speculative_identity_comparisons
++            .push(SpeculativeIdentityReport {
++                receipt_id: measured.receipt_id.clone(),
++                ordinary_target_receipt_id: id.clone(),
++                comparison,
++            });
+     }
+     Ok(())
+ }
+--- a/tools/xtask/src/specialize/parity_contract/quality.rs
++++ b/tools/xtask/src/specialize/parity_contract/quality.rs
+@@ -101,7 +101,7 @@
+                 .failures
+                 .push(format!("failed/zero-dispatch quality row {:?}", row.key));
+         }
+-        let passed = evidence(row, &mut tasks)?;
++        let passed = evidence(row, manifest.speculative_identity, &mut tasks)?;
+         if !passed {
+             report
+                 .failures
+@@ -121,7 +121,11 @@
+     Ok(())
+ }
+ 
+-fn evidence(row: &QualityRow, tasks: &mut (usize, usize)) -> DynResult<bool> {
++fn evidence(
++    row: &QualityRow,
++    identity: SpeculativeIdentity,
++    tasks: &mut (usize, usize),
++) -> DynResult<bool> {
+     let pass = match &row.evidence {
+         QualityEvidence::Nll {
+             control,
+@@ -175,7 +179,9 @@
+             token_ids.len() == 256
+                 && !runaway_special_tokens
+                 && !novel_repeated_eightgram
+-                && (!mtp || token_ids == control_token_ids)
++                && (identity == SpeculativeIdentity::Quality
++                    || !mtp
++                    || token_ids == control_token_ids)
+         }
+         QualityEvidence::Task {
+             control_correct,
+--- a/tools/xtask/src/specialize/parity_contract/tests.rs
++++ b/tools/xtask/src/specialize/parity_contract/tests.rs
+@@ -177,6 +177,7 @@
+     let manifest = Manifest {
+         schema: SCHEMA.into(),
+         claim: Claim::FinalEngineParity,
++        speculative_identity: SpeculativeIdentity::Exact,
+         statistical_contract: statistics::CONTRACT.into(),
+         stats_source_sha256: super::validate::statistics_source_hash(),
+         pairs: 7,
+@@ -201,7 +202,7 @@
+     }
+ }
+ 
+-fn sample(cell: &Cell, side: Side, pair: usize) -> Sample {
++pub(super) fn sample(cell: &Cell, side: Side, pair: usize) -> Sample {
+     let id = format!(
+         "{:?}-{}-{side:?}-{pair}",
+         cell.key.profile, cell.key.input_tokens
+@@ -281,6 +282,10 @@
+             cell.key.input_tokens
+         )),
+         ordinary_target_token_ids: Some(vec![1; cell.output_tokens]),
++        ordinary_target_identity: Some(IdentityComparison {
++            matches: true,
++            first_divergence_index: None,
++        }),
+     }
+ }
+ 
+--- a/tools/xtask/src/specialize/parity_contract/mod.rs
++++ b/tools/xtask/src/specialize/parity_contract/mod.rs
+@@ -13,6 +13,8 @@
+ mod validate;
+ 
+ #[cfg(test)]
++mod identity_tests;
++#[cfg(test)]
+ mod pin_tests;
+ #[cfg(test)]
+ mod tests;
+--- a/tools/xtask/src/specialize/parity_contract/identity_tests.rs
++++ b/tools/xtask/src/specialize/parity_contract/identity_tests.rs
+@@ -0,0 +1,218 @@
++use super::{
++    collect,
++    model::*,
++    tests::{fixture, sample},
++    validate,
++};
++
++fn collected(identity: SpeculativeIdentity) -> (Manifest, Vec<Sample>) {
++    let (mut manifest, _) = fixture();
++    manifest.speculative_identity = identity;
++    let target = sample(&manifest.cells[0], Side::Ours, 0);
++    let cell = manifest
++        .cells
++        .iter()
++        .find(|c| c.key.profile == Profile::Bf16Mtp4 && c.key.input_tokens == 106)
++        .unwrap();
++    let mut speculative = sample(cell, Side::Ours, 0);
++    speculative.measured.generated_token_ids[18] = 2;
++    let mut nonce = [0; 16];
++    getrandom::fill(&mut nonce).unwrap();
++    let directory = std::env::temp_dir().join(format!("parity-identity-{}", hex::encode(nonce)));
++    std::fs::create_dir(&directory).unwrap();
++    for receipt in [
++        &target.warmup,
++        &target.measured,
++        &speculative.warmup,
++        &speculative.measured,
++    ] {
++        std::fs::write(
++            directory.join(format!("{}.json", receipt.receipt_id)),
++            serde_json::to_vec(receipt).unwrap(),
++        )
++        .unwrap();
++    }
++    let samples = collect::collect(&manifest, &directory).unwrap();
++    std::fs::remove_dir_all(directory).unwrap();
++    (manifest, samples)
++}
++
++#[test]
++fn exact_rejects_collected_speculative_mismatch() {
++    // Given joined receipts with a mismatch at index 18.
++    let (manifest, samples) = collected(SpeculativeIdentity::Exact);
++    let speculative = samples
++        .iter()
++        .find(|s| s.measured.resolved.mtp_depth > 0)
++        .unwrap();
++    let cell = manifest
++        .cells
++        .iter()
++        .find(|c| c.key == speculative.measured.cell)
++        .unwrap();
++    // When checking the collector output in exact mode.
++    let result = collect::validate_sample(speculative, cell, &manifest);
++    // Then collection and gating reject the mismatch.
++    assert!(result.is_err());
++    assert!(validate(&manifest, &samples, &[]).is_err());
++}
++
++#[test]
++fn quality_records_collected_divergence_and_report_mode() {
++    // Given the same mismatch under the declared quality mode.
++    let (manifest, samples) = collected(SpeculativeIdentity::Quality);
++    let speculative = samples
++        .iter()
++        .find(|s| s.measured.resolved.mtp_depth > 0)
++        .unwrap();
++    // When validating the joined collector output.
++    let report = validate(&manifest, &samples, &[]).unwrap();
++    // Then both sample and report preserve the actual comparison.
++    let comparison = IdentityComparison {
++        matches: false,
++        first_divergence_index: Some(18),
++    };
++    assert_eq!(
++        speculative.ordinary_target_identity.as_ref(),
++        Some(&comparison)
++    );
++    assert_eq!(
++        report.speculative_identity,
++        Some(SpeculativeIdentity::Quality)
++    );
++    assert_eq!(
++        report.speculative_identity_comparisons[0].comparison,
++        comparison
++    );
++    assert!(report.failures.is_empty());
++    assert_eq!(
++        serde_json::to_value(report).unwrap()["speculative_identity"],
++        "quality"
++    );
++}
++
++#[test]
++fn quality_rejects_structural_and_forged_identity_joins() {
++    // Given valid quality receipts.
++    let (manifest, original) = collected(SpeculativeIdentity::Quality);
++    for mutation in 0..7 {
++        let mut samples = original.clone();
++        let speculative = samples
++            .iter_mut()
++            .find(|s| s.measured.resolved.mtp_depth > 0)
++            .unwrap();
++        match mutation {
++            0 => speculative.ordinary_target_token_ids.as_mut().unwrap()[0] = 9,
++            1 => {
++                speculative
++                    .ordinary_target_identity
++                    .as_mut()
++                    .unwrap()
++                    .matches = true
++            }
++            2 => {
++                speculative
++                    .ordinary_target_identity
++                    .as_mut()
++                    .unwrap()
++                    .first_divergence_index = Some(19)
++            }
++            3 => speculative.measured.build.source_revision = "wrong".into(),
++            4 => speculative.measured.pair = 1,
++            5 => speculative.measured.resolved.kv = "fp8".into(),
++            _ => speculative.measured.prompt_token_ids[0] = 9,
++        }
++        // When a structural join or comparison is corrupted.
++        let result = validate(&manifest, &samples, &[]);
++        // Then quality mode cannot admit it.
++        assert!(result.is_err(), "mutation {mutation}");
++    }
++}
++
++#[test]
++fn generation_identity_is_required_only_in_exact_mode() {
++    // Given a nondegenerate MTP generation differing from its control.
++    let (mut manifest, mut rows) = fixture();
++    let row = rows
++        .iter_mut()
++        .find(|r| r.key.kind == QualityKind::Generation)
++        .unwrap();
++    if let QualityEvidence::Generation { token_ids, .. } = &mut row.evidence {
++        token_ids[18] = 2;
++    }
++    // When gating each declared mode.
++    for (identity, fails) in [
++        (SpeculativeIdentity::Exact, true),
++        (SpeculativeIdentity::Quality, false),
++    ] {
++        manifest.speculative_identity = identity;
++        let report = validate(&manifest, &[], &rows).unwrap();
++        // Then only exact mode rejects token inequality.
++        assert_eq!(!report.failures.is_empty(), fails);
++    }
++}
++
++#[test]
++fn quality_still_rejects_short_runaway_and_repeated_generation() {
++    // Given quality mode with differing MTP IDs.
++    let (mut manifest, original) = fixture();
++    manifest.speculative_identity = SpeculativeIdentity::Quality;
++    for mutation in 0..3 {
++        let mut rows = original.clone();
++        let row = rows
++            .iter_mut()
++            .find(|r| r.key.kind == QualityKind::Generation)
++            .unwrap();
++        if let QualityEvidence::Generation {
++            token_ids,
++            runaway_special_tokens,
++            novel_repeated_eightgram,
++            ..
++        } = &mut row.evidence
++        {
++            token_ids[18] = 2;
++            match mutation {
++                0 => {
++                    token_ids.pop();
++                }
++                1 => *runaway_special_tokens = true,
++                _ => *novel_repeated_eightgram = true,
++            }
++        }
++        // When any retained generation guard fails.
++        let report = validate(&manifest, &[], &rows).unwrap();
++        // Then quality mode fails rather than merely remaining incomplete.
++        assert_eq!(report.verdict, Verdict::Fail);
++    }
++}
++
++#[test]
++fn manifest_without_identity_mode_is_rejected() {
++    // Given a legacy manifest without a declared identity mode.
++    let (manifest, _) = fixture();
++    let mut value = serde_json::to_value(manifest).unwrap();
++    value
++        .as_object_mut()
++        .unwrap()
++        .remove("speculative_identity");
++    // When parsing it at the boundary.
++    let result = serde_json::from_value::<Manifest>(value);
++    // Then there is no silent default.
++    assert!(result.is_err());
++}
++
++#[test]
++fn identity_comparison_records_length_only_divergence() {
++    // Given an identical prefix with a missing suffix.
++    let tokens = [1, 2];
++    // When comparing against the longer ordinary target.
++    let comparison = IdentityComparison::compare(&tokens, &[1, 2, 3]);
++    // Then the first absent token is the zero-based divergence.
++    assert_eq!(
++        comparison,
++        IdentityComparison {
++            matches: false,
++            first_divergence_index: Some(2)
++        }
++    );
++}
+--- a/tools/xtask/src/specialize/parity_contract/raw.rs
++++ b/tools/xtask/src/specialize/parity_contract/raw.rs
+@@ -83,6 +83,7 @@
+             warmup: warm.clone(),
+             ordinary_target_receipt_id: None,
+             ordinary_target_token_ids: None,
++            ordinary_target_identity: None,
+         },
+         cell,
+         manifest,
+--- a/tools/xtask/src/specialize/parity_contract/execute.rs
++++ b/tools/xtask/src/specialize/parity_contract/execute.rs
+@@ -77,12 +77,14 @@
+     let root = fs::canonicalize(output)?;
+     let mut attempts = Vec::new();
+     let mut claim = Claim::DiagnosticEvidenceOnly;
++    let mut identity = None;
+     let result = execute(
+         &root,
+         manifest,
+         commands,
+         quality,
+         &mut claim,
++        &mut identity,
+         &mut attempts,
+     );
+     let error = result.as_ref().err().map(ToString::to_string);
+@@ -91,6 +93,8 @@
+         Err(error) => GateReport {
+             schema: SCHEMA.into(),
+             claim,
++            speculative_identity: identity,
++            speculative_identity_comparisons: Vec::new(),
+             verdict: Verdict::Incomplete,
+             statistics_verified: super::statistics::VERIFIED,
+             incomplete: vec![error.to_string()],
+@@ -126,10 +130,12 @@
+     commands_path: &str,
+     quality_path: &str,
+     claim: &mut Claim,
++    identity: &mut Option<SpeculativeIdentity>,
+     attempts: &mut Vec<Attempt>,
+ ) -> DynResult<GateReport> {
+     let manifest: Manifest = archive_input(root, "manifest.json", manifest_path)?;
+     *claim = manifest.claim;
++    *identity = Some(manifest.speculative_identity);
+     validate::manifest(&manifest)?;
+     let plan: Plan = archive_input(root, "commands.json", commands_path)?;
+     let quality: Vec<QualityRow> = archive_input(root, "quality.json", quality_path)?;
+--- a/tools/xtask/src/specialize/parity_contract/execute/tests/collection.rs
++++ b/tools/xtask/src/specialize/parity_contract/execute/tests/collection.rs
+@@ -74,6 +74,7 @@
+                 measured,
+                 ordinary_target_receipt_id: None,
+                 ordinary_target_token_ids: None,
++                ordinary_target_identity: None,
+             };
+             let mut job = Job {
+                 executable: std::env::current_exe().unwrap(),
+--- a/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/matched-runner-contract.md
++++ b/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/matched-runner-contract.md
+@@ -1,5 +1,32 @@
+ # Matched raw-receipt execution
+ 
++Every manifest must declare `speculative_identity` as `"exact"` or `"quality"`.
++There is no serde default: manifests omitting the field are rejected. The
++canonical stack uses `"exact"`, retaining local MTP/ordinary-target ID equality
++in collection, target joins, and Generation quality evidence. The default
++NInfer-style CHANGED arithmetic stack uses `"quality"`. NInfer 2c94555b itself
++diverges between MTP4 and ordinary output on the frozen pg19-8k prompt, at
++token 4 for BF16 and token 40 for FP8. That observation motivates the declared
++quality mode; it does not qualify our stack by itself.
++
++Quality mode drops only speculative ID equality. It still requires the ordinary
++target receipt to join the same local build, prompt IDs, KV type, and pair,
++and binds the copied target IDs to that receipt. Collection records
++`ordinary_target_identity` with `matches` and `first_divergence_index`. The
++index is zero-based, null for equality, or the shorter length for a length-only
++difference. The gate checks this evidence against the actual receipt and
++includes it in `speculative_identity_comparisons`. Its top-level
++`speculative_identity` identifies the declared mode, including runner failures
++after manifest parsing; null means no manifest mode was successfully parsed.
++
++Generation still requires 256 outputs, no runaway special tokens, and no novel
++repeated eight-gram. NLL thresholds, repeatability hashes, task accuracy, and
++all other gates are unchanged. CHANGED candidates still need the established
++overall NLL limit of +0.1%, determinism/repeatability, and no degeneration.
++Use `.omo/notes/parity-manifest-quality.json` for the quality-mode copy; the
++original frozen manifest is preserved. This contract change is CPU-tested,
++not new model-quality or performance evidence.
++
+ `bash run-parity.sh ROOT` requires a new evidence root with frozen
+ `manifest.json`, `commands.json`, and `quality.json`. It requires absolute
+ `OURS_XTASK`, `PTX`, `NINFER_XTASK`, and `NINFER_SOURCE_ROOT`, plus

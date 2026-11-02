@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from typing import Callable
 
-from archive_io import JSON, Refused, digest, mapping, parse, sequence, text
+from archive_io import JSON, OMITTED_SHA, Refused, digest, mapping, parse, sequence, text
 from facts import comparison, lifecycle, recovery
 from verify import load, verify
 
@@ -45,8 +45,67 @@ class Tamper(unittest.TestCase):
         edit(document)
         path.write_bytes(gzip.compress((json.dumps(document) + '\n').encode(), mtime=0))
 
-    def test_accepts_sealed_original(self) -> None:
+    def test_accepts_sealed_current_tree_with_explicit_omission(self) -> None:
         verify(self.root)
+
+    def test_refuses_omitted_payload_access_in_both_namespaces(self) -> None:
+        for namespace in ('local', 'original'):
+            with self.subTest(namespace=namespace):
+                name = 'remote-tree/services.journal.jsonl' if namespace == 'local' else 'services.journal.jsonl'
+                with self.assertRaisesRegex(Refused, 'payload unavailable'):
+                    self.archive.raw(namespace, name)
+
+    def test_rejects_wrong_omission_bindings_after_reseal(self) -> None:
+        path = self.root / 'omissions.json'
+        original = path.read_bytes()
+        for field, value in (('namespace', 'recovery'), ('path', '/wrong/services.journal.jsonl'),
+                             ('sha256', '0' * 64), ('bytes', 7338), ('retained', 'blobs/wrong.gz')):
+            with self.subTest(field=field):
+                doc = mapping(parse(original))
+                mapping(sequence(doc['artifacts'])[0])[field] = value
+                path.write_text(json.dumps(doc))
+                reseal(self.root)
+                with self.assertRaisesRegex(Refused, 'privacy omission binding'):
+                    verify(self.root)
+
+    def test_rejects_arbitrary_omission_after_reseal(self) -> None:
+        path = self.root / 'omissions.json'
+        doc = mapping(parse(path.read_bytes()))
+        sequence(doc['artifacts']).append(self.archive.rows('recovery')[0])
+        path.write_text(json.dumps(doc))
+        reseal(self.root)
+        with self.assertRaisesRegex(Refused, 'privacy omission binding'):
+            verify(self.root)
+
+    def test_rejects_missing_omission_after_reseal(self) -> None:
+        (self.root / 'omissions.json').unlink()
+        reseal(self.root)
+        with self.assertRaises(FileNotFoundError):
+            verify(self.root)
+
+    def test_rejects_reintroduced_excluded_blob_after_reseal(self) -> None:
+        (self.root / 'blobs' / (OMITTED_SHA + '.gz')).write_bytes(gzip.compress(b'synthetic journal', mtime=0))
+        reseal(self.root)
+        with self.assertRaisesRegex(Refused, 'excluded payload reintroduced'):
+            verify(self.root)
+
+    def test_rejects_missing_nonexcluded_payload_after_reseal(self) -> None:
+        (self.root / text(self.archive.rows('recovery')[0]['retained'])).unlink()
+        reseal(self.root)
+        with self.assertRaises(FileNotFoundError):
+            verify(self.root)
+
+    def test_rejects_wrong_historical_omitted_receipt_metadata(self) -> None:
+        for field, value in (('sha256', '0' * 64), ('bytes', 7338)):
+            with self.subTest(field=field):
+                row = self.archive.row('local', 'LOCAL-FINAL-SEAL.json')
+                path = self.root / text(row['retained'])
+                original = (ROOT / text(row['retained'])).read_bytes()
+                path.write_bytes(original)
+                self.change('local', 'LOCAL-FINAL-SEAL.json', lambda doc: mapping(
+                    mapping(doc['files'])['remote-tree/services.journal.jsonl']).update({field: value}))
+                with self.assertRaisesRegex(Refused, 'historical seal metadata'):
+                    lifecycle(self.archive)
 
     def test_rejects_coordinated_lifecycle_success_even_with_resealed_members(self) -> None:
         self.change('original', 'final.json', lambda doc: doc.update(exit_code=0, restored=True, recovery_needed=False))

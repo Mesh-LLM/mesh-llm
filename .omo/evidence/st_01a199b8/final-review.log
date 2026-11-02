@@ -1,0 +1,11 @@
+Surface: final rendered matrix; invocation: python3 reading .omo/evidence/st_01a199b8/technique-matrix.rendered.md and original matrix
+All displayed row labels preserved: True 17
+Checker inventory contract (15 literal rows): True
+'Runtime refresh at d712954489' True
+'attention default-off GPU qualification pending' True
+'NLL 6/8/9/10 passed' True
+'58/58 including ten full-width cases' True
+'first attempts failed CLI parsing before instrumentation' True
+'not a final-run pass' True
+'Supplemental rows do not change that inventory' True
+Patch bytes: 23448

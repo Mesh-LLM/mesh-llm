@@ -1,0 +1,22 @@
+GATES_START 2026-10-30T23:52:04-04:00
+GATE nvptx rc=0
+GATE ptxas rc=0
+ptxas info    : Compiling entry function 'attention_prompt_fp8_mma_v3_k_rotated_vio' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_fp8_mma_v3_k_rotated_vio
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers
+ptxas info    : Compiling entry function 'attention_prompt_fp8_mma_v3_k_rotated' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_fp8_mma_v3_k_rotated
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers
+v3  12 LDG.E.U16; 2 LDGDEPBAR; 16 LDGSTS.E.BYPASS.128; 132 STG.E;
+vio  1 LDG.E.128; 4 LDG.E.U16; 2 LDGDEPBAR; 16 LDGSTS.E.BYPASS.128; 66 STG.E.64;
+GATE fmt rc=0
+GATE test rc=0
+test result: ok. 1859 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 11.04s
+GATE clippy rc=0
+GATE xtask rc=0
+62b9fff487e275ba47651574d44bc73a8e2e93e6ed9654a13dbdf51de710da11  xtask
+85f4ee7e270dde3610328f86bc55affda49152b5e8276763f829085605407f7a  probes.ptx
+c92b1f568b7069f8db492b2d957a54400d27c0309a732aa51cf8e5c2e62323bd  SOURCE_REVISION
+GATES_END fail=0 2026-10-30T23:54:49-04:00

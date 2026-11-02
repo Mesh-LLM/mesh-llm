@@ -1,0 +1,9 @@
+*** Begin Patch
+*** Update File: .omo/notes/qualification-current-launch.sh
+@@
+-        fail 'RACECHECK_FAMILIES matches an old default list; supply independently reviewed current union'
++        fail 'RACECHECK_FAMILIES matches an old default list; supply an independently reviewed current list'
+@@
+-            raise ValueError(suffix + ': reviewed family tags do not match receipts')
++            raise ValueError(suffix + ': family tags differ from receipts; current runner has one global override for all four partitions, so differing partition lists cannot be routed in one full run')
+*** End Patch

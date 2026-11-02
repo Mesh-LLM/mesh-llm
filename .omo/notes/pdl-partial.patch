@@ -1,0 +1,1104 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+index 762efb9b54..344c4ac75c 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
++++ b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+@@ -1,5 +1,41 @@
+ # Assembly inventory
+ 
++## Programmatic MTP dependencies, 2026-10-30
++
++All sites use `griddepcontrol.wait` and `griddepcontrol.launch_dependents` through
++`grid_dependency.rs`, PTX 8.0, sm_90+. The wait has a compiler memory clobber;
++the trigger follows the final store. See [PDL finding](findings/pdl-draft-20261030.md).
++Reference: [NVIDIA PDL](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/programmatic-dependent-launch.html).
++
++| Entry site | Wait boundary | Trigger boundary |
++| --- | --- | --- |
++| `fp8_embedding_gather` | Before token and scale reads | After gathered BF16 stores |
++| `embedding_norm_bf16` | Before token and source reads | After raw/normalized stores |
++| `native_mtp_concat_rows` | Before left/right reads | After concat store |
++| `native_mtp_q8_sliced_k_fc_c4` | First staging issue, after codes/scales, before activations | After reduced output stores |
++| `native_mtp_q8_projection_qkv_c4` | First staging issue, after codes/scales, before activations | After reduced output stores |
++| `native_mtp_gather_columns` | Before QKV reads | After gathered store |
++| `attention_qk_prepare_position` | Before position/input reads | After prepare body |
++| `attention_kv_append_position` | Before position/K/V reads | After cache append |
++| `attention_split_decode_bf16_position` | Before position/query/cache reads | After partial stores |
++| `attention_kv_append_fp8_hadamard_position` | Before position/K/V reads | After code/scale/status stores |
++| `fp8_kv_grouped_mma_decode_position` | Before position/query/cache reads | After partial stores |
++| `attention_split_reduce_bf16` | Before partial reads | After BF16/raw stores |
++| `native_mtp_attention_gate` | Before attention/gate reads | After gated store |
++| `native_mtp_q8_projection_attention_output_c4` | First staging issue, after codes/scales, before activations | After reduced output stores |
++| `residual_norm_bf16` | Before residual/branch reads | After normalized/raw stores |
++| `native_mtp_q8_projection_mlp_c4` | First staging issue, after codes/scales, before activations | After reduced output stores |
++| `native_mtp_silu_mul_paired` | Before gate/up reads | After activation store |
++| `native_mtp_q8_projection_mlp_down_c4` | First staging issue, after codes/scales, before activations | After reduced output stores |
++| `residual_add_bf16` | Before residual/branch reads | After sum store |
++| `native_mtp_q4_head_gemv` | First code/scale issue, before activation reads | After raw/BF16 logits stores |
++| `greedy_bf16_tiles` | Before logits reads | After partial record stores |
++| `greedy_bf16_finish` | Before partial reads | After result record stores |
++| `native_mtp_proposal_token` | Before record reads | After ID/flag stores |
++
++Shared Q8 bodies also emit these instructions in C8/KV entries, but those entries
++are not launch-attribute eligible. No execution test or speedup is claimed here.
++
+ ## Opt-in W4 attention input, 2026-10-29
+ 
+ | Entry | Sites and arithmetic ownership | Independent evidence |
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/pdl-draft-20261030.md b/crates/mesh-specialize/KNOWLEDGE/findings/pdl-draft-20261030.md
+new file mode 100644
+index 0000000000..b0b8742b7e
+--- /dev/null
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/pdl-draft-20261030.md
+@@ -0,0 +1,47 @@
++# Opt-in programmatic dependencies for MTP draft graphs
++
++Candidate on HEAD `f001625a15851426fe10176d58c9947f4cede576`.
++`MESH_SPECIALIZE_PDL=off|draft|all`, default `off`. `draft` applies only inside
++the recursive MTP graph; enable `MESH_SPECIALIZE_MTP_DRAFT_GRAPH=on` as well.
++`all` applies only to the audited entries in any captured graph, not every kernel.
++Unlisted kernels retain ordinary completion dependencies.
++
++NVIDIA's [programming guide](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/programmatic-dependent-launch.html#use-in-cuda-graphs)
++explicitly maps captured programmatic stream serialization to a programmatic
++edge from the kernel's programmatic port. The [graph guide](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/cuda-graphs.html)
++dates graph edge data to CUDA 12.3. The [driver API](https://docs.nvidia.com/cuda/cuda-driver-api/cuda_driver_api/group__CUDA__EXEC.html)
++defines `cuLaunchKernelEx` and attribute ID 6. The API requires compute capability
++9.0 or later for overlap. Carrack's read-only version query on 2026-10-30 reported
++driver 615.78.08, RTX 5090 compute capability 12.0, and CUDA 13.4.92. Its
++`/usr/local/cuda` points to `/opt/cuda`; neither contains a version file.
++
++The driver loads the extended launch symbol only when enabled, checks the driver
++API version and device capability before loading the module, and rejects old
++PTX missing wait/trigger instructions in any audited entry it contains. A
++per-function eligibility bit is required at the launch boundary. Eager launches
++remain ordinary launches. Both captured stream launch APIs enforce eligibility.
++
++The Q8 FC and projection waits follow their initial independent weight/scale
++copy issue and precede the first activation copy. The Q4 head waits after its
++first code/scale tile issue and before activation loads. Other entries wait
++before all global reads, including device token and position reads. Every
++normal path triggers after its final store; inactive early-return threads make
++no reads/writes and implicitly trigger on exit. The inline PTX has a memory
++clobber. A trigger is not a publication fence; downstream waits establish
++visibility after predecessor completion.
++
++The existing draft graph check gains an explicit off-versus-draft comparison
++in one process without mutating the environment. It compares every graph-owned
++buffer byte, including intermediate BF16/FP32 planes, partials, logits, records,
++IDs and flags, after each of two steps over eight changing positions. Matching
++poison defines unused scratch. Active BF16/FP8 cache codes, scales and statuses
++are also compared. The eager comparison remains independent of graph enqueue.
++
++This is an EXACT candidate, not a performance or GPU-correctness result. The
++helper must not launch GPU work. The parent-only `.omo/notes/pdl-run.sh` runs
++the exact check, synccheck/racecheck, and alternating full-model BF16/FP8 pairs.
++Compiler and resource gates are recorded separately in `.omo/notes/pdl.md`.
++
++The measured opportunity is 0.344 ms/round span minus kernel union versus
++NInfer's 0.249, approximately 820 nodes per round. No saving is claimed until
++the parent runs the recipe. The implementation changes no arithmetic contract.
+diff --git a/crates/mesh-specialize/kernels/nvptx/attention_split.rs b/crates/mesh-specialize/kernels/nvptx/attention_split.rs
+index fccc3dafe1..e0dbee77fc 100644
+--- a/crates/mesh-specialize/kernels/nvptx/attention_split.rs
++++ b/crates/mesh-specialize/kernels/nvptx/attention_split.rs
+@@ -386,6 +386,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_decode_bf16_position(
+     split_slots: u32,
+     scale: f32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: Position is a live initialized device scalar, stream-ordered before this launch.
+     let past = unsafe { position.read_volatile() };
+     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
+@@ -407,6 +408,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_decode_bf16_position(
+             width,
+         );
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Verify-row variant with one 16-key tile per split instead of 64 keys, so a
+diff --git a/crates/mesh-specialize/kernels/nvptx/attention_split_reduce.rs b/crates/mesh-specialize/kernels/nvptx/attention_split_reduce.rs
+index b7bcadeea5..5b40b47c3d 100644
+--- a/crates/mesh-specialize/kernels/nvptx/attention_split_reduce.rs
++++ b/crates/mesh-specialize/kernels/nvptx/attention_split_reduce.rs
+@@ -17,6 +17,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_reduce_bf16(
+     rows: u32,
+     split_slots: u32,
+ ) {
++    crate::grid_dependency::wait();
+     if !(1..=8).contains(&rows) || !(1..=super::attention_split::MAX_SLOTS as u32).contains(&split_slots) {
+         return;
+     }
+@@ -58,4 +59,5 @@ pub unsafe extern "ptx-kernel" fn attention_split_reduce_bf16(
+         output.add(index).write(math::round_bf16(value));
+         unrounded.add(index).write(value);
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/embedding_norm.rs b/crates/mesh-specialize/kernels/nvptx/embedding_norm.rs
+index 604af6edd0..877a7c749b 100644
+--- a/crates/mesh-specialize/kernels/nvptx/embedding_norm.rs
++++ b/crates/mesh-specialize/kernels/nvptx/embedding_norm.rs
+@@ -182,6 +182,7 @@ pub unsafe extern "ptx-kernel" fn embedding_norm_bf16(
+     width: u32,
+     epsilon: f32,
+ ) {
++    crate::grid_dependency::wait();
+     let shared = embedding_partials_base();
+     let (thread, row) = thread_and_row();
+     let width_usize = width as usize;
+@@ -256,4 +257,5 @@ pub unsafe extern "ptx-kernel" fn embedding_norm_bf16(
+         }
+         column += BLOCK_THREADS;
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/fp8_embedding_gather.rs b/crates/mesh-specialize/kernels/nvptx/fp8_embedding_gather.rs
+index a9bbd2badb..42e5109d00 100644
+--- a/crates/mesh-specialize/kernels/nvptx/fp8_embedding_gather.rs
++++ b/crates/mesh-specialize/kernels/nvptx/fp8_embedding_gather.rs
+@@ -36,6 +36,7 @@ pub unsafe extern "ptx-kernel" fn fp8_embedding_gather(
+     output: *mut u16,
+     width: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let (thread, row) = thread_and_row();
+     // SAFETY: Each CTA has a validated token and its per-vocabulary-row scale.
+     let token = unsafe { *tokens.add(row as usize) } as usize;
+@@ -54,4 +55,5 @@ pub unsafe extern "ptx-kernel" fn fp8_embedding_gather(
+         }
+         column += 256;
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/graph_position.rs b/crates/mesh-specialize/kernels/nvptx/graph_position.rs
+index c5704ee802..241fe45b29 100644
+--- a/crates/mesh-specialize/kernels/nvptx/graph_position.rs
++++ b/crates/mesh-specialize/kernels/nvptx/graph_position.rs
+@@ -27,6 +27,7 @@ pub unsafe extern "ptx-kernel" fn attention_qk_prepare_position(
+     epsilon: f32,
+     past: *const u32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: The host owns the position and tables through graph destruction;
+     // stream-ordered uploads precede replay, and the validated offset is in range.
+     unsafe {
+@@ -48,6 +49,7 @@ pub unsafe extern "ptx-kernel" fn attention_qk_prepare_position(
+             epsilon,
+         );
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Exact KV append with a device-resident position in place of the by-value u32.
+@@ -68,12 +70,14 @@ pub unsafe extern "ptx-kernel" fn attention_kv_append_position(
+     past: *const u32,
+     capacity: u32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: The position and all original append contracts are upheld by the host.
+     unsafe {
+         super::causal_attention::append_body(
+             k, v, cache_k, cache_v, rows, kv_heads, width, *past, capacity,
+         );
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Exact FP64 attention with a device-resident position in place of the u32.
+diff --git a/crates/mesh-specialize/kernels/nvptx/greedy_bf16.rs b/crates/mesh-specialize/kernels/nvptx/greedy_bf16.rs
+index 7412c8bc71..0698cbe748 100644
+--- a/crates/mesh-specialize/kernels/nvptx/greedy_bf16.rs
++++ b/crates/mesh-specialize/kernels/nvptx/greedy_bf16.rs
+@@ -219,6 +219,7 @@ pub unsafe extern "ptx-kernel" fn greedy_bf16_tiles(
+     partials: *mut u32,
+     vocabulary: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let (thread, tile) = thread_and_tile();
+     let mut best_key = 0_u64;
+     let mut first_nonfinite = INVALID_INDEX;
+@@ -270,6 +271,7 @@ pub unsafe extern "ptx-kernel" fn greedy_bf16_tiles(
+             partials.add(partial_start + 3).write(0);
+         }
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Finish the deterministic reduction over tile records and report nonfinites.
+@@ -291,6 +293,7 @@ pub unsafe extern "ptx-kernel" fn greedy_bf16_finish(
+     result: *mut u32,
+     tile_count: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let thread = thread_index();
+     let mut best_key = 0_u64;
+     let mut first_nonfinite = INVALID_INDEX;
+@@ -342,4 +345,5 @@ pub unsafe extern "ptx-kernel" fn greedy_bf16_finish(
+             result.add(3).write(candidate_bits(cta_best_key));
+         }
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/grid_dependency.rs b/crates/mesh-specialize/kernels/nvptx/grid_dependency.rs
+new file mode 100644
+index 0000000000..9f34fedd94
+--- /dev/null
++++ b/crates/mesh-specialize/kernels/nvptx/grid_dependency.rs
+@@ -0,0 +1,19 @@
++//! PTX 8.0 grid dependency control, supported on sm_90 and newer.
++use core::arch::asm;
++
++/// Order dependent global reads after all prerequisite grids complete and flush.
++#[inline(always)]
++pub(super) fn wait() {
++    // SAFETY: Called before dependent memory access in an audited entry. The
++    // memory clobber is intentional: neither Rust nor LLVM may hoist reads.
++    unsafe { asm!("griddepcontrol.wait;", options(nostack)) };
++}
++
++/// Each thread reaches this after its final global store. Exiting threads also
++/// implicitly trigger; this is not a publication fence for downstream readers.
++#[inline(always)]
++pub(super) fn launch_dependents() {
++    // SAFETY: Successors must wait for completion before reading outputs. No
++    // assumption of concurrent scheduling or inter-grid forward progress is made.
++    unsafe { asm!("griddepcontrol.launch_dependents;", options(nostack)) };
++}
+diff --git a/crates/mesh-specialize/kernels/nvptx/kv_fp8_append_hadamard.rs b/crates/mesh-specialize/kernels/nvptx/kv_fp8_append_hadamard.rs
+index 9a078ce93e..793fb8a567 100644
+--- a/crates/mesh-specialize/kernels/nvptx/kv_fp8_append_hadamard.rs
++++ b/crates/mesh-specialize/kernels/nvptx/kv_fp8_append_hadamard.rs
+@@ -133,6 +133,7 @@ pub unsafe extern "ptx-kernel" fn attention_kv_append_fp8_hadamard_position(
+     position: *const u32,
+     capacity: u32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: The position is a live initialized device scalar ordered before this launch.
+     let past = unsafe { position.read_volatile() };
+     // SAFETY: Same data and launch contract as the by-value entry.
+@@ -158,6 +159,7 @@ pub unsafe extern "ptx-kernel" fn attention_kv_append_fp8_hadamard_position(
+             past,
+         );
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ #[inline(always)]
+diff --git a/crates/mesh-specialize/kernels/nvptx/kv_fp8_grouped_mma.rs b/crates/mesh-specialize/kernels/nvptx/kv_fp8_grouped_mma.rs
+index 11befd80e3..b52e962feb 100644
+--- a/crates/mesh-specialize/kernels/nvptx/kv_fp8_grouped_mma.rs
++++ b/crates/mesh-specialize/kernels/nvptx/kv_fp8_grouped_mma.rs
+@@ -286,6 +286,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_grouped_mma_decode_position(
+     split_slots: u32,
+     scale: f32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: Position is a live initialized device scalar, stream-ordered before this launch.
+     let past = unsafe { position.read_volatile() };
+     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
+@@ -309,6 +310,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_grouped_mma_decode_position(
+             width,
+         );
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Lift independent queries without changing the ordinary decode partition or body.
+diff --git a/crates/mesh-specialize/kernels/nvptx/mtp_source_ops.rs b/crates/mesh-specialize/kernels/nvptx/mtp_source_ops.rs
+index 35ce5f383c..ed216f2653 100644
+--- a/crates/mesh-specialize/kernels/nvptx/mtp_source_ops.rs
++++ b/crates/mesh-specialize/kernels/nvptx/mtp_source_ops.rs
+@@ -113,6 +113,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_attention_gate(
+     output: *mut u16,
+     count: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let (block, thread) = block_and_thread();
+     let index = block * BLOCK_THREADS + thread;
+     if index >= count {
+@@ -129,6 +130,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_attention_gate(
+     let product = multiply_rn(attention_value, source_sigmoid(gate_value));
+     // SAFETY: Each in-range lane uniquely owns this BF16 output element.
+     unsafe { output.add(index).write(encode_bf16(product)) };
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ #[unsafe(no_mangle)]
+@@ -161,6 +163,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_silu_mul_paired(
+     count: u32,
+     width: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let (block, thread) = block_and_thread();
+     let index = block * BLOCK_THREADS + thread;
+     if index >= count || width == 0 {
+@@ -180,6 +183,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_silu_mul_paired(
+     let product = multiply_rn(source_silu(gate_value), up_value);
+     // SAFETY: Each in-range lane uniquely owns this BF16 output element.
+     unsafe { output.add(index as usize).write(encode_bf16(product)) };
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Copies `rows` output rows of `width` BF16 values out of wider input rows.
+@@ -196,6 +200,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_gather_columns(
+     second: u32,
+     split: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let (block, thread) = block_and_thread();
+     let index = block * BLOCK_THREADS + thread;
+     if index >= count || width == 0 {
+@@ -212,6 +217,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_gather_columns(
+     // SAFETY: The host checks that every source column of every row lies inside
+     // an input of `rows * input_stride` BF16 values; each lane owns one output.
+     unsafe { output.add(index as usize).write(*input.add(source)) };
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Joins two `rows x width` BF16 matrices row by row into `rows x 2*width`:
+@@ -224,6 +230,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_concat_rows(
+     count: u32,
+     width: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let (block, thread) = block_and_thread();
+     let index = block * BLOCK_THREADS + thread;
+     if index >= count || width == 0 {
+@@ -248,4 +255,5 @@ pub unsafe extern "ptx-kernel" fn native_mtp_concat_rows(
+     };
+     // SAFETY: Each in-range lane uniquely owns this BF16 output element.
+     unsafe { output.add(index as usize).write(value) };
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_proposal_token.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_proposal_token.rs
+index 428847f6f0..82fc2682d5 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_proposal_token.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_proposal_token.rs
+@@ -4,8 +4,8 @@
+ //!
+ //! One thread turns the proposal head's greedy record (written earlier on the same
+ //! stream by `greedy_bf16_finish`) into the target token id the next draft step
+-//! embeds. It contains no inline assembly and no floating-point arithmetic: only
+-//! u32 loads, compares and stores.
++//! embeds. It uses grid dependency control around u32 loads, compares and stores;
++//! there is no floating-point arithmetic.
+ 
+ /// Record words: selected row, status, lowest nonfinite position, selected BF16 bits.
+ const RECORD_WORDS: usize = 4;
+@@ -52,6 +52,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_proposal_token(
+     flag: *mut u32,
+     rows: u32,
+ ) {
++    crate::grid_dependency::wait();
+     // SAFETY: Launch contract: `record` holds four readable u32 words.
+     let words = unsafe { [*record, *record.add(1), *record.add(2), *record.add(3)] };
+     let (token, status) = match accepted_row(words, rows) {
+@@ -64,4 +65,5 @@ pub unsafe extern "ptx-kernel" fn native_mtp_proposal_token(
+         id.write(token);
+         flag.write(status);
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q4.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q4.rs
+index 7316fa37ae..773bf6cac6 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_q4.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q4.rs
+@@ -152,4 +152,5 @@ pub unsafe extern "ptx-kernel" fn native_mtp_q4_head_gemv(
+             output_bf16.add(selected_row).write(round_bf16(total));
+         }
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q4_schedule.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q4_schedule.rs
+index 865a2c2ef0..b2bda55038 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_q4_schedule.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q4_schedule.rs
+@@ -40,6 +40,11 @@ pub(super) fn dot_row(row: &WarpRow, lane: usize) -> f32 {
+         let active_groups = (row.groups_per_row - group_begin).min(16);
+         let tile = tile::Tile { row, group_begin, active_groups };
+         tile::issue(&tile, lane);
++        if group_begin == 0 {
++            // The row map and Q4 code/scale planes are immutable model weights.
++            // No activation is read until tile::consume after this wait.
++            crate::grid_dependency::wait();
++        }
+         // SAFETY: Each warp waits for its own committed code/scale copies.
+         unsafe { asm!("cp.async.wait_group 0;", options(nostack)) };
+         warp_sync();
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection/staging.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection/staging.rs
+index fd6a996f4c..3ca31334e7 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection/staging.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection/staging.rs
+@@ -106,6 +106,10 @@ pub(super) unsafe fn issue<const K: u32, const K_WARPS: u32, const SHARED_SCALES
+             item += K_WARPS * 32;
+         }
+     }
++    if iteration == 0 {
++        // Immutable weight/scale copies are issued before the dependent input.
++        crate::grid_dependency::wait();
++    }
+     let activation_base = code_bytes;
+     let mut item = lane;
+     while item < 8 * 8 {
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection.rs
+index 850b88d78b..92d752d8db 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection.rs
+@@ -177,6 +177,7 @@ unsafe fn contract<const ROWS: u32, const K: u32, const K_WARPS: u32, const SHAR
+         }
+     }
+     reduce_store::<ROWS, K_WARPS>(&tile, acc);
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ macro_rules! projection_entry {
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_sliced_k_fc/staging.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_sliced_k_fc/staging.rs
+index e92b4e9b1f..6ea52399e6 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_sliced_k_fc/staging.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_sliced_k_fc/staging.rs
+@@ -75,6 +75,10 @@ pub(super) unsafe fn issue<const SHARED_SCALES: bool>(tile: &Tile<'_>, iteration
+             )
+         };
+     }
++    if iteration == 0 {
++        // Independent code/scale prefetch precedes the first activation read.
++        crate::grid_dependency::wait();
++    }
+     let mut item = lane;
+     while item < tile.operands.tokens * 8 {
+         let col = item / 8;
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_sliced_k_fc.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_sliced_k_fc.rs
+index d4e47a4e51..ff41496541 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_sliced_k_fc.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_sliced_k_fc.rs
+@@ -165,6 +165,7 @@ unsafe fn contract<const SHARED_SCALES: bool>(operands: Operands) {
+         }
+     }
+     reduce_store(&tile, acc);
++    crate::grid_dependency::launch_dependents();
+ }
+ 
+ /// Unregistered C4 FC candidate, static K10240, capacity four, ExactTokens=false.
+diff --git a/crates/mesh-specialize/kernels/nvptx/probes.rs b/crates/mesh-specialize/kernels/nvptx/probes.rs
+index 976cbe9483..f60352fda9 100644
+--- a/crates/mesh-specialize/kernels/nvptx/probes.rs
++++ b/crates/mesh-specialize/kernels/nvptx/probes.rs
+@@ -28,6 +28,7 @@ mod embedding_norm_wide;
+ mod exponential;
+ mod exponential_probe;
+ mod exponential_unrolled;
++mod grid_dependency;
+ mod fp8_a16_add_token_rows;
+ mod fp8_a16_decode;
+ mod fp8_a16_gdn_conv;
+diff --git a/crates/mesh-specialize/kernels/nvptx/residual_add.rs b/crates/mesh-specialize/kernels/nvptx/residual_add.rs
+index 403560fdb8..d34224e9d4 100644
+--- a/crates/mesh-specialize/kernels/nvptx/residual_add.rs
++++ b/crates/mesh-specialize/kernels/nvptx/residual_add.rs
+@@ -13,6 +13,7 @@ pub unsafe extern "ptx-kernel" fn residual_add_bf16(
+     output: *mut u16,
+     count: u32,
+ ) {
++    crate::grid_dependency::wait();
+     let block: u32;
+     let thread: u32;
+     // SAFETY: Reads device coordinates without memory effects.
+@@ -41,4 +42,5 @@ pub unsafe extern "ptx-kernel" fn residual_add_bf16(
+     unsafe {
+         output.add(index).write(rounded);
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/kernels/nvptx/residual_norm.rs b/crates/mesh-specialize/kernels/nvptx/residual_norm.rs
+index 970da26f3a..7b0bb57492 100644
+--- a/crates/mesh-specialize/kernels/nvptx/residual_norm.rs
++++ b/crates/mesh-specialize/kernels/nvptx/residual_norm.rs
+@@ -190,6 +190,7 @@ pub unsafe extern "ptx-kernel" fn residual_norm_bf16(
+     width: u32,
+     epsilon: f32,
+ ) {
++    crate::grid_dependency::wait();
+     let shared = residual_norm_partials_base();
+     let (row, thread) = block_and_thread();
+     let width_usize = width as usize;
+@@ -238,4 +239,5 @@ pub unsafe extern "ptx-kernel" fn residual_norm_bf16(
+         }
+         column += BLOCK_THREADS;
+     }
++    crate::grid_dependency::launch_dependents();
+ }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/driver.rs b/crates/mesh-specialize/src/kernels/cuda/driver.rs
+index 368ae47ce9..e3faa2ed14 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/driver.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/driver.rs
+@@ -14,6 +14,8 @@ mod function_resources;
+ pub(super) mod graph;
+ #[path = "driver_launch_limits.rs"]
+ mod launch_limits;
++#[path = "driver_pdl.rs"]
++mod pdl;
+ #[path = "driver_vmm.rs"]
+ pub(super) mod vmm;
+ 
+@@ -130,6 +132,7 @@ struct Api {
+     cu_module_unload: CuModuleUnloadFn,
+     cu_module_get_function: CuModuleGetFunctionFn,
+     cu_launch_kernel: CuLaunchKernelFn,
++    cu_launch_kernel_ex: Option<pdl::Launch>,
+     cu_func_get_attribute: CuFuncGetAttributeFn,
+     cu_event_create: CuEventCreateFn,
+     cu_event_record: CuEventRecordFn,
+@@ -171,6 +174,11 @@ impl Api {
+             cu_module_unload: load_symbol(&library, b"cuModuleUnload\0")?,
+             cu_module_get_function: load_symbol(&library, b"cuModuleGetFunction\0")?,
+             cu_launch_kernel: load_symbol(&library, b"cuLaunchKernel\0")?,
++            cu_launch_kernel_ex: if crate::kernels::pdl::current()? == crate::kernels::pdl::Mode::Off {
++                None
++            } else {
++                Some(load_symbol(&library, b"cuLaunchKernelEx\0")?)
++            },
+             cu_func_get_attribute: load_symbol(&library, b"cuFuncGetAttribute\0")?,
+             cu_event_create: load_symbol(&library, b"cuEventCreate\0")?,
+             cu_event_record: load_symbol(&library, b"cuEventRecord\0")?,
+@@ -640,6 +648,11 @@ impl<'ctx> Module<'ctx> {
+         register_limit: Option<u32>,
+     ) -> Result<Self> {
+         graph::ensure_driver_operation_allowed("load module")?;
++        let pdl_mode = crate::kernels::pdl::current()?;
++        pdl::validate_device(context.info(), pdl_mode)?;
++        if pdl_mode != crate::kernels::pdl::Mode::Off {
++            crate::kernels::pdl::validate_ptx(ptx)?;
++        }
+         if register_limit.is_some_and(|limit| !(24..=256).contains(&limit) || limit % 8 != 0) {
+             bail!("register limit must be a multiple of eight from 24 through 256");
+         }
+@@ -722,6 +735,7 @@ impl<'ctx> Module<'ctx> {
+         Ok(Function {
+             module: self,
+             raw,
++            pdl_wait: crate::kernels::pdl::ENTRIES.contains(&name.to_str()?),
+             name,
+             _thread_bound: PhantomData,
+         })
+@@ -753,6 +767,7 @@ pub(super) struct FunctionResources {
+ pub(super) struct Function<'module, 'ctx> {
+     module: &'module Module<'ctx>,
+     raw: CuFunction,
++    pdl_wait: bool,
+     name: Rc<CStr>,
+     _thread_bound: PhantomData<Rc<()>>,
+ }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/driver_graph.rs b/crates/mesh-specialize/src/kernels/cuda/driver_graph.rs
+index 6f7dfa5ce0..ed315faa6e 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/driver_graph.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/driver_graph.rs
+@@ -558,19 +558,13 @@ impl Function<'_, '_> {
+         // SAFETY: The caller upholds argument, buffer-retention and dimension contracts;
+         // function, stream and context remain live for this driver call.
+         let result = unsafe {
+-            (context.api.cu_launch_kernel)(
+-                self.raw,
+-                grid[0],
+-                grid[1],
+-                grid[2],
+-                block[0],
+-                block[1],
+-                block[2],
+-                shared_bytes,
++            super::pdl::launch(
++                self,
++                (grid, block, shared_bytes),
+                 stream.raw,
+                 kernel_params,
+-                ptr::null_mut(),
+-            )
++                stream.capturing.get() && crate::kernels::pdl::current()?.permits(false, self.pdl_wait),
++            )?
+         };
+         if result == super::CUDA_SUCCESS {
+             super::boundary_trace::launched(self.name.to_str()?);
+@@ -626,6 +620,22 @@ impl ActiveStream<'_, '_> {
+         block: [u32; 3],
+         shared_bytes: u32,
+         args: &mut [*mut c_void],
++    ) -> Result<()> {
++        // SAFETY: Forward the caller's launch contract; ordinary captured launches
++        // qualify only under `all`, and only with an audited kernel wait flag.
++        unsafe { self.launch_shared_pdl(function, (grid, block, shared_bytes), args,
++            crate::kernels::pdl::current()?, false) }
++    }
++
++    /// # Safety
++    /// Same retention, argument and dimension contract as `launch_shared`.
++    pub(in super::super) unsafe fn launch_shared_pdl(
++        &self,
++        function: &Function<'_, '_>,
++        (grid, block, shared_bytes): ([u32; 3], [u32; 3], u32),
++        args: &mut [*mut c_void],
++        mode: crate::kernels::pdl::Mode,
++        draft: bool,
+     ) -> Result<()> {
+         validate_launch_dimensions(grid, block)?;
+         let context = function.module.context;
+@@ -654,19 +664,13 @@ impl ActiveStream<'_, '_> {
+         // SAFETY: The guard keeps this stream's context current; the caller upholds the
+         // argument, retention and dimension contracts; function and stream are live.
+         let result = unsafe {
+-            (context.api.cu_launch_kernel)(
+-                function.raw,
+-                grid[0],
+-                grid[1],
+-                grid[2],
+-                block[0],
+-                block[1],
+-                block[2],
+-                shared_bytes,
++            super::pdl::launch(
++                function,
++                (grid, block, shared_bytes),
+                 self.stream.raw,
+                 kernel_params,
+-                ptr::null_mut(),
+-            )
++                self.stream.capturing.get() && mode.permits(draft, function.pdl_wait),
++            )?
+         };
+         if result != super::CUDA_SUCCESS {
+             return check_cuda(
+diff --git a/crates/mesh-specialize/src/kernels/cuda/driver_pdl.rs b/crates/mesh-specialize/src/kernels/cuda/driver_pdl.rs
+new file mode 100644
+index 0000000000..b1d31a3d94
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/driver_pdl.rs
+@@ -0,0 +1,69 @@
++//! CUDA 12.3 graph PDL launch ABI. Uninstrumented entries never receive the attribute.
++use super::{CuFunction, CuResult, CuStream, Function};
++use crate::kernels::pdl::{self, Mode};
++use anyhow::{Result, ensure};
++use std::ffi::{c_uint, c_void};
++
++// CUDA's attribute union is 64 bytes with 8-byte alignment on the Linux 64-bit ABI.
++#[repr(C, align(8))]
++struct Attribute {
++    id: c_uint,
++    padding: c_uint,
++    value: [u32; 16],
++}
++
++#[repr(C)]
++pub(super) struct Config {
++    grid: [u32; 3],
++    block: [u32; 3],
++    shared: u32,
++    stream: CuStream,
++    attrs: *mut Attribute,
++    count: u32,
++}
++
++pub(super) type Launch = unsafe extern "C" fn(
++    *const Config, CuFunction, *mut *mut c_void, *mut *mut c_void,
++) -> CuResult;
++
++const _: () = {
++    assert!(std::mem::size_of::<Attribute>() == 72);
++    assert!(std::mem::offset_of!(Attribute, value) == 8);
++    assert!(std::mem::size_of::<Config>() == 56);
++    assert!(std::mem::offset_of!(Config, stream) == 32);
++    assert!(std::mem::offset_of!(Config, attrs) == 40);
++};
++
++/// # Safety
++/// Same exact argument, context, dimension and retained-owner contract as the
++/// ordinary launch. The caller must have checked stream capture ownership.
++pub(super) unsafe fn launch(
++    function: &Function<'_, '_>,
++    geometry: ([u32; 3], [u32; 3], u32),
++    stream: CuStream,
++    args: *mut *mut c_void,
++    enabled: bool,
++) -> Result<CuResult> {
++    let (grid, block, shared) = geometry;
++    let api = &function.module.context.api;
++    if !enabled {
++        // SAFETY: Forward the caller's ordinary CUDA launch contract unchanged.
++        return Ok(unsafe { (api.cu_launch_kernel)(function.raw, grid[0], grid[1], grid[2],
++            block[0], block[1], block[2], shared, stream, args, std::ptr::null_mut()) });
++    }
++    ensure!(function.pdl_wait, "PDL launch requires an audited per-entry wait flag");
++    let launch = api.cu_launch_kernel_ex
++        .ok_or_else(|| anyhow::anyhow!("{} requires cuLaunchKernelEx", pdl::ENV))?;
++    let mut attribute = Attribute { id: 6, padding: 0, value: [0; 16] };
++    attribute.value[0] = 1;
++    let config = Config { grid, block, shared, stream, attrs: &mut attribute, count: 1 };
++    // SAFETY: repr(C) layout mirrors CUDA 13.4 cuda.h; stack argument storage is
++    // live until return, and CUDA copies it into the captured kernel node.
++    Ok(unsafe { launch(&config, function.raw, args, std::ptr::null_mut()) })
++}
++
++pub(super) fn validate_device(info: &super::DeviceInfo, mode: Mode) -> Result<()> {
++    ensure!(mode == Mode::Off || (info.major >= 9 && info.driver_version >= 12030),
++        "{} requires compute capability >=9.0 and CUDA driver API >=12.3", pdl::ENV);
++    Ok(())
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check/pdl.rs b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check/pdl.rs
+new file mode 100644
+index 0000000000..f9a30790fa
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check/pdl.rs
+@@ -0,0 +1,91 @@
++//! Compare complete graph-owned planes and active cache bytes, PDL off vs enabled.
++use super::{Comparison, DraftGraph, HIDDEN, ROUNDS, Session, bytes};
++use crate::kernels::{pdl::Mode, cuda::driver::Buffer};
++use anyhow::{Result, ensure};
++use serde_json::{Value, json};
++
++impl Comparison<'_, '_, '_> {
++    pub(super) fn pdl_rounds(
++        &self,
++        base: &Session<'_>,
++        seed: u32,
++        initial_hidden: &Buffer<'_>,
++    ) -> Result<Value> {
++        let mut left = base.fork(self.context)?;
++        let mut right = base.fork(self.context)?;
++        let mut left_chain = self.model.token_chain(self.context, 4)?;
++        let mut right_chain = self.model.token_chain(self.context, 4)?;
++        let mut control = DraftGraph::new(self.context, self.module, self.model, self.config, &left)?;
++        let mut candidate = DraftGraph::new(self.context, self.module, self.model, self.config, &right)?;
++        control.program.pdl = Mode::Off;
++        candidate.program.pdl = Mode::Draft;
++        // Equal poison defines unused scratch bytes too. No timing claim: every
++        // completed step downloads every graph-owned buffer, including FP32 planes.
++        for graph in [&control, &candidate] {
++            for buffer in graph.program.buffers.values() {
++                buffer.upload(&vec![0xa5; buffer.len()])?;
++            }
++        }
++        let mut reports = Vec::new();
++        for round in 0..ROUNDS {
++            let past = left.cursor.past();
++            left_chain.validate_suffix_round(4)?;
++            right_chain.validate_suffix_round(4)?;
++            let left_start = {
++                let route = self.model.route_chain_suffix(self.context, &mut left_chain)?;
++                let out = self.model.forward(self.context, self.module, &[seed], initial_hidden, &mut left)?;
++                route.complete();
++                out.hidden
++            };
++            let right_start = {
++                let route = self.model.route_chain_suffix(self.context, &mut right_chain)?;
++                let out = self.model.forward(self.context, self.module, &[seed], initial_hidden, &mut right)?;
++                route.complete();
++                out.hidden
++            };
++            ensure!(bytes(&left_start)? == bytes(&right_start)?, "PDL seed mismatch");
++            control.begin_round(left.cursor.past(), &left_start)?;
++            candidate.begin_round(right.cursor.past(), &right_start)?;
++            for step in 0..2 {
++                control.recurse(self.model, &mut left, &mut left_chain)?;
++                candidate.recurse(self.model, &mut right, &mut right_chain)?;
++                control.finish_round()?;
++                candidate.finish_round()?;
++                self.context.synchronize()?;
++                let mut buffers = Vec::new();
++                for (name, buffer) in &control.program.buffers {
++                    let expected = bytes(buffer)?;
++                    let actual = bytes(candidate.program.buffer(name)?)?;
++                    let mismatch = expected.iter().zip(&actual).position(|(a, b)| a != b);
++                    buffers.push(json!({"name":name,"bytes":expected.len(),
++                        "equal":expected.len() == actual.len() && mismatch.is_none(),
++                        "first_mismatch_byte":mismatch}));
++                }
++                let mut cache_equal = true;
++                for region in &left.state.layout().regions {
++                    let length = usize::try_from(region.length)? / left.cursor.capacity()
++                        * left.cursor.past();
++                    let mut a = vec![0; length];
++                    let mut b = vec![0; a.len()];
++                    left.state.read_region_at(&region.name, 0, &mut a)?;
++                    right.state.read_region_at(&region.name, 0, &mut b)?;
++                    cache_equal &= a == b;
++                }
++                reports.push(json!({"round":round,"step":step,"buffers":buffers,
++                    "cache_equal":cache_equal}));
++            }
++            ensure!(self.model.read_chain(&mut left_chain, 3)? == self.model.read_chain(&mut right_chain, 3)?,
++                "PDL proposal IDs differ");
++            // Keep prior prefix, advance teacher once, and exercise changed positions.
++            left.cursor.rewind(past)?;
++            right.cursor.rewind(past)?;
++            self.model.forward(self.context, self.module, &[seed], initial_hidden, &mut left)?;
++            self.model.forward(self.context, self.module, &[seed], initial_hidden, &mut right)?;
++        }
++        self.context.synchronize()?;
++        let all_passed = reports.iter().all(|r| r["cache_equal"] == true
++            && r["buffers"].as_array().is_some_and(|b| b.iter().all(|v| v["equal"] == true)));
++        Ok(json!({"all_passed":all_passed,"control":"off","candidate":"draft",
++            "hidden_bytes_per_step":HIDDEN * 2,"rounds":reports,"timing_claim":false}))
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check/single_launch.rs b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check/single_launch.rs
+index 44e9881de2..2d8c5c3bac 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check/single_launch.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check/single_launch.rs
+@@ -93,11 +93,13 @@ impl<'ctx> Comparison<'_, '_, 'ctx> {
+             };
+             let hidden_equal = bytes(&previous)? == bytes(final_hidden)?;
+             let mut cache_equal = true;
+-            for name in ["mtp.attention.k", "mtp.attention.v"] {
+-                let mut left = vec![0; eager.cursor.past() * 1024 * 2];
+-                let mut right = vec![0; left.len()];
+-                eager.state.read_region_at(name, 0, &mut left)?;
+-                candidate.state.read_region_at(name, 0, &mut right)?;
++            for region in &eager.state.layout().regions {
++                let length = usize::try_from(region.length)? / eager.cursor.capacity()
++                    * eager.cursor.past();
++                let mut left = vec![0; length];
++                let mut right = vec![0; length];
++                eager.state.read_region_at(&region.name, 0, &mut left)?;
++                candidate.state.read_region_at(&region.name, 0, &mut right)?;
+                 cache_equal &= left == right;
+             }
+             let launches = graph.replays - replays_before;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check.rs b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check.rs
+index bc5e6a12fc..b184cf95d8 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/check.rs
+@@ -23,6 +23,7 @@ const PROMPT: [u32; 4] = [9707, 11, 358, 1079];
+ const ROUNDS: usize = 8;
+ 
+ mod single_launch;
++mod pdl;
+ 
+ pub(in crate::kernels) fn run(path: &Path, ptx: &str, device: i32) -> Result<Value> {
+     let mut artifact = ModelArtifact::open(path)?;
+@@ -71,11 +72,17 @@ pub(in crate::kernels) fn run(path: &Path, ptx: &str, device: i32) -> Result<Val
+         config: &config,
+     };
+     let single_launch = comparison.single_launch_rounds(&base, cached.token, &cached.hidden)?;
++    let pdl = if crate::kernels::pdl::current()? == crate::kernels::pdl::Mode::Off {
++        json!({"enabled":false,"all_passed":true})
++    } else {
++        comparison.pdl_rounds(&base, cached.token, &cached.hidden)?
++    };
+     let result = comparison.rounds(&base, cached.token, cached.hidden)?;
+     Ok(
+         json!({"schema_version": 1, "kind": "mtp-draft-graph-exact", "class": "EXACT",
+         "device": context.info(), "prompt_tokens": PROMPT, "rounds": ROUNDS,
+-        "identity": artifact.identity(), "all_passed": result["all_passed"] == true && single_launch["all_passed"] == true,
++        "identity": artifact.identity(), "all_passed": result["all_passed"] == true && single_launch["all_passed"] == true && pdl["all_passed"] == true,
++        "pdl": pdl,
+         "comparison": result, "single_launch": single_launch,
+         "timing_claim": false, "qualification": "Carrack qualification pending until this check and sanitizers pass"}),
+     )
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/mod.rs b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/mod.rs
+index 13781ca581..1c30707cbd 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/mod.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/mod.rs
+@@ -63,7 +63,7 @@ impl<'m, 'w, 'ctx> DraftGraph<'m, 'w, 'ctx> {
+         );
+         let stream = Stream::new(context)?;
+         let ordering = LegacyOrdering::new(context)?;
+-        let mut program = Program::new(module);
++        let mut program = Program::new(module)?;
+         for (name, bytes) in [
+             ("token", 4),
+             ("past", 4),
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/program.rs b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/program.rs
+index cee87961f6..dee0b67e08 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/program.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/program.rs
+@@ -30,15 +30,17 @@ pub(super) struct Program<'m, 'ctx> {
+     pub(super) module: &'m Module<'ctx>,
+     pub(super) buffers: BTreeMap<&'static str, Buffer<'ctx>>,
+     launches: Vec<Launch<'m, 'ctx>>,
++    pub(super) pdl: crate::kernels::pdl::Mode,
+ }
+ 
+ impl<'m, 'ctx> Program<'m, 'ctx> {
+-    pub(super) fn new(module: &'m Module<'ctx>) -> Self {
+-        Self {
++    pub(super) fn new(module: &'m Module<'ctx>) -> Result<Self> {
++        Ok(Self {
+             module,
+             buffers: BTreeMap::new(),
+             launches: Vec::new(),
+-        }
++            pdl: crate::kernels::pdl::current()?,
++        })
+     }
+     pub(super) fn allocate(
+         &mut self,
+@@ -110,12 +112,12 @@ impl<'m, 'ctx> Program<'m, 'ctx> {
+             // SAFETY: FFI arguments are typed storage alive for this call. The checked
+             // builder fixes every ABI and extent; the caller retains captured owners.
+             unsafe {
+-                active.launch_shared(
++                active.launch_shared_pdl(
+                     &launch.function,
+-                    launch.grid,
+-                    launch.block,
+-                    launch.shared,
++                    (launch.grid, launch.block, launch.shared),
+                     &mut args[..launch.args.len()],
++                    self.pdl,
++                    true,
+                 )?;
+             }
+         }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
+index 4bc9a46a66..40c22224d7 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
+@@ -423,6 +423,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
+                 .map_or("invalid", head_schedule::ChunkHead::name),
+             "env": head_schedule::CHUNK_HEAD_ENV,
+         });
++        report["pdl"] = crate::kernels::pdl::report();
+         report["canonical_target"] = json!({
+             "env":crate::kernels::canonical_target::ENV,
+             "enabled":self.kernels.canonical.is_some(),
+diff --git a/crates/mesh-specialize/src/kernels/pdl.rs b/crates/mesh-specialize/src/kernels/pdl.rs
+new file mode 100644
+index 0000000000..4700e614ad
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/pdl.rs
+@@ -0,0 +1,123 @@
++//! Process-fixed, opt-in programmatic dependencies for audited kernel entries.
++use anyhow::{Result, bail};
++use serde_json::{Value, json};
++use std::{ffi::OsStr, sync::OnceLock};
++
++pub(crate) const ENV: &str = "MESH_SPECIALIZE_PDL";
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum Mode {
++    Off,
++    Draft,
++    All,
++}
++
++impl Mode {
++    fn parse(value: Option<&OsStr>) -> Result<Self> {
++        match value.and_then(OsStr::to_str) {
++            None if value.is_none() => Ok(Self::Off),
++            Some("off") => Ok(Self::Off),
++            Some("draft") => Ok(Self::Draft),
++            Some("all") => Ok(Self::All),
++            _ => bail!("{ENV} must be Unicode off, draft, or all"),
++        }
++    }
++
++    pub(crate) fn name(self) -> &'static str {
++        match self {
++            Self::Off => "off",
++            Self::Draft => "draft",
++            Self::All => "all",
++        }
++    }
++
++    pub(crate) fn permits(self, draft: bool, has_wait: bool) -> bool {
++        has_wait && match self {
++            Self::Off => false,
++            Self::Draft => draft,
++            Self::All => true,
++        }
++    }
++}
++
++pub(crate) fn current() -> Result<Mode> {
++    static MODE: OnceLock<Result<Mode, String>> = OnceLock::new();
++    MODE.get_or_init(|| Mode::parse(std::env::var_os(ENV).as_deref()).map_err(|e| e.to_string()))
++        .clone()
++        .map_err(anyhow::Error::msg)
++}
++
++pub(crate) fn report() -> Value {
++    match current() {
++        Ok(mode) => json!({"env": ENV, "selected": mode.name(), "default": "off",
++            "scope": "captured launches only; draft means recursive MTP graph; all means audited entries in all captures",
++            "eligibility": "per-entry wait flag and loaded PTX wait/trigger check",
++            "class": "EXACT candidate; GPU qualification required"}),
++        Err(error) => json!({"env": ENV, "error": error.to_string()}),
++    }
++}
++
++/// Only these reviewed entry bodies dominate every dependent read with a wait.
++pub(crate) const ENTRIES: &[&str] = &[
++    "fp8_embedding_gather", "embedding_norm_bf16", "native_mtp_concat_rows",
++    "native_mtp_q8_sliced_k_fc_c4", "native_mtp_q8_projection_qkv_c4",
++    "native_mtp_gather_columns", "attention_qk_prepare_position",
++    "attention_kv_append_position", "attention_split_decode_bf16_position",
++    "attention_split_reduce_bf16", "native_mtp_attention_gate",
++    "native_mtp_q8_projection_attention_output_c4", "residual_norm_bf16",
++    "native_mtp_q8_projection_mlp_c4", "native_mtp_silu_mul_paired",
++    "native_mtp_q8_projection_mlp_down_c4", "residual_add_bf16",
++    "native_mtp_q4_head_gemv", "greedy_bf16_tiles", "greedy_bf16_finish",
++    "native_mtp_proposal_token",
++    "attention_kv_append_fp8_hadamard_position", "fp8_kv_grouped_mma_decode_position",
++];
++
++/// Reject stale PTX rather than enabling early reads on an uninstrumented binary.
++pub(crate) fn validate_ptx(ptx: &str) -> Result<()> {
++    for entry in ptx.split(".entry ").skip(1) {
++        let name = entry.split(['(', ' ', '\n', '\r', '\t']).next().unwrap_or("");
++        if ENTRIES.contains(&name)
++            && !(entry.contains("griddepcontrol.wait;")
++                && entry.contains("griddepcontrol.launch_dependents;"))
++        {
++            bail!("{ENV}: entry {name} lacks dependency instructions; rebuild PTX");
++        }
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn launch_policy_never_enables_an_unqualified_entry() {
++        for mode in [Mode::Off, Mode::Draft, Mode::All] {
++            for draft in [false, true] {
++                assert!(!mode.permits(draft, false));
++            }
++        }
++        assert!(!Mode::Off.permits(true, true));
++        assert!(!Mode::Draft.permits(false, true));
++        assert!(Mode::Draft.permits(true, true));
++        assert!(Mode::All.permits(false, true));
++    }
++
++    #[test]
++    fn selector_defaults_off_and_rejects_misspellings() {
++        assert_eq!(Mode::parse(None).unwrap(), Mode::Off);
++        for mode in [Mode::Off, Mode::Draft, Mode::All] {
++            assert_eq!(Mode::parse(Some(OsStr::new(mode.name()))).unwrap(), mode);
++        }
++        for value in ["", "on", "DRAFT", "all "] {
++            assert!(Mode::parse(Some(OsStr::new(value))).is_err());
++        }
++    }
++
++    #[test]
++    fn stale_kernel_is_rejected_even_with_an_instrumented_neighbor() {
++        let stale = ".entry embedding_norm_bf16() { ret; }\n.entry other() { griddepcontrol.wait; griddepcontrol.launch_dependents; }";
++        assert!(validate_ptx(stale).is_err());
++        assert!(validate_ptx(".entry embedding_norm_bf16() { griddepcontrol.wait; griddepcontrol.launch_dependents; ret; }").is_ok());
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels.rs b/crates/mesh-specialize/src/kernels.rs
+index 54df60a501..c4fe7c735a 100644
+--- a/crates/mesh-specialize/src/kernels.rs
++++ b/crates/mesh-specialize/src/kernels.rs
+@@ -68,6 +68,8 @@ pub mod mtp_draft_fp8_kv_check;
+ pub(crate) mod mtp_draft_graph;
+ pub mod mtp_draft_graph_check;
+ #[cfg(any(test, target_os = "linux"))]
++pub(crate) mod pdl;
++#[cfg(any(test, target_os = "linux"))]
+ pub(crate) mod mtp_draft_prefill_fused;
+ pub mod mtp_draft_prefill_fused_check;
+ #[cfg(any(test, target_os = "linux"))]
+

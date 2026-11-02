@@ -1,0 +1,16 @@
+already gone .omo/notes/w4attn-base
+already gone .omo/notes/w4attn-src
+already gone .omo/notes/vattn-base
+already gone .omo/notes/vattn-source
+already gone .omo/notes/identity-work
+already gone .omo/notes/fquant-base
+already gone .omo/notes/fquant-tree
+already gone .omo/notes/mtpops-base
+already gone .omo/notes/mtpops-work
+removed .omo/notes/kernel-gap-tree 469M
+removed /tmp/zz.go
+removed /tmp/zg.tar
+removed /tmp/zg-ov.tar
+repo-root KNOWLEDGE status: ?? KNOWLEDGE/
+removed .omo/notes trees w4attn-base w4attn-src vattn-base vattn-source identity-work fquant-base fquant-tree mtpops-base mtpops-work (first pass, sizes per audit ~5.1G) + kernel-gap-tree 469M
+moved stray repo-root KNOWLEDGE/evidence/parity4-20261025/boundary-batch-loader-20261026.md -> .omo/notes/stray/ and removed empty root KNOWLEDGE/

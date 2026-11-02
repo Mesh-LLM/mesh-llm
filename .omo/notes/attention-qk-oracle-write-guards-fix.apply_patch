@@ -1,0 +1,241 @@
+*** Begin Patch
+*** Update File: crates/mesh-specialize/src/kernels/prefill_attn_vector_io_check.rs
+@@
+-#[cfg(test)]
+-mod tests {
+-    use super::{identical, module_provenance};
++/// A poison region may be empty (eight active splits leave no inactive work).
++#[cfg(any(test, target_os = "linux"))]
++pub(crate) fn poison_intact(bytes: &[u8], poison: u8) -> bool {
++    bytes.iter().all(|&byte| byte == poison)
++}
++
++/// Compare complete active planes only, never the intentionally unused workspace.
++/// Distinct initial poisons make equal unwritten locations fail without banning
++/// either poison value from legitimate output bytes.
++#[cfg(any(test, target_os = "linux"))]
++pub(crate) fn active_exact(left: &[Vec<u8>; 3], right: &[Vec<u8>; 3]) -> bool {
++    left.iter().zip(right).all(|(a, b)| identical(a, b)["all_passed"] == true)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::{active_exact, identical, module_provenance, poison_intact};
++
++    #[test]
++    fn active_holes_reject_but_legitimate_poison_values_and_zero_outputs_pass() {
++        let old = [vec![0xa5; 8], vec![0xa5; 8], vec![0xa5; 8]];
++        let new = [vec![0x5a; 8], vec![0x5a; 8], vec![0x5a; 8]];
++        assert!(!active_exact(&old, &new));
++        for plane in 0..3 {
++            let mut old = [vec![0; 8], vec![0; 8], vec![0; 8]];
++            let mut new = old.clone();
++            old[plane][3] = 0xa5;
++            new[plane][3] = 0x5a;
++            assert!(!active_exact(&old, &new));
++        }
++        let valid = [vec![0xa5, 0x5a, 0], vec![0; 8], vec![0; 16]];
++        assert!(active_exact(&valid, &valid));
++        assert!(!active_exact(&[vec![], vec![], vec![]], &[vec![], vec![], vec![]]));
++    }
++
++    #[test]
++    fn inactive_work_and_each_plane_guard_keep_their_own_poison() {
++        for poison in [0xa5, 0x5a] {
++            assert!(poison_intact(&[], poison));
++            assert!(poison_intact(&[poison; 16], poison));
++            let mut inactive = [poison; 16];
++            inactive[0] ^= 1;
++            assert!(!poison_intact(&inactive, poison));
++            for plane in 0..3 {
++                let mut tails = [[poison; 64]; 3];
++                assert!(tails.iter().all(|tail| poison_intact(tail, poison)));
++                tails[plane][63] ^= 1;
++                assert!(!tails.iter().all(|tail| poison_intact(tail, poison)));
++            }
++        }
++    }
+*** Update File: crates/mesh-specialize/src/kernels/cuda/prefill_attn_vector_io_trial.rs
+@@
+-    prefill_attn_vector_io_check::identical,
++    prefill_attn_vector_io_check::{active_exact, identical, poison_intact},
+@@
+-fn dual_partition(
++struct DualCapture {
++    planes: [Vec<u8>; 3],
++    guards: bool,
++    inactive_work: bool,
++    null_raw: bool,
++    immutable: bool,
++}
++
++/// Reset every allocation, including guards, before EVERY dual-specific launch.
++fn dual_capture(
++    ctx: &Context,
++    kernels: &Kernels<'_, '_>,
++    b: &Buffers<'_>,
++    f: &Fixture,
++    splits: usize,
++    mode: (u8, bool),
++) -> Result<DualCapture> {
++    let (poison, raw) = mode;
++    let before = input_snapshot(b)?;
++    for buffer in [&b.work, &b.output, &b.raw] {
++        buffer.upload(&vec![poison; buffer.len()])?;
++    }
++    kernels.candidate(b, f, splits, raw)?;
++    ctx.synchronize()?;
++    let mut planes = [download(&b.work)?, download(&b.output)?, download(&b.raw)?];
++    let guards = planes.iter().all(|p| poison_intact(&p[p.len() - GUARD..], poison));
++    for plane in &mut planes {
++        plane.truncate(plane.len() - GUARD);
++    }
++    let active_work = splits * f.rows * 24 * 258 * 4;
++    ensure!(active_work <= planes[0].len(), "active work exceeds allocation");
++    let inactive_work = poison_intact(&planes[0][active_work..], poison);
++    planes[0].truncate(active_work);
++    let null_raw = raw || poison_intact(&planes[2], poison);
++    Ok(DualCapture {
++        planes,
++        guards,
++        inactive_work,
++        null_raw,
++        immutable: input_snapshot(b)? == before,
++    })
++}
++
++/// Both raw and null-raw modes run twice from distinct initial poison bytes.
++/// This verifies writes in each mode, not just equality against another module.
++fn dual_host(
++    ctx: &Context,
++    kernels: &Kernels<'_, '_>,
++    b: &Buffers<'_>,
++    f: &Fixture,
++    splits: usize,
++    expected: &[f64],
++    poison: u8,
++) -> Result<([Vec<u8>; 3], Value)> {
++    let first = dual_capture(ctx, kernels, b, f, splits, (poison, true))?;
++    let second = dual_capture(ctx, kernels, b, f, splits, (poison ^ 0xff, true))?;
++    let null_first = dual_capture(ctx, kernels, b, f, splits, (poison, false))?;
++    let null_second = dual_capture(ctx, kernels, b, f, splits, (poison ^ 0xff, false))?;
++    let captures = [&first, &second, &null_first, &null_second];
++    let guards = captures.iter().all(|c| c.guards);
++    let inactive = captures.iter().all(|c| c.inactive_work);
++    let immutable = captures.iter().all(|c| c.immutable);
++    let write_complete = active_exact(&first.planes, &second.planes)
++        && [0, 1].into_iter().all(|i| {
++            [&null_first, &null_second].into_iter().all(|c| {
++                identical(&first.planes[i], &c.planes[i])["all_passed"] == true
++            })
++        });
++    let repeat = write_complete && null_first.null_raw && null_second.null_raw;
++    let (maximum, mean, finite, worst_row) = errors(&first.planes[2], expected, f);
++    let rounded: Vec<_> = first.planes[1]
++        .as_chunks::<2>().0.iter()
++        .flat_map(|x| f32::from_bits(u32::from(u16::from_le_bytes(*x)) << 16).to_le_bytes())
++        .collect();
++    let (bf16_maximum, bf16_mean, bf16_finite, bf16_worst_row) = errors(&rounded, expected, f);
++    // Exact existing independent FP64 limits, without changing common partition.
++    let pass = maximum <= 2e-2 && mean <= 2e-3 && finite
++        && bf16_maximum <= 2e-2 && bf16_mean <= 2e-3 && bf16_finite
++        && guards && inactive && immutable && repeat;
++    let report = json!({"splits":splits,"max_abs":maximum,"mean_abs":mean,
++        "finite":finite,"worst_row":worst_row,"bf16_worst_row":bf16_worst_row,
++        "bf16_max_abs":bf16_maximum,"bf16_mean_abs":bf16_mean,
++        "guards_intact":guards,"inactive_work_untouched":inactive,
++        "inputs_immutable":immutable,"write_complete":write_complete,
++        "repeat_and_null_raw":repeat,"all_passed":pass,
++        "launches":[{"poison":poison,"raw":true},
++            {"poison":poison^0xff,"raw":true},{"poison":poison,"raw":false},
++            {"poison":poison^0xff,"raw":false}]});
++    Ok((first.planes, report))
++}
++
++fn dual_partition(
+@@
+-    let (control, cg) = launch_all(ctx, kernels[0], b, f, splits)?;
+-    let control_inputs = input_snapshot(b)? == before;
+-    let (candidate, ng) = launch_all(ctx, kernels[1], b, f, splits)?;
+-    let candidate_inputs = input_snapshot(b)? == before;
++    let (control, control_host) = dual_host(ctx, kernels[0], b, f, splits, expected, 0xa5)?;
++    let control_inputs = input_snapshot(b)? == before;
++    let (candidate, candidate_host) = dual_host(ctx, kernels[1], b, f, splits, expected, 0x5a)?;
++    let candidate_inputs = input_snapshot(b)? == before;
+     let [work, output, raw] = [0, 1, 2].map(|i| identical(&candidate[i], &control[i]));
+-    // Keep the existing independent FP64 limits, repeat, and null-raw checks.
+-    // Check both modules rather than letting a common old/new error certify itself.
+-    let control_host = partition(ctx, kernels[0], b, f, splits, expected)?;
+-    let control_host_inputs = input_snapshot(b)? == before;
+-    let candidate_host = partition(ctx, kernels[1], b, f, splits, expected)?;
+-    let immutable =
+-        control_inputs && candidate_inputs && control_host_inputs && input_snapshot(b)? == before;
+-    let pass = cg
+-        && ng
+-        && immutable
++    let hosts = [&control_host, &candidate_host];
++    let guards = hosts.iter().all(|h| h["guards_intact"] == true);
++    let inactive = hosts.iter().all(|h| h["inactive_work_untouched"] == true);
++    let write_complete = hosts.iter().all(|h| h["write_complete"] == true);
++    let immutable = control_inputs && candidate_inputs
++        && hosts.iter().all(|h| h["inputs_immutable"] == true);
++    let pass = guards && inactive && write_complete && immutable
+         && [&work, &output, &raw, &control_host, &candidate_host]
+@@
+-        "guards_intact":cg&&ng,"inputs_immutable":immutable,"all_passed":pass}),
++        "guards_intact":guards,"inputs_immutable":immutable,
++        "inactive_work_untouched":inactive,"write_complete":write_complete,"all_passed":pass}),
+*** Update File: .omo/notes/attention-qk-device-gates.sh
+@@
+-            need(all(p.get(k) is True for k in ['all_passed','guards_intact','inputs_immutable']), 'partition guards/immutable')
++            need(all(p.get(k) is True for k in ['all_passed','guards_intact','inputs_immutable','inactive_work_untouched','write_complete']), 'partition guards/immutable/writes')
++            need(p['work']['bytes'] == p['splits'] * c['rows'] * 24 * 258 * 4, 'active work extent')
++            need(p['output']['bytes'] == c['rows'] * 24 * 256 * 2, 'output extent')
++            need(p['raw']['bytes'] == c['rows'] * 24 * 256 * 4, 'raw extent')
+@@
+                 h = p[arm]
+                 need(h.get('all_passed') is True and h.get('finite') is True and h.get('repeat_and_null_raw') is True, 'FP64/repeat verdict')
++                need(all(h.get(k) is True for k in ['guards_intact','inputs_immutable','inactive_work_untouched','write_complete']), 'FP64 launch guards/writes')
++                poison = 165 if arm == 'control_host_fp64' else 90
++                need(h.get('launches') == [{'poison':poison,'raw':True},{'poison':poison^255,'raw':True},{'poison':poison,'raw':False},{'poison':poison^255,'raw':False}], 'fresh-poison launch modes')
+*** Update File: crates/mesh-specialize/KNOWLEDGE/findings/attention-qk-dual-module-oracle-20261102.md
+@@
+-Every exact arm resets work/output/raw poison and checks existing guards.
+-Work, raw FP32, and BF16 output must match byte for byte with nonempty planes.
+-Both modules must pass the existing independent FP64 partition checks and zero
+-reported local bytes for producer and merge. No shared guard is weakened.
++Dual-specific launches reset every work/output/raw byte and guard before each
++launch. Each module executes raw=true twice and raw=false twice, using distinct
++0xa5/0x5a poisons in each mode. Matching modules start with opposite poisons.
++Compare only active work (splits*rows*24*258*4 bytes), all output, and all raw
++bytes. Check unused work against that launch's poison separately. Never reject
++a valid output merely because it contains a poison byte. Distinct-poison exact
++comparison exposes shared unwritten active slots, including zero-query cases.
++
++Every launch, including both null-raw repeats, downloads and verifies all three
++end guards and inactive work. Null-raw payload must remain its fresh poison;
++work/output must match raw-enabled results across both poisons. Input snapshots
++are checked after every launch. The dual-specific host helper retains existing
++FP64 max/mean limits 2e-2/2e-3, sampled rows, finiteness, repeat/null-raw checks,
++and zero-local resource requirement. Common partition and default single-module
++checks remain untouched. The report adds write_complete and
++inactive_work_untouched at partition and host-arm levels, plus host guards,
++immutable-input flags and the four explicit poison/raw launch records.
++
++V2 initializes accumulators/state before its key loop and unconditionally calls
++v1::partials after it; partials writes all 256 channels and max/sum for each live
++row/head/split even when the key loop is empty. Empty launched splits therefore
++belong to active work. Only the unlaunched workspace splits remain poison.
++
++Pure CPU fixtures cover shared unwritten active slots in each plane, valid
++poison-valued and zero output, empty-plane rejection, inactive-work poison,
++and guard corruption in each plane for both poison bytes. These fixtures and
++the revised host/device implementation are not built or run by this patch's
++author; parent must run serial host validation and device gates again.
++
++Parent reported the earlier Linux v3 host formatting/check/Clippy/build gates
++passed, with 1,902 library tests passed, zero failed, one existing ignored test,
++and one CLI test passed. Those passes precede this correction. Parent stopped
++the queued device gates before OUT existed; remote PIDs 3038179/3038190 are
++reported gone, with no GPU samples. Device qualification remains pending.
+*** End Patch

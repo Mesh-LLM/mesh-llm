@@ -1,0 +1,1106 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+index 762efb9b54..486c181fc9 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
++++ b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+@@ -1,5 +1,12 @@
+ # Assembly inventory
+ 
++## Opt-in draft FC scaled-BF16 MMA, 2026-10-30
++
++| Entry | Sites and arithmetic ownership | Independent evidence |
++| --- | --- | --- |
++| `native_mtp_q8_fc_r64t128/mma.rs::native_mtp_q8_fc_mma` | 64 channels x 128 tokens x K64, eight warps; reuses `instructions.rs` coordinates, barrier, BF16 MMA and output RNE. `mma_instructions.rs` owns 46080-byte static shared allocation, zero-fill cg cp.async, commit/wait, FP16 scale decode, signed-code FP32 multiply then BF16 RNE, shared pair stores, x4/x2 ldmatrix. | Existing independent logical FC FP64 reference, exact-dyadic checks at T2048/T1/T2047, guards, output poison/repeat, immutable planes. CHANGED; [contract and gate scope](findings/mtp-fc-mma-20261030.md). |
++
++
+ ## Opt-in W4 attention input, 2026-10-29
+ 
+ | Entry | Sites and arithmetic ownership | Independent evidence |
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128.rs
+index 0f409908c2..c8a6be37b8 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128.rs
+@@ -1,6 +1,8 @@
+ //! Fixed N5120/K10240 FC with separate G32 and bounded K64 staging entries.
+ #[path = "native_mtp_q8_fc_r64t128/instructions.rs"]
+ mod instructions;
++#[path = "native_mtp_q8_fc_r64t128/mma.rs"]
++mod mma;
+ #[path = "native_mtp_q8_fc_r64t128/staging.rs"]
+ mod staging;
+ 
+diff --git a/crates/mesh-specialize/src/kernels/candidate_checks.rs b/crates/mesh-specialize/src/kernels/candidate_checks.rs
+index 40aa51af63..8cf3be38f5 100644
+--- a/crates/mesh-specialize/src/kernels/candidate_checks.rs
++++ b/crates/mesh-specialize/src/kernels/candidate_checks.rs
+@@ -18,6 +18,16 @@ pub fn draft_fc_k64(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value>
+     }
+ }
+ 
++pub fn draft_fc_mma(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
++    #[cfg(target_os = "linux")]
++    return super::cuda::native_mtp_q8_fc_operator::run_mma(ptx, device);
++    #[cfg(not(target_os = "linux"))]
++    {
++        let _ = (ptx, device);
++        anyhow::bail!("draft FC MMA qualification requires Linux and CUDA")
++    }
++}
++
+ pub fn draft_fc_vector(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+     #[cfg(target_os = "linux")]
+     return super::cuda::native_mtp_q8_fc_operator::run_vector(ptx, device);
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator.rs b/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator.rs
+index 85a855b1be..2c0008b2e9 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator.rs
+@@ -2,6 +2,7 @@ mod compare;
+ mod fixture;
+ mod k64_check;
+ pub(in crate::kernels::cuda) mod launch;
++mod mma_check;
+ mod pipeline_captured;
+ mod pipeline_check;
+ mod pipeline_resident;
+@@ -172,6 +173,10 @@ pub(in crate::kernels) fn run_k64(ptx: &str, device: i32) -> Result<Value> {
+     k64_check::run(ptx, device)
+ }
+ 
++pub(in crate::kernels) fn run_mma(ptx: &str, device: i32) -> Result<Value> {
++    mma_check::run(ptx, device)
++}
++
+ pub(in crate::kernels) fn run_vector(ptx: &str, device: i32) -> Result<Value> {
+     k64_check::run_entry(ptx, device, "native_mtp_q8_fc_vector_k64")
+ }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/launch.rs b/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/launch.rs
+index 3fbcf0e5aa..89f594e6f3 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/launch.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/launch.rs
+@@ -287,9 +287,9 @@ pub(in crate::kernels::cuda) fn run_device_input_scheduled<'request, 'ctx, 'owne
+     arguments[4] = std::ptr::from_mut(&mut tokens).cast::<c_void>();
+     // SAFETY: The verified complete FC planes, exact device input/output extents,
+     // and scalar token count match the C4/C8 ABI and remain live through drain.
+-    // The selected baseline C4/C8 or opt-in R64T128 G32/K64 entry receives complete
+-    // token extents; the baseline masks a partial C8 window, while R64T128 is
+-    // selected only for 6..=2048 rows. Qualification remains pending.
++    // The selected baseline C4/C8 or opt-in wide entry receives complete token
++    // extents. Each masks its partial token tile; MMA is selected at 49..=2048.
++    // Device and quality qualification remain separate gates.
+     let launch = unsafe { function.launch(selected.grid, [256, 1, 1], 0, &mut arguments) };
+     let drain = if launch.is_ok() {
+         request.context.synchronize_unless_pooled()
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs
+index b85411c45f..c93d9fee8a 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs
+@@ -96,6 +96,7 @@ pub(super) struct Model<'w, 'ctx> {
+     chain: Cell<Option<device_tokens::ChainSlot>>,
+     token_mode: TokenMode,
+     vector_fc_enqueues: Cell<usize>,
++    mma_fc_enqueues: Cell<usize>,
+ }
+ 
+ /// Uploads RoPE cos/sin rows for positions `0..capacity` once, so each draft step
+@@ -226,6 +227,7 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
+             chain: Cell::new(None),
+             token_mode,
+             vector_fc_enqueues: Cell::new(0),
++            mma_fc_enqueues: Cell::new(0),
+         })
+     }
+ 
+@@ -233,6 +235,10 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
+         self.vector_fc_enqueues.get()
+     }
+ 
++    pub(in crate::kernels::cuda) fn mma_fc_enqueues(&self) -> usize {
++        self.mma_fc_enqueues.get()
++    }
++
+     /// Host proposal selection, so every forward returns its proposal logits.
+     pub(super) fn with_host_selection(mut self) -> Self {
+         self.selector = None;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/wide.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/wide.rs
+index ee0256a100..1e2bba34bb 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/wide.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/wide.rs
+@@ -267,6 +267,9 @@ fn project_fc<'a>(
+                 .vector_fc_enqueues
+                 .set(model.vector_fc_enqueues.get() + 1);
+         }
++        if schedule.fc_launch(rows)?.entry == crate::kernels::mtp_q8_prefill_schedule::FC_MMA {
++            model.mma_fc_enqueues.set(model.mma_fc_enqueues.get() + 1);
++        }
+         return Ok(output);
+     }
+     let output = Rows::new(
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
+index 068a3e2f94..f6c8b36b6e 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
+@@ -130,6 +130,10 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
+                     Draft::Native(model) => model.vector_fc_enqueues(),
+                     Draft::Legacy(_) => 0,
+                 },
++                "mma_fc_enqueues": match &self.engines.draft {
++                    Draft::Native(model) => model.mma_fc_enqueues(),
++                    Draft::Legacy(_) => 0,
++                },
+                 "counts_are": "successful native wide FC host enqueues; includes warmup, excludes graph replays",
+                 "scope": "process selectors; explicit legacy paired-wide mode overrides both",
+             }),
+diff --git a/crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule.rs b/crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule.rs
+index ccb782b9c8..afec9c7d4b 100644
+--- a/crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule.rs
++++ b/crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule.rs
+@@ -6,6 +6,7 @@ pub(crate) const KV_ENV: &str = "MESH_SPECIALIZE_MTP_Q8_KV_PREFILL";
+ pub(crate) const FC_WIDE: &str = "native_mtp_q8_fc_r64t128";
+ pub(crate) const FC_K64: &str = "native_mtp_q8_fc_r64t128_k64";
+ pub(crate) const FC_VECTOR: &str = "native_mtp_q8_fc_vector_k64";
++pub(crate) const FC_MMA: &str = "native_mtp_q8_fc_mma";
+ pub(crate) const KV_PAIR: &str = "native_mtp_q8_kv_c128_pair";
+ 
+ #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+@@ -14,6 +15,7 @@ pub(crate) enum Fc {
+     R64T128,
+     R64T128K64,
+     Vector2048,
++    Mma,
+ }
+ 
+ #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+@@ -63,9 +65,10 @@ impl Choices {
+             Some("r64t128") => Fc::R64T128,
+             Some("r64t128-k64") => Fc::R64T128K64,
+             Some("vector-2048") => Fc::Vector2048,
++            Some("mma") => Fc::Mma,
+             Some(other) => {
+                 bail!(
+-                    "{FC_ENV} must be window, r64t128, r64t128-k64 or vector-2048 (found {other:?})"
++                    "{FC_ENV} must be window, r64t128, r64t128-k64, vector-2048 or mma (found {other:?})"
+                 )
+             }
+         };
+@@ -87,6 +90,7 @@ impl Choices {
+             (Fc::R64T128, 6..=2048) => (FC_WIDE, 80, 128),
+             (Fc::R64T128K64, 6..=2048) => (FC_K64, 80, 128),
+             (Fc::Vector2048, 2048) => (FC_VECTOR, 80, 128),
++            (Fc::Mma, 49..=2048) => (FC_MMA, 80, 128),
+             _ => ("native_mtp_q8_sliced_k_fc_c8", 320, 5),
+         };
+         Ok(Launch {
+diff --git a/crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule/tests.rs b/crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule/tests.rs
+index 68e5c90def..44c374ea72 100644
+--- a/crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule/tests.rs
++++ b/crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule/tests.rs
+@@ -164,6 +164,30 @@ fn empty_and_oversized_row_counts_fail() {
+     }
+ }
+ 
++#[test]
++fn mma_selection_covers_whole_chunks_without_changing_small_rows_or_kv() {
++    // Given a separate opt-in, preserving the default and independent KV choice.
++    let baseline = Choices::parse(None, None).unwrap();
++    let candidate = Choices::parse(Some(OsStr::new("mma")), None).unwrap();
++    // When resolving all admitted token counts.
++    for tokens in 1..=2048 {
++        let launch = candidate.fc_launch(tokens).unwrap();
++        // Then the NInfer wide threshold admits full and partial 128-row tiles.
++        if tokens > 48 {
++            assert_eq!(launch.entry, super::FC_MMA);
++            assert_eq!(
++                launch.grid,
++                [80, u32::try_from(tokens.div_ceil(128)).unwrap(), 1]
++            );
++        } else {
++            assert_eq!(launch, baseline.fc_launch(tokens).unwrap());
++        }
++        assert_eq!(candidate.kv_launch(tokens).unwrap(), None);
++    }
++    assert!(candidate.fc_launch(0).is_err());
++    assert!(candidate.fc_launch(2049).is_err());
++}
++
+ #[cfg(unix)]
+ #[test]
+ fn non_unicode_options_fail_at_the_boundary() {
+diff --git a/tools/xtask/src/specialize.rs b/tools/xtask/src/specialize.rs
+index 07a3ccbce5..d4225b0421 100644
+--- a/tools/xtask/src/specialize.rs
++++ b/tools/xtask/src/specialize.rs
+@@ -135,6 +135,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
+         [command, rest @ ..] if command == "native-mtp-q8-fc-k64-check" => {
+             probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::draft_fc_k64)
+         }
++        [command, rest @ ..] if command == "native-mtp-q8-fc-mma-check" => {
++            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::draft_fc_mma)
++        }
+         [command, rest @ ..] if command == "native-mtp-q8-fc-vector-check" => {
+             probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::draft_fc_vector)
+         }
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128/mma.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128/mma.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128/mma.rs
+@@ -0,0 +1,218 @@
++//! N5120/K10240 scaled-BF16 Q8 MMA, 64 channels x 128 tokens x K64.
++//! CHANGED versus C8: BF16 scaled weights, ascending K, no split reduction.
++#[path = "mma_instructions.rs"]
++mod instructions;
++
++use super::instructions as ptx;
++use instructions as pipe;
++
++const WEIGHTS: usize = 0;
++const INPUT: usize = 8192;
++const CODES: usize = 40960;
++const SCALES: usize = 45056;
++
++struct Tile {
++    shared: usize,
++    thread: usize,
++    row0: usize,
++    token0: usize,
++}
++
++#[inline(always)]
++fn swizzle(row: usize, column: usize) -> usize {
++    (((column >> 3) ^ (row & 7)) << 3) | (column & 7)
++}
++
++#[inline(always)]
++unsafe fn stage(tile: &Tile, operands: &super::Operands, iteration: usize) {
++    for item in 0..4 {
++        let index = tile.thread + item * 256;
++        let token = tile.token0 + index / 8;
++        let column = index % 8 * 8;
++        let destination = tile.shared
++            + INPUT
++            + (iteration % 2 * 8192 + index / 8 * 64 + swizzle(index / 8, column)) * 2;
++        // SAFETY: Even inactive lanes form a pointer within row zero. cp.async
++        // zero-fills 16 bytes for inactive tokens, without reading that pointer.
++        unsafe {
++            pipe::copy(
++                destination,
++                operands
++                    .input
++                    .add(if token < operands.tokens {
++                        token * 10240 + iteration * 64 + column
++                    } else {
++                        0
++                    })
++                    .cast(),
++                if token < operands.tokens { 16 } else { 0 },
++            )
++        };
++    }
++    let row = tile.thread / 4;
++    let column = tile.thread % 4 * 16;
++    // SAFETY: 256 disjoint aligned copies exactly cover the 64x64 code tile.
++    unsafe {
++        pipe::copy(
++            tile.shared + CODES + row * 64 + column,
++            operands
++                .codes
++                .add((tile.row0 + row) * 10240 + iteration * 64 + column),
++            16,
++        )
++    };
++    if iteration % 4 == 0 && tile.thread < 64 {
++        // SAFETY: K has 320 groups, divisible by eight; each cache refresh reads
++        // eight complete scales, including the last refresh at group 312.
++        unsafe {
++            pipe::copy(
++                tile.shared + SCALES + tile.thread * 16,
++                operands
++                    .scales
++                    .add((tile.row0 + tile.thread) * 320 + iteration * 2)
++                    .cast(),
++                16,
++            )
++        };
++    }
++    pipe::commit();
++}
++
++#[inline(always)]
++fn dequantize(tile: &Tile, iteration: usize) {
++    for item in 0..2 {
++        let index = tile.thread + item * 256;
++        let row = index / 8;
++        let column = index % 8 * 8;
++        let scale =
++            pipe::scale(tile.shared + SCALES + row * 16 + (iteration % 4 * 2 + column / 32) * 2);
++        for pair in 0..4 {
++            let bits = pipe::scaled_pair(tile.shared + CODES + row * 64 + column + pair * 2, scale);
++            pipe::store_pair(
++                tile.shared + WEIGHTS + (row * 64 + swizzle(row, column) + pair * 2) * 2,
++                bits,
++            );
++        }
++    }
++}
++
++struct Fragments {
++    weights: [[u32; 4]; 4],
++    input: [[u32; 2]; 2],
++}
++
++#[inline(always)]
++fn fragments(tile: &Tile, iteration: usize, step: usize) -> Fragments {
++    let lane = tile.thread % 32;
++    let warp = tile.thread / 32;
++    let mut result = Fragments {
++        weights: [[0; 4]; 4],
++        input: [[0; 2]; 2],
++    };
++    for (mi, weight) in result.weights.iter_mut().enumerate() {
++        let row = mi * 16 + lane % 8 + (lane / 8 % 2) * 8;
++        let column = step * 16 + lane / 16 * 8;
++        *weight = pipe::matrix4(tile.shared + (row * 64 + swizzle(row, column)) * 2);
++    }
++    for (ni, input) in result.input.iter_mut().enumerate() {
++        let row = warp * 16 + ni * 8 + lane % 8;
++        let column = step * 16 + (lane / 8 % 2) * 8;
++        *input = pipe::matrix2(
++            tile.shared + INPUT + (iteration % 2 * 8192 + row * 64 + swizzle(row, column)) * 2,
++        );
++    }
++    result
++}
++
++#[inline(always)]
++fn consume(tile: &Tile, iteration: usize, accumulators: &mut [[[f32; 4]; 2]; 4]) {
++    let mut current = fragments(tile, iteration, 0);
++    for step in 0..4 {
++        // Issue the next ldmatrix set before consuming the current set.
++        let next = if step < 3 {
++            Some(fragments(tile, iteration, step + 1))
++        } else {
++            None
++        };
++        for (mi, row) in accumulators.iter_mut().enumerate() {
++            for (ni, accumulator) in row.iter_mut().enumerate() {
++                *accumulator = ptx::mma(current.weights[mi], current.input[ni], *accumulator);
++            }
++        }
++        if let Some(next) = next {
++            current = next;
++        }
++    }
++}
++
++#[inline(always)]
++unsafe fn store(tile: &Tile, operands: &super::Operands, accumulators: [[[f32; 4]; 2]; 4]) {
++    let lane = tile.thread % 32;
++    let warp = tile.thread / 32;
++    for (mi, row) in accumulators.iter().enumerate() {
++        for (ni, accumulator) in row.iter().enumerate() {
++            for (index, &value) in accumulator.iter().enumerate() {
++                let channel = tile.row0 + mi * 16 + lane / 4 + index / 2 * 8;
++                let token = tile.token0 + warp * 16 + ni * 8 + lane % 4 * 2 + index % 2;
++                if token < operands.tokens {
++                    // SAFETY: The m16n8 output map uniquely owns this live word.
++                    unsafe {
++                        operands
++                            .output
++                            .add(token * 5120 + channel)
++                            .write(ptx::bf16(value))
++                    };
++                }
++            }
++        }
++    }
++}
++
++/// Whole-chunk scaled-BF16 FC candidate. No scratch or host repacking.
++///
++/// # Safety
++/// SM80+, grid [80,ceil(tokens/128),1], block [256,1,1], tokens=1..=2048.
++/// Complete disjoint codes[5120,10240] i8, scales[5120,320] FP16,
++/// input[tokens,10240] BF16 and output[tokens,5120] BF16; all bases aligned
++/// to 16 bytes. All values/intermediates finite. Static shared is 46080 bytes.
++/// Every warp executes all barriers and MMA/ldmatrix instructions uniformly.
++#[unsafe(no_mangle)]
++pub unsafe extern "ptx-kernel" fn native_mtp_q8_fc_mma(
++    codes: *const u8,
++    scales: *const u16,
++    input: *const u16,
++    output: *mut u16,
++    tokens: u32,
++) {
++    let operands = super::Operands {
++        codes,
++        scales,
++        input,
++        output,
++        tokens: ptx::widen(tokens),
++    };
++    let (thread, block, window) = ptx::coordinates();
++    let tile = Tile {
++        shared: pipe::base(),
++        thread,
++        row0: block * 64,
++        token0: window * 128,
++    };
++    let mut accumulators = [[[0.0; 4]; 2]; 4];
++    // SAFETY: Launch contract covers the complete first code/input/scale tile.
++    unsafe { stage(&tile, &operands, 0) };
++    for iteration in 0..160 {
++        pipe::wait();
++        ptx::barrier();
++        dequantize(&tile, iteration);
++        ptx::barrier();
++        if iteration + 1 < 160 {
++            // SAFETY: Raw codes/scales were consumed by every thread before this
++            // barrier. The next activation slot is disjoint from the current one.
++            unsafe { stage(&tile, &operands, iteration + 1) };
++        }
++        consume(&tile, iteration, &mut accumulators);
++    }
++    // SAFETY: Unique output map masks the last partial token tile.
++    unsafe { store(&tile, &operands, accumulators) };
++}
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128/mma_instructions.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128/mma_instructions.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128/mma_instructions.rs
+@@ -0,0 +1,100 @@
++use core::arch::asm;
++
++#[inline(always)]
++pub(super) fn base() -> usize {
++    let address: usize;
++    // SAFETY: One aligned CTA-local allocation covers every staged operand.
++    unsafe {
++        asm!("{{ .shared .align 16 .b8 fc_mma[46080]; mov.u64 {address}, fc_mma; }}",
++            address = out(reg64) address, options(nostack))
++    };
++    address
++}
++
++#[inline(always)]
++pub(super) unsafe fn copy(destination: usize, source: *const u8, bytes: u32) {
++    // SAFETY: Caller supplies aligned 16-byte shared/global ranges; bytes is 0
++    // or 16. A zero-size source is valid and cp.async initializes the whole slot.
++    unsafe {
++        asm!("{{ .reg .b64 global; cvta.to.global.u64 global, {source};",
++            "cp.async.cg.shared.global [{destination}], [global], 16, {bytes}; }}",
++            destination = in(reg64) destination, source = in(reg64) source,
++            bytes = in(reg32) bytes, options(nostack))
++    };
++}
++
++#[inline(always)]
++pub(super) fn commit() {
++    // SAFETY: Commits this thread's valid asynchronous operand copies.
++    unsafe { asm!("cp.async.commit_group;", options(nostack)) };
++}
++
++#[inline(always)]
++pub(super) fn wait() {
++    // SAFETY: Waits for all committed copies before the uniform CTA barrier.
++    unsafe { asm!("cp.async.wait_group 0;", options(nostack)) };
++}
++
++#[inline(always)]
++pub(super) fn scale(address: usize) -> f32 {
++    let value: f32;
++    // SAFETY: Initialized aligned FP16 scale in the current cache tile.
++    unsafe {
++        asm!("{{ .reg .b16 bits; ld.shared.b16 bits, [{address}]; cvt.f32.f16 {value}, bits; }}",
++            address = in(reg64) address, value = out(reg32) value, options(nostack))
++    };
++    value
++}
++
++#[inline(always)]
++pub(super) fn scaled_pair(address: usize, scale: f32) -> u32 {
++    let pair: u32;
++    // SAFETY: Initialized signed code pair. FP32 multiplication precedes BF16
++    // RNE, matching the wide arithmetic rather than C8's post-dot scale FMA.
++    unsafe {
++        asm!("{{ .reg .b32 bits, lo, hi; .reg .f32 flo, fhi; .reg .b16 blo, bhi;",
++            "ld.shared.u16 bits, [{address}];",
++            "shl.b32 lo, bits, 24; shr.s32 lo, lo, 24;",
++            "shl.b32 hi, bits, 16; shr.s32 hi, hi, 24;",
++            "cvt.rn.f32.s32 flo, lo; cvt.rn.f32.s32 fhi, hi;",
++            "mul.rn.f32 flo, flo, {scale}; mul.rn.f32 fhi, fhi, {scale};",
++            "cvt.rn.bf16.f32 blo, flo; cvt.rn.bf16.f32 bhi, fhi;",
++            "mov.b32 {pair}, {{blo, bhi}}; }}",
++            address = in(reg64) address, scale = in(reg32) scale,
++            pair = out(reg32) pair, options(nostack))
++    };
++    pair
++}
++
++#[inline(always)]
++pub(super) fn store_pair(address: usize, value: u32) {
++    // SAFETY: This loader exclusively owns the aligned decoded-weight pair.
++    unsafe {
++        asm!("st.shared.b32 [{address}], {value};", address = in(reg64) address,
++            value = in(reg32) value, options(nostack))
++    };
++}
++
++#[inline(always)]
++pub(super) fn matrix4(address: usize) -> [u32; 4] {
++    let (a, b, c, d): (u32, u32, u32, u32);
++    // SAFETY: Full warp supplies aligned row addresses of initialized BF16 tiles.
++    unsafe {
++        asm!("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {{{a}, {b}, {c}, {d}}}, [{address}];",
++            a = out(reg32) a, b = out(reg32) b, c = out(reg32) c, d = out(reg32) d,
++            address = in(reg64) address, options(nostack))
++    };
++    [a, b, c, d]
++}
++
++#[inline(always)]
++pub(super) fn matrix2(address: usize) -> [u32; 2] {
++    let (a, b): (u32, u32);
++    // SAFETY: Full warp supplies aligned row addresses of initialized BF16 tiles.
++    unsafe {
++        asm!("ldmatrix.sync.aligned.m8n8.x2.shared.b16 {{{a}, {b}}}, [{address}];",
++            a = out(reg32) a, b = out(reg32) b,
++            address = in(reg64) address, options(nostack))
++    };
++    [a, b]
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/mma_check.rs b/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/mma_check.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/mma_check.rs
+@@ -0,0 +1,188 @@
++//! Independent FP64 logical Q8 gate, retaining the established exact-dyadic budget.
++use super::super::{
++    driver::{Buffer, Context, Function, Module},
++    resident_native_mtp_forward::{ChainCompletion, drain_chain_context},
++};
++use crate::{
++    kernels::mtp_q8_prefill_schedule::FC_MMA,
++    native_mtp_q8_fc_r64t128_reference::{GROUPS, K, N, Parent, run as reference},
++};
++use anyhow::{Result, ensure};
++use serde_json::{Value, json};
++use std::ffi::c_void;
++
++const GUARD: usize = 128;
++const GUARD_BITS: u16 = 0x5a93;
++const SELECTED: [usize; 16] = [
++    0, 1, 7, 8, 15, 16, 31, 32, 63, 64, 127, 2559, 2560, 5103, 5118, 5119,
++];
++const PATTERNS: usize = 8;
++
++pub(super) fn run(ptx: &str, device: i32) -> Result<Value> {
++    let context = Context::new(device)?;
++    ensure!(context.info().major >= 8, "FC MMA requires SM80+");
++    let module = Module::load(&context, ptx)?;
++    let function = module.function(FC_MMA)?;
++    let resources = function.resources()?;
++    ensure!(
++        resources.static_shared_bytes >= 46080,
++        "FC MMA shared tile too small"
++    );
++    ensure!(
++        resources.max_threads_per_block >= 256,
++        "FC MMA block exceeds limit"
++    );
++    let (codes, scales, inputs) = fixture()?;
++    let oracle = reference(&Parent::new(&codes, &scales)?, &inputs, &SELECTED)?;
++    // These signed, scaled dyadic terms and every partial sum are FP32-exact.
++    // FP64 independently computes their logical dot; zero tolerance is the
++    // existing FC fixture gate, not the FP64 summation bound used as a budget.
++    let expected: Vec<u16> = oracle
++        .mathematical_f64
++        .iter()
++        .map(|&value| crate::entry_reference::round_bf16(value as f32))
++        .collect();
++    ensure!(
++        expected == oracle.output_bf16,
++        "FC fixture exactness crosscheck failed"
++    );
++    let codes_device = Buffer::new(&context, codes.len())?;
++    let scales_device = Buffer::new(&context, scales.len() * 2)?;
++    codes_device.upload(&codes)?;
++    scales_device.upload(&bytes(&scales))?;
++    let mut cases = Vec::new();
++    for tokens in [2048, 1, 2047] {
++        cases.push(check_case(
++            &context,
++            &function,
++            [&codes_device, &scales_device],
++            &inputs,
++            &expected,
++            tokens,
++        )?);
++    }
++    let mut after = vec![0; codes.len()];
++    codes_device.download(&mut after)?;
++    ensure!(after == codes, "FC code plane changed");
++    after.resize(scales.len() * 2, 0);
++    scales_device.download(&mut after)?;
++    ensure!(after == bytes(&scales), "FC scale plane changed");
++    Ok(json!({
++        "kind":"native-mtp-q8-fc-mma-fp64-v1", "candidate":FC_MMA,
++        "class":"CHANGED", "device":context.info(), "kernel_resources":resources,
++        "all_passed":true, "cases":cases, "selected_channels":SELECTED,
++        "oracle":"independent logical signed-Q8 FP64 reference; no device fragment mapping",
++        "tolerance":"exact BF16 on established exact-dyadic FC fixtures; zero mismatches",
++        "mathematical_error_bound_max":oracle.mathematical_error_bound.iter().copied().fold(0.0_f64, f64::max),
++        "bound_is_gpu_tolerance":false,
++        "scope":"operator fixture only; real-weight numerical, sanitizer, NLL and acceptance gates remain required"
++    }))
++}
++
++fn fixture() -> Result<(Vec<u8>, Vec<u16>, Vec<u16>)> {
++    let codes = (0..N * K)
++        .map(|index| {
++            Ok(
++                (i8::try_from((index / K * 3 + index % K * 5 + index % K / 32) % 15)? - 7)
++                    .to_ne_bytes()[0],
++            )
++        })
++        .collect::<Result<Vec<_>>>()?;
++    let scales = (0..N * GROUPS)
++        .map(|index| [0, 0x3400, 0xb800, 0x3c00, 0xc000][(index / GROUPS + index % GROUPS) % 5])
++        .collect();
++    let inputs = (0..PATTERNS * K)
++        .map(|index| {
++            [0, 0x3f00, 0xbf80, 0x4000, 0xc000][(index / K * 3 + index % K + index % K / 32) % 5]
++        })
++        .collect();
++    Ok((codes, scales, inputs))
++}
++
++fn bytes(words: &[u16]) -> Vec<u8> {
++    words.iter().flat_map(|word| word.to_le_bytes()).collect()
++}
++
++fn check_case(
++    context: &Context,
++    function: &Function<'_, '_>,
++    weights: [&Buffer<'_>; 2],
++    patterns: &[u16],
++    expected: &[u16],
++    tokens: usize,
++) -> Result<Value> {
++    let input_words: Vec<u16> = (0..tokens * K)
++        .map(|index| patterns[index % patterns.len()])
++        .collect();
++    let input_bytes = bytes(&input_words);
++    let input = Buffer::new(context, input_bytes.len())?;
++    let count = tokens * N;
++    let output = Buffer::new(context, (count + GUARD * 2) * 2)?;
++    let completion = ChainCompletion::new(|| drain_chain_context(context));
++    input.upload(&input_bytes)?;
++    let mut baseline = Vec::new();
++    for poison in [0x7fc1, 0xffc2] {
++        let mut initial = vec![GUARD_BITS; count + GUARD * 2];
++        initial[GUARD..GUARD + count].fill(poison);
++        output.upload(&bytes(&initial))?;
++        launch(function, [weights[0], weights[1], &input, &output], tokens)?;
++        context.synchronize()?;
++        let mut actual = vec![0; output.len()];
++        output.download(&mut actual)?;
++        let words: Vec<u16> = actual
++            .as_chunks::<2>()
++            .0
++            .iter()
++            .map(|word| u16::from_le_bytes(*word))
++            .collect();
++        ensure!(
++            words[..GUARD]
++                .iter()
++                .chain(&words[GUARD + count..])
++                .all(|&word| word == GUARD_BITS),
++            "FC MMA output guard changed"
++        );
++        ensure!(
++            words[GUARD..GUARD + count]
++                .iter()
++                .all(|&word| word & 0x7f80 != 0x7f80),
++            "FC MMA nonfinite or unwritten output"
++        );
++        for token in 0..tokens {
++            for (selected, &channel) in SELECTED.iter().enumerate() {
++                ensure!(
++                    words[GUARD + token * N + channel]
++                        == expected[token % PATTERNS * SELECTED.len() + selected],
++                    "FC MMA FP64 mismatch at token {token}, channel {channel}"
++                );
++            }
++        }
++        if baseline.is_empty() {
++            baseline = actual;
++        } else {
++            ensure!(baseline == actual, "FC MMA repeated output differs");
++        }
++    }
++    let mut after = vec![0; input.len()];
++    input.download(&mut after)?;
++    ensure!(after == input_bytes, "FC MMA input changed");
++    completion.complete();
++    Ok(
++        json!({"tokens":tokens, "all_passed":true, "oracle_values":tokens * SELECTED.len(),
++        "finite_values_per_run":count, "repeats":2, "guards":GUARD * 2, "exact_mismatches":0}),
++    )
++}
++
++fn launch(function: &Function<'_, '_>, buffers: [&Buffer<'_>; 4], tokens: usize) -> Result<()> {
++    let mut pointers = buffers.map(Buffer::pointer);
++    pointers[3] += u64::try_from(GUARD * 2)?;
++    let mut tokens = u32::try_from(tokens)?;
++    let mut args: Vec<*mut c_void> = pointers
++        .iter_mut()
++        .map(|pointer| std::ptr::from_mut(pointer).cast())
++        .collect();
++    args.push(std::ptr::from_mut(&mut tokens).cast());
++    // SAFETY: Full parent planes, exact input extent, aligned guarded output and
++    // an armed completion drain uphold the candidate's five-argument ABI.
++    unsafe { function.launch([80, tokens.div_ceil(128), 1], [256, 1, 1], 0, &mut args) }
++}
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/mtp-fc-mma-20261030.md b/crates/mesh-specialize/KNOWLEDGE/findings/mtp-fc-mma-20261030.md
+new file mode 100644
+--- /dev/null
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/mtp-fc-mma-20261030.md
+@@ -0,0 +1,53 @@
++# Opt-in scaled-BF16 draft FC MMA
++
++The candidate `MESH_SPECIALIZE_MTP_Q8_FC_PREFILL=mma` uses
++`native_mtp_q8_fc_mma` at 49..=2048 tokens. Default remains `window`.
++Small rows keep C4/C8, and K/V selection remains independent. The execution
++report records `fc=Mma` and `mma_fc_enqueues`, including warmup host enqueues.
++The legacy paired-wide override must remain off for this FC-only experiment.
++
++Pinned NInfer `2c94555b8a74c3feff25df8a50b767c22961e559` selects
++`Q8A16MmaSchedule<64,128,64,64,16,2,2,PingPong,cg,cg,cg>` above 48 tokens
++in `src/ops/linear/projection/q8/shapes/n5120_k10240.cu:29-41` and
++`src/ops/linear/kernels/q8/q8_instances.cuh:22-23`. The schedule definition
++in `q8_schedule.cuh:60-102` gives eight warps, 256 threads, 64 output channels
++by 128 tokens, K64 tiles, 64x16 per warp, two activation slots, and 46080
++operand bytes. The minimum-two-CTAs/SM parameter is an upstream launch hint,
++not an occupancy result or a Rust launch guarantee.
++
++Logical GEMM is X[T,10240] times W[5120,10240]-transpose, output BF16
++[T,5120]. Signed i8 row-major codes use one FP16 scale for each G32 group,
++with scales [5120,320]. `q8_a16_mma.cuh:185-218` scales each code in FP32
++and rounds the scaled weight to BF16 before MMA. Lines 220-282 implement
++cp.async prefetch, cached eight-group scales, XOR-swizzled operands and
++ping-pong ldmatrix fragments. Accumulation is ascending K16 BF16 MMA into
++FP32, followed by one RNE BF16 output conversion. This Rust implementation
++uses that arithmetic and geometry without copying C++ into the repository.
++
++CHANGED relative to current C8: scaled-weight rounding and sequential K
++accumulation replace post-dot G32 scaling and eight split chains. Old R64T128
++and K64 entries also lack the scaled-weight rounding and are not this kernel.
++At T2048 this candidate launches 1280 CTAs instead of C8's 131200; that is
++not measured throughput. No default changes or performance claims.
++
++`xtask specialize native-mtp-q8-fc-mma-check --ptx PTX --device 0 --output JSON`
++directly launches the candidate at T2048, T1 and T2047, regardless of runtime
++small-row fallback. It retains the existing exact-dyadic FC budget: zero
++BF16 mismatches, using the independent FP64 logical oracle for 16 channels
++at every token, plus all-output finite/repeat checks, two poisons, guards and
++immutable input/code/scale checks. Eight deterministic token patterns bound
++host oracle cost without sampling token positions. FP64 summation bounds
++remain diagnostics, not an invented GPU tolerance. Arbitrary scaled weights
++can differ; no general random-input FP64 tolerance has been established by
++the existing C8 checks. No tolerance was widened here.
++
++Host and PTX gates are recorded in `.omo/notes/mtpfc.md` and its gate logs.
++At HEAD `177e10e8fe` plus this overlay, formatting, 1829 library tests,
++check, warning-denying host Clippy, release xtask and SM120a PTX/ptxas pass.
++Candidate resources are 94 registers, 46080 shared bytes, zero stack and
++zero spills. Existing unrelated module warnings remain. The extra console
++scan rejects historical archived `originals/main.rs` print calls, unchanged.
++GPU execution is reserved for the parent. The prepared runner checks the
++operator before seven alternating pairs per KV dtype and prompt size, then
++256-output acceptance/round-time pairs. NLL <= +0.1%, acceptance neutrality,
++real-weight numerical and sanitizer gates remain required before promotion.
+diff --git a/.omo/notes/mtpfc.md b/.omo/notes/mtpfc.md
+new file mode 100644
+--- /dev/null
++++ b/.omo/notes/mtpfc.md
+@@ -0,0 +1,119 @@
++# Draft FC MMA candidate
++
++## Source contract
++
++Pinned NInfer is Carrack `/home/ndizazzo/dev/oss/ninfer-dev-2c94555b`,
++revision `2c94555b8a74c3feff25df8a50b767c22961e559`.
++Paths below are relative to that tree.
++
++- `src/models/qwen3_5/execution/mtp.cpp:78-107,242-267`: the history
++  stem concatenates normalized embedding and conditioning hidden state, then
++  applies the draft input projection to the complete history chunk.
++- `src/ops/linear/projection/q8/shapes/n5120_k10240.cu:29-41`: K=10240,
++  output hidden=5120; above 48 tokens selects `launch_q8_a16_mma_r64_t128`.
++- `src/ops/linear/kernels/q8/q8_instances.cuh:22-23`: the schedule is
++  `Q8A16MmaSchedule<64,128,64,64,16,2,2,PingPong,cg,cg,cg>`.
++- `src/ops/linear/kernels/q8/q8_schedule.cuh:60-102`: template arguments
++  mean block output channels=64, tokens=128, K=64; warp channels=64,
++  tokens=16; two activation stages; minimum two blocks/SM launch hint.
++  Eight warps, 256 threads, 4x2 m16n8k16 fragments per warp, four K16
++  steps per K64 tile, 160 tiles, 32 FP32 accumulators/thread. Shared bytes
++  are 46080: 8192 decoded weights, 32768 double-buffered activations,
++  4096 raw codes, 1024 cached scales. Eight scales/row cover four K64 tiles.
++- `src/ops/linear/kernels/q8/q8_a16_mma.cuh:110-218`: row-major signed
++  i8 weights `[5120,10240]`, FP16 scales `[5120,320]`, one scale/G32;
++  BF16 input is token-major `[T,10240]`. Code times FP16-decoded scale is
++  multiplied in FP32 and rounded RNE to BF16 **before** MMA.
++- Same file `:220-282,302-325`: cp.async prefetch, two activation slots,
++  shared XOR swizzle, ping-pong ldmatrix fragments, ascending K16 BF16 MMA
++  into FP32 accumulators; no split-K reduction. Linear output stores one
++  RNE BF16 `[T,5120]` plane. NInfer calls output channels M and tokens N;
++  conventional X times W-transpose GEMM is M=T, N=5120, K=10240.
++- `src/ops/linear/common/output.cuh:13-23` confirms token-major indexing
++  and `__float2bfloat16_rn`; `common/epilogue.cuh:9-11` is identity.
++
++At T2048, grid `[80,16,1]` launches 1280 CTAs. Our current C8 launches
++`[320,410,1]`, 131200 CTAs, in the same one whole-chunk host launch.
++
++## Design and qualification
++
++Implement the NInfer wide arithmetic and tile mapping independently in Rust,
++reusing existing BF16 MMA/conversion helpers. This is CHANGED versus C8:
++scaled-weight BF16 rounding and a sequential K reduction replace group-scaled
++FP32 partials and eight paired split chains. No exactness claim or default flip.
++The existing independent FP64 logical Q8 reference remains the operator oracle.
++NLL <= +0.1% and acceptance-neutral model qualification remain parent gates.
++GPU0 is excluded from this helper; device checks are supplied, not executed.
++
++Build, ptxas and gate results will be recorded below after they finish.
++
++## Host gates
++
++Fresh archive of local HEAD `177e10e8feb4016b37c5d8c97696cc2212a7159b`
++at Carrack `parity4-20261025/helper-mtpfc`, overlaid only with owned FC files.
++Cargo target `parity4-20261025/tmp/target-mtpfc`, pinned nightly 2026-09-25,
++all Cargo commands held `/tmp/mesh-specialize-build.lock`.
++
++- `cargo fmt --all --check`: PASS.
++- `just with-lld cargo test -p mesh-specialize --lib`: PASS, 1829 passed,
++  zero failed, one existing ignored test.
++- `just with-lld cargo check -p mesh-specialize`: PASS.
++- `just with-lld cargo clippy -p mesh-specialize -p xtask --all-targets -- -D warnings`:
++  PASS. Existing Cargo manifest diagnostics about workspace metadata remain;
++  no compiler or Clippy warning was introduced.
++- `bash -n` and ShellCheck for both delivered shell scripts: PASS.
++- Additional `just no-console-print`: blocked by existing archived evidence
++  `KNOWLEDGE/evidence/selected-recurrence-reference-20261017/originals/main.rs`
++  containing `println!`. Not changed or suppressed. First attempt also found
++  AppleDouble sidecars from tar transport; those helper-generated metadata files
++  were removed only in the owned remote archive, then the scan was rerun.
++  Both failed receipts are retained. This extra gate is not one of the requested
++  CPU/PTX completion gates.
++
++Logs are under `.omo/notes/mtpfc-gates/` locally and
++`parity4-20261025/helper-mtpfc-gates/` on Carrack.
++
++## PTX gate and delivered runner
++
++PTX build and `ptxas -arch=sm_120a -v --warn-on-spills`: PASS, exit 0.
++Candidate resources: **94 registers, 46080 shared bytes, zero stack bytes,
++zero spill stores and zero spill loads**. The first recipe invocation failed
++because Carrack has the pinned toolchain but no `rustup` executable. The
++delivered `mtpfc-ptx.just` uses the exact direct compiler invocation from
++`inputs/headbundle2.sh`, including the existing maxnreg postprocessing for
++unrelated entries. No register override is added to the FC candidate.
++
++The complete module retains seven pre-existing Rust warnings in
++`fp8_a8_prefill_tma_tiles.rs` and `native_mtp_q8_projection/instructions.rs`,
++plus ptxas spill warnings for five unrelated attention/verify entries. These
++files were not changed. Candidate compilation has no warning or spill.
++
++Artifact SHA256, directory `parity4-20261025/helper-mtpfc-gates`:
++
++```text
++d49076d55b35cb4aa6b038b2794db51b27886e003dbc309de83a33affc7181f2  xtask
++b53958ab24222cb29e8e079a037fcf67c689a07f1d37362ae160cbf71e15a426  probes.ptx
++580cd0e5e803e23e72c0a0d34fc47f7524f6fa284fd939c29aef5c229d4c083b  probes.cubin
++```
++
++Parent command, after copying the delivered script to Carrack:
++
++```bash
++EVIDENCE_ROOT=/data/parity4-evidence-20261025/mtpfc-UNIQUE \
++  bash .omo/notes/mtpfc-run.sh
++```
++
++It takes the GPU0 lock first, requires a new evidence directory, runs the
++FP64 operator check, then 56 short fresh-process trials: seven AB/BA pairs
++for BF16/FP8 at 8192/2048 raw prompt IDs, two output tokens. Four additional
++trials form one 256-output MTP4 pair per dtype at 8K. It records target and
++draft prefill separately and summed, first IDs, acceptance and ms/round,
++verifies actual MMA enqueues, and rejects changed target greedy IDs.
++Two-output runs have zero draft proposals and null acceptance by design;
++only the 256-output pair measures acceptance. This batch is not an NLL gate.
++
++No CUDA context, GPU command or GPU0 lock was used by this helper. Operator,
++sanitizer, NLL, acceptance-neutral and timing results are NOT RUN. Miri cannot
++execute NVPTX assembly or CUDA FFI; no Miri proof is claimed. Host coordinate
++enumeration verified 8192 unique output positions and complete input tile
++coverage, but does not substitute for the queued device check.
+diff --git a/.omo/notes/mtpfc-run.sh b/.omo/notes/mtpfc-run.sh
+new file mode 100644
+--- /dev/null
++++ b/.omo/notes/mtpfc-run.sh
+@@ -0,0 +1,104 @@
++#!/usr/bin/env bash
++# Parent-only GPU execution. The implementing helper must not run this script.
++set -euo pipefail
++exec 9>/tmp/mesh-specialize-gpu0.lock
++flock -w "${GPU_LOCK_WAIT:-0}" 9
++
++RT=/home/ndizazzo/dev/mesh/worktrees/parity4-20261025
++BUNDLE=${BUNDLE:-$RT/helper-mtpfc-gates}
++OUT=${EVIDENCE_ROOT:?set a fresh absolute evidence directory}
++[[ $OUT == /* ]]
++mkdir "$OUT"
++for key in ${!MESH_SPECIALIZE_@}; do unset "$key"; done
++export PATH="/opt/cuda/bin:/usr/bin:/bin:$PATH" CUDA_VISIBLE_DEVICES=0
++export MESH_SPECIALIZE_EXECUTION=stream MESH_SPECIALIZE_CANONICAL_TARGET=off
++export MESH_SPECIALIZE_STREAM_MAX_ROWS=2048 MESH_SPECIALIZE_SPECULATION=mtp4
++export MESH_SPECIALIZE_BENCH_TIMING=raw-ids-v2
++export MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8=off
++export MESH_SPECIALIZE_MTP_Q8_KV_PREFILL=window
++ARTIFACT=/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer
++
++timeout --kill-after=30s 1800 "$BUNDLE/xtask" specialize native-mtp-q8-fc-mma-check \
++    --ptx "$BUNDLE/probes.ptx" --device 0 --output "$OUT/operator.json" \
++    > "$OUT/operator.log" 2>&1
++jq -e '.all_passed == true and .candidate == "native_mtp_q8_fc_mma" and
++    ([.cases[].tokens] == [2048,1,2047]) and all(.cases[]; .all_passed == true)' \
++    "$OUT/operator.json" > "$OUT/operator.admission.txt"
++
++# Exact 2048-ID prefix, without changing the tokenizer/chat template.
++python3 - "$RT/inputs/pg19-8k.txt" "$OUT/pg19-2048.txt" <<'PY'
++import pathlib
++import sys
++tokens = pathlib.Path(sys.argv[1]).read_text().strip().split(',')
++assert len(tokens) == 8192 and all(t.strip().isdigit() for t in tokens)
++with open(sys.argv[2], 'x') as output:
++    output.write(','.join(tokens[:2048]) + '\n')
++PY
++sha256sum "$BUNDLE/xtask" "$BUNDLE/probes.ptx" "$RT/inputs/pg19-8k.txt" \
++    "$OUT/pg19-2048.txt" "$0" > "$OUT/inputs.sha256"
++printf 'pair\tposition\tkv\tinput_tokens\toutputs\tmode\tprefill_seconds\tdraft_prefill_seconds\tcombined_prefill_seconds\tfirst_ids\tacceptance_rate\tms_per_round\n' > "$OUT/samples.tsv"
++
++run_pair() {
++    local kv=$1 length=$2 outputs=$3 pair=$4
++    local prompt="$RT/inputs/pg19-8k.txt"
++    if [[ $length == 2048 ]]; then prompt="$OUT/pg19-2048.txt"; fi
++    local modes=(off on)
++    if (( pair % 2 )); then modes=(on off); fi
++    for position in 0 1; do
++        local mode=${modes[$position]}
++        export MESH_SPECIALIZE_KV_DTYPE=$kv
++        export MESH_SPECIALIZE_MTP_Q8_FC_PREFILL=window
++        local selected=Window
++        if [[ $mode == on ]]; then
++            export MESH_SPECIALIZE_MTP_Q8_FC_PREFILL=mma
++            selected=Mma
++        fi
++        local stem="$OUT/$kv-$length-out$outputs-pair$pair-$position-$mode"
++        env | sort > "$stem.env"
++        timeout --kill-after=30s 1800 "$BUNDLE/xtask" specialize qwen-model-bench \
++            --artifact "$ARTIFACT" --tokens "@$prompt" \
++            --output-tokens "$outputs" --repetitions 1 \
++            --ptx "$BUNDLE/probes.ptx" --device 0 --output "$stem.json" \
++            --capacity 40960 > "$stem.log" 2>&1
++        jq -e --argjson length "$length" --argjson outputs "$outputs" \
++            --arg selected "$selected" --arg mode "$mode" '
++            .completed == true and .configured_capacity == 40960 and
++            (.prompt_token_ids | length) == $length and
++            (.repetitions | length) == 1 and
++            (.repetitions[0].generated_token_ids | length) == $outputs and
++            .repetitions[0].prefill_seconds > 0 and
++            (.repetitions[0].draft_prefill_seconds | type) == "number" and
++            .execution.stream_forward.mtp_q8_prefill_schedule.fc == $selected and
++            (if $mode == "on" then
++                .execution.stream_forward.mtp_q8_prefill_schedule.mma_fc_enqueues > 0
++             else .execution.stream_forward.mtp_q8_prefill_schedule.mma_fc_enqueues == 0 end) and
++            .repetitions[0].speculation.rounds > 0 and
++            (if $outputs == 256 then
++                (.repetitions[0].speculation.acceptance_rate | type) == "number"
++             else .repetitions[0].speculation.acceptance_rate == null end)
++        ' "$stem.json" > "$stem.admission.txt"
++        jq -r --arg pair "$pair" --arg position "$position" --arg kv "$kv" \
++            --arg length "$length" --arg outputs "$outputs" --arg mode "$mode" '
++            .repetitions[0] | [$pair,$position,$kv,$length,$outputs,$mode,
++            .prefill_seconds,.draft_prefill_seconds,
++            (.prefill_seconds + .draft_prefill_seconds),
++            (.generated_token_ids[0:2] | tojson),.speculation.acceptance_rate,
++            (.decode_total_seconds * 1000 / .speculation.rounds)] | @tsv
++        ' "$stem.json" >> "$OUT/samples.tsv"
++    done
++    # Changed draft arithmetic may move acceptance, but target greedy IDs must agree.
++    jq -e -s '.[0].prompt_token_ids == .[1].prompt_token_ids and
++        .[0].repetitions[0].generated_token_ids == .[1].repetitions[0].generated_token_ids' \
++        "$OUT/$kv-$length-out$outputs-pair$pair-0-${modes[0]}.json" \
++        "$OUT/$kv-$length-out$outputs-pair$pair-1-${modes[1]}.json" \
++        > "$OUT/$kv-$length-out$outputs-pair$pair.identity.txt"
++}
++
++for kv in bf16 fp8; do
++    for length in 8192 2048; do
++        for pair in {0..6}; do run_pair "$kv" "$length" 2 "$pair"; done
++    done
++    # One 256-output MTP4 pair per dtype, on the measured 8K prompt.
++    run_pair "$kv" 8192 256 0
++done
++printf 'MTPFC_PARENT_BATCH_COMPLETE quality_and_acceptance_review_required=true\n'
+diff --git a/.omo/notes/mtpfc-gates.sh b/.omo/notes/mtpfc-gates.sh
+new file mode 100644
+--- /dev/null
++++ b/.omo/notes/mtpfc-gates.sh
+@@ -0,0 +1,38 @@
++#!/usr/bin/env bash
++set -euo pipefail
++RT=/home/ndizazzo/dev/mesh/worktrees/parity4-20261025
++TC=$HOME/.rustup/toolchains/nightly-2026-09-25-x86_64-unknown-linux-gnu
++export PATH="$TC/bin:$HOME/.cargo/bin:/opt/cuda/bin:$PATH"
++export RUSTUP_TOOLCHAIN=nightly-2026-09-25
++export CARGO_TARGET_DIR="$RT/tmp/target-mtpfc" TMPDIR="$RT/tmp"
++cd "$RT/helper-mtpfc"
++exec 8>/tmp/mesh-specialize-build.lock
++flock 8
++OUT="$RT/helper-mtpfc-gates"
++mkdir -p "$OUT" target/specialize
++gate() {
++    local name=$1
++    shift
++    printf 'START %s\n' "$name"
++    "$@" > "$OUT/$name.log" 2>&1
++    printf 'PASS %s\n' "$name"
++}
++if [[ ${1:-all} == all ]]; then
++    gate fmt cargo fmt --all --check
++    gate test just with-lld cargo test -p mesh-specialize --lib
++    gate check just with-lld cargo check -p mesh-specialize
++    gate clippy just with-lld cargo clippy -p mesh-specialize -p xtask --all-targets -- -D warnings
++fi
++if [[ ${1:-all} != ptx && ${1:-all} != assemble ]]; then
++    gate no-console just no-console-print
++fi
++if [[ ${1:-all} != assemble ]]; then
++    gate tools just with-lld cargo build --release -p xtask
++fi
++# Same compiler/architecture and postprocessing as inputs/headbundle2.sh.
++# This recipe's explicit target directory stays inside our owned archive.
++gate ptx just --working-directory "$PWD" --justfile .omo/notes/mtpfc-ptx.just build "$TC" "$OUT"
++cp "$CARGO_TARGET_DIR/release/xtask" "$OUT/xtask"
++gate ptxas ptxas -arch=sm_120a -v --warn-on-spills "$OUT/probes.ptx" -o "$OUT/probes.cubin"
++sha256sum "$OUT/xtask" "$OUT/probes.ptx" "$OUT/probes.cubin"
++printf 'MTPFC_GATES_PASS\n'
+diff --git a/.omo/notes/mtpfc-ptx.just b/.omo/notes/mtpfc-ptx.just
+new file mode 100644
+--- /dev/null
++++ b/.omo/notes/mtpfc-ptx.just
+@@ -0,0 +1,6 @@
++# Carrack has the pinned toolchain but no rustup launcher. This is the explicit
++# inputs/headbundle2.sh compiler invocation and the same generated PTX fixups.
++build tc out:
++    RUSTC="{{tc}}/bin/rustc" RUSTC_WRAPPER= RUSTFLAGS='-Ctarget-cpu=sm_120a' "{{tc}}/bin/cargo" build --manifest-path crates/mesh-specialize/kernels/nvptx/Cargo.toml --target nvptx64-nvidia-cuda -Zbuild-std=core --release --target-dir target/specialize/nvptx
++    cp target/specialize/nvptx/nvptx64-nvidia-cuda/release/mesh_specialize_nvptx.ptx "{{out}}/probes.ptx"
++    perl -0pi -e 's/(\.entry nvfp4_a4_(?:swiglu|linear_add)_prefill_tma_ws\([^)]*\))/$1\n.maxnreg 168/g; s/(\.entry fp8_a16_shared_tokens_r80\([^)]*\))/$1\n.maxnreg 80/g' "{{out}}/probes.ptx"

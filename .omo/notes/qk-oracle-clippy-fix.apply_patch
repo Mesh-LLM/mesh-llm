@@ -1,0 +1,83 @@
+*** Begin Patch
+*** Update File: tools/xtask/src/specialize/probe.rs
+@@
+-#[cfg(test)]
+-mod vector_io_tests {
+-    use super::vector_io_options;
+-
+-    fn args(extra: &[&str]) -> Vec<String> {
+-        [
+-            "--ptx",
+-            "candidate.ptx",
+-            "--device",
+-            "0",
+-            "--output",
+-            "new.json",
+-        ]
+-        .into_iter()
+-        .chain(extra.iter().copied())
+-        .map(str::to_owned)
+-        .collect()
+-    }
+-
+-    #[test]
+-    fn optional_control_preserves_default_and_rejects_malformed_options() {
+-        assert!(vector_io_options(&args(&[])).unwrap().1.is_none());
+-        let with_control = args(&["--control-ptx", "old.ptx"]);
+-        let (base, path) = vector_io_options(&with_control).unwrap();
+-        assert_eq!(base, &with_control[..6]);
+-        assert_eq!(path, Some("old.ptx"));
+-        for extra in [
+-            vec!["--control-ptx"],
+-            vec!["--control-ptx", ""],
+-            vec!["--unknown", "old.ptx"],
+-            vec!["--control-ptx", "old.ptx", "--control-ptx", "other.ptx"],
+-        ] {
+-            assert!(vector_io_options(&args(&extra)).is_err());
+-        }
+-    }
+-}
+-
+ fn prompt_shape(
+@@
+ pub(super) fn native_parameter(args: &[String]) -> DynResult<()> {
+     run_probe(args, mesh_specialize::kernels::native_parameter_trial)
+ }
++
++#[cfg(test)]
++mod vector_io_tests {
++    use super::vector_io_options;
++
++    fn args(extra: &[&str]) -> Vec<String> {
++        [
++            "--ptx",
++            "candidate.ptx",
++            "--device",
++            "0",
++            "--output",
++            "new.json",
++        ]
++        .into_iter()
++        .chain(extra.iter().copied())
++        .map(str::to_owned)
++        .collect()
++    }
++
++    #[test]
++    fn optional_control_preserves_default_and_rejects_malformed_options() {
++        assert!(vector_io_options(&args(&[])).unwrap().1.is_none());
++        let with_control = args(&["--control-ptx", "old.ptx"]);
++        let (base, path) = vector_io_options(&with_control).unwrap();
++        assert_eq!(base, &with_control[..6]);
++        assert_eq!(path, Some("old.ptx"));
++        for extra in [
++            vec!["--control-ptx"],
++            vec!["--control-ptx", ""],
++            vec!["--unknown", "old.ptx"],
++            vec!["--control-ptx", "old.ptx", "--control-ptx", "other.ptx"],
++        ] {
++            assert!(vector_io_options(&args(&extra)).is_err());
++        }
++    }
++}
+*** End Patch

@@ -1,0 +1,465 @@
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection.rs
+index 850b88d78b..d22f97ed01 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection.rs
+@@ -135,7 +135,13 @@ fn reduce_store<const ROWS: u32, const K_WARPS: u32>(tile: &Tile<'_>, mut acc: [
+ }
+ 
+ #[inline(always)]
+-unsafe fn contract<const ROWS: u32, const K: u32, const K_WARPS: u32, const SHARED_SCALES: bool>(
++unsafe fn contract<
++    const ROWS: u32,
++    const K: u32,
++    const K_WARPS: u32,
++    const SHARED_SCALES: bool,
++    const LIVE_ACTIVATIONS: bool,
++>(
+     operands: Operands,
+ ) {
+     let (thread, block) = ptx::coordinates();
+@@ -163,7 +169,7 @@ unsafe fn contract<const ROWS: u32, const K: u32, const K_WARPS: u32, const SHAR
+     let mut acc = [0.0; 4];
+     let iterations = K / (K_WARPS * 64);
+     // SAFETY: The entry contract supplies complete aligned Q8 parent planes and input rows.
+-    unsafe { staging::issue::<K, K_WARPS, SHARED_SCALES>(&tile, 0) };
++    unsafe { staging::issue::<K, K_WARPS, SHARED_SCALES, LIVE_ACTIVATIONS>(&tile, 0) };
+     ptx::wait();
+     ptx::barrier();
+     for iteration in 0..iterations {
+@@ -171,7 +177,9 @@ unsafe fn contract<const ROWS: u32, const K: u32, const K_WARPS: u32, const SHAR
+         if iteration + 1 < iterations {
+             ptx::barrier();
+             // SAFETY: The prior tile is consumed by every warp before the staging slot is reused.
+-            unsafe { staging::issue::<K, K_WARPS, SHARED_SCALES>(&tile, iteration + 1) };
++            unsafe {
++                staging::issue::<K, K_WARPS, SHARED_SCALES, LIVE_ACTIVATIONS>(&tile, iteration + 1)
++            };
+             ptx::wait();
+             ptx::barrier();
+         }
+@@ -181,6 +189,9 @@ unsafe fn contract<const ROWS: u32, const K: u32, const K_WARPS: u32, const SHAR
+ 
+ macro_rules! projection_entry {
+     ($name:ident, $rows:literal, $k:literal, $warps:literal, $shared:literal) => {
++        projection_entry!($name, $rows, $k, $warps, $shared, false);
++    };
++    ($name:ident, $rows:literal, $k:literal, $warps:literal, $shared:literal, $live:literal) => {
+         #[doc = concat!("Resident identity-row Q8 projection entry, rows=", stringify!($rows), ", K=", stringify!($k), ".")]
+         ///
+         /// # Safety
+@@ -197,7 +208,7 @@ macro_rules! projection_entry {
+         ) {
+             // SAFETY: Forward the caller's fixed geometry and complete-plane contract.
+             unsafe {
+-                contract::<$rows, $k, $warps, $shared>(Operands {
++                contract::<$rows, $k, $warps, $shared, $live>(Operands {
+                     codes,
+                     scales,
+                     input,
+@@ -222,3 +233,9 @@ projection_entry!(native_mtp_q8_projection_mlp_down_c8, 5_120, 17_408, 8, true);
+ // scales offset to the slice's first parent row each output row reduces exactly as its QKV row.
+ projection_entry!(native_mtp_q8_projection_kv_c4, 1_024, 5_120, 8, false);
+ projection_entry!(native_mtp_q8_projection_kv_c8, 1_024, 5_120, 4, true);
++
++// M1-only host selections. Initialize discarded columns once, then stage only
++// live columns as NInfer RuntimeActive does; reuse the unchanged MMA/reduction.
++projection_entry!(native_mtp_q8_projection_qkv_live, 14_336, 5_120, 8, false, true);
++projection_entry!(native_mtp_q8_projection_attention_output_live, 5_120, 6_144, 8, false, true);
++projection_entry!(native_mtp_q8_projection_mlp_down_live, 5_120, 17_408, 8, false, true);
+diff --git a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection/staging.rs b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection/staging.rs
+index fd6a996f4c..d338ac3c8e 100644
+--- a/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection/staging.rs
++++ b/crates/mesh-specialize/kernels/nvptx/native_mtp_q8_projection/staging.rs
+@@ -60,7 +60,12 @@ unsafe fn zero_fill(destination: u32, source: *const u8) {
+ }
+ 
+ #[inline(always)]
+-pub(super) unsafe fn issue<const K: u32, const K_WARPS: u32, const SHARED_SCALES: bool>(
++pub(super) unsafe fn issue<
++    const K: u32,
++    const K_WARPS: u32,
++    const SHARED_SCALES: bool,
++    const LIVE_ACTIVATIONS: bool,
++>(
+     tile: &Tile<'_>,
+     iteration: u32,
+ ) {
+@@ -108,7 +113,16 @@ pub(super) unsafe fn issue<const K: u32, const K_WARPS: u32, const SHARED_SCALES
+     }
+     let activation_base = code_bytes;
+     let mut item = lane;
+-    while item < 8 * 8 {
++    // Initialize every MMA column in the first tile. Later tiles overwrite only
++    // live columns: inactive columns remain zero, so ldmatrix never reads an
++    // uninitialized word. The single staging slot and fixed live-token count
++    // preserve that invariant through every iteration and the final barrier.
++    let columns = if LIVE_ACTIVATIONS && iteration != 0 {
++        tile.operands.tokens
++    } else {
++        8
++    };
++    while item < columns * 8 {
+         let col = item / 8;
+         let k8 = (item & 7) * 8;
+         let destination = tile.shared
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection.rs b/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection.rs
+index 17d15a0a41..cff1106e9b 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection.rs
+@@ -4,6 +4,7 @@
+ // Modified: resident Rust CUDA-driver projection and qualification helpers; K/V slices
+ // of the QKV parent for KV-only draft prefill.
+ mod compare;
++pub(in crate::kernels::cuda) mod decode_schedule;
+ mod fixture;
+ pub(in crate::kernels::cuda) mod launch;
+ mod qualification;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection/launch.rs b/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection/launch.rs
+index ee740ed26f..7fef2bc15f 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection/launch.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection/launch.rs
+@@ -104,12 +104,9 @@ pub(super) fn launch<'a, 'ctx>(request: ResidentProjectionRequest<'a, 'ctx>) ->
+             .all(|pointer| pointer % 16 == 0),
+         "Q8 projection plane is not 16-byte aligned"
+     );
+-    let function = request.module.function(
+-        request
+-            .kind
+-            .entry(request.tokens)
+-            .context("Q8 projection schedule is unsupported")?,
+-    )?;
++    let function = request
++        .module
++        .function(super::decode_schedule::entry(request.kind, request.tokens)?)?;
+     let threads = request
+         .kind
+         .split_warps(request.tokens)
+@@ -225,10 +222,7 @@ pub(in crate::kernels::cuda) fn project_device<'a, 'ctx>(
+         rows,
+         codes,
+         scales,
+-        entry: request
+-            .kind
+-            .entry(schedule_tokens)
+-            .context("Q8 projection schedule is unsupported")?,
++        entry: super::decode_schedule::entry(request.kind, schedule_tokens)?,
+         warps: request
+             .kind
+             .split_warps(schedule_tokens)
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection/qualification.rs b/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection/qualification.rs
+index 3c88cb0af0..0b8473964e 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection/qualification.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection/qualification.rs
+@@ -139,12 +139,7 @@ pub(super) fn run(request: RealParentQualificationRequest<'_>) -> Result<Value>
+     let resources = Some(
+         executor
+             .module
+-            .function(
+-                request
+-                    .kind
+-                    .entry(request.tokens)
+-                    .context("unsupported Q8 projection entry")?,
+-            )?
++            .function(super::decode_schedule::entry(request.kind, request.tokens)?)?
+             .resources()?,
+     );
+     for (repeat, output) in outputs.iter_mut().enumerate() {
+@@ -217,6 +212,7 @@ fn qualification_report(evidence: QualificationEvidence<'_, '_, '_>) -> Result<V
+         "projection": format!("{:?}", evidence.executor.kind),
+         "shape": [evidence.rows, evidence.k],
+         "tokens": evidence.tokens,
++        "decode_schedule": super::decode_schedule::report(),
+         "split_warps": evidence.split_warps,
+         "input_pattern": evidence.pattern.name(),
+         "physical_parent": {
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection/decode_schedule.rs b/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection/decode_schedule.rs
+new file mode 100644
+index 0000000000..059aef167f
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_projection/decode_schedule.rs
+@@ -0,0 +1,123 @@
++//! Exact M1 activation staging experiment; Q8 weights and reduction stay fixed.
++use super::ProjectionKind;
++use anyhow::{Result, anyhow, bail};
++use serde_json::{Value, json};
++use std::sync::OnceLock;
++
++const ENV: &str = "MESH_SPECIALIZE_MTP_DRAFT_DECODE";
++
++fn parse(value: Option<&str>) -> Result<bool> {
++    match value {
++        None | Some("off") => Ok(false),
++        Some("on") => Ok(true),
++        Some(other) => bail!("{ENV} must be off or on (found {other:?})"),
++    }
++}
++
++fn current() -> Result<bool> {
++    static VALUE: OnceLock<Result<bool, String>> = OnceLock::new();
++    VALUE
++        .get_or_init(|| {
++            let value = match std::env::var(ENV) {
++                Ok(value) => Some(value),
++                Err(std::env::VarError::NotPresent) => None,
++                Err(error) => return Err(error.to_string()),
++            };
++            parse(value.as_deref()).map_err(|error| error.to_string())
++        })
++        .clone()
++        .map_err(|error| anyhow!(error))
++}
++
++const fn selected(kind: ProjectionKind, tokens: usize, enabled: bool) -> Option<&'static str> {
++    if enabled && tokens == 1 {
++        match kind {
++            ProjectionKind::QueryKeyValue => Some("native_mtp_q8_projection_qkv_live"),
++            ProjectionKind::AttentionOutput => {
++                Some("native_mtp_q8_projection_attention_output_live")
++            }
++            ProjectionKind::MlpDown => Some("native_mtp_q8_projection_mlp_down_live"),
++            ProjectionKind::MlpGateUp => kind.entry(tokens),
++        }
++    } else {
++        kind.entry(tokens)
++    }
++}
++
++pub(super) fn entry(kind: ProjectionKind, tokens: usize) -> Result<&'static str> {
++    selected(kind, tokens, current()?).ok_or_else(|| anyhow!("unsupported Q8 projection schedule"))
++}
++
++pub(in crate::kernels::cuda) fn report() -> Value {
++    match current() {
++        Ok(enabled) => json!({
++            "env": ENV,
++            "selected": if enabled { "on" } else { "off" },
++            "default": "off",
++            "arithmetic": "exact Q8, unchanged MMA and split reduction",
++            "scope": "M1 QKV, attention output, MLP down; first tile initializes inactive columns",
++            "kernels": [
++                selected(ProjectionKind::QueryKeyValue, 1, enabled),
++                selected(ProjectionKind::AttentionOutput, 1, enabled),
++                selected(ProjectionKind::MlpDown, 1, enabled),
++            ],
++            "qualified": false,
++        }),
++        Err(error) => json!({"env": ENV, "error": error.to_string()}),
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::{ProjectionKind, parse, selected};
++
++    #[test]
++    fn decode_selection_when_disabled_or_multitoken_preserves_baseline() {
++        for kind in [
++            ProjectionKind::QueryKeyValue,
++            ProjectionKind::AttentionOutput,
++            ProjectionKind::MlpDown,
++            ProjectionKind::MlpGateUp,
++        ] {
++            for tokens in [1, 5] {
++                assert_eq!(selected(kind, tokens, false), kind.entry(tokens));
++            }
++            assert_eq!(selected(kind, 5, true), kind.entry(5));
++            assert_eq!(selected(kind, 0, true), None);
++        }
++        assert_eq!(
++            selected(ProjectionKind::MlpGateUp, 1, true),
++            ProjectionKind::MlpGateUp.entry(1)
++        );
++    }
++
++    #[test]
++    fn decode_selection_when_enabled_selects_only_live_m1_entries() {
++        for (kind, expected) in [
++            (
++                ProjectionKind::QueryKeyValue,
++                "native_mtp_q8_projection_qkv_live",
++            ),
++            (
++                ProjectionKind::AttentionOutput,
++                "native_mtp_q8_projection_attention_output_live",
++            ),
++            (
++                ProjectionKind::MlpDown,
++                "native_mtp_q8_projection_mlp_down_live",
++            ),
++        ] {
++            assert_eq!(selected(kind, 1, true), Some(expected));
++        }
++    }
++
++    #[test]
++    fn selector_when_missing_defaults_off_and_rejects_unknown_values() {
++        assert!(!parse(None).unwrap());
++        assert!(!parse(Some("off")).unwrap());
++        assert!(parse(Some("on")).unwrap());
++        for value in ["", "yes", "ON", "q4"] {
++            assert!(parse(Some(value)).is_err());
++        }
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
+index 068a3e2f94..0765728984 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
+@@ -121,6 +121,8 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
+ 
+     pub(in crate::kernels::cuda) fn report(&self) -> Value {
+         let mut report = self.engines.stream.report();
++        report["mtp_draft_decode"] =
++            crate::kernels::cuda::native_mtp_q8_projection::decode_schedule::report();
+         report["mtp_q8_prefill_schedule"] = match crate::kernels::mtp_q8_prefill_schedule::current()
+         {
+             Ok(choices) => json!({
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/mtp-draft-decode-20261030.md b/crates/mesh-specialize/KNOWLEDGE/findings/mtp-draft-decode-20261030.md
+new file mode 100644
+index 0000000000..015c75a524
+--- /dev/null
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/mtp-draft-decode-20261030.md
+@@ -0,0 +1,129 @@
++# MTP draft decode: corrected attribution and live-column candidate
++
++Base: `40bf99b2637bb995298ed74c6b89afc9c837f71f`. NInfer source:
++`2c94555b8a74c3feff25df8a50b767c22961e559`. Carrack, RTX 5090,
++CUDA 13.4 trace, Rust nightly-2026-09-25, `sm_120a` offline build.
++GPU execution of this candidate is NOT RUN. GPU0 belongs to the parent.
++
++## The 0.67 ms comparison is not a draft-decode gap
++
++The archived `evidence/parity4-20261025/verify-attribution.py:86-89` assigns
++every NInfer `q8_a16` kernel to `head / lm`, but assigns our Q8 FC/projections
++to `mtp draft-specific`. NInfer's Q4 proposal GEMV falls into `other`, while
++our Q4 head falls into `head / lm`. Comparing those family totals is invalid.
++
++The old our-side window `[74959677754, 76773584655]` also includes draft
++prefill: four FC launches at grid `[320,410]`, 23.366045 ms, and eight K/V
++launches at grid `[64,410]`, 4.600031 ms. Together they add 0.285368 ms/round
++when incorrectly divided by the 98 decode rounds. The final two-token draft
++prefill forward adds another five Q8 projections and one Q4 proposal head.
++
++Corrected our window starts after that proposal's `greedy_bf16_finish`, at
++`74998054677`, before the first M1 recursive draft launch. It retains 388
++Q4 heads, matching the report's 388 drafted tokens. NInfer's existing window
++`[8217388036, 9728574903]` retains 360 Q4 heads over 90 rounds. It executes
++four proposals per round, including unused final-tail proposals; its report
++counts 354 drafted tokens. These counts must not be silently equated.
++
++Sources, all existing immutable SQLite files under `/data/parity4-evidence-20261025/`:
++
++- `ours-nsys-verify-mtp4-8192-20261029-DxJYXx/bf16.sqlite` and adjacent JSON.
++- `ninfer-nsys-node-mtp4-8192-20261029/bf16.sqlite` and adjacent JSON.
++- `ninfer-nsys-mtp4-8192-20261029/` is the earlier graph-envelope capture;
++  use the node capture above for complete kernel counts.
++
++| Logical operation | NInfer calls | NInfer ms/round | Our calls | Our ms/round |
++| --- | ---: | ---: | ---: | ---: |
++| Q8 FC K10240 | 430 | 0.170650 | 316 C4 + 72 C8 | 0.161462 |
++| Q8 QKV K5120 N14336 | 360 | 0.196063 | 316 C4 + 72 C8 | 0.221811 |
++| Q8 attention output K6144 | 360 | 0.090611 | 316 C4 + 72 C8 | 0.094589 |
++| Q8 gate/up K5120 N34816 | 360 | 0.465847 | 316 C4 + 72 C8 | 0.474610 |
++| Q8 down K17408 | 360 | 0.236522 | 316 C4 + 72 C8 | 0.252375 |
++| Q8 teacher K/V SIMT | 106 + 34 | 0.011051 | included in full teacher QKV | included above |
++| Q8 total | 2010 | 1.170743 | 1940 | 1.204847 |
++| Q4 proposal head K5120 N131072 | 360 | 0.853942 | 388 | 0.859460 |
++| Q8 plus Q4 | 2370 | 2.024685 | 2328 | 2.064307 |
++
++The matched projection/head difference is **0.039622 ms/round**, not 0.67.
++The old 1.516186 family includes plumbing and draft prefill, while the quoted
++0.853942 is only NInfer's proposal head. The remaining QKV/down per-call
++difference is real in this one trace, but not a repeated speedup estimate.
++
++## Precision, bytes, launches, and fusion
++
++Both engines read `/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer`.
++Draft FC/QKV/attention-output/gate-up/down use signed Q8 with G32 FP16 scales
++and `row_split_k128_v1`. The proposal head is Q4 G64 FP16. Our loader checks
++these contracts in `native_mtp_views/selection/planes.rs:17-30` and
++`selection/proposal.rs:13-26`. NInfer `models/qwen3_5/load/mtp.cpp:5-15`
++binds the existing input projection and full-attention block;
++`load/text.cpp:118-133` binds `proposal/head`. `models/common/bindings.cpp:18-57`
++and `artifact/binder.cpp:32-55` retain artifact references rather than
++requantizing. The executed Q8 and Q4 entry names corroborate those bindings.
++There is no load-time Q8-to-Q4 draft conversion to replicate.
++
++Q8 projections read 1.0625 bytes per weight including scales; Q4 reads
++0.53125 bytes. They are different matrices, not alternate precisions for one
++matrix. Requantizing the draft block would be CHANGED arithmetic and would
++not reproduce this NInfer path.
++
++Both sides launch five projections for a full draft forward and a separate
++Q4 head. NInfer teacher cache updates use FC plus K/V-only SIMT while ours
++can run the full teacher block. Different acceptance and teacher work affect
++counts; use the report's rounds and phase times, not only total kernel time.
++No missing fused Q4 head/argmax explains the quoted gap.
++
++## Candidate: exact live-column staging
++
++`MESH_SPECIALIZE_MTP_DRAFT_DECODE=off|on`, default off, process-fixed and
++rejecting unknown values. On selects three new M1 entries for QKV, attention
++output, and down. FC, gate/up, Q4 head, multirow teacher, prefill FC, and verify
++attention are unchanged. The execution report includes `mtp_draft_decode`
++with selector, scope, and selected kernel names.
++
++NInfer `ops/linear/kernels/q8/q8_a16_sliced_k_mma.cuh:99-145` stages only
++live activation columns under `RuntimeActive`. Its traced QKV, attention-out,
++and down instances select that mode. Our original staging writes all eight
++columns each K iteration, zero-filling seven for M1. The candidate initializes
++all columns on the first tile, then copies only the live column. This retains
++defined zero operands for discarded MMA columns rather than reading
++uninitialized shared memory. It saves 504, 616, and 1848 per-warp 16-byte
++zero-fill instructions for K5120, K6144, and K17408 respectively across the
++remaining iterations. It changes no weight bytes or global activation loads.
++
++Arithmetic is EXACT by construction: code and scale staging, MMA operands
++for live columns, G32 FMA sequence, K split, cross-warp reduction, and BF16
++rounding are unchanged. The same single shared slot is used. Inactive columns
++stay initialized because their slots are never overwritten and reduction
++scratch is used only after the last consume. CTA barriers remain unchanged.
++
++The independent reference is `reference/native_mtp_q8_projection.rs`.
++`native-mtp-q8-projection-resident-check` uses that reference for both selector
++values. The established bound is exact BF16 equality on every row for two
++bounded dense input patterns and both poisoned-output repeats, not an expanded
++floating-point tolerance. The parent script runs all 16 cases off/on before
++seven alternating BF16 MTP4 pg19-8k pairs, each with 256 output tokens.
++Miri cannot execute NVPTX inline assembly; GPU oracle and sanitizer results
++remain required before promotion. No throughput or quality claim is made.
++
++## Offline validation
++
++Fresh archive of the base revision at
++`/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/helper-mtpdec/`, own
++`tmp/target-mtpdec`, holding `/tmp/mesh-specialize-build.lock` for every Cargo
++invocation. No GPU or GPU lock was touched.
++
++- `cargo fmt --all --check`: PASS.
++- `just with-lld cargo test -p mesh-specialize --lib`: PASS, 1831 passed,
++  0 failed, 1 pre-existing ignored test.
++- `just with-lld cargo clippy -p mesh-specialize -p xtask --all-targets -- -D warnings`: PASS.
++- Release xtask and NVPTX build from `inputs/headbundle2.sh`: PASS.
++- CUDA 13.4.92 `ptxas -arch=sm_120a -v`: PASS. All three live entries and
++  their C4 baselines use 47 registers, 17408 shared bytes, one barrier,
++  zero stack bytes, zero spill stores, and zero spill loads.
++- Cargo emits pre-existing manifest warnings, including unused workspace
++  dependency and redundant homepage fields. No source warning was suppressed.
++
++Runtime bundle and full logs are in sibling `helper-mtpdec-gates/`.
++Parent deliverables `.omo/notes/mtpdec.md`, `mtpdec.patch`, `mtpdec-run.sh`,
++and `mtpdec-gates/` retain the final resource evidence and validation status.
+diff --git a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+index 762efb9b54..973da8a9e5 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
++++ b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+@@ -1401,3 +1401,9 @@ CHANGED and unqualified; host/device, operator, quality and safety gates apply.
+ | `kv_fp8_verify_v2/merge.rs` | Natural merge: `shfl.sync.bfly` block max/sum, `ex2.approx`, `div.rn`, `cvt.rn.bf16.f32`; static shared 1,056 B `kv_fp8_verify_v2_merge_scratch` | SM120a | Same op check | Replaces `attention_split_reduce_bf16` only under the flag |
+ | `kv_fp8_verify_v2.rs::launch_bounds` | Adds `.maxntid 256` and `.maxnreg 232` to the two v2 partial entries before JIT; no other entry changes | SM120a | Host idempotence test | Raw rustc PTX needs the same directives for offline ptxas |
+ | `kv_fp8_verify_v2/tile.rs::opaque` | Register-only `mov.u32` hiding the QK k-loop bound so the loop stays rolled | SM120a | Same op check; ptxas at cap 232: 168 regs, 0 B spill (was 292 B) | No arithmetic change |
++
++## M1 draft live-column staging, 2026-10-30
++
++| Source symbol | Sites and arithmetic ownership | Independent evidence |
++| --- | --- | --- |
++| `native_mtp_q8_projection.rs` QKV, attention-output, and MLP-down `_live` entries | Reuse existing shared allocation, ca activation copies, cg code copies, direct FP16 scales, BF16 MMA, G32 FP32 FMA, fixed split reduction, and BF16 RNE. Zero-fill inactive columns only on the first tile; all later loads still read initialized shared words. No new assembly instruction helper. | Existing `reference/native_mtp_q8_projection.rs` exact BF16 oracle; default-off selector; GPU NOT RUN. CUDA 13.4.92 ptxas sm120a: 47 registers, 17408 shared bytes, one barrier, zero stack/spills for all three entries and C4 baselines. [Attribution and design](findings/mtp-draft-decode-20261030.md) |

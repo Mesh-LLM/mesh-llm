@@ -1,0 +1,56 @@
+*** Begin Patch
+*** Update File: .omo/notes/qualification-current-launch.sh
+@@ -3,7 +3,7 @@
+ set -euo pipefail
+ 
+ RT=/home/ndizazzo/dev/mesh/worktrees/parity4-20261025
+-OVERLAY=$RT/inputs/qualification-admission-8bb15bd613
++OVERLAY=$RT/inputs/qualification-admission-a4f1377cf7
+ BUNDLE=$RT/attention-bundle-d712954489
+ SOURCE=$RT/attention-source-d712954489
+ STREAMS=/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ppl-slice-streams.json
+@@ -16,7 +16,7 @@
+ file() { [[ $2 == /* && -f $2 && -r $2 && -s $2 ]] || fail "$1: absolute, readable, nonempty file required: $2"; }
+ executable() { file "$1" "$2"; [[ -x $2 ]] || fail "$1: not executable: $2"; }
+ 
+-for tool in jq python3 sha256sum df date awk cmp; do
++for tool in jq python3 sha256sum df date awk; do
+     command -v "$tool" >/dev/null || fail "command $tool"
+ done
+ launch_path=/opt/cuda/bin:/usr/local/bin:/usr/bin:/bin
+@@ -49,11 +49,6 @@
+ for suffix in BF16_OFF BF16_AUTO FP8_OFF FP8_AUTO; do
+     name=RACECHECK_FAMILIES_$suffix; value=${!name:-}
+     file "$name" "$value"
+-    for old in "$OVERLAY/racecheck-families-bf16.txt" "$OVERLAY/racecheck-families-fp8.txt"; do
+-        if [[ -n $value && -f $value && -f $old ]] && cmp -s "$value" "$old"; then
+-            fail "$name matches an old default list; independently review current coverage"
+-        fi
+-    done
+ done
+ 
+ [[ ${QUALIFICATION_RUNNER_SHA256:-} =~ ^[0-9a-f]{64}$ ]] || fail 'QUALIFICATION_RUNNER_SHA256 must be the reviewed updated runner digest'
+*** Update File: .omo/notes/qualification-family-routing-gap.md
+@@ -1,17 +1,7 @@
+-# Qualification family-routing gap
++# Qualification family-routing status
+ 
+-The current full-run launcher cannot select different reviewed racecheck family lists for BF16/off, BF16/auto, FP8/off, and FP8/auto in a single invocation. It is not ready for a full run until current traces and coverage proofs are reviewed and the routing is resolved.
++The parent reports that partition-specific family routing was integrated, tested, and committed as `a4f1377cf7`. The new immutable Carrack overlay is `inputs/qualification-admission-a4f1377cf7`; the parent reports runner SHA-256 `85ac2643c592302efdf26e12b0f718eb27f38077df8c2112b7ee2dd778ebdba3`. This report has not independently inspected the remote overlay. Existing jobs using `inputs/qualification-admission-8bb15bd613` must keep their original overlay unchanged.
+ 
+-The checked-in runner at `crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-qualification.sh` selects `${RACECHECK_FAMILIES:-$here/racecheck-families-$kv.txt}` inside `stack_racecheck_union`. The override is global. Without it, the runner selects one bundled list per KV, shared by both graph modes. Its startup hash inventory uses the same global-or-per-KV selection. This is a source review of that runner; the current remote overlay was not inspected in this turn.
++The current launch preflight requires separate family lists for BF16/off, BF16/auto, FP8/off, and FP8/auto, and compares each list with its own receipt sidecar. Byte equality with an old default list is not grounds for rejection: a newly reviewed list can have identical bytes. The parent still must establish authentic current trace/SASS review, sidecars, native replay, and nonzero instrumentation for each partition. A synthetic union or a missing/zero-instrumentation waiver is not sufficient.
+ 
+-The launch preflight requires a single explicit `RACECHECK_FAMILIES` and compares its tags against each of the four receipt sidecars. A mismatch sets `missing`, exits 2, and prints no launch. It does not prove that a common set is valid. Different BF16 and FP8 kernel sets or graph-specific launch windows may require different lists. A synthetic union is not a remedy: a family that instruments no launch fails the existing coverage path, and current admission requires each family's observed counts and tags to match the sidecars. Do not waive that requirement or accept zero instrumentation. The actual current differences remain unknown until the fresh traces and sidecars are reviewed.
+-
+-## Smallest proposed runner interface
+-
+-After trace review, if partition lists differ, add four explicit partition overrides, for example `RACECHECK_FAMILIES_BF16_OFF`, `RACECHECK_FAMILIES_BF16_AUTO`, `RACECHECK_FAMILIES_FP8_OFF`, and `RACECHECK_FAMILIES_FP8_AUTO`. These names are a **proposal**, not a currently supported interface. Resolve the selected list from the actual KV and graph both when hashing inputs and when executing the corresponding racecheck row; retain existing global override and per-KV defaults as explicit backward-compatible fallbacks. Reject conflicting configuration or define and test a clear precedence. Bind the actual selected path and digest for every partition to the evidence, and preserve current family/tag/count and independent coverage admission. Update the preflight only after the runner supports that interface; validate each supplied list against its own sidecar and reuse directory. No change to the runner or checker is implemented here.
+-
+-The existing preflight's message asks for a current union and its mismatch diagnostic omits why a mismatch blocks a full run. The accompanying `qualification-family-routing-gap-fix.apply_patch` only corrects those messages; it does not add unsupported routing or change admission.
+-
+-## Verification and limits
+-
+-The source paths above were read for this report. In the previous local CLI check, the preflight printed missing Carrack paths and exited 2 without printing a launch; that was the missing-input path on the local workstation, not a positive test. No isolated positive fixture or actual sidecar mismatch was run, no Carrack files or traces were examined, and no GPU, SSH, Cargo, git, or service command was run for this report. The positive preflight path, independent trace review, current identity diagnostic, and four actual coverage proofs remain outstanding.
++Partition routing is resolved according to the parent's integration report, but native coverage and the current identity diagnostic remain pending. The launcher is not ready for a full run until those gates pass. No remote inspection, GPU, SSH, Cargo, git, or service operation was performed for this update.
+*** End Patch

@@ -1,0 +1,6393 @@
+{
+ "inputs": {
+  "ours": "/tmp/verify-reattribution/ours",
+  "ninfer": "/tmp/verify-reattribution/ninfer"
+ },
+ "kv": {
+  "bf16": {
+   "ours": {
+    "rounds": 98,
+    "window": [
+     74998054677,
+     76773584655
+    ],
+    "window_method": "after seed-proposal greedy_bf16_finish following last prompt K/V projection; through last greedy_bf16_finish",
+    "kernels": 80257,
+    "accepted": 157,
+    "report_drafted": 388,
+    "executed_q4_proposals": 388,
+    "roles": {
+     "Target embedding / entry norm": {
+      "calls": 196,
+      "calls_per_round": 2.0,
+      "ms_per_round": 0.011192816326530613
+     },
+     "GDN norm + A/B projection + control": {
+      "calls": 4704,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.17121957142857142
+     },
+     "GDN quantize": {
+      "calls": 0,
+      "calls_per_round": 0.0,
+      "ms_per_round": 0.0
+     },
+     "GDN QKV/Z projections": {
+      "calls": 4800,
+      "calls_per_round": 48.97959183673469,
+      "ms_per_round": 2.5825682142857143
+     },
+     "GDN convolution": {
+      "calls": 4704,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.06407118367346938
+     },
+     "GDN QK prepare": {
+      "calls": 4704,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.05212864285714286
+     },
+     "GDN recurrence": {
+      "calls": 4704,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.3945602857142857
+     },
+     "GDN output gating/norm": {
+      "calls": 4704,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.04576847959183673
+     },
+     "GDN output projection/residual": {
+      "calls": 4704,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.9818647040816326
+     },
+     "Attention input norm": {
+      "calls": 1568,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.024684081632653062
+     },
+     "Attention quantize": {
+      "calls": 0,
+      "calls_per_round": 0.0,
+      "ms_per_round": 0.0
+     },
+     "Attention QKV projections": {
+      "calls": 3168,
+      "calls_per_round": 32.326530612244895,
+      "ms_per_round": 0.7734007448979592
+     },
+     "Attention QK norm / RoPE / KV write": {
+      "calls": 4704,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.06791444897959184
+     },
+     "Attention partial / fused append": {
+      "calls": 1568,
+      "calls_per_round": 16.0,
+      "ms_per_round": 1.0282082142857143
+     },
+     "Attention merge": {
+      "calls": 1568,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.2992649183673469
+     },
+     "Attention output gate": {
+      "calls": 1568,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.011960163265306122
+     },
+     "Attention output projection/residual": {
+      "calls": 1568,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.3265638775510204
+     },
+     "MLP norm": {
+      "calls": 6272,
+      "calls_per_round": 64.0,
+      "ms_per_round": 0.16862821428571428
+     },
+     "MLP quantize": {
+      "calls": 0,
+      "calls_per_round": 0.0,
+      "ms_per_round": 0.0
+     },
+     "MLP NVFP4 gate/up/SwiGLU": {
+      "calls": 5488,
+      "calls_per_round": 56.0,
+      "ms_per_round": 3.6695036734693876
+     },
+     "MLP NVFP4 down/residual": {
+      "calls": 5488,
+      "calls_per_round": 56.0,
+      "ms_per_round": 2.1325513367346938
+     },
+     "MLP FP8 gate/up/SwiGLU": {
+      "calls": 784,
+      "calls_per_round": 8.0,
+      "ms_per_round": 0.9047643571428572
+     },
+     "MLP FP8 down/residual": {
+      "calls": 1568,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.4505482142857143
+     },
+     "Target final norm": {
+      "calls": 98,
+      "calls_per_round": 1.0,
+      "ms_per_round": 0.0014746122448979593
+     },
+     "Target LM head": {
+      "calls": 98,
+      "calls_per_round": 1.0,
+      "ms_per_round": 0.7564472959183673
+     },
+     "Target sampling / accept": {
+      "calls": 972,
+      "calls_per_round": 9.918367346938776,
+      "ms_per_round": 0.02253485714285714
+     },
+     "GDN accepted-state fold": {
+      "calls": 81,
+      "calls_per_round": 0.826530612244898,
+      "ms_per_round": 0.17255735714285714
+     },
+     "MTP projections FC": {
+      "calls": 388,
+      "calls_per_round": 3.9591836734693877,
+      "ms_per_round": 0.16146153061224489
+     },
+     "MTP projections QKV / teacher KV": {
+      "calls": 388,
+      "calls_per_round": 3.9591836734693877,
+      "ms_per_round": 0.22181091836734693
+     },
+     "MTP projections output": {
+      "calls": 388,
+      "calls_per_round": 3.9591836734693877,
+      "ms_per_round": 0.09458906122448979
+     },
+     "MTP projections gate/up": {
+      "calls": 388,
+      "calls_per_round": 3.9591836734693877,
+      "ms_per_round": 0.47461021428571426
+     },
+     "MTP projections down": {
+      "calls": 388,
+      "calls_per_round": 3.9591836734693877,
+      "ms_per_round": 0.2523754693877551
+     },
+     "MTP attention partial": {
+      "calls": 388,
+      "calls_per_round": 3.9591836734693877,
+      "ms_per_round": 0.21664
+     },
+     "MTP attention merge": {
+      "calls": 388,
+      "calls_per_round": 3.9591836734693877,
+      "ms_per_round": 0.07487608163265307
+     },
+     "MTP attention preparation/gate": {
+      "calls": 1552,
+      "calls_per_round": 15.83673469387755,
+      "ms_per_round": 0.021243755102040816
+     },
+     "MTP proposal head": {
+      "calls": 388,
+      "calls_per_round": 3.9591836734693877,
+      "ms_per_round": 0.859460193877551
+     },
+     "MTP sampling / remap": {
+      "calls": 776,
+      "calls_per_round": 7.918367346938775,
+      "ms_per_round": 0.019597061224489797
+     },
+     "MTP norms / residual / SwiGLU": {
+      "calls": 2814,
+      "calls_per_round": 28.714285714285715,
+      "ms_per_round": 0.2630184285714286
+     },
+     "MTP embedding / concat / split": {
+      "calls": 1940,
+      "calls_per_round": 19.79591836734694,
+      "ms_per_round": 0.048875408163265306
+     },
+     "Verify input / proposal control": {
+      "calls": 290,
+      "calls_per_round": 2.9591836734693877,
+      "ms_per_round": 0.0036199183673469386
+     },
+     "UNMAPPED": {
+      "calls": 0,
+      "calls_per_round": 0.0,
+      "ms_per_round": 0.0
+     }
+    },
+    "groups": {
+     "Verify attention (QK/RoPE/KV write, partial, merge, gate)": 1.4073477448979592,
+     "GDN recurrence / prepare / control / fold": 0.9003055204081633,
+     "Projections: GDN QKV/Z + output": 3.5644329183673467,
+     "Projections: attention QKV + output": 1.0999646224489796,
+     "Projections: MLP NVFP4 gate/up + down": 5.802055010204081,
+     "Projections: MLP FP8 gate/up + down": 1.3553125714285714,
+     "Activation quantize": 0.0,
+     "Target norms / residual": 0.20597972448979593,
+     "Target LM head": 0.7564472959183673,
+     "Sampling / greedy / verify control": 0.04575183673469388,
+     "MTP draft Q8 projections": 1.204847193877551,
+     "MTP draft Q4 proposal head": 0.859460193877551,
+     "MTP draft attention": 0.3127598367346939,
+     "MTP draft norms / residual / SwiGLU / embedding": 0.3118938367346939,
+     "UNMAPPED": 0.0
+    },
+    "accounting": {
+     "Kernel SUM": 17.826558306122447,
+     "Kernel UNION": 17.774048275510204,
+     "Matched GPU-window span": 18.117652836734695,
+     "Span minus kernel UNION": 0.3436045612244918,
+     "Kernel + copy + memset UNION": 17.78233431632653,
+     "Span minus all GPU activity UNION": 0.33531852040816545,
+     "Report decode wall": 18.11761182653061,
+     "Report wall minus kernel UNION": 0.3435635510204058
+    },
+    "copies": {
+     "DtoD": {
+      "count": 728,
+      "ms_per_round": 0.0059464489795918365
+     },
+     "DtoH": {
+      "count": 293,
+      "ms_per_round": 0.0016760816326530613
+     },
+     "HtoD": {
+      "count": 392,
+      "ms_per_round": 0.0013776326530612244
+     }
+    },
+    "memsets": {
+     "count": 0,
+     "ms_per_round": 0.0
+    },
+    "gaps": {
+     "kinds": {
+      "intra-graph node gap": {
+       "count": 69602,
+       "ms_per_round": 0.1309250612244898,
+       "copy_memset_covered_ms_per_round": 0.0,
+       "mean_us": 0.18434320852849054
+      },
+      "graph launch boundary gap": {
+       "count": 196,
+       "ms_per_round": 0.17228407142857144,
+       "copy_memset_covered_ms_per_round": 0.006185795918367347,
+       "mean_us": 86.14203571428571
+      },
+      "eager launch gap": {
+       "count": 10039,
+       "ms_per_round": 0.04018351020408163,
+       "copy_memset_covered_ms_per_round": 0.0020751020408163266,
+       "mean_us": 0.3922685526446857
+      },
+      "window edge": {
+       "count": 1,
+       "ms_per_round": 0.00021191836734693877,
+       "copy_memset_covered_ms_per_round": 2.5142857142857143e-05,
+       "mean_us": 20.768
+      }
+     },
+     "top_launch_gap_transitions": [
+      {
+       "after": "Verify input / proposal control",
+       "before": "Target embedding / entry norm",
+       "count": 97,
+       "ms_per_round": 0.12697435714285715
+      },
+      {
+       "after": "MTP sampling / remap",
+       "before": "Target embedding / entry norm",
+       "count": 1,
+       "ms_per_round": 0.026941714285714284
+      },
+      {
+       "after": "Target sampling / accept",
+       "before": "GDN accepted-state fold",
+       "count": 81,
+       "ms_per_round": 0.014729142857142857
+      },
+      {
+       "after": "MTP sampling / remap",
+       "before": "MTP embedding / concat / split",
+       "count": 96,
+       "ms_per_round": 0.013075918367346938
+      },
+      {
+       "after": "Target sampling / accept",
+       "before": "MTP norms / residual / SwiGLU",
+       "count": 17,
+       "ms_per_round": 0.003638857142857143
+      },
+      {
+       "after": "MTP embedding / concat / split",
+       "before": "MTP attention preparation/gate",
+       "count": 776,
+       "ms_per_round": 0.002022530612244898
+      },
+      {
+       "after": "MTP norms / residual / SwiGLU",
+       "before": "MTP norms / residual / SwiGLU",
+       "count": 696,
+       "ms_per_round": 0.0017766530612244899
+      },
+      {
+       "after": "MTP norms / residual / SwiGLU",
+       "before": "MTP embedding / concat / split",
+       "count": 347,
+       "ms_per_round": 0.0017590204081632654
+      },
+      {
+       "after": "MTP norms / residual / SwiGLU",
+       "before": "MTP proposal head",
+       "count": 388,
+       "ms_per_round": 0.0017338775510204081
+      },
+      {
+       "after": "MTP sampling / remap",
+       "before": "MTP sampling / remap",
+       "count": 388,
+       "ms_per_round": 0.0010246530612244898
+      },
+      {
+       "after": "MTP proposal head",
+       "before": "MTP sampling / remap",
+       "count": 388,
+       "ms_per_round": 0.0010093061224489795
+      },
+      {
+       "after": "MTP attention preparation/gate",
+       "before": "MTP attention partial",
+       "count": 388,
+       "ms_per_round": 0.0010001632653061224
+      }
+     ]
+    },
+    "unmapped": [],
+    "inventory": [
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "attention_kv_append_position",
+      "grid": [
+       8,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.0001136326530612245
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "attention_kv_append_position",
+      "grid": [
+       16,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.00011722448979591837
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "attention_kv_append_position",
+      "grid": [
+       20,
+       1,
+       1
+      ],
+      "calls": 1536,
+      "ms_per_round": 0.011288489795918368
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "attention_qk_prepare_position",
+      "grid": [
+       8,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.00025534693877551023
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "attention_qk_prepare_position",
+      "grid": [
+       16,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.0002576326530612245
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "attention_qk_prepare_position",
+      "grid": [
+       20,
+       1,
+       1
+      ],
+      "calls": 1536,
+      "ms_per_round": 0.024832979591836734
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "attention_qk_prepare_position",
+      "grid": [
+       48,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.00031248979591836734
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "attention_qk_prepare_position",
+      "grid": [
+       96,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.00031412244897959185
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "attention_qk_prepare_position",
+      "grid": [
+       120,
+       1,
+       1
+      ],
+      "calls": 1536,
+      "ms_per_round": 0.030422530612244897
+     },
+     {
+      "role": "Attention QKV projections",
+      "name": "fp8_a16_simt_r2v16p_t2",
+      "grid": [
+       64,
+       1,
+       1
+      ],
+      "calls": 32,
+      "ms_per_round": 0.0019631020408163264
+     },
+     {
+      "role": "Attention QKV projections",
+      "name": "fp8_a16_simt_r2v16p_t2",
+      "grid": [
+       768,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.006334367346938776
+     },
+     {
+      "role": "Attention QKV projections",
+      "name": "fp8_a16_simt_r2v16s_t4",
+      "grid": [
+       64,
+       1,
+       1
+      ],
+      "calls": 32,
+      "ms_per_round": 0.003048816326530612
+     },
+     {
+      "role": "Attention QKV projections",
+      "name": "fp8_a16_simt_r2v16s_t4",
+      "grid": [
+       768,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.007312326530612245
+     },
+     {
+      "role": "Attention QKV projections",
+      "name": "fp8_a16_small_t_w16s1",
+      "grid": [
+       768,
+       1,
+       1
+      ],
+      "calls": 1536,
+      "ms_per_round": 0.6161801836734694
+     },
+     {
+      "role": "Attention QKV projections",
+      "name": "fp8_a16_small_t_w16s1_pair",
+      "grid": [
+       128,
+       1,
+       1
+      ],
+      "calls": 1536,
+      "ms_per_round": 0.13856194897959184
+     },
+     {
+      "role": "Attention input norm",
+      "name": "embedding_norm_bf16_v2",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.0002452244897959184
+     },
+     {
+      "role": "Attention input norm",
+      "name": "embedding_norm_bf16_v2",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.00024653061224489797
+     },
+     {
+      "role": "Attention input norm",
+      "name": "embedding_norm_bf16_v2",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 1536,
+      "ms_per_round": 0.024192326530612245
+     },
+     {
+      "role": "Attention merge",
+      "name": "attention_split_reduce_bf16",
+      "grid": [
+       48,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.0030775510204081634
+     },
+     {
+      "role": "Attention merge",
+      "name": "attention_split_reduce_bf16",
+      "grid": [
+       96,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.003078204081632653
+     },
+     {
+      "role": "Attention merge",
+      "name": "attention_split_reduce_bf16",
+      "grid": [
+       120,
+       1,
+       1
+      ],
+      "calls": 1536,
+      "ms_per_round": 0.2931091632653061
+     },
+     {
+      "role": "Attention output gate",
+      "name": "attention_gate_bf16",
+      "grid": [
+       48,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.00012081632653061224
+     },
+     {
+      "role": "Attention output gate",
+      "name": "attention_gate_bf16",
+      "grid": [
+       96,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.00012277551020408164
+     },
+     {
+      "role": "Attention output gate",
+      "name": "attention_gate_bf16",
+      "grid": [
+       120,
+       1,
+       1
+      ],
+      "calls": 1536,
+      "ms_per_round": 0.011716571428571429
+     },
+     {
+      "role": "Attention output projection/residual",
+      "name": "fp8_a16_simt_r1v16p_t2",
+      "grid": [
+       640,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.0033293061224489795
+     },
+     {
+      "role": "Attention output projection/residual",
+      "name": "fp8_a16_simt_r1v16p_t4",
+      "grid": [
+       640,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.003437061224489796
+     },
+     {
+      "role": "Attention output projection/residual",
+      "name": "fp8_a16_small_t_w8s2",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 1536,
+      "ms_per_round": 0.31979751020408165
+     },
+     {
+      "role": "Attention partial / fused append",
+      "name": "attention_split_fine_bf16_v2_position",
+      "grid": [
+       4,
+       85,
+       1
+      ],
+      "calls": 1568,
+      "ms_per_round": 1.0282082142857143
+     },
+     {
+      "role": "GDN QK prepare",
+      "name": "gdn_qk_norm",
+      "grid": [
+       32,
+       1,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.0005270204081632653
+     },
+     {
+      "role": "GDN QK prepare",
+      "name": "gdn_qk_norm",
+      "grid": [
+       64,
+       1,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.0005244081632653061
+     },
+     {
+      "role": "GDN QK prepare",
+      "name": "gdn_qk_norm",
+      "grid": [
+       80,
+       1,
+       1
+      ],
+      "calls": 4608,
+      "ms_per_round": 0.05107721428571429
+     },
+     {
+      "role": "GDN QKV/Z projections",
+      "name": "fp8_a16_simt_r2v16s_t2",
+      "grid": [
+       384,
+       1,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.010059102040816326
+     },
+     {
+      "role": "GDN QKV/Z projections",
+      "name": "fp8_a16_simt_r2v16s_t2",
+      "grid": [
+       640,
+       1,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.016084571428571427
+     },
+     {
+      "role": "GDN QKV/Z projections",
+      "name": "fp8_a16_simt_r2v16s_t4",
+      "grid": [
+       384,
+       1,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.010575673469387755
+     },
+     {
+      "role": "GDN QKV/Z projections",
+      "name": "fp8_a16_simt_r2v16s_t4",
+      "grid": [
+       640,
+       1,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.016624326530612243
+     },
+     {
+      "role": "GDN QKV/Z projections",
+      "name": "fp8_a16_small_t_w16s1_pair",
+      "grid": [
+       1024,
+       1,
+       1
+      ],
+      "calls": 4608,
+      "ms_per_round": 2.5292245408163265
+     },
+     {
+      "role": "GDN accepted-state fold",
+      "name": "gdn_fold_batched_fma",
+      "grid": [
+       48,
+       48,
+       1
+      ],
+      "calls": 81,
+      "ms_per_round": 0.17255735714285714
+     },
+     {
+      "role": "GDN convolution",
+      "name": "gdn_verify_conv_v2",
+      "grid": [
+       160,
+       1,
+       1
+      ],
+      "calls": 4704,
+      "ms_per_round": 0.06407118367346938
+     },
+     {
+      "role": "GDN norm + A/B projection + control",
+      "name": "gdn_norm_gating_ninfer",
+      "grid": [
+       48,
+       2,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.0012401632653061224
+     },
+     {
+      "role": "GDN norm + A/B projection + control",
+      "name": "gdn_norm_gating_ninfer",
+      "grid": [
+       48,
+       4,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.0016450612244897959
+     },
+     {
+      "role": "GDN norm + A/B projection + control",
+      "name": "gdn_norm_gating_ninfer",
+      "grid": [
+       48,
+       5,
+       1
+      ],
+      "calls": 4608,
+      "ms_per_round": 0.1683343469387755
+     },
+     {
+      "role": "GDN output gating/norm",
+      "name": "gdn_gated_rms_norm_ninfer",
+      "grid": [
+       24,
+       1,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.00043951020408163267
+     },
+     {
+      "role": "GDN output gating/norm",
+      "name": "gdn_gated_rms_norm_ninfer",
+      "grid": [
+       48,
+       1,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.00045975510204081634
+     },
+     {
+      "role": "GDN output gating/norm",
+      "name": "gdn_gated_rms_norm_ninfer",
+      "grid": [
+       60,
+       1,
+       1
+      ],
+      "calls": 4608,
+      "ms_per_round": 0.04486921428571428
+     },
+     {
+      "role": "GDN output projection/residual",
+      "name": "fp8_a16_simt_r1v16p_t2",
+      "grid": [
+       640,
+       1,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.009981061224489796
+     },
+     {
+      "role": "GDN output projection/residual",
+      "name": "fp8_a16_simt_r1v16p_t4",
+      "grid": [
+       640,
+       1,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.010260897959183673
+     },
+     {
+      "role": "GDN output projection/residual",
+      "name": "fp8_a16_small_t_w8s2",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 4608,
+      "ms_per_round": 0.9616227448979592
+     },
+     {
+      "role": "GDN recurrence",
+      "name": "gdn_recurrent_ninfer_record_v2",
+      "grid": [
+       48,
+       1,
+       8
+      ],
+      "calls": 4704,
+      "ms_per_round": 0.3945602857142857
+     },
+     {
+      "role": "MLP FP8 down/residual",
+      "name": "fp8_a16_simt_r1v16p_t2",
+      "grid": [
+       640,
+       1,
+       1
+      ],
+      "calls": 8,
+      "ms_per_round": 0.00454465306122449
+     },
+     {
+      "role": "MLP FP8 down/residual",
+      "name": "fp8_a16_simt_r1v16p_t4",
+      "grid": [
+       640,
+       1,
+       1
+      ],
+      "calls": 8,
+      "ms_per_round": 0.004664816326530612
+     },
+     {
+      "role": "MLP FP8 down/residual",
+      "name": "fp8_a16_small_t_w8s2",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 768,
+      "ms_per_round": 0.43455441836734693
+     },
+     {
+      "role": "MLP FP8 down/residual",
+      "name": "residual_add_bf16",
+      "grid": [
+       40,
+       1,
+       1
+      ],
+      "calls": 8,
+      "ms_per_round": 6.824489795918367e-05
+     },
+     {
+      "role": "MLP FP8 down/residual",
+      "name": "residual_add_bf16",
+      "grid": [
+       80,
+       1,
+       1
+      ],
+      "calls": 8,
+      "ms_per_round": 6.824489795918367e-05
+     },
+     {
+      "role": "MLP FP8 down/residual",
+      "name": "residual_add_bf16",
+      "grid": [
+       100,
+       1,
+       1
+      ],
+      "calls": 768,
+      "ms_per_round": 0.006647836734693878
+     },
+     {
+      "role": "MLP FP8 gate/up/SwiGLU",
+      "name": "fp8_verify_swiglu_w4s1",
+      "grid": [
+       2176,
+       1,
+       1
+      ],
+      "calls": 784,
+      "ms_per_round": 0.9047643571428572
+     },
+     {
+      "role": "MLP NVFP4 down/residual",
+      "name": "nvfp4_verify_down_add_v2",
+      "grid": [
+       640,
+       1,
+       1
+      ],
+      "calls": 5488,
+      "ms_per_round": 2.1325513367346938
+     },
+     {
+      "role": "MLP NVFP4 gate/up/SwiGLU",
+      "name": "nvfp4_swiglu_small_t_w8s2_ninfer_silu",
+      "grid": [
+       2176,
+       1,
+       1
+      ],
+      "calls": 5488,
+      "ms_per_round": 3.6695036734693876
+     },
+     {
+      "role": "MLP norm",
+      "name": "residual_norm_bf16_v2",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 64,
+      "ms_per_round": 0.0016989387755102041
+     },
+     {
+      "role": "MLP norm",
+      "name": "residual_norm_bf16_v2",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 64,
+      "ms_per_round": 0.001709061224489796
+     },
+     {
+      "role": "MLP norm",
+      "name": "residual_norm_bf16_v2",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 6144,
+      "ms_per_round": 0.1652202142857143
+     },
+     {
+      "role": "MTP attention merge",
+      "name": "attention_split_reduce_bf16",
+      "grid": [
+       24,
+       1,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.06083657142857143
+     },
+     {
+      "role": "MTP attention merge",
+      "name": "attention_split_reduce_bf16",
+      "grid": [
+       48,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.004885224489795919
+     },
+     {
+      "role": "MTP attention merge",
+      "name": "attention_split_reduce_bf16",
+      "grid": [
+       72,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.0048682448979591834
+     },
+     {
+      "role": "MTP attention merge",
+      "name": "attention_split_reduce_bf16",
+      "grid": [
+       96,
+       1,
+       1
+      ],
+      "calls": 6,
+      "ms_per_round": 0.0011676734693877552
+     },
+     {
+      "role": "MTP attention merge",
+      "name": "attention_split_reduce_bf16",
+      "grid": [
+       120,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.0031183673469387754
+     },
+     {
+      "role": "MTP attention partial",
+      "name": "attention_split_decode_bf16",
+      "grid": [
+       4,
+       85,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.18123983673469388
+     },
+     {
+      "role": "MTP attention partial",
+      "name": "attention_split_fine_bf16_v2",
+      "grid": [
+       4,
+       85,
+       1
+      ],
+      "calls": 72,
+      "ms_per_round": 0.03540016326530612
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_kv_append",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.002485877551020408
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_kv_append",
+      "grid": [
+       8,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.00020702040816326532
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_kv_append",
+      "grid": [
+       12,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.00020571428571428572
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_kv_append",
+      "grid": [
+       16,
+       1,
+       1
+      ],
+      "calls": 6,
+      "ms_per_round": 4.9959183673469386e-05
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_kv_append",
+      "grid": [
+       20,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.00013779591836734695
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.005562775510204082
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       8,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.0004483265306122449
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       12,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.0004499591836734694
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       16,
+       1,
+       1
+      ],
+      "calls": 6,
+      "ms_per_round": 0.00010906122448979591
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       20,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.00029877551020408166
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       24,
+       1,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.006817959183673469
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       48,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.0005417142857142857
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       72,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.0005391020408163265
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       96,
+       1,
+       1
+      ],
+      "calls": 6,
+      "ms_per_round": 0.000128
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       120,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.0003546122448979592
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "native_mtp_attention_gate",
+      "grid": [
+       24,
+       1,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.002250448979591837
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "native_mtp_attention_gate",
+      "grid": [
+       48,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.00022759183673469387
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "native_mtp_attention_gate",
+      "grid": [
+       72,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.00022661224489795918
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "native_mtp_attention_gate",
+      "grid": [
+       96,
+       1,
+       1
+      ],
+      "calls": 6,
+      "ms_per_round": 5.518367346938776e-05
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "native_mtp_attention_gate",
+      "grid": [
+       120,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.00014726530612244897
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "fp8_embedding_gather",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.030125051020408165
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "fp8_embedding_gather",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.0027235918367346937
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "fp8_embedding_gather",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.002775510204081633
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "fp8_embedding_gather",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 6,
+      "ms_per_round": 0.0006703673469387755
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "fp8_embedding_gather",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.0015477551020408164
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_concat_rows",
+      "grid": [
+       40,
+       1,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.002598204081632653
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_concat_rows",
+      "grid": [
+       80,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.00022889795918367347
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_concat_rows",
+      "grid": [
+       120,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.0002253061224489796
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_concat_rows",
+      "grid": [
+       160,
+       1,
+       1
+      ],
+      "calls": 6,
+      "ms_per_round": 5.518367346938776e-05
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_concat_rows",
+      "grid": [
+       200,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.00014628571428571428
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 632,
+      "ms_per_round": 0.003844234693877551
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       8,
+       1,
+       1
+      ],
+      "calls": 50,
+      "ms_per_round": 0.0003128163265306122
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       12,
+       1,
+       1
+      ],
+      "calls": 50,
+      "ms_per_round": 0.00031314285714285716
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       16,
+       1,
+       1
+      ],
+      "calls": 12,
+      "ms_per_round": 7.706122448979592e-05
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       20,
+       1,
+       1
+      ],
+      "calls": 32,
+      "ms_per_round": 0.0002452244897959184
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       48,
+       1,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.0023170612244897957
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       96,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.00023379591836734695
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       144,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.00023575510204081632
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       192,
+       1,
+       1
+      ],
+      "calls": 6,
+      "ms_per_round": 5.942857142857143e-05
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       240,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.000140734693877551
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "embedding_norm_bf16",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 1290,
+      "ms_per_round": 0.14826938775510204
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "embedding_norm_bf16",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 125,
+      "ms_per_round": 0.0183105306122449
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "embedding_norm_bf16",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 125,
+      "ms_per_round": 0.018156397959183675
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "embedding_norm_bf16",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 30,
+      "ms_per_round": 0.004329795918367347
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "embedding_norm_bf16",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 80,
+      "ms_per_round": 0.008847020408163266
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "native_mtp_silu_mul_paired",
+      "grid": [
+       68,
+       1,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.0026543673469387754
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "native_mtp_silu_mul_paired",
+      "grid": [
+       136,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.00022987755102040817
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "native_mtp_silu_mul_paired",
+      "grid": [
+       204,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.00023151020408163265
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "native_mtp_silu_mul_paired",
+      "grid": [
+       272,
+       1,
+       1
+      ],
+      "calls": 6,
+      "ms_per_round": 5.844897959183674e-05
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "native_mtp_silu_mul_paired",
+      "grid": [
+       340,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.00016
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_add_bf16",
+      "grid": [
+       20,
+       1,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.003298285714285714
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_add_bf16",
+      "grid": [
+       40,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.00026579591836734694
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_add_bf16",
+      "grid": [
+       60,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.0002693877551020408
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_add_bf16",
+      "grid": [
+       80,
+       1,
+       1
+      ],
+      "calls": 6,
+      "ms_per_round": 6.530612244897959e-05
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_add_bf16",
+      "grid": [
+       100,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.0001730612244897959
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_norm_bf16",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.04848358163265306
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_norm_bf16",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.002979591836734694
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_norm_bf16",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 25,
+      "ms_per_round": 0.0030373877551020407
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_norm_bf16",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 6,
+      "ms_per_round": 0.0007666938775510204
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_norm_bf16",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.002432
+     },
+     {
+      "role": "MTP projections FC",
+      "name": "native_mtp_q8_sliced_k_fc_c4",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.13262561224489797
+     },
+     {
+      "role": "MTP projections FC",
+      "name": "native_mtp_q8_sliced_k_fc_c8",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 72,
+      "ms_per_round": 0.02883591836734694
+     },
+     {
+      "role": "MTP projections QKV / teacher KV",
+      "name": "native_mtp_q8_projection_qkv_c4",
+      "grid": [
+       896,
+       1,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.1840045612244898
+     },
+     {
+      "role": "MTP projections QKV / teacher KV",
+      "name": "native_mtp_q8_projection_qkv_c8",
+      "grid": [
+       896,
+       1,
+       1
+      ],
+      "calls": 72,
+      "ms_per_round": 0.03780635714285714
+     },
+     {
+      "role": "MTP projections down",
+      "name": "native_mtp_q8_projection_mlp_down_c4",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.20887245918367348
+     },
+     {
+      "role": "MTP projections down",
+      "name": "native_mtp_q8_projection_mlp_down_c8",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 72,
+      "ms_per_round": 0.043503010204081635
+     },
+     {
+      "role": "MTP projections gate/up",
+      "name": "native_mtp_q8_projection_mlp_c4",
+      "grid": [
+       2176,
+       1,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.3838180612244898
+     },
+     {
+      "role": "MTP projections gate/up",
+      "name": "native_mtp_q8_projection_mlp_c8",
+      "grid": [
+       2176,
+       1,
+       1
+      ],
+      "calls": 72,
+      "ms_per_round": 0.09079215306122448
+     },
+     {
+      "role": "MTP projections output",
+      "name": "native_mtp_q8_projection_attention_output_c4",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 316,
+      "ms_per_round": 0.07750661224489797
+     },
+     {
+      "role": "MTP projections output",
+      "name": "native_mtp_q8_projection_attention_output_c8",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 72,
+      "ms_per_round": 0.01708244897959184
+     },
+     {
+      "role": "MTP proposal head",
+      "name": "native_mtp_q4_head_gemv",
+      "grid": [
+       32768,
+       1,
+       1
+      ],
+      "calls": 388,
+      "ms_per_round": 0.859460193877551
+     },
+     {
+      "role": "MTP sampling / remap",
+      "name": "greedy_bf16_finish",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 388,
+      "ms_per_round": 0.003622530612244898
+     },
+     {
+      "role": "MTP sampling / remap",
+      "name": "greedy_bf16_tiles",
+      "grid": [
+       128,
+       1,
+       1
+      ],
+      "calls": 388,
+      "ms_per_round": 0.015974530612244898
+     },
+     {
+      "role": "Target LM head",
+      "name": "fp8_a16_head_mma_rows",
+      "grid": [
+       15520,
+       1,
+       1
+      ],
+      "calls": 98,
+      "ms_per_round": 0.7564472959183673
+     },
+     {
+      "role": "Target embedding / entry norm",
+      "name": "embedding_norm_bf16_v2",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 1,
+      "ms_per_round": 1.5346938775510204e-05
+     },
+     {
+      "role": "Target embedding / entry norm",
+      "name": "embedding_norm_bf16_v2",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 1,
+      "ms_per_round": 1.5346938775510204e-05
+     },
+     {
+      "role": "Target embedding / entry norm",
+      "name": "embedding_norm_bf16_v2",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 96,
+      "ms_per_round": 0.0017100408163265306
+     },
+     {
+      "role": "Target embedding / entry norm",
+      "name": "fp8_embedding_gather",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 1,
+      "ms_per_round": 9.502040816326531e-05
+     },
+     {
+      "role": "Target embedding / entry norm",
+      "name": "fp8_embedding_gather",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 1,
+      "ms_per_round": 9.469387755102041e-05
+     },
+     {
+      "role": "Target embedding / entry norm",
+      "name": "fp8_embedding_gather",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 96,
+      "ms_per_round": 0.009262367346938775
+     },
+     {
+      "role": "Target final norm",
+      "name": "embedding_norm_bf16_v2",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 1,
+      "ms_per_round": 1.5020408163265305e-05
+     },
+     {
+      "role": "Target final norm",
+      "name": "embedding_norm_bf16_v2",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 1,
+      "ms_per_round": 1.5020408163265305e-05
+     },
+     {
+      "role": "Target final norm",
+      "name": "embedding_norm_bf16_v2",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 96,
+      "ms_per_round": 0.0014445714285714285
+     },
+     {
+      "role": "Target sampling / accept",
+      "name": "greedy_bf16_finish",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 486,
+      "ms_per_round": 0.004180244897959184
+     },
+     {
+      "role": "Target sampling / accept",
+      "name": "greedy_bf16_tiles",
+      "grid": [
+       243,
+       1,
+       1
+      ],
+      "calls": 486,
+      "ms_per_round": 0.01835461224489796
+     },
+     {
+      "role": "Verify input / proposal control",
+      "name": "native_mtp_proposal_token",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 290,
+      "ms_per_round": 0.0036199183673469386
+     }
+    ]
+   },
+   "ninfer": {
+    "rounds": 90,
+    "window": [
+     8217388036,
+     9728574903
+    ],
+    "window_method": "last generate; after final initial sampling_group_finalize; through generate end",
+    "kernels": 72410,
+    "accepted": 165,
+    "report_drafted": 354,
+    "executed_q4_proposals": 360,
+    "roles": {
+     "Target embedding / entry norm": {
+      "calls": 90,
+      "calls_per_round": 1.0,
+      "ms_per_round": 0.001485511111111111
+     },
+     "GDN norm + A/B projection + control": {
+      "calls": 4320,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.18329774444444444
+     },
+     "GDN quantize": {
+      "calls": 0,
+      "calls_per_round": 0.0,
+      "ms_per_round": 0.0
+     },
+     "GDN QKV/Z projections": {
+      "calls": 4320,
+      "calls_per_round": 48.0,
+      "ms_per_round": 2.533995188888889
+     },
+     "GDN convolution": {
+      "calls": 4320,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.13195306666666667
+     },
+     "GDN QK prepare": {
+      "calls": 0,
+      "calls_per_round": 0.0,
+      "ms_per_round": 0.0
+     },
+     "GDN recurrence": {
+      "calls": 4320,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.3441397333333333
+     },
+     "GDN output gating/norm": {
+      "calls": 4320,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.061444622222222224
+     },
+     "GDN output projection/residual": {
+      "calls": 4320,
+      "calls_per_round": 48.0,
+      "ms_per_round": 1.0648472444444443
+     },
+     "Attention input norm": {
+      "calls": 1440,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.024045511111111112
+     },
+     "Attention quantize": {
+      "calls": 0,
+      "calls_per_round": 0.0,
+      "ms_per_round": 0.0
+     },
+     "Attention QKV projections": {
+      "calls": 1440,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.7475263333333333
+     },
+     "Attention QK norm / RoPE / KV write": {
+      "calls": 4320,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.0689856
+     },
+     "Attention partial / fused append": {
+      "calls": 1440,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.4777986888888889
+     },
+     "Attention merge": {
+      "calls": 1440,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.08960781111111112
+     },
+     "Attention output gate": {
+      "calls": 1440,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.023063466666666668
+     },
+     "Attention output projection/residual": {
+      "calls": 1440,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.35665243333333335
+     },
+     "MLP norm": {
+      "calls": 5760,
+      "calls_per_round": 64.0,
+      "ms_per_round": 0.09681812222222222
+     },
+     "MLP quantize": {
+      "calls": 5760,
+      "calls_per_round": 64.0,
+      "ms_per_round": 0.0981767111111111
+     },
+     "MLP NVFP4 gate/up/SwiGLU": {
+      "calls": 5040,
+      "calls_per_round": 56.0,
+      "ms_per_round": 3.6038820888888887
+     },
+     "MLP NVFP4 down/residual": {
+      "calls": 5040,
+      "calls_per_round": 56.0,
+      "ms_per_round": 2.097927322222222
+     },
+     "MLP FP8 gate/up/SwiGLU": {
+      "calls": 720,
+      "calls_per_round": 8.0,
+      "ms_per_round": 0.9075285111111111
+     },
+     "MLP FP8 down/residual": {
+      "calls": 720,
+      "calls_per_round": 8.0,
+      "ms_per_round": 0.452534
+     },
+     "Target final norm": {
+      "calls": 90,
+      "calls_per_round": 1.0,
+      "ms_per_round": 0.0014958222222222221
+     },
+     "Target LM head": {
+      "calls": 90,
+      "calls_per_round": 1.0,
+      "ms_per_round": 0.7521304444444444
+     },
+     "Target sampling / accept": {
+      "calls": 270,
+      "calls_per_round": 3.0,
+      "ms_per_round": 0.011767822222222222
+     },
+     "GDN accepted-state fold": {
+      "calls": 90,
+      "calls_per_round": 1.0,
+      "ms_per_round": 0.1664103111111111
+     },
+     "MTP projections FC": {
+      "calls": 430,
+      "calls_per_round": 4.777777777777778,
+      "ms_per_round": 0.1706495888888889
+     },
+     "MTP projections QKV / teacher KV": {
+      "calls": 500,
+      "calls_per_round": 5.555555555555555,
+      "ms_per_round": 0.2071143
+     },
+     "MTP projections output": {
+      "calls": 360,
+      "calls_per_round": 4.0,
+      "ms_per_round": 0.09061084444444445
+     },
+     "MTP projections gate/up": {
+      "calls": 360,
+      "calls_per_round": 4.0,
+      "ms_per_round": 0.4658466888888889
+     },
+     "MTP projections down": {
+      "calls": 360,
+      "calls_per_round": 4.0,
+      "ms_per_round": 0.2365219
+     },
+     "MTP attention partial": {
+      "calls": 360,
+      "calls_per_round": 4.0,
+      "ms_per_round": 0.10387767777777777
+     },
+     "MTP attention merge": {
+      "calls": 360,
+      "calls_per_round": 4.0,
+      "ms_per_round": 0.02162808888888889
+     },
+     "MTP attention preparation/gate": {
+      "calls": 1650,
+      "calls_per_round": 18.333333333333332,
+      "ms_per_round": 0.026850477777777777
+     },
+     "MTP proposal head": {
+      "calls": 360,
+      "calls_per_round": 4.0,
+      "ms_per_round": 0.8539420111111111
+     },
+     "MTP sampling / remap": {
+      "calls": 720,
+      "calls_per_round": 8.0,
+      "ms_per_round": 0.014673766666666666
+     },
+     "MTP norms / residual / SwiGLU": {
+      "calls": 3090,
+      "calls_per_round": 34.333333333333336,
+      "ms_per_round": 0.04933582222222222
+     },
+     "MTP embedding / concat / split": {
+      "calls": 1220,
+      "calls_per_round": 13.555555555555555,
+      "ms_per_round": 0.015588266666666666
+     },
+     "Verify input / proposal control": {
+      "calls": 90,
+      "calls_per_round": 1.0,
+      "ms_per_round": 0.001386311111111111
+     },
+     "UNMAPPED": {
+      "calls": 0,
+      "calls_per_round": 0.0,
+      "ms_per_round": 0.0
+     }
+    },
+    "groups": {
+     "Verify attention (QK/RoPE/KV write, partial, merge, gate)": 0.6594555666666666,
+     "GDN recurrence / prepare / control / fold": 0.8872454777777777,
+     "Projections: GDN QKV/Z + output": 3.598842433333333,
+     "Projections: attention QKV + output": 1.1041787666666667,
+     "Projections: MLP NVFP4 gate/up + down": 5.70180941111111,
+     "Projections: MLP FP8 gate/up + down": 1.360062511111111,
+     "Activation quantize": 0.0981767111111111,
+     "Target norms / residual": 0.12384496666666667,
+     "Target LM head": 0.7521304444444444,
+     "Sampling / greedy / verify control": 0.0278279,
+     "MTP draft Q8 projections": 1.1707433222222223,
+     "MTP draft Q4 proposal head": 0.8539420111111111,
+     "MTP draft attention": 0.15235624444444446,
+     "MTP draft norms / residual / SwiGLU / embedding": 0.06492408888888888,
+     "UNMAPPED": 0.0
+    },
+    "accounting": {
+     "Kernel SUM": 16.555539855555555,
+     "Kernel UNION": 16.5415875,
+     "Matched GPU-window span": 16.79096518888889,
+     "Span minus kernel UNION": 0.24937768888889167,
+     "Kernel + copy + memset UNION": 16.561907144444444,
+     "Span minus all GPU activity UNION": 0.22905804444444655,
+     "Report decode wall": 16.76856201111111,
+     "Report wall minus kernel UNION": 0.22697451111111278
+    },
+    "copies": {
+     "DtoD": {
+      "count": 1320,
+      "ms_per_round": 0.011791288888888888
+     },
+     "DtoH": {
+      "count": 91,
+      "ms_per_round": 0.0006001777777777778
+     },
+     "HtoD": {
+      "count": 1435,
+      "ms_per_round": 0.006152177777777778
+     }
+    },
+    "memsets": {
+     "count": 541,
+     "ms_per_round": 0.001776
+    },
+    "gaps": {
+     "kinds": {
+      "intra-graph node gap": {
+       "count": 59876,
+       "ms_per_round": 0.11162136666666667,
+       "copy_memset_covered_ms_per_round": 0.009022933333333333,
+       "mean_us": 0.16777879283853298
+      },
+      "graph launch boundary gap": {
+       "count": 519,
+       "ms_per_round": 0.13433313333333333,
+       "copy_memset_covered_ms_per_round": 0.011223822222222223,
+       "mean_us": 23.294763005780347
+      },
+      "eager launch gap": {
+       "count": 0,
+       "ms_per_round": 0.0,
+       "copy_memset_covered_ms_per_round": 0.0,
+       "mean_us": 0.0
+      },
+      "window edge": {
+       "count": 2,
+       "ms_per_round": 0.003423188888888889,
+       "copy_memset_covered_ms_per_round": 7.288888888888888e-05,
+       "mean_us": 154.0435
+      }
+     },
+     "top_launch_gap_transitions": [
+      {
+       "after": "MTP attention preparation/gate",
+       "before": "MTP embedding / concat / split",
+       "count": 69,
+       "ms_per_round": 0.05515981111111111
+      },
+      {
+       "after": "Target sampling / accept",
+       "before": "GDN accepted-state fold",
+       "count": 90,
+       "ms_per_round": 0.041058833333333336
+      },
+      {
+       "after": "GDN accepted-state fold",
+       "before": "MTP embedding / concat / split",
+       "count": 90,
+       "ms_per_round": 0.026286577777777778
+      },
+      {
+       "after": "Verify input / proposal control",
+       "before": "Target embedding / entry norm",
+       "count": 90,
+       "ms_per_round": 0.006642488888888889
+      },
+      {
+       "after": "MTP sampling / remap",
+       "before": "Verify input / proposal control",
+       "count": 90,
+       "ms_per_round": 0.002652088888888889
+      },
+      {
+       "after": "Target sampling / accept",
+       "before": "Target sampling / accept",
+       "count": 90,
+       "ms_per_round": 0.002533333333333333
+      }
+     ]
+    },
+    "unmapped": [],
+    "inventory": [
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_warp_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)128, (bool)1, (int)256>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 1440,
+      "ms_per_round": 0.019292444444444445
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_warp_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)128, (bool)1, (int)256>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       30,
+       1,
+       1
+      ],
+      "calls": 1440,
+      "ms_per_round": 0.02042808888888889
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "void ninfer::ops::detail::rope_fixed_kernel<(ninfer::ops::detail::RopeKernelMode)2, (int)24, (int)4>(const int *, __nv_bfloat16 *, __nv_bfloat16 *, int, long, long)",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 1440,
+      "ms_per_round": 0.029265066666666666
+     },
+     {
+      "role": "Attention QKV projections",
+      "name": "void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)4, (int)16, (int)2, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)1>, (int)5120, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16SegmentedOutput<(int)6144, (int)1024, (int)6144, (int)1024>, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)",
+      "grid": [
+       896,
+       1,
+       1
+      ],
+      "calls": 1440,
+      "ms_per_round": 0.7475263333333333
+     },
+     {
+      "role": "Attention input norm",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_cta_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)256, (int)10, (bool)1, (int)5120>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 1440,
+      "ms_per_round": 0.024045511111111112
+     },
+     {
+      "role": "Attention merge",
+      "name": "void ninfer::ops::detail::bf16_kv_merge_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, ninfer::ops::detail::Bf16KvMergeSchedule<(int)256, (int)256>, (bool)0, (bool)1>(const float *, const float *, const float *, const int *, const int *, int, int, ninfer::ops::detail::Bf16KvPartition, __nv_bfloat16 *)",
+      "grid": [
+       24,
+       1,
+       5
+      ],
+      "calls": 1440,
+      "ms_per_round": 0.08960781111111112
+     },
+     {
+      "role": "Attention output gate",
+      "name": "ninfer::ops::<unnamed>::sigmoid_mul_bf16x8_kernel(const ninfer::ops::common::Bf16PairPack<(int)4> *, ninfer::ops::common::Bf16PairPack<(int)4> *, long)",
+      "grid": [
+       15,
+       1,
+       1
+      ],
+      "calls": 1440,
+      "ms_per_round": 0.023063466666666668
+     },
+     {
+      "role": "Attention output projection/residual",
+      "name": "void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)8, (int)16, (int)2, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)2>, (int)6144, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 1440,
+      "ms_per_round": 0.35665243333333335
+     },
+     {
+      "role": "Attention partial / fused append",
+      "name": "void ninfer::ops::detail::bf16_kv_grouped_mma_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, ninfer::ops::detail::Bf16KvGroupedMmaSchedule<(int)32, (int)32, (int)1, (int)2, (int)0>, (bool)0, (bool)1, ninfer::ops::detail::CausalAppendInput>(const __nv_bfloat16 *, T5, const int *, ninfer::ops::detail::Bf16KvCacheView<T5::writes_cache>::Key *, ninfer::ops::detail::Bf16KvCacheView<T5::writes_cache>::Value *, const long *, const int *, const int *, int, int, float, ninfer::ops::detail::Bf16KvPartition, ninfer::ops::detail::CausalPartialView)",
+      "grid": [
+       4,
+       85,
+       1
+      ],
+      "calls": 1440,
+      "ms_per_round": 0.4777986888888889
+     },
+     {
+      "role": "GDN QKV/Z projections",
+      "name": "void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)4, (int)16, (int)7, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)1>, (int)5120, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16SegmentedOutput<(int)10240, (int)6144>, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)",
+      "grid": [
+       1024,
+       1,
+       1
+      ],
+      "calls": 4320,
+      "ms_per_round": 2.533995188888889
+     },
+     {
+      "role": "GDN accepted-state fold",
+      "name": "void ninfer::ops::detail::gated_delta_net::recurrent_fold_kernel<ninfer::ops::detail::gated_delta_net::FoldGeometry<(int)48, (int)16, (int)48, (int)10240>, ninfer::ops::detail::gated_delta_net::GdnReplayFoldKernelRows>(ninfer::ops::detail::gated_delta_net::FoldAccess<T1, T2>)",
+      "grid": [
+       48,
+       1,
+       384
+      ],
+      "calls": 90,
+      "ms_per_round": 0.1664103111111111
+     },
+     {
+      "role": "GDN convolution",
+      "name": "void ninfer::ops::detail::<unnamed>::gdn_projected_conv_kernel<(int)10240, (int)2048, (int)2048, (int)6144, (int)0, ninfer::ops::detail::NoHistoryPublish>(const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const int *, const long *, __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, int, T6)",
+      "grid": [
+       40,
+       1,
+       1
+      ],
+      "calls": 4320,
+      "ms_per_round": 0.13195306666666667
+     },
+     {
+      "role": "GDN norm + A/B projection + control",
+      "name": "void ninfer::ops::detail::gdn_control::norm_simt_kernel<(int)2, (int)512>(const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const float *, const float *, __nv_bfloat16 *, float *, float *, int, float)",
+      "grid": [
+       48,
+       3,
+       1
+      ],
+      "calls": 4320,
+      "ms_per_round": 0.18329774444444444
+     },
+     {
+      "role": "GDN output gating/norm",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_d128_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)2, (int)128>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, long, float)",
+      "grid": [
+       60,
+       1,
+       1
+      ],
+      "calls": 4320,
+      "ms_per_round": 0.061444622222222224
+     },
+     {
+      "role": "GDN output projection/residual",
+      "name": "void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)8, (int)16, (int)2, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)2>, (int)6144, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 4320,
+      "ms_per_round": 1.0648472444444443
+     },
+     {
+      "role": "GDN recurrence",
+      "name": "void ninfer::ops::detail::gated_delta_net::recurrent_record_kernel<(bool)1>(ninfer::ops::detail::gated_delta_net::RecordAccess<T1>)",
+      "grid": [
+       48,
+       1,
+       8
+      ],
+      "calls": 4320,
+      "ms_per_round": 0.3441397333333333
+     },
+     {
+      "role": "MLP FP8 down/residual",
+      "name": "void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)8, (int)8, (int)2, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)2>, (int)17408, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 720,
+      "ms_per_round": 0.452534
+     },
+     {
+      "role": "MLP FP8 gate/up/SwiGLU",
+      "name": "void ninfer::ops::detail::fp8_a8_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A8MmaSchedule<(int)16, (int)64, (int)128, (int)1, (int)2, (int)2, (int)4, (ninfer::ops::Cache)1, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8MmaFragmentPipeline)1, (ninfer::ops::detail::Fp8MmaRaster)1, (int)1>, (int)5120, (int)0, (bool)0>, (bool)0, ninfer::ops::detail::SwiGluTokenMajorMmaEpilogue, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::SwiGluTokenMajorMmaRows<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A8MmaSchedule<(int)16, (int)64, (int)128, (int)1, (int)2, (int)2, (int)4, (ninfer::ops::Cache)1, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8MmaFragmentPipeline)1, (ninfer::ops::detail::Fp8MmaRaster)1, (int)1>, (int)5120, (int)0, (bool)0>>>(ninfer::ops::detail::Fp8A8Operands, T4, T3, T5, int, int)",
+      "grid": [
+       544,
+       1,
+       1
+      ],
+      "calls": 720,
+      "ms_per_round": 0.9075285111111111
+     },
+     {
+      "role": "MLP NVFP4 down/residual",
+      "name": "void ninfer::ops::detail::nvfp4_a16_simt_kernel<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A16SimtSchedule<(int)4, (int)1, (int)2, (int)16, (int)5, (int)1, (ninfer::ops::detail::Nvfp4SimtActivationAccess)1, (ninfer::ops::detail::Nvfp4ScaleAccess)1, (ninfer::ops::detail::Nvfp4CodeCache)0, (int)1, (ninfer::ops::detail::Nvfp4SimtBlockOrder)0, (int)1>, (int)17408, (int)5, (bool)1>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::Nvfp4IdentityRows>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, float, T2, T3, T4, int, int)",
+      "grid": [
+       640,
+       1,
+       1
+      ],
+      "calls": 5040,
+      "ms_per_round": 2.097927322222222
+     },
+     {
+      "role": "MLP NVFP4 gate/up/SwiGLU",
+      "name": "void ninfer::ops::detail::nvfp4_a4_mma_kernel<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A4MmaSchedule<(int)32, (int)128, (int)256, (int)2, (int)4, (int)2, (int)1, (ninfer::ops::Cache)1, (ninfer::ops::Cache)1>, (int)5120, (int)0, (bool)0>, (bool)0, ninfer::ops::detail::SwiGluTokenMajorMmaEpilogue, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::SwiGluTokenMajorMmaRows<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A4MmaSchedule<(int)32, (int)128, (int)256, (int)2, (int)4, (int)2, (int)1, (ninfer::ops::Cache)1, (ninfer::ops::Cache)1>, (int)5120, (int)0, (bool)0>>>(const unsigned char *, const unsigned char *, const unsigned char *, const unsigned char *, int, int, float, T4, T3, T5, int, int)",
+      "grid": [
+       272,
+       1,
+       1
+      ],
+      "calls": 5040,
+      "ms_per_round": 3.6038820888888887
+     },
+     {
+      "role": "MLP norm",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_cta_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)256, (int)10, (bool)1, (int)5120>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 5760,
+      "ms_per_round": 0.09681812222222222
+     },
+     {
+      "role": "MLP quantize",
+      "name": "void ninfer::ops::detail::<unnamed>::fp8_a8_quantize_kernel<ninfer::ops::detail::Fp8ActivationGeometry<(int)5120>, (int)256>(const __nv_bfloat16 *, unsigned char *, float *)",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 720,
+      "ms_per_round": 0.011029688888888889
+     },
+     {
+      "role": "MLP quantize",
+      "name": "void ninfer::ops::detail::nvfp4_a4_quantize_kernel<ninfer::ops::detail::Nvfp4ActivationGeometry<(int)5120>, (int)256, (ninfer::ops::detail::Nvfp4ScaleLayout)0, __nv_bfloat16>(const T4 *, unsigned char *, unsigned char *, int, int, float)",
+      "grid": [
+       7,
+       1,
+       1
+      ],
+      "calls": 5040,
+      "ms_per_round": 0.08714702222222222
+     },
+     {
+      "role": "MTP attention merge",
+      "name": "void ninfer::ops::detail::bf16_kv_merge_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, ninfer::ops::detail::Bf16KvMergeSchedule<(int)256, (int)256>, (bool)0, (bool)1>(const float *, const float *, const float *, const int *, const int *, int, int, ninfer::ops::detail::Bf16KvPartition, __nv_bfloat16 *)",
+      "grid": [
+       24,
+       1,
+       1
+      ],
+      "calls": 360,
+      "ms_per_round": 0.02162808888888889
+     },
+     {
+      "role": "MTP attention partial",
+      "name": "void ninfer::ops::detail::bf16_kv_grouped_mma_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, ninfer::ops::detail::Bf16KvGroupedMmaSchedule<(int)16, (int)32, (int)2, (int)2, (int)1>, (bool)0, (bool)1, ninfer::ops::detail::CausalAppendInput>(const __nv_bfloat16 *, T5, const int *, ninfer::ops::detail::Bf16KvCacheView<T5::writes_cache>::Key *, ninfer::ops::detail::Bf16KvCacheView<T5::writes_cache>::Value *, const long *, const int *, const int *, int, int, float, ninfer::ops::detail::Bf16KvPartition, ninfer::ops::detail::CausalPartialView)",
+      "grid": [
+       4,
+       85,
+       1
+      ],
+      "calls": 360,
+      "ms_per_round": 0.10387767777777777
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "ninfer::ops::<unnamed>::sigmoid_mul_bf16x8_kernel(const ninfer::ops::common::Bf16PairPack<(int)4> *, ninfer::ops::common::Bf16PairPack<(int)4> *, long)",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 360,
+      "ms_per_round": 0.005659022222222222
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::kv::write_bf16_kernel<ninfer::ops::detail::kv::D256Geometry<(int)4>, ninfer::ops::detail::kv::BatchMetadata<(bool)1>, (bool)1>(const __nv_bfloat16 *, const __nv_bfloat16 *, const int *, T2, __nv_bfloat16 *, __half *, int)",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.0004469333333333333
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::kv::write_bf16_kernel<ninfer::ops::detail::kv::D256Geometry<(int)4>, ninfer::ops::detail::kv::BatchMetadata<(bool)1>, (bool)1>(const __nv_bfloat16 *, const __nv_bfloat16 *, const int *, T2, __nv_bfloat16 *, __half *, int)",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 20,
+      "ms_per_round": 0.0004192
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::kv::write_bf16_kernel<ninfer::ops::detail::kv::D256Geometry<(int)4>, ninfer::ops::detail::kv::BatchMetadata<(bool)1>, (bool)1>(const __nv_bfloat16 *, const __nv_bfloat16 *, const int *, T2, __nv_bfloat16 *, __half *, int)",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 12,
+      "ms_per_round": 0.00025955555555555557
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::kv::write_bf16_kernel<ninfer::ops::detail::kv::D256Geometry<(int)4>, ninfer::ops::detail::kv::BatchMetadata<(bool)1>, (bool)1>(const __nv_bfloat16 *, const __nv_bfloat16 *, const int *, T2, __nv_bfloat16 *, __half *, int)",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 17,
+      "ms_per_round": 0.0003584
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_warp_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)128, (bool)1, (int)256>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 381,
+      "ms_per_round": 0.005274666666666667
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_warp_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)128, (bool)1, (int)256>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 20,
+      "ms_per_round": 0.0002755555555555556
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_warp_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)128, (bool)1, (int)256>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 12,
+      "ms_per_round": 0.0001632
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_warp_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)128, (bool)1, (int)256>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 17,
+      "ms_per_round": 0.0002542222222222222
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_warp_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)128, (bool)1, (int)256>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       6,
+       1,
+       1
+      ],
+      "calls": 360,
+      "ms_per_round": 0.0051047
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rope_fixed_kernel<(ninfer::ops::detail::RopeKernelMode)2, (int)24, (int)4>(const int *, __nv_bfloat16 *, __nv_bfloat16 *, int, long, long)",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 360,
+      "ms_per_round": 0.007367822222222222
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rope_fixed_kernel<(ninfer::ops::detail::RopeKernelMode)2, (int)4, (int)0>(const int *, __nv_bfloat16 *, __nv_bfloat16 *, int, long, long)",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.0003808
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rope_fixed_kernel<(ninfer::ops::detail::RopeKernelMode)2, (int)4, (int)0>(const int *, __nv_bfloat16 *, __nv_bfloat16 *, int, long, long)",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 20,
+      "ms_per_round": 0.0003598222222222222
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rope_fixed_kernel<(ninfer::ops::detail::RopeKernelMode)2, (int)4, (int)0>(const int *, __nv_bfloat16 *, __nv_bfloat16 *, int, long, long)",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 12,
+      "ms_per_round": 0.00021724444444444445
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rope_fixed_kernel<(ninfer::ops::detail::RopeKernelMode)2, (int)4, (int)0>(const int *, __nv_bfloat16 *, __nv_bfloat16 *, int, long, long)",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 17,
+      "ms_per_round": 0.00030933333333333334
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "ninfer::ops::<unnamed>::concat_bf16_features_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, int)",
+      "grid": [
+       20,
+       1,
+       1
+      ],
+      "calls": 381,
+      "ms_per_round": 0.004582044444444444
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "ninfer::ops::<unnamed>::concat_bf16_features_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, int)",
+      "grid": [
+       20,
+       2,
+       1
+      ],
+      "calls": 20,
+      "ms_per_round": 0.00023537777777777778
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "ninfer::ops::<unnamed>::concat_bf16_features_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, int)",
+      "grid": [
+       20,
+       3,
+       1
+      ],
+      "calls": 12,
+      "ms_per_round": 0.0001472
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "ninfer::ops::<unnamed>::concat_bf16_features_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, int)",
+      "grid": [
+       20,
+       4,
+       1
+      ],
+      "calls": 17,
+      "ms_per_round": 0.00020053333333333335
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "ninfer::ops::<unnamed>::split_bf16_features_kernel(const __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, int)",
+      "grid": [
+       56,
+       1,
+       1
+      ],
+      "calls": 360,
+      "ms_per_round": 0.003942044444444444
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "void ninfer::ops::detail::embedding::embed_gather_fp8_kernel<(int)10, (int)128>(const int *, const unsigned char *, const __nv_bfloat16 *, __nv_bfloat16 *)",
+      "grid": [
+       10,
+       1,
+       1
+      ],
+      "calls": 381,
+      "ms_per_round": 0.005656533333333333
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "void ninfer::ops::detail::embedding::embed_gather_fp8_kernel<(int)10, (int)128>(const int *, const unsigned char *, const __nv_bfloat16 *, __nv_bfloat16 *)",
+      "grid": [
+       20,
+       1,
+       1
+      ],
+      "calls": 20,
+      "ms_per_round": 0.0003320888888888889
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "void ninfer::ops::detail::embedding::embed_gather_fp8_kernel<(int)10, (int)128>(const int *, const unsigned char *, const __nv_bfloat16 *, __nv_bfloat16 *)",
+      "grid": [
+       30,
+       1,
+       1
+      ],
+      "calls": 12,
+      "ms_per_round": 0.00020195555555555555
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "void ninfer::ops::detail::embedding::embed_gather_fp8_kernel<(int)10, (int)128>(const int *, const unsigned char *, const __nv_bfloat16 *, __nv_bfloat16 *)",
+      "grid": [
+       40,
+       1,
+       1
+      ],
+      "calls": 17,
+      "ms_per_round": 0.0002904888888888889
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "ninfer::ops::<unnamed>::residual_add_bf16x8_kernel(const ninfer::ops::common::Bf16PairPack<(int)4> *, ninfer::ops::common::Bf16PairPack<(int)4> *, long)",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 720,
+      "ms_per_round": 0.011410133333333333
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "ninfer::ops::<unnamed>::silu_mul_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, long)",
+      "grid": [
+       17,
+       1,
+       1
+      ],
+      "calls": 360,
+      "ms_per_round": 0.0062496
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_cta_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)256, (int)10, (bool)1, (int)5120>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 1863,
+      "ms_per_round": 0.029217777777777777
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_cta_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)256, (int)10, (bool)1, (int)5120>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 60,
+      "ms_per_round": 0.0010001777777777778
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_cta_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)256, (int)10, (bool)1, (int)5120>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 36,
+      "ms_per_round": 0.0005962666666666667
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_cta_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)256, (int)10, (bool)1, (int)5120>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 51,
+      "ms_per_round": 0.0008618666666666666
+     },
+     {
+      "role": "MTP projections FC",
+      "name": "void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)8, (int)1, (int)2, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)2, (int)10240, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 430,
+      "ms_per_round": 0.1706495888888889
+     },
+     {
+      "role": "MTP projections QKV / teacher KV",
+      "name": "void ninfer::ops::detail::q8_a16_simt_kernel<ninfer::ops::detail::Q8A16SimtSchedule<(int)8, (int)4, (int)1, (int)32, (int)2, (ninfer::ops::Cache)1, (int)1, (bool)0>, (bool)0, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, (bool)0, (bool)0>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, T4, T5, int, int, int, int, int)",
+      "grid": [
+       128,
+       1,
+       1
+      ],
+      "calls": 106,
+      "ms_per_round": 0.008269866666666667
+     },
+     {
+      "role": "MTP projections QKV / teacher KV",
+      "name": "void ninfer::ops::detail::q8_a16_simt_kernel<ninfer::ops::detail::Q8A16SimtSchedule<(int)8, (int)4, (int)1, (int)32, (int)2, (ninfer::ops::Cache)1, (int)1, (bool)0>, (bool)1, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, (bool)0, (bool)0>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, T4, T5, int, int, int, int, int)",
+      "grid": [
+       128,
+       1,
+       1
+      ],
+      "calls": 34,
+      "ms_per_round": 0.002781511111111111
+     },
+     {
+      "role": "MTP projections QKV / teacher KV",
+      "name": "void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)8, (int)1, (int)3, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)2, (int)5120, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)",
+      "grid": [
+       896,
+       1,
+       1
+      ],
+      "calls": 360,
+      "ms_per_round": 0.1960629222222222
+     },
+     {
+      "role": "MTP projections down",
+      "name": "void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)8, (int)1, (int)2, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)2, (int)17408, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 360,
+      "ms_per_round": 0.2365219
+     },
+     {
+      "role": "MTP projections gate/up",
+      "name": "void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)4, (int)1, (int)2, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)1, (int)5120, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)",
+      "grid": [
+       2176,
+       1,
+       1
+      ],
+      "calls": 360,
+      "ms_per_round": 0.4658466888888889
+     },
+     {
+      "role": "MTP projections output",
+      "name": "void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)8, (int)1, (int)2, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)2, (int)6144, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 360,
+      "ms_per_round": 0.09061084444444445
+     },
+     {
+      "role": "MTP proposal head",
+      "name": "void ninfer::ops::detail::q4_a16_gemv_kernel<ninfer::ops::detail::Q4A16GemvSchedule<(int)4, (int)1, (int)16, (int)1, (ninfer::ops::detail::Q4GemvActivationAccess)0, (ninfer::ops::detail::Q4GemvLaneMapping)1, (ninfer::ops::detail::Q4GemvDecodeMode)1, (ninfer::ops::detail::Q4GemvCodeTransfer)1, (ninfer::ops::detail::Q4GemvScaleAccess)1, (ninfer::ops::Cache)0, (int)0, (int)1>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, (bool)0, (bool)0>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, T2, T3, int, int, int)",
+      "grid": [
+       32768,
+       1,
+       1
+      ],
+      "calls": 360,
+      "ms_per_round": 0.8539420111111111
+     },
+     {
+      "role": "MTP sampling / remap",
+      "name": "ninfer::ops::<unnamed>::remap_ids_inplace_kernel(int *, int, const int *, int)",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 360,
+      "ms_per_round": 0.004958211111111111
+     },
+     {
+      "role": "MTP sampling / remap",
+      "name": "void ninfer::ops::<unnamed>::argmax_tiled_atomic_kernel<(int)512, (int)1>(const __nv_bfloat16 *, int *, int, int)",
+      "grid": [
+       256,
+       1,
+       1
+      ],
+      "calls": 360,
+      "ms_per_round": 0.009715555555555555
+     },
+     {
+      "role": "Target LM head",
+      "name": "void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)16, (int)8, (int)1, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)0, (int)1>, (int)5120, (int)8, (bool)0>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)",
+      "grid": [
+       15520,
+       1,
+       1
+      ],
+      "calls": 90,
+      "ms_per_round": 0.7521304444444444
+     },
+     {
+      "role": "Target embedding / entry norm",
+      "name": "void ninfer::ops::detail::embedding::embed_gather_fp8_kernel<(int)10, (int)128>(const int *, const unsigned char *, const __nv_bfloat16 *, __nv_bfloat16 *)",
+      "grid": [
+       50,
+       1,
+       1
+      ],
+      "calls": 90,
+      "ms_per_round": 0.001485511111111111
+     },
+     {
+      "role": "Target final norm",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_cta_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)256, (int)10, (bool)1, (int)5120>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 90,
+      "ms_per_round": 0.0014958222222222221
+     },
+     {
+      "role": "Target sampling / accept",
+      "name": "void ninfer::ops::<unnamed>::argmax_tiled_atomic_kernel<(int)512, (int)1>(const __nv_bfloat16 *, int *, int, int)",
+      "grid": [
+       485,
+       5,
+       1
+      ],
+      "calls": 90,
+      "ms_per_round": 0.007390933333333334
+     },
+     {
+      "role": "Target sampling / accept",
+      "name": "void ninfer::ops::sampling_detail::speculative_sampling_group_finalize_kernel<ninfer::ops::sampling_detail::TopKSchedule<(int)256, (int)2, (int)256, (int)2, (int)25>, (bool)0>(const int *, const int *, const int *, const float *, const int *, int *, int *, int *, int *, int *, const ninfer::ops::SamplingConfig *, int, int, int, int, ninfer::ops::sampling_detail::Workspace, unsigned long)",
+      "grid": [
+       20,
+       5,
+       1
+      ],
+      "calls": 90,
+      "ms_per_round": 0.002154311111111111
+     },
+     {
+      "role": "Target sampling / accept",
+      "name": "void ninfer::ops::sampling_detail::speculative_sampling_partial_topk_kernel<ninfer::ops::sampling_detail::TopKSchedule<(int)256, (int)2, (int)256, (int)2, (int)25>>(const __nv_bfloat16 *, const int *, const int *, const ninfer::ops::SamplingConfig *, int, int, int, int, ninfer::ops::sampling_detail::Workspace, unsigned long)",
+      "grid": [
+       485,
+       5,
+       1
+      ],
+      "calls": 90,
+      "ms_per_round": 0.002222577777777778
+     },
+     {
+      "role": "Verify input / proposal control",
+      "name": "ninfer::ops::<unnamed>::prepare_verify_inputs_kernel(const int *, const int *, const int *, const int *, int *, int *, int)",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 90,
+      "ms_per_round": 0.001386311111111111
+     }
+    ]
+   },
+   "compare": {
+    "role_delta": {
+     "Target embedding / entry norm": 0.009707305215419501,
+     "GDN norm + A/B projection + control": -0.012078173015873023,
+     "GDN quantize": 0.0,
+     "GDN QKV/Z projections": 0.04857302539682529,
+     "GDN convolution": -0.06788188299319729,
+     "GDN QK prepare": 0.05212864285714286,
+     "GDN recurrence": 0.05042055238095239,
+     "GDN output gating/norm": -0.01567614263038549,
+     "GDN output projection/residual": -0.08298254036281172,
+     "Attention input norm": 0.00063857052154195,
+     "Attention quantize": 0.0,
+     "Attention QKV projections": 0.025874411564625888,
+     "Attention QK norm / RoPE / KV write": -0.0010711510204081537,
+     "Attention partial / fused append": 0.5504095253968254,
+     "Attention merge": 0.20965710725623582,
+     "Attention output gate": -0.011103303401360546,
+     "Attention output projection/residual": -0.030088555782312953,
+     "MLP norm": 0.07181009206349206,
+     "MLP quantize": -0.0981767111111111,
+     "MLP NVFP4 gate/up/SwiGLU": 0.06562158458049883,
+     "MLP NVFP4 down/residual": 0.03462401451247166,
+     "MLP FP8 gate/up/SwiGLU": -0.002764153968253913,
+     "MLP FP8 down/residual": -0.001985785714285704,
+     "Target final norm": -2.1209977324262866e-05,
+     "Target LM head": 0.004316851473922911,
+     "Target sampling / accept": 0.010767034920634919,
+     "GDN accepted-state fold": 0.00614704603174604,
+     "MTP projections FC": -0.009188058276644012,
+     "MTP projections QKV / teacher KV": 0.014696618367346925,
+     "MTP projections output": 0.0039782167800453405,
+     "MTP projections gate/up": 0.008763525396825345,
+     "MTP projections down": 0.015853569387755118,
+     "MTP attention partial": 0.11276232222222222,
+     "MTP attention merge": 0.053247992743764176,
+     "MTP attention preparation/gate": -0.005606722675736961,
+     "MTP proposal head": 0.005518182766439894,
+     "MTP sampling / remap": 0.004923294557823131,
+     "MTP norms / residual / SwiGLU": 0.21368260634920638,
+     "MTP embedding / concat / split": 0.03328714149659864,
+     "Verify input / proposal control": 0.0022336072562358276,
+     "UNMAPPED": 0.0
+    },
+    "group_delta": {
+     "Verify attention (QK/RoPE/KV write, partial, merge, gate)": 0.7478921782312926,
+     "GDN recurrence / prepare / control / fold": 0.013060042630385515,
+     "Projections: GDN QKV/Z + output": -0.03440951496598643,
+     "Projections: attention QKV + output": -0.004214144217687066,
+     "Projections: MLP NVFP4 gate/up + down": 0.10024559909297093,
+     "Projections: MLP FP8 gate/up + down": -0.004749939682539672,
+     "Activation quantize": -0.0981767111111111,
+     "Target norms / residual": 0.08213475782312926,
+     "Target LM head": 0.004316851473922911,
+     "Sampling / greedy / verify control": 0.01792393673469388,
+     "MTP draft Q8 projections": 0.03410387165532858,
+     "MTP draft Q4 proposal head": 0.005518182766439894,
+     "MTP draft attention": 0.16040359229024942,
+     "MTP draft norms / residual / SwiGLU / embedding": 0.246969747845805,
+     "UNMAPPED": 0.0,
+     "Gap: intra-graph node gap": 0.01930369455782313,
+     "Gap: graph launch boundary gap": 0.03795093809523811,
+     "Gap: eager launch gap": 0.04018351020408163,
+     "Gap: window edge": -0.0032112705215419503
+    },
+    "accounting_delta": {
+     "Kernel SUM": 1.271018450566892,
+     "Kernel UNION": 1.232460775510205,
+     "Matched GPU-window span": 1.3266876478458052,
+     "Span minus kernel UNION": 0.09422687233560012,
+     "Kernel + copy + memset UNION": 1.2204271718820863,
+     "Span minus all GPU activity UNION": 0.1062604759637189,
+     "Report decode wall": 1.349049815419498,
+     "Report wall minus kernel UNION": 0.11658903990929304
+    },
+    "ranked_groups": [
+     "Verify attention (QK/RoPE/KV write, partial, merge, gate)",
+     "MTP draft norms / residual / SwiGLU / embedding",
+     "MTP draft attention",
+     "Projections: MLP NVFP4 gate/up + down",
+     "Target norms / residual",
+     "Gap: eager launch gap",
+     "Gap: graph launch boundary gap",
+     "MTP draft Q8 projections",
+     "Gap: intra-graph node gap",
+     "Sampling / greedy / verify control",
+     "GDN recurrence / prepare / control / fold",
+     "MTP draft Q4 proposal head",
+     "Target LM head",
+     "UNMAPPED",
+     "Gap: window edge",
+     "Projections: attention QKV + output",
+     "Projections: MLP FP8 gate/up + down",
+     "Projections: GDN QKV/Z + output",
+     "Activation quantize"
+    ],
+    "ranked_roles": [
+     "Attention partial / fused append",
+     "MTP norms / residual / SwiGLU",
+     "Attention merge",
+     "MTP attention partial",
+     "MLP norm",
+     "MLP NVFP4 gate/up/SwiGLU",
+     "MTP attention merge",
+     "GDN QK prepare",
+     "GDN recurrence",
+     "GDN QKV/Z projections",
+     "MLP NVFP4 down/residual",
+     "MTP embedding / concat / split",
+     "Attention QKV projections",
+     "MTP projections down",
+     "MTP projections QKV / teacher KV",
+     "Target sampling / accept",
+     "Target embedding / entry norm",
+     "MTP projections gate/up",
+     "GDN accepted-state fold",
+     "MTP proposal head",
+     "MTP sampling / remap",
+     "Target LM head",
+     "MTP projections output",
+     "Verify input / proposal control",
+     "Attention input norm",
+     "GDN quantize",
+     "Attention quantize",
+     "UNMAPPED",
+     "Target final norm",
+     "Attention QK norm / RoPE / KV write",
+     "MLP FP8 down/residual",
+     "MLP FP8 gate/up/SwiGLU",
+     "MTP attention preparation/gate",
+     "MTP projections FC",
+     "Attention output gate",
+     "GDN norm + A/B projection + control",
+     "GDN output gating/norm",
+     "Attention output projection/residual",
+     "GDN convolution",
+     "GDN output projection/residual",
+     "MLP quantize"
+    ]
+   }
+  },
+  "fp8": {
+   "ours": {
+    "rounds": 89,
+    "window": [
+     62892669629,
+     64417107500
+    ],
+    "window_method": "after seed-proposal greedy_bf16_finish following last prompt K/V projection; through last greedy_bf16_finish",
+    "kernels": 72906,
+    "accepted": 166,
+    "report_drafted": 355,
+    "executed_q4_proposals": 355,
+    "roles": {
+     "Target embedding / entry norm": {
+      "calls": 178,
+      "calls_per_round": 2.0,
+      "ms_per_round": 0.011237033707865168
+     },
+     "GDN norm + A/B projection + control": {
+      "calls": 4272,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.1716397191011236
+     },
+     "GDN quantize": {
+      "calls": 0,
+      "calls_per_round": 0.0,
+      "ms_per_round": 0.0
+     },
+     "GDN QKV/Z projections": {
+      "calls": 4320,
+      "calls_per_round": 48.53932584269663,
+      "ms_per_round": 2.585666393258427
+     },
+     "GDN convolution": {
+      "calls": 4272,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.06471011235955056
+     },
+     "GDN QK prepare": {
+      "calls": 4272,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.05449779775280899
+     },
+     "GDN recurrence": {
+      "calls": 4272,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.38321073033707864
+     },
+     "GDN output gating/norm": {
+      "calls": 4272,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.04501141573033708
+     },
+     "GDN output projection/residual": {
+      "calls": 4272,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.9801707303370787
+     },
+     "Attention input norm": {
+      "calls": 1424,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.02509591011235955
+     },
+     "Attention quantize": {
+      "calls": 0,
+      "calls_per_round": 0.0,
+      "ms_per_round": 0.0
+     },
+     "Attention QKV projections": {
+      "calls": 2864,
+      "calls_per_round": 32.17977528089887,
+      "ms_per_round": 0.7735248089887641
+     },
+     "Attention QK norm / RoPE / KV write": {
+      "calls": 4272,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.076663
+     },
+     "Attention partial / fused append": {
+      "calls": 1424,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.3888963370786517
+     },
+     "Attention merge": {
+      "calls": 1424,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.044006831460674155
+     },
+     "Attention output gate": {
+      "calls": 1424,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.01189932584269663
+     },
+     "Attention output projection/residual": {
+      "calls": 1424,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.32759514606741574
+     },
+     "MLP norm": {
+      "calls": 5696,
+      "calls_per_round": 64.0,
+      "ms_per_round": 0.16770334831460673
+     },
+     "MLP quantize": {
+      "calls": 0,
+      "calls_per_round": 0.0,
+      "ms_per_round": 0.0
+     },
+     "MLP NVFP4 gate/up/SwiGLU": {
+      "calls": 4984,
+      "calls_per_round": 56.0,
+      "ms_per_round": 3.660195426966292
+     },
+     "MLP NVFP4 down/residual": {
+      "calls": 4984,
+      "calls_per_round": 56.0,
+      "ms_per_round": 2.095789224719101
+     },
+     "MLP FP8 gate/up/SwiGLU": {
+      "calls": 712,
+      "calls_per_round": 8.0,
+      "ms_per_round": 0.8999999438202247
+     },
+     "MLP FP8 down/residual": {
+      "calls": 1424,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.44825416853932587
+     },
+     "Target final norm": {
+      "calls": 89,
+      "calls_per_round": 1.0,
+      "ms_per_round": 0.001531685393258427
+     },
+     "Target LM head": {
+      "calls": 89,
+      "calls_per_round": 1.0,
+      "ms_per_round": 0.756421
+     },
+     "Target sampling / accept": {
+      "calls": 888,
+      "calls_per_round": 9.97752808988764,
+      "ms_per_round": 0.022785426966292134
+     },
+     "GDN accepted-state fold": {
+      "calls": 69,
+      "calls_per_round": 0.7752808988764045,
+      "ms_per_round": 0.1621576629213483
+     },
+     "MTP projections FC": {
+      "calls": 355,
+      "calls_per_round": 3.9887640449438204,
+      "ms_per_round": 0.16222991011235954
+     },
+     "MTP projections QKV / teacher KV": {
+      "calls": 355,
+      "calls_per_round": 3.9887640449438204,
+      "ms_per_round": 0.22318270786516853
+     },
+     "MTP projections output": {
+      "calls": 355,
+      "calls_per_round": 3.9887640449438204,
+      "ms_per_round": 0.09547469662921348
+     },
+     "MTP projections gate/up": {
+      "calls": 355,
+      "calls_per_round": 3.9887640449438204,
+      "ms_per_round": 0.4863151460674157
+     },
+     "MTP projections down": {
+      "calls": 355,
+      "calls_per_round": 3.9887640449438204,
+      "ms_per_round": 0.2548505056179775
+     },
+     "MTP attention partial": {
+      "calls": 355,
+      "calls_per_round": 3.9887640449438204,
+      "ms_per_round": 0.09902560674157303
+     },
+     "MTP attention merge": {
+      "calls": 355,
+      "calls_per_round": 3.9887640449438204,
+      "ms_per_round": 0.0616158202247191
+     },
+     "MTP attention preparation/gate": {
+      "calls": 1420,
+      "calls_per_round": 15.955056179775282,
+      "ms_per_round": 0.024031280898876406
+     },
+     "MTP proposal head": {
+      "calls": 355,
+      "calls_per_round": 3.9887640449438204,
+      "ms_per_round": 0.8666296853932585
+     },
+     "MTP sampling / remap": {
+      "calls": 710,
+      "calls_per_round": 7.977528089887641,
+      "ms_per_round": 0.01968143820224719
+     },
+     "MTP norms / residual / SwiGLU": {
+      "calls": 2574,
+      "calls_per_round": 28.921348314606742,
+      "ms_per_round": 0.26267073033707866
+     },
+     "MTP embedding / concat / split": {
+      "calls": 1775,
+      "calls_per_round": 19.9438202247191,
+      "ms_per_round": 0.049431370786516854
+     },
+     "Verify input / proposal control": {
+      "calls": 266,
+      "calls_per_round": 2.9887640449438204,
+      "ms_per_round": 0.0036634606741573032
+     },
+     "UNMAPPED": {
+      "calls": 0,
+      "calls_per_round": 0.0,
+      "ms_per_round": 0.0
+     }
+    },
+    "groups": {
+     "Verify attention (QK/RoPE/KV write, partial, merge, gate)": 0.5214654943820225,
+     "GDN recurrence / prepare / control / fold": 0.8812274382022471,
+     "Projections: GDN QKV/Z + output": 3.5658371235955055,
+     "Projections: attention QKV + output": 1.1011199550561799,
+     "Projections: MLP NVFP4 gate/up + down": 5.755984651685393,
+     "Projections: MLP FP8 gate/up + down": 1.3482541123595506,
+     "Activation quantize": 0.0,
+     "Target norms / residual": 0.2055679775280899,
+     "Target LM head": 0.756421,
+     "Sampling / greedy / verify control": 0.04613032584269663,
+     "MTP draft Q8 projections": 1.222052966292135,
+     "MTP draft Q4 proposal head": 0.8666296853932585,
+     "MTP draft attention": 0.18467270786516854,
+     "MTP draft norms / residual / SwiGLU / embedding": 0.3121021011235955,
+     "UNMAPPED": 0.0
+    },
+    "accounting": {
+     "Kernel SUM": 16.767465539325844,
+     "Kernel UNION": 16.717927741573035,
+     "Matched GPU-window span": 17.128515404494383,
+     "Span minus kernel UNION": 0.41058766292134763,
+     "Kernel + copy + memset UNION": 16.749940325842697,
+     "Span minus all GPU activity UNION": 0.3785750786516857,
+     "Report decode wall": 17.12847866292135,
+     "Report wall minus kernel UNION": 0.41055092134831384
+    },
+    "copies": {
+     "DtoD": {
+      "count": 3529,
+      "ms_per_round": 0.02923649438202247
+     },
+     "DtoH": {
+      "count": 356,
+      "ms_per_round": 0.0020864719101123595
+     },
+     "HtoD": {
+      "count": 357,
+      "ms_per_round": 0.0016449438202247191
+     }
+    },
+    "memsets": {
+     "count": 0,
+     "ms_per_round": 0.0
+    },
+    "gaps": {
+     "kinds": {
+      "intra-graph node gap": {
+       "count": 63163,
+       "ms_per_round": 0.13064591011235954,
+       "copy_memset_covered_ms_per_round": 0.0,
+       "mean_us": 0.18408698130234472
+      },
+      "graph launch boundary gap": {
+       "count": 178,
+       "ms_per_round": 0.23674714606741573,
+       "copy_memset_covered_ms_per_round": 0.02971361797752809,
+       "mean_us": 118.37357303370787
+      },
+      "eager launch gap": {
+       "count": 9174,
+       "ms_per_round": 0.04291847191011236,
+       "copy_memset_covered_ms_per_round": 0.002272359550561798,
+       "mean_us": 0.4163662524525834
+      },
+      "window edge": {
+       "count": 1,
+       "ms_per_round": 0.00027613483146067416,
+       "copy_memset_covered_ms_per_round": 2.660674157303371e-05,
+       "mean_us": 24.576
+      }
+     },
+     "top_launch_gap_transitions": [
+      {
+       "after": "Verify input / proposal control",
+       "before": "Target embedding / entry norm",
+       "count": 89,
+       "ms_per_round": 0.14027793258426965
+      },
+      {
+       "after": "Target sampling / accept",
+       "before": "GDN accepted-state fold",
+       "count": 69,
+       "ms_per_round": 0.07444710112359551
+      },
+      {
+       "after": "Target sampling / accept",
+       "before": "MTP norms / residual / SwiGLU",
+       "count": 20,
+       "ms_per_round": 0.022022112359550563
+      },
+      {
+       "after": "MTP sampling / remap",
+       "before": "MTP embedding / concat / split",
+       "count": 88,
+       "ms_per_round": 0.015483325842696629
+      },
+      {
+       "after": "MTP embedding / concat / split",
+       "before": "MTP attention preparation/gate",
+       "count": 710,
+       "ms_per_round": 0.0020077303370786516
+      },
+      {
+       "after": "MTP norms / residual / SwiGLU",
+       "before": "MTP embedding / concat / split",
+       "count": 311,
+       "ms_per_round": 0.0018696629213483145
+      },
+      {
+       "after": "MTP norms / residual / SwiGLU",
+       "before": "MTP proposal head",
+       "count": 355,
+       "ms_per_round": 0.001837303370786517
+      },
+      {
+       "after": "MTP norms / residual / SwiGLU",
+       "before": "MTP norms / residual / SwiGLU",
+       "count": 641,
+       "ms_per_round": 0.0018128539325842697
+      },
+      {
+       "after": "MTP sampling / remap",
+       "before": "MTP sampling / remap",
+       "count": 355,
+       "ms_per_round": 0.0010369438202247191
+      },
+      {
+       "after": "MTP proposal head",
+       "before": "MTP sampling / remap",
+       "count": 355,
+       "ms_per_round": 0.0010207640449438203
+      },
+      {
+       "after": "MTP norms / residual / SwiGLU",
+       "before": "MTP projections gate/up",
+       "count": 355,
+       "ms_per_round": 0.0010088988764044944
+      },
+      {
+       "after": "MTP attention preparation/gate",
+       "before": "MTP attention preparation/gate",
+       "count": 355,
+       "ms_per_round": 0.0010013483146067415
+      }
+     ]
+    },
+    "unmapped": [],
+    "inventory": [
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "attention_kv_append_fp8_hadamard_position",
+      "grid": [
+       32,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.000222561797752809
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "attention_kv_append_fp8_hadamard_position",
+      "grid": [
+       40,
+       1,
+       1
+      ],
+      "calls": 1408,
+      "ms_per_round": 0.01979432584269663
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "attention_qk_prepare_position",
+      "grid": [
+       16,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.00028764044943820223
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "attention_qk_prepare_position",
+      "grid": [
+       20,
+       1,
+       1
+      ],
+      "calls": 1408,
+      "ms_per_round": 0.02527568539325843
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "attention_qk_prepare_position",
+      "grid": [
+       96,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.00035307865168539325
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "attention_qk_prepare_position",
+      "grid": [
+       120,
+       1,
+       1
+      ],
+      "calls": 1408,
+      "ms_per_round": 0.03072970786516854
+     },
+     {
+      "role": "Attention QKV projections",
+      "name": "fp8_a16_simt_r2v16s_t4",
+      "grid": [
+       64,
+       1,
+       1
+      ],
+      "calls": 32,
+      "ms_per_round": 0.0033621573033707866
+     },
+     {
+      "role": "Attention QKV projections",
+      "name": "fp8_a16_simt_r2v16s_t4",
+      "grid": [
+       768,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.00802732584269663
+     },
+     {
+      "role": "Attention QKV projections",
+      "name": "fp8_a16_small_t_w16s1",
+      "grid": [
+       768,
+       1,
+       1
+      ],
+      "calls": 1408,
+      "ms_per_round": 0.6221982471910112
+     },
+     {
+      "role": "Attention QKV projections",
+      "name": "fp8_a16_small_t_w16s1_pair",
+      "grid": [
+       128,
+       1,
+       1
+      ],
+      "calls": 1408,
+      "ms_per_round": 0.1399370786516854
+     },
+     {
+      "role": "Attention input norm",
+      "name": "embedding_norm_bf16_v2",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.0002728988764044944
+     },
+     {
+      "role": "Attention input norm",
+      "name": "embedding_norm_bf16_v2",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 1408,
+      "ms_per_round": 0.024823011235955057
+     },
+     {
+      "role": "Attention merge",
+      "name": "fp8_kv_verify_v2_merge",
+      "grid": [
+       96,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.0004835955056179775
+     },
+     {
+      "role": "Attention merge",
+      "name": "fp8_kv_verify_v2_merge",
+      "grid": [
+       120,
+       1,
+       1
+      ],
+      "calls": 1408,
+      "ms_per_round": 0.04352323595505618
+     },
+     {
+      "role": "Attention output gate",
+      "name": "attention_gate_bf16",
+      "grid": [
+       96,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.00013375280898876406
+     },
+     {
+      "role": "Attention output gate",
+      "name": "attention_gate_bf16",
+      "grid": [
+       120,
+       1,
+       1
+      ],
+      "calls": 1408,
+      "ms_per_round": 0.011765573033707866
+     },
+     {
+      "role": "Attention output projection/residual",
+      "name": "fp8_a16_simt_r1v16p_t4",
+      "grid": [
+       640,
+       1,
+       1
+      ],
+      "calls": 16,
+      "ms_per_round": 0.0037806741573033708
+     },
+     {
+      "role": "Attention output projection/residual",
+      "name": "fp8_a16_small_t_w8s2",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 1408,
+      "ms_per_round": 0.32381447191011237
+     },
+     {
+      "role": "Attention partial / fused append",
+      "name": "fp8_kv_verify_v2_kernel_position",
+      "grid": [
+       4,
+       42,
+       1
+      ],
+      "calls": 1424,
+      "ms_per_round": 0.3888963370786517
+     },
+     {
+      "role": "GDN QK prepare",
+      "name": "gdn_qk_norm",
+      "grid": [
+       64,
+       1,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.000610876404494382
+     },
+     {
+      "role": "GDN QK prepare",
+      "name": "gdn_qk_norm",
+      "grid": [
+       80,
+       1,
+       1
+      ],
+      "calls": 4224,
+      "ms_per_round": 0.053886921348314604
+     },
+     {
+      "role": "GDN QKV/Z projections",
+      "name": "fp8_a16_simt_r2v16s_t4",
+      "grid": [
+       384,
+       1,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.011649797752808989
+     },
+     {
+      "role": "GDN QKV/Z projections",
+      "name": "fp8_a16_simt_r2v16s_t4",
+      "grid": [
+       640,
+       1,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.018282786516853933
+     },
+     {
+      "role": "GDN QKV/Z projections",
+      "name": "fp8_a16_small_t_w16s1_pair",
+      "grid": [
+       1024,
+       1,
+       1
+      ],
+      "calls": 4224,
+      "ms_per_round": 2.555733808988764
+     },
+     {
+      "role": "GDN accepted-state fold",
+      "name": "gdn_fold_batched_fma",
+      "grid": [
+       48,
+       48,
+       1
+      ],
+      "calls": 69,
+      "ms_per_round": 0.1621576629213483
+     },
+     {
+      "role": "GDN convolution",
+      "name": "gdn_verify_conv_v2",
+      "grid": [
+       160,
+       1,
+       1
+      ],
+      "calls": 4272,
+      "ms_per_round": 0.06471011235955056
+     },
+     {
+      "role": "GDN norm + A/B projection + control",
+      "name": "gdn_norm_gating_ninfer",
+      "grid": [
+       48,
+       4,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.0018013483146067416
+     },
+     {
+      "role": "GDN norm + A/B projection + control",
+      "name": "gdn_norm_gating_ninfer",
+      "grid": [
+       48,
+       5,
+       1
+      ],
+      "calls": 4224,
+      "ms_per_round": 0.16983837078651684
+     },
+     {
+      "role": "GDN output gating/norm",
+      "name": "gdn_gated_rms_norm_ninfer",
+      "grid": [
+       48,
+       1,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.0005019325842696629
+     },
+     {
+      "role": "GDN output gating/norm",
+      "name": "gdn_gated_rms_norm_ninfer",
+      "grid": [
+       60,
+       1,
+       1
+      ],
+      "calls": 4224,
+      "ms_per_round": 0.04450948314606742
+     },
+     {
+      "role": "GDN output projection/residual",
+      "name": "fp8_a16_simt_r1v16p_t4",
+      "grid": [
+       640,
+       1,
+       1
+      ],
+      "calls": 48,
+      "ms_per_round": 0.011342741573033707
+     },
+     {
+      "role": "GDN output projection/residual",
+      "name": "fp8_a16_small_t_w8s2",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 4224,
+      "ms_per_round": 0.968827988764045
+     },
+     {
+      "role": "GDN recurrence",
+      "name": "gdn_recurrent_ninfer_record_v2",
+      "grid": [
+       48,
+       1,
+       8
+      ],
+      "calls": 4272,
+      "ms_per_round": 0.38321073033707864
+     },
+     {
+      "role": "MLP FP8 down/residual",
+      "name": "fp8_a16_simt_r1v16p_t4",
+      "grid": [
+       640,
+       1,
+       1
+      ],
+      "calls": 8,
+      "ms_per_round": 0.005157393258426966
+     },
+     {
+      "role": "MLP FP8 down/residual",
+      "name": "fp8_a16_small_t_w8s2",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 704,
+      "ms_per_round": 0.43626855056179775
+     },
+     {
+      "role": "MLP FP8 down/residual",
+      "name": "residual_add_bf16",
+      "grid": [
+       80,
+       1,
+       1
+      ],
+      "calls": 8,
+      "ms_per_round": 7.586516853932584e-05
+     },
+     {
+      "role": "MLP FP8 down/residual",
+      "name": "residual_add_bf16",
+      "grid": [
+       100,
+       1,
+       1
+      ],
+      "calls": 704,
+      "ms_per_round": 0.006752359550561798
+     },
+     {
+      "role": "MLP FP8 gate/up/SwiGLU",
+      "name": "fp8_verify_swiglu_w4s1",
+      "grid": [
+       2176,
+       1,
+       1
+      ],
+      "calls": 712,
+      "ms_per_round": 0.8999999438202247
+     },
+     {
+      "role": "MLP NVFP4 down/residual",
+      "name": "nvfp4_verify_down_add_v2",
+      "grid": [
+       640,
+       1,
+       1
+      ],
+      "calls": 4984,
+      "ms_per_round": 2.095789224719101
+     },
+     {
+      "role": "MLP NVFP4 gate/up/SwiGLU",
+      "name": "nvfp4_swiglu_small_t_w8s2_ninfer_silu",
+      "grid": [
+       2176,
+       1,
+       1
+      ],
+      "calls": 4984,
+      "ms_per_round": 3.660195426966292
+     },
+     {
+      "role": "MLP norm",
+      "name": "residual_norm_bf16_v2",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 64,
+      "ms_per_round": 0.0018901573033707866
+     },
+     {
+      "role": "MLP norm",
+      "name": "residual_norm_bf16_v2",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 5632,
+      "ms_per_round": 0.16581319101123596
+     },
+     {
+      "role": "MTP attention merge",
+      "name": "attention_split_reduce_bf16",
+      "grid": [
+       24,
+       1,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.05157716853932584
+     },
+     {
+      "role": "MTP attention merge",
+      "name": "attention_split_reduce_bf16",
+      "grid": [
+       48,
+       1,
+       1
+      ],
+      "calls": 27,
+      "ms_per_round": 0.003668494382022472
+     },
+     {
+      "role": "MTP attention merge",
+      "name": "attention_split_reduce_bf16",
+      "grid": [
+       72,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.0028584269662921347
+     },
+     {
+      "role": "MTP attention merge",
+      "name": "attention_split_reduce_bf16",
+      "grid": [
+       96,
+       1,
+       1
+      ],
+      "calls": 7,
+      "ms_per_round": 0.0009474157303370786
+     },
+     {
+      "role": "MTP attention merge",
+      "name": "attention_split_reduce_bf16",
+      "grid": [
+       120,
+       1,
+       1
+      ],
+      "calls": 19,
+      "ms_per_round": 0.002564314606741573
+     },
+     {
+      "role": "MTP attention partial",
+      "name": "fp8_kv_grouped_mma_decode",
+      "grid": [
+       4,
+       85,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.06714247191011236
+     },
+     {
+      "role": "MTP attention partial",
+      "name": "fp8_kv_grouped_mma_kernel",
+      "grid": [
+       4,
+       85,
+       1
+      ],
+      "calls": 74,
+      "ms_per_round": 0.03188313483146067
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_kv_append_fp8_hadamard",
+      "grid": [
+       8,
+       1,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.004092404494382022
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_kv_append_fp8_hadamard",
+      "grid": [
+       16,
+       1,
+       1
+      ],
+      "calls": 27,
+      "ms_per_round": 0.00041887640449438205
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_kv_append_fp8_hadamard",
+      "grid": [
+       24,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.00032359550561797753
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_kv_append_fp8_hadamard",
+      "grid": [
+       32,
+       1,
+       1
+      ],
+      "calls": 7,
+      "ms_per_round": 0.0001089438202247191
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_kv_append_fp8_hadamard",
+      "grid": [
+       40,
+       1,
+       1
+      ],
+      "calls": 19,
+      "ms_per_round": 0.00029591011235955057
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.005472359550561798
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       8,
+       1,
+       1
+      ],
+      "calls": 27,
+      "ms_per_round": 0.000538247191011236
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       12,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.00041959550561797754
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       16,
+       1,
+       1
+      ],
+      "calls": 7,
+      "ms_per_round": 0.00014022471910112358
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       20,
+       1,
+       1
+      ],
+      "calls": 19,
+      "ms_per_round": 0.0003922696629213483
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       24,
+       1,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.006704179775280899
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       48,
+       1,
+       1
+      ],
+      "calls": 27,
+      "ms_per_round": 0.0006482696629213483
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       72,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.0004986966292134832
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       96,
+       1,
+       1
+      ],
+      "calls": 7,
+      "ms_per_round": 0.0001743820224719101
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "attention_qk_prepare",
+      "grid": [
+       120,
+       1,
+       1
+      ],
+      "calls": 19,
+      "ms_per_round": 0.00045950561797752806
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "native_mtp_attention_gate",
+      "grid": [
+       24,
+       1,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.0026347865168539326
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "native_mtp_attention_gate",
+      "grid": [
+       48,
+       1,
+       1
+      ],
+      "calls": 27,
+      "ms_per_round": 0.0002585168539325843
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "native_mtp_attention_gate",
+      "grid": [
+       72,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.00020386516853932585
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "native_mtp_attention_gate",
+      "grid": [
+       96,
+       1,
+       1
+      ],
+      "calls": 7,
+      "ms_per_round": 6.615730337078651e-05
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "native_mtp_attention_gate",
+      "grid": [
+       120,
+       1,
+       1
+      ],
+      "calls": 19,
+      "ms_per_round": 0.0001804943820224719
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "fp8_embedding_gather",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.02932458426966292
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "fp8_embedding_gather",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 27,
+      "ms_per_round": 0.0032808988764044945
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "fp8_embedding_gather",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.0025567640449438204
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "fp8_embedding_gather",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 7,
+      "ms_per_round": 0.0008424269662921348
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "fp8_embedding_gather",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 19,
+      "ms_per_round": 0.0020404494382022472
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_concat_rows",
+      "grid": [
+       40,
+       1,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.00266714606741573
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_concat_rows",
+      "grid": [
+       80,
+       1,
+       1
+      ],
+      "calls": 27,
+      "ms_per_round": 0.0002585168539325843
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_concat_rows",
+      "grid": [
+       120,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.00020314606741573033
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_concat_rows",
+      "grid": [
+       160,
+       1,
+       1
+      ],
+      "calls": 7,
+      "ms_per_round": 6.759550561797753e-05
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_concat_rows",
+      "grid": [
+       200,
+       1,
+       1
+      ],
+      "calls": 19,
+      "ms_per_round": 0.00018768539325842698
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 562,
+      "ms_per_round": 0.00368323595505618
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       8,
+       1,
+       1
+      ],
+      "calls": 54,
+      "ms_per_round": 0.00036961797752808987
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       12,
+       1,
+       1
+      ],
+      "calls": 42,
+      "ms_per_round": 0.0002854831460674157
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       16,
+       1,
+       1
+      ],
+      "calls": 14,
+      "ms_per_round": 0.00010103370786516853
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       20,
+       1,
+       1
+      ],
+      "calls": 38,
+      "ms_per_round": 0.0003261123595505618
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       48,
+       1,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.002532674157303371
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       96,
+       1,
+       1
+      ],
+      "calls": 27,
+      "ms_per_round": 0.000251685393258427
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       144,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.00020062921348314606
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       192,
+       1,
+       1
+      ],
+      "calls": 7,
+      "ms_per_round": 7.011235955056179e-05
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "native_mtp_gather_columns",
+      "grid": [
+       240,
+       1,
+       1
+      ],
+      "calls": 19,
+      "ms_per_round": 0.00018157303370786517
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "embedding_norm_bf16",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 1139,
+      "ms_per_round": 0.14197357303370786
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "embedding_norm_bf16",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 135,
+      "ms_per_round": 0.02151838202247191
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "embedding_norm_bf16",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 105,
+      "ms_per_round": 0.016832
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "embedding_norm_bf16",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 35,
+      "ms_per_round": 0.005393258426966292
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "embedding_norm_bf16",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 95,
+      "ms_per_round": 0.011517842696629213
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "native_mtp_silu_mul_paired",
+      "grid": [
+       68,
+       1,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.0027688988764044942
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "native_mtp_silu_mul_paired",
+      "grid": [
+       136,
+       1,
+       1
+      ],
+      "calls": 27,
+      "ms_per_round": 0.00027074157303370785
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "native_mtp_silu_mul_paired",
+      "grid": [
+       204,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.00020961797752808988
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "native_mtp_silu_mul_paired",
+      "grid": [
+       272,
+       1,
+       1
+      ],
+      "calls": 7,
+      "ms_per_round": 7.155056179775281e-05
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "native_mtp_silu_mul_paired",
+      "grid": [
+       340,
+       1,
+       1
+      ],
+      "calls": 19,
+      "ms_per_round": 0.00020134831460674158
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_add_bf16",
+      "grid": [
+       20,
+       1,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.0032165393258426966
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_add_bf16",
+      "grid": [
+       40,
+       1,
+       1
+      ],
+      "calls": 27,
+      "ms_per_round": 0.00031568539325842697
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_add_bf16",
+      "grid": [
+       60,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.0002477303370786517
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_add_bf16",
+      "grid": [
+       80,
+       1,
+       1
+      ],
+      "calls": 7,
+      "ms_per_round": 8.089887640449438e-05
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_add_bf16",
+      "grid": [
+       100,
+       1,
+       1
+      ],
+      "calls": 19,
+      "ms_per_round": 0.00022435955056179774
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_norm_bf16",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.047159
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_norm_bf16",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 27,
+      "ms_per_round": 0.003581483146067416
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_norm_bf16",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.002859505617977528
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_norm_bf16",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 7,
+      "ms_per_round": 0.0010315505617977529
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "residual_norm_bf16",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 19,
+      "ms_per_round": 0.0031967640449438203
+     },
+     {
+      "role": "MTP projections FC",
+      "name": "native_mtp_q8_sliced_k_fc_c4",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.12970712359550562
+     },
+     {
+      "role": "MTP projections FC",
+      "name": "native_mtp_q8_sliced_k_fc_c8",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 74,
+      "ms_per_round": 0.03252278651685393
+     },
+     {
+      "role": "MTP projections QKV / teacher KV",
+      "name": "native_mtp_q8_projection_qkv_c4",
+      "grid": [
+       896,
+       1,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.18047421348314607
+     },
+     {
+      "role": "MTP projections QKV / teacher KV",
+      "name": "native_mtp_q8_projection_qkv_c8",
+      "grid": [
+       896,
+       1,
+       1
+      ],
+      "calls": 74,
+      "ms_per_round": 0.04270849438202247
+     },
+     {
+      "role": "MTP projections down",
+      "name": "native_mtp_q8_projection_mlp_down_c4",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.2036210224719101
+     },
+     {
+      "role": "MTP projections down",
+      "name": "native_mtp_q8_projection_mlp_down_c8",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 74,
+      "ms_per_round": 0.051229483146067414
+     },
+     {
+      "role": "MTP projections gate/up",
+      "name": "native_mtp_q8_projection_mlp_c4",
+      "grid": [
+       2176,
+       1,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.38303101123595507
+     },
+     {
+      "role": "MTP projections gate/up",
+      "name": "native_mtp_q8_projection_mlp_c8",
+      "grid": [
+       2176,
+       1,
+       1
+      ],
+      "calls": 74,
+      "ms_per_round": 0.10328413483146068
+     },
+     {
+      "role": "MTP projections output",
+      "name": "native_mtp_q8_projection_attention_output_c4",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 281,
+      "ms_per_round": 0.07611253932584269
+     },
+     {
+      "role": "MTP projections output",
+      "name": "native_mtp_q8_projection_attention_output_c8",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 74,
+      "ms_per_round": 0.019362157303370788
+     },
+     {
+      "role": "MTP proposal head",
+      "name": "native_mtp_q4_head_gemv",
+      "grid": [
+       32768,
+       1,
+       1
+      ],
+      "calls": 355,
+      "ms_per_round": 0.8666296853932585
+     },
+     {
+      "role": "MTP sampling / remap",
+      "name": "greedy_bf16_finish",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 355,
+      "ms_per_round": 0.003444494382022472
+     },
+     {
+      "role": "MTP sampling / remap",
+      "name": "greedy_bf16_tiles",
+      "grid": [
+       128,
+       1,
+       1
+      ],
+      "calls": 355,
+      "ms_per_round": 0.016236943820224718
+     },
+     {
+      "role": "Target LM head",
+      "name": "fp8_a16_head_mma_rows",
+      "grid": [
+       15520,
+       1,
+       1
+      ],
+      "calls": 89,
+      "ms_per_round": 0.756421
+     },
+     {
+      "role": "Target embedding / entry norm",
+      "name": "embedding_norm_bf16_v2",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 1,
+      "ms_per_round": 1.7617977528089887e-05
+     },
+     {
+      "role": "Target embedding / entry norm",
+      "name": "embedding_norm_bf16_v2",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 88,
+      "ms_per_round": 0.0017625168539325844
+     },
+     {
+      "role": "Target embedding / entry norm",
+      "name": "fp8_embedding_gather",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 1,
+      "ms_per_round": 0.0001028314606741573
+     },
+     {
+      "role": "Target embedding / entry norm",
+      "name": "fp8_embedding_gather",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 88,
+      "ms_per_round": 0.009354067415730338
+     },
+     {
+      "role": "Target final norm",
+      "name": "embedding_norm_bf16_v2",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 1,
+      "ms_per_round": 1.90561797752809e-05
+     },
+     {
+      "role": "Target final norm",
+      "name": "embedding_norm_bf16_v2",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 88,
+      "ms_per_round": 0.001512629213483146
+     },
+     {
+      "role": "Target sampling / accept",
+      "name": "greedy_bf16_finish",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 444,
+      "ms_per_round": 0.004159280898876404
+     },
+     {
+      "role": "Target sampling / accept",
+      "name": "greedy_bf16_tiles",
+      "grid": [
+       243,
+       1,
+       1
+      ],
+      "calls": 444,
+      "ms_per_round": 0.01862614606741573
+     },
+     {
+      "role": "Verify input / proposal control",
+      "name": "native_mtp_proposal_token",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 266,
+      "ms_per_round": 0.0036634606741573032
+     }
+    ]
+   },
+   "ninfer": {
+    "rounds": 82,
+    "window": [
+     7324610769,
+     8683036836
+    ],
+    "window_method": "last generate; after final initial sampling_group_finalize; through generate end",
+    "kernels": 66009,
+    "accepted": 173,
+    "report_drafted": 325,
+    "executed_q4_proposals": 328,
+    "roles": {
+     "Target embedding / entry norm": {
+      "calls": 82,
+      "calls_per_round": 1.0,
+      "ms_per_round": 0.0014950243902439025
+     },
+     "GDN norm + A/B projection + control": {
+      "calls": 3936,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.18290925609756098
+     },
+     "GDN quantize": {
+      "calls": 0,
+      "calls_per_round": 0.0,
+      "ms_per_round": 0.0
+     },
+     "GDN QKV/Z projections": {
+      "calls": 3936,
+      "calls_per_round": 48.0,
+      "ms_per_round": 2.5387213780487805
+     },
+     "GDN convolution": {
+      "calls": 3936,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.13240663414634146
+     },
+     "GDN QK prepare": {
+      "calls": 0,
+      "calls_per_round": 0.0,
+      "ms_per_round": 0.0
+     },
+     "GDN recurrence": {
+      "calls": 3936,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.3455769512195122
+     },
+     "GDN output gating/norm": {
+      "calls": 3936,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.06151180487804878
+     },
+     "GDN output projection/residual": {
+      "calls": 3936,
+      "calls_per_round": 48.0,
+      "ms_per_round": 1.0648143414634146
+     },
+     "Attention input norm": {
+      "calls": 1312,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.02404331707317073
+     },
+     "Attention quantize": {
+      "calls": 0,
+      "calls_per_round": 0.0,
+      "ms_per_round": 0.0
+     },
+     "Attention QKV projections": {
+      "calls": 1312,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.7472737195121951
+     },
+     "Attention QK norm / RoPE / KV write": {
+      "calls": 3936,
+      "calls_per_round": 48.0,
+      "ms_per_round": 0.06894165853658536
+     },
+     "Attention partial / fused append": {
+      "calls": 1312,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.33336623170731705
+     },
+     "Attention merge": {
+      "calls": 1312,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.06440076829268293
+     },
+     "Attention output gate": {
+      "calls": 1312,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.023111024390243904
+     },
+     "Attention output projection/residual": {
+      "calls": 1312,
+      "calls_per_round": 16.0,
+      "ms_per_round": 0.3544713780487805
+     },
+     "MLP norm": {
+      "calls": 5248,
+      "calls_per_round": 64.0,
+      "ms_per_round": 0.09687765853658536
+     },
+     "MLP quantize": {
+      "calls": 5248,
+      "calls_per_round": 64.0,
+      "ms_per_round": 0.09806517073170731
+     },
+     "MLP NVFP4 gate/up/SwiGLU": {
+      "calls": 4592,
+      "calls_per_round": 56.0,
+      "ms_per_round": 3.592041414634146
+     },
+     "MLP NVFP4 down/residual": {
+      "calls": 4592,
+      "calls_per_round": 56.0,
+      "ms_per_round": 2.086070475609756
+     },
+     "MLP FP8 gate/up/SwiGLU": {
+      "calls": 656,
+      "calls_per_round": 8.0,
+      "ms_per_round": 0.9037029756097561
+     },
+     "MLP FP8 down/residual": {
+      "calls": 656,
+      "calls_per_round": 8.0,
+      "ms_per_round": 0.45093965853658535
+     },
+     "Target final norm": {
+      "calls": 82,
+      "calls_per_round": 1.0,
+      "ms_per_round": 0.0014981463414634147
+     },
+     "Target LM head": {
+      "calls": 82,
+      "calls_per_round": 1.0,
+      "ms_per_round": 0.7522305731707317
+     },
+     "Target sampling / accept": {
+      "calls": 246,
+      "calls_per_round": 3.0,
+      "ms_per_round": 0.01183609756097561
+     },
+     "GDN accepted-state fold": {
+      "calls": 82,
+      "calls_per_round": 1.0,
+      "ms_per_round": 0.1672144268292683
+     },
+     "MTP projections FC": {
+      "calls": 395,
+      "calls_per_round": 4.817073170731708,
+      "ms_per_round": 0.17166164634146341
+     },
+     "MTP projections QKV / teacher KV": {
+      "calls": 462,
+      "calls_per_round": 5.634146341463414,
+      "ms_per_round": 0.2077135
+     },
+     "MTP projections output": {
+      "calls": 328,
+      "calls_per_round": 4.0,
+      "ms_per_round": 0.09075784146341463
+     },
+     "MTP projections gate/up": {
+      "calls": 328,
+      "calls_per_round": 4.0,
+      "ms_per_round": 0.4657970975609756
+     },
+     "MTP projections down": {
+      "calls": 328,
+      "calls_per_round": 4.0,
+      "ms_per_round": 0.23654003658536585
+     },
+     "MTP attention partial": {
+      "calls": 328,
+      "calls_per_round": 4.0,
+      "ms_per_round": 0.05887921951219512
+     },
+     "MTP attention merge": {
+      "calls": 328,
+      "calls_per_round": 4.0,
+      "ms_per_round": 0.021555121951219513
+     },
+     "MTP attention preparation/gate": {
+      "calls": 1513,
+      "calls_per_round": 18.451219512195124,
+      "ms_per_round": 0.027655804878048782
+     },
+     "MTP proposal head": {
+      "calls": 328,
+      "calls_per_round": 4.0,
+      "ms_per_round": 0.8583862926829269
+     },
+     "MTP sampling / remap": {
+      "calls": 656,
+      "calls_per_round": 8.0,
+      "ms_per_round": 0.01464351219512195
+     },
+     "MTP norms / residual / SwiGLU": {
+      "calls": 2825,
+      "calls_per_round": 34.451219512195124,
+      "ms_per_round": 0.04993560975609756
+     },
+     "MTP embedding / concat / split": {
+      "calls": 1118,
+      "calls_per_round": 13.634146341463415,
+      "ms_per_round": 0.015667121951219512
+     },
+     "Verify input / proposal control": {
+      "calls": 82,
+      "calls_per_round": 1.0,
+      "ms_per_round": 0.0014037073170731708
+     },
+     "UNMAPPED": {
+      "calls": 0,
+      "calls_per_round": 0.0,
+      "ms_per_round": 0.0
+     }
+    },
+    "groups": {
+     "Verify attention (QK/RoPE/KV write, partial, merge, gate)": 0.48981968292682926,
+     "GDN recurrence / prepare / control / fold": 0.8896190731707317,
+     "Projections: GDN QKV/Z + output": 3.603535719512195,
+     "Projections: attention QKV + output": 1.1017450975609755,
+     "Projections: MLP NVFP4 gate/up + down": 5.678111890243902,
+     "Projections: MLP FP8 gate/up + down": 1.3546426341463413,
+     "Activation quantize": 0.09806517073170731,
+     "Target norms / residual": 0.12391414634146342,
+     "Target LM head": 0.7522305731707317,
+     "Sampling / greedy / verify control": 0.02788331707317073,
+     "MTP draft Q8 projections": 1.1724701219512195,
+     "MTP draft Q4 proposal head": 0.8583862926829269,
+     "MTP draft attention": 0.10809014634146341,
+     "MTP draft norms / residual / SwiGLU / embedding": 0.06560273170731706,
+     "UNMAPPED": 0.0
+    },
+    "accounting": {
+     "Kernel SUM": 16.324116597560977,
+     "Kernel UNION": 16.30996713414634,
+     "Matched GPU-window span": 16.56617154878049,
+     "Span minus kernel UNION": 0.2562044146341478,
+     "Kernel + copy + memset UNION": 16.33046975609756,
+     "Span minus all GPU activity UNION": 0.2357017926829279,
+     "Report decode wall": 16.539884890243904,
+     "Report wall minus kernel UNION": 0.2299177560975636
+    },
+    "copies": {
+     "DtoD": {
+      "count": 1222,
+      "ms_per_round": 0.012009365853658537
+     },
+     "DtoH": {
+      "count": 83,
+      "ms_per_round": 0.0005990243902439025
+     },
+     "HtoD": {
+      "count": 1307,
+      "ms_per_round": 0.006084682926829268
+     }
+    },
+    "memsets": {
+     "count": 493,
+     "ms_per_round": 0.0018095487804878048
+    },
+    "gaps": {
+     "kinds": {
+      "intra-graph node gap": {
+       "count": 54680,
+       "ms_per_round": 0.10973306097560975,
+       "copy_memset_covered_ms_per_round": 0.00903179268292683,
+       "mean_us": 0.16455945501097294
+      },
+      "graph launch boundary gap": {
+       "count": 476,
+       "ms_per_round": 0.1431180487804878,
+       "copy_memset_covered_ms_per_round": 0.011392390243902439,
+       "mean_us": 24.654789915966386
+      },
+      "eager launch gap": {
+       "count": 0,
+       "ms_per_round": 0.0,
+       "copy_memset_covered_ms_per_round": 0.0,
+       "mean_us": 0.0
+      },
+      "window edge": {
+       "count": 2,
+       "ms_per_round": 0.0033533048780487805,
+       "copy_memset_covered_ms_per_round": 7.84390243902439e-05,
+       "mean_us": 137.4855
+      }
+     },
+     "top_launch_gap_transitions": [
+      {
+       "after": "MTP attention preparation/gate",
+       "before": "MTP embedding / concat / split",
+       "count": 66,
+       "ms_per_round": 0.062266146341463414
+      },
+      {
+       "after": "Target sampling / accept",
+       "before": "GDN accepted-state fold",
+       "count": 82,
+       "ms_per_round": 0.043873170731707316
+      },
+      {
+       "after": "GDN accepted-state fold",
+       "before": "MTP embedding / concat / split",
+       "count": 82,
+       "ms_per_round": 0.024833170731707318
+      },
+      {
+       "after": "Verify input / proposal control",
+       "before": "Target embedding / entry norm",
+       "count": 82,
+       "ms_per_round": 0.007002146341463415
+      },
+      {
+       "after": "MTP sampling / remap",
+       "before": "Verify input / proposal control",
+       "count": 82,
+       "ms_per_round": 0.002674731707317073
+      },
+      {
+       "after": "Target sampling / accept",
+       "before": "Target sampling / accept",
+       "count": 82,
+       "ms_per_round": 0.002468682926829268
+      }
+     ]
+    },
+    "unmapped": [],
+    "inventory": [
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_warp_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)128, (bool)1, (int)256>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 1312,
+      "ms_per_round": 0.019262829268292682
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_warp_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)128, (bool)1, (int)256>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       30,
+       1,
+       1
+      ],
+      "calls": 1312,
+      "ms_per_round": 0.020397268292682926
+     },
+     {
+      "role": "Attention QK norm / RoPE / KV write",
+      "name": "void ninfer::ops::detail::rope_fixed_kernel<(ninfer::ops::detail::RopeKernelMode)2, (int)24, (int)4>(const int *, __nv_bfloat16 *, __nv_bfloat16 *, int, long, long)",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 1312,
+      "ms_per_round": 0.029281560975609758
+     },
+     {
+      "role": "Attention QKV projections",
+      "name": "void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)4, (int)16, (int)2, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)1>, (int)5120, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16SegmentedOutput<(int)6144, (int)1024, (int)6144, (int)1024>, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)",
+      "grid": [
+       896,
+       1,
+       1
+      ],
+      "calls": 1312,
+      "ms_per_round": 0.7472737195121951
+     },
+     {
+      "role": "Attention input norm",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_cta_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)256, (int)10, (bool)1, (int)5120>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 1312,
+      "ms_per_round": 0.02404331707317073
+     },
+     {
+      "role": "Attention merge",
+      "name": "void ninfer::ops::detail::causal_natural_merge_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, (int)256, (bool)0, (bool)1, (bool)0>(const float *, const float *, const float *, const int *, const int *, int, int, ninfer::ops::detail::CausalKvPartition, __nv_bfloat16 *)",
+      "grid": [
+       24,
+       1,
+       5
+      ],
+      "calls": 1312,
+      "ms_per_round": 0.06440076829268293
+     },
+     {
+      "role": "Attention output gate",
+      "name": "ninfer::ops::<unnamed>::sigmoid_mul_bf16x8_kernel(const ninfer::ops::common::Bf16PairPack<(int)4> *, ninfer::ops::common::Bf16PairPack<(int)4> *, long)",
+      "grid": [
+       15,
+       1,
+       1
+      ],
+      "calls": 1312,
+      "ms_per_round": 0.023111024390243904
+     },
+     {
+      "role": "Attention output projection/residual",
+      "name": "void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)8, (int)16, (int)2, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)2>, (int)6144, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 1312,
+      "ms_per_round": 0.3544713780487805
+     },
+     {
+      "role": "Attention partial / fused append",
+      "name": "void ninfer::ops::detail::fp8_kv_grouped_mma_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, ninfer::ops::detail::Fp8KvGroupedMmaSchedule<(int)5, (int)8, (int)64, (int)1, (bool)1>, (bool)0, (bool)1, ninfer::ops::detail::CausalAppendInput, (bool)0>(const __nv_bfloat16 *, T5, const int *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::Code *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::Code *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::KeyScale *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::ValueScale *, const long *, const int *, const int *, int, int, int, ninfer::ops::detail::CausalKvPartition, float, float *, float *, float *)",
+      "grid": [
+       4,
+       42,
+       1
+      ],
+      "calls": 1312,
+      "ms_per_round": 0.33336623170731705
+     },
+     {
+      "role": "GDN QKV/Z projections",
+      "name": "void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)4, (int)16, (int)7, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)1>, (int)5120, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16SegmentedOutput<(int)10240, (int)6144>, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)",
+      "grid": [
+       1024,
+       1,
+       1
+      ],
+      "calls": 3936,
+      "ms_per_round": 2.5387213780487805
+     },
+     {
+      "role": "GDN accepted-state fold",
+      "name": "void ninfer::ops::detail::gated_delta_net::recurrent_fold_kernel<ninfer::ops::detail::gated_delta_net::FoldGeometry<(int)48, (int)16, (int)48, (int)10240>, ninfer::ops::detail::gated_delta_net::GdnReplayFoldKernelRows>(ninfer::ops::detail::gated_delta_net::FoldAccess<T1, T2>)",
+      "grid": [
+       48,
+       1,
+       384
+      ],
+      "calls": 82,
+      "ms_per_round": 0.1672144268292683
+     },
+     {
+      "role": "GDN convolution",
+      "name": "void ninfer::ops::detail::<unnamed>::gdn_projected_conv_kernel<(int)10240, (int)2048, (int)2048, (int)6144, (int)0, ninfer::ops::detail::NoHistoryPublish>(const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const int *, const long *, __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, int, T6)",
+      "grid": [
+       40,
+       1,
+       1
+      ],
+      "calls": 3936,
+      "ms_per_round": 0.13240663414634146
+     },
+     {
+      "role": "GDN norm + A/B projection + control",
+      "name": "void ninfer::ops::detail::gdn_control::norm_simt_kernel<(int)2, (int)512>(const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const __nv_bfloat16 *, const float *, const float *, __nv_bfloat16 *, float *, float *, int, float)",
+      "grid": [
+       48,
+       3,
+       1
+      ],
+      "calls": 3936,
+      "ms_per_round": 0.18290925609756098
+     },
+     {
+      "role": "GDN output gating/norm",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_d128_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)2, (int)128>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, long, float)",
+      "grid": [
+       60,
+       1,
+       1
+      ],
+      "calls": 3936,
+      "ms_per_round": 0.06151180487804878
+     },
+     {
+      "role": "GDN output projection/residual",
+      "name": "void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)8, (int)16, (int)2, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)2>, (int)6144, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 3936,
+      "ms_per_round": 1.0648143414634146
+     },
+     {
+      "role": "GDN recurrence",
+      "name": "void ninfer::ops::detail::gated_delta_net::recurrent_record_kernel<(bool)1>(ninfer::ops::detail::gated_delta_net::RecordAccess<T1>)",
+      "grid": [
+       48,
+       1,
+       8
+      ],
+      "calls": 3936,
+      "ms_per_round": 0.3455769512195122
+     },
+     {
+      "role": "MLP FP8 down/residual",
+      "name": "void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)8, (int)8, (int)2, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)1, (int)2>, (int)17408, (int)0, (bool)0>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 656,
+      "ms_per_round": 0.45093965853658535
+     },
+     {
+      "role": "MLP FP8 gate/up/SwiGLU",
+      "name": "void ninfer::ops::detail::fp8_a8_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A8MmaSchedule<(int)16, (int)64, (int)128, (int)1, (int)2, (int)2, (int)4, (ninfer::ops::Cache)1, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8MmaFragmentPipeline)1, (ninfer::ops::detail::Fp8MmaRaster)1, (int)1>, (int)5120, (int)0, (bool)0>, (bool)0, ninfer::ops::detail::SwiGluTokenMajorMmaEpilogue, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::SwiGluTokenMajorMmaRows<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A8MmaSchedule<(int)16, (int)64, (int)128, (int)1, (int)2, (int)2, (int)4, (ninfer::ops::Cache)1, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8MmaFragmentPipeline)1, (ninfer::ops::detail::Fp8MmaRaster)1, (int)1>, (int)5120, (int)0, (bool)0>>>(ninfer::ops::detail::Fp8A8Operands, T4, T3, T5, int, int)",
+      "grid": [
+       544,
+       1,
+       1
+      ],
+      "calls": 656,
+      "ms_per_round": 0.9037029756097561
+     },
+     {
+      "role": "MLP NVFP4 down/residual",
+      "name": "void ninfer::ops::detail::nvfp4_a16_simt_kernel<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A16SimtSchedule<(int)4, (int)1, (int)2, (int)16, (int)5, (int)1, (ninfer::ops::detail::Nvfp4SimtActivationAccess)1, (ninfer::ops::detail::Nvfp4ScaleAccess)1, (ninfer::ops::detail::Nvfp4CodeCache)0, (int)1, (ninfer::ops::detail::Nvfp4SimtBlockOrder)0, (int)1>, (int)17408, (int)5, (bool)1>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearResidualAddEpilogue, ninfer::ops::detail::Nvfp4IdentityRows>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, float, T2, T3, T4, int, int)",
+      "grid": [
+       640,
+       1,
+       1
+      ],
+      "calls": 4592,
+      "ms_per_round": 2.086070475609756
+     },
+     {
+      "role": "MLP NVFP4 gate/up/SwiGLU",
+      "name": "void ninfer::ops::detail::nvfp4_a4_mma_kernel<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A4MmaSchedule<(int)32, (int)128, (int)256, (int)2, (int)4, (int)2, (int)1, (ninfer::ops::Cache)1, (ninfer::ops::Cache)1>, (int)5120, (int)0, (bool)0>, (bool)0, ninfer::ops::detail::SwiGluTokenMajorMmaEpilogue, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::SwiGluTokenMajorMmaRows<ninfer::ops::detail::Nvfp4ScheduleInstance<ninfer::ops::detail::Nvfp4A4MmaSchedule<(int)32, (int)128, (int)256, (int)2, (int)4, (int)2, (int)1, (ninfer::ops::Cache)1, (ninfer::ops::Cache)1>, (int)5120, (int)0, (bool)0>>>(const unsigned char *, const unsigned char *, const unsigned char *, const unsigned char *, int, int, float, T4, T3, T5, int, int)",
+      "grid": [
+       272,
+       1,
+       1
+      ],
+      "calls": 4592,
+      "ms_per_round": 3.592041414634146
+     },
+     {
+      "role": "MLP norm",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_cta_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)256, (int)10, (bool)1, (int)5120>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 5248,
+      "ms_per_round": 0.09687765853658536
+     },
+     {
+      "role": "MLP quantize",
+      "name": "void ninfer::ops::detail::<unnamed>::fp8_a8_quantize_kernel<ninfer::ops::detail::Fp8ActivationGeometry<(int)5120>, (int)256>(const __nv_bfloat16 *, unsigned char *, float *)",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 656,
+      "ms_per_round": 0.01101970731707317
+     },
+     {
+      "role": "MLP quantize",
+      "name": "void ninfer::ops::detail::nvfp4_a4_quantize_kernel<ninfer::ops::detail::Nvfp4ActivationGeometry<(int)5120>, (int)256, (ninfer::ops::detail::Nvfp4ScaleLayout)0, __nv_bfloat16>(const T4 *, unsigned char *, unsigned char *, int, int, float)",
+      "grid": [
+       7,
+       1,
+       1
+      ],
+      "calls": 4592,
+      "ms_per_round": 0.08704546341463415
+     },
+     {
+      "role": "MTP attention merge",
+      "name": "void ninfer::ops::detail::causal_natural_merge_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, (int)256, (bool)0, (bool)1, (bool)0>(const float *, const float *, const float *, const int *, const int *, int, int, ninfer::ops::detail::CausalKvPartition, __nv_bfloat16 *)",
+      "grid": [
+       24,
+       1,
+       1
+      ],
+      "calls": 328,
+      "ms_per_round": 0.021555121951219513
+     },
+     {
+      "role": "MTP attention partial",
+      "name": "void ninfer::ops::detail::fp8_kv_grouped_mma_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, ninfer::ops::detail::Fp8KvGroupedMmaSchedule<(int)1, (int)8, (int)32, (int)2, (bool)1>, (bool)0, (bool)1, ninfer::ops::detail::CausalAppendInput, (bool)0>(const __nv_bfloat16 *, T5, const int *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::Code *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::Code *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::KeyScale *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::ValueScale *, const long *, const int *, const int *, int, int, int, ninfer::ops::detail::CausalKvPartition, float, float *, float *, float *)",
+      "grid": [
+       4,
+       85,
+       1
+      ],
+      "calls": 328,
+      "ms_per_round": 0.05887921951219512
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "ninfer::ops::<unnamed>::sigmoid_mul_bf16x8_kernel(const ninfer::ops::common::Bf16PairPack<(int)4> *, ninfer::ops::common::Bf16PairPack<(int)4> *, long)",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 328,
+      "ms_per_round": 0.005660487804878048
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::kv::write_fp8_batch_kernel<ninfer::ops::detail::kv::D256Geometry<(int)4>, (bool)1>(const __nv_bfloat16 *, const __nv_bfloat16 *, const int *, ninfer::ops::detail::kv::BatchMetadata<T2>, unsigned char *, unsigned char *, __half *, __half *, int)",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 35,
+      "ms_per_round": 0.0011453658536585366
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::kv::write_fp8_batch_kernel<ninfer::ops::detail::kv::D256Geometry<(int)4>, (bool)1>(const __nv_bfloat16 *, const __nv_bfloat16 *, const int *, ninfer::ops::detail::kv::BatchMetadata<T2>, unsigned char *, unsigned char *, __half *, __half *, int)",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 32,
+      "ms_per_round": 0.001056
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_warp_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)128, (bool)1, (int)256>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 342,
+      "ms_per_round": 0.005158634146341464
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_warp_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)128, (bool)1, (int)256>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.0003231219512195122
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_warp_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)128, (bool)1, (int)256>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 11,
+      "ms_per_round": 0.0001646829268292683
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_warp_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)128, (bool)1, (int)256>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.0003422439024390244
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_warp_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)128, (bool)1, (int)256>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       6,
+       1,
+       1
+      ],
+      "calls": 328,
+      "ms_per_round": 0.005095414634146342
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rope_fixed_kernel<(ninfer::ops::detail::RopeKernelMode)2, (int)24, (int)4>(const int *, __nv_bfloat16 *, __nv_bfloat16 *, int, long, long)",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 328,
+      "ms_per_round": 0.00738380487804878
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rope_fixed_kernel<(ninfer::ops::detail::RopeKernelMode)2, (int)4, (int)0>(const int *, __nv_bfloat16 *, __nv_bfloat16 *, int, long, long)",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 14,
+      "ms_per_round": 0.0002782439024390244
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rope_fixed_kernel<(ninfer::ops::detail::RopeKernelMode)2, (int)4, (int)0>(const int *, __nv_bfloat16 *, __nv_bfloat16 *, int, long, long)",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.00041287804878048783
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rope_fixed_kernel<(ninfer::ops::detail::RopeKernelMode)2, (int)4, (int)0>(const int *, __nv_bfloat16 *, __nv_bfloat16 *, int, long, long)",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 11,
+      "ms_per_round": 0.00021385365853658536
+     },
+     {
+      "role": "MTP attention preparation/gate",
+      "name": "void ninfer::ops::detail::rope_fixed_kernel<(ninfer::ops::detail::RopeKernelMode)2, (int)4, (int)0>(const int *, __nv_bfloat16 *, __nv_bfloat16 *, int, long, long)",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.0004210731707317073
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "ninfer::ops::<unnamed>::concat_bf16_features_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, int)",
+      "grid": [
+       20,
+       1,
+       1
+      ],
+      "calls": 342,
+      "ms_per_round": 0.004496390243902439
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "ninfer::ops::<unnamed>::concat_bf16_features_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, int)",
+      "grid": [
+       20,
+       2,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.0002704390243902439
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "ninfer::ops::<unnamed>::concat_bf16_features_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, int)",
+      "grid": [
+       20,
+       3,
+       1
+      ],
+      "calls": 11,
+      "ms_per_round": 0.0001455609756097561
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "ninfer::ops::<unnamed>::concat_bf16_features_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, int)",
+      "grid": [
+       20,
+       4,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.0002704390243902439
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "ninfer::ops::<unnamed>::split_bf16_features_kernel(const __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, __nv_bfloat16 *, int)",
+      "grid": [
+       56,
+       1,
+       1
+      ],
+      "calls": 328,
+      "ms_per_round": 0.003930146341463415
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "void ninfer::ops::detail::embedding::embed_gather_fp8_kernel<(int)10, (int)128>(const int *, const unsigned char *, const __nv_bfloat16 *, __nv_bfloat16 *)",
+      "grid": [
+       10,
+       1,
+       1
+      ],
+      "calls": 342,
+      "ms_per_round": 0.005567219512195122
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "void ninfer::ops::detail::embedding::embed_gather_fp8_kernel<(int)10, (int)128>(const int *, const unsigned char *, const __nv_bfloat16 *, __nv_bfloat16 *)",
+      "grid": [
+       20,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.0003804878048780488
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "void ninfer::ops::detail::embedding::embed_gather_fp8_kernel<(int)10, (int)128>(const int *, const unsigned char *, const __nv_bfloat16 *, __nv_bfloat16 *)",
+      "grid": [
+       30,
+       1,
+       1
+      ],
+      "calls": 11,
+      "ms_per_round": 0.00020409756097560975
+     },
+     {
+      "role": "MTP embedding / concat / split",
+      "name": "void ninfer::ops::detail::embedding::embed_gather_fp8_kernel<(int)10, (int)128>(const int *, const unsigned char *, const __nv_bfloat16 *, __nv_bfloat16 *)",
+      "grid": [
+       40,
+       1,
+       1
+      ],
+      "calls": 21,
+      "ms_per_round": 0.00040234146341463416
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "ninfer::ops::<unnamed>::residual_add_bf16x8_kernel(const ninfer::ops::common::Bf16PairPack<(int)4> *, ninfer::ops::common::Bf16PairPack<(int)4> *, long)",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 656,
+      "ms_per_round": 0.011630829268292684
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "ninfer::ops::<unnamed>::silu_mul_kernel(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, long)",
+      "grid": [
+       17,
+       1,
+       1
+      ],
+      "calls": 328,
+      "ms_per_round": 0.006270048780487805
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_cta_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)256, (int)10, (bool)1, (int)5120>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 1682,
+      "ms_per_round": 0.029018146341463415
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_cta_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)256, (int)10, (bool)1, (int)5120>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       2,
+       1,
+       1
+      ],
+      "calls": 63,
+      "ms_per_round": 0.001216
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_cta_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)256, (int)10, (bool)1, (int)5120>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       3,
+       1,
+       1
+      ],
+      "calls": 33,
+      "ms_per_round": 0.0006271219512195122
+     },
+     {
+      "role": "MTP norms / residual / SwiGLU",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_cta_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)256, (int)10, (bool)1, (int)5120>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       4,
+       1,
+       1
+      ],
+      "calls": 63,
+      "ms_per_round": 0.0011734634146341463
+     },
+     {
+      "role": "MTP projections FC",
+      "name": "void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)8, (int)1, (int)2, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)2, (int)10240, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 395,
+      "ms_per_round": 0.17166164634146341
+     },
+     {
+      "role": "MTP projections QKV / teacher KV",
+      "name": "void ninfer::ops::detail::q8_a16_simt_kernel<ninfer::ops::detail::Q8A16SimtSchedule<(int)8, (int)4, (int)1, (int)32, (int)2, (ninfer::ops::Cache)1, (int)1, (bool)0>, (bool)0, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, (bool)0, (bool)0>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, T4, T5, int, int, int, int, int)",
+      "grid": [
+       128,
+       1,
+       1
+      ],
+      "calls": 92,
+      "ms_per_round": 0.008012878048780488
+     },
+     {
+      "role": "MTP projections QKV / teacher KV",
+      "name": "void ninfer::ops::detail::q8_a16_simt_kernel<ninfer::ops::detail::Q8A16SimtSchedule<(int)8, (int)4, (int)1, (int)32, (int)2, (ninfer::ops::Cache)1, (int)1, (bool)0>, (bool)1, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, (bool)0, (bool)0>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, T4, T5, int, int, int, int, int)",
+      "grid": [
+       128,
+       1,
+       1
+      ],
+      "calls": 42,
+      "ms_per_round": 0.0037240975609756097
+     },
+     {
+      "role": "MTP projections QKV / teacher KV",
+      "name": "void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)8, (int)1, (int)3, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)2, (int)5120, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)",
+      "grid": [
+       896,
+       1,
+       1
+      ],
+      "calls": 328,
+      "ms_per_round": 0.1959765243902439
+     },
+     {
+      "role": "MTP projections down",
+      "name": "void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)8, (int)1, (int)2, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)2, (int)17408, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 328,
+      "ms_per_round": 0.23654003658536585
+     },
+     {
+      "role": "MTP projections gate/up",
+      "name": "void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)4, (int)1, (int)2, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)1, (int)5120, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)",
+      "grid": [
+       2176,
+       1,
+       1
+      ],
+      "calls": 328,
+      "ms_per_round": 0.4657970975609756
+     },
+     {
+      "role": "MTP projections output",
+      "name": "void ninfer::ops::detail::q8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Q8A16SlicedKMmaSchedule<(int)8, (int)8, (int)1, (int)2, (ninfer::ops::detail::Q8ScaleAccess)0, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Q8ActivationStage)2, (int)6144, (int)4, (bool)0>, (bool)1, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Q8SlicedKIdentityRows>(ninfer::ops::detail::Q8LinearOperands, T3, T4, T5, int)",
+      "grid": [
+       320,
+       1,
+       1
+      ],
+      "calls": 328,
+      "ms_per_round": 0.09075784146341463
+     },
+     {
+      "role": "MTP proposal head",
+      "name": "void ninfer::ops::detail::q4_a16_gemv_kernel<ninfer::ops::detail::Q4A16GemvSchedule<(int)4, (int)1, (int)16, (int)1, (ninfer::ops::detail::Q4GemvActivationAccess)0, (ninfer::ops::detail::Q4GemvLaneMapping)1, (ninfer::ops::detail::Q4GemvDecodeMode)1, (ninfer::ops::detail::Q4GemvCodeTransfer)1, (ninfer::ops::detail::Q4GemvScaleAccess)1, (ninfer::ops::Cache)0, (int)0, (int)1>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, (bool)0, (bool)0>(const __nv_bfloat16 *, const unsigned char *, const unsigned char *, T2, T3, int, int, int)",
+      "grid": [
+       32768,
+       1,
+       1
+      ],
+      "calls": 328,
+      "ms_per_round": 0.8583862926829269
+     },
+     {
+      "role": "MTP sampling / remap",
+      "name": "ninfer::ops::<unnamed>::remap_ids_inplace_kernel(int *, int, const int *, int)",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 328,
+      "ms_per_round": 0.004958829268292683
+     },
+     {
+      "role": "MTP sampling / remap",
+      "name": "void ninfer::ops::<unnamed>::argmax_tiled_atomic_kernel<(int)512, (int)1>(const __nv_bfloat16 *, int *, int, int)",
+      "grid": [
+       256,
+       1,
+       1
+      ],
+      "calls": 328,
+      "ms_per_round": 0.009684682926829268
+     },
+     {
+      "role": "Target LM head",
+      "name": "void ninfer::ops::detail::fp8_a16_sliced_k_mma_kernel<ninfer::ops::detail::Fp8ScheduleInstance<ninfer::ops::detail::Fp8A16SlicedKMmaSchedule<(int)16, (int)8, (int)1, (ninfer::ops::Cache)0, (ninfer::ops::Cache)1, (ninfer::ops::detail::Fp8ActivationStage)0, (int)1>, (int)5120, (int)8, (bool)0>, ninfer::ops::detail::LinearBf16Output, ninfer::ops::detail::LinearIdentityEpilogue, ninfer::ops::detail::Fp8IdentityRows>(ninfer::ops::detail::Fp8A16Operands, T2, T3, T4, int)",
+      "grid": [
+       15520,
+       1,
+       1
+      ],
+      "calls": 82,
+      "ms_per_round": 0.7522305731707317
+     },
+     {
+      "role": "Target embedding / entry norm",
+      "name": "void ninfer::ops::detail::embedding::embed_gather_fp8_kernel<(int)10, (int)128>(const int *, const unsigned char *, const __nv_bfloat16 *, __nv_bfloat16 *)",
+      "grid": [
+       50,
+       1,
+       1
+      ],
+      "calls": 82,
+      "ms_per_round": 0.0014950243902439025
+     },
+     {
+      "role": "Target final norm",
+      "name": "void ninfer::ops::detail::rmsnorm::rmsnorm_cta_bf16x2_kernel<(ninfer::ops::detail::rmsnorm::Epilogue)1, (int)256, (int)10, (bool)1, (int)5120>(const __nv_bfloat162 *, const __nv_bfloat162 *, const __nv_bfloat162 *, __nv_bfloat162 *, int, long, float)",
+      "grid": [
+       5,
+       1,
+       1
+      ],
+      "calls": 82,
+      "ms_per_round": 0.0014981463414634147
+     },
+     {
+      "role": "Target sampling / accept",
+      "name": "void ninfer::ops::<unnamed>::argmax_tiled_atomic_kernel<(int)512, (int)1>(const __nv_bfloat16 *, int *, int, int)",
+      "grid": [
+       485,
+       5,
+       1
+      ],
+      "calls": 82,
+      "ms_per_round": 0.007442341463414634
+     },
+     {
+      "role": "Target sampling / accept",
+      "name": "void ninfer::ops::sampling_detail::speculative_sampling_group_finalize_kernel<ninfer::ops::sampling_detail::TopKSchedule<(int)256, (int)2, (int)256, (int)2, (int)25>, (bool)0>(const int *, const int *, const int *, const float *, const int *, int *, int *, int *, int *, int *, const ninfer::ops::SamplingConfig *, int, int, int, int, ninfer::ops::sampling_detail::Workspace, unsigned long)",
+      "grid": [
+       20,
+       5,
+       1
+      ],
+      "calls": 82,
+      "ms_per_round": 0.0021635121951219514
+     },
+     {
+      "role": "Target sampling / accept",
+      "name": "void ninfer::ops::sampling_detail::speculative_sampling_partial_topk_kernel<ninfer::ops::sampling_detail::TopKSchedule<(int)256, (int)2, (int)256, (int)2, (int)25>>(const __nv_bfloat16 *, const int *, const int *, const ninfer::ops::SamplingConfig *, int, int, int, int, ninfer::ops::sampling_detail::Workspace, unsigned long)",
+      "grid": [
+       485,
+       5,
+       1
+      ],
+      "calls": 82,
+      "ms_per_round": 0.0022302439024390244
+     },
+     {
+      "role": "Verify input / proposal control",
+      "name": "ninfer::ops::<unnamed>::prepare_verify_inputs_kernel(const int *, const int *, const int *, const int *, int *, int *, int)",
+      "grid": [
+       1,
+       1,
+       1
+      ],
+      "calls": 82,
+      "ms_per_round": 0.0014037073170731708
+     }
+    ]
+   },
+   "compare": {
+    "role_delta": {
+     "Target embedding / entry norm": 0.009742009317621265,
+     "GDN norm + A/B projection + control": -0.011269536996437374,
+     "GDN quantize": 0.0,
+     "GDN QKV/Z projections": 0.046945015209646446,
+     "GDN convolution": -0.0676965217867909,
+     "GDN QK prepare": 0.05449779775280899,
+     "GDN recurrence": 0.037633779117566435,
+     "GDN output gating/norm": -0.0165003891477117,
+     "GDN output projection/residual": -0.0846436111263359,
+     "Attention input norm": 0.0010525930391888198,
+     "Attention quantize": 0.0,
+     "Attention QKV projections": 0.026251089476568956,
+     "Attention QK norm / RoPE / KV write": 0.007721341463414633,
+     "Attention partial / fused append": 0.055530105371334626,
+     "Attention merge": -0.020393936832008776,
+     "Attention output gate": -0.011211698547547274,
+     "Attention output projection/residual": -0.02687623198136474,
+     "MLP norm": 0.07082568977802137,
+     "MLP quantize": -0.09806517073170731,
+     "MLP NVFP4 gate/up/SwiGLU": 0.0681540123321458,
+     "MLP NVFP4 down/residual": 0.009718749109345115,
+     "MLP FP8 gate/up/SwiGLU": -0.0037030317895313525,
+     "MLP FP8 down/residual": -0.0026854899972594826,
+     "Target final norm": 3.3539051795012254e-05,
+     "Target LM head": 0.00419042682926829,
+     "Target sampling / accept": 0.010949329405316524,
+     "GDN accepted-state fold": -0.005056763907919981,
+     "MTP projections FC": -0.009431736229103871,
+     "MTP projections QKV / teacher KV": 0.015469207865168533,
+     "MTP projections output": 0.004716855165798853,
+     "MTP projections gate/up": 0.020518048506440123,
+     "MTP projections down": 0.01831046903261166,
+     "MTP attention partial": 0.040146387229377904,
+     "MTP attention merge": 0.04006069827349959,
+     "MTP attention preparation/gate": -0.003624523979172376,
+     "MTP proposal head": 0.008243392710331587,
+     "MTP sampling / remap": 0.0050379260071252395,
+     "MTP norms / residual / SwiGLU": 0.2127351205809811,
+     "MTP embedding / concat / split": 0.03376424883529734,
+     "Verify input / proposal control": 0.0022597533570841324,
+     "UNMAPPED": 0.0
+    },
+    "group_delta": {
+     "Verify attention (QK/RoPE/KV write, partial, merge, gate)": 0.03164581145519324,
+     "GDN recurrence / prepare / control / fold": -0.008391634968484607,
+     "Projections: GDN QKV/Z + output": -0.03769859591668956,
+     "Projections: attention QKV + output": -0.0006251425047956172,
+     "Projections: MLP NVFP4 gate/up + down": 0.07787276144149136,
+     "Projections: MLP FP8 gate/up + down": -0.006388521786790724,
+     "Activation quantize": -0.09806517073170731,
+     "Target norms / residual": 0.08165383118662647,
+     "Target LM head": 0.00419042682926829,
+     "Sampling / greedy / verify control": 0.018247008769525896,
+     "MTP draft Q8 projections": 0.04958284434091542,
+     "MTP draft Q4 proposal head": 0.008243392710331587,
+     "MTP draft attention": 0.07658256152370513,
+     "MTP draft norms / residual / SwiGLU / embedding": 0.24649936941627842,
+     "UNMAPPED": 0.0,
+     "Gap: intra-graph node gap": 0.02091284913674979,
+     "Gap: graph launch boundary gap": 0.09362909728692792,
+     "Gap: eager launch gap": 0.04291847191011236,
+     "Gap: window edge": -0.0030771700465881064
+    },
+    "accounting_delta": {
+     "Kernel SUM": 0.4433489417648673,
+     "Kernel UNION": 0.4079606074266948,
+     "Matched GPU-window span": 0.5623438557138947,
+     "Span minus kernel UNION": 0.15438324828719985,
+     "Kernel + copy + memset UNION": 0.41947056974513686,
+     "Span minus all GPU activity UNION": 0.1428732859687578,
+     "Report decode wall": 0.5885937726774451,
+     "Report wall minus kernel UNION": 0.18063316525075024
+    },
+    "ranked_groups": [
+     "MTP draft norms / residual / SwiGLU / embedding",
+     "Gap: graph launch boundary gap",
+     "Target norms / residual",
+     "Projections: MLP NVFP4 gate/up + down",
+     "MTP draft attention",
+     "MTP draft Q8 projections",
+     "Gap: eager launch gap",
+     "Verify attention (QK/RoPE/KV write, partial, merge, gate)",
+     "Gap: intra-graph node gap",
+     "Sampling / greedy / verify control",
+     "MTP draft Q4 proposal head",
+     "Target LM head",
+     "UNMAPPED",
+     "Projections: attention QKV + output",
+     "Gap: window edge",
+     "Projections: MLP FP8 gate/up + down",
+     "GDN recurrence / prepare / control / fold",
+     "Projections: GDN QKV/Z + output",
+     "Activation quantize"
+    ],
+    "ranked_roles": [
+     "MTP norms / residual / SwiGLU",
+     "MLP norm",
+     "MLP NVFP4 gate/up/SwiGLU",
+     "Attention partial / fused append",
+     "GDN QK prepare",
+     "GDN QKV/Z projections",
+     "MTP attention partial",
+     "MTP attention merge",
+     "GDN recurrence",
+     "MTP embedding / concat / split",
+     "Attention QKV projections",
+     "MTP projections gate/up",
+     "MTP projections down",
+     "MTP projections QKV / teacher KV",
+     "Target sampling / accept",
+     "Target embedding / entry norm",
+     "MLP NVFP4 down/residual",
+     "MTP proposal head",
+     "Attention QK norm / RoPE / KV write",
+     "MTP sampling / remap",
+     "MTP projections output",
+     "Target LM head",
+     "Verify input / proposal control",
+     "Attention input norm",
+     "Target final norm",
+     "GDN quantize",
+     "Attention quantize",
+     "UNMAPPED",
+     "MLP FP8 down/residual",
+     "MTP attention preparation/gate",
+     "MLP FP8 gate/up/SwiGLU",
+     "GDN accepted-state fold",
+     "MTP projections FC",
+     "Attention output gate",
+     "GDN norm + A/B projection + control",
+     "GDN output gating/norm",
+     "Attention merge",
+     "Attention output projection/residual",
+     "GDN convolution",
+     "GDN output projection/residual",
+     "MLP quantize"
+    ]
+   }
+  }
+ }
+}

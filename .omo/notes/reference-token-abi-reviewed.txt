@@ -1,0 +1,27 @@
+Pinned NInfer scorer token observation ABI review, 2026-11-02
+
+Executable: /home/ndizazzo/dev/oss/ninfer-dev-2c94555b/build/rtx5090-dev/apps/ninfer-perplexity
+SHA-256: 18324c39dbc5e7302838c8a2e4fd1c70f0e927c07798f3233c3cba1b75709451
+Machine: ELF64 x86-64 Linux, libstdc++ C++ ABI.
+Entry symbol: _ZNK6ninfer6Engine13tokenize_textESt17basic_string_viewIcSt11char_traitsIcEE
+
+Parent inspected objdump -d -C at Engine 0x15be00 and Frontend 0x399380.
+Engine reads this through rsi, saves rdi to rbx, calls Frontend, and returns
+the saved rdi in rax. Both wrappers forward rdx and rcx unchanged.
+Tokenizer::encode at 0x558690 saves rdx and rcx as the string-view members;
+libstdc++ string_view order is byte length followed by pointer.
+Observation must require rdx equal the expected corpus byte length and rcx
+memory equal the complete captured UTF-8 text before admitting the call.
+The std::vector<TokenId> result is returned through rdi, with start/end/capacity
+as three little-endian 64-bit pointers. TokenId is u32; require 4-byte alignment,
+ordered bounded pointers, rax equal the result object, and bounded token count.
+
+No fixed address is used by the observer: GDB resolves the exact named entry
+at runtime, including PIE relocation, and breaks before its prologue.
+The four actual tokenization calls occur in full-mode manifest order before
+the scorer enters its evaluation loop. After the fourth return, kill only the
+observer-owned inferior. This is token observation, not successful scoring.
+
+These ABI observations do not establish the original binary build chain or
+the token vectors themselves. Retain actual runtime vector bytes and compare
+their LE-u32 SHA-256 to the frozen candidate contract separately.

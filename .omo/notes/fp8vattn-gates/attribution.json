@@ -1,0 +1,142 @@
+[
+  {
+    "engine": "ours",
+    "trace": "/data/parity4-evidence-20261025/ours-nsys-verify-mtp4-8192-20261029-DxJYXx/fp8.sqlite",
+    "rounds": 89,
+    "window": [
+      62857456415,
+      64417107500
+    ],
+    "entries": [
+      {
+        "name": "fp8_kv_verify_v2_kernel_position",
+        "family": "attention / KV",
+        "grid": [
+          4,
+          42,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ],
+        "graph": 5,
+        "calls": 1408,
+        "calls_per_round": 15.820224719101123,
+        "ms": 34.245534,
+        "ms_per_round": 0.3847812808988764
+      },
+      {
+        "name": "fp8_kv_verify_v2_kernel_position",
+        "family": "attention / KV",
+        "grid": [
+          4,
+          42,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ],
+        "graph": 8,
+        "calls": 16,
+        "calls_per_round": 0.1797752808988764,
+        "ms": 0.36624,
+        "ms_per_round": 0.004115056179775281
+      },
+      {
+        "name": "fp8_kv_verify_v2_merge",
+        "family": "attention / KV",
+        "grid": [
+          96,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ],
+        "graph": 8,
+        "calls": 16,
+        "calls_per_round": 0.1797752808988764,
+        "ms": 0.04304,
+        "ms_per_round": 0.0004835955056179776
+      },
+      {
+        "name": "fp8_kv_verify_v2_merge",
+        "family": "attention / KV",
+        "grid": [
+          120,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ],
+        "graph": 5,
+        "calls": 1408,
+        "calls_per_round": 15.820224719101123,
+        "ms": 3.873568,
+        "ms_per_round": 0.04352323595505618
+      }
+    ],
+    "attention_ms_per_round": 0.43290316853932587,
+    "scope": "target verify partial plus merge; append, RoPE, draft and teacher excluded"
+  },
+  {
+    "engine": "ninfer",
+    "trace": "/data/parity4-evidence-20261025/ninfer-nsys-node-mtp4-8192-20261029/fp8.sqlite",
+    "rounds": 82,
+    "window": [
+      7324610769,
+      8683036836
+    ],
+    "entries": [
+      {
+        "name": "void ninfer::ops::detail::causal_natural_merge_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, (int)256, (bool)0, (bool)1, (bool)0>(const float *, const float *, const float *, const int *, const int *, int, int, ninfer::ops::detail::CausalKvPartition, __nv_bfloat16 *)",
+        "family": "attention / KV",
+        "grid": [
+          24,
+          1,
+          5
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ],
+        "graph": 813,
+        "calls": 1312,
+        "calls_per_round": 16,
+        "ms": 5.280863,
+        "ms_per_round": 0.06440076829268293
+      },
+      {
+        "name": "void ninfer::ops::detail::fp8_kv_grouped_mma_kernel<ninfer::ops::detail::CausalGeometry<(int)256, (int)24, (int)4>, ninfer::ops::detail::Fp8KvGroupedMmaSchedule<(int)5, (int)8, (int)64, (int)1, (bool)1>, (bool)0, (bool)1, ninfer::ops::detail::CausalAppendInput, (bool)0>(const __nv_bfloat16 *, T5, const int *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::Code *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::Code *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::KeyScale *, ninfer::ops::detail::QuantizedCausalCacheView<unsigned char, __half, __half, T5::writes_cache>::ValueScale *, const long *, const int *, const int *, int, int, int, ninfer::ops::detail::CausalKvPartition, float, float *, float *, float *)",
+        "family": "attention / KV",
+        "grid": [
+          4,
+          42,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ],
+        "graph": 813,
+        "calls": 1312,
+        "calls_per_round": 16,
+        "ms": 27.336031,
+        "ms_per_round": 0.33336623170731705
+      }
+    ],
+    "attention_ms_per_round": 0.397767,
+    "scope": "target verify partial plus merge; append, RoPE, draft and teacher excluded"
+  }
+]

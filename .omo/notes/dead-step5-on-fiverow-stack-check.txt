@@ -1,0 +1,14 @@
+== dead-step5-on-fiverow
+CHECK_OK
+APPLIED
+== dead-step6
+CHECK_OK
+APPLIED
+== devprop
+CHECK_OK
+APPLIED
+      28
+ 28 files changed, 624 insertions(+), 537 deletions(-)
+4ece670a8dcb9b956d43fc9e30416a3fc83d7b928e10ab9ec7871420ddb500ec  /Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/.omo/notes/dead-step5-on-fiverow.patch
+e1abf31cf225a57073210eb161b3c797bfde2663004a680063b4600c59798948  /Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/.omo/notes/dead-step6.patch
+50feb5d9b9b2f8e5156b5118648b7d9dc6d79cbe13c11b2b201f9a776f3316a6  /Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/.omo/notes/devprop.patch

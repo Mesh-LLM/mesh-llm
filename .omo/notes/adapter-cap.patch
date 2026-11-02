@@ -1,0 +1,203 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp b/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp
+index 2b73e64838..b7bafa9f4d 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp
++++ b/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp
+@@ -13,6 +13,7 @@
+ #include <stdexcept>
+ #include <string>
+ #include <vector>
++#include <sys/wait.h>
+ #include <unistd.h>
+ 
+ using namespace ninfer;
+@@ -81,6 +82,52 @@ json speculative_json(const SpeculativeStats& s) {
+         {"drafted_tokens", s.drafted_tokens}, {"accepted_tokens", s.accepted_tokens}};
+ }
+ 
++struct CapacityProbe {
++    std::uint64_t minimum_bytes = 0, automatic_bytes = 0, block_bytes = 0;
++    pid_t process_id = 0;
++};
++
++// NInfer exposes the minimum Context backing for a max_context only after startup. Resolve it
++// with an automatic-policy engine in a child process so that fill-the-card probe allocation is
++// never attributed to the measured adapter process; the child exits before the real engine.
++CapacityProbe probe_context_capacity(const EngineOptions& options) {
++    int fds[2];
++    if (pipe(fds) != 0) die("pipe failed");
++    const pid_t child = fork();
++    if (child < 0) die("fork failed");
++    if (child == 0) {
++        close(fds[0]);
++        int code = 1;
++        try {
++            CapacityProbe probe;
++            {
++                Engine engine(options);
++                const auto& ranks = engine.startup_report().ranks;
++                for (const auto& pool : engine.description().context_pools)
++                    if (pool.rank == 0 && pool.domain == ContextMemoryDomain::Device)
++                        probe.block_bytes = pool.block_bytes;
++                if (ranks.size() != 1 || !probe.block_bytes) die("probe expects one device rank");
++                probe.minimum_bytes   = ranks[0].minimum_context_capacity_bytes;
++                probe.automatic_bytes = ranks[0].context_capacity_bytes;
++            }
++            probe.process_id = getpid();
++            if (write(fds[1], &probe, sizeof probe) == sizeof probe) code = 0;
++        } catch (const std::exception& e) {
++            std::fprintf(stderr, "ninfer_parity_adapter probe: %s\n", e.what());
++        }
++        _exit(code);
++    }
++    close(fds[1]);
++    CapacityProbe probe;
++    const auto got = read(fds[0], &probe, sizeof probe);
++    close(fds[0]);
++    int status = 0;
++    if (waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0 ||
++        got != sizeof probe || !probe.minimum_bytes || probe.minimum_bytes % probe.block_bytes)
++        die("context capacity probe failed");
++    return probe;
++}
++
+ json run_once(Engine& engine, const std::vector<TokenId>& ids, std::uint32_t outputs,
+               float temperature, std::uint64_t seed, bool reuse, bool stop_at_eos) {
+     auto prompt = engine.prepare_tokens(ids, reuse);
+@@ -177,7 +224,23 @@ int main(int argc, char** argv) {
+             options.speculative.proposal_head = head == "full" ? ProposalHead::Full : ProposalHead::Optimized;
+         }
+ 
++        const auto probe_capacity = probe_context_capacity(options);
++        options.context_capacity =
++            ContextCapacityPolicy::explicit_capacity(probe_capacity.minimum_bytes);
+         Engine engine(std::move(options));
++        const auto& budget = engine.startup_report().ranks.at(0);
++        if (budget.context_capacity_bytes != probe_capacity.minimum_bytes ||
++            budget.minimum_context_capacity_bytes != probe_capacity.minimum_bytes)
++            die("engine did not resolve the explicit minimum Context capacity");
++        const json context_capacity = {{"mode", "explicit"}, {"tokens", max_context},
++            {"rule", "minimum startup working-set bytes for max_context"},
++            {"explicit_bytes", probe_capacity.minimum_bytes},
++            {"resolved_bytes", budget.context_capacity_bytes},
++            {"minimum_bytes", budget.minimum_context_capacity_bytes},
++            {"block_bytes", probe_capacity.block_bytes},
++            {"runtime_reservation_bytes", budget.runtime_reservation_bytes},
++            {"probe_automatic_bytes", probe_capacity.automatic_bytes},
++            {"probe_process_id", probe_capacity.process_id}};
+         const auto probe = engine.tokenize_text("The quick brown fox jumps over the lazy dog.");
+         const float temperature = std::stof(f.at("--temperature"));
+         const auto seed = to_u64(f.at("--seed"), "--seed");
+@@ -221,6 +284,7 @@ int main(int argc, char** argv) {
+                 {"kv", kv}, {"speculation", depth}, {"proposal_head", head},
+                 {"output_tokens", outputs}, {"warmup_output_tokens", warmup_outputs}, {"temperature", temperature}, {"seed", seed},
+                 {"allow_prefix_reuse", reuse}, {"stop", stop}, {"cuda_graph", true}, {"max_concurrency", 1}}},
++            {"context_capacity", context_capacity},
+             {"prompt_token_ids", ids}, {"prompt_token_count", ids.size()},
+             {"tokenizer_probe", {{"text", "The quick brown fox jumps over the lazy dog."}, {"ids", probe}}},
+             {"warmups", warmups}, {"repetitions", reps}};
+diff --git a/tools/xtask/src/specialize/parity_contract/ninfer.rs b/tools/xtask/src/specialize/parity_contract/ninfer.rs
+index 35196c72e0..f7c5a96ab1 100644
+--- a/tools/xtask/src/specialize/parity_contract/ninfer.rs
++++ b/tools/xtask/src/specialize/parity_contract/ninfer.rs
+@@ -10,6 +10,7 @@ struct AdapterReport {
+     reference_head: String,
+     prompt_token_ids: Vec<u32>,
+     options: AdapterOptions,
++    context_capacity: AdapterContextCapacity,
+     warmups: Vec<AdapterRequest>,
+     repetitions: Vec<AdapterRequest>,
+ }
+@@ -26,6 +27,17 @@ struct AdapterOptions {
+     max_context: usize,
+ }
+ 
++/// Explicit NInfer Context backing resolved from native geometry for exactly `max_context`.
++#[derive(Deserialize)]
++struct AdapterContextCapacity {
++    mode: String,
++    tokens: usize,
++    explicit_bytes: u64,
++    resolved_bytes: u64,
++    minimum_bytes: u64,
++    block_bytes: u64,
++}
++
+ #[derive(Deserialize)]
+ struct AdapterRequest {
+     request_enter_ns: u64,
+@@ -160,6 +172,17 @@ fn check_report(report: &AdapterReport, cell: &Cell) -> DynResult<()> {
+             && options.max_context == cell.resolved.capacity,
+         "adapter options differ from the resolved cell",
+     )?;
++    let capacity = &report.context_capacity;
++    require(
++        capacity.mode == "explicit"
++            && capacity.tokens == cell.resolved.capacity
++            && capacity.explicit_bytes > 0
++            && capacity.resolved_bytes == capacity.explicit_bytes
++            && capacity.minimum_bytes == capacity.explicit_bytes
++            && capacity.block_bytes > 0
++            && capacity.explicit_bytes.is_multiple_of(capacity.block_bytes),
++        "adapter Context capacity is not the explicit native minimum for the cell capacity",
++    )?;
+     require(
+         report.warmups.len() == 1 && report.repetitions.len() == 1,
+         "adapter must run exactly one warmup and one measured request",
+diff --git a/tools/xtask/src/specialize/parity_contract/ninfer_tests.rs b/tools/xtask/src/specialize/parity_contract/ninfer_tests.rs
+index 3fa02cd8c6..e991dbc398 100644
+--- a/tools/xtask/src/specialize/parity_contract/ninfer_tests.rs
++++ b/tools/xtask/src/specialize/parity_contract/ninfer_tests.rs
+@@ -37,6 +37,14 @@ fn report(depth: u8) -> AdapterReport {
+         reference_head: PIN.into(),
+         prompt_token_ids: vec![1, 2, 3],
+         options: options(depth),
++        context_capacity: AdapterContextCapacity {
++            mode: "explicit".into(),
++            tokens: 40960,
++            explicit_bytes: 4096 * 640,
++            resolved_bytes: 4096 * 640,
++            minimum_bytes: 4096 * 640,
++            block_bytes: 4096,
++        },
+         warmups: vec![request(warmup_outputs(depth).unwrap())],
+         repetitions: vec![request(256)],
+     }
+@@ -50,6 +58,38 @@ fn warmup_lengths_follow_the_depth_contract() {
+     assert!(warmup_outputs(2).is_err());
+ }
+ 
++#[test]
++fn context_capacity_must_be_explicit_native_minimum_for_cell_capacity() {
++    let (manifest, _) = super::super::tests::fixture();
++    let cell = manifest
++        .cells
++        .iter()
++        .find(|cell| cell.key.profile == Profile::Bf16Mtp4 && cell.key.input_tokens == 106)
++        .unwrap();
++    let mut ok = report(4);
++    ok.options.proposal_head = "optimized".into();
++    ok.prompt_token_ids = cell.prompt_token_ids.clone();
++    check_report(&ok, cell).unwrap();
++    let cases: [fn(&mut AdapterContextCapacity); 5] = [
++        |c| c.mode = "automatic".into(),
++        |c| c.tokens = 8192,
++        |c| c.resolved_bytes += 4096,
++        |c| c.minimum_bytes -= 4096,
++        |c| {
++            c.explicit_bytes += 1;
++            c.resolved_bytes += 1;
++            c.minimum_bytes += 1;
++        },
++    ];
++    for mutate in cases {
++        let mut bad = report(4);
++        bad.options.proposal_head = "optimized".into();
++        bad.prompt_token_ids = cell.prompt_token_ids.clone();
++        mutate(&mut bad.context_capacity);
++        assert!(check_report(&bad, cell).is_err());
++    }
++}
++
+ #[test]
+ fn rejects_non_length_finish_and_broken_clock() {
+     let ok = report(1);

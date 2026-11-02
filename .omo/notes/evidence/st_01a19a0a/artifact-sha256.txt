@@ -1,0 +1,3 @@
+3371166f590bf0208e30d92f7d0d7d8a08bcde7b4801ca87f548f4a28686c28c  .omo/notes/current-extra-operators.sh
+825a22ec566d5d876ed3e401f90e70cbe0773c97e92c0e6c78191b99047db96b  .omo/notes/current-extra-operators.apply_patch
+artifact patch generated because apply_patch command is unavailable

@@ -1,0 +1,64 @@
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_state.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_state.rs
+@@ -46,6 +46,23 @@
+         &self.v_format
+     }
+ 
++    /// Checkpoint-only allocation. The caller must restore every defined GDN
++    /// range and active KV row, then synchronize before publishing a cursor.
++    /// Unused KV capacity remains write-before-read, as in selective zero mode.
++    pub(super) fn for_prefix_restore(
++        ctx: &'ctx Context,
++        layout: &Layout,
++        v_format: SessionVFormat,
++    ) -> Result<Self> {
++        let canonical = canonical_layout(layout)?;
++        let arena = Backing::for_restore(ctx, &canonical, session_zero::from_env()?)?;
++        Ok(Self {
++            arena,
++            layout: canonical,
++            v_format,
++        })
++    }
++
+     /// Qualification only: materialize the full logical arena, including padding,
+     /// and poison it before initialization. This intentionally defeats paging's
+     /// memory savings; no cursor is changed.
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_state/backing.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_state/backing.rs
+@@ -91,8 +91,15 @@
+ 
+ impl<'ctx> Backing<'ctx> {
+     pub(super) fn new(ctx: &'ctx Context, layout: &Layout, mode: ZeroMode) -> Result<Self> {
++        let mut arena = Self::for_restore(ctx, layout, mode)?;
++        arena.initialize(layout, mode)?;
++        Ok(arena)
++    }
++
++    /// Allocate backing without clearing bytes that a checkpoint will overwrite.
++    pub(super) fn for_restore(ctx: &'ctx Context, layout: &Layout, mode: ZeroMode) -> Result<Self> {
+         let bytes = usize::try_from(layout.bytes)?;
+-        let mut arena = match Storage::current()?.for_layout(layout)? {
++        let arena = match Storage::current()?.for_layout(layout)? {
+             Storage::Dense => Self::Dense(Buffer::new_accounted(
+                 ctx,
+                 bytes,
+@@ -106,7 +113,6 @@
+                 Self::Paged(Vmm::new(ctx, bytes)?)
+             }
+         };
+-        arena.initialize(layout, mode)?;
+         Ok(arena)
+     }
+ 
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefix_checkpoint.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefix_checkpoint.rs
+@@ -304,7 +304,7 @@
+             );
+             validate_forward(forward, self.cursor.capacity(), &self.format)?;
+             forward.context.synchronize()?;
+-            let mut state = ResidentState::new_with_format(
++            let mut state = ResidentState::for_prefix_restore(
+                 forward.context,
+                 &self.plan.layout,
+                 self.format.clone(),

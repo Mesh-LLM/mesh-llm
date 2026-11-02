@@ -1,0 +1,10 @@
+fp8_gemm_tail_reduce:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+fp8_gemm_tail_reduce: ptxas info    : Used 40 registers, used 0 barriers
+fp8_gemm_tail_partial_producer:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+fp8_gemm_tail_partial_producer: ptxas info    : Used 168 registers, used 2 barriers
+fp8_gemm_tail_partial:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+fp8_gemm_tail_partial: ptxas info    : Used 206 registers, used 1 barriers
+fp8_a8_prefill_tma_mxf8_t128r256_pair:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+fp8_a8_prefill_tma_mxf8_t128r256_pair: ptxas info    : Used 210 registers, used 1 barriers
+fp8_a8_prefill_tma_mxf8_t128r256:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+fp8_a8_prefill_tma_mxf8_t128r256: ptxas info    : Used 210 registers, used 1 barriers

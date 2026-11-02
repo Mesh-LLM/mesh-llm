@@ -1,0 +1,67 @@
+﻿<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; worker-src blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style id="t3-theme">:root{color-scheme:dark;--background:#0a0a0a;--foreground:#f5f5f5;--muted-foreground:#818181;--chart-1:#60a5fa;--font-sans:-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;--font-mono:"SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;--radius:0.625rem;}@media (prefers-color-scheme: light){:root{color-scheme:light;--background:#ffffff;--foreground:#0a0a0a;--muted-foreground:#525252;--chart-1:#1d4ed8;--font-sans:-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;--font-mono:"SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;--radius:0.625rem;}}html{background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none}html::-webkit-scrollbar{display:none}body{margin:0}code,kbd,pre,samp{font-family:var(--font-mono)}</style><script>(function(){var s=document.getElementById("t3-theme");if(!s)return;var b="html{background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none}html::-webkit-scrollbar{display:none}body{margin:0}code,kbd,pre,samp{font-family:var(--font-mono)}";try{var m=window.matchMedia("(prefers-color-scheme: light)");var a=function(){s.textContent=m.matches?":root{color-scheme:light;--background:#ffffff;--foreground:#0a0a0a;--muted-foreground:#525252;--chart-1:#1d4ed8;--font-sans:-apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif;--font-mono:\"SF Mono\", \"SFMono-Regular\", Menlo, Consolas, \"Liberation Mono\", monospace;--radius:0.625rem;}":":root{color-scheme:dark;--background:#0a0a0a;--foreground:#f5f5f5;--muted-foreground:#818181;--chart-1:#60a5fa;--font-sans:-apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif;--font-mono:\"SF Mono\", \"SFMono-Regular\", Menlo, Consolas, \"Liberation Mono\", monospace;--radius:0.625rem;}"+b;};a();if(m.addEventListener)m.addEventListener("change",a);}catch(e){}})();</script><meta charset="utf-8"><style>
+body{font:14px/1.45 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1d2330;margin:24px;max-width:1000px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 6px}
+.sub{color:#5b6475;font-size:12.5px;margin-bottom:14px}
+table{border-collapse:collapse;width:100%;margin:6px 0 4px;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid #e3e6ec;padding:6px 8px;text-align:right}th:first-child,td:first-child{text-align:left}
+th{background:#f4f6f9;font-weight:600;font-size:12.5px;color:#3a4252}
+.w{color:#0a7a3d;font-weight:600}.l{color:#b3261e;font-weight:600}.n{color:#5b6475}
+.note{font-size:12px;color:#5b6475;margin:2px 0 0}
+.box{background:#fff7e6;border:1px solid #f0d9a8;border-radius:6px;padding:10px 12px;font-size:12.8px;margin:14px 0}
+</style></head><body>
+<h1>mesh-specialize vs NInfer (Qwen3.8-27B NVFP4, RTX 5090)</h1>
+<div class="sub">NInfer pinned at dev 2c94555b. Single request, greedy, capacity 40960 on both engines. Ratio = ours / NInfer time (below 1.00 = we are faster); for tok/s, above 1.00 = we are faster.</div>
+
+<div class="box"><b>Status:</b> best existing measurements, not the final verdict. The full 35-cell × 7-pair matched matrix on today's bundle runs next and replaces these figures. Each table gives its source and date.</div>
+
+<h2>Request level, matched runner, 7 alternating pairs (Stage 3, 2026-10-24, MTP4 FP8 KV)</h2>
+<table>
+<tr><th>Metric</th><th>Prompt</th><th>Ours</th><th>NInfer</th><th>Ratio</th><th>Verdict</th></tr>
+<tr><td>Full request</td><td>8K</td><td>2,168.6 ms</td><td>2,349.9 ms</td><td class="w">0.923</td><td class="w">7.7% faster</td></tr>
+<tr><td>Decode throughput</td><td>8K</td><td>163.1 tok/s</td><td>144.0 tok/s</td><td class="w">1.133</td><td class="w">13% faster</td></tr>
+<tr><td>MTP round</td><td>8K</td><td>17.04 ms</td><td>18.84 ms</td><td class="w">0.904</td><td class="w">faster</td></tr>
+<tr><td>MTP round</td><td>32K</td><td>17.68 ms</td><td>19.11 ms</td><td class="w">0.926</td><td class="w">faster</td></tr>
+<tr><td>Target prefill</td><td>8K</td><td>604.7 ms</td><td>575.1 ms</td><td class="l">1.052</td><td class="l">5% slower</td></tr>
+<tr><td>Target prefill</td><td>32K</td><td>2,961 ms</td><td>2,799 ms</td><td class="l">1.058</td><td class="l">6% slower</td></tr>
+<tr><td>Full request</td><td>32K</td><td>4,245 ms</td><td>4,033 ms</td><td class="l">1.053</td><td class="l">5% slower</td></tr>
+<tr><td>Decode throughput</td><td>32K</td><td>198.6 tok/s</td><td>208.6 tok/s</td><td class="l">0.952</td><td class="l">5% slower</td></tr>
+</table>
+<p class="note">Stage 3 qualified FP8 stack, finding ninfer-stage3-20261024. Several more promotions have landed since; current numbers come from the final matrix. 32K decode tok/s includes the separate draft prefill (117 ms), which explains the gap.</p>
+
+<h2>Decode on today's stack (BF16 KV, 8K, MTP4: one profiled request per engine, nsys)</h2>
+<table>
+<tr><th></th><th>Ours</th><th>NInfer</th><th>Ratio</th></tr>
+<tr><td>Time per verify round</td><td>17.34 ms</td><td>16.79 ms</td><td class="l">1.033</td></tr>
+<tr><td>Verify rounds for 255 decoded tokens</td><td>85</td><td>90</td><td class="w">0.944</td></tr>
+<tr><td>Decode GPU time (rounds × time per round)</td><td>~1,474 ms</td><td>~1,511 ms</td><td class="w">~0.975</td></tr>
+</table>
+<p class="note">Our rounds cost more each, but we accepted more drafts per round on this prompt (170 vs 165 in fewer rounds), so the request finishes faster. Per-round cost alone is confounded by acceptance, so the final gate judges request-level decode. Since this trace, today's promotions cut a further −0.30 ms/round on BF16 and −0.12 on FP8 (7-pair stacked A/B, token IDs identical 14/14).</p>
+
+<h2>Where we are faster at the kernel level</h2>
+<table>
+<tr><th>Area</th><th>Ours</th><th>NInfer</th><th>Note</th></tr>
+<tr><td>LM head, per round</td><td>0.86 ms</td><td>1.17 ms</td><td class="w">−27%</td></tr>
+<tr><td>Prefill FP8 GEMMs, aggregate</td><td colspan="2">10.5 ms faster</td><td class="w">Stage 3 prefill attribution</td></tr>
+<tr><td>Prefill NVFP4 MLP</td><td colspan="2">15–20 ms faster</td><td class="w">Stage 3</td></tr>
+<tr><td>Verify GDN QKV/Z + output projections, per round</td><td>3.560 ms</td><td>3.599 ms</td><td class="w">−1.1%</td></tr>
+<tr><td>Verify attention, per round</td><td>0.637 ms</td><td>0.659 ms</td><td class="w">−3.4%</td></tr>
+<tr><td>GDN recurrence / prepare, per round</td><td>0.877 ms</td><td>0.887 ms</td><td class="w">−1.2%</td></tr>
+</table>
+
+<h2>Where we are still behind</h2>
+<table>
+<tr><th>Area</th><th>Ours</th><th>NInfer</th><th>Gap</th></tr>
+<tr><td>Target prefill, 8K (Stage 3)</td><td>604.7 ms</td><td>575.1 ms</td><td class="l">+5%</td></tr>
+<tr><td>Cold time to first token, 2,080 tokens</td><td>159 ms</td><td>141 ms</td><td class="l">+13%</td></tr>
+<tr><td>Cold time to first token, 8,224 tokens</td><td>642 ms</td><td>574 ms</td><td class="l">+12%</td></tr>
+<tr><td>MTP draft norms / residual / SwiGLU, per round</td><td>0.311 ms</td><td>0.065 ms</td><td class="l">+0.25 ms (today's promotions target this)</td></tr>
+<tr><td>MTP draft attention, per round</td><td>0.317 ms</td><td>0.152 ms</td><td class="l">+0.16 ms (promoted fix today)</td></tr>
+</table>
+
+<h2>Peak GPU memory, at matched capacity</h2>
+<table>
+<tr><th>KV cache</th><th>Ours</th><th>NInfer</th><th>Difference</th></tr>
+<tr><td>BF16, 8K, MTP4</td><td>~24.9 GB</td><td>24.4 GB (24,372 MiB)</td><td class="l">~+0.55 GB (~+2%)</td></tr>
+</table>
+<p class="note">An earlier "~20% lower than NInfer" figure was an artifact. NInfer's automatic capacity policy grew its context pool to fill the card (30.7 GB). With the adapter pinned to the same 40960-token capacity, NInfer is 24.4 GB, with identical IDs and unchanged speed (finding ninfer-matched-capacity-20261030).</p>
+</body></html>

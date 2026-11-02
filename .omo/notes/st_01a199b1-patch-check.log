@@ -1,0 +1,5 @@
+$ patch --dry-run -p0 < .omo/notes/st_01a199b1-runner.patch
+patching file '.omo/notes/gdn-sliced-sanitizers.sh'
+patching file '.omo/notes/gdn-sliced-timing.sh'
+patching file '.omo/notes/gdn-producer-smoke.sh'
+patching file '.omo/notes/attention-sliced-qualify.sh'

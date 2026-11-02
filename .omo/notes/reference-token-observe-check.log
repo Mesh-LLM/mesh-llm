@@ -1,0 +1,12 @@
+Invocation: python3 .omo/notes/reference-token-observe-check.py
+Exit code: 0
+PASS Python syntax compile (no gdb import executed)
+PASS bash -n
+PASS LE-u32 vector fixture and raw hash
+PASS reject reversed before token memory read
+PASS reject misaligned before token memory read
+PASS reject null before token memory read
+PASS reject oversized-size before token memory read
+PASS reject oversized-capacity before token memory read
+LIVE_GDB_NOT_RUN: parent-only x86_64 Linux GPU execution required
+LSP: reference-token-observe.py: No diagnostics found (error severity).

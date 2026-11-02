@@ -1,0 +1,5 @@
+T=49: out-of-extent stores=0 unique-written=250880/250880 multiply-written=0
+T=128: out-of-extent stores=0 unique-written=655360/655360 multiply-written=0
+T=1: out-of-extent stores=0 unique-written=5120/5120 multiply-written=0
+T=2047: out-of-extent stores=0 unique-written=10480640/10480640 multiply-written=0
+T=2048: out-of-extent stores=0 unique-written=10485760/10485760 multiply-written=0

@@ -1,0 +1,38 @@
+head-long kept_check_failures=0 payload_left=0 manifest_lines=6974 kept_lines=9
+verify-full-state kept_check_failures=0 payload_left=0 manifest_lines=14668 kept_lines=4
+verify-fold-state kept_check_failures=0 payload_left=0 manifest_lines=8524 kept_lines=4
+head-edges kept_check_failures=0 payload_left=0 manifest_lines=6364 kept_lines=10
+head-safety kept_check_failures=0 payload_left=0 manifest_lines=4710 kept_lines=13
+head-eos kept_check_failures=0 payload_left=0 manifest_lines=3950 kept_lines=5
+default-proof kept_check_failures=0 payload_left=0 manifest_lines=3552 kept_lines=11
+smoke kept_check_failures=0 payload_left=0 manifest_lines=2766 kept_lines=15
+failure-smoke kept_check_failures=0 payload_left=0 manifest_lines=1596 kept_lines=11
+head-divergence kept_check_failures=0 payload_left=0 manifest_lines=2380 kept_lines=4
+head-divergence-baseline-verify kept_check_failures=0 payload_left=0 manifest_lines=2380 kept_lines=4
+head-divergence-eager kept_check_failures=0 payload_left=0 manifest_lines=2380 kept_lines=4
+verify-fused-gdn-long-on kept_check_failures=0 payload_left=0 manifest_lines=2390 kept_lines=3
+verify-fused-gdn-on kept_check_failures=0 payload_left=0 manifest_lines=2380 kept_lines=4
+verify-long-round36 kept_check_failures=0 payload_left=0 manifest_lines=2390 kept_lines=3
+verify-original256-both-margin kept_check_failures=0 payload_left=0 manifest_lines=2390 kept_lines=3
+verify-original256-margin kept_check_failures=0 payload_left=0 manifest_lines=2390 kept_lines=3
+verify-same-state kept_check_failures=0 payload_left=0 manifest_lines=2380 kept_lines=4
+
+37153bc2d8655c2a010941c9d28159482cb450bfa8f6ae56e5fed49803cb4ea2 83886080 /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-long/head/case-0000-bytes/.tmp0153NI
+fa43239bcee7b97ca62f007cc68487560a39e19f74f3dde7486db3f98df8e471 131072 /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/head-long/head/case-0000-bytes/.tmp01i8ox
+ad12a5d74ef1feebb0945a3567cbc1feb347de87df3a2a4b873c8adad869b230  head-long/containers-after.txt
+ad12a5d74ef1feebb0945a3567cbc1feb347de87df3a2a4b873c8adad869b230  head-long/containers-before.txt
+774b729b3443b4458f4c82b6e9d0c3ca9376e7d26d6f92ab1823c37127337b06  head-long/head/case-0000.json
+d1548a7a2f87dd0337d45703c8c07bb0d0d2984440004b89eb01722d403f0bb5  head-long/head.log
+043646dfbf280de1aa855f3558b70c497d6b76523d0f6994d3b5e31ebf8c9e3b  head-long/head/summary.json
+792cec40cfdb6f40e1c4c91042b6e18360d8e7ff1c76401c8e4af0688c38abe5  head-long/inputs.sha256
+6684a34bb36ee587f1e2ca4b99c8daeb3ff837e034a4e871f1e64a082de7f752  head-long/removed-manifest.txt
+60a0b1d0a799992bb3e2f25c2931d801f8168ac515863f0bbd3a3b9a4b46f039  head-long/services-after.txt
+60a0b1d0a799992bb3e2f25c2931d801f8168ac515863f0bbd3a3b9a4b46f039  head-long/services-before.txt
+
+75M	verify-fusion-quality
+  parity-pdl2.service    loaded active running [systemd-run] /usr/bin/bash -c "EVIDENCE_ROOT=/data/parity4-evidence-20261025/pdl2-20261030 bash inputs/pdl2-run.sh > tmp/pdl2.out 2>&1"
+  parity-san5.service    loaded active running [systemd-run] /usr/bin/bash -c "EVIDENCE_ROOT=/data/parity4-evidence-20261025/san5-20261030 bash inputs/san5.sh > tmp/san5.out 2>&1"
+  parity-splitk3.service loaded active running [systemd-run] /usr/bin/bash -c "EVIDENCE_ROOT=/data/parity4-evidence-20261025/splitk3-20261030 bash inputs/splitk3-run.sh > tmp/splitk3.out 2>&1"
+2026-10-30 helper-splitk3
+2026-10-30 helper-splitk3-gates
+2026-10-30 inputs

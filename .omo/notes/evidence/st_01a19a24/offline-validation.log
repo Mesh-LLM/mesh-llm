@@ -1,0 +1,13 @@
+$ bash -n .omo/notes/current-task-smoke.sh
+PASS
+$ shellcheck .omo/notes/current-task-smoke.sh
+PASS
+$ wc -l .omo/notes/current-task-smoke.sh
+     210 .omo/notes/current-task-smoke.sh
+$ PYTHONDONTWRITEBYTECODE=1 python3 .omo/notes/current-task-smoke-test.py
+PASS strict JSON accepts one object and rejects duplicate, nonfinite, trailing object
+PASS embedded tokenizer exact bytes; rejects truncation and ambiguous object
+PASS four vocabulary answers resolve; missing and non-integer IDs reject
+PASS frozen profiles preserve env, replace only cache paths, reject duplicates and mismatch
+$ PYTHONPYCACHEPREFIX=/tmp/task-smoke-pycache python3 -m py_compile .omo/notes/current-task-smoke-test.py
+PASS

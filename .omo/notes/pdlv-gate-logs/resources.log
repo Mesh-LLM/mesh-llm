@@ -1,0 +1,43 @@
+entries head=313 candidate=313
+regs attention_kv_append_fp8_hadamard: 22 -> 21
+regs attention_qk_prepare: 30 -> 34
+regs attention_qk_prepare_position: 34 -> 38
+regs fp8_a16_simt_r2v16s_t2: 45 -> 46
+regs fp8_embedding_gather: 18 -> 17
+candidate entries with stack or spill (same at HEAD unless listed as NEW):
+  attention_prompt_bf16_tiled: head {'stack': 8, 'spill': 8, 'regs': 255} candidate {'stack': 8, 'spill': 8, 'regs': 255}
+  attention_prompt_fp8_mma_k_rotated: head {'stack': 32, 'spill': 120, 'regs': 255} candidate {'stack': 32, 'spill': 120, 'regs': 255}
+  attention_split_bf16: head {'stack': 576, 'spill': 0, 'regs': 77} candidate {'stack': 576, 'spill': 0, 'regs': 77}
+  attention_split_bf16_position: head {'stack': 576, 'spill': 0, 'regs': 94} candidate {'stack': 576, 'spill': 0, 'regs': 94}
+  attention_split_fine_bf16: head {'stack': 576, 'spill': 0, 'regs': 77} candidate {'stack': 576, 'spill': 0, 'regs': 77}
+  attention_split_fine_bf16_position: head {'stack': 576, 'spill': 0, 'regs': 94} candidate {'stack': 576, 'spill': 0, 'regs': 94}
+  attention_split_fine_bf16_v2: head {'stack': 416, 'spill': 0, 'regs': 136} candidate {'stack': 416, 'spill': 0, 'regs': 136}
+  attention_split_fine_bf16_v2_position: head {'stack': 416, 'spill': 0, 'regs': 136} candidate {'stack': 416, 'spill': 0, 'regs': 136}
+  attention_split_fine_bf16_v2_qcache: head {'stack': 416, 'spill': 0, 'regs': 129} candidate {'stack': 416, 'spill': 0, 'regs': 129}
+  attention_split_fine_bf16_v2_qcache_position: head {'stack': 416, 'spill': 0, 'regs': 186} candidate {'stack': 416, 'spill': 0, 'regs': 186}
+  attention_split_fine_fp8: head {'stack': 576, 'spill': 0, 'regs': 79} candidate {'stack': 576, 'spill': 0, 'regs': 79}
+  attention_split_fine_fp8_hw: head {'stack': 576, 'spill': 0, 'regs': 77} candidate {'stack': 576, 'spill': 0, 'regs': 77}
+  attention_split_fine_fp8_hw_position: head {'stack': 576, 'spill': 0, 'regs': 94} candidate {'stack': 576, 'spill': 0, 'regs': 94}
+  attention_split_fine_fp8_position: head {'stack': 576, 'spill': 0, 'regs': 94} candidate {'stack': 576, 'spill': 0, 'regs': 94}
+  attention_split_fine_fp8_v2: head {'stack': 416, 'spill': 0, 'regs': 190} candidate {'stack': 416, 'spill': 0, 'regs': 190}
+  attention_split_fine_fp8_v2_hw: head {'stack': 416, 'spill': 0, 'regs': 190} candidate {'stack': 416, 'spill': 0, 'regs': 190}
+  attention_split_fine_fp8_v2_hw_position: head {'stack': 416, 'spill': 0, 'regs': 190} candidate {'stack': 416, 'spill': 0, 'regs': 190}
+  attention_split_fine_fp8_v2_position: head {'stack': 416, 'spill': 0, 'regs': 190} candidate {'stack': 416, 'spill': 0, 'regs': 190}
+  attention_split_fp8: head {'stack': 576, 'spill': 0, 'regs': 79} candidate {'stack': 576, 'spill': 0, 'regs': 79}
+  attention_split_fp8_hw: head {'stack': 576, 'spill': 0, 'regs': 77} candidate {'stack': 576, 'spill': 0, 'regs': 77}
+  attention_split_fp8_hw_position: head {'stack': 576, 'spill': 0, 'regs': 94} candidate {'stack': 576, 'spill': 0, 'regs': 94}
+  attention_split_fp8_position: head {'stack': 576, 'spill': 0, 'regs': 94} candidate {'stack': 576, 'spill': 0, 'regs': 94}
+  causal_attention_warp_fp64: head {'stack': 152, 'spill': 0, 'regs': 56} candidate {'stack': 152, 'spill': 0, 'regs': 56}
+  embedding_norm_bf16_wide: head {'stack': 96, 'spill': 0, 'regs': 56} candidate {'stack': 96, 'spill': 0, 'regs': 56}
+  fp8_a16_shared_tokens_r80: head {'stack': 48, 'spill': 96, 'regs': 80} candidate {'stack': 48, 'spill': 96, 'regs': 80}
+  fp8_kv_grouped_mma_kernel: head {'stack': 248, 'spill': 516, 'regs': 255} candidate {'stack': 248, 'spill': 516, 'regs': 255}
+  fp8_kv_grouped_mma_kernel_position: head {'stack': 248, 'spill': 516, 'regs': 255} candidate {'stack': 248, 'spill': 516, 'regs': 255}
+  fp8_prefill_native: head {'stack': 64, 'spill': 0, 'regs': 56} candidate {'stack': 64, 'spill': 0, 'regs': 56}
+  fp8_prefill_native_short: head {'stack': 64, 'spill': 0, 'regs': 55} candidate {'stack': 64, 'spill': 0, 'regs': 55}
+  native_mtp_q4_head_gemv: head {'stack': 40, 'spill': 0, 'regs': 48} candidate {'stack': 40, 'spill': 0, 'regs': 48}
+  native_mtp_q8_fc_r64t128: head {'stack': 128, 'spill': 0, 'regs': 40} candidate {'stack': 128, 'spill': 0, 'regs': 40}
+  native_mtp_q8_kv_c128_pair: head {'stack': 64, 'spill': 0, 'regs': 37} candidate {'stack': 64, 'spill': 0, 'regs': 37}
+  native_mtp_q8_sliced_k_fc_c8: head {'stack': 32, 'spill': 0, 'regs': 48} candidate {'stack': 32, 'spill': 0, 'regs': 48}
+  native_mtp_q8_sliced_k_fc_c8_pipeline: head {'stack': 32, 'spill': 0, 'regs': 48} candidate {'stack': 32, 'spill': 0, 'regs': 48}
+  row_logprob_topk_bf16: head {'stack': 48, 'spill': 0, 'regs': 38} candidate {'stack': 48, 'spill': 0, 'regs': 38}
+RESOURCE_COMPARE_PASS

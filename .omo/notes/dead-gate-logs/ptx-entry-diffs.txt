@@ -1,0 +1,21 @@
+== step1 vs step0 (313 -> 313 entries)
+(probes.ptx byte-identical)
+== step2 vs step1 (313 -> 313 entries)
+(probes.ptx byte-identical)
+== step3 vs step2 (313 -> 311 entries)
+249d248
+< nvfp4_a4_linear_add_prefill_t96
+261d259
+< nvfp4_a4_swiglu_prefill_t96
+== step4 vs step3 (311 -> 310 entries)
+264d263
+< nvfp4_decode
+== step5 vs step4 (310 -> 309 entries)
+143d142
+< fp8_gap_attn_t5_w4s1
+== step6 vs step5 (309 -> 305 entries)
+270,273d269
+< nvfp4_down_simt1_t2
+< nvfp4_down_simt1_t3
+< nvfp4_down_simt1_t4
+< nvfp4_down_simt1_t5

@@ -1,0 +1,33 @@
+READCHAIN_GATE_START fmt
+READCHAIN_GATE_PASS fmt
+READCHAIN_GATE_START test
+READCHAIN_GATE_PASS test
+READCHAIN_GATE_START clippy
+READCHAIN_GATE_PASS clippy
+READCHAIN_GATE_START build
+READCHAIN_GATE_PASS build
+READCHAIN_GATE_START ptx
+READCHAIN_GATE_PASS ptx
+READCHAIN_GATES_PASS
+READCHAIN_GATE_START build
+READCHAIN_GATE_PASS build
+READCHAIN_GATE_START ptx
+READCHAIN_GATE_PASS ptx
+READCHAIN_HEAD_BUNDLE_PASS
+EXIT=0
+== helper-readchain-gates
+xtask: OK
+probes.ptx: OK
+SOURCE_REVISION: OK
+20103b3c492fee0ae943053a2fdb40c09b4aa50c543d21cbc761a766dd98d0c4  xtask
+7334e566f8c5df572772d672d2d99d5fb850560dea9cec86882a693d517a846c  probes.ptx
+24cf25286d03a621f372c5f56bdebf51a44038f85db7b38a8199246ab55cadbb  SOURCE_REVISION
+== helper-readchain-head-bundle
+xtask: OK
+probes.ptx: OK
+SOURCE_REVISION: OK
+e987360ea68abe0d95d31c00f216a7ad1e9796c3648c76925c76fc454943fde8  xtask
+7334e566f8c5df572772d672d2d99d5fb850560dea9cec86882a693d517a846c  probes.ptx
+24cf25286d03a621f372c5f56bdebf51a44038f85db7b38a8199246ab55cadbb  SOURCE_REVISION
+/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/helper-readchain/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/device_tokens.rs:1
+/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/helper-readchain-head/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/device_tokens.rs:0

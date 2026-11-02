@@ -1,0 +1,58 @@
+*** Begin Patch
+*** Update File: crates/mesh-specialize/KNOWLEDGE/findings/attention-qk-dual-module-oracle-20261102.md
+@@
+-Unqualified host-side oracle patch. The default prefill-attn-vector-io-check
++Host validation passed as reported by the parent; device qualification is pending.
++The default prefill-attn-vector-io-check
+@@
+-## Parent validation instructions (not run by patch author)
++## Host validation and pending device execution
++
++Parent-reported Linux v3 host gates: formatting, check, and Clippy passed;
++1,902 library tests passed, zero failed, and one existing test was ignored.
++The focused CLI test passed (one test), and the supported host build passed.
++The no-console-print check retains the same three archived, pre-existing
++println findings. These results were supplied by the parent, not independently
++rerun or verified against logs by this note's author.
++
++The parent fixed SHA256 formatting for sha2 0.11 with hex::encode and moved
++the CLI test module after production items. Device gates are queued under
++monitor mon_MJD4NPH8E6E6FR93 / bash 381, using the validated v3 xtask via
++QK_ORACLE_XTASK, not the failed v2 build. No device completion, sanitizer pass,
++or operator exactness verdict is recorded here. The runtime address candidate
++remains unapplied to the product.
++
++## Read-only review limitations
++
++The current oracle does not prove complete writes. launch_all uses the same
++0xa5 poison in both arms, and identical checks only equal, nonempty bytes.
++Unwritten output locations can therefore compare equal. The FP64 oracle samples
++rows; unsampled omissions can escape it. For all-zero Q, unchanged 0xa5 FP32
++and BF16 output poison is finite and tiny enough to pass the existing absolute
++limits when the expected output is near zero. Work is allocated for eight
++splits even when fewer are launched, so inactive poison slots are expected;
++whole-work equality alone is not proof that all active slots were written.
++The author's dual-module patch missed a write-completeness contract: active
++work/output/raw slots need independent write evidence or distinct-poison
++comparisons, while unused work must retain its poison. No tolerance weakening
++is appropriate.
++
++The exact launches check work/output/raw end guards. The later FP64 partition
++calls check output guards and the first raw guard but do not check the work
++guard or the raw tail after the null-raw repeat. Input snapshots exclude these
++output allocations. Thus guards_intact does not cover every later launch in
++the partition. Input snapshots do cover complete allocated input bytes after
++the frozen append, including allocated K/scale/status tails, but do not prove
++append itself preserved those tails; V codes/scales are live-prefix allocations.
++These are source-review limitations, not observed device corruption.
++
++## Parent validation instructions
+@@
+-unit fixtures for optional CLI parsing, SHA256 binding/rejection, and existing
+-nonempty byte comparison; no Cargo or device execution occurred preparing this
+-artifact. Build the host once under the parent's build slot. Preserve frozen
++unit fixtures for optional CLI parsing, SHA256 binding/rejection, and existing
++nonempty byte comparison; the host results above are already parent-reported.
++Resolve the write-completeness and final-guard limitations before treating
++device all_passed as complete qualification. Preserve frozen
+*** End Patch

@@ -1,0 +1,8 @@
+$ /opt/homebrew/bin/bash -n .omo/notes/gdn-sliced-sanitizers.sh
+PASS .omo/notes/gdn-sliced-sanitizers.sh
+$ /opt/homebrew/bin/bash -n .omo/notes/gdn-sliced-timing.sh
+PASS .omo/notes/gdn-sliced-timing.sh
+$ /opt/homebrew/bin/bash -n .omo/notes/gdn-producer-smoke.sh
+PASS .omo/notes/gdn-producer-smoke.sh
+$ /opt/homebrew/bin/bash -n .omo/notes/attention-sliced-qualify.sh
+PASS .omo/notes/attention-sliced-qualify.sh

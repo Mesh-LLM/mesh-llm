@@ -1,0 +1,53 @@
+--- a/.omo/notes/current-evidence-status.sh
++++ b/.omo/notes/current-evidence-status.sh
+@@ -1,15 +1,18 @@
+ #!/usr/bin/env bash
+ # Read-only, bounded snapshot of the fixed current evidence roots.
+ set -euo pipefail
+-[[ $# -le 1 ]] || { printf 'usage: %s [RT]\n' "$0" >&2; exit 2; }
+-exec python3 - "${1:-/home/ndizazzo/dev/mesh/worktrees/parity4-20261025}" "/data/parity4-evidence-20261025" <<'PY'
++compact=0
++if [[ ${1:-} == --compact ]]; then compact=1; shift; fi
++[[ $# -le 1 && ${1:-} != --* ]] || { printf 'usage: %s [--compact] [RT]\n' "$0" >&2; exit 2; }
++exec python3 - "${1:-/home/ndizazzo/dev/mesh/worktrees/parity4-20261025}" "/data/parity4-evidence-20261025" "$compact" <<'PY'
+ import json
+ import math
+ import re
+ import sys
+ from pathlib import Path
+ 
+-rt, data = map(Path, sys.argv[1:])
++rt, data = map(Path, sys.argv[1:3])
++compact = sys.argv[3] == "1"
+ MAX_JSON = 8 * 1048576
+ 
+ def meta(p):
+@@ -170,6 +173,28 @@
+     for graph in ('off', 'auto'):
+         name = f'racecheck-trace-d712-{kv}-{graph}-20261102-home'
+         roots[f'trace_{kv}_{graph}'] = simple_root(rt / 'evidence' / name, ('trace-native/summary.json',))
++if compact:
++    def compact_report(value):
++        return {k: v for k, v in value.items() if k not in ('exists', 'mtime')}
++
++    for name, item in roots.items():
++        result = {k: v for k, v in item.items() if k in (
++            'status', 'comparisons_passed', 'finished_process_receipts',
++            'failed_process_receipts', 'invalid_process_receipts', 'valid_json_reports')}
++        if 'rows' in item:
++            result['rows'] = {k: compact_report(v) for k, v in item['rows'].items() if v['exists']}
++        for key in ('runner_status', 'parity_report', 'wrapper_parity_report'):
++            if key in item and item[key]['exists']:
++                result[key] = compact_report(item[key])
++        if 'reports' in item:
++            reports = {k: compact_report(v) for k, v in item['reports'].items() if v['exists']}
++            if reports:
++                result['reports'] = reports
++        if 'exit_fields' in item:
++            exits = {k: v['exit_code'] for k, v in item['exit_fields'].items() if v['file']['exists']}
++            if exits:
++                result['exit_codes'] = exits
++        roots[name] = result
+ print(json.dumps({'schema': 'current-evidence-status-v1', 'roots': roots,
+                   'note': 'Process completion is not qualification; pending includes absent wait directories.'},
+                  indent=2, allow_nan=False))

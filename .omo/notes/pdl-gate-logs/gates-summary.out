@@ -1,0 +1,18 @@
+START fmt
+PASS fmt
+START test
+PASS test
+START check
+PASS check
+START clippy
+PASS clippy
+START tools
+PASS tools
+START ptx
+PASS ptx
+START ptxas
+PASS ptxas
+241a2e102153577676a162901bd4f39ba28dc137605bb1a93d67100ea5ce15be  /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/helper-pdl-gates/xtask
+6f8eabe1235785f519d3fdec5643a697c076b700b6d733f0aabe27f2ae6301b1  /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/helper-pdl-gates/probes.ptx
+0e4ff9b7091e9c1244f058b1aeec9f9f9ee859930cc8ba690d20664a2cd20be2  /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/helper-pdl-gates/probes.cubin
+PDL_GATES_PASS

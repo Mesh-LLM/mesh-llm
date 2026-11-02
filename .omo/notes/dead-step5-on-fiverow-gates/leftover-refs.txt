@@ -1,0 +1,8 @@
+$ git -C /tmp/zd5b grep -n -E "attention_w4|ATTN_W4|fp8_gap_attn|gap_attention|verify_attention_w4|AttentionW4"  (base+step5, index)
+crates/mesh-specialize/KNOWLEDGE/asm-inventory.md:19:| `a16_verify/gap_attention.rs::fp8_gap_attn_t5_w4s1` (removed) | W4/S1 capacity8, ca activation/cg weight copies, BF16 m16n8k16 MMA, CTA split-K reduction, BF16 RNE and FP32 raw output; 128 threads, 8192 static shared bytes | T5/K5120 decoded FP64 oracle, finite/RNE/repeat/poison/guard checks; [measurement and scope](findings/fp8-attention-w4-20261029.md) |
+crates/mesh-specialize/KNOWLEDGE/asm-inventory.md:23:Removed: the request A/B rejected the selector, and `gap_attention.rs` plus
+crates/mesh-specialize/KNOWLEDGE/asm-inventory.md:24:`MESH_SPECIALIZE_FP8_ATTN_W4` were deleted in refactor(mesh-specialize): remove
+crates/mesh-specialize/KNOWLEDGE/findings/fp8-attention-w4-20261029.md:4:`MESH_SPECIALIZE_FP8_ATTN_W4=on|off` defaults off and rejects other values.
+crates/mesh-specialize/KNOWLEDGE/findings/fp8-attention-w4-20261029.md:5:The noncanonical attention-input caller selects `fp8_gap_attn_t5_w4s1` only
+crates/mesh-specialize/KNOWLEDGE/findings/fp8-attention-w4-20261029.md:9:The execution report's `verify_schedule.attention_w4` records the requested
+exit=0

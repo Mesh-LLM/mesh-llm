@@ -1,0 +1,4 @@
+$ bash -n mtpfc-memcheck-repro.sh
+rc=0
+$ shellcheck mtpfc-memcheck-repro.sh
+rc=0

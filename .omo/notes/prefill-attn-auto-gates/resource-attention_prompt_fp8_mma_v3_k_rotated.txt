@@ -1,0 +1,4 @@
+ptxas info    : Compiling entry function 'attention_prompt_fp8_mma_v3_k_rotated' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_fp8_mma_v3_k_rotated
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers

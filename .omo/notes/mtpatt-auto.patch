@@ -1,0 +1,301 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/mtp-attention-auto-20261031.md b/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/mtp-attention-auto-20261031.md
+new file mode 100644
+index 0000000000..738005e4d8
+--- /dev/null
++++ b/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/mtp-attention-auto-20261031.md
+@@ -0,0 +1,31 @@
++# MTP draft attention: unset selector is `auto`, 2026-10-31
++
++Base `a8f0018ee2`. `MESH_SPECIALIZE_MTP_ATTENTION` (BF16 grouped MMA draft partial plus natural
++merge, CHANGED, draft-only) was opt-in. A plain default-on would reproduce the 2026-10-30
++verify-attention FP8 regression class (`verify-attention-mma-fp8-auto-20261030.md`) wherever the
++draft attention is eligible but its V storage is not BF16, because the candidate `ensure!`s
++"MTP attention candidate requires BF16 V storage". Same pattern as the fix in 17d4fcc102.
++
++Selector (`kernels/mtp_ops.rs`): unset parses to `Mode::Auto`; `on` and `off` are unchanged.
++`attention_selected(mode, eligible, bf16_v)`: `off` never selects; `auto` selects exactly when
++eligible (native MTP, rows <= 5) and the session resolves the BF16 reader; `on` keeps the strict
++error. Both call sites (eager `resident_attention_split.rs`, captured
++`native_draft_graph/attention.rs`) use it. `execution.stream_forward.mtp_attention` reports
++`selected` (`auto`/`on`/`off`) plus process `applied`/`existing` preparation counts.
++
++FP8 target KV: the draft cache defaults to FP8 (`mtp_draft_fp8_kv.rs` `from_env`, default on with
++FP8 KV and split-decode). Its layout has `mtp.attention.k_scale`, so eager attention returns into
++`resident_attention_draft_fp8::run` (`resident_attention_core.rs:68`) and the graph returns into
++`core_fp8` (`native_draft_graph/attention.rs:219-220`) before the selector is read. With
++`MESH_SPECIALIZE_MTP_DRAFT_FP8_KV=off` the draft cache is BF16, the reader resolves, and the
++candidate is valid there too.
++
++Speed evidence (not re-run): 7 alternating BF16 pairs at a HEAD-equivalent bundle,
++`/data/parity4-evidence-20261025/mtpatt-20261031`: decode 17.014 -> 16.845 ms/round (paired ratio
++median 0.9901, range 0.9900-0.9912), draft -0.130 ms/round, IDs/rounds/acceptance identical in
++all 7 pairs, both arms deterministic. NLL scoring runs only the target.
++
++Host gates (Carrack, nightly-2026-09-25): fmt check, 1856 lib tests (1 ignored), clippy
++`-D warnings` on mesh-specialize and xtask, release xtask and PTX bundle `RT/helper-mtpatt-auto-gates`.
++GPU qualification (sanitizers with auto, FP8 unset == off, BF16 unset applies the candidate) is
++queued as `.omo/notes/mtpatt-auto-run.sh` and NOT RUN here.
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/attention.rs b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/attention.rs
+index aacae48042..09410d5e11 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/attention.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/attention.rs
+@@ -219,16 +219,17 @@ fn core<'ctx>(
+     if state.layout().region(layout::K_SCALE).is_ok() {
+         return core_fp8(p, ctx, capacity, state, &plan);
+     }
+-    let candidate = crate::kernels::mtp_ops::attention()?;
++    // BF16 draft KV only: FP8 returned above. The graph is native MTP with one row.
++    let mode = crate::kernels::mtp_ops::attention()?;
++    let bf16_v = mode != crate::kernels::mtp_ops::Mode::Off
++        && state.cache_entry(CacheAccess::Read(Reader::SplitDecodeBf16Position))?
++            == "attention_split_decode_bf16_position";
++    let candidate = crate::kernels::mtp_ops::attention_selected(mode, true, bf16_v)?;
++    crate::kernels::mtp_ops::record_attention(candidate);
+     if candidate {
+         plan.split_slots = crate::kernels::verify_attention_mma::slots(capacity);
+         plan.partial_grid[1] = u32::try_from(plan.split_slots)?;
+         plan.workspace_bytes = 24 * plan.split_slots * 258 * 4;
+-        anyhow::ensure!(
+-            state.cache_entry(CacheAccess::Read(Reader::SplitDecodeBf16Position))?
+-                == "attention_split_decode_bf16_position",
+-            "MTP attention candidate requires BF16 V storage"
+-        );
+     }
+     let capacity = u32::try_from(capacity)?;
+     let bytes = usize::try_from(capacity)? * 1024 * 2;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_attention_split.rs b/crates/mesh-specialize/src/kernels/cuda/resident_attention_split.rs
+index 496af7be5e..90b805aee4 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_attention_split.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_attention_split.rs
+@@ -63,7 +63,8 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
+         );
+         validate_geometry(shape.query_heads, shape.kv_heads, shape.width)?;
+         let mut plan = Plan::new(shape.rows, shape.past, shape.capacity, shape.capacity)?;
+-        let candidate = native_mtp && shape.rows <= 5 && crate::kernels::mtp_ops::attention()?;
++        let mode = crate::kernels::mtp_ops::attention()?;
++        let eligible = native_mtp && shape.rows <= 5;
+         let reader = if shape.rows > 1 && v2_enabled()? {
+             plan.split_slots = shape.capacity.div_ceil(FINE_KEYS).min(MAX_SPLITS);
+             plan.partial_grid[1] = u32::try_from(plan.split_slots)?;
+@@ -75,16 +76,19 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
+                 _ => Reader::SplitBf16,
+             }
+         };
++        let bf16_v = eligible
++            && mode != crate::kernels::mtp_ops::Mode::Off
++            && v_format.entry(CacheAccess::Read(reader))?
++                == match reader {
++                    Reader::SplitDecodeBf16 => "attention_split_decode_bf16",
++                    Reader::SplitFineBf16V2 => "attention_split_fine_bf16_v2",
++                    _ => "attention_split_bf16",
++                };
++        let candidate = crate::kernels::mtp_ops::attention_selected(mode, eligible, bf16_v)?;
++        if native_mtp {
++            crate::kernels::mtp_ops::record_attention(candidate);
++        }
+         let entry = if candidate {
+-            ensure!(
+-                v_format.entry(CacheAccess::Read(reader))?
+-                    == match reader {
+-                        Reader::SplitDecodeBf16 => "attention_split_decode_bf16",
+-                        Reader::SplitFineBf16V2 => "attention_split_fine_bf16_v2",
+-                        _ => "attention_split_bf16",
+-                    },
+-                "MTP attention candidate requires BF16 V storage"
+-            );
+             plan.split_slots = crate::kernels::verify_attention_mma::slots(shape.capacity);
+             plan.partial_grid[1] = u32::try_from(plan.split_slots)?;
+             plan.workspace_bytes = shape.rows * QUERY_HEADS * plan.split_slots * PARTIAL_FLOATS * 4;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
+index c1af31b085..179c1a399b 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
+@@ -126,9 +126,12 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
+             "selected": crate::kernels::mtp_ops::norms().map_or("invalid", |v| if v { "on" } else { "off" }),
+             "arithmetic": "EXACT", "scope": "native MTP width-5120 norms, rows 1..=5; eager and graph",
+         });
++        let (applied, existing) = crate::kernels::mtp_ops::attention_counts();
+         report["mtp_attention"] = json!({
+             "env": crate::kernels::mtp_ops::ATTENTION_ENV,
+-            "selected": crate::kernels::mtp_ops::attention().map_or("invalid", |v| if v { "on" } else { "off" }),
++            "selected": crate::kernels::mtp_ops::attention().map_or("invalid", |m| m.name()),
++            "applied": applied, "existing": existing,
++            "counts_are": "process BF16 draft attention preparations (eager per call, graph per build) that took the candidate / the existing path",
+             "arithmetic": "CHANGED", "scope": "native MTP BF16 grouped MMA and natural merge; eager and graph",
+             "fp8": "existing path; spilling candidate withdrawn",
+         });
+diff --git a/crates/mesh-specialize/src/kernels/mtp_ops.rs b/crates/mesh-specialize/src/kernels/mtp_ops.rs
+index ff78993140..5ac305a804 100644
+--- a/crates/mesh-specialize/src/kernels/mtp_ops.rs
++++ b/crates/mesh-specialize/src/kernels/mtp_ops.rs
+@@ -1,37 +1,106 @@
+-//! Native MTP rows 1..=5: wide norms default on (`off` is the control); attention stays opt-in.
+-use anyhow::{Result, anyhow, bail};
+-use std::{ffi::OsStr, sync::OnceLock};
++//! Native MTP rows 1..=5: wide norms default on (`off` is the control).
++//!
++//! Draft attention (`MESH_SPECIALIZE_MTP_ATTENTION`, BF16 grouped MMA partial plus natural
++//! merge, CHANGED) is a tri-state. Unset is `auto`: the candidate runs exactly where explicit
++//! `on` would be valid (native MTP, rows <= 5, BF16 V storage) and every other draft attention
++//! keeps the existing path. `on` keeps the strict "requires BF16 V storage" error; `off` is the
++//! control. FP8 draft KV takes its grouped FP8 path before this selector is consulted.
++use anyhow::{Result, anyhow, bail, ensure};
++use std::{
++    ffi::OsStr,
++    sync::{
++        OnceLock,
++        atomic::{AtomicUsize, Ordering},
++    },
++};
+ 
+ pub(crate) const NORMS_ENV: &str = "MESH_SPECIALIZE_MTP_OPS";
+ pub(crate) const ATTENTION_ENV: &str = "MESH_SPECIALIZE_MTP_ATTENTION";
+ 
+-fn parse(value: Option<&OsStr>, name: &str) -> Result<bool> {
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub(crate) enum Mode {
++    Off,
++    On,
++    /// Unset: selected exactly where its prerequisites hold.
++    Auto,
++}
++
++impl Mode {
++    pub(crate) const fn name(self) -> &'static str {
++        match self {
++            Self::Off => "off",
++            Self::On => "on",
++            Self::Auto => "auto",
++        }
++    }
++}
++
++fn parse(value: Option<&OsStr>, name: &str) -> Result<Mode> {
+     match value {
+-        None => Ok(name == NORMS_ENV),
++        None => Ok(Mode::Auto),
+         Some(value) => match value.to_str() {
+-            Some("off") => Ok(false),
+-            Some("on") => Ok(true),
++            Some("off") => Ok(Mode::Off),
++            Some("on") => Ok(Mode::On),
+             _ => bail!("{name} must be off or on"),
+         },
+     }
+ }
+ 
+-fn selected(cell: &OnceLock<Result<bool, String>>, name: &str) -> Result<bool> {
++fn selected(cell: &OnceLock<Result<Mode, String>>, name: &str) -> Result<Mode> {
+     cell.get_or_init(|| parse(std::env::var_os(name).as_deref(), name).map_err(|e| e.to_string()))
+         .clone()
+         .map_err(|e| anyhow!(e))
+ }
+ 
++/// Norms have no unsupported shape inside their own gate, so unset means on.
+ pub(crate) fn norms() -> Result<bool> {
+-    static MODE: OnceLock<Result<bool, String>> = OnceLock::new();
+-    selected(&MODE, NORMS_ENV)
++    static MODE: OnceLock<Result<Mode, String>> = OnceLock::new();
++    Ok(selected(&MODE, NORMS_ENV)? != Mode::Off)
+ }
+ 
+-pub(crate) fn attention() -> Result<bool> {
+-    static MODE: OnceLock<Result<bool, String>> = OnceLock::new();
++pub(crate) fn attention() -> Result<Mode> {
++    static MODE: OnceLock<Result<Mode, String>> = OnceLock::new();
+     selected(&MODE, ATTENTION_ENV)
+ }
+ 
++/// Resolve one BF16 draft attention preparation. `eligible` is native MTP with rows <= 5;
++/// `bf16_v` is whether the session's V storage resolves the candidate's BF16 reader.
++/// `on` errors on eligible non-BF16 V, `auto` falls back to the existing path there.
++pub(crate) fn attention_selected(mode: Mode, eligible: bool, bf16_v: bool) -> Result<bool> {
++    match mode {
++        Mode::Off => Ok(false),
++        Mode::Auto => Ok(eligible && bf16_v),
++        Mode::On => {
++            ensure!(
++                !eligible || bf16_v,
++                "MTP attention candidate requires BF16 V storage"
++            );
++            Ok(eligible)
++        }
++    }
++}
++
++static ATTENTION_APPLIED: AtomicUsize = AtomicUsize::new(0);
++static ATTENTION_EXISTING: AtomicUsize = AtomicUsize::new(0);
++
++/// Count one resolved BF16 draft attention preparation (eager prepare or graph build).
++pub(crate) fn record_attention(candidate: bool) {
++    let counter = if candidate {
++        &ATTENTION_APPLIED
++    } else {
++        &ATTENTION_EXISTING
++    };
++    counter.fetch_add(1, Ordering::Relaxed);
++}
++
++/// Process totals of BF16 draft attention preparations: (candidate, existing path).
++pub(crate) fn attention_counts() -> (usize, usize) {
++    (
++        ATTENTION_APPLIED.load(Ordering::Relaxed),
++        ATTENTION_EXISTING.load(Ordering::Relaxed),
++    )
++}
++
+ pub(crate) fn norm_entry(
+     native: bool,
+     rows: usize,
+@@ -58,15 +127,45 @@ pub(crate) fn merge_entry(candidate: bool) -> &'static str {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    use crate::engine::layout::Layout;
++    use crate::kernels::mtp_draft_fp8_kv as draft;
+ 
+     #[test]
+-    fn norms_default_on_attention_default_off_and_both_reject_unknown_values() {
+-        assert!(parse(None, NORMS_ENV).unwrap());
+-        assert!(!parse(None, ATTENTION_ENV).unwrap());
++    fn unset_is_auto_explicit_values_parse_and_unknown_values_fail() {
+         for name in [NORMS_ENV, ATTENTION_ENV] {
+-            assert!(!parse(Some(OsStr::new("off")), name).unwrap());
+-            assert!(parse(Some(OsStr::new("on")), name).unwrap());
+-            assert!(parse(Some(OsStr::new("yes")), name).is_err());
++            assert_eq!(parse(None, name).unwrap(), Mode::Auto);
++            assert_eq!(parse(Some(OsStr::new("off")), name).unwrap(), Mode::Off);
++            assert_eq!(parse(Some(OsStr::new("on")), name).unwrap(), Mode::On);
++            for value in ["yes", "auto", "", "ON"] {
++                assert!(parse(Some(OsStr::new(value)), name).is_err(), "{value:?}");
++            }
+         }
++        assert_eq!(
++            [Mode::Off, Mode::On, Mode::Auto].map(Mode::name),
++            ["off", "on", "auto"]
++        );
++    }
++
++    #[test]
++    fn auto_selects_only_where_on_is_valid_and_on_stays_strict() {
++        assert!(attention_selected(Mode::Auto, true, true).unwrap());
++        assert!(!attention_selected(Mode::Auto, true, false).unwrap());
++        assert!(!attention_selected(Mode::Auto, false, true).unwrap());
++        assert!(!attention_selected(Mode::Auto, false, false).unwrap());
++        assert!(attention_selected(Mode::On, true, true).unwrap());
++        assert!(attention_selected(Mode::On, true, false).is_err());
++        assert!(!attention_selected(Mode::On, false, false).unwrap());
++        for (eligible, bf16_v) in [(true, true), (true, false), (false, true)] {
++            assert!(!attention_selected(Mode::Off, eligible, bf16_v).unwrap());
++        }
++    }
++
++    #[test]
++    fn fp8_draft_layout_carries_the_scale_region_that_routes_before_the_selector() {
++        // Given both draft layouts, when routed by `resident_attention_draft_fp8::selected` and
++        // `native_draft_graph::attention::core`, then only FP8 has the K scale plane.
++        let layout = |fp8| Layout::new(draft::regions(fp8, 128, 4, 256).unwrap()).unwrap();
++        assert!(layout(true).region(draft::K_SCALE).is_ok());
++        assert!(layout(false).region(draft::K_SCALE).is_err());
+     }
+ }

@@ -1,0 +1,30 @@
+attention_split_fine_bf16_mma barriers=5 predicated=0
+attention_split_fine_bf16_mma: 462:        /*0e40*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                               /* 0x0000000000007b1d */
+attention_split_fine_bf16_mma: 1002:        /*1f20*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                               /* 0x0000000000007b1d */
+attention_split_fine_bf16_mma: 1240:        /*2690*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                               /* 0x0000000000007b1d */
+attention_split_fine_bf16_mma: 1294:        /*2840*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                               /* 0x0000000000007b1d */
+attention_split_fine_bf16_mma: 2170:        /*43a0*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                               /* 0x0000000000007b1d */
+attention_split_fine_bf16_mma_position barriers=5 predicated=0
+attention_split_fine_bf16_mma_position: 464:        /*0e50*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                               /* 0x0000000000007b1d */
+attention_split_fine_bf16_mma_position: 1004:        /*1f30*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                               /* 0x0000000000007b1d */
+attention_split_fine_bf16_mma_position: 1242:        /*26a0*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                               /* 0x0000000000007b1d */
+attention_split_fine_bf16_mma_position: 1296:        /*2850*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                               /* 0x0000000000007b1d */
+attention_split_fine_bf16_mma_position: 2172:        /*43b0*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                               /* 0x0000000000007b1d */
+fp8_kv_verify_v2_merge barriers=5 predicated=0
+fp8_kv_verify_v2_merge: 108:        /*0330*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                        /* 0x0000000000007b1d */
+fp8_kv_verify_v2_merge: 130:        /*03e0*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                        /* 0x0000000000007b1d */
+fp8_kv_verify_v2_merge: 180:        /*0570*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                        /* 0x0000000000007b1d */
+fp8_kv_verify_v2_merge: 206:        /*0640*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                        /* 0x0000000000007b1d */
+fp8_kv_verify_v2_merge: 218:        /*06a0*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                        /* 0x0000000000007b1d */
+mtp_embedding_norm_wide barriers=5 predicated=0
+mtp_embedding_norm_wide: 880:        /*1b50*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                       /* 0x0000000000007b1d */
+mtp_embedding_norm_wide: 892:        /*1bb0*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                       /* 0x0000000000007b1d */
+mtp_embedding_norm_wide: 904:        /*1c10*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                       /* 0x0000000000007b1d */
+mtp_embedding_norm_wide: 916:        /*1c70*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                       /* 0x0000000000007b1d */
+mtp_embedding_norm_wide: 1004:        /*1f30*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                       /* 0x0000000000007b1d */
+mtp_residual_norm_wide barriers=5 predicated=0
+mtp_residual_norm_wide: 650:        /*1420*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                       /* 0x0000000000007b1d */
+mtp_residual_norm_wide: 666:        /*14a0*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                       /* 0x0000000000007b1d */
+mtp_residual_norm_wide: 680:        /*1510*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                       /* 0x0000000000007b1d */
+mtp_residual_norm_wide: 690:        /*1560*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                       /* 0x0000000000007b1d */
+mtp_residual_norm_wide: 728:        /*1690*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                       /* 0x0000000000007b1d */

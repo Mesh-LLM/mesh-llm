@@ -1,0 +1,1048 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/README.md b/crates/mesh-specialize/KNOWLEDGE/README.md
+index ebb2efcf..22b2615b 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/README.md
++++ b/crates/mesh-specialize/KNOWLEDGE/README.md
+@@ -16,6 +16,7 @@ below retain their original scope; they do not qualify later changes.
+ 
+ | Entry | Status |
+ | --- | --- |
++| [MTP tiny-row operators and draft attention](findings/mtp-operators-20261030.md) | Default-off exact-expected norms and BF16 attention; zero-resource repair; FP8 attention experiment withdrawn; parent GPU qualification pending |
+ | [BF16 grouped verify repair](findings/verify-attention-grouped-20261030.md) | Default-off existing MMA selector: single QK shared by channel-half warps, shared Q, NInfer live splits and natural merge; CHANGED; graph-synccheck divergent score barrier repaired (bit-identical scores); GPU qualification pending |
+ | [First focused follow-up checkpoint](evidence/followup-20261025/README.md) | Three serial default-off candidates; local gates, operators, ten short model runs and memcheck/synccheck pass; racecheck incomplete/unrun; no promotion |
+ | [Draft FC K64 staging](findings/mtp-fc-k64-staging-20261025.md) | Isolated FC selector; 102 registers, zero local bytes; two-pair model result negative, do not promote |
+diff --git a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+index 6e056d19..cef24af7 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
++++ b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+@@ -1269,6 +1269,18 @@ terminal receipt and is not covered by the four-codegen PTX hash above.
+ | `attention_verify_qcache.rs::{attention_split_fine_bf16_v2_qcache,attention_split_fine_bf16_v2_qcache_position}` and children | `memory::shared_base` reads a dynamic `.extern .shared .align 16 attention_verify_qcache_shared[]` (global_asm) via `mov.u32`; `ld.shared.v4.b32`; butterfly/indexed full-mask shuffles; Q staged with reused `cp.async.cg.shared.global` 16B. Reuses v2 arithmetic and the unchanged reducer. | SM120a target; `reference/attention_verify_qcache.rs` ([contract](findings/attention-verify-qcache-first-batch.md)). Complete FP64 attention, v2 budgets. | Registered; opt-in only via `MESH_SPECIALIZE_VERIFY_ATTENTION_QCACHE=on` (rows2..8, past>=4096, 73728 B dynamic shared). Eager/graph, safety, quality and speed are NOTRUN. |
+ | `attention_split_mma.rs::{attention_split_fine_bf16_mma,attention_split_fine_bf16_mma_position}` | Static `.shared .align 16 attention_split_mma_tiles[49152]` via `mov.u32`; reused `ops::copy_16` (`cp.async.cg.shared.global`), `store_zero_16`, `commit`/`wait_all`, `barrier`; reused `ldmatrix.sync.aligned.m8n8.x4[.trans].shared.b16`, `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32`, `ex2.approx.f32`, `max.f32`, `cvt.rn.bf16x2.f32`, quad `shfl.sync.bfly.b32`. No new instruction; P is split into two BF16 parts (hi, lo) for PV. | SM120a target; `reference/attention_v2.rs` (complete FP64 attention) via `verify-attention-mma-check`. | Registered; opt-in only via `MESH_SPECIALIZE_VERIFY_ATTENTION_MMA=on` (rows 2..=5). PTX builds with both entries and no `.local`; ptxas, GPU correctness, timing, graph and quality are NOTRUN. |
+ 
++MTP operator candidate sites (2026-10-30): `mtp_norm.rs::{mtp_embedding_norm_wide,
++mtp_residual_norm_wide}` each declare one aligned 1024-byte CTA shared array
++and reuse the existing exact FP32 operations, tree/shuffle reduction and BF16
++conversion. Twenty literal-index slots per thread keep all arrays in registers.
++References: `reference/{embedding_norm,residual_norm}.rs`, `mtp-ops-check`
++(all output bytes versus control, independent scalar tolerance, guards and
++repeats). The spilling FP8 query-transform experiment was withdrawn; it adds
++no retained assembly sites or dispatch changes. No new MMA or codec instruction
++is introduced.
++See [MTP operators](findings/mtp-operators-20261030.md) for launch contracts,
++retained spill evidence and unrun GPU gates.
++
+ The BF16 grouped entry's 2026-10-30 revision uses two QK producer warps and
+ four channel-half PV consumer warps,
+ shared-resident Q and the existing `fp8_kv_verify_v2_merge` natural merge.
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/mtp-operators-20261030.md b/crates/mesh-specialize/KNOWLEDGE/findings/mtp-operators-20261030.md
+new file mode 100644
+index 00000000..84ae81c7
+--- /dev/null
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/mtp-operators-20261030.md
+@@ -0,0 +1,199 @@
++# Native MTP tiny-row norms and draft attention
++
++Base HEAD `88e269f4eb0a809260944d7fab7278594ed24c06` (rebased from
++`f001625a15`); NInfer pin `2c94555b8a74c3feff25df8a50b767c22961e559`.
++CPU-only implementation and offline gates, 2026-10-30. No GPU command or
++GPU0 lock was used. The grouped BF16 kernel, including the divergent-barrier
++fix in `shared_scores`, comes from that HEAD; this candidate does not edit it.
++
++## A: the aggregate hides two slow norms
++
++The full matched inventory is
++`evidence/parity4-20261025/verify-round-reattribution-20261030.md`.
++BF16 MTP's 1650 embedding norms cost 0.197913 ms/round (11.755 us/call);
++388 residual norms cost 0.057700 (14.574 us/call). Residual-add and paired
++SwiGLU together cost only 0.007405 ms/round, about 0.94 us/call.
++They are already faster than the corresponding NInfer launches in this
++capture. Optimizing the aggregate's 9.16 us as if all four entries were
++equally slow would target the wrong kernels. FP8 has the same pattern.
++
++Our `kernels/nvptx/embedding_norm.rs:194-257` walks twenty scalar columns
++per lane twice at D5120. The first pass interleaves loads, stores and
++dependent FP32 add/multiply; five CTA barriers reduce 256 partial sums.
++`residual_norm.rs:222-264` repeats that structure with nine barriers.
++Both use one 256-thread CTA per row, so the traced grids are just 1..5.
++Neither global bandwidth nor a shortage of total launched CTAs explains
++the difference by itself: NInfer also launches one CTA per row.
++
++NInfer `src/ops/normalization/rmsnorm/kernel/cta.cuh:11-69` uses the
++`<Epilogue1,256,10,true,5120>` instance: ten BF16x2 pairs per lane,
++prefetched weights, register-held values, warp/block reduction and a
++single published rsqrt. Our exact path uses separately rounded multiply
++and add, sqrt and division; replacing those with NInfer's pair sum and
++rsqrt is CHANGED, not an exact scheduling optimization.
++
++Logical bytes per D5120 row, excluding cache effects and IDs:
++
++| Operator | Reads | Writes | Total |
++| --- | ---: | ---: | ---: |
++| Existing embedding norm | 30,720 | 40,960 | 71,680 |
++| Register-held embedding norm | 20,480 | 40,960 | 61,440 |
++| Existing residual norm | 40,960 | 40,960 | 81,920 |
++| Register-held residual norm | 30,720 | 40,960 | 71,680 |
++| NInfer standalone norm | 20,480 | 10,240 | 30,720 |
++
++Our residual and FP32 diagnostic outputs remain present to preserve the
++ABI and exact output contract. NInfer's residual-add is separate.
++`ops/elementwise/residual_add.cu:35-47` moves eight BF16 elements per
++lane (three CTAs for D5120 versus our twenty scalar CTAs), 30,720 bytes
++per row. `ops/elementwise/silu_mul.cu:86-119` handles BF16 pairs in groups
++of four; its traced grid is 17 versus our 68. Both touch 104,448 bytes
++for D17408 gate/up/output. The different grids alone do not justify
++changing already sub-microsecond entries.
++
++`MESH_SPECIALIZE_MTP_OPS=off|on`, default off, selects
++`mtp_embedding_norm_wide` and `mtp_residual_norm_wide` only for native
++MTP-owned D5120 norms with 1..5 rows. Eager embedding/norm and captured
++draft stem/output use the same selector. Target norms and wide prefill
++are unchanged. Residual norm preloads inputs and weights, retains the
++rounded sum, and replaces the last five shared-tree steps with the same
++lane-pair shuffle tree. The ascending per-lane accumulation, all rounded
++FP32 operations and final BF16 conversion remain unchanged. EXACT is
++expected, not GPU-certified. `mtp-ops-check` checks ten cases against
++independent scalar references, preserves 2e-6 absolute plus 2e-6 relative
++tolerance and the existing BF16 rounding bound, and additionally requires
++all three output byte arrays to equal baseline and repeat, with guards.
++
++The resource repair gives both kernels twenty literal-index slots per
++thread using the existing compile-time unroll macro. The embedding entry
++is D5120-specific in `mtp_norm.rs`, so the legacy general-width wide
++kernel and target dispatch remain untouched. Every array access resolves
++to a constant before code generation; lane assignment and accumulation
++order are unchanged.
++
++## Teacher work is real, but not a removable whole forward
++
++Our `cuda/stream_forward/speculation/decode.rs:760-839` normalizes target
++verify hidden, forwards the accepted teacher rows and retains the last
++hidden row and its proposal as next round's seed. Earlier teacher rows'
++post-KV hidden values are dead; their K/V is live. NInfer
++`src/models/qwen3_5/execution/mtp.cpp:238-268` implements `mtp_history`
++with stem, K/V projections, key norm, RoPE and append only. Its
++`mtp_forward` at lines 174-236 remains necessary for proposal hidden.
++
++Our full teacher forward rotates the next proposal into teacher time;
++NInfer's cycle has four proposal forwards plus K/V-only history updates.
++The inventory has 388 versus 360 BF16 Q4 heads and 355 versus 328 FP8,
++not matched acceptance trajectories. Replacing our entire teacher with
++history would remove the next seed. Splitting prefix history from a last
++full row requires preserving C8-versus-C4 projection reduction behavior,
++attention partitions, cursor commit and device-chain lifetimes. The
++existing wide KV helper even falls back to per-row C4 below five rows.
++It is therefore not a proven cheap EXACT deletion. This candidate keeps
++teacher semantics intact and does not claim that confounder disappeared.
++
++## B: partial scheduling and redundant merge statistics
++
++All draft attention has D256, 24 query heads, four KV heads, six queries
++per group. At 8K the grid envelope is [4,85,1]. One row's BF16 K/V is
++33,554,432 logical bytes; FP8 codes plus FP16 scales are 16,908,288 bytes.
++Q adds 12,288 bytes per query row. The 85-slot FP32 partial workspace is
++24 * 85 * 258 * 4 = 2,105,280 bytes per row, read again by merge.
++Actual traffic depends on active splits, padding, cache and fusion.
++
++Our BF16 single-row path uses 192 threads, six SIMT head warps and
++16-key staging (`attention_split.rs`). Multirow teacher uses the fine
++SIMT kernel. NInfer's `Bf16KvGroupedMmaSchedule<16,32,2,2,1>` means one
++16-query tile, 32 keys, two cooperating KV warps, 64 actual threads with
++128 launch bound and two-block minimum (`kernels/causal/bf16/schedule.cuh:9-29`).
++It uses BF16 QK, FP16 probabilities/V for PV, and fused cache append.
++At 8192 live keys its BF16 partition has 128 keys/split, 64 active slots.
++Our separate append remains necessary for the contiguous cache contract.
++
++The opt-in BF16 draft path reuses the committed grouped verify kernel and
++its live partition for rows 1..5: 128 threads, two QK producers, four
++channel-half PV consumers, 48 KiB static shared, high+low BF16 P and BF16 V.
++This is a reusable intermediate candidate, not an implementation of the
++exact NInfer two-KV-warp schedule. It preserves the independent oracle's
++precision budget instead of silently replacing BF16 V with FP16 V.
++`verify-attention-mma-check --rows 1` now includes M1 at 1/512/8192/32767
++visible keys, all teacher row counts, poisoned tails, positional equality
++and repeated output equality. Established FP64 budgets are unchanged.
++
++Our FP8 partial already has 256 threads and 32 keys for M1, matching the
++gross geometry of NInfer `Fp8KvGroupedMmaSchedule<1,8,32,2,true>`.
++The missed mechanism is query preparation:
++`kv_fp8_grouped_mma/tile.rs:127-176` serially transforms six query rows,
++using sixteen CTA barriers for each H256 butterfly, nine for max and one
++for publication: 156 barriers before K/V work. NInfer
++`kernels/causal/fp8/grouped_mma.cuh:189-219` assigns one warp per row.
++The withdrawn candidate instantiated the existing grouped body with the established
++warp-query implementation from `kv_fp8_verify_v2/query.rs`. Six warps
++transform six M1 queries concurrently; the later tile barrier publishes
++all query codes and scales. Partition, MMA, scale arithmetic, V conversion
++and high+low P are unchanged. Partial bytes must equal baseline exactly.
++Multirow teacher used the analogous warp transform with its existing
++64-key body; it does not inherit target-verify single-plane P arithmetic.
++
++The rejected resource repair computed one eight-key QK fragment through all eight
++K steps before advancing to the next fragment, and finishes each PV
++channel pair before loading the next pair. Q remains in shared memory.
++Each score and output accumulator retains its original K-step and
++high/low probability order. These loops are candidate-only branches;
++the original grouped entries kept their original generated bodies. Both
++attempts spilled; all four FP8 candidate entries and their operator wrapper
++were removed. FP8 eager and graph attention now retain the original partial
++and reducer regardless of `MESH_SPECIALIZE_MTP_ATTENTION`. Norms remain
++available in both KV modes.
++
++The old `attention_split_reduce.rs` recomputes online max/rescale for
++every channel through every split. The retained BF16 candidate uses the existing
++`fp8_kv_verify_v2_merge`, computing weights and denominator once per CTA.
++It consumes natural-unit maxima (unlike NInfer BF16 log2 maxima).
++Changing merge order makes B CHANGED overall. The withdrawn FP8 checker
++required unchanged 0.02 maximum/0.002 mean error versus independent FP64,
++exact partial bytes, and exact eager/positional/repeat BF16 and FP32 bytes;
++it was never executed and does not qualify the rejected experiment.
++
++`MESH_SPECIALIZE_MTP_ATTENTION=off|on` is independent of A and default off.
++Both selections are recorded in `execution.stream_forward.mtp_ops` and
++`mtp_attention`, whose scope explicitly records the withdrawn FP8 experiment.
++No target attention selection changes automatically.
++
++## Offline gates and negative resource evidence
++
++Fresh HEAD archive at `RT/helper-mtpops`, including vattn dependency and
++only this candidate overlay. RT is the helper-context Carrack root.
++Own target `RT/tmp/target-mtpops`; every Cargo invocation holds the build
++lock. Rust nightly-2026-09-25, SM120a, CUDA 13.4.92 ptxas.
++Fmt check, 1831 library tests (one existing ignored), check, warning-denying
++Clippy, release xtask, PTX and driver-transformed ptxas all pass.
++The PTX recipe preserves the two register caps from `inputs/headbundle2.sh`.
++
++| Entry | Registers | Stack bytes | Spill stores / loads |
++| --- | ---: | ---: | ---: |
++| mtp_embedding_norm_wide | 105 | 0 | 0 / 0 |
++| mtp_residual_norm_wide | 80 | 0 | 0 / 0 |
++| BF16 grouped partial, eager and position | 207 | 0 | 0 / 0 |
++| natural merge | 40 | 0 | 0 / 0 |
++
++All retained entries must pass an explicit ptxas zero-stack/zero-spill
++gate. Initial local arrays (96/160-byte stack) are replaced by literal
++indices. The failed FP8 resource attempts remain in parent artifacts:
++`mtpops-gates/initial/ptxas.log` and `compact-attempt/ptxas.log`.
++Initial M1 had 104-byte stack and 104/120-byte spills; teacher had 272-byte
++stack and 268/288-byte spills. The smaller-live-state loop-order attempt
++still had M1 112-byte stack, 112/128-byte spills; teacher by-value had
++272-byte stack, 272/292-byte spills and positional had 288-byte stack,
++288/304-byte spills. The FP8 experiment was withdrawn, not qualified.
++The unchanged general-width `embedding_norm_bf16_wide` and original FP8
++entries can still have their pre-existing resources; neither is retained
++as an MTP candidate. No speedup or gap closure is claimed.
++
++The parent runner stops on failed operators, then runs seven alternating
++pairs for A in BF16 and FP8, and for B in BF16 only: 42 model runs,
++pg19-8k, 256 outputs. Exact A requires IDs/rounds/acceptance equality;
++CHANGED B records cross-arm identity and requires within-arm determinism.
++Draft/teacher/verify and wall ms per round are all retained.
++GPU operators, model timing, sanitizers and quality are NOT RUN here.
++Miri cannot execute NVPTX inline assembly or CUDA driver calls.
+diff --git a/crates/mesh-specialize/kernels/nvptx/mtp_norm.rs b/crates/mesh-specialize/kernels/nvptx/mtp_norm.rs
+new file mode 100644
+index 00000000..c28e9509
+--- /dev/null
++++ b/crates/mesh-specialize/kernels/nvptx/mtp_norm.rs
+@@ -0,0 +1,204 @@
++//! Literal-index, register-resident exact width-5120 norms for native MTP rows.
++use super::attention_prompt_pipelined::unroll;
++use super::embedding_norm::{
++    decode_bf16, encode_bf16_rne, fp32_add_rn, fp32_multiply_rn, inverse_rms_rn, load_partial,
++    reduction_barrier, store_partial, thread_and_row,
++};
++use super::fp8_a16_decode::warp_reduce_sum;
++use core::arch::asm;
++
++/// Preserve the scalar kernel's lane assignment, sum order and rounded operations.
++///
++/// # Safety
++/// Same six-pointer ABI and disjoint extents as residual_norm_bf16; width exactly
++/// 5120, grid [rows,1,1], block [256,1,1]. Every input is finite and every output
++/// covers rows*5120 elements. All owners survive completion on the same stream.
++#[unsafe(no_mangle)]
++pub unsafe extern "ptx-kernel" fn mtp_residual_norm_wide(
++    residual: *const u16,
++    branch: *const u16,
++    weight: *const u16,
++    sum: *mut u16,
++    normalized: *mut u16,
++    unrounded: *mut f32,
++    width: u32,
++    epsilon: f32,
++) {
++    if width != 5120 {
++        return;
++    }
++    let (thread, row) = thread_and_row();
++    let base: u32;
++    // SAFETY: One aligned 256-word shared allocation per CTA.
++    unsafe {
++        asm!(".shared .align 4 .b8 mtp_norm_partials[1024];",
++        "mov.u32 {base}, mtp_norm_partials;", base=out(reg32)base, options(nostack));
++    }
++    let mut left = [0_u16; 20];
++    let mut right = [0_u16; 20];
++    let mut weights = [0_u16; 20];
++    let mut values = [0_u16; 20];
++    unroll!(slot in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] {
++        let column = thread as usize + slot * 256;
++        let index = row as usize * 5120 + column;
++        // SAFETY: Each thread owns twenty distinct validated columns.
++        unsafe {
++            left[slot] = residual.add(index).read();
++            right[slot] = branch.add(index).read();
++            weights[slot] = weight.add(column).read();
++        }
++    });
++    let mut partial = 0.0_f32;
++    unroll!(slot in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] {
++        let value = encode_bf16_rne(fp32_add_rn(
++            decode_bf16(left[slot]),
++            decode_bf16(right[slot]),
++        ));
++        values[slot] = value;
++        let decoded = decode_bf16(value);
++        partial = fp32_add_rn(partial, fp32_multiply_rn(decoded, decoded));
++    });
++    store_partial(base, thread, partial);
++    reduction_barrier();
++    for stride in [128, 64, 32] {
++        if thread < stride {
++            store_partial(
++                base,
++                thread,
++                fp32_add_rn(
++                    load_partial(base, thread),
++                    load_partial(base, thread + stride),
++                ),
++            );
++        }
++        reduction_barrier();
++    }
++    let total = warp_reduce_sum(load_partial(base, thread % 32));
++    if thread == 0 {
++        store_partial(base, 32, total);
++    }
++    reduction_barrier();
++    let factor = inverse_rms_rn(load_partial(base, 32), width, epsilon);
++    unroll!(slot in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] {
++        let index = row as usize * 5120 + thread as usize + slot * 256;
++        let output = fp32_multiply_rn(
++            fp32_multiply_rn(decode_bf16(values[slot]), factor),
++            fp32_add_rn(1.0, decode_bf16(weights[slot])),
++        );
++        // SAFETY: Each CTA/thread owns its output row/columns; inputs were loaded before stores.
++        unsafe {
++            sum.add(index).write(values[slot]);
++            normalized.add(index).write(encode_bf16_rne(output));
++            unrounded.add(index).write(output);
++        }
++    });
++}
++
++#[inline(always)]
++fn mtp_partials_base() -> u32 {
++    let base: u32;
++    // SAFETY: One aligned 256-word shared array per embedding CTA.
++    unsafe {
++        asm!(".shared .align 4 .b8 mtp_embedding_partials[1024];", "mov.u32 {base}, mtp_embedding_partials;", base=out(reg32)base, options(nostack));
++    }
++    base
++}
++/// Same outputs as `embedding_norm_bf16`, specialized to width 5120.
++///
++/// # Safety
++/// All of `embedding_norm_bf16`'s launch contract applies unchanged (`grid = [rows, 1, 1]`,
++/// `block = [256, 1, 1]`, validated token IDs, extents, alignment, liveness, and the single
++/// permitted alias `table == residual` with identity token IDs). In addition `width` must
++/// be exactly 5120. The alias stays safe here because every thread loads all of its table
++/// elements before it writes any residual element, and it writes back the same bits.
++#[unsafe(no_mangle)]
++pub unsafe extern "ptx-kernel" fn mtp_embedding_norm_wide(
++    table: *const u16,
++    tokens: *const u32,
++    weight: *const u16,
++    residual: *mut u16,
++    normalized: *mut u16,
++    unrounded: *mut f32,
++    width: u32,
++    epsilon: f32,
++) {
++    if width != 5120 {
++        return;
++    }
++    let shared = mtp_partials_base();
++    let (thread, row) = thread_and_row();
++    let width_usize = width as usize;
++    let output_row_start = row as usize * width_usize;
++    // SAFETY: The launch contract provides one valid token index for each grid row.
++    let token = unsafe { *tokens.add(row as usize) };
++    let table_row_start = token as usize * width_usize;
++
++    // Literal slot indices expose forty independent input/weight loads to register allocation.
++    let mut embedding = [0_u16; 20];
++    let mut weights = [0_u16; 20];
++    unroll!(slot in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] {
++        let column = thread + 256 * slot as u32;
++        if column < width {
++            // SAFETY: The host-validated token and width keep both indices in bounds.
++            unsafe {
++                embedding[slot] = *table.add(table_row_start + column as usize);
++                weights[slot] = *weight.add(column as usize);
++            }
++        }
++    });
++
++    // Ascending `slot` is ascending column for this thread: the legacy accumulation order.
++    let mut partial = 0.0_f32;
++    unroll!(slot in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] {
++        let column = thread + 256 * slot as u32;
++        if column < width {
++            // SAFETY: Each CTA owns its row, and threads write distinct residual columns.
++            unsafe {
++                residual
++                    .add(output_row_start + column as usize)
++                    .write(embedding[slot])
++            };
++            let decoded = decode_bf16(embedding[slot]);
++            partial = fp32_add_rn(partial, fp32_multiply_rn(decoded, decoded));
++        }
++    });
++    store_partial(shared, thread, partial);
++    reduction_barrier();
++
++    // Identical tree to `embedding_norm_bf16`: strides 128, 64, 32 in shared memory,
++    // then the full-mask shuffle tail over slots 0..32 in every warp (no branch around
++    // the last barrier), with warp 0's total published in `32`.
++    let mut stride = 256 / 2;
++    while stride >= 32 {
++        if thread < stride {
++            let left = load_partial(shared, thread);
++            let right = load_partial(shared, thread + stride);
++            store_partial(shared, thread, fp32_add_rn(left, right));
++        }
++        reduction_barrier();
++        stride /= 2;
++    }
++    let total = warp_reduce_sum(load_partial(shared, thread % 32));
++    if thread == 0 {
++        store_partial(shared, 32, total);
++    }
++    reduction_barrier();
++
++    let factor = inverse_rms_rn(load_partial(shared, 32), width, epsilon);
++    unroll!(slot in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] {
++        let column = thread + 256 * slot as u32;
++        if column < width {
++            let output_index = output_row_start + column as usize;
++            let normalized_value = fp32_multiply_rn(decode_bf16(embedding[slot]), factor);
++            let centered_weight = fp32_add_rn(1.0_f32, decode_bf16(weights[slot]));
++            let output_value = fp32_multiply_rn(normalized_value, centered_weight);
++            // SAFETY: Each CTA owns its output row and each thread writes distinct columns.
++            unsafe {
++                unrounded.add(output_index).write(output_value);
++                normalized
++                    .add(output_index)
++                    .write(encode_bf16_rne(output_value));
++            }
++        }
++    });
++}
+diff --git a/crates/mesh-specialize/kernels/nvptx/probes.rs b/crates/mesh-specialize/kernels/nvptx/probes.rs
+index 976cbe94..90154067 100644
+--- a/crates/mesh-specialize/kernels/nvptx/probes.rs
++++ b/crates/mesh-specialize/kernels/nvptx/probes.rs
+@@ -79,6 +79,7 @@ mod greedy_bf16;
+ mod kv_fp8;
+ mod logprob_math;
+ mod memory;
++mod mtp_norm;
+ mod mtp_round_control;
+ mod norm_prefill;
+ mod norm_v2;
+diff --git a/crates/mesh-specialize/src/kernels.rs b/crates/mesh-specialize/src/kernels.rs
+index 54df60a5..8f2f17e5 100644
+--- a/crates/mesh-specialize/src/kernels.rs
++++ b/crates/mesh-specialize/src/kernels.rs
+@@ -71,6 +71,8 @@ pub mod mtp_draft_graph_check;
+ pub(crate) mod mtp_draft_prefill_fused;
+ pub mod mtp_draft_prefill_fused_check;
+ #[cfg(any(test, target_os = "linux"))]
++pub(crate) mod mtp_ops;
++#[cfg(any(test, target_os = "linux"))]
+ pub(crate) mod mtp_q8_prefill_schedule;
+ #[cfg(any(test, target_os = "linux"))]
+ pub(crate) mod mtp_session_reuse;
+diff --git a/crates/mesh-specialize/src/kernels/candidate_checks.rs b/crates/mesh-specialize/src/kernels/candidate_checks.rs
+index 40aa51af..3cb9cb8c 100644
+--- a/crates/mesh-specialize/src/kernels/candidate_checks.rs
++++ b/crates/mesh-specialize/src/kernels/candidate_checks.rs
+@@ -1,3 +1,13 @@
++pub fn mtp_ops(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
++    #[cfg(target_os = "linux")]
++    return super::cuda::mtp_ops_trial::run(ptx, device);
++    #[cfg(not(target_os = "linux"))]
++    {
++        let _ = (ptx, device);
++        anyhow::bail!("MTP operator qualification requires Linux and CUDA")
++    }
++}
++
+ pub fn prefill_fp8_quantize(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+     #[cfg(target_os = "linux")]
+     return super::cuda::prefill_fp8_quantize_trial::run(ptx, device);
+diff --git a/crates/mesh-specialize/src/kernels/cuda/mod.rs b/crates/mesh-specialize/src/kernels/cuda/mod.rs
+index ae3ca512..99831d90 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/mod.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/mod.rs
+@@ -12,6 +12,7 @@ pub(super) mod canonical_fp8_rows_trial;
+ pub(super) mod canonical_fp8_shared_trial;
+ pub(super) mod canonical_gdn_conv_trial;
+ pub(super) mod canonical_nvfp4_rows_trial;
++pub(super) mod mtp_ops_trial;
+ pub(super) mod native_draft_graph;
+ pub(super) mod native_mtp_q4_operator;
+ pub(super) mod native_mtp_q8_fc_operator;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/mtp_ops_trial.rs b/crates/mesh-specialize/src/kernels/cuda/mtp_ops_trial.rs
+new file mode 100644
+index 00000000..09365745
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/mtp_ops_trial.rs
+@@ -0,0 +1,143 @@
++//! Independent scalar norm checks plus byte-exact old/new comparisons.
++use super::{
++    driver::{Buffer, Context, Module},
++    embedding_norm,
++};
++use crate::{
++    entry_reference::{self, round_bf16},
++    residual_norm_reference,
++};
++use anyhow::{Result, ensure};
++use serde_json::{Value, json};
++
++fn upload<'a>(ctx: &'a Context, data: &[u8]) -> Result<Buffer<'a>> {
++    let buffer = Buffer::new(ctx, data.len())?;
++    buffer.upload(data)?;
++    Ok(buffer)
++}
++
++fn bytes(words: &[u16]) -> Vec<u8> {
++    words.iter().flat_map(|w| w.to_le_bytes()).collect()
++}
++
++fn fixture(count: usize, seed: usize) -> Vec<u16> {
++    (0..count)
++        .map(|i| round_bf16(((i * 37 + seed) % 257) as f32 / 64.0 - 2.0))
++        .collect()
++}
++
++fn launch(
++    ctx: &Context,
++    module: &Module<'_>,
++    entry: &str,
++    inputs: [&Buffer<'_>; 3],
++    rows: usize,
++) -> Result<[Vec<u8>; 3]> {
++    let lengths = [rows * 5120 * 2, rows * 5120 * 2, rows * 5120 * 4];
++    let outputs = [
++        upload(ctx, &vec![0xa5; lengths[0] + 64])?,
++        upload(ctx, &vec![0xa5; lengths[1] + 64])?,
++        upload(ctx, &vec![0xa5; lengths[2] + 64])?,
++    ];
++    embedding_norm::launch(
++        &module.function(entry)?,
++        &[
++            inputs[0],
++            inputs[1],
++            inputs[2],
++            &outputs[0],
++            &outputs[1],
++            &outputs[2],
++        ],
++        rows,
++        5120,
++        1e-6,
++    )?;
++    ctx.synchronize()?;
++    let mut data = [Vec::new(), Vec::new(), Vec::new()];
++    for i in 0..3 {
++        data[i].resize(lengths[i] + 64, 0);
++        outputs[i].download(&mut data[i])?;
++        ensure!(
++            data[i][lengths[i]..].iter().all(|b| *b == 0xa5),
++            "norm guard overwritten"
++        );
++        data[i].truncate(lengths[i]);
++    }
++    Ok(data)
++}
++
++fn case(ctx: &Context, module: &Module<'_>, rows: usize, residual: bool) -> Result<Value> {
++    let left = fixture(rows * 5120, 7);
++    let right = fixture(rows * 5120, 53);
++    let gamma = fixture(5120, 101);
++    let ids: Vec<u32> = (0..u32::try_from(rows)?).collect();
++    let a = upload(ctx, &bytes(&left))?;
++    let b = upload(
++        ctx,
++        &if residual {
++            bytes(&right)
++        } else {
++            ids.iter().flat_map(|i| i.to_le_bytes()).collect()
++        },
++    )?;
++    let w = upload(ctx, &bytes(&gamma))?;
++    let (old, new) = if residual {
++        ("residual_norm_bf16", "mtp_residual_norm_wide")
++    } else {
++        ("embedding_norm_bf16", "mtp_embedding_norm_wide")
++    };
++    let baseline = launch(ctx, module, old, [&a, &b, &w], rows)?;
++    let candidate = launch(ctx, module, new, [&a, &b, &w], rows)?;
++    let repeat = launch(ctx, module, new, [&a, &b, &w], rows)?;
++    let expected = if residual {
++        let value = residual_norm_reference::run(&left, &right, &gamma, rows, 5120, 1e-6)?;
++        entry_reference::EntryReference {
++            residual: value.residual,
++            normalized: value.normalized,
++            unrounded: value.unrounded,
++        }
++    } else {
++        entry_reference::embedding_norm(&bytes(&left), &ids, &bytes(&gamma), 5120, 1e-6)?
++    };
++    let words = |b: &[u8]| {
++        b.as_chunks::<2>()
++            .0
++            .iter()
++            .map(|w| u16::from_le_bytes(*w))
++            .collect::<Vec<_>>()
++    };
++    let raw: Vec<_> = candidate[2]
++        .as_chunks::<4>()
++        .0
++        .iter()
++        .map(|w| f32::from_le_bytes(*w))
++        .collect();
++    let oracle = embedding_norm::compare(
++        &ids,
++        &words(&candidate[0]),
++        &words(&candidate[1]),
++        &raw,
++        &expected,
++    )?;
++    let exact = baseline == candidate && candidate == repeat;
++    Ok(
++        json!({"rows":rows,"residual":residual,"byte_exact":exact,"oracle":oracle,
++        "all_passed":exact && oracle["passed"]==true}),
++    )
++}
++
++pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
++    let ctx = Context::new(device)?;
++    let module = Module::load(&ctx, ptx)?;
++    let mut cases = Vec::new();
++    for rows in 1..=5 {
++        for residual in [false, true] {
++            cases.push(case(&ctx, &module, rows, residual)?);
++        }
++    }
++    Ok(
++        json!({"all_passed":cases.iter().all(|c|c["all_passed"]==true),"cases":cases,
++        "class":"EXACT","reference":"independent scalar FP64 norms; complete BF16 and FP32 bytes against control"}),
++    )
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/attention.rs b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/attention.rs
+index ef94a4e7..aacae480 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/attention.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/attention.rs
+@@ -215,10 +215,21 @@ fn core<'ctx>(
+     capacity: usize,
+     state: &ResidentState<'_>,
+ ) -> Result<()> {
+-    let plan = Plan::new(1, 0, capacity, capacity)?;
++    let mut plan = Plan::new(1, 0, capacity, capacity)?;
+     if state.layout().region(layout::K_SCALE).is_ok() {
+         return core_fp8(p, ctx, capacity, state, &plan);
+     }
++    let candidate = crate::kernels::mtp_ops::attention()?;
++    if candidate {
++        plan.split_slots = crate::kernels::verify_attention_mma::slots(capacity);
++        plan.partial_grid[1] = u32::try_from(plan.split_slots)?;
++        plan.workspace_bytes = 24 * plan.split_slots * 258 * 4;
++        anyhow::ensure!(
++            state.cache_entry(CacheAccess::Read(Reader::SplitDecodeBf16Position))?
++                == "attention_split_decode_bf16_position",
++            "MTP attention candidate requires BF16 V storage"
++        );
++    }
+     let capacity = u32::try_from(capacity)?;
+     let bytes = usize::try_from(capacity)? * 1024 * 2;
+     let k = state.pointer("mtp.attention.k", bytes)?;
+@@ -243,9 +254,13 @@ fn core<'ctx>(
+     let workspace = p.allocate(ctx, "split", plan.workspace_bytes)?;
+     let slots = u32::try_from(plan.split_slots)?;
+     p.bind(
+-        state.cache_entry(CacheAccess::Read(Reader::SplitDecodeBf16Position))?,
++        if candidate {
++            "attention_split_fine_bf16_mma_position"
++        } else {
++            state.cache_entry(CacheAccess::Read(Reader::SplitDecodeBf16Position))?
++        },
+         plan.partial_grid,
+-        192,
++        if candidate { 128 } else { 192 },
+         vec![
+             P(p.pointer("query")?),
+             P(k),
+@@ -264,7 +279,7 @@ fn core<'ctx>(
+     let output = p.allocate(ctx, "attended", 6144 * 2)?;
+     let raw = p.allocate(ctx, "attention_raw", 6144 * 4)?;
+     p.bind(
+-        "attention_split_reduce_bf16",
++        crate::kernels::mtp_ops::merge_entry(candidate),
+         plan.reduce_grid,
+         256,
+         vec![P(workspace), P(output), P(raw), W(1), W(slots)],
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/output.rs b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/output.rs
+index e21a1ccc..c9ba46a4 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/output.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/output.rs
+@@ -32,7 +32,7 @@ pub(super) fn build<'ctx>(
+     let residual = p.allocate(ctx, "post_residual", 5120 * 2)?;
+     let normalized = p.allocate(ctx, "post_norm", 5120 * 2)?;
+     p.bind(
+-        "residual_norm_bf16",
++        crate::kernels::mtp_ops::norm_entry(true, 1, 5120, true)?,
+         [1, 1, 1],
+         256,
+         vec![
+diff --git a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/stem.rs b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/stem.rs
+index 4e8c2d79..208100d4 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/stem.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/native_draft_graph/stem.rs
+@@ -19,7 +19,7 @@ pub(super) fn norm(
+     output: [u64; 3],
+ ) -> Result<()> {
+     program.bind(
+-        "embedding_norm_bf16",
++        crate::kernels::mtp_ops::norm_entry(true, 1, 5120, false)?,
+         [1, 1, 1],
+         256,
+         vec![
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_attention_core.rs b/crates/mesh-specialize/src/kernels/cuda/resident_attention_core.rs
+index 92c7c46c..8280b1b3 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_attention_core.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_attention_core.rs
+@@ -81,7 +81,13 @@ pub(super) fn run<'a>(
+     let split = profile
+         .uses_split(shape.rows)
+         .then(|| {
+-            super::resident_attention_split::Prepared::new(context, module, shape, state.v_format())
++            super::resident_attention_split::Prepared::new(
++                context,
++                module,
++                shape,
++                state.v_format(),
++                state_prefix == "mtp",
++            )
+         })
+         .transpose()?;
+     let staged = profile
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_attention_split.rs b/crates/mesh-specialize/src/kernels/cuda/resident_attention_split.rs
+index d6a60c56..496af7be 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_attention_split.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_attention_split.rs
+@@ -46,6 +46,7 @@ pub(super) struct Prepared<'m, 'module_ctx, 'workspace> {
+     reduce: Function<'m, 'module_ctx>,
+     workspace: Buffer<'workspace>,
+     plan: Plan,
++    threads: u32,
+ }
+ 
+ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
+@@ -54,6 +55,7 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
+         module: &'m Module<'module_ctx>,
+         shape: &Shape,
+         v_format: &SessionVFormat,
++        native_mtp: bool,
+     ) -> Result<Self> {
+         ensure!(
+             module.belongs_to(context),
+@@ -61,6 +63,7 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
+         );
+         validate_geometry(shape.query_heads, shape.kv_heads, shape.width)?;
+         let mut plan = Plan::new(shape.rows, shape.past, shape.capacity, shape.capacity)?;
++        let candidate = native_mtp && shape.rows <= 5 && crate::kernels::mtp_ops::attention()?;
+         let reader = if shape.rows > 1 && v2_enabled()? {
+             plan.split_slots = shape.capacity.div_ceil(FINE_KEYS).min(MAX_SPLITS);
+             plan.partial_grid[1] = u32::try_from(plan.split_slots)?;
+@@ -72,14 +75,32 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
+                 _ => Reader::SplitBf16,
+             }
+         };
+-        let partial = module.function(v_format.entry(CacheAccess::Read(reader))?)?;
+-        let reduce = module.function("attention_split_reduce_bf16")?;
++        let entry = if candidate {
++            ensure!(
++                v_format.entry(CacheAccess::Read(reader))?
++                    == match reader {
++                        Reader::SplitDecodeBf16 => "attention_split_decode_bf16",
++                        Reader::SplitFineBf16V2 => "attention_split_fine_bf16_v2",
++                        _ => "attention_split_bf16",
++                    },
++                "MTP attention candidate requires BF16 V storage"
++            );
++            plan.split_slots = crate::kernels::verify_attention_mma::slots(shape.capacity);
++            plan.partial_grid[1] = u32::try_from(plan.split_slots)?;
++            plan.workspace_bytes = shape.rows * QUERY_HEADS * plan.split_slots * PARTIAL_FLOATS * 4;
++            "attention_split_fine_bf16_mma"
++        } else {
++            v_format.entry(CacheAccess::Read(reader))?
++        };
++        let partial = module.function(entry)?;
++        let reduce = module.function(crate::kernels::mtp_ops::merge_entry(candidate))?;
+         let workspace = Buffer::new(context, plan.workspace_bytes)?;
+         Ok(Self {
+             partial,
+             reduce,
+             workspace,
+             plan,
++            threads: if candidate { 128 } else { 192 },
+         })
+     }
+ 
+@@ -117,8 +138,12 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
+         // SAFETY: Prepared plan fixes the four-pointer/seven-u32/FP32 ABI. Sources
+         // and workspace satisfy the caller's launch/lifetime contract above.
+         unsafe {
+-            self.partial
+-                .launch(self.plan.partial_grid, [192, 1, 1], 0, &mut arguments)?;
++            self.partial.launch(
++                self.plan.partial_grid,
++                [self.threads, 1, 1],
++                0,
++                &mut arguments,
++            )?;
+         }
+         let mut reduce_pointers = [self.workspace.pointer(), pointers[3], pointers[4]];
+         let mut dimensions = [self.plan.rows as u32, self.plan.split_slots as u32];
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_embedding.rs b/crates/mesh-specialize/src/kernels/cuda/resident_embedding.rs
+index cbcf965d..b042a4b0 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_embedding.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_embedding.rs
+@@ -187,12 +187,14 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
+         // through sync (or stay parked in the pool, reused in legacy-stream order;
+         // the persistent host ids are rewritten only by a legacy-ordered upload).
+         unsafe {
+-            module.function("embedding_norm_bf16")?.launch(
+-                [u32::try_from(tokens.len())?, 1, 1],
+-                [256, 1, 1],
+-                0,
+-                &mut args,
+-            )?;
++            module
++                .function(self.norm.entry(tokens.len(), false)?)?
++                .launch(
++                    [u32::try_from(tokens.len())?, 1, 1],
++                    [256, 1, 1],
++                    0,
++                    &mut args,
++                )?;
+         }
+         context.synchronize_unless_pooled()?;
+         drop(ids);
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs
+index b85411c4..4998c000 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs
+@@ -146,6 +146,8 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
+         config: &DecoderConfig,
+     ) -> Result<Self> {
+         let token_mode = device_tokens::mode::current()?;
++        crate::kernels::mtp_ops::norms()?;
++        crate::kernels::mtp_ops::attention()?;
+         crate::kernels::mtp_q8_prefill_schedule::current()?;
+         crate::kernels::kv_v_format::SessionVFormat::continuation(
+             crate::kernels::kv_v_format::SessionScope::NativeDraft,
+diff --git a/crates/mesh-specialize/src/kernels/cuda/resident_norm/norm.rs b/crates/mesh-specialize/src/kernels/cuda/resident_norm/norm.rs
+index 11d1bd6b..8707c285 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_norm/norm.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_norm/norm.rs
+@@ -73,6 +73,19 @@ impl<'w, 'ctx> Norm<'w, 'ctx> {
+         self.weight
+     }
+ 
++    pub(in crate::kernels::cuda) fn entry(
++        &self,
++        rows: usize,
++        residual: bool,
++    ) -> Result<&'static str> {
++        crate::kernels::mtp_ops::norm_entry(
++            matches!(self.owner, NormOwner::NativeMtp(_)),
++            rows,
++            self.width,
++            residual,
++        )
++    }
++
+     pub(in crate::kernels::cuda) fn belongs_to(&self, context: &Context) -> bool {
+         match &self.owner {
+             NormOwner::Weights(owner) => owner.belongs_to(context),
+@@ -132,7 +145,7 @@ impl<'w, 'ctx> Norm<'w, 'ctx> {
+         // All rows have exact BF16/FP32 extents, row IDs select each input row,
+         // and the owner, module, and buffers were checked against this context.
+         unsafe {
+-            module.function("embedding_norm_bf16")?.launch(
++            module.function(self.entry(rows, false)?)?.launch(
+                 [u32::try_from(rows)?, 1, 1],
+                 [256, 1, 1],
+                 0,
+@@ -187,7 +200,7 @@ impl<'w, 'ctx> Norm<'w, 'ctx> {
+         // Exact extents and shared context ownership were checked before launch;
+         // fresh output allocations remain live until synchronization completes.
+         unsafe {
+-            module.function("residual_norm_bf16")?.launch(
++            module.function(self.entry(rows, true)?)?.launch(
+                 [u32::try_from(rows)?, 1, 1],
+                 [256, 1, 1],
+                 0,
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
+index 068a3e2f..ff7e1966 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs
+@@ -121,6 +121,17 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
+ 
+     pub(in crate::kernels::cuda) fn report(&self) -> Value {
+         let mut report = self.engines.stream.report();
++        report["mtp_ops"] = json!({
++            "env": crate::kernels::mtp_ops::NORMS_ENV,
++            "selected": crate::kernels::mtp_ops::norms().map_or("invalid", |v| if v { "on" } else { "off" }),
++            "arithmetic": "EXACT", "scope": "native MTP width-5120 norms, rows 1..=5; eager and graph",
++        });
++        report["mtp_attention"] = json!({
++            "env": crate::kernels::mtp_ops::ATTENTION_ENV,
++            "selected": crate::kernels::mtp_ops::attention().map_or("invalid", |v| if v { "on" } else { "off" }),
++            "arithmetic": "CHANGED", "scope": "native MTP BF16 grouped MMA and natural merge; eager and graph",
++            "fp8": "existing path; spilling candidate withdrawn",
++        });
+         report["mtp_q8_prefill_schedule"] = match crate::kernels::mtp_q8_prefill_schedule::current()
+         {
+             Ok(choices) => json!({
+diff --git a/crates/mesh-specialize/src/kernels/cuda/verify_attention_mma_trial.rs b/crates/mesh-specialize/src/kernels/cuda/verify_attention_mma_trial.rs
+index 50071195..4d0d37a3 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/verify_attention_mma_trial.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/verify_attention_mma_trial.rs
+@@ -25,7 +25,11 @@ const TIMING_KEYS: [usize; 2] = [8192, 32767];
+ const TIMING_MAX_DIFF: f32 = 1.0e-3;
+ /// (rows, past, magnitude, spare capacity): tails inside and across 32-key tiles, past 0,
+ /// every row count 2..=5, wide magnitude, and a wide capacity so most splits are inactive.
+-const CASES: [(usize, usize, f32, usize); 17] = [
++const CASES: [(usize, usize, f32, usize); 21] = [
++    (1, 0, 1.0, 19),
++    (1, 511, 1.0, 19),
++    (1, 8191, 1.0, 19),
++    (1, 32766, 1.0, 19),
+     (5, 507, 1.0, 19),
+     (5, 8187, 1.0, 19),
+     (5, 32762, 1.0, 19),
+@@ -511,7 +515,7 @@ fn timing_case(ctx: &Context, kernels: &Kernels<'_, '_>, f: Fixture) -> Result<V
+ /// keys (or `--keys`) with `--rows` rows (default 5).
+ pub(crate) fn run(ptx: &str, device: i32, shape: PromptVShape) -> Result<Value> {
+     ensure!(
+-        selector::uses(shape.rows),
++        (1..=selector::MAX_ROWS).contains(&shape.rows),
+         "verify attention MMA check needs --rows in {}..={}",
+         selector::MIN_ROWS,
+         selector::MAX_ROWS
+diff --git a/crates/mesh-specialize/src/kernels/mtp_ops.rs b/crates/mesh-specialize/src/kernels/mtp_ops.rs
+new file mode 100644
+index 00000000..8388b7ff
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/mtp_ops.rs
+@@ -0,0 +1,71 @@
++//! Independent default-off candidates for native MTP rows 1..=5.
++use anyhow::{Result, anyhow, bail};
++use std::{ffi::OsStr, sync::OnceLock};
++
++pub(crate) const NORMS_ENV: &str = "MESH_SPECIALIZE_MTP_OPS";
++pub(crate) const ATTENTION_ENV: &str = "MESH_SPECIALIZE_MTP_ATTENTION";
++
++fn parse(value: Option<&OsStr>, name: &str) -> Result<bool> {
++    match value {
++        None => Ok(false),
++        Some(value) => match value.to_str() {
++            Some("off") => Ok(false),
++            Some("on") => Ok(true),
++            _ => bail!("{name} must be off or on"),
++        },
++    }
++}
++
++fn selected(cell: &OnceLock<Result<bool, String>>, name: &str) -> Result<bool> {
++    cell.get_or_init(|| parse(std::env::var_os(name).as_deref(), name).map_err(|e| e.to_string()))
++        .clone()
++        .map_err(|e| anyhow!(e))
++}
++
++pub(crate) fn norms() -> Result<bool> {
++    static MODE: OnceLock<Result<bool, String>> = OnceLock::new();
++    selected(&MODE, NORMS_ENV)
++}
++
++pub(crate) fn attention() -> Result<bool> {
++    static MODE: OnceLock<Result<bool, String>> = OnceLock::new();
++    selected(&MODE, ATTENTION_ENV)
++}
++
++pub(crate) fn norm_entry(
++    native: bool,
++    rows: usize,
++    width: usize,
++    residual: bool,
++) -> Result<&'static str> {
++    let candidate = native && rows <= 5 && width == 5120 && norms()?;
++    Ok(match (candidate, residual) {
++        (true, false) => "mtp_embedding_norm_wide",
++        (true, true) => "mtp_residual_norm_wide",
++        (false, false) => "embedding_norm_bf16",
++        (false, true) => "residual_norm_bf16",
++    })
++}
++
++pub(crate) fn merge_entry(candidate: bool) -> &'static str {
++    if candidate {
++        "fp8_kv_verify_v2_merge"
++    } else {
++        "attention_split_reduce_bf16"
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn selectors_default_off_and_reject_unknown_values() {
++        for name in [NORMS_ENV, ATTENTION_ENV] {
++            assert!(!parse(None, name).unwrap());
++            assert!(!parse(Some(OsStr::new("off")), name).unwrap());
++            assert!(parse(Some(OsStr::new("on")), name).unwrap());
++            assert!(parse(Some(OsStr::new("yes")), name).is_err());
++        }
++    }
++}
+diff --git a/tools/xtask/src/specialize.rs b/tools/xtask/src/specialize.rs
+index 07a3ccbc..b29dae1c 100644
+--- a/tools/xtask/src/specialize.rs
++++ b/tools/xtask/src/specialize.rs
+@@ -40,6 +40,9 @@ use crate::command::DynResult;
+ 
+ pub(crate) fn run(args: &[String]) -> DynResult<()> {
+     match args {
++        [command, rest @ ..] if command == "mtp-ops-check" => {
++            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::mtp_ops)
++        }
+         [command, rest @ ..] if command == "qwen-prefill-boundary-check" => prefill_boundary_check::run(rest),
+         [command, rest @ ..] if command == "parity-gate" => parity_contract::run(rest),
+         [command, rest @ ..] if command == "technique-runtime-report" => {

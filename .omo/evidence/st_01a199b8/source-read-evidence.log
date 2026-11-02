@@ -1,0 +1,20 @@
+Surface: rendered documentation patch; invocation: patch -o .omo/evidence/st_01a199b8/technique-matrix.rendered.md crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/technique-matrix.md < .omo/evidence/st_01a199b8/technique-matrix.unified.diff
+Required mechanism row names preserved: True old count: 17 new count: 17
+Referenced local evidence: crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/gdn-sliced-qualification.md exists: True bytes: 5275
+Referenced local evidence: crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/fiverow-projection-promotion-20261030.md exists: True bytes: 1542
+Referenced local evidence: crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/mtp-fc-mma-promotion-20261030.md exists: True bytes: 2164
+Referenced local evidence: crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/ninfer-one-cell-job-proof.json exists: True bytes: 1836
+Referenced local evidence: crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/../../findings/fp8-prefill-sliced-design-20261102.md exists: True bytes: 27837
+Referenced local evidence: crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/../../findings/nvfp4-small-r128-20261102.md exists: True bytes: 9117
+Referenced local evidence: crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/../../findings/nvfp4-swiglu-r128-w16-design-20261102.md exists: True bytes: 25516
+Referenced local evidence: crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/../../findings/device-proposal-20261031.md exists: True bytes: 4006
+Referenced local evidence: crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/../../findings/pdl-verify-20261030.md exists: True bytes: 4858
+Read: crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule.rs line: 94 symbol: (Fc::Mma, 49..=2048)
+Read: crates/mesh-specialize/src/kernels/verify_fiverow_projection.rs line: 25 symbol: None => Ok(true)
+Read: crates/mesh-specialize/src/kernels/device_proposal.rs line: 26 symbol: None if value.is_none() => Ok(Self::Auto)
+Read: crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_sliced.rs line: 94 symbol: (5120, 10240 | 6144) if rows <= 10
+Read: crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs line: 14 symbol: None | Some("off") => Ok(false)
+Read: crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs line: 103 symbol: The GDN norm always keeps its BF16 rows
+Read: crates/mesh-specialize/src/kernels/cuda/stream_forward/nvfp4_a4_tile.rs line: 61 symbol: nvfp4_a4_swiglu_prefill_t128ldm_r128_w16
+Read: crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/gdn-sliced-qualification.md line: 65 symbol: all 58 independent operator cases passing
+Revision note: d712954489 supplied by parent; no git commands run. Attention default-off GPU qualification status supplied by parent; no GPU run performed.

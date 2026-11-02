@@ -1,0 +1,51 @@
+PASS timing_complete
+PASS timing_missing_rep rejected
+PASS timing_extra_rep rejected
+PASS timing_zero_timing rejected
+PASS timing_negative_timing rejected
+PASS timing_infinite_timing rejected
+PASS timing_missing_timing rejected
+PASS timing_short_output rejected
+PASS timing_invalid_output_id rejected
+PASS timing_missing_input rejected
+PASS timing_short_input rejected
+PASS timing_input_mismatch rejected
+PASS timing_boundary_mismatch rejected
+PASS timing_multiple_documents rejected
+PASS timing_missing_file rejected
+PASS producer_default_6
+PASS producer_default_8
+PASS producer_default_9
+PASS producer_default_10
+PASS producer_separate_6
+PASS producer_separate_8
+PASS producer_separate_9
+PASS producer_separate_10
+PASS producer_verify_off_6
+PASS producer_verify_off_8
+PASS producer_verify_off_9
+PASS producer_verify_off_10
+PASS producer_quant_off_6
+PASS producer_quant_off_8
+PASS producer_quant_off_9
+PASS producer_quant_off_10
+PASS producer_legacy_norm_6
+PASS producer_legacy_norm_8
+PASS producer_legacy_norm_9
+PASS producer_legacy_norm_10
+PASS producer_disabled_6
+PASS producer_disabled_8
+PASS producer_disabled_9
+PASS producer_disabled_10
+PASS producer_missing_repetitions rejected
+PASS producer_null_repetitions rejected
+PASS producer_different_repetitions rejected
+PASS producer_short_output rejected
+PASS producer_missing_selector rejected
+PASS producer_zero_selector rejected
+PASS producer_negative_selector rejected
+PASS producer_wrong_path rejected
+PASS producer_disabled_nonzero rejected
+PASS producer_disabled_missing rejected
+PASS producer_multiple_documents rejected
+GDN_VALIDATION_FIXTURES_PASS

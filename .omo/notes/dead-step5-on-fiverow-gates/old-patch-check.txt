@@ -1,0 +1,10 @@
+$ git -C /tmp/zd5c apply --check dead-step5.patch   # old patch on 521f9ecbb8
+error: patch failed: crates/mesh-specialize/kernels/nvptx/a16_verify.rs:23
+error: crates/mesh-specialize/kernels/nvptx/a16_verify.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs:12
+error: crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs:13
+error: crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/attention_w4.rs:1
+error: crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/attention_w4.rs: patch does not apply
+exit=1

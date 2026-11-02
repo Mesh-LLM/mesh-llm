@@ -1,0 +1,32 @@
+## discovery matched-fixture
+{
+  "prompt": "ok",
+  "prompt_tokens": 22,
+  "both_bf16_graph_partitions": true,
+  "stop_tokens": [
+    248044,
+    248046
+  ],
+  "gates_relaxed": false
+}
+6ec4309e85f1ea54d7528a0d094ce4e42065e1545249a0d00a93ca072558220f  /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/inputs/short-eos-fixtures/manifest.json
+34c23da96ae8781ee345f25a0c4e47f9eea0561604dd94db417abc338cd2ffab  /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/fp8-r80-bundle/xtask
+403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84  /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/nvfp4-depth1-bundle/probes.ptx
+31245c97cc23b1cfd6befaa431468a108221a3fd5abb1ccf1d1cb1d99e6ce285  inputs/short-eos-20261029.sh
+## discovery ok-off
+{"all_passed":true,"request":{"graph":"off","kv":"bf16","depth":4,"output_tokens":16,"stop_tokens":[248044,248046],"path":"fresh"},"run":{"ordinary_ids":[3793,248046],"speculative_ids":[3793,248046],"stopped":true,"discarded_after_stop":4},"skip":{"ordinary_ids":[3793,248046],"speculative_ids":[3793,248046],"stopped":true,"discarded_after_stop":4}}
+## discovery ok-auto
+{"all_passed":true,"request":{"graph":"auto","kv":"bf16","depth":4,"output_tokens":16,"stop_tokens":[248044,248046],"path":"fresh"},"run":{"ordinary_ids":[3793,248046],"speculative_ids":[3793,248046],"stopped":true,"discarded_after_stop":4},"skip":{"ordinary_ids":[3793,248046],"speculative_ids":[3793,248046],"stopped":true,"discarded_after_stop":4}}
+60bd4fbec522351a9ad2add6ee811943345057d87b638a4c6abbe386ffe2b55f  /data/parity4-evidence-20261025/canonical-short-eos-discovery-20261029/ok-auto/case-0000.json
+5349e08078053a971fc8d2da3ef43006eb2662210d443980f6e7aa45dbef9182  /data/parity4-evidence-20261025/canonical-short-eos-discovery-20261029/ok-off/case-0000.json
+## core qualification rows
+{"id":"eos/bf16/off/first","exit_code":0,"passed":true,"report":"/data/parity4-evidence-20261025/qualification-core-head-fb5ae9ecbc/eos__bf16__off__first/case-0000.json","report_sha256":"fd2a862767c9927823101c9eb5d4e2bbb2ee69ab2416703e3eab437f7369ac62"}
+{"id":"eos/bf16/off/midround","exit_code":0,"passed":true,"report":"/data/parity4-evidence-20261025/qualification-core-head-fb5ae9ecbc/eos__bf16__off__midround/case-0000.json","report_sha256":"d3de5755da6f6d635122414f5e20fd1395a4baa1d0aeb548bd4ea15dcb3f96e2"}
+{"id":"eos/bf16/auto/first","exit_code":0,"passed":true,"report":"/data/parity4-evidence-20261025/qualification-core-head-fb5ae9ecbc/eos__bf16__auto__first/case-0000.json","report_sha256":"aa489a98d03581abbff6897488a7984bc3b1f0eccf877ddec1594d1e10c4c2de"}
+{"id":"eos/bf16/auto/midround","exit_code":0,"passed":true,"report":"/data/parity4-evidence-20261025/qualification-core-head-fb5ae9ecbc/eos__bf16__auto__midround/case-0000.json","report_sha256":"e53c9f42a9ccc9ab5d68a254092dfea5b14de4cdfc6d41351ec6c936d40f4520"}
+{"id":"eos/fp8/off/first","exit_code":0,"passed":true,"report":"/data/parity4-evidence-20261025/qualification-core-head-fb5ae9ecbc/eos__fp8__off__first/case-0000.json","report_sha256":"7677fe0a22649ad9bd578937480bdce6835bad5ecb543ae9d64b6553b1ee1dfe"}
+{"id":"eos/fp8/off/midround","exit_code":0,"passed":true,"report":"/data/parity4-evidence-20261025/qualification-core-head-fb5ae9ecbc/eos__fp8__off__midround/case-0000.json","report_sha256":"6ad76e6fc9f7604df7064bc33218d77e2dcbbfc51565d320ded4a76d40640577"}
+{"id":"eos/fp8/auto/first","exit_code":0,"passed":true,"report":"/data/parity4-evidence-20261025/qualification-core-head-fb5ae9ecbc/eos__fp8__auto__first/case-0000.json","report_sha256":"b011677723711b3f241c9cabe21f41700481ceb59617220923db333561d96fb9"}
+{"id":"eos/fp8/auto/midround","exit_code":0,"passed":true,"report":"/data/parity4-evidence-20261025/qualification-core-head-fb5ae9ecbc/eos__fp8__auto__midround/case-0000.json","report_sha256":"ac3bea412983eed9b8b03ef3167d1bcb7df27af65e0d5d7defe55b879e2c7195"}
+{"all_passed":true,"run":{"ordinary_ids":[3793,248046],"speculative_ids":[3793,248046],"stopped":true,"discarded_after_stop":4},"skip":{"ordinary_ids":[3793,248046],"speculative_ids":[3793,248046],"stopped":true,"discarded_after_stop":4}}
+{"all_passed":true,"run":{"ordinary_ids":[3793,248046],"speculative_ids":[3793,248046],"stopped":true,"discarded_after_stop":4},"skip":{"ordinary_ids":[3793,248046],"speculative_ids":[3793,248046],"stopped":true,"discarded_after_stop":4}}

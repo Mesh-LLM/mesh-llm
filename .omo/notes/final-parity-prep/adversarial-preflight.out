@@ -1,0 +1,11 @@
+A1 wrong ptx hash:
+rc=2 error=manifest build/matrix precheck failed
+A2 existing parity.json:
+parity output already exists; use a new evidence root
+A3 wrong EXPECTED_NINFER_HEAD:
+rc=2 error=NInfer checkout differs from the required pin
+A4 PTX env points at another PTX:
+rc=2 error=manifest build/matrix precheck failed
+A0 control copy:
+rc=0 error=preflight did not complete
+gpu lock file untouched (mtime 2026-10-30 17:17:32.742209345 -0400)

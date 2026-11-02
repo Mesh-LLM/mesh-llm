@@ -1,0 +1,35 @@
+perf(mesh-specialize): default FP8 prompt attention to vector Q loads and paired partial stores
+
+Add the attention_prompt_fp8_mma_v3_k_rotated_vio producer, selected by
+MESH_SPECIALIZE_PREFILL_ATTN_VECTOR_IO. Unset means auto: it runs exactly where an
+explicit `on` is valid, which is the FP8 KV prompt MMA v3 path with its prerequisites,
+and quietly keeps the existing entry everywhere else, including BF16 KV. `on` is
+strict and `off` is the v3 control. The execution report records
+kv_fp8_prompt_mma.vector_io_selected (auto|on|off) and vector_io_applied.
+
+The 8K prefill gap to NInfer 2c94555b (66.41 vs 58.62 ms) is mostly fixed per-CTA
+cost, about +6.5 us of SM time per CTA. Per visited key tile the cost is only +4.4%,
+and the key loops are near-identical in SASS. The per-CTA cost comes from Q staging,
+which did eight non-coalesced scalar BF16 loads per lane-row, and from the partial
+epilogue, which used scalar FP32 stores. The new producer loads each lane's eight
+contiguous Q values with one 16-byte load (8x LDG.E.U16 becomes 1x LDG.E.128). It
+writes partials as 8-byte pairs (132 STG.E become 66 STG.E.64), matching NInfer's
+float2 partial store. Values, rounding and order are unchanged, so it is EXACT
+against v3. The Q-quantize division is left alone.
+
+Same ABI, grid, block, 99,072-byte shared arena, split policy and merge as v3.
+ptxas sm_120a: 255 registers, 0 stack, 0 spill. Operator check:
+`xtask specialize prefill-attn-vector-io-check`, byte-exact work/output/raw against
+v3 and the FP64 oracle limits.
+
+Measured (RTX 5090, MTP4, default stack, 256 outputs, 7 alternating off/on pairs):
+- FP8 KV pg19-8k, 7 pairs: prefill 596.96 -> 593.26 ms, paired ratio on/off median
+  0.9940 (0.9919-0.9958). IDs identical in 7/7 pairs, rounds identical.
+- FP8 KV wiki-32k, 2 pairs: prefill 2931.1 -> 2914.1 ms, paired ratio median 0.9942
+  (0.9946, 0.9938). IDs, rounds and acceptance identical.
+- BF16 KV: not measured. Those arms ran with explicit `on`, which refuses BF16 by design.
+- Sanitizers, selector unset (memcheck/racecheck/synccheck, operator check plus FP8
+  applied and BF16 not-applied model cases): <PLACEHOLDER: evidence dir, verdicts>
+
+Evidence: A/B /data/parity4-evidence-20261025/prefill-attn-ab-20261031 (its overall
+FAIL is only the expected strict BF16 `on` refusal); sanitizers <PLACEHOLDER: evidence root>

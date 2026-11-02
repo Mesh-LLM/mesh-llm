@@ -1,0 +1,1 @@
+final splitk.patch sha256 acde561a1d83229426da0e2f53e98096160e6591e7709774a628e31822d3d982 differs from the gated d27b00f0... only in crates/mesh-specialize/KNOWLEDGE/findings/fp8-prefill-splitk-qkv-20261030.md (local-gate section, markdown)

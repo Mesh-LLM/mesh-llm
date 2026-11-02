@@ -1,0 +1,6 @@
+ptxas info    : 248 bytes gmem
+ptxas info    : Compiling entry function 'fp8_gap_attn_t5_w4s1' for 'sm_120a'
+ptxas info    : Function properties for fp8_gap_attn_t5_w4s1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 1 barriers, 8192 bytes smem
+ptxas info    : Compile time = 24.317 ms

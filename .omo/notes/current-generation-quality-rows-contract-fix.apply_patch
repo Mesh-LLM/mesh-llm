@@ -1,0 +1,49 @@
+*** Begin Patch
+*** Update File: .omo/notes/current-generation-quality-rows.py
+@@
+-    need(raw.get('input_token_ids', cell['prompt_token_ids']) == cell['prompt_token_ids'], 'raw input mismatch')
++    need(raw['input_token_ids'] == cell['prompt_token_ids'], 'raw input mismatch')
+@@
+                     need(cell['resolved']['kv'] == kv and cell['resolved']['mtp_depth'] == (4 if suffix == 'mtp4' else 0), 'profile mismatch')
++                    resolved = cell['resolved']
++                    need(resolved['head'] == ('full' if suffix == 'off' else 'optimized')
++                         and resolved['sampling'] == 'greedy-temperature0-penalties0-seed0'
++                         and resolved['stop_policy'] == 'fixed-output-ignore-eos'
++                         and resolved['bos_policy'] == 'raw-ids-no-transform', 'resolved generation policy mismatch')
+*** Update File: .omo/notes/current-generation-quality-rows-test.py
+@@
+-"""Offline synthetic receipts only; never authentic inference evidence."""
++"""Offline synthetic receipts only; never authentic inference evidence."""
++import copy
+@@
+-                        head='full', head_domain_sha256='b'*64, bos_policy='none', allocation_reuse=True)
++                        head='optimized' if depth else 'full', head_domain_sha256='b'*64,
++                        bos_policy='raw-ids-no-transform', allocation_reuse=True,
++                        sampling='greedy-temperature0-penalties0-seed0', stop_policy='fixed-output-ignore-eos')
+@@
+-                            raw_token_identity=dict(tokenizer_sha256='a'*64, head='full', head_domain_sha256='b'*64, prompt_transform='none'),
++                            raw_token_identity=dict(tokenizer_sha256='a'*64, head=resolved['head'],
++                                head_domain_sha256='b'*64, prompt_transform='raw-ids-no-transform'),
+@@
+-                            configured_capacity=40960, repetition_count=1, repetitions=[native], warmup=native, speculation_mode=suffix,
++                            configured_capacity=40960, repetition_count=1, repetitions=[native], warmup=copy.deepcopy(native), speculation_mode=suffix,
+@@
+-                        js(directory / 'raw.json', raw)
++                        warm_count = depth + 2
++                        raw['warmup']['generated_token_ids'] = list(range(warm_count))
++                        raw['warmup']['final_cursor_past'] = n + warm_count - 1
++                        raw['warmup']['request_timing']['retained_outputs'] = warm_count
++                        js(directory / 'raw.json', raw)
+@@
+-                            js(directory / (role + '.json'), receipt)
++                            if role == 'warmup':
++                                receipt.update(generated_token_ids=list(range(warm_count)), actual_output_count=warm_count)
++                            js(directory / (role + '.json'), receipt)
+@@
+                 self.assertEqual(json.loads((self.root / 'out/quality-generation.json').read_text()), [])
++                diagnostic = json.loads((self.root / 'out/diagnostics.json').read_text())
++                if kind in ('runaway', 'loop'):
++                    self.assertIn('generation degeneration', diagnostic['records']['bf16']['failures'])
++                if kind == 'divergence':
++                    self.assertEqual(diagnostic['records']['bf16']['per_prompt']['106']['first_divergence_index'], 0)
+*** End Patch

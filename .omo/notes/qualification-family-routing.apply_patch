@@ -1,0 +1,239 @@
+*** Begin Patch
+*** Update File: crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/run-qualification.sh
+@@ -52,6 +52,27 @@
+         if [[ $id == "$1/"* ]] && selected "$id"; then return 0; fi
+     done < "$OUT/required-rows.txt"
+     return 1
++}
++
++# Freeze selected family paths and their startup digests for the real run.
++declare -A RACECHECK_FROZEN_PATHS=() RACECHECK_FROZEN_HASHES=()
++racecheck_families_path() {
++    local kv=$1 graph=$2 name="RACECHECK_FAMILIES_${1^^}_${2^^}"
++    printf '%s\n' "${!name:-${RACECHECK_FAMILIES:-$here/racecheck-families-$kv.txt}}"
++}
++
++racecheck_family_inputs() {
++    local kv graph key path hash
++    for kv in bf16 fp8; do for graph in off auto; do
++        selected "stack-sanitizer/$kv/$graph/racecheck" || continue
++        key="${kv}_${graph}"
++        path=$(racecheck_families_path "$kv" "$graph")
++        require_file "$path"
++        hash=$(sha256sum "$path"); hash=${hash%% *}
++        RACECHECK_FROZEN_PATHS[$key]=$path
++        RACECHECK_FROZEN_HASHES[$key]=$hash
++        printf '%s  %s\n' "$hash" "$path" >> "$OUT/inputs.sha256"
++    done; done
+ }
+ 
+ record() {
+@@ -699,8 +720,16 @@
+ stack_racecheck_union() {
+     local kv=$1 graph=$2 id="stack-sanitizer/$1/$2/racecheck" passed=true family rc=0
+     local cases="$OUT/stack-$kv-$graph-racecheck-cases.json" base="$OUT/${id//\//__}"
+-    local families=${RACECHECK_FAMILIES:-$here/racecheck-families-$kv.txt}
++    local key="${kv}_${graph}" families digest
++    families=${RACECHECK_FROZEN_PATHS[$key]:-$(racecheck_families_path "$kv" "$graph")}
+     [[ -s $families ]] || { record "$id" 2 false "$families"; return 0; }
++    if [[ ${RACECHECK_FROZEN_HASHES[$key]+set} ]]; then
++        digest=$(sha256sum "$families"); digest=${digest%% *}
++        [[ $digest == "${RACECHECK_FROZEN_HASHES[$key]}" ]] || {
++            printf 'racecheck family file changed: %s\n' "$families" >&2
++            record "$id" 2 false "$families"; return 0;
++        }
++    fi
+     jq -n --arg kv "$kv" --arg graph "$graph" '[{prompt_tokens:2049,chunk_rows:2048,
+         capacity:40960,output_tokens:16,path:"fresh",depth:4,graph:$graph,kv:$kv,
+         stop_tokens:[],failure:"none"}]' > "$cases"
+@@ -877,11 +906,7 @@
+     sha256sum "$ROOT/inputs/short-eos-fixtures/manifest.json" \
+         "$ROOT/inputs/short-eos-fixtures/ok.txt" >> "$OUT/inputs.sha256"
+     if phase_selected stack-sanitizer; then
+-        for kv in bf16 fp8; do
+-            key=${RACECHECK_FAMILIES:-$here/racecheck-families-$kv.txt}
+-            require_file "$key"
+-            sha256sum "$key" >> "$OUT/inputs.sha256"
+-        done
++        racecheck_family_inputs
+         sha256sum "$here/racecheck-family-coverage.json" >> "$OUT/inputs.sha256"
+     fi
+     if phase_selected quality; then
+*** Update File: crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/test-qualification.sh
+@@ -397,4 +397,62 @@
+     run_command() { printf 'unexpected non-stack launch\n' >&2; exit 1; }
+     stack_safety bf16 auto racecheck
+ )
++# Partition precedence and startup inventory use the execution resolver.
++(
++    OUT=$racecheck_suite
++    here="$OUT/family-routing"
++    mkdir "$here"
++    for suffix in BF16_OFF BF16_AUTO FP8_OFF FP8_AUTO; do
++        printf '%s\n' "$suffix" > "$here/$suffix"
++        name=RACECHECK_FAMILIES_$suffix
++        printf -v "$name" '%s' "$here/$suffix"
++        export "${name?}"
++    done
++    printf 'global\n' > "$here/global"
++    printf 'bf16 default\n' > "$here/racecheck-families-bf16.txt"
++    printf 'fp8 default\n' > "$here/racecheck-families-fp8.txt"
++    RACECHECK_FAMILIES=$here/global
++    for kv in bf16 fp8; do for graph in off auto; do
++        suffix="${kv^^}_${graph^^}"
++        [[ $(racecheck_families_path "$kv" "$graph") == "$here/$suffix" ]]
++    done; done
++    unset RACECHECK_FAMILIES_BF16_OFF
++    [[ $(racecheck_families_path bf16 off) == "$here/global" ]]
++    unset RACECHECK_FAMILIES
++    [[ $(racecheck_families_path bf16 off) == "$here/racecheck-families-bf16.txt" ]]
++    unset RACECHECK_FAMILIES_FP8_OFF
++    [[ $(racecheck_families_path fp8 off) == "$here/racecheck-families-fp8.txt" ]]
++    export RACECHECK_FAMILIES_BF16_OFF="$here/BF16_OFF" RACECHECK_FAMILIES_FP8_OFF="$here/FP8_OFF"
++    : > "$OUT/inputs.sha256"
++    unset ROW_IDS
++    racecheck_family_inputs
++    [[ $(wc -l < "$OUT/inputs.sha256") -eq 4 ]]
++    for kv in bf16 fp8; do for graph in off auto; do
++        suffix="${kv^^}_${graph^^}" key="${kv}_${graph}"
++        [[ ${RACECHECK_FROZEN_PATHS[$key]} == "$here/$suffix" ]]
++        hash=$(sha256sum "$here/$suffix"); hash=${hash%% *}
++        [[ ${RACECHECK_FROZEN_HASHES[$key]} == "$hash" ]]
++        grep -Fxq "$hash  $here/$suffix" "$OUT/inputs.sha256"
++    done; done
++    # Changed overrides cannot redirect execution, and each frozen digest is checked.
++    record() { printf '%s\n' "$*" > "$OUT/family-record"; }
++    for kv in bf16 fp8; do for graph in off auto; do
++        suffix="${kv^^}_${graph^^}" name=RACECHECK_FAMILIES_${kv^^}_${graph^^}
++        printf -v "$name" '%s' "$here/global"
++        printf 'changed\n' >> "$here/$suffix"
++        stack_racecheck_union "$kv" "$graph"
++        grep -Fq "$here/$suffix" "$OUT/family-record"
++    done; done
++    export RACECHECK_FAMILIES_FP8_AUTO="$here/FP8_AUTO"
++    : > "$OUT/inputs.sha256"
++    RACECHECK_FROZEN_PATHS=() RACECHECK_FROZEN_HASHES=()
++    ROW_IDS=boundary/bf16/off/fresh/1/1
++    RACECHECK_FAMILIES_BF16_OFF=/nonexistent/never-consult
++    racecheck_family_inputs
++    [[ ! -s $OUT/inputs.sha256 && ${#RACECHECK_FROZEN_PATHS[@]} == 0 ]]
++    ROW_IDS=stack-sanitizer/fp8/auto/racecheck
++    racecheck_family_inputs
++    [[ $(wc -l < "$OUT/inputs.sha256") -eq 1 ]]
++    [[ ${RACECHECK_FROZEN_PATHS[fp8_auto]} == "$here/FP8_AUTO" ]]
++)
+ printf 'QUALIFICATION_SCRIPT_TESTS_PASS evidence=%s\n' "$racecheck_suite"
+*** Update File: crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/qualification-runner-contract.md
+@@ -109,6 +109,16 @@
+ 
+ ## Current-config stack racecheck admission
+ 
++Each selected stack racecheck row resolves its family list with this precedence:
++`RACECHECK_FAMILIES_BF16_OFF`, `RACECHECK_FAMILIES_BF16_AUTO`,
++`RACECHECK_FAMILIES_FP8_OFF`, or `RACECHECK_FAMILIES_FP8_AUTO` for that
++partition, then the global `RACECHECK_FAMILIES`, then the existing per-KV
++bundled default. Empty values fall through. At startup the runner freezes the
++selected path and records its SHA-256 in `inputs.sha256` for each selected
++racecheck partition. It rejects a changed file before using it. Partial
++non-racecheck selections do not consult family paths. A list still needs
++independent current trace/SASS review, and zero instrumentation is not admitted.
++
+ Each selected stack racecheck row requires three absolute caller-supplied paths:
+ `RACECHECK_CONFIG_BF16_AUTO`, `RACECHECK_MANIFEST_BF16_AUTO`, and
+ `RACECHECK_RECEIPTS_BF16_AUTO`, with corresponding BF16_OFF, FP8_AUTO, or
+*** Update File: .omo/notes/qualification-current-launch.sh
+@@ -46,17 +46,20 @@
+     value=${!name:-}
+     executable "$name" "$value"
+ done
+-families=${RACECHECK_FAMILIES:-}
+-file RACECHECK_FAMILIES "$families"
+-for name in "$OVERLAY/racecheck-families-bf16.txt" "$OVERLAY/racecheck-families-fp8.txt"; do
+-    if [[ -n $families && -f $families && -f $name ]] && cmp -s "$families" "$name"; then
+-        fail 'RACECHECK_FAMILIES matches an old default list; supply independently reviewed current union'
+-    fi
+-done
+-
++for suffix in BF16_OFF BF16_AUTO FP8_OFF FP8_AUTO; do
++    name=RACECHECK_FAMILIES_$suffix; value=${!name:-}
++    file "$name" "$value"
++    for old in "$OVERLAY/racecheck-families-bf16.txt" "$OVERLAY/racecheck-families-fp8.txt"; do
++        if [[ -n $value && -f $value && -f $old ]] && cmp -s "$value" "$old"; then
++            fail "$name matches an old default list; independently review current coverage"
++        fi
++    done
++done
++
++[[ ${QUALIFICATION_RUNNER_SHA256:-} =~ ^[0-9a-f]{64}$ ]] || fail 'QUALIFICATION_RUNNER_SHA256 must be the reviewed updated runner digest'
+ if command -v sha256sum >/dev/null; then
+     for entry in \
+-        "2df0beabd23de347e1ac7147bacf14f693e0b77e4ee232148f55add4b7f7d966 $OVERLAY/run-qualification.sh" \
++        "${QUALIFICATION_RUNNER_SHA256:-} $OVERLAY/run-qualification.sh" \
+         "0f00f70eb7638c9d7ccf6f23a78c06e9bcd14e34fe632c06daa9c94a34b79995 $OVERLAY/racecheck-validation/check.py"; do
+         expected=${entry%% *}; path=${entry#* }
+         if [[ -r $path ]]; then
+@@ -107,30 +110,30 @@
+     [[ $value == /* && -d $value && -r $value ]] || fail "$name: absolute readable directory required: $value"
+ done
+ 
+-# This checks cross-partition family tag consistency, not the trace/SASS truth or replay.
+-if command -v python3 >/dev/null && [[ -f $families ]]; then
+-    PREFLIGHT_XTASK="$BUNDLE/xtask" PREFLIGHT_PTX="$BUNDLE/probes.ptx" python3 - "$families" <<'PY' || missing=1
++# Compare each list with its own receipt; this does not validate trace/SASS truth or replay.
++if command -v python3 >/dev/null; then
++    PREFLIGHT_XTASK="$BUNDLE/xtask" PREFLIGHT_PTX="$BUNDLE/probes.ptx" python3 - <<'PY' || missing=1
+ import json, os, re, sys
+ from pathlib import Path
+ 
+ try:
+-    lines = Path(sys.argv[1]).read_text().splitlines()
+-    tags = []
+-    for line in lines:
+-        fields = line.split()
+-        if not fields:
+-            continue
+-        if len(fields) != 1:
+-            raise ValueError("family line must contain one token")
+-        parts = fields[0].split(':')
+-        if not re.fullmatch(r'[A-Za-z0-9_.-]+', parts[0]) or len(parts) > 3:
+-            raise ValueError("invalid family token: " + fields[0])
+-        if len(parts) > 1 and (not all(p.isdecimal() for p in parts[1:]) or int(parts[-1]) <= 0):
+-            raise ValueError("invalid family window: " + fields[0])
+-        tags.append(parts[0] if len(parts) == 1 else parts[0] + ('-c' + parts[1] if len(parts) == 2 else '-s' + parts[1] + '-c' + parts[2]))
+-    if not tags or len(tags) != len(set(tags)):
+-        raise ValueError("empty or duplicate family tags")
+     for suffix in ('BF16_OFF', 'BF16_AUTO', 'FP8_OFF', 'FP8_AUTO'):
++        lines = Path(os.environ['RACECHECK_FAMILIES_' + suffix]).read_text().splitlines()
++        tags = []
++        for line in lines:
++            fields = line.split()
++            if not fields:
++                continue
++            if len(fields) != 1:
++                raise ValueError("family line must contain one token")
++            parts = fields[0].split(':')
++            if not re.fullmatch(r'[A-Za-z0-9_.-]+', parts[0]) or len(parts) > 3:
++                raise ValueError("invalid family token: " + fields[0])
++            if len(parts) > 1 and (not all(p.isdecimal() for p in parts[1:]) or int(parts[-1]) <= 0):
++                raise ValueError("invalid family window: " + fields[0])
++            tags.append(parts[0] if len(parts) == 1 else parts[0] + ('-c' + parts[1] if len(parts) == 2 else '-s' + parts[1] + '-c' + parts[2]))
++        if not tags or len(tags) != len(set(tags)):
++            raise ValueError(suffix + ": empty or duplicate family tags")
+         kv, graph = suffix.lower().split('_')
+         config = json.loads(Path(os.environ['RACECHECK_CONFIG_' + suffix]).read_text())
+         manifest = json.loads(Path(os.environ['RACECHECK_MANIFEST_' + suffix]).read_text())
+@@ -194,11 +197,11 @@
+     "OURS_XTASK=$BUNDLE/xtask" "PTX=$BUNDLE/probes.ptx" "ARTIFACT=$MODEL" \
+     "SOURCECONTROL_ENV=$OVERLAY/exact-control-env.json" "QUALITY_STREAMS=$STREAMS" \
+     "NINFER_QUALITY_ROOT=$REFS" "SCORE_COMPARATOR=$COMPARATOR" "COMPUTE_SANITIZER=$SANITIZER" \
+-    "RACECHECK_FAMILIES=$families" "RACECHECK_PROFILER=$RACECHECK_PROFILER" \
++    "RACECHECK_PROFILER=$RACECHECK_PROFILER" \
+     "RACECHECK_DISASSEMBLER=$RACECHECK_DISASSEMBLER" "RACECHECK_REPLAY=$RACECHECK_REPLAY" \
+     "GPU_LOCK_WAIT=86400" "BOUNDARY_TARGET_ARITHMETIC=off" "EVIDENCE_ROOT=$out"
+ for suffix in BF16_OFF BF16_AUTO FP8_OFF FP8_AUTO; do
+-    for kind in CONFIG MANIFEST RECEIPTS REUSE; do
++    for kind in FAMILIES CONFIG MANIFEST RECEIPTS REUSE; do
+         name=RACECHECK_${kind}_${suffix}; printf '%q ' "$name=${!name}"
+     done
+ done
+*** End Patch

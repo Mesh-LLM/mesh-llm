@@ -1,0 +1,6 @@
+fp8_a16_small_t_w4v16_segments:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'fp8_a16_small_t_w4v16_segments' for 'sm_120a' :: ptxas info    : Used 64 registers, used 1 barriers, 8192 bytes smem
+fp8_a16_small_t_w16s1_pair:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'fp8_a16_small_t_w16s1_pair' for 'sm_120a' :: ptxas info    : Used 40 registers, used 1 barriers, 32768 bytes smem
+fp8_a16_small_t_w16s1:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'fp8_a16_small_t_w16s1' for 'sm_120a' :: ptxas info    : Used 40 registers, used 1 barriers, 32768 bytes smem

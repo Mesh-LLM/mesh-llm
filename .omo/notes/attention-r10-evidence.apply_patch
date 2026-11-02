@@ -1,0 +1,35 @@
+*** Begin Patch
+*** Update File: crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/attention-sliced-qualification.md
+@@
+ The runner also requires overall relative NLL increase at most 0.1%; the
+ nine-row result meets that bound. The NInfer comparison leaves logical weight
+ and exact tokenizer-ID equivalence unverified.
+ 
++## Ten-row quality
++
++Remote evidence: `/data/parity4-evidence-20261025/attention-quality-d712954489/r10-comparison.json`.
++The same FP8 KV, decode, context 512, stride 256, four-stream protocol scored
++49,148 tokens with ten-row forward chunks.
++
++| Measure | Result |
++| --- | --- |
++| Control mean NLL | 1.6139210555106411 |
++| Candidate mean NLL | 1.6137306638637063 |
++| Relative NLL change | -0.0117968% |
++| Largest domain increase | English reference, 0.0209176% |
++| Targets losing more than 2 nats | 2 of 49,148 |
++| Independent full-logit repeatability | true |
++| Comparator verdict | PASS |
++
++The ten-row result also meets the runner's overall 0.1% NLL increase bound.
++The NInfer comparison retains the same unverified weight and tokenizer-ID
++equivalence limitations.
++
+ ## Pending checks
+ 
+-Quality at rows 10 and 11, instrumented sanitizers and route checks, and paired
+-timing remain pending. This nine-row result is not a 406-row qualification,
++Quality at row 11, instrumented sanitizers and route checks, and paired
++timing remain pending. These results are not a 406-row qualification,
+ matrix pass, or approval to promote the default.
+*** End Patch

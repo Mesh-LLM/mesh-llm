@@ -1,0 +1,1424 @@
+--- a/crates/mesh-specialize/src/kernels.rs
++++ b/crates/mesh-specialize/src/kernels.rs
+@@ -89,6 +89,7 @@
+ mod partition_audit;
+ pub mod ptx_diagnostics;
+ mod ptx_launch_bounds;
++pub mod request_sequence;
+ pub mod request_timing;
+ pub mod sampling_request;
+ #[cfg(any(test, target_os = "linux"))]
+@@ -291,22 +292,7 @@
+     }
+ }
+ 
+-pub fn model_benchmark(
+-    ptx: &str,
+-    device: i32,
+-    artifact: &mut crate::artifact::model_source::ModelArtifact,
+-    objects: &[crate::artifact::schema::Object],
+-    config: &DecoderConfig,
+-    request: &ModelBenchRequest<'_>,
+-) -> anyhow::Result<serde_json::Value> {
+-    #[cfg(target_os = "linux")]
+-    return cuda::resident_model_bench::run(ptx, device, artifact, objects, config, request);
+-    #[cfg(not(target_os = "linux"))]
+-    {
+-        let _ = (ptx, device, artifact, objects, config, request);
+-        anyhow::bail!("Model benchmark requires Linux")
+-    }
+-}
++pub use model_bench_request::model_benchmark;
+ 
+ /// Legacy versus stream forward equivalence request: prefill `tokens`, then
+ /// `decode_steps` greedy decode steps from identical zeroed sessions.
+@@ -981,62 +967,13 @@
+ pub mod session_zero_check;
+ pub mod stream_verify_check;
+ pub mod verify_attention_mma_check;
+-
+-/// Qualify the three-stage M=1 schedule; defaults to short cases and no timing.
+-pub fn attention_staged_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+-    #[cfg(target_os = "linux")]
+-    return cuda::attention_staged_trial::run(ptx, device);
+-    #[cfg(not(target_os = "linux"))]
+-    {
+-        let _ = (ptx, device);
+-        anyhow::bail!("Staged FP64 attention qualification requires Linux")
+-    }
+-}
+ 
+-/// Qualify isolated exponential delivery against original attention bits and FP64 oracle.
+-pub fn attention_unrolled_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+-    #[cfg(target_os = "linux")]
+-    return cuda::attention_unrolled_trial::run(ptx, device);
+-    #[cfg(not(target_os = "linux"))]
+-    {
+-        let _ = (ptx, device);
+-        anyhow::bail!("Unrolled attention qualification requires Linux")
+-    }
+-}
++mod attention_trials;
++pub use attention_trials::{
++    attention_staged_trial, attention_unrolled_trial, attention_v2_trial, attention_warp_trial,
++    exponential_unrolled_trial,
++};
+ 
+-/// Standalone raw-FP64 old/new exponential bit probe, including NaN payloads.
+-pub fn exponential_unrolled_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+-    #[cfg(target_os = "linux")]
+-    return cuda::exponential_trial::standalone(ptx, device);
+-    #[cfg(not(target_os = "linux"))]
+-    {
+-        let _ = (ptx, device);
+-        anyhow::bail!("Exponential bit qualification requires Linux")
+-    }
+-}
+-
+-/// Qualify exact-order warp attention against unchanged control bits and FP64 oracle.
+-pub fn attention_warp_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+-    #[cfg(target_os = "linux")]
+-    return cuda::attention_warp_trial::run(ptx, device);
+-    #[cfg(not(target_os = "linux"))]
+-    {
+-        let _ = (ptx, device);
+-        anyhow::bail!("Warp FP64 attention qualification requires Linux")
+-    }
+-}
+-
+-/// Qualify the standalone BF16 split-attention candidate; no resident dispatch change.
+-pub fn attention_v2_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+-    #[cfg(target_os = "linux")]
+-    return cuda::attention_v2_trial::run(ptx, device);
+-    #[cfg(not(target_os = "linux"))]
+-    {
+-        let _ = (ptx, device);
+-        anyhow::bail!("Split attention qualification requires Linux")
+-    }
+-}
+-
+ /// Qualify encoded embedding and FP32 GDN parameters with synthetic inputs only.
+ pub fn native_parameter_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+     #[cfg(target_os = "linux")]
+--- a/crates/mesh-specialize/src/kernels/request_sequence.rs
++++ b/crates/mesh-specialize/src/kernels/request_sequence.rs
+@@ -0,0 +1,98 @@
++//! Explicit diagnostic sequence API. Ordinary model requests never enter this path.
++use anyhow::{Result, ensure};
++use serde::Deserialize;
++use std::path::Path;
++
++#[derive(Debug, Deserialize)]
++#[serde(deny_unknown_fields)]
++pub struct RequestSequence {
++    pub prompts: Vec<Vec<u32>>,
++    pub output_tokens: usize,
++    pub capacity: usize,
++    pub cache_entries: usize,
++    pub cache_bytes: usize,
++}
++
++impl RequestSequence {
++    pub fn validate(&self) -> Result<()> {
++        ensure!(
++            (2..=32).contains(&self.prompts.len()),
++            "sequence requires 2..=32 prompts"
++        );
++        ensure!(
++            (2..=512).contains(&self.output_tokens),
++            "output budget must be 2..=512"
++        );
++        ensure!(
++            (1..=40_960).contains(&self.capacity),
++            "capacity must be 1..=40960"
++        );
++        ensure!(
++            self.cache_entries > 0 && self.cache_bytes > 0,
++            "cache limits must be positive"
++        );
++        for tokens in &self.prompts {
++            ensure!(
++                (3..=32_767).contains(&tokens.len()),
++                "prompt must contain 3..=32767 tokens"
++            );
++            ensure!(
++                tokens.iter().all(|&id| id < 248_320),
++                "token outside Qwen vocabulary"
++            );
++            ensure!(
++                tokens.len() + self.output_tokens <= self.capacity,
++                "sequence exceeds capacity"
++            );
++        }
++        Ok(())
++    }
++}
++
++pub fn run(
++    path: &Path,
++    ptx: &str,
++    device: i32,
++    request: &RequestSequence,
++) -> Result<serde_json::Value> {
++    request.validate()?;
++    #[cfg(target_os = "linux")]
++    return super::cuda::stream_forward::request_sequence::run(path, ptx, device, request);
++    #[cfg(not(target_os = "linux"))]
++    {
++        let _ = (path, ptx, device);
++        anyhow::bail!("request sequence requires Linux CUDA")
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn sequence() -> RequestSequence {
++        RequestSequence {
++            prompts: vec![vec![1, 2, 3], vec![1, 2, 3, 4]],
++            output_tokens: 2,
++            capacity: 6,
++            cache_entries: 1,
++            cache_bytes: 1024,
++        }
++    }
++
++    #[test]
++    fn validates_every_prompt_not_just_seed() {
++        let mut request = sequence();
++        request.prompts[1].push(5);
++        assert!(request.validate().is_err());
++        request.prompts[1] = vec![1, 2, 248_320];
++        assert!(request.validate().is_err());
++    }
++
++    #[test]
++    fn ordered_suffix_sequence_preserves_input() {
++        let request = sequence();
++        request.validate().unwrap();
++        assert_eq!(request.prompts[1], vec![1, 2, 3, 4]);
++        assert_eq!(request.prompts[0], vec![1, 2, 3]);
++    }
++}
+--- a/crates/mesh-specialize/src/kernels/cuda/launch_profile.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/launch_profile.rs
+@@ -28,6 +28,32 @@
+     capture_with_key(context_key(context), operation)
+ }
+ 
++/// Observe only the first actual kernel launch, leaving subsequent launches untimed.
++pub(super) fn capture_first<T>(
++    context: &Context,
++    operation: impl FnOnce() -> Result<T>,
++) -> Result<(T, Value)> {
++    let mut guard = CaptureGuard::start(context_key(context))?;
++    ACTIVE_CAPTURE.with_borrow_mut(|active| {
++        if let Some(collector) = active {
++            collector.first_only = true;
++        }
++    });
++    let result = operation()?;
++    let collector = take_capture(context_key(context), guard.capture_id)?;
++    guard.disarm();
++    ensure!(
++        collector.started_count == collector.records.len() as u64,
++        "first launch timer did not complete"
++    );
++    let first = collector.records.first().map(|record| json!({
++        "kernel":record.kernel, "event_record_host_seconds":record.started_seconds,
++        "cuda_event_elapsed_ms":record.elapsed_ms,
++        "scope":"host offset from capture entry at first kernel event record; CUDA event pair brackets that kernel, not an absolute GPU clock"
++    }));
++    Ok((result, json!(first)))
++}
++
+ fn capture_with_key<T>(
+     context_key: usize,
+     operation: impl FnOnce() -> Result<T>,
+@@ -114,6 +140,13 @@
+     let Some((capture_context, capture_id)) = active_capture()? else {
+         return Ok(None);
+     };
++    if ACTIVE_CAPTURE.with_borrow(|active| {
++        active
++            .as_ref()
++            .is_some_and(|c| c.first_only && c.started_count > 0)
++    }) {
++        return Ok(None);
++    }
+     ensure!(
+         capture_context == context_key(context),
+         "CUDA launch profile is active for a different context"
+@@ -128,6 +161,11 @@
+         .record_on(stream)
+         .map_err(|error| anyhow!(error).context("record launch start event"))?;
+     reserve_launch(capture_context, capture_id)?;
++    let started_seconds = ACTIVE_CAPTURE.with_borrow(|active| {
++        active
++            .as_ref()
++            .map_or(0.0, |c| c.started.elapsed().as_secs_f64())
++    });
+ 
+     Ok(Some(LaunchTimer {
+         context,
+@@ -137,6 +175,7 @@
+         grid,
+         block,
+         dynamic_shared_bytes,
++        started_seconds,
+         start,
+         end,
+     }))
+@@ -151,6 +190,7 @@
+     grid: [u32; 3],
+     block: [u32; 3],
+     dynamic_shared_bytes: u32,
++    started_seconds: f64,
+     start: Event<'ctx>,
+     end: Event<'ctx>,
+ }
+@@ -180,6 +220,7 @@
+                 grid: self.grid,
+                 block: self.block,
+                 dynamic_shared_bytes: self.dynamic_shared_bytes,
++                started_seconds: self.started_seconds,
+                 elapsed_ms: f64::from(elapsed_ms),
+             },
+         )
+@@ -242,6 +283,8 @@
+     capture_id: u64,
+     started_count: u64,
+     records: Vec<LaunchRecord>,
++    first_only: bool,
++    started: std::time::Instant,
+ }
+ 
+ /// Launch cap: `MESH_SPECIALIZE_PROFILE_MAX_LAUNCHES` when set, else [`MAX_LAUNCHES`].
+@@ -264,6 +307,8 @@
+             capture_id,
+             started_count: 0,
+             records: Vec::new(),
++            first_only: false,
++            started: std::time::Instant::now(),
+         }
+     }
+ 
+@@ -283,6 +328,7 @@
+     block: [u32; 3],
+     dynamic_shared_bytes: u32,
+     elapsed_ms: f64,
++    started_seconds: f64,
+ }
+ 
+ #[derive(Eq, Ord, PartialEq, PartialOrd)]
+@@ -539,6 +585,7 @@
+             block,
+             dynamic_shared_bytes,
+             elapsed_ms,
++            started_seconds: 0.0,
+         }
+     }
+ }
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
+@@ -28,6 +28,8 @@
+ mod decode_graph_exec;
+ mod decode_norm;
+ mod executor;
++mod rope_tables;
++use rope_tables::Rope;
+ mod fp8_a16;
+ mod fp8_gemm_tail;
+ mod fp8_prefill_pair;
+@@ -75,6 +77,7 @@
+ pub(in crate::kernels::cuda) mod prompt_attention;
+ mod prompt_attention_schedule;
+ mod prompt_attention_tiled_schedule;
++pub(in crate::kernels) mod request_sequence;
+ pub(in crate::kernels) mod speculation;
+ mod split_attention;
+ mod staged_attention;
+@@ -98,15 +101,12 @@
+     resident_weights::ResidentWeights,
+ };
+ use crate::kernels::attention_staged_plan::CoefficientSchedule;
+-use crate::{
+-    engine::rope::TextRope,
+-    kernels::{
+-        DecoderConfig, ab_schedule as ab_profile, attention_profile, fp8_profile, kv_dtype,
+-        nvfp4_profile,
+-    },
++use crate::kernels::{
++    DecoderConfig, ab_schedule as ab_profile, attention_profile, fp8_profile, kv_dtype,
++    nvfp4_profile,
+ };
+ use ab_schedule::PairedAb;
+-use anyhow::{Context as _, Result, anyhow, ensure};
++use anyhow::{Result, anyhow, ensure};
+ use decode_graph_exec::DecodeGraph;
+ use functions::Functions;
+ use kv_fp8::{KvFp8, direct::Direct};
+@@ -122,8 +122,6 @@
+ use verify_graph_exec::VerifyGraph;
+ use weights::{Block, ModelWeights};
+ 
+-const ROPE_CHUNK_ROWS: usize = 2048;
+-
+ pub(super) struct StreamForward<'m, 'w, 'ctx> {
+     // First fields: dropped before the stream, arena, RoPE, workspaces, GDN record
+     // and verify export they captured.
+@@ -191,13 +189,6 @@
+     pub(super) token: u32,
+     pub(super) past: usize,
+     pub(super) logits: Option<Vec<u16>>,
+-}
+-
+-/// BF16 cos/sin tables for every position up to the configured capacity.
+-struct Rope<'ctx> {
+-    buffer: Buffer<'ctx>,
+-    positions: usize,
+-    half: usize,
+ }
+ 
+ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
+@@ -866,60 +857,7 @@
+             .iter()
+             .map(|word| u16::from_le_bytes(*word))
+             .collect())
+-    }
+-}
+-
+-impl<'ctx> Rope<'ctx> {
+-    /// Build `[cos | sin]` for positions `0..capacity` with the legacy host tables.
+-    fn new(context: &'ctx Context, config: &DecoderConfig) -> Result<Self> {
+-        let shape = &config.attention_shape;
+-        let rope = TextRope::new(shape.rotary_dim, shape.rope_theta)?;
+-        let positions = config.capacity;
+-        ensure!(positions > 0, "stream forward capacity must be positive");
+-        let half = shape.rotary_dim / 2;
+-        let table_bytes = positions
+-            .checked_mul(half * 2)
+-            .context("RoPE table extent overflows usize")?;
+-        let mut cos = Vec::with_capacity(table_bytes);
+-        let mut sin = Vec::with_capacity(table_bytes);
+-        let mut past = 0;
+-        while past < positions {
+-            let rows = (positions - past).min(ROPE_CHUNK_ROWS);
+-            let tables = rope.tables(past, rows)?;
+-            cos.extend(tables.cos.iter().flat_map(|value| value.to_le_bytes()));
+-            sin.extend(tables.sin.iter().flat_map(|value| value.to_le_bytes()));
+-            past += rows;
+-        }
+-        ensure!(
+-            cos.len() == table_bytes && sin.len() == table_bytes,
+-            "RoPE table extent mismatch"
+-        );
+-        let buffer = Buffer::new_tagged(context, table_bytes * 2, super::driver::Category::Arena)?;
+-        buffer.upload_at(0, &cos)?;
+-        buffer.upload_at(table_bytes, &sin)?;
+-        Ok(Self {
+-            buffer,
+-            positions,
+-            half,
+-        })
+     }
+-
+-    fn cos(&self, past: usize) -> Result<u64> {
+-        self.address(0, past)
+-    }
+-
+-    fn sin(&self, past: usize) -> Result<u64> {
+-        self.address(self.positions * self.half * 2, past)
+-    }
+-
+-    fn address(&self, table: usize, past: usize) -> Result<u64> {
+-        ensure!(past < self.positions, "RoPE position is out of range");
+-        let offset = u64::try_from(table + past * self.half * 2)?;
+-        self.buffer
+-            .pointer()
+-            .checked_add(offset)
+-            .context("RoPE address overflow")
+-    }
+ }
+ 
+ /// Validate one device greedy record exactly as `resident_greedy::Selector` does.
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/bench.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/bench.rs
+@@ -12,7 +12,7 @@
+ use anyhow::{Result, anyhow, bail, ensure};
+ use serde_json::{Value, json};
+ use std::sync::OnceLock;
+-mod prefix;
++pub(super) mod prefix;
+ mod sampling;
+ pub(in crate::kernels::cuda) fn prefix_requested() -> Result<bool> {
+     Ok(prefix::current()?.is_some())
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/bench/prefix.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/bench/prefix.rs
+@@ -17,7 +17,7 @@
+ 
+ #[derive(Deserialize)]
+ #[serde(deny_unknown_fields)]
+-pub(super) struct Limits {
++pub(in crate::kernels::cuda::stream_forward) struct Limits {
+     pub max_entries: usize,
+     pub max_bytes: usize,
+ }
+@@ -35,7 +35,7 @@
+     prefix == request || prefix.is_multiple_of(chunk)
+ }
+ 
+-pub(super) struct CachedPrefill<'ctx> {
++pub(in crate::kernels::cuda::stream_forward) struct CachedPrefill<'ctx> {
+     identity: PrefixIdentity,
+     cache: PrefixCache<PrefixCheckpoint<'ctx>>,
+     restored_tokens: usize,
+@@ -44,7 +44,10 @@
+ }
+ 
+ impl<'ctx> CachedPrefill<'ctx> {
+-    pub(super) fn new(identity: PrefixIdentity, limits: Limits) -> Result<Self> {
++    pub(in crate::kernels::cuda::stream_forward) fn new(
++        identity: PrefixIdentity,
++        limits: Limits,
++    ) -> Result<Self> {
+         Ok(Self {
+             identity,
+             cache: PrefixCache::new(limits.max_entries, limits.max_bytes)?,
+@@ -54,7 +57,7 @@
+         })
+     }
+ 
+-    pub(super) fn forward(
++    pub(in crate::kernels::cuda::stream_forward) fn forward(
+         &mut self,
+         stream: &StreamForward<'_, '_, 'ctx>,
+         config: &DecoderConfig,
+@@ -128,7 +131,7 @@
+         Ok((session, output.token))
+     }
+ 
+-    pub(super) fn report(&self) -> serde_json::Value {
++    pub(in crate::kernels::cuda::stream_forward) fn report(&self) -> serde_json::Value {
+         let counters = self.cache.counters();
+         serde_json::json!({"hits":self.restored_requests,"lookup_matches":counters.hits,"misses":counters.misses,"insertions":counters.insertions,
+             "evictions":counters.evictions,"payload_bytes":self.cache.bytes(),"restored_prompt_tokens":self.restored_tokens,
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_boundary_check/mod.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_boundary_check/mod.rs
+@@ -5,7 +5,7 @@
+ mod executor;
+ pub(super) mod live;
+ mod prefix;
+-mod scheduler;
++pub(super) mod scheduler;
+ 
+ use super::speculation::{decode::Engines, load_native, recorded_stream};
+ use crate::kernels::{
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_boundary_check/scheduler.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_boundary_check/scheduler.rs
+@@ -47,7 +47,7 @@
+     Ok((committed.work.session, committed.output.token))
+ }
+ 
+-pub(super) fn run(
++pub(in crate::kernels::cuda::stream_forward) fn run(
+     stream: &StreamForward<'_, '_, '_>,
+     config: &DecoderConfig,
+     tokens: &[u32],
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/request_sequence.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/request_sequence.rs
+@@ -0,0 +1,111 @@
++//! Diagnostic scheduling of an ordered sequence through one retained prefix cache.
++mod backend;
++mod lifecycle;
++
++use super::{
++    StreamForward,
++    bench::prefix::{CachedPrefill, Limits},
++};
++use crate::{
++    artifact::model_source::ModelArtifact,
++    engine::{
++        executor::SerialExecutor,
++        prefix_cache::PrefixIdentity,
++        scheduler::{RequestSpec, Scheduler},
++    },
++    kernels::{
++        cuda::{
++            driver::{Context, Module},
++            resident_weights::ResidentWeights,
++        },
++        request_sequence::RequestSequence,
++    },
++    packages::qwen3_8_27b,
++};
++use anyhow::{Result, anyhow, ensure};
++use backend::{Backend, Work};
++use serde_json::{Value, json};
++use sha2::{Digest, Sha256};
++use std::{num::NonZeroUsize, path::Path, time::Instant};
++
++fn nz(value: usize) -> Result<NonZeroUsize> {
++    NonZeroUsize::new(value).ok_or_else(|| anyhow!("zero sequence bound"))
++}
++
++pub(in crate::kernels) fn run(
++    path: &Path,
++    ptx: &str,
++    device: i32,
++    request: &RequestSequence,
++) -> Result<Value> {
++    request.validate()?;
++    ensure!(
++        ptx.contains(".target sm_120a"),
++        "sequence requires SM120a PTX"
++    );
++    let mut artifact = ModelArtifact::open(path)?;
++    qwen3_8_27b::inventory::validate(artifact.directory())?;
++    let objects = qwen3_8_27b::schedule::text_objects(artifact.directory())?;
++    let config = qwen3_8_27b::decoder::config(request.capacity)?;
++    let context = Context::new(device)?;
++    let module = Module::load(&context, ptx)?;
++    let weights = ResidentWeights::load(&context, &mut artifact, &objects)?;
++    let max_rows = request
++        .prompts
++        .iter()
++        .map(Vec::len)
++        .max()
++        .ok_or_else(|| anyhow!("empty sequence"))?
++        .min(super::max_rows::current()?);
++    let stream = StreamForward::new(&weights, &module, &config, max_rows)?;
++    let identity = PrefixIdentity::new(
++        hex::encode(Sha256::digest(serde_json::to_vec(artifact.identity())?)),
++        hex::encode(Sha256::digest(serde_json::to_vec(&(ptx, stream.report()))?)),
++        crate::kernels::kv_dtype::current()?.name(),
++        format!("qwen-capacity-{}", request.capacity),
++    )?;
++    let cache = CachedPrefill::new(
++        identity,
++        Limits {
++            max_entries: request.cache_entries,
++            max_bytes: request.cache_bytes,
++        },
++    )?;
++    let mut executor = SerialExecutor::new(Backend {
++        stream: &stream,
++        config: &config,
++        cache,
++    });
++    let mut scheduler = Scheduler::new(nz(1)?, nz(1)?, nz(1)?);
++    let origin = Instant::now();
++    let mut rows = Vec::new();
++    for tokens in &request.prompts {
++        rows.push(lifecycle::request(
++            &mut scheduler,
++            &mut executor,
++            Work::new(tokens, request.output_tokens),
++            origin,
++        )?);
++    }
++    let controls = lifecycle::controls(&mut scheduler, &mut executor, &request.prompts[0], origin)?;
++    drop(executor);
++    let fairness =
++        super::prefill_boundary_check::scheduler::run(&stream, &config, &request.prompts[0])?;
++    context.synchronize()?;
++    Ok(
++        json!({"schema":"mesh-request-sequence-v1", "completed":true,"exit_code":0,
++        "process_id":std::process::id(),"requests":rows,"controls":controls,"fairness":fairness,
++        "observed_cases":rows.len(),"dispatch_count":rows.len()+1,
++        "scope":"serial target-only diagnostic; first-kernel CUDA event synchronization perturbs TTFT",
++        "incomplete":["asynchronous in-flight cancellation and cache retirement"],
++        "identity":artifact.identity(),"execution":stream.report()}),
++    )
++}
++
++fn spec(tokens: usize, outputs: usize) -> RequestSpec {
++    RequestSpec {
++        prompt_tokens: tokens,
++        output_budget: outputs,
++        reservation_cost: 1,
++    }
++}
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/request_sequence/backend.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/request_sequence/backend.rs
+@@ -0,0 +1,100 @@
++use super::*;
++use crate::{
++    engine::executor::{Decision, SerialBackend},
++    kernels::cuda::launch_profile,
++};
++use std::task::Poll;
++
++pub(super) struct Work {
++    pub tokens: Vec<u32>,
++    pub outputs: usize,
++}
++
++impl Work {
++    pub fn new(tokens: &[u32], outputs: usize) -> Self {
++        Self {
++            tokens: tokens.to_vec(),
++            outputs,
++        }
++    }
++}
++
++pub(super) struct Backend<'a, 'm, 'w, 'ctx> {
++    pub stream: &'a StreamForward<'m, 'w, 'ctx>,
++    pub config: &'a crate::kernels::DecoderConfig,
++    pub cache: CachedPrefill<'ctx>,
++}
++
++fn counter(report: &Value, name: &str) -> Result<u64> {
++    report[name]
++        .as_u64()
++        .ok_or_else(|| anyhow!("missing cache counter {name}"))
++}
++
++fn execute(backend: &mut Backend<'_, '_, '_, '_>, work: &Work) -> Result<Value> {
++    let start = Instant::now();
++    let before = backend.cache.report();
++    let (mut session, first) =
++        backend
++            .cache
++            .forward(backend.stream, backend.config, &work.tokens)?;
++    let ttft = start.elapsed().as_secs_f64();
++    let after = backend.cache.report();
++    let mut generated = vec![first];
++    let mut token = first;
++    for _ in 1..work.outputs {
++        token = backend.stream.forward(&[token], &mut session, false)?.token;
++        generated.push(token);
++    }
++    let retired = backend.stream.retire_boundary_readers()?;
++    backend.stream.context.synchronize()?;
++    let reused =
++        counter(&after, "restored_prompt_tokens")? - counter(&before, "restored_prompt_tokens")?;
++    let computed =
++        counter(&after, "computed_prompt_tokens")? - counter(&before, "computed_prompt_tokens")?;
++    ensure!(
++        usize::try_from(reused + computed)? == work.tokens.len(),
++        "prefill accounting mismatch"
++    );
++    Ok(
++        json!({"prompt_token_ids":work.tokens,"generated_token_ids":generated,
++        "reused_prompt_tokens":reused,"computed_prefill_tokens":computed,"ttft_seconds":ttft,
++        "identity_check":if reused > 0 { "matched-and-restored" } else { "no-restorable-match" },
++        "evictions":counter(&after,"evictions")?-counter(&before,"evictions")?,
++        "readers_after_retire":retired,"cache":after}),
++    )
++}
++
++impl SerialBackend for Backend<'_, '_, '_, '_> {
++    type Work = Work;
++    type Handle = Option<Value>;
++    type Output = Value;
++    type Receipt = Decision;
++    type Error = anyhow::Error;
++
++    fn submit(&mut self, work: &mut Work) -> Result<Self::Handle> {
++        let context = self.stream.context;
++        let (mut output, first) = launch_profile::capture_first(context, || execute(self, work))?;
++        output["first_kernel"] = first;
++        Ok(Some(output))
++    }
++    fn poll(&mut self, _: &mut Work, handle: &mut Self::Handle) -> Result<Poll<Value>> {
++        Ok(Poll::Ready(handle.take().ok_or_else(|| {
++            anyhow!("sequence output already consumed")
++        })?))
++    }
++    fn finish(
++        &mut self,
++        _: &mut Work,
++        _: &mut Self::Handle,
++        _: &mut Value,
++        decision: Decision,
++    ) -> Result<Decision> {
++        self.stream.context.synchronize()?;
++        Ok(decision)
++    }
++    fn drain(&mut self) -> Result<()> {
++        self.stream.retire_boundary_readers()?;
++        self.stream.context.synchronize()
++    }
++}
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/request_sequence/lifecycle.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/request_sequence/lifecycle.rs
+@@ -0,0 +1,118 @@
++use super::*;
++use crate::engine::{
++    executor::{Error as ExecutorError, Event, SerialBackend},
++    scheduler::{Error as SchedulerError, Prefill},
++};
++use std::task::Poll;
++
++#[cfg(test)]
++mod tests;
++
++pub(super) fn request(
++    scheduler: &mut Scheduler,
++    executor: &mut SerialExecutor<Backend<'_, '_, '_, '_>>,
++    work: Work,
++    origin: Instant,
++) -> Result<Value> {
++    let submit = origin.elapsed().as_secs_f64();
++    let request_spec = spec(work.tokens.len(), work.outputs);
++    let id = scheduler
++        .enqueue(request_spec)
++        .map_err(|e| anyhow!("enqueue: {e:?}"))?;
++    let ticket = executor.reserve().map_err(|e| anyhow!("reserve: {e:?}"))?;
++    ensure!(
++        scheduler.admit(|candidate, _| candidate == id) == [id],
++        "sequence admission failed"
++    );
++    let admitted = origin.elapsed().as_secs_f64();
++    executor
++        .submit(&ticket, work)
++        .map_err(|(e, _)| anyhow!("submit: {e:?}"))?;
++    ensure!(
++        matches!(executor.poll(&ticket), Ok(Poll::Ready(Event::Ready(_)))),
++        "sequence not ready"
++    );
++    let mut completed = executor
++        .commit(&ticket)
++        .map_err(|e| anyhow!("commit: {e:?}"))?;
++    scheduler
++        .prefill_committed(Prefill {
++            id,
++            start: 0,
++            rows: request_spec.prompt_tokens,
++        })
++        .map_err(|e| anyhow!("prefill commit: {e:?}"))?;
++    let generated = completed.output["generated_token_ids"]
++        .as_array()
++        .ok_or_else(|| anyhow!("missing generated IDs"))?;
++    scheduler
++        .output_committed(id, generated, true)
++        .map_err(|e| anyhow!("output commit: {e:?}"))?;
++    scheduler.retire(id).map_err(|e| anyhow!("retire: {e:?}"))?;
++    let retire = origin.elapsed().as_secs_f64();
++    completed.output["scheduler"] = json!({"submit_seconds":submit,"admitted_seconds":admitted,
++        "retire_seconds":retire,"queue_wait_seconds":admitted-submit,"wall_seconds":retire-submit,
++        "charged_after_retire":scheduler.charged_capacity()});
++    Ok(completed.output)
++}
++
++pub(super) fn controls<B: SerialBackend<Work = Work>>(
++    scheduler: &mut Scheduler,
++    executor: &mut SerialExecutor<B>,
++    tokens: &[u32],
++    origin: Instant,
++) -> Result<Value>
++where
++    B::Error: std::fmt::Debug,
++{
++    let start = Instant::now();
++    let id = scheduler
++        .enqueue(spec(tokens.len(), 2))
++        .map_err(|e| anyhow!("control enqueue: {e:?}"))?;
++    let ticket = executor
++        .reserve()
++        .map_err(|e| anyhow!("control reserve: {e:?}"))?;
++    ensure!(
++        scheduler.admit(|candidate, _| candidate == id) == [id],
++        "control admission failed"
++    );
++    let waiting = scheduler
++        .enqueue(spec(tokens.len(), 2))
++        .map_err(|e| anyhow!("waiting enqueue: {e:?}"))?;
++    let full = scheduler.enqueue(spec(tokens.len(), 2)) == Err(SchedulerError::QueueFull);
++    let busy = matches!(executor.reserve(), Err(ExecutorError::Busy));
++    let admission_blocked = scheduler.admit(|_, _| true).is_empty();
++    executor
++        .submit(&ticket, Work::new(tokens, 2))
++        .map_err(|(e, _)| anyhow!("control submit: {e:?}"))?;
++    scheduler
++        .cancel(id)
++        .map_err(|e| anyhow!("control cancel: {e:?}"))?;
++    executor
++        .cancel(&ticket)
++        .map_err(|e| anyhow!("executor cancel: {e:?}"))?;
++    let charged_before_retire = scheduler.charged_capacity();
++    let discarded = matches!(executor.poll(&ticket), Ok(Poll::Ready(Event::Discarded(_))));
++    ensure!(discarded, "cancelled output was not discarded");
++    scheduler
++        .retire(id)
++        .map_err(|e| anyhow!("cancel retire: {e:?}"))?;
++    let waiter_admitted = scheduler.admit(|candidate, _| candidate == waiting) == [waiting];
++    scheduler
++        .cancel(waiting)
++        .map_err(|e| anyhow!("waiter cancel: {e:?}"))?;
++    executor.drain().map_err(|e| anyhow!("drain: {e:?}"))?;
++    scheduler
++        .retire(waiting)
++        .map_err(|e| anyhow!("drain retire: {e:?}"))?;
++    let closed = matches!(executor.reserve(), Err(ExecutorError::Closed));
++    Ok(
++        json!({"queue_full_rejected":full,"executor_busy_rejected":busy,
++        "admission_blocked_at_capacity":admission_blocked,"cancel_discarded":discarded,
++        "cancelled_requests":usize::from(discarded),"wall_seconds":start.elapsed().as_secs_f64(),
++        "charged_before_retire":charged_before_retire,"waiter_admitted_after_retire":waiter_admitted,
++        "drain_closed":closed,"charged_after_drain":scheduler.charged_capacity(),
++        "retire_seconds":origin.elapsed().as_secs_f64(),
++        "cancellation_scope":"after synchronous backend completion, before executor publication"}),
++    )
++}
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/request_sequence/lifecycle/tests.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/request_sequence/lifecycle/tests.rs
+@@ -0,0 +1,68 @@
++use super::*;
++use std::{cell::RefCell, rc::Rc};
++
++#[derive(Default)]
++struct Reduction {
++    reductions: Rc<RefCell<Vec<u32>>>,
++    decisions: Rc<RefCell<Vec<crate::engine::executor::Decision>>>,
++}
++
++impl SerialBackend for Reduction {
++    type Work = Work;
++    type Handle = ();
++    type Output = u32;
++    type Receipt = ();
++    type Error = std::convert::Infallible;
++
++    fn submit(&mut self, _: &mut Work) -> Result<(), Self::Error> {
++        Ok(())
++    }
++    fn poll(&mut self, work: &mut Work, _: &mut ()) -> Result<Poll<u32>, Self::Error> {
++        let sum = work.tokens.iter().sum();
++        self.reductions.borrow_mut().push(sum);
++        Ok(Poll::Ready(sum))
++    }
++    fn finish(
++        &mut self,
++        _: &mut Work,
++        _: &mut (),
++        _: &mut u32,
++        decision: crate::engine::executor::Decision,
++    ) -> Result<(), Self::Error> {
++        self.decisions.borrow_mut().push(decision);
++        Ok(())
++    }
++    fn drain(&mut self) -> Result<(), Self::Error> {
++        Ok(())
++    }
++}
++
++#[test]
++fn controls_observe_real_policy_and_discarded_reduction() {
++    // Given: the same executor and scheduler as the GPU sequence, with CPU work.
++    let backend = Reduction::default();
++    let reductions = Rc::clone(&backend.reductions);
++    let decisions = Rc::clone(&backend.decisions);
++    let mut executor = SerialExecutor::new(backend);
++    let mut scheduler = Scheduler::new(nz(1).unwrap(), nz(1).unwrap(), nz(1).unwrap());
++    // When: capacity, cancellation, retirement and drain run through the API.
++    let report = controls(&mut scheduler, &mut executor, &[3, 5, 7], Instant::now()).unwrap();
++    // Then: cancellation suppresses publication, not execution, before refund.
++    assert_eq!(*reductions.borrow(), vec![15]);
++    assert_eq!(
++        *decisions.borrow(),
++        vec![crate::engine::executor::Decision::Discard]
++    );
++    for key in [
++        "queue_full_rejected",
++        "executor_busy_rejected",
++        "admission_blocked_at_capacity",
++        "cancel_discarded",
++        "waiter_admitted_after_retire",
++        "drain_closed",
++    ] {
++        assert_eq!(report[key], true, "{key}");
++    }
++    assert_eq!(report["charged_before_retire"], 1);
++    assert_eq!(report["charged_after_drain"], 0);
++}
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/rope_tables.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/rope_tables.rs
+@@ -0,0 +1,73 @@
++use crate::{
++    engine::rope::TextRope,
++    kernels::{
++        DecoderConfig,
++        cuda::driver::{Buffer, Context},
++    },
++};
++use anyhow::{Context as _, Result, ensure};
++const ROPE_CHUNK_ROWS: usize = 2048;
++
++/// BF16 cos/sin tables for every position up to the configured capacity.
++pub(super) struct Rope<'ctx> {
++    pub(super) buffer: Buffer<'ctx>,
++    pub(super) positions: usize,
++    half: usize,
++}
++
++impl<'ctx> Rope<'ctx> {
++    /// Build `[cos | sin]` for positions `0..capacity` with the legacy host tables.
++    pub(super) fn new(context: &'ctx Context, config: &DecoderConfig) -> Result<Self> {
++        let shape = &config.attention_shape;
++        let rope = TextRope::new(shape.rotary_dim, shape.rope_theta)?;
++        let positions = config.capacity;
++        ensure!(positions > 0, "stream forward capacity must be positive");
++        let half = shape.rotary_dim / 2;
++        let table_bytes = positions
++            .checked_mul(half * 2)
++            .context("RoPE table extent overflows usize")?;
++        let mut cos = Vec::with_capacity(table_bytes);
++        let mut sin = Vec::with_capacity(table_bytes);
++        let mut past = 0;
++        while past < positions {
++            let rows = (positions - past).min(ROPE_CHUNK_ROWS);
++            let tables = rope.tables(past, rows)?;
++            cos.extend(tables.cos.iter().flat_map(|value| value.to_le_bytes()));
++            sin.extend(tables.sin.iter().flat_map(|value| value.to_le_bytes()));
++            past += rows;
++        }
++        ensure!(
++            cos.len() == table_bytes && sin.len() == table_bytes,
++            "RoPE table extent mismatch"
++        );
++        let buffer = Buffer::new_tagged(
++            context,
++            table_bytes * 2,
++            crate::kernels::cuda::driver::Category::Arena,
++        )?;
++        buffer.upload_at(0, &cos)?;
++        buffer.upload_at(table_bytes, &sin)?;
++        Ok(Self {
++            buffer,
++            positions,
++            half,
++        })
++    }
++
++    pub(super) fn cos(&self, past: usize) -> Result<u64> {
++        self.address(0, past)
++    }
++
++    pub(super) fn sin(&self, past: usize) -> Result<u64> {
++        self.address(self.positions * self.half * 2, past)
++    }
++
++    fn address(&self, table: usize, past: usize) -> Result<u64> {
++        ensure!(past < self.positions, "RoPE position is out of range");
++        let offset = u64::try_from(table + past * self.half * 2)?;
++        self.buffer
++            .pointer()
++            .checked_add(offset)
++            .context("RoPE address overflow")
++    }
++}
+--- a/tools/xtask/src/specialize.rs
++++ b/tools/xtask/src/specialize.rs
+@@ -29,6 +29,7 @@
+ mod parity_diagnostics;
+ mod prefill_boundary_check;
+ mod probe;
++mod request_sequence;
+ mod session_zero_model;
+ mod stream_check;
+ mod stream_speculation;
+@@ -95,6 +96,7 @@
+         [command, rest @ ..] if command == "qwen-mtp-check" => mtp::run(rest),
+         [command, rest @ ..] if command == "mlp-workspace-check" => mlp_workspace::run(rest),
+         [command, rest @ ..] if command == "qwen-model-bench" => model_bench::run(rest),
++        [command, rest @ ..] if command == "qwen-request-sequence" => request_sequence::run(rest),
+         [command, rest @ ..] if command == "qwen-model-trace" => model::trace(rest),
+         [command, rest @ ..] if command == "qwen-model-reference" => model::reference(rest),
+         [command, rest @ ..] if command == "qwen-model-check" => model::check(rest),
+--- a/tools/xtask/src/specialize/request_sequence.rs
++++ b/tools/xtask/src/specialize/request_sequence.rs
+@@ -0,0 +1,69 @@
++use crate::command::{DynResult, print_json};
++use mesh_specialize::kernels::request_sequence::{self, RequestSequence};
++use serde_json::json;
++use std::{
++    fs::{self, OpenOptions},
++    io::Write,
++    path::Path,
++};
++
++fn parse(args: &[String]) -> DynResult<(&str, &str, &str, i32, &str)> {
++    let [a, artifact, s, sequence, p, ptx, d, device, o, output] = args else {
++        return Err("usage: qwen-request-sequence --artifact PATH --sequence JSON --ptx PTX --device N --output NEW_JSON".into());
++    };
++    if [a.as_str(), s, p, d, o] != ["--artifact", "--sequence", "--ptx", "--device", "--output"] {
++        return Err("request sequence flags must follow documented order".into());
++    }
++    Ok((artifact, sequence, ptx, device.parse()?, output))
++}
++
++pub(super) fn run(args: &[String]) -> DynResult<()> {
++    let (artifact, sequence, ptx, device, output) = parse(args)?;
++    let request: RequestSequence = serde_json::from_slice(&fs::read(sequence)?)?;
++    request.validate()?;
++    let ptx = fs::read_to_string(ptx)?;
++    let mut file = OpenOptions::new()
++        .write(true)
++        .create_new(true)
++        .open(output)?;
++    let result = request_sequence::run(Path::new(artifact), &ptx, device, &request);
++    let failed = result.is_err();
++    let report = result
++        .unwrap_or_else(|e| json!({"completed":false,"exit_code":1,"error":format!("{e:#}")}));
++    serde_json::to_writer_pretty(&mut file, &report)?;
++    file.write_all(b"\n")?;
++    file.sync_all()?;
++    print_json(&json!({"output":output,"completed":!failed}))?;
++    if failed {
++        return Err("request sequence failed; inspect report".into());
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn sequence_cli_preserves_device_and_file_arguments() {
++        let args = [
++            "--artifact",
++            "model",
++            "--sequence",
++            "sequence.json",
++            "--ptx",
++            "kernels.ptx",
++            "--device",
++            "1",
++            "--output",
++            "new.json",
++        ]
++        .map(String::from);
++        assert_eq!(
++            parse(&args).unwrap(),
++            ("model", "sequence.json", "kernels.ptx", 1, "new.json")
++        );
++        let mut wrong = args;
++        wrong.swap(0, 2);
++        assert!(parse(&wrong).is_err());
++    }
++}
+--- a/tools/xtask/src/specialize/parity_contract/technique_runtime.rs
++++ b/tools/xtask/src/specialize/parity_contract/technique_runtime.rs
+@@ -132,6 +132,8 @@
+     error_bound: f64,
+     direction: Direction,
+     cases: Vec<Case>,
++    #[serde(default)]
++    incomplete_reason: Option<String>,
+ }
+ 
+ #[derive(Deserialize)]
+@@ -159,8 +161,8 @@
+     let report = assemble(row, Path::new(ours), Path::new(ninfer), Path::new(oracle))?;
+     write_new(output, &report)?;
+     require(
+-        report["result"] != "inferior",
+-        "technique is inferior; see saved report",
++        report["result"] != "inferior" && report["result"] != "incomplete",
++        "technique is inferior or incomplete; see saved report",
+     )
+ }
+ 
+@@ -242,7 +244,9 @@
+         .iter()
+         .map(|name| compare(name, &oracle.checks[*name], &ours_value, &ninfer_value))
+         .collect::<DynResult<Vec<_>>>()?;
+-    let result = if checks.iter().any(|c| c["passed"] != true) {
++    let result = if checks.iter().any(|c| c["completed"] == false) {
++        "incomplete"
++    } else if checks.iter().any(|c| c["passed"] != true) {
+         "inferior"
+     } else if checks
+         .iter()
+@@ -356,6 +360,14 @@
+ }
+ 
+ fn compare(name: &str, plan: &CheckPlan, ours: &Value, ninfer: &Value) -> DynResult<Value> {
++    if let Some(reason) = &plan.incomplete_reason {
++        require(
++            !reason.trim().is_empty() && plan.cases.is_empty(),
++            "incomplete checks need a reason and no invented cases",
++        )?;
++        return Ok(json!({"name":name,"completed":false,"passed":false,
++            "ours_observations":0,"ninfer_observations":0,"reason":reason}));
++    }
+     require(
+         !plan.domain.trim().is_empty()
+             && !plan.procedure.trim().is_empty()
+--- a/tools/xtask/src/specialize/parity_contract/technique_runtime/tests.rs
++++ b/tools/xtask/src/specialize/parity_contract/technique_runtime/tests.rs
+@@ -80,6 +80,24 @@
+ }
+ 
+ #[test]
++fn missing_observation_is_incomplete_not_matched_or_inferior() {
++    let mut fixture = Fixture::new(9.0);
++    fixture.oracle["checks"]["operator"]["cases"] = json!([]);
++    fixture.oracle["checks"]["operator"]["incomplete_reason"] = json!("no device observation");
++    let report = fixture.assemble().unwrap();
++    assert_eq!(report["result"], "incomplete");
++    assert_eq!(report["checks"][0]["completed"], false);
++    assert_eq!(report["checks"][0]["ours_observations"], 0);
++}
++
++#[test]
++fn incomplete_reason_cannot_hide_measured_cases() {
++    let mut fixture = Fixture::new(9.0);
++    fixture.oracle["checks"]["operator"]["incomplete_reason"] = json!("unobserved");
++    assert!(fixture.assemble().is_err());
++}
++
++#[test]
+ fn inferior_when_measured_cost_is_higher() {
+     let fixture = Fixture::new(10.1);
+     let report = fixture.assemble().unwrap();
+--- a/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp
++++ b/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp
+@@ -13,6 +13,7 @@
+ #include <stdexcept>
+ #include <string>
+ #include <vector>
++#include <unistd.h>
+ 
+ using namespace ninfer;
+ using nlohmann::json;
+@@ -29,7 +30,7 @@
+     std::map<std::string, std::string> flags;
+     for (int i = 1; i < argc; i += 2) {
+         const std::string key = argv[i];
+-        bool ok = false;
++        bool ok = key == "--sequence";
+         for (const char* name : kFlags) ok = ok || key == name;
+         if (!ok) die("unknown flag " + key);
+         if (i + 1 >= argc) die("missing value for " + key);
+@@ -91,14 +92,29 @@
+     request.stop.include_model_defaults = stop_at_eos;
+     const auto begin = std::chrono::steady_clock::now();
+     const auto enter_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(begin.time_since_epoch()).count();
+-    auto handle = engine.submit(std::move(prompt), std::move(request), OutputConsumerMode::Aggregate);
++    json observations = json::array(), first_token = nullptr;
++    GenerationObservationOptions observation;
++    observation.scheduling = [&](const GenerationSchedulingObservation& o) {
++        observations.push_back({{"transition", static_cast<int>(o.transition)},
++            {"steady_ns", o.steady_ns}, {"elapsed_ns", o.elapsed_ns},
++            {"request_prefill_tokens", o.request_prefill_tokens},
++            {"request_decode_tokens", o.request_decode_tokens}});
++    };
++    observation.first_token = [&](const GenerationFirstTokenObservation& o) {
++        first_token = {{"elapsed_since_submit_seconds", o.elapsed_since_submit_seconds},
++            {"queue_wait_seconds", o.queue_wait_seconds}};
++    };
++    auto handle = engine.submit(std::move(prompt), std::move(request), OutputConsumerMode::Aggregate, std::move(observation));
+     const GenerationResult result = handle.wait();
+     const auto end = std::chrono::steady_clock::now();
+     const auto return_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(end.time_since_epoch()).count();
+     const double wall = std::chrono::duration<double>(end - begin).count();
+     if (result.generated_token_ids.empty()) die("engine returned no generated tokens");
+     const auto& s = result.stats;
+-    return {{"request_enter_ns", enter_ns}, {"result_return_ns", return_ns},
++    return {{"prompt_token_ids", ids}, {"first_kernel", nullptr},
++        {"scheduling_observations", observations}, {"first_token_observation", first_token},
++        {"identity_check", "incomplete: public Engine exposes reuse counts, not identity comparison outcome"},
++        {"request_enter_ns", enter_ns}, {"result_return_ns", return_ns},
+         {"request_wall_ns", return_ns - enter_ns}, {"requested_output_tokens", outputs},
+         {"finish_reason_name", result.finish_reason == FinishReason::OutputLimit ? "length" : "other"},
+         {"request_wall_seconds", wall}, {"prompt_tokens_reported", result.prompt.prompt_tokens},
+@@ -117,12 +133,26 @@
+ int main(int argc, char** argv) {
+     try {
+         const auto f = parse_flags(argc, argv);
+-        const auto ids = read_tokens(f.at("--tokens"));
++        auto ids = f.count("--sequence") ? std::vector<TokenId>{} : read_tokens(f.at("--tokens"));
++        std::vector<std::vector<TokenId>> sequence;
++        if (f.count("--sequence")) {
++            std::ifstream input(f.at("--sequence"));
++            if (!input) die("cannot open sequence file");
++            json document;
++            input >> document;
++            sequence = document.at("prompts").get<std::vector<std::vector<TokenId>>>();
++            if (sequence.size() < 2 || sequence.size() > 32) die("sequence requires 2..32 prompts");
++            ids = sequence.front();
++        }
+         const auto outputs = static_cast<std::uint32_t>(to_u64(f.at("--output-tokens"), "--output-tokens"));
+         const auto warmup_outputs = static_cast<std::uint32_t>(to_u64(f.at("--warmup-output-tokens"), "--warmup-output-tokens"));
+         if (warmup_outputs == 0) die("--warmup-output-tokens must be positive");
+         const auto max_context = static_cast<std::uint32_t>(to_u64(f.at("--max-context"), "--max-context"));
+         if (outputs == 0 || ids.size() + outputs > max_context) die("tokens plus outputs exceed max-context");
++        for (const auto& prompt : sequence) {
++            if (prompt.empty() || prompt.size() + outputs > max_context) die("sequence exceeds max-context");
++            for (const auto token : prompt) if (token < 0 || token >= 248320) die("sequence token outside vocabulary");
++        }
+         const auto depth = static_cast<std::uint32_t>(to_u64(f.at("--speculation"), "--speculation"));
+         const std::string kv = f.at("--kv"), head = f.at("--proposal-head"), reuse_text = f.at("--allow-prefix-reuse");
+         if (kv != "bf16" && kv != "fp8") die("--kv must be bf16 or fp8");
+@@ -154,11 +184,37 @@
+         json warmups = json::array(), reps = json::array();
+         for (std::uint64_t i = 0, n = to_u64(f.at("--warmup"), "--warmup"); i < n; ++i)
+             warmups.push_back(run_once(engine, ids, warmup_outputs, temperature, seed, reuse, stop_at_eos));
+-        for (std::uint64_t i = 0, n = to_u64(f.at("--repetitions"), "--repetitions"); i < n; ++i)
+-            reps.push_back(run_once(engine, ids, outputs, temperature, seed, reuse, stop_at_eos));
++        for (std::uint64_t i = 0, n = to_u64(f.at("--repetitions"), "--repetitions"); i < n; ++i) {
++            if (sequence.empty()) {
++                reps.push_back(run_once(engine, ids, outputs, temperature, seed, reuse, stop_at_eos));
++            } else {
++                for (const auto& prompt : sequence)
++                    reps.push_back(run_once(engine, prompt, outputs, temperature, seed, reuse, stop_at_eos));
++            }
++        }
+         if (reps.empty()) die("--repetitions must be positive");
+ 
++        json cancellation = nullptr;
++        if (!sequence.empty()) {
++            const auto cancel_start = std::chrono::steady_clock::now();
++            auto prompt = engine.prepare_tokens(sequence.front(), reuse);
++            RequestOptions request;
++            request.execution.requested_output_tokens = outputs;
++            request.execution.allow_prefix_reuse = reuse;
++            auto handle = engine.submit(std::move(prompt), std::move(request), OutputConsumerMode::Aggregate);
++            const auto result = handle.wait(nullptr, CancellationView([] { return true; }));
++            cancellation = {{"finish_reason", static_cast<int>(result.finish_reason)},
++                {"cancelled", result.finish_reason == FinishReason::Cancelled},
++                {"cancelled_requests", result.finish_reason == FinishReason::Cancelled ? 1 : 0},
++                {"wall_seconds", std::chrono::duration<double>(std::chrono::steady_clock::now() - cancel_start).count()},
++                {"generated_count", result.generated_token_ids.size()}};
++        }
+         json report = {{"schema", "ninfer-parity-adapter-v1"},
++            {"completed", true}, {"exit_code", 0}, {"process_id", getpid()},
++            {"dispatch_count", warmups.size() + reps.size()}, {"observed_cases", reps.size()},
++            {"sequence_mode", !sequence.empty()},
++            {"cancellation", cancellation},
++            {"incomplete", {"first-kernel CUDA event", "capacity rejection", "fairness", "drain completion", "identity-check outcome", "eviction", "in-flight retirement"}},
+             {"reference_head", "2c94555b8a74c3feff25df8a50b767c22961e559"},
+             {"options", {{"artifact", f.at("--artifact")}, {"device", f.at("--device")},
+                 {"max_context", max_context}, {"prefill_chunk", f.at("--prefill-chunk")},
+--- a/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/build-adapter.sh
++++ b/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/build-adapter.sh
+@@ -3,7 +3,7 @@
+ PIN=/home/ndizazzo/dev/oss/ninfer-dev-2c94555b
+ HEAD=2c94555b8a74c3feff25df8a50b767c22961e559
+ B=$PIN/build/rtx5090-dev
+-OWN=/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/ninfer-adapter-20261026
++OWN=${NINFER_ADAPTER_OUTPUT_DIR:-/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/ninfer-adapter-20261026}
+ HERE=$(cd "$(dirname "$0")" && pwd -P)
+ [[ $(git -C "$PIN" rev-parse HEAD) == "$HEAD" ]]
+ [[ -z $(git -C "$PIN" status --porcelain) ]]
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/scheduler-prefix-sequence-20261029.md
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/scheduler-prefix-sequence-20261029.md
+@@ -0,0 +1,30 @@
++# Scheduler and prefix sequence diagnostics
++
++Implemented from HEAD `3fdac5aefddd459f4218c8c178c34379c1b04e24`.
++`xtask specialize qwen-request-sequence` takes an ordered prompt list, retains one
++identity-bound cache, and routes requests through Scheduler and SerialExecutor.
++The opt-in report includes lifecycle offsets, first-kernel CUDA event duration,
++TTFT, actual reused/computed prompt counts, eviction deltas, cancellation,
++capacity rejection, drain, and independent-owner prefill rotation outcomes.
++
++Host gates passed on Carrack with nightly-2026-09-25: 1826 library tests, 13
++focused xtask tests, formatting, warning-denying Clippy, reference adapter build,
++and shell syntax. GPU execution is NOT RUN. Synchronous cancellation only proves
++publication suppression after backend completion. In-flight retirement remains
++incomplete, as do full cross-engine contract comparisons absent NInfer observers.
++
++NInfer pin: `2c94555b8a74c3feff25df8a50b767c22961e559`. References:
++`src/runtime/executor/execution_pool.h`,
++`src/models/common/qwen/prefix_identity.cpp::recovery_prefix_matches`, and
++`src/runtime/engine/context_cache/capture_policy.cpp::intermediate_capture`.
++
++The reference adapter's optional `--sequence JSON` retains one Engine. The
++technique reducer now records explicit incomplete checks without invented cases.
++First-kernel event synchronization perturbs timing; do not present these runs as
++unperturbed model throughput. A prefix match is not proof that an intermediate
++checkpoint exists. Inspect actual restore counts and identity outcomes.
++
++Parent artifacts and reproduction: `.omo/notes/sched-prefix.md`,
++`.omo/notes/sched-prefix-run.sh`, `.omo/notes/sched-prefix-gate-logs/`.
++Remote gate logs: `helper-schedprefix/tmp/gates-LOezNvSN` under
++`/home/ndizazzo/dev/mesh/worktrees/parity4-20261025`.
+--- a/crates/mesh-specialize/src/kernels/attention_trials.rs
++++ b/crates/mesh-specialize/src/kernels/attention_trials.rs
+@@ -0,0 +1,57 @@
++#[cfg(target_os = "linux")]
++use super::cuda;
++
++/// Qualify the three-stage M=1 schedule; defaults to short cases and no timing.
++pub fn attention_staged_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
++    #[cfg(target_os = "linux")]
++    return cuda::attention_staged_trial::run(ptx, device);
++    #[cfg(not(target_os = "linux"))]
++    {
++        let _ = (ptx, device);
++        anyhow::bail!("Staged FP64 attention qualification requires Linux")
++    }
++}
++
++/// Qualify isolated exponential delivery against original attention bits and FP64 oracle.
++pub fn attention_unrolled_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
++    #[cfg(target_os = "linux")]
++    return cuda::attention_unrolled_trial::run(ptx, device);
++    #[cfg(not(target_os = "linux"))]
++    {
++        let _ = (ptx, device);
++        anyhow::bail!("Unrolled attention qualification requires Linux")
++    }
++}
++
++/// Standalone raw-FP64 old/new exponential bit probe, including NaN payloads.
++pub fn exponential_unrolled_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
++    #[cfg(target_os = "linux")]
++    return cuda::exponential_trial::standalone(ptx, device);
++    #[cfg(not(target_os = "linux"))]
++    {
++        let _ = (ptx, device);
++        anyhow::bail!("Exponential bit qualification requires Linux")
++    }
++}
++
++/// Qualify exact-order warp attention against unchanged control bits and FP64 oracle.
++pub fn attention_warp_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
++    #[cfg(target_os = "linux")]
++    return cuda::attention_warp_trial::run(ptx, device);
++    #[cfg(not(target_os = "linux"))]
++    {
++        let _ = (ptx, device);
++        anyhow::bail!("Warp FP64 attention qualification requires Linux")
++    }
++}
++
++/// Qualify the standalone BF16 split-attention candidate; no resident dispatch change.
++pub fn attention_v2_trial(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
++    #[cfg(target_os = "linux")]
++    return cuda::attention_v2_trial::run(ptx, device);
++    #[cfg(not(target_os = "linux"))]
++    {
++        let _ = (ptx, device);
++        anyhow::bail!("Split attention qualification requires Linux")
++    }
++}
+--- a/crates/mesh-specialize/src/kernels/model_bench_request.rs
++++ b/crates/mesh-specialize/src/kernels/model_bench_request.rs
+@@ -4,3 +4,20 @@
+     pub repetitions: usize,
+     pub capacity: Option<usize>,
+ }
++
++pub fn model_benchmark(
++    ptx: &str,
++    device: i32,
++    artifact: &mut crate::artifact::model_source::ModelArtifact,
++    objects: &[crate::artifact::schema::Object],
++    config: &super::DecoderConfig,
++    request: &ModelBenchRequest<'_>,
++) -> anyhow::Result<serde_json::Value> {
++    #[cfg(target_os = "linux")]
++    return super::cuda::resident_model_bench::run(ptx, device, artifact, objects, config, request);
++    #[cfg(not(target_os = "linux"))]
++    {
++        let _ = (ptx, device, artifact, objects, config, request);
++        anyhow::bail!("Model benchmark requires Linux")
++    }
++}

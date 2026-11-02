@@ -1,0 +1,2 @@
+$ shellcheck <four runner scripts>
+exit=0

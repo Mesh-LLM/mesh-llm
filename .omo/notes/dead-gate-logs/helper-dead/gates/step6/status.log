@@ -1,0 +1,8 @@
+DEAD_GATE_PASS step=6 fmt
+DEAD_GATE_PASS step=6 test-mesh-specialize
+DEAD_GATE_PASS step=6 test-xtask
+DEAD_GATE_PASS step=6 clippy
+DEAD_GATE_PASS step=6 ptx
+DEAD_GATE_PASS step=6 build-xtask
+DEAD_BUNDLE step=6 /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/helper-dead-gates
+DEAD_GATES_DONE step=6 entries=305

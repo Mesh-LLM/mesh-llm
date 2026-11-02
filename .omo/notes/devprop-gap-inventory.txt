@@ -1,0 +1,82 @@
+## bf16.sqlite
+--- gap 2307.36 us; device items between:
+   dev     +4.80 us C2:96B
+   dev  +2167.26 us C1:24B
+   dev  +2306.21 us C8:20B
+   dev  +2307.36 us K:fp8_embedding_gather
+   host   +565.46..  +565.92 us cuLaunchKernel
+   host   +566.02..  +566.49 us cuLaunchKernel
+   host   +566.59..  +567.06 us cuLaunchKernel
+   host   +567.16..  +567.59 us cuLaunchKernel
+   host   +567.89..  +569.12 us cuMemcpyDtoDAsync_v2
+   host   +569.21..  +569.74 us cuMemcpyDtoDAsync_v2
+   host   +569.82..  +570.26 us cuMemcpyDtoDAsync_v2
+   host   +570.35..  +571.09 us cuMemcpyDtoDAsync_v2
+   host   +571.16..  +571.65 us cuMemcpyDtoDAsync_v2
+   host   +572.68..  +577.81 us cuStreamEndCapture
+   host   +578.67.. +2087.65 us cuGraphInstantiateWithFlags
+   host  +2089.38.. +2159.43 us cuGraphDestroy
+   host  +2160.53.. +2165.83 us cuMemcpyHtoDAsync_v2
+   host  +2166.07.. +2303.21 us cuGraphLaunch
+--- gap 70.53 us; device items between:
+   dev     +0.67 us C2:96B
+   dev     +6.50 us C1:24B
+   dev    +69.09 us C8:20B
+   dev    +70.53 us K:fp8_embedding_gather
+   host  -1936.01.. -1934.75 us cuLaunchKernel
+   host  -1934.39..    +2.44 us cuMemcpyDtoH_v2
+   host     +3.07..    +4.19 us cuMemcpyHtoDAsync_v2
+   host     +4.30..   +65.98 us cuGraphLaunch
+--- gap 71.74 us; device items between:
+   dev     +1.22 us C2:96B
+   dev     +7.26 us C1:24B
+   dev    +70.34 us C8:20B
+   dev    +71.74 us K:fp8_embedding_gather
+   host  -1911.21.. -1909.96 us cuLaunchKernel
+   host  -1909.55..    +3.18 us cuMemcpyDtoH_v2
+   host     +3.81..    +4.94 us cuMemcpyHtoDAsync_v2
+   host     +5.02..   +67.53 us cuGraphLaunch
+count 86 mean us 164.18672093023255
+quantiles [70.5, 71.1, 72.8, 75.9, 77.6, 80.5, 90.4, 2880.2]
+sum excluding >1ms per gap count 6318.687 83
+## fp8.sqlite
+--- gap 2335.33 us; device items between:
+   dev     +3.58 us C2:96B
+   dev  +2192.86 us C1:24B
+   dev  +2334.17 us C8:20B
+   dev  +2335.33 us K:fp8_embedding_gather
+   host   +495.61..  +496.06 us cuLaunchKernel
+   host   +496.16..  +496.57 us cuLaunchKernel
+   host   +496.67..  +497.08 us cuLaunchKernel
+   host   +497.18..  +497.58 us cuLaunchKernel
+   host   +497.80..  +498.92 us cuMemcpyDtoDAsync_v2
+   host   +499.01..  +499.47 us cuMemcpyDtoDAsync_v2
+   host   +499.57..  +500.07 us cuMemcpyDtoDAsync_v2
+   host   +500.15..  +500.89 us cuMemcpyDtoDAsync_v2
+   host   +500.97..  +501.44 us cuMemcpyDtoDAsync_v2
+   host   +502.57..  +509.00 us cuStreamEndCapture
+   host   +510.16.. +2110.92 us cuGraphInstantiateWithFlags
+   host  +2112.30.. +2186.85 us cuGraphDestroy
+   host  +2187.64.. +2191.46 us cuMemcpyHtoDAsync_v2
+   host  +2191.94.. +2331.41 us cuGraphLaunch
+--- gap 78.88 us; device items between:
+   dev     +8.64 us C2:96B
+   dev    +15.07 us C1:24B
+   dev    +77.44 us C8:20B
+   dev    +78.88 us K:fp8_embedding_gather
+   host  -1815.30.. -1813.91 us cuLaunchKernel
+   host  -1813.56..   +10.78 us cuMemcpyDtoH_v2
+   host    +11.48..   +12.73 us cuMemcpyHtoDAsync_v2
+   host    +12.82..   +74.42 us cuGraphLaunch
+--- gap 82.40 us; device items between:
+   dev     +7.58 us C2:96B
+   dev    +13.57 us C1:24B
+   dev    +80.96 us C8:20B
+   dev    +82.40 us K:fp8_embedding_gather
+   host  -1828.22.. -1826.84 us cuLaunchKernel
+   host  -1826.48..    +9.39 us cuMemcpyDtoH_v2
+   host    +10.06..   +11.24 us cuMemcpyHtoDAsync_v2
+   host    +11.34..   +77.89 us cuGraphLaunch
+count 90 mean us 161.1647
+quantiles [70.3, 71.3, 72.8, 75.6, 77.6, 81.9, 99.6, 2954.3]
+sum excluding >1ms per gap count 6636.795 87

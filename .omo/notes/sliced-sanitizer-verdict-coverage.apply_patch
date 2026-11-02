@@ -1,0 +1,175 @@
+*** Begin Patch
+*** Update File: .omo/notes/attention-sliced-qualify.sh
+@@
+-                            --dump-kernel-launches --print-limit 0 --show-backtrace no \
++                            --print-limit 0 --show-backtrace no \
+@@
+                             --device 0 --output "$OUT/$label.json" --capacity 40960
++                        # Separate memcheck inventory, never a sanitizer verdict.
++                        # Preserve the exact selector/filter/workload of this arm.
++                        # run_arm returns the real status; inventory exit 3 is parsed below.
++                        if run_arm "$label-coverage" "$arm" timeout --kill-after=30s 7200 \
++                            /opt/cuda/bin/compute-sanitizer --tool memcheck \
++                            --kernel-name "kns=$KERNEL" --error-exitcode 3 \
++                            --dump-kernel-launches --print-limit 0 --show-backtrace no \
++                            --log-file "$OUT/$label-coverage.sanitizer.log" \
++                            "$BUNDLE/xtask" specialize qwen-model-bench \
++                            --artifact "$MODEL" --tokens "@$OUT/p$rows.txt" \
++                            --output-tokens 4 --repetitions 1 --ptx "$BUNDLE/probes.ptx" \
++                            --device 0 --output "$OUT/$label-coverage.json" --capacity 40960; then
++                            :
++                        fi
+@@
+     text = (out / f"{label}.sanitizer.log").read_text()
++    # Verdict is always a no-dump process, rc 0, and clean tool summary.
++    diagnostic = r"(?im)^=========\s+(?:Invalid\b|Uninitialized\b|Misaligned\b|Race reported\b|Potential\b|Barrier error\b|Divergent\b|Fatal\b|Error\b(?! SUMMARY)|WARNING\b)"
++    if re.search(diagnostic, text):
++        raise SystemExit(f"real sanitizer diagnostic: {label}")
++    summary = (
++        r"RACECHECK SUMMARY:\s+0 hazards displayed \(0 errors, 0 warnings\)"
++        if tool == "racecheck" else r"ERROR SUMMARY:\s+0 errors\b"
++    )
++    if not re.search(summary, text) or re.search(r"(?:ERROR SUMMARY:\s*[1-9][0-9,]* errors|RACECHECK SUMMARY:\s*[1-9][0-9,]* hazards)", text):
++        raise SystemExit(f"missing clean {tool} summary: {label}")
++    if "========= Launch #" in text:
++        raise SystemExit(f"verdict unexpectedly contains launch dump: {label}")
++    report = json.loads((out / f"{label}.json").read_text())
++    if report.get("completed") is not True:
++        raise SystemExit(f"incomplete verdict workload: {label}")
++    if arm == "on" and int(rows) in (9, 10, 11):
++        selected = report.get("execution", {}).get("fp8_prefill_sliced", {}).get("selected", {}).get(kernel, 0)
++        if type(selected) is not int or selected <= 0:
++            raise SystemExit(f"no positive dispatch report: {label}")
++    coverage_rc = (out / f"{label}-coverage.exit-code").read_text().strip()
++    if coverage_rc not in ("0", "3"):
++        raise SystemExit(f"nonzero coverage exit: {label}")
++    coverage_report = json.loads((out / f"{label}-coverage.json").read_text())
++    if coverage_report.get("completed") is not True:
++        raise SystemExit(f"incomplete coverage workload: {label}")
++    if coverage_report.get("execution") != report.get("execution"):
++        raise SystemExit(f"coverage dispatch differs: {label}")
++    text = (out / f"{label}-coverage.sanitizer.log").read_text()
++    if re.search(diagnostic, text):
++        raise SystemExit(f"real coverage diagnostic: {label}")
+@@
+-    summary = (
+-        r"RACECHECK SUMMARY:\s+0 hazards\b"
+-        if tool == "racecheck" else r"ERROR SUMMARY:\s+0 errors\b"
+-    )
+-    if not re.search(summary, text):
+-        raise SystemExit(f"missing clean {tool} summary: {label}")
++    # Dump printing itself can count as errors. Admit only exact launch-count
++    # accounting, never call this clean, and never waive explicit diagnostics.
++    summaries = re.findall(r"ERROR SUMMARY:\s+([0-9,]+) errors\b", text)
++    if len(summaries) != 1:
++        raise SystemExit(f"missing coverage summary: {label}")
++    errors = int(summaries[0].replace(",", ""))
++    if not ((coverage_rc == "0" and errors == 0) or (coverage_rc == "3" and errors == total)):
++        raise SystemExit(f"coverage error accounting mismatch: {label}")
+@@
+     "instrumented_target_launches": counts, "total_launches": launches,
++    "coverage_scope": "separate memcheck inventory with same filter/configuration; not proof of each verdict tool's instrumentation",
+*** Delete File: .omo/notes/gdn-sliced-sanitizers.sh
+*** Add File: .omo/notes/gdn-sliced-sanitizers.sh
++#!/usr/bin/env bash
++# Verdicts have no launch dump; separate memcheck inventories establish dispatch.
++# Inventory does not prove instrumentation of each separate verdict tool.
++set -euo pipefail
++ROOT=${1:?workspace root}
++OUT=${2:?new evidence directory}
++BUNDLE="$ROOT/final-bundle-61d5e2a4f1"
++RECEIPT=/data/parity4-evidence-20261025/final-parity-5e82392666/parity-run/receipts/bf16-off-2048/pair0-ours/measured.json
++KERNEL=fp8_a16_sliced_t16_w4s1
++mkdir "$OUT"
++exec 9>/tmp/mesh-specialize-gpu0.lock
++flock -w 86400 9
++[[ $(docker inspect --format '{{.State.Running}}' comfyui-mcp) == false ]]
++(cd "$BUNDLE"; sha256sum -c SHA256SUMS) > "$OUT/bundle-checksums.log"
++for key in ${!MESH_SPECIALIZE_@}; do unset "$key"; done
++export CUDA_VISIBLE_DEVICES=0 MESH_SPECIALIZE_EXECUTION=stream
++export MESH_SPECIALIZE_STREAM_MAX_ROWS=2048 MESH_SPECIALIZE_CANONICAL_TARGET=off
++export MESH_SPECIALIZE_FP8_PREFILL_SLICED=on MESH_SPECIALIZE_KV_DTYPE=fp8
++export TMPDIR="$OUT/tmp" CUDA_CACHE_PATH="$OUT/cuda" XDG_CACHE_HOME="$OUT/cache"
++mkdir -p "$TMPDIR" "$CUDA_CACHE_PATH" "$XDG_CACHE_HOME"
++sha256sum "$0" "$BUNDLE/xtask" "$BUNDLE/probes.ptx" "$RECEIPT" > "$OUT/inputs.sha256"
++run_san() {
++    local label=$1 tool=$2 rc=0
++    shift 2
++    local command=(/opt/cuda/bin/compute-sanitizer --tool "$tool"
++        --kernel-name "kns=$KERNEL" --error-exitcode 3
++        --print-limit 0 --show-backtrace no --log-file "$OUT/$label.sanitizer.log"
++        "$@" "$BUNDLE/xtask" specialize qwen-model-bench
++        --artifact /data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer
++        --tokens "@$OUT/p$rows.txt" --output-tokens 4 --repetitions 1
++        --ptx "$BUNDLE/probes.ptx" --device 0
++        --output "$OUT/$label.json" --capacity 40960)
++    printf '%q ' "${command[@]}" > "$OUT/$label.command"
++    printf '\n' >> "$OUT/$label.command"
++    timeout --kill-after=30s 7200 "${command[@]}" > "$OUT/$label.log" 2>&1 || rc=$?
++    printf '%s\n' "$rc" > "$OUT/$label.exit-code"
++}
++for rows in 9 10 6 7 8; do
++    jq -er --argjson n "$rows" '.prompt_token_ids[:$n] | if length == $n then map(tostring)|join(",") else error("short prompt") end' "$RECEIPT" > "$OUT/p$rows.txt"
++    # One separate inventory per row, same filter, PTX, selectors and workload.
++    run_san "$rows-coverage" memcheck --dump-kernel-launches
++    for check in memcheck synccheck racecheck; do
++        printf 'GDN_SAN_START rows=%s tool=%s\n' "$rows" "$check"
++        run_san "$rows-$check" "$check"
++        python3 - "$OUT" "$rows" "$check" "$KERNEL" <<'PY'
++import json
++import pathlib
++import re
++import sys
++out, rows, tool, kernel = sys.argv[1:]
++out = pathlib.Path(out)
++label = f'{rows}-{tool}'
++coverage = f'{rows}-coverage'
++def need(ok, why):
++    if not ok:
++        raise SystemExit(why)
++diagnostic = r'(?im)^=========\s+(?:Invalid\b|Uninitialized\b|Misaligned\b|Race reported\b|Potential\b|Barrier error\b|Divergent\b|Fatal\b|Error\b(?! SUMMARY)|WARNING\b)'
++text = (out/f'{label}.sanitizer.log').read_text()
++need((out/f'{label}.exit-code').read_text().strip() == '0', 'nonzero verdict exit')
++need(not re.search(diagnostic, text), 'real verdict diagnostic')
++summary = (r'RACECHECK SUMMARY:\s+0 hazards displayed \(0 errors, 0 warnings\)'
++           if tool == 'racecheck' else r'ERROR SUMMARY:\s+0 errors\b')
++need(bool(re.search(summary, text)), 'missing clean verdict summary')
++need(not re.search(r'(?:ERROR SUMMARY:\s*[1-9][0-9,]* errors|RACECHECK SUMMARY:\s*[1-9][0-9,]* hazards)', text), 'nonzero verdict summary')
++need('========= Launch #' not in text, 'dump in verdict')
++report = json.loads((out/f'{label}.json').read_text())
++need(report.get('completed') is True, 'incomplete verdict workload')
++selected = report.get('execution', {}).get('fp8_prefill_sliced', {}).get('selected', {}).get(kernel, 0)
++need(type(selected) is int and selected > 0, 'no positive dispatch report')
++cov = json.loads((out/f'{coverage}.json').read_text())
++need(cov.get('completed') is True and cov.get('execution') == report.get('execution'), 'coverage dispatch mismatch')
++rc = (out/f'{coverage}.exit-code').read_text().strip()
++need(rc in ('0','3'), 'bad coverage exit')
++text = (out/f'{coverage}.sanitizer.log').read_text()
++need(not re.search(diagnostic, text), 'real coverage diagnostic')
++active = False
++count = total = 0
++for line in text.splitlines():
++    if line.startswith('========= Launch #'):
++        total += 1
++        active = 'filtered' not in line.lower()
++    match = re.match(r'^=========   Kernel:\s+(\S+)', line)
++    if active and match and match[1] == kernel:
++        count += 1
++need(total > 0 and count > 0, 'no instrumented target coverage')
++summaries = re.findall(r'ERROR SUMMARY:\s+([0-9,]+) errors\b', text)
++need(len(summaries) == 1, 'missing coverage summary')
++errors = int(summaries[0].replace(',',''))
++need((rc == '0' and errors == 0) or (rc == '3' and errors == total), 'coverage error accounting mismatch')
++(out/f'{label}-validation.json').write_text(json.dumps({
++    'verdict_tool':tool,'verdict_exit':0,'verdict_clean':True,
++    'positive_dispatch':selected,'inventory_target_launches':count,
++    'inventory_global_launches':total,'inventory_exit':int(rc),
++    'coverage_scope':'separate memcheck inventory, same filter/configuration; not proof of each verdict tool instrumentation',
++    'inventory_is_clean_verdict':False}, indent=2)+'\n')
++print(f'GDN_SAN_PASS rows={rows} tool={tool} inventory_target={count}')
++PY
++    done
++done
++sha256sum "$0" "$OUT"/p*.txt "$OUT"/*.json "$OUT"/*.log "$OUT"/*.exit-code "$OUT"/*.command > "$OUT/evidence.sha256"
++printf 'GDN_SAN_DONE\n'
+*** End Patch

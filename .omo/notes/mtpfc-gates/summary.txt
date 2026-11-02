@@ -1,0 +1,33 @@
+Source: 177e10e8feb4016b37c5d8c97696cc2212a7159b plus mtpfc.patch
+Patch SHA256: 4798c166c4678463834234c12d4cb9c8c32e0d79ebaa707999a4a5fd5b4e8ec2
+Carrack source: /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/helper-mtpfc
+Cargo target: /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/tmp/target-mtpfc
+Build lock: /tmp/mesh-specialize-build.lock
+
+PASS cargo fmt --all --check (empty successful output; monitor emitted PASS fmt)
+PASS just with-lld cargo test -p mesh-specialize --lib
+     1829 passed; 0 failed; 1 ignored
+PASS just with-lld cargo check -p mesh-specialize
+PASS just with-lld cargo clippy -p mesh-specialize -p xtask --all-targets -- -D warnings
+PASS just with-lld cargo build --release -p xtask
+PASS direct pinned nightly PTX recipe through mtpfc-ptx.just
+PASS ptxas -arch=sm_120a -v --warn-on-spills
+     native_mtp_q8_fc_mma: 94 registers, 46080 shared bytes,
+     0 stack bytes, 0 spill stores, 0 spill loads
+PASS bash -n and shellcheck on mtpfc-run.sh and mtpfc-gates.sh
+PASS git diff --check
+PASS git apply --check against pristine HEAD archive, no index operations
+PASS host tile coordinate enumeration: 8192 unique output positions,
+     8192 fully covered staged activation words
+
+Extra no-console-print gate: FAIL on pre-existing historical evidence print
+calls in selected-recurrence-reference-20261017/originals/main.rs.
+First failed scan: generated AppleDouble transport metadata, removed only
+from owned remote archive. Both failure logs retained.
+First PTX recipe: FAIL because rustup launcher absent; pinned compiler exists.
+Direct-toolchain recipe from inputs/headbundle2.sh passed. Failed log retained.
+Pre-existing Cargo manifest diagnostics and seven unrelated device warnings
+remain. ptxas warns about spills in five unrelated entries; candidate has none.
+
+GPU operator, sanitizers, model timing, NLL and acceptance: NOT RUN.
+GPU0 was not accessed. Parent runner supplied, not executed.

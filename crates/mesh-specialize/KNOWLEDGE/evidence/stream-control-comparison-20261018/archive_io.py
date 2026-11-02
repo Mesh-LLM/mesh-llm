@@ -11,9 +11,10 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import TypeAlias
+from typing import Final, TypeAlias
 
 JSON: TypeAlias = 'None | bool | int | float | str | list[JSON] | dict[str, JSON]'
+OMITTED_SHA: Final = 'df8036a78a20ef816303b21f690c47ef3bba92bfc31506896541e6a69b1844c3'
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,13 +88,18 @@ class Archive:
     def rows(self, namespace: str) -> tuple[dict[str, JSON], ...]:
         return tuple(row for row in self.inventory if row['namespace'] == namespace)
 
-    def raw(self, namespace: str, suffix: str) -> bytes:
+    def row(self, namespace: str, suffix: str) -> dict[str, JSON]:
         rows = [row for row in self.rows(namespace) if text(row['path']).endswith('/' + suffix)]
         if namespace == 'local':
             rows = [row for row in rows if text(row['path']).split(
                 '/qwen-gpu-execution-1224198be9024f468798664e62594f99/', 1)[1] == suffix]
         require(len(rows) == 1, 'missing or ambiguous receipt: ' + suffix)
-        return gzip.decompress((self.root / safe(rows[0]['retained'])).read_bytes())
+        return rows[0]
+
+    def raw(self, namespace: str, suffix: str) -> bytes:
+        row = self.row(namespace, suffix)
+        require(row['sha256'] != OMITTED_SHA, 'payload unavailable: privacy omission')
+        return gzip.decompress((self.root / safe(row['retained'])).read_bytes())
 
     def doc(self, namespace: str, suffix: str) -> dict[str, JSON]:
         return mapping(parse(self.raw(namespace, suffix)))

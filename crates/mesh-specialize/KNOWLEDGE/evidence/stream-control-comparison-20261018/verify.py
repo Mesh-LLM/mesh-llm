@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Final
 
-from archive_io import Archive, Refused, digest, mapping, parse, require, safe, sequence, sha, text
+from archive_io import OMITTED_SHA, Archive, Refused, digest, mapping, parse, require, safe, sequence, sha, text
 from facts import comparison, lifecycle, recovery, source_bindings
 
 INVENTORY_SHA: Final = 'cff3f0bfbd2d7c1d33c8eab471998058d5304b593abafbfd7530d0ad2f7483a6'
@@ -22,6 +22,13 @@ def load(root: Path) -> Archive:
     require(digest(inventory.read_bytes()) == INVENTORY_SHA, 'immutable inventory changed')
     rows = tuple(mapping(row) for row in sequence(parse(inventory.read_bytes())))
     require(len(rows) == 140, 'inventory count')
+    omitted = [row for row in rows if row['sha256'] == OMITTED_SHA]
+    require(len(omitted) == 2 and {text(row['namespace']) for row in omitted} == {'local', 'original'},
+            'privacy omission inventory binding')
+    expected_omissions = {'schema': 1, 'reason': 'credential-bearing journal; current-tree privacy omission',
+                         'artifacts': [{key: row[key] for key in ('namespace', 'path', 'sha256', 'bytes', 'retained')}
+                                       for row in omitted]}
+    require(parse((root / 'omissions.json').read_bytes()) == expected_omissions, 'privacy omission binding')
     identities: set[tuple[str, str]] = set()
     for row in rows:
         namespace, path = text(row['namespace']), text(row['path'])
@@ -32,6 +39,9 @@ def load(root: Path) -> Archive:
         require(row['before_sha256'] == row['after_sha256'] == checksum, 'changed original')
         name = safe(row['retained'])
         require(name == 'blobs/' + checksum + '.gz' and row['encoding'] == 'gzip', 'blob binding')
+        if checksum == OMITTED_SHA:
+            require(not (root / name).exists(), 'excluded payload reintroduced')
+            continue
         with gzip.open(root / name, 'rb') as stream:
             data = stream.read(4_000_001)
         require(len(data) <= 4_000_000 and len(data) == row['bytes'] and digest(data) == checksum,
@@ -126,7 +136,8 @@ def main() -> int:
     except (Refused, OSError, ValueError, KeyError, TypeError, SyntaxError, EOFError) as error:
         print('REFUSED: ' + str(error), file=sys.stderr)
         return 1
-    print('VERIFIED: 5 steps / 640 regions; original FAILED; separate bounded recovery; review APPROVED_ARCHIVE_ONLY')
+    print('VERIFIED: 5 steps / 640 regions; original FAILED; separate bounded recovery; review APPROVED_ARCHIVE_ONLY; '
+          '2 journal bindings historical metadata only, payload omitted')
     return 0
 
 

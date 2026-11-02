@@ -1,0 +1,25 @@
+*** Begin Patch
+*** Update File: .omo/notes/qualification-storage-budget.md
+@@
+-## Calculation and scope
++## Historical boundary measurements
++
++The parent reports that `.omo/notes/qualification-storage-measure.sh` returned `status: measured` with no warnings for two historical Carrack directories. These are parent-reported results, not independently inspected by this note's author. They are historical canonical evidence, not a measurement of the current default or current qualification.
++
++For `/data/parity4-evidence-20261025/qualification-bf16-eager-short/boundary-bf16-off`, eight cases share one `state-bytes` store. The parent reports 4,774 chunk files using 2,069,577,728 allocated bytes, 1,560 manifest files using 6,389,760 allocated bytes, and 2,079,444,992 allocated bytes for the measured directory. This historical batch had six passes and two identity failures.
++
++The parent reported these individual short-case values. Unique bytes are allocated bytes for chunks referenced by that case; they are not additive across cases sharing a store.
++
++| Prompt tokens | Per-case unique allocated chunk bytes | Referenced logical bytes |
++|---:|---:|---:|
++| 1 | ~309,653,504 | 928,182,272 |
++| 2,047 | ~490,758,144 | 1,850,028,032 |
++| 2,048 | ~473,079,808 | 1,850,486,784 |
++| 2,049 | ~627,175,424 | 2,469,203,968 |
++
++For `/data/parity4-evidence-20261025/qualification-core-head-fb5ae9ecbc/boundary-bf16-auto`, the parent reports all 56 cases measured: 6,795,898,880 allocated bytes, 6,786,085,220 apparent bytes, and 17,704 filesystem objects in total. Its 14,164 chunk files accounted for 6,727,364,608 allocated bytes and 6,726,831,104 apparent bytes; its 3,425 manifest files accounted for 17,027,072 allocated bytes and 5,546,808 apparent bytes. Each of the eight 32,767-token cases referenced approximately 5,270,298,624 unique allocated chunk bytes; these per-case values overlap and must not be summed as partition usage.
++
++These measurements make a fit in 178 GiB plausible, but do not guarantee it. They cover historical data, including one 56-case partition, not the full 406-row run. The current run's retained size and available capacity remain unknown. The measurement script checks snapshot names and extents but does not hash chunk contents or certify replay.
++
++## Calculation and scope
+*** End Patch

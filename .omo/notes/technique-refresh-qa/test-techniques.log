@@ -1,0 +1,55 @@
+ok 1 - complete synthetic evidence is structurally accepted, not qualified
+ok 2 - .rows=[]
+ok 3 - .rows="invalid"
+ok 4 - .rows=[null]
+ok 5 - .rows|=.[1:]
+ok 6 - .rows[1]=.rows[0]
+ok 7 - .rows[0].mechanism="arbitrary"
+ok 8 - .rows[0].implementation=[]
+ok 9 - .rows[0]|del(.runtime)
+ok 10 - .reference_head="wrong"
+ok 11 - .model_sha256="wrong"
+ok 12 - .rows[0].status="source-only"
+ok 13 - .rows[0].status="inferior"
+ok 14 - .rows[0].status="not-run"
+ok 15 - .parity.report.sha256=("0"*64)
+ok 16 - .parity.samples.path="missing"
+ok 17 - live .runs[0].dispatch_count=0
+ok 18 - live .runs[1].observed_cases=0
+ok 19 - live .result="superior"
+ok 20 - live .reference_head="wrong"
+ok 21 - live .model_sha256="wrong"
+ok 22 - live .completed=false
+ok 23 - live .checks=[]
+ok 24 - live .checks[0].passed=false
+ok 25 - live .checks[0].cost_ratio=1.01
+ok 26 - live .checks[0].max_error=1
+ok 27 - live .oracle=.implementation[0]
+ok 28 - live .parity_report_sha256=("0"*64)
+ok 29 - live .parity_inputs.report.path="other"
+ok 30 - live .runs[0].raw_report.path="missing"
+ok 31 - live .runs[1].raw_report=.runs[0].raw_report
+ok 32 - rehashed parity .verdict="FAIL"
+ok 33 - rehashed parity .claim="diagnostic-evidence-only"
+ok 34 - rehashed parity .statistics_verified=false
+ok 35 - rehashed parity .metrics|=.[1:]
+ok 36 - rehashed parity .metrics[0].cost_point=1.01
+ok 37 - rehashed parity .metrics[0].cell.input_tokens=42
+ok 38 - rehashed manifest .builds.ninfer.source_revision="wrong"
+ok 39 - rehashed manifest .builds.ours.model_sha256="wrong"
+ok 40 - altered source.rs bytes
+ok 41 - altered live-0.json bytes
+ok 42 - altered ours.raw bytes
+ok 43 - altered oracle.rs bytes
+ok 44 - altered parity.json bytes
+ok 45 - altered manifest.json bytes
+ok 46 - altered quality.json bytes
+ok 47 - missing live report
+ok 48 - missing implementation source
+ok 49 - absent evidence writes complete false
+ok 50 - malformed evidence writes complete false
+ok 51 - changed implementation binding without matching live identity
+ok 52 - absolute immutable oracle path
+ok 53 - ROOT paths ignore caller cwd
+PASS: 53 deterministic checker tests; no runtime parity established
+EXIT=0

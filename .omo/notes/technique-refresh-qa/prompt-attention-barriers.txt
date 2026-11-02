@@ -1,0 +1,15 @@
+2c94555b8a74c3feff25df8a50b767c22961e559
+mxfp8_tiled_mma.cuh:114:     __syncthreads();
+mxfp8_tiled_mma.cuh:212:     __syncthreads();
+mxfp8_tiled_mma.cuh:296:         __syncthreads();
+mxfp8_tiled_mma.cuh:438:         __syncthreads();
+attention_prompt_fp8_mma_v3.rs:45:    ops::barrier();
+attention_prompt_fp8_mma_v3.rs:67:    ops::barrier();
+attention_prompt_fp8_mma_v3.rs:72:        ops::barrier();
+attention_prompt_fp8_mma_v3.rs:97:        ops::barrier();
+        v3::convert_v(shared, tid);
+        let mut score = v2::scores(shared, lane, warp, qs);
+        // Release K/VC/scales and publish converted V before prefetch and PV.
+        ops::barrier();
+        if kb + 1 < stop {
+            // SAFETY: Uniform bound; all old code and scale readers have finished.

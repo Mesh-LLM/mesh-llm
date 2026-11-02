@@ -1,0 +1,74 @@
+*** Begin Patch
+*** Update File: crates/mesh-specialize/KNOWLEDGE/findings/attention-qk-dual-module-oracle-20261102.md
+@@
+-Host validation passed as reported by the parent; device qualification is pending.
++The parent reports v4 formatting/check/Clippy and focused tests passed;
++the v4 supported host build and device qualification remain pending.
+@@
+-and guard corruption in each plane for both poison bytes. These fixtures and
+-the revised host/device implementation are not built or run by this patch's
+-author; parent must run serial host validation and device gates again.
++and guard corruption in each plane for both poison bytes. The parent reports
++these fixtures passed in the v4 host suite. The author has not independently
++rerun the suite or verified its logs; device execution remains unqualified.
+@@
+-Parent-reported Linux v3 host gates: formatting, check, and Clippy passed;
+-1,902 library tests passed, zero failed, and one existing test was ignored.
+-The focused CLI test passed (one test), and the supported host build passed.
++Parent-reported Linux v4 host gates: formatting, check, and Clippy passed;
++1,904 library tests passed, zero failed, and one existing test was ignored,
++including the new active-hole and per-plane guard fixtures. The focused CLI
++test passed (one test). The supported v4 host build is pending under
++monitor mon_HTKYBBHVVEM6W2D0 / bash 388; no build completion is recorded here.
+@@
+-The validated v3 xtask remains separate from the frozen runtime. No device completion, sanitizer pass,
++The v3 host build passed before the two oracle corrections; that result does
++not certify the pending v4 binary. Device gates have not been requeued and are
++waiting for the v4 supported build. No device completion, sanitizer pass,
+@@
+-## Read-only review limitations
++## Historical read-only findings, fixed in v4; device validation pending
+@@
+-The current oracle does not prove complete writes. launch_all uses the same
++The original dual-module oracle did not prove complete writes. It used the same
+@@
+-The author's dual-module patch missed a write-completeness contract: active
+-work/output/raw slots need independent write evidence or distinct-poison
+-comparisons, while unused work must retain its poison. No tolerance weakening
+-is appropriate.
++The author's original dual-module patch missed this write-completeness
++contract. V4 implements distinct-poison active-plane comparisons within each
++module and across modules, plus separate inactive-work poison checks. The
++new CPU fixtures pass as reported above. This finding is resolved in source
++and host fixtures, but the implementation remains unqualified on GPU.
+@@
+-The exact launches check work/output/raw end guards. The later FP64 partition
++The original exact launches checked work/output/raw end guards. Later FP64 partition
+@@
+-output allocations. Thus guards_intact does not cover every later launch in
+-the partition. Input snapshots do cover complete allocated input bytes after
++output allocations. Thus the original guards_intact did not cover every later
++launch. V4 uses dual-specific freshly poisoned captures and checks all three
++end guards after every raw-enabled and null-raw launch. The common partition
++and default single-module checks remain unchanged. This finding is resolved
++in source and host fixtures, with GPU validation still pending.
++
++The separate residual scope limit remains: input snapshots cover complete
++allocated input bytes after
+@@
+-These are source-review limitations, not observed device corruption.
++Neither historical finding was observed device corruption. The residual
++append/allocation scope limit is not a claim of full cache-tail qualification.
+@@
+-Integrate in the parent's isolated candidate host tree and run repository-required
+-format/lint/tests serially through the authorized just lane. Run the neighbor
+-unit fixtures for optional CLI parsing, SHA256 binding/rejection, and existing
+-nonempty byte comparison; the host results above are already parent-reported.
+-Resolve the write-completeness and final-guard limitations before treating
+-device all_passed as complete qualification. Preserve frozen
++The parent has integrated and formatted the v4 fixes in the isolated host
++tree. Formatting/check/Clippy, library fixtures, and the focused CLI test are
++reported passed; wait for the supported build result before requeueing device
++gates with that validated v4 executable. The two historical limitations are
++fixed in source, not GPU-qualified. Preserve frozen
+*** End Patch

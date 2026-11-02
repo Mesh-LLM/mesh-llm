@@ -1,0 +1,32 @@
+--- a/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/device_tokens.rs	2026-10-30 05:50:03
++++ b/crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/device_tokens.rs	2026-10-30 06:37:43
+@@ -39,7 +39,7 @@
+ pub(super) const MAX_PROPOSALS: usize = 4;
+ /// Bytes per slot: the 16-byte greedy record, the 4-byte target id and the 4-byte
+ /// flag `native_mtp_proposal_token` writes, and 8 reserved bytes that keep every
+-/// record 16-byte aligned (never written or decoded).
++/// record 16-byte aligned (zeroed once at allocation, never decoded).
+ const SLOT_BYTES: usize = 32;
+ const RECORD_OFFSET: usize = 0;
+ const RECORD_BYTES: usize = 16;
+@@ -109,7 +109,9 @@
+ }
+ 
+ /// Persistent request slots. Every used record, id and flag is written by a real
+-/// proposal head before reading. Reserved bytes and stale suffix slots are ignored.
++/// proposal head before reading. Reserved bytes and stale suffix slots are ignored;
++/// the allocation is zeroed so the contiguous prefix download never copies
++/// uninitialized reserved bytes.
+ pub(in crate::kernels::cuda) struct TokenChain<'ctx> {
+     buffer: Buffer<'ctx>,
+     progress: progress::ProducedPrefix,
+@@ -119,6 +121,9 @@
+     pub(super) fn new(context: &'ctx Context, capacity: usize) -> Result<Self> {
+         let progress = progress::ProducedPrefix::new(capacity)?;
+         let buffer = Buffer::new(context, readback_bytes(capacity)?)?;
++        buffer.zero_at(0, buffer.len())?;
++        // Complete the memset before any draft stream can write a slot.
++        buffer.synchronize()?;
+         Ok(Self { buffer, progress })
+     }
+ 

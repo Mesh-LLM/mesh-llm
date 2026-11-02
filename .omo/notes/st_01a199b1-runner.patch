@@ -1,0 +1,59 @@
+--- .omo/notes/gdn-sliced-sanitizers.sh
++++ .omo/notes/gdn-sliced-sanitizers.sh
+@@ -28,8 +28,8 @@
+             "$BUNDLE/xtask" specialize qwen-model-bench \
+             --artifact /data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer \
+             --tokens "@$OUT/p$rows.txt" --output-tokens 4 --repetitions 1 \
+-            --ptx "$BUNDLE/probes.ptx" --device 0 --capacity 40960 \
+-            --output "$OUT/$rows-$check.json" > "$OUT/$rows-$check.log" 2>&1
++            --ptx "$BUNDLE/probes.ptx" --device 0 \
++            --output "$OUT/$rows-$check.json" --capacity 40960 > "$OUT/$rows-$check.log" 2>&1
+         count=$(awk -v kernel="$KERNEL" '
+             /^========= Launch #/ { instrumented=($0 !~ /filtered/) }
+             /^=========   Kernel:/ {
+--- .omo/notes/gdn-sliced-timing.sh
++++ .omo/notes/gdn-sliced-timing.sh
+@@ -34,8 +34,8 @@
+                 timeout --kill-after=15s 900 "$BUNDLE/xtask" specialize qwen-model-bench \
+                     --artifact /data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer \
+                     --tokens "@$OUT/p$rows.txt" --output-tokens 32 --repetitions 3 \
+-                    --ptx "$BUNDLE/probes.ptx" --device 0 --capacity 40960 \
+-                    --output "$OUT/$kv-$rows-$pair-$arm.json" \
++                    --ptx "$BUNDLE/probes.ptx" --device 0 \
++                    --output "$OUT/$kv-$rows-$pair-$arm.json" --capacity 40960 \
+                     > "$OUT/$kv-$rows-$pair-$arm.log" 2>&1
+                 printf 'GDN_TIMING_ARM_OK kv=%s rows=%s pair=%s arm=%s\n' "$kv" "$rows" "$pair" "$arm"
+             done
+--- .omo/notes/gdn-producer-smoke.sh
++++ .omo/notes/gdn-producer-smoke.sh
+@@ -55,8 +55,8 @@
+         timeout --kill-after=15s 900 "$BUNDLE/xtask" specialize qwen-model-bench \
+             --artifact /data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer \
+             --tokens "@$OUT/$scenario-$rows.tokens" --output-tokens 4 --repetitions 2 \
+-            --ptx "$BUNDLE/probes.ptx" --device 0 --capacity 40960 \
+-            --output "$OUT/$scenario-$rows.json" > "$OUT/$scenario-$rows.log" 2>&1
++            --ptx "$BUNDLE/probes.ptx" --device 0 \
++            --output "$OUT/$scenario-$rows.json" --capacity 40960 > "$OUT/$scenario-$rows.log" 2>&1
+         validate_report "$scenario" "$OUT/$scenario-$rows.json"
+         printf 'GDN_PRODUCER_PASS scenario=%s rows=%s\n' "$scenario" "$rows"
+     done
+--- .omo/notes/attention-sliced-qualify.sh
++++ .omo/notes/attention-sliced-qualify.sh
+@@ -120,7 +120,7 @@
+                             "$BUNDLE/xtask" specialize qwen-model-bench \
+                             --artifact "$MODEL" --tokens "@$OUT/p$rows.txt" \
+                             --output-tokens 4 --repetitions 1 --ptx "$BUNDLE/probes.ptx" \
+-                            --device 0 --capacity 40960 --output "$OUT/$label.json"
++                            --device 0 --output "$OUT/$label.json" --capacity 40960
+                     done
+                     python3 - "$OUT" "$fused" "$rows" "$check" "$KERNEL" <<'PY'
+ import json
+@@ -196,7 +196,7 @@
+                             "$BUNDLE/xtask" specialize qwen-model-bench \
+                             --artifact "$MODEL" --tokens "@$OUT/p$rows.txt" \
+                             --output-tokens 32 --repetitions 3 --ptx "$BUNDLE/probes.ptx" \
+-                            --device 0 --capacity 40960 --output "$OUT/$label.json"
++                            --device 0 --output "$OUT/$label.json" --capacity 40960
+                     done
+                     python3 - "$OUT" "$kv" "$rows" "$pair" <<'PY'
+ import json

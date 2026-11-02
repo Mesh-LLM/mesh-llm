@@ -1,0 +1,3 @@
+$ patch --dry-run -p0 < .omo/evidence/st_01a199b8/technique-matrix.unified.diff
+patching file 'crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/technique-matrix.md'
+exit=0

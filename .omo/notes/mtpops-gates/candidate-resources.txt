@@ -1,0 +1,5 @@
+mtp_residual_norm_wide:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+mtp_embedding_norm_wide:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+fp8_kv_verify_v2_merge:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+attention_split_fine_bf16_mma_position:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+attention_split_fine_bf16_mma:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads

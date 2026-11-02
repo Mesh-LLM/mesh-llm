@@ -1,0 +1,69 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+index 8e5b2a2f0b..513efd63d3 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
++++ b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+@@ -271,6 +271,7 @@ No new shared declarations or module-wide register caps. GPU NOT RUN.
+ | attention_prompt_fp8_mma_v3_merge | Copied v2 warp merge: max/shuffle, exp2, serial sum/divide, BF16 stores | Unchanged v1/v2 merges on every channel, sampled FP64 oracle |
+ | attention_prompt_fp8_mma_vio::load8 | ld.global.v4.u32 of eight Q BF16 (16-byte aligned lane slice) | Byte-exact v3 comparison in prefill-attn-vector-io-check |
+ | attention_prompt_fp8_mma_vio::store2 | st.global.v2.f32 partial pair (NInfer causal/epilogue.cuh:8-10) | Byte-exact v3 work plane in prefill-attn-vector-io-check |
++| attention_prompt_fp8_mma_vio::store_shared2 | st.shared.v2.b32 of one lane-row's eight Q E4M3 codes (same bytes/address as v3's two st.shared.b32) | Byte-exact v3 work plane in prefill-attn-vector-io-check; cuobjdump shows one STS.64 |
+ | prompt_v3::vector_io_launch_bounds | Entry-only `.maxntid 256,1,1`, `.maxnreg 255` for `attention_prompt_fp8_mma_v3_k_rotated_vio` | Host idempotence/isolation test; ptxas 0 spill/0 stack gate |
+ 
+ The operation check reports CUDA registers/local bytes for every launched entry
+diff --git a/crates/mesh-specialize/kernels/nvptx/attention_prompt_fp8_mma_vio.rs b/crates/mesh-specialize/kernels/nvptx/attention_prompt_fp8_mma_vio.rs
+index dc758ee884..005ea6a55b 100644
+--- a/crates/mesh-specialize/kernels/nvptx/attention_prompt_fp8_mma_vio.rs
++++ b/crates/mesh-specialize/kernels/nvptx/attention_prompt_fp8_mma_vio.rs
+@@ -1,7 +1,8 @@
+ // SPDX-License-Identifier: Apache-2.0
+-//! V3 with vector global I/O only: one 16-byte Q load per lane-row and 8-byte partial
+-//! pair stores (NInfer `causal_store_partial_pair`, causal/epilogue.cuh:8-10). Every value,
+-//! address, rounding step and arithmetic order is v3's; outputs are bit-identical.
++//! V3 with vector I/O only: one 16-byte Q load and one 8-byte Q-code shared store per
++//! lane-row, and 8-byte partial pair stores (NInfer `causal_store_partial_pair`,
++//! causal/epilogue.cuh:8-10). Every value, address, rounding step and arithmetic order is
++//! v3's; outputs are bit-identical.
+ use super::{
+     attention_prompt_fp8_mma_ops as fp, attention_prompt_fp8_mma_v2_ops as v2,
+     attention_prompt_fp8_mma_v3_ops as v3, attention_prompt_ops as ops,
+@@ -33,7 +34,21 @@ unsafe fn store2(pointer: *mut f32, lo: f32, hi: f32) {
+     };
+ }
+ 
++/// # Safety
++/// `address` is an 8-byte aligned pair of words in the launch-sized shared allocation.
++#[inline(always)]
++unsafe fn store_shared2(address: u32, lo: u32, hi: u32) {
++    // SAFETY: Caller guarantees the aligned in-bounds shared pair.
++    unsafe {
++        asm!("st.shared.v2.b32 [{a}], {{{l}, {h}}};", a=in(reg32) address, l=in(reg32) lo,
++            h=in(reg32) hi, options(nostack))
++    };
++}
++
+ /// `fp::stage_q` with one vector load; element 2j is the low half of word j (little endian).
++/// The lane's eight codes are one 8-byte shared store: `swizzle(r, lane*8)` keeps bits 0-3, so
++/// `lane*8 + 4` is the next word and the pair is 8-byte aligned. Same bytes and layout as v3's
++/// two word stores, which were 2-way bank conflicted at an 8-byte lane stride.
+ /// # Safety
+ /// Q covers rows*24*256 BF16 and is 16-byte aligned; uniform CTA entry.
+ #[inline(always)]
+@@ -56,12 +71,12 @@ unsafe fn stage_q(q: *const u16, rows: u32, q0: u32, head: u32, tid: u32, shared
+         if lane == 0 {
+             fp::store(shared + fp::QS + r * 4, scale.to_bits());
+         }
+-        for pair in 0..2 {
+-            let i = pair * 4;
+-            let packed = fp::quantize(x[i] / scale, x[i + 1] / scale)
+-                | (fp::quantize(x[i + 2] / scale, x[i + 3] / scale) << 16);
+-            fp::store(shared + fp::swizzle(r, lane * 8 + i as u32), packed);
+-        }
++        let packed = [0, 4].map(|i| {
++            fp::quantize(x[i] / scale, x[i + 1] / scale)
++                | (fp::quantize(x[i + 2] / scale, x[i + 3] / scale) << 16)
++        });
++        // SAFETY: Row r of the Q tile; the swizzled lane slice is 8-byte aligned (see above).
++        unsafe { store_shared2(shared + fp::swizzle(r, lane * 8), packed[0], packed[1]) };
+         r += 8;
+     }
+ }

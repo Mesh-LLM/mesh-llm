@@ -1,0 +1,1148 @@
+diff -ruN a/crates/mesh-specialize/KNOWLEDGE/README.md b/crates/mesh-specialize/KNOWLEDGE/README.md
+--- a/crates/mesh-specialize/KNOWLEDGE/README.md	2026-10-30 08:01:09
++++ b/crates/mesh-specialize/KNOWLEDGE/README.md	2026-10-30 08:01:14
+@@ -75,6 +75,7 @@
+ | [Paired decode K/V FP8](findings/decode-fp8-pair-20261012.md) | Default | One launch for decode K+V; bit-identical, decode +0.9% (72.5 -> 73.2), MTP4 neutral |
+ | [Paired FP8 MLP gate/up](findings/mlp-fp8-pair-20261012.md) | Default | Gate+up share one pair launch on verify/prefill/decode; bit-identical, decode +1.4% (72.5 -> 73.6), prefill/MTP4 noise |
+ | [FP8 GEMM final-wave split-K](findings/fp8-gemm-tail-20261024.md) | Opt-in `MESH_SPECIALIZE_FP8_GEMM_TAIL`; CHANGED (FP32 split order); GPU NOT RUN |
++| [Producer-warp FP8 128x256 mainloop](findings/fp8-prefill-mainloop-20261030.md) | Opt-in `MESH_SPECIALIZE_FP8_PREFILL_MAINLOOP=on`; EXACT; 168 regs, 0 spill, hot loop 206 vs 284 SASS; GPU NOT RUN |
+ | [TMA FP8 A8 SwiGLU prefill](findings/fp8-swiglu-tma-20261012.md) | Negative: identical tokens, -0.9 to -1.6% prefill; default off |
+ | [Paired FP8 verify projections](findings/verify-fp8-pair-20261012.md) | Default `VERIFY_FP8_PAIR=on`: identical, +0.5% MTP4 |
+ | [Block-scaled FP8 + LDM prefill](findings/prefill-gemm-regs-20261011.md) | Default 2026-10-11: token-identical; prefill 512 +24.6% (10,431), 2K +22.6% (11,650), 8K +19.5% (10,376), 106 +6.9% (3,610) |
+diff -ruN a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+--- a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md	2026-10-30 08:01:09
++++ b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md	2026-10-30 08:01:14
+@@ -1357,6 +1357,18 @@
+ `fp8_a8_tma_mma.cuh:24-220` (design only) and the current `fp8_a8_prefill_tma_mxf8_t128r256`. PTX `.local` count 0 for both entries.
+ Check: `fp8-gemm-tail-check`. Finding: [fp8-gemm-tail-20261024](findings/fp8-gemm-tail-20261024.md).
+ 
++## Producer-warp FP8 128x256 mainloop (opt-in, 2026-10-30, GPU NOT RUN)
++
++`kernels/nvptx/fp8_gemm_tail_producer.rs`: entry `fp8_gemm_tail_partial_producer` (288 threads).
++New sites: `ldmatrix.sync.aligned.m8n8.x4.shared.b16` and `.x2` with a compile-time byte offset
++folded into the address operand (`[{address} + {off}]`, as `attention_prompt_pipelined.rs`), and
++inline `cvt.rn.bf16.f32` / `st.shared.b32` BF16 pair staging copied from `Output::pair`. Every
++other site (TMA, mbarrier, `mma_mxf8`, `bar.sync 1, 256`) reuses `ptx::*` / `instructions.rs`.
++Launch bounds `.maxntid 288` / `.maxnreg 168` come from `src/kernels/ptx_launch_bounds/fp8_mainloop.rs`.
++Reference: NInfer 2c94555b `fp8_a8_tma_mma.cuh:138-206`, `fp8_a8_mma_common.cuh:59-223` (design);
++bitwise against `fp8_gemm_tail_partial`/`_reduce` and `fp8_a8_prefill_tma_mxf8_t128r256[_pair]`.
++Check: `fp8-prefill-mainloop-check`. Finding: [fp8-prefill-mainloop-20261030](findings/fp8-prefill-mainloop-20261030.md).
++
+ ## Fused prefill attention preparation, 2026-10-24
+ 
+ Flag `MESH_SPECIALIZE_ATTN_PREP_FUSED=off|on` (default off); finding
+diff -ruN a/crates/mesh-specialize/KNOWLEDGE/findings/fp8-prefill-mainloop-20261030.md b/crates/mesh-specialize/KNOWLEDGE/findings/fp8-prefill-mainloop-20261030.md
+--- a/crates/mesh-specialize/KNOWLEDGE/findings/fp8-prefill-mainloop-20261030.md	1969-12-31 19:00:00
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/fp8-prefill-mainloop-20261030.md	2026-10-30 08:01:14
+@@ -0,0 +1,107 @@
++# Producer-warp FP8 128x256 prefill mainloop (2026-10-30)
++
++Status: opt-in `MESH_SPECIALIZE_FP8_PREFILL_MAINLOOP=off|on` (default off; needs
++`MESH_SPECIALIZE_FP8_GEMM_TAIL=on`, which is the default). Arithmetic class **EXACT**.
++Local gates pass. **GPU NOT RUN**: the operator check and the A/B run belong to the parent
++(`.omo/notes/fp8ml-run.sh`).
++
++## Gap being closed
++
++At the same 1036-CTA grid and the same split plan, GDN qkv+z takes 516.5 us per launch in our
++build and 465.4 us in NInfer (+11%). That is 99.17 against 89.35 ms per 8K prefill
++(`ours-prefill-nsys-20261029`, `ninfer-nsys-mtp4-8192-20261029`, BF16; FP8 KV agrees).
++The N=5120 grid (320 CTAs) is +1.4 ms. The gap holds in chunks 1..3 of every request
++(525-531 us against 465-475 us). Chunk 0 is faster in both engines (468 against 445 us).
++No other kernel or copy overlaps any 1036-grid launch.
++
++## Instruction-level comparison (2c94555b vs HEAD 2094d80696)
++
++| | NInfer `Fp8A8TmaMmaSchedule<128,256,128,2,4,2,1>` + split | ours `fp8_gemm_tail_partial` |
++| --- | --- | --- |
++| Threads | 288: one producer warp plus 8 consumer warps (2x4, 64x64 each) | 256: 8 warps, thread 0 also issues the TMA tiles |
++| Registers (CUPTI) | 166 (`__launch_bounds__(288,1)` caps at 224, ptxas picks 166) | 206 |
++| Dynamic smem | 98,336 B | 99,392 B (1 KiB alignment slack) |
++| Stages, box, swizzle | 2 x (16 KiB A + 32 KiB W), boxes [128,128]/[128,256], 128B swizzle | same |
++| CTAs/SM | 1 | 1 |
++| MMA | `mma.sync m16n8k32 kind::mxf8f6f4.block_scale` E4M3, unit UE8M0 (SASS `QMMA.SF.16832`) | same instruction, same operands |
++| Fragments per K32 | 4 x `ldmatrix.x4` (A) + 8 x `ldmatrix.x2` (B), ping-pong over K32 | same |
++| MMA order per K32 | column-outer: one B fragment feeds 4 MMAs | row-outer: one A fragment feeds 8 MMAs |
++| Hot loop (K128 tile) | 245 SASS instructions: 128 QMMA, 48 LDSM, 26 LOP3, 14 IADD, 8 IMAD; LDSM addresses are one base plus immediates | 284: 128 QMMA, 48 LDSM, **48 LOP3**, 11 IADD, 6 PLOP3, 2 ELECT, 2 UTMALDG, refill |
++| Empty-barrier wait | producer warp only | thread 0 waits for the slowest warp, then issues the refill **inside** warp 0's K loop (`SYNCS.PHASECHK` + 2 `UTMALDG` in the loop body) |
++| Epilogue | scales once per token pair (`LDG` 16 total, `ldg` u32 weight-scale pairs) | 192 `LDG` (activation scale reloaded for every fragment pair, u16 weight scales) |
++
++SASS dumps and census: `RT/helper-fp8ml-analysis/` (`ninfer-sass.txt` from
++`build/rtx5090-dev/.../input_conv/fp8/projection_a8.cu.o`, `ours-tail-partial-sass.txt`,
++`*-hotloop.sass`, `sass-census.py`).
++
++Cause, as far as static evidence goes: warp 0 is both a consumer and the producer. It waits
++on the empty barrier for the slowest of the eight warps, and only then issues the next
++stage. With two stages that serializes the refill behind the slowest warp and stalls warp
++0's own MMA stream. NInfer moves this to a ninth warp. Our 48 extra per-lane `LOP3`
++swizzle computations and the 12x reloaded epilogue scales are secondary costs. The
++attribution is not measured per instruction; that needs `ncu` on GPU0.
++
++Earlier negative result: the A4 `_ws` producer variant
++([stream-prefill-tma-ws-20261010](stream-prefill-tma-ws-20261010.md)) was 19% slower. Its
++consumers needed about 224 registers, so the 168 entry cap made them spill. This 128x256
++consumer needs fewer registers (128 accumulators, 18 live fragment registers in the
++column-outer order), so 168 holds without spills, as NInfer's 166 shows.
++
++## Candidate
++
++Device `kernels/nvptx/fp8_gemm_tail_producer.rs`, entry `fp8_gemm_tail_partial_producer`.
++Same flat ABI and grid as `fp8_gemm_tail_partial`. With `tail == partials == 0` it runs an
++unsplit grid with no reduce, so it also replaces `fp8_a8_prefill_tma_mxf8_t128r256[_pair]`
++for every 128x256 launch when on (N=5120 outputs, Q|gate, K+V).
++
++- 288 threads. Warp 8 is the producer (thread 256 issues every tile after its empty wait).
++  Consumers never wait on the empty barriers. The consumer-only `bar.sync 1, 256` replaces
++  the whole-block barrier.
++- Per lane, the A and B base addresses including the 128-byte swizzle are computed once.
++  Each K32 step is `base ^ (step * 32)`, and the MMA tiles are `ldmatrix` immediates
++  (`[addr + 2048*mt]`, `[addr + 1024*mr]`).
++- Column-outer MMA order, as in NInfer's SASS.
++- Epilogue: two activation scales per 16-token MMA row and two weight scales per column
++  pair. Same `(acc * row_scale) * weight_scale` RN order, same BF16 RNE shared staging and
++  vector stores. Split CTAs write the same FP32 partials, and the unchanged
++  `fp8_gemm_tail_reduce` reduces them.
++- Launch bounds: `.maxntid 288, 1, 1` / `.maxnreg 168` from the loader transform
++  `src/kernels/ptx_launch_bounds/fp8_mainloop.rs`, run by `prepare_ptx`
++  (`TRANSFORM_VERSION` `...-fp8mainloop-v1`). Nine warps put three warps on one SM
++  sub-partition: 3 x 32 x 168 = 16,128 <= 16,384 registers.
++
++EXACT argument: every accumulator receives the same MMAs (same fragments, same K32 steps
++ascending over the CTA's K range). Only the interleaving across different accumulators
++changes. Partials, the reduce, the scale order and the rounding are unchanged.
++
++Host: `stream_forward/fp8_gemm_tail.rs` routes every `fp8_tail` call to the producer when
++on, including unsplit grids. Off leaves every launch, argument, grid and kernel name
++unchanged. The execution report key `stream_forward.fp8_prefill_mainloop` reports mode,
++kernel, threads, resources, unsplit and split launch counts, and `arithmetic_class`.
++Junk flag values fail startup. `on` without the tail flag fails startup.
++
++## Static results (ptxas sm_120a, gates in `RT/helper-fp8ml-gates/`)
++
++| Entry | Registers | Spill | Consumer hot loop |
++| --- | --- | --- | --- |
++| `fp8_gemm_tail_partial_producer` (new) | 168 | 0 B | 206 instructions: 128 QMMA, 48 LDSM, no TMA and no empty-barrier wait in the loop |
++| `fp8_gemm_tail_partial` | 206 | 0 B | 284 |
++| `fp8_a8_prefill_tma_mxf8_t128r256` | 210 | 0 B | 287 |
++
++## Checks
++
++`xtask specialize fp8-prefill-mainloop-check --ptx P --device 0 --output F` (GPU NOT RUN).
++Rows 1/2047/2048/2049 are run for the qkv+z pair and for qkv alone, each split (production
++plan when admitted, otherwise a forced two-part tail) and unsplit. Pass requires:
++
++- zero bit mismatches against the current entry that production would launch for that plan
++  (tail partial+reduce, or the Bulk tile / pair);
++- every output within the host FP64 oracle at the established tail tolerance,
++  max(1 BF16 ulp, 2e-3 relative);
++- intact guards and finite outputs;
++- producer `local_bytes == 0`, registers <= 168 and max threads >= 288.
++
++## Not done
++
++GPU operator check, A/B timing and identity (`fp8ml-run.sh`), `ncu` attribution, and the
++N=5120 effect, which is unknown.
+diff -ruN a/crates/mesh-specialize/kernels/nvptx/fp8_a8_prefill_tma_tiles.rs b/crates/mesh-specialize/kernels/nvptx/fp8_a8_prefill_tma_tiles.rs
+--- a/crates/mesh-specialize/kernels/nvptx/fp8_a8_prefill_tma_tiles.rs	2026-10-30 08:01:05
++++ b/crates/mesh-specialize/kernels/nvptx/fp8_a8_prefill_tma_tiles.rs	2026-10-30 08:01:09
+@@ -25,6 +25,8 @@
+ mod gemm_tail;
+ #[path = "fp8_gemm_tail_entries.rs"]
+ mod gemm_tail_entries;
++#[path = "fp8_gemm_tail_producer.rs"]
++mod gemm_tail_producer;
+ 
+ #[derive(Clone, Copy)]
+ struct Maps {
+diff -ruN a/crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail.rs b/crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail.rs
+--- a/crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail.rs	2026-10-30 08:01:05
++++ b/crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail.rs	2026-10-30 08:01:09
+@@ -10,7 +10,7 @@
+ /// # Safety
+ /// Thread zero only after initialization or after every consumer released this stage.
+ #[inline(always)]
+-unsafe fn issue(maps: Maps, location: [u32; 3], tiles: [u32; 2]) {
++pub(super) unsafe fn issue(maps: Maps, location: [u32; 3], tiles: [u32; 2]) {
+     let [base, token, row] = location;
+     let [local, absolute] = tiles;
+     let barrier = base + BARRIER + (local % 2) * 8;
+@@ -70,7 +70,7 @@
+ }
+ 
+ #[inline(always)]
+-fn matrix(input: Input, matrices: [Matrix; 2], tile: u32) -> (Matrix, u32) {
++pub(super) fn matrix(input: Input, matrices: [Matrix; 2], tile: u32) -> (Matrix, u32) {
+     let split = input.m.div_ceil(128) * (matrices[0].n / 256);
+     if tile < split { (matrices[0], tile) } else { (matrices[1], tile - split) }
+ }
+diff -ruN a/crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail_producer.rs b/crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail_producer.rs
+--- a/crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail_producer.rs	1969-12-31 19:00:00
++++ b/crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail_producer.rs	2026-10-30 08:01:09
+@@ -0,0 +1,272 @@
++//! Producer-warp form of `fp8_gemm_tail::run` (`MESH_SPECIALIZE_FP8_PREFILL_MAINLOOP=on`).
++//! NInfer 2c94555b `fp8_a8_tma_mma.cuh:138-177` (one producer warp issues every TMA tile; the
++//! eight consumer warps never wait on the empty barriers), `fp8_a8_mma_common.cuh:59-91` (one
++//! fragment base per K32 step plus constant tile offsets, column-outer MMA order) and
++//! `:166-223` (scale loads hoisted out of the fragment stores). Fragments, K slices, the
++//! per-accumulator MMA order (K32 steps ascending over the CTA's K range), FP32
++//! partials, scale arithmetic and BF16 rounding equal `fp8_gemm_tail::run`, so every output
++//! is bit-identical to `fp8_gemm_tail_partial`.
++use super::gemm_tail::{Input, Matrix, Plan, issue, matrix};
++use super::t128r256::Acc;
++use crate::fp8_a8_prefill::instructions::mma_mxf8;
++use super::{Lane, Maps, Output, ptx, scale};
++use core::arch::asm;
++
++const STAGE_BYTES: u32 = 49_152;
++const STAGE_A: u32 = 16_384;
++const BARRIER: u32 = 98_304;
++const ELEMENTS: u64 = 128 * 256;
++/// Threads 0..256 are the eight consumer warps; warp 8 is the producer.
++const CONSUMERS: u32 = 256;
++
++/// `ldmatrix.x4` at `address + OFF` (the constant folds into the address operand).
++#[inline(always)]
++fn x4<const OFF: u32>(address: u32) -> [u32; 4] {
++    let (d0, d1, d2, d3): (u32, u32, u32, u32);
++    // SAFETY: Converged consumer warp; `address + OFF` is the same aligned swizzled 16-byte
++    // row segment `Lane::a` addresses, inside a stage whose full barrier was waited on.
++    unsafe {
++        asm!("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {{{d0}, {d1}, {d2}, {d3}}}, [{address} + {off}];",
++            d0 = out(reg32) d0, d1 = out(reg32) d1, d2 = out(reg32) d2, d3 = out(reg32) d3,
++            address = in(reg32) address, off = const OFF, options(nostack));
++    }
++    [d0, d1, d2, d3]
++}
++
++/// `ldmatrix.x2` at `address + OFF`; lanes 16..32 pass valid addresses the hardware ignores.
++#[inline(always)]
++fn x2<const OFF: u32>(address: u32) -> [u32; 2] {
++    let (d0, d1): (u32, u32);
++    // SAFETY: As `x4`, for the `Lane::b` row segments of the weight box.
++    unsafe {
++        asm!("ldmatrix.sync.aligned.m8n8.x2.shared.b16 {{{d0}, {d1}}}, [{address} + {off}];",
++            d0 = out(reg32) d0, d1 = out(reg32) d1,
++            address = in(reg32) address, off = const OFF, options(nostack));
++    }
++    [d0, d1]
++}
++
++/// Lane-invariant parts of `Lane::a` / `Lane::b`. Every fragment row of a lane has
++/// `row & 7 == lane & 7` (warp origins, MMA tiles and the A half are multiples of 8), stage
++/// bases are 1,024-aligned and row bases multiples of 128, so the 128-byte swizzle of K32
++/// `step` is `(stage + base) ^ (step * 32)` and tile `mt` / `mr` adds `mt * 2048` / `mr * 1024`
++/// (NInfer's per-step `LOP3` with an immediate).
++#[derive(Clone, Copy)]
++struct Bases {
++    a: u32,
++    b: u32,
++}
++
++impl Bases {
++    #[inline(always)]
++    fn new(lane: Lane) -> Self {
++        let matrix = lane.lane >> 3;
++        let low = lane.lane & 7;
++        Self {
++            a: (lane.token0 + low + (matrix & 1) * 8) * 128 + (((matrix >> 1) ^ low) * 16),
++            b: STAGE_A + (lane.row0 + low) * 128 + ((((lane.lane >> 3) & 1) ^ low) * 16),
++        }
++    }
++
++    /// One K32 step of the warp's 64x64 sub-tile from the stage at `stage`, column-outer as
++    /// NInfer's SASS: four A fragments stay live while each B fragment feeds four MMAs, so at
++    /// most 16 + 2 fragment registers are needed. Each accumulator still adds the steps in
++    /// ascending order (`compute` order), so results equal `t128r256::compute`.
++    #[inline(always)]
++    fn step(self, acc: &mut Acc, stage: u32, step: u32) {
++        let a = (stage + self.a) ^ (step * 32);
++        let b = (stage + self.b) ^ (step * 32);
++        let f = [x4::<0>(a), x4::<2048>(a), x4::<4096>(a), x4::<6144>(a)];
++        macro_rules! column { ($r:literal, $offset:literal) => {{
++            let w = x2::<$offset>(b);
++            acc[0][$r] = mma_mxf8(f[0], w, acc[0][$r]);
++            acc[1][$r] = mma_mxf8(f[1], w, acc[1][$r]);
++            acc[2][$r] = mma_mxf8(f[2], w, acc[2][$r]);
++            acc[3][$r] = mma_mxf8(f[3], w, acc[3][$r]);
++        }}; }
++        column!(0, 0); column!(1, 1024); column!(2, 2048); column!(3, 3072);
++        column!(4, 4096); column!(5, 5120); column!(6, 6144); column!(7, 7168);
++    }
++}
++
++/// `Output::pair` with caller-supplied scales: same scale order, FP32 plane and BF16 store.
++///
++/// # Safety
++/// As `Output::pair`; `valid` is `token < m` for this pair's token.
++#[inline(always)]
++unsafe fn pair(output: &Output, local: [u32; 2], acc: [f32; 2], scales: [f32; 3], valid: bool) {
++    let [token_local, column_local] = local;
++    let [activation, w0, w1] = scales;
++    let (v0, v1) = if valid {
++        (scale(acc[0], activation, w0), scale(acc[1], activation, w1))
++    } else {
++        (0.0, 0.0)
++    };
++    if valid && !output.unrounded.is_null() {
++        let index = u64::from(output.token_begin + token_local) * u64::from(output.n)
++            + u64::from(output.row_begin + column_local);
++        // SAFETY: Accumulator mapping gives each FP32 output one writer; token < m.
++        unsafe {
++            output.unrounded.add(index as usize).write(v0);
++            output.unrounded.add((index + 1) as usize).write(v1);
++        }
++    }
++    let destination = output.shared + (token_local * (output.tile_rows + 8) + column_local) * 2;
++    // SAFETY: Unique BF16 pair in the aliased shared epilogue tile after all MMA reads.
++    unsafe {
++        asm!(
++            "{{ .reg .b16 h0, h1; .reg .b32 pair;",
++            "cvt.rn.bf16.f32 h0, {v0};", "cvt.rn.bf16.f32 h1, {v1};",
++            "mov.b32 pair, {{h0, h1}};", "st.shared.b32 [{destination}], pair; }}",
++            v0 = in(reg32) v0, v1 = in(reg32) v1,
++            destination = in(reg32) destination, options(nostack));
++    }
++}
++
++/// Full-tile epilogue: per 16-token MMA row, two activation scales; per column pair, two
++/// weight scales (NInfer `fp8_finish_mma_tile` order, at most four scale registers live).
++///
++/// # Safety
++/// Consumer threads only, after every MMA read of the aliased stages.
++#[inline(always)]
++unsafe fn stage_full(output: &Output, lane: Lane, acc: &Acc) {
++    let first = lane.token0 + (lane.lane >> 2);
++    let scale_at = |token: u32| {
++        let valid = output.token_begin + token < output.m;
++        // SAFETY: Guarded token (< m).
++        let value = if valid { unsafe { *output.row_scales.add((output.token_begin + token) as usize) } }
++            else { 0.0 };
++        (value, valid)
++    };
++    macro_rules! tokens { ($t:literal) => {{
++        let token = first + $t * 16;
++        let ((s0, v0), (s1, v1)) = (scale_at(token), scale_at(token + 8));
++        macro_rules! column { ($r:literal) => {{
++            let local = lane.row0 + $r * 8 + 2 * (lane.lane & 3);
++            let column = (output.row_begin + local) as usize;
++            // SAFETY: Paired columns are inside a full-N tile (n % 256 == 0).
++            let w = unsafe { [*output.weight_scales.add(column), *output.weight_scales.add(column + 1)] };
++            let [w0, w1] = w.map(|w| f32::from_bits(u32::from(w) << 16));
++            let a = acc[$t][$r];
++            // SAFETY: Disjoint fragment pairs of this lane inside the tile.
++            unsafe {
++                pair(output, [token, local], [a[0], a[1]], [s0, w0, w1], v0);
++                pair(output, [token + 8, local], [a[2], a[3]], [s1, w0, w1], v1);
++            }
++        }}; }
++        column!(0); column!(1); column!(2); column!(3); column!(4); column!(5); column!(6); column!(7);
++    }}; }
++    tokens!(0); tokens!(1); tokens!(2); tokens!(3);
++}
++
++/// Split CTA: raw FP32 accumulators, exactly as `fp8_gemm_tail::run`.
++///
++/// # Safety
++/// `partial` < plan partials; the workspace holds a full FP32 tile per partial CTA.
++#[inline(always)]
++unsafe fn stage_partial(workspace: *mut f32, partial: u32, lane: Lane, acc: &Acc) {
++    macro_rules! store { ($t:literal, $r:literal) => {{
++        let t = lane.token0 + $t * 16 + (lane.lane >> 2);
++        let r = lane.row0 + $r * 8 + 2 * (lane.lane & 3);
++        let index = u64::from(partial) * ELEMENTS + u64::from(t * 256 + r);
++        let a = acc[$t][$r];
++        // SAFETY: Unique fragment pairs inside a full per-CTA FP32 tile, including padded rows.
++        unsafe {
++            workspace.add(index as usize).cast::<[f32; 2]>().write([a[0], a[1]]);
++            workspace.add((index + 8 * 256) as usize).cast::<[f32; 2]>().write([a[2], a[3]]);
++        }
++    }}; }
++    macro_rules! row { ($t:literal) => { store!($t,0); store!($t,1); store!($t,2); store!($t,3);
++        store!($t,4); store!($t,5); store!($t,6); store!($t,7); }; }
++    row!(0); row!(1); row!(2); row!(3);
++}
++
++/// # Safety
++/// Entry ABI as `fp8_gemm_tail_partial`, block of 288 threads.
++#[inline(always)]
++unsafe fn run(input: Input, matrices: [Matrix; 2], sink: (*mut f32, Plan)) {
++    let (workspace, plan) = sink;
++    let [thread, block, ..] = ptx::coordinates();
++    let (tile, part, parts) = plan.tile(block);
++    let (matrix, tile) = matrix(input, matrices, tile);
++    let token = tile % input.m.div_ceil(128) * 128;
++    let row = tile / input.m.div_ceil(128) * 256;
++    let first = input.k / 128 * part / parts;
++    let count = input.k / 128 * (part + 1) / parts - first;
++    let base = (ptx::shared_base() + 1023) & !1023;
++    if thread == 0 {
++        for s in 0..2 {
++            ptx::init_barrier(base + BARRIER + s * 8, 1);
++            ptx::init_barrier(base + BARRIER + 16 + s * 8, 8);
++        }
++        ptx::fence_barrier_init();
++    }
++    ptx::sync_all();
++    if thread >= CONSUMERS {
++        if thread == CONSUMERS {
++            let maps = Maps { a: input.map, w: matrix.map };
++            for kt in 0..count {
++                // A fresh barrier's preceding (odd) phase counts as complete.
++                ptx::wait_barrier(base + BARRIER + 16 + (kt % 2) * 8, ((kt / 2) & 1) ^ 1);
++                // SAFETY: Every consumer warp released this stage (or it was never read).
++                unsafe { issue(maps, [base, token, row], [kt, first + kt]) };
++            }
++        }
++        return;
++    }
++    let lane = Lane { lane: thread & 31, token0: (thread / 32 / 4) * 64, row0: (thread / 32 % 4) * 64 };
++    let bases = Bases::new(lane);
++    let mut acc: Acc = [[[0.0; 4]; 8]; 4];
++    for kt in 0..count {
++        let s = kt % 2;
++        ptx::wait_barrier(base + BARRIER + s * 8, (kt / 2) & 1);
++        let stage = base + s * STAGE_BYTES;
++        bases.step(&mut acc, stage, 0);
++        bases.step(&mut acc, stage, 1);
++        bases.step(&mut acc, stage, 2);
++        bases.step(&mut acc, stage, 3);
++        // Release only after every lane of this warp has finished its shared reads.
++        ptx::sync_warp();
++        if lane.lane == 0 { ptx::arrive(base + BARRIER + 16 + s * 8); }
++    }
++    // Every issued tile was waited on by every consumer, so no TMA write is in flight.
++    ptx::sync_consumers();
++    if block >= plan.full {
++        // SAFETY: Split CTA index below plan partials.
++        unsafe { stage_partial(workspace, block - plan.full, lane, &acc) };
++        return;
++    }
++    let output = Output { row_scales: input.scales, weight_scales: matrix.scales,
++        out: matrix.out, unrounded: matrix.raw, m: input.m, n: matrix.n,
++        shared: base, token_begin: token, row_begin: row,
++        tile_tokens: 128, tile_rows: 256, threads: CONSUMERS };
++    // SAFETY: Stages are retired; each lane owns its fragments.
++    unsafe { stage_full(&output, lane, &acc) };
++    ptx::sync_consumers();
++    // SAFETY: All BF16 pairs are staged; vector stores guard the token extent.
++    unsafe { output.finish(thread) };
++}
++
++/// Producer-warp `fp8_gemm_tail_partial`: identical ABI, grid and outputs. With
++/// `tail == partials == 0` it is the unsplit `fp8_a8_prefill_tma_mxf8_t128r256[_pair]` grid.
++/// # Safety
++/// SM120a; 288 threads (`.maxntid 288` / `.maxnreg 168` from the loader transform), 99392
++/// dynamic shared, grid full+partials; otherwise the `fp8_gemm_tail_partial` contract.
++#[unsafe(no_mangle)]
++pub unsafe extern "ptx-kernel" fn fp8_gemm_tail_partial_producer(
++    scales: *const f32, m: u32, k: u32, map: *const u8,
++    ws0: *const u16, out0: *mut u16, raw0: *mut f32, n0: u32, map0: *const u8,
++    ws1: *const u16, out1: *mut u16, raw1: *mut f32, n1: u32, map1: *const u8,
++    workspace: *mut f32, full: u32, tail: u32, partials: u32,
++) {
++    let [_, block, ..] = ptx::coordinates();
++    // `tail == partials == 0` runs every tile unsplit (the `t128r256` grids without a plan).
++    let split = tail > 0 && partials >= tail * 2;
++    if m == 0 || k == 0 || k % 128 != 0 || n0 % 256 != 0 || n1 % 256 != 0
++        || !(split || (tail == 0 && partials == 0)) || block >= full + partials { return; }
++    let input = Input { scales, m, k, map };
++    let matrices = [Matrix { scales: ws0, out: out0, raw: raw0, n: n0, map: map0 },
++        Matrix { scales: ws1, out: out1, raw: raw1, n: n1, map: map1 }];
++    // SAFETY: Uniform valid block, full tile maps, and caller-sized workspace.
++    unsafe { run(input, matrices, (workspace, Plan { full, tail, partials })) };
++}
+diff -ruN a/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial/mainloop.rs b/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial/mainloop.rs
+--- a/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial/mainloop.rs	1969-12-31 19:00:00
++++ b/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial/mainloop.rs	2026-10-30 08:01:14
+@@ -0,0 +1,352 @@
++//! Producer-warp 128x256 mainloop (`MESH_SPECIALIZE_FP8_PREFILL_MAINLOOP=on`) against the
++//! current entries: bitwise equality with `fp8_gemm_tail_partial`/`_reduce` (split plans) and
++//! `fp8_a8_prefill_tma_mxf8_t128r256[_pair]` (unsplit grids), plus the independent host FP64
++//! oracle at the established tail tolerance on every output. GDN qkv+z widths, K=5120.
++use super::super::driver::{Buffer, Context, Function, Module};
++use super::{Guarded, bf16, codes, map, oracle, upload};
++use crate::kernels::fp8_gemm_tail::{Plan, TILE, WAVE, tolerance};
++use crate::kernels::ptx_launch_bounds::fp8_mainloop::{KERNEL, MAX_REGISTERS, THREADS};
++use anyhow::{Result, ensure};
++use serde_json::{Value, json};
++use std::ffi::c_void;
++
++const WIDTHS: [usize; 2] = [10_240, 6144];
++const K: usize = 5120;
++const SHARED: u32 = 99_392;
++const ROWS: [usize; 4] = [1, 2047, 2048, 2049];
++
++fn launch(
++    function: &Function<'_, '_>,
++    grid: usize,
++    block: [u32; 2],
++    slots: &mut [u64],
++) -> Result<()> {
++    let mut args: Vec<*mut c_void> = slots
++        .iter_mut()
++        .map(|v| std::ptr::from_mut(v).cast())
++        .collect();
++    // SAFETY: Slots pack each entry's flat ABI (8-byte pointers, u32 in low bytes); every
++    // allocation outlives the synchronize that follows.
++    unsafe {
++        function.launch(
++            [u32::try_from(grid)?, 1, 1],
++            [block[0], 1, 1],
++            block[1],
++            &mut args,
++        )
++    }
++}
++
++struct Handles<'m, 'ctx> {
++    single: Function<'m, 'ctx>,
++    pair: Function<'m, 'ctx>,
++    partial: Function<'m, 'ctx>,
++    reduce: Function<'m, 'ctx>,
++    producer: Function<'m, 'ctx>,
++}
++
++impl<'m, 'ctx> Handles<'m, 'ctx> {
++    fn new(module: &'m Module<'ctx>) -> Result<Self> {
++        let handles = Self {
++            single: module.function("fp8_a8_prefill_tma_mxf8_t128r256")?,
++            pair: module.function("fp8_a8_prefill_tma_mxf8_t128r256_pair")?,
++            partial: module.function("fp8_gemm_tail_partial")?,
++            reduce: module.function("fp8_gemm_tail_reduce")?,
++            producer: module.function(KERNEL)?,
++        };
++        for f in [
++            &handles.single,
++            &handles.pair,
++            &handles.partial,
++            &handles.producer,
++        ] {
++            f.set_max_dynamic_shared(SHARED)?;
++        }
++        Ok(handles)
++    }
++}
++
++/// `pair` runs qkv+z in one grid, else qkv alone. `split` uses the production tail plan when
++/// admitted, else a forced two-part tail; `!split` runs the whole grid unsplit. Together they
++/// cover both producer paths (split plan and unsplit grid) at every row count.
++#[derive(Clone, Copy)]
++struct Case {
++    m: usize,
++    pair: bool,
++    split: bool,
++}
++
++impl Case {
++    fn widths(self) -> &'static [usize] {
++        if self.pair { &WIDTHS } else { &WIDTHS[..1] }
++    }
++
++    fn tiles(self) -> usize {
++        self.m.div_ceil(128) * self.widths().iter().sum::<usize>() / 256
++    }
++
++    /// `(plan, production admitted)`; `tail == 0` means the unsplit grid.
++    fn plan(self) -> (Plan, bool) {
++        let tiles = self.tiles();
++        let admitted = Plan::new(tiles, K);
++        if !self.split {
++            let unsplit = Plan {
++                full: tiles,
++                tail: 0,
++                partials: 0,
++            };
++            return (unsplit, admitted.is_some());
++        }
++        if let Some(plan) = admitted {
++            return (plan, true);
++        }
++        let tail = match tiles % WAVE {
++            0 => tiles.min(WAVE),
++            tail => tail,
++        };
++        (
++            Plan {
++                full: tiles - tail,
++                tail,
++                partials: 2 * tail,
++            },
++            false,
++        )
++    }
++}
++
++struct Fixture<'a> {
++    case: Case,
++    plan: Plan,
++    a: Buffer<'a>,
++    w: [Buffer<'a>; 2],
++    amap: Buffer<'a>,
++    wmaps: [Buffer<'a>; 2],
++    scales: Buffer<'a>,
++    weights: Buffer<'a>,
++}
++
++impl<'a> Fixture<'a> {
++    fn new(ctx: &'a Context, case: Case) -> Result<Self> {
++        let m = case.m;
++        let all = codes((WIDTHS[0] + WIDTHS[1]) * K, 11);
++        let a = upload(ctx, &codes(m * K, 3))?;
++        let w = [
++            upload(ctx, &all[..WIDTHS[0] * K])?,
++            upload(ctx, &all[WIDTHS[0] * K..])?,
++        ];
++        let wmaps = [
++            map(ctx, &w[0], [WIDTHS[0], K, 256])?,
++            map(ctx, &w[1], [WIDTHS[1], K, 256])?,
++        ];
++        Ok(Self {
++            case,
++            plan: case.plan().0,
++            amap: map(ctx, &a, [m, K, 128])?,
++            a,
++            w,
++            wmaps,
++            scales: upload(ctx, &1.0_f32.to_le_bytes().repeat(m))?,
++            weights: upload(ctx, &0x3f80_u16.to_le_bytes().repeat(WIDTHS[0] + WIDTHS[1]))?,
++        })
++    }
++
++    /// Leading `(scales, m, k, map)` then one `(weight_scales, out, raw, n, map)` per matrix.
++    fn shared_slots(&self, out: &[Guarded<'_>]) -> Result<Vec<u64>> {
++        let mut slots = vec![
++            self.scales.pointer(),
++            u64::try_from(self.case.m)?,
++            u64::try_from(K)?,
++            self.amap.pointer(),
++        ];
++        for (j, &width) in self.case.widths().iter().enumerate() {
++            slots.extend([
++                self.weights.pointer() + 2 * (j * WIDTHS[0]) as u64,
++                out[j].pointer(),
++                0,
++                u64::try_from(width)?,
++                self.wmaps[j].pointer(),
++            ]);
++        }
++        Ok(slots)
++    }
++
++    /// The tail entry ABI (`fp8_gemm_tail_partial` and the producer entry).
++    fn tail_slots(&self, out: &[Guarded<'_>], workspace: &Guarded<'_>) -> Result<Vec<u64>> {
++        let mut slots = self.shared_slots(out)?;
++        if !self.case.pair {
++            slots.extend([0; 5]);
++        }
++        slots.extend([
++            workspace.pointer(),
++            u64::try_from(self.plan.full)?,
++            u64::try_from(self.plan.tail)?,
++            u64::try_from(self.plan.partials)?,
++        ]);
++        Ok(slots)
++    }
++
++    /// The current entry this plan uses in production.
++    fn current(
++        &self,
++        h: &Handles<'_, '_>,
++        out: &[Guarded<'_>],
++        workspace: &Guarded<'_>,
++    ) -> Result<()> {
++        let plan = self.plan;
++        if plan.tail > 0 {
++            let mut slots = self.tail_slots(out, workspace)?;
++            launch(
++                &h.partial,
++                plan.full + plan.partials,
++                [256, SHARED],
++                &mut slots,
++            )?;
++            return launch(&h.reduce, plan.tail * 32, [256, 0], &mut slots);
++        }
++        if self.case.pair {
++            let mut slots = self.shared_slots(out)?;
++            return launch(&h.pair, self.case.tiles(), [256, SHARED], &mut slots);
++        }
++        let m = u64::try_from(self.case.m)?;
++        let mut slots = [
++            self.a.pointer(),
++            self.w[0].pointer(),
++            self.scales.pointer(),
++            self.weights.pointer(),
++            out[0].pointer(),
++            0,
++            m,
++            u64::try_from(WIDTHS[0])?,
++            u64::try_from(K)?,
++            self.amap.pointer(),
++            self.wmaps[0].pointer(),
++        ];
++        launch(&h.single, self.case.tiles(), [256, SHARED], &mut slots)
++    }
++
++    fn candidate(
++        &self,
++        h: &Handles<'_, '_>,
++        out: &[Guarded<'_>],
++        workspace: &Guarded<'_>,
++    ) -> Result<()> {
++        let mut slots = self.tail_slots(out, workspace)?;
++        launch(
++            &h.producer,
++            self.plan.full + self.plan.partials,
++            [THREADS, SHARED],
++            &mut slots,
++        )?;
++        if self.plan.tail > 0 {
++            launch(&h.reduce, self.plan.tail * 32, [256, 0], &mut slots)?;
++        }
++        Ok(())
++    }
++}
++
++#[derive(Default)]
++struct Tally {
++    mismatches: usize,
++    failures: usize,
++    max_abs: f64,
++    max_oracle: f64,
++    finite: bool,
++    guards: bool,
++}
++
++impl Tally {
++    fn compare(
++        &mut self,
++        case: Case,
++        current: &[Guarded<'_>],
++        candidate: &[Guarded<'_>],
++    ) -> Result<()> {
++        let mut memo = vec![f64::NAN; 208 * 208];
++        for (j, (o, c)) in current.iter().zip(candidate).enumerate() {
++            let ((old, old_guard), (new, new_guard)) = (o.read()?, c.read()?);
++            self.guards &= old_guard && new_guard;
++            let width = case.widths()[j];
++            let words = old.as_chunks::<2>().0.iter().zip(new.as_chunks::<2>().0);
++            for (index, (x, y)) in words.enumerate() {
++                let (row, col) = (index / width, j * WIDTHS[0] + index % width);
++                let key = (row * K % 208) * 208 + col * K % 208;
++                if memo[key].is_nan() {
++                    memo[key] = oracle(row, col, K);
++                }
++                let (prev, cand, expected) = (bf16(x), bf16(y), memo[key]);
++                self.mismatches += usize::from(x != y);
++                self.finite &= prev.is_finite() && cand.is_finite();
++                self.max_abs = self.max_abs.max((prev - cand).abs());
++                self.max_oracle = self.max_oracle.max((expected - cand).abs());
++                self.failures += usize::from((expected - cand).abs() > tolerance(expected));
++            }
++        }
++        Ok(())
++    }
++}
++
++fn outputs(ctx: &Context, case: Case) -> Result<Vec<Guarded<'_>>> {
++    case.widths()
++        .iter()
++        .map(|n| Guarded::new(ctx, case.m * n * 2))
++        .collect()
++}
++
++fn run_case(ctx: &Context, h: &Handles<'_, '_>, case: Case) -> Result<Value> {
++    let f = Fixture::new(ctx, case)?;
++    let (plan, admitted) = case.plan();
++    let (current, candidate) = (outputs(ctx, case)?, outputs(ctx, case)?);
++    let workspaces = [
++        Guarded::new(ctx, plan.partials.max(1) * TILE * 4)?,
++        Guarded::new(ctx, plan.partials.max(1) * TILE * 4)?,
++    ];
++    f.current(h, &current, &workspaces[0])?;
++    f.candidate(h, &candidate, &workspaces[1])?;
++    ctx.synchronize()?;
++    let mut tally = Tally {
++        finite: true,
++        guards: true,
++        ..Tally::default()
++    };
++    tally.compare(case, &current, &candidate)?;
++    for workspace in &workspaces {
++        tally.guards &= workspace.read()?.1;
++    }
++    let passed = tally.finite && tally.guards && tally.failures == 0 && tally.mismatches == 0;
++    Ok(
++        json!({"rows":case.m,"pair":case.pair,"widths":case.widths(),"tiles":case.tiles(),
++        "plan":{"full":plan.full,"tail":plan.tail,"partials":plan.partials},
++        "split":case.split,"production_admitted":admitted,"forced_split":case.split && !admitted,
++        "bit_mismatch_count":tally.mismatches,"max_abs_diff_current":tally.max_abs,
++        "max_abs_fp64":tally.max_oracle,"fp64_tolerance_failures":tally.failures,
++        "finite":tally.finite,"guards":tally.guards,"all_passed":passed}),
++    )
++}
++
++pub(in crate::kernels) fn run(ptx: &str, device: i32) -> Result<Value> {
++    let ctx = Context::new(device)?;
++    ensure!(
++        (ctx.info().major, ctx.info().minor) == (12, 0),
++        "requires SM120"
++    );
++    let module = Module::load(&ctx, ptx)?;
++    let handles = Handles::new(&module)?;
++    let resources = handles.producer.resources()?;
++    let mut cases = Vec::new();
++    for m in ROWS {
++        for (pair, split) in [(true, false), (true, true), (false, false), (false, true)] {
++            cases.push(run_case(&ctx, &handles, Case { m, pair, split })?);
++        }
++    }
++    let spill_free = resources.local_bytes == 0;
++    let bounded = u32::try_from(resources.registers).is_ok_and(|r| r <= MAX_REGISTERS)
++        && u32::try_from(resources.max_threads_per_block).is_ok_and(|t| t >= THREADS);
++    let passed = spill_free && bounded && cases.iter().all(|c| c["all_passed"] == true);
++    Ok(
++        json!({"kind":"fp8-prefill-mainloop-check","arithmetic_class":"EXACT","all_passed":passed,
++        "producer_resources":resources,"spill_free":spill_free,"register_bound":bounded,
++        "cases":cases,"gpu":ctx.info(),
++        "reference":"bitwise vs fp8_gemm_tail_partial/_reduce and fp8_a8_prefill_tma_mxf8_t128r256[_pair]; host FP64 on exact E4M3 operands, tolerance max(1 BF16 ulp, 2e-3 rel)"}),
++    )
++}
+diff -ruN a/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial.rs b/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial.rs
+--- a/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial.rs	2026-10-30 08:01:09
++++ b/crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial.rs	2026-10-30 08:01:14
+@@ -8,6 +8,7 @@
+ use serde_json::{Value, json};
+ use std::ffi::c_void;
+ const GUARD: usize = 256;
++pub(in crate::kernels) mod mainloop;
+ 
+ struct Guarded<'a> {
+     buffer: Buffer<'a>,
+diff -ruN a/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_gemm_tail.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_gemm_tail.rs
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_gemm_tail.rs	2026-10-30 08:01:09
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_gemm_tail.rs	2026-10-30 08:01:14
+@@ -9,30 +9,72 @@
+     cuda::driver::{Buffer, Context, Function, Module},
+     fp8_gemm_tail::{self, Plan, TILE},
+ };
+-use anyhow::Result;
+-use std::cell::RefCell;
++use anyhow::{Result, bail};
++use serde_json::{Value, json};
++use std::cell::{Cell, RefCell};
+ 
++const PRODUCER: &str = "fp8_gemm_tail_partial_producer";
++
+ pub(super) struct Tail<'m, 'ctx> {
+     partial: Function<'m, 'ctx>,
+     reduce: Function<'m, 'ctx>,
++    /// `MESH_SPECIALIZE_FP8_PREFILL_MAINLOOP=on`: producer-warp form of every 128x256 launch.
++    producer: Option<Function<'m, 'ctx>>,
++    /// Producer launches as `[unsplit, split]`.
++    launches: Cell<[usize; 2]>,
+     workspace: RefCell<Option<Buffer<'ctx>>>,
+ }
+ 
+ impl<'m, 'ctx> Tail<'m, 'ctx> {
+     pub fn load(module: &'m Module<'ctx>) -> Result<Option<Self>> {
++        let mainloop = fp8_gemm_tail::mainloop()?;
+         if !fp8_gemm_tail::current()? {
++            if mainloop {
++                bail!(
++                    "{}=on needs {}=on",
++                    fp8_gemm_tail::MAINLOOP_ENV,
++                    fp8_gemm_tail::ENV
++                );
++            }
+             return Ok(None);
+         }
+         let partial = module.function("fp8_gemm_tail_partial")?;
+         partial.set_max_dynamic_shared(99_392)?;
++        let producer = if mainloop {
++            let producer = module.function(PRODUCER)?;
++            producer.set_max_dynamic_shared(99_392)?;
++            Some(producer)
++        } else {
++            None
++        };
+         Ok(Some(Self {
+             partial,
+             reduce: module.function("fp8_gemm_tail_reduce")?,
++            producer,
++            launches: Cell::new([0; 2]),
+             workspace: RefCell::new(None),
+         }))
+     }
+ 
++    pub fn report(&self) -> Value {
++        let [unsplit, split] = self.launches.get();
++        json!({
++            "env": fp8_gemm_tail::MAINLOOP_ENV,
++            "mode": if self.producer.is_some() { "on" } else { "off" },
++            "kernel": self.producer.as_ref().map(|_| PRODUCER),
++            "threads": if self.producer.is_some() { 288 } else { 256 },
++            "resources": self.producer.as_ref().and_then(|f| f.resources().ok())
++                .map(|r| [r.registers, r.local_bytes]),
++            "unsplit_launches": unsplit,
++            "split_launches": split,
++            "arithmetic_class": "EXACT",
++        })
++    }
++
+     fn workspace(&self, context: &'ctx Context, plan: Plan) -> Result<u64> {
++        if plan.partials == 0 {
++            return Ok(0);
++        }
+         let bytes = plan.partials * TILE * 4;
+         let mut slot = self.workspace.borrow_mut();
+         if slot.as_ref().is_none_or(|buffer| buffer.len() < bytes) {
+@@ -63,9 +105,31 @@
+         }
+         let channels: usize = projection.matrices.iter().map(|(w, _)| w.channels).sum();
+         let w = projection.matrices[0].0;
+-        let Some(plan) = Plan::new(tile.tiles(projection.rows, channels), w.width) else {
+-            return Ok(false);
++        let tiles = tile.tiles(projection.rows, channels);
++        // The producer also runs unsplit grids: `tail == partials == 0`, no reduce.
++        let (plan, function) = match (Plan::new(tiles, w.width), &tail.producer) {
++            (Some(plan), producer) => (plan, producer.as_ref().unwrap_or(&tail.partial)),
++            (None, Some(producer)) => (
++                Plan {
++                    full: tiles,
++                    tail: 0,
++                    partials: 0,
++                },
++                producer,
++            ),
++            (None, None) => return Ok(false),
+         };
++        let threads = if tail.producer.is_some() {
++            let [unsplit, split] = tail.launches.get();
++            let split_plan = plan.tail > 0;
++            tail.launches.set([
++                unsplit + usize::from(!split_plan),
++                split + usize::from(split_plan),
++            ]);
++            288
++        } else {
++            256
++        };
+         let workspace = tail.workspace(tma.context(), plan)?;
+         let mut args = Args::new()
+             .ptr(projection.input[1])
+@@ -87,11 +151,14 @@
+             .u32(to_u32(plan.tail)?)
+             .u32(to_u32(plan.partials)?);
+         self.launch_shared(
+-            &tail.partial,
+-            [[to_u32(plan.full + plan.partials)?, 1, 1], [256, 1, 1]],
++            function,
++            [[to_u32(plan.full + plan.partials)?, 1, 1], [threads, 1, 1]],
+             99_392,
+             args.clone(),
+         )?;
++        if plan.tail == 0 {
++            return Ok(true);
++        }
+         self.launch(
+             &tail.reduce,
+             [to_u32(plan.tail * 32)?, 1, 1],
+diff -ruN a/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs	2026-10-30 08:01:09
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs	2026-10-30 08:01:14
+@@ -454,6 +454,12 @@
+                 .map(|f| f.resources().map(|r| [r.registers, r.local_bytes]).ok())
+                 .collect::<Vec<_>>()
+         }));
++        report["fp8_prefill_mainloop"] = json!(
++            self.fp8_tma
++                .as_ref()
++                .and_then(|tma| tma.tail.as_ref())
++                .map(fp8_gemm_tail::Tail::report)
++        );
+         report["nvfp4_down_decode"] = self.kernels.nvfp4_down_decode_report();
+         report["nvfp4_a4_tile"] = json!(self.kernels.nvfp4_a4_tile.tile.name());
+         report["nvfp4_quantize"] = json!({
+diff -ruN a/crates/mesh-specialize/src/kernels/fp8_gemm_tail.rs b/crates/mesh-specialize/src/kernels/fp8_gemm_tail.rs
+--- a/crates/mesh-specialize/src/kernels/fp8_gemm_tail.rs	2026-10-30 08:01:09
++++ b/crates/mesh-specialize/src/kernels/fp8_gemm_tail.rs	2026-10-30 08:01:14
+@@ -26,6 +26,29 @@
+     }
+ }
+ 
++pub const MAINLOOP_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_MAINLOOP";
++
++/// Producer-warp 128x256 mainloop (`fp8_gemm_tail_partial_producer`); default off.
++pub fn parse_mainloop(value: Option<&str>) -> Result<bool> {
++    match value {
++        None | Some("off") => Ok(false),
++        Some("on") => Ok(true),
++        Some(other) => bail!("{MAINLOOP_ENV} must be off or on, got {other:?}"),
++    }
++}
++
++pub fn mainloop() -> Result<bool> {
++    static VALUE: OnceLock<Result<bool, String>> = OnceLock::new();
++    match VALUE.get_or_init(|| match std::env::var(MAINLOOP_ENV) {
++        Ok(value) => parse_mainloop(Some(&value)).map_err(|error| error.to_string()),
++        Err(std::env::VarError::NotPresent) => Ok(false),
++        Err(error) => Err(error.to_string()),
++    }) {
++        Ok(value) => Ok(*value),
++        Err(error) => bail!("{error}"),
++    }
++}
++
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub struct Plan {
+     pub full: usize,
+@@ -86,6 +109,17 @@
+         assert_eq!(settings.map(Result::unwrap), [true, false, true]);
+         for invalid in ["", "ON", "1", "on "] {
+             assert!(parse(Some(invalid)).is_err());
++        }
++    }
++
++    #[test]
++    fn mainloop_flag_defaults_off_and_rejects_invalid_when_parsed() {
++        // Given / When: absent, explicit, and malformed settings cross the boundary.
++        let settings = [None, Some("off"), Some("on")].map(parse_mainloop);
++        // Then: the producer-warp mainloop is opt-in only.
++        assert_eq!(settings.map(Result::unwrap), [false, false, true]);
++        for invalid in ["", "ON", "1", "on "] {
++            assert!(parse_mainloop(Some(invalid)).is_err());
+         }
+     }
+ 
+diff -ruN a/crates/mesh-specialize/src/kernels/fp8_gemm_tail_check.rs b/crates/mesh-specialize/src/kernels/fp8_gemm_tail_check.rs
+--- a/crates/mesh-specialize/src/kernels/fp8_gemm_tail_check.rs	2026-10-30 08:01:09
++++ b/crates/mesh-specialize/src/kernels/fp8_gemm_tail_check.rs	2026-10-30 08:01:14
+@@ -8,3 +8,14 @@
+         anyhow::bail!("FP8 tail GEMM qualification requires Linux CUDA");
+     }
+ }
++
++/// Producer-warp 128x256 mainloop check (`MESH_SPECIALIZE_FP8_PREFILL_MAINLOOP=on`).
++pub fn mainloop(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
++    #[cfg(target_os = "linux")]
++    return super::cuda::fp8_gemm_tail_trial::mainloop::run(ptx, device);
++    #[cfg(not(target_os = "linux"))]
++    {
++        let _ = (ptx, device);
++        anyhow::bail!("FP8 prefill mainloop qualification requires Linux CUDA");
++    }
++}
+diff -ruN a/crates/mesh-specialize/src/kernels/ptx_diagnostics.rs b/crates/mesh-specialize/src/kernels/ptx_diagnostics.rs
+--- a/crates/mesh-specialize/src/kernels/ptx_diagnostics.rs	2026-10-30 08:01:09
++++ b/crates/mesh-specialize/src/kernels/ptx_diagnostics.rs	2026-10-30 08:01:14
+@@ -3,7 +3,7 @@
+ use anyhow::Result;
+ 
+ /// Identifies the ordered launch-bound transformation, not the PTX build pipeline.
+-pub const TRANSFORM_VERSION: &str = "grouped-promptv2-promptv3-verifyv2-v1";
++pub const TRANSFORM_VERSION: &str = "grouped-promptv2-promptv3-verifyv2-fp8mainloop-v1";
+ 
+ /// Apply exactly the loader's existing transformations, in its existing order.
+ ///
+@@ -14,6 +14,7 @@
+     let ptx = super::ptx_launch_bounds::prompt_v2::launch_bounds(&ptx)?;
+     let ptx = super::ptx_launch_bounds::prompt_v3::launch_bounds(&ptx)?;
+     let ptx = super::ptx_launch_bounds::verify_v2::launch_bounds(&ptx)?;
++    let ptx = super::ptx_launch_bounds::fp8_mainloop::launch_bounds(&ptx)?;
+     Ok(ptx.into_owned())
+ }
+ 
+diff -ruN a/crates/mesh-specialize/src/kernels/ptx_launch_bounds/fp8_mainloop.rs b/crates/mesh-specialize/src/kernels/ptx_launch_bounds/fp8_mainloop.rs
+--- a/crates/mesh-specialize/src/kernels/ptx_launch_bounds/fp8_mainloop.rs	1969-12-31 19:00:00
++++ b/crates/mesh-specialize/src/kernels/ptx_launch_bounds/fp8_mainloop.rs	2026-10-30 08:01:14
+@@ -0,0 +1,67 @@
++//! Pure launch bounds for the producer-warp FP8 128x256 mainloop entry.
++
++use anyhow::{Result, anyhow, ensure};
++
++pub(crate) const KERNEL: &str = "fp8_gemm_tail_partial_producer";
++/// Eight consumer warps plus one producer warp.
++pub(crate) const THREADS: u32 = 288;
++/// Nine warps put three on one SM sub-partition (16,384 registers): 3 * 32 * 168 fits, 176
++/// does not (CUDA 701 at 224 in `stream-prefill-tma-ws-20261010`). NInfer's entry uses 166.
++pub(crate) const MAX_REGISTERS: u32 = 168;
++
++pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
++    let Some(start) = ptx.find(&format!(".entry {KERNEL}(")) else {
++        return Ok(ptx.into());
++    };
++    let end = start
++        + ptx[start..]
++            .find(')')
++            .ok_or_else(|| anyhow!("unterminated {KERNEL} PTX entry"))?
++        + 1;
++    let body = end
++        + ptx[end..]
++            .find('{')
++            .ok_or_else(|| anyhow!("missing {KERNEL} PTX body"))?;
++    let directives = format!("\n.maxntid {THREADS}, 1, 1\n.maxnreg {MAX_REGISTERS}\n");
++    // Compiler comments (`// @name`) may follow the parameter list.
++    let header = ptx[end..body]
++        .lines()
++        .map(|line| line.split("//").next().unwrap_or_default().trim())
++        .filter(|line| !line.is_empty())
++        .collect::<Vec<_>>()
++        .join("\n");
++    if !header.is_empty() {
++        ensure!(
++            header == directives.trim(),
++            "unexpected launch bounds for {KERNEL}"
++        );
++        return Ok(ptx.into());
++    }
++    let mut result = ptx.to_owned();
++    result.insert_str(end, &directives);
++    Ok(result.into())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn producer_entry_gets_bounds_once_when_prepared_twice() {
++        // Given: the producer entry, an unrelated entry and a conflicting header.
++        let raw = ".entry fp8_gemm_tail_partial_producer(\n.param .u64 a\n) // @producer\n{ ret; }\n.entry x() { ret; }";
++        // When: bounds are applied, then applied again.
++        let once = launch_bounds(raw).unwrap().into_owned();
++        let twice = launch_bounds(&once).unwrap().into_owned();
++        // Then: one 288-thread / 168-register header, other entries untouched, junk rejected.
++        assert!(once.contains(")\n.maxntid 288, 1, 1\n.maxnreg 168\n // @producer\n{ ret; }"));
++        assert_eq!(once, twice);
++        assert!(once.ends_with(".entry x() { ret; }"));
++        assert!(launch_bounds(".entry fp8_gemm_tail_partial_producer() .maxnreg 64 { }").is_err());
++        assert!(launch_bounds(".entry fp8_gemm_tail_partial_producer(").is_err());
++        assert!(matches!(
++            launch_bounds(".entry y() {}").unwrap(),
++            std::borrow::Cow::Borrowed(_)
++        ));
++    }
++}
+diff -ruN a/crates/mesh-specialize/src/kernels/ptx_launch_bounds.rs b/crates/mesh-specialize/src/kernels/ptx_launch_bounds.rs
+--- a/crates/mesh-specialize/src/kernels/ptx_launch_bounds.rs	2026-10-30 08:01:09
++++ b/crates/mesh-specialize/src/kernels/ptx_launch_bounds.rs	2026-10-30 08:01:14
+@@ -1,5 +1,6 @@
+ //! Driver-independent entry transforms shared by offline export and CUDA loading.
+ 
++pub(crate) mod fp8_mainloop;
+ pub(crate) mod grouped;
+ pub(crate) mod prompt_v2;
+ pub(crate) mod prompt_v3;
+diff -ruN a/tools/xtask/src/specialize.rs b/tools/xtask/src/specialize.rs
+--- a/tools/xtask/src/specialize.rs	2026-10-30 08:01:05
++++ b/tools/xtask/src/specialize.rs	2026-10-30 08:01:09
+@@ -238,6 +238,9 @@
+         [command, rest @ ..] if command == "fp8-gemm-tail-check" => {
+             probe::run_probe(rest, mesh_specialize::kernels::fp8_gemm_tail_check::run)
+         }
++        [command, rest @ ..] if command == "fp8-prefill-mainloop-check" => {
++            probe::run_probe(rest, mesh_specialize::kernels::fp8_gemm_tail_check::mainloop)
++        }
+         [command, rest @ ..] if command == "gdn-prefill-fused-check" => {
+             probe::run_probe(rest, mesh_specialize::kernels::gdn_prefill_fused_check::run)
+         }

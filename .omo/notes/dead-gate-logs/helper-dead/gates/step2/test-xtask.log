@@ -1,0 +1,1483 @@
+Note: mold is unavailable or failed the active target/toolchain link probe.
+Falling back to lld or the platform linker for this build.
+
+
+warning: unused workspace dependency `mesh-llm-analytics`
+  --> Cargo.toml:92:1
+   |
+92 | mesh-llm-analytics = { path = "crates/mesh-llm-analytics", version = "0.77.0" }
+   | ^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `mesh-llm-analytics`
+warning: workspace (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-prompt/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ serde_json.workspace = true
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ serde_json.workspace = true
+17 + [lints]
+   |
+warning: `skippy-prompt` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-client/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+47 ~ tokio = { version = "1", features = ["macros", "rt"] }
+48 + [lints]
+49 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+47 ~ tokio = { version = "1", features = ["macros", "rt"] }
+48 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-client/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-client` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-mixture-of-agents/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+18 ~ tracing = "0.1"
+19 + [lints]
+20 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+18 ~ tracing = "0.1"
+19 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-mixture-of-agents/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-mixture-of-agents` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-skills/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-skills` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-model/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+18 ~ skippy-package-format = { path = "../skippy-package-format", version = "0.77.0" }
+19 + [lints]
+20 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+18 ~ skippy-package-format = { path = "../skippy-package-format", version = "0.77.0" }
+19 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-model/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-model` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/model-hf/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+30 ~ tokio = { version = "1", features = ["macros", "rt"] }
+31 + [lints]
+32 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+30 ~ tokio = { version = "1", features = ["macros", "rt"] }
+31 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/model-hf/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `model-hf` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-native-serving-plugin-api/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-native-serving-plugin-api` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-native-serving-plugin-host/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-native-serving-plugin-host` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+  --> crates/mesh-llm-analytics/Cargo.toml:12:12
+   |
+11 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+   |              --------------------------------------
+12 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-analytics` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-gpu-bench/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+14 ~ tracing = "0.1"
+15 + [lints]
+16 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+14 ~ tracing = "0.1"
+15 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-gpu-bench/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-gpu-bench` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-plugin/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-plugin` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-types/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+15 ~ sha2.workspace = true
+16 + [lints]
+17 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+15 ~ sha2.workspace = true
+16 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-types/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-types` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-model-package/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+25 ~ tempfile = "3"
+26 + [lints]
+27 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+25 ~ tempfile = "3"
+26 + [lints]
+   |
+warning: `skippy-model-package` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/llama-spec-bench/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+12 ~ serde_json.workspace = true
+13 + [lints]
+14 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+12 ~ serde_json.workspace = true
+13 + [lints]
+   |
+warning: `llama-spec-bench` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-guardrails/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-guardrails` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-system/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+41 ~ serial_test = "4"
+42 + [lints]
+43 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+41 ~ serial_test = "4"
+42 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-system/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-system` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-identity/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+37 ~ serial_test = "4"
+38 + [lints]
+39 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+37 ~ serial_test = "4"
+38 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-identity/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-identity` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-test-harness/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ serde_json = "1"
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ serde_json = "1"
+10 + [lints]
+   |
+warning: `mesh-llm-test-harness` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-cache/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+41 ~ required-features = ["cachegen-spike"]
+42 + [lints]
+43 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+41 ~ required-features = ["cachegen-spike"]
+42 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-cache/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-cache` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-native-runtime/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-native-runtime` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-log-store/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-log-store` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-api-client/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+22 ~ tokio = { version = "1", features = ["macros", "rt"] }
+23 + [lints]
+24 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+22 ~ tokio = { version = "1", features = ["macros", "rt"] }
+23 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-api-client/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-api-client` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-topology/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+12 ~ serde_json.workspace = true
+13 + [lints]
+14 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+12 ~ serde_json.workspace = true
+13 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-topology/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-topology` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-sdk/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-sdk` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-tui/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-tui` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-runtime-install/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-runtime-install` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-ui/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+20 ~ include_dir = { version = "0.7", optional = true }
+21 + [lints]
+22 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+20 ~ include_dir = { version = "0.7", optional = true }
+21 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-ui/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-ui` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-server/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+52 ~ tower = { version = "0.5", features = ["util"] }
+53 + [lints]
+54 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+52 ~ tower = { version = "0.5", features = ["util"] }
+53 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-server/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-server` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/model-resolver/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+19 ~ tempfile = "3"
+20 + [lints]
+21 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+19 ~ tempfile = "3"
+20 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/model-resolver/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `model-resolver` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-api-server/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+23 ~ tokio = { version = "1", features = ["macros", "rt"] }
+24 + [lints]
+25 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+23 ~ tokio = { version = "1", features = ["macros", "rt"] }
+24 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-api-server/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-api-server` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-node/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+24 ~ tokio = { version = "1", features = ["macros", "rt"] }
+25 + [lints]
+26 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+24 ~ tokio = { version = "1", features = ["macros", "rt"] }
+25 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-node/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-node` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-release-footer/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ serde_json.workspace = true
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ serde_json.workspace = true
+17 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-release-footer/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-release-footer` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-scheduler/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+26 ~ required-features = ["scheduler-lab"]
+27 + [lints]
+28 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+26 ~ required-features = ["scheduler-lab"]
+27 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-scheduler/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-scheduler` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-ffi/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ libloading = { version = "0.9", optional = true }
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ libloading = { version = "0.9", optional = true }
+17 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-ffi/Cargo.toml:9:12
+  |
+8 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+9 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-ffi` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/metrics-server/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+18 ~ tonic = "0.14"
+19 + [lints]
+20 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+18 ~ tonic = "0.14"
+19 + [lints]
+   |
+warning: `metrics-server` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-build-info/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-build-info` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-commands/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-commands` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-protocol/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+20 ~ protoc-bin-vendored = "3"
+21 + [lints]
+22 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+20 ~ protoc-bin-vendored = "3"
+21 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-protocol/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-protocol` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-bench/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+22 ~ serde_json.workspace = true
+23 + [lints]
+24 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+22 ~ serde_json.workspace = true
+23 + [lints]
+   |
+warning: `skippy-bench` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-host-runtime/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-host-runtime` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-console-server/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-console-server` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/model-artifact/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+18 ~ tokio = { version = "1", features = ["macros", "rt"] }
+19 + [lints]
+20 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+18 ~ tokio = { version = "1", features = ["macros", "rt"] }
+19 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/model-artifact/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `model-artifact` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-ffi/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+24 ~ mesh-llm-sdk = { path = "../mesh-llm-sdk", default-features = false, features = ["client", "node", "console"] }
+25 + [lints]
+26 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+24 ~ mesh-llm-sdk = { path = "../mesh-llm-sdk", default-features = false, features = ["client", "node", "console"] }
+25 + [lints]
+   |
+warning: `mesh-llm-ffi` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-routing/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+17 ~ serde_json.workspace = true
+18 + [lints]
+19 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+17 ~ serde_json.workspace = true
+18 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-routing/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-routing` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-nodejs/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+26 ~ napi-build = "2.4.1"
+27 + [lints]
+28 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+26 ~ napi-build = "2.4.1"
+27 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-nodejs/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-nodejs` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> tools/xtask/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+23 ~ syn = { version = "2", features = ["full", "visit"] }
+24 + [lints]
+25 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+23 ~ syn = { version = "2", features = ["full", "visit"] }
+24 + [lints]
+   |
+warning: `xtask` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-coordinator/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+12 ~ thiserror = "2"
+13 + [lints]
+14 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+12 ~ thiserror = "2"
+13 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-coordinator/Cargo.toml:9:12
+  |
+8 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+9 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-coordinator` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/llama-quant-ffi/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ libloading = { version = "0.9", optional = true }
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ libloading = { version = "0.9", optional = true }
+17 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/llama-quant-ffi/Cargo.toml:9:12
+  |
+8 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+9 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `llama-quant-ffi` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-cli/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-cli` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/mesh-llm-protocol/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+17 ~ sha2.workspace = true
+18 + [lints]
+19 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+17 ~ sha2.workspace = true
+18 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-protocol/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-protocol` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-config/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-config` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/model-ref/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+12 ~ serde.workspace = true
+13 + [lints]
+14 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+12 ~ serde.workspace = true
+13 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/model-ref/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `model-ref` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-hardware-profile/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-hardware-profile` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-plugin-manager/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-plugin-manager` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-embedded-runtime/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-embedded-runtime` (manifest) generated 1 warning
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-events/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-events` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/model-package/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+28 ~ tempfile = "3"
+29 + [lints]
+30 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+28 ~ tempfile = "3"
+29 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/model-package/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `model-package` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/openai-frontend/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+27 ~ tower = { version = "0.5", features = ["util"] }
+28 + [lints]
+29 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+27 ~ tower = { version = "0.5", features = ["util"] }
+28 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/openai-frontend/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `openai-frontend` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-runtime/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+30 ~ tempfile = "3"
+31 + [lints]
+32 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+30 ~ tempfile = "3"
+31 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-runtime/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-runtime` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-correctness/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+21 ~ sha2 = "0.11"
+22 + [lints]
+23 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+21 ~ sha2 = "0.11"
+22 + [lints]
+   |
+warning: `skippy-correctness` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-package-format/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sha2.workspace = true
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sha2.workspace = true
+14 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-package-format/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-package-format` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-metrics/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ [dependencies]
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ [dependencies]
+11 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-metrics/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-metrics` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-tokenizer/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+14 ~ serde_json.workspace = true
+15 + [lints]
+16 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+14 ~ serde_json.workspace = true
+15 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-tokenizer/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-tokenizer` (manifest) generated 2 warnings
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/skippy-quantize/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+29 ~ regex-lite = "0.1"
+30 + [lints]
+31 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+29 ~ regex-lite = "0.1"
+30 + [lints]
+   |
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/skippy-quantize/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `skippy-quantize` (manifest) generated 2 warnings
+warning: `package.homepage` is redundant with `package.repository`
+ --> crates/mesh-llm-runtime-event-contracts/Cargo.toml:8:12
+  |
+7 | repository = "https://github.com/Mesh-LLM/mesh-llm"
+  |              --------------------------------------
+8 | homepage = "https://github.com/Mesh-LLM/mesh-llm"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `mesh-llm-runtime-event-contracts` (manifest) generated 1 warning
+warning: linker stderr: Note: mold is unavailable or failed the active target/toolchain link probe.
+         Falling back to lld or the platform linker for this build.
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xtask` (bin "xtask" test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/main.rs (/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/tmp/target-dead/debug/build/xtask/1e20d2c68129eed5/out/xtask-1e20d2c68129eed5)
+
+running 230 tests
+test attestation::tests::explicit_commit_wins_over_everything_else ... ok
+test attestation::tests::uppercase_object_names_are_rejected_so_the_field_has_one_spelling ... ok
+test no_console_print::scope::tests::exempts_only_named_source_categories ... ok
+test no_console_print::scope::tests::malformed_sources_fail_closed ... ok
+test attestation::tests::stamp_args_parse_the_release_flag_alongside_valued_flags ... ok
+test no_console_print::scope::tests::dependency_guard_catches_transitive_optional_platform_and_renamed_dependencies ... ok
+test attestation::tests::release_stamps_reject_abbreviated_and_empty_commits ... ok
+test no_console_print::scope::tests::same_line_product_code_survives_and_string_attributes_are_not_rules ... ok
+test attestation::tests::release_stamps_reject_the_local_development_placeholder ... ok
+test attestation::tests::release_stamps_accept_a_full_lowercase_object_name ... ok
+test no_console_print::tests::finds_each_macro_with_line_numbers_and_sorts_hits ... ok
+test no_console_print::tests::counts_string_literal_mentions_to_keep_baseline_stable ... ok
+test no_console_print::scope::tests::masks_test_modules_without_moving_product_hits ... ok
+test no_console_print::tests::finds_macros_when_trivia_separates_name_from_bang ... ok
+test no_console_print::tests::finds_direct_terminal_handles_and_skips_capability_probes ... ok
+test no_console_print::tests::finds_imported_aliased_and_multiline_terminal_handles ... ok
+test no_console_print::tests::ignores_non_invocation_spellings_of_forbidden_names ... ok
+test no_console_print::tests::console_output_owners_may_hold_terminal_handles ... ok
+test no_console_print::tests::ignores_comment_lines_and_prefixed_identifiers ... ok
+test no_console_print::tests::no_console_print_command_rejects_trailing_arguments ... ok
+test no_console_print::tests::gate_fails_for_direct_terminal_handles_outside_the_output_facility ... ok
+test specialize::admission::tests::parser_requires_the_declared_argument_order ... ok
+test repo_consistency::tests::test_all_targets_accept_equals_form_flags ... ok
+test repo_consistency::tests::struct_field_names_errors_on_missing_declaration ... ok
+test no_console_print::tests::gate_fails_for_every_console_print_with_no_way_to_approve_one ... ok
+test specialize::baseline::tests::frames_sse_data_and_stops_at_done ... ok
+test no_console_print::tests::gate_fails_when_the_retired_allowlist_reappears ... ok
+test repo_consistency::tests::struct_field_names_extracts_private_fields_in_order ... ok
+test specialize::baseline::tests::feeds_framed_events_into_stream_observations ... ok
+test repo_consistency::tests::test_all_targets_accepts_isolated_static_tests ... ok
+test no_console_print::tests::gate_passes_for_product_code_with_no_console_output ... ok
+test specialize::chunked_bench::tests::token_digest_has_defined_encoding_and_order ... ok
+test specialize::model_bench::tests::args_preserve_original_order_when_capacity_is_omitted ... ok
+test specialize::model_bench::tests::args_parse_capacity_when_trailing_option_is_explicit ... ok
+test specialize::model_score::tests::ranges_accept_long_windows_when_within_session_capacity ... ok
+test specialize::model_bench::tests::args_reject_when_original_flags_are_reordered_or_replaced ... ok
+test specialize::model_bench::tests::args_reject_when_capacity_suffix_is_malformed ... ok
+test attestation::tests::blank_explicit_commit_falls_through_rather_than_stamping_an_empty_field ... ok
+test repo_consistency::tests::test_all_targets_are_parsed_from_commands ... ok
+test specialize::baseline::tests::parses_only_the_two_required_arguments ... ok
+test specialize::model_bench::tests::args_reject_when_capacity_precedes_output ... ok
+test specialize::baseline::tests::does_not_dispatch_unterminated_sse_events ... ok
+test specialize::mtp_draft_prefill_fused::tests::request_parses_ordered_flags ... ok
+test no_console_print::tests::gate_respects_product_scope ... ok
+test specialize::mtp_draft_prefill_fused::tests::request_rejects_bad_flags_device_or_paths ... ok
+test specialize::mtp_draft_prefill_wide::tests::request_parses_ordered_flags ... ok
+test specialize::mtp_draft_prefill_wide::tests::request_rejects_bad_flags_device_or_paths ... ok
+test specialize::admission::tests::parser_rejects_unknown_expectation_and_negative_device ... ok
+test repo_consistency::tests::struct_field_names_extracts_pub_fields_in_order ... ok
+test specialize::chunked_bench::tests::only_accepts_exact_ordered_flags ... ok
+test specialize::native_mtp_activation::tests::request_parses_when_flags_are_ordered ... ok
+test specialize::native_mtp_activation::tests::request_rejects_when_flags_device_paths_or_shape_are_invalid ... ok
+test specialize::baseline::tests::validates_and_normalizes_bounded_request_plans ... ok
+test specialize::model_score::tests::ranges_reject_invalid_context_or_stride ... ok
+test specialize::native_mtp_fc_resident::tests::parser_rejects_missing_extra_reordered_and_invalid_device_arguments ... ok
+test specialize::native_mtp_forward::tests::request_parses_when_flags_are_ordered ... ok
+test specialize::native_mtp_fc_resident::tests::malformed_arguments_do_not_create_the_report_path ... ok
+test specialize::native_mtp_forward::tests::request_rejects_when_flags_device_paths_or_shape_are_invalid ... ok
+test specialize::native_mtp_q4_resident::tests::parser_rejects_missing_extra_reordered_and_invalid_device_arguments ... ok
+test specialize::native_mtp_q4_resident::tests::missing_arguments_do_not_create_report_file ... ok
+test specialize::native_mtp_q8_projection_resident::tests::parser_rejects_missing_extra_reordered_and_invalid_device_arguments ... ok
+test specialize::native_mtp_qualify::tests::qualification_rejects_missing_arguments ... ok
+test specialize::native_mtp_qualify::tests::qualification_rejects_unknown_flags_before_opening_files ... ok
+test specialize::native_mtp_residency::tests::rejects_missing_arguments ... ok
+test specialize::nvfp4_a16_down::tests::invalid_arguments_are_rejected_before_file_or_gpu_access ... ok
+test specialize::native_mtp_residency::tests::rejects_unknown_flags_before_creating_output ... ok
+test specialize::nvfp4_prmt::tests::invalid_arguments_are_rejected_before_file_or_gpu_access ... ok
+test specialize::native_mtp_q8_projection_resident::tests::existing_report_path_is_preserved_before_trial_starts ... ok
+test specialize::observations::tests::elapsed_times_must_be_finite_monotonic_and_within_total ... ok
+test specialize::observations::tests::buffered_completion_can_have_no_visible_chunk ... ok
+test specialize::observations::tests::cached_input_tokens_are_included_in_prompt_total ... ok
+test specialize::native_mtp_q8_projection_resident::tests::invalid_case_range_does_not_create_a_report_or_start_trial ... ok
+test specialize::observations::tests::malformed_and_error_events_are_rejected ... ok
+test specialize::observations::tests::records_after_done_are_rejected ... ok
+test specialize::native_mtp_q8_projection_resident::tests::malformed_arguments_do_not_create_a_report ... ok
+test specialize::observations::tests::one_completion_token_can_have_visible_content ... ok
+test specialize::observations::tests::role_only_does_not_count_but_reasoning_does ... ok
+test specialize::native_mtp_report::tests::existing_output_prevents_trial_when_reserved ... ok
+test specialize::observations::tests::truncated_stream_and_missing_terminal_fields_are_rejected ... ok
+test specialize::observations::tests::tool_name_and_argument_pieces_count_as_visible ... ok
+test specialize::observations::tests::timing_fields_must_be_finite_and_nonnegative ... ok
+test specialize::observations::tests::zero_token_completion_allows_no_visible_chunk ... ok
+test specialize::parity_contract::bench::tests::malformed_arguments_and_relative_inputs_fail_before_model_access ... ok
+test specialize::observations::tests::usage_and_timing_count_disagreement_is_rejected ... ok
+test specialize::native_mtp_fc_resident::tests::report_with_true_all_passed_succeeds ... ok
+test specialize::native_mtp_report::tests::report_is_saved_when_trial_errors ... ok
+test specialize::parity_contract::execute::tests::producer_child ... ignored, explicit subprocess fixture
+test specialize::native_mtp_fc_resident::tests::returned_failed_report_is_saved_and_returns_error ... ok
+test specialize::native_mtp_q4_resident::tests::absent_or_nonboolean_all_passed_is_failure ... ok
+test specialize::native_mtp_q4_resident::tests::trial_error_report_is_retained_and_returns_failure ... ok
+test specialize::native_mtp_fc_resident::tests::trial_error_is_saved_and_returns_error ... ok
+test specialize::native_mtp_q4_resident::tests::failed_trial_report_is_retained ... ok
+test specialize::native_mtp_q4_resident::tests::explicit_true_all_passed_report_succeeds ... ok
+test specialize::native_mtp_q8_projection_resident::tests::explicit_true_all_passed_report_succeeds ... ok
+test specialize::native_mtp_report::tests::evidence_survives_when_trial_passes_without_admission ... ok
+test specialize::parity_contract::execute::tests::existing_output_is_never_overwritten ... ok
+test specialize::native_mtp_q8_projection_resident::tests::failed_cases_are_all_saved_and_return_failure ... ok
+test specialize::native_mtp_q8_projection_resident::tests::selected_case_range_is_recorded_with_original_indices_and_failure ... ok
+test specialize::native_mtp_q8_projection_resident::tests::trial_errors_are_saved_before_the_command_returns_failure ... ok
+test specialize::native_mtp_fc_resident::tests::report_without_true_all_passed_is_not_success ... ok
+test specialize::parity_contract::identity_tests::identity_comparison_records_length_only_divergence ... ok
+test specialize::parity_contract::ninfer::tests::malformed_arguments_fail_before_any_file_access ... ok
+test specialize::parity_contract::ninfer::tests::measured_metrics_derive_decode_rate_from_generation_wall ... ok
+test specialize::parity_contract::ninfer::tests::rejects_non_length_finish_and_broken_clock ... ok
+test specialize::parity_contract::ninfer_bench::tests::adapter_digest_reads_exactly_one_listed_binary ... ok
+test specialize::parity_contract::ninfer::tests::warmup_lengths_follow_the_depth_contract ... ok
+test specialize::parity_contract::ninfer_bench::tests::rejects_missing_reordered_or_extra_flags ... ok
+test specialize::parity_contract::ninfer_bench::tests::prompt_tokens_encode_little_endian_u32 ... ok
+test specialize::parity_contract::peak_memory::tests::empty_or_failed_sampling_does_not_claim_actual_memory ... ok
+test specialize::parity_contract::peak_memory::tests::malformed_or_inconsistent_sidecar_is_rejected ... ok
+test specialize::parity_contract::peak_memory::tests::query_uses_only_matching_process_and_converts_mib ... ok
+test specialize::parity_contract::peak_memory::tests::query_without_process_samples_has_no_peak ... ok
+test specialize::parity_contract::peak_memory::tests::sidecar_imports_peak_only_for_matching_process_and_device ... ok
+test specialize::parity_contract::ninfer_bench::tests::swapped_adapter_or_receipt_is_rejected ... ok
+test specialize::parity_contract::peak_memory::tests::unavailable_or_overflowing_memory_is_not_a_sample ... ok
+test no_console_print::scope::tests::exempt_crates_are_not_in_shipping_dependency_graph ... ok
+test specialize::parity_contract::ninfer::tests::context_capacity_must_be_explicit_native_minimum_for_cell_capacity ... ok
+test specialize::parity_contract::raw::tests::converts_speculative_reports_only_with_matching_full_warmup_and_unstopped_depth ... ok
+test specialize::parity_contract::raw::tests::converts_observed_ids_clock_and_phases_without_claiming_peak_memory ... ok
+test specialize::parity_contract::raw::tests::rejects_configured_chunk_ceiling_even_when_active_short_prompt_extent_matches ... ok
+test specialize::native_mtp_report::tests::status_fails_closed_when_not_explicit_boolean_true ... ok
+test specialize::parity_contract::identity_tests::exact_rejects_collected_speculative_mismatch ... ok
+test specialize::parity_contract::raw::tests::rejects_empty_truncated_nonmonotonic_and_legacy_requests ... ok
+test specialize::parity_contract::technique_runtime::tests::incomplete_reason_cannot_hide_measured_cases ... ok
+test specialize::parity_contract::technique_runtime::tests::cli_saves_inferior_and_returns_failure_without_overwriting ... ok
+test specialize::parity_contract::raw::tests::rejects_failed_process_and_incorrect_alternating_launch_position ... ok
+test specialize::parity_contract::technique_runtime::tests::inferior_when_independent_expected_values_disagree ... ok
+test specialize::parity_contract::technique_runtime::tests::missing_observation_is_incomplete_not_matched_or_inferior ... ok
+test specialize::parity_contract::technique_runtime::tests::inferior_when_measured_cost_is_higher ... ok
+test specialize::parity_contract::raw::tests::rejects_warmup_without_actual_prepared_prompt_ids ... ok
+test specialize::parity_contract::identity_tests::quality_records_collected_divergence_and_report_mode ... ok
+test specialize::parity_contract::raw::tests::rejects_mismatched_observed_identity_and_settings ... ok
+test specialize::parity_contract::technique_runtime::tests::matched_when_measured_costs_and_outputs_match ... ok
+test specialize::parity_contract::technique_runtime::tests::rejects_missing_observed_counter ... ok
+test specialize::parity_contract::technique_runtime::tests::rejects_missing_side ... ok
+test specialize::parity_contract::technique_runtime::tests::rejects_tampered_implementation_bytes ... ok
+test specialize::parity_contract::technique_runtime::tests::rejects_tampered_input_hash ... ok
+test specialize::parity_contract::tests::choices_indices_match_independent_cpython_reference ... ok
+test specialize::parity_contract::tests::cell_names_use_historical_lexicographic_not_numeric_order ... ok
+test specialize::parity_contract::technique_runtime::tests::superior_when_measured_cost_is_lower ... ok
+test specialize::parity_contract::tests::cpython_seed_1393_stream_crosses_twist_boundaries ... ok
+test specialize::parity_contract::technique_runtime::tests::throughput_is_inverted_before_cost_comparison ... ok
+test specialize::parity_contract::pin_tests::final_gate_rejects_wrong_reference_revision_and_model_even_when_pair_matches ... ok
+test specialize::parity_contract::identity_tests::generation_identity_is_required_only_in_exact_mode ... ok
+test specialize::parity_contract::identity_tests::manifest_without_identity_mode_is_rejected ... ok
+test specialize::parity_contract::tests::hand_numeric_cases_keep_point_and_uncertainty_separate ... ok
+test specialize::parity_contract::pin_tests::fastest_rejects_ordinary_full_head_but_accepts_both_supported_proposal_depths ... ok
+test specialize::parity_contract::identity_tests::quality_still_rejects_short_runaway_and_repeated_generation ... ok
+test specialize::parity_contract::tests::fixed_engine_order_and_missing_position_cannot_qualify_alternating_pairs ... ok
+test specialize::parity_contract::tests::exact_fraction_roots_resolve_midpoint_ties_and_extremes ... ok
+test specialize::parity_contract::tests::duplicate_and_missing_manifest_cells_are_invalid ... ok
+test specialize::parity_contract::tests::mt19937_matches_known_cpython_seed_zero_stream ... ok
+test specialize::parity_contract::tests::incomplete_sanitizer_is_not_pass ... ok
+test specialize::parity_contract::tests::platform_transcendentals_match_independent_python_bits ... ok
+test specialize::parity_contract::tests::exact_reductions_match_independent_python_input_bits ... ok
+test specialize::parity_contract::tests::receipt_contract_mutations_fail_closed ... ok
+test specialize::parity_contract::tests::duplicate_samples_and_quality_rows_are_invalid ... ok
+test specialize::parity_diagnostics::tests::command_writes_exact_bytes_and_rejects_existing_directory ... ok
+test specialize::parity_diagnostics::tests::eligible_rows_require_measured_resources_and_time ... ok
+test specialize::parity_diagnostics::tests::entry_headers_preserve_local_directives_without_new_rejections ... ok
+test specialize::parity_diagnostics::tests::export_uses_shared_preparation_and_content_hashes ... ok
+test specialize::parity_diagnostics::tests::hashes_match_independent_sha256_vector ... ok
+test specialize::parity_diagnostics::tests::nul_is_rejected_after_shared_preparation ... ok
+test specialize::parity_diagnostics::tests::requested_options_match_loader_scalars_and_optional_limit ... ok
+test specialize::prefill_boundary_check::tests::failed_batch_open_retains_every_case_without_cuda ... ok
+test specialize::prefill_boundary_check::tests::frozen_ids_preserve_repeated_tokens_and_reject_empty_fields ... ok
+test specialize::request_sequence::tests::sequence_cli_preserves_device_and_file_arguments ... ok
+test specialize::stream_speculation::tests::request_accepts_output_token_bounds ... ok
+test specialize::stream_speculation::tests::request_parses_when_flags_are_ordered ... ok
+test specialize::stream_speculation::tests::request_rejects_prompts_longer_than_the_check_bound ... ok
+test specialize::stream_speculation::tests::request_rejects_when_flags_values_or_shape_are_invalid ... ok
+test specialize::stream_verify_check::tests::request_parses_when_flags_are_ordered ... ok
+test specialize::parity_contract::tests::missing_samples_and_quality_are_incomplete ... ok
+test specialize::stream_verify_check::tests::request_rejects_prompts_longer_than_the_check_bound ... ok
+test specialize::stream_verify_check::tests::request_rejects_when_flags_values_or_shape_are_invalid ... ok
+test specialize::target_batch_decode::tests::existing_output_prevents_trial_and_preserves_bytes ... ok
+test specialize::target_batch_decode::tests::malformed_fixture_does_not_create_output ... ok
+test specialize::baseline::tests::enforces_sse_response_and_event_bounds ... ok
+test specialize::target_batch_decode::tests::request_rejects_bad_flags_device_and_shape ... ok
+test specialize::parity_contract::tests::overall_nll_above_one_tenth_percent_fails_even_when_reference_is_worse ... ok
+test specialize::target_batch_decode::tests::trailing_rows_selects_one_case_and_rejects_invalid_selection_before_output ... ok
+test specialize::target_batch_decode::tests::explicit_true_succeeds_after_report_is_saved ... ok
+test specialize::parity_contract::tests::single_pair_phase_b_reports_measured_regression ... ok
+test tests::release_attestation_inspect_reports_missing_without_public_key ... ok
+test specialize::target_batch_decode::tests::trial_error_is_retained_as_failure ... ok
+test specialize::target_batch_decode::tests::selected_failure_preserves_phase_evidence_and_selection ... ok
+test workflow_checks::tests::release_container_contract_accepts_cache_free_product_composition ... ok
+test specialize::parity_contract::tests::historical_schema_and_unknown_fields_are_rejected ... ok
+test tests::release_signing_key_files_round_trip ... ok
+test workflow_checks::tests::release_container_contract_accepts_remote_sccache_with_local_fallback ... ok
+test workflow_checks::tests::release_container_contract_requires_fail_open_sccache_writes ... ok
+test workflow_checks::tests::release_container_contract_requires_disk_first_sccache_chain ... ok
+test workflow_checks::tests::release_container_contract_requires_safe_checkout ... ok
+test workflow_checks::tests::release_container_contract_requires_job_local_sccache ... ok
+test workflow_checks::tests::release_container_contract_requires_sccache_gha_configuration ... ok
+test workflow_checks::tests::release_container_contract_requires_sccache_job_local_fallback ... ok
+test workflow_checks::tests::release_sccache_initialization_accepts_supported_setup_variants ... ok
+test workflow_checks::tests::release_sccache_initialization_accepts_effective_job_package_guards ... ok
+test workflow_checks::tests::release_sccache_initialization_accepts_matching_setup_and_cargo_conditions ... ok
+test workflow_checks::tests::release_sccache_initialization_rejects_a_narrower_setup_condition ... ok
+test workflow_checks::tests::release_sccache_initialization_rejects_failure_suppression_at_each_scope ... ok
+test workflow_checks::tests::release_sccache_initialization_rejects_cargo_in_composition_only_jobs ... ok
+test workflow_checks::tests::release_sccache_initialization_rejects_package_guards_on_an_unrelated_step ... ok
+test workflow_checks::tests::release_sccache_initialization_rejects_setup_after_cargo ... ok
+test workflow_checks::tests::release_sccache_initialization_rejects_swapped_hosted_setup ... ok
+test workflow_checks::tests::release_sccache_initialization_requires_the_hosted_server_step ... ok
+test workflow_checks::tests::release_sccache_initialization_requires_both_setup_steps ... ok
+test workflow_checks::tests::release_sccache_initialization_scans_past_top_level_comments ... ok
+test workflow_checks::tests::release_sccache_initialization_tracks_package_release_cargo ... ok
+test tests::release_attestation_inspect_reports_invalid_after_tamper ... ok
+test specialize::parity_contract::identity_tests::quality_rejects_structural_and_forged_identity_joins ... ok
+test tests::release_attestation_stamp_and_inspect_round_trip ... ok
+test specialize::parity_contract::tests::exact_bounded_contracts_admit_evidence_but_never_final_pass ... ok
+test specialize::target_batch_decode::tests::missing_status_or_nonobject_report_fails_closed ... ok
+test specialize::parity_contract::execute::tests::admission::plan_parser_requires_schema_positions_and_known_fields ... ok
+test specialize::target_batch_decode::tests::failures_remain_saved_when_trial_fails_or_returns_nonboolean ... ok
+test specialize::parity_contract::tests::independent_numeric_and_threshold_neighbors_remain_distinct ... ok
+test specialize::parity_contract::raw::tests::import_command_writes_joinable_receipts_and_rejects_changed_raw_file ... ok
+test specialize::parity_contract::execute::tests::failed_spawn_preserves_attempt_error_and_empty_streams ... ok
+test specialize::parity_contract::tests::all_archived_metrics_consume_the_registered_stream ... ok
+test specialize::parity_contract::execute::tests::admission::duplicate_missing_extra_and_wrong_order_jobs_are_rejected ... ok
+test specialize::parity_contract::execute::tests::receipts::receipt_identity_build_exit_and_observed_position_mismatches_are_rejected ... ok
+test specialize::parity_contract::execute::tests::nonzero_child_keeps_streams_status_and_raw_without_fabricating_receipts ... ok
+test specialize::parity_contract::execute::tests::admission::unsafe_paths_environment_and_builds_are_rejected ... ok
+test specialize::parity_contract::tests::gate_orders_attribution_cells_and_metrics_like_archived_analyze ... ok
+test specialize::parity_contract::execute::tests::admission::exact_coverage_and_alternating_adjacent_pairs_are_admitted ... ok
+test specialize::parity_contract::tests::complete_evidence_passes_with_certified_statistics ... ok
+test specialize::parity_contract::execute::tests::zero_exit_missing_or_malformed_receipts_cannot_qualify ... ok
+test specialize::parity_contract::execute::tests::collection::valid_child_receipts_reach_collector_and_preserve_nonqualifying_gate ... ok
+test specialize::parity_contract::tests::missing_or_slower_prefill_decode_and_full_request_cannot_pass ... ok
+
+test result: ok. 229 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 4.44s
+

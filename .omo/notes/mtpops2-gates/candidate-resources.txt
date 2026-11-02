@@ -1,0 +1,10 @@
+mtp_residual_norm_wide:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+mtp_embedding_norm_wide:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+fp8_kv_verify_v2_merge:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+attention_split_fine_bf16_mma_position:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+attention_split_fine_bf16_mma:     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'mtp_residual_norm_wide' for 'sm_120a'
+ptxas info    : Compiling entry function 'mtp_embedding_norm_wide' for 'sm_120a'
+ptxas info    : Compiling entry function 'fp8_kv_verify_v2_merge' for 'sm_120a'
+ptxas info    : Compiling entry function 'attention_split_fine_bf16_mma_position' for 'sm_120a'
+ptxas info    : Compiling entry function 'attention_split_fine_bf16_mma' for 'sm_120a'

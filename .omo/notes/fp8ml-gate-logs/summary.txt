@@ -1,0 +1,17 @@
+test result: ok. 1834 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 10.15s
+    Checking xtask v0.77.0 (/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/helper-fp8ml/tools/xtask)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.22s
+FP8ML_GATE_START fmt
+FP8ML_GATE_PASS fmt
+FP8ML_GATE_START test
+FP8ML_GATE_PASS test
+FP8ML_GATE_START clippy
+FP8ML_GATE_PASS clippy
+FP8ML_GATE_START build
+FP8ML_GATE_PASS build
+FP8ML_GATE_START ptx
+FP8ML_GATE_PASS ptx
+FP8ML_GATE_START ptx-export
+FP8ML_GATE_PASS ptx-export
+FP8ML_GATE_START ptxas
+FP8ML_GATE_PASS ptxas

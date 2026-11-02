@@ -1,0 +1,19 @@
+splitk2-run.sh bash -n OK
+mtpops3-run.sh bash -n OK
+splitk2-run.sh:21:exec 9>/tmp/mesh-specialize-gpu0.lock
+splitk2-run.sh:22:flock 9
+mtpops3-run.sh:8:exec 9>/tmp/mesh-specialize-gpu0.lock
+mtpops3-run.sh:9:flock 9
+no-w0-count:
+splitk2-run.sh:0
+mtpops3-run.sh:0
+2a3
+> # Rebuilt on e7f863fe14 (FP8 startup fix) + splitk.patch: default bundle RT/helper-splitk2-gates.
+16c17
+< BUNDLE=${BUNDLE:-$RT/helper-splitk-gates}
+---
+> BUNDLE=${BUNDLE:-$RT/helper-splitk2-gates}
+sanitizer/bf16 refs in mtpops3:
+0
+a72ddd8f339c9652f360ce887fa6cf211c2b6c6ec19c0fd44396da3a9f443bc4  splitk2-run.sh
+5380b58d42daeaf150769c23c23b9f62423cdf397090322290e91e2746d71157  mtpops3-run.sh

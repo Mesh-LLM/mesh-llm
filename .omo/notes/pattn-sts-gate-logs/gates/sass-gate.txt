@@ -1,0 +1,3 @@
+vio base {'LDS': 35, 'LDS.64': 1, 'LDSM.16.M88.4': 40, 'LDSM.16.MT88.4': 64, 'STS': 3, 'STS.128': 17, 'STS.U16': 4} new {'LDS': 35, 'LDS.64': 1, 'LDSM.16.M88.4': 40, 'LDSM.16.MT88.4': 64, 'STS': 1, 'STS.128': 17, 'STS.64': 1, 'STS.U16': 4} delta {'STS.64': 1, 'STS': -2}
+rotated base {'LDS': 35, 'LDS.64': 1, 'LDSM.16.M88.4': 40, 'LDSM.16.MT88.4': 64, 'STS': 3, 'STS.128': 17, 'STS.U16': 4} new {'LDS': 35, 'LDS.64': 1, 'LDSM.16.M88.4': 40, 'LDSM.16.MT88.4': 64, 'STS': 3, 'STS.128': 17, 'STS.U16': 4} delta {}
+SASS_GATE PASS

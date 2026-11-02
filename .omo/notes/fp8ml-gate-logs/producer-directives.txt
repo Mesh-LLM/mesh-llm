@@ -1,0 +1,2 @@
+.maxntid 288, 1, 1
+.maxnreg 168

@@ -1,0 +1,32 @@
+== ours-nsys-verify-mtp4-8192-20261029-DxJYXx/bf16.sqlite
+           name             gridX  blockX  regs   ssm   dsm  lmem   n    mean_us
+--------------------------  -----  ------  ----  -----  ---  ----  ----  -------
+fp8_a16_small_t_w16s1_pair   1024     512    40  32768    0     0  4656   53.792
+fp8_a16_small_t_w16s1         768     512    40  32768    0     0  1552   39.317
+fp8_a16_small_t_w16s1_pair    128     512    40  32768    0     0  1552     8.84
+== ninfer-nsys-node-mtp4-8192-20261029/bf16.sqlite
+           name              gridX  blockX  regs   ssm   dsm  lmem   n    mean_us
+---------------------------  -----  ------  ----  -----  ---  ----  ----  -------
+fp8_a16_sliced_k_mma_kernel    320     256    68  49152    0     0  5952   22.208
+fp8_a16_sliced_k_mma_kernel   1024     128    64  12288    0     0  4464   52.799
+fp8_a16_sliced_k_mma_kernel    896     128    64  12288    0     0  1488   46.723
+fp8_a16_sliced_k_mma_kernel    320     256    57  32768    0     0   744   56.559
+fp8_a16_sliced_k_mma_kernel  15520     512    52  32768    0     0   100  752.391
+== ours-nsys-verify-mtp4-8192-20261029-DxJYXx/fp8.sqlite
+           name             gridX  blockX  regs   ssm   dsm  lmem   n    mean_us
+--------------------------  -----  ------  ----  -----  ---  ----  ----  -------
+fp8_a16_small_t_w16s1_pair   1024     512    40  32768    0     0  4272   53.851
+fp8_a16_small_t_w16s1         768     512    40  32768    0     0  1424   39.332
+fp8_a16_small_t_w16s1_pair    128     512    40  32768    0     0  1424    8.846
+== ninfer-nsys-node-mtp4-8192-20261029/fp8.sqlite
+           name              gridX  blockX  regs   ssm   dsm  lmem   n    mean_us
+---------------------------  -----  ------  ----  -----  ---  ----  ----  -------
+fp8_a16_sliced_k_mma_kernel    320     256    68  49152    0     0  5440   22.176
+fp8_a16_sliced_k_mma_kernel   1024     128    64  12288    0     0  4080   52.894
+fp8_a16_sliced_k_mma_kernel    896     128    64  12288    0     0  1360   46.708
+fp8_a16_sliced_k_mma_kernel    320     256    57  32768    0     0   680   56.365
+fp8_a16_sliced_k_mma_kernel  15520     512    52  32768    0     0    91  752.569
+         name            smCount  maxShmemPerSm  maxShmemPerBlockOptin  maxRegistersPerSm  maxWarpsPerSm  maxBlocksPerSm  l2CacheSize  memoryBandwidth  clockRate
+-----------------------  -------  -------------  ---------------------  -----------------  -------------  --------------  -----------  ---------------  ----------
+NVIDIA GeForce RTX 3080       68         102400                 101376              65536             48              16      5242880     760080000000  1800000000
+NVIDIA GeForce RTX 5090      170         102400                 101376              65536             48              24    100663296    1792128000000  2550000000

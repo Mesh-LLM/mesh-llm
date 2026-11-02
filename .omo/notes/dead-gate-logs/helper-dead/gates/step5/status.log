@@ -1,0 +1,6 @@
+DEAD_GATE_PASS step=5 fmt
+DEAD_GATE_PASS step=5 test-mesh-specialize
+DEAD_GATE_PASS step=5 test-xtask
+DEAD_GATE_PASS step=5 clippy
+DEAD_GATE_PASS step=5 ptx
+DEAD_GATES_DONE step=5 entries=309

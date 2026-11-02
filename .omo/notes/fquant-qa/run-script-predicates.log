@@ -1,0 +1,7 @@
+operator-predicate op.json rc=0
+operator-predicate op-bad.json rc=1
+bench-predicate on mode=on rc=0
+bench-predicate off mode=off rc=0
+bench-predicate on-nonvfp4 mode=on rc=1
+bench-predicate off-bad mode=off rc=1
+bash -n fquant-run.sh rc=0

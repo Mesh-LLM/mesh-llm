@@ -1,0 +1,133 @@
+source 2094d80696a215f100433834fcff2a945f51d7a7
+== HEAD alone
+Checking patch crates/mesh-specialize/KNOWLEDGE/README.md...
+Checking patch crates/mesh-specialize/KNOWLEDGE/asm-inventory.md...
+Checking patch crates/mesh-specialize/KNOWLEDGE/findings/fp8-prefill-splitk-qkv-20261030.md...
+Checking patch crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail.rs...
+Checking patch crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail_entries.rs...
+Checking patch crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial.rs...
+Checking patch crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial/triple.rs...
+Checking patch crates/mesh-specialize/src/kernels/cuda/stream_forward.rs...
+Checking patch crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs...
+Checking patch crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_splitk.rs...
+Checking patch crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_tma.rs...
+Checking patch crates/mesh-specialize/src/kernels/fp8_gemm_tail_check.rs...
+Checking patch tools/xtask/src/specialize.rs...
+APPLY_PASS head
+== HEAD + stack
+error: patch failed: crates/mesh-specialize/KNOWLEDGE/README.md:16
+error: crates/mesh-specialize/KNOWLEDGE/README.md: patch does not apply
+error: patch failed: crates/mesh-specialize/KNOWLEDGE/asm-inventory.md:1269
+error: crates/mesh-specialize/KNOWLEDGE/asm-inventory.md: patch does not apply
+error: patch failed: crates/mesh-specialize/KNOWLEDGE/findings/verify-attention-grouped-20261030.md:0
+error: crates/mesh-specialize/KNOWLEDGE/findings/verify-attention-grouped-20261030.md: patch does not apply
+error: patch failed: crates/mesh-specialize/kernels/nvptx/attention_split_mma.rs:1
+error: crates/mesh-specialize/kernels/nvptx/attention_split_mma.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/stream_forward/split_attention.rs:50
+error: crates/mesh-specialize/src/kernels/cuda/stream_forward/split_attention.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/verify_attention_mma_trial.rs:1
+error: crates/mesh-specialize/src/kernels/cuda/verify_attention_mma_trial.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/verify_attention_mma/tests.rs:84
+error: crates/mesh-specialize/src/kernels/verify_attention_mma/tests.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/verify_attention_mma.rs:4
+error: crates/mesh-specialize/src/kernels/verify_attention_mma.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/verify_attention_mma_check.rs:1
+error: crates/mesh-specialize/src/kernels/verify_attention_mma_check.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/KNOWLEDGE/README.md:16
+error: crates/mesh-specialize/KNOWLEDGE/README.md: patch does not apply
+error: patch failed: crates/mesh-specialize/KNOWLEDGE/findings/verify-attention-grouped-20261030.md:0
+error: crates/mesh-specialize/KNOWLEDGE/findings/verify-attention-grouped-20261030.md: patch does not apply
+error: patch failed: crates/mesh-specialize/kernels/nvptx/attention_split_mma.rs:1
+error: crates/mesh-specialize/kernels/nvptx/attention_split_mma.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/stream_forward/split_attention.rs:50
+error: crates/mesh-specialize/src/kernels/cuda/stream_forward/split_attention.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/verify_attention_mma_trial.rs:1
+error: crates/mesh-specialize/src/kernels/cuda/verify_attention_mma_trial.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/verify_attention_mma/tests.rs:84
+error: crates/mesh-specialize/src/kernels/verify_attention_mma/tests.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/verify_attention_mma.rs:4
+error: crates/mesh-specialize/src/kernels/verify_attention_mma.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/verify_attention_mma_check.rs:1
+error: crates/mesh-specialize/src/kernels/verify_attention_mma_check.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/verify_attention_mma.rs:4
+error: crates/mesh-specialize/src/kernels/verify_attention_mma.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/KNOWLEDGE/findings/verify-attention-grouped-20261030.md:1
+error: crates/mesh-specialize/KNOWLEDGE/findings/verify-attention-grouped-20261030.md: patch does not apply
+STACK_FAIL vattn-fixed
+error: patch failed: crates/mesh-specialize/KNOWLEDGE/asm-inventory.md:1
+error: crates/mesh-specialize/KNOWLEDGE/asm-inventory.md: patch does not apply
+error: patch failed: crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128.rs:1
+error: crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator.rs:2
+error: crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/launch.rs:287
+error: crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/launch.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs:96
+error: crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/wide.rs:267
+error: crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/wide.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs:130
+error: crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule.rs:6
+error: crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule/tests.rs:164
+error: crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule/tests.rs: patch does not apply
+error: patch failed: tools/xtask/src/specialize.rs:135
+error: tools/xtask/src/specialize.rs: patch does not apply
+error: crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128/mma.rs: already exists in working directory
+error: crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128/mma_instructions.rs: already exists in working directory
+error: crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/mma_check.rs: already exists in working directory
+error: crates/mesh-specialize/KNOWLEDGE/findings/mtp-fc-mma-20261030.md: already exists in working directory
+error: patch failed: crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128.rs:1
+error: crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator.rs:2
+error: crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/launch.rs:287
+error: crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/launch.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs:96
+error: crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/wide.rs:267
+error: crates/mesh-specialize/src/kernels/cuda/resident_native_mtp_forward/execution/wide.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs:130
+error: crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/bench.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule.rs:6
+error: crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule/tests.rs:164
+error: crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule/tests.rs: patch does not apply
+error: patch failed: tools/xtask/src/specialize.rs:135
+error: tools/xtask/src/specialize.rs: patch does not apply
+error: crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128/mma.rs: already exists in working directory
+error: crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128/mma_instructions.rs: already exists in working directory
+error: crates/mesh-specialize/src/kernels/cuda/native_mtp_q8_fc_operator/mma_check.rs: already exists in working directory
+error: crates/mesh-specialize/KNOWLEDGE/findings/mtp-fc-mma-20261030.md: already exists in working directory
+error: .omo/notes/mtpfc-ptx.just: No such file or directory
+error: .omo/notes/mtpfc-gates.sh: No such file or directory
+error: .omo/notes/mtpfc-run.sh: No such file or directory
+error: .omo/notes/mtpfc.md: No such file or directory
+error: patch failed: crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule/tests.rs:164
+error: crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule/tests.rs: patch does not apply
+error: patch failed: crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule.rs:65
+error: crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule.rs: patch does not apply
+STACK_FAIL mtpfc
+STACK_APPLIED gdn
+error: patch failed: crates/mesh-specialize/KNOWLEDGE/asm-inventory.md:1
+error: crates/mesh-specialize/KNOWLEDGE/asm-inventory.md: patch does not apply
+STACK_APPLIED pdl exclude=crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+STACK_APPLIED fquant
+Checking patch crates/mesh-specialize/KNOWLEDGE/README.md...
+Checking patch crates/mesh-specialize/KNOWLEDGE/asm-inventory.md...
+Checking patch crates/mesh-specialize/KNOWLEDGE/findings/fp8-prefill-splitk-qkv-20261030.md...
+Checking patch crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail.rs...
+Checking patch crates/mesh-specialize/kernels/nvptx/fp8_gemm_tail_entries.rs...
+Checking patch crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial.rs...
+Checking patch crates/mesh-specialize/src/kernels/cuda/fp8_gemm_tail_trial/triple.rs...
+Checking patch crates/mesh-specialize/src/kernels/cuda/stream_forward.rs...
+Hunk #2 succeeded at 465 (offset 10 lines).
+Checking patch crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs...
+Checking patch crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_splitk.rs...
+Checking patch crates/mesh-specialize/src/kernels/cuda/stream_forward/fp8_prefill_tma.rs...
+Checking patch crates/mesh-specialize/src/kernels/fp8_gemm_tail_check.rs...
+Checking patch tools/xtask/src/specialize.rs...
+Hunk #1 succeeded at 241 (offset 3 lines).
+APPLY_PASS stack+splitk
+APPLY_SUMMARY head=0 stack=1 splitk_on_stack=0

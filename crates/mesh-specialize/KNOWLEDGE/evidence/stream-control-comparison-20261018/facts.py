@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import ast
 
-from archive_io import Archive, digest, mapping, parse, require, sequence, sha, text
+from archive_io import OMITTED_SHA, Archive, digest, mapping, parse, require, sequence, sha, text
 
 
 def comparison(archive: Archive) -> None:
@@ -80,9 +80,14 @@ def lifecycle(archive: Archive) -> None:
     require(not any(name in originals for name in ('checked-stop.json', 'wait.json', 'absence.json', 'proof.json')),
             'invented original stop/wait/absence')
     for name, receipt in mapping(archive.doc('local', 'LOCAL-FINAL-SEAL.json')['files']).items():
-        require(archive.raw('local', name) is not None, 'local seal missing')
-        require(digest(archive.raw('local', name)) == mapping(receipt)['sha256'], 'historical seal mismatch')
-        require(len(archive.raw('local', name)) == mapping(receipt)['bytes'], 'historical seal size')
+        row = archive.row('local', name)
+        require(row['sha256'] == mapping(receipt)['sha256'], 'historical seal metadata mismatch')
+        require(row['bytes'] == mapping(receipt)['bytes'], 'historical seal metadata size')
+        if row['sha256'] == OMITTED_SHA:
+            continue
+        data = archive.raw('local', name)
+        require(digest(data) == mapping(receipt)['sha256'], 'historical seal mismatch')
+        require(len(data) == mapping(receipt)['bytes'], 'historical seal size')
 
 
 def recovery(archive: Archive) -> None:

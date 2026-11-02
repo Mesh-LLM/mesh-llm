@@ -1,0 +1,7 @@
+bf16 gap partition: sum 0.343604561 vs span-union 0.343604561
+bf16 gap partition: sum 0.249377689 vs span-union 0.249377689
+bf16: windows ours [74998054677, 76773584655] ninfer [8217388036, 9728574903]; rounds 98/90
+fp8 gap partition: sum 0.410587663 vs span-union 0.410587663
+fp8 gap partition: sum 0.256204415 vs span-union 0.256204415
+fp8: windows ours [62892669629, 64417107500] ninfer [7324610769, 8683036836]; rounds 89/82
+checked 294 committed values + calls; max |diff| = 0.000000500 ms/round; VALIDATION_PASS (tolerance 0.01)

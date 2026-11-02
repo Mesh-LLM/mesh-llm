@@ -1,0 +1,313 @@
+diff -ruN a/tools/xtask/src/specialize/parity_contract/bench.rs b/tools/xtask/src/specialize/parity_contract/bench.rs
+--- a/tools/xtask/src/specialize/parity_contract/bench.rs	2026-10-29 12:08:14
++++ b/tools/xtask/src/specialize/parity_contract/bench.rs	2026-10-29 12:13:43
+@@ -65,7 +65,17 @@
+         pair < manifest.pairs && position == u8::from(!pair.is_multiple_of(2)),
+         "benchmark pair or observed launch position is invalid",
+     )?;
+-    benchmark(cell, (artifact, ptx), output)?;
++    fs::create_dir(output)?;
++    let build = manifest
++        .builds
++        .get(&Side::Ours)
++        .ok_or("missing ours build")?;
++    super::peak_memory::measure(
++        std::process::id(),
++        &build.gpu_uuid,
++        Path::new(output),
++        || benchmark(cell, (artifact, ptx), output),
++    )?;
+     let bytes = fs::read(Path::new(output).join("raw.json"))?;
+     let report: raw_report::RawReport = serde_json::from_slice(&bytes)?;
+     let launch = raw_report::Launch {
+@@ -83,7 +93,8 @@
+             "exit_code":launch.exit_code,"raw_sha256":launch.raw_sha256,
+         }),
+     )?;
+-    for (name, receipt) in ["warmup.json", "measured.json"].into_iter().zip(receipts) {
++    for (name, mut receipt) in ["warmup.json", "measured.json"].into_iter().zip(receipts) {
++        super::peak_memory::import(Path::new(output), report.process_id, &mut receipt)?;
+         write_new(&format!("{output}/{name}"), &receipt)?;
+     }
+     Ok(())
+@@ -91,7 +102,6 @@
+ 
+ fn benchmark(cell: &Cell, inputs: (&str, &str), output: &str) -> DynResult<()> {
+     let (artifact, ptx) = inputs;
+-    fs::create_dir(output)?;
+     let tokens = cell
+         .prompt_token_ids
+         .iter()
+diff -ruN a/tools/xtask/src/specialize/parity_contract/mod.rs b/tools/xtask/src/specialize/parity_contract/mod.rs
+--- a/tools/xtask/src/specialize/parity_contract/mod.rs	2026-10-29 12:08:14
++++ b/tools/xtask/src/specialize/parity_contract/mod.rs	2026-10-29 12:13:43
+@@ -4,6 +4,7 @@
+ pub mod model;
+ mod ninfer;
+ mod ninfer_bench;
++mod peak_memory;
+ mod quality;
+ mod raw;
+ mod raw_report;
+@@ -58,6 +59,9 @@
+         hex::encode(Sha256::digest(&bytes)) == launch.raw_sha256,
+         "raw report differs from process launch digest",
+     )?;
++    let report_directory = Path::new(report)
++        .parent()
++        .ok_or("raw report has no parent")?;
+     let report: raw_report::RawReport = serde_json::from_slice(&bytes)?;
+     let cell = manifest
+         .cells
+@@ -66,7 +70,8 @@
+         .ok_or("launch cell is outside manifest")?;
+     let receipts = raw::receipts(&report, cell, &manifest, &launch)?;
+     fs::create_dir(output)?;
+-    for (name, receipt) in ["warmup.json", "measured.json"].into_iter().zip(receipts) {
++    for (name, mut receipt) in ["warmup.json", "measured.json"].into_iter().zip(receipts) {
++        peak_memory::import(report_directory, report.process_id, &mut receipt)?;
+         write_new(
+             Path::new(output)
+                 .join(name)
+diff -ruN a/tools/xtask/src/specialize/parity_contract/ninfer.rs b/tools/xtask/src/specialize/parity_contract/ninfer.rs
+--- a/tools/xtask/src/specialize/parity_contract/ninfer.rs	2026-10-29 12:08:14
++++ b/tools/xtask/src/specialize/parity_contract/ninfer.rs	2026-10-29 12:13:43
+@@ -106,6 +106,9 @@
+         launch.pair < manifest.pairs && launch.position == u8::from(launch.pair.is_multiple_of(2)),
+         "NInfer pair or observed launch position is invalid",
+     )?;
++    let report_directory = std::path::Path::new(report)
++        .parent()
++        .ok_or("adapter report has no parent")?;
+     let report: AdapterReport = load(report)?;
+     check_report(&report, cell)?;
+     let build = manifest
+@@ -117,7 +120,13 @@
+         ("warmup.json", Role::Warmup, &report.warmups[0]),
+         ("measured.json", Role::Measured, &report.repetitions[0]),
+     ] {
+-        let receipt = receipt(request, role, cell, build, &launch, &report)?;
++        let mut receipt = receipt(request, role, cell, build, &launch, &report)?;
++        if report_directory.join("peak-memory.json").exists() {
++            let adapter_pid: u32 = serde_json::from_slice(&std::fs::read(
++                report_directory.join("adapter-process.json"),
++            )?)?;
++            super::peak_memory::import(report_directory, adapter_pid, &mut receipt)?;
++        }
+         super::collect::validate_receipt(&receipt, cell, &manifest)?;
+         write_new(&format!("{output}/{name}"), &receipt)?;
+     }
+diff -ruN a/tools/xtask/src/specialize/parity_contract/ninfer_bench.rs b/tools/xtask/src/specialize/parity_contract/ninfer_bench.rs
+--- a/tools/xtask/src/specialize/parity_contract/ninfer_bench.rs	2026-10-29 12:08:14
++++ b/tools/xtask/src/specialize/parity_contract/ninfer_bench.rs	2026-10-29 12:13:43
+@@ -55,14 +55,20 @@
+     let tokens = format!("{output}/prompt.u32");
+     fs::write(&tokens, encode(&cell.prompt_token_ids))?;
+     let report = format!("{output}/adapter-report.json");
+-    let status = Command::new(adapter)
++    let mut child = Command::new(adapter)
+         .args(adapter_args(cell, artifact, &tokens, &report)?)
+         .env_clear()
+         .env("LD_LIBRARY_PATH", libraries)
+         .env("CUDA_VISIBLE_DEVICES", "0")
+         .stdout(fs::File::create(format!("{output}/adapter.stdout"))?)
+         .stderr(fs::File::create(format!("{output}/adapter.stderr"))?)
+-        .status()?;
++        .spawn()?;
++    let adapter_pid = child.id();
++    super::write_new(&format!("{output}/adapter-process.json"), &adapter_pid)?;
++    let status =
++        super::peak_memory::measure(adapter_pid, &build.gpu_uuid, Path::new(output), || {
++            Ok(child.wait()?)
++        })?;
+     require(status.success(), "pinned NInfer adapter failed")?;
+     let receipts = format!("{output}/receipts");
+     super::ninfer::run(&[
+diff -ruN a/tools/xtask/src/specialize/parity_contract/peak_memory/tests.rs b/tools/xtask/src/specialize/parity_contract/peak_memory/tests.rs
+--- a/tools/xtask/src/specialize/parity_contract/peak_memory/tests.rs	1969-12-31 19:00:00
++++ b/tools/xtask/src/specialize/parity_contract/peak_memory/tests.rs	2026-10-29 12:13:43
+@@ -0,0 +1,52 @@
++use super::*;
++
++#[test]
++fn sidecar_imports_peak_only_for_matching_process_and_device() {
++    let bytes =
++        br#"{"process_id":42,"gpu_uuid":"gpu","samples":2,"peak_bytes":125829120,"error":null}"#;
++    let peak = parse_sidecar(bytes, 42, "gpu").unwrap();
++    assert_eq!(peak, Some(125829120));
++    assert!(parse_sidecar(bytes, 12, "gpu").is_err());
++    assert!(parse_sidecar(bytes, 42, "other-gpu").is_err());
++}
++
++#[test]
++fn empty_or_failed_sampling_does_not_claim_actual_memory() {
++    for bytes in [
++        br#"{"process_id":42,"gpu_uuid":"gpu","samples":0,"peak_bytes":null,"error":null}"#.as_slice(),
++        br#"{"process_id":42,"gpu_uuid":"gpu","samples":2,"peak_bytes":125829120,"error":"query failed"}"#.as_slice(),
++    ] {
++        assert_eq!(parse_sidecar(bytes, 42, "gpu").unwrap(), None);
++    }
++}
++
++#[test]
++fn malformed_or_inconsistent_sidecar_is_rejected() {
++    for bytes in [
++        b"{}".as_slice(),
++        br#"{"process_id":42,"gpu_uuid":"gpu","samples":0,"peak_bytes":1,"error":null}"#.as_slice(),
++    ] {
++        assert!(parse_sidecar(bytes, 42, "gpu").is_err());
++    }
++}
++
++#[test]
++fn query_uses_only_matching_process_and_converts_mib() {
++    let text = "12, 9999\n42, 100\n42, 120\n";
++    let peak = parse_query(text, 42).unwrap();
++    assert_eq!(peak, Some(120 * 1024 * 1024));
++}
++
++#[test]
++fn query_without_process_samples_has_no_peak() {
++    let peak = parse_query("12, 9999\n", 42).unwrap();
++    assert_eq!(peak, None);
++    assert_eq!(parse_query("", 42).unwrap(), None);
++}
++
++#[test]
++fn unavailable_or_overflowing_memory_is_not_a_sample() {
++    for text in ["42, N/A", "42, 18446744073709551615", "invalid"] {
++        assert!(parse_query(text, 42).is_err());
++    }
++}
+diff -ruN a/tools/xtask/src/specialize/parity_contract/peak_memory.rs b/tools/xtask/src/specialize/parity_contract/peak_memory.rs
+--- a/tools/xtask/src/specialize/parity_contract/peak_memory.rs	1969-12-31 19:00:00
++++ b/tools/xtask/src/specialize/parity_contract/peak_memory.rs	2026-10-29 12:13:43
+@@ -0,0 +1,128 @@
++//! External per-process device-memory high-water samples, shared by both engines.
++use super::{model::RequestReceipt, require, write_new};
++use crate::command::DynResult;
++use serde::{Deserialize, Serialize};
++use std::{path::Path, process::Command, sync::mpsc, thread, time::Duration};
++
++const FILE: &str = "peak-memory.json";
++
++#[derive(Deserialize, Serialize)]
++#[serde(deny_unknown_fields)]
++struct Measurement {
++    process_id: u32,
++    gpu_uuid: String,
++    samples: usize,
++    peak_bytes: Option<u64>,
++    error: Option<String>,
++}
++
++pub(super) fn measure<T>(
++    pid: u32,
++    gpu: &str,
++    output: &Path,
++    run: impl FnOnce() -> DynResult<T>,
++) -> DynResult<T> {
++    let (stop, receiver) = mpsc::channel();
++    thread::scope(|scope| {
++        let sampler = scope.spawn(move || sample(pid, gpu, &receiver));
++        let result = run();
++        // Dropping the sender wakes the sampler without waiting out its interval.
++        drop(stop);
++        let measurement = sampler.join().map_err(|_| "peak memory sampler panicked")?;
++        write_new(
++            output.join(FILE).to_str().ok_or("non-UTF8 sidecar path")?,
++            &measurement,
++        )?;
++        result
++    })
++}
++
++fn sample(pid: u32, gpu: &str, stop: &mpsc::Receiver<()>) -> Measurement {
++    let mut measurement = Measurement {
++        process_id: pid,
++        gpu_uuid: gpu.into(),
++        samples: 0,
++        peak_bytes: None,
++        error: None,
++    };
++    loop {
++        match query(pid, gpu) {
++            Ok(Some(bytes)) => {
++                measurement.samples += 1;
++                measurement.peak_bytes = Some(measurement.peak_bytes.unwrap_or(0).max(bytes));
++            }
++            Ok(None) => {}
++            Err(error) => {
++                measurement.error = Some(error.to_string());
++                break;
++            }
++        }
++        if stop.recv_timeout(Duration::from_millis(10)) != Err(mpsc::RecvTimeoutError::Timeout) {
++            break;
++        }
++    }
++    measurement
++}
++
++fn query(pid: u32, gpu: &str) -> DynResult<Option<u64>> {
++    let output = Command::new("nvidia-smi")
++        .args([
++            "--query-compute-apps=pid,used_memory",
++            "--format=csv,noheader,nounits",
++            "-i",
++            gpu,
++        ])
++        .output()?;
++    require(output.status.success(), "nvidia-smi memory query failed")?;
++    parse_query(std::str::from_utf8(&output.stdout)?, pid)
++}
++
++fn parse_query(text: &str, pid: u32) -> DynResult<Option<u64>> {
++    let mut peak = None;
++    for line in text.lines().filter(|line| !line.trim().is_empty()) {
++        let (process, mib) = line.split_once(',').ok_or("invalid memory query row")?;
++        if process.trim().parse::<u32>()? == pid {
++            let bytes = mib
++                .trim()
++                .parse::<u64>()?
++                .checked_mul(1024 * 1024)
++                .ok_or("memory sample overflow")?;
++            peak = Some(peak.unwrap_or(0).max(bytes));
++        }
++    }
++    Ok(peak)
++}
++
++pub(super) fn import(directory: &Path, pid: u32, receipt: &mut RequestReceipt) -> DynResult<()> {
++    let path = directory.join(FILE);
++    let bytes = match std::fs::read(path) {
++        Ok(bytes) => bytes,
++        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
++        Err(error) => return Err(error.into()),
++    };
++    if let Some(bytes) = parse_sidecar(&bytes, pid, &receipt.build.gpu_uuid)? {
++        receipt.peak_memory_bytes = Some(bytes as f64);
++        receipt.peak_memory_method = "actual-device-high-water".into();
++    }
++    Ok(())
++}
++
++fn parse_sidecar(bytes: &[u8], pid: u32, gpu: &str) -> DynResult<Option<u64>> {
++    let measurement: Measurement = serde_json::from_slice(bytes)?;
++    require(
++        measurement.process_id == pid && measurement.gpu_uuid == gpu,
++        "peak memory sidecar process/device mismatch",
++    )?;
++    require(
++        (measurement.samples > 0) == measurement.peak_bytes.is_some(),
++        "peak memory sidecar sample count mismatch",
++    )?;
++    Ok(measurement
++        .error
++        .is_none()
++        .then_some(measurement.peak_bytes)
++        .flatten())
++}
++
++#[cfg(test)]
++mod tests;

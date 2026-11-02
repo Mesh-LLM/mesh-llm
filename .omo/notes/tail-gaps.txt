@@ -1,0 +1,2 @@
+bf16 adjacent tail-split launch gaps n 160 mean 0.180 us max 0.192 us
+fp8 adjacent tail-split launch gaps n 80 mean 0.180 us max 0.192 us

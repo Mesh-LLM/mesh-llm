@@ -1,0 +1,250 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/technique-matrix.md b/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/technique-matrix.md
+index 0d626674a5..4c24b1e2c1 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/technique-matrix.md
++++ b/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/technique-matrix.md
+@@ -156,9 +156,14 @@ does not keep ordinary/speculative bit identity. Our canonical stack adds that
+ identity as a stricter contract; it is not an NInfer mechanism. The default
+ stack's verify kernels are the matching technique and are qualified on quality
+ (BF16 512/4096/8192 verify and decode PASS); FP8 quality rows are queued.
+-A request-level default-vs-canonical A/B and a NInfer-order one-chain down
+-candidate (`nvfp4_down_simt1_t2..t5`) are queued on GPU0. No row here claims
+-equal or superior execution until those measurements land.
++A request-level default-vs-canonical A/B was queued on GPU0. The NInfer-order
++one-chain down candidate (`nvfp4_down_simt1_t2..t5`) was rejected: all 75 cases
++stayed within the oracle limits, but against the exact shared entries it ran
++1.128x at T2, 0.995x at T3, 0.762x at T4 and 1.066x at T5 (the MTP4 shape)
++(`/data/parity4-evidence-20261025/nvfp4-down-simt1-operator`). Its entries, host
++check and xtask subcommand were removed in refactor(mesh-specialize): remove the
++rejected simt1 down check; see git history. No row here claims equal or
++superior execution until those measurements land.
+ 
+ Request A/B result (`default-vs-canonical-request-ab.json`, 7 alternating pairs,
+ pg19-8k, 8192 in, 256 out, MTP4): the default verify kernels cost 17.96 ms per
+diff --git a/crates/mesh-specialize/kernels/nvptx/nvfp4_down_shared_tokens.rs b/crates/mesh-specialize/kernels/nvptx/nvfp4_down_shared_tokens.rs
+index e6c3eec30c..4dfd26dc08 100644
+--- a/crates/mesh-specialize/kernels/nvptx/nvfp4_down_shared_tokens.rs
++++ b/crates/mesh-specialize/kernels/nvptx/nvfp4_down_shared_tokens.rs
+@@ -232,40 +232,6 @@ fn accumulate_row(mut acc: [f32; 4], weights: &Decoded, pairs: &Pairs) -> [f32;
+     acc
+ }
+ 
+-/// NInfer verify-SIMT arithmetic: every pair feeds one sequential FMA chain
+-/// (`nvfp4_a16_simt.cuh`, `AccumulatorChains == 1`). CHANGED relative to the
+-/// ordinary four-chain decode order; selected only by `simt1` entries.
+-#[inline(always)]
+-fn accumulate_row_one(mut acc: [f32; 4], weights: &Decoded, pairs: &Pairs) -> [f32; 4] {
+-    macro_rules! pair {
+-        ($i:literal) => {
+-            acc[0] = fma_rn(weights[$i].0, f32::from_bits(pairs[$i] << 16), acc[0]);
+-            acc[0] = fma_rn(
+-                weights[$i].1,
+-                f32::from_bits(pairs[$i] & 0xffff_0000),
+-                acc[0],
+-            );
+-        };
+-    }
+-    pair!(0);
+-    pair!(1);
+-    pair!(2);
+-    pair!(3);
+-    pair!(4);
+-    pair!(5);
+-    pair!(6);
+-    pair!(7);
+-    acc
+-}
+-
+-#[inline(always)]
+-fn accumulate_one(acc: Accumulators, weights: &[Decoded; 2], pairs: &Pairs) -> Accumulators {
+-    [
+-        accumulate_row_one(acc[0], &weights[0], pairs),
+-        accumulate_row_one(acc[1], &weights[1], pairs),
+-    ]
+-}
+-
+ #[inline(always)]
+ fn accumulate(acc: Accumulators, weights: &[Decoded; 2], pairs: &Pairs) -> Accumulators {
+     [
+@@ -275,7 +241,7 @@ fn accumulate(acc: Accumulators, weights: &[Decoded; 2], pairs: &Pairs) -> Accum
+ }
+ 
+ #[inline(always)]
+-unsafe fn phase_pair<const T: usize, const ONE_CHAIN: bool>(
++unsafe fn phase_pair<const T: usize>(
+     weights: (WeightLoads, WeightLoads),
+     rows: [Row; 2],
+     input: *const u16,
+@@ -311,11 +277,7 @@ unsafe fn phase_pair<const T: usize, const ONE_CHAIN: bool>(
+     macro_rules! apply {
+         ($weights:ident, $phase:tt, $i:literal, $field:ident) => {
+             if T > $i && active > $i {
+-                acc.$field = if ONE_CHAIN {
+-                    accumulate_one(acc.$field, &$weights, &loads.$field.$phase)
+-                } else {
+-                    accumulate(acc.$field, &$weights, &loads.$field.$phase)
+-                };
++                acc.$field = accumulate(acc.$field, &$weights, &loads.$field.$phase);
+             }
+         };
+     }
+@@ -352,7 +314,7 @@ unsafe fn store(acc: Accumulators, lane: usize, row: usize, residual: *const u16
+ }
+ 
+ #[inline(always)]
+-unsafe fn project<const T: usize, const PREFETCH: bool, const ONE_CHAIN: bool>(
++unsafe fn project<const T: usize, const PREFETCH: bool>(
+     input: *const u16,
+     codes: *const u8,
+     scales: *const u8,
+@@ -416,7 +378,7 @@ unsafe fn project<const T: usize, const PREFETCH: bool, const ONE_CHAIN: bool>(
+         }
+         // SAFETY: [6,10,11,13] Active dense token rows and complete phase pairs.
+         unsafe {
+-            phase_pair::<T, ONE_CHAIN>(
++            phase_pair::<T>(
+                 current,
+                 rows,
+                 input,
+@@ -454,9 +416,6 @@ unsafe fn project<const T: usize, const PREFETCH: bool, const ONE_CHAIN: bool>(
+ 
+ macro_rules! entry {
+     ($name:ident, $capacity:literal, $prefetch:literal) => {
+-        entry!($name, $capacity, $prefetch, false);
+-    };
+-    ($name:ident, $capacity:literal, $prefetch:literal, $one:literal) => {
+         /// Inactive exact ordinary-down projection sharing phase weight decode.
+         ///
+         /// # Safety
+@@ -486,7 +445,7 @@ macro_rules! entry {
+             // SAFETY: [1..14] Caller upholds the complete launch contract above;
+             // taxonomy disposition and instruction inventory are in the evidence.
+             unsafe {
+-                project::<$capacity, $prefetch, $one>(
++                project::<$capacity, $prefetch>(
+                     input,
+                     codes,
+                     scales,
+@@ -506,9 +465,3 @@ entry!(nvfp4_down_shared_t2, 2, true);
+ entry!(nvfp4_down_shared_t3, 3, false);
+ entry!(nvfp4_down_shared_t4, 4, false);
+ entry!(nvfp4_down_shared_t5, 5, true);
+-
+-// CHANGED-arithmetic candidates: NInfer verify-SIMT single-chain order.
+-entry!(nvfp4_down_simt1_t2, 2, true, true);
+-entry!(nvfp4_down_simt1_t3, 3, false, true);
+-entry!(nvfp4_down_simt1_t4, 4, false, true);
+-entry!(nvfp4_down_simt1_t5, 5, true, true);
+diff --git a/crates/mesh-specialize/src/kernels/canonical_nvfp4_rows.rs b/crates/mesh-specialize/src/kernels/canonical_nvfp4_rows.rs
+index 7283552169..fe7d42f80e 100644
+--- a/crates/mesh-specialize/src/kernels/canonical_nvfp4_rows.rs
++++ b/crates/mesh-specialize/src/kernels/canonical_nvfp4_rows.rs
+@@ -16,14 +16,6 @@ pub const SHARED_DOWN: [&str; 5] = [
+     "nvfp4_down_shared_t4",
+     "nvfp4_down_shared_t5",
+ ];
+-/// CHANGED-arithmetic one-chain down candidates by capacity; T1 keeps the exact entry.
+-pub const SIMT1_DOWN: [&str; 5] = [
+-    "nvfp4_down_shared_t1",
+-    "nvfp4_down_simt1_t2",
+-    "nvfp4_down_simt1_t3",
+-    "nvfp4_down_simt1_t4",
+-    "nvfp4_down_simt1_t5",
+-];
+ pub const SHARED_SWIGLU: [&str; 5] = [
+     "nvfp4_swiglu_shared_t1",
+     "nvfp4_swiglu_shared_t2",
+@@ -100,16 +92,6 @@ pub fn check_shared(ptx: &str, device: i32) -> Result<serde_json::Value> {
+     }
+ }
+ 
+-pub fn check_down_simt1(ptx: &str, device: i32) -> Result<serde_json::Value> {
+-    #[cfg(target_os = "linux")]
+-    return super::cuda::canonical_nvfp4_rows_trial::run_down_simt1(ptx, device);
+-    #[cfg(not(target_os = "linux"))]
+-    {
+-        let _ = (ptx, device);
+-        anyhow::bail!("one-chain NVFP4 down check requires Linux CUDA")
+-    }
+-}
+-
+ pub fn check_shared_swiglu(ptx: &str, device: i32) -> Result<serde_json::Value> {
+     #[cfg(target_os = "linux")]
+     return super::cuda::canonical_nvfp4_rows_trial::run_shared(ptx, device, Operator::SwiGlu);
+diff --git a/crates/mesh-specialize/src/kernels/cuda/canonical_nvfp4_rows_trial.rs b/crates/mesh-specialize/src/kernels/cuda/canonical_nvfp4_rows_trial.rs
+index 8cbacc360e..87a32c3098 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/canonical_nvfp4_rows_trial.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/canonical_nvfp4_rows_trial.rs
+@@ -18,17 +18,6 @@ pub(crate) fn check_rejected(ptx: &str, device: i32) -> Result<Value> {
+ }
+ 
+ pub(crate) fn run_shared(ptx: &str, device: i32, op: Operator) -> Result<Value> {
+-    run_shared_symbols(ptx, device, op, false)
+-}
+-
+-/// CHANGED-arithmetic down candidate (`nvfp4_down_simt1_*`): bit identity with
+-/// the ordinary control is reported but not required; the FP64 oracle limits,
+-/// guards, finiteness, residual alias and permutation checks still gate.
+-pub(crate) fn run_down_simt1(ptx: &str, device: i32) -> Result<Value> {
+-    run_shared_symbols(ptx, device, Operator::DownAdd, true)
+-}
+-
+-fn run_shared_symbols(ptx: &str, device: i32, op: Operator, changed: bool) -> Result<Value> {
+     let ctx = Context::new(device)?;
+     let module = Module::load(&ctx, ptx)?;
+     let [control, lifted] = op.symbols();
+@@ -40,7 +29,6 @@ fn run_shared_symbols(ptx: &str, device: i32, op: Operator, changed: bool) -> Re
+     let mut rejected_cases = Vec::new();
+     let safety = crate::kernels::canonical_operator_scope::safety()?;
+     let (symbols, real, kind) = match op {
+-        Operator::DownAdd if changed => (candidate::SIMT1_DOWN, 5120, "nvfp4-down-simt1-check"),
+         Operator::DownAdd => (candidate::SHARED_DOWN, 5120, "nvfp4-down-shared-check"),
+         Operator::SwiGlu => (candidate::SHARED_SWIGLU, 17408, "nvfp4-swiglu-shared-check"),
+     };
+@@ -71,7 +59,6 @@ fn run_shared_symbols(ptx: &str, device: i32, op: Operator, changed: bool) -> Re
+                     &mut fixture,
+                     pattern,
+                     true,
+-                    changed,
+                 )?);
+                 if !safety && tokens == capacity && n == real {
+                     let verify = (op == Operator::DownAdd && tokens >= 2)
+@@ -139,7 +126,7 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
+                     continue;
+                 }
+                 let mut fixture = Fixture::new(op, n, tokens, pattern);
+-                cases.push(case(&ctx, functions, &mut fixture, pattern, false, false)?);
++                cases.push(case(&ctx, functions, &mut fixture, pattern, false)?);
+                 if n == real {
+                     let verify = if op == Operator::DownAdd && tokens >= 2 {
+                         Some(module.function("nvfp4_verify_down_add_v2")?)
+@@ -367,7 +354,6 @@ fn case(
+     f: &mut Fixture,
+     pattern: Pattern,
+     shared: bool,
+-    changed: bool,
+ ) -> Result<Value> {
+     let mut variants = Vec::new();
+     let mut previous: Option<Vec<u16>> = None;
+@@ -403,7 +389,7 @@ fn case(
+             }
+             rows.push(json!({"token":token,"bf16_mismatches":mismatches,
+                 "permutation_exact":permuted,"oracle_samples":sampled,
+-                "passed":(changed || mismatches==0) && permuted}));
++                "passed":mismatches==0 && permuted}));
+         }
+         let finite = actual
+             .bits
+diff --git a/tools/xtask/src/specialize.rs b/tools/xtask/src/specialize.rs
+index f9c0a1f63a..ea460257ca 100644
+--- a/tools/xtask/src/specialize.rs
++++ b/tools/xtask/src/specialize.rs
+@@ -156,9 +156,6 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
+         [command, rest @ ..] if command == "nvfp4-down-shared-check" => {
+             probe::run_probe(rest,mesh_specialize::kernels::canonical_nvfp4_rows::check_shared)
+         }
+-        [command, rest @ ..] if command == "nvfp4-down-simt1-check" => {
+-            probe::run_probe(rest, mesh_specialize::kernels::canonical_nvfp4_rows::check_down_simt1)
+-        }
+         [command, rest @ ..] if command == "nvfp4-swiglu-shared-check" => {
+             probe::run_probe(rest,mesh_specialize::kernels::canonical_nvfp4_rows::check_shared_swiglu)
+         }

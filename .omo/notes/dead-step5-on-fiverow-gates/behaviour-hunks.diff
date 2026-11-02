@@ -1,0 +1,27 @@
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs
+index 49e18c98b1..a6c6981e23 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/attention_projections.rs
+@@ -14,9 +14,7 @@ pub(super) fn enqueue(
+     {
+         return Ok(());
+     }
+-    if !e.verify_attention_w4(&w.q, a.norm.out, &a.q, rows)? {
+-        e.projection_with_input(&w.q, a.norm.out, &a.q, rows, first)?;
+-    }
++    e.projection_with_input(&w.q, a.norm.out, &a.q, rows, first)?;
+     let fused_quant = e.fused_quant_admits(rows, w.q.width)?;
+     let shared = first.filter(|_| fused_quant || e.kernels.fp8_quantize_schedule.reuses_inputs());
+     let pair = [(&w.k, &a.k), (&w.v, &a.v)];
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/fiverow.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/fiverow.rs
+index f189c49322..ae396adaef 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/fiverow.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/fiverow.rs
+@@ -71,7 +71,6 @@ impl Enqueue<'_, '_, '_, '_> {
+         let attention = segments.len() == selection::ATTENTION.len();
+         if self.canonical
+             || segments.len() > selection::MAX_SEGMENTS
+-            || (attention && verify.attention_w4.requested)
+             || !selection::admits(candidate.requested, rows, segments[0].0.width, &channels)
+         {
+             return Ok(false);

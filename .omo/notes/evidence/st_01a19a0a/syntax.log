@@ -1,0 +1,3 @@
+surface: local CLI; bash -n and shellcheck .omo/notes/current-extra-operators.sh
+bash -n: PASS
+shellcheck: PASS

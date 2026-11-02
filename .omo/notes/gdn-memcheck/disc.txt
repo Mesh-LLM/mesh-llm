@@ -1,0 +1,6 @@
+DISC disc-off-0 rc=1 passed=false error=target/layers.13.gdn.recurrent: first mismatch byte 0: 88 != 120 applied=false ERROR SUMMARY: 0
+DISC disc-auto-0 rc=1 passed=false error=target/layers.13.gdn.recurrent: first mismatch byte 0: 159 != 57 applied=true ERROR SUMMARY: 0
+DISC disc-auto-1 rc=1 passed=false error=target/layers.07.attention.k: first mismatch byte 314624: 100 != 99 applied=true ERROR SUMMARY: 0
+DISC disc-off-1 rc=1 passed=false error=target/layers.05.gdn.recurrent: first mismatch byte 0: 12 != 223 applied=false ERROR SUMMARY: 0
+DISC disc-off-2 rc=1 passed=false error=target/layers.35.attention.k: first mismatch byte 966663: 239 != 240 applied=false ERROR SUMMARY: 0
+DISC disc-auto-2 rc=1 passed=false error=target/layers.56.gdn.recurrent: first mismatch byte 196608: 205 != 212 applied=true ERROR SUMMARY: 0

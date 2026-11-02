@@ -1,0 +1,12 @@
+PASS bash -n
+PASS shellcheck
+PASS missing roots remain pending
+PASS partial quality and active matrix count actual finished status files
+PASS invalid JSON, failed exits, and 490 cap
+PASS three quality comparisons and wrapper completion are scoped; failed matrix remains failed
+PASS duplicate JSON keys rejected
+PASS overflowed JSON number rejected
+PASS fixed GDN roots, report counts, observation fields, and >1 MiB dual report
+PASS dual report above 8 MiB rejected
+PASS corrupt matrix receipt prevents completed status even with PASS report
+PASS full 490-receipt collection-only matrix stays partial

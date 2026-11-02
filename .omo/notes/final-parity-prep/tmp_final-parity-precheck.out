@@ -1,0 +1,44 @@
+xtask: OK
+probes.ptx: OK
+SOURCE_REVISION: OK
+ninfer_parity_adapter: OK
+ninfer_parity_adapter.cpp: OK
+compile.flags: OK
+link.libs: OK
+manifest.json: OK
+commands.json: OK
+quality.json: OK
+quality-provenance.json: OK
+== 1. run-parity.sh preflight (up to, not including, the GPU lock)
+RUN_PARITY_PREFLIGHT_PASS
+== 2a. commands.json structure
+PARITY_PLAN_STRUCTURE_OK jobs=490 root=/data/parity4-evidence-20261025/final-parity-42800f6278
+== 2b. adapter receipt binding (ninfer_bench.rs::verify_adapter)
+ADAPTER_RECEIPT_OK /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/final-ninfer-adapter/ninfer_parity_adapter
+== 2c. every job path exists
+exists /data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer
+exists /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/final-bundle-42800f6278/probes.ptx
+exists /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/final-bundle-42800f6278/xtask
+exists /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/final-ninfer-adapter/ninfer_parity_adapter
+== 3. parity-gate (CPU): manifest + quality admission
+parity-gate rc=1 (nonzero expected: no samples)
+GATE verdict=INCOMPLETE failures=0 incomplete=393
+     35 insufficient qualification pairs
+    245 missing pair N
+      8 missing quality row QualityKey
+     35 missing required decode_tok_s pairs
+     35 missing required full_request_ms pairs
+     35 missing required target_prefill_ms pairs
+missing quality row QualityKey { kind: Generation, stack: "default", kv: "bf16", context: 0, stride: 0, domain: "case", mode: "mtp4", case: "256-token-continuation" }
+missing quality row QualityKey { kind: Generation, stack: "default", kv: "fp8", context: 0, stride: 0, domain: "case", mode: "mtp4", case: "256-token-continuation" }
+missing quality row QualityKey { kind: Task, stack: "default", kv: "bf16", context: 0, stride: 0, domain: "case", mode: "default", case: "unbound-task" }
+missing quality row QualityKey { kind: Operator, stack: "default", kv: "bf16", context: 0, stride: 0, domain: "case", mode: "default", case: "unbound-operator" }
+missing quality row QualityKey { kind: State, stack: "default", kv: "bf16", context: 0, stride: 0, domain: "case", mode: "default", case: "unbound-state" }
+missing quality row QualityKey { kind: Memcheck, stack: "default", kv: "bf16", context: 0, stride: 0, domain: "case", mode: "default", case: "unbound-memcheck" }
+missing quality row QualityKey { kind: Synccheck, stack: "default", kv: "bf16", context: 0, stride: 0, domain: "case", mode: "default", case: "unbound-synccheck" }
+missing quality row QualityKey { kind: Racecheck, stack: "default", kv: "bf16", context: 0, stride: 0, domain: "case", mode: "default", case: "unbound-racecheck" }
+== 4. admission dry-run (490 jobs, stub executable, real admit())
+parity-run rc=1 (nonzero expected: stub writes no receipts)
+ADMISSION_DRY_RUN_OK jobs=490 stopped_at: No such file or directory (os error 2)
+scratch: /tmp/final-precheck.Y1Z2PS
+FINAL_PRECHECK_PASS

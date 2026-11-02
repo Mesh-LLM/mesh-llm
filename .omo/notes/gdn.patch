@@ -1,0 +1,774 @@
+diff --git a/crates/mesh-specialize/kernels/nvptx/gdn_verify_v2.rs b/crates/mesh-specialize/kernels/nvptx/gdn_verify_v2.rs
+index 05ba011bd3..de381acf7d 100644
+--- a/crates/mesh-specialize/kernels/nvptx/gdn_verify_v2.rs
++++ b/crates/mesh-specialize/kernels/nvptx/gdn_verify_v2.rs
+@@ -9,8 +9,8 @@
+ // copies with five device-to-device copies per GDN layer.
+ use super::gdn_recurrent_ninfer::{
+     BLOCK_DV, Coordinates, DV_PER_WARP, MAX_ROWS as RECORD_MAX_ROWS, QK_PER_LANE, STATE_DIM,
+-    add_rn, apply_gdn_transition, coordinates, decode_bf16, encode_bf16_rne, lane_value, load4,
+-    load_state_tile, multiply_rn, readout, store4, store_state_tile,
++    add_rn, apply_gdn_transition, coordinates, decode_bf16, encode_bf16_rne, lane_value,
++    load_state_tile, load4, multiply_rn, readout, store_state_tile, store4,
+ };
+ use core::arch::asm;
+ 
+@@ -182,6 +182,51 @@ pub unsafe extern "ptx-kernel" fn gdn_recurrent_ninfer_record_v2(
+     delta: *mut f32,
+     k_record: *mut f32,
+     decay_record: *mut f32,
++) {
++    // SAFETY: The entry contract is the shared body's contract.
++    unsafe {
++        record_with::<false>(
++            q,
++            k,
++            qkv,
++            beta,
++            decay,
++            state,
++            out,
++            unrounded,
++            rows,
++            key_heads,
++            value_heads,
++            width,
++            pre_state,
++            delta,
++            k_record,
++            decay_record,
++        );
++    }
++}
++
++/// Shared recurrence; fusion changes only how normalized Q/K are obtained.
++/// # Safety
++/// Same allocations and launch as `gdn_recurrent_ninfer_record_v2`.
++#[inline(always)]
++pub(super) unsafe fn record_with<const FUSED: bool>(
++    q: *const f32,
++    k: *const f32,
++    qkv: *const u16,
++    beta: *const u16,
++    decay: *const f32,
++    state: *mut f32,
++    out: *mut u16,
++    unrounded: *mut f32,
++    rows: u32,
++    key_heads: u32,
++    value_heads: u32,
++    width: u32,
++    pre_state: *mut f32,
++    delta: *mut f32,
++    k_record: *mut f32,
++    decay_record: *mut f32,
+ ) {
+     let (value_head, state_tile, lane, warp) = coordinates();
+     let rows = rows as usize;
+@@ -228,9 +273,20 @@ pub unsafe extern "ptx-kernel" fn gdn_recurrent_ninfer_record_v2(
+             } else {
+                 0.0
+             };
++            let (key, query) = if FUSED {
++                super::gdn_verify_prepare::normalized_qk(
++                    qkv.add(row * qkv_stride + qk_lane),
++                    key_heads * STATE_DIM,
++                )
++            } else {
++                (
++                    load4(k.add(row * qk_stride + qk_lane)),
++                    load4(q.add(row * qk_stride + qk_lane)),
++                )
++            };
+             (
+-                load4(k.add(row * qk_stride + qk_lane)),
+-                load4(q.add(row * qk_stride + qk_lane)),
++                key,
++                query,
+                 *decay.add(gate_index),
+                 decode_bf16(*beta.add(gate_index)),
+                 v_local,
+diff --git a/crates/mesh-specialize/kernels/nvptx/probes.rs b/crates/mesh-specialize/kernels/nvptx/probes.rs
+index 976cbe9483..0d60d7416d 100644
+--- a/crates/mesh-specialize/kernels/nvptx/probes.rs
++++ b/crates/mesh-specialize/kernels/nvptx/probes.rs
+@@ -73,6 +73,7 @@ mod gdn_qk_norm_rows;
+ mod gdn_recurrent;
+ mod gdn_recurrent_ninfer;
+ mod gdn_verify_fp32_window;
++mod gdn_verify_prepare;
+ mod gdn_verify_v2;
+ mod graph_position;
+ mod greedy_bf16;
+diff --git a/crates/mesh-specialize/src/kernels/cuda/gdn_verify_v2_trial.rs b/crates/mesh-specialize/src/kernels/cuda/gdn_verify_v2_trial.rs
+index f5a9386216..6f7cb2005c 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/gdn_verify_v2_trial.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/gdn_verify_v2_trial.rs
+@@ -4,6 +4,8 @@ use anyhow::{Result, ensure};
+ use serde_json::{Value, json};
+ use std::ffi::c_void;
+ 
++mod prepare_reference;
++
+ const GUARD: usize = 64;
+ const KEY_HEADS: usize = 16;
+ const VALUE_HEADS: usize = 48;
+@@ -200,18 +202,43 @@ fn conv(ctx: &Context, module: &Module<'_>, rows: usize, seed: u32) -> Result<Va
+     Ok(verdict("conv", rows, outputs, json!(new.resources()?)))
+ }
+ 
+-fn record(ctx: &Context, module: &Module<'_>, rows: usize, seed: u32) -> Result<Value> {
++fn record(
++    ctx: &Context,
++    module: &Module<'_>,
++    rows: usize,
++    seed: u32,
++    prepare: bool,
++) -> Result<Value> {
+     let mut rng = Rng(seed);
+     let (qk, gates) = (rows * KEY_HEADS * WIDTH, rows * VALUE_HEADS);
+     let (q, k) = (rng.f32s(qk, 0.1, 0.0), rng.f32s(qk, 0.1, 0.0));
+     let qkv = rng.bf16(rows * CHANNELS);
+     let (beta, decay) = (rng.bf16(gates), rng.f32s(gates, 0.2, 0.7));
++    let (beta, decay) = if prepare {
++        (
++            (0..gates)
++                .flat_map(|i| {
++                    crate::entry_reference::round_bf16((i % 5) as f32 / 4.0).to_le_bytes()
++                })
++                .collect(),
++            rng.f32s(gates, 0.1, 0.7),
++        )
++    } else {
++        (beta, decay)
++    };
+     let state = rng.f32s(VALUE_HEADS * WIDTH * WIDTH, 0.5, 0.0);
+     let old = module.function("gdn_recurrent_ninfer_record")?;
+-    let new = module.function("gdn_recurrent_ninfer_record_v2")?;
++    let new = module.function(if prepare {
++        crate::kernels::gdn_verify_v2::PREPARE_KERNEL
++    } else {
++        "gdn_recurrent_ninfer_record_v2"
++    })?;
+     let ins = [&q, &k, &qkv, &beta, &decay].map(|d| Region::new(ctx, d));
+     let [d_q, d_k, d_qkv, d_beta, d_decay] = ins;
+     let (d_q, d_k, d_qkv, d_beta, d_decay) = (d_q?, d_k?, d_qkv?, d_beta?, d_decay?);
++    if prepare {
++        prepare_reference::normalize(module, rows, [&d_qkv, &d_q, &d_k])?;
++    }
+     let out = rows * VALUE_HEADS * WIDTH;
+     let make = |state_copy: &[u8]| -> Result<[Region<'_>; 5]> {
+         Ok([
+@@ -242,21 +269,42 @@ fn record(ctx: &Context, module: &Module<'_>, rows: usize, seed: u32) -> Result<
+     launch(&old, shape, &words(&a, &[]))?;
+     launch(&new, shape, &words(&b, &[p(&k_rec), p(&decay_rec)]))?;
+     ctx.synchronize()?;
+-    let kinds = [
++    let mut outputs = compare_record(&a, &b)?;
++    outputs.push(compare(
++        "k_record",
++        Dtype::F32,
++        &d_k.read()?[..qk * 4],
++        &k_rec,
++    )?);
++    outputs.push(compare("decay_record", Dtype::F32, &decay, &decay_rec)?);
++    if prepare {
++        outputs.push(prepare_reference::check(
++            rows,
++            [&d_q, &d_k, &d_qkv, &d_beta, &d_decay],
++            &state,
++            &b,
++        )?);
++    }
++    Ok(verdict(
++        if prepare { "record_prepare" } else { "record" },
++        rows,
++        outputs,
++        json!(new.resources()?),
++    ))
++}
++
++fn compare_record(a: &[Region<'_>; 5], b: &[Region<'_>; 5]) -> Result<Vec<Value>> {
++    [
+         ("state", Dtype::F32),
+         ("out", Dtype::Bf16),
+         ("unrounded", Dtype::F32),
+         ("pre_state", Dtype::F32),
+         ("delta", Dtype::F32),
+-    ];
+-    let mut outputs = Vec::new();
+-    for (i, (name, dtype)) in kinds.into_iter().enumerate() {
+-        let want = a[i].read()?;
+-        outputs.push(compare(name, dtype, &want[..a[i].bytes], &b[i])?);
+-    }
+-    outputs.push(compare("k_record", Dtype::F32, &k, &k_rec)?);
+-    outputs.push(compare("decay_record", Dtype::F32, &decay, &decay_rec)?);
+-    Ok(verdict("record", rows, outputs, json!(new.resources()?)))
++    ]
++    .into_iter()
++    .enumerate()
++    .map(|(i, (name, dtype))| compare(name, dtype, &a[i].read()?[..a[i].bytes], &b[i]))
++    .collect()
+ }
+ 
+ pub(in crate::kernels) fn run(ptx: &str, device: i32) -> Result<Value> {
+@@ -270,7 +318,8 @@ pub(in crate::kernels) fn run(ptx: &str, device: i32) -> Result<Value> {
+     for rows in 1..=5 {
+         let seed = 97 + u32::try_from(rows)? * 31;
+         checks.push(conv(&ctx, &module, rows, seed)?);
+-        checks.push(record(&ctx, &module, rows, seed + 7)?);
++        checks.push(record(&ctx, &module, rows, seed + 7, false)?);
++        checks.push(record(&ctx, &module, rows, seed + 7, true)?);
+     }
+     let passed = checks.iter().all(|c| c["all_passed"] == true);
+     Ok(json!({"all_passed": passed, "checks": checks,
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
+index 4bc9a46a66..fa4bef6ec8 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward.rs
+@@ -423,6 +423,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
+                 .map_or("invalid", head_schedule::ChunkHead::name),
+             "env": head_schedule::CHUNK_HEAD_ENV,
+         });
++        report["gdn_verify_prepare"] = json!(
++            self.record
++                .as_ref()
++                .map(gdn_record::GdnRecord::prepare_report)
++        );
+         report["canonical_target"] = json!({
+             "env":crate::kernels::canonical_target::ENV,
+             "enabled":self.kernels.canonical.is_some(),
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/verify_v2.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/verify_v2.rs
+index 35827189e3..29df7fea6d 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/verify_v2.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/verify_v2.rs
+@@ -9,6 +9,7 @@
+ //! have fixed grids per graph shape and no host interaction.
+ 
+ use super::{GdnRecord, Mode};
++use crate::kernels::gdn_verify_v2::{PREPARE_ENV, PREPARE_KERNEL, prepare_enabled};
+ use crate::kernels::{
+     cuda::{
+         driver::{Function, Module},
+@@ -18,6 +19,7 @@ use crate::kernels::{
+     gdn_verify_v2::{CONV_BLOCK, CONV_KERNEL, ENV, RECORD_KERNEL, admits, enabled},
+ };
+ use anyhow::{Result, ensure};
++use std::cell::Cell;
+ 
+ #[path = "fp32_window.rs"]
+ mod fp32_window;
+@@ -27,11 +29,15 @@ pub(super) struct V2<'m, 'ctx> {
+     conv: Function<'m, 'ctx>,
+     record: Function<'m, 'ctx>,
+     fp32_window: Option<Function<'m, 'ctx>>,
++    prepare: Option<Function<'m, 'ctx>>,
++    prepare_selections: Cell<u64>,
+ }
+ 
+ impl<'m, 'ctx> V2<'m, 'ctx> {
+     pub(super) fn resolve(module: &'m Module<'ctx>) -> Result<Option<Self>> {
++        let prepare = prepare_enabled()?;
+         if !enabled()? {
++            ensure!(!prepare, "{PREPARE_ENV}=on requires {ENV}=on");
+             ensure!(
+                 crate::kernels::verify_gdn_conv_arithmetic::current()?
+                     == crate::kernels::verify_gdn_conv_arithmetic::Arithmetic::Rounded,
+@@ -47,11 +53,32 @@ impl<'m, 'ctx> V2<'m, 'ctx> {
+             conv: module.function(CONV_KERNEL)?,
+             record: module.function(RECORD_KERNEL)?,
+             fp32_window: fp32_window::resolve(module)?,
++            prepare: prepare
++                .then(|| module.function(PREPARE_KERNEL))
++                .transpose()?,
++            prepare_selections: Cell::new(0),
+         }))
+     }
+ }
+ 
+ impl GdnRecord<'_, '_> {
++    pub(in super::super) fn prepare_applies(&self, mode: Mode, rows: usize) -> bool {
++        self.v2_applies(mode, rows) && self.v2.as_ref().is_some_and(|v| v.prepare.is_some())
++    }
++
++    pub(in super::super) fn prepare_report(&self) -> serde_json::Value {
++        let count = self.v2.as_ref().map_or(0, |v| v.prepare_selections.get());
++        serde_json::json!({
++            "env": PREPARE_ENV,
++            "kernel": PREPARE_KERNEL,
++            "requested": self.v2.as_ref().is_some_and(|v| v.prepare.is_some()),
++            "selected": count > 0,
++            "host_selections": count,
++            "counts_are": "host enqueue decisions including graph capture, not GPU replay counts",
++            "class": "EXACT candidate; GPU qualification required",
++        })
++    }
++
+     /// Whether this layer's verify forward of `rows` rows uses the v2 launches. Recovery
+     /// capture observes the legacy copies, so it keeps the legacy path.
+     pub(in super::super) fn v2_applies(&self, mode: Mode, rows: usize) -> bool {
+@@ -104,6 +131,13 @@ impl GdnRecord<'_, '_> {
+         let a = self.addrs(ordinal)?;
+         let [grid, block] = shape;
+         let args = recurrence.ptrs(&[a.pre_state, a.delta, a.k, a.decay]);
+-        e.launch(&v2.record, grid, block, args)
++        let function = if let Some(prepare) = &v2.prepare {
++            v2.prepare_selections
++                .set(v2.prepare_selections.get().saturating_add(1));
++            prepare
++        } else {
++            &v2.record
++        };
++        e.launch(function, grid, block, args)
+     }
+ }
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs
+index 59000842d5..179761740a 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/layers.rs
+@@ -212,7 +212,8 @@ pub(super) fn gdn(
+         && k.gdn_chunked_ninfer
+             .as_ref()
+             .is_some_and(gdn_chunked_ninfer::Kernels::fused);
+-    if !fused_prepare {
++    let verify_prepare = v2.is_some_and(|(record, _, mode)| record.prepare_applies(mode, rows));
++    if !fused_prepare && !verify_prepare {
+         e.launch(
+             small.map_or(&k.gdn_qk_norm, |k| &k.gdn),
+             [
+diff --git a/crates/mesh-specialize/src/kernels/gdn_verify_v2.rs b/crates/mesh-specialize/src/kernels/gdn_verify_v2.rs
+index 224ee40539..369c747bb8 100644
+--- a/crates/mesh-specialize/src/kernels/gdn_verify_v2.rs
++++ b/crates/mesh-specialize/src/kernels/gdn_verify_v2.rs
+@@ -7,6 +7,8 @@ use std::ffi::OsStr;
+ use std::sync::OnceLock;
+ 
+ pub(crate) const ENV: &str = "MESH_SPECIALIZE_GDN_VERIFY_V2";
++pub(crate) const PREPARE_ENV: &str = "MESH_SPECIALIZE_GDN_VERIFY_PREPARE";
++pub(crate) const PREPARE_KERNEL: &str = "gdn_recurrent_ninfer_record_prepare";
+ #[cfg(target_os = "linux")]
+ pub(crate) const CONV_KERNEL: &str = "gdn_verify_conv_v2";
+ #[cfg(target_os = "linux")]
+@@ -29,6 +31,26 @@ fn parse(value: Option<&OsStr>) -> Result<bool> {
+     }
+ }
+ 
++fn parse_prepare(value: Option<&OsStr>) -> Result<bool> {
++    match value {
++        None => Ok(false),
++        Some(v) if v == "off" => Ok(false),
++        Some(v) if v == "on" => Ok(true),
++        Some(v) => bail!("{PREPARE_ENV} must be off or on (found {v:?})"),
++    }
++}
++
++#[cfg(target_os = "linux")]
++pub(crate) fn prepare_enabled() -> Result<bool> {
++    static MODE: OnceLock<Result<bool, String>> = OnceLock::new();
++    match MODE.get_or_init(|| {
++        parse_prepare(std::env::var_os(PREPARE_ENV).as_deref()).map_err(|e| e.to_string())
++    }) {
++        Ok(mode) => Ok(*mode),
++        Err(error) => Err(anyhow!(error.clone())),
++    }
++}
++
+ #[cfg(target_os = "linux")]
+ pub(crate) fn enabled() -> Result<bool> {
+     static MODE: OnceLock<Result<bool, String>> = OnceLock::new();
+@@ -67,6 +89,16 @@ pub(crate) fn next_history(old: [u16; HISTORY_ROWS], input: &[u16]) -> [u16; HIS
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn fused_prepare_is_explicit_and_rejects_unknown_values() {
++        assert!(!parse_prepare(None).unwrap());
++        assert!(!parse_prepare(Some(OsStr::new("off"))).unwrap());
++        assert!(parse_prepare(Some(OsStr::new("on"))).unwrap());
++        for value in ["", "ON", "true", "1"] {
++            assert!(parse_prepare(Some(OsStr::new(value))).is_err());
++        }
++    }
++
+     #[test]
+     fn selector_defaults_on_and_rejects_unknown_values() {
+         assert!(parse(None).unwrap());
+diff --git a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+index 762efb9b54..5672b960cc 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
++++ b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+@@ -1377,6 +1390,12 @@ CHANGED and unqualified; host/device, operator, quality and safety gates apply.
+ | --- | --- | --- | --- |
+ | `gdn_verify_fp32_window.rs::gdn_verify_conv_fp32_window` | Coordinate reads, four ordered `fma.rn.f32` operations, shared `silu_ninfer` arithmetic, BF16 RNE global publication; FP32 projected history retained within T2/T3 window | SM120a; independent logical joined-history CPU f32-FMA/f64 convolution and SiLU oracle, exact BF16 history/record bytes | CHANGED, `MESH_SPECIALIZE_VERIFY_GDN_CONV_ARITHMETIC=fp32-window`; default rounded; GPU qualification pending |
+ 
++### GDN verify preparation fusion, 2026-10-30
++
++| Source symbol | New sites | Target and reference | Status |
++| --- | --- | --- | --- |
++| `gdn_verify_prepare.rs::{shuffle,inverse,divide,root,gdn_recurrent_ninfer_record_prepare}` | Full-mask butterfly and lane-zero indexed shuffle; rounded FP32 division and square root; BF16 scalar loads; reuses v2 recurrence loads/stores and FMA helpers | SM120a; original Q/K halving tree plus bytewise state/output/record control and independent `gdn_recurrent_reference::WideF64`, state 1e-5/output 1e-4 | Default-off EXACT candidate; GPU NOT RUN; [finding](findings/gdn-verify-prepare-20261030.md) |
++
+ ### Current pinned T5 GDN FP8 projection, 2026-10-25
+ 
+ | Source symbol | New sites | Target and independent reference | Status |
+diff --git a/crates/mesh-specialize/kernels/nvptx/gdn_verify_prepare.rs b/crates/mesh-specialize/kernels/nvptx/gdn_verify_prepare.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/mesh-specialize/kernels/nvptx/gdn_verify_prepare.rs
+@@ -0,0 +1,127 @@
++// SPDX-License-Identifier: Apache-2.0
++// NInfer 2c94555b replay/record_io.cuh fuses Q/K normalization into recurrence.
++// This variant retains our exact reduction tree, sqrt/div rounding, state layout,
++// pre-state, delta records, and persistent-state publication instead.
++use super::gdn_recurrent_ninfer::{add_rn, decode_bf16, multiply_rn};
++use core::arch::asm;
++
++#[inline(always)]
++fn shuffle(value: f32, delta: u32) -> f32 {
++    let result: f32;
++    // SAFETY: All 32 lanes execute convergently; register-only operation.
++    unsafe {
++        asm!("shfl.sync.bfly.b32 {result}, {value}, {delta}, 31, -1;",
++            result = out(reg32) result, value = in(reg32) value,
++            delta = in(reg32) delta, options(nomem, nostack));
++    }
++    result
++}
++
++#[inline(always)]
++fn divide(a: f32, b: f32) -> f32 {
++    let result: f32;
++    // SAFETY: Register-only rounded FP32 division.
++    unsafe {
++        asm!("div.rn.f32 {result}, {a}, {b};", result = out(reg32) result,
++            a = in(reg32) a, b = in(reg32) b, options(pure, nomem, nostack));
++    }
++    result
++}
++
++#[inline(always)]
++fn root(a: f32) -> f32 {
++    let result: f32;
++    // SAFETY: Register-only rounded FP32 square root.
++    unsafe {
++        asm!("sqrt.rn.f32 {result}, {a};", result = out(reg32) result,
++            a = in(reg32) a, options(pure, nomem, nostack));
++    }
++    result
++}
++
++/// Reproduce the 256-thread halving tree: strides 128 (zero), 64..4
++/// across lanes, then 2 and 1 inside lane zero's four values. Broadcast from
++/// lane zero rather than depending on commutativity at other butterfly lanes.
++#[inline(always)]
++fn inverse(values: [f32; 4]) -> f32 {
++    let mut sums = values.map(|v| add_rn(multiply_rn(v, v), 0.0));
++    let mut delta = 16;
++    while delta != 0 {
++        sums = sums.map(|v| add_rn(v, shuffle(v, delta)));
++        delta >>= 1;
++    }
++    let [a, b, c, d] = sums;
++    let sum = add_rn(add_rn(a, c), add_rn(b, d));
++    let leader: f32;
++    // SAFETY: All lanes reach the full-mask lane-zero broadcast.
++    unsafe {
++        asm!("shfl.sync.idx.b32 {leader}, {sum}, 0, 31, -1;",
++            leader = out(reg32) leader, sum = in(reg32) sum, options(nomem, nostack));
++    }
++    divide(1.0, root(add_rn(leader, 1.0e-6)))
++}
++
++/// # Safety
++/// Each lane addresses four consecutive BF16 Q values and the matching K
++/// values `key_offset` elements later. All 32 lanes of each warp participate.
++#[inline(always)]
++pub(super) unsafe fn normalized_qk(q: *const u16, key_offset: usize) -> ([f32; 4], [f32; 4]) {
++    // SAFETY: The caller supplies four readable Q/K values per lane.
++    let (query, key) = unsafe {
++        (
++            [0, 1, 2, 3].map(|i| decode_bf16(*q.add(i))),
++            [0, 1, 2, 3].map(|i| decode_bf16(*q.add(key_offset + i))),
++        )
++    };
++    let (qi, ki) = (inverse(query), inverse(key));
++    (
++        key.map(|v| multiply_rn(v, ki)),
++        query.map(|v| divide(multiply_rn(v, qi), root(128.0))),
++    )
++}
++
++/// Exact preparation fused with the v2 record recurrence.
++/// # Safety
++/// Same launch and allocations as `gdn_recurrent_ninfer_record_v2`. Q/K FP32
++/// inputs are unused; Q/K are read from BF16 `qkv`. Width must be 128.
++#[unsafe(no_mangle)]
++pub unsafe extern "ptx-kernel" fn gdn_recurrent_ninfer_record_prepare(
++    q: *const f32,
++    k: *const f32,
++    qkv: *const u16,
++    beta: *const u16,
++    decay: *const f32,
++    state: *mut f32,
++    out: *mut u16,
++    unrounded: *mut f32,
++    rows: u32,
++    key_heads: u32,
++    value_heads: u32,
++    width: u32,
++    pre_state: *mut f32,
++    delta: *mut f32,
++    k_record: *mut f32,
++    decay_record: *mut f32,
++) {
++    // SAFETY: Entry contract forwards every allocation and dimension unchanged.
++    unsafe {
++        super::gdn_verify_v2::record_with::<true>(
++            q,
++            k,
++            qkv,
++            beta,
++            decay,
++            state,
++            out,
++            unrounded,
++            rows,
++            key_heads,
++            value_heads,
++            width,
++            pre_state,
++            delta,
++            k_record,
++            decay_record,
++        );
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/gdn_verify_v2_trial/prepare_reference.rs b/crates/mesh-specialize/src/kernels/cuda/gdn_verify_v2_trial/prepare_reference.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/gdn_verify_v2_trial/prepare_reference.rs
+@@ -0,0 +1,93 @@
++//! Independent logical recurrence check, retaining the existing GDN probe bounds.
++use super::{KEY_HEADS, Region, VALUE_HEADS, WIDTH};
++use crate::gdn_recurrent_reference::{self as reference, Input, Reduction, Shape};
++use anyhow::Result;
++use serde_json::{Value, json};
++
++pub(super) fn normalize(
++    module: &super::Module<'_>,
++    rows: usize,
++    inputs: [&Region<'_>; 3],
++) -> Result<()> {
++    let [qkv, q, k] = inputs;
++    super::launch(
++        &module.function("gdn_qk_norm")?,
++        [[u32::try_from(rows * KEY_HEADS)?, 1, 1], [256, 1, 1]],
++        &[
++            qkv.buffer.pointer(),
++            q.buffer.pointer(),
++            k.buffer.pointer(),
++            u64::try_from(rows)?,
++            16,
++            48,
++            128,
++        ],
++    )
++}
++
++fn floats(bytes: &[u8]) -> Vec<f32> {
++    bytes
++        .as_chunks::<4>()
++        .0
++        .iter()
++        .map(|b| f32::from_le_bytes(*b))
++        .collect()
++}
++
++fn words(bytes: &[u8]) -> Vec<u16> {
++    bytes
++        .as_chunks::<2>()
++        .0
++        .iter()
++        .map(|b| u16::from_le_bytes(*b))
++        .collect()
++}
++
++pub(super) fn check(
++    rows: usize,
++    inputs: [&Region<'_>; 5],
++    initial: &[u8],
++    candidate: &[Region<'_>; 5],
++) -> Result<Value> {
++    let [q, k, qkv, beta, decay] = inputs;
++    let q = floats(&q.read()?[..q.bytes]);
++    let k = floats(&k.read()?[..k.bytes]);
++    let qkv = words(&qkv.read()?[..qkv.bytes]);
++    let beta = words(&beta.read()?[..beta.bytes]);
++    let decay = floats(&decay.read()?[..decay.bytes]);
++    let expected = reference::run(
++        &Input {
++            q: &q,
++            k: &k,
++            qkv: &qkv,
++            beta: &beta,
++            decay: &decay,
++        },
++        &floats(initial),
++        &Shape {
++            rows,
++            key_heads: KEY_HEADS,
++            value_heads: VALUE_HEADS,
++            width: WIDTH,
++        },
++        Reduction::WideF64,
++    )?;
++    let state = floats(&candidate[0].read()?[..candidate[0].bytes]);
++    let output = floats(&candidate[2].read()?[..candidate[2].bytes]);
++    let error = |got: &[f32], want: &[f32]| {
++        got.iter()
++            .zip(want)
++            .map(|(&a, &b)| (f64::from(a) - f64::from(b)).abs())
++            .fold(0.0_f64, f64::max)
++    };
++    let state_error = error(&state, &expected.state);
++    let output_error = error(&output, &expected.unrounded);
++    let finite = state.iter().chain(&output).all(|v| v.is_finite());
++    Ok(json!({
++        "output": "independent_wide_f64_reference",
++        "state_max_abs": state_error, "unrounded_max_abs": output_error,
++        "state_tolerance": 1e-5, "unrounded_tolerance": 1e-4,
++        "finite": finite, "max_abs_diff": state_error.max(output_error),
++        "all_passed": finite && state_error <= 1e-5 && output_error <= 1e-4,
++    }))
++}
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/gdn-verify-prepare-20261030.md b/crates/mesh-specialize/KNOWLEDGE/findings/gdn-verify-prepare-20261030.md
+new file mode 100644
+--- /dev/null
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/gdn-verify-prepare-20261030.md
+@@ -0,0 +1,127 @@
++# GDN verify preparation fusion, 2026-10-30
++
++`MESH_SPECIALIZE_GDN_VERIFY_PREPARE=on` is a default-off EXACT candidate.
++It folds the existing Q/K normalization into `gdn_recurrent_ninfer_record_v2`,
++removing 48 normalization launches per verify round. No speedup or GPU
++correctness result is claimed by this CPU-only helper. The parent must run
++`.omo/notes/gdn-run.sh` against the isolated bundle before using the candidate.
++
++## Attribution correction
++
++The reported 0.8545 versus 0.6425 ms/round is not recurrence alone. The existing
++classifier includes our norm/gating projection in the recurrence bucket, but
++puts NInfer's equivalent in the control bucket. Both buckets also include fold,
++which belongs to accepted-prefix recovery rather than target verify compute.
++Using all six corresponding GDN operations gives 0.9003 versus 0.8872 ms/round
++for BF16. The useful local target is record plus Q/K preparation, 0.4467 versus
++0.3441 ms/round, a 0.1026 ms opportunity. Our convolution is already faster.
++
++Saved graph-node trace windows, nanoseconds, and measured rounds:
++
++| Engine/KV | Start | End | Rounds |
++| --- | ---: | ---: | ---: |
++| NInfer BF16 | 8217388036 | 9728574903 | 90 |
++| Ours BF16 | 74959677754 | 76773584655 | 98 |
++| NInfer FP8 | 7324610769 | 8683036836 | 82 |
++| Ours FP8 | 62857456415 | 64417107500 | 89 |
++
++The NInfer source is pinned at `2c94555b8a74c3feff25df8a50b767c22961e559`.
++Traces are under `/data/parity4-evidence-20261025/`, in
++`ninfer-nsys-node-mtp4-8192-20261029/{bf16,fp8}.sqlite` and
++`ours-nsys-verify-mtp4-8192-20261029-DxJYXx/{bf16,fp8}.sqlite`.
++Use the node traces, not the earlier opaque graph-envelope captures.
++The windows are inherited from the audited verify-attribution report; no
++GPU commands were run to obtain this attribution.
++
++| Operation | Ours calls/round | Ours BF16 ms/round | NInfer calls/round | NInfer BF16 ms/round |
++| --- | ---: | ---: | ---: | ---: |
++| Record recurrence | 48 | 0.394560 | 48 | 0.344140 |
++| Q/K normalization | 48 | 0.052129 | fused | 0 |
++| Norm/gating projection | 48 | 0.171220 | 48 | 0.183298 |
++| Projected convolution | 48 | 0.064071 | 48 | 0.131953 |
++| Gated output norm | 48 | 0.045768 | 48 | 0.061445 |
++| Accepted-prefix fold | 81/98 | 0.172557 | 1 | 0.166410 |
++
++FP8 record plus normalization is 0.437709 versus 0.345577 ms/round.
++Exact launch/resource data and full NInfer names are in `.omo/notes/gdn.md`.
++These are sums of GPU kernel durations divided by actual round counts, not
++uninstrumented wall latency or equal-acceptance comparisons.
++
++## NInfer technique and numerical contract
++
++`replay/rtx5090/record.cu:11-40` launches `[48,1,8]` CTAs of `[32,4,1]`.
++`replay/record_io.cuh:135-143` loads a 4x4 FP32 state tile per lane, calls the
++ordered recurrent sequence, and does not write persistent state or a pre-state
++copy. `kernels/transition.cuh:222-245` loops over valid rows, preloading the next
++key before the current query readout. Five verify rows are serial time steps,
++not tensor-core chunks. This path has no shared-memory pipeline. The subgroup
++prefetch implementation exists separately and is not the kernel in these traces.
++
++NInfer state is `[value_head, value_column, key]`; consecutive lanes load
++consecutive four-key vectors. Ours is `[value_head, key, value_column]` and
++preserves its existing transposed strided loads. NInfer reads BF16 Q/K/V,
++normalizes Q/K in FP32 with a lane-local sum followed by warp reduction and
++`rsqrtf`, evaluates `expf(g)`, keeps beta FP32, and scales query readout after
++the dot. It records raw BF16 keys/values and FP32 gate/beta for replay. Ours
++records normalized FP32 keys, FP32 decay and deltas, writes a pre-state copy,
++and publishes the speculative final state. Changing those state/record
++semantics is a separate recovery-contract change, not a safe local deletion.
++
++The candidate adopts fusion, but retains our arithmetic: square with `mul.rn`,
++the original halving reduction tree, `sqrt.rn`, `div.rn`, query scaling before
++readout, BF16 beta, existing decay, ordered FMA transition and readout. Four
++consecutive keys per lane reproduce strides 64/32/16/8/4 with butterfly
++shuffles, then strides 2/1 within lane zero; its sum is broadcast. The original
++stride-128 add of zero is retained. No reassociation or approximate reciprocal
++is introduced. State, pre-state, delta, key and decay record layouts stay fixed.
++
++## Admission and checks
++
++The selector is process-fixed, rejects unknown values, and requires the existing
++v2 path. Runtime admission is recorded Fused mode, width 128, rows 2..5, and no
++recovery capture. Other paths retain the old normalization and recurrence.
++`gdn_verify_prepare` in execution reports records requested status, actual host
++enqueue selections, and the resolved candidate name. Counts include graph
++capture but are not replay launch counts.
++
++`gdn-verify-v2-check` now includes five `record_prepare` cases at rows 1..5.
++It checks every state/output/record byte against the old recurrence fed by
++`gdn_qk_norm`, retains poisoned guards, and checks the candidate against the
++existing independent `gdn_recurrent_reference::run(WideF64)` with the established
++state absolute tolerance `1e-5` and unrounded-output tolerance `1e-4`. GPU checks
++remain unrun here because GPU0 is explicitly reserved for the parent.
++
++## Rejected alternative
++
++The previous seven-stage GDN port is `fp8_a16_gdn_t16_w4s7`, an input projection,
++not a recurrence. The October 29 kernel-gap trial measured 1.15-1.86x slower
++over T5/K5120 shapes despite passing operator checks. Its 86,016-byte shared
++pipeline and W4 tiling did not beat the existing W16 schedule. The related
++W4/S1/T16 projection measured 0.98-1.63x and was also not a general win. Neither
++is changed or repeated here. The current candidate has no staged weight
++pipeline or matrix projection changes.
++
++## Limits
++
++Fusion repeats normalization across state CTAs and can lose despite saving a
++launch and intermediate traffic. Timing is therefore an open hypothesis.
++The parent runner requires exact IDs and round counts for every alternating
++off/on pair, seven pairs at each KV dtype, and records verify and wall ms/round.
++No default promotion, sanitizer result, NLL result, or recurrence-gap closure
++is established by compilation alone.
++
++## CPU gate receipt
++
++Fresh HEAD `40bf99b2637bb995298ed74c6b89afc9c837f71f` plus this patch passed
++host fmt, changed-device fmt, 1,829 lib tests with one pre-existing ignored
++test, check, mesh-specialize/xtask Clippy with `-D warnings`, release xtask,
++SM120a PTX, and ptxas. The candidate uses 64 registers, zero stack/spill and
++zero barriers; the original uses 56 registers. Seven existing device warnings
++remain outside the edited sources. Full-device formatting has existing drift;
++only changed device files were required clean. Logs and final bundle live at
++`RT/helper-gdn-gates/`, copied locally to `.omo/notes/gdn-gate-logs/`.
++The final bundle preserves `inputs/headbundle2.sh`'s three register caps.
++
++The patch applies cleanly to HEAD and to HEAD plus `vattn`, `mtpfc`, and
++`mtpdec` patches. GPU operator, exact state bytes, sanitizers, paired timing,
++and NLL are not claimed; GPU0 was off limits to this helper.

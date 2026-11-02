@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "reason": "credential-bearing journal; current-tree privacy omission",
+  "artifacts": [
+    {
+      "namespace": "local",
+      "path": "/var/folders/5q/y9dmlwq11tqd74j_17t5p5ym0000gn/T/opencode/qwen-gpu-execution-1224198be9024f468798664e62594f99/remote-tree/services.journal.jsonl",
+      "sha256": "df8036a78a20ef816303b21f690c47ef3bba92bfc31506896541e6a69b1844c3",
+      "bytes": 7337,
+      "retained": "blobs/df8036a78a20ef816303b21f690c47ef3bba92bfc31506896541e6a69b1844c3.gz"
+    },
+    {
+      "namespace": "original",
+      "path": "/tmp/qwen-contained-gpu-1224198be9024f468798664e62594f99/services.journal.jsonl",
+      "sha256": "df8036a78a20ef816303b21f690c47ef3bba92bfc31506896541e6a69b1844c3",
+      "bytes": 7337,
+      "retained": "blobs/df8036a78a20ef816303b21f690c47ef3bba92bfc31506896541e6a69b1844c3.gz"
+    }
+  ]
+}

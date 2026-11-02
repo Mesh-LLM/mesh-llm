@@ -1,0 +1,7 @@
+normalize=False
+functions base=318 step5=317 common=317
+only_in_base=['entry fp8_gap_attn_t5_w4s1']
+only_in_step5=[]
+common_byte_different=['entry causal_attention_bf16', 'entry causal_attention_bf16_position', 'entry causal_attention_warp_fp64', 'entry fp8_a16_gdn_conv_decode_v2', 'entry fp8_gemm_tail_partial', 'entry fp8_gemm_tail_partial_producer', 'entry fp8_gemm_tail_reduce', 'entry fp8_kv_grouped_mma_canonic
+common_byte_identical=150/317
+preamble_identical=True base=bb1196773e934cd3 step5=bb1196773e934cd3

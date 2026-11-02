@@ -1,0 +1,760 @@
+diff --git a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+index 233a804dfe..3fd9eea041 100644
+--- a/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
++++ b/crates/mesh-specialize/KNOWLEDGE/asm-inventory.md
+@@ -181,6 +181,9 @@ No new shared declarations or module-wide register caps. GPU NOT RUN.
+ | attention_prompt_fp8_mma_v3_k_rotated | Reused Q rotation, paired QK MMA, cp.async, barriers, PV and partial stores | New proportional-boundary tests and kv-fp8-prompt-mma-v3-check |
+ | kv_fp8_prompt_mma_v3::launch_bounds | Entry-only `.maxntid 256,1,1`, `.maxnreg 249` before JIT (v2's budget) | Host idempotence/isolation test; GPU check requires local bytes 0 |
+ | attention_prompt_fp8_mma_v3_merge | Copied v2 warp merge: max/shuffle, exp2, serial sum/divide, BF16 stores | Unchanged v1/v2 merges on every channel, sampled FP64 oracle |
++| attention_prompt_fp8_mma_vio::load8 | ld.global.v4.u32 of eight Q BF16 (16-byte aligned lane slice) | Byte-exact v3 comparison in prefill-attn-vector-io-check |
++| attention_prompt_fp8_mma_vio::store2 | st.global.v2.f32 partial pair (NInfer causal/epilogue.cuh:8-10) | Byte-exact v3 work plane in prefill-attn-vector-io-check |
++| prompt_v3::vector_io_launch_bounds | Entry-only `.maxntid 256,1,1`, `.maxnreg 255` for `attention_prompt_fp8_mma_v3_k_rotated_vio` | Host idempotence/isolation test; ptxas 0 spill/0 stack gate |
+ 
+ The operation check reports CUDA registers/local bytes for every launched entry
+ and rejects any nonzero local allocation. PTX virtual registers are not ptxas
+diff --git a/crates/mesh-specialize/KNOWLEDGE/findings/prefill-attn-vector-io-20261031.md b/crates/mesh-specialize/KNOWLEDGE/findings/prefill-attn-vector-io-20261031.md
+new file mode 100644
+index 0000000000..5baef66e52
+--- /dev/null
++++ b/crates/mesh-specialize/KNOWLEDGE/findings/prefill-attn-vector-io-20261031.md
+@@ -0,0 +1,23 @@
++# Prefill attention vector I/O candidate, 2026-10-31
++
++Selector `MESH_SPECIALIZE_PREFILL_ATTN_VECTOR_IO=off|on`, default off, read once. `on`
++requires `MESH_SPECIALIZE_KV_FP8_PROMPT_MMA_V3` (the default FP8 prompt path) and swaps only
++the producer to `attention_prompt_fp8_mma_v3_k_rotated_vio`; merge, grid, block, 99,072-byte
++shared arena and split policy stay v3. Class EXACT vs v3: same values, rounding and order.
++
++Motivation (CPU analysis, `.omo/notes/prefill-attn.md`): the 8K FP8 producer gap (66.41 vs
++58.62 ms) fits a per-CTA fixed excess of +6.49 us SM-time and only +0.205 us per visited key
++tile. Against NInfer 2c94555b the key loops match in SASS. The per-CTA differences:
++Q staging uses eight scalar BF16 loads per lane at an 8-element stride
++(`kernels/nvptx/attention_prompt_fp8_mma_ops.rs:126-133`; NInfer
++`causal/mxfp8_tiled_mma.cuh:95-99` loads `lane + 32r`, warp-coalesced), and partials are
++stored as scalar FP32 (`attention_prompt_fp8_mma.rs:131-139`; NInfer `float2`,
++`causal/epilogue.cuh:8-10`). The candidate loads each lane's eight contiguous BF16 with one
++16-byte vector load and stores partial pairs with 8-byte vector stores. The Q-quantize IEEE
++division (`attention_prompt_fp8_mma_ops.rs:144-145`, NInfer uses a reciprocal) is
++deliberately unchanged, because changing it would make the candidate CHANGED.
++
++Operator check: `xtask specialize prefill-attn-vector-io-check` requires byte-identical work,
++output and raw planes against v3 for splits 1/selected/8, rows 9/64/513/2048 and past
++0/2047/8191/30719, plus the existing FP64 oracle limits and zero local bytes.
++GPU NOT RUN by the helper; parent scripts: `.omo/notes/prefill-attn-{ncu,run,san}.sh`.
+diff --git a/crates/mesh-specialize/kernels/nvptx/attention_prompt_fp8_mma_vio.rs b/crates/mesh-specialize/kernels/nvptx/attention_prompt_fp8_mma_vio.rs
+new file mode 100644
+index 0000000000..dc758ee884
+--- /dev/null
++++ b/crates/mesh-specialize/kernels/nvptx/attention_prompt_fp8_mma_vio.rs
+@@ -0,0 +1,191 @@
++// SPDX-License-Identifier: Apache-2.0
++//! V3 with vector global I/O only: one 16-byte Q load per lane-row and 8-byte partial
++//! pair stores (NInfer `causal_store_partial_pair`, causal/epilogue.cuh:8-10). Every value,
++//! address, rounding step and arithmetic order is v3's; outputs are bit-identical.
++use super::{
++    attention_prompt_fp8_mma_ops as fp, attention_prompt_fp8_mma_v2_ops as v2,
++    attention_prompt_fp8_mma_v3_ops as v3, attention_prompt_ops as ops,
++    attention_prompt_pipelined::{self as prompt, LaneBases, RowState, TileRows, unroll},
++};
++use core::arch::asm;
++
++/// # Safety
++/// `pointer` addresses eight readable BF16 values at a 16-byte boundary.
++#[inline(always)]
++unsafe fn load8(pointer: *const u16) -> [u32; 4] {
++    let (a, b, c, d): (u32, u32, u32, u32);
++    // SAFETY: Caller guarantees the readable aligned vector.
++    unsafe {
++        asm!("ld.global.v4.u32 {{{a}, {b}, {c}, {d}}}, [{p}];", a=out(reg32) a, b=out(reg32) b,
++            c=out(reg32) c, d=out(reg32) d, p=in(reg64) pointer, options(nostack))
++    };
++    [a, b, c, d]
++}
++
++/// # Safety
++/// `pointer` addresses two writable FP32 values at an 8-byte boundary.
++#[inline(always)]
++unsafe fn store2(pointer: *mut f32, lo: f32, hi: f32) {
++    // SAFETY: Caller guarantees the writable aligned pair.
++    unsafe {
++        asm!("st.global.v2.f32 [{p}], {{{a}, {b}}};", p=in(reg64) pointer, a=in(reg32) lo,
++            b=in(reg32) hi, options(nostack))
++    };
++}
++
++/// `fp::stage_q` with one vector load; element 2j is the low half of word j (little endian).
++/// # Safety
++/// Q covers rows*24*256 BF16 and is 16-byte aligned; uniform CTA entry.
++#[inline(always)]
++unsafe fn stage_q(q: *const u16, rows: u32, q0: u32, head: u32, tid: u32, shared: u32) {
++    let (lane, warp) = (tid & 31, tid >> 5);
++    let mut r = warp;
++    while r < 128 {
++        let mut x = [0.0; 8];
++        if q0 + r < rows {
++            // SAFETY: Guarded compact Q row; lane*16 bytes within a 512-byte row is aligned.
++            let w = unsafe { load8(q.add((((q0 + r) * 24 + head) * 256 + lane * 8) as usize)) };
++            unroll!(J in [0,1,2,3] {
++                x[2*J] = f32::from_bits(w[J] << 16);
++                x[2*J+1] = f32::from_bits(w[J] & 0xffff_0000);
++            });
++        }
++        x = fp::hadamard(x, lane);
++        let max = fp::maximum(&x);
++        let scale = if max > 0.0 { max / 448.0 } else { 1.0 };
++        if lane == 0 {
++            fp::store(shared + fp::QS + r * 4, scale.to_bits());
++        }
++        for pair in 0..2 {
++            let i = pair * 4;
++            let packed = fp::quantize(x[i] / scale, x[i + 1] / scale)
++                | (fp::quantize(x[i + 2] / scale, x[i + 3] / scale) << 16);
++            fp::store(shared + fp::swizzle(r, lane * 8 + i as u32), packed);
++        }
++        r += 8;
++    }
++}
++
++/// `v1::partials` with paired stores. base and d are even, so each pair is 8-byte aligned.
++/// # Safety
++/// Unique CTA partition; work covers splits*rows*24*258 FP32 at an 8-byte boundary.
++#[inline(always)]
++unsafe fn partials(
++    work: *mut f32,
++    rows: u32,
++    head: u32,
++    split: u32,
++    qrow: u32,
++    lid: u32,
++    state: &RowState,
++    acc: &[[f32; 4]; 32],
++) {
++    let sums = [ops::quad_sum(state.l0), ops::quad_sum(state.l1)];
++    // Compile-time halves: a runtime `half` would index `acc` dynamically and spill it.
++    unroll!(H in [0,1] {
++        let row = qrow + H as u32 * 8;
++        if row < rows {
++            let base = (((split * rows + row) * 24 + head) * 258) as usize;
++            if lid == 0 {
++                let maximum = if H == 0 { state.m0 } else { state.m1 };
++                // SAFETY: One quad owns this row's metadata pair at slots 256/257.
++                unsafe { store2(work.add(base + 256), maximum, sums[H]) };
++            }
++            unroll!(N in [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31] {
++                let d = N*8+lid as usize*2;
++                // SAFETY: Unique row/head/split/channel pair inside the work extent.
++                unsafe { store2(work.add(base+d), acc[N][H*2], acc[N][H*2+1]) };
++            });
++        }
++    });
++}
++
++/// `attention_prompt_fp8_mma_v3_k_rotated` with vector Q loads and paired partial stores.
++/// # Safety
++/// The v3 contract (grid [ceil(rows/128),24,splits], block [256,1,1], shared 99072 bytes,
++/// rows 9..2048, splits 1..8), plus Q 16-byte and work 8-byte aligned.
++#[unsafe(no_mangle)]
++pub unsafe extern "ptx-kernel" fn attention_prompt_fp8_mma_v3_k_rotated_vio(
++    q: *const u16,
++    k: *const u8,
++    v: *const u8,
++    ks: *const u16,
++    vs: *const u16,
++    work: *mut f32,
++    rows: u32,
++    past: u32,
++    capacity: u32,
++    splits: u32,
++    scale: f32,
++) {
++    if !prompt::valid_launch(rows, past, capacity, scale) || rows <= 8 || !(1..=8).contains(&splits)
++    {
++        return;
++    }
++    let (block, head, tid) = ops::coordinates();
++    let split = fp::split_id();
++    let q0 = block * 128;
++    if q0 >= rows || head >= 24 || split >= splits {
++        return;
++    }
++    let shared = ops::shared_base();
++    let (lane, warp) = (tid & 31, tid >> 5);
++    // SAFETY: Uniform CTA entry, Q extent and alignment follow the launch contract.
++    unsafe { stage_q(q, rows, q0, head, tid, shared) };
++    ops::barrier();
++    let local = warp * 16 + (lane >> 2);
++    let qs = [local, local + 8].map(|r| f32::from_bits(fp::load(shared + fp::QS + r * 4)));
++    let qrow = q0 + local;
++    let end = past + rows.min(q0 + 128);
++    let tiles = (past + rows).div_ceil(64);
++    let mut kb = split * tiles / splits;
++    let stop = ((split + 1) * tiles / splits).min(end.div_ceil(64));
++    let mut state = RowState {
++        m0: -1.0e30,
++        m1: -1.0e30,
++        l0: 0.0,
++        l1: 0.0,
++    };
++    let mut acc = [[0.0; 4]; 32];
++    let bases = LaneBases::new(shared, lane, warp * 16);
++    if kb < stop {
++        // SAFETY: Stage guards every read by the initialized prefix end.
++        unsafe { v2::stage_kv([k, v], [ks, vs], shared, kb * 64, end, head / 6, tid) };
++    }
++    ops::wait_all();
++    ops::barrier();
++    while kb < stop {
++        v3::convert_v(shared, tid);
++        let mut score = v2::scores(shared, lane, warp, qs);
++        // Release K/VC/scales and publish converted V before prefetch and PV.
++        ops::barrier();
++        if kb + 1 < stop {
++            // SAFETY: Uniform bound; all old code and scale readers have finished.
++            unsafe { v2::stage_kv([k, v], [ks, vs], shared, (kb + 1) * 64, end, head / 6, tid) };
++        }
++        let tile = TileRows {
++            rows,
++            qrow0: qrow,
++            qrow1: qrow + 8,
++            qabs0: past + qrow,
++            qabs1: past + qrow + 8,
++            k0: kb * 64,
++            lid: lane & 3,
++        };
++        // Uniform CTA predicate; full tiles need neither row nor causal masks.
++        if q0 + 128 <= rows && (kb + 1) * 64 <= past + q0 + 1 {
++            v3::softmax::<true>(&mut score, tile, &mut state, &mut acc, scale * prompt::LOG2E);
++        } else {
++            v3::softmax::<false>(&mut score, tile, &mut state, &mut acc, scale * prompt::LOG2E);
++        }
++        super::attention_prompt_fp8_mma::accumulate_values(&bases, &score, &mut acc);
++        if kb + 1 < stop {
++            ops::wait_all();
++        }
++        // All PV readers finish before the next converted-V overwrite.
++        ops::barrier();
++        kb += 1;
++    }
++    // SAFETY: Unique CTA partition owns these bounded output rows.
++    unsafe { partials(work, rows, head, split, qrow, lane & 3, &state, &acc) };
++}
+diff --git a/crates/mesh-specialize/kernels/nvptx/probes.rs b/crates/mesh-specialize/kernels/nvptx/probes.rs
+index 6f171cd97a..93b54805f7 100644
+--- a/crates/mesh-specialize/kernels/nvptx/probes.rs
++++ b/crates/mesh-specialize/kernels/nvptx/probes.rs
+@@ -219,6 +219,7 @@ mod attention_prompt_fp8_mma_v2;
+ mod attention_prompt_fp8_mma_v2_ops;
+ mod attention_prompt_fp8_mma_v3;
+ mod attention_prompt_fp8_mma_v3_ops;
++mod attention_prompt_fp8_mma_vio;
+ mod attention_prompt_ops;
+ mod attention_prompt_pipelined;
+ mod attention_prompt_tiled;
+diff --git a/crates/mesh-specialize/src/kernels.rs b/crates/mesh-specialize/src/kernels.rs
+index 713af9ee6a..39cc3ed882 100644
+--- a/crates/mesh-specialize/src/kernels.rs
++++ b/crates/mesh-specialize/src/kernels.rs
+@@ -92,6 +92,8 @@ pub mod nvfp4_profile;
+ pub mod nvfp4_swiglu_schedule;
+ #[cfg(any(test, target_os = "linux"))]
+ mod partition_audit;
++#[cfg(any(test, target_os = "linux"))]
++pub(crate) mod prefill_attn_vector_io;
+ pub mod ptx_diagnostics;
+ mod ptx_launch_bounds;
+ pub mod request_sequence;
+@@ -958,6 +960,7 @@ pub mod kv_fp8_prompt_mma_v3_check;
+ pub mod kv_fp8_verify_mma_check;
+ pub mod kv_fp8_verify_v2_check;
+ pub mod mtp_draft_prefill_wide_check;
++pub mod prefill_attn_vector_io_check;
+ pub mod prefill_boundary_check;
+ pub mod prefill_norm_rsqrt_check;
+ #[cfg(any(test, target_os = "linux"))]
+diff --git a/crates/mesh-specialize/src/kernels/cuda/kv_fp8_prompt_mma_trial.rs b/crates/mesh-specialize/src/kernels/cuda/kv_fp8_prompt_mma_trial.rs
+index b7c7210da3..1ffec4fc22 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/kv_fp8_prompt_mma_trial.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/kv_fp8_prompt_mma_trial.rs
+@@ -15,6 +15,8 @@ const GUARD: usize = 64;
+ pub(crate) mod v2;
+ #[path = "kv_fp8_prompt_mma_v3_trial.rs"]
+ pub(crate) mod v3;
++#[path = "prefill_attn_vector_io_trial.rs"]
++pub(crate) mod vector_io;
+ 
+ fn words(data: &[u16]) -> Vec<u8> {
+     data.iter().flat_map(|x| x.to_le_bytes()).collect()
+diff --git a/crates/mesh-specialize/src/kernels/cuda/prefill_attn_vector_io_trial.rs b/crates/mesh-specialize/src/kernels/cuda/prefill_attn_vector_io_trial.rs
+new file mode 100644
+index 0000000000..bc6db3fa3c
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/cuda/prefill_attn_vector_io_trial.rs
+@@ -0,0 +1,116 @@
++//! Vector-I/O producer against v3 (byte-exact work/output/raw) and the FP64 host oracle.
++use super::*;
++use crate::kernels::{
++    kv_fp8_prompt_mma_v2 as v2, kv_fp8_prompt_mma_v3 as v3, prefill_attn_vector_io as vio,
++    prefill_attn_vector_io_check::identical,
++};
++
++/// Run one kernel from identical poison and return (work, output, raw, guards).
++fn launch_all(
++    ctx: &Context,
++    kernels: &Kernels<'_, '_>,
++    b: &Buffers<'_>,
++    f: &Fixture,
++    splits: usize,
++) -> Result<([Vec<u8>; 3], bool)> {
++    for buffer in [&b.work, &b.output, &b.raw] {
++        buffer.upload(&vec![0xa5; buffer.len()])?;
++    }
++    kernels.candidate(b, f, splits, true)?;
++    ctx.synchronize()?;
++    let (work, wg) = guarded(&b.work)?;
++    let (output, og) = guarded(&b.output)?;
++    let (raw, rg) = guarded(&b.raw)?;
++    Ok(([work, output, raw], wg && og && rg))
++}
++
++fn check_case(ctx: &Context, kernels: [&Kernels<'_, '_>; 2], f: &Fixture) -> Result<Value> {
++    let b = Buffers::new(ctx, f)?;
++    kernels[0].append(&b, f)?;
++    ctx.synchronize()?;
++    let live = (f.rows + f.past) * 4;
++    let append_ok = download(&b.status)?[..live * 4].iter().all(|&x| x == 0);
++    let key = decoded(&download(&b.k)?, &download(&b.ks)?, live, true);
++    let value = decoded(&download(&b.v)?, &download(&b.vs)?, live, false);
++    let expected = reference::oracle(&f.q, &key, &value, f.rows, f.past);
++    let chosen = v2::splits(f.rows, f.rows + f.past);
++    let mut partitions = vec![1, chosen, 8];
++    partitions.sort_unstable();
++    partitions.dedup();
++    let mut checks = Vec::new();
++    for splits in partitions {
++        let (control, cg) = launch_all(ctx, kernels[0], &b, f, splits)?;
++        let (candidate, ng) = launch_all(ctx, kernels[1], &b, f, splits)?;
++        let [work, output, raw] = [0, 1, 2].map(|i| identical(&candidate[i], &control[i]));
++        let host = partition(ctx, kernels[1], &b, f, splits, &expected)?;
++        let pass = cg
++            && ng
++            && [&work, &output, &raw, &host]
++                .iter()
++                .all(|v| v["all_passed"] == true);
++        checks.push(
++            json!({"splits":splits,"work":work,"output":output,"raw":raw,
++            "host_fp64":host,"guards_intact":cg&&ng,"all_passed":pass}),
++        );
++    }
++    let timings = [
++        timed(ctx, || kernels[0].candidate(&b, f, chosen, false))?,
++        timed(ctx, || kernels[1].candidate(&b, f, chosen, false))?,
++    ];
++    Ok(
++        json!({"rows":f.rows,"past":f.past,"selected_splits":chosen,"partitions":checks,
++        "append_status_ok":append_ok,"v3_vio_ms":timings,
++        "all_passed":append_ok&&checks.iter().all(|v|v["all_passed"]==true)}),
++    )
++}
++
++fn producer<'m, 'a>(module: &'m Module<'a>, entry: &str) -> Result<Kernels<'m, 'a>> {
++    let partial = module.function(entry)?;
++    partial.set_max_dynamic_shared(v3::SHARED)?;
++    Ok(Kernels {
++        v2: true,
++        partial,
++        merge: module.function(v3::MERGE)?,
++        ..Kernels::new(module)?
++    })
++}
++
++pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
++    let ctx = Context::new(device)?;
++    let info = ctx.info();
++    ensure!(
++        (info.major, info.minor) == (12, 0),
++        "prefill attention vector I/O requires SM120a"
++    );
++    let module = Module::load(&ctx, ptx)?;
++    let control = producer(&module, v3::KERNEL)?;
++    let candidate = producer(&module, vio::KERNEL)?;
++    let mut resources = Vec::new();
++    let mut spill_free = true;
++    for (name, function) in [
++        (v3::KERNEL, &control.partial),
++        (vio::KERNEL, &candidate.partial),
++    ] {
++        let resource = function.resources()?;
++        spill_free &= resource.local_bytes == 0;
++        resources.push(json!({"kernel":name,"resources":resource}));
++    }
++    let mut cases = Vec::new();
++    for rows in [9, 64, 513, 2048] {
++        for past in [0, 2047, 8191, 30719] {
++            cases.push(check_case(
++                &ctx,
++                [&control, &candidate],
++                &Fixture::new(rows, past),
++            )?);
++        }
++    }
++    Ok(
++        json!({"kind":"prefill-attn-vector-io","arithmetic_class":"EXACT vs v3","device":info,
++        "env":vio::ENV,"control":v3::KERNEL,"candidate":vio::KERNEL,
++        "all_passed":spill_free&&cases.iter().all(|v|v["all_passed"]==true),"cases":cases,
++        "spill_free":spill_free,"resources":resources,"dynamic_shared_bytes":v3::SHARED,
++        "reference":"v3 byte-exact work/output/raw per split; independent FP64 oracle sampled rows",
++        "timing_scope":"synthetic CUDA events, producer plus merge; not model prefill"}),
++    )
++}
+diff --git a/crates/mesh-specialize/src/kernels/cuda/stream_forward/prompt_attention.rs b/crates/mesh-specialize/src/kernels/cuda/stream_forward/prompt_attention.rs
+index 9cca69a485..407f63f885 100644
+--- a/crates/mesh-specialize/src/kernels/cuda/stream_forward/prompt_attention.rs
++++ b/crates/mesh-specialize/src/kernels/cuda/stream_forward/prompt_attention.rs
+@@ -11,6 +11,7 @@ use crate::kernels::kv_fp8_prompt_direct as fp8;
+ use crate::kernels::kv_fp8_prompt_mma as mma;
+ use crate::kernels::kv_fp8_prompt_mma_v2 as mma_v2;
+ use crate::kernels::kv_fp8_prompt_mma_v3 as mma_v3;
++use crate::kernels::prefill_attn_vector_io as vio;
+ use crate::kernels::{
+     cuda::driver::{Function, Module},
+     kv_v_format::{CacheAccess, Reader, SessionVFormat},
+@@ -91,6 +92,7 @@ pub(super) struct PromptAttention<'m, 'ctx> {
+     mma: Option<[Function<'m, 'ctx>; 2]>,
+     mma_v2: bool,
+     mma_v3: bool,
++    vio: bool,
+     function: Function<'m, 'ctx>,
+     scale: f32,
+     raw: bool,
+@@ -118,6 +120,10 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
+         if mma_v3 {
+             mma_v3::ensure_prerequisites(mma_selected)?;
+         }
++        let vio = vio::from_env()?;
++        if vio {
++            vio::ensure_prerequisites(mma_v3)?;
++        }
+         // V3 supersedes V2 but shares its split count, grid, block and shared ABI.
+         let mma_v2 = mma_v2 || mma_v3;
+         if mma_v2 {
+@@ -160,7 +166,8 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
+                 (mma::KERNEL, mma::MERGE, mma::SHARED)
+             };
+             let partial = module.function(kernel)?;
+-            let (kernel, merge, shared) = mma_v3::entries(mma_v3, (kernel, merge, shared));
++            let (kernel, merge, shared) =
++                vio::entries(vio, mma_v3::entries(mma_v3, (kernel, merge, shared)));
+             let partial = if mma_v3 {
+                 module.function(kernel)?
+             } else {
+@@ -186,6 +193,7 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
+             mma,
+             mma_v2,
+             mma_v3,
++            vio,
+             function,
+             raw,
+             pipeline,
+@@ -318,7 +326,7 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
+     }
+ 
+     pub(super) fn report(&self) -> Value {
+-        mma_v3::report(
++        let report = mma_v3::report(
+             self.mma_v3,
+             json!({"env": schedule::ENV, "schedule": Schedule::Ninfer.name(), "kernel": self.kernel,
+             "min_rows": schedule::MIN_ROWS, "block": BLOCK, "dynamic_shared_bytes": SHARED_BYTES,
+@@ -341,7 +349,8 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
+                 "partition_target_sms": 170, "qualification": "Carrack pending"
+             },
+             "status": "default; qualification evidence 15f65bfbe"}),
+-        )
++        );
++        vio::report(self.vio, report)
+     }
+ }
+ 
+diff --git a/crates/mesh-specialize/src/kernels/prefill_attn_vector_io.rs b/crates/mesh-specialize/src/kernels/prefill_attn_vector_io.rs
+new file mode 100644
+index 0000000000..ad02503ac8
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/prefill_attn_vector_io.rs
+@@ -0,0 +1,126 @@
++//! Default-off `MESH_SPECIALIZE_PREFILL_ATTN_VECTOR_IO`: EXACT v3 prompt producer with one
++//! 16-byte Q load per lane-row and 8-byte partial stores. Same ABI, grid, shared and merge.
++use anyhow::{Result, anyhow, bail, ensure};
++use std::{ffi::OsStr, sync::OnceLock};
++
++pub(crate) const ENV: &str = "MESH_SPECIALIZE_PREFILL_ATTN_VECTOR_IO";
++pub(crate) use super::ptx_launch_bounds::prompt_v3::VECTOR_IO_KERNEL as KERNEL;
++
++fn parse(value: Option<&OsStr>) -> Result<bool> {
++    match value {
++        None => Ok(false),
++        Some(v) if v == "off" => Ok(false),
++        Some(v) if v == "on" => Ok(true),
++        Some(v) => bail!("{ENV} must be off or on (found {v:?})"),
++    }
++}
++
++pub(crate) fn from_env() -> Result<bool> {
++    static MODE: OnceLock<Result<bool, String>> = OnceLock::new();
++    match MODE.get_or_init(|| parse(std::env::var_os(ENV).as_deref()).map_err(|e| e.to_string())) {
++        Ok(mode) => Ok(*mode),
++        Err(error) => Err(anyhow!(error.clone())),
++    }
++}
++
++/// The candidate replaces only the v3 producer; v3 must already be the selected path.
++pub(crate) fn ensure_prerequisites(v3: bool) -> Result<()> {
++    ensure!(
++        v3,
++        "{ENV}=on requires {}=on and its prerequisites",
++        super::kv_fp8_prompt_mma_v3::ENV
++    );
++    Ok(())
++}
++
++/// Swap the producer entry only; merge and shared bytes stay v3's.
++pub(crate) fn entries(
++    selected: bool,
++    previous: (&'static str, &'static str, u32),
++) -> (&'static str, &'static str, u32) {
++    if selected {
++        (KERNEL, previous.1, previous.2)
++    } else {
++        previous
++    }
++}
++
++pub(crate) fn report(selected: bool, mut report: serde_json::Value) -> serde_json::Value {
++    let mma = &mut report["kv_fp8_prompt_mma"];
++    mma["vector_io_env"] = ENV.into();
++    mma["vector_io_selected"] = selected.into();
++    if selected {
++        mma["kernel"] = KERNEL.into();
++        mma["vector_io_class"] = "EXACT vs v3".into();
++    }
++    report
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn flag_is_default_off_and_rejects_invalid_values() {
++        assert!(!parse(None).unwrap());
++        assert!(!parse(Some(OsStr::new("off"))).unwrap());
++        assert!(parse(Some(OsStr::new("on"))).unwrap());
++        for input in ["", "ON", "true", "on ", "1"] {
++            assert!(parse(Some(OsStr::new(input))).is_err());
++        }
++        assert!(ensure_prerequisites(true).is_ok());
++        assert!(ensure_prerequisites(false).is_err());
++        assert_eq!(from_env().unwrap(), from_env().unwrap());
++    }
++
++    #[test]
++    fn selection_swaps_only_the_producer() {
++        use super::super::kv_fp8_prompt_mma_v3 as v3;
++        let previous = (v3::KERNEL, v3::MERGE, v3::SHARED);
++        assert_eq!(entries(false, previous), previous);
++        assert_eq!(entries(true, previous), (KERNEL, v3::MERGE, v3::SHARED));
++        assert_ne!(KERNEL, v3::KERNEL);
++        let original = serde_json::json!({"kv_fp8_prompt_mma":{"kernel":v3::KERNEL}});
++        let off = report(false, original.clone());
++        assert_eq!(off["kv_fp8_prompt_mma"]["kernel"], v3::KERNEL);
++        assert_eq!(off["kv_fp8_prompt_mma"]["vector_io_selected"], false);
++        let on = report(true, original);
++        assert_eq!(on["kv_fp8_prompt_mma"]["kernel"], KERNEL);
++        assert_eq!(on["kv_fp8_prompt_mma"]["vector_io_selected"], true);
++    }
++
++    #[test]
++    fn launch_bounds_touch_only_the_candidate_entry_and_are_idempotent() {
++        use super::super::ptx_launch_bounds::prompt_v3 as bounds;
++        let v3 = format!(".entry {}(\n.param .u64 a\n)\n{{\n}}\n", bounds::KERNEL);
++        let source = format!("{v3}.entry {KERNEL}(\n.param .u64 a\n)\n{{\n}}\n");
++        let bounded = bounds::vector_io_launch_bounds(&source).unwrap();
++        assert!(bounded.starts_with(&v3));
++        assert_eq!(bounded.matches(".maxnreg 255").count(), 1);
++        assert_eq!(bounds::vector_io_launch_bounds(&bounded).unwrap(), bounded);
++        let both = bounds::launch_bounds(&bounded).unwrap();
++        assert_eq!(both.matches(".maxnreg 255").count(), 2);
++        assert!(bounds::vector_io_launch_bounds(&format!(".entry {KERNEL}(")).is_err());
++    }
++
++    #[test]
++    fn vector_accesses_are_aligned_for_every_launch_shape() {
++        // Q: element offset ((q0+r)*24+head)*256 + lane*8 is a multiple of 8 BF16 = 16 bytes.
++        // Work: float offset (((split*rows+row)*24+head)*258) + 2*k is even = 8 bytes.
++        for rows in [9_u32, 64, 513, 2048] {
++            for split in 0..8 {
++                for row in [0, rows - 1] {
++                    for head in [0, 23] {
++                        let base = ((split * rows + row) * 24 + head) * 258;
++                        for d in (0..258).step_by(2) {
++                            assert_eq!((base + d) % 2, 0);
++                        }
++                        for lane in [0, 31] {
++                            assert_eq!(((row * 24 + head) * 256 + lane * 8) % 8, 0);
++                        }
++                    }
++                }
++            }
++        }
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/prefill_attn_vector_io_check.rs b/crates/mesh-specialize/src/kernels/prefill_attn_vector_io_check.rs
+new file mode 100644
+index 0000000000..98d97d5aa5
+--- /dev/null
++++ b/crates/mesh-specialize/src/kernels/prefill_attn_vector_io_check.rs
+@@ -0,0 +1,38 @@
++//! Operator check: the vector-I/O producer must match v3 bit for bit (EXACT).
++pub fn run(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
++    #[cfg(target_os = "linux")]
++    return super::cuda::kv_fp8_prompt_mma_trial::vector_io::run(ptx, device);
++    #[cfg(not(target_os = "linux"))]
++    {
++        let _ = (ptx, device);
++        anyhow::bail!("prefill attention vector-I/O qualification requires Linux SM120a");
++    }
++}
++
++/// Byte-exact comparison of two device downloads; `all_passed` requires equal, non-empty data.
++#[cfg(any(test, target_os = "linux"))]
++pub(crate) fn identical(candidate: &[u8], control: &[u8]) -> serde_json::Value {
++    let mismatched = candidate
++        .iter()
++        .zip(control)
++        .filter(|(a, b)| a != b)
++        .count();
++    let same_length = candidate.len() == control.len();
++    serde_json::json!({"bytes":candidate.len(),"mismatched_bytes":mismatched,
++        "same_length":same_length,
++        "all_passed":!candidate.is_empty() && same_length && mismatched == 0})
++}
++
++#[cfg(test)]
++mod tests {
++    use super::identical;
++
++    #[test]
++    fn identical_requires_equal_nonempty_bytes() {
++        assert_eq!(identical(&[1, 2, 3], &[1, 2, 3])["all_passed"], true);
++        assert_eq!(identical(&[1, 2, 3], &[1, 2, 4])["mismatched_bytes"], 1);
++        assert_eq!(identical(&[1, 2, 3], &[1, 2, 4])["all_passed"], false);
++        assert_eq!(identical(&[1, 2], &[1, 2, 3])["all_passed"], false);
++        assert_eq!(identical(&[], &[])["all_passed"], false);
++    }
++}
+diff --git a/crates/mesh-specialize/src/kernels/ptx_diagnostics.rs b/crates/mesh-specialize/src/kernels/ptx_diagnostics.rs
+index 9cc88c105d..efe2c49947 100644
+--- a/crates/mesh-specialize/src/kernels/ptx_diagnostics.rs
++++ b/crates/mesh-specialize/src/kernels/ptx_diagnostics.rs
+@@ -3,7 +3,7 @@
+ use anyhow::Result;
+ 
+ /// Identifies the ordered launch-bound transformation, not the PTX build pipeline.
+-pub const TRANSFORM_VERSION: &str = "grouped-promptv2-promptv3-verifyv2-fp8mainloop-v1";
++pub const TRANSFORM_VERSION: &str = "grouped-promptv2-promptv3-promptvio-verifyv2-fp8mainloop-v1";
+ 
+ /// Apply exactly the loader's existing transformations, in its existing order.
+ ///
+@@ -13,6 +13,7 @@ pub fn prepare_ptx(raw: &str) -> Result<String> {
+     let ptx = super::ptx_launch_bounds::grouped::launch_bounds(raw)?;
+     let ptx = super::ptx_launch_bounds::prompt_v2::launch_bounds(&ptx)?;
+     let ptx = super::ptx_launch_bounds::prompt_v3::launch_bounds(&ptx)?;
++    let ptx = super::ptx_launch_bounds::prompt_v3::vector_io_launch_bounds(&ptx)?;
+     let ptx = super::ptx_launch_bounds::verify_v2::launch_bounds(&ptx)?;
+     let ptx = super::ptx_launch_bounds::fp8_mainloop::launch_bounds(&ptx)?;
+     Ok(ptx.into_owned())
+@@ -23,13 +24,14 @@ mod tests {
+     use super::*;
+     use std::ffi::CString;
+ 
+-    const ENTRIES: [&str; 8] = [
++    const ENTRIES: [&str; 9] = [
+         "fp8_kv_grouped_mma_kernel",
+         "fp8_kv_grouped_mma_kernel_position",
+         "fp8_kv_grouped_mma_decode",
+         "fp8_kv_grouped_mma_decode_position",
+         "attention_prompt_fp8_mma_v2_k_rotated",
+         "attention_prompt_fp8_mma_v3_k_rotated",
++        "attention_prompt_fp8_mma_v3_k_rotated_vio",
+         "fp8_kv_verify_v2_kernel",
+         "fp8_kv_verify_v2_kernel_position",
+     ];
+@@ -39,7 +41,8 @@ mod tests {
+         let grouped = super::super::kv_dtype::grouped::launch_bounds(raw)?;
+         let prompt_v2 = super::super::kv_fp8_prompt_mma_v2::launch_bounds(&grouped)?;
+         let prompt_v3 = super::super::kv_fp8_prompt_mma_v3::launch_bounds(&prompt_v2)?;
+-        Ok(super::super::kv_fp8_verify_v2::launch_bounds(&prompt_v3)?.into_owned())
++        let vio = super::super::ptx_launch_bounds::prompt_v3::vector_io_launch_bounds(&prompt_v3)?;
++        Ok(super::super::kv_fp8_verify_v2::launch_bounds(&vio)?.into_owned())
+     }
+ 
+     fn combined() -> String {
+@@ -76,6 +79,7 @@ mod tests {
+             ".maxntid 256, 1, 1\n.minnctapersm 2",
+             ".maxntid 256, 1, 1\n.maxnreg 249",
+             ".maxntid 256, 1, 1\n.maxnreg 255",
++            ".maxntid 256, 1, 1\n.maxnreg 255",
+             ".maxntid 256, 1, 1\n.maxnreg 232",
+             ".maxntid 256, 1, 1\n.maxnreg 232",
+         ]) {
+diff --git a/crates/mesh-specialize/src/kernels/ptx_launch_bounds/prompt_v3.rs b/crates/mesh-specialize/src/kernels/ptx_launch_bounds/prompt_v3.rs
+index fb417729c9..df2d574748 100644
+--- a/crates/mesh-specialize/src/kernels/ptx_launch_bounds/prompt_v3.rs
++++ b/crates/mesh-specialize/src/kernels/ptx_launch_bounds/prompt_v3.rs
+@@ -6,21 +6,31 @@ pub(crate) const KERNEL: &str = "attention_prompt_fp8_mma_v3_k_rotated";
+ /// At v2's 249 the v3 producer spills 24 B (ptxas sm_120a); 255 is spill-free. Occupancy is
+ /// one CTA per SM at both caps (256 threads x 249 already exceeds half the register file).
+ pub(crate) const MAX_REGISTERS: u32 = 255;
++/// `MESH_SPECIALIZE_PREFILL_ATTN_VECTOR_IO` entry: v3 with vector global I/O, same budget.
++pub(crate) const VECTOR_IO_KERNEL: &str = "attention_prompt_fp8_mma_v3_k_rotated_vio";
+ 
+ pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
+-    let entry = format!(".entry {KERNEL}(");
++    bound(ptx, KERNEL)
++}
++
++pub(crate) fn vector_io_launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
++    bound(ptx, VECTOR_IO_KERNEL)
++}
++
++fn bound<'a>(ptx: &'a str, kernel: &str) -> Result<std::borrow::Cow<'a, str>> {
++    let entry = format!(".entry {kernel}(");
+     let Some(start) = ptx.find(&entry) else {
+         return Ok(ptx.into());
+     };
+     let close = start
+         + ptx[start..]
+             .find(')')
+-            .ok_or_else(|| anyhow!("unterminated {KERNEL} PTX entry"))?
++            .ok_or_else(|| anyhow!("unterminated {kernel} PTX entry"))?
+         + 1;
+     let body = close
+         + ptx[close..]
+             .find('{')
+-            .ok_or_else(|| anyhow!("missing {KERNEL} PTX body"))?;
++            .ok_or_else(|| anyhow!("missing {kernel} PTX body"))?;
+     if ptx[close..body].contains(".maxnreg") {
+         return Ok(ptx.into());
+     }
+diff --git a/tools/xtask/src/specialize.rs b/tools/xtask/src/specialize.rs
+index 549937f67b..917577ce35 100644
+--- a/tools/xtask/src/specialize.rs
++++ b/tools/xtask/src/specialize.rs
+@@ -214,6 +214,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
+         [command, rest @ ..] if command == "kv-fp8-prompt-mma-v3-check" => {
+             probe::run_probe(rest, mesh_specialize::kernels::kv_fp8_prompt_mma_v3_check::run)
+         }
++        [command, rest @ ..] if command == "prefill-attn-vector-io-check" => {
++            probe::run_probe(rest, mesh_specialize::kernels::prefill_attn_vector_io_check::run)
++        }
+         [command, rest @ ..] if command == "fp8-swiglu-tma-check" => {
+             probe::run_probe(rest, mesh_specialize::kernels::fp8_swiglu_tma_check::run)
+         }

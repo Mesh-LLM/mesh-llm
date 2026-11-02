@@ -1,0 +1,527 @@
+{
+ "schema": "final-parity-quality-provenance-v1",
+ "source_sha256_join": "d204ca0cc8df033c572b2c9569e14c3d2d6d54cbe40633e7ca51b69c6dd589e7",
+ "sources": {
+  "quality-nll-bf16-512-verify-overall": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-512-compare-verify.json",
+   "compare_sha256": "dc98b4ce770a27e430d30cd744accd07fe73fd3711b835af622fb51ca032f73e",
+   "candidate_manifest_sha256": "06d1c74e3e9164b29cbd6e851bee4417a5ae80a57640ed0d239f1ea88f27b756",
+   "repeat_manifest_sha256": "a57791d777df8abb03e209eb046b63a6f0dafcaf20a8efd76476ed310384ab11",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-512-verify-english_reference": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-512-compare-verify.json",
+   "compare_sha256": "dc98b4ce770a27e430d30cd744accd07fe73fd3711b835af622fb51ca032f73e",
+   "candidate_manifest_sha256": "06d1c74e3e9164b29cbd6e851bee4417a5ae80a57640ed0d239f1ea88f27b756",
+   "repeat_manifest_sha256": "a57791d777df8abb03e209eb046b63a6f0dafcaf20a8efd76476ed310384ab11",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-512-verify-english_long_form": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-512-compare-verify.json",
+   "compare_sha256": "dc98b4ce770a27e430d30cd744accd07fe73fd3711b835af622fb51ca032f73e",
+   "candidate_manifest_sha256": "06d1c74e3e9164b29cbd6e851bee4417a5ae80a57640ed0d239f1ea88f27b756",
+   "repeat_manifest_sha256": "a57791d777df8abb03e209eb046b63a6f0dafcaf20a8efd76476ed310384ab11",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-512-verify-chinese_reference": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-512-compare-verify.json",
+   "compare_sha256": "dc98b4ce770a27e430d30cd744accd07fe73fd3711b835af622fb51ca032f73e",
+   "candidate_manifest_sha256": "06d1c74e3e9164b29cbd6e851bee4417a5ae80a57640ed0d239f1ea88f27b756",
+   "repeat_manifest_sha256": "a57791d777df8abb03e209eb046b63a6f0dafcaf20a8efd76476ed310384ab11",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-512-verify-ninfer_code": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-512-compare-verify.json",
+   "compare_sha256": "dc98b4ce770a27e430d30cd744accd07fe73fd3711b835af622fb51ca032f73e",
+   "candidate_manifest_sha256": "06d1c74e3e9164b29cbd6e851bee4417a5ae80a57640ed0d239f1ea88f27b756",
+   "repeat_manifest_sha256": "a57791d777df8abb03e209eb046b63a6f0dafcaf20a8efd76476ed310384ab11",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-4096-verify-overall": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-4096-compare-verify.json",
+   "compare_sha256": "73cffe2bffb8d18ab616fe1a295f45647b67bac61608ac302ea3d90aa3f0857e",
+   "candidate_manifest_sha256": "46f5c24e653965c7871608844620076ec14f842938e343fe57975be3d2db8b76",
+   "repeat_manifest_sha256": "7d8e93419f9f664791bd4082a66897ee3cfc08b2da71dd34d881422215b6487e",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-4096-verify-english_reference": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-4096-compare-verify.json",
+   "compare_sha256": "73cffe2bffb8d18ab616fe1a295f45647b67bac61608ac302ea3d90aa3f0857e",
+   "candidate_manifest_sha256": "46f5c24e653965c7871608844620076ec14f842938e343fe57975be3d2db8b76",
+   "repeat_manifest_sha256": "7d8e93419f9f664791bd4082a66897ee3cfc08b2da71dd34d881422215b6487e",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-4096-verify-english_long_form": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-4096-compare-verify.json",
+   "compare_sha256": "73cffe2bffb8d18ab616fe1a295f45647b67bac61608ac302ea3d90aa3f0857e",
+   "candidate_manifest_sha256": "46f5c24e653965c7871608844620076ec14f842938e343fe57975be3d2db8b76",
+   "repeat_manifest_sha256": "7d8e93419f9f664791bd4082a66897ee3cfc08b2da71dd34d881422215b6487e",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-4096-verify-chinese_reference": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-4096-compare-verify.json",
+   "compare_sha256": "73cffe2bffb8d18ab616fe1a295f45647b67bac61608ac302ea3d90aa3f0857e",
+   "candidate_manifest_sha256": "46f5c24e653965c7871608844620076ec14f842938e343fe57975be3d2db8b76",
+   "repeat_manifest_sha256": "7d8e93419f9f664791bd4082a66897ee3cfc08b2da71dd34d881422215b6487e",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-4096-verify-ninfer_code": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-4096-compare-verify.json",
+   "compare_sha256": "73cffe2bffb8d18ab616fe1a295f45647b67bac61608ac302ea3d90aa3f0857e",
+   "candidate_manifest_sha256": "46f5c24e653965c7871608844620076ec14f842938e343fe57975be3d2db8b76",
+   "repeat_manifest_sha256": "7d8e93419f9f664791bd4082a66897ee3cfc08b2da71dd34d881422215b6487e",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-8192-verify-overall": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-8192-compare-verify.json",
+   "compare_sha256": "bbe10704cda5d9c4d237247fb39c328a9d9404166e86cf932e6e1368436704e4",
+   "candidate_manifest_sha256": "cc81270c0bd8d502b7221aef49f012f5197baac92a16bd85d04490a3c2f0e997",
+   "repeat_manifest_sha256": "552371863deafa52708e0d70ef9ddf61a0a7c59a10f9d3d96a90030fb6a71c16",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-8192-verify-english_reference": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-8192-compare-verify.json",
+   "compare_sha256": "bbe10704cda5d9c4d237247fb39c328a9d9404166e86cf932e6e1368436704e4",
+   "candidate_manifest_sha256": "cc81270c0bd8d502b7221aef49f012f5197baac92a16bd85d04490a3c2f0e997",
+   "repeat_manifest_sha256": "552371863deafa52708e0d70ef9ddf61a0a7c59a10f9d3d96a90030fb6a71c16",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-8192-verify-english_long_form": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-8192-compare-verify.json",
+   "compare_sha256": "bbe10704cda5d9c4d237247fb39c328a9d9404166e86cf932e6e1368436704e4",
+   "candidate_manifest_sha256": "cc81270c0bd8d502b7221aef49f012f5197baac92a16bd85d04490a3c2f0e997",
+   "repeat_manifest_sha256": "552371863deafa52708e0d70ef9ddf61a0a7c59a10f9d3d96a90030fb6a71c16",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-8192-verify-chinese_reference": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-8192-compare-verify.json",
+   "compare_sha256": "bbe10704cda5d9c4d237247fb39c328a9d9404166e86cf932e6e1368436704e4",
+   "candidate_manifest_sha256": "cc81270c0bd8d502b7221aef49f012f5197baac92a16bd85d04490a3c2f0e997",
+   "repeat_manifest_sha256": "552371863deafa52708e0d70ef9ddf61a0a7c59a10f9d3d96a90030fb6a71c16",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-8192-verify-ninfer_code": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-8192-compare-verify.json",
+   "compare_sha256": "bbe10704cda5d9c4d237247fb39c328a9d9404166e86cf932e6e1368436704e4",
+   "candidate_manifest_sha256": "cc81270c0bd8d502b7221aef49f012f5197baac92a16bd85d04490a3c2f0e997",
+   "repeat_manifest_sha256": "552371863deafa52708e0d70ef9ddf61a0a7c59a10f9d3d96a90030fb6a71c16",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-fp8-512-verify-overall": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__512__compare.json",
+   "compare_sha256": "0cc4635457652da32a8fa980ff57ed087a1f213ed042b74b34efe89720517b54",
+   "candidate_manifest_sha256": "aa16968dc30bcb4b7c4aa10f2bfd06a00845d771c83e372174924e841016ee82",
+   "repeat_manifest_sha256": "22af5b1cd4c35b41855f86568fc1f4c299070251dfedea13821bcfb4fc1de45e",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-512-verify-english_reference": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__512__compare.json",
+   "compare_sha256": "0cc4635457652da32a8fa980ff57ed087a1f213ed042b74b34efe89720517b54",
+   "candidate_manifest_sha256": "aa16968dc30bcb4b7c4aa10f2bfd06a00845d771c83e372174924e841016ee82",
+   "repeat_manifest_sha256": "22af5b1cd4c35b41855f86568fc1f4c299070251dfedea13821bcfb4fc1de45e",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-512-verify-english_long_form": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__512__compare.json",
+   "compare_sha256": "0cc4635457652da32a8fa980ff57ed087a1f213ed042b74b34efe89720517b54",
+   "candidate_manifest_sha256": "aa16968dc30bcb4b7c4aa10f2bfd06a00845d771c83e372174924e841016ee82",
+   "repeat_manifest_sha256": "22af5b1cd4c35b41855f86568fc1f4c299070251dfedea13821bcfb4fc1de45e",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-512-verify-chinese_reference": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__512__compare.json",
+   "compare_sha256": "0cc4635457652da32a8fa980ff57ed087a1f213ed042b74b34efe89720517b54",
+   "candidate_manifest_sha256": "aa16968dc30bcb4b7c4aa10f2bfd06a00845d771c83e372174924e841016ee82",
+   "repeat_manifest_sha256": "22af5b1cd4c35b41855f86568fc1f4c299070251dfedea13821bcfb4fc1de45e",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-512-verify-ninfer_code": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__512__compare.json",
+   "compare_sha256": "0cc4635457652da32a8fa980ff57ed087a1f213ed042b74b34efe89720517b54",
+   "candidate_manifest_sha256": "aa16968dc30bcb4b7c4aa10f2bfd06a00845d771c83e372174924e841016ee82",
+   "repeat_manifest_sha256": "22af5b1cd4c35b41855f86568fc1f4c299070251dfedea13821bcfb4fc1de45e",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-4096-verify-overall": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__4096__compare.json",
+   "compare_sha256": "113d19f6a3c3adf939fcfc726485cc55e082adb4061ecc79d6970228f75d2a11",
+   "candidate_manifest_sha256": "f9b98870c09726510e1f8463362b8944fe295513d068d12ed8d7601d523803f0",
+   "repeat_manifest_sha256": "6c555d13ebeb9249d36cb018ec61c7c289e2063bee8a02ac46b935aaead9073a",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-4096-verify-english_reference": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__4096__compare.json",
+   "compare_sha256": "113d19f6a3c3adf939fcfc726485cc55e082adb4061ecc79d6970228f75d2a11",
+   "candidate_manifest_sha256": "f9b98870c09726510e1f8463362b8944fe295513d068d12ed8d7601d523803f0",
+   "repeat_manifest_sha256": "6c555d13ebeb9249d36cb018ec61c7c289e2063bee8a02ac46b935aaead9073a",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-4096-verify-english_long_form": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__4096__compare.json",
+   "compare_sha256": "113d19f6a3c3adf939fcfc726485cc55e082adb4061ecc79d6970228f75d2a11",
+   "candidate_manifest_sha256": "f9b98870c09726510e1f8463362b8944fe295513d068d12ed8d7601d523803f0",
+   "repeat_manifest_sha256": "6c555d13ebeb9249d36cb018ec61c7c289e2063bee8a02ac46b935aaead9073a",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-4096-verify-chinese_reference": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__4096__compare.json",
+   "compare_sha256": "113d19f6a3c3adf939fcfc726485cc55e082adb4061ecc79d6970228f75d2a11",
+   "candidate_manifest_sha256": "f9b98870c09726510e1f8463362b8944fe295513d068d12ed8d7601d523803f0",
+   "repeat_manifest_sha256": "6c555d13ebeb9249d36cb018ec61c7c289e2063bee8a02ac46b935aaead9073a",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-4096-verify-ninfer_code": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__4096__compare.json",
+   "compare_sha256": "113d19f6a3c3adf939fcfc726485cc55e082adb4061ecc79d6970228f75d2a11",
+   "candidate_manifest_sha256": "f9b98870c09726510e1f8463362b8944fe295513d068d12ed8d7601d523803f0",
+   "repeat_manifest_sha256": "6c555d13ebeb9249d36cb018ec61c7c289e2063bee8a02ac46b935aaead9073a",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-8192-verify-overall": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-8192-candidate-20261029/fp8-8192-compare-verify.json",
+   "compare_sha256": "7d9c0a40403c95c7a14328e81d0c353ead0e2c2087672d24904054480eced524",
+   "candidate_manifest_sha256": "98bf6ea2dc3dc41d1c6f40fa96bcc4d541c3358394a3fcabe3fdbd6bf5955073",
+   "repeat_manifest_sha256": "66121a5aec3c9b8aa4c593afa7ab585f071021104040c53bc15db7796beeb1d9",
+   "candidate_ptx_sha256": "420137bf62035a340b6076d792f1f8e65bf87793c8ea996c9fdb2c59e5217379"
+  },
+  "quality-nll-fp8-8192-verify-english_reference": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-8192-candidate-20261029/fp8-8192-compare-verify.json",
+   "compare_sha256": "7d9c0a40403c95c7a14328e81d0c353ead0e2c2087672d24904054480eced524",
+   "candidate_manifest_sha256": "98bf6ea2dc3dc41d1c6f40fa96bcc4d541c3358394a3fcabe3fdbd6bf5955073",
+   "repeat_manifest_sha256": "66121a5aec3c9b8aa4c593afa7ab585f071021104040c53bc15db7796beeb1d9",
+   "candidate_ptx_sha256": "420137bf62035a340b6076d792f1f8e65bf87793c8ea996c9fdb2c59e5217379"
+  },
+  "quality-nll-fp8-8192-verify-english_long_form": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-8192-candidate-20261029/fp8-8192-compare-verify.json",
+   "compare_sha256": "7d9c0a40403c95c7a14328e81d0c353ead0e2c2087672d24904054480eced524",
+   "candidate_manifest_sha256": "98bf6ea2dc3dc41d1c6f40fa96bcc4d541c3358394a3fcabe3fdbd6bf5955073",
+   "repeat_manifest_sha256": "66121a5aec3c9b8aa4c593afa7ab585f071021104040c53bc15db7796beeb1d9",
+   "candidate_ptx_sha256": "420137bf62035a340b6076d792f1f8e65bf87793c8ea996c9fdb2c59e5217379"
+  },
+  "quality-nll-fp8-8192-verify-chinese_reference": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-8192-candidate-20261029/fp8-8192-compare-verify.json",
+   "compare_sha256": "7d9c0a40403c95c7a14328e81d0c353ead0e2c2087672d24904054480eced524",
+   "candidate_manifest_sha256": "98bf6ea2dc3dc41d1c6f40fa96bcc4d541c3358394a3fcabe3fdbd6bf5955073",
+   "repeat_manifest_sha256": "66121a5aec3c9b8aa4c593afa7ab585f071021104040c53bc15db7796beeb1d9",
+   "candidate_ptx_sha256": "420137bf62035a340b6076d792f1f8e65bf87793c8ea996c9fdb2c59e5217379"
+  },
+  "quality-nll-fp8-8192-verify-ninfer_code": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-8192-candidate-20261029/fp8-8192-compare-verify.json",
+   "compare_sha256": "7d9c0a40403c95c7a14328e81d0c353ead0e2c2087672d24904054480eced524",
+   "candidate_manifest_sha256": "98bf6ea2dc3dc41d1c6f40fa96bcc4d541c3358394a3fcabe3fdbd6bf5955073",
+   "repeat_manifest_sha256": "66121a5aec3c9b8aa4c593afa7ab585f071021104040c53bc15db7796beeb1d9",
+   "candidate_ptx_sha256": "420137bf62035a340b6076d792f1f8e65bf87793c8ea996c9fdb2c59e5217379"
+  },
+  "quality-nll-bf16-512-decode-overall": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-512-compare-decode.json",
+   "compare_sha256": "7b21f65100a06d5ed8cbced629934f2a49805f4d7aa6a8f7a0ef398afcd7b493",
+   "candidate_manifest_sha256": "16070040601bacecb533c3ac26187e6b06b07376eeddfd7a3c0ee787164e6faf",
+   "repeat_manifest_sha256": "a07e67dd52626c7389a4fa9d6ee48a3182031ed801ec5b103e09b0a2075a28a8",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-512-decode-english_reference": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-512-compare-decode.json",
+   "compare_sha256": "7b21f65100a06d5ed8cbced629934f2a49805f4d7aa6a8f7a0ef398afcd7b493",
+   "candidate_manifest_sha256": "16070040601bacecb533c3ac26187e6b06b07376eeddfd7a3c0ee787164e6faf",
+   "repeat_manifest_sha256": "a07e67dd52626c7389a4fa9d6ee48a3182031ed801ec5b103e09b0a2075a28a8",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-512-decode-english_long_form": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-512-compare-decode.json",
+   "compare_sha256": "7b21f65100a06d5ed8cbced629934f2a49805f4d7aa6a8f7a0ef398afcd7b493",
+   "candidate_manifest_sha256": "16070040601bacecb533c3ac26187e6b06b07376eeddfd7a3c0ee787164e6faf",
+   "repeat_manifest_sha256": "a07e67dd52626c7389a4fa9d6ee48a3182031ed801ec5b103e09b0a2075a28a8",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-512-decode-chinese_reference": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-512-compare-decode.json",
+   "compare_sha256": "7b21f65100a06d5ed8cbced629934f2a49805f4d7aa6a8f7a0ef398afcd7b493",
+   "candidate_manifest_sha256": "16070040601bacecb533c3ac26187e6b06b07376eeddfd7a3c0ee787164e6faf",
+   "repeat_manifest_sha256": "a07e67dd52626c7389a4fa9d6ee48a3182031ed801ec5b103e09b0a2075a28a8",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-512-decode-ninfer_code": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-512-compare-decode.json",
+   "compare_sha256": "7b21f65100a06d5ed8cbced629934f2a49805f4d7aa6a8f7a0ef398afcd7b493",
+   "candidate_manifest_sha256": "16070040601bacecb533c3ac26187e6b06b07376eeddfd7a3c0ee787164e6faf",
+   "repeat_manifest_sha256": "a07e67dd52626c7389a4fa9d6ee48a3182031ed801ec5b103e09b0a2075a28a8",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-4096-decode-overall": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-4096-compare-decode.json",
+   "compare_sha256": "d5cb2462a485c7e406244ed319387c2a2ed9cd70878ac5d81ba68c13d9d46e53",
+   "candidate_manifest_sha256": "b0bb309e6fc5d4531f25cb52b5f4bd1dcad164fe63cd78e828c23675eac88f00",
+   "repeat_manifest_sha256": "3705a5ef5cda5d196862e93d59cd1697420279863f4e95075dcdbefd25c687df",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-4096-decode-english_reference": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-4096-compare-decode.json",
+   "compare_sha256": "d5cb2462a485c7e406244ed319387c2a2ed9cd70878ac5d81ba68c13d9d46e53",
+   "candidate_manifest_sha256": "b0bb309e6fc5d4531f25cb52b5f4bd1dcad164fe63cd78e828c23675eac88f00",
+   "repeat_manifest_sha256": "3705a5ef5cda5d196862e93d59cd1697420279863f4e95075dcdbefd25c687df",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-4096-decode-english_long_form": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-4096-compare-decode.json",
+   "compare_sha256": "d5cb2462a485c7e406244ed319387c2a2ed9cd70878ac5d81ba68c13d9d46e53",
+   "candidate_manifest_sha256": "b0bb309e6fc5d4531f25cb52b5f4bd1dcad164fe63cd78e828c23675eac88f00",
+   "repeat_manifest_sha256": "3705a5ef5cda5d196862e93d59cd1697420279863f4e95075dcdbefd25c687df",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-4096-decode-chinese_reference": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-4096-compare-decode.json",
+   "compare_sha256": "d5cb2462a485c7e406244ed319387c2a2ed9cd70878ac5d81ba68c13d9d46e53",
+   "candidate_manifest_sha256": "b0bb309e6fc5d4531f25cb52b5f4bd1dcad164fe63cd78e828c23675eac88f00",
+   "repeat_manifest_sha256": "3705a5ef5cda5d196862e93d59cd1697420279863f4e95075dcdbefd25c687df",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-4096-decode-ninfer_code": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-4096-compare-decode.json",
+   "compare_sha256": "d5cb2462a485c7e406244ed319387c2a2ed9cd70878ac5d81ba68c13d9d46e53",
+   "candidate_manifest_sha256": "b0bb309e6fc5d4531f25cb52b5f4bd1dcad164fe63cd78e828c23675eac88f00",
+   "repeat_manifest_sha256": "3705a5ef5cda5d196862e93d59cd1697420279863f4e95075dcdbefd25c687df",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-8192-decode-overall": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-8192-compare-decode.json",
+   "compare_sha256": "82dce5e1c77b6cd5747cd4c2846f1e1443aef637a940327fd1fb5a5eee107267",
+   "candidate_manifest_sha256": "4cba9d1dddf2e937c536db3b4fdf8702879cf88f36040f435de7cb400005f556",
+   "repeat_manifest_sha256": "201b5cc5ac6e080bbce78775cce70efdcd9ff3bee8efbfa36a901faeeb649973",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-8192-decode-english_reference": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-8192-compare-decode.json",
+   "compare_sha256": "82dce5e1c77b6cd5747cd4c2846f1e1443aef637a940327fd1fb5a5eee107267",
+   "candidate_manifest_sha256": "4cba9d1dddf2e937c536db3b4fdf8702879cf88f36040f435de7cb400005f556",
+   "repeat_manifest_sha256": "201b5cc5ac6e080bbce78775cce70efdcd9ff3bee8efbfa36a901faeeb649973",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-8192-decode-english_long_form": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-8192-compare-decode.json",
+   "compare_sha256": "82dce5e1c77b6cd5747cd4c2846f1e1443aef637a940327fd1fb5a5eee107267",
+   "candidate_manifest_sha256": "4cba9d1dddf2e937c536db3b4fdf8702879cf88f36040f435de7cb400005f556",
+   "repeat_manifest_sha256": "201b5cc5ac6e080bbce78775cce70efdcd9ff3bee8efbfa36a901faeeb649973",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-8192-decode-chinese_reference": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-8192-compare-decode.json",
+   "compare_sha256": "82dce5e1c77b6cd5747cd4c2846f1e1443aef637a940327fd1fb5a5eee107267",
+   "candidate_manifest_sha256": "4cba9d1dddf2e937c536db3b4fdf8702879cf88f36040f435de7cb400005f556",
+   "repeat_manifest_sha256": "201b5cc5ac6e080bbce78775cce70efdcd9ff3bee8efbfa36a901faeeb649973",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-bf16-8192-decode-ninfer_code": {
+   "compare": "/data/parity4-evidence-20261025/vattn-nll-20261030/bf16-8192-compare-decode.json",
+   "compare_sha256": "82dce5e1c77b6cd5747cd4c2846f1e1443aef637a940327fd1fb5a5eee107267",
+   "candidate_manifest_sha256": "4cba9d1dddf2e937c536db3b4fdf8702879cf88f36040f435de7cb400005f556",
+   "repeat_manifest_sha256": "201b5cc5ac6e080bbce78775cce70efdcd9ff3bee8efbfa36a901faeeb649973",
+   "candidate_ptx_sha256": "3e7bc0cd517c474207d3789eac999442fc9b866ab5cf2658d2e9f1ca5c3f4ac8"
+  },
+  "quality-nll-fp8-512-decode-overall": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__512__compare-decode.json",
+   "compare_sha256": "27805f061685074bb7f61a1c30e4a86c05c7b1a33714a30472437ac6f47c4ae7",
+   "candidate_manifest_sha256": "d32edc84f26c334893c827851f0a3bb7e0561fc4e051ad4257f0d25e08306060",
+   "repeat_manifest_sha256": "7f057fc96c37fef9341cf87f5c66a29920d96c370da230bf2ab3a9f5b880ee9d",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-512-decode-english_reference": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__512__compare-decode.json",
+   "compare_sha256": "27805f061685074bb7f61a1c30e4a86c05c7b1a33714a30472437ac6f47c4ae7",
+   "candidate_manifest_sha256": "d32edc84f26c334893c827851f0a3bb7e0561fc4e051ad4257f0d25e08306060",
+   "repeat_manifest_sha256": "7f057fc96c37fef9341cf87f5c66a29920d96c370da230bf2ab3a9f5b880ee9d",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-512-decode-english_long_form": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__512__compare-decode.json",
+   "compare_sha256": "27805f061685074bb7f61a1c30e4a86c05c7b1a33714a30472437ac6f47c4ae7",
+   "candidate_manifest_sha256": "d32edc84f26c334893c827851f0a3bb7e0561fc4e051ad4257f0d25e08306060",
+   "repeat_manifest_sha256": "7f057fc96c37fef9341cf87f5c66a29920d96c370da230bf2ab3a9f5b880ee9d",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-512-decode-chinese_reference": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__512__compare-decode.json",
+   "compare_sha256": "27805f061685074bb7f61a1c30e4a86c05c7b1a33714a30472437ac6f47c4ae7",
+   "candidate_manifest_sha256": "d32edc84f26c334893c827851f0a3bb7e0561fc4e051ad4257f0d25e08306060",
+   "repeat_manifest_sha256": "7f057fc96c37fef9341cf87f5c66a29920d96c370da230bf2ab3a9f5b880ee9d",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-512-decode-ninfer_code": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__512__compare-decode.json",
+   "compare_sha256": "27805f061685074bb7f61a1c30e4a86c05c7b1a33714a30472437ac6f47c4ae7",
+   "candidate_manifest_sha256": "d32edc84f26c334893c827851f0a3bb7e0561fc4e051ad4257f0d25e08306060",
+   "repeat_manifest_sha256": "7f057fc96c37fef9341cf87f5c66a29920d96c370da230bf2ab3a9f5b880ee9d",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-4096-decode-overall": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__4096__compare-decode.json",
+   "compare_sha256": "dede0af15de2c538bbc3ccd7836fa7600acc4d1bad577b799ebcab8bff86144b",
+   "candidate_manifest_sha256": "dcec6f9bcf2fb28839495700e1a2694c65e034ce649506175f1c63e86cb2bdcf",
+   "repeat_manifest_sha256": "ef202f96d8eacc5aa62d5f4777d11369b6e20e23f190e31c35b383aeef4773be",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-4096-decode-english_reference": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__4096__compare-decode.json",
+   "compare_sha256": "dede0af15de2c538bbc3ccd7836fa7600acc4d1bad577b799ebcab8bff86144b",
+   "candidate_manifest_sha256": "dcec6f9bcf2fb28839495700e1a2694c65e034ce649506175f1c63e86cb2bdcf",
+   "repeat_manifest_sha256": "ef202f96d8eacc5aa62d5f4777d11369b6e20e23f190e31c35b383aeef4773be",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-4096-decode-english_long_form": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__4096__compare-decode.json",
+   "compare_sha256": "dede0af15de2c538bbc3ccd7836fa7600acc4d1bad577b799ebcab8bff86144b",
+   "candidate_manifest_sha256": "dcec6f9bcf2fb28839495700e1a2694c65e034ce649506175f1c63e86cb2bdcf",
+   "repeat_manifest_sha256": "ef202f96d8eacc5aa62d5f4777d11369b6e20e23f190e31c35b383aeef4773be",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-4096-decode-chinese_reference": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__4096__compare-decode.json",
+   "compare_sha256": "dede0af15de2c538bbc3ccd7836fa7600acc4d1bad577b799ebcab8bff86144b",
+   "candidate_manifest_sha256": "dcec6f9bcf2fb28839495700e1a2694c65e034ce649506175f1c63e86cb2bdcf",
+   "repeat_manifest_sha256": "ef202f96d8eacc5aa62d5f4777d11369b6e20e23f190e31c35b383aeef4773be",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-4096-decode-ninfer_code": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-default-20261029/quality__fp8__4096__compare-decode.json",
+   "compare_sha256": "dede0af15de2c538bbc3ccd7836fa7600acc4d1bad577b799ebcab8bff86144b",
+   "candidate_manifest_sha256": "dcec6f9bcf2fb28839495700e1a2694c65e034ce649506175f1c63e86cb2bdcf",
+   "repeat_manifest_sha256": "ef202f96d8eacc5aa62d5f4777d11369b6e20e23f190e31c35b383aeef4773be",
+   "candidate_ptx_sha256": "403f1c822551f0dd26e722cd5a380a770b078ab43672e29ab819779332830b84"
+  },
+  "quality-nll-fp8-8192-decode-overall": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-8192-candidate-20261029/fp8-8192-compare-decode.json",
+   "compare_sha256": "f2938e0764afe0c27ded9c9e20125188d4b2807a8819922f112d05d387d04d74",
+   "candidate_manifest_sha256": "eea37ab4871fb6b972d58aa395426d1c811909271962d9898d982745a369c9d3",
+   "repeat_manifest_sha256": "edb34004e1dfcb67cc2b2275544f8af44d3773df2a9cf87cf09ffc90532d434c",
+   "candidate_ptx_sha256": "420137bf62035a340b6076d792f1f8e65bf87793c8ea996c9fdb2c59e5217379"
+  },
+  "quality-nll-fp8-8192-decode-english_reference": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-8192-candidate-20261029/fp8-8192-compare-decode.json",
+   "compare_sha256": "f2938e0764afe0c27ded9c9e20125188d4b2807a8819922f112d05d387d04d74",
+   "candidate_manifest_sha256": "eea37ab4871fb6b972d58aa395426d1c811909271962d9898d982745a369c9d3",
+   "repeat_manifest_sha256": "edb34004e1dfcb67cc2b2275544f8af44d3773df2a9cf87cf09ffc90532d434c",
+   "candidate_ptx_sha256": "420137bf62035a340b6076d792f1f8e65bf87793c8ea996c9fdb2c59e5217379"
+  },
+  "quality-nll-fp8-8192-decode-english_long_form": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-8192-candidate-20261029/fp8-8192-compare-decode.json",
+   "compare_sha256": "f2938e0764afe0c27ded9c9e20125188d4b2807a8819922f112d05d387d04d74",
+   "candidate_manifest_sha256": "eea37ab4871fb6b972d58aa395426d1c811909271962d9898d982745a369c9d3",
+   "repeat_manifest_sha256": "edb34004e1dfcb67cc2b2275544f8af44d3773df2a9cf87cf09ffc90532d434c",
+   "candidate_ptx_sha256": "420137bf62035a340b6076d792f1f8e65bf87793c8ea996c9fdb2c59e5217379"
+  },
+  "quality-nll-fp8-8192-decode-chinese_reference": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-8192-candidate-20261029/fp8-8192-compare-decode.json",
+   "compare_sha256": "f2938e0764afe0c27ded9c9e20125188d4b2807a8819922f112d05d387d04d74",
+   "candidate_manifest_sha256": "eea37ab4871fb6b972d58aa395426d1c811909271962d9898d982745a369c9d3",
+   "repeat_manifest_sha256": "edb34004e1dfcb67cc2b2275544f8af44d3773df2a9cf87cf09ffc90532d434c",
+   "candidate_ptx_sha256": "420137bf62035a340b6076d792f1f8e65bf87793c8ea996c9fdb2c59e5217379"
+  },
+  "quality-nll-fp8-8192-decode-ninfer_code": {
+   "compare": "/data/parity4-evidence-20261025/quality-fp8-8192-candidate-20261029/fp8-8192-compare-decode.json",
+   "compare_sha256": "f2938e0764afe0c27ded9c9e20125188d4b2807a8819922f112d05d387d04d74",
+   "candidate_manifest_sha256": "eea37ab4871fb6b972d58aa395426d1c811909271962d9898d982745a369c9d3",
+   "repeat_manifest_sha256": "edb34004e1dfcb67cc2b2275544f8af44d3773df2a9cf87cf09ffc90532d434c",
+   "candidate_ptx_sha256": "420137bf62035a340b6076d792f1f8e65bf87793c8ea996c9fdb2c59e5217379"
+  }
+ },
+ "unproduced_required_keys": [
+  {
+   "kind": "generation",
+   "stack": "default",
+   "kv": "bf16",
+   "context": 0,
+   "stride": 0,
+   "domain": "case",
+   "mode": "mtp4",
+   "case": "256-token-continuation"
+  },
+  {
+   "kind": "generation",
+   "stack": "default",
+   "kv": "fp8",
+   "context": 0,
+   "stride": 0,
+   "domain": "case",
+   "mode": "mtp4",
+   "case": "256-token-continuation"
+  },
+  {
+   "kind": "task",
+   "stack": "default",
+   "kv": "bf16",
+   "context": 0,
+   "stride": 0,
+   "domain": "case",
+   "mode": "default",
+   "case": "unbound-task"
+  },
+  {
+   "kind": "operator",
+   "stack": "default",
+   "kv": "bf16",
+   "context": 0,
+   "stride": 0,
+   "domain": "case",
+   "mode": "default",
+   "case": "unbound-operator"
+  },
+  {
+   "kind": "state",
+   "stack": "default",
+   "kv": "bf16",
+   "context": 0,
+   "stride": 0,
+   "domain": "case",
+   "mode": "default",
+   "case": "unbound-state"
+  },
+  {
+   "kind": "memcheck",
+   "stack": "default",
+   "kv": "bf16",
+   "context": 0,
+   "stride": 0,
+   "domain": "case",
+   "mode": "default",
+   "case": "unbound-memcheck"
+  },
+  {
+   "kind": "synccheck",
+   "stack": "default",
+   "kv": "bf16",
+   "context": 0,
+   "stride": 0,
+   "domain": "case",
+   "mode": "default",
+   "case": "unbound-synccheck"
+  },
+  {
+   "kind": "racecheck",
+   "stack": "default",
+   "kv": "bf16",
+   "context": 0,
+   "stride": 0,
+   "domain": "case",
+   "mode": "default",
+   "case": "unbound-racecheck"
+  }
+ ],
+ "mtp_fc_mma_2094d80696": {
+  "note": "NLL scoring runs the target only; the MTP draft FC cannot change these rows. 512 evidence:",
+  "verify": {
+   "path": "/data/parity4-evidence-20261025/mtpfc-nll-20261030/bf16-512-compare-verify.json",
+   "sha256": "85ec174b33ccdca509419315e68575c33f8f870f8983d7c389f8bc153480d45c",
+   "nll_relative_increase": -0.004595865448885875,
+   "candidate_mean_nll": 1.613965828358325
+  },
+  "decode": {
+   "path": "/data/parity4-evidence-20261025/mtpfc-nll-20261030/bf16-512-compare-decode.json",
+   "sha256": "cf0f7ff7aae134a81c29a8318d7d18ee124b98d17f608704f3c6f5c2756b069f",
+   "nll_relative_increase": -0.004554499017461165,
+   "candidate_mean_nll": 1.6140329006201763
+  }
+ },
+ "verify_attention_mma_88e269f4eb": {
+  "evidence": "/data/parity4-evidence-20261025/vattn-nll-20261030",
+  "promotion_note": "/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/final-tree-42800f6278/tree/crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025/verify-attention-mma-promotion-20261030.md"
+ }
+}

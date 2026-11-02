@@ -1,0 +1,2 @@
+FINAL_PATCH_APPLIES_ON_HEAD
+FINAL_PATCH_APPLIES_ON_HEAD_PLUS_mtpops_mtpfc_gdn_pdl_pdl_excluding_its_asm_inventory_hunk

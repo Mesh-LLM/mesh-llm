@@ -1,0 +1,21 @@
+== 0. baseline: real ROOT quality.json through the gate (expect 8 missing quality rows)
+verdict=INCOMPLETE quality_failures=[] quality_incomplete=["missing quality row QualityKey { kind: Generation, stack: \"default\", kv: \"bf16\", context: 0, stride: 0, domain: \"case\", mode: \"mtp4\", case: \"256-token-continuation\" }","missing quality row QualityKey { kind: Generation, stack: \"default\", kv: \"fp8\", context: 0, stride: 0, domain: \"case\", mode: \"mtp4\", case: \"256-token-continuation\" }","missing quality row QualityKey { kind: Task, stack: \"default\", kv: \"bf16\", context: 0, stride: 0, domain: \"case\", mode: \"default\", case: \"unbound-task\" }","missing quality row QualityKey { kind: Operator, stack: \"default\", kv: \"bf16\", context: 0, stride: 0, domain: \"case\", mode: \"default\", case: \"unbound-operator\" }","missing quality row QualityKey { kind: State, stack: \"default\", kv: \"bf16\", context: 0, stride: 0, domain: \"case\", mode: \"default\", case: \"unbound-state\" }","missing quality row QualityKey { kind: Memcheck, stack: \"default\", kv: \"bf16\", context: 0, stride: 0, domain: \"case\", mode: \"default\", case: \"unbound-memcheck\" }","missing quality row QualityKey { kind: Synccheck, stack: \"default\", kv: \"bf16\", context: 0, stride: 0, domain: \"case\", mode: \"default\", case: \"unbound-synccheck\" }","missing quality row QualityKey { kind: Racecheck, stack: \"default\", kv: \"bf16\", context: 0, stride: 0, domain: \"case\", mode: \"default\", case: \"unbound-racecheck\" }"]
+== 1. build rows from placeholder evidence
+ROW quality-generation-bf16-mtp4-256-token-continuation completed=True exit=0 dispatch=97 {"kind": "generation", "mtp": true, "runaway_special_tokens": false, "novel_repeated_eightgram": false}
+ROW quality-generation-fp8-mtp4-256-token-continuation completed=True exit=0 dispatch=97 {"kind": "generation", "mtp": true, "runaway_special_tokens": false, "novel_repeated_eightgram": false}
+ROW quality-task-bf16-default-unbound-task completed=True exit=0 dispatch=12 {"kind": "task", "control_correct": true, "candidate_correct": true, "reference_correct": true}
+ROW quality-operator-bf16-default-unbound-operator completed=True exit=0 dispatch=8 {"kind": "operator", "within_bound": true, "guards_intact": true}
+ROW quality-state-bf16-default-unbound-state completed=True exit=0 dispatch=26712 {"kind": "state", "equal": true, "boundaries_expected": 28, "boundaries_observed": 28}
+ROW quality-memcheck-bf16-default-unbound-memcheck completed=True exit=0 dispatch=4700 {"kind": "memcheck", "errors": 0, "completion_summary": true}
+ROW quality-synccheck-bf16-default-unbound-synccheck completed=True exit=0 dispatch=4700 {"kind": "synccheck", "errors": 0, "completion_summary": true}
+ROW quality-racecheck-bf16-default-unbound-racecheck completed=True exit=0 dispatch=4700 {"kind": "racecheck", "errors": 0, "completion_summary": true}
+QUALITY_ROWS_BUILT 8 -> /home/ndizazzo/dev/mesh/worktrees/parity4-20261025/tmp/qrows-dryrun-2/ev/quality-rows.json
+== 2. merge into scratch ROOT copy + gate
+MERGED rows=68 (nll=60, produced=8)
+cc2237839959137d074db4922198e61445b647fdfa23cdfeb2323b37c374888f  manifest.json
+9a18090400c26fa30cea6f4c0988ce29a81fefd728020920b4c8bdb967ab7971  commands.json
+0b0622ed79bbed811b5e6ba139ea4d5132d2fcb821a088e5712550cffd5cf720  quality.json
+ecb618f5f2b25ae8d44eea1885a669366bd9927056ac32dd06662c5381325c8a  quality-provenance.json
+jq: error: Could not open file /tmp/qrows-gate.yGXxDe/gate.json: No such file or directory
+--- gate.log
+error: unknown variant `memcheck`, expected one of `nll`, `generation`, `task`, `operator`, `state`, `sanitizer` at line 2977 column 21

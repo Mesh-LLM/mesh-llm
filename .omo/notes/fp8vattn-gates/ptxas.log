@@ -1,0 +1,1734 @@
+ptxas info    : (C7508) Potential Performance Loss: 'setmaxnreg' ignored; unable to determine register count at entry.
+ptxas info    : 248 bytes gmem
+ptxas info    : Compiling entry function 'silu_bf16_probe' for 'sm_120a'
+ptxas info    : Function properties for silu_bf16_probe
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 28 registers, used 0 barriers
+ptxas info    : Compile time = 9.167 ms
+ptxas info    : Compiling entry function 'row_logprob_topk_bf16' for 'sm_120a'
+ptxas info    : Function properties for row_logprob_topk_bf16
+    48 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 38 registers, used 1 barriers, 48 bytes cumulative stack size, 12288 bytes smem
+ptxas info    : Compile time = 45.284 ms
+ptxas info    : Compiling entry function 'rms_norm_f32' for 'sm_120a'
+ptxas info    : Function properties for rms_norm_f32
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 22 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 8.322 ms
+ptxas info    : Compiling entry function 'residual_norm_bf16_v2' for 'sm_120a'
+ptxas info    : Function properties for residual_norm_bf16_v2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 14.398 ms
+ptxas info    : Compiling entry function 'residual_norm_bf16_prefill_rsqrt' for 'sm_120a'
+ptxas info    : Function properties for residual_norm_bf16_prefill_rsqrt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 13.809 ms
+ptxas info    : Compiling entry function 'residual_norm_bf16_prefill' for 'sm_120a'
+ptxas info    : Function properties for residual_norm_bf16_prefill
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 15.002 ms
+ptxas info    : Compiling entry function 'residual_norm_bf16' for 'sm_120a'
+ptxas info    : Function properties for residual_norm_bf16
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 22 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 7.826 ms
+ptxas info    : Compiling entry function 'residual_add_bf16' for 'sm_120a'
+ptxas info    : Function properties for residual_add_bf16
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 14 registers, used 0 barriers
+ptxas info    : Compile time = 0.903 ms
+ptxas info    : Compiling entry function 'probe_shared_load' for 'sm_120a'
+ptxas info    : Function properties for probe_shared_load
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 14 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 1.340 ms
+ptxas info    : Compiling entry function 'probe_register_budget' for 'sm_120a'
+ptxas info    : Function properties for probe_register_budget
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 10 registers, used 1 barriers
+ptxas info    : Compile time = 0.687 ms
+ptxas info    : Compiling entry function 'probe_nvfp4_mma' for 'sm_120a'
+ptxas info    : Function properties for probe_nvfp4_mma
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 20 registers, used 0 barriers
+ptxas info    : Compile time = 0.982 ms
+ptxas info    : Compiling entry function 'probe_int8_mma' for 'sm_120a'
+ptxas info    : Function properties for probe_int8_mma
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 18 registers, used 0 barriers
+ptxas info    : Compile time = 0.746 ms
+ptxas info    : Compiling entry function 'probe_fp16_mma' for 'sm_120a'
+ptxas info    : Function properties for probe_fp16_mma
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 18 registers, used 0 barriers
+ptxas info    : Compile time = 0.755 ms
+ptxas info    : Compiling entry function 'probe_bf16_mma' for 'sm_120a'
+ptxas info    : Function properties for probe_bf16_mma
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 18 registers, used 0 barriers
+ptxas info    : Compile time = 0.744 ms
+ptxas info    : Compiling entry function 'nvfp4_verify_down_add_v2' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_verify_down_add_v2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 64 registers, used 0 barriers
+ptxas info    : Compile time = 37.949 ms
+ptxas info    : Compiling entry function 'nvfp4_verify_down_add' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_verify_down_add
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 64 registers, used 0 barriers
+ptxas info    : Compile time = 48.302 ms
+ptxas info    : Compiling entry function 'nvfp4_swiglu_small_t_w8s2_ninfer_silu' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_swiglu_small_t_w8s2_ninfer_silu
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 64 registers, used 1 barriers, 25600 bytes smem
+ptxas info    : Compile time = 15.092 ms
+ptxas info    : Compiling entry function 'nvfp4_swiglu_small_t_w8s2' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_swiglu_small_t_w8s2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 64 registers, used 1 barriers, 25600 bytes smem
+ptxas info    : Compile time = 17.928 ms
+ptxas info    : Compiling entry function 'nvfp4_swiglu_shared_t5' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_swiglu_shared_t5
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 235 registers, used 0 barriers
+ptxas info    : Compile time = 34.299 ms
+ptxas info    : Compiling entry function 'nvfp4_swiglu_shared_t4' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_swiglu_shared_t4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 168 registers, used 0 barriers
+ptxas info    : Compile time = 27.629 ms
+ptxas info    : Compiling entry function 'nvfp4_swiglu_shared_t3' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_swiglu_shared_t3
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 128 registers, used 0 barriers
+ptxas info    : Compile time = 21.650 ms
+ptxas info    : Compiling entry function 'nvfp4_swiglu_shared_t2' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_swiglu_shared_t2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 127 registers, used 0 barriers
+ptxas info    : Compile time = 18.928 ms
+ptxas info    : Compiling entry function 'nvfp4_swiglu_shared_t1' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_swiglu_shared_t1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 0 barriers
+ptxas info    : Compile time = 12.451 ms
+ptxas info    : Compiling entry function 'nvfp4_swiglu_a16_token_rows_k5120' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_swiglu_a16_token_rows_k5120
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 45 registers, used 0 barriers
+ptxas info    : Compile time = 37.360 ms
+ptxas info    : Compiling entry function 'nvfp4_swiglu_a16_act_v2' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_swiglu_a16_act_v2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 0 barriers
+ptxas info    : Compile time = 53.292 ms
+ptxas info    : Compiling entry function 'nvfp4_swiglu_a16_act_ninfer_silu_loads_first' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_swiglu_a16_act_ninfer_silu_loads_first
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 0 barriers
+ptxas info    : Compile time = 57.861 ms
+ptxas info    : Compiling entry function 'nvfp4_swiglu_a16_act_ninfer_silu' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_swiglu_a16_act_ninfer_silu
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 0 barriers
+ptxas info    : Compile time = 53.597 ms
+ptxas info    : Compiling entry function 'nvfp4_swiglu_a16_act' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_swiglu_a16_act
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 0 barriers
+ptxas info    : Compile time = 55.965 ms
+ptxas info    : Compiling entry function 'nvfp4_swiglu_a16' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_swiglu_a16
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 0 barriers
+ptxas info    : Compile time = 56.681 ms
+ptxas info    : Compiling entry function 'nvfp4_quantize_ninfer' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_quantize_ninfer
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 33 registers, used 0 barriers
+ptxas info    : Compile time = 16.061 ms
+ptxas info    : Compiling entry function 'nvfp4_quantize_bf16' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_quantize_bf16
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 21 registers, used 0 barriers
+ptxas info    : Compile time = 8.047 ms
+ptxas info    : Compiling entry function 'nvfp4_prefill_wide' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_prefill_wide
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 64 registers, used 1 barriers, 12288 bytes smem
+ptxas info    : Compile time = 15.042 ms
+ptxas info    : Compiling entry function 'nvfp4_prefill_tiled' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_prefill_tiled
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 35 registers, used 1 barriers, 5120 bytes smem
+ptxas info    : Compile time = 7.897 ms
+ptxas info    : Compiling entry function 'nvfp4_linear' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_linear
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 52 registers, used 0 barriers
+ptxas info    : Compile time = 10.566 ms
+ptxas info    : Compiling entry function 'nvfp4_gemm_packed' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_gemm_packed
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 36 registers, used 0 barriers
+ptxas info    : Compile time = 7.354 ms
+ptxas info    : Compiling entry function 'nvfp4_down_simt1_t5' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_down_simt1_t5
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 156 registers, used 0 barriers
+ptxas info    : Compile time = 25.331 ms
+ptxas info    : Compiling entry function 'nvfp4_down_simt1_t4' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_down_simt1_t4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 127 registers, used 0 barriers
+ptxas info    : Compile time = 19.742 ms
+ptxas info    : Compiling entry function 'nvfp4_down_simt1_t3' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_down_simt1_t3
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 121 registers, used 0 barriers
+ptxas info    : Compile time = 16.291 ms
+ptxas info    : Compiling entry function 'nvfp4_down_simt1_t2' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_down_simt1_t2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 96 registers, used 0 barriers
+ptxas info    : Compile time = 14.145 ms
+ptxas info    : Compiling entry function 'nvfp4_down_shared_t5' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_down_shared_t5
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 233 registers, used 0 barriers
+ptxas info    : Compile time = 28.263 ms
+ptxas info    : Compiling entry function 'nvfp4_down_shared_t4' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_down_shared_t4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 167 registers, used 0 barriers
+ptxas info    : Compile time = 21.228 ms
+ptxas info    : Compiling entry function 'nvfp4_down_shared_t3' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_down_shared_t3
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 127 registers, used 0 barriers
+ptxas info    : Compile time = 17.769 ms
+ptxas info    : Compiling entry function 'nvfp4_down_shared_t2' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_down_shared_t2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 127 registers, used 0 barriers
+ptxas info    : Compile time = 15.493 ms
+ptxas info    : Compiling entry function 'nvfp4_down_shared_t1' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_down_shared_t1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 0 barriers
+ptxas info    : Compile time = 9.241 ms
+ptxas info    : Compiling entry function 'nvfp4_decode_exact_prmt' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_decode_exact_prmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 38 registers, used 0 barriers
+ptxas info    : Compile time = 5.182 ms
+ptxas info    : Compiling entry function 'nvfp4_decode_exact' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_decode_exact
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 39 registers, used 0 barriers
+ptxas info    : Compile time = 8.088 ms
+ptxas info    : Compiling entry function 'nvfp4_decode' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_decode
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 0 barriers
+ptxas info    : Compile time = 9.948 ms
+ptxas info    : Compiling entry function 'nvfp4_a4_swiglu_prefill_tma_ws' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_swiglu_prefill_tma_ws
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 168 registers, used 2 barriers
+ptxas info    : Compile time = 82.798 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'nvfp4_a4_swiglu_prefill_tma_ldm_split' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_swiglu_prefill_tma_ldm_split
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 229 registers, used 2 barriers
+ptxas info    : Compile time = 81.896 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'nvfp4_a4_swiglu_prefill_tma_ldm' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_swiglu_prefill_tma_ldm
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 229 registers, used 2 barriers
+ptxas info    : Compile time = 78.968 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'nvfp4_a4_swiglu_prefill_tma' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_swiglu_prefill_tma
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 254 registers, used 2 barriers
+ptxas info    : Compile time = 75.795 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'nvfp4_a4_swiglu_prefill_t96' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_swiglu_prefill_t96
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 124 registers, used 1 barriers
+ptxas info    : Compile time = 36.912 ms
+ptxas info    : Compiling entry function 'nvfp4_a4_swiglu_prefill_t64' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_swiglu_prefill_t64
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 80 registers, used 1 barriers
+ptxas info    : Compile time = 33.045 ms
+ptxas info    : Compiling entry function 'nvfp4_a4_swiglu_prefill_t32' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_swiglu_prefill_t32
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 1 barriers
+ptxas info    : Compile time = 24.668 ms
+ptxas info    : Compiling entry function 'nvfp4_a4_swiglu_prefill_t128' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_swiglu_prefill_t128
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 168 registers, used 1 barriers
+ptxas info    : Compile time = 43.194 ms
+ptxas info    : Compiling entry function 'nvfp4_a4_swiglu_prefill' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_swiglu_prefill
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers
+ptxas info    : Compile time = 82.204 ms
+ptxas info    : Compiling entry function 'nvfp4_a4_prefill_t128' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_prefill_t128
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 167 registers, used 1 barriers
+ptxas info    : Compile time = 42.556 ms
+ptxas info    : Compiling entry function 'nvfp4_a4_prefill' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_prefill
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers
+ptxas info    : Compile time = 104.863 ms
+ptxas info    : Compiling entry function 'nvfp4_a4_linear_add_prefill_tma_ws' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_linear_add_prefill_tma_ws
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 168 registers, used 2 barriers
+ptxas info    : Compile time = 75.450 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'nvfp4_a4_linear_add_prefill_tma_ldm' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_linear_add_prefill_tma_ldm
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 227 registers, used 2 barriers
+ptxas info    : Compile time = 72.402 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'nvfp4_a4_linear_add_prefill_tma128_ldm' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_linear_add_prefill_tma128_ldm
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 128 registers, used 2 barriers
+ptxas info    : Compile time = 39.279 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'nvfp4_a4_linear_add_prefill_tma128' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_linear_add_prefill_tma128
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 163 registers, used 2 barriers
+ptxas info    : Compile time = 35.870 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'nvfp4_a4_linear_add_prefill_tma' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_linear_add_prefill_tma
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 2 barriers
+ptxas info    : Compile time = 67.354 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'nvfp4_a4_linear_add_prefill_t96' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_linear_add_prefill_t96
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 125 registers, used 1 barriers
+ptxas info    : Compile time = 29.854 ms
+ptxas info    : Compiling entry function 'nvfp4_a4_linear_add_prefill_t64' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_linear_add_prefill_t64
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 80 registers, used 1 barriers
+ptxas info    : Compile time = 26.583 ms
+ptxas info    : Compiling entry function 'nvfp4_a4_linear_add_prefill_t32' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_linear_add_prefill_t32
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 1 barriers
+ptxas info    : Compile time = 19.418 ms
+ptxas info    : Compiling entry function 'nvfp4_a4_linear_add_prefill_t128' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_linear_add_prefill_t128
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 168 registers, used 1 barriers
+ptxas info    : Compile time = 33.240 ms
+ptxas info    : Compiling entry function 'nvfp4_a4_linear_add_prefill' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a4_linear_add_prefill
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers
+ptxas info    : Compile time = 64.352 ms
+ptxas info    : Compiling entry function 'nvfp4_a16_small_t_w4s2' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a16_small_t_w4s2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 72 registers, used 1 barriers, 13312 bytes smem
+ptxas info    : Compile time = 12.648 ms
+ptxas info    : Compiling entry function 'nvfp4_a16_linear_add_token_rows_k17408' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a16_linear_add_token_rows_k17408
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 54 registers, used 0 barriers
+ptxas info    : Compile time = 9.565 ms
+ptxas info    : Compiling entry function 'nvfp4_a16_linear_add_decode_k17408' for 'sm_120a'
+ptxas info    : Function properties for nvfp4_a16_linear_add_decode_k17408
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 47 registers, used 0 barriers
+ptxas info    : Compile time = 8.923 ms
+ptxas info    : Compiling entry function 'native_mtp_silu_mul_paired' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_silu_mul_paired
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 17 registers, used 0 barriers
+ptxas info    : Compile time = 4.362 ms
+ptxas info    : Compiling entry function 'native_mtp_silu_mul' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_silu_mul
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 17 registers, used 0 barriers
+ptxas info    : Compile time = 3.630 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_sliced_k_fc_c8_pipeline' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_sliced_k_fc_c8_pipeline
+    32 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 32 bytes cumulative stack size, 33792 bytes smem
+ptxas info    : Compile time = 13.924 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_sliced_k_fc_c8' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_sliced_k_fc_c8
+    32 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 32 bytes cumulative stack size, 17408 bytes smem
+ptxas info    : Compile time = 13.881 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_sliced_k_fc_c4' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_sliced_k_fc_c4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 46 registers, used 1 barriers, 17408 bytes smem
+ptxas info    : Compile time = 12.743 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_projection_qkv_c8' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_projection_qkv_c8
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 47 registers, used 1 barriers, 9216 bytes smem
+ptxas info    : Compile time = 10.539 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_projection_qkv_c4' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_projection_qkv_c4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 47 registers, used 1 barriers, 17408 bytes smem
+ptxas info    : Compile time = 9.418 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_projection_mlp_down_c8' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_projection_mlp_down_c8
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 47 registers, used 1 barriers, 17408 bytes smem
+ptxas info    : Compile time = 9.792 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_projection_mlp_down_c4' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_projection_mlp_down_c4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 47 registers, used 1 barriers, 17408 bytes smem
+ptxas info    : Compile time = 9.412 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_projection_mlp_c8' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_projection_mlp_c8
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 47 registers, used 1 barriers, 9216 bytes smem
+ptxas info    : Compile time = 10.517 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_projection_mlp_c4' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_projection_mlp_c4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 46 registers, used 1 barriers, 9216 bytes smem
+ptxas info    : Compile time = 10.241 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_projection_kv_c8' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_projection_kv_c8
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 47 registers, used 1 barriers, 9216 bytes smem
+ptxas info    : Compile time = 10.468 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_projection_kv_c4' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_projection_kv_c4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 47 registers, used 1 barriers, 17408 bytes smem
+ptxas info    : Compile time = 9.374 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_projection_attention_output_c8' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_projection_attention_output_c8
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 47 registers, used 1 barriers, 17408 bytes smem
+ptxas info    : Compile time = 9.830 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_projection_attention_output_c4' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_projection_attention_output_c4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 47 registers, used 1 barriers, 17408 bytes smem
+ptxas info    : Compile time = 9.442 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_kv_c128_pair' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_kv_c128_pair
+    64 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 37 registers, used 1 barriers, 64 bytes cumulative stack size, 18432 bytes smem
+ptxas info    : Compile time = 9.360 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_gemv' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_gemv
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 7.794 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_fc_vector_k64' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_fc_vector_k64
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 107 registers, used 1 barriers, 21504 bytes smem
+ptxas info    : Compile time = 22.245 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_fc_r64t128_k64' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_fc_r64t128_k64
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 102 registers, used 1 barriers, 21504 bytes smem
+ptxas info    : Compile time = 20.827 ms
+ptxas info    : Compiling entry function 'native_mtp_q8_fc_r64t128' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q8_fc_r64t128
+    128 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 128 bytes cumulative stack size, 11264 bytes smem
+ptxas info    : Compile time = 7.770 ms
+ptxas info    : Compiling entry function 'native_mtp_q4_head_gemv' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_q4_head_gemv
+    40 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 0 barriers, 40 bytes cumulative stack size, 3072 bytes smem
+ptxas info    : Compile time = 7.108 ms
+ptxas info    : Compiling entry function 'native_mtp_proposal_token' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_proposal_token
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 14 registers, used 0 barriers
+ptxas info    : Compile time = 0.956 ms
+ptxas info    : Compiling entry function 'native_mtp_gather_columns' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_gather_columns
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 12 registers, used 0 barriers
+ptxas info    : Compile time = 1.383 ms
+ptxas info    : Compiling entry function 'native_mtp_concat_rows' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_concat_rows
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 12 registers, used 0 barriers
+ptxas info    : Compile time = 1.510 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'native_mtp_attention_gate' for 'sm_120a'
+ptxas info    : Function properties for native_mtp_attention_gate
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 14 registers, used 0 barriers
+ptxas info    : Compile time = 3.482 ms
+ptxas info    : Compiling entry function 'mtp_round_control' for 'sm_120a'
+ptxas info    : Function properties for mtp_round_control
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 28 registers, used 0 barriers
+ptxas info    : Compile time = 5.512 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking18panic_bounds_check
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'mlp_silu_product' for 'sm_120a'
+ptxas info    : Function properties for mlp_silu_product
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 28 registers, used 0 barriers
+ptxas info    : Compile time = 5.576 ms
+ptxas info    : Compiling entry function 'kv_fp8_hw_decode_probe' for 'sm_120a'
+ptxas info    : Function properties for kv_fp8_hw_decode_probe
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 15 registers, used 0 barriers
+ptxas info    : Compile time = 1.769 ms
+ptxas info    : Compiling entry function 'kv_fp8_encode_bf16_width256_hadamard' for 'sm_120a'
+ptxas info    : Function properties for kv_fp8_encode_bf16_width256_hadamard
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 23 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 8.529 ms
+ptxas info    : Compiling entry function 'kv_fp8_encode_bf16_width256' for 'sm_120a'
+ptxas info    : Function properties for kv_fp8_encode_bf16_width256
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 21 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 8.144 ms
+ptxas info    : Compiling entry function 'kv_fp8_decode_bf16_width256_hw' for 'sm_120a'
+ptxas info    : Function properties for kv_fp8_decode_bf16_width256_hw
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 18 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 2.829 ms
+ptxas info    : Compiling entry function 'kv_fp8_decode_bf16_width256_hadamard' for 'sm_120a'
+ptxas info    : Function properties for kv_fp8_decode_bf16_width256_hadamard
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 16 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 3.730 ms
+ptxas info    : Compiling entry function 'kv_fp8_decode_bf16_width256' for 'sm_120a'
+ptxas info    : Function properties for kv_fp8_decode_bf16_width256
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 16 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 2.834 ms
+ptxas info    : Compiling entry function 'greedy_bf16_tiles' for 'sm_120a'
+ptxas info    : Function properties for greedy_bf16_tiles
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 24 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 4.627 ms
+ptxas info    : Compiling entry function 'greedy_bf16_finish' for 'sm_120a'
+ptxas info    : Function properties for greedy_bf16_finish
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 20 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 2.732 ms
+ptxas info    : Compiling entry function 'gdn_verify_conv_v2' for 'sm_120a'
+ptxas info    : Function properties for gdn_verify_conv_v2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 10.634 ms
+ptxas info    : Compiling entry function 'gdn_verify_conv_fp32_window' for 'sm_120a'
+ptxas info    : Function properties for gdn_verify_conv_fp32_window
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 6.486 ms
+ptxas info    : Compiling entry function 'gdn_replay_state_fma' for 'sm_120a'
+ptxas info    : Function properties for gdn_replay_state_fma
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 24 registers, used 0 barriers
+ptxas info    : Compile time = 6.000 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_replay_state' for 'sm_120a'
+ptxas info    : Function properties for gdn_replay_state
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 24 registers, used 0 barriers
+ptxas info    : Compile time = 6.100 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_recurrent_record' for 'sm_120a'
+ptxas info    : Function properties for gdn_recurrent_record
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 35 registers, used 0 barriers
+ptxas info    : Compile time = 9.400 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_recurrent_ninfer_record_v2' for 'sm_120a'
+ptxas info    : Function properties for gdn_recurrent_ninfer_record_v2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 0 barriers
+ptxas info    : Compile time = 10.435 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_recurrent_ninfer_record' for 'sm_120a'
+ptxas info    : Function properties for gdn_recurrent_ninfer_record
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 0 barriers
+ptxas info    : Compile time = 9.710 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_recurrent_ninfer' for 'sm_120a'
+ptxas info    : Function properties for gdn_recurrent_ninfer
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 52 registers, used 0 barriers
+ptxas info    : Compile time = 9.287 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_recurrent' for 'sm_120a'
+ptxas info    : Function properties for gdn_recurrent
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 35 registers, used 0 barriers
+ptxas info    : Compile time = 9.227 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_qk_norm_rows' for 'sm_120a'
+ptxas info    : Function properties for gdn_qk_norm_rows
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 38 registers, used 0 barriers
+ptxas info    : Compile time = 12.555 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_qk_norm' for 'sm_120a'
+ptxas info    : Function properties for gdn_qk_norm
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 23 registers, used 1 barriers, 2048 bytes smem
+ptxas info    : Compile time = 12.937 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_norm_gating_ninfer' for 'sm_120a'
+ptxas info    : Function properties for gdn_norm_gating_ninfer
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 15.301 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_gating_small_t_partial' for 'sm_120a'
+ptxas info    : Function properties for gdn_gating_small_t_partial
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 36 registers, used 1 barriers, 8192 bytes smem
+ptxas info    : Compile time = 8.932 ms
+ptxas info    : Compiling entry function 'gdn_gating_ninfer_partial_split8' for 'sm_120a'
+ptxas info    : Function properties for gdn_gating_ninfer_partial_split8
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 1 barriers, 40960 bytes smem
+ptxas info    : Compile time = 9.051 ms
+ptxas info    : Compiling entry function 'gdn_gating_ninfer_partial_split4' for 'sm_120a'
+ptxas info    : Function properties for gdn_gating_ninfer_partial_split4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 40960 bytes smem
+ptxas info    : Compile time = 7.740 ms
+ptxas info    : Compiling entry function 'gdn_gating_ninfer_finish' for 'sm_120a'
+ptxas info    : Function properties for gdn_gating_ninfer_finish
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 7.881 ms
+ptxas info    : Compiling entry function 'gdn_gates_f32_params' for 'sm_120a'
+ptxas info    : Function properties for gdn_gates_f32_params
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 21 registers, used 0 barriers
+ptxas info    : Compile time = 8.106 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_gates' for 'sm_120a'
+ptxas info    : Function properties for gdn_gates
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 21 registers, used 0 barriers
+ptxas info    : Compile time = 8.145 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_gated_rms_norm_ninfer_rows' for 'sm_120a'
+ptxas info    : Function properties for gdn_gated_rms_norm_ninfer_rows
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 26 registers, used 0 barriers
+ptxas info    : Compile time = 6.337 ms
+ptxas info    : Compiling entry function 'gdn_gated_rms_norm_ninfer' for 'sm_120a'
+ptxas info    : Function properties for gdn_gated_rms_norm_ninfer
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 24 registers, used 0 barriers
+ptxas info    : Compile time = 6.226 ms
+ptxas info    : Compiling entry function 'gdn_gated_rms_norm' for 'sm_120a'
+ptxas info    : Function properties for gdn_gated_rms_norm
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 32 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 11.568 ms
+ptxas info    : Compiling entry function 'gdn_fold_batched_fma' for 'sm_120a'
+ptxas info    : Function properties for gdn_fold_batched_fma
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 17.824 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_fold_batched' for 'sm_120a'
+ptxas info    : Function properties for gdn_fold_batched
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 18.311 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_chunk_solve' for 'sm_120a'
+ptxas info    : Function properties for gdn_chunk_solve
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 37 registers, used 0 barriers
+ptxas info    : Compile time = 3.095 ms
+ptxas info    : Compiling entry function 'gdn_chunk_prepare' for 'sm_120a'
+ptxas info    : Function properties for gdn_chunk_prepare
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 0 barriers
+ptxas info    : Compile time = 26.198 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_chunk_ninfer_recurrence' for 'sm_120a'
+ptxas info    : Function properties for gdn_chunk_ninfer_recurrence
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 127 registers, used 1 barriers
+ptxas info    : Compile time = 18.634 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_chunk_ninfer_prepare_fused' for 'sm_120a'
+ptxas info    : Function properties for gdn_chunk_ninfer_prepare_fused
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 12288 bytes smem
+ptxas info    : Compile time = 29.192 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_chunk_ninfer_prepare' for 'sm_120a'
+ptxas info    : Function properties for gdn_chunk_ninfer_prepare
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 38 registers, used 1 barriers, 12288 bytes smem
+ptxas info    : Compile time = 17.067 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_chunk_finish' for 'sm_120a'
+ptxas info    : Function properties for gdn_chunk_finish
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 46 registers, used 0 barriers
+ptxas info    : Compile time = 12.400 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'gdn_canonical_conv' for 'sm_120a'
+ptxas info    : Function properties for gdn_canonical_conv
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 39 registers, used 0 barriers
+ptxas info    : Compile time = 6.046 ms
+ptxas info    : Compiling entry function 'fp8_verify_swiglu_w4s1' for 'sm_120a'
+ptxas info    : Function properties for fp8_verify_swiglu_w4s1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 8192 bytes smem
+ptxas info    : Compile time = 11.485 ms
+ptxas info    : Compiling entry function 'fp8_verify_splitk' for 'sm_120a'
+ptxas info    : Function properties for fp8_verify_splitk
+    112 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 62 registers, used 0 barriers, 112 bytes cumulative stack size
+ptxas info    : Compile time = 20.908 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'fp8_verify_reduce' for 'sm_120a'
+ptxas info    : Function properties for fp8_verify_reduce
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 10.400 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'fp8_verify_exact' for 'sm_120a'
+ptxas info    : Function properties for fp8_verify_exact
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 60 registers, used 0 barriers
+ptxas info    : Compile time = 19.905 ms
+ptxas info    : Compiling entry function 'fp8_swiglu_exact' for 'sm_120a'
+ptxas info    : Function properties for fp8_swiglu_exact
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 36 registers, used 0 barriers
+ptxas info    : Compile time = 8.867 ms
+ptxas info    : Compiling entry function 'fp8_quantize_bf16_rows_reciprocal' for 'sm_120a'
+ptxas info    : Function properties for fp8_quantize_bf16_rows_reciprocal
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 122 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 26.784 ms
+ptxas info    : Compiling entry function 'fp8_quantize_bf16_rows' for 'sm_120a'
+ptxas info    : Function properties for fp8_quantize_bf16_rows
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 125 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 62.047 ms
+ptxas info    : Compiling entry function 'fp8_quantize_bf16' for 'sm_120a'
+ptxas info    : Function properties for fp8_quantize_bf16
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 22 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 7.746 ms
+ptxas info    : Compiling entry function 'fp8_prefill_native_short' for 'sm_120a'
+ptxas info    : Function properties for fp8_prefill_native_short
+    64 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 55 registers, used 1 barriers, 64 bytes cumulative stack size, 6144 bytes smem
+ptxas info    : Compile time = 12.192 ms
+ptxas info    : Compiling entry function 'fp8_prefill_native' for 'sm_120a'
+ptxas info    : Function properties for fp8_prefill_native
+    64 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 1 barriers, 64 bytes cumulative stack size, 6144 bytes smem
+ptxas info    : Compile time = 11.344 ms
+ptxas info    : Compiling entry function 'fp8_prefill_exact' for 'sm_120a'
+ptxas info    : Function properties for fp8_prefill_exact
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 60 registers, used 0 barriers
+ptxas info    : Compile time = 20.062 ms
+ptxas info    : Compiling entry function 'fp8_linear_wide' for 'sm_120a'
+ptxas info    : Function properties for fp8_linear_wide
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 46 registers, used 0 barriers
+ptxas info    : Compile time = 15.267 ms
+ptxas info    : Compiling entry function 'fp8_linear_exact_vector16' for 'sm_120a'
+ptxas info    : Function properties for fp8_linear_exact_vector16
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 7.381 ms
+ptxas info    : Compiling entry function 'fp8_linear_exact4' for 'sm_120a'
+ptxas info    : Function properties for fp8_linear_exact4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 7.162 ms
+ptxas info    : Compiling entry function 'fp8_linear_exact' for 'sm_120a'
+ptxas info    : Function properties for fp8_linear_exact
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 36 registers, used 0 barriers
+ptxas info    : Compile time = 5.935 ms
+ptxas info    : Compiling entry function 'fp8_linear' for 'sm_120a'
+ptxas info    : Function properties for fp8_linear
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 35 registers, used 0 barriers
+ptxas info    : Compile time = 7.366 ms
+ptxas info    : Compiling entry function 'fp8_kv_verify_vector_kernel_position' for 'sm_120a'
+ptxas info    : Function properties for fp8_kv_verify_vector_kernel_position
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 172 registers, used 1 barriers
+ptxas info    : Compile time = 58.340 ms
+ptxas info    : Compiling entry function 'fp8_kv_verify_vector_kernel' for 'sm_120a'
+ptxas info    : Function properties for fp8_kv_verify_vector_kernel
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 172 registers, used 1 barriers
+ptxas info    : Compile time = 58.730 ms
+ptxas info    : Compiling entry function 'fp8_kv_verify_v2_merge' for 'sm_120a'
+ptxas info    : Function properties for fp8_kv_verify_v2_merge
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 2048 bytes smem
+ptxas info    : Compile time = 12.302 ms
+ptxas info    : Compiling entry function 'fp8_kv_verify_v2_kernel_position' for 'sm_120a'
+ptxas info    : Function properties for fp8_kv_verify_v2_kernel_position
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 168 registers, used 1 barriers
+ptxas info    : Compile time = 58.288 ms
+ptxas info    : Compiling entry function 'fp8_kv_verify_v2_kernel' for 'sm_120a'
+ptxas info    : Function properties for fp8_kv_verify_v2_kernel
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 168 registers, used 1 barriers
+ptxas info    : Compile time = 57.923 ms
+ptxas info    : Compiling entry function 'fp8_kv_grouped_mma_kernel_position' for 'sm_120a'
+ptxas info    : Function properties for fp8_kv_grouped_mma_kernel_position
+    248 bytes stack frame, 248 bytes spill stores, 268 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers, 248 bytes cumulative stack size
+ptxas info    : Compile time = 103.372 ms
+ptxas info    : Compiling entry function 'fp8_kv_grouped_mma_kernel' for 'sm_120a'
+ptxas info    : Function properties for fp8_kv_grouped_mma_kernel
+    248 bytes stack frame, 248 bytes spill stores, 268 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers, 248 bytes cumulative stack size
+ptxas info    : Compile time = 104.031 ms
+ptxas info    : Compiling entry function 'fp8_kv_grouped_mma_decode_position' for 'sm_120a'
+ptxas info    : Function properties for fp8_kv_grouped_mma_decode_position
+    88 bytes stack frame, 88 bytes spill stores, 88 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 88 bytes cumulative stack size
+ptxas info    : Compile time = 45.983 ms
+ptxas info    : Compiling entry function 'fp8_kv_grouped_mma_decode' for 'sm_120a'
+ptxas info    : Function properties for fp8_kv_grouped_mma_decode
+    88 bytes stack frame, 88 bytes spill stores, 88 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 88 bytes cumulative stack size
+ptxas info    : Compile time = 44.346 ms
+ptxas info    : Compiling entry function 'fp8_kv_grouped_mma_canonical_position' for 'sm_120a'
+ptxas info    : Function properties for fp8_kv_grouped_mma_canonical_position
+    40 bytes stack frame, 36 bytes spill stores, 48 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 40 bytes cumulative stack size
+ptxas info    : Compile time = 44.375 ms
+ptxas info    : Compiling entry function 'fp8_kv_grouped_mma_canonical' for 'sm_120a'
+ptxas info    : Function properties for fp8_kv_grouped_mma_canonical
+    40 bytes stack frame, 36 bytes spill stores, 48 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 40 bytes cumulative stack size
+ptxas info    : Compile time = 44.140 ms
+ptxas info    : Compiling entry function 'fp8_gemm_tail_reduce' for 'sm_120a'
+ptxas info    : Function properties for fp8_gemm_tail_reduce
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 5.522 ms
+ptxas info    : Compiling entry function 'fp8_gemm_tail_partial' for 'sm_120a'
+ptxas info    : Function properties for fp8_gemm_tail_partial
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 206 registers, used 1 barriers
+ptxas info    : Compile time = 102.797 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'fp8_gap_attn_t5_w4s1' for 'sm_120a'
+ptxas info    : Function properties for fp8_gap_attn_t5_w4s1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 1 barriers, 8192 bytes smem
+ptxas info    : Compile time = 10.874 ms
+ptxas info    : Compiling entry function 'fp8_embedding_gather' for 'sm_120a'
+ptxas info    : Function properties for fp8_embedding_gather
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 18 registers, used 0 barriers
+ptxas info    : Compile time = 2.059 ms
+ptxas info    : Compiling entry function 'fp8_a8_swiglu_prefill_tma_t128r256' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_swiglu_prefill_tma_t128r256
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 210 registers, used 1 barriers
+ptxas info    : Compile time = 93.550 ms
+ptxas info    : Compiling entry function 'fp8_a8_swiglu_prefill_tma_mxf8' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_swiglu_prefill_tma_mxf8
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 88 registers, used 2 barriers
+ptxas info    : Compile time = 29.288 ms
+ptxas info    : Compiling entry function 'fp8_a8_swiglu_prefill_tma' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_swiglu_prefill_tma
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 80 registers, used 2 barriers
+ptxas info    : Compile time = 28.599 ms
+ptxas info    : Compiling entry function 'fp8_a8_swiglu_prefill_mxf8' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_swiglu_prefill_mxf8
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 72 registers, used 1 barriers, 49152 bytes smem
+ptxas info    : Compile time = 26.633 ms
+ptxas info    : Compiling entry function 'fp8_a8_swiglu_prefill' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_swiglu_prefill
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 72 registers, used 1 barriers, 49152 bytes smem
+ptxas info    : Compile time = 26.128 ms
+ptxas info    : Compiling entry function 'fp8_a8_prefill_tma_t96r256' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_prefill_tma_t96r256
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers
+ptxas info    : Compile time = 42.033 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'fp8_a8_prefill_tma_t64r256' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_prefill_tma_t64r256
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers
+ptxas info    : Compile time = 39.026 ms
+ptxas info    : Compiling entry function 'fp8_a8_prefill_tma_t32r64' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_prefill_tma_t32r64
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 80 registers, used 1 barriers
+ptxas info    : Compile time = 22.878 ms
+ptxas info    : Compiling entry function 'fp8_a8_prefill_tma_t192r128' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_prefill_tma_t192r128
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 124 registers, used 1 barriers
+ptxas info    : Compile time = 41.562 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'fp8_a8_prefill_tma_mxf8_triple' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_prefill_tma_mxf8_triple
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 78 registers, used 2 barriers
+ptxas info    : Compile time = 23.452 ms
+ptxas info    : Compiling entry function 'fp8_a8_prefill_tma_mxf8_t128r256_pair' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_prefill_tma_mxf8_t128r256_pair
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 210 registers, used 1 barriers
+ptxas info    : Compile time = 78.860 ms
+ptxas info    : Compiling entry function 'fp8_a8_prefill_tma_mxf8_t128r256' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_prefill_tma_mxf8_t128r256
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 210 registers, used 1 barriers
+ptxas info    : Compile time = 82.294 ms
+ptxas info    : Compiling entry function 'fp8_a8_prefill_tma_mxf8_s4' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_prefill_tma_mxf8_s4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 76 registers, used 2 barriers
+ptxas info    : Compile time = 24.581 ms
+ptxas info    : Compiling entry function 'fp8_a8_prefill_tma_mxf8_s2' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_prefill_tma_mxf8_s2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 76 registers, used 2 barriers
+ptxas info    : Compile time = 23.199 ms
+ptxas info    : Compiling entry function 'fp8_a8_prefill_tma_mxf8_pair' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_prefill_tma_mxf8_pair
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 78 registers, used 2 barriers
+ptxas info    : Compile time = 22.949 ms
+ptxas info    : Compiling entry function 'fp8_a8_prefill_tma_mxf8' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_prefill_tma_mxf8
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 80 registers, used 2 barriers
+ptxas info    : Compile time = 23.210 ms
+ptxas info    : Compiling entry function 'fp8_a8_prefill_tma' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_prefill_tma
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 79 registers, used 2 barriers
+ptxas info    : Compile time = 22.858 ms
+ptxas info    : Compiling entry function 'fp8_a8_prefill_splitk_reduce' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_prefill_splitk_reduce
+    104 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 26 registers, used 0 barriers, 104 bytes cumulative stack size
+ptxas info    : Compile time = 9.315 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'fp8_a8_prefill_splitk_partial' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_prefill_splitk_partial
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 123 registers, used 1 barriers
+ptxas info    : Compile time = 22.938 ms
+ptxas info    : Compiling entry function 'fp8_a8_prefill_ninfer' for 'sm_120a'
+ptxas info    : Function properties for fp8_a8_prefill_ninfer
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 79 registers, used 1 barriers, 49152 bytes smem
+ptxas info    : Compile time = 23.868 ms
+ptxas info    : Compiling entry function 'fp8_a16_token_rows' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_token_rows
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 7.475 ms
+ptxas info    : Compiling entry function 'fp8_a16_small_t_w8s2' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_small_t_w8s2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 11.154 ms
+ptxas info    : Compiling entry function 'fp8_a16_small_t_w16s1_pair' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_small_t_w16s1_pair
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 9.484 ms
+ptxas info    : Compiling entry function 'fp8_a16_small_t_w16s1' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_small_t_w16s1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 9.073 ms
+ptxas info    : Compiling entry function 'fp8_a16_simt_r2v8p_t4' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_simt_r2v8p_t4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 0 barriers
+ptxas info    : Compile time = 8.558 ms
+ptxas info    : Compiling entry function 'fp8_a16_simt_r2v16s_t4' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_simt_r2v16s_t4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 1 barriers, 4096 bytes smem
+ptxas info    : Compile time = 11.404 ms
+ptxas info    : Compiling entry function 'fp8_a16_simt_r2v16s_t3' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_simt_r2v16s_t3
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 3072 bytes smem
+ptxas info    : Compile time = 9.492 ms
+ptxas info    : Compiling entry function 'fp8_a16_simt_r2v16s_t2' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_simt_r2v16s_t2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 45 registers, used 1 barriers, 2048 bytes smem
+ptxas info    : Compile time = 7.482 ms
+ptxas info    : Compiling entry function 'fp8_a16_simt_r2v16p_t2' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_simt_r2v16p_t2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 39 registers, used 0 barriers
+ptxas info    : Compile time = 7.026 ms
+ptxas info    : Compiling entry function 'fp8_a16_simt_r1v16p_t4' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_simt_r1v16p_t4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 46 registers, used 0 barriers
+ptxas info    : Compile time = 6.791 ms
+ptxas info    : Compiling entry function 'fp8_a16_simt_r1v16p_t3' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_simt_r1v16p_t3
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 5.728 ms
+ptxas info    : Compiling entry function 'fp8_a16_simt_r1v16p_t2' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_simt_r1v16p_t2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 38 registers, used 0 barriers
+ptxas info    : Compile time = 4.494 ms
+ptxas info    : Compiling entry function 'fp8_a16_shared_tokens_r80' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_shared_tokens_r80
+    48 bytes stack frame, 48 bytes spill stores, 48 bytes spill loads
+ptxas info    : Used 80 registers, used 0 barriers, 48 bytes cumulative stack size
+ptxas info    : Compile time = 20.445 ms
+ptxas info    : Compiling entry function 'fp8_a16_shared_tokens' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_shared_tokens
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 96 registers, used 0 barriers
+ptxas info    : Compile time = 20.222 ms
+ptxas info    : Compiling entry function 'fp8_a16_linear_add_decode_v2' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_linear_add_decode_v2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 10.902 ms
+ptxas info    : Compiling entry function 'fp8_a16_linear_add_decode_k6144' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_linear_add_decode_k6144
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 38 registers, used 0 barriers
+ptxas info    : Compile time = 4.928 ms
+ptxas info    : Compiling entry function 'fp8_a16_linear_add_decode_k17408_loads_first' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_linear_add_decode_k17408_loads_first
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 10.956 ms
+ptxas info    : Compiling entry function 'fp8_a16_linear_add_decode_k17408' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_linear_add_decode_k17408
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 38 registers, used 0 barriers
+ptxas info    : Compile time = 4.910 ms
+ptxas info    : Compiling entry function 'fp8_a16_linear_add_decode' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_linear_add_decode
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 6.803 ms
+ptxas info    : Compiling entry function 'fp8_a16_head_mma_rows' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_head_mma_rows
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 47 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 8.985 ms
+ptxas info    : Compiling entry function 'fp8_a16_head_mma' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_head_mma
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 38 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 7.151 ms
+ptxas info    : Compiling entry function 'fp8_a16_head' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_head
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 8192 bytes smem
+ptxas info    : Compile time = 7.104 ms
+ptxas info    : Compiling entry function 'fp8_a16_gdn_t16_w4s7' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_gdn_t16_w4s7
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 64 registers, used 1 barriers
+ptxas info    : Compile time = 14.216 ms
+ptxas info    : Compiling entry function 'fp8_a16_gdn_conv_decode_v2' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_gdn_conv_decode_v2
+    280 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 0 barriers, 280 bytes cumulative stack size
+ptxas info    : Compile time = 30.188 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking18panic_bounds_check
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'fp8_a16_gdn_conv_decode_ninfer_silu_loads_first' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_gdn_conv_decode_ninfer_silu_loads_first
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 71 registers, used 0 barriers
+ptxas info    : Compile time = 14.568 ms
+ptxas info    : Compiling entry function 'fp8_a16_gdn_conv_decode_ninfer_silu' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_gdn_conv_decode_ninfer_silu
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 50 registers, used 0 barriers
+ptxas info    : Compile time = 13.085 ms
+ptxas info    : Compiling entry function 'fp8_a16_gdn_conv_decode' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_gdn_conv_decode
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 50 registers, used 0 barriers
+ptxas info    : Compile time = 16.012 ms
+ptxas info    : Compiling entry function 'fp8_a16_decode_pair_loads_first' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_decode_pair_loads_first
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 44 registers, used 0 barriers
+ptxas info    : Compile time = 12.049 ms
+ptxas info    : Compiling entry function 'fp8_a16_decode_pair' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_decode_pair
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 42 registers, used 0 barriers
+ptxas info    : Compile time = 7.548 ms
+ptxas info    : Compiling entry function 'fp8_a16_decode' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_decode
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 6.881 ms
+ptxas info    : Compiling entry function 'fp8_a16_add_token_rows_k6144' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_add_token_rows_k6144
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 39 registers, used 0 barriers
+ptxas info    : Compile time = 5.213 ms
+ptxas info    : Compiling entry function 'fp8_a16_add_token_rows_k17408' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_add_token_rows_k17408
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 39 registers, used 0 barriers
+ptxas info    : Compile time = 5.210 ms
+ptxas info    : Compiling entry function 'fp8_a16_add_token_rows' for 'sm_120a'
+ptxas info    : Function properties for fp8_a16_add_token_rows
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 7.460 ms
+ptxas info    : Compiling entry function 'exponential_unrolled_bits' for 'sm_120a'
+ptxas info    : Function properties for exponential_unrolled_bits
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 14 registers, used 0 barriers
+ptxas info    : Compile time = 2.055 ms
+ptxas info    : Compiling entry function 'exponential_control_bits' for 'sm_120a'
+ptxas info    : Function properties for exponential_control_bits
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 14 registers, used 0 barriers
+ptxas info    : Compile time = 2.024 ms
+ptxas info    : Compiling entry function 'embedding_norm_fp8_bf16' for 'sm_120a'
+ptxas info    : Function properties for embedding_norm_fp8_bf16
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 28 registers, used 1 barriers, 2048 bytes smem
+ptxas info    : Compile time = 11.293 ms
+ptxas info    : Compiling entry function 'embedding_norm_bf16_wide' for 'sm_120a'
+ptxas info    : Function properties for embedding_norm_bf16_wide
+    96 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 1 barriers, 96 bytes cumulative stack size, 1024 bytes smem
+ptxas info    : Compile time = 20.707 ms
+ptxas info    : Compiling entry function 'embedding_norm_bf16_v2' for 'sm_120a'
+ptxas info    : Function properties for embedding_norm_bf16_v2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 12.633 ms
+ptxas info    : Compiling entry function 'embedding_norm_bf16_prefill_rsqrt' for 'sm_120a'
+ptxas info    : Function properties for embedding_norm_bf16_prefill_rsqrt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 10.743 ms
+ptxas info    : Compiling entry function 'embedding_norm_bf16_prefill' for 'sm_120a'
+ptxas info    : Function properties for embedding_norm_bf16_prefill
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 11.891 ms
+ptxas info    : Compiling entry function 'embedding_norm_bf16' for 'sm_120a'
+ptxas info    : Function properties for embedding_norm_bf16
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 22 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 7.670 ms
+ptxas info    : Compiling entry function 'causal_conv4_ninfer_prefill' for 'sm_120a'
+ptxas info    : Function properties for causal_conv4_ninfer_prefill
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 36 registers, used 0 barriers
+ptxas info    : Compile time = 8.221 ms
+ptxas info    : Compiling entry function 'causal_conv4_bf16_ninfer_silu' for 'sm_120a'
+ptxas info    : Function properties for causal_conv4_bf16_ninfer_silu
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 28 registers, used 0 barriers
+ptxas info    : Compile time = 9.704 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'causal_conv4_bf16' for 'sm_120a'
+ptxas info    : Function properties for causal_conv4_bf16
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 35 registers, used 0 barriers
+ptxas info    : Compile time = 11.175 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'causal_attention_warp_fp64' for 'sm_120a'
+ptxas info    : Function properties for causal_attention_warp_fp64
+    152 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 0 barriers, 152 bytes cumulative stack size
+ptxas info    : Compile time = 29.594 ms
+ptxas info    : Compiling entry function 'causal_attention_unrolled_fp64' for 'sm_120a'
+ptxas info    : Function properties for causal_attention_unrolled_fp64
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 36 registers, used 1 barriers, 2048 bytes smem
+ptxas info    : Compile time = 13.213 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'causal_attention_bf16_position' for 'sm_120a'
+ptxas info    : Function properties for causal_attention_bf16_position
+    152 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 47 registers, used 1 barriers, 152 bytes cumulative stack size, 2048 bytes smem
+ptxas info    : Compile time = 31.637 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'causal_attention_bf16' for 'sm_120a'
+ptxas info    : Function properties for causal_attention_bf16
+    152 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 152 bytes cumulative stack size, 2048 bytes smem
+ptxas info    : Compile time = 31.229 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'bf16_linear_decode' for 'sm_120a'
+ptxas info    : Function properties for bf16_linear_decode
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 37 registers, used 0 barriers
+ptxas info    : Compile time = 4.084 ms
+ptxas info    : Compiling entry function 'bf16_linear' for 'sm_120a'
+ptxas info    : Function properties for bf16_linear
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 45 registers, used 0 barriers
+ptxas info    : Compile time = 15.307 ms
+ptxas info    : Compiling entry function 'bf16_ab_decode_fp64' for 'sm_120a'
+ptxas info    : Function properties for bf16_ab_decode_fp64
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 46 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 9.050 ms
+ptxas info    : Compiling entry function 'bf16_ab_decode_fp32' for 'sm_120a'
+ptxas info    : Function properties for bf16_ab_decode_fp32
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 39 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 6.459 ms
+ptxas info    : Compiling entry function 'attention_staged_values_fp64' for 'sm_120a'
+ptxas info    : Function properties for attention_staged_values_fp64
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 38 registers, used 0 barriers
+ptxas info    : Compile time = 6.696 ms
+ptxas info    : Compiling entry function 'attention_staged_scores_fp64' for 'sm_120a'
+ptxas info    : Function properties for attention_staged_scores_fp64
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 32 registers, used 0 barriers
+ptxas info    : Compile time = 2.539 ms
+ptxas info    : Compiling entry function 'attention_staged_normalizer_fp64' for 'sm_120a'
+ptxas info    : Function properties for attention_staged_normalizer_fp64
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 34 registers, used 0 barriers
+ptxas info    : Compile time = 6.750 ms
+ptxas info    : Compiling entry function 'attention_staged_max_prefix_fp64' for 'sm_120a'
+ptxas info    : Function properties for attention_staged_max_prefix_fp64
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 22 registers, used 0 barriers
+ptxas info    : Compile time = 2.432 ms
+ptxas info    : Compiling entry function 'attention_staged_coefficients_parallel_fp64' for 'sm_120a'
+ptxas info    : Function properties for attention_staged_coefficients_parallel_fp64
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 20 registers, used 0 barriers
+ptxas info    : Compile time = 3.831 ms
+ptxas info    : Compiling entry function 'attention_staged_coefficients_fp64' for 'sm_120a'
+ptxas info    : Function properties for attention_staged_coefficients_fp64
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 27 registers, used 0 barriers
+ptxas info    : Compile time = 4.652 ms
+ptxas info    : Compiling entry function 'attention_split_reduce_bf16' for 'sm_120a'
+ptxas info    : Function properties for attention_split_reduce_bf16
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 29 registers, used 0 barriers
+ptxas info    : Compile time = 6.653 ms
+ptxas info    : Compiling entry function 'attention_split_fp8_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fp8_position
+    576 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 94 registers, used 1 barriers, 576 bytes cumulative stack size, 16384 bytes smem
+ptxas info    : Compile time = 132.486 ms
+ptxas info    : Compiling entry function 'attention_split_fp8_hw_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fp8_hw_position
+    576 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 94 registers, used 1 barriers, 576 bytes cumulative stack size, 16384 bytes smem
+ptxas info    : Compile time = 120.277 ms
+ptxas info    : Compiling entry function 'attention_split_fp8_hw' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fp8_hw
+    576 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 77 registers, used 1 barriers, 576 bytes cumulative stack size, 16384 bytes smem
+ptxas info    : Compile time = 117.990 ms
+ptxas info    : Compiling entry function 'attention_split_fp8' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fp8
+    576 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 79 registers, used 1 barriers, 576 bytes cumulative stack size, 16384 bytes smem
+ptxas info    : Compile time = 130.757 ms
+ptxas info    : Compiling entry function 'attention_split_fine_fp8_v2_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_fp8_v2_position
+    416 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 190 registers, used 1 barriers, 416 bytes cumulative stack size, 49152 bytes smem
+ptxas info    : Compile time = 194.197 ms
+ptxas info    : Compiling entry function 'attention_split_fine_fp8_v2_hw_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_fp8_v2_hw_position
+    416 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 190 registers, used 1 barriers, 416 bytes cumulative stack size, 49152 bytes smem
+ptxas info    : Compile time = 172.341 ms
+ptxas info    : Compiling entry function 'attention_split_fine_fp8_v2_hw' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_fp8_v2_hw
+    416 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 190 registers, used 1 barriers, 416 bytes cumulative stack size, 49152 bytes smem
+ptxas info    : Compile time = 171.270 ms
+ptxas info    : Compiling entry function 'attention_split_fine_fp8_v2' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_fp8_v2
+    416 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 190 registers, used 1 barriers, 416 bytes cumulative stack size, 49152 bytes smem
+ptxas info    : Compile time = 189.924 ms
+ptxas info    : Compiling entry function 'attention_split_fine_fp8_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_fp8_position
+    576 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 94 registers, used 1 barriers, 576 bytes cumulative stack size, 16384 bytes smem
+ptxas info    : Compile time = 130.013 ms
+ptxas info    : Compiling entry function 'attention_split_fine_fp8_mma_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_fp8_mma_position
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 175 registers, used 1 barriers, 49152 bytes smem
+ptxas info    : Compile time = 49.877 ms
+ptxas info    : Compiling entry function 'attention_split_fine_fp8_mma_hw_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_fp8_mma_hw_position
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 175 registers, used 1 barriers, 49152 bytes smem
+ptxas info    : Compile time = 47.724 ms
+ptxas info    : Compiling entry function 'attention_split_fine_fp8_mma_hw' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_fp8_mma_hw
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 169 registers, used 1 barriers, 49152 bytes smem
+ptxas info    : Compile time = 48.768 ms
+ptxas info    : Compiling entry function 'attention_split_fine_fp8_mma' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_fp8_mma
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 169 registers, used 1 barriers, 49152 bytes smem
+ptxas info    : Compile time = 50.353 ms
+ptxas info    : Compiling entry function 'attention_split_fine_fp8_hw_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_fp8_hw_position
+    576 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 94 registers, used 1 barriers, 576 bytes cumulative stack size, 16384 bytes smem
+ptxas info    : Compile time = 117.691 ms
+ptxas info    : Compiling entry function 'attention_split_fine_fp8_hw' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_fp8_hw
+    576 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 77 registers, used 1 barriers, 576 bytes cumulative stack size, 16384 bytes smem
+ptxas info    : Compile time = 115.659 ms
+ptxas info    : Compiling entry function 'attention_split_fine_fp8' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_fp8
+    576 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 79 registers, used 1 barriers, 576 bytes cumulative stack size, 16384 bytes smem
+ptxas info    : Compile time = 127.897 ms
+ptxas info    : Compiling entry function 'attention_split_fine_bf16_v2_qcache_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_bf16_v2_qcache_position
+    416 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 186 registers, used 1 barriers, 416 bytes cumulative stack size
+ptxas info    : Compile time = 181.425 ms
+ptxas info    : Compiling entry function 'attention_split_fine_bf16_v2_qcache' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_bf16_v2_qcache
+    416 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 129 registers, used 1 barriers, 416 bytes cumulative stack size
+ptxas info    : Compile time = 186.967 ms
+ptxas info    : Compiling entry function 'attention_split_fine_bf16_v2_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_bf16_v2_position
+    416 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 136 registers, used 1 barriers, 416 bytes cumulative stack size, 49152 bytes smem
+ptxas info    : Compile time = 155.899 ms
+ptxas info    : Compiling entry function 'attention_split_fine_bf16_v2' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_bf16_v2
+    416 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 136 registers, used 1 barriers, 416 bytes cumulative stack size, 49152 bytes smem
+ptxas info    : Compile time = 155.066 ms
+ptxas info    : Compiling entry function 'attention_split_fine_bf16_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_bf16_position
+    576 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 94 registers, used 1 barriers, 576 bytes cumulative stack size, 16384 bytes smem
+ptxas info    : Compile time = 112.988 ms
+ptxas info    : Compiling entry function 'attention_split_fine_bf16_mma_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_bf16_mma_position
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 175 registers, used 1 barriers, 49152 bytes smem
+ptxas info    : Compile time = 46.393 ms
+ptxas info    : Compiling entry function 'attention_split_fine_bf16_mma' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_bf16_mma
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 175 registers, used 1 barriers, 49152 bytes smem
+ptxas info    : Compile time = 45.838 ms
+ptxas info    : Compiling entry function 'attention_split_fine_bf16' for 'sm_120a'
+ptxas info    : Function properties for attention_split_fine_bf16
+    576 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 77 registers, used 1 barriers, 576 bytes cumulative stack size, 16384 bytes smem
+ptxas info    : Compile time = 110.558 ms
+ptxas info    : Compiling entry function 'attention_split_decode_fp8_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_decode_fp8_position
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 16384 bytes smem
+ptxas info    : Compile time = 11.245 ms
+ptxas info    : Compiling entry function 'attention_split_decode_fp8_hw_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_decode_fp8_hw_position
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 16384 bytes smem
+ptxas info    : Compile time = 9.870 ms
+ptxas info    : Compiling entry function 'attention_split_decode_fp8_hw' for 'sm_120a'
+ptxas info    : Function properties for attention_split_decode_fp8_hw
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 16384 bytes smem
+ptxas info    : Compile time = 9.723 ms
+ptxas info    : Compiling entry function 'attention_split_decode_fp8' for 'sm_120a'
+ptxas info    : Function properties for attention_split_decode_fp8
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 16384 bytes smem
+ptxas info    : Compile time = 10.912 ms
+ptxas info    : Compiling entry function 'attention_split_decode_bf16_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_decode_bf16_position
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 16384 bytes smem
+ptxas info    : Compile time = 9.731 ms
+ptxas info    : Compiling entry function 'attention_split_decode_bf16' for 'sm_120a'
+ptxas info    : Function properties for attention_split_decode_bf16
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 16384 bytes smem
+ptxas info    : Compile time = 9.293 ms
+ptxas info    : Compiling entry function 'attention_split_canonical_bf16_v2_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_canonical_bf16_v2_position
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 47 registers, used 1 barriers, 49152 bytes smem
+ptxas info    : Compile time = 13.367 ms
+ptxas info    : Compiling entry function 'attention_split_canonical_bf16_v2' for 'sm_120a'
+ptxas info    : Function properties for attention_split_canonical_bf16_v2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 47 registers, used 1 barriers, 49152 bytes smem
+ptxas info    : Compile time = 13.228 ms
+ptxas info    : Compiling entry function 'attention_split_bf16_position' for 'sm_120a'
+ptxas info    : Function properties for attention_split_bf16_position
+    576 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 94 registers, used 1 barriers, 576 bytes cumulative stack size, 16384 bytes smem
+ptxas info    : Compile time = 112.132 ms
+ptxas info    : Compiling entry function 'attention_split_bf16' for 'sm_120a'
+ptxas info    : Function properties for attention_split_bf16
+    576 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 77 registers, used 1 barriers, 576 bytes cumulative stack size, 16384 bytes smem
+ptxas info    : Compile time = 111.152 ms
+ptxas info    : Compiling entry function 'attention_qk_prepare_rows' for 'sm_120a'
+ptxas info    : Function properties for attention_qk_prepare_rows
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 0 barriers
+ptxas info    : Compile time = 12.577 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'attention_qk_prepare_position' for 'sm_120a'
+ptxas info    : Function properties for attention_qk_prepare_position
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 34 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 11.521 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'attention_qk_prepare' for 'sm_120a'
+ptxas info    : Function properties for attention_qk_prepare
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 30 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 11.265 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'attention_prompt_v_fp16' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_v_fp16
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 249 registers, used 1 barriers
+ptxas info    : Compile time = 99.780 ms
+ptxas info    : Compiling entry function 'attention_prompt_tiled_fp8' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_tiled_fp8
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 254 registers, used 1 barriers
+ptxas info    : Compile time = 1629.370 ms
+ptxas info    : Compiling entry function 'attention_prompt_fp8_mma_v3_merge' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_fp8_mma_v3_merge
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 39 registers, used 0 barriers
+ptxas info    : Compile time = 12.433 ms
+ptxas info    : Compiling entry function 'attention_prompt_fp8_mma_v3_k_rotated' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_fp8_mma_v3_k_rotated
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers
+ptxas info    : Compile time = 109.384 ms
+ptxas info    : Compiling entry function 'attention_prompt_fp8_mma_v2_merge' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_fp8_mma_v2_merge
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 39 registers, used 0 barriers
+ptxas info    : Compile time = 12.607 ms
+ptxas info    : Compiling entry function 'attention_prompt_fp8_mma_v2_k_rotated' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_fp8_mma_v2_k_rotated
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 248 registers, used 1 barriers
+ptxas info    : Compile time = 116.028 ms
+ptxas info    : Compiling entry function 'attention_prompt_fp8_mma_merge' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_fp8_mma_merge
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 36 registers, used 0 barriers
+ptxas info    : Compile time = 7.910 ms
+ptxas info    : Compiling entry function 'attention_prompt_fp8_mma_k_rotated' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_fp8_mma_k_rotated
+    32 bytes stack frame, 64 bytes spill stores, 56 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers, 32 bytes cumulative stack size
+ptxas info    : Compile time = 160.967 ms
+ptxas info    : Compiling entry function 'attention_prompt_bf16_tiled' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_bf16_tiled
+    8 bytes stack frame, 4 bytes spill stores, 4 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers, 8 bytes cumulative stack size
+ptxas info    : Compile time = 256.790 ms
+ptxas info    : Compiling entry function 'attention_prompt_bf16_pipelined' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_bf16_pipelined
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 236 registers, used 1 barriers
+ptxas info    : Compile time = 178.156 ms
+ptxas info    : Compiling entry function 'attention_prompt_bf16' for 'sm_120a'
+ptxas info    : Function properties for attention_prompt_bf16
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 253 registers, used 1 barriers
+ptxas info    : Compile time = 105.684 ms
+ptxas info    : Compiling entry function 'attention_prep_qk_fused' for 'sm_120a'
+ptxas info    : Function properties for attention_prep_qk_fused
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 44 registers, used 0 barriers
+ptxas info    : Compile time = 16.245 ms
+ptxas info    : Function properties for _RNvNtCsh1ITmHSuwn0_4core9panicking9panic_fmt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_div_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Function properties for _RNvNtNtCsh1ITmHSuwn0_4core9panicking11panic_const23panic_const_rem_by_zero
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function 'attention_prep_kv_encode' for 'sm_120a'
+ptxas info    : Function properties for attention_prep_kv_encode
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 27 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 8.882 ms
+ptxas info    : Compiling entry function 'attention_online_bf16' for 'sm_120a'
+ptxas info    : Function properties for attention_online_bf16
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 25600 bytes smem
+ptxas info    : Compile time = 19.357 ms
+ptxas info    : Compiling entry function 'attention_kv_append_v_fp16' for 'sm_120a'
+ptxas info    : Function properties for attention_kv_append_v_fp16
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 14 registers, used 0 barriers
+ptxas info    : Compile time = 1.524 ms
+ptxas info    : Compiling entry function 'attention_kv_append_position' for 'sm_120a'
+ptxas info    : Function properties for attention_kv_append_position
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 14 registers, used 0 barriers
+ptxas info    : Compile time = 1.448 ms
+ptxas info    : Compiling entry function 'attention_kv_append_fp8_position' for 'sm_120a'
+ptxas info    : Function properties for attention_kv_append_fp8_position
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 28 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 9.235 ms
+ptxas info    : Compiling entry function 'attention_kv_append_fp8_hadamard_prompt' for 'sm_120a'
+ptxas info    : Function properties for attention_kv_append_fp8_hadamard_prompt
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 35 registers, used 0 barriers
+ptxas info    : Compile time = 11.220 ms
+ptxas info    : Compiling entry function 'attention_kv_append_fp8_hadamard_position' for 'sm_120a'
+ptxas info    : Function properties for attention_kv_append_fp8_hadamard_position
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 22 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 12.610 ms
+ptxas info    : Compiling entry function 'attention_kv_append_fp8_hadamard' for 'sm_120a'
+ptxas info    : Function properties for attention_kv_append_fp8_hadamard
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 22 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 12.516 ms
+ptxas info    : Compiling entry function 'attention_kv_append_fp8' for 'sm_120a'
+ptxas info    : Function properties for attention_kv_append_fp8
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 28 registers, used 1 barriers, 1024 bytes smem
+ptxas info    : Compile time = 9.191 ms
+ptxas info    : Compiling entry function 'attention_kv_append' for 'sm_120a'
+ptxas info    : Function properties for attention_kv_append
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 14 registers, used 0 barriers
+ptxas info    : Compile time = 1.454 ms
+ptxas info    : Compiling entry function 'attention_gate_fused' for 'sm_120a'
+ptxas info    : Function properties for attention_gate_fused
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 27 registers, used 0 barriers
+ptxas info    : Compile time = 18.526 ms
+ptxas info    : Compiling entry function 'attention_gate_bf16_rows' for 'sm_120a'
+ptxas info    : Function properties for attention_gate_bf16_rows
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 29 registers, used 0 barriers
+ptxas info    : Compile time = 19.485 ms
+ptxas info    : Compiling entry function 'attention_gate_bf16' for 'sm_120a'
+ptxas info    : Function properties for attention_gate_bf16
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 20 registers, used 0 barriers
+ptxas info    : Compile time = 8.112 ms
