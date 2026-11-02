@@ -50,7 +50,7 @@ finish_qk() {
         cmp -s "$OUT/comfy-before.txt" "$OUT/comfy-after.txt" || post=1
     fi
     sha256sum -c "$OUT/inputs.sha256" > "$OUT/input-postcheck.log" 2>&1 || post=1
-    [[ $post == 0 ]] || rc=2
+    [[ $post == 0 || $rc != 0 ]] || rc=2
     printf '%s\n' "$post" > "$OUT/postcheck.exit-code"
     printf '%s\n' "$rc" > "$OUT/runner.exit-code"
     # Preserve all raw reports/logs and their hashes, including failure paths.
@@ -69,6 +69,8 @@ PY
 sha256sum "$SCRIPT" "$X" "$OLD" "$NEW" "$E/run-qualification.sh" "$SAN" > "$OUT/inputs.sha256"
 printf 'oracle_xtask=%s\nrow_timeout_seconds=%s\n' "$X" "$ROW_TIMEOUT" > "$OUT/invocation.txt"
 trap finish_qk EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 observed=1
 snapshot_environment before > "$OUT/snapshot-before.log" 2>&1
 clear_specialize_environment

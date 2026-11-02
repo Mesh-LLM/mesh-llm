@@ -1,0 +1,8 @@
+COMMAND bash -n /var/folders/1d/9cmdr60n6mz6szt0wht83v380000gn/T/qk-signal-qa-adgajlmk/attention-qk-device-gates.sh exit 0
+COMMAND shellcheck /var/folders/1d/9cmdr60n6mz6szt0wht83v380000gn/T/qk-signal-qa-adgajlmk/attention-qk-device-gates.sh exit 0
+baseline-term: signal=SIGTERM process=-15 runner=0 postcheck=0 stdout='' stderr=''
+proposed-SIGTERM-badpost-False: signal=SIGTERM process=143 runner=143 postcheck=0 stdout='' stderr=''
+proposed-SIGTERM-badpost-True: signal=SIGTERM process=143 runner=143 postcheck=1 stdout='' stderr=''
+proposed-SIGINT-badpost-False: signal=SIGINT process=130 runner=130 postcheck=0 stdout='' stderr=''
+proposed-SIGINT-badpost-True: signal=SIGINT process=130 runner=130 postcheck=1 stdout='' stderr=''
+ALL ASSERTIONS PASSED; temporary directory and child processes cleaned on exit
