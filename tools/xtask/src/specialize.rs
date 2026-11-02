@@ -4,6 +4,8 @@ mod checkpoint;
 mod chunked_bench;
 mod entry;
 mod fixtures;
+#[cfg(target_os = "linux")]
+mod lifecycle_observation;
 mod mlp_workspace;
 mod model;
 mod model_bench;
@@ -40,6 +42,10 @@ use crate::command::DynResult;
 
 pub(crate) fn run(args: &[String]) -> DynResult<()> {
     match args {
+        #[cfg(target_os = "linux")]
+        [command, rest @ ..] if command == "lifecycle-observation" => {
+            lifecycle_observation::run(rest)
+        }
         [command, rest @ ..] if command == "mtp-ops-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::mtp_ops)
         }
