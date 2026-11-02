@@ -87,6 +87,21 @@ this checker cannot infer that from labels. Non-shared symbols use `full` and
 require no racecheck. A capped result is explicitly a reviewed subset, never a
 full-launch-count claim.
 
+Conservative alternative: `racecheck-coverage-v2` has exactly the v1 manifest
+fields plus required `obligation_rule:"all-launched-full-v1"`. Only v2 permits
+`shared:null` (unresolved); true/false remain factual reviewed classifications,
+and the SASS inventory must match those exact boolean/null values. All v2
+symbols require `mode:"full"`, empty witnesses, and every launch in the observed
+union, including shared:false/null. No shared:true symbol is required in v2.
+V1 remains boolean-only and shared-only coverage with existing capped rules.
+V2 results retain passed for obligation validation and explicitly report
+obligation_coverage:full-launches, address_space_classification:unresolved if any
+null (otherwise reviewed), and isa_proof:false. This is not an ISA, driver-image,
+sanitizer-support, native-qualification or full406 claim. Exact config copies,
+artifact hashes, original zero statuses, windows and native replay remain required.
+Legacy selector-reuse rejects v2; fresh independent review/postcollection admission
+and complete launched-symbol/ordinal evidence remain separate prerequisites.
+
 `FAMILY_RECEIPTS_JSON` fields: `schema:"racecheck-families-v1"`, exact
 `config` copy, and nonempty `families`. Each family entry has a unique `tag`,
 nonempty substring `filter`, integer `skip` (zero or greater), `count` (positive

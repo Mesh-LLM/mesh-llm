@@ -193,6 +193,82 @@ class CheckerTest(unittest.TestCase):
             parent[path[-1]] = value
             with self.assertRaises(checker.Invalid): checker.ordinary_verify_execution(altered)
 
+    def all_launched_inputs(self):
+        self.policy_inputs()  # Fake replay only; never native qualification.
+        self.manifest.update(schema='racecheck-coverage-v2', obligation_rule='all-launched-full-v1')
+        self.symbols[1].update(shared=None, mode='full', witnesses=[])
+        self.families['families'][1].update(skip=0, count=None, observed={'capped_kernel': [2, 4, 5]})
+        family = copy.deepcopy(self.families['families'][0])
+        family.update(tag='nonshared', filter='no_shared', observed={'no_shared': [6]})
+        self.families['families'].append(family)
+
+    def test_all_launched_covers_false_and_unknown_without_isa_claim(self):
+        self.all_launched_inputs()
+        result = checker.validate(*self.inputs())
+        self.assertTrue(result['passed'])
+        self.assertEqual(result['obligation_rule'], 'all-launched-full-v1')
+        self.assertEqual(result['obligation_coverage'], 'full-launches')
+        self.assertEqual(result['address_space_classification'], 'unresolved')
+        self.assertFalse(result['isa_proof'])
+        self.assertNotIn('native_qualification', result)
+        for symbol in self.symbols: symbol['shared'] = False
+        self.assertEqual(checker.validate(*self.inputs())['address_space_classification'], 'reviewed')
+        # No shared:true is required for the conservative obligation rule.
+        for symbol in self.symbols: symbol['shared'] = None
+        self.assertEqual(checker.validate(*self.inputs())['address_space_classification'], 'unresolved')
+
+    def test_all_launched_missing_false_unknown_or_shared_launch_fails(self):
+        self.all_launched_inputs()
+        saved = copy.deepcopy(self.families['families'])
+        for index in range(3):
+            self.families['families'] = copy.deepcopy(saved)
+            del self.families['families'][index]
+            with self.subTest(index=index), self.assertRaises(checker.Invalid):
+                checker.validate(*self.inputs())
+
+    def test_all_launched_strict_rule_modes_types_and_legacy_null(self):
+        self.all_launched_inputs()
+        saved = copy.deepcopy(self.manifest)
+        for bad in (None, '', 'other', True, 1, {}, []):
+            self.manifest['obligation_rule'] = bad
+            with self.subTest(rule=bad), self.assertRaises(checker.Invalid): checker.validate(*self.inputs())
+        del self.manifest['obligation_rule']
+        with self.assertRaises(checker.Invalid): checker.validate(*self.inputs())
+        self.manifest = saved
+        self.manifest['symbols'] = self.symbols
+        for change in (dict(mode='capped'), dict(witnesses=[2]), dict(shared=1), dict(shared='unknown')):
+            old = dict(self.symbols[1]); self.symbols[1].update(change)
+            with self.subTest(change=change), self.assertRaises(checker.Invalid): checker.validate(*self.inputs())
+            self.symbols[1] = old
+        self.manifest['symbols'] = self.symbols
+        self.inputs()
+        self.manifest['sass_inventory'] = self.ref_json('bad-sass-types',
+            {'full_kernel': 1, 'capped_kernel': None, 'no_shared': False})
+        with self.assertRaises(checker.Invalid): checker.validate(*self.inputs(sync=False))
+        self.manifest.update(schema='racecheck-coverage-v1')
+        del self.manifest['obligation_rule']
+        with self.assertRaises(checker.Invalid): checker.validate(*self.inputs())
+        self.symbols[1]['shared'] = True
+        self.manifest['obligation_rule'] = 'all-launched-full-v1'
+        with self.assertRaises(checker.Invalid): checker.validate(*self.inputs())
+        self.manifest['schema'] = 'racecheck-coverage-v3'
+        with self.assertRaises(checker.Invalid): checker.validate(*self.inputs())
+
+    def test_all_launched_retains_status_hash_window_and_replay_rejections(self):
+        self.all_launched_inputs()
+        family = self.families['families'][2]
+        original = copy.deepcopy(family)
+        for change in (dict(race_exit=1), dict(coverage_exit=1), dict(observed={'no_shared': [7]}),
+                       dict(raw_dump=dict(path='command', sha256='0' * 64))):
+            family.clear(); family.update(copy.deepcopy(original)); family.update(change)
+            with self.subTest(change=change), self.assertRaises(checker.Invalid): checker.validate(*self.inputs())
+        family.clear(); family.update(original)
+        ref = self.config['tools']['replay']['binary']
+        self.config['tools']['replay']['binary'] = dict(ref, sha256='0' * 64)
+        self.manifest['config'] = copy.deepcopy(self.config)
+        self.families['config'] = copy.deepcopy(self.config)
+        with self.assertRaises(checker.Invalid): checker.validate(*self.inputs())
+
     def test_invalid_replay_executable_rejected(self):
         proc, out = self.cli()
         self.assertEqual(proc.returncode, 1)

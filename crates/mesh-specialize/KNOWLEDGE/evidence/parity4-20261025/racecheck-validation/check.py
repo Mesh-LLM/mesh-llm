@@ -218,10 +218,14 @@ def validate(current_path, manifest_path, families_path):
     current, manifest, families = map(load, (current_path, manifest_path, families_path))
     config(current, current_path.parent)
     prompt = prompt_ids(artifact(current['inputs']['prompt'], current_path.parent))
-    obj(manifest, ('schema', 'config', 'trace', 'sass', 'trace_inventory', 'sass_inventory', 'symbols'), 'manifest')
+    all_launched = type(manifest) is dict and manifest.get('schema') == 'racecheck-coverage-v2'
+    obj(manifest, ('schema', 'config', 'trace', 'sass', 'trace_inventory', 'sass_inventory', 'symbols') +
+        (('obligation_rule',) if all_launched else ()), 'manifest')
     obj(families, ('schema', 'config', 'families'), 'families')
-    require(manifest['schema'] == 'racecheck-coverage-v1' and
+    require(manifest['schema'] in ('racecheck-coverage-v1', 'racecheck-coverage-v2') and
             families['schema'] == 'racecheck-families-v1', 'schema')
+    if all_launched:
+        require(manifest['obligation_rule'] == 'all-launched-full-v1', 'obligation rule')
     # Config paths are resolved relative to CURRENT_CONFIG_JSON in all three documents.
     require(manifest['config'] == current and families['config'] == current, 'configuration mismatch')
     artifact(manifest['trace'], manifest_path.parent)
@@ -235,7 +239,9 @@ def validate(current_path, manifest_path, families_path):
     for item in symbols:
         obj(item, ('name', 'shared', 'launches', 'mode', 'witnesses'), 'symbol')
         name = text(item['name'], 'symbol'); require(name not in inventory, 'duplicate symbol')
-        require(type(item['shared']) is bool, 'shared classification')
+        require(type(item['shared']) is bool or all_launched and item['shared'] is None, 'shared classification')
+        if all_launched:
+            require(item['mode'] == 'full' and item['witnesses'] == [], 'all-launched requires full mode and no witnesses')
         require(item['mode'] in ('full', 'capped') and (item['shared'] or item['mode'] == 'full'), 'mode')
         require(type(item['launches']) is list and bool(item['launches']), 'launches')
         launches = {}
@@ -264,7 +270,11 @@ def validate(current_path, manifest_path, families_path):
         inventory[name] = (item, launches, witnesses)
     require(trace_inventory == {name: item['launches'] for name, (item, _, _) in inventory.items()}, 'trace inventory mismatch')
     require(sass_inventory == {name: item['shared'] for name, (item, _, _) in inventory.items()}, 'SASS inventory mismatch')
-    require(any(v[0]['shared'] for v in inventory.values()), 'no shared symbols')
+    if all_launched:
+        require(type(sass_inventory) is dict and all(type(v) is bool or v is None for v in sass_inventory.values()),
+                'SASS classification types')
+    else:
+        require(any(v[0]['shared'] for v in inventory.values()), 'no shared symbols')
     observed = {name: set() for name in inventory}
     require(type(families['families']) is list and bool(families['families']), 'empty families')
     tags = set()
@@ -302,12 +312,17 @@ def validate(current_path, manifest_path, families_path):
                 require(ordinal > skip and (count is None or ordinal <= skip + count), 'ordinal outside window')
                 observed[name].add(ordinal)
     for name, (item, launches, witnesses) in inventory.items():
-        if item['shared']:
+        if all_launched or item['shared']:
             required = set(launches) if item['mode'] == 'full' else witnesses
             require(required <= observed[name], 'coverage incomplete: ' + name)
-    return {'schema': 'racecheck-validation-v1', 'passed': True, 'scope': current['scope'],
+    result = {'schema': 'racecheck-validation-v1', 'passed': True, 'scope': current['scope'],
             'coverage': 'bounded-capped' if any(v[0]['mode'] == 'capped' for v in inventory.values()) else 'full-launches',
             'excluded_scope': 'small-row-6-11'}
+    if all_launched:
+        result.update(obligation_rule='all-launched-full-v1', obligation_coverage='full-launches',
+                      address_space_classification='unresolved' if any(v[0]['shared'] is None for v in inventory.values()) else 'reviewed',
+                      isa_proof=False)
+    return result
 
 
 def main(argv):

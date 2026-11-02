@@ -79,6 +79,12 @@ class ReuseTest(unittest.TestCase):
         with self.assertRaisesRegex(reuse.c.Invalid, 'ordinary verify policy reuse unsupported'):
             reuse.validate(self.args)
 
+    def test_all_launched_v2_reuse_is_explicitly_rejected(self):
+        self.manifest.update(schema='racecheck-coverage-v2', obligation_rule='all-launched-full-v1')
+        self.refresh()
+        with self.assertRaises(reuse.c.Invalid):
+            reuse.validate(self.args)
+
     def test_null_policy_keeps_legacy_selector_reuse_contract(self):
         self.config['ordinary_verify_policy_expectation'] = None
         self.manifest['config'] = copy.deepcopy(self.config)

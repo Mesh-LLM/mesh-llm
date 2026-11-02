@@ -107,6 +107,8 @@ def validate(args):
         bound = c.artifact(root[key], reuse)
         c.require(Path(actual).is_absolute() and file_hash(bound) == file_hash(actual), 'sidecar bytes mismatch: ' + key)
         frozen_roots.append(bound)
+    c.require(c.load(manifest_path).get('schema') != 'racecheck-coverage-v2',
+              'all-launched v2 reuse unsupported; fresh reviewed admission required')
     config = c.load(config_path)
     c.require(config.get('ordinary_verify_policy_expectation') is None,
               'ordinary verify policy reuse unsupported; fresh sidecars required')
