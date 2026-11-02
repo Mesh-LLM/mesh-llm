@@ -61,6 +61,16 @@ The no-console-print check retains the same three archived, pre-existing
 println findings. These results were supplied by the parent, not independently
 rerun or verified against logs by this note's author.
 
+The parent also executed a real CPU CLI rejection with the validated v4 xtask
+and identical PTX in both arms: exit 1, exclusive failure JSON with
+all_passed=false and an error containing "must differ", before CUDA context
+creation. Evidence root: RT/tmp/qk-identical-cli.XIHVU8. Retained rejected.json
+SHA256: `3a9ec4ab68008fe708c5bd16295e6af70d83d2932f012b1b726962794b0990e8`;
+command-log SHA256: `c331f762c4eb1be34e9c0287a60afdf4d617726f5fc57c21dfe6fe23c02d7214`.
+This parent-reported negative CLI result involved no GPU job and does not
+establish positive device-oracle qualification; artifacts were not independently
+verified by this note's author.
+
 The earlier device queue was stopped before OUT existed and produced no GPU
 samples. Corrected gates are requeued under monitor mon_M9Z8V76791QFCWZN /
 bash 393, with QK_ORACLE_XTASK selecting the validated v4/xtask, not v2/v3.
