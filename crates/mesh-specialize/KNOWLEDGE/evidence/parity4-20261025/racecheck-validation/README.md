@@ -149,6 +149,52 @@ The positive full-checker integration remains unrun: no frozen current-bundle
 configuration, trace/SASS inventory, and family evidence set has been supplied.
 These results do not establish current-stack racecheck coverage.
 
+## Explicit retained-native admission (runner still blocked)
+
+`fresh_admission.py ABS_REQUEST_JSON NEW_OUTPUT_JSON` executes CPU replay only.
+Request schema `fresh-default-racecheck-admission-request-v1` has exactly collection
+(absolute directory), input_digest_manifest/config/manifest/families/review/
+product_identity/product_source_archive/product_build_receipt (absolute path+sha256
+references), and current. Current has inputs:{xtask,ptx,model,prompt},
+tools:{sanitizer,profiler,disassembler,replay}, gpu_identity XML reference,
+kv/graph/case/selectors:{}/ordinary_verify_policy_expectation:ordinary-exact-default-v1.
+Nested refs are absolute/hash-bound; config copies and v2/full obligation stay strict.
+Product identity is the actual freeze-current-product::build MERGED
+BUILD_ROOT/product/build-identity.json, not source-identity.json alone. Both use
+schema new-current-product-source-v1; the merged document additionally requires
+the builder's executable/PTX digests, PTX input, freeze receipt digest, product/target
+roots, host/PTX build descriptions and external gaps. Exact fields/types are
+checked without pinning a run, revision or product digest. A different builder
+schema needs a separate reviewed contract; no fabricated field fallback exists.
+Use product_source_archive at BUILD_ROOT/freeze-provenance/source.tar: the
+builder COPIES this archive and lists that path in BUILD_ROOT/product/SHA256SUMS.
+The external original freeze/source.tar is not implicitly a member of this
+checksum receipt even if byte-identical. Parent pins the merged identity, copied
+archive and product/SHA256SUMS in the request; that receipt must bind those bytes,
+current X/PTX and zero build/postcheck/wrapper statuses. External build/toolchain/
+PTX gaps remain binding, not authentication.
+Review schema fresh-default-racecheck-review-v1 has exactly decision:
+approve-all-launched-full-v1, reviewer, bindings (collection_checksums plus the
+seven request artifact references except review), derivers, evidence and limitations.
+Derivers include admission/checker/reuse/family_inventory/collector_script/
+collector_support/supervisor/runner/product_builder refs; collector code must match
+the fourteen-input manifest. Evidence has exactly trace_global_ordinal_alignment/
+driver_image_binding/sanitizer_support refs. Evidence and deriver files must be
+nonempty. Review limitations is nonempty. Parent-provided expected review/product
+digests are trust inputs; document presence/hashes do not prove their judgments.
+The collection GPU XML is frozen before parsing; both Comfy snapshots must be
+literal false. The validator recomputes raw joins, executes CPU replay on race
+and coverage reports, then rechecks references, snapshots and collection membership.
+Snapshot Blob references name immutable JSON chunk manifests; their `bytes` and
+`sha256` describe the concatenated payload, not the manifest file. Admission
+freezes the manifest and each readonly chunk, verifies chunk layout and digests,
+and checks the aggregate byte count, hash and readonly metadata before replay
+and during final rechecks. Blob paths must be canonical absolute paths, matching
+the collector's absolute output contract rather than an implicit replay CWD.
+Success says evidence_origin:precollected-native and execution_in_this_run:false;
+there is no full406/native-collection claim. Synthetic tests use fake replay.
+No runner block or legacy reuse contract changes in this separate unit.
+
 ## Read-only raw inventories
 
 `nsys_node_inventory.py ABS_SQLITE NEW_JSON` reads a closed SQLite export in
