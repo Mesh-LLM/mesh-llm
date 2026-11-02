@@ -56,9 +56,9 @@ if ! jq -e -s --slurpfile expected "$expected" '
              end) |
          .ok and .remaining == 0 and .witness);
 
+    .[0] as $receipt |
     length == 1 and ($expected | length) == 1 and
     ($expected[0] | type == "array" and length == 1) and
-    .[0] as $receipt |
     $receipt.schema == "prefill-boundary-v2" and
     $receipt.claim == "phase-b-evidence-only" and
     $receipt.all_passed == true and $receipt.error == null and

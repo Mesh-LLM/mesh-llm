@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-tmp=$(mktemp -d)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/rejection-validation.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 jq -n '[
@@ -42,6 +42,28 @@ reject() {
 }
 
 accept "$tmp/positive.json"
+# Binding the report before the boolean chain must not admit multiple documents
+# or malformed expected-case envelopes.
+printf '\n' >> "$tmp/positive.json"
+cp "$tmp/positive.json" "$tmp/multiple-reports.json"
+printf '{}\n' >> "$tmp/multiple-reports.json"
+reject "$tmp/multiple-reports.json"
+printf '[]\n' > "$tmp/empty-expected.json"
+if bash "$here/check.sh" "$tmp/positive.json" "$tmp/empty-expected.json" >/dev/null 2>&1; then
+    printf 'unexpected acceptance: empty expected cases\n' >&2; exit 1
+fi
+jq '. + .' "$tmp/expected.json" > "$tmp/multiple-expected.json"
+if bash "$here/check.sh" "$tmp/positive.json" "$tmp/multiple-expected.json" >/dev/null 2>&1; then
+    printf 'unexpected acceptance: multiple expected cases\n' >&2; exit 1
+fi
+jq -s '.[0], .[0]' "$tmp/expected.json" > "$tmp/multiple-expected-documents.json"
+if bash "$here/check.sh" "$tmp/positive.json" "$tmp/multiple-expected-documents.json" >/dev/null 2>&1; then
+    printf 'unexpected acceptance: multiple expected documents\n' >&2; exit 1
+fi
+jq '.run.continuation.rounds[0].observed[0].target += 1' "$tmp/positive.json" > "$tmp/wrong-cursor.json"
+reject "$tmp/wrong-cursor.json"
+jq '.skip.continuation.rounds[0].accepted=1' "$tmp/positive.json" > "$tmp/unequal-rounds.json"
+reject "$tmp/unequal-rounds.json"
 jq '
   .run.continuation |= (
     .accepted=[4] | .rounds=[{base:2,proposals:4,accepted:4,observed:[
