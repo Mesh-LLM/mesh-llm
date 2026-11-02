@@ -46,16 +46,32 @@ unverified; its NLL result does not establish the final parity semantic gate.
 
 The six-row result (`r6-comparison.json`) also passes: control mean NLL
 1.614469734896055, candidate 1.6146502303906654, relative increase 0.0111799%,
-and independent full-logit repeatability true. Eight- and ten-row results remain
-pending.
+and independent full-logit repeatability true.
+
+The eight-row result (`r8-comparison.json`) passes at overall NLL increase
+0.0258282%: control 1.6143207200598455, candidate 1.61473766975717, with independent
+full-logit repeatability true. Its English-reference domain increases 0.127130%,
+so the overall pass must not be described as every domain staying below 0.1%.
+The existing per-domain comparator threshold remains unchanged.
+
+The ten-row result (`r10-comparison.json`) passes: control mean NLL
+1.6143630038527492, candidate 1.6139210555106411, relative change -0.0273760%,
+49,148 scored tokens, and independent full-logit repeatability true. One target
+loses more than 2 nats, within the unchanged tail gate.
+
+## Completed full-width oracle
+
+Evidence root: `/data/parity4-evidence-20261025/gdn-full-width-oracle-61d5e2a4f1`.
+`check.json` records all 58 independent operator cases passing, including all ten
+GDN cases at K=5120, N=10240 or 6144, and rows 6 through 10. Those ten cases have
+finite outputs within the unchanged FP64-oracle bound, intact guards, no
+unwritten words, BF16 output equal to RNE(raw), and bitwise-identical repeated
+launches. The recorded PTX SHA-256 is
+`11ec23f17c0ba71b1aa34a0f3e9894d02cbddec639d29bf662f18afa5d0f0d8a`.
+This is synthetic operator evidence, not model timing or a sanitizer result.
 
 ## Pending checks
 
-- Quality at forward rows 8 and 10, each with an independent repeat.
-- Full-width operator oracle: K=5120, N=10240 and 6144, rows 6 through 10.
-  The expanded harness passes formatting, Cargo check, warning-denying Clippy,
-  library tests, and the tool build. GPU execution is queued; tolerances are
-  unchanged.
 - Memcheck, synccheck, and racecheck at every newly admitted row count, requiring
   nonzero instrumentation of `fp8_a16_sliced_t16_w4s1` in each tool run.
 - Three alternating timing pairs in BF16 and FP8 KV at rows 5 through 11.
@@ -64,6 +80,13 @@ pending.
   verify fusion off, fused quant off, legacy fused norm, and sliced-disabled
   configurations. These are not independent numerical proofs or poisoned
   producer-output tests.
+
+The first sanitizer, timing, and producer attempts failed at CLI parsing because
+their `qwen-model-bench` arguments put `--capacity` before `--output`. The frozen
+tool requires `--output NEW_FILE [--capacity N]`. The sanitizer explicitly reports
+that the target exited before its first instrumented API call. Those directories
+are retained as failed evidence, not counted as CUDA failures or passing checks;
+corrected scripts must use fresh output roots.
 
 The runs share the exclusive GPU0 lock. None of these bounded checks replaces
 the 406-row qualification, 35-cell seven-pair matrix, technique evidence, or
