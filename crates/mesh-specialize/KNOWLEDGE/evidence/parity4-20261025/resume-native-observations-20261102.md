@@ -52,6 +52,10 @@ accepted-prefix differences, so this does not establish byte-identical serial
 state or isolate one operation. It shows this prompt's final token identity is
 sensitive to the GDN fusion family. Verify-fusion-off and five-row-off controls
 remain pending. The separate schedule is not promoted from one passing case.
+Its ordinary vector also changes at index 14 from default ordinary `20438` to
+`1248`, matching the default speculative vector. The passing case therefore
+redefines ordinary arithmetic rather than proving an exact repair of the
+default target. The verify-only control is the narrower pending experiment.
 
 ## Sanitizer report-schema correction
 

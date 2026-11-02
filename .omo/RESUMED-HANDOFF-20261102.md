@@ -70,6 +70,14 @@ results and replace it through a fresh root if its overbroad join rejects.
 The separate-gdn identity control passes the one native 2047/depth4 case but
 still records small diagnostic accepted-state differences. This is a narrowing
 observation, not a default promotion or full canonical-state proof.
+Its ordinary output also changes to the former speculative vector at index 14;
+do not call this an exact repair of the default ordinary target.
+
+GDN timing (42 alternating pairs) followed by 24 producer-transition runs is
+queued under `mon_5XJ7NE3RB3TWC0NV` / `bash_42`, with fresh roots
+`evidence/gdn-paired-timing-resume-20261102` and
+`evidence/gdn-producer-transitions-resume-20261102`. Safety remains an independent
+gate; queued or completed timing alone cannot promote the candidate.
 
 No job is passed until its retained result and exit are reviewed. No frozen
 bundle or source archive was modified. The interrupted matrix remains at 16
