@@ -23,6 +23,24 @@ struct Report {
     _identity: Option<mesh_llm_native_runtime::model_identity::ModelIdentity>,
     #[serde(default, rename = "model_source")]
     _model_source: Option<serde_json::Value>,
+    #[serde(default, rename = "interleaving")]
+    _interleaving: Option<serde_json::Value>,
+    #[serde(default, rename = "execution")]
+    _execution: Option<serde_json::Value>,
+    #[serde(default, rename = "executor")]
+    _executor: Option<serde_json::Value>,
+    #[serde(default, rename = "scheduler")]
+    _scheduler: Option<serde_json::Value>,
+    #[serde(default, rename = "prefix")]
+    _prefix: Option<serde_json::Value>,
+    #[serde(default, rename = "stochastic")]
+    _stochastic: Option<serde_json::Value>,
+    #[serde(default, rename = "context_vmm")]
+    _context_vmm: Option<serde_json::Value>,
+    #[serde(default, rename = "context_state")]
+    _context_state: Option<serde_json::Value>,
+    #[serde(default, rename = "chunk_head_equivalence")]
+    _chunk_head_equivalence: Option<serde_json::Value>,
 }
 
 /// Revalidation of saved evidence, not a new execution or provenance claim.
@@ -179,6 +197,29 @@ mod tests {
         revalidate(&serde_json::to_vec(report).unwrap())
     }
 
+    fn add_producer_metadata(report: &mut Value) {
+        report["identity"] =
+            serde_json::to_value(mesh_llm_native_runtime::model_identity::ModelIdentity {
+                model_id: "test:qwen-boundary".into(),
+                weights_id: "test:synthetic-snapshot-weights".into(),
+            })
+            .unwrap();
+        report["model_source"] = json!({"container": "mspec"});
+        report["execution"] = json!({"mode": "stream"});
+        for field in [
+            "interleaving",
+            "executor",
+            "scheduler",
+            "prefix",
+            "stochastic",
+            "context_vmm",
+            "context_state",
+            "chunk_head_equivalence",
+        ] {
+            report[field] = Value::Null;
+        }
+    }
+
     #[test]
     fn complete_snapshot_fixture_replays_with_exact_input_digest() {
         let directory = tempfile::tempdir().unwrap();
@@ -199,13 +240,7 @@ mod tests {
     fn producer_metadata_is_admitted_without_weakening_evidence_gates() {
         let directory = tempfile::tempdir().unwrap();
         let mut report = fixture(directory.path());
-        report["identity"] =
-            serde_json::to_value(mesh_llm_native_runtime::model_identity::ModelIdentity {
-                model_id: "test:qwen-boundary".into(),
-                weights_id: "test:synthetic-snapshot-weights".into(),
-            })
-            .unwrap();
-        report["model_source"] = json!({"container": "mspec"});
+        add_producer_metadata(&mut report);
         let input = serde_json::to_vec(&report).unwrap();
         let verdict = revalidate(&input);
         assert!(verdict.all_passed, "{:?}", verdict.error);
@@ -213,6 +248,10 @@ mod tests {
             verdict.input_report_sha256,
             hex::encode(Sha256::digest(&input))
         );
+        // Auxiliary results are not replayed and cannot change the comparator verdict.
+        let mut auxiliary = report.clone();
+        auxiliary["context_state"] = json!({"all_passed": false});
+        assert!(replay(&auxiliary).all_passed);
         let mut changed = report.clone();
         changed["unrelated"] = json!(true);
         assert!(!replay(&changed).all_passed);
@@ -222,8 +261,14 @@ mod tests {
         changed = report.clone();
         changed["error"] = json!("recorded failure");
         assert!(!replay(&changed).all_passed);
-        changed = report;
+        changed = report.clone();
         changed["skip"]["boundaries"][0]["terminal_token"] = json!(8);
+        assert!(!replay(&changed).all_passed);
+        changed = report.clone();
+        changed["run"]["boundaries"][0]["target"]["regions"] = json!([]);
+        assert!(!replay(&changed).all_passed);
+        changed = report;
+        changed["run"]["continuation"]["target"]["past"] = json!(999);
         assert!(!replay(&changed).all_passed);
     }
 
@@ -291,7 +336,8 @@ mod tests {
     #[test]
     fn snapshot_manifests_and_chunks_reject_tampering_missing_and_writable_files() {
         let directory = tempfile::tempdir().unwrap();
-        let report = fixture(directory.path());
+        let mut report = fixture(directory.path());
+        add_producer_metadata(&mut report);
         let manifest = std::path::PathBuf::from(
             report["run"]["boundaries"][0]["hidden"]["path"]
                 .as_str()
