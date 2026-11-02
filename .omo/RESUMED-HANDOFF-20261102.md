@@ -102,6 +102,27 @@ commands, process statuses, source/build inputs and device evidence for all six
 KV/window combinations, with no scorer rebuild. The proven corpus token-vector
 observation remains separate; no completed scoring or NLL export is implied.
 
+The original attention safety stage holds the GPU lock across its whole matrix.
+That delayed the already queued identity diagnostics. A boundary watch
+`mon_X6FQY7MCCXYHNGPX` / `bash_64` waits for the complete fused-off row10
+racecheck route receipt, then stops only old wrapper PIDs 3212753/3212754 and
+their children. Preserve the completed row9/row10 branches; any newly started
+next case remains interrupted and unqualified. The old timing chain is not
+expected to continue after this intentional stop.
+
+The runner now supports explicit `SAFETY_CASE=fused:rows:tool` for bounded
+paired checks, without changing the default full-matrix path. Invalid tuples
+and non-memcheck boundary smoke cases reject. Actual selected case is recorded
+in invocation.txt and the completion line. Applied sanitizer fixtures (125)
+and unchanged timing fixtures (59) pass. One fused-on row9 memcheck is queued
+under `mon_7Z6SX5DANR2DK1TX` / `bash_67`, root
+`evidence/attention-safety-on-r9-memcheck-bounded-20261102`. Remaining safety
+cases still need individual receipts and a complete union; no gate is dropped.
+The boundary watch completed: fused-off row10 racecheck passed, all six row10
+verdict exits were checked zero, and its three inventories each show 288 target
+launches per arm. Old PIDs 3212753/3212754 are absent. The verify-gdn-off native
+diagnostic now holds the GPU lock; queued bounded jobs remain serialized.
+
 No job is passed until its retained result and exit are reviewed. No frozen
 bundle or source archive was modified. The interrupted matrix remains at 16
 finished process receipts and cannot be overwritten or represented as complete.

@@ -81,5 +81,12 @@ the separate verdict processes. Evidence root is
 
 Remaining row counts, fused-quant-on sanitizer and route checks, and paired
 timing remain pending. This bounded branch is not the complete safety matrix.
+The ten-row fused-quant-off branch has since passed the same three tools for
+both selector arms, with all six verdict exits zero and each separate inventory
+again showing 288 target launches per arm and 4,580 global records. The parent
+verified all route receipts and stopped the long batch only after that complete
+boundary to release the GPU lock for identity diagnostics. This intentional
+stop is not a sanitizer failure. Rows 9 and 10 are retained; row 11, fused-on
+branches, and boundary smoke cases remain open.
 The candidate stays default off. These results are not a 406-row qualification,
 matrix pass, or approval to promote the default.

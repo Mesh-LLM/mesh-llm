@@ -10,6 +10,11 @@ BUNDLE=$(realpath -e "${2:?bundle}")
 OUT=${3:?new evidence directory}
 MODE=${4:?quality, safety, or timing}
 case "$MODE" in quality|safety|timing) ;; *) exit 2 ;; esac
+SAFETY_CASE=${SAFETY_CASE:-}
+if [[ -n $SAFETY_CASE ]]; then
+    [[ $MODE == safety && $SAFETY_CASE =~ ^(off|on):(8|9|10|11|12):(memcheck|synccheck|racecheck)$ ]] || exit 2
+    case "$SAFETY_CASE" in *:8:synccheck|*:8:racecheck|*:12:synccheck|*:12:racecheck) exit 2 ;; esac
+fi
 [[ $OUT == /* ]] || OUT="$PWD/$OUT"
 NINFER=/data/parity4-evidence-20261025/pinned-reference-quality/ppl-fp8-c512-s256/report.json
 STREAMS=/home/ndizazzo/dev/mesh/mesh-llm/target/specialize/reassess-20260927/ppl-slice-streams.json
@@ -34,6 +39,7 @@ docker inspect --format '{{.State.Running}}' comfyui-mcp > "$OUT/comfyui-state.t
 sha256sum "$0" "$BUNDLE/SHA256SUMS" "$MODEL" > "$OUT/inputs.sha256"
 printf 'mode=%s\nroot=%s\nbundle=%s\nrevision=%s\n' \
     "$MODE" "$ROOT" "$BUNDLE" "$REV" > "$OUT/invocation.txt"
+printf 'safety_case=%s\n' "$SAFETY_CASE" >> "$OUT/invocation.txt"
 for key in ${!MESH_SPECIALIZE_@}; do unset "$key"; done
 export CUDA_VISIBLE_DEVICES=0 MESH_SPECIALIZE_EXECUTION=stream
 export MESH_SPECIALIZE_KV_DTYPE=fp8 MESH_SPECIALIZE_STREAM_MAX_ROWS=2048
@@ -110,6 +116,7 @@ else
                 # Boundary rows are route smoke controls, not a sanitizer matrix.
                 if [[ $rows == 8 || $rows == 12 ]]; then checks=(memcheck); fi
                 for check in "${checks[@]}"; do
+                    [[ -z $SAFETY_CASE || $SAFETY_CASE == "$fused:$rows:$check" ]] || continue
                     for arm in off on; do
                         label="fused-$fused-r$rows-$check-$arm"
                         run_arm "$label" "$arm" timeout --kill-after=30s 7200 \
@@ -347,4 +354,4 @@ with (out / "evidence.sha256").open("x") as inventory:
                 digest.update(chunk)
         inventory.write(f"{digest.hexdigest()}  {path.relative_to(out)}\n")
 PY
-printf 'ATTENTION_QUALIFICATION_DONE mode=%s\n' "$MODE"
+printf 'ATTENTION_QUALIFICATION_DONE mode=%s safety_case=%s\n' "$MODE" "$SAFETY_CASE"
