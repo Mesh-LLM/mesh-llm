@@ -5,7 +5,7 @@ RT=${1:?Carrack workspace root}
 OUT=${2:?new absolute evidence directory}
 E=${RUNNER_E:?separate reviewed runner overlay}
 VARIANT=${IDENTITY_VARIANT:-default}
-case "$VARIANT" in default|separate-gdn|verify-gdn-off|fiverow-off) ;; *) exit 2 ;; esac
+case "$VARIANT" in default|separate-gdn|verify-gdn-off|fiverow-off|verify-baseline|canonical-control) ;; *) exit 2 ;; esac
 [[ $OUT == /* && $E == /* ]]
 source "$E/run-qualification.sh"
 here=$E
@@ -29,6 +29,8 @@ case "$VARIANT" in
     separate-gdn) export MESH_SPECIALIZE_GDN_FUSION_SCHEDULE=separate ;;
     verify-gdn-off) export MESH_SPECIALIZE_VERIFY_FUSED_GDN=off ;;
     fiverow-off) export MESH_SPECIALIZE_FIVEROW_PROJ=off ;;
+    verify-baseline) export MESH_SPECIALIZE_VERIFY_SCHEDULE=baseline ;;
+    canonical-control) export MESH_SPECIALIZE_CANONICAL_TARGET=on ;;
 esac
 export TMPDIR="$OUT/tmp" CUDA_CACHE_PATH="$OUT/cuda" XDG_CACHE_HOME="$OUT/cache"
 mkdir "$TMPDIR" "$CUDA_CACHE_PATH" "$XDG_CACHE_HOME"
