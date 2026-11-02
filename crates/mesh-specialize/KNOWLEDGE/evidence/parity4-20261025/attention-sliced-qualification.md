@@ -46,8 +46,29 @@ The ten-row result also meets the runner's overall 0.1% NLL increase bound.
 The NInfer comparison retains the same unverified weight and tokenizer-ID
 equivalence limitations.
 
+## Eleven-row quality
+
+Remote evidence: `/data/parity4-evidence-20261025/attention-quality-d712954489/r11-comparison.json`.
+The same FP8 KV, decode, context 512, stride 256, four-stream protocol scored
+49,148 tokens with eleven-row forward chunks.
+
+| Measure | Result |
+| --- | --- |
+| Control mean NLL | 1.6143839400830649 |
+| Candidate mean NLL | 1.6139993737089566 |
+| Relative NLL change | -0.0238212% |
+| Largest domain increase | Chinese reference, 0.0331330% |
+| Targets losing more than 2 nats | 3 of 49,148 |
+| Independent full-logit repeatability | true |
+| Comparator verdict | PASS |
+
+The eleven-row result also meets the runner's overall 0.1% NLL increase bound.
+The NInfer comparison retains the same unverified weight and tokenizer-ID
+equivalence limitations. Quality comparison is complete for rows 9, 10, and 11
+under this protocol only.
+
 ## Pending checks
 
-Quality at row 11, instrumented sanitizers and route checks, and paired
-timing remain pending. These results are not a 406-row qualification,
+Instrumented sanitizers and route checks, and paired timing remain pending.
+The candidate stays default off. These results are not a 406-row qualification,
 matrix pass, or approval to promote the default.
