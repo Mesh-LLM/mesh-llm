@@ -533,6 +533,107 @@ done
     run_command() { printf 'unexpected non-stack launch\n' >&2; exit 1; }
     stack_safety bf16 auto racecheck
 )
+# Selector reuse must validate before copying or launching any family.
+(
+    OUT="$racecheck_suite/reuse-fail-closed"; mkdir "$OUT"
+    ROOT=$OUT X="$OUT/x" P="$OUT/p" ARTIFACT="$OUT/model" SANITIZER="$OUT/san"
+    here="$OUT/missing-overlay"; mkdir -p "$here/racecheck-validation"
+    RACECHECK_REUSE_BF16_AUTO="$OUT/legacy"; mkdir "$RACECHECK_REUSE_BF16_AUTO"
+    RACECHECK_FAMILIES="$OUT/families"; printf 'test\n' > "$RACECHECK_FAMILIES"
+    unset CANDIDATE_ENV
+    CANDIDATE_ENV=('MESH_SPECIALIZE_GDN_CANONICAL_INPUT=on')
+    printf '{}\n' > "$OUT/candidate-selectors.json"
+    run_command() { [[ $1 == */reuse-identity ]] || { echo 'unexpected native launch' >&2; exit 1; }; COMMAND_RC=1; }
+    record() { printf '%s\n' "$*" > "$OUT/recorded"; }
+    stack_racecheck_union bf16 auto
+    grep -Fq ' false ' "$OUT/recorded"
+)
+# Synthetic complete reuse integration: fake replay and device identity only; no native evidence.
+reuse_integration_fixture() (
+    local reuse_scenario
+    for reuse_scenario in success tampered-copy; do
+    (
+        local here OUT ROOT X P ARTIFACT SANITIZER fixture base tag
+        printf -v here %s "$1"
+        local RACECHECK_PROFILER RACECHECK_DISASSEMBLER RACECHECK_REPLAY
+        local RACECHECK_CONFIG_BF16_AUTO RACECHECK_MANIFEST_BF16_AUTO RACECHECK_RECEIPTS_BF16_AUTO
+        local RACECHECK_REUSE_BF16_AUTO RACECHECK_FAMILIES_BF16_AUTO COMMAND_RC
+        local -a CANDIDATE_ENV
+        OUT="$racecheck_suite/reuse-integration-$reuse_scenario"; mkdir "$OUT"
+        fixture="$OUT/fixture"; mkdir "$fixture"
+        # Construct the same full generic checker inputs used by the Python contract test.
+        # Patch TemporaryDirectory only to keep the synthetic fixture within this test root.
+        PYTHONPATH="$here/racecheck-validation" python3 - "$fixture" <<'PYREUSE'
+import pathlib, sys
+from unittest.mock import patch
+import test_reuse
+root = pathlib.Path(sys.argv[1])
+class OwnedDirectory:
+    name = str(root)
+    def cleanup(self): pass
+with patch('test_check.tempfile.TemporaryDirectory', return_value=OwnedDirectory()):
+    fixture = test_reuse.ReuseTest(methodName='test_legacy_marker_cannot_substitute_for_reuse_proof')
+    fixture.setUp()
+(root / 'inputs').mkdir()
+(root / 'inputs' / 'wiki-32k.txt').write_bytes((root / 'prompt').read_bytes())
+for family in fixture.families['families']:
+    for key in ('race_command', 'coverage_command'):
+        path = pathlib.Path(family[key]['path'])
+        path.write_text(path.read_text().replace('@' + str(root / 'prompt'), '@' + str(root / 'inputs' / 'wiki-32k.txt')))
+        family[key] = fixture.absolute_ref(path)
+fixture.refresh()
+PYREUSE
+        ROOT=$fixture X="$fixture/binary" P="$fixture/binary" ARTIFACT="$fixture/binary" SANITIZER="$fixture/binary"
+        RACECHECK_PROFILER="$fixture/binary" RACECHECK_DISASSEMBLER="$fixture/binary" RACECHECK_REPLAY="$fixture/fake-replay"
+        printf -v RACECHECK_CONFIG_BF16_AUTO %s "$fixture/config"
+        printf -v RACECHECK_MANIFEST_BF16_AUTO %s "$fixture/manifest"
+        printf -v RACECHECK_RECEIPTS_BF16_AUTO %s "$fixture/families"
+        printf -v RACECHECK_REUSE_BF16_AUTO %s "$fixture/reuse"
+        export RACECHECK_FAMILIES_BF16_AUTO="$fixture/list"
+        unset CANDIDATE_ENV
+        CANDIDATE_ENV=('MESH_SPECIALIZE_ATTENTION_PREFILL_SLICED=on')
+        cp "$fixture/selectors" "$OUT/candidate-selectors.json"
+        : > "$OUT/rows.jsonl"
+        # Replace only nvidia-smi; reuse.py, check.py and shell copy checks stay real.
+        run_command() {
+            local id=$1; shift
+            COMMAND_RC=0
+            printf '%q ' "$@" > "$OUT/${id//\//__}.command"
+            if [[ $id == */identity || $id == */reuse-identity ]]; then
+                cp "$fixture/gpu.xml" "$OUT/${id//\//__}.log"
+            else
+                "$@" > "$OUT/${id//\//__}.log" 2>&1 || COMMAND_RC=$?
+            fi
+        }
+        if [[ $reuse_scenario == tampered-copy ]]; then
+            # Intercept exactly the runner's copied receipt after cp, before its hash check.
+            cp() {
+                command cp "$@"
+                if [[ $1 == "$fixture/reuse/out-full_/case-0000.json" ]]; then
+                    printf 'tampered\n' >> "$2"
+                fi
+            }
+        fi
+        stack_racecheck_union bf16 auto
+        base="$OUT/stack-sanitizer__bf16__auto__racecheck"
+        [[ -s $base/reuse-validated.json && -s $base/reuse-validated-after.json ]]
+        cmp -s "$base/reuse-validated.json" "$base/reuse-validated-after.json"
+        if [[ $reuse_scenario == success ]]; then
+            jq -e '.passed == true and .exit_code == 0' "$base/admission.json" >/dev/null
+            jq -se 'length==1 and .[0].passed==true and .[0].exit_code==0' "$OUT/rows.jsonl" >/dev/null
+            for tag in full_ capped_-s1-c3; do
+                cmp -s "$fixture/reuse/out-$tag/case-0000.json" "$base/$tag/case-0000.json"
+            done
+        else
+            jq -e '.passed == false' "$base/admission.json" >/dev/null
+            jq -se 'length==1 and .[0].passed==false and .[0].exit_code!=0' "$OUT/rows.jsonl" >/dev/null
+            jq -e -s 'any(.[]; .family=="full_" and .passed==false)' "$base/families.jsonl" >/dev/null
+        fi
+        printf 'SYNTHETIC_SELECTOR_REUSE_INTEGRATION scenario=%s (not native acceptance)\n' "$reuse_scenario"
+    )
+    done
+)
+reuse_integration_fixture "$(cd "$(dirname "$0")" && pwd)"
 # Partition precedence and startup inventory use the execution resolver.
 (
     OUT=$racecheck_suite

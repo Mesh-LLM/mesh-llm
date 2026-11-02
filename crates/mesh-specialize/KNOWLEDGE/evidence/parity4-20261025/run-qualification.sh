@@ -752,6 +752,35 @@ stack_racecheck_union() {
         stop_tokens:[],failure:"none"}]' > "$cases"
     mkdir -p "$base"
     : > "$base/families.jsonl"
+    local reuse_var="RACECHECK_REUSE_${kv^^}_${graph^^}" reuse="" strict_reuse=0 reuse_identity=""
+    reuse=${!reuse_var:-}
+    if [[ -n $reuse && ${CANDIDATE_ENV+set} == set && ${#CANDIDATE_ENV[@]} -gt 0 ]]; then
+        if [[ -e $base/reuse-validated.json || -L $base/reuse-validated.json || -e $base/reuse-validation.log || -L $base/reuse-validation.log || -e $base/reuse-validated-after.json || -L $base/reuse-validated-after.json || -e $base/reuse-validation-after.log || -L $base/reuse-validation-after.log ]]; then
+            printf 'selector-bound reuse output already exists\n' >&2
+            record "$id" 1 false "$base/reuse-validation.log"
+            return 0
+        fi
+        local config_var="RACECHECK_CONFIG_${kv^^}_${graph^^}"
+        local manifest_var="RACECHECK_MANIFEST_${kv^^}_${graph^^}" receipts_var="RACECHECK_RECEIPTS_${kv^^}_${graph^^}"
+        reuse_identity="$OUT/${id//\//__}__reuse-identity.log"
+        run_command "$id/reuse-identity" nvidia-smi -i 0 -q -x
+        if [[ $COMMAND_RC != 0 ]]; then
+            printf 'selector-bound reuse device identity failed\n' > "$base/reuse-validation.log"
+            record "$id" "$COMMAND_RC" false "$base/reuse-validation.log"
+            return 0
+        fi
+        if ! python3 "$here/racecheck-validation/reuse.py" \
+            "$reuse" "${!config_var:-}" "${!manifest_var:-}" "${!receipts_var:-}" \
+            "$cases" "$OUT/candidate-selectors.json" "$X" "$P" "$ARTIFACT" "$ROOT/inputs/wiki-32k.txt" \
+            "$SANITIZER" "${RACECHECK_PROFILER:-}" "${RACECHECK_DISASSEMBLER:-}" "${RACECHECK_REPLAY:-}" \
+            "$reuse_identity" "$families" "${BOUNDARY_TARGET_ARITHMETIC:-off}" "$kv" "$graph" "$base/reuse-validated.json" \
+            > "$base/reuse-validation.log" 2>&1; then
+            printf 'selector-bound reuse admission failed: %s\n' "$reuse" >&2
+            record "$id" 1 false "$base/reuse-validation.log"
+            return 0
+        fi
+        strict_reuse=1
+    fi
     while read -r family; do
         [[ -n $family ]] || continue
         # "family:skip:count" restricts racecheck to global process launches [skip, skip+count). Sanitizer
@@ -768,16 +797,34 @@ stack_racecheck_union() {
         # Reuse (user decision 2026-10-31): a prior per-family run of this exact case on this exact
         # bundle (racecheck-full.sh) counts when its verdict log, receipt, .done and coverage exist,
         # and the bundle that produced it matches this run's xtask and PTX hashes.
-        local reuse_var="RACECHECK_REUSE_${kv^^}_${graph^^}" reuse=""
-        reuse=${!reuse_var:-}
-        if [[ -n $reuse ]] && reused_family_ok "$reuse" "$tag"; then
+        if [[ $strict_reuse == 1 ]] || { [[ -n $reuse ]] && reused_family_ok "$reuse" "$tag"; }; then
             mkdir -p "$dir"; cp "$reuse/out-$tag/case-0000.json" "$dir/case-0000.json"
             cp "$reuse/$tag.log" "$OUT/${fid//\//__}.log"; cp "$reuse/$tag.coverage" "$base/$tag.coverage"
             cp "$reuse/$tag.command" "$OUT/${fid//\//__}.command"
             cp "$reuse/$tag.coverage.command" "$OUT/${fid//\//__}__coverage.command"
             cp "$reuse/$tag.dump" "$base/$tag.dump"
-            jq -nc --arg f "$tag" --arg src "$reuse" --rawfile cov "$base/$tag.coverage" \
-                '{family:$f,exit_code:0,passed:true,reused_from:$src,
+            local reuse_passed=true
+            if [[ $strict_reuse == 1 ]] && ! python3 - "$base/reuse-validated.json" "$tag" \
+                "$dir/case-0000.json" "$OUT/${fid//\//__}.log" "$OUT/${fid//\//__}.command" \
+                "$OUT/${fid//\//__}__coverage.command" "$base/$tag.dump" "$base/$tag.coverage" <<'PYVERIFY'
+import hashlib, json, sys
+from pathlib import Path
+proof, tag, *paths = sys.argv[1:]
+row = json.loads(Path(proof).read_text())['families'][tag]
+for key, name in zip(('receipt', 'log', 'race_command', 'coverage_command', 'raw_dump', 'coverage'), paths):
+    h = hashlib.sha256()
+    with open(name, 'rb') as f:
+        for block in iter(lambda: f.read(1024 * 1024), b''): h.update(block)
+    if h.hexdigest() != row[key]: raise SystemExit('reuse copy changed: ' + key)
+PYVERIFY
+            then
+                printf 'selector-bound reuse copy changed: %s\n' "$tag" >&2
+                reuse_passed=false
+                passed=false
+                rc=1
+            fi
+            jq -nc --arg f "$tag" --arg src "$reuse" --argjson ok "$reuse_passed" --rawfile cov "$base/$tag.coverage" \
+                '{family:$f,exit_code:0,passed:$ok,reused_from:$src,
                   instrumented:($cov|split("\n")|map(select(length>0)|split(" ")|{(.[0]):(.[1]|tonumber)})|add)}' \
                 >> "$base/families.jsonl"
             continue
@@ -811,6 +858,21 @@ stack_racecheck_union() {
             >> "$base/families.jsonl"
     done < "$families"
     if ! racecheck_coverage "$kv" "$graph" "$cases" "$base"; then
+        passed=false
+        [[ $rc != 0 ]] || rc=1
+    fi
+    if [[ $strict_reuse == 1 ]] && ! python3 "$here/racecheck-validation/reuse.py" \
+        "$reuse" "${!config_var:-}" "${!manifest_var:-}" "${!receipts_var:-}" \
+        "$cases" "$OUT/candidate-selectors.json" "$X" "$P" "$ARTIFACT" "$ROOT/inputs/wiki-32k.txt" \
+        "$SANITIZER" "${RACECHECK_PROFILER:-}" "${RACECHECK_DISASSEMBLER:-}" "${RACECHECK_REPLAY:-}" \
+        "$OUT/${id//\//__}__identity.log" "$families" "${BOUNDARY_TARGET_ARITHMETIC:-off}" "$kv" "$graph" \
+        "$base/reuse-validated-after.json" > "$base/reuse-validation-after.log" 2>&1; then
+        printf 'selector-bound reuse postcheck failed\n' >&2
+        passed=false
+        [[ $rc != 0 ]] || rc=1
+    fi
+    if [[ $strict_reuse == 1 ]] && ! cmp -s "$base/reuse-validated.json" "$base/reuse-validated-after.json"; then
+        printf 'selector-bound reuse proof changed across admission\n' >&2
         passed=false
         [[ $rc != 0 ]] || rc=1
     fi
