@@ -133,3 +133,25 @@ invalid cursor are rejected by the native comparator, not a mocked result.
 The positive full-checker integration remains unrun: no frozen current-bundle
 configuration, trace/SASS inventory, and family evidence set has been supplied.
 These results do not establish current-stack racecheck coverage.
+
+## Read-only raw inventories
+
+`nsys_node_inventory.py ABS_SQLITE NEW_JSON` reads a closed SQLite export in
+read-only/query-only mode, checks integrity and unchanged database bindings,
+and preserves kernel row IDs, names and launch dimensions. Graph table samples
+are bounded and labeled incomplete. Timestamp order is not a sanitizer global
+ordinal; this tool performs no cross-process launch alignment or coverage approval.
+Unused empty StringIds are valid, but duplicate IDs and missing or empty names
+referenced by launched kernels reject. Seven CPU tests and an actual retained
+1,342-kernel capture pass. That historical capture does not certify current
+boundary or graph coverage.
+
+`fresh_family_inventory.py ABS_COLLECTION ABS_INPUT_DIGEST_MANIFEST NEW_JSON`
+checks a completed family collection's exact 14 ordered inputs, including the
+policy expectation and supervisor, original command/status/environment files,
+native policy markers, retained replay outputs and raw launch/count consistency.
+It emits observations and hash references with `independently_reviewed:false`
+and `native_qualification:false`, never an approval field. Seven CPU tests pass;
+an authentic new-policy family collection has not yet been supplied. Checking a
+retained replay verdict is not executing replay. Trace alignment, SASS classes,
+witness derivation and independent review remain separate requirements.
