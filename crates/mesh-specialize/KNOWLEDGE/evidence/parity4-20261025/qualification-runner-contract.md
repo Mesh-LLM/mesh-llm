@@ -109,7 +109,30 @@ It is not a full-corpus quality or long-context qualification.
 
 ## Current-config stack racecheck admission
 
-Each selected stack racecheck row resolves its family list with this precedence:
+New ordinary-default partitions use only explicit retained-native admission:
+FRESH_RACECHECK_REQUEST_{BF16_OFF,BF16_AUTO,FP8_OFF,FP8_AUTO} and corresponding
+FRESH_RACECHECK_REQUEST_SHA256_* are required for every selected partition.
+The caller supplies canonical absolute requests and externally reviewed digests;
+legacy reuse and sidecar/family-list inputs may not mix with the selected path.
+Preflight checks strict request/config/case/policy, immutable raw collection,
+current X/PTX/model/prompt/tools and product build receipts before GPU observation.
+The request is copied into OUT; consumed input refs and frozen bytes enter the
+startup checksum manifest. Default family lists are not consumed for this path.
+After the existing GPU lock/snapshots, fresh GPU XML must match parsed
+UUID/architecture/driver/CUDA. Dispatch calls fresh_admission.py, never family
+commands or legacy fallbacks. CPU replay runs now; native collection did not.
+Rows label evidence_origin:precollected-native and execution_in_this_run:false;
+admission_exit_code is the actual validator status (null if not executed), while
+exit_code additionally reflects runner binding/postcheck failure. Original native
+statuses remain hash refs; no family status0 is fabricated. Command/GPU/request
+identities are retained and rechecked after replay.
+All 406 row IDs, other native obligations, explicit four-OFF controls and v2 full
+launch coverage remain unchanged. This is not automatic review or full406 PASS.
+Every staged overlay must include fresh_racecheck.sh beside run-qualification.sh;
+missing helper fails sourcing, with no conditional fallback.
+
+Legacy partitions without the ordinary-default expectation resolve their family
+list with this precedence:
 `RACECHECK_FAMILIES_BF16_OFF`, `RACECHECK_FAMILIES_BF16_AUTO`,
 `RACECHECK_FAMILIES_FP8_OFF`, or `RACECHECK_FAMILIES_FP8_AUTO` for that
 partition, then the global `RACECHECK_FAMILIES`, then the existing per-KV
@@ -119,7 +142,7 @@ racecheck partition. It rejects a changed file before using it. Partial
 non-racecheck selections do not consult family paths. A list still needs
 independent current trace/SASS review, and zero instrumentation is not admitted.
 
-Each selected stack racecheck row requires three absolute caller-supplied paths:
+Each legacy stack racecheck row requires three absolute caller-supplied paths:
 `RACECHECK_CONFIG_BF16_AUTO`, `RACECHECK_MANIFEST_BF16_AUTO`, and
 `RACECHECK_RECEIPTS_BF16_AUTO`, with corresponding BF16_OFF, FP8_AUTO, or
 FP8_OFF suffixes. Schemas are in `racecheck-validation/README.md`. Supply

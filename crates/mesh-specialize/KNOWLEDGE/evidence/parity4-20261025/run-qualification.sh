@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Real serial qualification. Invoke with bash; never reuses or deletes evidence.
 set -euo pipefail
+# shellcheck source=fresh_racecheck.sh
+source "$(dirname "${BASH_SOURCE[0]}")/fresh_racecheck.sh"
 
 operators() {
     printf '%s\n' prefill-small-kernels-check kv-fp8-prompt-mma-v3-check \
@@ -65,6 +67,7 @@ racecheck_family_inputs() {
     local kv graph key path hash
     for kv in bf16 fp8; do for graph in off auto; do
         selected "stack-sanitizer/$kv/$graph/racecheck" || continue
+        [[ -z ${ORDINARY_POLICY_EXPECTATION:-} ]] || continue
         key="${kv}_${graph}"
         path=$(racecheck_families_path "$kv" "$graph")
         require_file "$path"
@@ -249,6 +252,7 @@ freeze_candidate_selectors() {
 }
 
 validate_ordinary_policy_expectation() {
+    fresh_racecheck_environment
     [[ ${ORDINARY_VERIFY_POLICY_EXPECTATION+set} == set ]] || return 0
     [[ $ORDINARY_VERIFY_POLICY_EXPECTATION == ordinary-exact-default-v1 ]] || {
         PRECHECK_ERROR='unknown ORDINARY_VERIFY_POLICY_EXPECTATION'; exit 2;
@@ -277,7 +281,7 @@ freeze_ordinary_policy_expectation() {
         local kv graph
         for kv in bf16 fp8; do for graph in off auto; do
             if selected "stack-sanitizer/$kv/$graph/racecheck"; then
-                PRECHECK_ERROR='new-default racecheck blocked: fresh postcollection command/status/sidecar admission required'; exit 2;
+                fresh_racecheck_required "$kv" "$graph"
             fi
         done; done
     fi
@@ -844,6 +848,11 @@ PY
 # access that this exact case launches in that KV mode (racecheck-family-coverage.json, from nsys). The row passes only if every family's process, receipt and summary pass.
 stack_racecheck_union() {
     local kv=$1 graph=$2 id="stack-sanitizer/$1/$2/racecheck" passed=true family rc=0
+    selected "$id" || return 0
+    if [[ -n ${ORDINARY_POLICY_EXPECTATION:-} ]]; then
+        fresh_racecheck_dispatch "$kv" "$graph"
+        return 0
+    fi
     local cases="$OUT/stack-$kv-$graph-racecheck-cases.json" base="$OUT/${id//\//__}"
     local key="${kv}_${graph}" families digest
     families=${RACECHECK_FROZEN_PATHS[$key]:-$(racecheck_families_path "$kv" "$graph")}
@@ -1084,10 +1093,11 @@ main() {
         require_file "$ROOT/inputs/story-128.txt"
         require_file "$ROOT/inputs/pg19-512.txt"
     fi
-    sha256sum "$X" "$P" "$ARTIFACT" "$here/run-qualification.sh" "$here/rejection-validation/check.sh" \
+    sha256sum "$X" "$P" "$ARTIFACT" "$here/run-qualification.sh" "$here/fresh_racecheck.sh" "$here/rejection-validation/check.sh" \
         "$ROOT/inputs/wiki-32k.txt" "$ROOT/inputs/pg19-8k.txt" \
         "$OUT/candidate-selectors.json" "$OUT/candidate-selector-provenance.json" > "$OUT/inputs.sha256"
     sha256sum "$OUT/ordinary-verify-policy-expectation.json" >> "$OUT/inputs.sha256"
+    fresh_racecheck_freeze
     if [[ -n ${CANDIDATE_SELECTORS:-} ]]; then
         sha256sum "$OUT/candidate-selectors.input.json" >> "$OUT/inputs.sha256"
     fi

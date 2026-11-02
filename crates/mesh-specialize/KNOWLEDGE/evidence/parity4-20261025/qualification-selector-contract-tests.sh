@@ -242,6 +242,98 @@ done
     unset ORDINARY_POLICY_EXPECTATION
     if racecheck_policy_config_matches "$OUT/new.json"; then exit 1; fi
 )
+# Real admission validator + fake CPU replay. No family or GPU process runs.
+python3 - "$here" "$suite" <<'PYFRESH_TEST'
+import importlib.util,json,os,subprocess,sys
+from pathlib import Path
+here,suite=(Path(value).resolve() for value in sys.argv[1:]);sys.path.insert(0,str(here/'racecheck-validation'))
+spec=importlib.util.spec_from_file_location('runner_admission_fixture',here/'racecheck-validation/test_fresh_admission.py')
+test=importlib.util.module_from_spec(spec);spec.loader.exec_module(test)
+fixture=test.AdmissionTest('test_synthetic_success_replays_both_and_cli_preserves_origin');fixture.setUp()
+try:
+    a=test.a;root=fixture.base/'runner';root.mkdir();modelroot=fixture.base/'runner-root';(modelroot/'inputs').mkdir(parents=True)
+    oldprompt=fixture.fixture.roles['prompt'];prompt=modelroot/'inputs/wiki-32k.txt';prompt.write_bytes(oldprompt.read_bytes())
+    fixture.fixture.roles['prompt']=prompt
+    # Rebind only fixture provenance to the runner's real fixed prompt layout.
+    for path in fixture.root.glob('*.command'):
+        path.write_text(path.read_text().replace(str(oldprompt),str(prompt)))
+    fixture.current['inputs']['prompt']=fixture.ref(prompt)
+    receipt=Path(fixture.request['product_build_receipt']['path'])
+    receipt.write_text(receipt.read_text().replace(str(oldprompt),str(prompt)))
+    fixture.request['product_build_receipt']=fixture.ref(receipt)
+    fixture.review['bindings']['product_build_receipt']=fixture.request['product_build_receipt']
+    for name in ('config','manifest','families'):
+        path=Path(fixture.request[name]['path']);value=json.loads(path.read_bytes());cfg=value if name=='config' else value['config']
+        cfg['inputs']['prompt']=fixture.ref(prompt);path.write_text(json.dumps(value))
+    fixture.refresh_collection();fixture.reseal_sidecars()
+    path=Path(fixture.request['families']['path']);families=json.loads(path.read_bytes())
+    for family in families['families']:
+        for key in ('race_command','coverage_command'):family[key]=fixture.ref(Path(family[key]['path']))
+    path.write_text(json.dumps(families));fixture.reseal_sidecars()
+    request=fixture.path;digest=a.reuse.file_hash(request)
+    env=dict(os.environ,HERE=str(here),OUTBASE=str(root),REQUEST=str(request),EXPECTED=digest,MODELROOT=str(modelroot),
+        X=fixture.current['inputs']['xtask']['path'],P=fixture.current['inputs']['ptx']['path'],ARTIFACT=fixture.current['inputs']['model']['path'],
+        SANITIZER=fixture.current['tools']['sanitizer']['path'],RACECHECK_PROFILER=fixture.current['tools']['profiler']['path'],
+        RACECHECK_DISASSEMBLER=fixture.current['tools']['disassembler']['path'],RACECHECK_REPLAY=fixture.current['tools']['replay']['path'],
+        GPUXML=fixture.current['gpu_identity']['path'])
+    script='''set -euo pipefail
+here=$HERE; source "$here/run-qualification.sh"
+ROOT=$MODELROOT; OUT=$OUTBASE/$CASE; mkdir "$OUT"
+printf '{}\\n' > "$OUT/candidate-selectors.json"
+printf '{"schema":"ordinary-verify-policy-expectation-v1","expectation":"ordinary-exact-default-v1"}\\n' > "$OUT/ordinary-verify-policy-expectation.json"
+ORDINARY_VERIFY_POLICY_EXPECTATION=ordinary-exact-default-v1; ORDINARY_POLICY_EXPECTATION=$ORDINARY_VERIFY_POLICY_EXPECTATION
+ROW_IDS=stack-sanitizer/bf16/off/racecheck
+FRESH_RACECHECK_REQUEST_BF16_OFF=$REQUEST; FRESH_RACECHECK_REQUEST_SHA256_BF16_OFF=$EXPECTED
+case $CASE in
+    badhash) FRESH_RACECHECK_REQUEST_SHA256_BF16_OFF=$(printf '0%.0s' {1..64});;
+    missinghash) unset FRESH_RACECHECK_REQUEST_SHA256_BF16_OFF;;
+    emptyrequest) FRESH_RACECHECK_REQUEST_BF16_OFF=;;
+    nopolicy) unset ORDINARY_VERIFY_POLICY_EXPECTATION ORDINARY_POLICY_EXPECTATION;;
+    conflict) RACECHECK_REUSE_BF16_OFF=/old;;
+    sidecar) RACECHECK_CONFIG_BF16_OFF=/old;;
+    wrongproduct) X=$P;;
+    wrongtool) RACECHECK_PROFILER=$P;;
+    wrongpartition) ROW_IDS=stack-sanitizer/fp8/off/racecheck;;
+    unknownenv) FRESH_RACECHECK_REQUEST_OTHER=/old;;
+esac
+: > "$OUT/inputs.sha256"; : > "$OUT/rows.jsonl"
+run_command() { printf 'UNEXPECTED_COMMAND_BEFORE_PREFLIGHT\\n' >&2; exit 88; }
+validate_ordinary_policy_expectation; fresh_racecheck_freeze
+if [[ $CASE == success || $CASE == wronggpu ]]; then
+    if [[ $CASE == wronggpu ]]; then sed 's/<uuid>fixture/<uuid>other/' "$GPUXML" > "$OUT/wrong-gpu.xml"; GPUXML=$OUT/wrong-gpu.xml; fi
+    run_command() {
+        local id=$1; shift
+        printf '%q ' "$@" > "$OUT/${id//\\//__}.command"; printf '\\n' >> "$OUT/${id//\\//__}.command"
+        COMMAND_RC=0
+        case $id in
+            */current-identity) cp "$GPUXML" "$OUT/${id//\\//__}.log";;
+            */admission) "$@" > "$OUT/${id//\\//__}.log" 2>&1 || COMMAND_RC=$?;;
+            *) printf 'NATIVE_FAMILY_FALLBACK\\n' >&2; exit 88;;
+        esac
+    }
+    stack_racecheck_union bf16 off
+    if [[ $CASE == success ]]; then
+        jq -e '.passed==true and .exit_code==0 and .admission_exit_code==0 and .evidence_origin=="precollected-native" and .execution_in_this_run==false and
+            (.admission_command_sha256|length)==64 and (.original_statuses|length)>0' "$OUT/rows.jsonl" >/dev/null
+    else jq -e '.passed==false and .exit_code==2 and .admission_exit_code==null' "$OUT/rows.jsonl" >/dev/null; fi
+fi
+'''
+    for case in ('badhash','missinghash','emptyrequest','nopolicy','conflict','sidecar','wrongproduct','wrongtool',
+                 'wrongpartition','unknownenv','success','wronggpu'):
+        result=subprocess.run(['bash','-c',script],env=dict(env,CASE=case),capture_output=True,text=True)
+        assert result.returncode==(0 if case in ('success','wronggpu') else 2),(case,result.returncode,result.stderr)
+        assert 'NATIVE_FAMILY_FALLBACK' not in result.stderr and 'UNEXPECTED_COMMAND_BEFORE_PREFLIGHT' not in result.stderr
+    assert (fixture.base/'replay-calls').exists()
+    original=request.read_bytes();value=json.loads(original);value['unknown']=True;request.write_text(json.dumps(value))
+    result=subprocess.run(['bash','-c',script],env=dict(env,CASE='unknownrequest',EXPECTED=a.reuse.file_hash(request)),capture_output=True,text=True)
+    assert result.returncode==2 and 'UNEXPECTED_COMMAND_BEFORE_PREFLIGHT' not in result.stderr,(result.returncode,result.stderr)
+    request.write_bytes(original)
+    status=fixture.root/'kernel.exit';status.write_text('7\n');fixture.fixture.refresh();fixture.refresh()
+    result=subprocess.run(['bash','-c',script],env=dict(env,CASE='originalfailure',EXPECTED=a.reuse.file_hash(request)),capture_output=True,text=True)
+    assert result.returncode==2 and 'UNEXPECTED_COMMAND_BEFORE_PREFLIGHT' not in result.stderr,(result.returncode,result.stderr)
+finally:fixture.doCleanups()
+print('FRESH_RUNNER_PREFLIGHT_AND_DISPATCH_FIXTURES_PASS_NO_GPU')
+PYFRESH_TEST
 inventory > "$suite/required-rows.txt"
 jq -Rn '[inputs]|length==406 and (unique|length)==406' < "$suite/required-rows.txt" | jq -e . >/dev/null
 printf 'QUALIFICATION_SELECTOR_CONTRACT_TESTS_PASS evidence=%s\n' "$suite"
