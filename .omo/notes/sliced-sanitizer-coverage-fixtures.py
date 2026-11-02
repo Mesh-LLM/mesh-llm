@@ -74,7 +74,11 @@ with tempfile.TemporaryDirectory(prefix='sliced-san-fixtures-') as temporary:
         summary = '========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)\n' if tool=='racecheck' else '========= ERROR SUMMARY: 0 errors\n'
         for label,n in labels:
             cov = label+'-coverage' if kind=='attention' else f'{rows}-coverage'
-            report = {'completed':True,'execution':{'stream_forward':{'fp8_prefill_sliced':{'selected':{kernel:n}}}}}
+            report = {'completed':True,
+                      'execution':{'stream_forward':{'fp8_prefill_sliced':{'selected':{kernel:n}}}},
+                      'benchmark_selectors':{'fixture':'same'}, 'prompt_token_ids':list(range(rows)),
+                      'configured_capacity':40960, 'fixed_output_tokens':4,
+                      'executable_sha256':'1'*64, 'ptx_sha256':'2'*64, 'device':{'uuid':'fixture'}}
             for stem,rc,text in [(label,'0',summary),(cov,'3',dump(n))]:
                 (out/f'{stem}.exit-code').write_text(rc+'\n')
                 (out/f'{stem}.sanitizer.log').write_text(text)
@@ -97,6 +101,12 @@ with tempfile.TemporaryDirectory(prefix='sliced-san-fixtures-') as temporary:
             report['execution']['stream_forward']['fp8_prefill_sliced']['selected'][kernel]=0
             (out/f'{label}.json').write_text(json.dumps(report))
         if mutation=='dispatch_mismatch': (out/f'{cov}.json').write_text(json.dumps({'completed':True,'execution':{}}))
+        if mutation=='capture_counters':
+            report['execution']['stream_forward']['decode_graph']={'captures':99}
+            (out/f'{cov}.json').write_text(json.dumps(report))
+        if mutation=='input_mismatch':
+            report['prompt_token_ids']=[999]
+            (out/f'{cov}.json').write_text(json.dumps(report))
         if mutation=='incomplete': (out/f'{label}.json').write_text(json.dumps({'completed':False}))
         args = [str(out),fused,str(rows),tool,kernel] if kind=='attention' else [str(out),str(rows),tool,kernel]
         run = subprocess.run([sys.executable,'-c',parsers[kind],*args],capture_output=True,text=True,timeout=5)
@@ -118,4 +128,7 @@ with tempfile.TemporaryDirectory(prefix='sliced-san-fixtures-') as temporary:
             case('attention',rows=rows,fused=fused,counts=(0,0))
             case('attention',rows=rows,fused=fused,accept=False)
     for kind in parsers: case(kind,'racecheck',mutation='race_warning',accept=False)
+    for kind in parsers:
+        case(kind, mutation='capture_counters')
+        case(kind, mutation='input_mismatch', accept=False)
 print(f'SLICED_SANITIZER_FIXTURES_PASS cases={passed}; syntax/ShellCheck passed; temporary scripts only')

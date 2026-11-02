@@ -57,6 +57,20 @@ memcheck and synccheck with 192 inventory target launches; racecheck is pending.
 Retain the first rejected attempt unchanged. No safety result covers other
 rows until those verdicts complete.
 
+Nine-row GDN racecheck also reports zero hazards/errors/warnings. Whole-report
+inventory equality then rejected unrelated graph capture and decode enqueue
+counts, not the sliced-K target route. Target-specific binding now retains
+strict selectors/prompt/capacity/output/executable/PTX/device equality, with 125
+passing fixtures. Fresh run `mon_WYXT4C0E1EWN13CP` / `bash_36` uses
+`inputs/sanitizers-target-binding-20261102` and
+`evidence/gdn-target-binding-sanitizers-61d5e2a4f1-20261102`.
+The already active attention safety script is not modified in place; retain its
+results and replace it through a fresh root if its overbroad join rejects.
+
+The separate-gdn identity control passes the one native 2047/depth4 case but
+still records small diagnostic accepted-state differences. This is a narrowing
+observation, not a default promotion or full canonical-state proof.
+
 No job is passed until its retained result and exit are reviewed. No frozen
 bundle or source archive was modified. The interrupted matrix remains at 16
 finished process receipts and cannot be overwritten or represented as complete.

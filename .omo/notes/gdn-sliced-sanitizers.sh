@@ -68,7 +68,12 @@ need(report.get('completed') is True, 'incomplete verdict workload')
 selected = report.get('execution', {}).get('stream_forward', {}).get('fp8_prefill_sliced', {}).get('selected', {}).get(kernel, 0)
 need(type(selected) is int and selected > 0, 'no positive dispatch report')
 cov = json.loads((out/f'{coverage}.json').read_text())
-need(cov.get('completed') is True and cov.get('execution') == report.get('execution'), 'coverage dispatch mismatch')
+need(cov.get('completed') is True, 'incomplete coverage workload')
+route = lambda r: r.get('execution', {}).get('stream_forward', {}).get('fp8_prefill_sliced')
+need(route(cov) == route(report), 'coverage dispatch mismatch')
+for field in ('benchmark_selectors', 'prompt_token_ids', 'configured_capacity', 'fixed_output_tokens',
+              'executable_sha256', 'ptx_sha256', 'device'):
+    need(field in report and field in cov and cov[field] == report[field], 'coverage input mismatch: ' + field)
 rc = (out/f'{coverage}.exit-code').read_text().strip()
 need(rc in ('0','3'), 'bad coverage exit')
 text = (out/f'{coverage}.sanitizer.log').read_text()

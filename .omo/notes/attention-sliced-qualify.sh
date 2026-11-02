@@ -176,8 +176,13 @@ for arm in ("off", "on"):
     coverage_report = json.loads((out / f"{label}-coverage.json").read_text())
     if coverage_report.get("completed") is not True:
         raise SystemExit(f"incomplete coverage workload: {label}")
-    if coverage_report.get("execution") != report.get("execution"):
+    route = lambda r: r.get("execution", {}).get("stream_forward", {}).get("fp8_prefill_sliced")
+    if route(coverage_report) != route(report):
         raise SystemExit(f"coverage dispatch differs: {label}")
+    for field in ("benchmark_selectors", "prompt_token_ids", "configured_capacity", "fixed_output_tokens",
+                  "executable_sha256", "ptx_sha256", "device"):
+        if field not in report or field not in coverage_report or coverage_report[field] != report[field]:
+            raise SystemExit(f"coverage input mismatch: {label}: {field}")
     text = (out / f"{label}-coverage.sanitizer.log").read_text()
     if re.search(diagnostic, text):
         raise SystemExit(f"real coverage diagnostic: {label}")

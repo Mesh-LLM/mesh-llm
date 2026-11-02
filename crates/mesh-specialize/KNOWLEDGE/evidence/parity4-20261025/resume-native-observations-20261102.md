@@ -46,6 +46,13 @@ before the final output divergence; it does not isolate the responsible
 projection, convolution, recurrence, or fold operation. The literal C1 gate
 remains failed and is not waived.
 
+The first existing-selector isolation, `MESH_SPECIALIZE_GDN_FUSION_SCHEDULE=separate`,
+passes this bounded native case. Its same-state diagnostic still records small
+accepted-prefix differences, so this does not establish byte-identical serial
+state or isolate one operation. It shows this prompt's final token identity is
+sensitive to the GDN fusion family. Verify-fusion-off and five-row-off controls
+remain pending. The separate schedule is not promoted from one passing case.
+
 ## Sanitizer report-schema correction
 
 The first separated nine-row GDN memcheck completes and reports
@@ -62,3 +69,13 @@ contract has 121 passing cases and producer/timing fixtures pass. A fresh
 schema-correct GPU run is pending. The clean nine-row memcheck alone does not
 certify all tools, rows, or coverage. Retain the earlier rejected attempt at
 `RT/evidence/gdn-separate-sanitizers-61d5e2a4f1-resume-20261102` unchanged.
+
+The schema-correct nine-row run has clean memcheck, synccheck, and racecheck
+verdicts. Its final inventory join rejected whole execution-report equality:
+graph captures/replays and unrelated decode enqueue counters vary across tool
+processes. The target sliced-K route counters match. Coverage admission now
+compares that route plus exact selectors, prompt, capacity/output count,
+executable/PTX hashes, and device identity. It does not compare incidental
+graph-capture counts. Fixtures explicitly accept changed capture counters and
+reject changed prompt identity; all 125 sanitizer fixtures pass. The fresh
+target-bound run is pending; this change is not a retroactive full safety pass.
