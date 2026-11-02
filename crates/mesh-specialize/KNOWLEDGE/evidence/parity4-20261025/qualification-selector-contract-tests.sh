@@ -7,6 +7,9 @@ base=${SELECTOR_TEST_EVIDENCE_ROOT:-${TMPDIR:-/tmp}}
 mkdir -p "$base"
 suite=$(mktemp -d "$base/qualification-selectors.XXXXXX")
 selector=MESH_SPECIALIZE_ATTENTION_PREFILL_SLICED
+exact_keys=(MESH_SPECIALIZE_GDN_CANONICAL_INPUT MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT
+    MESH_SPECIALIZE_GDN_VERIFY_MLP MESH_SPECIALIZE_GDN_VERIFY_ATTENTION)
+exact_json='{"MESH_SPECIALIZE_GDN_CANONICAL_INPUT":"on","MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT":"on","MESH_SPECIALIZE_GDN_VERIFY_MLP":"on","MESH_SPECIALIZE_GDN_VERIFY_ATTENTION":"on"}'
 
 # Exercise the actual timeout/command logger with ordinary env processes.
 for choice in absent empty on off; do
@@ -59,6 +62,61 @@ for choice in absent empty on off; do
     )
 done
 
+# Full coherent profile: copied input is immutable and routed to every candidate, never controls.
+(
+    OUT="$suite/exact"; mkdir "$OUT"
+    CANDIDATE_SELECTORS="$OUT/source.json"
+    printf '%s\n' "$exact_json" > "$CANDIDATE_SELECTORS"
+    original=$(sha256sum "$CANDIDATE_SELECTORS"); original=${original%% *}
+    freeze_candidate_selectors
+    jq -e --arg d "$original" --argjson expected "$exact_json" \
+        '.input_sha256==$d and .selectors==$expected' "$OUT/candidate-selector-provenance.json" >/dev/null
+    printf '{}\n' > "$CANDIDATE_SELECTORS"
+    jq -e --argjson expected "$exact_json" '. == $expected' "$OUT/candidate-selectors.json" >/dev/null
+    if (CANDIDATE_ENV=("changed")) 2>/dev/null; then exit 1; fi
+    clear_specialize_environment
+    for id in operator/check sanitizer/memcheck/check interleaving/bf16/off \
+        boundary/bf16/off eos/bf16/off/first failure/bf16/off/forward \
+        stack-sanitizer/fp8/auto/racecheck/family/coverage \
+        quality/bf16/512/on quality/bf16/512/repeat quality/bf16/512/on-decode \
+        quality/bf16/512/repeat-decode generation/bf16/story-128/on \
+        quality/bf16/512/off quality/bf16/512/compare quality/bf16/512/compare-decode \
+        generation/bf16/story-128/off; do
+        run_command "$id" env
+        [[ $COMMAND_RC == 0 ]]
+        log="$OUT/${id//\//__}.log"
+        for key in "${exact_keys[@]}"; do
+            if candidate_launch "$id"; then grep -Fxq "$key=on" "$log"
+            elif grep -q "^$key=" "$log"; then exit 1; fi
+        done
+    done
+    mkdir -p "$OUT/reuse"
+    if reused_family_ok "$OUT/reuse" family; then exit 1; fi
+    printf 'PASS coherent profile routing and frozen provenance\n'
+)
+
+# Incomplete profiles and each incorrect value fail regardless of ordering.
+for key in "${exact_keys[@]}"; do
+    for operation in missing off boolean; do
+        OUT=$(mktemp -d "$suite/dependency.XXXXXX")
+        CANDIDATE_SELECTORS="$OUT/source.json"
+        jq --arg key "$key" --arg operation "$operation" '
+            if $operation == "missing" then del(.[$key])
+            elif $operation == "off" then .[$key]="off"
+            else .[$key]=true end' <<< "$exact_json" > "$CANDIDATE_SELECTORS"
+        rc=0; (freeze_candidate_selectors) > "$OUT/precheck.log" 2>&1 || rc=$?
+        [[ $rc == 2 && ! -e $OUT/candidate-selector-provenance.json ]]
+    done
+done
+(
+    OUT="$suite/canonical-conflict"; mkdir "$OUT"
+    CANDIDATE_SELECTORS="$OUT/source.json"
+    printf '%s\n' "$exact_json" > "$CANDIDATE_SELECTORS"
+    BOUNDARY_TARGET_ARITHMETIC=on
+    rc=0; (freeze_candidate_selectors) > "$OUT/precheck.log" 2>&1 || rc=$?
+    [[ $rc == 2 && ! -e $OUT/candidate-selector-provenance.json ]]
+)
+
 # Every invalid input fails before any launch. JSON is data, never shell code.
 for config in '{"MESH_SPECIALIZE_UNKNOWN":"on"}' \
     '{"MESH_SPECIALIZE_KV_DTYPE":"fp8"}' '{"MESH_SPECIALIZE_EXECUTION":"stream"}' \
@@ -79,7 +137,7 @@ done
 (
     OUT="$suite/arms"; mkdir "$OUT"
     CANDIDATE_SELECTORS="$OUT/source.json"
-    jq -n --arg k "$selector" '{($k):"on"}' > "$CANDIDATE_SELECTORS"
+    jq --arg k "$selector" '. + {($k):"on"}' <<< "$exact_json" > "$CANDIDATE_SELECTORS"
     freeze_candidate_selectors
     clear_specialize_environment
     export MESH_SPECIALIZE_EXECUTION=stream MESH_SPECIALIZE_KV_DTYPE=bf16
@@ -94,12 +152,17 @@ done
     for prefix in quality__bf16__512 generation__bf16__story-128; do
         log="$OUT/${prefix}__off.log"
         if grep -q "^$selector=" "$log"; then exit 1; fi
+        for key in "${exact_keys[@]}"; do
+            if grep -q "^$key=" "$log"; then exit 1; fi
+            grep -Fxq "$key=on" "$OUT/${prefix}__on.log"
+        done
         while IFS= read -r pair; do grep -Fxq "$pair" "$log"; done < <(
             jq -r '.bf16|to_entries[]|"\(.key)=\(.value)"' "$CONTROL")
         grep -Fxq "$selector=on" "$OUT/${prefix}__on.log"
     done
     for arm in repeat on-decode repeat-decode; do
         grep -Fxq "$selector=on" "$OUT/quality__bf16__512__$arm.log"
+        for key in "${exact_keys[@]}"; do grep -Fxq "$key=on" "$OUT/quality__bf16__512__$arm.log"; done
     done
     printf 'PASS actual quality and generation builders preserve exact controls\n'
 )

@@ -3,7 +3,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 source "$here/run-qualification.sh"
-base=/tmp/ninfer-parity-ulw.eusdSw/qualification-runner-tmp
+base=${QUALIFICATION_TEST_EVIDENCE_ROOT:-${TMPDIR:-/tmp}}
 mkdir -p "$base"
 OUT=$(mktemp -d "$base/script-tests.XXXXXX")
 inventory > "$OUT/required-rows.txt"
@@ -249,6 +249,7 @@ done
 # Projected measured counters from the completed 49,148-target FP8 verify run.
 # This proves admission behavior only, not a fresh model-quality result.
 CONTROL="$here/exact-control-env.json"
+printf '{}\n' > "$OUT/candidate-selectors.json"
 score_passed "$here/score-dispatch-fixture.json" on fp8 verify 512
 if score_passed "$here/score-dispatch-fixture.json" off fp8 decode 512; then exit 1; fi
 for mutation in '.stream_forward.fp8_decode_schedule.selected_a16=0' \
@@ -259,6 +260,141 @@ for mutation in '.stream_forward.fp8_decode_schedule.selected_a16=0' \
     jq "$mutation" "$here/score-dispatch-fixture.json" > "$OUT/dispatch-mutated.json"
     if score_passed "$OUT/dispatch-mutated.json" on fp8 verify 512; then exit 1; fi
 done
+
+# Exact-candidate synthetic admission fixtures: counter values are not native evidence.
+# BEGIN exact score fixtures
+jq -n '{MESH_SPECIALIZE_GDN_CANONICAL_INPUT:"on",MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT:"on",
+    MESH_SPECIALIZE_GDN_VERIFY_MLP:"on",MESH_SPECIALIZE_GDN_VERIFY_ATTENTION:"on"}' > "$OUT/candidate-selectors.json"
+jq --slurpfile selectors "$OUT/candidate-selectors.json" '
+    .environment += $selectors[0] |
+    .stream_forward.canonical_target={enabled:false} |
+    .stream_forward.gdn_fusion_schedule.canonical_input={
+        requested:true,handles_resolved:true,full_canonical_precedence:false,
+        qkv_enqueues:1,z_enqueues:1,conv_enqueues:1,recorded_conv_enqueues:0,
+        output:{requested:true,handle_resolved:true,enqueues:1},
+        verify_mlp:{requested:true,handles_resolved:true,nvfp4_swiglu_enqueues:1,
+            nvfp4_down_add_enqueues:1,fp8_gate_enqueues:1,fp8_up_enqueues:1,
+            fp8_silu_enqueues:1,fp8_down_add_enqueues:1},
+        verify_attention:{requested:true,handles_resolved:true,q_with_gate_enqueues:1,
+            k_enqueues:1,v_enqueues:1,output_add_enqueues:1,split_reduce_enqueues:1}} |
+    .stream_forward.verify_schedule.selected_fp8_w16s1=0 |
+    .stream_forward.verify_schedule.selected_nvfp4_swiglu=0 |
+    .stream_forward.verify_schedule.epilogues.down_add.dispatches=0 |
+    .stream_forward.verify_schedule.epilogues.down_v2.dispatches=0 |
+    .stream_forward.verify_schedule.epilogues.fp8_swiglu.dispatches=0 |
+    .stream_forward.verify_schedule.fp8_pair.launches=0 |
+    .stream_forward.kv_fp8_direct.kv_fp8_verify_v2.dispatch_count=0' \
+    "$here/score-dispatch-fixture.json" > "$OUT/exact-score.json"
+score_passed "$OUT/exact-score.json" on fp8 verify 512
+# Baseline MLP/attention counters can be absent for this explicit profile, never for legacy.
+jq '.stream_forward.kv_dtype="bf16"' "$OUT/exact-score.json" > "$OUT/exact-bf16.json"
+score_passed "$OUT/exact-bf16.json" on bf16 verify 512
+fields=(qkv_enqueues z_enqueues conv_enqueues output.enqueues
+    verify_mlp.nvfp4_swiglu_enqueues verify_mlp.nvfp4_down_add_enqueues
+    verify_mlp.fp8_gate_enqueues verify_mlp.fp8_up_enqueues verify_mlp.fp8_silu_enqueues
+    verify_mlp.fp8_down_add_enqueues verify_attention.q_with_gate_enqueues
+    verify_attention.k_enqueues verify_attention.v_enqueues
+    verify_attention.output_add_enqueues verify_attention.split_reduce_enqueues)
+for field in "${fields[@]}"; do
+    for mode in zero missing wrongpath; do
+        jq --arg path "$field" --arg mode "$mode" '
+            (["stream_forward","gdn_fusion_schedule","canonical_input"] + ($path|split("."))) as $p |
+            if $mode == "zero" then setpath($p;0)
+            elif $mode == "missing" then delpaths([$p])
+            else getpath($p) as $v | setpath(["wrong_execution"]+$p;$v) | delpaths([$p]) end' \
+            "$OUT/exact-score.json" > "$OUT/dispatch-mutated.json"
+        if score_passed "$OUT/dispatch-mutated.json" on fp8 verify 512; then
+            printf 'unexpected exact counter acceptance: %s %s\n' "$field" "$mode" >&2; exit 1
+        fi
+    done
+done
+for field in requested handles_resolved output.requested output.handle_resolved \
+    verify_mlp.requested verify_mlp.handles_resolved verify_attention.requested verify_attention.handles_resolved; do
+    for value in false missing; do
+        jq --arg path "$field" --arg value "$value" '
+            (["stream_forward","gdn_fusion_schedule","canonical_input"] + ($path|split("."))) as $p |
+            if $value == "missing" then delpaths([$p]) else setpath($p;false) end' \
+            "$OUT/exact-score.json" > "$OUT/dispatch-mutated.json"
+        if score_passed "$OUT/dispatch-mutated.json" on fp8 verify 512; then exit 1; fi
+    done
+done
+for key in MESH_SPECIALIZE_GDN_CANONICAL_INPUT MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT \
+    MESH_SPECIALIZE_GDN_VERIFY_MLP MESH_SPECIALIZE_GDN_VERIFY_ATTENTION; do
+    for value in off missing; do
+        jq --arg key "$key" --arg value "$value" '
+            if $value == "missing" then del(.environment[$key]) else .environment[$key]="off" end' \
+            "$OUT/exact-score.json" > "$OUT/dispatch-mutated.json"
+        if score_passed "$OUT/dispatch-mutated.json" on fp8 verify 512; then exit 1; fi
+    done
+done
+for mutation in '.stream_forward.canonical_target.enabled=true' \
+    'del(.stream_forward.canonical_target.enabled)' \
+    '.stream_forward.gdn_fusion_schedule.canonical_input.full_canonical_precedence=true' \
+    'del(.stream_forward.gdn_fusion_schedule.canonical_input.full_canonical_precedence)' \
+    '.stream_forward.kv_fp8_direct_launches=0' \
+    '.stream_forward.kv_fp8_direct.kv_fp8_grouped.dispatch_count=0' \
+    '.score_mode="decode"'; do
+    jq "$mutation" "$OUT/exact-score.json" > "$OUT/dispatch-mutated.json"
+    if score_passed "$OUT/dispatch-mutated.json" on fp8 verify 512; then exit 1; fi
+done
+# Decode has the same resolved selectors but must not report verify application.
+jq '.score_mode="decode" | .environment.MESH_SPECIALIZE_SCORE_MODE="decode" |
+    .stream_forward.gdn_fusion_schedule.canonical_input |= (
+        .qkv_enqueues=0 | .z_enqueues=0 | .conv_enqueues=0 | .recorded_conv_enqueues=0 |
+        .output.enqueues=0 | .verify_mlp |= with_entries(if (.key|endswith("_enqueues")) then .value=0 else . end) |
+        .verify_attention |= with_entries(if (.key|endswith("_enqueues")) then .value=0 else . end))' \
+    "$OUT/exact-score.json" > "$OUT/exact-decode.json"
+score_passed "$OUT/exact-decode.json" on-decode fp8 decode 512
+for field in "${fields[@]}" recorded_conv_enqueues; do
+    jq --arg path "$field" 'setpath(["stream_forward","gdn_fusion_schedule","canonical_input"]+($path|split("."));1)' \
+        "$OUT/exact-decode.json" > "$OUT/dispatch-mutated.json"
+    if score_passed "$OUT/dispatch-mutated.json" on-decode fp8 decode 512; then exit 1; fi
+done
+# A changed or incomplete frozen selector object cannot admit a different report.
+for key in MESH_SPECIALIZE_GDN_CANONICAL_INPUT MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT \
+    MESH_SPECIALIZE_GDN_VERIFY_MLP MESH_SPECIALIZE_GDN_VERIFY_ATTENTION; do
+    jq --arg key "$key" 'del(.[$key])' "$OUT/candidate-selectors.json" > "$OUT/selectors-partial.json"
+    mv "$OUT/selectors-partial.json" "$OUT/candidate-selectors.json"
+    if score_passed "$OUT/exact-score.json" on fp8 verify 512; then exit 1; fi
+    jq --arg key "$key" '.[$key]="on"' "$OUT/candidate-selectors.json" > "$OUT/selectors-restored.json"
+    mv "$OUT/selectors-restored.json" "$OUT/candidate-selectors.json"
+done
+# The exact control remains a separate decode arm even when a candidate is frozen.
+jq --slurpfile control "$CONTROL" '
+    .score_mode="decode" | .environment=$control[0].fp8 |
+    .profiles.fp8="exact-a8-v1" | .profiles.nvfp4="nvfp4-native-prefill-integer-decode-v1" |
+    .profiles.attention="bf16-fp64-v1" |
+    .stream_forward |= (
+        .fp8_decode_schedule.selected_baseline=1 | .fp8_decode_schedule.selected_a16=0 |
+        .fp8_decode_schedule.selected_vector16=0 | .fp8_prefill_schedule.profile_compatible=false |
+        .fp8_prefill_schedule.selected_ninfer=0 | .fp8_residual_schedule.selected_fused=0 |
+        .nvfp4_swiglu_schedule.selected_a16=0 | .nvfp4_down_decode.selected_a16_add=0 |
+        .head_schedule.selected_mma=0 | .gdn_fusion_schedule.selected_norm_gating=0 |
+        .gdn_fusion_schedule.selected_conv=0 | .gdn_fusion_schedule.verify_fused_rows_enabled=false |
+        .norm_kernel.schedule="legacy" | .decode_norm.schedule="legacy" |
+        .prefill_small_kernels.enabled=false | .prefill_residual_norm.enabled=false |
+        .verify_schedule.handles_resolved=false | .split_attention=null | .staged_attention=null |
+        .prompt_attention=null | .kv_fp8_direct=null | .kv_fp8_direct_launches=0 |
+        .kv_fp8_encode_launches=1 | .kv_fp8_decode_launches=1)' \
+    "$here/score-dispatch-fixture.json" > "$OUT/control-score.json"
+score_passed "$OUT/control-score.json" off fp8 decode 512
+# Legacy admissions still require each of their original verify counters.
+printf '{}\n' > "$OUT/candidate-selectors.json"
+for field in selected_fp8_w16s1 selected_nvfp4_swiglu epilogues.down_add.dispatches \
+    epilogues.down_v2.dispatches epilogues.fp8_swiglu.dispatches fp8_pair.launches; do
+    jq --arg path "$field" 'setpath(["stream_forward","verify_schedule"]+($path|split("."));0)' \
+        "$here/score-dispatch-fixture.json" > "$OUT/dispatch-mutated.json"
+    if score_passed "$OUT/dispatch-mutated.json" on fp8 verify 512; then exit 1; fi
+done
+jq -n '{MESH_SPECIALIZE_GDN_CANONICAL_INPUT:"on",MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT:"on",
+    MESH_SPECIALIZE_GDN_VERIFY_MLP:"on",MESH_SPECIALIZE_GDN_VERIFY_ATTENTION:"on"}' > "$OUT/candidate-selectors.json"
+# Frozen exact selection cannot fall back to legacy on missing/mismatched environment.
+if score_passed "$here/score-dispatch-fixture.json" on fp8 verify 512; then exit 1; fi
+printf '{}\n' > "$OUT/candidate-selectors.json"
+if score_passed "$OUT/exact-score.json" on fp8 verify 512; then exit 1; fi
+score_passed "$here/score-dispatch-fixture.json" on fp8 verify 512
+printf 'EXACT_SCORE_ADMISSION_FIXTURES_PASS\n'
+# END exact score fixtures
 
 # Quality control is never inferred from current default-on selectors.
 CONTROL="$OUT/absent-control.json"

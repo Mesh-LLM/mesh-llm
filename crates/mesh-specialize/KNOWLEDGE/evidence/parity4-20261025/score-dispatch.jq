@@ -1,6 +1,25 @@
 # Scorer success alone does not establish arithmetic selection or application.
 . as $report |
 .stream_forward as $s |
+["MESH_SPECIALIZE_GDN_CANONICAL_INPUT", "MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT",
+ "MESH_SPECIALIZE_GDN_VERIFY_MLP", "MESH_SPECIALIZE_GDN_VERIFY_ATTENTION"] as $keys |
+($report.environment | [ $keys[] as $key | select(.[$key] == "on") ] | length == 4) as $exact |
+$s.gdn_fusion_schedule.canonical_input as $g |
+def count_is($n): type == "number" and floor == . and (if $n == 0 then . == 0 else . > 0 end);
+def exact_counts($n):
+    all($g.qkv_enqueues, $g.z_enqueues, $g.output.enqueues,
+        $g.verify_mlp.nvfp4_swiglu_enqueues, $g.verify_mlp.nvfp4_down_add_enqueues,
+        $g.verify_mlp.fp8_gate_enqueues, $g.verify_mlp.fp8_up_enqueues,
+        $g.verify_mlp.fp8_silu_enqueues, $g.verify_mlp.fp8_down_add_enqueues,
+        $g.verify_attention.q_with_gate_enqueues, $g.verify_attention.k_enqueues,
+        $g.verify_attention.v_enqueues, $g.verify_attention.output_add_enqueues,
+        $g.verify_attention.split_reduce_enqueues; count_is($n)) and
+    (if $n == 0 then
+        ($g.conv_enqueues | count_is(0)) and ($g.recorded_conv_enqueues | count_is(0))
+     else
+        # Teacher-forced scoring uses an unrecorded verify, unlike MTP verify.
+        ($g.conv_enqueues | count_is(1))
+     end);
 .all_passed == true and .execution == "stream" and
 .score_mode == $mode and .forward_rows == 512 and
 .context_tokens == $context and .stride_tokens == ($context / 2) and
@@ -41,6 +60,14 @@ $s.kv_dtype == $kv and
         $s.kv_fp8_encode_launches > 0 and $s.kv_fp8_decode_launches > 0
      else $s.kv_fp8_encode_launches == 0 and $s.kv_fp8_decode_launches == 0 end)
  else
+    (if $exact then
+        $s.canonical_target.enabled == false and $g.full_canonical_precedence == false and
+        $g.requested == true and $g.handles_resolved == true and
+        $g.output.requested == true and $g.output.handle_resolved == true and
+        $g.verify_mlp.requested == true and $g.verify_mlp.handles_resolved == true and
+        $g.verify_attention.requested == true and $g.verify_attention.handles_resolved == true and
+        (if $mode == "verify" then exact_counts(1) else exact_counts(0) end)
+     else true end) and
     .profiles.fp8 == "native-fp8-prefill-v1" and
     $s.fp8_prefill_schedule.selected_ninfer > 0 and
     $s.fp8_decode_schedule.selected_a16 > 0 and
@@ -53,7 +80,7 @@ $s.kv_dtype == $kv and
     $s.norm_kernel.schedule == "v2" and
     $s.prefill_residual_norm.arithmetic == "exact" and
     $s.prefill_small_kernels.fp8_quantize.mode == "Exact" and
-    (if $mode == "verify" then
+    (if $mode == "verify" and ($exact | not) then
         $s.verify_schedule.handles_resolved == true and
         $s.verify_schedule.selected_fp8_w16s1 > 0 and
         $s.verify_schedule.selected_nvfp4_swiglu > 0 and
@@ -65,7 +92,7 @@ $s.kv_dtype == $kv and
     (if $kv == "fp8" then
         $s.kv_fp8_direct_launches > 0 and
         $s.kv_fp8_direct.kv_fp8_grouped.dispatch_count > 0 and
-        (if $mode == "verify" then
+        (if $mode == "verify" and ($exact | not) then
             $s.kv_fp8_direct.kv_fp8_verify_v2.dispatch_count > 0
          else true end)
      else true end)

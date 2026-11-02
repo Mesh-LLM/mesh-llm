@@ -217,11 +217,19 @@ freeze_candidate_selectors() {
     if [[ -n $source ]]; then
         require_file "$source"
         cp "$source" "$OUT/candidate-selectors.input.json"
-        jq -e -s 'length == 1 and (.[0] | type == "object" and
-            all(to_entries[]; .key == "MESH_SPECIALIZE_ATTENTION_PREFILL_SLICED" and
-                (.value == "on" or .value == "off")))' \
+        jq -e -s --arg canonical "${BOUNDARY_TARGET_ARITHMETIC:-off}" '
+            ["MESH_SPECIALIZE_GDN_CANONICAL_INPUT", "MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT",
+             "MESH_SPECIALIZE_GDN_VERIFY_MLP", "MESH_SPECIALIZE_GDN_VERIFY_ATTENTION"] as $keys |
+            length == 1 and (.[0] | . as $object | type == "object" and
+                all(to_entries[]; (.key == "MESH_SPECIALIZE_ATTENTION_PREFILL_SLICED" or
+                    (.key as $key | $keys | index($key) != null)) and
+                    (.value == "on" or .value == "off")) and
+                (([ $keys[] as $key | select($object | has($key)) ] | length) as $present |
+                 $present == 0 or ($present == 4 and
+                    ([ $keys[] as $key | $object[$key] ] | all(. == "on")) and
+                    $canonical == "off")))' \
             "$OUT/candidate-selectors.input.json" >/dev/null || {
-            PRECHECK_ERROR="CANDIDATE_SELECTORS must be one allowlisted JSON selector object (attention prefill sliced: on|off)"; exit 2;
+            PRECHECK_ERROR="CANDIDATE_SELECTORS must contain only sliced on|off and an optional coherent four-selector on profile with canonical target off"; exit 2;
         }
         jq -S . "$OUT/candidate-selectors.input.json" > "$OUT/candidate-selectors.json"
         digest=$(sha256sum "$OUT/candidate-selectors.input.json"); digest=${digest%% *}
@@ -484,6 +492,15 @@ edge_cases() {
 }
 
 score_passed() {
+    if [[ $2 != off ]]; then
+        jq -e --slurpfile selectors "$OUT/candidate-selectors.json" '
+            .environment as $env |
+            ["MESH_SPECIALIZE_GDN_CANONICAL_INPUT", "MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT",
+             "MESH_SPECIALIZE_GDN_VERIFY_MLP", "MESH_SPECIALIZE_GDN_VERIFY_ATTENTION"] |
+            all(.[]; . as $key | if $selectors[0] | has($key) then
+                $env[$key] == $selectors[0][$key] else ($env | has($key) | not) end)' \
+            "$1" >/dev/null 2>&1 || return 1
+    fi
     jq -e --arg arm "$2" --arg kv "$3" --arg mode "$4" --argjson context "$5" \
         --slurpfile control "$CONTROL" --slurpfile corpus "$here/quality-corpus-contract.json" \
         -f "$here/score-dispatch.jq" "$1" >/dev/null 2>&1
