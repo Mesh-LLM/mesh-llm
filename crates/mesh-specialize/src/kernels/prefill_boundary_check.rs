@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 #[path = "cuda/stream_forward/prefill_boundary_check/compare.rs"]
 pub mod compare;
+pub mod replay;
 #[path = "cuda/stream_forward/prefill_boundary_check/scenarios.rs"]
 pub mod scenarios;
 

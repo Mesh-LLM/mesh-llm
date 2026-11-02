@@ -6,13 +6,20 @@ use mesh_specialize::{
 use serde_json::json;
 use std::{
     fs::{self, OpenOptions},
-    io::Write,
+    io::{Read, Write},
     path::Path,
 };
 
-const USAGE: &str = "qwen-prefill-boundary-check --artifact PATH --tokens @FILE --ptx PATH --device ORDINAL --cases CASES_JSON --output NEW_DIRECTORY";
+const USAGE: &str = "qwen-prefill-boundary-check --artifact PATH --tokens @FILE --ptx PATH --device ORDINAL --cases CASES_JSON --output NEW_DIRECTORY | qwen-prefill-boundary-check replay --report PATH --output NEW_JSON";
 
 pub(super) fn run(args: &[String]) -> DynResult<()> {
+    if let [command, report_flag, report, output_flag, output] = args
+        && command == "replay"
+        && report_flag == "--report"
+        && output_flag == "--output"
+    {
+        return replay_report(Path::new(report), Path::new(output));
+    }
     if let [command, kv, graph, flag, output] = args
         && command == "cases"
         && flag == "--output"
@@ -101,6 +108,26 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
     Ok(())
 }
 
+fn replay_report(report: &Path, output: &Path) -> DynResult<()> {
+    use mesh_specialize::kernels::prefill_boundary_check::replay;
+
+    let mut input = Vec::new();
+    fs::File::open(report)?
+        .take(u64::try_from(replay::MAX_REPORT_BYTES)? + 1)
+        .read_to_end(&mut input)?;
+    if input.len() > replay::MAX_REPORT_BYTES {
+        return Err("boundary report exceeds replay size limit".into());
+    }
+    let verdict = replay::revalidate(&input);
+    let value = serde_json::to_value(&verdict)?;
+    write_new(output, &value)?;
+    print_json(&value)?;
+    if !verdict.all_passed {
+        return Err("boundary evidence replay failed; retained replay verdict".into());
+    }
+    Ok(())
+}
+
 fn write_cases(kv: &str, graph: &str, output: &Path) -> DynResult<()> {
     use mesh_specialize::kernels::prefill_boundary_check::{Graph, Kv, scenarios};
     let kv = match kv {
@@ -162,6 +189,39 @@ mod tests {
         for text in ["", "1,,2", "-1", "4294967296"] {
             assert!(parse_ids(text).is_err());
         }
+    }
+
+    #[test]
+    fn replay_retains_failed_verdict_and_refuses_overwrite_without_cuda() {
+        let directory = std::env::temp_dir().join(format!(
+            "boundary-replay-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&directory).unwrap();
+        let scratch = Scratch(directory);
+        let report = scratch.0.join("report.json");
+        let output = scratch.0.join("replay.json");
+        fs::write(&report, b"{}").unwrap();
+        let args = [
+            "replay".to_owned(),
+            "--report".to_owned(),
+            report.display().to_string(),
+            "--output".to_owned(),
+            output.display().to_string(),
+        ];
+        assert!(run(&args).is_err());
+        let first = fs::read(&output).unwrap();
+        let verdict: serde_json::Value = serde_json::from_slice(&first).unwrap();
+        let expected =
+            mesh_specialize::kernels::prefill_boundary_check::replay::revalidate(b"{}".as_slice());
+        assert_eq!(verdict, serde_json::to_value(expected).unwrap());
+        assert_eq!(verdict["all_passed"], false);
+        assert!(run(&args).is_err());
+        assert_eq!(fs::read(&output).unwrap(), first);
+        fs::remove_file(report).unwrap();
+        assert!(run(&args).is_err());
+        assert_eq!(fs::read(&output).unwrap(), first);
     }
 
     #[test]
