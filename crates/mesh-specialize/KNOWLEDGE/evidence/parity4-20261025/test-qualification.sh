@@ -297,4 +297,104 @@ rc=0
         grep -Fxq "$SANITIZER" "$OUT/stack-command-args.txt"
     done
 )
-printf 'QUALIFICATION_SCRIPT_TESTS_PASS evidence=%s\n' "$OUT"
+# Current-config plumbing; matching synthetic evidence must fail the real checker.
+racecheck_suite=$OUT
+for scenario in missing matching selector bundle proof counts command dump stale-admission stale-binding stale-verdict; do
+    (
+        export OUT="$racecheck_suite/racecheck-$scenario"
+        mkdir "$OUT"
+        ROOT=$OUT X="$OUT/xtask" P="$OUT/ptx" ARTIFACT="$OUT/model" SANITIZER="$OUT/sanitizer"
+        RACECHECK_PROFILER="$OUT/profiler" RACECHECK_DISASSEMBLER="$OUT/disassembler" RACECHECK_REPLAY="$OUT/replay"
+        export RACECHECK_CONFIG_BF16_AUTO="$OUT/config.json" RACECHECK_MANIFEST_BF16_AUTO="$OUT/manifest.json"
+        export RACECHECK_RECEIPTS_BF16_AUTO="$OUT/receipts.json"
+        python3 - "$OUT" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import sys
+base = Path(sys.argv[1])
+def put(name, value):
+    path = base / name
+    path.write_text(value if isinstance(value, str) else json.dumps(value))
+    return path
+def ref(path):
+    return dict(path=str(path), sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+for name in ('xtask', 'ptx', 'model', 'prompt', 'sanitizer', 'profiler', 'disassembler', 'replay'):
+    put(name, name + '\n')
+put('candidate-selectors.json', {})
+case = dict(prompt_tokens=2049, chunk_rows=2048, capacity=40960, output_tokens=16,
+            path='fresh', depth=4, graph='auto', kv='bf16', stop_tokens=[], failure='none')
+put('case.json', [case])
+config = dict(schema='racecheck-config-v1', scope='boundary-2049', case=case, kv='bf16', graph='auto',
+    selectors={}, environment=dict(execution='stream', stream_max_rows=2048,
+        canonical_target='off', decode_graph='auto', verify_graph='auto'),
+    gpu=dict(device='GPU-fixture', architecture='Fixture', driver='fixture-driver', cuda='fixture-cuda'),
+    tools={name: dict(version='fixture', binary=ref(base / name))
+        for name in ('sanitizer', 'profiler', 'disassembler', 'replay')},
+    inputs={name: ref(base / name) for name in ('xtask', 'ptx', 'model', 'prompt')})
+put('config.json', config)
+put('manifest.json', dict(schema='racecheck-coverage-v1', config=config))
+stack = base / 'stack-sanitizer__bf16__auto__racecheck'
+(stack / 'kernel').mkdir(parents=True)
+paths = dict(receipt=stack / 'kernel' / 'case-0000.json',
+    log=base / 'stack-sanitizer__bf16__auto__racecheck__kernel.log',
+    race_command=base / 'stack-sanitizer__bf16__auto__racecheck__kernel.command',
+    coverage_command=base / 'stack-sanitizer__bf16__auto__racecheck__kernel__coverage.command',
+    raw_dump=stack / 'kernel.dump')
+for name, path in paths.items():
+    path.write_text('synthetic ' + name + '\n')
+(stack / 'families.jsonl').write_text(json.dumps(dict(family='kernel', passed=True,
+    exit_code=0, instrumented={'kernel': 1})) + '\n')
+put('receipts.json', dict(schema='racecheck-families-v1', config=config,
+    families=[dict(tag='kernel', filter='kernel', skip=0, count=None, observed={'kernel': [1]},
+        **{name: ref(path) for name, path in paths.items()})]))
+(base / 'inputs').mkdir()
+(base / 'inputs' / 'wiki-32k.txt').write_bytes((base / 'prompt').read_bytes())
+put('identity.xml', '<nvidia_smi_log><driver_version>fixture-driver</driver_version>'
+    '<cuda_version>fixture-cuda</cuda_version><gpu><uuid>GPU-fixture</uuid>'
+    '<product_architecture>Fixture</product_architecture></gpu></nvidia_smi_log>')
+PY
+        base="$OUT/stack-sanitizer__bf16__auto__racecheck"
+        case $scenario in
+            missing) unset RACECHECK_CONFIG_BF16_AUTO;;
+            selector) printf '{"MESH_SPECIALIZE_ATTENTION_PREFILL_SLICED":"on"}\n' > "$OUT/candidate-selectors.json";;
+            bundle) printf 'changed bundle\n' >> "$X";;
+            proof) printf '{"schema":"racecheck-validation-v1","passed":true}\n' > "$OUT/manifest.json";;
+            counts) printf '{"family":"kernel","passed":true,"exit_code":0,"instrumented":{"kernel":2}}\n' > "$base/families.jsonl";;
+            command) printf 'changed command\n' >> "$OUT/stack-sanitizer__bf16__auto__racecheck__kernel__coverage.command";;
+            dump) printf 'changed dump\n' >> "$base/kernel.dump";;
+            stale-admission) printf '{"passed":true}\n' > "$base/admission.json";;
+            stale-binding) printf '{"passed":true}\n' > "$base/coverage-binding.json";;
+            stale-verdict) printf '{"schema":"racecheck-validation-v1","passed":true}\n' > "$base/coverage-validation.json";;
+        esac
+        # Only GPU identity is mocked; binding and real checker Python runs unchanged.
+        run_command() {
+            local id=$1; shift
+            COMMAND_RC=0
+            printf '%q ' "$@" > "$OUT/${id//\//__}.command"
+            if [[ $id == */identity ]]; then
+                cp "$OUT/identity.xml" "$OUT/${id//\//__}.log"
+            else
+                "$@" > "$OUT/${id//\//__}.log" 2>&1 || COMMAND_RC=$?
+            fi
+        }
+        if racecheck_coverage bf16 auto "$OUT/case.json" "$base"; then
+            printf 'unexpected racecheck acceptance: %s\n' "$scenario" >&2; exit 1
+        fi
+        case $scenario in
+            matching|proof)
+                [[ -s $base/coverage-binding.json ]]
+                jq -e '.schema=="racecheck-validation-v1" and .passed==false' "$base/coverage-validation.json" >/dev/null;;
+            stale-*) [[ ! -e $OUT/stack-sanitizer__bf16__auto__racecheck__identity.command ]];;
+            *) [[ ! -e $base/coverage-validation.json ]];;
+        esac
+        if [[ $scenario != stale-* ]]; then jq -e '.passed==false' "$base/admission.json" >/dev/null; fi
+        printf 'RACECHECK_PLUMBING_PASS scenario=%s (no native acceptance)\n' "$scenario"
+    )
+done
+(
+    ROW_IDS=quality/bf16/512/on
+    run_command() { printf 'unexpected non-stack launch\n' >&2; exit 1; }
+    stack_safety bf16 auto racecheck
+)
+printf 'QUALIFICATION_SCRIPT_TESTS_PASS evidence=%s\n' "$racecheck_suite"

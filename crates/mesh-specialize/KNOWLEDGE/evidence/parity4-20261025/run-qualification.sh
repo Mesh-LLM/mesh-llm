@@ -571,6 +571,127 @@ stack_safety() {
     record "$id" "$COMMAND_RC" "$passed" "$dir/case-0000.json"
 }
 
+# Bind reviewed sidecars to current-run artifacts, then run the real union checker.
+racecheck_coverage() {
+    local kv=$1 graph=$2 cases=$3 base=$4 id="stack-sanitizer/$1/$2/racecheck"
+    local suffix="${1^^}_${2^^}" config_var manifest_var receipts_var config manifest receipts output rc=1
+    config_var="RACECHECK_CONFIG_$suffix"; manifest_var="RACECHECK_MANIFEST_$suffix"
+    receipts_var="RACECHECK_RECEIPTS_$suffix"
+    config=${!config_var:-}; manifest=${!manifest_var:-}; receipts=${!receipts_var:-}
+    for output in admission.json coverage-binding.json coverage-validation.json; do
+        if [[ -e $base/$output || -L $base/$output ]]; then
+            printf 'racecheck output already exists: %s\n' "$base/$output" >&2
+            return 1
+        fi
+    done
+    if [[ $config != /* || $manifest != /* || $receipts != /* ||
+          ! -s $config || ! -s $manifest || ! -s $receipts ]]; then
+        jq -n '{passed:false,error:"missing absolute per-KV/graph racecheck sidecars"}' > "$base/admission.json"
+        return 1
+    fi
+    run_command "$id/identity" nvidia-smi -i 0 -q -x
+    if [[ $COMMAND_RC == 0 ]]; then
+        run_command "$id/admission" python3 - "$here/racecheck-validation/check.py" \
+            "$config" "$manifest" "$receipts" "$cases" "$OUT/candidate-selectors.json" \
+            "$X" "$P" "$ARTIFACT" "$ROOT/inputs/wiki-32k.txt" "$SANITIZER" \
+            "${RACECHECK_PROFILER:-}" "${RACECHECK_DISASSEMBLER:-}" "${RACECHECK_REPLAY:-}" \
+            "$OUT/${id//\//__}__identity.log" "$base" "${BOUNDARY_TARGET_ARITHMETIC:-off}" "$kv" "$graph" <<'PY'
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+(checker, config, manifest, receipts, cases, selectors, xtask, ptx, model, prompt,
+ sanitizer, profiler, disassembler, replay, identity, base, canonical, kv, graph) = sys.argv[1:]
+base = Path(base)
+config = Path(config).resolve()
+spec = importlib.util.spec_from_file_location('racecheck_checker', checker)
+c = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(c)
+def ref(path):
+    path = Path(path).resolve()
+    c.require(path.is_file() and path.stat().st_size > 0, 'missing artifact: ' + str(path))
+    h = hashlib.sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            h.update(chunk)
+    return dict(path=str(path), sha256=h.hexdigest())
+try:
+    frozen = {name: ref(path) for name, path in (
+        ('config', config), ('manifest', manifest), ('receipts', receipts), ('checker', checker),
+        ('cases', cases), ('selectors', selectors), ('identity', identity),
+        ('runner_families', base / 'families.jsonl'))}
+    current = c.load(config)
+    c.config(current, config.parent)
+    c.require(current['kv'] == kv and current['graph'] == graph, 'current KV/graph mismatch')
+    c.require(c.load(cases) == [current['case']], 'current case mismatch')
+    c.require(current['selectors'] == c.load(selectors), 'current selectors mismatch')
+    c.require(current['environment'] == dict(execution='stream', stream_max_rows=2048,
+        canonical_target=canonical, decode_graph=graph, verify_graph=graph), 'current environment mismatch')
+    for name, path in (('xtask', xtask), ('ptx', ptx), ('model', model), ('prompt', prompt)):
+        frozen[name] = ref(path)
+        c.require(current['inputs'][name]['sha256'] == frozen[name]['sha256'], 'current input mismatch: ' + name)
+    for name, path in (('sanitizer', sanitizer), ('profiler', profiler),
+                       ('disassembler', disassembler), ('replay', replay)):
+        c.require(bool(path) and Path(path).is_absolute(), 'missing current tool: ' + name)
+        frozen['tool_' + name] = ref(path)
+        c.require(current['tools'][name]['binary']['sha256'] == frozen['tool_' + name]['sha256'],
+                  'current tool mismatch: ' + name)
+    root = ET.parse(identity).getroot()
+    gpu = root.findall('gpu')
+    c.require(len(gpu) == 1, 'expected one GPU identity')
+    actual_gpu = dict(device=gpu[0].findtext('uuid'), architecture=gpu[0].findtext('product_architecture'),
+                      driver=root.findtext('driver_version'), cuda=root.findtext('cuda_version'))
+    c.require(all(type(v) is str and v.strip() for v in actual_gpu.values()), 'incomplete GPU identity')
+    c.require(current['gpu'] == actual_gpu, 'current GPU mismatch')
+    families = c.load(receipts)
+    c.require(families['config'] == current, 'family configuration mismatch')
+    rows = [json.loads(line) for line in (base / 'families.jsonl').read_text().splitlines()]
+    c.require(bool(rows) and all(row['passed'] is True and row['exit_code'] == 0 for row in rows), 'runner family failure')
+    actual = {row['family']: row for row in rows}
+    c.require(len(actual) == len(rows), 'duplicate runner family')
+    c.require(sorted(actual) == sorted(f['tag'] for f in families['families']), 'family set mismatch')
+    for family in families['families']:
+        tag, filt, skip, count = (family[k] for k in ('tag', 'filter', 'skip', 'count'))
+        tags = [filt] if count is None else ([f'{filt}-c{count}'] if skip == 0 else []) + [f'{filt}-s{skip}-c{count}']
+        c.require(tag in tags and (count is not None or skip == 0), 'family window mismatch')
+        c.require(actual[tag]['instrumented'] == {name: len(ids) for name, ids in family['observed'].items()},
+                  'runner instrumented counts mismatch')
+        stem = f'stack-sanitizer/{kv}/{graph}/racecheck/{tag}'.replace('/', '__')
+        for name, path in (('receipt', base / tag / 'case-0000.json'), ('log', base.parent / (stem + '.log')),
+                           ('race_command', base.parent / (stem + '.command')),
+                           ('coverage_command', base.parent / (stem + '__coverage.command')),
+                           ('raw_dump', base / (tag + '.dump'))):
+            frozen[tag + '/' + name] = ref(path)
+            c.require(family[name]['sha256'] == frozen[tag + '/' + name]['sha256'], 'runner artifact mismatch: ' + name)
+    with (base / 'coverage-binding.json').open('x') as output:
+        json.dump(dict(schema='racecheck-runner-binding-v1', artifacts=frozen), output, sort_keys=True)
+    subprocess.run([sys.executable, checker, str(config), manifest, receipts,
+                    str(base / 'coverage-validation.json')], check=True)
+    verdict = c.load(base / 'coverage-validation.json')
+    c.require(verdict.get('schema') == 'racecheck-validation-v1' and verdict.get('passed') is True, 'invalid checker verdict')
+    for artifact in frozen.values():
+        c.require(ref(artifact['path']) == artifact, 'artifact changed during validation')
+except (c.Invalid, OSError, ValueError, TypeError, KeyError, AttributeError, ET.ParseError, subprocess.SubprocessError) as exc:
+    print('racecheck admission failed: ' + str(exc), file=sys.stderr)
+    sys.exit(1)
+PY
+        [[ $COMMAND_RC != 0 ]] || rc=0
+    fi
+    local bd='' vd=''
+    if [[ -f $base/coverage-binding.json ]]; then bd=$(sha256sum "$base/coverage-binding.json"); bd=${bd%% *}; fi
+    if [[ -f $base/coverage-validation.json ]]; then vd=$(sha256sum "$base/coverage-validation.json"); vd=${vd%% *}; fi
+    jq -n --argjson rc "$rc" --arg binding "$base/coverage-binding.json" --arg bd "$bd" \
+        --arg validation "$base/coverage-validation.json" --arg vd "$vd" \
+        '{schema:"racecheck-runner-admission-v1",passed:($rc==0),exit_code:$rc,
+          binding:$binding,binding_sha256:$bd,validation:$validation,validation_sha256:$vd,
+          error:(if $rc==0 then null else "current-config coverage admission failed; inspect admission command log" end)}' \
+        > "$base/admission.json"
+    [[ $rc == 0 ]]
+}
+
 # Whole-stack racecheck as the union of one run per kernel-name family. A single unfiltered racecheck
 # of this case exceeds host memory (48G cgroup OOM, 2026-10-31). One run per family stays under it, and
 # racecheck-families-<kv>.txt lists kernel-name substrings that cover every kernel with shared-memory
@@ -606,6 +727,9 @@ stack_racecheck_union() {
         if [[ -n $reuse ]] && reused_family_ok "$reuse" "$tag"; then
             mkdir -p "$dir"; cp "$reuse/out-$tag/case-0000.json" "$dir/case-0000.json"
             cp "$reuse/$tag.log" "$OUT/${fid//\//__}.log"; cp "$reuse/$tag.coverage" "$base/$tag.coverage"
+            cp "$reuse/$tag.command" "$OUT/${fid//\//__}.command"
+            cp "$reuse/$tag.coverage.command" "$OUT/${fid//\//__}__coverage.command"
+            cp "$reuse/$tag.dump" "$base/$tag.dump"
             jq -nc --arg f "$tag" --arg src "$reuse" --rawfile cov "$base/$tag.coverage" \
                 '{family:$f,exit_code:0,passed:true,reused_from:$src,
                   instrumented:($cov|split("\n")|map(select(length>0)|split(" ")|{(.[0]):(.[1]|tonumber)})|add)}' \
@@ -631,8 +755,7 @@ stack_racecheck_union() {
                 --ptx "$P" --device 0 --cases "$cases" --output "$dir-coverage"
             awk '/^========= Launch #/{inst=($0 !~ /filtered/)} /^=========   Kernel:/{if(inst) n[$3]++}
                 END{for(k in n) print k, n[k]}' "$base/$tag.dump" 2>/dev/null | sort > "$cov"
-            rm -f "$base/$tag.dump"
-            [[ -s $cov ]] || ok=false
+            [[ $COMMAND_RC == 0 && -s $cov ]] || ok=false
         fi
         [[ -f $cov ]] || : > "$cov"
         [[ $ok == true ]] || { passed=false; [[ $COMMAND_RC == 0 ]] && rc=1 || rc=$COMMAND_RC; }
@@ -641,7 +764,11 @@ stack_racecheck_union() {
                 instrumented:($cov|split("\n")|map(select(length>0)|split(" ")|{(.[0]):(.[1]|tonumber)})|add)}' \
             >> "$base/families.jsonl"
     done < "$families"
-    record "$id" "$rc" "$passed" "$base/families.jsonl"
+    if ! racecheck_coverage "$kv" "$graph" "$cases" "$base"; then
+        passed=false
+        [[ $rc != 0 ]] || rc=1
+    fi
+    record "$id" "$rc" "$passed" "$base/admission.json"
 }
 
 # A reused per-family racecheck result is valid only for this bundle: the directory carries
@@ -651,6 +778,8 @@ reused_family_ok() {
     # Legacy reuse receipts identify only the bundle, not explicit candidate selectors.
     [[ ${CANDIDATE_ENV+set} != set || ${#CANDIDATE_ENV[@]} == 0 ]] || return 1
     [[ -f $dir/$tag.done && -s $dir/$tag.coverage && -f $dir/out-$tag/case-0000.json ]] || return 1
+    # Reuse requires authentic original invocations and raw dump, never reconstructed transcripts.
+    [[ -s $dir/$tag.command && -s $dir/$tag.coverage.command && -s $dir/$tag.dump ]] || return 1
     grep -q 'RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)' "$dir/$tag.log" || return 1
     [[ -f $dir/bundle.sha256 ]] || return 1
     [[ $(cat "$dir/bundle.sha256") == "$(sha256sum "$X" "$P" | awk '{print $1}' | tr '\n' ' ')" ]]

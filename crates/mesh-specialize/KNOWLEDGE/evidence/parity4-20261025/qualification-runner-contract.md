@@ -107,6 +107,49 @@ completed FP8 verify 49,148-target run. It tests admission behavior only.
 prefixes in four domains. It tests selectors and dispatch for both KV types.
 It is not a full-corpus quality or long-context qualification.
 
+## Current-config stack racecheck admission
+
+Each selected stack racecheck row requires three absolute caller-supplied paths:
+`RACECHECK_CONFIG_BF16_AUTO`, `RACECHECK_MANIFEST_BF16_AUTO`, and
+`RACECHECK_RECEIPTS_BF16_AUTO`, with corresponding BF16_OFF, FP8_AUTO, or
+FP8_OFF suffixes. Schemas are in `racecheck-validation/README.md`. Supply
+absolute tool paths in `RACECHECK_PROFILER`, `RACECHECK_DISASSEMBLER`, and
+`RACECHECK_REPLAY`; the sanitizer remains `COMPUTE_SANITIZER`. Tool binaries
+are hashed; version strings remain reviewed metadata, not probed versions.
+
+After family execution, admission compares executable, PTX, model, prompt,
+frozen explicit selectors, case/environment, and tool hashes to the config.
+A selected-row `nvidia-smi -i 0 -q -x` probe binds GPU UUID,
+product_architecture, driver_version, and cuda_version; missing fields fail.
+Family tags/windows and per-symbol instrumented counts must match the runner
+index. Report, race log, race command, coverage command, and raw dump hashes
+must match actual retained current-run artifacts. Coverage process failure
+fails its family; raw dumps are retained rather than deleted.
+
+The unchanged checker runs into a fresh exclusive output. Its union proof and
+native replay must succeed, and bound inputs must remain unchanged.
+`coverage-binding.json` binds config, manifest, receipts, checker, case,
+selectors, GPU identity, family index, inputs/tools, and family artifacts.
+`admission.json` hashes the binding and fresh `coverage-validation.json`.
+Missing proof fails the stack row. Existing admission/binding/validation
+outputs, including dangling symlinks, are refused before probing. Saved PASS
+JSON cannot qualify. Partial non-stack selections do not consult these inputs
+or run these probes. The 406 inventory IDs and numerical gates are unchanged.
+
+Approved authentic identical reuse remains possible. It additionally requires
+original `$tag.command`, `$tag.coverage.command`, and `$tag.dump`, copied with
+the report/log/counts and checked against the config-bound sidecar. Missing
+original artifacts cause a fresh family run, never fabricated transcripts.
+Existing explicit-candidate legacy-reuse restrictions remain.
+
+The caller must collect and independently review current trace/SASS inventories,
+raw dumps, receipts, and command artifacts. Old launch windows and nonempty
+families do not prove a union. The runner does not invent sidecars, authenticate
+their provenance, or collect new profiler traces. Keep referenced files immutable
+and available for replay. Local fixtures mock only GPU identity: matching
+bindings reach the real checker and deliberately fail on synthetic evidence.
+They are not native coverage acceptance.
+
 ## Observed full-depth rejection
 
 An otherwise passing inventory cannot qualify without at least one observed
