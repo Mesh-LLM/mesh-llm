@@ -69,6 +69,17 @@ under this protocol only.
 
 ## Pending checks
 
-Instrumented sanitizers and route checks, and paired timing remain pending.
+The resumed nine-row, fused-quant-off branch has clean memcheck, synccheck,
+and racecheck verdicts for both attention selector arms. All six actual verdict
+exit files are zero. Each corresponding separate memcheck inventory records
+288 target launches in each arm, with 4,580 global launch records. This is the
+expected route equality when fused quantization is disabled. The inventory
+establishes its own target instrumentation, not per-tool instrumentation of
+the separate verdict processes. Evidence root is
+`RT/evidence/attention-safety-schema-resume-20261102`, with RT
+`/home/ndizazzo/dev/mesh/worktrees/parity4-20261025`.
+
+Remaining row counts, fused-quant-on sanitizer and route checks, and paired
+timing remain pending. This bounded branch is not the complete safety matrix.
 The candidate stays default off. These results are not a 406-row qualification,
 matrix pass, or approval to promote the default.
