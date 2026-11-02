@@ -8,7 +8,9 @@ DEST=$2
 E=${RUNNER_E:?reviewed read-only runner overlay required}
 X=${QK_ORACLE_XTASK:?absolute validated oracle xtask path required}
 ROW_TIMEOUT=${ROW_TIMEOUT:-14400}
+QK_OPERATOR_ONLY=${QK_OPERATOR_ONLY:-0}
 [[ $ROW_TIMEOUT =~ ^[1-9][0-9]*$ ]] || exit 2
+[[ $QK_OPERATOR_ONLY == 0 || $QK_OPERATOR_ONLY == 1 ]] || exit 2
 [[ $DEST == /* && $E == /* && $X == /* ]] || exit 2
 E=$(realpath -e "$E")
 X=$(realpath -e "$X")
@@ -172,6 +174,10 @@ assert len(r['cases']) == 16 and all(c['all_passed'] is True for c in r['cases']
 assert r['ptx_sha256'] == hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes()).hexdigest()
 print('DEFAULT_SANITY_PASS; synthetic timing fields are not a timing/model claim')
 PY
+if [[ $QK_OPERATOR_ONLY == 1 ]]; then
+    printf 'QK_OPERATOR_ONLY_PASS out=%s; sanitizers and model performance remain unrun\n' "$OUT"
+    exit 0
+fi
 # Use established kns substring grammar from the reviewed safety scripts, not kne.
 # The v3 substring also matches VIO; one v3 filter covers both without duplicate
 # inclusion. Neither substring matches a merge entry. Coverage still checks all 3.
@@ -197,7 +203,6 @@ run_qk coverage "$SAN" --tool memcheck "${FILTERS[@]}" --error-exitcode 3 \
     "${DUAL[@]}" --output "$OUT/coverage.json" --control-ptx "$OLD"
 coverage_rc=$(< "$OUT/coverage.exit-code")
 [[ $coverage_rc == 0 || $coverage_rc == 3 ]]
-sanitizer_passed memcheck "$OUT/coverage.sanitizer.log"
 validate_dual coverage > "$OUT/coverage-validation.log" 2>&1
 python3 - "$OUT" <<'PY'
 import collections
@@ -207,6 +212,8 @@ import re
 import sys
 out = pathlib.Path(sys.argv[1])
 text = (out/'coverage.sanitizer.log').read_text()
+if re.search(r'(?im)^=========\s+(?:Invalid\b|Uninitialized\b|Misaligned\b|Fatal\b|Error\b(?! SUMMARY)|WARNING\b)', text):
+    raise SystemExit('explicit coverage diagnostic')
 counts = collections.Counter()
 active = False
 launches = 0
@@ -222,6 +229,13 @@ if not launches or any(counts[n] == 0 for n in names):
     raise SystemExit('missing nonzero instrumented producer-symbol coverage')
 if any(name not in names for name in counts):
     raise SystemExit('unexpected instrumented symbol outside producer set')
+summaries = re.findall(r'ERROR SUMMARY:\s+([0-9,]+) errors\b', text)
+rc = (out/'coverage.exit-code').read_text().strip()
+if len(summaries) != 1 or not (
+    (rc == '0' and int(summaries[0].replace(',', '')) == 0)
+    or (rc == '3' and int(summaries[0].replace(',', '')) == launches)
+):
+    raise SystemExit('coverage dump accounting mismatch')
 report = {'symbol_counts': {n:counts[n] for n in names}, 'launch_records': launches,
  'scope':'separate memcheck dump inventory; not racecheck verdict',
  'per_module_instrumentation_verified':False,

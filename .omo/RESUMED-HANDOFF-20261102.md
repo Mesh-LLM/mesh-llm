@@ -79,6 +79,29 @@ queued under `mon_5XJ7NE3RB3TWC0NV` / `bash_42`, with fresh roots
 `evidence/gdn-producer-transitions-resume-20261102`. Safety remains an independent
 gate; queued or completed timing alone cannot promote the candidate.
 
+The frozen/candidate QK operator check is resumed in operator-only mode under
+`mon_26EX7Q2VWCKYHMBV` / `bash_50`, root
+`evidence/qk-operator-only-resume-20261102`. The validated v4 host and isolated
+candidate PTX checksums verify. The new mode runs the complete 168-case
+dual-module exactness oracle and default single-module sanity only; sanitizer
+and model-performance acceptance remain unrun. This avoids spending on later
+gates before exactness is established. The full-mode coverage parser now
+separates dump accounting from clean verdicts, retaining explicit-diagnostic
+rejection. The kernel candidate remains unapplied.
+The parent exercised the full-mode inventory parser with eight CPU cases:
+clean and dump-counted inventories pass; wrong status/counts, explicit invalid
+access, missing producers, and unexpected producers reject. The parser's
+per-module instrumentation flag stays false. The fixture initially selected
+the earlier artifact-hash Python block; selecting the final coverage block
+fixed the test harness, and all eight cases then passed. This is parser
+validation only, not a device safety result.
+
+Fresh pinned reference scoring is queued under `mon_B7G77N6GX673MX74` /
+`bash_57`, root `evidence/reference-quality-resume-20261102`. It records original
+commands, process statuses, source/build inputs and device evidence for all six
+KV/window combinations, with no scorer rebuild. The proven corpus token-vector
+observation remains separate; no completed scoring or NLL export is implied.
+
 No job is passed until its retained result and exit are reviewed. No frozen
 bundle or source archive was modified. The interrupted matrix remains at 16
 finished process receipts and cannot be overwritten or represented as complete.
