@@ -393,6 +393,72 @@ if score_passed "$here/score-dispatch-fixture.json" on fp8 verify 512; then exit
 printf '{}\n' > "$OUT/candidate-selectors.json"
 if score_passed "$OUT/exact-score.json" on fp8 verify 512; then exit 1; fi
 score_passed "$here/score-dispatch-fixture.json" on fp8 verify 512
+# Explicit expectation is passed directly to jq, not inferred from empty selectors.
+policy_score_passed() {
+    local report=$1 mode=$2 expectation=${3:-ordinary-exact-default-v1}
+    jq -e --arg arm on --arg kv fp8 --arg mode "$mode" --argjson context 512 \
+        --arg ordinary_verify_policy_expectation "$expectation" \
+        --slurpfile control "$here/exact-control-env.json" \
+        --slurpfile corpus "$here/quality-corpus-contract.json" \
+        -f "$here/score-dispatch.jq" "$report" >/dev/null
+}
+for mode in verify decode; do
+    source="$OUT/exact-score.json"
+    [[ $mode != decode ]] || source="$OUT/exact-decode.json"
+    jq 'del(.environment.MESH_SPECIALIZE_GDN_CANONICAL_INPUT,
+        .environment.MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT,.environment.MESH_SPECIALIZE_GDN_VERIFY_MLP,
+        .environment.MESH_SPECIALIZE_GDN_VERIFY_ATTENTION) |
+        .stream_forward.gdn_fusion_schedule.canonical_input.ordinary_verify_policy={
+            schema:"ordinary-verify-policy-v1",selection:"ordinary-exact",source:"binary-default",
+            effective:{input:true,output:true,mlp:true,attention:true}}' \
+        "$source" > "$OUT/policy-$mode.json"
+    policy_score_passed "$OUT/policy-$mode.json" "$mode"
+    if policy_score_passed "$OUT/policy-$mode.json" "$mode" unknown; then exit 1; fi
+    # Even a genuine marker needs the caller's explicit new-default expectation.
+    if jq -e --arg arm on --arg kv fp8 --arg mode "$mode" --argjson context 512 \
+        --slurpfile control "$here/exact-control-env.json" --slurpfile corpus "$here/quality-corpus-contract.json" \
+        -f "$here/score-dispatch.jq" "$OUT/policy-$mode.json" >/dev/null; then exit 1; fi
+    for mutation in \
+        'del(.stream_forward.gdn_fusion_schedule.canonical_input.ordinary_verify_policy)' \
+        '.stream_forward.gdn_fusion_schedule.canonical_input.ordinary_verify_policy=null' \
+        '.stream_forward.gdn_fusion_schedule.canonical_input.ordinary_verify_policy.schema="wrong"' \
+        '.stream_forward.gdn_fusion_schedule.canonical_input.ordinary_verify_policy.source="explicit-selectors"' \
+        '.stream_forward.gdn_fusion_schedule.canonical_input.ordinary_verify_policy.selection="diagnostic"' \
+        '.stream_forward.gdn_fusion_schedule.canonical_input.ordinary_verify_policy.effective.input=false' \
+        '.stream_forward.canonical_target.enabled=true' \
+        '.stream_forward.gdn_fusion_schedule.canonical_input.full_canonical_precedence=true' \
+        '.environment.MESH_SPECIALIZE_GDN_CANONICAL_INPUT="on"'; do
+        jq "$mutation" "$OUT/policy-$mode.json" > "$OUT/policy-mutated.json"
+        if policy_score_passed "$OUT/policy-mutated.json" "$mode"; then exit 1; fi
+    done
+    for field in "${fields[@]}" recorded_conv_enqueues; do
+        # Recorded convolution may legitimately be zero for unrecorded verify;
+        # every listed verify application counter must be positive otherwise.
+        [[ $mode != verify || $field != recorded_conv_enqueues ]] || continue
+        count=0
+        [[ $mode != decode ]] || count=1
+        jq --arg path "$field" --argjson n "$count" \
+            'setpath(["stream_forward","gdn_fusion_schedule","canonical_input"]+($path|split("."));$n)' \
+            "$OUT/policy-$mode.json" > "$OUT/policy-mutated.json"
+        if policy_score_passed "$OUT/policy-mutated.json" "$mode"; then exit 1; fi
+    done
+done
+# Old explicit four-ON reports remain admitted; a supplied marker must agree.
+jq '.stream_forward.gdn_fusion_schedule.canonical_input.ordinary_verify_policy={
+    schema:"ordinary-verify-policy-v1",selection:"diagnostic",source:"explicit-selectors",
+    effective:{input:true,output:true,mlp:true,attention:true}}' "$OUT/exact-score.json" > "$OUT/policy-explicit.json"
+jq -n '{MESH_SPECIALIZE_GDN_CANONICAL_INPUT:"on",MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT:"on",
+    MESH_SPECIALIZE_GDN_VERIFY_MLP:"on",MESH_SPECIALIZE_GDN_VERIFY_ATTENTION:"on"}' > "$OUT/candidate-selectors.json"
+score_passed "$OUT/policy-explicit.json" on fp8 verify 512
+for mutation in \
+    '.stream_forward.gdn_fusion_schedule.canonical_input.ordinary_verify_policy.effective.attention=false' \
+    '.stream_forward.gdn_fusion_schedule.canonical_input.ordinary_verify_policy.source="binary-default"'; do
+    jq "$mutation" "$OUT/policy-explicit.json" > "$OUT/policy-mutated.json"
+    if score_passed "$OUT/policy-mutated.json" on fp8 verify 512; then exit 1; fi
+done
+if policy_score_passed "$OUT/policy-explicit.json" verify; then exit 1; fi
+printf '{}\n' > "$OUT/candidate-selectors.json"
+score_passed "$here/score-dispatch-fixture.json" on fp8 verify 512
 printf 'EXACT_SCORE_ADMISSION_FIXTURES_PASS\n'
 # END exact score fixtures
 

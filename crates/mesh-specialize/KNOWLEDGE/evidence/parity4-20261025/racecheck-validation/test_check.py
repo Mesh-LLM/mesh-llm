@@ -102,6 +102,97 @@ class CheckerTest(unittest.TestCase):
         proc = subprocess.run([sys.executable, str(CHECK), *map(str, inputs), str(out)], capture_output=True, text=True)
         return proc, out
 
+    def policy_report(self):
+        report = copy.deepcopy(self.report)
+        report['execution'] = dict(canonical_target=dict(enabled=False), gdn_fusion_schedule=dict(
+            canonical_input=dict(requested=True, handles_resolved=True, full_canonical_precedence=False,
+                ordinary_verify_policy=dict(schema='ordinary-verify-policy-v1', selection='ordinary-exact',
+                    source='binary-default', effective=dict(input=True, output=True, mlp=True, attention=True)),
+                qkv_enqueues=1, z_enqueues=1, recorded_conv_enqueues=1,
+                output=dict(requested=True, handle_resolved=True, enqueues=1),
+                verify_mlp=dict(requested=True, handles_resolved=True, nvfp4_swiglu_enqueues=1,
+                    nvfp4_down_add_enqueues=1, fp8_gate_enqueues=1, fp8_up_enqueues=1,
+                    fp8_silu_enqueues=1, fp8_down_add_enqueues=1),
+                verify_attention=dict(requested=True, handles_resolved=True, q_with_gate_enqueues=1,
+                    k_enqueues=1, v_enqueues=1, output_add_enqueues=1, split_reduce_enqueues=1))))
+        return report
+
+    def policy_inputs(self):
+        self.config['ordinary_verify_policy_expectation'] = 'ordinary-exact-default-v1'
+        report = self.policy_report()
+        ref = self.ref_json('policy-report', report)
+        verdict = dict(schema='prefill-boundary-replay-v1', input_report_sha256=ref['sha256'],
+            all_passed=True, error=None, claim='phase-b-evidence-only',
+            comparator='mesh_specialize::kernels::prefill_boundary_check::compare::trials')
+        # Fake replay exercises full validator plumbing; never native qualification.
+        self.config['tools']['replay']['binary'] = self.replay_fixture(verdict)
+        self.manifest['config'] = copy.deepcopy(self.config)
+        self.families['config'] = copy.deepcopy(self.config)
+        for family in self.families['families']: family['receipt'] = ref
+        return report
+
+    def test_policy_config_absent_null_and_strict_new_value(self):
+        checker.config(self.config, self.root)
+        self.config['ordinary_verify_policy_expectation'] = None
+        checker.config(self.config, self.root)
+        for value in ('', 'other', True, 1, [], {}):
+            with self.subTest(value=value):
+                self.config['ordinary_verify_policy_expectation'] = value
+                with self.assertRaises(checker.Invalid): checker.config(self.config, self.root)
+        self.config['ordinary_verify_policy_expectation'] = 'ordinary-exact-default-v1'
+        checker.config(self.config, self.root)
+        for mutation in ('selectors', 'canonical', 'unknown'):
+            value = copy.deepcopy(self.config)
+            if mutation == 'selectors': value['selectors'] = {'MESH_SPECIALIZE_GDN_VERIFY_MLP': 'on'}
+            elif mutation == 'canonical': value['environment']['canonical_target'] = 'on'
+            else: value['unrecognized'] = None
+            with self.subTest(mutation=mutation), self.assertRaises(checker.Invalid): checker.config(value, self.root)
+
+    def test_new_policy_full_checker_with_fake_replay_and_config_hash_rejection(self):
+        self.policy_inputs()
+        self.assertTrue(checker.validate(*self.inputs())['passed'])
+        for document in (self.manifest, self.families):
+            saved = document['config'].pop('ordinary_verify_policy_expectation')
+            with self.assertRaisesRegex(checker.Invalid, 'configuration mismatch'): checker.validate(*self.inputs())
+            document['config']['ordinary_verify_policy_expectation'] = saved
+        for key in ('xtask', 'ptx'):
+            old = self.config['inputs'][key]
+            self.config['inputs'][key] = dict(old, sha256='0' * 64)
+            with self.assertRaises(checker.Invalid): checker.validate(*self.inputs())
+            self.config['inputs'][key] = old
+
+    def test_every_policy_receipt_requires_marker_and_positive_application(self):
+        report = self.policy_inputs()
+        # Mutate only the second family's receipt: every family must be checked.
+        paths = [('execution',), ('execution', 'canonical_target', 'enabled')]
+        prefix = ('execution', 'gdn_fusion_schedule', 'canonical_input')
+        g = report['execution']['gdn_fusion_schedule']['canonical_input']
+        paths += [prefix + ('ordinary_verify_policy',)]
+        paths += [prefix + ('ordinary_verify_policy', field) for field in ('schema', 'selection', 'source', 'effective')]
+        paths += [prefix + ('ordinary_verify_policy', 'effective', field) for field in ('input', 'output', 'mlp', 'attention')]
+        paths += [prefix + (field,) for field in ('requested', 'handles_resolved', 'full_canonical_precedence',
+                                                 'qkv_enqueues', 'z_enqueues', 'recorded_conv_enqueues')]
+        for section in ('output', 'verify_mlp', 'verify_attention'):
+            paths += [prefix + (section, field) for field in g[section]]
+        for path in paths:
+            for operation in ('missing', 'wrong'):
+                altered = copy.deepcopy(report); parent = altered
+                for field in path[:-1]: parent = parent[field]
+                if operation == 'missing': del parent[path[-1]]
+                else:
+                    old = parent[path[-1]]
+                    parent[path[-1]] = (not old if type(old) is bool else 0 if type(old) is int else 'wrong')
+                self.families['families'][1]['receipt'] = self.ref_json('bad-policy-report', altered)
+                with self.subTest(path=path, operation=operation), self.assertRaises(checker.Invalid):
+                    checker.validate(*self.inputs())
+        # Booleans cannot masquerade as counters, nor integer 1 as effective true.
+        for path, value in ((prefix + ('qkv_enqueues',), True),
+                            (prefix + ('ordinary_verify_policy', 'effective', 'input'), 1)):
+            altered = copy.deepcopy(report); parent = altered
+            for field in path[:-1]: parent = parent[field]
+            parent[path[-1]] = value
+            with self.assertRaises(checker.Invalid): checker.ordinary_verify_execution(altered)
+
     def test_invalid_replay_executable_rejected(self):
         proc, out = self.cli()
         self.assertEqual(proc.returncode, 1)

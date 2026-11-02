@@ -73,7 +73,12 @@ def artifact(ref, base):
 
 def config(value, base):
     obj(value, ('schema', 'scope', 'case', 'kv', 'graph', 'selectors', 'environment',
-                'gpu', 'tools', 'inputs'), 'config')
+                'gpu', 'tools', 'inputs') +
+        (('ordinary_verify_policy_expectation',) if type(value) is dict and
+         'ordinary_verify_policy_expectation' in value else ()), 'config')
+    expectation = value.get('ordinary_verify_policy_expectation')
+    require(expectation is None or type(expectation) is str and
+            expectation == 'ordinary-exact-default-v1', 'ordinary verify policy expectation')
     require(value['schema'] == 'racecheck-config-v1', 'config schema')
     require(value['scope'] == 'boundary-2049', 'unsupported scope')
     require(value['kv'] in ('bf16', 'fp8') and value['graph'] in ('auto', 'off'), 'kv/graph')
@@ -89,6 +94,9 @@ def config(value, base):
     obj(value['environment'], ('execution', 'stream_max_rows', 'canonical_target',
                                'decode_graph', 'verify_graph'), 'environment')
     env = value['environment']
+    if expectation is not None:
+        require(value['selectors'] == {} and env['canonical_target'] == 'off',
+                'ordinary default requires empty selectors and canonical off')
     require(env['execution'] == 'stream' and env['stream_max_rows'] == 2048 and
             env['canonical_target'] in ('on', 'off') and env['decode_graph'] == value['graph'] and
             env['verify_graph'] == value['graph'], 'environment mismatch')
@@ -113,12 +121,52 @@ def prompt_ids(path):
     return token_ids([int(part.strip()) for part in parts], 'prompt ID out of range')
 
 
-def receipt(path, expected_hash, case, prompt, replay_ref, base):
+def ordinary_verify_execution(report):
+    execution = report.get('execution')
+    require(type(execution) is dict, 'ordinary policy execution missing')
+    canonical = execution.get('canonical_target')
+    require(type(canonical) is dict and canonical.get('enabled') is False,
+            'ordinary policy requires canonical off')
+    gdn = execution.get('gdn_fusion_schedule')
+    require(type(gdn) is dict and type(gdn.get('canonical_input')) is dict,
+            'ordinary policy application missing')
+    g = gdn['canonical_input']
+    marker = g.get('ordinary_verify_policy')
+    obj(marker, ('schema', 'selection', 'source', 'effective'), 'ordinary policy marker')
+    require(marker['schema'] == 'ordinary-verify-policy-v1' and
+            marker['selection'] == 'ordinary-exact' and marker['source'] == 'binary-default',
+            'ordinary policy marker identity')
+    effective = obj(marker['effective'], ('input', 'output', 'mlp', 'attention'),
+                    'ordinary policy effective')
+    require(all(v is True for v in effective.values()), 'ordinary policy effective flags')
+    require(g.get('requested') is True and g.get('handles_resolved') is True and
+            g.get('full_canonical_precedence') is False, 'ordinary policy resolution')
+    for section, resolved, counts in (
+        (g, None, ('qkv_enqueues', 'z_enqueues', 'recorded_conv_enqueues')),
+        (g.get('output'), 'handle_resolved', ('enqueues',)),
+        (g.get('verify_mlp'), 'handles_resolved', ('nvfp4_swiglu_enqueues',
+            'nvfp4_down_add_enqueues', 'fp8_gate_enqueues', 'fp8_up_enqueues',
+            'fp8_silu_enqueues', 'fp8_down_add_enqueues')),
+        (g.get('verify_attention'), 'handles_resolved', ('q_with_gate_enqueues',
+            'k_enqueues', 'v_enqueues', 'output_add_enqueues', 'split_reduce_enqueues')),
+    ):
+        require(type(section) is dict, 'ordinary application section')
+        if resolved:
+            require(section.get('requested') is True and section.get(resolved) is True,
+                    'ordinary application handle')
+        for name in counts:
+            number(section.get(name), 'ordinary application counter ' + name, 1)
+
+
+def receipt(path, expected_hash, case, prompt, replay_ref, base, expectation=None):
     report = load(path)
     require(type(report) is dict and report.get('all_passed') is True and
             report.get('schema') == 'prefill-boundary-v2' and
             report.get('claim') == 'phase-b-evidence-only' and
             'error' in report and report['error'] is None, 'invalid native receipt')
+    if expectation is not None:
+        require(expectation == 'ordinary-exact-default-v1', 'unsupported receipt policy')
+        ordinary_verify_execution(report)
     request = report.get('request')
     require(type(request) is dict and token_ids(request.get('tokens'), 'invalid request IDs') ==
             prompt[:case['prompt_tokens']] and len(prompt) >= case['prompt_tokens'], 'receipt prompt')
@@ -235,7 +283,8 @@ def validate(current_path, manifest_path, families_path):
         artifact(family['raw_dump'], families_path.parent)
         logs(artifact(family['log'], families_path.parent))
         receipt(artifact(family['receipt'], families_path.parent), family['receipt']['sha256'],
-                current['case'], prompt, current['tools']['replay']['binary'], current_path.parent)
+                current['case'], prompt, current['tools']['replay']['binary'], current_path.parent,
+                current.get('ordinary_verify_policy_expectation'))
         dump = load(artifact(family['dump'], families_path.parent))
         require(dump == {'filter': filt, 'skip': skip, 'count': count, 'observed': family['observed']}, 'dump mismatch')
         require(type(family['observed']) is dict and bool(family['observed']), 'empty observation')

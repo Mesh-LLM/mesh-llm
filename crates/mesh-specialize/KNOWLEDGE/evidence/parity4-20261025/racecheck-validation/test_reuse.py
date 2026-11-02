@@ -69,6 +69,23 @@ class ReuseTest(unittest.TestCase):
         b=str(self.root/'binary')
         self.args=[str(self.reuse_dir),str(config),str(manifest),str(receipts),str(self.casefile),str(self.selectors),b,b,b,str(self.root/'prompt'),b,b,b,str(self.root/'fake-replay'),str(self.xml),str(self.family_list),'off','bf16','auto']
 
+    def test_policy_reuse_rejected_before_empty_selector_admission(self):
+        self.config['selectors'] = {}
+        self.config['ordinary_verify_policy_expectation'] = 'ordinary-exact-default-v1'
+        self.manifest['config'] = copy.deepcopy(self.config)
+        self.families['config'] = copy.deepcopy(self.config)
+        self.selectors.write_text('{}')
+        self.refresh()
+        with self.assertRaisesRegex(reuse.c.Invalid, 'ordinary verify policy reuse unsupported'):
+            reuse.validate(self.args)
+
+    def test_null_policy_keeps_legacy_selector_reuse_contract(self):
+        self.config['ordinary_verify_policy_expectation'] = None
+        self.manifest['config'] = copy.deepcopy(self.config)
+        self.families['config'] = copy.deepcopy(self.config)
+        self.refresh()
+        reuse.validate(self.args)
+
     def test_selector_bound_reuse_and_adversaries(self):
         reuse.validate(self.args)
         scenarios=[('selector',lambda: self.selectors.write_text('{}')),

@@ -248,6 +248,44 @@ freeze_candidate_selectors() {
         > "$OUT/candidate-selector-provenance.json"
 }
 
+validate_ordinary_policy_expectation() {
+    [[ ${ORDINARY_VERIFY_POLICY_EXPECTATION+set} == set ]] || return 0
+    [[ $ORDINARY_VERIFY_POLICY_EXPECTATION == ordinary-exact-default-v1 ]] || {
+        PRECHECK_ERROR='unknown ORDINARY_VERIFY_POLICY_EXPECTATION'; exit 2;
+    }
+    [[ ${BOUNDARY_TARGET_ARITHMETIC:-off} == off ]] || {
+        PRECHECK_ERROR='ordinary-exact default requires global canonical off'; exit 2;
+    }
+    local key
+    for key in MESH_SPECIALIZE_GDN_CANONICAL_INPUT MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT \
+        MESH_SPECIALIZE_GDN_VERIFY_MLP MESH_SPECIALIZE_GDN_VERIFY_ATTENTION; do
+        [[ ! -v $key ]] || { PRECHECK_ERROR="new default requires absent startup selector: $key"; exit 2; }
+    done
+    for key in ${!RACECHECK_REUSE@}; do
+        [[ -z ${!key} ]] || { PRECHECK_ERROR="new-policy reuse unsupported: $key"; exit 2; }
+    done
+}
+
+freeze_ordinary_policy_expectation() {
+    validate_ordinary_policy_expectation
+    ORDINARY_POLICY_EXPECTATION=${ORDINARY_VERIFY_POLICY_EXPECTATION:-}
+    readonly ORDINARY_POLICY_EXPECTATION
+    if [[ -n $ORDINARY_POLICY_EXPECTATION ]]; then
+        jq -e -s 'length == 1 and .[0] == {}' "$OUT/candidate-selectors.json" >/dev/null || {
+            PRECHECK_ERROR='new default requires literal empty candidate selectors'; exit 2;
+        }
+        local kv graph
+        for kv in bf16 fp8; do for graph in off auto; do
+            if selected "stack-sanitizer/$kv/$graph/racecheck"; then
+                PRECHECK_ERROR='new-default racecheck blocked: fresh postcollection command/status/sidecar admission required'; exit 2;
+            fi
+        done; done
+    fi
+    jq -n --arg expectation "$ORDINARY_POLICY_EXPECTATION" \
+        '{schema:"ordinary-verify-policy-expectation-v1",expectation:(if $expectation=="" then null else $expectation end)}' \
+        > "$OUT/ordinary-verify-policy-expectation.json"
+}
+
 clear_specialize_environment() {
     local key
     for key in ${!MESH_SPECIALIZE_@}; do unset "$key"; done
@@ -302,6 +340,13 @@ precheck_quality() {
 run_command() {
     local id=$1; shift
     local stem=${id//\//__}
+    if [[ -n ${ORDINARY_POLICY_EXPECTATION:-} ]]; then
+        case $id in
+            quality/*/*/off|generation/*/*/off)
+                set -- env MESH_SPECIALIZE_GDN_CANONICAL_INPUT=off MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT=off \
+                    MESH_SPECIALIZE_GDN_VERIFY_MLP=off MESH_SPECIALIZE_GDN_VERIFY_ATTENTION=off "$@";;
+        esac
+    fi
     if candidate_launch "$id" && [[ ${CANDIDATE_ENV+set} == set && ${#CANDIDATE_ENV[@]} -gt 0 ]]; then
         set -- env "${CANDIDATE_ENV[@]}" "$@"
     fi
@@ -492,6 +537,17 @@ edge_cases() {
 }
 
 score_passed() {
+    local policy_args=()
+    if [[ -n ${ORDINARY_POLICY_EXPECTATION:-} ]]; then
+        if [[ $2 == off ]]; then
+            jq -e '.environment as $env | all(["MESH_SPECIALIZE_GDN_CANONICAL_INPUT",
+                "MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT","MESH_SPECIALIZE_GDN_VERIFY_MLP",
+                "MESH_SPECIALIZE_GDN_VERIFY_ATTENTION"][]; . as $key | $env[$key] == "off")' \
+                "$1" >/dev/null 2>&1 || return 1
+        else
+            policy_args=(--arg ordinary_verify_policy_expectation "$ORDINARY_POLICY_EXPECTATION")
+        fi
+    fi
     if [[ $2 != off ]]; then
         jq -e --slurpfile selectors "$OUT/candidate-selectors.json" '
             .environment as $env |
@@ -501,7 +557,7 @@ score_passed() {
                 $env[$key] == $selectors[0][$key] else ($env | has($key) | not) end)' \
             "$1" >/dev/null 2>&1 || return 1
     fi
-    jq -e --arg arm "$2" --arg kv "$3" --arg mode "$4" --argjson context "$5" \
+    jq -e "${policy_args[@]}" --arg arm "$2" --arg kv "$3" --arg mode "$4" --argjson context "$5" \
         --slurpfile control "$CONTROL" --slurpfile corpus "$here/quality-corpus-contract.json" \
         -f "$here/score-dispatch.jq" "$1" >/dev/null 2>&1
 }
@@ -609,6 +665,41 @@ stack_safety() {
     record "$id" "$COMMAND_RC" "$passed" "$dir/case-0000.json"
 }
 
+racecheck_policy_config_matches() {
+    python3 - "$here/racecheck-validation/check.py" "$1" \
+        "$OUT/ordinary-verify-policy-expectation.json" "$OUT/candidate-selectors.json" \
+        "${ORDINARY_POLICY_EXPECTATION:-}" <<'PYPOLICY'
+import importlib.util
+from pathlib import Path
+import sys
+checker, config, frozen, selectors, expected = sys.argv[1:]
+spec = importlib.util.spec_from_file_location('racecheck_policy_checker', checker)
+c = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(c)
+try:
+    c.require(expected in ('', 'ordinary-exact-default-v1'), 'unknown runner policy expectation')
+    value = c.load(config)
+    c.require(type(value) is dict, 'config must be an object')
+    policy = value.get('ordinary_verify_policy_expectation')
+    c.require(policy == (expected or None), 'config policy differs from runner expectation')
+    receipt = Path(frozen)
+    if receipt.exists():
+        r = c.load(receipt)
+        c.obj(r, ('schema', 'expectation'), 'frozen policy expectation')
+        c.require(r['schema'] == 'ordinary-verify-policy-expectation-v1' and
+                  r['expectation'] == (expected or None), 'frozen policy differs from runner expectation')
+    else:
+        c.require(not expected, 'new policy requires frozen expectation receipt')
+    if expected:
+        c.require(c.load(selectors) == {} and value.get('selectors') == {}, 'new policy requires empty selectors')
+        c.require(type(value.get('environment')) is dict and
+                  value['environment'].get('canonical_target') == 'off', 'new policy requires canonical off')
+except (c.Invalid, OSError, ValueError, TypeError, KeyError) as exc:
+    print('racecheck policy binding failed: ' + str(exc), file=sys.stderr)
+    sys.exit(1)
+PYPOLICY
+}
+
 # Bind reviewed sidecars to current-run artifacts, then run the real union checker.
 racecheck_coverage() {
     local kv=$1 graph=$2 cases=$3 base=$4 id="stack-sanitizer/$1/$2/racecheck"
@@ -627,13 +718,18 @@ racecheck_coverage() {
         jq -n '{passed:false,error:"missing absolute per-KV/graph racecheck sidecars"}' > "$base/admission.json"
         return 1
     fi
+    if ! racecheck_policy_config_matches "$config"; then
+        jq -n '{passed:false,error:"racecheck config/frozen policy mismatch"}' > "$base/admission.json"
+        return 1
+    fi
     run_command "$id/identity" nvidia-smi -i 0 -q -x
     if [[ $COMMAND_RC == 0 ]]; then
         run_command "$id/admission" python3 - "$here/racecheck-validation/check.py" \
             "$config" "$manifest" "$receipts" "$cases" "$OUT/candidate-selectors.json" \
             "$X" "$P" "$ARTIFACT" "$ROOT/inputs/wiki-32k.txt" "$SANITIZER" \
             "${RACECHECK_PROFILER:-}" "${RACECHECK_DISASSEMBLER:-}" "${RACECHECK_REPLAY:-}" \
-            "$OUT/${id//\//__}__identity.log" "$base" "${BOUNDARY_TARGET_ARITHMETIC:-off}" "$kv" "$graph" <<'PY'
+            "$OUT/${id//\//__}__identity.log" "$base" "${BOUNDARY_TARGET_ARITHMETIC:-off}" "$kv" "$graph" \
+            "$OUT/ordinary-verify-policy-expectation.json" "${ORDINARY_POLICY_EXPECTATION:-}" <<'PY'
 import hashlib
 import importlib.util
 import json
@@ -642,7 +738,8 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 (checker, config, manifest, receipts, cases, selectors, xtask, ptx, model, prompt,
- sanitizer, profiler, disassembler, replay, identity, base, canonical, kv, graph) = sys.argv[1:]
+ sanitizer, profiler, disassembler, replay, identity, base, canonical, kv, graph,
+ policy_receipt, expected_policy) = sys.argv[1:]
 base = Path(base)
 config = Path(config).resolve()
 spec = importlib.util.spec_from_file_location('racecheck_checker', checker)
@@ -663,6 +760,17 @@ try:
         ('runner_families', base / 'families.jsonl'))}
     current = c.load(config)
     c.config(current, config.parent)
+    c.require(expected_policy in ('', 'ordinary-exact-default-v1'), 'unknown current policy')
+    c.require(current.get('ordinary_verify_policy_expectation') == (expected_policy or None),
+              'current policy expectation mismatch')
+    if Path(policy_receipt).exists():
+        frozen['ordinary_verify_policy_expectation'] = ref(policy_receipt)
+        policy = c.load(policy_receipt)
+        c.obj(policy, ('schema', 'expectation'), 'frozen policy expectation')
+        c.require(policy['schema'] == 'ordinary-verify-policy-expectation-v1' and
+                  policy['expectation'] == (expected_policy or None), 'frozen current policy mismatch')
+    else:
+        c.require(not expected_policy, 'missing current policy receipt')
     c.require(current['kv'] == kv and current['graph'] == graph, 'current KV/graph mismatch')
     c.require(c.load(cases) == [current['case']], 'current case mismatch')
     c.require(current['selectors'] == c.load(selectors), 'current selectors mismatch')
@@ -883,6 +991,7 @@ PYVERIFY
 # bundle.sha256 (xtask and probes.ptx hashes) that must equal this run's.
 reused_family_ok() {
     local dir=$1 tag=$2
+    [[ -z ${ORDINARY_POLICY_EXPECTATION:-} && -z ${ORDINARY_VERIFY_POLICY_EXPECTATION:-} ]] || return 1
     # Legacy reuse receipts identify only the bundle, not explicit candidate selectors.
     [[ ${CANDIDATE_ENV+set} != set || ${#CANDIDATE_ENV[@]} == 0 ]] || return 1
     [[ -f $dir/$tag.done && -s $dir/$tag.coverage && -f $dir/out-$tag/case-0000.json ]] || return 1
@@ -928,6 +1037,7 @@ interleaving() {
 }
 
 main() {
+    validate_ordinary_policy_expectation
     ROOT=$(cd "${1:?usage: bash run-qualification.sh ROOT}" && pwd)
     [[ ${BOUNDARY_TARGET_ARITHMETIC:-off} == off || ${BOUNDARY_TARGET_ARITHMETIC:-off} == on ]] || {
         printf 'BOUNDARY_TARGET_ARITHMETIC must be off or on\n' >&2; exit 2;
@@ -960,6 +1070,7 @@ main() {
         command -v "$key" >/dev/null || { PRECHECK_ERROR="missing_required_input: command $key"; exit 2; }
     done
     freeze_candidate_selectors
+    freeze_ordinary_policy_expectation
     require_file "$here/rejection-validation/check.sh"
     for key in "$X" "$P" "$ARTIFACT" "$ROOT/inputs/wiki-32k.txt" "$ROOT/inputs/pg19-8k.txt"; do require_file "$key"; done
     [[ -x $X ]] || { PRECHECK_ERROR="missing_required_input: executable xtask"; exit 2; }
@@ -976,6 +1087,7 @@ main() {
     sha256sum "$X" "$P" "$ARTIFACT" "$here/run-qualification.sh" "$here/rejection-validation/check.sh" \
         "$ROOT/inputs/wiki-32k.txt" "$ROOT/inputs/pg19-8k.txt" \
         "$OUT/candidate-selectors.json" "$OUT/candidate-selector-provenance.json" > "$OUT/inputs.sha256"
+    sha256sum "$OUT/ordinary-verify-policy-expectation.json" >> "$OUT/inputs.sha256"
     if [[ -n ${CANDIDATE_SELECTORS:-} ]]; then
         sha256sum "$OUT/candidate-selectors.input.json" >> "$OUT/inputs.sha256"
     fi

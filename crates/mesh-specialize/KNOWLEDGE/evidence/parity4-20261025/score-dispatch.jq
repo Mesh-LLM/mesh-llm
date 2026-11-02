@@ -3,8 +3,36 @@
 .stream_forward as $s |
 ["MESH_SPECIALIZE_GDN_CANONICAL_INPUT", "MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT",
  "MESH_SPECIALIZE_GDN_VERIFY_MLP", "MESH_SPECIALIZE_GDN_VERIFY_ATTENTION"] as $keys |
-($report.environment | [ $keys[] as $key | select(.[$key] == "on") ] | length == 4) as $exact |
+($report.environment | [ $keys[] as $key | select(.[$key] == "on") ] | length == 4) as $explicit_exact |
 $s.gdn_fusion_schedule.canonical_input as $g |
+($ARGS.named | has("ordinary_verify_policy_expectation")) as $has_expectation |
+$ARGS.named.ordinary_verify_policy_expectation as $expectation |
+($g | type == "object" and has("ordinary_verify_policy")) as $has_marker |
+$g.ordinary_verify_policy as $policy |
+($report.environment | all($keys[]; . as $key | $report.environment | has($key) | not)) as $absent |
+{input:($report.environment[$keys[0]] == "on"),
+ output:($report.environment[$keys[1]] == "on"),
+ mlp:($report.environment[$keys[2]] == "on"),
+ attention:($report.environment[$keys[3]] == "on")} as $effective |
+def marker($selection; $source; $effective):
+    $policy == {schema:"ordinary-verify-policy-v1",selection:$selection,
+                source:$source,effective:$effective};
+def diagnostic_marker:
+    ($report.environment | all($keys[]; . as $key | $report.environment[$key] as $v |
+        ($v == null or $v == "on" or $v == "off"))) and
+    ($absent | not) and
+    ($effective | (.output | not) or .input) and
+    ($effective | (.mlp | not) or (.input and .output)) and
+    ($effective | (.attention | not) or (.input and .output and .mlp)) and
+    marker("diagnostic"; "explicit-selectors"; $effective);
+($has_expectation and $expectation == "ordinary-exact-default-v1" and $arm != "off") as $new_default |
+($explicit_exact or $new_default) as $exact |
+((if $has_expectation then $expectation == "ordinary-exact-default-v1" else true end) and
+ (if $new_default then
+    $absent and $has_marker and
+    marker("ordinary-exact"; "binary-default"; {input:true,output:true,mlp:true,attention:true})
+  elif $has_marker then diagnostic_marker
+  else true end)) as $policy_admitted |
 def count_is($n): type == "number" and floor == . and (if $n == 0 then . == 0 else . > 0 end);
 def exact_counts($n):
     all($g.qkv_enqueues, $g.z_enqueues, $g.output.enqueues,
@@ -20,7 +48,7 @@ def exact_counts($n):
         # Teacher-forced scoring uses an unrecorded verify, unlike MTP verify.
         ($g.conv_enqueues | count_is(1))
      end);
-.all_passed == true and .execution == "stream" and
+$policy_admitted and .all_passed == true and .execution == "stream" and
 .score_mode == $mode and .forward_rows == 512 and
 .context_tokens == $context and .stride_tokens == ($context / 2) and
 .full_logit_hash.enabled == true and

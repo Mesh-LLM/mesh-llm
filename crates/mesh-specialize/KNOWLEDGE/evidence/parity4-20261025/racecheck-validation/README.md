@@ -48,6 +48,23 @@ at collection time; do not manufacture sidecars for legacy results.
   string and `binary` artifact reference.
 * `inputs`: exactly artifact references `xtask`, `ptx`, `model`, `prompt`.
 
+* Optional `ordinary_verify_policy_expectation`: absent or null retains legacy
+  admission; only string `ordinary-exact-default-v1` selects the new contract.
+  Other values/types and unknown config fields reject. New policy requires
+  `selectors:{}` and canonical target off. Config copies remain exactly equal:
+  absence and null are not silently normalized across documents.
+  Every family native receipt must contain
+  `execution.gdn_fusion_schedule.canonical_input.ordinary_verify_policy` with
+  schema `ordinary-verify-policy-v1`, selection `ordinary-exact`, source
+  `binary-default`, and exactly input/output/mlp/attention boolean true.
+  Full canonical must be false; input/output/MLP/attention requested/resolved
+  fields must be true, and QKV/Z/recorded-convolution/output/MLP/attention
+  application counters must be positive integers for this 2049/depth4 case.
+  Native replay, artifacts, trace/SASS union and tool/device checks still apply.
+  This validator extension does not unblock the runner's new-policy racecheck
+  prohibition: fresh postcollection sidecar admission and four native partitions
+  remain separate work. Fake-replay unit positives are not qualification evidence.
+
 `COVERAGE_MANIFEST_JSON` fields: `schema:"racecheck-coverage-v1"`, exact
 `config` copy, artifact references `trace`, `sass`, `trace_inventory`, and
 `sass_inventory`, and nonempty `symbols` list. `trace` is the raw exact-case

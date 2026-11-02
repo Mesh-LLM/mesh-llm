@@ -107,7 +107,10 @@ def validate(args):
         bound = c.artifact(root[key], reuse)
         c.require(Path(actual).is_absolute() and file_hash(bound) == file_hash(actual), 'sidecar bytes mismatch: ' + key)
         frozen_roots.append(bound)
-    config = c.load(config_path); c.config(config, config_path.parent)
+    config = c.load(config_path)
+    c.require(config.get('ordinary_verify_policy_expectation') is None,
+              'ordinary verify policy reuse unsupported; fresh sidecars required')
+    c.config(config, config_path.parent)
     c.require(config['kv'] == kv and config['graph'] == graph and c.load(cases) == [config['case']], 'case or partition mismatch')
     selected = c.load(selectors)
     c.require(type(selected) is dict and selected and config['selectors'] == selected, 'selectors mismatch or empty')

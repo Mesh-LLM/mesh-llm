@@ -7,6 +7,12 @@ status declaration nor this validator can establish historical process truth.
 The collector must retain the original process-status files and invocations;
 the parent must review their provenance before supplying a reuse root.
 
+Any nonnull config `ordinary_verify_policy_expectation` is explicitly rejected
+before selector admission, including when selectors are `{}`. Absent or null
+keeps the existing legacy contract; this is not a new-policy reuse exception.
+Fresh ordinary-default sidecars require the generic checker's exact policy marker
+and application counters, while runner/postcollection integration remains pending.
+
 `reuse.json` contains exactly `schema`, `config`, `manifest`, `receipts`, and
 `families`. The middle three are hashed artifact references to the existing
 generic checker documents. Each family contains exactly `tag`, `race_status`,

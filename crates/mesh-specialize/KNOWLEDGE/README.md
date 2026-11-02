@@ -16,6 +16,7 @@ below retain their original scope; they do not qualify later changes.
 
 | Entry | Status |
 | --- | --- |
+| [Ordinary-verify policy evidence](findings/ordinary-verify-policy-evidence-20261102.md) | Versioned default-policy admission and legacy separation pass CPU contracts; fresh native sidecar admission and full qualification remain open |
 | [Producer packed-scale provenance](findings/fp8-packed-scale-provenance-20261102.md) | Isolated Rust candidate rebuild reproduces retained PTX exactly; GPU correctness, safety and timing remain open |
 | [MTP tiny-row operators and draft attention](findings/mtp-operators-20261030.md) | Default-off exact-expected norms and BF16 attention; zero-resource repair; FP8 attention experiment withdrawn; parent GPU qualification pending |
 | [BF16 grouped verify repair](findings/verify-attention-grouped-20261030.md) | Default-off existing MMA selector: single QK shared by channel-half warps, shared Q, NInfer live splits and natural merge; CHANGED; graph-synccheck divergent score barrier repaired (bit-identical scores); GPU qualification pending |

@@ -167,6 +167,81 @@ done
     printf 'PASS actual quality and generation builders preserve exact controls\n'
 )
 
+# New default expectation is separate from selector bytes and never admits reuse.
+(
+    OUT="$suite/policy-default"; mkdir "$OUT"
+    unset CANDIDATE_SELECTORS
+    clear_specialize_environment
+    ORDINARY_VERIFY_POLICY_EXPECTATION=ordinary-exact-default-v1
+    ROW_IDS=quality/bf16/512/off,quality/bf16/512/on
+    freeze_candidate_selectors
+    freeze_ordinary_policy_expectation
+    jq -e '. == {}' "$OUT/candidate-selectors.json" >/dev/null
+    jq -e '.schema=="ordinary-verify-policy-expectation-v1" and
+        .expectation=="ordinary-exact-default-v1"' "$OUT/ordinary-verify-policy-expectation.json" >/dev/null
+    if reused_family_ok /absent family; then exit 1; fi
+    for id in quality/bf16/512/off generation/bf16/story-128/off quality/bf16/512/on; do
+        run_command "$id" env
+        [[ $COMMAND_RC == 0 ]]
+        for key in "${exact_keys[@]}"; do
+            if [[ $id == */off ]]; then grep -Fxq "$key=off" "$OUT/${id//\//__}.log"
+            elif grep -q "^$key=" "$OUT/${id//\//__}.log"; then exit 1; fi
+        done
+    done
+)
+for invalid in unknown startup explicit reuse racecheck; do
+    (
+        OUT="$suite/policy-$invalid"; mkdir "$OUT"
+        unset CANDIDATE_SELECTORS
+        clear_specialize_environment
+        ORDINARY_VERIFY_POLICY_EXPECTATION=ordinary-exact-default-v1
+        ROW_IDS=quality/bf16/512/on
+        case $invalid in
+            unknown) export ORDINARY_VERIFY_POLICY_EXPECTATION=other;;
+            startup) export MESH_SPECIALIZE_GDN_VERIFY_MLP=off;;
+            explicit) CANDIDATE_SELECTORS="$OUT/selectors.json"; printf '%s\n' "$exact_json" > "$CANDIDATE_SELECTORS";;
+            reuse) export RACECHECK_REUSE_BF16_OFF=/retained/old;;
+            racecheck) ROW_IDS=stack-sanitizer/bf16/off/racecheck;;
+        esac
+        rc=0
+        (validate_ordinary_policy_expectation; freeze_candidate_selectors; freeze_ordinary_policy_expectation) \
+            > "$OUT/rejection.log" 2>&1 || rc=$?
+        [[ $rc == 2 && ! -e $OUT/ordinary-verify-policy-expectation.json ]]
+    )
+done
+# Config policy binding is CPU admission only, never fresh family qualification.
+(
+    OUT="$suite/policy-config-binding"; mkdir "$OUT"
+    printf '{}\n' > "$OUT/candidate-selectors.json"
+    printf '{"selectors":{},"environment":{"canonical_target":"off"}}\n' > "$OUT/config.json"
+    unset ORDINARY_POLICY_EXPECTATION
+    racecheck_policy_config_matches "$OUT/config.json"
+    jq '.ordinary_verify_policy_expectation=null' "$OUT/config.json" > "$OUT/null.json"
+    racecheck_policy_config_matches "$OUT/null.json"
+    ORDINARY_POLICY_EXPECTATION=ordinary-exact-default-v1
+    if racecheck_policy_config_matches "$OUT/config.json"; then exit 1; fi
+    jq '.ordinary_verify_policy_expectation="ordinary-exact-default-v1"' "$OUT/config.json" > "$OUT/new.json"
+    if racecheck_policy_config_matches "$OUT/new.json"; then exit 1; fi
+    printf '{"schema":"ordinary-verify-policy-expectation-v1","expectation":"ordinary-exact-default-v1"}\n' \
+        > "$OUT/ordinary-verify-policy-expectation.json"
+    racecheck_policy_config_matches "$OUT/new.json"
+    for mutation in '.ordinary_verify_policy_expectation="other"' \
+        '.ordinary_verify_policy_expectation=null' \
+        '.selectors={"MESH_SPECIALIZE_GDN_CANONICAL_INPUT":"on"}' \
+        '.environment.canonical_target="on"'; do
+        jq "$mutation" "$OUT/new.json" > "$OUT/bad.json"
+        if racecheck_policy_config_matches "$OUT/bad.json"; then exit 1; fi
+    done
+    for mutation in '.schema="other"' '.expectation=null' '.unexpected=true'; do
+        jq "$mutation" "$OUT/ordinary-verify-policy-expectation.json" > "$OUT/mutated.json"
+        cp "$OUT/ordinary-verify-policy-expectation.json" "$OUT/saved.json"
+        cp "$OUT/mutated.json" "$OUT/ordinary-verify-policy-expectation.json"
+        if racecheck_policy_config_matches "$OUT/new.json"; then exit 1; fi
+        cp "$OUT/saved.json" "$OUT/ordinary-verify-policy-expectation.json"
+    done
+    unset ORDINARY_POLICY_EXPECTATION
+    if racecheck_policy_config_matches "$OUT/new.json"; then exit 1; fi
+)
 inventory > "$suite/required-rows.txt"
 jq -Rn '[inputs]|length==406 and (unique|length)==406' < "$suite/required-rows.txt" | jq -e . >/dev/null
 printf 'QUALIFICATION_SELECTOR_CONTRACT_TESTS_PASS evidence=%s\n' "$suite"
