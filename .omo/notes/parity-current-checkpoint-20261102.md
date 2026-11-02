@@ -1,6 +1,9 @@
 # Current parity execution checkpoint
 
-PAUSED BY USER on 2026-11-02. All subagents finished; no new dispatch is allowed.
+RESUMED by explicit user instruction after checkpoint 475bbbc14d. See
+`.omo/RESUMED-HANDOFF-20261102.md` for the new channels. No new dispatch is allowed.
+
+Historical pause: All subagents finished; no new dispatch is allowed.
 Owned GPU jobs and local watchers were stopped. The monitor table below is
 historical, not live. Read `.omo/PAUSED-HANDOFF-20261102.md` before resuming.
 The matrix retains 16 completed process receipts, not a completed matrix.

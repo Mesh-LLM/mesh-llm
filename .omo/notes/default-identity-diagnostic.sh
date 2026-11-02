@@ -4,6 +4,8 @@ set -euo pipefail
 RT=${1:?Carrack workspace root}
 OUT=${2:?new absolute evidence directory}
 E=${RUNNER_E:?separate reviewed runner overlay}
+VARIANT=${IDENTITY_VARIANT:-default}
+case "$VARIANT" in default|separate-gdn|verify-gdn-off|fiverow-off) ;; *) exit 2 ;; esac
 [[ $OUT == /* && $E == /* ]]
 source "$E/run-qualification.sh"
 here=$E
@@ -22,6 +24,12 @@ clear_specialize_environment
 export CUDA_VISIBLE_DEVICES=0 MESH_SPECIALIZE_EXECUTION=stream MESH_SPECIALIZE_STREAM_MAX_ROWS=2048
 export MESH_SPECIALIZE_KV_DTYPE=bf16 MESH_SPECIALIZE_DECODE_GRAPH=off MESH_SPECIALIZE_VERIFY_GRAPH=off
 export MESH_SPECIALIZE_CANONICAL_TARGET=off MESH_SPECIALIZE_BOUNDARY_VERIFY_DIAGNOSTIC=on
+case "$VARIANT" in
+    default) ;;
+    separate-gdn) export MESH_SPECIALIZE_GDN_FUSION_SCHEDULE=separate ;;
+    verify-gdn-off) export MESH_SPECIALIZE_VERIFY_FUSED_GDN=off ;;
+    fiverow-off) export MESH_SPECIALIZE_FIVEROW_PROJ=off ;;
+esac
 export TMPDIR="$OUT/tmp" CUDA_CACHE_PATH="$OUT/cuda" XDG_CACHE_HOME="$OUT/cache"
 mkdir "$TMPDIR" "$CUDA_CACHE_PATH" "$XDG_CACHE_HOME"
 env | LC_ALL=C sort | grep -E '^(MESH_SPECIALIZE_|CUDA_VISIBLE_DEVICES=)' > "$OUT/environment.txt"

@@ -115,12 +115,26 @@ else
                         run_arm "$label" "$arm" timeout --kill-after=30s 7200 \
                             /opt/cuda/bin/compute-sanitizer --tool "$check" \
                             --kernel-name "kns=$KERNEL" --error-exitcode 3 \
-                            --dump-kernel-launches --print-limit 0 --show-backtrace no \
+                            --print-limit 0 --show-backtrace no \
                             --log-file "$OUT/$label.sanitizer.log" \
                             "$BUNDLE/xtask" specialize qwen-model-bench \
                             --artifact "$MODEL" --tokens "@$OUT/p$rows.txt" \
                             --output-tokens 4 --repetitions 1 --ptx "$BUNDLE/probes.ptx" \
                             --device 0 --output "$OUT/$label.json" --capacity 40960
+                        # Separate memcheck inventory, never a sanitizer verdict.
+                        # Preserve the exact selector/filter/workload of this arm.
+                        # run_arm returns the real status; inventory exit 3 is parsed below.
+                        if run_arm "$label-coverage" "$arm" timeout --kill-after=30s 7200 \
+                            /opt/cuda/bin/compute-sanitizer --tool memcheck \
+                            --kernel-name "kns=$KERNEL" --error-exitcode 3 \
+                            --dump-kernel-launches --print-limit 0 --show-backtrace no \
+                            --log-file "$OUT/$label-coverage.sanitizer.log" \
+                            "$BUNDLE/xtask" specialize qwen-model-bench \
+                            --artifact "$MODEL" --tokens "@$OUT/p$rows.txt" \
+                            --output-tokens 4 --repetitions 1 --ptx "$BUNDLE/probes.ptx" \
+                            --device 0 --output "$OUT/$label-coverage.json" --capacity 40960; then
+                            :
+                        fi
                     done
                     python3 - "$OUT" "$fused" "$rows" "$check" "$KERNEL" <<'PY'
 import json
@@ -137,6 +151,36 @@ for arm in ("off", "on"):
     if (out / f"{label}.exit-code").read_text().strip() != "0":
         raise SystemExit(f"nonzero tool exit: {label}")
     text = (out / f"{label}.sanitizer.log").read_text()
+    # Verdict is always a no-dump process, rc 0, and clean tool summary.
+    diagnostic = r"(?im)^=========\s+(?:Invalid\b|Uninitialized\b|Misaligned\b|Race reported\b|Potential\b|Barrier error\b|Divergent\b|Fatal\b|Error\b(?! SUMMARY)|WARNING\b)"
+    if re.search(diagnostic, text):
+        raise SystemExit(f"real sanitizer diagnostic: {label}")
+    summary = (
+        r"RACECHECK SUMMARY:\s+0 hazards displayed \(0 errors, 0 warnings\)"
+        if tool == "racecheck" else r"ERROR SUMMARY:\s+0 errors\b"
+    )
+    if not re.search(summary, text) or re.search(r"(?:ERROR SUMMARY:\s*[1-9][0-9,]* errors|RACECHECK SUMMARY:\s*[1-9][0-9,]* hazards)", text):
+        raise SystemExit(f"missing clean {tool} summary: {label}")
+    if "========= Launch #" in text:
+        raise SystemExit(f"verdict unexpectedly contains launch dump: {label}")
+    report = json.loads((out / f"{label}.json").read_text())
+    if report.get("completed") is not True:
+        raise SystemExit(f"incomplete verdict workload: {label}")
+    if arm == "on" and int(rows) in (9, 10, 11):
+        selected = report.get("execution", {}).get("stream_forward", {}).get("fp8_prefill_sliced", {}).get("selected", {}).get(kernel, 0)
+        if type(selected) is not int or selected <= 0:
+            raise SystemExit(f"no positive dispatch report: {label}")
+    coverage_rc = (out / f"{label}-coverage.exit-code").read_text().strip()
+    if coverage_rc not in ("0", "3"):
+        raise SystemExit(f"nonzero coverage exit: {label}")
+    coverage_report = json.loads((out / f"{label}-coverage.json").read_text())
+    if coverage_report.get("completed") is not True:
+        raise SystemExit(f"incomplete coverage workload: {label}")
+    if coverage_report.get("execution") != report.get("execution"):
+        raise SystemExit(f"coverage dispatch differs: {label}")
+    text = (out / f"{label}-coverage.sanitizer.log").read_text()
+    if re.search(diagnostic, text):
+        raise SystemExit(f"real coverage diagnostic: {label}")
     active = False
     count = total = 0
     for line in text.splitlines():
@@ -148,12 +192,14 @@ for arm in ("off", "on"):
             count += 1
     if total == 0:
         raise SystemExit(f"missing launch dump: {label}")
-    summary = (
-        r"RACECHECK SUMMARY:\s+0 hazards\b"
-        if tool == "racecheck" else r"ERROR SUMMARY:\s+0 errors\b"
-    )
-    if not re.search(summary, text):
-        raise SystemExit(f"missing clean {tool} summary: {label}")
+    # Dump printing itself can count as errors. Admit only exact launch-count
+    # accounting, never call this clean, and never waive explicit diagnostics.
+    summaries = re.findall(r"ERROR SUMMARY:\s+([0-9,]+) errors\b", text)
+    if len(summaries) != 1:
+        raise SystemExit(f"missing coverage summary: {label}")
+    errors = int(summaries[0].replace(",", ""))
+    if not ((coverage_rc == "0" and errors == 0) or (coverage_rc == "3" and errors == total)):
+        raise SystemExit(f"coverage error accounting mismatch: {label}")
     if arm == "on" and int(rows) in (9, 10, 11) and count == 0:
         raise SystemExit(f"no instrumented target launches: {label}")
     counts[arm] = count
@@ -161,6 +207,7 @@ for arm in ("off", "on"):
 result = {
     "rows": int(rows), "fused_quant": fused, "tool": tool,
     "instrumented_target_launches": counts, "total_launches": launches,
+    "coverage_scope": "separate memcheck inventory with same filter/configuration; not proof of each verdict tool's instrumentation",
     "scope": "target-kernel route smoke" if int(rows) in (8, 12)
              else ("target-kernel sanitizer and route difference" if fused == "on"
                    else "target-kernel sanitizer and route equality"),

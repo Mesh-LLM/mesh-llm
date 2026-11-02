@@ -10,11 +10,11 @@ validate_report() {
                 .generated_token_ids | type == "array" and length == 4 and
                 all(.[]; type == "number" and isfinite and . >= 0 and floor == .)) and
             .repetitions[0].generated_token_ids == .repetitions[1].generated_token_ids and
-            (.execution | type == "object" and has("fp8_prefill_sliced")) and
+            (.execution.stream_forward | type == "object" and has("fp8_prefill_sliced")) and
             (if $scenario == "disabled" then
-                .execution.fp8_prefill_sliced == null
+                .execution.stream_forward.fp8_prefill_sliced == null
              else
-                .execution.fp8_prefill_sliced.selected.fp8_a16_sliced_t16_w4s1 |
+                .execution.stream_forward.fp8_prefill_sliced.selected.fp8_a16_sliced_t16_w4s1 |
                     type == "number" and isfinite and floor == . and . > 0
              end))
     ' "$report" > /dev/null

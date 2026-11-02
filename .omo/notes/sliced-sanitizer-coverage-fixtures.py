@@ -9,6 +9,13 @@ root = pathlib.Path(__file__).resolve().parents[2]
 lines = (root/'.omo/notes/sliced-sanitizer-verdict-coverage.apply_patch').read_text().splitlines(keepends=True)
 updated = {}
 i = 1
+if sys.argv[1:] == ['--applied']:
+    updated = {name: (root / name).read_text() for name in (
+        '.omo/notes/attention-sliced-qualify.sh',
+        '.omo/notes/gdn-sliced-sanitizers.sh')}
+    i = len(lines) - 1
+elif sys.argv[1:]:
+    raise SystemExit('usage: sliced-sanitizer-coverage-fixtures.py [--applied]')
 while i < len(lines)-1:
     kind, name = lines[i].rstrip('\n').split(': ',1)
     i += 1
@@ -67,11 +74,14 @@ with tempfile.TemporaryDirectory(prefix='sliced-san-fixtures-') as temporary:
         summary = '========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)\n' if tool=='racecheck' else '========= ERROR SUMMARY: 0 errors\n'
         for label,n in labels:
             cov = label+'-coverage' if kind=='attention' else f'{rows}-coverage'
-            report = {'completed':True,'execution':{'fp8_prefill_sliced':{'selected':{kernel:n}}}}
+            report = {'completed':True,'execution':{'stream_forward':{'fp8_prefill_sliced':{'selected':{kernel:n}}}}}
             for stem,rc,text in [(label,'0',summary),(cov,'3',dump(n))]:
                 (out/f'{stem}.exit-code').write_text(rc+'\n')
                 (out/f'{stem}.sanitizer.log').write_text(text)
                 (out/f'{stem}.json').write_text(json.dumps(report))
+        label, n = labels[-1]
+        cov = label+'-coverage' if kind=='attention' else f'{rows}-coverage'
+        report = json.loads((out/f'{label}.json').read_text())
         log = out/f'{label}.sanitizer.log'; clog = out/f'{cov}.sanitizer.log'
         if mutation=='verdict_rc3': (out/f'{label}.exit-code').write_text('3\n')
         if mutation=='verdict_invalid': log.write_text('========= Invalid __global__ read\n'+summary)
@@ -84,7 +94,7 @@ with tempfile.TemporaryDirectory(prefix='sliced-san-fixtures-') as temporary:
         if mutation=='coverage_rc0_nonzero': (out/f'{cov}.exit-code').write_text('0\n')
         if mutation=='coverage_missing': clog.write_text('========= ERROR SUMMARY: 0 errors\n')
         if mutation=='dispatch_zero':
-            report['execution']['fp8_prefill_sliced']['selected'][kernel]=0
+            report['execution']['stream_forward']['fp8_prefill_sliced']['selected'][kernel]=0
             (out/f'{label}.json').write_text(json.dumps(report))
         if mutation=='dispatch_mismatch': (out/f'{cov}.json').write_text(json.dumps({'completed':True,'execution':{}}))
         if mutation=='incomplete': (out/f'{label}.json').write_text(json.dumps({'completed':False}))

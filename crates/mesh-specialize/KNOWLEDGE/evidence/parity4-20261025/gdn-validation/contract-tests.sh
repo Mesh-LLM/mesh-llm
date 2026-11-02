@@ -68,8 +68,8 @@ mv "$file" "$TMP/removed"
 expect_fail timing_missing_file bash "$TIMING" "$TMP/timing"
 mv "$TMP/removed" "$file"
 
-jq -n '{repetitions:[{generated_token_ids:[1,2,3,4]},{generated_token_ids:[1,2,3,4]}],execution:{fp8_prefill_sliced:{selected:{fp8_a16_sliced_t16_w4s1:3}}}}' > "$TMP/enabled"
-jq '.execution.fp8_prefill_sliced = null' "$TMP/enabled" > "$TMP/disabled"
+jq -n '{repetitions:[{generated_token_ids:[1,2,3,4]},{generated_token_ids:[1,2,3,4]}],execution:{stream_forward:{fp8_prefill_sliced:{selected:{fp8_a16_sliced_t16_w4s1:3}}}}}' > "$TMP/enabled"
+jq '.execution.stream_forward.fp8_prefill_sliced = null' "$TMP/enabled" > "$TMP/disabled"
 for scenario in default separate verify_off quant_off legacy_norm disabled; do
     for rows in 6 8 9 10; do
         report=$TMP/enabled
@@ -82,16 +82,16 @@ for spec in \
     'null_repetitions|.repetitions = [null,null]' \
     'different_repetitions|.repetitions[1].generated_token_ids[0] = 9' \
     'short_output|.repetitions[0].generated_token_ids = [1]' \
-    'missing_selector|del(.execution.fp8_prefill_sliced.selected.fp8_a16_sliced_t16_w4s1)' \
-    'zero_selector|.execution.fp8_prefill_sliced.selected.fp8_a16_sliced_t16_w4s1 = 0' \
-    'negative_selector|.execution.fp8_prefill_sliced.selected.fp8_a16_sliced_t16_w4s1 = -1' \
-    'wrong_path|.other.fp8_prefill_sliced = .execution.fp8_prefill_sliced | del(.execution.fp8_prefill_sliced)'; do
+    'missing_selector|del(.execution.stream_forward.fp8_prefill_sliced.selected.fp8_a16_sliced_t16_w4s1)' \
+    'zero_selector|.execution.stream_forward.fp8_prefill_sliced.selected.fp8_a16_sliced_t16_w4s1 = 0' \
+    'negative_selector|.execution.stream_forward.fp8_prefill_sliced.selected.fp8_a16_sliced_t16_w4s1 = -1' \
+    'wrong_path|.execution.fp8_prefill_sliced = .execution.stream_forward.fp8_prefill_sliced | del(.execution.stream_forward.fp8_prefill_sliced)'; do
     name=${spec%%|*}; filter=${spec#*|}
     jq "$filter" "$TMP/enabled" > "$TMP/mutant"
     expect_fail "producer_$name" bash "$PRODUCER" --validate-report default "$TMP/mutant"
 done
 expect_fail producer_disabled_nonzero bash "$PRODUCER" --validate-report disabled "$TMP/enabled"
-jq 'del(.execution.fp8_prefill_sliced)' "$TMP/disabled" > "$TMP/mutant"
+jq 'del(.execution.stream_forward.fp8_prefill_sliced)' "$TMP/disabled" > "$TMP/mutant"
 expect_fail producer_disabled_missing bash "$PRODUCER" --validate-report disabled "$TMP/mutant"
 printf '{}\n{}\n' > "$TMP/mutant"
 expect_fail producer_multiple_documents bash "$PRODUCER" --validate-report disabled "$TMP/mutant"

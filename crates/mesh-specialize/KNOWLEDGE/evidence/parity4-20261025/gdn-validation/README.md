@@ -24,6 +24,8 @@ bash producer-check.sh --validate-report default /path/to/report.json
 The producer scenario must be one of `default`, `separate`, `verify_off`,
 `quant_off`, `legacy_norm`, or `disabled`. The producer checker validates
 reports only; it does not run a benchmark or access a GPU.
+It reads the native qwen-model-bench counter at
+`execution.stream_forward.fp8_prefill_sliced`, not directly under `execution`.
 
 The fixtures use synthetic reports. Passing them checks the validators'
 acceptance and rejection behavior, not GPU execution, numerical quality, or
