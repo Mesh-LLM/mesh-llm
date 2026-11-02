@@ -7,6 +7,8 @@ fn options(depth: u8) -> AdapterOptions {
         proposal_head: "full".into(),
         output_tokens: 256,
         warmup_output_tokens: warmup_outputs(depth).unwrap(),
+        temperature: 0.0,
+        seed: 0,
         allow_prefix_reuse: false,
         stop: "none".into(),
         max_context: 40960,
@@ -47,6 +49,69 @@ fn report(depth: u8) -> AdapterReport {
         },
         warmups: vec![request(warmup_outputs(depth).unwrap())],
         repetitions: vec![request(256)],
+    }
+}
+
+#[test]
+fn observed_sampling_must_match_the_resolved_contract_for_every_cell() {
+    let (manifest, _) = super::super::tests::fixture();
+    for cell in manifest.cells {
+        let mut observed = report(cell.resolved.mtp_depth);
+        observed.options.kv = cell.resolved.kv.clone();
+        observed.options.proposal_head = cell.resolved.head.clone();
+        observed.prompt_token_ids = cell.prompt_token_ids.clone();
+        check_report(&observed, &cell).unwrap();
+        observed.options.seed = 1;
+        assert!(check_report(&observed, &cell).is_err());
+        observed.options.seed = 0;
+        for temperature in [0.5, -0.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            observed.options.temperature = temperature;
+            assert!(check_report(&observed, &cell).is_err());
+        }
+        observed.options.temperature = 0.0;
+        let mut wrong = cell;
+        wrong.resolved.sampling = "greedy-temperature0-penalties0-seed1".into();
+        assert!(check_report(&observed, &wrong).is_err());
+    }
+}
+
+#[test]
+fn sampling_options_are_required_numeric_fields() {
+    let value = serde_json::json!({
+        "kv":"bf16", "speculation":0, "proposal_head":"full", "output_tokens":256,
+        "warmup_output_tokens":2, "temperature":0.0, "seed":0,
+        "allow_prefix_reuse":false, "stop":"none", "max_context":40960,
+        "artifact":"existing-adapter-extra-field"
+    });
+    let parsed: AdapterOptions = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(parsed.seed, 0);
+    assert_eq!(parsed.temperature, 0.0);
+    for field in ["seed", "temperature"] {
+        let mut missing = value.clone();
+        missing.as_object_mut().unwrap().remove(field);
+        assert!(serde_json::from_value::<AdapterOptions>(missing).is_err());
+        for invalid in [
+            serde_json::Value::Null,
+            serde_json::json!("0"),
+            serde_json::json!(false),
+        ] {
+            let mut wrong = value.clone();
+            wrong[field] = invalid;
+            assert!(serde_json::from_value::<AdapterOptions>(wrong).is_err());
+        }
+    }
+    for invalid in [serde_json::json!(-1), serde_json::json!(0.5)] {
+        let mut wrong = value.clone();
+        wrong["seed"] = invalid;
+        assert!(serde_json::from_value::<AdapterOptions>(wrong).is_err());
+    }
+    // Nonfinite JSON tokens are not valid JSON; direct nonfinite f64 values are
+    // rejected by check_report in the preceding test, not serialized as null.
+    for invalid in ["NaN", "Infinity", "-Infinity"] {
+        let json = value
+            .to_string()
+            .replace("\"temperature\":0.0", &format!("\"temperature\":{invalid}"));
+        assert!(serde_json::from_str::<AdapterOptions>(&json).is_err());
     }
 }
 

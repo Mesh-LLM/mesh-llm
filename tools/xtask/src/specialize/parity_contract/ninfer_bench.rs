@@ -151,6 +151,10 @@ fn encode(tokens: &[u32]) -> Vec<u8> {
 }
 
 fn adapter_args(cell: &Cell, artifact: &str, tokens: &str, report: &str) -> DynResult<Vec<String>> {
+    require(
+        cell.resolved.sampling == "greedy-temperature0-penalties0-seed0",
+        "adapter requires the resolved greedy seed-zero sampling contract",
+    )?;
     let depth = cell.resolved.mtp_depth;
     let warmup = match depth {
         0 => 2,
@@ -170,7 +174,7 @@ fn adapter_args(cell: &Cell, artifact: &str, tokens: &str, report: &str) -> DynR
         ("--output-tokens", cell.output_tokens.to_string()),
         ("--warmup-output-tokens", warmup.to_string()),
         ("--temperature", "0".into()),
-        ("--seed", "1".into()),
+        ("--seed", "0".into()),
         (
             "--allow-prefix-reuse",
             cell.resolved.allow_prefix_identity.to_string(),
@@ -190,6 +194,25 @@ fn adapter_args(cell: &Cell, artifact: &str, tokens: &str, report: &str) -> DynR
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adapter_forwards_the_resolved_seed_zero_contract_for_every_cell() {
+        let (manifest, _) = super::super::tests::fixture();
+        for cell in manifest.cells {
+            let args = adapter_args(&cell, "/model", "/tokens", "/report").unwrap();
+            for (flag, expected) in [("--seed", "0"), ("--temperature", "0")] {
+                let values: Vec<_> = args
+                    .windows(2)
+                    .filter(|pair| pair[0] == flag)
+                    .map(|pair| pair[1].as_str())
+                    .collect();
+                assert_eq!(values, vec![expected]);
+            }
+            let mut invalid = cell;
+            invalid.resolved.sampling = "greedy-temperature0-penalties0-seed1".into();
+            assert!(adapter_args(&invalid, "/model", "/tokens", "/report").is_err());
+        }
+    }
 
     #[test]
     fn adapter_digest_reads_exactly_one_listed_binary() {

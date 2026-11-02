@@ -22,6 +22,8 @@ struct AdapterOptions {
     proposal_head: String,
     output_tokens: usize,
     warmup_output_tokens: usize,
+    temperature: f64,
+    seed: u64,
     allow_prefix_reuse: bool,
     stop: String,
     max_context: usize,
@@ -167,6 +169,10 @@ fn check_report(report: &AdapterReport, cell: &Cell) -> DynResult<()> {
             && options.proposal_head == cell.resolved.head
             && options.output_tokens == cell.output_tokens
             && options.warmup_output_tokens == warmup_outputs(cell.resolved.mtp_depth)?
+            && cell.resolved.sampling == "greedy-temperature0-penalties0-seed0"
+            && options.temperature.is_finite()
+            && options.temperature == 0.0
+            && options.seed == 0
             && !options.allow_prefix_reuse
             && options.stop == "none"
             && options.max_context == cell.resolved.capacity,
