@@ -1,0 +1,117 @@
+# Event-backed eager cancellation and physical retirement
+
+Status: implemented and native-observed on Carrack for an eager single-slot
+diagnostic. Affected lifetime sanitizers and partial-enqueue fault probes remain
+unrun. This is not graph cancellation, scheduler fairness or full C3 parity.
+
+## Ownership
+
+`stream_forward/pending_forward.rs` retains an exclusive mutable borrow of
+`StreamForward`, stable boxed token-upload bytes and an owned cursor transaction
+before enqueue. The generic serial executor retains the session and work through
+submission errors. The session cursor is replaced with a poisoned, identity-bound
+lease while in flight; successful completion restores the same cursor once.
+Discard leaves it poisoned because cancellation does not roll back device writes.
+
+Submit enqueues eager body/head/export work and records a completion event. It
+does not explicitly synchronize, read results or commit the cursor. Pageable H2D
+can still block inside the driver. Poll uses actual `cuEventQuery`: success is
+Ready, CUDA code 600 is Pending, and other codes fail. Readback and publication
+follow the exact event's completion. A second reservation remains Busy while
+owners are retained, including after cancellation and before retirement.
+
+The original synchronous executor and `BOUNDARY_EXECUTOR=on` diagnostic remain
+unchanged. New `eager-pending` and `eager-pending-gated` diagnostic modes require
+decode/verify graphs off and no capture or recording; they do not force graphs
+off. Ordinary forward and batched-verify arithmetic are unchanged.
+
+## Deterministic native observation
+
+The gated diagnostic uploads tokens first, then enqueues a host function before
+the real CUDA forward. NVIDIA documents that the host function follows prior
+stream work and blocks following work. It calls no CUDA API, waits only for an
+independent host release, and cannot unwind through the FFI boundary. Context
+errors may skip the callback, which is failure rather than proof of Pending.
+
+A host-only watchdog acknowledges arming before callback enqueue and remains
+active until physical retirement. Deadline, disconnect or controller failure is
+sticky and invalidates the observation even if outputs later match. Every wait
+and drain releases the gate first. Callback userdata remains owned through a
+confirmed context drain, including skipped callbacks; failure cannot free live
+readers. The isolated process still requires an external completion deadline.
+
+The parent ran six observations: BF16 and FP8, each with original synchronous,
+ungated pending and gated pending execution. Both gated cases observed nine
+actual Pending queries, including cancellation of the third forward. Busy and
+publication rejection checks passed; ordinary-control IDs and full logits match
+exactly. All nine watchdogs per gated case were armed, retired and joined with
+no failure and a controller release. Every native command and collector exited
+0; immutable input/evidence hashes, service/GPU postchecks and owned-cache cleanup
+were verified by the parent.
+
+```text
+native-tested host 7200c486613b299058c569b0abd8604e1f1f983d6cdc0147fe9a5696f7a14b87
+PTX 11ec23f17c0ba71b1aa34a0f3e9894d02cbddec639d29bf662f18afa5d0f0d8a
+summary b46d27ba84c6bb787922859642919952627d02b985ed8806152d685fa01e8292
+BF16 gated ee913b2f2168919b9d9241e5f4b76ebf5b52eaf0307bafcf016c06c4f3a6d77c
+FP8 gated def863ec2fff0ae6023f823bcef197de610329be2fbc947942132d2ef6299a9c
+```
+
+Evidence is under `evidence/pending-eager-native-polaris-20261102-v1` in the
+Carrack parity worktree. The live integration's 10 affected files were compared
+byte-for-byte with the Linux-built and native-tested source after package-aware
+formatting. Linux fmt/check, 1,955 tests, warning-denying Clippy and the supported
+tools build pass. Workstation check and 1,217 tests pass; workstation all-target
+Clippy reports 14 unchanged-source dead-code findings in five other owners.
+The console-output gate still reports three pre-existing archived-source prints.
+None are suppressed or counted as a clean gate.
+
+Partial enqueue, event/readback errors, watchdog rescue and failing completion
+boundaries require separate evidence. Normal success plus exact output is not
+proof of those fault paths, sanitizer coverage, cache retirement or full C3.
+
+## Bounded scheduler admission and prefix eviction
+
+Two later isolated diagnostics add native observations without changing the
+scope of the original six-mode proof or qualifying the tracked integration.
+
+The scheduler diagnostic passed in BF16 and FP8. While the actual completion
+event remained Pending, cancellation kept the executor Busy, retained work and
+one capacity charge, blocked the second admission, and rejected publication.
+Physical retirement released the work and refunded the charge. The second
+request then admitted once and matched independent ordinary IDs and full
+logits. Both native runs and production state replays exited 0. Original
+collector/postcheck/final statuses, input/evidence manifests, cache absence,
+empty GPU process list and lock release were verified.
+
+```text
+scheduler host ec617922504d4b413ebac4f4a4a41734093a525c3a5fc463787ef671f0ffa05a
+scheduler summary 436ca7a49a3b540f3a42eb393ccc4f9497a422f0f90718277dbf826fc000a8dc
+scheduler evidence pending-scheduler-native-polaris-20261102-v1
+```
+
+The prefix diagnostic also passed in both KV formats, with baseline state
+replay and a separate saved-prefix comparator. Logical cache clear removed the
+entry while a retained packed owner kept its bytes alive through the pending
+event. Payload destruction occurred after retirement. Restored state, hidden
+bytes, all 248,320 BF16 logit values and the selected ID matched independent
+cold execution for the `[3,1]` partition. BF16 copied 128 state ranges; FP8
+copied 192 ranges including its status storage. The parent verified all six
+original native/replay statuses, both complete native sidecar manifests and
+final collector integrity/cleanup.
+
+```text
+prefix producer/replay host 83726e75e034a09f1158c2f2f290ec48472bd4fd6d4f8d67423e2d74695a91be
+prefix summary 75f4074f7bcaaa13c7a8bcd6176f3985c99c54df87e173e0e74c8fea21ca8768
+prefix evidence pending-prefix-native-polaris-20261102-v1
+```
+
+Both evidence roots are under the Carrack parity worktree's `evidence/`.
+These diagnostics remain isolated, not a promotion of live runtime behavior.
+Logical eviction is not physical reclamation while in flight. CPU replay checks
+saved bytes and receipt consistency, not event re-execution. Sanitizers,
+fairness, reference-side comparison, throughput and full C3 remain open;
+both summaries retain `allqualified:false`.
+
+Reference: <https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__EXEC.html>
+for `cuLaunchHostFunc`, and the Driver API event documentation for `cuEventQuery`.
