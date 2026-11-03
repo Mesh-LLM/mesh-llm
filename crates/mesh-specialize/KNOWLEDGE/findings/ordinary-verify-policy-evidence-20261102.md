@@ -127,7 +127,44 @@ comparison 9fb3b26a81b5d54e58dcb784874d740e84517879b67984b1d4a5c6b844c4a4fb
 audit manifest 1458bb0a5be5076f1b882f3800b08ca8807e02c45162d976676aabb16206c3a8
 ```
 
-This is one verified slice of the 42 selected quality rows. Decode, other
-windows and FP8 scoring remain pending; no full-quality or promotion verdict
-is inferred. Resource byte identities and fixed-corpus token equivalence are
-recorded separately in [reference observations](reference-observations-20261102.md).
+## Completed current-product quality collection
+
+The selected run finished with all 42 unique rows retained: 33 passed and nine
+failed. All 24 candidate/repeat inference rows exited 0. Ordinary controls
+BF16/4096, BF16/8192 and FP8/8192 exceeded their original 7200-second deadlines
+and exited 124 without completed manifests; their six dependent comparisons
+exited 1. The full qualification remains `complete:false`, `all_passed:false`.
+
+BF16/512 decode and FP8/512 and FP8/4096 verify/decode independently passed all
+existing comparator gates, exact compact-record/full-vocabulary repeatability,
+the final +0.1% control-relative overall NLL bound, every-domain tail bounds and
+overall/per-stream fresh-reference NLL bounds. Each audit retained original
+comparator/collector/final exits 0, postcheck flag 0, verified before/after input
+and final evidence inventories, and owned-cache absence.
+
+```text
+final qualification 64a2ac72edc943ba9deec274e6916bccedad807722e7f869a94180021b7da126
+final rows f04c003372ca55f82be311c848f94b0fbee3a575d5153745e990509874389d8b
+BF16/512 decode 3044242ae001294e589e4464527f38cbb26ff91fa13430c7c0b96036d49a2f25
+FP8/512 verify e3d32eea4f50d95441a3cbe77227b79b300376cbada11b72fe548ed9d037b7f9
+FP8/512 decode c7657eeb3322929ad45f943cc1c52d35080079b0fdd60fe661c4b75bc52339fc
+FP8/4096 verify 97f6b43880c2b3d34bdeaab28987978fb2802b663351e6f97e0d4a25f22ebcd5
+FP8/4096 decode bffd4421334497a976ebfa3649c08c5dd60dc4dba6de5f25414071423fd27d98
+```
+
+The six successful candidate verify/decode slices in failed-control groups also
+passed independent record validation, exact repeat bytes/full-logit hashes and
+fresh-reference NLL bounds, with 49,148 targets per slice. Their ordinary-control
+tail comparisons remain unavailable. No candidate self-comparison or partial
+control substitutes for those gates. Original failures and interrupted files
+remain immutable. Service/container snapshots match with comfyui-mcp off, and
+the original GPU process retired and lock release was verified.
+
+An isolated matched one-window timing diagnostic preserved all 4095 compact
+records and full-vocabulary hashes versus the original ordinary control. It
+measured 465.115 seconds in ordinary forwards and 10.359 seconds in host
+oracle/hash work. That narrows the timeout investigation to forward execution,
+not a host-scoring pipeline, but does not identify a kernel bottleneck or repair
+the full-corpus timeouts. Native lifecycle and named-kernel diagnostics remain
+separate evidence, not new-default promotion. Resource identities and frozen
+token equivalence remain in [reference observations](reference-observations-20261102.md).
