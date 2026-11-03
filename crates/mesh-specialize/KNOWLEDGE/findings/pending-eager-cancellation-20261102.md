@@ -113,5 +113,48 @@ saved bytes and receipt consistency, not event re-execution. Sanitizers,
 fairness, reference-side comparison, throughput and full C3 remain open;
 both summaries retain `allqualified:false`.
 
+## Bounded physical-page admission
+
+A later isolated quota probe passed calibration and confirmation in BF16 and
+FP8 at the unchanged 2,047 submitted rows and capacity 40,960. Confirmation
+holds A's completion event Pending and retains its physical-page charge while
+B requests growth. B receives typed capacity exhaustion with zero available;
+its mapping, cursor, poison flag and the shared ledger remain unchanged. Both
+Pending and Busy are observed before and after denial. Commit retains A's
+charge; only owner release refunds it, after which B can grow and final usage
+returns to zero. All full cold/A/B logits and selected IDs match in the native
+probe. This is native quota evidence, not an independent saved-byte state replay.
+
+The original pre-body gated quota attempts failed: submission blocked in a host
+launch wrapper until the 30-second watchdog released the callback. The wrapper
+name did not prove use of `cuLaunchKernelEx`; no driver queue capacity was
+inferred. The quota adapter now selects a terminal gate after body/head/export
+and before the completion event. Existing eager diagnostics retain their
+pre-body gate. The terminal gate blocks event retirement, not necessarily body
+execution. Paired host traces independently verify this ordering and event
+record return by 0.0147 seconds BF16 and 0.0201 seconds FP8. Watchdogs remain
+unchanged and retire through controller release with no failure.
+
+BF16 denies 167,772,160 bytes with a full 541,065,216-byte ledger; FP8 denies
+136,314,880 with a full 505,413,632-byte ledger. Dropping A leaves only B's
+initial charge (186,646,528 / 184,549,376 respectively), B growth reaches
+354,418,688 / 320,864,256 and final charge is zero in both formats. All four
+original native calibration/confirmation exits and collector/final exits are
+0 with postcheck flag 0. Native state inventories, input/final manifests,
+service equality, comfyui-mcp false, cache absence and GPU/lock release verified.
+
+```text
+quota host 51ab055018ecbdde88716b7855722c517d8efd89a8adc69d1e7984476a8f77f3
+quota summary 7dd0fb07b8f9382928f0ffdfefc3bc1edda6585039b5d58c4b6f4b2d096224f8
+quota inventory 0b4105b07630c3d9f15ed6e7c2dc9c57436008b75737ff29781ca6e2e13f51c6
+quota evidence quota-terminal-gate-native-polaris-20261103-v1
+```
+
+This source remains isolated and unpromoted. Fault/sanitizer coverage, broader
+physical-page lifecycle scenarios, reference-side observation, matched memory
+and throughput, and the complete 15-mechanism C3 comparison remain open. The
+summary retains `allqualified:false`; the failed pre-body observations and
+their original statuses remain preserved.
+
 Reference: <https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__EXEC.html>
 for `cuLaunchHostFunc`, and the Driver API event documentation for `cuEventQuery`.
