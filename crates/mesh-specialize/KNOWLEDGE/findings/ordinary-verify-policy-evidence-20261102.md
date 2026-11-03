@@ -1,9 +1,9 @@
 # Evidence separation for an ordinary-exact verify default
 
-Status: acceptance-tool preparation only. The coherent runtime policy is an
-isolated candidate, not a tracked default promotion. Native default identity,
-all 224 boundary cases, quality, safety and matched performance remain required.
-The current explicit-selector v7 matrix cannot certify a changed default.
+Status: bounded native identity and quality evidence for an isolated candidate,
+not a tracked default promotion. The completed boundary collection retains three
+BF16 allocation errors; full quality, safety and matched performance remain open.
+The explicit-selector v7 matrix cannot certify a changed binary default.
 
 ## Explicit expectation
 
@@ -41,12 +41,15 @@ integer application counters for the fixed 2049/depth-4 case. Existing current
 binary/PTX/model/prompt, tool/GPU, native replay, trace/SASS and per-target union
 checks are preserved. Host enqueue counters do not prove GPU instrumentation.
 
-New-policy reuse is explicitly rejected, including empty-selector documents.
-The runner also rejects new-policy stack racecheck selections before native
-commands. This deliberately keeps a full 406-row run blocked until fresh
-original commands, environments, statuses, snapshots and postcollection
-sidecars have a reviewed admission path. This change does not introduce
-retained-collection acceptance under a different name.
+Legacy new-policy reuse is explicitly rejected, including empty-selector
+documents. A later admission path requires a per-partition absolute fresh
+request and externally pinned digest, actual product/build/tool/GPU bindings,
+completed native collection, reviewed full-launch sidecars and two native-report
+CPU replays. It preserves original statuses and labels admission as precollected
+native evidence, not execution in the runner. The earlier blanket rejection is
+superseded only by that fail-closed path. Complete authentic four-partition
+collections and review remain missing; synthetic admission fixtures cannot
+satisfy the 406-row safety obligations.
 
 ## Verification
 
@@ -59,3 +62,72 @@ with the authenticated native replay executable: incomplete-report rejection
 is exercised, and one positive fresh-sidecar test remains skipped because real
 config, manifest and family evidence has not been supplied. Synthetic fixture
 positives are not native coverage or qualification evidence.
+
+## Completed default-policy boundary collection
+
+The isolated coherent-default product completed all four native partitions.
+Both FP8 partitions passed all 56 cases. BF16 eager failed cases 40 and 41;
+BF16 graph failed case 40. Each error is the original
+`cuMemAlloc_v2 failed with CUDA result code 2` at the fused 32,767-token case,
+not an accepted-state mismatch. The full matrix's original exit remains 1,
+postcheck 0 and `all_passed:false`. Its 112 passing rows represent successful
+whole FP8 partitions; rows in a failed partition remain failed by design.
+
+A separate read-only audit checked every original case tuple, policy marker,
+token/state predicate, input/evidence inventory and original partition status.
+It found exactly 221 strict successful reports and those three allocation
+errors, then hash-joined all 221 successes to completed production CPU replays
+(109 BF16 subset reports and both 56-case FP8 partitions). A fresh input-hash
+recheck passed after the audit. The separate output preserves
+`native_matrix_passed:false` and `allqualified:false`; it does not replace any
+native failure with a replay result.
+
+```text
+policy host 53d7fe4e4ab4ba08804377ac57f0b5a70052965d8a3ad099722bb61a96a46f12
+native root default-policy-all-boundary-polaris-20261102-v1
+native manifest a8685232261bcf96019dd1559fa951cbf981af6b17db356df90d538f5a6ba70c
+audit root default-policy-mixed-audit-polaris-20261102-v1
+audit summary 1ef0e5c08e768fdee9d10952cc28c2b9e48980c2315c1766eb3ebf64b41cec7b
+audit inputs d31886bb4bb055402ddbb22cdc8593f62bd70a3b3cfe63c0e27ac6c17973eb89
+```
+
+Roots are under the Carrack parity worktree's `evidence/`. The original wrapper,
+supervisor and native processes retired, service/container snapshots remained
+equal with Comfy off, and the three explicitly excluded cache roots were removed
+after lock release. Reports, sidecars, archives and failed receipts were kept.
+
+The failing fused BF16 eager depth-1 case passed when run alone with a rebuilt
+failure-attribution-only diagnostic product, including strict state/ID checks,
+production CPU replay and final manifests. The cause is therefore unresolved,
+not repaired by that isolated pass. Original-order cases 0-40 also passed with
+the same failure-only diagnostic product, including strict state/ID predicates,
+all 41 production CPU replays and verified manifests. These non-reproductions
+do not replace the original three failed native receipts or identify their cause.
+Fresh full qualification, paired sanitizer coverage, full quality, performance
+and all 15 technique comparisons remain required before promotion.
+
+## First current-product quality slice
+
+BF16 context 512/stride 256 verify scoring completed for the exact control,
+binary-default candidate and independent repeat. All three original process
+exits and dispatch predicates passed. The parent compared all four score files
+byte for byte and their full-vocabulary logit hashes; repeats are exact.
+
+The existing comparator independently passed all eight gates, with a VALID
+fresh reference protocol and the stricter final +0.1% overall/per-domain
+reference bounds. Candidate overall NLL is 1.6140329006201763 versus control
+1.6214176456943856; overall tail-loss fraction is 0.0002034670790266135 and the
+largest domain fraction is 0.000406934158053227, both below 0.001. Original
+comparator/postcheck/final exits, input/evidence hashes and audit cleanup passed.
+
+```text
+quality root default-policy-quality-polaris-20261102-v1
+slice audit default-policy-quality-bf16-512-verify-audit-polaris-20261103-v1
+comparison 9fb3b26a81b5d54e58dcb784874d740e84517879b67984b1d4a5c6b844c4a4fb
+audit manifest 1458bb0a5be5076f1b882f3800b08ca8807e02c45162d976676aabb16206c3a8
+```
+
+This is one verified slice of the 42 selected quality rows. Decode, other
+windows and FP8 scoring remain pending; no full-quality or promotion verdict
+is inferred. Resource byte identities and fixed-corpus token equivalence are
+recorded separately in [reference observations](reference-observations-20261102.md).
