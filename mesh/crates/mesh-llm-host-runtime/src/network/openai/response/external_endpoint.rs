@@ -35,6 +35,7 @@ pub(in crate::network::openai) async fn route_http_endpoint_attempt(
         route_observer,
         served_by: _,
         peer_served_model_sink: _,
+        trust: _,
     } = logging;
     let target = match build_external_endpoint_target(base_url, request_path, prefetched) {
         Ok(target) => target,
@@ -533,6 +534,7 @@ mod tests {
                     route_observer: OpenAiRouteObserver::default(),
                     served_by: None,
                     peer_served_model_sink: None,
+                    trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
                 },
             )
         );
