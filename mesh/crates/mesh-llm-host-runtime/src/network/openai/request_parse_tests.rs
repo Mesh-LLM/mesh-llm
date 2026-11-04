@@ -434,6 +434,7 @@ fn public_model_alias_rewrites_request_to_internal_model_name() {
         automatic_repick: 0,
         selected_attempt: Default::default(),
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
 
     rewrite_public_model_alias(&mut request, &models, &descriptors);
@@ -942,6 +943,7 @@ fn test_rewrite_model_field_updates_body_and_content_length() {
             automatic_repick: 0,
             selected_attempt: Default::default(),
             automatic_route: false,
+            trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
         };
 
     rewrite_model_field(&mut request, "SmolLM2-135M-Instruct-Q8_0");
@@ -993,6 +995,7 @@ fn artifact_media_kind_is_closed_to_parsed_openai_json_routes() {
         automatic_repick: 0,
         selected_attempt: Default::default(),
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
 
     assert_eq!(
@@ -1247,6 +1250,7 @@ fn request_with_raw(raw: &[u8]) -> BufferedHttpRequest {
         automatic_repick: 0,
         selected_attempt: Default::default(),
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 

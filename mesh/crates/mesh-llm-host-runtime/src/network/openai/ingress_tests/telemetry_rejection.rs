@@ -72,6 +72,7 @@ async fn a_model_rejected_before_routing_is_counted_in_request_telemetry() {
         automatic_repick: 0,
         selected_attempt: Default::default(),
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")

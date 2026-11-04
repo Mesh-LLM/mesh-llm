@@ -424,6 +424,8 @@ pub(super) async fn shutdown_run_auto_runtime(ctx: RunAutoShutdownContext<'_>) {
     // log `Endpoint dropped without calling `Endpoint::close`. Aborting
     // ungracefully.` and abandon the connection-close frames, leaving peers to
     // time this node out rather than seeing it depart.
+    // The receipt audits challenge peers over it, so they end first.
+    shutdown_step("receipt_audits", node.receipt_audits.shut_down()).await;
     shutdown_step("close_endpoint", node.close_endpoint()).await;
 
     cleanup_run_auto_runtime_dir(runtime);

@@ -47,6 +47,7 @@ fn large_tokenize_request(model: &str) -> proxy::BufferedHttpRequest {
         automatic_repick: 0,
         selected_attempt: Default::default(),
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 
@@ -227,6 +228,7 @@ fn dispatch_kind_request(
         automatic_repick: 0,
         selected_attempt: Default::default(),
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 
@@ -329,6 +331,7 @@ async fn enforce_mesh_routing_headers_before_dispatch_rejects_malformed_header_w
         automatic_repick: 0,
         selected_attempt: Default::default(),
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
     let decision = AutoRouteDecision {
         effective_model: None,
@@ -1091,7 +1094,7 @@ fn exchange_usage_from_outcome_extracts_real_counts_and_omits_otherwise() {
 // --- call-site test for route_missing_local_model ---
 // --- x-mesh-target / x-mesh-exclude header parsing and fail-closed routing ---
 
-fn test_endpoint_id(seed: u8) -> iroh::EndpointId {
+pub(super) fn test_endpoint_id(seed: u8) -> iroh::EndpointId {
     iroh::EndpointId::from(iroh::SecretKey::from_bytes(&[seed; 32]).public())
 }
 
@@ -1260,6 +1263,7 @@ async fn route_missing_local_model_enters_remote_mesh_branch_when_peer_serves_mo
         automatic_repick: 0,
         selected_attempt: Default::default(),
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
 
     // Confirm the nonce header round-trips through the raw bytes before the
@@ -1445,6 +1449,7 @@ async fn route_missing_local_model_sidecar_generated_nonce_origin_sets_sidecar_f
         automatic_repick: 0,
         selected_attempt: Default::default(),
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
 
     // Confirm both headers are readable before the routing function runs.
@@ -1750,7 +1755,16 @@ async fn resolve_remote_mesh_route_forces_single_candidate_for_serving_target() 
     let affinity = affinity::AffinityRouter::new();
     let ctx = remote_mesh_test_ctx(&node, &targets, &affinity);
 
-    match resolve_remote_mesh_route(&ctx, model, Some(target_id), &[]).await {
+    match resolve_remote_mesh_route(
+        &ctx,
+        model,
+        Some(target_id),
+        &[],
+        crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        "/v1/chat/completions",
+    )
+    .await
+    {
         RemoteMeshRoute::Targets(mesh_targets) => {
             assert_eq!(
                 mesh_targets.targets.get(model),
@@ -1775,7 +1789,15 @@ async fn resolve_remote_mesh_route_fails_closed_for_a_target_that_does_not_serve
 
     // A syntactically valid EndpointId that no peer advertises for this model.
     let stray_target = test_endpoint_id(0x99);
-    let route = resolve_remote_mesh_route(&ctx, model, Some(stray_target), &[]).await;
+    let route = resolve_remote_mesh_route(
+        &ctx,
+        model,
+        Some(stray_target),
+        &[],
+        crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        "/v1/chat/completions",
+    )
+    .await;
     assert!(
         matches!(route, RemoteMeshRoute::TargetUnavailable { .. }),
         "a target that doesn't serve the model must fail closed, never substitute another peer"
@@ -1799,7 +1821,15 @@ async fn resolve_remote_mesh_route_names_the_operator_block_on_a_blocked_target(
 
     assert!(
         matches!(
-            resolve_remote_mesh_route(&ctx, model, Some(target), &[]).await,
+            resolve_remote_mesh_route(
+                &ctx,
+                model,
+                Some(target),
+                &[],
+                crate::network::request_trust::RequestTrust::UNRESTRICTED,
+                "/v1/chat/completions"
+            )
+            .await,
             RemoteMeshRoute::Targets(_)
         ),
         "setup: an unblocked target that serves the model resolves to a forced pool"
@@ -1815,7 +1845,16 @@ async fn resolve_remote_mesh_route_names_the_operator_block_on_a_blocked_target(
         )
         .expect("block the peer");
 
-    match resolve_remote_mesh_route(&ctx, model, Some(target), &[]).await {
+    match resolve_remote_mesh_route(
+        &ctx,
+        model,
+        Some(target),
+        &[],
+        crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        "/v1/chat/completions",
+    )
+    .await
+    {
         RemoteMeshRoute::TargetUnavailable { blocked, .. } => assert!(
             blocked,
             "the operator's block, not a missing model, is why the target is unavailable"
@@ -1846,7 +1885,16 @@ async fn resolve_remote_mesh_route_exclude_removes_a_peer_from_the_candidate_set
     let affinity = affinity::AffinityRouter::new();
     let ctx = remote_mesh_test_ctx(&node, &targets, &affinity);
 
-    match resolve_remote_mesh_route(&ctx, model, None, &[id_a]).await {
+    match resolve_remote_mesh_route(
+        &ctx,
+        model,
+        None,
+        &[id_a],
+        crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        "/v1/chat/completions",
+    )
+    .await
+    {
         RemoteMeshRoute::Targets(mesh_targets) => {
             assert_eq!(
                 mesh_targets.targets.get(model),
@@ -1881,7 +1929,15 @@ async fn resolve_remote_mesh_route_excluding_the_named_target_fails_closed() {
     // Excluding the very peer named by x-mesh-target is a contradiction; it
     // must fail closed rather than silently ignore the exclude and route
     // there anyway.
-    let route = resolve_remote_mesh_route(&ctx, model, Some(target_id), &[target_id]).await;
+    let route = resolve_remote_mesh_route(
+        &ctx,
+        model,
+        Some(target_id),
+        &[target_id],
+        crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        "/v1/chat/completions",
+    )
+    .await;
     assert!(matches!(route, RemoteMeshRoute::TargetUnavailable { .. }));
 }
 
@@ -1895,7 +1951,15 @@ async fn resolve_remote_mesh_route_with_no_headers_and_no_remote_host_falls_thro
     let affinity = affinity::AffinityRouter::new();
     let ctx = remote_mesh_test_ctx(&node, &targets, &affinity);
 
-    let route = resolve_remote_mesh_route(&ctx, model, None, &[]).await;
+    let route = resolve_remote_mesh_route(
+        &ctx,
+        model,
+        None,
+        &[],
+        crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        "/v1/chat/completions",
+    )
+    .await;
     assert!(
         matches!(route, RemoteMeshRoute::NoRemoteHost),
         "absent headers with no serving peer must fall through exactly as before"
@@ -1917,7 +1981,16 @@ async fn resolve_remote_mesh_route_with_no_headers_pools_every_serving_peer() {
     let affinity = affinity::AffinityRouter::new();
     let ctx = remote_mesh_test_ctx(&node, &targets, &affinity);
 
-    match resolve_remote_mesh_route(&ctx, model, None, &[]).await {
+    match resolve_remote_mesh_route(
+        &ctx,
+        model,
+        None,
+        &[],
+        crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        "/v1/chat/completions",
+    )
+    .await
+    {
         RemoteMeshRoute::Targets(mesh_targets) => {
             let mut pool: Vec<iroh::EndpointId> = mesh_targets
                 .targets
@@ -1972,6 +2045,7 @@ pub(super) fn plugin_only_request(model: &str) -> proxy::BufferedHttpRequest {
         automatic_repick: 0,
         selected_attempt: Default::default(),
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 
@@ -2400,6 +2474,7 @@ async fn route_missing_local_model_remote_mesh_terminal_carries_the_real_request
         automatic_repick: 0,
         selected_attempt: Default::default(),
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
 
     let ctx = IngressRouteContext {
@@ -2715,6 +2790,7 @@ async fn local_route_terminal_from_a_peer_keeps_the_twin_bracket_id() {
         automatic_repick: 0,
         selected_attempt: Default::default(),
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
     let peer_hex = "ab".repeat(32);
     let outcome = proxy::RouteDispatchOutcome::Responded(200);
@@ -2966,6 +3042,16 @@ pub(super) async fn spawn_answering_chat_backend(answer: &'static str) -> u16 {
     port
 }
 
+/// `request` as ingress hands it to routing when it runs under no trust
+/// policy: reading a request decides nothing, and nothing serves a request
+/// nothing decided for.
+pub(super) fn without_a_trust_policy(
+    mut request: proxy::BufferedHttpRequest,
+) -> proxy::BufferedHttpRequest {
+    request.trust = crate::network::request_trust::RequestTrust::UNRESTRICTED;
+    request
+}
+
 /// Parse a chat request as this node's ingress receives it.
 async fn ingress_chat_request(model: &str) -> proxy::BufferedHttpRequest {
     use tokio::io::AsyncWriteExt;
@@ -2978,14 +3064,16 @@ async fn ingress_chat_request(model: &str) -> proxy::BufferedHttpRequest {
     .into_bytes();
     let (mut writer, mut reader) = tokio::io::duplex(64 * 1024);
     writer.write_all(&raw).await.expect("write request");
-    proxy::read_http_request(&mut reader)
-        .await
-        .expect("parse request")
+    without_a_trust_policy(
+        proxy::read_http_request(&mut reader)
+            .await
+            .expect("parse request"),
+    )
 }
 
 /// A connected loopback pair: the router writes into the first, the second
 /// stands in for the client.
-async fn ingress_client_socket_pair() -> (tokio::net::TcpStream, tokio::net::TcpStream) {
+pub(super) async fn ingress_client_socket_pair() -> (tokio::net::TcpStream, tokio::net::TcpStream) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind loopback listener");
@@ -3262,9 +3350,11 @@ async fn ingress_chat_request_excluding(model: &str, exclude: &str) -> proxy::Bu
     .into_bytes();
     let (mut writer, mut reader) = tokio::io::duplex(64 * 1024);
     writer.write_all(&raw).await.expect("write request");
-    proxy::read_http_request(&mut reader)
-        .await
-        .expect("parse request")
+    without_a_trust_policy(
+        proxy::read_http_request(&mut reader)
+            .await
+            .expect("parse request"),
+    )
 }
 
 /// Peer inference executes on this node, so a remote advertisement it cannot
