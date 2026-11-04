@@ -32,6 +32,7 @@ Use this hub to find project guides that are not owned by a single Rust crate.
 | [skippy/TOPOLOGY_PLANNER.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/TOPOLOGY_PLANNER.md) | Stage topology planning behavior |
 | [skippy/CONFIGURATION.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/CONFIGURATION.md) | Authoritative operator matrix for Skippy config keys and rejection boundaries |
 | [skippy/PROMPT_CACHE.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/PROMPT_CACHE.md) | OpenAI prompt-prefix cache behavior, defaults, telemetry, and benchmark flow |
+| [skippy/RECEIPTS.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/RECEIPTS.md) | Experimental inference receipts: serve and audit, the four outcomes, the Mesh walkthrough, HTTP API, troubleshooting, limits |
 | [skippy/PIPELINED_VERIFY_WINDOW.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/PIPELINED_VERIFY_WINDOW.md) | Native MTP, anchored N-gram extension, VerifyWindow protocol, pipeline behavior, and telemetry |
 | [skippy/SUFFIX_NGRAM_PROPOSER.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/SUFFIX_NGRAM_PROPOSER.md) | Long exact-suffix proposer design, invariants, telemetry, and benchmark contract |
 | [skippy/DATA_FLOW.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/DATA_FLOW.md) | Stage data flow and transport details |
@@ -53,6 +54,8 @@ Use [SKIPPY_SPLITS.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/SKIPPY_
 | [design/](design/) | Architecture notes, protocol design, testing playbooks, carried llama.cpp patch documentation |
 | [design/NATIVE_RUNTIMES.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/design/NATIVE_RUNTIMES.md) | Native runtime artifact packaging, exact version matching, resolver behavior, and SDK/autoupdater ownership |
 | [design/NODE_OWNER_IDENTITY.md](design/NODE_OWNER_IDENTITY.md) | Owner identity, trust policy, and how owner trust stays separate from release attestation |
+| [design/RECEIPTS.md](design/RECEIPTS.md) | Inference receipts design: protocol, what a pass proves, threat model, audit policy, open limitations. Measurements are in [design/RECEIPTS_MEASUREMENTS.md](design/RECEIPTS_MEASUREMENTS.md) |
+| [design/TRUST_TIERS.md](design/TRUST_TIERS.md) | Request trust policy and tiers. Only `any` and `receipts` are built |
 | [design/EMITTER_HOOKS.md](design/EMITTER_HOOKS.md) | Inventory of hook, callback, and emitter surfaces plus readiness ownership. |
 | [plugins/](plugins/) | Plugin architecture, web UI projection contract, exemplars, and implementation planning |
 | [plans/](plans/) | Narrow implementation plans that are not yet general design docs |
