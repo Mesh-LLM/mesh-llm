@@ -183,6 +183,31 @@ The native collector is still running the other three partitions. This bounded
 union retains `full224_complete:false` and `qualified:false`; it neither freezes
 the growing native root nor clears the original failed matrices.
 
+The repaired BF16 graph partition also completed all 56 native cases, with
+original native, process, runner case-check and strict-audit exits 0. Production
+saved-state replays passed in four immutable groups of 26, 14, 13 and 3 reports.
+An independent CPU union audit checked the original commands and statuses,
+reapplied the unchanged strict predicate, authenticated content-addressed saved
+state, and joined every production result by graph, original index and report
+hash. Its original, postcheck and final exits are 0. All receipt hashes verify.
+The audit read 18,121 inputs and authenticated the closed 17,650-file native
+partition without inference or another production comparison.
+
+```text
+BF16 graph strict log 57d8fb2520aa0e941e9c9157b15880a77d9dd121796efd0160c379ca38c2fafc
+BF16 graph union summary e5b8023a0948cbf563e9b7bb7ac0c4db6a953d11ec978b2928b72ff6a0d795ec
+BF16 graph union inputs ac5a49c9dfc08738c2c3a0072d07256c37ad41a732582ab5e123d99616f3ae14
+BF16 graph union inventory 2bce2bb1a9d2cfaafc72db26a057077103e4c898831e60bdf8e72367f7b407fb
+BF16 graph union evidence repaired-bf16-graph-union-polaris-20261104-v2
+```
+
+Both repaired BF16 partitions therefore have native, strict and independent
+production-byte proof, including the earlier allocation-failure locations.
+FP8 partitions in the same repaired matrix remain pending. This is the isolated
+f407/11ec product, not current e637/90182 acceptance. The union explicitly keeps
+`full224_complete:false`, `current_coherent_e637_acceptance:false` and
+`qualified:false`; full 406-row qualification and C2-C4 remain open.
+
 ## First current-product quality slice
 
 BF16 context 512/stride 256 verify scoring completed for the exact control,
