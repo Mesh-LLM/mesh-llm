@@ -161,6 +161,28 @@ checks. Complete saved-byte replay remains required after native completion.
 Full quality, paired sanitizer coverage, all 406 acceptance rows and measured
 performance remain open.
 
+The repaired BF16 eager partition subsequently completed all 56 native cases
+with original exit 0, runner case checks 0 and the independent strict partition
+audit 0. Production saved-state replays completed in three immutable sets of
+26, 1 and 29 reports. A separate CPU union audit re-ran the authenticated strict
+predicate over all 56 reports and joined every replay by original index and
+report hash. No missing or duplicate index was admitted. Its original audit,
+postcheck and final exits are 0; input and final evidence checksums verify.
+
+```text
+BF16 eager union summary 057a8f8e1b05b7fb0889ed519e845c06efc9cffaa35e3fc1437a90a9fb641fa0
+BF16 eager union inputs bca342e43004ae26cd1c057f2f72dad7fd6be153ceac35090676f7753ab116cc
+BF16 eager union inventory a2100ad7bf02ebe4645c30ae5bfbc36541391885b3e335e143e14ba0a13416f3
+BF16 eager union evidence repaired-bf16-eager-union-polaris-20261104-v1
+```
+
+The same full-depth rejection validator admits actual completed indices 3 and
+40 in both run/skip continuations, including exact proposal, acceptance and
+cursor traces. Those two witnesses are not a substitute for EOS/failure cases.
+The native collector is still running the other three partitions. This bounded
+union retains `full224_complete:false` and `qualified:false`; it neither freezes
+the growing native root nor clears the original failed matrices.
+
 ## First current-product quality slice
 
 BF16 context 512/stride 256 verify scoring completed for the exact control,
