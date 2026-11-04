@@ -106,6 +106,61 @@ do not replace the original three failed native receipts or identify their cause
 Fresh full qualification, paired sanitizer coverage, full quality, performance
 and all 15 technique comparisons remain required before promotion.
 
+A later original-order 41-case observation with bounded lifecycle receipts and
+allocation-success tracing disabled reproduced three allocation failures. These
+occurred in retained/8192/depth1, retained/32767/depth4 and the original
+fused/32767/depth1 case. All request another 2,838,298,624-byte TargetKv arena
+through `ResidentState::fork` in the speculative round's independent diagnostic.
+Status-bound free bytes were 2,813,722,624, 2,595,618,816 and 1,355,546,624,
+respectively, below the requested allocation. The diagnostic retained two extra
+full-capacity arenas while comparing full and accepted ordinary state.
+
+All 41 context destroys returned zero; no cleanup or context-stack failure was
+recorded. The completed lifecycle inventory has no missing observations. Native
+and final exits remain 1 with postcheck flag 0; input/evidence hashes and teardown
+verify. All 38 successful native reports independently passed production saved-
+state replay. None of those replays converts a failed allocation to success.
+This attributes the failed owner and current-case capacity pressure, not a
+verified repair or a universal immediate driver-reclamation guarantee.
+
+```text
+lifecycle host 608a6cf3b6d0d4e436310feab3e523a787ffb8e7650e1550d25fddcd481af314
+lifecycle summary bb0cff87f1f17b98d7c2d963f04d006df2f9ad60dc44dc8019732cd214fbd4ec
+lifecycle inventory 788d085e57b367ca53e98035075baaab0194c4caec3bb03a8874dd1789d1fd0d
+lifecycle evidence default-fused-lifecycle-history-polaris-20261103-v1
+```
+
+An isolated repair now keeps one independent full-capacity serial branch and a
+host GDN rewind image instead of a second device arena. Capacity, KV format,
+ordinary arithmetic and full/accepted-state comparisons are unchanged. The
+focused native proof passed original indices 3, 24, 27, 40 and 41 in one process,
+including all three lifecycle-reproduced allocation failures and both original
+fused long-context cases. The frozen 2047/depth4 control preserves ordinary
+token 20438 at output index14. Every ordinary/speculative ID, full-state and
+accepted-state predicate passes, followed by five independent production byte
+replays. All five lifecycle receipts are complete, context destroys return zero
+and no allocation failure is recorded.
+
+Original native/collector/final exits and postcheck flag are zero. Input and
+complete evidence manifests verify; services/containers match, Comfy remains off,
+owned cache and GPU processes are absent, and the GPU lock is free. The earlier
+failed matrices and allocation receipts remain unchanged. This is a focused
+diagnostic memory repair, not a full-matrix, safety or default-promotion result.
+
+```text
+repair source cf9a5c0402d62a55d14033eb1e22fcfaf0f98eae6d1a6b04619bfc24edcd06aa
+repair host f407c34189f4479f9a28747e4f0752fbec500c655868fe7002cafef17aeba52c
+focused summary b9f4eb58dd2e6af6185bbb0d760b3405a5cb0b2621d2ae4e04c0fefa2ef16668
+focused inventory b5b33e1d5c1d4f03ebcb4909c3a77d754f36bdb84bc82211e8d1b78a08adaf68
+focused evidence ordinary-fork-memory-focused-native-polaris-20261103-v1
+```
+
+The complete original 224-case collection is running separately against this
+repair, with unchanged four-partition inventories, budgets and strict state
+checks. Complete saved-byte replay remains required after native completion.
+Full quality, paired sanitizer coverage, all 406 acceptance rows and measured
+performance remain open.
+
 ## First current-product quality slice
 
 BF16 context 512/stride 256 verify scoring completed for the exact control,
