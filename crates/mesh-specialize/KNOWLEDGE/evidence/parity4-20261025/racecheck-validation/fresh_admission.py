@@ -13,6 +13,8 @@ spec = importlib.util.spec_from_file_location('fresh_admission_inventory', Path(
 fi = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fi)
 c, reuse = fi.c, fi.reuse
+spec = importlib.util.spec_from_file_location('racecheck_coherent_product', Path(__file__).with_name('coherent_product.py'))
+coherent = importlib.util.module_from_spec(spec); spec.loader.exec_module(coherent)
 POLICY = 'ordinary-exact-default-v1'
 RULE = 'all-launched-full-v1'
 REQUEST_FIELDS = ('schema', 'collection', 'input_digest_manifest', 'config', 'manifest', 'families',
@@ -34,6 +36,7 @@ class Inputs:
     def __init__(self):
         self.refs = {}
         self.blobs = {}
+        self.product_rechecks = []
 
     def ref(self, path):
         path = absolute(str(path))
@@ -98,6 +101,7 @@ class Inputs:
     def recheck(self):
         for row in list(self.refs.values()): self.artifact(row)
         for blob in list(self.blobs.values()): self.blob(blob)
+        for check in self.product_rechecks: check()
 
 
 def gpu_identity(path):
@@ -113,6 +117,9 @@ def gpu_identity(path):
 def product_binding(request, current, tracked):
     identity_path = tracked.artifact(request['product_identity'])
     identity = tracked.load(identity_path)
+    if type(identity) is dict and identity.get('schema') == coherent.SCHEMA:
+        tracked.ref(Path(coherent.__file__).resolve())
+        return coherent.bind(request, current, tracked, c, absolute)
     # freeze-current-product::build merges these into product/build-identity.json.
     # source-identity.json alone has SOURCE_FIELDS only and is NOT a build receipt.
     c.obj(identity, SOURCE_FIELDS + BUILD_FIELDS, 'merged product build identity')
@@ -195,6 +202,10 @@ def validate(request_path):
     for name, path in dict(admission=Path(__file__).resolve(), checker=Path(c.__file__).resolve(),
                           reuse=Path(reuse.__file__).resolve(), family_inventory=Path(fi.__file__).resolve()).items():
         c.require(derivers[name] == tracked.ref(path), 'reviewed validator code mismatch')
+    identity = tracked.load(tracked.artifact(request['product_identity']))
+    if type(identity) is dict and identity.get('schema') == 'coherent-separate-product-v1':
+        c.require(derivers.get('coherent_product') == tracked.ref(Path(coherent.__file__).resolve()),
+                  'reviewed coherent product code mismatch')
     c.obj(review['evidence'], ('trace_global_ordinal_alignment', 'driver_image_binding', 'sanitizer_support'), 'review evidence')
     for value in review['evidence'].values(): tracked.artifact(value, nonempty=True)
     c.unique_strings(review['limitations'], 'review limitations')

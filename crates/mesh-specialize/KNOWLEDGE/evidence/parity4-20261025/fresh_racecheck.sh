@@ -71,8 +71,6 @@ try:
     a.c.require(config['gpu'] == gpu, 'request/config GPU mismatch')
     if live_gpu:
         t.ref(Path(live_gpu)); a.c.require(a.gpu_identity(Path(live_gpu)) == gpu, 'live runner GPU mismatch')
-    # Pure preflight; actual admission executes both native CPU replays later.
-    a.product_binding(r, cur, t)
     collection_root = a.absolute(r['collection'])
     collection = a.fi.inventory(collection_root, Path(r['input_digest_manifest']['path']))
     a.c.require(collection['case'] == expected_case, 'raw collection partition mismatch')
@@ -105,6 +103,13 @@ try:
     for row in (*review['evidence'].values(), *review['derivers'].values()): t.artifact(row, nonempty=True)
     for name, file in dict(admission='fresh_admission.py',checker='check.py',reuse='reuse.py',family_inventory='fresh_family_inventory.py').items():
         a.c.require(review['derivers'][name] == t.ref(Path(here)/'racecheck-validation'/file), 'validator source mismatch')
+    identity = t.load(t.artifact(r['product_identity']))
+    if type(identity) is dict and identity.get('schema') == 'coherent-separate-product-v1':
+        a.c.require(review['derivers'].get('coherent_product') == t.ref(Path(a.coherent.__file__).resolve()),
+                    'reviewed coherent product code mismatch')
+    # Use the product validator only after binding its reviewed code. This is
+    # pure preflight; actual admission executes both native CPU replays later.
+    a.product_binding(r, cur, t)
     for name, role in dict(collector_script='script',collector_support='collector',supervisor='supervisor',runner='runner').items():
         a.c.require(review['derivers'][name] == roles[role], 'collection source mismatch')
     t.ref(Path(here)/'fresh_racecheck.sh'); t.recheck()
