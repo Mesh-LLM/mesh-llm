@@ -150,6 +150,27 @@ quota inventory 0b4105b07630c3d9f15ed6e7c2dc9c57436008b75737ff29781ca6e2e13f51c6
 quota evidence quota-terminal-gate-native-polaris-20261103-v1
 ```
 
+Independent CPU replay subsequently checked the actual saved quota state bytes
+in both formats. A narrow explicit quota-report adapter admits every state
+against its canonical target layout, frontier, capacity and FP8 status planes,
+then invokes the existing streamed `compare::states` for calibration integrity,
+calibration/confirmation cold, cold/A and cold/B. Full 248,320-value logits and
+IDs also match. The eight canonical state admissions/eight byte comparisons
+passed with original replay/collector/final exits 0 and postcheck flag 0.
+The complete native inventory and input bindings verify before and after, and
+the replay cache is absent. The probe emits no separate hidden-state snapshot.
+
+```text
+quota replay tool 11aeed5c967cca6656926172acf08db37c4d385b1344243c422e40b6945178d0
+quota replay summary c61043658413c406798c0371d28a00f52e62ef3a498efc689c592aa760a43b39
+quota replay inventory 75558b86e4f0702b305b86f1fc2bf6936386e0582fc0041a93b52d3f430ce494
+quota replay evidence quota-state-native-replay-polaris-20261103-v1
+```
+
+Replay is saved-byte validation, not CUDA event re-execution or a new native
+mechanism. Its verdict keeps `qualified:false`, `saved_bytes_only:true` and
+`native_failure_repaired:false`.
+
 This source remains isolated and unpromoted. Fault/sanitizer coverage, broader
 physical-page lifecycle scenarios, reference-side observation, matched memory
 and throughput, and the complete 15-mechanism C3 comparison remain open. The
