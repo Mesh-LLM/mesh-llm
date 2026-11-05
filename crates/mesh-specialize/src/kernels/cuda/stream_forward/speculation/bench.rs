@@ -135,6 +135,13 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
             "arithmetic": "CHANGED", "scope": "native MTP BF16 grouped MMA and natural merge; eager and graph",
             "fp8": "existing path; spilling candidate withdrawn",
         });
+        report["mtp_fp8_warp_query"] = json!({
+            "env": crate::kernels::kv_dtype::grouped_warp::ENV,
+            "selected": crate::kernels::kv_dtype::grouped_warp::selected()
+                .map_or("invalid", |v| if v { "on" } else { "off" }),
+            "kernels": crate::kernels::kv_dtype::grouped_warp::KERNELS,
+            "arithmetic": "EXACT", "scope": "native MTP FP8 draft single-row partial; eager and graph",
+        });
         report["mtp_q8_prefill_schedule"] = match crate::kernels::mtp_q8_prefill_schedule::current()
         {
             Ok(choices) => json!({

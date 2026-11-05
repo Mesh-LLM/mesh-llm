@@ -14,6 +14,9 @@ use std::{ffi::OsStr, sync::OnceLock};
 pub(crate) mod grouped;
 #[path = "kv_fp8_grouped_check.rs"]
 pub mod grouped_check;
+#[cfg(any(test, target_os = "linux"))]
+#[path = "kv_fp8_grouped_warp.rs"]
+pub(crate) mod grouped_warp;
 
 pub const ENV: &str = "MESH_SPECIALIZE_KV_DTYPE";
 pub const ENCODE_KERNEL: &str = "kv_fp8_encode_bf16_width256";

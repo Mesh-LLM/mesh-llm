@@ -12,7 +12,7 @@ use super::{
 use core::arch::{asm, global_asm};
 
 mod merge;
-mod query;
+pub(crate) mod query;
 mod tile;
 mod vector;
 

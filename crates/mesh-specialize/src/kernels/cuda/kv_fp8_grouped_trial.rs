@@ -9,6 +9,8 @@ use std::ffi::c_void;
 pub(in crate::kernels::cuda) mod reference;
 #[path = "kv_fp8_grouped_trial/verify_v2.rs"]
 pub(crate) mod verify_v2;
+#[path = "kv_fp8_grouped_trial/warp_query.rs"]
+pub(crate) mod warp_query;
 
 fn bytes(words: &[u16]) -> Vec<u8> {
     words.iter().flat_map(|x| x.to_le_bytes()).collect()

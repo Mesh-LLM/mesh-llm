@@ -82,6 +82,7 @@ Reference: [NVIDIA PDL](https://docs.nvidia.com/cuda/cuda-programming-guide/04-s
 | `attention_split_decode_bf16_position` | Before position/query/cache reads | After partial stores |
 | `attention_kv_append_fp8_hadamard_position` | Before position/K/V reads | After code/scale/status stores |
 | `fp8_kv_grouped_mma_decode_position` | Before position/query/cache reads | After partial stores |
+| `fp8_kv_grouped_mma_decode_warp_position` (opt-in `MESH_SPECIALIZE_MTP_FP8_WARP_QUERY`) | Before position/query/cache reads | After partial stores |
 | `attention_split_reduce_bf16` | Before partial reads | After BF16/raw stores |
 | `native_mtp_attention_gate` | Before attention/gate reads | After gated store |
 | `native_mtp_q8_projection_attention_output_c4` | First staging issue, after codes/scales, before activations | After reduced output stores |
@@ -1617,3 +1618,11 @@ CHANGED and unqualified; host/device, operator, quality and safety gates apply.
 | `prefill_fused_quant.rs::{scratch,store_word,load_word}` | `.shared .align 16 .b8 prefill_fused_quant_scratch[10304]` (16 reduction words, 2560-word rounded row), `mov.u32` base, `st.shared.u32`/`ld.shared.u32` | SM120a; separate `*_norm_bf16_prefill` + `fp8_quantize_bf16_rows` / `nvfp4_quantize_ninfer` bitwise (`prefill-fused-quant-check`) | Default off; ptxas 56 regs, 0 stack/spill; GPU NOT RUN |
 | `prefill_fused_quant.rs::prefill_fused_quant` | No other new sites: reuses `norm_prefill.rs` (`block_sum_halves`, `pair_of`), `norm_v2.rs`, `embedding_norm.rs` (`add.rn`, BF16 RNE, partials, `bar.sync 0`), `prefill_small_ops.rs` (`div.rn`, full-mask `shfl.sync.bfly`), `fp8_quantize.rs::encode_e4m3fn_rne`, `nvfp4_quantize_ninfer::quantize_group` | Same | Same |
 | `nvfp4_quantize_ninfer.rs::quantize_group` | Existing group arithmetic moved unchanged out of the entry; entry stores its result | Existing NVFP4 quantizer checks | No arithmetic change |
+
+### Warp-query FP8 draft decode partial, 2026-11-04
+
+| Source symbol | New sites | Target and independent reference | Status |
+| --- | --- | --- | --- |
+| `kv_fp8_grouped_mma.rs::fp8_kv_grouped_mma_decode_warp[_position]` | New entries over the existing decode tile; `_position` adds `griddepcontrol.wait`/`launch_dependents` (PDL table above); `.maxntid 256,1,1` / `.minnctapersm 2` from `ptx_launch_bounds/grouped.rs` | SM120a; `mtp-fp8-warp-query-check`: bitwise partial/BF16/FP32 equality with `fp8_kv_grouped_mma_decode[_position]` plus host FP64 | Opt-in `MESH_SPECIALIZE_MTP_FP8_WARP_QUERY`, default off; NOT BUILT, GPU NOT RUN |
+| `kv_fp8_grouped_mma/warp.rs::prepare_rows` | Reuses `kv_fp8_verify_v2/query.rs::{lane_stage,register_stage,warp_max}` (`shfl.sync.bfly.b32` full mask), `kv_fp8_hadamard::{store,store_byte,quantize}`, `div.rn.f32`; no CTA barrier | Same check; same stride order/operands as `tile.rs::prepare_queries` | Replaces 156 `bar.sync` per CTA |
+| `kv_fp8_grouped_mma/warp.rs::opaque` | Register-only `mov.u32` hiding the QK k-loop bound (copy of `kv_fp8_verify_v2/tile.rs::opaque`) | Same check; ptxas zero-stack/zero-spill gate pending | No arithmetic change |

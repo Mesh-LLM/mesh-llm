@@ -12,7 +12,10 @@ use crate::kernels::{
 };
 use anyhow::Result;
 
-use crate::kernels::{kv_dtype::grouped, mtp_draft_fp8_kv as layout};
+use crate::kernels::{
+    kv_dtype::{grouped, grouped_warp},
+    mtp_draft_fp8_kv as layout,
+};
 
 pub(super) fn build<'ctx>(
     p: &mut Program<'_, 'ctx>,
@@ -158,8 +161,9 @@ fn core_fp8<'ctx>(
     )?;
     let workspace = p.allocate(ctx, "split", plan.workspace_bytes)?;
     let slots = u32::try_from(plan.split_slots)?;
+    let existing = grouped::KERNELS[grouped::kernel_index(1, true)];
     p.bind_shared(
-        grouped::KERNELS[grouped::kernel_index(1, true)],
+        grouped_warp::entry(grouped_warp::selected()?, 1, true, existing),
         (
             plan.partial_grid,
             grouped::THREADS,

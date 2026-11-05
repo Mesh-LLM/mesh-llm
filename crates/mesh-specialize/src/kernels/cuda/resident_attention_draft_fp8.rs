@@ -10,7 +10,7 @@ use super::{
 };
 use crate::kernels::{
     attention_v2_plan::{Plan, SCALE, validate_geometry},
-    kv_dtype::grouped,
+    kv_dtype::{grouped, grouped_warp},
     mtp_draft_fp8_kv as layout,
 };
 use anyhow::{Result, ensure};
@@ -145,7 +145,13 @@ pub(super) fn run<'a>(
         "FP8 draft attention query length mismatch"
     );
     let planes = planes(state, shape.capacity, shape.kv_heads, shape.width)?;
-    let partial = module.function(grouped::KERNELS[grouped::kernel_index(shape.rows, false)])?;
+    let existing = grouped::KERNELS[grouped::kernel_index(shape.rows, false)];
+    let partial = module.function(grouped_warp::entry(
+        grouped_warp::selected()?,
+        shape.rows,
+        false,
+        existing,
+    ))?;
     let shared = grouped::shared_bytes(shape.rows);
     partial.set_max_dynamic_shared(shared)?;
     let reduce = module.function(REDUCE)?;

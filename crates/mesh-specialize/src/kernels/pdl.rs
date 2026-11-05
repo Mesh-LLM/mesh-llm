@@ -121,6 +121,8 @@ pub(crate) const ENTRIES: &[&str] = &[
     "native_mtp_proposal_token",
     "attention_kv_append_fp8_hadamard_position",
     "fp8_kv_grouped_mma_decode_position",
+    // Opt-in warp-query draft partial (`MESH_SPECIALIZE_MTP_FP8_WARP_QUERY`).
+    "fp8_kv_grouped_mma_decode_warp_position",
     // Default-on wide draft norms (`MESH_SPECIALIZE_MTP_OPS`, 6aec9da837).
     "mtp_embedding_norm_wide",
     "mtp_residual_norm_wide",

@@ -20,7 +20,7 @@ fn xor(value: f32, offset: u32) -> f32 {
 
 /// Butterfly across lanes at distance `offset` (channel stride 1..=16).
 #[inline(always)]
-fn lane_stage(v: &mut [f32; 8], offset: u32, lane: u32) {
+pub(crate) fn lane_stage(v: &mut [f32; 8], offset: u32, lane: u32) {
     let upper = lane & offset != 0;
     unroll!(R in [0, 1, 2, 3, 4, 5, 6, 7] {
         let other = xor(v[R], offset);
@@ -30,7 +30,7 @@ fn lane_stage(v: &mut [f32; 8], offset: u32, lane: u32) {
 
 /// Butterfly between registers `r` and `r | B` (channel stride 32 * B).
 #[inline(always)]
-fn register_stage<const B: usize>(v: &mut [f32; 8]) {
+pub(crate) fn register_stage<const B: usize>(v: &mut [f32; 8]) {
     unroll!(R in [0, 1, 2, 3, 4, 5, 6, 7] { if R & B == 0 {
         let (a, b) = (v[R], v[R | B]);
         v[R] = a + b;
@@ -39,7 +39,7 @@ fn register_stage<const B: usize>(v: &mut [f32; 8]) {
 }
 
 #[inline(always)]
-fn warp_max(mut value: f32) -> f32 {
+pub(crate) fn warp_max(mut value: f32) -> f32 {
     let mut offset = 16;
     while offset != 0 {
         value = ops::max(value, xor(value, offset));

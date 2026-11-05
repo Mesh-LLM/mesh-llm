@@ -22,6 +22,7 @@ mod decode {
     const KEYS: usize = 32;
     const CHANNEL_TILES: usize = 4;
     include!("kv_fp8_grouped_mma/tile.rs");
+    include!("kv_fp8_grouped_mma/warp.rs");
 }
 mod verify {
     const ROW_TILES: usize = 2;
@@ -75,7 +76,12 @@ unsafe fn clear_inactive(input: Inputs, head: usize, split: usize, thread: usize
 }
 
 #[inline(always)]
-unsafe fn dispatch<const DECODE: bool>(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
+unsafe fn dispatch<const DECODE: bool, const WARP: bool>(
+    input: Inputs,
+    qheads: u32,
+    kvheads: u32,
+    width: u32,
+) {
     if DECODE != (input.rows == 1)
         || !(1..=MAX_ROWS).contains(&input.rows)
         || qheads != 24
@@ -109,7 +115,9 @@ unsafe fn dispatch<const DECODE: bool>(input: Inputs, qheads: u32, kvheads: u32,
             clear_inactive(input, head, split, thread);
             return;
         }
-        if DECODE {
+        if WARP {
+            decode::compute_warp(input, head, split, thread, active, base);
+        } else if DECODE {
             decode::compute(input, head, split, thread, active, base);
         } else {
             verify::compute(input, head, split, thread, active, base);
@@ -145,7 +153,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_grouped_mma_kernel(
 ) {
     // SAFETY: Caller upholds the allocation, launch, and finite-input contracts above.
     unsafe {
-        dispatch::<false>(
+        dispatch::<false, false>(
             Inputs {
                 q,
                 k,
@@ -193,7 +201,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_grouped_mma_kernel_position(
     let past = unsafe { position.read_volatile() };
     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
     unsafe {
-        dispatch::<false>(
+        dispatch::<false, false>(
             Inputs {
                 q,
                 k,
@@ -242,7 +250,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_grouped_mma_decode(
 ) {
     // SAFETY: Caller upholds the allocation, launch, and finite-input contracts above.
     unsafe {
-        dispatch::<true>(
+        dispatch::<true, false>(
             Inputs {
                 q,
                 k,
@@ -291,7 +299,101 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_grouped_mma_decode_position(
     let past = unsafe { position.read_volatile() };
     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
     unsafe {
-        dispatch::<true>(
+        dispatch::<true, false>(
+            Inputs {
+                q,
+                k,
+                v,
+                k_scale,
+                v_scale,
+                partial,
+                rows: rows as usize,
+                past: past as usize,
+                capacity: capacity as usize,
+                slots: split_slots as usize,
+                scale,
+            },
+            query_heads,
+            kv_heads,
+            width,
+        );
+    }
+    crate::grid_dependency::launch_dependents();
+}
+
+/// Warp-query form of fp8_kv_grouped_mma_decode (`MESH_SPECIALIZE_MTP_FP8_WARP_QUERY`): one
+/// warp per packed query row and a rolled QK k-loop; bit-identical partial records.
+///
+/// # Safety
+/// Same contract as fp8_kv_grouped_mma_decode: grid [4,slots,1], block [256,1,1], dynamic
+/// shared 40,320 bytes, rows == 1.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn fp8_kv_grouped_mma_decode_warp(
+    q: *const u16,
+    k: *const u8,
+    v: *const u8,
+    k_scale: *const u16,
+    v_scale: *const u16,
+    partial: *mut f32,
+    rows: u32,
+    query_heads: u32,
+    kv_heads: u32,
+    width: u32,
+    past: u32,
+    capacity: u32,
+    split_slots: u32,
+    scale: f32,
+) {
+    // SAFETY: Caller upholds the allocation, launch, and finite-input contracts above.
+    unsafe {
+        dispatch::<true, true>(
+            Inputs {
+                q,
+                k,
+                v,
+                k_scale,
+                v_scale,
+                partial,
+                rows: rows as usize,
+                past: past as usize,
+                capacity: capacity as usize,
+                slots: split_slots as usize,
+                scale,
+            },
+            query_heads,
+            kv_heads,
+            width,
+        );
+    }
+}
+
+/// Device-position form of fp8_kv_grouped_mma_decode_warp.
+///
+/// # Safety
+/// Same contract as fp8_kv_grouped_mma_decode_position.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn fp8_kv_grouped_mma_decode_warp_position(
+    q: *const u16,
+    k: *const u8,
+    v: *const u8,
+    k_scale: *const u16,
+    v_scale: *const u16,
+    partial: *mut f32,
+    position: *const u32,
+    rows: u32,
+    query_heads: u32,
+    kv_heads: u32,
+    width: u32,
+    capacity: u32,
+    split_slots: u32,
+    scale: f32,
+) {
+    crate::grid_dependency::wait();
+    // SAFETY: Position is a live initialized device scalar, stream-ordered before this launch.
+    let past = unsafe { position.read_volatile() };
+    // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
+    unsafe {
+        dispatch::<true, true>(
             Inputs {
                 q,
                 k,
@@ -335,7 +437,7 @@ unsafe fn canonical_dispatch(mut input: Inputs, qheads: u32, kvheads: u32, width
         input.partial = input.partial.add(token * 24 * input.slots * STRIDE);
         input.past += token;
         input.rows = 1;
-        dispatch::<true>(input, qheads, kvheads, width);
+        dispatch::<true, false>(input, qheads, kvheads, width);
     }
 }
 
