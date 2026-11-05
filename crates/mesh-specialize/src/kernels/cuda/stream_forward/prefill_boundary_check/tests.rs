@@ -694,3 +694,94 @@ fn long32767_snapshots_are_streamed_with_compact_receipts() {
     assert!(max_read <= compare::SNAPSHOT_CHUNK_BYTES);
     assert!(serde_json::to_vec(&snapshots).unwrap().len() < 16384);
 }
+
+#[test]
+fn shared_chunk_compare_still_rejects_tampered_file_and_receipt_digest() {
+    let directory = tempfile::tempdir().unwrap();
+    let length = 2 * compare::SNAPSHOT_CHUNK_BYTES + 5;
+    let make = |byte| {
+        compare::Blob::capture(directory.path(), length, move |_, bytes| {
+            bytes.fill(byte);
+            Ok(())
+        })
+        .unwrap()
+    };
+    let (a, same, other) = (make(4), make(4), make(5));
+    a.compare("shared", &same).unwrap();
+    let mut forged = serde_json::to_value(&same).unwrap();
+    forged["sha256"] = serde_json::Value::String(
+        serde_json::to_value(&other).unwrap()["sha256"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+    );
+    let forged: compare::Blob = serde_json::from_value(forged).unwrap();
+    assert!(a.compare("forged right digest", &forged).is_err());
+    assert!(forged.compare("forged left digest", &a).is_err());
+    let error = a.compare("differs", &other).unwrap_err().to_string();
+    assert!(error.contains("first mismatch byte 0: 4 != 5"));
+    let path = std::fs::read_dir(directory.path())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| {
+            p.file_name().unwrap().to_str().unwrap().ends_with("-chunk")
+                && std::fs::read(p).unwrap()[0] == 4
+                && std::fs::metadata(p).unwrap().len() == 5
+        })
+        .unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::fs::write(&path, vec![9; 5]).unwrap();
+    let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&path, permissions).unwrap();
+    assert!(a.compare("tampered shared chunk", &same).is_err());
+    assert!(a.compare("tampered self", &a).is_err());
+}
+
+#[test]
+#[ignore = "CPU benchmark; run with --release -- --ignored --nocapture"]
+fn snapshot_cpu_benchmark() {
+    const BYTES: usize = 256 * 1024 * 1024;
+    let fill = |salt: u64| {
+        move |offset: usize, bytes: &mut [u8]| {
+            for (index, word) in bytes.chunks_mut(8).enumerate() {
+                let value = u64::try_from(offset / 8 + index).unwrap() ^ salt;
+                word.copy_from_slice(&value.to_le_bytes()[..word.len()]);
+            }
+            Ok(())
+        }
+    };
+    let (first, second) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let time = |name: &str, run: &mut dyn FnMut()| {
+        let start = std::time::Instant::now();
+        run();
+        println!("snapshot-bench {name}: {} ms", start.elapsed().as_millis());
+    };
+    let capture = |directory: &std::path::Path, salt| {
+        compare::Blob::capture(directory, BYTES, fill(salt)).unwrap()
+    };
+    let mut blobs = Vec::new();
+    time("capture_fresh", &mut || {
+        blobs.push(capture(first.path(), 0))
+    });
+    time("capture_dedupe", &mut || {
+        blobs.push(capture(first.path(), 0))
+    });
+    time("capture_other_dir", &mut || {
+        blobs.push(capture(second.path(), 0))
+    });
+    time("capture_different", &mut || {
+        blobs.push(capture(first.path(), 1))
+    });
+    let (a, a_again, a_other, b) = (&blobs[0], &blobs[1], &blobs[2], &blobs[3]);
+    time("compare_shared_files", &mut || {
+        a.compare("s", a_again).unwrap()
+    });
+    time("compare_equal_distinct_files", &mut || {
+        a.compare("e", a_other).unwrap()
+    });
+    time("compare_unequal", &mut || {
+        assert!(a.compare("u", b).is_err())
+    });
+    time("all_zero", &mut || assert!(!a.all_zero().unwrap()));
+}

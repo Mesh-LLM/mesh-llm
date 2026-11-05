@@ -27,12 +27,13 @@ fn digest(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-fn persist(directory: &Path, suffix: &str, bytes: &[u8]) -> Result<PathBuf> {
-    let path = directory.join(format!("{}-{suffix}", digest(bytes)));
+fn persist(directory: &Path, suffix: &str, bytes: &[u8]) -> Result<(PathBuf, String)> {
+    let sha256 = digest(bytes);
+    let path = directory.join(format!("{sha256}-{suffix}"));
     match fs::metadata(&path) {
         Ok(metadata) => {
             existing(&path, &metadata, bytes)?;
-            return Ok(path);
+            return Ok((path, sha256));
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
@@ -50,7 +51,7 @@ fn persist(directory: &Path, suffix: &str, bytes: &[u8]) -> Result<PathBuf> {
         }
         Err(error) => return Err(error.error.into()),
     }
-    Ok(path)
+    Ok((path, sha256))
 }
 
 fn existing(path: &Path, metadata: &fs::Metadata, bytes: &[u8]) -> Result<()> {
@@ -88,13 +89,13 @@ impl Blob {
             let data = &mut buffer[..length];
             read(offset, data)?;
             hash.update(&*data);
-            persist(directory, "chunk", data)?;
+            let (_, sha256) = persist(directory, "chunk", data)?;
             chunks.push(Chunk {
                 bytes: length,
-                sha256: digest(data),
+                sha256,
             });
         }
-        let path = persist(directory, "manifest.json", &serde_json::to_vec(&chunks)?)?;
+        let (path, _) = persist(directory, "manifest.json", &serde_json::to_vec(&chunks)?)?;
         Ok(Self {
             path,
             bytes,
@@ -140,12 +141,16 @@ impl Blob {
         Ok(chunks)
     }
 
-    fn read_chunk(&self, chunk: &Chunk) -> Result<Vec<u8>> {
-        let path = self
+    fn chunk_path(&self, chunk: &Chunk) -> Result<PathBuf> {
+        Ok(self
             .path
             .parent()
             .context("snapshot has no directory")?
-            .join(format!("{}-chunk", chunk.sha256));
+            .join(format!("{}-chunk", chunk.sha256)))
+    }
+
+    fn read_chunk(&self, chunk: &Chunk) -> Result<Vec<u8>> {
+        let path = self.chunk_path(chunk)?;
         let metadata = fs::metadata(&path)?;
         ensure!(
             metadata.permissions().readonly() && metadata.len() == u64::try_from(chunk.bytes)?,
@@ -179,22 +184,40 @@ impl Blob {
         let a = self.chunks()?;
         let b = other.chunks()?;
         ensure!(a.len() == b.len(), "{label}: chunk count mismatch");
-        let (mut left_hash, mut right_hash) = (Sha256::new(), Sha256::new());
+        // Until the first differing byte, right equals left byte-for-byte, so its running
+        // digest is the left one; it is forked from the left prefix at the first difference.
+        let (mut left_hash, mut right_hash) = (Sha256::new(), None::<Sha256>);
         let (mut offset, mut mismatch) = (0, None);
         for (left, right) in a.iter().zip(&b) {
             let l = self.read_chunk(left)?;
+            // The same canonical file was just verified (readonly, extent, digest) by
+            // read_chunk above; one verified file is byte-identical to itself.
+            if right.bytes == left.bytes && other.chunk_path(right)? == self.chunk_path(left)? {
+                left_hash.update(&l);
+                if let Some(hash) = &mut right_hash {
+                    hash.update(&l);
+                }
+                offset += l.len();
+                continue;
+            }
             let r = other.read_chunk(right)?;
             ensure!(l.len() == r.len(), "{label}: chunk extent mismatch");
+            let position = l.iter().zip(&r).position(|(x, y)| x != y);
+            if let (Some(at), None) = (position, &mismatch) {
+                mismatch = Some((offset + at, l[at], r[at]));
+                right_hash = Some(left_hash.clone());
+            }
             left_hash.update(&l);
-            right_hash.update(&r);
-            if let Some(at) = l.iter().zip(&r).position(|(x, y)| x != y) {
-                mismatch.get_or_insert((offset + at, l[at], r[at]));
+            if let Some(hash) = &mut right_hash {
+                hash.update(&r);
             }
             offset += l.len();
         }
+        let left_digest = hex::encode(left_hash.finalize());
+        let right_digest =
+            right_hash.map_or_else(|| left_digest.clone(), |h| hex::encode(h.finalize()));
         ensure!(
-            hex::encode(left_hash.finalize()) == self.sha256
-                && hex::encode(right_hash.finalize()) == other.sha256,
+            left_digest == self.sha256 && right_digest == other.sha256,
             "{label}: snapshot digest changed"
         );
         if let Some((at, l, r)) = mismatch {
