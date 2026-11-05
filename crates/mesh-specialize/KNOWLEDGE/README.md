@@ -16,6 +16,13 @@ below retain their original scope; they do not qualify later changes.
 
 | Entry | Status |
 | --- | --- |
+| [FP8 prompt attention split loop](findings/prompt-attn-split-loop-20261105.md) | Default-off `MESH_SPECIALIZE_PREFILL_ATTN_SPLIT_LOOP`; ptxas 255 regs 0 spill, full-tile loop 1518 -> 930 static instr (MOV 88 -> 12), 5 host tests; GPU byte-exact 28/28, memcheck/synccheck/initcheck clean, racecheck timed out (rerun pending); ncu and A/B PENDING, no speedup claimed |
+| [Warp-per-row FP8 MTP draft query](findings/mtp-fp8-warp-query-20261105.md) | Default-off `MESH_SPECIALIZE_MTP_FP8_WARP_QUERY`; ptxas 107/109 regs 0 spill vs current 128 regs 88 B spill, 7 host tests; GPU bitwise check and all four sanitizers clean; timing PENDING |
+| [Snapshot efficiency](findings/snapshot-efficiency-20261105.md) | Three redundant hash/read passes removed; synthetic 256 MiB CPU bench only (NOT model timing): shared-file compare 435 -> 215 ms, fresh capture fsync-bound ~2.8 s; Linux unmeasured |
+| [Boundary check `--case-range`](findings/boundary-case-range-20261105.md) | xtask half-open case subset to split 56-case partitions (6780-6838 s of a 7200 s deadline); 5 xtask tests pass; real split run PENDING |
+| [Boundary host timing](findings/boundary-host-timing-20261105.md) | Default-off `MESH_SPECIALIZE_BOUNDARY_HOST_TIMING=off\|on\|blocking-sync` per-phase wall/CPU split; report bytes unchanged; gates-v4 pass; GPU measurement PENDING |
+| [FP8 N=5120 64x64 tile](findings/fp8-n5120-t64r64-20261105.md) | Default-off `MESH_SPECIALIZE_FP8_PREFILL_N5120_T64R64=off\|k6144\|on`; ptxas 78 regs 0 spill, GPU bitwise 28/28 and all four sanitizers clean; K=17408 gap is a hypothesis; timing PENDING |
+| [Harness preflight](findings/harness-preflight-20261105.md) | Tooling: 9 tests pass; static scan caught an ARG_MAX bug at `pending-eager-sanitizer.sh:129`; no Carrack run |
 | [Reference benchmark adapter build](findings/reference-benchmark-adapter-build-20261102.md) | Unchanged reference-only adapter rebuilt in isolation against authenticated NInfer 2c94555b; no fresh GPU benchmark receipts yet, no parity claimed |
 | [Pinned reference observations](findings/reference-observations-20261102.md) | Four token vectors, six original-exit quality windows and external HTTP cancellation observed; candidate quality, internal retirement and C2/C3 parity remain open |
 | [Native diagnostic supervision](findings/native-diagnostic-supervision-20261102.md) | Owned-child handshake and Linux reaping pass actual lifecycle tests; new-default identity passes in both KV formats, full matrix remains open |
