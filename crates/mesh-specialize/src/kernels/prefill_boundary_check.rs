@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 #[path = "cuda/stream_forward/prefill_boundary_check/compare.rs"]
 pub mod compare;
+pub mod host_timing;
 pub mod replay;
 #[path = "cuda/stream_forward/prefill_boundary_check/scenarios.rs"]
 pub mod scenarios;
@@ -266,7 +267,7 @@ pub fn qualify(
     request.validate()?;
     let run = real_loop(ChunkHead::Run)?;
     let skip = real_loop(ChunkHead::Skip)?;
-    let verdict = compare::trials(request, &run, &skip);
+    let verdict = host_timing::span("compare", || compare::trials(request, &run, &skip));
     Ok(serde_json::json!({
         "schema": "prefill-boundary-v2", "all_passed": verdict.is_ok(),
         "error": verdict.err().map(|error| format!("{error:#}")),

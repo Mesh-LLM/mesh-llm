@@ -1,5 +1,6 @@
 //! Check-owned orchestration over the shared `Engines` API, never another prefill loop.
 use super::{CheckContext, Engines};
+use crate::kernels::prefill_boundary_check::host_timing::span;
 use crate::kernels::prefill_boundary_check::{
     BoundaryCheckRequest, ChunkHead, Continuation, Failure, FailureReceipt, FailureSite, Path,
     RoundEvidence, Trial, compare,
@@ -186,8 +187,10 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             if case.failure == Failure::WrongExtentReuse {
                 warm.push(warm[0]);
             }
-            let base = self.prefill(&warm, None)?;
-            self.speculate(base, &warm, case.depth, 2, &[], None)?;
+            span("priming", || {
+                let base = self.prefill(&warm, None)?;
+                self.speculate(base, &warm, case.depth, 2, &[], None)
+            })?;
             ensure!(
                 self.reuse.borrow().is_some(),
                 "priming failed to retain real storage"
@@ -195,21 +198,25 @@ impl<'ctx> Engines<'_, '_, '_, '_, 'ctx> {
             primed = true;
         }
         let operation: Result<Continuation> = (|| {
-            let base = self.prefill(&case.tokens, Some(&mut *check))?;
-            let ordinary = self.reference(
-                base.target.fork(self.context)?,
-                base.pending,
-                case.output_tokens,
-                &case.stop_tokens,
-            )?;
-            let speculative = self.speculate(
-                base,
-                &case.tokens,
-                case.depth,
-                case.output_tokens,
-                &case.stop_tokens,
-                Some(&mut *check),
-            )?;
+            let base = span("prefill", || self.prefill(&case.tokens, Some(&mut *check)))?;
+            let ordinary = span("reference_decode", || {
+                self.reference(
+                    base.target.fork(self.context)?,
+                    base.pending,
+                    case.output_tokens,
+                    &case.stop_tokens,
+                )
+            })?;
+            let speculative = span("speculative_decode", || {
+                self.speculate(
+                    base,
+                    &case.tokens,
+                    case.depth,
+                    case.output_tokens,
+                    &case.stop_tokens,
+                    Some(&mut *check),
+                )
+            })?;
             let (target, draft) = check
                 .final_states
                 .take()

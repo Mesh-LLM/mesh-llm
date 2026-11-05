@@ -321,10 +321,14 @@ pub(super) struct Context {
 impl Context {
     /// Load the Linux CUDA driver, select `device_ordinal`, and create its current context.
     pub(super) fn new(device_ordinal: c_int) -> Result<Self> {
+        Self::with_flags(device_ordinal, 0)
+    }
+    /// As `new`, passing explicit `cuCtxCreate_v2` flags (e.g. a scheduling policy).
+    pub(super) fn with_flags(device_ordinal: c_int, flags: c_uint) -> Result<Self> {
         graph::ensure_driver_operation_allowed("create context")?;
         #[cfg(not(target_os = "linux"))]
         {
-            let _ = device_ordinal;
+            let _ = (device_ordinal, flags);
             bail!("CUDA driver contexts are supported only on Linux")
         }
         #[cfg(target_os = "linux")]
@@ -351,7 +355,7 @@ impl Context {
             let mut raw = ptr::null_mut();
             // SAFETY: `raw` is writable; `device` is a valid driver device handle.
             check_cuda(
-                unsafe { (api.cu_ctx_create_v2)(&mut raw, 0, device) },
+                unsafe { (api.cu_ctx_create_v2)(&mut raw, flags, device) },
                 "cuCtxCreate_v2",
             )?;
             if raw.is_null() {

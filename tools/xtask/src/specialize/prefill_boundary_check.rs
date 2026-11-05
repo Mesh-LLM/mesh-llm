@@ -1,6 +1,6 @@
 use crate::command::{DynResult, print_json};
 use mesh_specialize::{
-    kernels::prefill_boundary_check::scenarios::Case,
+    kernels::prefill_boundary_check::{host_timing, scenarios::Case},
     packages::qwen3_8_27b::prefill_boundary_check::Batch,
 };
 use serde_json::json;
@@ -64,6 +64,8 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
     let range = range
         .map(|range| parse_case_range(range.as_str()))
         .transpose()?;
+    // Reject an invalid timing selector before any output or CUDA work.
+    host_timing::mode()?;
     let token_path = tokens
         .strip_prefix('@')
         .ok_or("tokens must name a frozen @FILE")?;
@@ -97,6 +99,7 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
     let mut batch = Batch::open(Path::new(artifact));
     let mut all_passed = true;
     for (index, case) in requests.iter().enumerate().take(last).skip(first) {
+        host_timing::begin_case()?;
         let report = match &mut batch {
             Ok(batch) => match batch.run(&sidecars, &ptx, device, case) {
                 Ok(report) => report,
@@ -105,10 +108,12 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
             Err(error) => json!({"all_passed": false, "error": format!("{error:#}")}),
         };
         all_passed &= report["all_passed"] == true;
-        write_new(
-            &Path::new(output).join(format!("case-{index:04}.json")),
-            &report,
-        )?;
+        let path = Path::new(output).join(format!("case-{index:04}.json"));
+        host_timing::span("report_write", || write_new(&path, &report))?;
+        if let Some(mut line) = host_timing::take_case() {
+            line["case"] = json!(index);
+            eprintln!("{}", serde_json::to_string(&line)?);
+        }
     }
     let mut summary = json!({"all_passed": all_passed, "cases": last - first});
     if range.is_some() {

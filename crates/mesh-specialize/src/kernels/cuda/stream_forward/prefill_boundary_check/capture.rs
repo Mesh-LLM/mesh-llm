@@ -1,5 +1,6 @@
 //! Synchronous borrowed observation. No CUDA owner escapes an event callback.
 use super::super::StreamForward;
+use crate::kernels::prefill_boundary_check::host_timing;
 use crate::kernels::{
     cuda::{driver::Buffer, resident_model::Session, resident_mtp, resident_state::ResidentState},
     prefill_boundary_check::{
@@ -130,6 +131,17 @@ impl<'r> CheckContext<'r> {
         target: &Session<'_>,
         draft: &resident_mtp::Session<'_>,
     ) -> Result<()> {
+        host_timing::span("completed", || {
+            self.completed_untimed(stream, target, draft)
+        })
+    }
+
+    fn completed_untimed(
+        &mut self,
+        stream: &StreamForward<'_, '_, '_>,
+        target: &Session<'_>,
+        draft: &resident_mtp::Session<'_>,
+    ) -> Result<()> {
         stream.drain()?;
         stream.context.synchronize()?;
         let target = snapshot(
@@ -169,9 +181,19 @@ impl<'r> CheckContext<'r> {
         stream: &StreamForward<'_, '_, '_>,
         event: Event<'_, '_>,
     ) -> Result<()> {
+        host_timing::observe(|| self.observe_untimed(stream, event))
+    }
+
+    fn observe_untimed(
+        &mut self,
+        stream: &StreamForward<'_, '_, '_>,
+        event: Event<'_, '_>,
+    ) -> Result<()> {
         // Target nonblocking stream and all legacy draft/copy work must complete.
-        stream.drain()?;
-        stream.context.synchronize()?;
+        host_timing::sync(|| {
+            stream.drain()?;
+            stream.context.synchronize()
+        })?;
         let end = event
             .first
             .checked_add(event.rows)
@@ -183,7 +205,7 @@ impl<'r> CheckContext<'r> {
             .context("active hidden extent overflow")?;
         ensure!(event.hidden.len() >= bytes, "hidden buffer extent mismatch");
         let hidden = compare::Blob::capture(&self.sidecars, bytes, |offset, bytes| {
-            event.hidden.download_at(offset, bytes)
+            host_timing::d2h(bytes.len(), || event.hidden.download_at(offset, bytes))
         })?;
         let target = snapshot(
             &self.sidecars,
@@ -251,6 +273,8 @@ pub(in crate::kernels::cuda) fn snapshot(
         capacity,
         poisoned,
         kv,
-        |name, offset, bytes| state.read_region_at(name, offset, bytes),
+        |name, offset, bytes| {
+            host_timing::d2h(bytes.len(), || state.read_region_at(name, offset, bytes))
+        },
     )
 }

@@ -15,7 +15,10 @@ use crate::kernels::{
         resident_speculation::Draft,
         resident_weights::ResidentWeights,
     },
-    prefill_boundary_check::{self as contract, LoadRequest},
+    prefill_boundary_check::{
+        self as contract, LoadRequest,
+        host_timing::{self, span},
+    },
 };
 use anyhow::{Result, ensure};
 pub(in crate::kernels::cuda) use capture::{CheckContext, Event, FailureEvidence};
@@ -26,17 +29,24 @@ pub(in crate::kernels) fn run(request: LoadRequest<'_>) -> Result<serde_json::Va
         request.ptx.contains(".target sm_120a") && !request.ptx.contains('\0'),
         "SM120a PTX required"
     );
-    let context = Context::new(request.device)?;
+    let timing = host_timing::mode()?;
+    let context = span("context", || {
+        Context::with_flags(request.device, timing.context_flags())
+    })?;
     let info = context.info();
     ensure!(
         (info.major, info.minor) == (12, 0),
         "head check requires SM120"
     );
-    let module = Module::load(&context, request.ptx)?;
-    let weights = ResidentWeights::load(&context, request.artifact, request.objects)?;
-    let native = load_native(&context, request.artifact)?;
+    let module = span("module", || Module::load(&context, request.ptx))?;
+    let weights = span("weights", || {
+        ResidentWeights::load(&context, request.artifact, request.objects)
+    })?;
+    let native = span("native_parents", || load_native(&context, request.artifact))?;
     let draft = Model::new(&weights, &native, request.config)?;
-    let mut stream = recorded_stream(&weights, &module, request.config, request.case.tokens.len())?;
+    let mut stream = span("stream", || {
+        recorded_stream(&weights, &module, request.config, request.case.tokens.len())
+    })?;
     if matches!(
         std::env::var("MESH_SPECIALIZE_BOUNDARY_EXECUTOR").as_deref(),
         Ok("eager-pending" | "eager-pending-gated")
@@ -90,6 +100,7 @@ pub(in crate::kernels) fn run(request: LoadRequest<'_>) -> Result<serde_json::Va
     let mut report = contract::qualify(request.case, |policy| {
         // Each policy owns independent storage. Retained priming happens inside this
         // same engine, not by reusing the other policy's owner or exported hidden.
+        let _trial = host_timing::trial(contract::compare::policy_name(policy));
         let engines = Engines::for_boundary(
             &stream,
             Draft::Native(&draft),
