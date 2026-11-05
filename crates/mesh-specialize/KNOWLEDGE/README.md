@@ -16,7 +16,11 @@ below retain their original scope; they do not qualify later changes.
 
 | Entry | Status |
 | --- | --- |
-| [Ordinary-verify policy evidence](findings/ordinary-verify-policy-evidence-20261102.md) | Versioned default-policy admission and legacy separation pass CPU contracts; fresh native sidecar admission and full qualification remain open |
+| [Reference benchmark adapter build](findings/reference-benchmark-adapter-build-20261102.md) | Unchanged reference-only adapter rebuilt in isolation against authenticated NInfer 2c94555b; no fresh GPU benchmark receipts yet, no parity claimed |
+| [Pinned reference observations](findings/reference-observations-20261102.md) | Four token vectors, six original-exit quality windows and external HTTP cancellation observed; candidate quality, internal retirement and C2/C3 parity remain open |
+| [Native diagnostic supervision](findings/native-diagnostic-supervision-20261102.md) | Owned-child handshake and Linux reaping pass actual lifecycle tests; new-default identity passes in both KV formats, full matrix remains open |
+| [Pending eager cancellation](findings/pending-eager-cancellation-20261102.md) | Both KV formats pass pending cancellation, bounded scheduler admission and isolated prefix eviction/retirement observations; lifetime safety, fault paths and full C3 remain open |
+| [Ordinary-verify policy evidence](findings/ordinary-verify-policy-evidence-20261102.md) | Separate audit binds 221 strict native successes and CPU replays while preserving three BF16 allocation errors; full qualification, safety and promotion remain open |
 | [Producer packed-scale provenance](findings/fp8-packed-scale-provenance-20261102.md) | Isolated Rust candidate rebuild reproduces retained PTX exactly; GPU correctness, safety and timing remain open |
 | [MTP tiny-row operators and draft attention](findings/mtp-operators-20261030.md) | Default-off exact-expected norms and BF16 attention; zero-resource repair; FP8 attention experiment withdrawn; parent GPU qualification pending |
 | [BF16 grouped verify repair](findings/verify-attention-grouped-20261030.md) | Default-off existing MMA selector: single QK shared by channel-half warps, shared Q, NInfer live splits and natural merge; CHANGED; graph-synccheck divergent score barrier repaired (bit-identical scores); GPU qualification pending |
