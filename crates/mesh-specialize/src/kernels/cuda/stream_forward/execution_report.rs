@@ -110,6 +110,8 @@ impl StreamForward<'_, '_, '_> {
                 .map(|f| f.resources().map(|r| [r.registers, r.local_bytes]).ok())
                 .collect::<Vec<_>>()
         }));
+        report["fp8_prefill_n5120_t64r64"] =
+            json!(self.fp8_tma.as_ref().map(|tma| tma.n5120_report()));
         report["fp8_prefill_mainloop"] = json!(
             self.fp8_tma
                 .as_ref()

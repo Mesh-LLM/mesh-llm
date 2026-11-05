@@ -31,6 +31,12 @@
 //! the mxf8f6f4 MMA and the `t64r128` base tile: by default it steps aside when another
 //! MMA or tile is selected, and an explicit `t128r256` there is an error. w71 measured
 //! identical tokens and prefill 163.7 -> 144.8 ms at 2K, 736.9 -> 660.5 ms at 8K.
+//!
+//! `MESH_SPECIALIZE_FP8_PREFILL_N5120_T64R64=k6144|on` (default `off`) launches the 64x64 tile
+//! `fp8_a8_prefill_tma_mxf8_t64r64` (NInfer 2c94555b `Fp8A8T64R64K128`) for N=5120 projections
+//! at 65..=128 rows: 160 CTAs instead of 80 at 106 rows. `k6144` routes only K=6144 (NInfer's
+//! choice); `on` also routes K=17408, where NInfer splits K and this keeps the full K loop. Same
+//! warp tile, fragments, MMA, K order and epilogue as the mxf8 `t64r128` entry: bit-identical.
 
 use super::super::driver::{
     Buffer, Context, Function, Module,
@@ -67,6 +73,14 @@ const PRODUCER_KERNELS: [&str; 3] = [
     "fp8_a8_prefill_tma_mxf8_triple_producer",
 ];
 const PRODUCER_THREADS: u32 = 288;
+const N5120_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_N5120_T64R64";
+const N5120_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_t64r64";
+/// 1,024 of alignment slack, three stages of 64x128 + 64x128 bytes, 64 of mbarriers.
+const N5120_SHARED: u32 = 1024 + 3 * (64 * 128 + 64 * 128) + 64;
+const _: () = assert!(N5120_SHARED == 50_240 && N5120_SHARED > 48 * 1024);
+/// Tokens and weight rows of the 64x64 tile; 2x2 warps.
+const N5120_TILE: [usize; 2] = [64, 64];
+const N5120_THREADS: u32 = 128;
 const LARGE_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_LARGE";
 const LARGE_ROWS_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_LARGE_ROWS";
 const LARGE_KERNEL: &str = "fp8_a8_prefill_tma_mxf8_t128r256";
@@ -161,6 +175,41 @@ fn parse_t64_mainloop(value: Option<&str>) -> Result<bool> {
         Some("on") => Ok(true),
         Some(other) => bail!("{T64_MAINLOOP_ENV} must be on or off, got {other:?}"),
     }
+}
+
+/// Input widths the 64x64 N=5120 tile takes: `off` (default) none, `k6144` the K=6144
+/// projections only, `on` K=6144 and K=17408.
+fn parse_n5120(value: Option<&str>) -> Result<&'static [usize]> {
+    match value {
+        None | Some("off") => Ok(&[]),
+        Some("k6144") => Ok(&[6144]),
+        Some("on") => Ok(&[6144, 17_408]),
+        Some(other) => bail!("{N5120_ENV} must be off, k6144 or on, got {other:?}"),
+    }
+}
+
+/// N=5120 at 65..=128 rows with an enabled input width: NInfer 2c94555b runs K=6144 there on
+/// `Fp8A8T64R64K128` (`projection/fp8/shapes/n5120_k6144.cu:36-37`).
+fn takes_n5120(widths: &[usize], rows: usize, channels: usize, width: usize) -> bool {
+    channels == 5120 && matches!(rows, 65..=128) && widths.contains(&width)
+}
+
+/// The 64x64 entry and its widths, `None` when the switch is off. `supported` is the mxf8f6f4
+/// MMA on the `t64r128` base tile, whose arithmetic the 64x64 tile reproduces.
+fn load_n5120<'m, 'ctx>(
+    module: &'m Module<'ctx>,
+    supported: bool,
+) -> Result<Option<(Function<'m, 'ctx>, &'static [usize])>> {
+    let widths = parse_n5120(std::env::var(N5120_ENV).ok().as_deref())?;
+    if widths.is_empty() {
+        return Ok(None);
+    }
+    if !supported {
+        bail!("{N5120_ENV} needs the mxf8f6f4 MMA and the t64r128 tile");
+    }
+    let function = module.function(N5120_KERNEL)?;
+    function.set_max_dynamic_shared(N5120_SHARED)?;
+    Ok(Some((function, widths)))
 }
 
 /// `3` (default) keeps three TMA stages; `4` deepens the mxf8 `t64r128` pipeline; `2`
@@ -344,6 +393,9 @@ pub(super) struct Fp8Tma<'m, 'ctx> {
     pub(super) triple: Option<Function<'m, 'ctx>>,
     /// 128x256 tile for large chunks (`MESH_SPECIALIZE_FP8_PREFILL_LARGE=t128r256`).
     large: Option<Large<'m, 'ctx>>,
+    /// 64x64 tile and its input widths for N=5120 short chunks
+    /// (`MESH_SPECIALIZE_FP8_PREFILL_N5120_T64R64`).
+    n5120: Option<(Function<'m, 'ctx>, &'static [usize])>,
     context: &'ctx Context,
     maps: RefCell<HashMap<[u64; 4], Buffer<'ctx>>>,
 }
@@ -414,6 +466,7 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
             None
         };
         let large = Large::load(module, mma != Mma::Legacy && tile == 0, pair.is_some())?;
+        let n5120 = load_n5120(module, mma != Mma::Legacy && tile == 0)?;
         let splitk = match parse_splits(std::env::var(SPLITK_ENV).ok().as_deref())? {
             Some(splits) => {
                 let partial = module.function("fp8_a8_prefill_splitk_partial")?;
@@ -439,6 +492,7 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
             pair,
             triple,
             large,
+            n5120,
             context,
             maps: RefCell::new(HashMap::new()),
         }))
@@ -503,12 +557,33 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
         })
     }
 
-    /// Single-matrix tile for a `rows`-token chunk with `channels` outputs: the large tile
-    /// when it applies, else the configured tile when `channels` fills its rows.
-    pub(super) fn tile(&self, rows: usize, channels: usize) -> Option<Tile<'_, 'm, 'ctx>> {
+    /// The 64x64 tile when it is loaded and the projection is [`takes_n5120`].
+    fn n5120_tile(&self, rows: usize, channels: usize, width: usize) -> Option<Tile<'_, 'm, 'ctx>> {
+        let (function, widths) = self.n5120.as_ref()?;
+        takes_n5120(widths, rows, channels, width).then_some(Tile {
+            function,
+            shared: N5120_SHARED,
+            tokens: N5120_TILE[0],
+            rows: N5120_TILE[1],
+            threads: N5120_THREADS,
+        })
+    }
+
+    /// Single-matrix tile for a `rows`-token chunk with `channels` outputs over `width` inputs:
+    /// the large tile when it applies, then the opt-in 64x64 N=5120 tile, else the configured
+    /// tile when `channels` fills its rows.
+    pub(super) fn tile(
+        &self,
+        rows: usize,
+        channels: usize,
+        width: usize,
+    ) -> Option<Tile<'_, 'm, 'ctx>> {
         if let Some(large) = &self.large
             && let Some(tile) = self.large_tile(&large.function, rows, &[channels])
         {
+            return Some(tile);
+        }
+        if let Some(tile) = self.n5120_tile(rows, channels, width) {
             return Some(tile);
         }
         channels
@@ -558,6 +633,25 @@ impl<'ctx> Fp8Tma<'_, 'ctx> {
     pub(super) const fn context(&self) -> &'ctx Context {
         self.context
     }
+
+    /// Execution-report record of the N=5120 64x64 switch (`[registers, local bytes]` when on).
+    pub(super) fn n5120_report(&self) -> serde_json::Value {
+        let resources = self.n5120.as_ref().map(|(function, _)| {
+            function
+                .resources()
+                .map(|r| [r.registers, r.local_bytes])
+                .ok()
+        });
+        let widths = self.n5120.as_ref().map_or(&[][..], |(_, widths)| *widths);
+        serde_json::json!({
+            "env": N5120_ENV,
+            "kernel": N5120_KERNEL,
+            "channels": 5120,
+            "rows": [65, 128],
+            "widths": widths,
+            "resources": resources,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -590,6 +684,56 @@ mod tests {
         assert!(!super::parse_t64_mainloop(Some("off")).unwrap());
         assert!(super::parse_t64_mainloop(Some("on")).unwrap());
         assert!(super::parse_t64_mainloop(Some("1")).is_err());
+    }
+
+    #[test]
+    fn n5120_defaults_off_and_rejects_junk() {
+        use super::parse_n5120;
+        assert!(parse_n5120(None).unwrap().is_empty());
+        assert!(parse_n5120(Some("off")).unwrap().is_empty());
+        assert_eq!(parse_n5120(Some("k6144")).unwrap(), &[6144]);
+        assert_eq!(parse_n5120(Some("on")).unwrap(), &[6144, 17_408]);
+        for junk in ["", "1", "ON", "t64r64", "k17408"] {
+            assert!(parse_n5120(Some(junk)).is_err(), "{junk:?}");
+        }
+    }
+
+    #[test]
+    fn n5120_routes_only_enabled_widths_at_65_to_128_rows() {
+        use super::{parse_n5120, takes_n5120};
+        let [k6144, on] = [Some("k6144"), Some("on")].map(|v| parse_n5120(v).unwrap());
+        for rows in [65, 106, 128] {
+            assert!(takes_n5120(k6144, rows, 5120, 6144), "{rows}");
+            assert!(!takes_n5120(k6144, rows, 5120, 17_408), "{rows}");
+            assert!(takes_n5120(on, rows, 5120, 17_408), "{rows}");
+            assert!(!takes_n5120(&[], rows, 5120, 6144), "{rows}");
+        }
+        for rows in [1, 9, 25, 64, 129, 512, 2048] {
+            assert!(!takes_n5120(on, rows, 5120, 6144), "{rows}");
+        }
+        for (channels, width) in [(10_240, 5120), (6144, 5120), (14_336, 5120), (17_408, 5120)] {
+            assert!(!takes_n5120(on, 106, channels, width), "{channels}/{width}");
+        }
+    }
+
+    #[test]
+    fn n5120_tile_doubles_the_grid_without_launch_bounds() {
+        use super::{N5120_KERNEL, N5120_SHARED, N5120_THREADS, N5120_TILE};
+        let [tokens, rows] = N5120_TILE;
+        // 106 rows: 80 CTAs on t64r128, 160 on the 64x64 tile (NInfer's 160-CTA launch).
+        assert_eq!(tiles(106, 5120, 64, 128), 80);
+        for m in [65, 106, 128] {
+            assert_eq!(tiles(m, 5120, tokens, rows), 160, "{m}");
+        }
+        // 2x2 warps of 32x32 (the t64r128 warp tile); no 288-thread transform touches it.
+        assert_eq!(N5120_THREADS, 4 * 32);
+        assert_eq!([tokens / 2, rows / 2], [32, 32]);
+        let bounded = crate::kernels::ptx_launch_bounds::fp8_mainloop::KERNELS;
+        assert!(!bounded.contains(&N5120_KERNEL));
+        // The 64 x (64 + 8) BF16 epilogue tile aliases the three stages.
+        let stages = N5120_SHARED - 1024 - 64;
+        assert_eq!(stages, 3 * (64 * 128 + 64 * 128));
+        assert!((64 * (64 + 8) * 2..=101_376).contains(&stages));
     }
 
     #[test]

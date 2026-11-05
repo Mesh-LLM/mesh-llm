@@ -19,3 +19,14 @@ pub fn mainloop(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
         anyhow::bail!("FP8 prefill mainloop qualification requires Linux CUDA");
     }
 }
+
+/// N=5120 64x64 tile check (`MESH_SPECIALIZE_FP8_PREFILL_N5120_T64R64`).
+pub fn n5120_t64r64(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::fp8_gemm_tail_trial::t64r64::run(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("FP8 N=5120 64x64 tile qualification requires Linux CUDA");
+    }
+}

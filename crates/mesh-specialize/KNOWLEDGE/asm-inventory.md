@@ -1626,3 +1626,9 @@ CHANGED and unqualified; host/device, operator, quality and safety gates apply.
 | `kv_fp8_grouped_mma.rs::fp8_kv_grouped_mma_decode_warp[_position]` | New entries over the existing decode tile; `_position` adds `griddepcontrol.wait`/`launch_dependents` (PDL table above); `.maxntid 256,1,1` / `.minnctapersm 2` from `ptx_launch_bounds/grouped.rs` | SM120a; `mtp-fp8-warp-query-check`: bitwise partial/BF16/FP32 equality with `fp8_kv_grouped_mma_decode[_position]` plus host FP64 | Opt-in `MESH_SPECIALIZE_MTP_FP8_WARP_QUERY`, default off; NOT BUILT, GPU NOT RUN |
 | `kv_fp8_grouped_mma/warp.rs::prepare_rows` | Reuses `kv_fp8_verify_v2/query.rs::{lane_stage,register_stage,warp_max}` (`shfl.sync.bfly.b32` full mask), `kv_fp8_hadamard::{store,store_byte,quantize}`, `div.rn.f32`; no CTA barrier | Same check; same stride order/operands as `tile.rs::prepare_queries` | Replaces 156 `bar.sync` per CTA |
 | `kv_fp8_grouped_mma/warp.rs::opaque` | Register-only `mov.u32` hiding the QK k-loop bound (copy of `kv_fp8_verify_v2/tile.rs::opaque`) | Same check; ptxas zero-stack/zero-spill gate pending | No arithmetic change |
+
+### N=5120 64x64 FP8 prefill tile, 2026-11-05
+
+| Source symbol | New sites | Target and independent reference | Status |
+| --- | --- | --- | --- |
+| `fp8_a8_prefill_tma_tiles.rs::t64r64::fp8_a8_prefill_tma_mxf8_t64r64` | None: a new `tile!` instance (64x64, 2x2 warps of 32x32, 128 threads, 3 stages, 50,240 B) reusing `ptx::{expect_tx,load_tile,wait_barrier,arrive,init_barrier,sync_all}`, `ldmatrix_x4/_x2`, `instructions.rs::{swizzle,mma_mxf8}` and the macro's `mul.rn`/`cvt.rn.bf16.f32`/`st.shared.b32`/`v4` epilogue | SM120a; NInfer 2c94555b `Fp8A8T64R64K128` (`fp8_instances.cuh:22`, `projection/fp8/shapes/n5120_k6144.cu:36-37`); `fp8-prefill-n5120-t64r64-check`: BF16/FP32 bitwise vs `fp8_a8_prefill_tma_mxf8` plus host FP64 | Opt-in `MESH_SPECIALIZE_FP8_PREFILL_N5120_T64R64`, default off; NOT BUILT, GPU NOT RUN |

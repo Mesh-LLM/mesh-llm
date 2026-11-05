@@ -540,7 +540,7 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         }
         // The 128x256 tile (opt-in) takes large chunks; otherwise the configured tile.
         if let (Some(_), Some(tma)) = (ninfer, self.fp8_tma)
-            && let Some(tile) = tma.tile(rows, w.channels)
+            && let Some(tile) = tma.tile(rows, w.channels, w.width)
         {
             if self.fp8_tail(
                 tma,

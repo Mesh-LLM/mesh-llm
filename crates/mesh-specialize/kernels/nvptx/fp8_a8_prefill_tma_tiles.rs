@@ -3,7 +3,8 @@
 // (+ common/mbarrier.cuh, fp8_a8_mma_common.cuh) and from NInfer e31bc99b fp8_a8_mma.cuh via
 // `fp8_a8_prefill`.
 // Modification notice: Rust NVPTX port of `Fp8A8TmaMmaSchedule<BT,BR,128,WT,WR,S,*>` for the
-// tiles 32x64 (1x2 warps, 3 stages), 64x256 (2x4, 2), 96x256 (3x4, 2), 192x128 (3x4, 2) and
+// tiles 32x64 (1x2 warps, 3 stages), 64x64 (2x2, 3, block-scaled), 64x256 (2x4, 2), 96x256
+// (3x4, 2), 192x128 (3x4, 2) and
 // 128x256 (2x4 warps of 64x64, 2 stages: NInfer's "Bulk" 128x256x128 / 64x64 schedule, with
 // the block-scaled `mma_mxf8` and a two-matrix pair entry). It is `fp8_a8_prefill_tma` made
 // generic over the tile and the MMA form: the same ldmatrix fragment mapping, the same
@@ -501,6 +502,17 @@ macro_rules! tile {
 // 32 tokens x 64 rows, 1x2 warps of 32x32, 64 threads, 3 stages.
 tile!(
     t32r64, fp8_a8_prefill_tma_t32r64, 32, 64, 3, warps 1, 2, shared 37_952, mma mma,
+    mt [0, 1], mr [0, 1, 2, 3],
+    grid [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (1, 1), (1, 2), (1, 3)]
+);
+
+// 64 tokens x 64 rows, 2x2 warps of 32x32 (the `fp8_a8_prefill_tma_mxf8` warp tile), 128 threads,
+// 3 stages, block-scaled MMA: NInfer 2c94555b `Fp8A8T64R64K128` (`fp8_instances.cuh:22`), which
+// its N=5120 K=6144 projection runs at 65..=128 tokens
+// (`projection/fp8/shapes/n5120_k6144.cu:36-37`; NInfer's instance is cp.async, this one TMA).
+// Opt-in `MESH_SPECIALIZE_FP8_PREFILL_N5120_T64R64`.
+tile!(
+    t64r64, fp8_a8_prefill_tma_mxf8_t64r64, 64, 64, 3, warps 2, 2, shared 50_240, mma mma_mxf8,
     mt [0, 1], mr [0, 1, 2, 3],
     grid [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (1, 1), (1, 2), (1, 3)]
 );

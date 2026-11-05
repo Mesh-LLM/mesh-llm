@@ -260,6 +260,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "fp8-prefill-mainloop-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::fp8_gemm_tail_check::mainloop)
         }
+        [command, rest @ ..] if command == "fp8-prefill-n5120-t64r64-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::fp8_gemm_tail_check::n5120_t64r64)
+        }
         [command, rest @ ..] if command == "gdn-prefill-fused-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::gdn_prefill_fused_check::run)
         }
