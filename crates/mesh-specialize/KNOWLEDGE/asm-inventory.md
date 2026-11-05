@@ -291,6 +291,8 @@ No new shared declarations or module-wide register caps. GPU NOT RUN.
 | attention_prompt_fp8_mma_vio::load8 | ld.global.v4.u32 of eight Q BF16 (16-byte aligned lane slice) | Byte-exact v3 comparison in prefill-attn-vector-io-check |
 | attention_prompt_fp8_mma_vio::store2 | st.global.v2.f32 partial pair (NInfer causal/epilogue.cuh:8-10) | Byte-exact v3 work plane in prefill-attn-vector-io-check |
 | prompt_v3::vector_io_launch_bounds | Entry-only `.maxntid 256,1,1`, `.maxnreg 255` for `attention_prompt_fp8_mma_v3_k_rotated_vio` | Host idempotence/isolation test; ptxas 0 spill/0 stack gate |
+| attention_prompt_fp8_mma_v3_k_rotated_vio_split | New entry, no new asm: reuses vio `stage_q`/`partials`, v2 `scores`/`stage_kv`, v3 `convert_v`/`softmax`, v1 PV and the same barriers/cp.async; full/fringe predicate hoisted into two loops (`MESH_SPECIALIZE_PREFILL_ATTN_SPLIT_LOOP`, 2026-11-04) | `prefill-attn-split-loop-check` byte-exact vs vio plus FP64 oracle; host `hoisted_boundary_reproduces_the_per_tile_predicate`. GPU NOT RUN |
+| prompt_v3::split_loop_launch_bounds | Entry-only `.maxntid 256,1,1`, `.maxnreg 255` for `attention_prompt_fp8_mma_v3_k_rotated_vio_split` | Host idempotence/isolation test; ptxas 0 spill/0 stack gate (parent) |
 
 The operation check reports CUDA registers/local bytes for every launched entry
 and rejects any nonzero local allocation. PTX virtual registers are not ptxas

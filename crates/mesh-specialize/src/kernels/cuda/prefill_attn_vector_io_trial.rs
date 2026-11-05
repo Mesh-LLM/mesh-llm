@@ -1,7 +1,8 @@
 //! Vector-I/O producer against v3 (byte-exact work/output/raw) and the FP64 host oracle.
 use super::*;
 use crate::kernels::{
-    kv_fp8_prompt_mma_v2 as v2, kv_fp8_prompt_mma_v3 as v3, prefill_attn_vector_io as vio,
+    kv_fp8_prompt_mma_v2 as v2, kv_fp8_prompt_mma_v3 as v3, prefill_attn_split_loop as split,
+    prefill_attn_vector_io as vio,
     prefill_attn_vector_io_check::{active_exact, identical, poison_intact},
 };
 
@@ -24,7 +25,12 @@ fn launch_all(
     Ok(([work, output, raw], wg && og && rg))
 }
 
-fn check_case(ctx: &Context, kernels: [&Kernels<'_, '_>; 2], f: &Fixture) -> Result<Value> {
+fn check_case(
+    ctx: &Context,
+    kernels: [&Kernels<'_, '_>; 2],
+    f: &Fixture,
+    timing_key: &str,
+) -> Result<Value> {
     let b = Buffers::new(ctx, f)?;
     kernels[0].append(&b, f)?;
     ctx.synchronize()?;
@@ -57,11 +63,11 @@ fn check_case(ctx: &Context, kernels: [&Kernels<'_, '_>; 2], f: &Fixture) -> Res
         timed(ctx, || kernels[0].candidate(&b, f, chosen, false))?,
         timed(ctx, || kernels[1].candidate(&b, f, chosen, false))?,
     ];
-    Ok(
-        json!({"rows":f.rows,"past":f.past,"selected_splits":chosen,"partitions":checks,
-        "append_status_ok":append_ok,"v3_vio_ms":timings,
-        "all_passed":append_ok&&checks.iter().all(|v|v["all_passed"]==true)}),
-    )
+    let mut report = json!({"rows":f.rows,"past":f.past,"selected_splits":chosen,
+        "partitions":checks,"append_status_ok":append_ok,
+        "all_passed":append_ok&&checks.iter().all(|v|v["all_passed"]==true)});
+    report[timing_key] = json!(timings);
+    Ok(report)
 }
 
 fn producer<'m, 'a>(module: &'m Module<'a>, entry: &str) -> Result<Kernels<'m, 'a>> {
@@ -102,6 +108,7 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
                 &ctx,
                 [&control, &candidate],
                 &Fixture::new(rows, past),
+                "v3_vio_ms",
             )?);
         }
     }
@@ -111,6 +118,46 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
         "all_passed":spill_free&&cases.iter().all(|v|v["all_passed"]==true),"cases":cases,
         "spill_free":spill_free,"resources":resources,"dynamic_shared_bytes":v3::SHARED,
         "reference":"v3 byte-exact work/output/raw per split; independent FP64 oracle sampled rows",
+        "timing_scope":"synthetic CUDA events, producer plus merge; not model prefill"}),
+    )
+}
+
+/// Split-loop producer against vio, byte-exact, with the FP64 oracle. Rows 127/128/129 and
+/// 2048 put CTAs on both sides of the full-row condition; every past exercises fringe tiles.
+pub(crate) fn run_split_loop(ptx: &str, device: i32) -> Result<Value> {
+    let ctx = Context::new(device)?;
+    let info = ctx.info();
+    ensure!(
+        (info.major, info.minor) == (12, 0),
+        "prefill attention split loop requires SM120a"
+    );
+    let module = Module::load(&ctx, ptx)?;
+    let control = producer(&module, vio::KERNEL)?;
+    let candidate = producer(&module, split::KERNEL)?;
+    let mut resources = Vec::new();
+    let mut spill_free = true;
+    for (name, function) in [
+        (vio::KERNEL, &control.partial),
+        (split::KERNEL, &candidate.partial),
+    ] {
+        let resource = function.resources()?;
+        spill_free &= resource.local_bytes == 0;
+        resources.push(json!({"kernel":name,"resources":resource}));
+    }
+    let mut cases = Vec::new();
+    for rows in [9, 64, 127, 128, 129, 513, 2048] {
+        for past in [0, 2047, 8191, 30719] {
+            let fixture = Fixture::new(rows, past);
+            let case = check_case(&ctx, [&control, &candidate], &fixture, "vio_split_ms")?;
+            cases.push(case);
+        }
+    }
+    Ok(
+        json!({"kind":"prefill-attn-split-loop","arithmetic_class":"EXACT vs vio","device":info,
+        "env":split::ENV,"control":vio::KERNEL,"candidate":split::KERNEL,
+        "all_passed":spill_free&&cases.iter().all(|v|v["all_passed"]==true),"cases":cases,
+        "spill_free":spill_free,"resources":resources,"dynamic_shared_bytes":v3::SHARED,
+        "reference":"vio byte-exact work/output/raw per split; independent FP64 oracle sampled rows",
         "timing_scope":"synthetic CUDA events, producer plus merge; not model prefill"}),
     )
 }

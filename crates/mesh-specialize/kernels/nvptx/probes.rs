@@ -216,6 +216,8 @@ mod kv_fp8_verify_v2;
 mod attention_prompt;
 mod attention_prompt_fp8_mma;
 mod attention_prompt_fp8_mma_ops;
+mod attention_prompt_fp8_mma_split;
+mod attention_prompt_fp8_mma_split_bounds;
 mod attention_prompt_fp8_mma_v2;
 mod attention_prompt_fp8_mma_v2_ops;
 mod attention_prompt_fp8_mma_v3;

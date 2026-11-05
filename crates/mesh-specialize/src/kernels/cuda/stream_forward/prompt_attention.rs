@@ -11,6 +11,7 @@ use crate::kernels::kv_fp8_prompt_direct as fp8;
 use crate::kernels::kv_fp8_prompt_mma as mma;
 use crate::kernels::kv_fp8_prompt_mma_v2 as mma_v2;
 use crate::kernels::kv_fp8_prompt_mma_v3 as mma_v3;
+use crate::kernels::prefill_attn_split_loop as split_loop;
 use crate::kernels::prefill_attn_vector_io as vio;
 use crate::kernels::{
     cuda::driver::{Function, Module},
@@ -94,6 +95,7 @@ pub(super) struct PromptAttention<'m, 'ctx> {
     mma_v3: bool,
     vio_mode: vio::Mode,
     vio: bool,
+    split_loop: bool,
     function: Function<'m, 'ctx>,
     scale: f32,
     raw: bool,
@@ -123,6 +125,7 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         }
         let vio_mode = vio::current()?;
         let vio = vio_mode.resolve(mma_v3)?;
+        let split_loop = split_loop::resolve(split_loop::current()?, vio)?;
         // V3 supersedes V2 but shares its split count, grid, block and shared ABI.
         let mma_v2 = mma_v2 || mma_v3;
         if mma_v2 {
@@ -165,8 +168,10 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
                 (mma::KERNEL, mma::MERGE, mma::SHARED)
             };
             let partial = module.function(kernel)?;
-            let (kernel, merge, shared) =
-                vio::entries(vio, mma_v3::entries(mma_v3, (kernel, merge, shared)));
+            let (kernel, merge, shared) = split_loop::entries(
+                split_loop,
+                vio::entries(vio, mma_v3::entries(mma_v3, (kernel, merge, shared))),
+            );
             let partial = if mma_v3 {
                 module.function(kernel)?
             } else {
@@ -194,6 +199,7 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             mma_v3,
             vio_mode,
             vio,
+            split_loop,
             function,
             raw,
             pipeline,
@@ -350,7 +356,10 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             },
             "status": "default; qualification evidence 15f65bfbe"}),
         );
-        vio::report(self.vio_mode, self.vio, report)
+        split_loop::report(
+            self.split_loop,
+            vio::report(self.vio_mode, self.vio, report),
+        )
     }
 }
 

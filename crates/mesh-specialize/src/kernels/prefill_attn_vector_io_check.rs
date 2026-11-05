@@ -9,6 +9,17 @@ pub fn run(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
     }
 }
 
+/// Operator check: the split-loop producer must match vio bit for bit (EXACT).
+pub fn run_split_loop(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::kv_fp8_prompt_mma_trial::vector_io::run_split_loop(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("prefill attention split-loop qualification requires Linux SM120a");
+    }
+}
+
 /// Compare matching producers from separately loaded frozen and candidate modules.
 /// The original `run` API and its single-module v3/VIO behavior are unchanged.
 pub fn run_with_control(

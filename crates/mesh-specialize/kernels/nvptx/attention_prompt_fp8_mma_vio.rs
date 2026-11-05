@@ -37,7 +37,7 @@ unsafe fn store2(pointer: *mut f32, lo: f32, hi: f32) {
 /// # Safety
 /// Q covers rows*24*256 BF16 and is 16-byte aligned; uniform CTA entry.
 #[inline(always)]
-unsafe fn stage_q(q: *const u16, rows: u32, q0: u32, head: u32, tid: u32, shared: u32) {
+pub(super) unsafe fn stage_q(q: *const u16, rows: u32, q0: u32, head: u32, tid: u32, shared: u32) {
     let (lane, warp) = (tid & 31, tid >> 5);
     let mut r = warp;
     while r < 128 {
@@ -70,7 +70,7 @@ unsafe fn stage_q(q: *const u16, rows: u32, q0: u32, head: u32, tid: u32, shared
 /// # Safety
 /// Unique CTA partition; work covers splits*rows*24*258 FP32 at an 8-byte boundary.
 #[inline(always)]
-unsafe fn partials(
+pub(super) unsafe fn partials(
     work: *mut f32,
     rows: u32,
     head: u32,

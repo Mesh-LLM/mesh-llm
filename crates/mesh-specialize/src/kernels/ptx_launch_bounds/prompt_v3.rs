@@ -8,6 +8,8 @@ pub(crate) const KERNEL: &str = "attention_prompt_fp8_mma_v3_k_rotated";
 pub(crate) const MAX_REGISTERS: u32 = 255;
 /// `MESH_SPECIALIZE_PREFILL_ATTN_VECTOR_IO` entry: v3 with vector global I/O, same budget.
 pub(crate) const VECTOR_IO_KERNEL: &str = "attention_prompt_fp8_mma_v3_k_rotated_vio";
+/// `MESH_SPECIALIZE_PREFILL_ATTN_SPLIT_LOOP` entry: vio with hoisted full/fringe loops, same budget.
+pub(crate) const SPLIT_LOOP_KERNEL: &str = "attention_prompt_fp8_mma_v3_k_rotated_vio_split";
 
 pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
     bound(ptx, KERNEL)
@@ -15,6 +17,10 @@ pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
 
 pub(crate) fn vector_io_launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
     bound(ptx, VECTOR_IO_KERNEL)
+}
+
+pub(crate) fn split_loop_launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
+    bound(ptx, SPLIT_LOOP_KERNEL)
 }
 
 fn bound<'a>(ptx: &'a str, kernel: &str) -> Result<std::borrow::Cow<'a, str>> {

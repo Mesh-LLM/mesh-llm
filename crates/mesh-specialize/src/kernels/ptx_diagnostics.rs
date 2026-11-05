@@ -4,7 +4,7 @@ use anyhow::Result;
 
 /// Identifies the ordered launch-bound transformation, not the PTX build pipeline.
 pub const TRANSFORM_VERSION: &str =
-    "grouped-promptv2-promptv3-promptvio-verifyv2-fp8mainloop2-nvfp4ws2-swigluw16-v1";
+    "grouped-promptv2-promptv3-promptvio-promptsplit-verifyv2-fp8mainloop2-nvfp4ws2-swigluw16-v1";
 
 /// Apply exactly the loader's existing transformations, in its existing order.
 ///
@@ -15,6 +15,7 @@ pub fn prepare_ptx(raw: &str) -> Result<String> {
     let ptx = super::ptx_launch_bounds::prompt_v2::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::prompt_v3::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::prompt_v3::vector_io_launch_bounds(&ptx)?;
+    let ptx = super::ptx_launch_bounds::prompt_v3::split_loop_launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::verify_v2::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::fp8_mainloop::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::nvfp4_down_ws2::launch_bounds(&ptx)?;
@@ -27,7 +28,7 @@ mod tests {
     use super::*;
     use std::ffi::CString;
 
-    const ENTRIES: [&str; 11] = [
+    const ENTRIES: [&str; 12] = [
         "fp8_kv_grouped_mma_kernel",
         "fp8_kv_grouped_mma_kernel_position",
         "fp8_kv_grouped_mma_decode",
@@ -35,6 +36,7 @@ mod tests {
         "attention_prompt_fp8_mma_v2_k_rotated",
         "attention_prompt_fp8_mma_v3_k_rotated",
         "attention_prompt_fp8_mma_v3_k_rotated_vio",
+        "attention_prompt_fp8_mma_v3_k_rotated_vio_split",
         "fp8_kv_verify_v2_kernel",
         "fp8_kv_verify_v2_kernel_position",
         "nvfp4_a4_linear_add_prefill_tma_ws2",
@@ -47,7 +49,8 @@ mod tests {
         let prompt_v2 = super::super::kv_fp8_prompt_mma_v2::launch_bounds(&grouped)?;
         let prompt_v3 = super::super::kv_fp8_prompt_mma_v3::launch_bounds(&prompt_v2)?;
         let vio = super::super::ptx_launch_bounds::prompt_v3::vector_io_launch_bounds(&prompt_v3)?;
-        let verify = super::super::kv_fp8_verify_v2::launch_bounds(&vio)?;
+        let split = super::super::ptx_launch_bounds::prompt_v3::split_loop_launch_bounds(&vio)?;
+        let verify = super::super::kv_fp8_verify_v2::launch_bounds(&split)?;
         let fp8 = super::super::ptx_launch_bounds::fp8_mainloop::launch_bounds(&verify)?;
         let ws2 = super::super::ptx_launch_bounds::nvfp4_down_ws2::launch_bounds(&fp8)?;
         Ok(super::super::ptx_launch_bounds::nvfp4_swiglu_w16::launch_bounds(&ws2)?.into_owned())
@@ -86,6 +89,7 @@ mod tests {
             ".maxntid 256, 1, 1\n.minnctapersm 2",
             ".maxntid 256, 1, 1\n.minnctapersm 2",
             ".maxntid 256, 1, 1\n.maxnreg 249",
+            ".maxntid 256, 1, 1\n.maxnreg 255",
             ".maxntid 256, 1, 1\n.maxnreg 255",
             ".maxntid 256, 1, 1\n.maxnreg 255",
             ".maxntid 256, 1, 1\n.maxnreg 232",

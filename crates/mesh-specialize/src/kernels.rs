@@ -95,6 +95,8 @@ mod partition_audit;
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) mod pdl;
 #[cfg(any(test, target_os = "linux"))]
+pub(crate) mod prefill_attn_split_loop;
+#[cfg(any(test, target_os = "linux"))]
 pub(crate) mod prefill_attn_vector_io;
 pub mod ptx_diagnostics;
 mod ptx_launch_bounds;
