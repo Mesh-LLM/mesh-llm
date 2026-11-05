@@ -10,7 +10,7 @@ use std::{
     path::Path,
 };
 
-const USAGE: &str = "qwen-prefill-boundary-check --artifact PATH --tokens @FILE --ptx PATH --device ORDINAL --cases CASES_JSON --output NEW_DIRECTORY | qwen-prefill-boundary-check replay --report PATH --output NEW_JSON";
+const USAGE: &str = "qwen-prefill-boundary-check --artifact PATH --tokens @FILE --ptx PATH --device ORDINAL --cases CASES_JSON --output NEW_DIRECTORY [--case-range A..B] | qwen-prefill-boundary-check replay --report PATH --output NEW_JSON";
 
 pub(super) fn run(args: &[String]) -> DynResult<()> {
     if let [command, report_flag, report, output_flag, output] = args
@@ -26,6 +26,12 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
     {
         return write_cases(kv, graph, Path::new(output));
     }
+    let (args, range) = match args {
+        [head @ .., flag, range] if args.len() == 14 && flag == "--case-range" => {
+            (head, Some(range))
+        }
+        _ => (args, None),
+    };
     let [
         a,
         artifact,
@@ -55,6 +61,9 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
     {
         return Err(USAGE.into());
     }
+    let range = range
+        .map(|range| parse_case_range(range.as_str()))
+        .transpose()?;
     let token_path = tokens
         .strip_prefix('@')
         .ok_or("tokens must name a frozen @FILE")?;
@@ -78,12 +87,16 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
     }) {
         return Err("cases must share KV, graph and chunk process configuration".into());
     }
+    let (first, last) = range.unwrap_or((0, requests.len()));
+    if last > requests.len() {
+        return Err("case range exceeds the cases file".into());
+    }
     fs::create_dir(output)?;
     let sidecars = Path::new(output).join("state-bytes");
     fs::create_dir(&sidecars)?;
     let mut batch = Batch::open(Path::new(artifact));
     let mut all_passed = true;
-    for (index, case) in requests.iter().enumerate() {
+    for (index, case) in requests.iter().enumerate().take(last).skip(first) {
         let report = match &mut batch {
             Ok(batch) => match batch.run(&sidecars, &ptx, device, case) {
                 Ok(report) => report,
@@ -97,10 +110,12 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
             &report,
         )?;
     }
-    write_new(
-        &Path::new(output).join("summary.json"),
-        &json!({"all_passed": all_passed, "cases": requests.len()}),
-    )?;
+    let mut summary = json!({"all_passed": all_passed, "cases": last - first});
+    if range.is_some() {
+        summary["case_range"] = json!([first, last]);
+        summary["cases_total"] = json!(requests.len());
+    }
+    write_new(&Path::new(output).join("summary.json"), &summary)?;
     print_json(&json!({"output": output, "all_passed": all_passed}))?;
     if !all_passed {
         return Err("prefill boundary qualification failed; retained case receipts".into());
@@ -144,6 +159,24 @@ fn write_cases(kv: &str, graph: &str, output: &Path) -> DynResult<()> {
         output,
         &serde_json::to_value(scenarios::qualification(kv, graph))?,
     )
+}
+
+/// Parses a half-open `A..B` range of canonical decimal indices with `A < B`.
+fn parse_case_range(text: &str) -> DynResult<(usize, usize)> {
+    let invalid = || format!("case range must be A..B with decimal A < B, got {text:?}");
+    let (first, last) = text.split_once("..").ok_or_else(invalid)?;
+    let decimal = |part: &str| {
+        let canonical = part == "0" || !part.starts_with('0');
+        if part.is_empty() || !canonical || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(invalid());
+        }
+        part.parse::<usize>().map_err(|_| invalid())
+    };
+    let (first, last) = (decimal(first)?, decimal(last)?);
+    if first >= last {
+        return Err(invalid().into());
+    }
+    Ok((first, last))
 }
 
 fn parse_ids(text: &str) -> DynResult<Vec<u32>> {
@@ -225,6 +258,38 @@ mod tests {
     }
 
     #[test]
+    fn case_range_accepts_only_canonical_half_open_decimal_ranges() {
+        for (text, range) in [("0..28", (0, 28)), ("28..56", (28, 56)), ("0..1", (0, 1))] {
+            assert_eq!(parse_case_range(text).unwrap(), range);
+        }
+        for text in [
+            "",
+            "..",
+            "0..",
+            "..2",
+            "2..2",
+            "3..2",
+            "0..2..3",
+            "0...2",
+            " 0..2",
+            "0..2 ",
+            "0 ..2",
+            "+0..2",
+            "0..+2",
+            "-1..2",
+            "00..2",
+            "0..02",
+            "0x0..2",
+            "0,2",
+            "0-2",
+            "1..=2",
+            "0..99999999999999999999999",
+        ] {
+            assert!(parse_case_range(text).is_err(), "{text:?}");
+        }
+    }
+
+    #[test]
     fn failed_batch_open_retains_every_case_without_cuda() {
         let directory = std::env::temp_dir().join(format!(
             "boundary-batch-{}-{}",
@@ -275,5 +340,92 @@ mod tests {
             serde_json::from_slice(&fs::read(output.join("summary.json")).unwrap()).unwrap();
         assert_eq!(summary["all_passed"], false);
         assert_eq!(summary["cases"], 2);
+        // Without --case-range the summary bytes are exactly the pre-range format.
+        assert_eq!(
+            fs::read(output.join("summary.json")).unwrap(),
+            b"{\"all_passed\":false,\"cases\":2}\n"
+        );
+    }
+
+    fn ranged_args(scratch: &Path, cases: &[serde_json::Value], tail: &[&str]) -> Vec<String> {
+        let cases_path = scratch.join("cases.json");
+        fs::write(scratch.join("tokens.txt"), "7,8").unwrap();
+        fs::write(scratch.join("probe.ptx"), ".target sm_120a\n").unwrap();
+        fs::write(&cases_path, serde_json::to_vec(cases).unwrap()).unwrap();
+        let path = |name: &str| scratch.join(name).display().to_string();
+        let mut args = vec![
+            "--artifact".to_owned(),
+            path("missing-model"),
+            "--tokens".to_owned(),
+        ];
+        args.extend([
+            format!("@{}", path("tokens.txt")),
+            "--ptx".to_owned(),
+            path("probe.ptx"),
+        ]);
+        args.extend(["--device", "0", "--cases"].map(str::to_owned));
+        args.extend([path("cases.json"), "--output".to_owned(), path("reports")]);
+        args.extend(tail.iter().map(|arg| (*arg).to_owned()));
+        args
+    }
+
+    #[test]
+    fn case_range_runs_only_its_indices_after_validating_the_whole_file() {
+        let directory = std::env::temp_dir().join(format!(
+            "boundary-range-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&directory).unwrap();
+        let scratch = Scratch(directory);
+        let output = scratch.0.join("reports");
+        let case = json!({"prompt_tokens":1,"chunk_rows":2048,"capacity":40960,
+            "output_tokens":16,"path":"fresh","depth":4,"graph":"off","kv":"bf16",
+            "stop_tokens":[],"failure":"none"});
+        let mut too_long = case.clone();
+        too_long["prompt_tokens"] = json!(3);
+        let mut other_kv = case.clone();
+        other_kv["kv"] = json!("fp8");
+        // Given a bad case outside the range, or a range past the file, nothing is written.
+        for (cases, range) in [
+            (
+                vec![case.clone(), case.clone(), case.clone(), too_long],
+                "0..1",
+            ),
+            (
+                vec![case.clone(), case.clone(), case.clone(), other_kv],
+                "0..1",
+            ),
+            (vec![case.clone(); 4], "2..5"),
+            (vec![case.clone(); 4], "2..2"),
+        ] {
+            assert!(run(&ranged_args(&scratch.0, &cases, &["--case-range", range])).is_err());
+            assert!(!output.exists(), "{range}");
+        }
+        let cases = vec![case; 4];
+        for tail in [
+            &["--case-range"][..],
+            &["--range", "1..3"],
+            &["1..3", "--case-range"],
+        ] {
+            let error = run(&ranged_args(&scratch.0, &cases, tail)).unwrap_err();
+            assert_eq!(error.to_string(), USAGE);
+            assert!(!output.exists());
+        }
+        // When a valid range runs, only its receipts exist, under original numbering.
+        let args = ranged_args(&scratch.0, &cases, &["--case-range", "1..3"]);
+        assert!(run(&args).is_err());
+        for index in 0..4 {
+            let report = output.join(format!("case-{index:04}.json"));
+            assert_eq!(report.exists(), (1..3).contains(&index), "{index}");
+        }
+        assert_eq!(
+            fs::read(output.join("summary.json")).unwrap(),
+            b"{\"all_passed\":false,\"case_range\":[1,3],\"cases\":2,\"cases_total\":4}\n"
+        );
+        // Then the output directory must still be new.
+        let summary = fs::read(output.join("summary.json")).unwrap();
+        assert!(run(&args).is_err());
+        assert_eq!(fs::read(output.join("summary.json")).unwrap(), summary);
     }
 }
