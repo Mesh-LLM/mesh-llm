@@ -6,12 +6,16 @@ pub(super) mod boundary_trace;
 mod current_context;
 #[path = "driver_pool.rs"]
 mod driver_pool;
+#[path = "driver_event_query.rs"]
+mod event_query;
 #[path = "driver_function_cache.rs"]
 mod function_cache;
 #[path = "driver_function_resources.rs"]
 mod function_resources;
 #[path = "driver_graph.rs"]
 pub(super) mod graph;
+#[path = "driver_host_gate.rs"]
+pub(super) mod host_gate;
 #[path = "driver_launch_limits.rs"]
 mod launch_limits;
 #[path = "driver_pdl.rs"]
@@ -103,9 +107,12 @@ type CuLaunchKernelFn = unsafe extern "C" fn(
 type CuFuncGetAttributeFn = unsafe extern "C" fn(*mut c_int, c_int, CuFunction) -> CuResult;
 type CuEventCreateFn = unsafe extern "C" fn(*mut CuEvent, c_uint) -> CuResult;
 type CuEventRecordFn = unsafe extern "C" fn(CuEvent, CuStream) -> CuResult;
+type CuEventQueryFn = unsafe extern "C" fn(CuEvent) -> CuResult;
 type CuEventSynchronizeFn = unsafe extern "C" fn(CuEvent) -> CuResult;
 type CuEventElapsedTimeFn = unsafe extern "C" fn(*mut f32, CuEvent, CuEvent) -> CuResult;
 type CuEventDestroyV2Fn = unsafe extern "C" fn(CuEvent) -> CuResult;
+type CuLaunchHostFuncFn =
+    unsafe extern "C" fn(CuStream, unsafe extern "C" fn(*mut c_void), *mut c_void) -> CuResult;
 struct Api {
     cu_init: CuInitFn,
     cu_driver_get_version: CuDriverGetVersionFn,
@@ -136,9 +143,11 @@ struct Api {
     cu_func_get_attribute: CuFuncGetAttributeFn,
     cu_event_create: CuEventCreateFn,
     cu_event_record: CuEventRecordFn,
+    cu_event_query: CuEventQueryFn,
     cu_event_synchronize: CuEventSynchronizeFn,
     cu_event_elapsed_time: CuEventElapsedTimeFn,
     cu_event_destroy_v2: CuEventDestroyV2Fn,
+    cu_launch_host_func: CuLaunchHostFuncFn,
     // Keep the library after the copied pointers so it outlives every possible API use.
     _library: Library,
 }
@@ -178,9 +187,11 @@ impl Api {
             cu_func_get_attribute: load_symbol(&library, b"cuFuncGetAttribute\0")?,
             cu_event_create: load_symbol(&library, b"cuEventCreate\0")?,
             cu_event_record: load_symbol(&library, b"cuEventRecord\0")?,
+            cu_event_query: load_symbol(&library, b"cuEventQuery\0")?,
             cu_event_synchronize: load_symbol(&library, b"cuEventSynchronize\0")?,
             cu_event_elapsed_time: load_symbol(&library, b"cuEventElapsedTime\0")?,
             cu_event_destroy_v2: load_symbol(&library, b"cuEventDestroy_v2\0")?,
+            cu_launch_host_func: load_symbol(&library, b"cuLaunchHostFunc\0")?,
             _library: library,
         })
     }
@@ -885,6 +896,14 @@ impl<'ctx> Event<'ctx> {
             unsafe { (self.context.api.cu_event_record)(self.raw, stream) },
             "cuEventRecord",
         )
+    }
+    /// Observe completion without waiting. The caller must first record the event
+    /// after its work; querying an unrecorded event proves no submitted completion.
+    pub(super) fn query(&self) -> Result<std::task::Poll<()>> {
+        graph::ensure_driver_operation_allowed("query event")?;
+        let _current_context = self.context.activate()?;
+        // SAFETY: The event is live and belongs to the borrowed, current context.
+        event_query::query_result(unsafe { (self.context.api.cu_event_query)(self.raw) })
     }
     /// Wait until work recorded before this event has completed.
     pub(super) fn synchronize(&self) -> Result<()> {

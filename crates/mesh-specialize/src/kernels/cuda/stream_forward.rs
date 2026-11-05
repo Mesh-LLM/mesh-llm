@@ -29,6 +29,7 @@ mod decode_graph_exec;
 mod decode_norm;
 mod execution_report;
 mod executor;
+mod pending_forward;
 mod rope_tables;
 use rope_tables::Rope;
 mod fp8_a16;

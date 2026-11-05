@@ -1,6 +1,8 @@
 //! Transactional sequence cursor for a stateful decoder session.
 
 use anyhow::{Context, Result, ensure};
+#[cfg(any(target_os = "linux", test))]
+use std::sync::Arc;
 
 const MAX_CAPACITY: usize = 262_144;
 const MAX_ROWS: usize = 2_048;
@@ -11,6 +13,8 @@ pub struct Cursor {
     past: usize,
     capacity: usize,
     poisoned: bool,
+    #[cfg(any(target_os = "linux", test))]
+    lease: Option<Arc<()>>,
 }
 
 impl Cursor {
@@ -24,6 +28,8 @@ impl Cursor {
             past: 0,
             capacity,
             poisoned: false,
+            #[cfg(any(target_os = "linux", test))]
+            lease: None,
         })
     }
 
@@ -51,6 +57,8 @@ impl Cursor {
             past: self.past,
             capacity: self.capacity,
             poisoned: false,
+            #[cfg(any(target_os = "linux", test))]
+            lease: None,
         })
     }
 
@@ -70,6 +78,26 @@ impl Cursor {
         Ok(())
     }
 
+    /// Move the actual cursor into an owned transaction, leaving an unusable lease.
+    /// The device owner must remain retained until retirement, even on cancellation.
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) fn begin_owned(&mut self, rows: usize) -> Result<OwnedTransaction> {
+        let end = validate_request(self.past, self.capacity, self.poisoned, rows)?;
+        let lease = Arc::new(());
+        let replacement = Self {
+            past: self.past,
+            capacity: self.capacity,
+            poisoned: true,
+            lease: Some(Arc::clone(&lease)),
+        };
+        Ok(OwnedTransaction {
+            cursor: Some(std::mem::replace(self, replacement)),
+            lease,
+            rows,
+            end,
+        })
+    }
+
     /// Begin a bounded decoder transaction.
     ///
     /// The caller must keep this transaction alive across every decoder layer and
@@ -84,6 +112,66 @@ impl Cursor {
             cursor: self,
             committed: false,
         })
+    }
+}
+
+/// Movable transaction holding the original cursor, never a fork or self-reference.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) struct OwnedTransaction {
+    cursor: Option<Cursor>,
+    lease: Arc<()>,
+    rows: usize,
+    end: usize,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl OwnedTransaction {
+    pub(crate) fn past(&self) -> Result<usize> {
+        Ok(self
+            .cursor
+            .as_ref()
+            .context("owned cursor already resolved")?
+            .past)
+    }
+
+    pub(crate) fn rows(&self) -> usize {
+        self.rows
+    }
+
+    pub(crate) fn capacity(&self) -> Result<usize> {
+        Ok(self
+            .cursor
+            .as_ref()
+            .context("owned cursor already resolved")?
+            .capacity)
+    }
+
+    pub(crate) fn end(&self) -> usize {
+        self.end
+    }
+
+    /// Resolve only after all physical readers and result validation complete.
+    pub(crate) fn resolve(&mut self, destination: &mut Cursor, publish: bool) -> Result<usize> {
+        ensure!(
+            destination.poisoned
+                && destination
+                    .lease
+                    .as_ref()
+                    .is_some_and(|lease| Arc::ptr_eq(lease, &self.lease)),
+            "owned cursor lease does not match destination"
+        );
+        let mut cursor = self
+            .cursor
+            .take()
+            .context("owned cursor already resolved")?;
+        if publish {
+            cursor.past = self.end;
+        } else {
+            // Cancellation is not rollback of device writes; this session is unusable.
+            cursor.poisoned = true;
+        }
+        *destination = cursor;
+        Ok(self.end)
     }
 }
 
@@ -144,6 +232,46 @@ fn validate_request(past: usize, capacity: usize, poisoned: bool, rows: usize) -
 #[cfg(test)]
 mod tests {
     use super::{Cursor, MAX_CAPACITY, MAX_ROWS, validate_request};
+
+    #[test]
+    fn owned_cursor_is_exclusive_movable_and_resolves_once() {
+        let mut cursor = Cursor::new(8).unwrap();
+        cursor.begin(2).unwrap().commit();
+        let mut pending = Box::new(cursor.begin_owned(3).unwrap());
+        assert_eq!(pending.past().unwrap(), 2);
+        assert_eq!(pending.rows(), 3);
+        assert_eq!(pending.capacity().unwrap(), 8);
+        assert_eq!(pending.end(), 5);
+        assert!(cursor.is_poisoned());
+        assert!(cursor.begin(1).is_err());
+        assert!(cursor.begin_owned(1).is_err());
+        assert!(cursor.fork().is_err());
+        assert_eq!(pending.resolve(&mut cursor, true).unwrap(), 5);
+        assert_eq!(cursor.past(), 5);
+        assert!(!cursor.is_poisoned());
+        assert!(pending.resolve(&mut cursor, true).is_err());
+        let _next = cursor.begin_owned(1).unwrap();
+        assert!(pending.resolve(&mut cursor, true).is_err());
+    }
+
+    #[test]
+    fn owned_cursor_discard_partial_failure_and_foreign_destination_fail_closed() {
+        let mut cursor = Cursor::new(8).unwrap();
+        let mut other = Cursor::new(8).unwrap();
+        let mut pending = cursor.begin_owned(2).unwrap();
+        assert!(pending.resolve(&mut other, true).is_err());
+        assert!(!other.is_poisoned());
+        assert_eq!(pending.resolve(&mut cursor, false).unwrap(), 2);
+        assert_eq!(cursor.past(), 0);
+        assert!(cursor.is_poisoned());
+        let mut partial = Cursor::new(8).unwrap();
+        drop(partial.begin_owned(1).unwrap());
+        assert!(partial.is_poisoned());
+        assert!(partial.begin(1).is_err());
+        let mut rejected = Cursor::new(2).unwrap();
+        assert!(rejected.begin_owned(3).is_err());
+        assert!(!rejected.is_poisoned());
+    }
 
     #[test]
     fn successful_transactions_advance_only_when_committed() {

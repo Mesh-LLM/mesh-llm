@@ -1,4 +1,5 @@
 //! Actual synchronous stream work behind the serial reserve/submit/resolve contract.
+pub(super) use super::pending_forward::EagerBackend;
 use super::{StreamForward, StreamOutput};
 use crate::{
     engine::executor::{Decision, SerialBackend},

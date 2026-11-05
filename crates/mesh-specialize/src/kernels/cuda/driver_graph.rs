@@ -224,6 +224,28 @@ impl<'ctx> Stream<'ctx> {
         }
     }
 
+    /// Diagnostic gate on this eager stream. Upload tokens before calling this;
+    /// following work waits for an independent host release, never GPU progress.
+    pub(in super::super) fn host_gate(
+        &self,
+        flight: &super::host_gate::GateFlight<'ctx>,
+    ) -> Result<()> {
+        ensure!(!self.capturing.get(), "cannot gate a capturing CUDA stream");
+        ensure_no_capture("enqueue host gate")?;
+        let _current_context = self.context.activate()?;
+        ensure!(
+            self.belongs_to(flight.context()),
+            "host gate belongs to another context"
+        );
+        let userdata = flight.claim()?;
+        // SAFETY: The caller's owned flight retains userdata even if enqueue fails.
+        // Its retirement guard releases and drains this live context before freeing it.
+        let result = unsafe {
+            (self.context.api.cu_launch_host_func)(self.raw, super::host_gate::callback, userdata)
+        };
+        check_cuda(result, "cuLaunchHostFunc")
+    }
+
     /// Return whether this stream currently owns an active capture guard.
     pub(in super::super) fn is_capturing(&self) -> bool {
         self.capturing.get()
@@ -283,6 +305,20 @@ impl<'ctx> Stream<'ctx> {
 
     pub(in super::super) fn belongs_to(&self, context: &Context) -> bool {
         ptr::eq(self.context, context)
+    }
+
+    /// Record a caller-owned event after this noncapturing stream's queued work.
+    pub(in super::super) fn record_event(&self, event: &super::Event<'_>) -> Result<()> {
+        ensure_no_capture("record a stream completion event")?;
+        ensure!(
+            !self.capturing.get(),
+            "cannot record during CUDA graph capture"
+        );
+        ensure!(
+            self.belongs_to(event.context),
+            "completion event belongs to another context"
+        );
+        event.record_on(self.raw)
     }
 }
 

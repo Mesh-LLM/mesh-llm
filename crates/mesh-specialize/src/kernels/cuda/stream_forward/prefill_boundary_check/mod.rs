@@ -36,7 +36,13 @@ pub(in crate::kernels) fn run(request: LoadRequest<'_>) -> Result<serde_json::Va
     let weights = ResidentWeights::load(&context, request.artifact, request.objects)?;
     let native = load_native(&context, request.artifact)?;
     let draft = Model::new(&weights, &native, request.config)?;
-    let stream = recorded_stream(&weights, &module, request.config, request.case.tokens.len())?;
+    let mut stream = recorded_stream(&weights, &module, request.config, request.case.tokens.len())?;
+    if matches!(
+        std::env::var("MESH_SPECIALIZE_BOUNDARY_EXECUTOR").as_deref(),
+        Ok("eager-pending" | "eager-pending-gated")
+    ) {
+        super::pending_forward::ensure_eager(&stream)?;
+    }
     let verify_diagnostic = match std::env::var("MESH_SPECIALIZE_BOUNDARY_VERIFY_DIAGNOSTIC") {
         Err(std::env::VarError::NotPresent) => false,
         Ok(value) if value == "off" => false,
@@ -98,12 +104,7 @@ pub(in crate::kernels) fn run(request: LoadRequest<'_>) -> Result<serde_json::Va
     })?;
     report["interleaving"] = serde_json::json!(interleaving);
     report["execution"] = stream.report();
-    report["executor"] = match std::env::var("MESH_SPECIALIZE_BOUNDARY_EXECUTOR") {
-        Err(std::env::VarError::NotPresent) => serde_json::Value::Null,
-        Ok(value) if value == "off" => serde_json::Value::Null,
-        Ok(value) if value == "on" => executor::run(&stream, request.config, &request.case.tokens)?,
-        _ => anyhow::bail!("MESH_SPECIALIZE_BOUNDARY_EXECUTOR must be off or on"),
-    };
+    report["executor"] = executor::selected(&mut stream, request.config, &request.case.tokens)?;
     report["scheduler"] = match std::env::var("MESH_SPECIALIZE_BOUNDARY_SCHEDULER") {
         Err(std::env::VarError::NotPresent) => serde_json::Value::Null,
         Ok(value) if value == "off" => serde_json::Value::Null,
