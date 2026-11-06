@@ -51,8 +51,10 @@ identical IDs with no material change in wall time (119 s vs 126 s under the sam
 The current224 durations (BF16 ~6780 s per 56 cases) include the collector-only verify diagnostic and are not the 406-row
 runner's boundary duration. On case 10 the runner's configuration takes 124-125 s against 290 s with the diagnostic. The
 largest remaining per-case costs are fixed loads (~31 s weights + MTP parents) and snapshot persist on the run trial.
-Per-process resource reuse is therefore not required to fit the runner's 7200 s limit; a full 56-case timing under the
-runner's own environment is still needed to state the margin.
+Per-process resource reuse is therefore not required to fit the runner's 7200 s limit.
 
-## PENDING
-One 56-case BF16 partition under the runner's exact environment (diagnostic off) to measure the margin against 7200 s.
+## Full partition under the runner's environment
+BF16 eager, all 56 cases, current product e637d1d8 / PTX 90182bee, the runner's boundary environment (only execution, max rows,
+KV type, graph and canonical target set; no verify diagnostic), `timeout 7200`, idle Carrack, root
+`boundary-runner-env-bf16-off-polaris-20261106-v1`: exit 0, all_passed, 56 cases, 2630 s, i.e. 37% of the 7200 s row timeout.
+The same partition with the collector's diagnostic took ~6780 s. BF16 eager is the slowest partition measured so far.
