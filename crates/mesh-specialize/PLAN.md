@@ -1,5 +1,11 @@
 # Specialized Qwen runtime implementation plan
 
+## Current resume point, 2026-11-06
+
+The active NInfer parity work (C1-C4) is paused. To pick it up, read
+[the resume section of the parity handoff](../../.omo/RESUMED-HANDOFF-20261102.md#how-to-resume-written-2026-11-06-work-paused-by-the-user).
+The sections below predate it.
+
 ## Current follow-up, 2026-10-25
 
 The ten stage-3 lanes are qualified and promoted. Continue with the

@@ -1,5 +1,169 @@
 # Resumed parity work, 2026-11-02
 
+## How to resume (written 2026-11-06, work paused by the user)
+
+The user paused all work after the racecheck pilot v3 stage. When the pause
+was written, only pilot v3 and its armed dedupe/admission check were running.
+Nothing else was queued. Everything below this section is the 2026-11-02 state
+and is historical.
+
+The objective is still C1-C4 (see "Remaining acceptance" at the end). None of
+the four is complete. C3 cannot pass before C2, because `verify-techniques.sh`
+binds every technique report to the final C2 parity report.
+
+### First checks on resume
+
+1. **Pilot v3 passed** (finished after this section was first written), so the
+   collector stack is proven on real data.
+   - Root: `$E/coherent-race-family-pilot-bf16-off-polaris-20261106-v3`, status
+     `0/0/0`, 4092 s.
+   - All three families had 0 racecheck hazards: the heavy whole-kernel family,
+     the windowed `fp8_gemm_tail_partial_producer:549:74` and the light
+     `gdn_fold_batched_fma`.
+   - The light family's coverage memcheck hit the known memcheck-only drift.
+     families-v5 admitted it through the drift waiver and wrote
+     `gdn_fold_batched_fma.coverage.memcheck-drift.json`.
+2. **Deduplication is proven admissible.** The dedupe check hard-linked 6950
+   chunks in that root, cutting it from 4.0 GB to 0.94 GB on disk.
+   `SHA256SUMS` verified both before and after. The v9
+   `fresh_family_inventory.inventory` result was byte-identical before and
+   after (sha256 `6e91804d...`).
+3. Confirm GPU0 is idle. It was idle at pause, with the lock free and no
+   processes of this work running. `/tmp/mesh-specialize-gpu0.lock` must be free and
+   `nvidia-smi` must show no compute apps.
+4. Look for leftover long-running waiters
+   (`ps -eo pid,etimes,args | grep -E 'until \[|while \[|sleep 30'`). Several
+   orphaned watch loops from earlier sessions had to be cleaned up. Stop only
+   processes you can prove are this work's own.
+
+### Repo cleanup (pinned, nothing moved)
+
+A cleanup subagent was cancelled at 17:16 on 2026-11-06 while still in its
+inventory phase. It moved nothing: no `MANIFEST.tsv`, no quarantined items,
+and `git status` was unchanged. Its candidate lists are in
+`/Users/ndizazzo/dev/repo-cleanup-quarantine-20261106/_analysis/`. That folder
+is outside the repo, holds 5.3 MB of path lists and contains no evidence.
+
+### Where things are
+
+All Carrack paths are under `RT=/home/ndizazzo/dev/mesh/worktrees/parity4-20261025`:
+
+| What | Path |
+| --- | --- |
+| Scratch root | `R=$RT/tmp/ulw-resume-20261102.sg9xp3` |
+| Evidence roots | `E=$RT/evidence` |
+| GPU lock | `/tmp/mesh-specialize-gpu0.lock` |
+
+Pinned inputs:
+
+| Input | Path | SHA-256 prefix |
+| --- | --- | --- |
+| Current product xtask | `$R/coherent-coefficient-build-v1/product/xtask` | `e637d1d8` |
+| Current product PTX | `$R/coherent-coefficient-ptx-closure-build-v3/probes.ptx` | `90182bee` |
+| Model | `/data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer` | `74d2c571` |
+| Replay tool | `$R/replay-tool-v10/xtask` | |
+| Runner overlay | `$R/inputs/qualification-coherent-runner-v9` | trust file `$R/inputs/coherent-current-v9-executable-trust-20261106-r2.sha256` |
+
+The v9 runner overlay is a byte copy of v8 with four validator files fixed.
+Use it as `RUNNER_E`.
+
+Durable findings (committed, read these first):
+
+- `KNOWLEDGE/findings/racecheck-trace-collection-20261106.md`: collector and
+  validator defects, the four trace roots, and the v9 overlay.
+- `KNOWLEDGE/findings/optin-seven-pair-ab-20261106.md`: split-loop, warp-query
+  and t64r64 A/B.
+- `KNOWLEDGE/findings/cold-ttft-and-family-pilot-20261106.md`: cold TTFT, the
+  filtered-dump defect, and state-chunk deduplication.
+- `KNOWLEDGE/findings/memcheck-state-drift-20261031.md`: the user decision
+  behind the memcheck drift waiver.
+
+The working scripts live in `.omo/notes/`, which is gitignored and so not in
+the repo. Each Carrack copy is pinned by hash in its manifest.
+
+- **Collectors and admission tools:**
+  - `racecheck-default-policy-collect-v4.sh`: the trace collector.
+  - `racecheck-default-policy-families-v5.sh`: the family collector, whose
+    coverage contract understands windowed dumps. Its 35-test suite is
+    `test-racecheck-default-policy-families-v5.py`.
+  - `native-command-supervisor-retire.py`
+  - `racecheck-request-builder.py`
+  - `family-chunk-dedupe.py`
+- **Review packages:** `race-review-{bf16,fp8}-{off,auto}-20261106/review/`
+  hold the family lists, alignments, judgment documents and summaries for each
+  partition.
+- **C2 candidate:**
+  - `nvfp4-r128-fragment-prefetch.apply_patch` and its review note.
+  - `prefetch-seven-pair-ab.sh` and `prefetch-sanitizers.sh`.
+  - `nvfp4-short-down-pipeline-analysis-20261106.md`
+- **Inventories:** `full406-readiness-inventory.md`,
+  `c2-c3-remaining-gap-inventory.md` and
+  `cold-ttft-session-init-analysis-20261106.md`.
+
+The session notepad (outside the repo, under `/var/folders/...`) holds the
+full running log. If it is gone, the committed findings above are the record.
+
+### Open work, in order
+
+**C1, stack racecheck rows.** The partition reviews are done and their
+`config`/`manifest` sidecars exist in `$R/inputs/racecheck-sidecars-v1`.
+
+1. **Restage the inputs first.** `$R/inputs/coherent-current-racecheck-families-full-v1`
+   was staged with families-v4 (`db6c2cdc`) before v5 existed. Before
+   launching, restage it with families-v5 (`e4a2ebc5`) and rebuild the four
+   `family-inputs-<partition>.sha256` manifests.
+2. **Run the family collections.** Run one per partition, serially, adapting
+   `/tmp/race-family-pilot-v3.sh`.
+   - Families per partition: bf16/off 114, bf16/auto 140, fp8/off 130,
+     fp8/auto 175.
+   - The calibrated estimate is about 146 GPU-hours in total. Every family is
+     under the 7200 s command limit.
+3. **Deduplicate after each partition.** Run `family-chunk-dedupe.py ROOT`.
+   Without it, each partition needs about 137 GB, against about 60 GB free on
+   `/home`. Hard-linked chunks were proven admissible on a real receipt.
+4. **Admit each partition.** Run the request builder's `families`, `review` and
+   `request` steps, then `fresh_admission.py`, then pin the
+   `FRESH_RACECHECK_REQUEST_*` variables.
+5. **Run the full 406** through `run-qualification.sh` with `RUNNER_E` set to
+   the v9 overlay.
+
+The six reference quality windows are already authenticated in
+`$E/reference-isolated-quality-polaris-20261102-v1`; use that root as
+`NINFER_QUALITY_ROOT`.
+
+**C2, performance.**
+
+- **Cold TTFT:** still about 1.06-1.09x behind NInfer, and the remaining gap is
+  prefill compute, not session setup.
+- **NVFP4 prefetch candidate:** the opt-in short-prompt candidate
+  (`MESH_SPECIALIZE_NVFP4_SMALL_R128_PREFETCH`) passed every Linux gate
+  (`$R/prefetch-gates-v1`: xtask `f6feaed5`, PTX `c0ec3464`, 102 registers,
+  0 spill). Its A/B was cancelled before it started. Run
+  `prefetch-seven-pair-ab.sh` with `XTASK_SHA` and `PTX_SHA` set, then
+  `prefetch-sanitizers.sh`, before any promotion.
+- **Opt-ins:** split-loop and warp-query are small, consistent wins. t64r64
+  showed no gain.
+
+**C3.** Needs the final C2 bundle plus 15 two-sided runtime harnesses. Most of
+the NInfer-side harnesses do not exist yet. The inventory worker was stopped
+before it wrote anything.
+
+**C4.** Final builds, lints, sanitizers, cleanup inventory, report and atomic
+commits.
+
+### Rules that still apply
+
+- Create a new `-vN` evidence root for every attempt. Never overwrite or delete
+  failed or interrupted evidence.
+- Run GPU, Cargo and SSH work serially under the GPU lock.
+- Do not push.
+- comfyui-mcp stays off, and unrelated services must stay unchanged.
+- Deleting anything beyond the approved rebuildable Cargo caches needs
+  explicit user approval.
+- The memcheck drift waiver applies only under the recorded rule.
+- Every collector change gets tests on real-shaped dumps and a pilot before a
+  full run. Each of the three pilots found a real format gap.
+
 The user explicitly resumed the original C1-C4 parity objective after checkpoint
 `475bbbc14d`. The earlier instruction not to dispatch further work remains in
 force: no new subagent was spawned or resumed. Parent owns the remaining work.
