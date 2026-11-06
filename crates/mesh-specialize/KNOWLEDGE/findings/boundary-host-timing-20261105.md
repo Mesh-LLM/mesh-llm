@@ -1,6 +1,6 @@
 # Boundary-check host timing instrumentation, 2026-11-05
 
-Status: diagnostic only, default OFF. Built and tested; not yet run on a GPU. No timing result is recorded here yet.
+Status: diagnostic only, default OFF. Built, tested and measured on Carrack (results below).
 Selector: `MESH_SPECIALIZE_BOUNDARY_HOST_TIMING=off|on|blocking-sync` (read once; any other value fails before CUDA work).
 Code: `src/kernels/prefill_boundary_check/host_timing.rs`, `Context::with_flags` in `cuda/driver.rs`, spans in
 `stream_forward/prefill_boundary_check/{mod,capture,execution}.rs`; the xtask prints one JSON line per case to stderr.
@@ -26,7 +26,33 @@ measure how much user time is spin-waiting in synchronization; results must stay
 - Linux gates-v4 (`combined-gates-v4`, tree 19c62bbb): fmt, clippy `-D warnings`, 1978 lib tests passed / 0 failed, xtask
   boundary tests, xtask release `0545d03d`, ptxas all pass. PTX unchanged (0e7b9336): the change is host-only.
 
+## MEASURED (Carrack RTX 5090; BF16 eager, case 10 = fresh, 8192 tokens, depth 1, 256 output tokens)
+The current224 collector sets `MESH_SPECIALIZE_BOUNDARY_VERIFY_DIAGNOSTIC=on` (`.omo/notes/fork-memory-full-boundary.sh:668`).
+The 406-row acceptance runner does not: it unsets every `MESH_SPECIALIZE_*` and exports only execution, max rows, KV type and
+graph (`run-qualification.sh:1136-1146`), and its boundary verdict (`case_passed`) does not read the diagnostic's comparisons.
+
+Current product xtask e637d1d8 / PTX 90182bee, idle Carrack (load ~0), one-case cases file, root
+`boundary-host-timing-ab-polaris-20261106-v3`, run in order:
+| Run | Diagnostic | Wall s | Result |
+| --- | --- | --- | --- |
+| off-warm | off | 125 | exit 0, all_passed |
+| diag-on-warm | on | 290 | exit 0, all_passed |
+| off-warm2 | off | 124 | exit 0, all_passed |
+Speculative IDs identical in all three (sha prefix cd0e91ec). The cold first run in root `...-20261106-v2` took 302 s with the
+diagnostic on and 125 s off; the warm bracket shows the ~2.3x is the diagnostic itself, not cold caches.
+
+Per-phase split, timing build (gates-v4 xtask 0545d03d, root `boundary-host-timing-ab-polaris-20261105-v1`, Carrack load ~11-14,
+so absolute times are indicative only): module JIT 12.9 s cold / 0.1 s warm, weights 9.7 s, native MTP parents 21 s, compare
+4.3 s; run trial prefill 28 s of which observe persist (SHA, dedupe, write) 28 s for 2.98 GB D2H; skip trial prefill 2.7 s.
+With the diagnostic on, speculative decode rose from 7.7 to 17.5 s (run) and 3.4 to 13.1 s (skip). `blocking-sync` produced
+identical IDs with no material change in wall time (119 s vs 126 s under the same load).
+
+## Conclusion
+The current224 durations (BF16 ~6780 s per 56 cases) include the collector-only verify diagnostic and are not the 406-row
+runner's boundary duration. On case 10 the runner's configuration takes 124-125 s against 290 s with the diagnostic. The
+largest remaining per-case costs are fixed loads (~31 s weights + MTP parents) and snapshot persist on the run trial.
+Per-process resource reuse is therefore not required to fit the runner's 7200 s limit; a full 56-case timing under the
+runner's own environment is still needed to state the margin.
+
 ## PENDING
-Two-case run (`--case-range 0..2`) with `on`, with `blocking-sync`, and with `CUDA_CACHE_DISABLE=1` on an otherwise idle
-Carrack, to split per-case fixed cost (context, JIT, weights) from per-trial work and spin. That result decides between
-reusing per-process resources (`.omo/notes/boundary-resource-reuse-design.md`, option A) and targeting the measured loops.
+One 56-case BF16 partition under the runner's exact environment (diagnostic off) to measure the margin against 7200 s.
