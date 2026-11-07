@@ -1,6 +1,6 @@
 //! Independent FP64 logical Q8 gate, retaining the established exact-dyadic budget.
 use super::super::{
-    driver::{Buffer, Context, Function, Module},
+    driver::{Buffer, Context, Event, Function, Module},
     resident_native_mtp_forward::{ChainCompletion, drain_chain_context},
 };
 use crate::{
@@ -17,6 +17,8 @@ const SELECTED: [usize; 16] = [
     0, 1, 7, 8, 15, 16, 31, 32, 63, 64, 127, 2559, 2560, 5103, 5118, 5119,
 ];
 const PATTERNS: usize = 8;
+const WARMUPS: usize = 5;
+const REPETITIONS: usize = 30;
 
 pub(super) fn run(ptx: &str, device: i32) -> Result<Value> {
     let context = Context::new(device)?;
@@ -166,11 +168,41 @@ fn check_case(
     let mut after = vec![0; input.len()];
     input.download(&mut after)?;
     ensure!(after == input_bytes, "FC MMA input changed");
+    let median_event_us = timing(
+        context,
+        function,
+        [weights[0], weights[1], &input, &output],
+        tokens,
+    )?;
     completion.complete();
     Ok(
         json!({"tokens":tokens, "all_passed":true, "oracle_values":tokens * SELECTED.len(),
-        "finite_values_per_run":count, "repeats":2, "guards":GUARD * 2, "exact_mismatches":0}),
+        "finite_values_per_run":count, "repeats":2, "guards":GUARD * 2, "exact_mismatches":0,
+        "median_event_us":median_event_us}),
     )
+}
+
+fn timing(
+    context: &Context,
+    function: &Function<'_, '_>,
+    buffers: [&Buffer<'_>; 4],
+    tokens: usize,
+) -> Result<f64> {
+    for _ in 0..WARMUPS {
+        launch(function, buffers, tokens)?;
+    }
+    context.synchronize()?;
+    let (start, end) = (Event::new(context)?, Event::new(context)?);
+    let mut samples = [0.0; REPETITIONS];
+    for sample in &mut samples {
+        start.record()?;
+        launch(function, buffers, tokens)?;
+        end.record()?;
+        end.synchronize()?;
+        *sample = f64::from(end.elapsed_since(&start)?) * 1000.0;
+    }
+    samples.sort_by(f64::total_cmp);
+    Ok((samples[(REPETITIONS - 1) / 2] + samples[REPETITIONS / 2]) * 0.5)
 }
 
 fn launch(function: &Function<'_, '_>, buffers: [&Buffer<'_>; 4], tokens: usize) -> Result<()> {

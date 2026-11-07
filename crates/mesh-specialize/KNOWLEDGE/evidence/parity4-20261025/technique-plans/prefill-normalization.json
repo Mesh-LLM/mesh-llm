@@ -46,51 +46,51 @@
   "checks": {
     "operator": {
       "domain": "Prefill residual/embedding RMSNorm entries, bitwise versus the retained residual_norm_bf16_v2 / embedding_norm_bf16_v2 reference",
-      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours primary raw: xtask specialize prefill-residual-norm-check (prefill_residual_norm_trial.rs:123-125, checks[i].bit_mismatch_count, rows, resources; reference is bitwise per :281). Exact equality, so expected [0], error_bound 0; the FP64 norm tolerance 2e-6 abs + 2e-6 rel (src/kernels/cuda/rms_norm.rs:8-9) is not used because the reference is bitwise. NInfer has no output producer; its observation is /sidecars/c2_ids/2048/generated_id_mismatches against ours on the C2 fastest 2048 cell. Cost = /checks/0/median_event_us (timer to add in prefill_residual_norm_trial.rs, CUDA event pattern of rms_norm.rs) versus ninfer_rmsnorm_bench gpu_median_us.",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours primary raw: xtask specialize prefill-residual-norm-check (prefill_residual_norm_trial.rs:123-125, checks[i].bit_mismatch_count, rows, resources; reference is bitwise per :281). Exact equality, so expected [0], error_bound 0; the FP64 norm tolerance 2e-6 abs + 2e-6 rel (src/kernels/cuda/rms_norm.rs:8-9) is not used because the reference is bitwise. NInfer has no output producer; its observation is /sidecars/c2_ids/2048/generated_id_mismatches against ours on the C2 fastest 2048 cell. Cost = /checks/8/median_event_us (timer to add in prefill_residual_norm_trial.rs, CUDA event pattern of rms_norm.rs) versus ninfer_rmsnorm_bench gpu_median_us.",
       "error_bound": 0,
       "direction": "cost",
       "cases": [
         {
-          "ours": "/checks/0/bit_mismatch_count",
+          "ours": "/checks/8/bit_mismatch_count",
           "ninfer": "/sidecars/c2_ids/2048/generated_id_mismatches",
           "expected": [
             0
           ],
-          "ours_cost": "/checks/0/median_event_us",
+          "ours_cost": "/checks/8/median_event_us",
           "ninfer_cost": "/sidecars/rmsnorm/rows/0/gpu_median_us"
         }
       ]
     },
     "resources": {
       "domain": "Norm kernel resources: ours residual_norm_bf16_prefill; NInfer rmsnorm_cta_bf16x2_kernel",
-      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /checks/0/resources from prefill_residual_norm_trial.rs:125 (registers, static_shared_bytes, local_bytes). NInfer primary raw: ninfer-op-probe run; resources from N3-offline cuobjdump --dump-resource-usage on rmsnorm_cta_bf16x2_kernel (src/ops/normalization/rmsnorm/kernel/cta.cuh:11-12) as /sidecars/cuobjdump/rmsnorm_cta_bf16x2_kernel. No spills: expected local_bytes [0], error_bound 0. Cost = registers per thread.",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /checks/8/resources from prefill_residual_norm_trial.rs:125 (registers, static_shared_bytes, local_bytes). NInfer primary raw: ninfer-op-probe run; resources from N3-offline cuobjdump --dump-resource-usage on rmsnorm_cta_bf16x2_kernel (src/ops/normalization/rmsnorm/kernel/cta.cuh:11-12) as /sidecars/cuobjdump/rmsnorm_cta_bf16x2_kernel. No spills: expected local_bytes [0], error_bound 0. Cost = registers per thread.",
       "error_bound": 0,
       "direction": "cost",
       "cases": [
         {
-          "ours": "/checks/0/resources/local_bytes",
+          "ours": "/checks/8/resources/local_bytes",
           "ninfer": "/sidecars/cuobjdump/rmsnorm_cta_bf16x2_kernel/local_bytes",
           "expected": [
             0
           ],
-          "ours_cost": "/checks/0/resources/registers",
+          "ours_cost": "/checks/8/resources/registers",
           "ninfer_cost": "/sidecars/cuobjdump/rmsnorm_cta_bf16x2_kernel/registers"
         }
       ]
     },
     "throughput": {
       "domain": "Prefill residual norm at 2048 rows, width 5120",
-      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /checks/0/median_event_us from the timer to add in prefill_residual_norm_trial.rs (repeat >= 30, median, eager). NInfer: ninfer-op-probe over ninfer_rmsnorm_bench --op rmsnorm --dim 5120 --heads 1 --tokens 2048 --execution eager --cache cold --warmup 5 --repeat 30 as /sidecars/rmsnorm (op_measurement.cuh:258-262 columns tokens, gpu_median_us). Shape identity rows/tokens [2048], error_bound 0. direction cost.",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /checks/8/median_event_us from the timer to add in prefill_residual_norm_trial.rs (repeat >= 30, median, eager). NInfer: ninfer-op-probe over ninfer_rmsnorm_bench --op rmsnorm --dim 5120 --heads 1 --tokens 2048 --execution eager --cache cold --warmup 5 --repeat 30 as /sidecars/rmsnorm (op_measurement.cuh:258-262 columns tokens, gpu_median_us). Shape identity rows/tokens [2048], error_bound 0. direction cost.",
       "error_bound": 0,
       "direction": "cost",
       "cases": [
         {
-          "ours": "/checks/0/rows",
+          "ours": "/checks/8/rows",
           "ninfer": "/sidecars/rmsnorm/rows/0/tokens",
           "expected": [
             2048
           ],
-          "ours_cost": "/checks/0/median_event_us",
+          "ours_cost": "/checks/8/median_event_us",
           "ninfer_cost": "/sidecars/rmsnorm/rows/0/gpu_median_us"
         }
       ]

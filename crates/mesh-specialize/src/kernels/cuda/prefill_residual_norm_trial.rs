@@ -1,5 +1,5 @@
 //! Compare the prefill norm entries with the existing `norm_v2` kernels, bit for bit.
-use super::driver::{Buffer, Context, Function, Module};
+use super::driver::{Buffer, Context, Event, Function, Module};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::ffi::c_void;
@@ -9,6 +9,8 @@ const POISON: u8 = 0xa5;
 const WIDTH: u32 = 5120;
 const VOCABULARY: u32 = 64;
 const EPSILON: f32 = 1.0e-6;
+const WARMUPS: usize = 5;
+const REPETITIONS: usize = 30;
 
 fn upload<'a>(ctx: &'a Context, data: &[u8]) -> Result<Buffer<'a>> {
     let buffer = Buffer::new(ctx, data.len())?;
@@ -160,7 +162,40 @@ fn residual_case(ctx: &Context, module: &Module<'_>, rows: u32) -> Result<Value>
         ("sum", sum.compare()?),
         ("normalized", normalized.compare()?),
     ];
-    summarize("residual_norm", rows, outputs, &new)
+    let mut report = summarize("residual_norm", rows, outputs, &new)?;
+    let pointers = [
+        inputs[0],
+        inputs[1],
+        inputs[2],
+        sum.new.pointer(),
+        normalized.new.pointer(),
+        raw.pointer(),
+    ];
+    report["median_event_us"] = json!(residual_timing(ctx, &new, &pointers, rows)?);
+    Ok(report)
+}
+
+fn residual_timing(
+    ctx: &Context,
+    function: &Function<'_, '_>,
+    pointers: &[u64],
+    rows: u32,
+) -> Result<f64> {
+    for _ in 0..WARMUPS {
+        launch(function, pointers, rows, 256)?;
+    }
+    ctx.synchronize()?;
+    let (start, end) = (Event::new(ctx)?, Event::new(ctx)?);
+    let mut samples = [0.0; REPETITIONS];
+    for sample in &mut samples {
+        start.record()?;
+        launch(function, pointers, rows, 256)?;
+        end.record()?;
+        end.synchronize()?;
+        *sample = f64::from(end.elapsed_since(&start)?) * 1000.0;
+    }
+    samples.sort_by(f64::total_cmp);
+    Ok((samples[(REPETITIONS - 1) / 2] + samples[REPETITIONS / 2]) * 0.5)
 }
 
 /// Embedding gather case. `Residual::Null` passes a null residual to the candidate only
