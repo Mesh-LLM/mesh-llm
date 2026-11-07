@@ -1619,6 +1619,17 @@ CHANGED and unqualified; host/device, operator, quality and safety gates apply.
 | `prefill_fused_quant.rs::prefill_fused_quant` | No other new sites: reuses `norm_prefill.rs` (`block_sum_halves`, `pair_of`), `norm_v2.rs`, `embedding_norm.rs` (`add.rn`, BF16 RNE, partials, `bar.sync 0`), `prefill_small_ops.rs` (`div.rn`, full-mask `shfl.sync.bfly`), `fp8_quantize.rs::encode_e4m3fn_rne`, `nvfp4_quantize_ninfer::quantize_group` | Same | Same |
 | `nvfp4_quantize_ninfer.rs::quantize_group` | Existing group arithmetic moved unchanged out of the entry; entry stores its result | Existing NVFP4 quantizer checks | No arithmetic change |
 
+### Packed fused NVFP4 epilogue, 2026-11-07
+
+See [the finding](findings/prefill-fused-quant-packed-20261107.md).
+
+| Source symbol | New sites | Target and independent reference | Status |
+| --- | --- | --- | --- |
+| `prefill_fused_quant.rs::prefill_fused_quant_packed` | New entry; `fused::<true>` body shared with the unchanged `prefill_fused_quant` (`fused::<false>`). No new shared declaration: reuses `prefill_fused_quant_scratch` and all norm/FP8 sites above | SM120a; `prefill-fused-quant-check` bitwise vs separate norm + `nvfp4_quantize_ninfer` | Opt-in `MESH_SPECIALIZE_PREFILL_FUSED_QUANT_PACKED`, default off; UNQUALIFIED: NOT BUILT, ptxas and GPU NOT RUN |
+| `prefill_fused_quant.rs::load_quad` | `ld.shared.v4.u32` of four staged pairs at `ROW_OFFSET + group * 32` (16-byte aligned) replacing four `ld.shared.u32` | Same check | UNQUALIFIED |
+| `nvfp4_quantize_ninfer.rs::e2m1x8_magnitudes` | Four `cvt.rn.satfinite.e2m1x2.f32` on nonnegative magnitudes in [0, 6] (high value as operand `a`, upper nibble), scoped `.reg .b8`, `mov.b32 {c0, c1, c2, c3}` | Same check, plus host table `prefill_fused_quant_e2m1_tests.rs`: software threshold encoder = PTX `.rn` nearest-even oracle at every level, midpoint tie and their f32 neighbours, and a 2^-12-step dense sweep of [0, 6] | UNQUALIFIED; hardware nibble order unverified until the GPU check |
+| `nvfp4_quantize_ninfer.rs::{group_scale,bounded_magnitude,quantize_group_packed}`, `nvfp4_quantize_ninfer/e2m1.rs` | None new: existing `div.rn`/`mul.rn`/E4M3 scale sites split into helpers; `encode_e2m1_magnitude` moved unchanged to the asm-free `e2m1.rs`; `sign_byte` is Rust integer ops | Existing NVFP4 quantizer checks | `quantize_group` and `nvfp4_quantize_ninfer` keep the software encoder |
+
 ### Warp-query FP8 draft decode partial, 2026-11-04
 
 | Source symbol | New sites | Target and independent reference | Status |

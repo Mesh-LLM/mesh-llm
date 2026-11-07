@@ -7,6 +7,10 @@
 //! input norm -> FP8 Q/K/V (BF16 omitted only without a BF16 consumer), and post-block
 //! residual norm -> admitted FP8/NVFP4 fused SwiGLU (`post.x` omitted). Every other
 //! schedule, row count or width keeps the separate launches.
+//!
+//! `MESH_SPECIALIZE_PREFILL_FUSED_QUANT_PACKED=off|on` (unset = off) swaps in the
+//! `prefill_fused_quant_packed` export for NVFP4 launches of 65..=255 rows only; same
+//! arguments, grid, block and output bytes. Off leaves every launch unchanged.
 use super::super::driver::Function;
 use super::{
     ops::{Args, Enqueue, to_u32},
@@ -15,10 +19,13 @@ use super::{
     weights::{Arithmetic, MlpWeights},
 };
 use anyhow::{Context as _, Result, anyhow, bail};
-use std::{cell::Cell, sync::OnceLock};
+use std::{cell::Cell, ffi::OsStr, sync::OnceLock};
 
 const ENV: &str = "MESH_SPECIALIZE_PREFILL_FUSED_QUANT";
 const KERNEL: &str = "prefill_fused_quant";
+const PACKED_ENV: &str = "MESH_SPECIALIZE_PREFILL_FUSED_QUANT_PACKED";
+const PACKED_KERNEL: &str = "prefill_fused_quant_packed";
+const PACKED_ROWS: std::ops::RangeInclusive<usize> = 65..=255;
 const WIDTH: usize = 5120;
 const ROWS: std::ops::RangeInclusive<usize> = 9..=2048;
 /// `(norm output, quantized projection, last consumer output)` per fused edge.
@@ -46,6 +53,34 @@ fn enabled() -> Result<bool> {
     }
 }
 
+fn parse_packed(value: Option<&OsStr>) -> Result<bool> {
+    match value {
+        None => Ok(false),
+        Some(value) => match value.to_str() {
+            Some("off") => Ok(false),
+            Some("on") => Ok(true),
+            Some(other) => bail!("{PACKED_ENV} must be off or on, got {other:?}"),
+            None => bail!("{PACKED_ENV} must be valid Unicode, got {value:?}"),
+        },
+    }
+}
+
+/// Process-fixed packed-epilogue selection, including malformed input.
+fn packed_enabled() -> Result<bool> {
+    static MODE: OnceLock<Result<bool, String>> = OnceLock::new();
+    match MODE.get_or_init(|| {
+        parse_packed(std::env::var_os(PACKED_ENV).as_deref()).map_err(|e| e.to_string())
+    }) {
+        Ok(mode) => Ok(*mode),
+        Err(error) => Err(anyhow!(error.clone())),
+    }
+}
+
+/// The packed export replaces only NVFP4 launches of `PACKED_ROWS` rows.
+fn packed_admits(nvfp4: bool, rows: usize) -> bool {
+    nvfp4 && PACKED_ROWS.contains(&rows)
+}
+
 /// Launch-shape admission independent of resolved handles and other selectors.
 const fn shape_admits(prefill: bool, canonical: bool, rows: usize, width: usize) -> bool {
     prefill && !canonical && rows >= *ROWS.start() && rows <= *ROWS.end() && width == WIDTH
@@ -59,8 +94,11 @@ fn aligned(bf16: &[u64], codes: u64, nvfp4: bool) -> bool {
 
 pub(super) struct Kernels<'m, 'ctx> {
     function: Function<'m, 'ctx>,
+    /// `Some` only with `PACKED_ENV=on`.
+    packed: Option<Function<'m, 'ctx>>,
     fp8: Cell<usize>,
     nvfp4: Cell<usize>,
+    packed_nvfp4: Cell<usize>,
     kept: Cell<usize>,
 }
 
@@ -68,16 +106,28 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
     pub(super) fn resolve(
         get: impl Fn(&str) -> Result<Function<'m, 'ctx>>,
     ) -> Result<Option<Self>> {
+        // Validated before the parent selector so a malformed value always fails startup.
+        let packed = packed_enabled()?;
         enabled()?
             .then(|| {
                 Ok(Self {
                     function: get(KERNEL)?,
+                    packed: packed.then(|| get(PACKED_KERNEL)).transpose()?,
                     fp8: Cell::new(0),
                     nvfp4: Cell::new(0),
+                    packed_nvfp4: Cell::new(0),
                     kept: Cell::new(0),
                 })
             })
             .transpose()
+    }
+
+    /// The packed handle when resolved and admitted, else the original export.
+    fn function_for(&self, nvfp4: bool, rows: usize) -> (&Function<'m, 'ctx>, bool) {
+        match &self.packed {
+            Some(packed) if packed_admits(nvfp4, rows) => (packed, true),
+            _ => (&self.function, false),
+        }
     }
 }
 
@@ -86,6 +136,10 @@ pub(super) fn report(k: Option<&Kernels<'_, '_>>) -> serde_json::Value {
         "kernel": KERNEL, "selected_fp8": k.map_or(0, |k| k.fp8.get()),
         "selected_nvfp4": k.map_or(0, |k| k.nvfp4.get()),
         "kept_bf16": k.map_or(0, |k| k.kept.get()),
+        "packed": {"env": PACKED_ENV, "enabled": k.is_some_and(|k| k.packed.is_some()),
+            "kernel": PACKED_KERNEL, "classification": "EXACT, UNQUALIFIED",
+            "selected_nvfp4": k.map_or(0, |k| k.packed_nvfp4.get()),
+            "scope": "NVFP4 fused launches with 65..=255 rows; FP8 and other rows use the original kernel"},
         "counts_are": "host enqueue decisions, not GPU timings",
         "scope": "explicit prefill, 9..=2048 rows, width 5120, v2 exact norm, exact quantizers; GDN keeps BF16; attention omits BF16 only without BF16 consumers; admitted fused SwiGLU omits BF16"})
 }
@@ -151,9 +205,13 @@ impl Enqueue<'_, '_, '_, '_> {
             .ptrs(&[slots.codes, slots.scales, slots.effective])
             .f32(scale.unwrap_or(1.0))
             .u32(u32::from(scale.is_some()));
-        self.launch(&k.function, [to_u32(rows)?, 1, 1], [256, 1, 1], args)?;
+        let (function, packed) = k.function_for(scale.is_some(), rows);
+        self.launch(function, [to_u32(rows)?, 1, 1], [256, 1, 1], args)?;
         let count = if scale.is_some() { &k.nvfp4 } else { &k.fp8 };
         count.set(count.get() + 1);
+        if packed {
+            k.packed_nvfp4.set(k.packed_nvfp4.get() + 1);
+        }
         k.kept.set(k.kept.get() + usize::from(outputs[1] != 0));
         Ok(())
     }
@@ -250,6 +308,10 @@ impl Enqueue<'_, '_, '_, '_> {
 }
 
 #[cfg(test)]
+#[path = "prefill_fused_quant_e2m1_tests.rs"]
+mod e2m1_tests;
+
+#[cfg(test)]
 mod tests {
     use super::super::{
         fp8_swiglu_prefill, nvfp4_swiglu_prefill,
@@ -265,6 +327,37 @@ mod tests {
         assert!(parse(Some("on".as_ref())).unwrap());
         for value in ["", "true", "ON", "1"] {
             assert!(parse(Some(value.as_ref())).is_err());
+        }
+    }
+
+    #[test]
+    fn packed_defaults_off_and_accepts_only_off_or_on() {
+        assert!(!parse_packed(None).unwrap());
+        assert!(!parse_packed(Some(OsStr::new("off"))).unwrap());
+        assert!(parse_packed(Some(OsStr::new("on"))).unwrap());
+        for junk in ["", "ON", "Off", "on ", " on", "1", "true", "packed"] {
+            assert!(parse_packed(Some(OsStr::new(junk))).is_err(), "{junk:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn packed_rejects_non_unicode_values() {
+        use std::os::unix::ffi::OsStrExt;
+        let error = parse_packed(Some(OsStr::from_bytes(b"o\xffn")))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("valid Unicode"), "{error}");
+    }
+
+    #[test]
+    fn packed_admits_only_nvfp4_rows_65_through_255() {
+        for rows in [65, 106, 255] {
+            assert!(packed_admits(true, rows));
+            assert!(!packed_admits(false, rows));
+        }
+        for rows in [9, 64, 256, 2048] {
+            assert!(!packed_admits(true, rows));
         }
     }
 

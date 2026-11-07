@@ -9,7 +9,10 @@
 //! NVFP4 epilogue needs eight consecutive pairs per group, so the rounded row is staged
 //! in CTA shared memory and `nvfp4_quantize_ninfer::quantize_group` runs per group.
 //! No arithmetic differs from the separate launches; only the global BF16 plane may be
-//! omitted.
+//! omitted. `prefill_fused_quant_packed` (default-off
+//! `MESH_SPECIALIZE_PREFILL_FUSED_QUANT_PACKED`) is the same body with a packed NVFP4
+//! epilogue: two `ld.shared.v4.u32` per group and `quantize_group_packed`, which writes
+//! the same code, scale and effective bytes.
 use super::embedding_norm::{
     encode_bf16_rne, fp32_add_rn, inverse_rms_rn, load_partial, reduction_barrier, store_partial,
     thread_and_row,
@@ -56,6 +59,17 @@ fn load_word(base: u32, pair: usize) -> u32 {
     word
 }
 
+#[inline(always)]
+fn load_quad(base: u32, pair: usize) -> [u32; 4] {
+    let (a, b, c, d): (u32, u32, u32, u32);
+    // SAFETY: Caller reads four published, 16-byte-aligned pairs of the CTA row.
+    unsafe {
+        asm!("ld.shared.v4.u32 {{{a}, {b}, {c}, {d}}}, [{p}];", p = in(reg32) base + pair as u32 * 4,
+        a = out(reg32) a, b = out(reg32) b, c = out(reg32) c, d = out(reg32) d, options(nostack))
+    };
+    [a, b, c, d]
+}
+
 /// # Safety
 /// Launch `grid = [rows, 1, 1]`, `block = [256, 1, 1]`, width fixed at 5120. A
 /// non-null `ids` holds one source-row index per grid row (embedding-norm gather) and
@@ -78,6 +92,61 @@ pub unsafe extern "ptx-kernel" fn prefill_fused_quant(
     normalized: *mut u32,
     codes: *mut u8,
     scales: *mut u8,
+    effective: *mut f32,
+    global_scale: f32,
+    nvfp4: u32,
+) {
+    // SAFETY: Forwarded entry contract.
+    unsafe {
+        fused::<false>(
+            [input, ids, branch, weight],
+            [sum, normalized],
+            [codes, scales],
+            effective,
+            global_scale,
+            nvfp4,
+        )
+    };
+}
+
+/// `prefill_fused_quant` with the packed NVFP4 group epilogue; identical ABI, launch
+/// geometry and output bytes.
+///
+/// # Safety
+/// Same as `prefill_fused_quant`. The host selects it only for NVFP4 (`nvfp4 != 0`).
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn prefill_fused_quant_packed(
+    input: *const u32,
+    ids: *const u32,
+    branch: *const u32,
+    weight: *const u32,
+    sum: *mut u32,
+    normalized: *mut u32,
+    codes: *mut u8,
+    scales: *mut u8,
+    effective: *mut f32,
+    global_scale: f32,
+    nvfp4: u32,
+) {
+    // SAFETY: Forwarded entry contract.
+    unsafe {
+        fused::<true>(
+            [input, ids, branch, weight],
+            [sum, normalized],
+            [codes, scales],
+            effective,
+            global_scale,
+            nvfp4,
+        )
+    };
+}
+
+/// The fused row body; `PACKED` selects only the NVFP4 group epilogue.
+#[inline(always)]
+unsafe fn fused<const PACKED: bool>(
+    [input, ids, branch, weight]: [*const u32; 4],
+    [sum, normalized]: [*mut u32; 2],
+    [codes, scales]: [*mut u8; 2],
     effective: *mut f32,
     global_scale: f32,
     nvfp4: u32,
@@ -144,7 +213,7 @@ pub unsafe extern "ptx-kernel" fn prefill_fused_quant(
     if nvfp4 != 0 {
         // SAFETY: The entry contract supplies the NVFP4 output extents.
         unsafe {
-            quantize_nvfp4(
+            quantize_nvfp4::<PACKED>(
                 base + ROW_OFFSET,
                 thread,
                 row,
@@ -216,7 +285,7 @@ unsafe fn quantize_fp8(
 
 /// `nvfp4_quantize_ninfer` groups of this row from the staged rounded row.
 #[inline(always)]
-unsafe fn quantize_nvfp4(
+unsafe fn quantize_nvfp4<const PACKED: bool>(
     row_words: u32,
     thread: u32,
     row: u32,
@@ -227,6 +296,23 @@ unsafe fn quantize_nvfp4(
     let mut group = thread as usize;
     while group < GROUPS {
         let p = group * 8;
+        let output = row as usize * GROUPS + group;
+        if PACKED {
+            // Group `p` starts at a 32-byte offset of the 16-byte-aligned row.
+            let (packed, scale, decoded) = super::nvfp4_quantize_ninfer::quantize_group_packed(
+                load_quad(row_words, p),
+                load_quad(row_words, p + 4),
+                global_scale,
+            );
+            // SAFETY: Disjoint lane groups index the validated output extents.
+            unsafe {
+                codes.cast::<u64>().add(output).write(packed);
+                scales.add(output).write(scale);
+                effective.add(output).write(decoded);
+            }
+            group += 256;
+            continue;
+        }
         let first = [
             load_word(row_words, p),
             load_word(row_words, p + 1),
@@ -241,7 +327,6 @@ unsafe fn quantize_nvfp4(
         ];
         let (packed, scale, decoded) =
             super::nvfp4_quantize_ninfer::quantize_group(first, second, global_scale);
-        let output = row as usize * GROUPS + group;
         // SAFETY: Disjoint lane groups index the validated output extents.
         unsafe {
             codes.cast::<u64>().add(output).write(packed);

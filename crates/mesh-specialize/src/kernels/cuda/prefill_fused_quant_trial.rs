@@ -96,6 +96,7 @@ fn launch(
 }
 
 struct Case {
+    kernel: &'static str,
     rows: u32,
     residual: bool,
     nvfp4: bool,
@@ -153,7 +154,7 @@ fn case(ctx: &Context, module: &Module<'_>, c: Case) -> Result<Value> {
     separate_quantize(module, &c, &norm, &codes, &scales, &effective)?;
     launch(
         module,
-        "prefill_fused_quant",
+        c.kernel,
         c.rows,
         256,
         vec![
@@ -178,7 +179,7 @@ fn case(ctx: &Context, module: &Module<'_>, c: Case) -> Result<Value> {
         .as_object()
         .is_some_and(|o| o.values().all(|v| v["all_passed"] == true));
     Ok(
-        json!({"rows": c.rows, "residual_add": c.residual, "nvfp4": c.nvfp4,
+        json!({"kernel": c.kernel, "rows": c.rows, "residual_add": c.residual, "nvfp4": c.nvfp4,
         "keep_bf16": c.keep, "global_scale": c.scale, "all_passed": passed, "outputs": outputs}),
     )
 }
@@ -238,21 +239,26 @@ pub(in crate::kernels) fn run(ptx: &str, device: i32) -> Result<Value> {
     );
     let module = Module::load(&ctx, ptx)?;
     let mut checks = Vec::new();
-    for rows in [1, 2047, 2048, 2049] {
+    // The packed export (NVFP4 only) is checked against the same separate reference at
+    // every row count; 64/65 and 255/256 bracket its host admission.
+    for rows in [1, 64, 65, 106, 255, 256, 2047, 2048, 2049] {
         for residual in [false, true] {
             for keep in [false, true] {
                 for (nvfp4, scale) in [(false, 1.0), (true, 0.5), (true, 1.0), (true, 16.0)] {
-                    checks.push(case(
-                        &ctx,
-                        &module,
-                        Case {
+                    for kernel in ["prefill_fused_quant", "prefill_fused_quant_packed"] {
+                        if kernel.ends_with("packed") && !nvfp4 {
+                            continue;
+                        }
+                        let c = Case {
+                            kernel,
                             rows,
                             residual,
                             keep,
                             nvfp4,
                             scale,
-                        },
-                    )?);
+                        };
+                        checks.push(case(&ctx, &module, c)?);
+                    }
                 }
             }
         }
@@ -260,7 +266,9 @@ pub(in crate::kernels) fn run(ptx: &str, device: i32) -> Result<Value> {
     Ok(
         json!({"all_passed": checks.iter().all(|c| c["all_passed"] == true), "checks": checks,
         "reference": "separate norm_prefill + fp8_quantize_bf16_rows / nvfp4_quantize_ninfer",
-        "resources": module.function("prefill_fused_quant")?.resources()?, "gpu": ctx.info()}),
+        "resources": module.function("prefill_fused_quant")?.resources()?,
+        "resources_packed": module.function("prefill_fused_quant_packed")?.resources()?,
+        "gpu": ctx.info()}),
     )
 }
 

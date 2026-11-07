@@ -11,6 +11,9 @@
 
 use core::arch::asm;
 
+mod e2m1;
+use e2m1::{encode_e2m1_magnitude, sign_byte};
+
 const GROUP_VALUES: usize = 16;
 
 #[inline(always)]
@@ -115,25 +118,73 @@ fn decode_e4m3fn(code: u8) -> f32 {
     }
 }
 
-/// E2M1 magnitude code with nearest-even ties for values clamped to `[0, 6]`.
+/// `|value / effective|` (`div.rn`) clamped to the E2M1 maximum 6: finite, nonnegative.
 #[inline(always)]
-fn encode_e2m1_magnitude(magnitude: f32) -> u32 {
-    u32::from(magnitude > 0.25)
-        + u32::from(magnitude >= 0.75)
-        + u32::from(magnitude > 1.25)
-        + u32::from(magnitude >= 1.75)
-        + u32::from(magnitude > 2.5)
-        + u32::from(magnitude >= 3.5)
-        + u32::from(magnitude > 5.0)
+fn bounded_magnitude(bits: u32, effective: f32) -> f32 {
+    let value = f32::from_bits(bits << 16);
+    let scaled = divide_rn(value, effective);
+    let magnitude = f32::from_bits(scaled.to_bits() & 0x7fff_ffff);
+    if magnitude > 6.0 { 6.0 } else { magnitude }
 }
 
 #[inline(always)]
 fn encode_value(bits: u32, effective: f32) -> u32 {
-    let value = f32::from_bits(bits << 16);
-    let scaled = divide_rn(value, effective);
-    let magnitude = f32::from_bits(scaled.to_bits() & 0x7fff_ffff);
-    let bounded = if magnitude > 6.0 { 6.0 } else { magnitude };
-    ((bits >> 12) & 0x8) | encode_e2m1_magnitude(bounded)
+    ((bits >> 12) & 0x8) | encode_e2m1_magnitude(bounded_magnitude(bits, effective))
+}
+
+/// Hardware E2M1 codes of eight magnitudes in `[0, 6]`, ordered (low, high) per BF16
+/// word: byte `i` is word `i`, its low value in the low nibble. `cvt` stores operand
+/// `a` in the upper nibble, so the high value is `a`. On this domain `.rn` is the
+/// software encoder's nearest-even (see `prefill-fused-quant-packed-20261107.md`).
+#[inline(always)]
+fn e2m1x8_magnitudes(m: [f32; 8]) -> u32 {
+    let codes: u32;
+    // SAFETY: Register-only conversions; the scoped `.b8` registers do not escape.
+    unsafe {
+        asm!(
+            "{{",
+            ".reg .b8 c0, c1, c2, c3;",
+            "cvt.rn.satfinite.e2m1x2.f32 c0, {h0}, {l0};",
+            "cvt.rn.satfinite.e2m1x2.f32 c1, {h1}, {l1};",
+            "cvt.rn.satfinite.e2m1x2.f32 c2, {h2}, {l2};",
+            "cvt.rn.satfinite.e2m1x2.f32 c3, {h3}, {l3};",
+            "mov.b32 {codes}, {{c0, c1, c2, c3}};",
+            "}}",
+            codes = out(reg32) codes,
+            l0 = in(reg32) m[0],
+            h0 = in(reg32) m[1],
+            l1 = in(reg32) m[2],
+            h1 = in(reg32) m[3],
+            l2 = in(reg32) m[4],
+            h2 = in(reg32) m[5],
+            l3 = in(reg32) m[6],
+            h3 = in(reg32) m[7],
+            options(nomem, nostack),
+        )
+    };
+    codes
+}
+
+/// Four packed code bytes of four BF16 words, equal to `byte(word)` in `quantize_group`.
+#[inline(always)]
+fn encode_words_packed(words: [u32; 4], effective: f32) -> u32 {
+    let low = |word: u32| bounded_magnitude(word & 0xffff, effective);
+    let high = |word: u32| bounded_magnitude(word >> 16, effective);
+    let magnitudes = e2m1x8_magnitudes([
+        low(words[0]),
+        high(words[0]),
+        low(words[1]),
+        high(words[1]),
+        low(words[2]),
+        high(words[2]),
+        low(words[3]),
+        high(words[3]),
+    ]);
+    magnitudes
+        | sign_byte(words[0])
+        | (sign_byte(words[1]) << 8)
+        | (sign_byte(words[2]) << 16)
+        | (sign_byte(words[3]) << 24)
 }
 
 /// Quantize row-major BF16 activations into packed signed NVFP4 E2M1 groups,
@@ -174,13 +225,13 @@ pub unsafe extern "ptx-kernel" fn nvfp4_quantize_ninfer(
     }
 }
 
-/// Existing quantizer arithmetic shared with the fused norm row epilogue.
+/// Group scale code (zero replaced by 0x20) and effective scale of eight BF16 words.
 #[inline(always)]
-pub(super) fn quantize_group(
+fn group_scale(
     [w0, w1, w2, w3]: [u32; 4],
     [w4, w5, w6, w7]: [u32; 4],
     global_scale: f32,
-) -> (u64, u8, f32) {
+) -> (u8, f32) {
     let magnitude = |word: u32| ((word << 16) & 0x7fff_0000).max(word & 0x7fff_0000);
     let amax_bits = magnitude(w0)
         .max(magnitude(w1))
@@ -194,7 +245,32 @@ pub(super) fn quantize_group(
 
     let encoded = encode_e4m3fn(multiply_rn(divide_rn(amax, 6.0), global_scale));
     let scale_code = if encoded == 0 { 0x20 } else { encoded };
-    let effective_scale = divide_rn(decode_e4m3fn(scale_code), global_scale);
+    (scale_code, divide_rn(decode_e4m3fn(scale_code), global_scale))
+}
+
+/// `quantize_group` with the E2M1 codes from paired hardware conversions
+/// (`prefill_fused_quant_packed` only). Same scale, effective scale and code bytes.
+#[inline(always)]
+pub(super) fn quantize_group_packed(
+    first: [u32; 4],
+    second: [u32; 4],
+    global_scale: f32,
+) -> (u64, u8, f32) {
+    let (scale_code, effective_scale) = group_scale(first, second, global_scale);
+    let codes = u64::from(encode_words_packed(first, effective_scale))
+        | (u64::from(encode_words_packed(second, effective_scale)) << 32);
+    (codes, scale_code, effective_scale)
+}
+
+/// Existing quantizer arithmetic shared with the fused norm row epilogue.
+#[inline(always)]
+pub(super) fn quantize_group(
+    [w0, w1, w2, w3]: [u32; 4],
+    [w4, w5, w6, w7]: [u32; 4],
+    global_scale: f32,
+) -> (u64, u8, f32) {
+    let (scale_code, effective_scale) =
+        group_scale([w0, w1, w2, w3], [w4, w5, w6, w7], global_scale);
 
     // Straight-line per word keeps the eight words in registers (no local frame).
     let byte = |word: u32| {
