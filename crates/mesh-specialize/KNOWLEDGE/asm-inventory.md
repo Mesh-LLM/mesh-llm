@@ -9,6 +9,13 @@ Reference: [PTX special register globaltimer](https://docs.nvidia.com/cuda/paral
 Benchmark-only, default off; [finding](findings/bench-clock-lead-20261107.md).
 GPU status UNMEASURED. No model data is accessed.
 
+## NVFP4 static-K down `_fold`, 2026-11-07
+
+`nvfp4_a4_down_ninfer/folded_address.rs::nvfp4_a4_linear_add_prefill_t32ldm_r128_k17408_fold` adds no new
+asm sites. It instantiates the existing `uniform_address.rs` loaders (`ldmatrix`/`ld.shared` with `[reg + imm]`)
+and `nvfp4_linear::mma_nvfp4` with `FOLD = true`. Bitwise control: `t32ldm_r128` via `nvfp4-down-ninfer-check`.
+Finding: [nvfp4-down-ninfer-k17408-20261107](findings/nvfp4-down-ninfer-k17408-20261107.md). GPU status UNMEASURED.
+
 ## NVFP4 down ws2, 2026-11-01
 
 Default-off `MESH_SPECIALIZE_NVFP4_DOWN_TMA_WS2=on`, entry

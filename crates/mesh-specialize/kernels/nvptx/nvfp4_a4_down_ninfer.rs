@@ -12,6 +12,8 @@ use crate::nvfp4_a4_prefill::{
     Acc, Fragment, ZERO, accumulate_loaded_for, activation_ldm_r128_for, staging,
     weight_ldm_r128_for,
 };
+#[path = "nvfp4_a4_down_ninfer/folded_address.rs"]
+mod folded_address;
 #[path = "nvfp4_a4_linear_add/epilogue.rs"]
 mod linear_add_epilogue;
 #[path = "nvfp4_a4_down_ninfer/uniform_address.rs"]

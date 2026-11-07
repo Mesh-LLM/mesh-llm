@@ -23,6 +23,8 @@ pub(super) const ENV: &str = "MESH_SPECIALIZE_NVFP4_LINEAR_ADD_PREFILL_SCHEDULE"
 const DOWN_NINFER_ENV: &str = "MESH_SPECIALIZE_NVFP4_DOWN_NINFER";
 const DOWN_NINFER_T32: &str = "nvfp4_a4_linear_add_prefill_t32ldm_r128_k17408";
 const DOWN_NINFER_T32_UA: &str = "nvfp4_a4_linear_add_prefill_t32ldm_r128_k17408_ua";
+/// Address folding with the original load/MMA order (no next-K64 prefetch).
+const DOWN_NINFER_T32_FOLD: &str = "nvfp4_a4_linear_add_prefill_t32ldm_r128_k17408_fold";
 pub(super) const KERNEL: &str = "nvfp4_a4_linear_add_prefill";
 const THREADS: u32 = 256;
 const TILE_TOKENS: usize = 256;
@@ -64,7 +66,8 @@ fn parse_down_ninfer(value: Option<&str>) -> Result<Option<&'static str>> {
         None | Some("off") => Ok(None),
         Some("on") => Ok(Some(DOWN_NINFER_T32)),
         Some("ua") => Ok(Some(DOWN_NINFER_T32_UA)),
-        Some(other) => bail!("{DOWN_NINFER_ENV} must be on, ua or off, got {other:?}"),
+        Some("fold") => Ok(Some(DOWN_NINFER_T32_FOLD)),
+        Some(other) => bail!("{DOWN_NINFER_ENV} must be on, ua, fold or off, got {other:?}"),
     }
 }
 
@@ -241,6 +244,12 @@ mod tests {
         );
         assert!(parse_down_ninfer(Some("1")).is_err());
         assert!(parse_down_ninfer(Some("UA")).is_err());
+        assert_eq!(
+            parse_down_ninfer(Some("fold")).unwrap(),
+            Some(DOWN_NINFER_T32_FOLD)
+        );
+        assert!(parse_down_ninfer(Some("FOLD")).is_err());
+        assert!(parse_down_ninfer(Some("fold ")).is_err());
     }
 
     #[test]

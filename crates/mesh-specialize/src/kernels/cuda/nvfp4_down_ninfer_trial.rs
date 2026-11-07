@@ -1,4 +1,4 @@
-//! Static-K NVFP4 down candidates (`MESH_SPECIALIZE_NVFP4_DOWN_NINFER=on` and `=ua`), each against the default
+//! Static-K NVFP4 down candidates (`MESH_SPECIALIZE_NVFP4_DOWN_NINFER=on|ua|fold`), each against the default
 //! `nvfp4_a4_linear_add_prefill_t32ldm_r128` on the same operands: bitwise BF16 equality of every
 //! output word at the real MLP down shape (N = 5120, K = 17,408), poisoned guard bands around the
 //! output and residual, residual left untouched when distinct (production passes `post_sum` as
@@ -6,14 +6,16 @@
 //! this check only certifies that the candidate reproduces it bit for bit.
 use super::driver::{Buffer, Context, Function, Module};
 use crate::kernels::ptx_diagnostics::prepare_ptx;
-use crate::kernels::ptx_launch_bounds::nvfp4_down_ninfer::{KERNEL, UA_KERNEL, directives};
+use crate::kernels::ptx_launch_bounds::nvfp4_down_ninfer::{
+    FOLD_KERNEL, KERNEL, UA_KERNEL, directives,
+};
 use crate::nvfp4_linear_reference::swizzle_weight_scales;
 use anyhow::{Result, anyhow, ensure};
 use serde_json::{Value, json};
 use std::ffi::c_void;
 
 const CURRENT: &str = "nvfp4_a4_linear_add_prefill_t32ldm_r128";
-const CANDIDATES: [&str; 2] = [KERNEL, UA_KERNEL];
+const CANDIDATES: [&str; 3] = [KERNEL, UA_KERNEL, FOLD_KERNEL];
 pub(super) const SHARED: u32 = 46_080;
 const THREADS: u32 = 256;
 const TOKENS: usize = 32;
@@ -341,7 +343,7 @@ mod tests {
 
     #[test]
     fn prepared_candidates_get_ninfer_bounds_and_the_default_none() {
-        let raw: String = [CURRENT, KERNEL, UA_KERNEL]
+        let raw: String = [CURRENT, KERNEL, UA_KERNEL, FOLD_KERNEL]
             .map(|entry| format!(".entry {entry}(\n.param .u64 p\n)\n{{ ret; }}\n"))
             .concat();
         let prepared = prepare_ptx(&raw).unwrap();

@@ -161,3 +161,36 @@ nvfp4_down_ninfer nvfp4_linear_add_prefill` (16 passed), and the NVPTX release b
 Next gates: on Carrack, `nvfp4-down-ninfer-check` (both candidates bitwise, headers matching); ptxas registers and
 LDSM-to-OMMA distance for `_k17408` with the bounds; A/B of `on` vs default at 106, 192 and 512 rows; `ua` only if `on`
 leaves a gap.
+
+
+## Folded-address entry `_k17408_fold` (2026-11-07, later)
+
+Status: **Correct, neutral on speed; stays default off.** `flag-batch-galaxy-20261107-v10` (Carrack RTX 5090): ptxas 78
+registers, 0 local; `nvfp4-down-ninfer-check` 10/10 plain runs bit-identical, memcheck/synccheck/racecheck clean. A/B (MTP4,
+raw-ids-v2), all pairs token-identical: `fold` 0.9996 at bf16/106, 0.9998 at fp8/106, 1.0000 at bf16/512; `ua` 0.9998 /
+1.0000 / 0.9999. Folding the shared addresses removes 94 PTX instructions but does not move prefill, so the remaining
+per-launch gap to NInfer on this kernel is not integer address work. The short-prompt prefill gap was instead traced to
+GPU clock ramp after idle (`bench-clock-lead-20261107.md`).
+
+Purpose: the v8 GPU result showed that the restored load-to-MMA distance does not shorten prefill, so the remaining
+per-launch gap (44.8 us vs NInfer's 42.7 us in steady state, `prefill106-nsys-lbcombo-galaxy-20261107-v2`) was
+attributed to integer address work in the K loop. `_fold` reuses `uniform_address.rs` (lane-dependent chunk XORs
+computed once before the loop; slot, K64, group and scale offsets as literal `[reg + imm]` asm operands) but keeps
+the static-K entry's load/MMA order: per K64 step, A codes and A scale, then for each group W codes, W scale and
+its MMA. It does not use `_ua`'s next-K64 operand prefetch. Accumulation order and epilogue are unchanged, so it is
+bit-identical by construction. Wiring: `MESH_SPECIALIZE_NVFP4_DOWN_NINFER=fold` (strict), NInfer's
+`(256, 1)` launch bounds, and `nvfp4-down-ninfer-check` now covers `_k17408`, `_ua` and `_fold`.
+
+Local PTX (macOS, `nightly-2026-09-25`), whole-entry static counts:
+
+| Entry | Instr | add | or | and | shl | ld.shared/ldmatrix with `+imm` | without | MMA | LDSM |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `_k17408` | 815 | 265 | 53 | 31 | 57 | 0 | 81 | 32 | 40 |
+| `_k17408_fold` | 721 | 183 | 37 | 28 | 63 | 80 | 1 | 32 | 40 |
+| `_k17408_ua` | 721 | 183 | 37 | 28 | 63 | 80 | 1 | 32 | 40 |
+
+`_fold` drops 94 PTX instructions (82 adds, 16 ors) and moves 80 of 81 shared loads to immediate-offset forms. Its
+counts equal `_ua`'s: the PTX differs only in load/MMA interleave (`_fold` interleaves L/M per group, `_ua` batches
+loads before MMAs). `_ua` measured neutral in v8, which already carries the same address folding, so the most
+likely outcome is also neutral; the GPU A/B decides. PTX counts are not SASS, and ptxas may fold some of the
+`_k17408` adds itself.

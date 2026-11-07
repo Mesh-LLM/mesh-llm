@@ -164,7 +164,13 @@ fn mma(o: Operands, [g0, g1, g2, g3]: [Acc; 4]) -> [Acc; 4] {
 
 /// The four K64 steps of the waited stage in `SLOT`, each step's successor loaded before its MMAs.
 #[inline(always)]
-fn consume<const SLOT: u32>(acc: [Acc; 4], b: &Readers) -> [Acc; 4] {
+fn consume<const SLOT: u32, const FOLD: bool>(acc: [Acc; 4], b: &Readers) -> [Acc; 4] {
+    if FOLD {
+        let acc = folded_step::<SLOT, 0>(acc, b);
+        let acc = folded_step::<SLOT, 1>(acc, b);
+        let acc = folded_step::<SLOT, 2>(acc, b);
+        return folded_step::<SLOT, 3>(acc, b);
+    }
     let step0 = load::<SLOT, 0>(b);
     let step1 = load::<SLOT, 1>(b);
     let acc = mma(step0, acc);
@@ -175,20 +181,46 @@ fn consume<const SLOT: u32>(acc: [Acc; 4], b: &Readers) -> [Acc; 4] {
     mma(step3, acc)
 }
 
+/// Address-only variant: keep the static-K entry's A, then (W, MMA) group order.
+#[inline(always)]
+fn folded_step<const SLOT: u32, const K64: u32>(
+    [g0, g1, g2, g3]: [Acc; 4],
+    b: &Readers,
+) -> [Acc; 4] {
+    let a = a_codes::<SLOT>(b.a[K64 as usize]);
+    let sa = a_scale::<SLOT, K64>(b.a_scale);
+    let g0 = folded_group::<SLOT, K64, 0>(a, sa, b, g0);
+    let g1 = folded_group::<SLOT, K64, 1>(a, sa, b, g1);
+    let g2 = folded_group::<SLOT, K64, 2>(a, sa, b, g2);
+    [g0, g1, g2, folded_group::<SLOT, K64, 3>(a, sa, b, g3)]
+}
+
+#[inline(always)]
+fn folded_group<const SLOT: u32, const K64: u32, const G: u32>(
+    [a0, a1, a2, a3]: [u32; 4],
+    sa: u32,
+    b: &Readers,
+    acc: Acc,
+) -> Acc {
+    let [w0, w1] = w_codes::<SLOT, G>(b.w[K64 as usize]);
+    let sw = w_scale::<SLOT, K64, G>(b.w_scale);
+    mma_nvfp4(a0, a1, a2, a3, w0, w1, sa, sw, acc)
+}
+
 /// One tile of the default r128 loop at slot `SLOT`: wait, consume, retire readers, refill the
 /// slot with `tile + 2` or commit an empty tail group.
 ///
 /// # Safety
 /// As `mainloop`; `SLOT` holds K256 tile `tile`.
 #[inline(always)]
-unsafe fn step<const SLOT: u32>(
+unsafe fn step<const SLOT: u32, const FOLD: bool>(
     issue: &impl Fn([u32; 3]),
     b: &Readers,
     acc: [Acc; 4],
     [tile, thread, shared]: [u32; 3],
 ) -> [Acc; 4] {
     staging::wait_by::<1>();
-    let acc = consume::<SLOT>(acc, b);
+    let acc = consume::<SLOT, FOLD>(acc, b);
     staging::barrier();
     if tile + 2 < TILES {
         // All readers retired; refill only the just-consumed slot.
@@ -205,7 +237,10 @@ unsafe fn step<const SLOT: u32>(
 /// # Safety
 /// As `super::mainloop`.
 #[inline(always)]
-unsafe fn mainloop(issue: impl Fn([u32; 3]), [thread, shared]: [u32; 2]) -> [Acc; 4] {
+pub(super) unsafe fn mainloop<const FOLD: bool>(
+    issue: impl Fn([u32; 3]),
+    [thread, shared]: [u32; 2],
+) -> [Acc; 4] {
     let readers = Readers::new(thread, shared);
     let mut acc = [ZERO; 4];
     issue([0, thread, shared]);
@@ -214,8 +249,8 @@ unsafe fn mainloop(issue: impl Fn([u32; 3]), [thread, shared]: [u32; 2]) -> [Acc
     while tile < TILES {
         // SAFETY: Forwarded contract; even tiles use slot 0, odd tiles slot 1.
         unsafe {
-            acc = step::<0>(&issue, &readers, acc, [tile, thread, shared]);
-            acc = step::<1>(&issue, &readers, acc, [tile + 1, thread, shared]);
+            acc = step::<0, FOLD>(&issue, &readers, acc, [tile, thread, shared]);
+            acc = step::<1, FOLD>(&issue, &readers, acc, [tile + 1, thread, shared]);
         }
         tile += 2;
     }
@@ -271,7 +306,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_t32ldm_r128_k17408
         unsafe { staging::issue_r128(inputs, TOKENS, slot) }
     };
     // SAFETY: The guards above and the entry contract cover every `mainloop` requirement.
-    let [g0, g1, g2, g3] = unsafe { mainloop(issue, [thread, shared]) };
+    let [g0, g1, g2, g3] = unsafe { mainloop::<false>(issue, [thread, shared]) };
     let [token, wc] = position(thread);
     let column = wc * 32 + (thread & 3) * 2;
     // SAFETY: The MMA loop ended with a barrier; each group and lane owns four distinct
