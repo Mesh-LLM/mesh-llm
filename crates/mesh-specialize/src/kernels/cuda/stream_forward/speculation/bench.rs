@@ -69,6 +69,16 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
         Ok((decoded, timing))
     }
 
+    /// Benchmark-only clock lead on the target prefill stream, outside every timer.
+    pub(in crate::kernels::cuda) fn bench_clock_lead(&self, duration_us: u64) -> Result<()> {
+        crate::kernels::cuda::resident_model_bench::clock_lead::launch(
+            self.engines.context,
+            self.engines.module,
+            Some(&self.engines.stream.stream),
+            duration_us,
+        )
+    }
+
     /// `stream` must come from `recorded_stream`.
     pub(in crate::kernels::cuda) fn new(
         stream: &'a StreamForward<'m, 'w, 'ctx>,

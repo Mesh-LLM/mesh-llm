@@ -26,6 +26,10 @@ The lead is entirely outside reported prefill and decode intervals. The
 whole native request wall time still includes this deliberate extra work.
 It must never be counted as product prefill or a serving speedup.
 
+Superseded admission (2026-11-07): the lead is now also admitted with raw-ID
+timing and MTP speculation on measured repetitions only; see
+[parity-equal-warmup-20261107](parity-equal-warmup-20261107.md).
+
 Each ordinary legacy-timing repetition records `clock_lead_us` as an integer
 or null. Existing JSON fields and timing definitions stay unchanged when
 disabled; the new metadata field is additive. Enabled experiments reject

@@ -114,6 +114,21 @@ pub struct Manifest {
     pub cells: Vec<Cell>,
     pub builds: BTreeMap<Side, BuildIdentity>,
     pub required_quality: Vec<QualityKey>,
+    /// Equal untimed full-grid GPU clock warm-up, in microseconds, that both engines run
+    /// immediately before the measured request's timed prefill. Zero or absent disables it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub clock_lead_us: u64,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
+
+impl Manifest {
+    /// The warm-up each engine must record for its measured request, `None` when disabled.
+    pub fn expected_clock_lead_us(&self) -> Option<u64> {
+        (self.clock_lead_us != 0).then_some(self.clock_lead_us)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

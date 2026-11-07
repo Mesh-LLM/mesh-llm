@@ -108,11 +108,19 @@ pub(super) fn run<'ctx>(
     request: &ModelBenchRequest<'_>,
     repetition: usize,
 ) -> Result<Value> {
+    let clock_lead_us = super::clock_lead::measured(repetition)?;
+    if let Some(duration_us) = clock_lead_us {
+        model.bench_clock_lead(context, module, duration_us)?;
+    }
     let mut timing = RequestTiming::new(TimingContract::RawIdsCallReturnV2, monotonic_now_ns());
     let result = execute(context, module, model, config, request, &mut timing)?;
     timing.record_result_return(monotonic_now_ns())?;
     let timing = timing.finish()?;
-    serialize(result, timing, request, repetition)
+    let mut report = serialize(result, timing, request, repetition)?;
+    if let Some(duration_us) = clock_lead_us {
+        report["clock_lead_us"] = json!(duration_us);
+    }
+    Ok(report)
 }
 
 fn serialize(

@@ -131,6 +131,10 @@ pub(super) fn run(
     let mut repetitions = Vec::with_capacity(request.repetitions);
     for index in 0..request.repetitions {
         let repetition = index + 1;
+        let clock_lead_us = super::clock_lead::measured(repetition)?;
+        if let Some(duration_us) = clock_lead_us {
+            speculator.bench_clock_lead(duration_us)?;
+        }
         let sequence_start = Instant::now();
         let (decoded, raw_timing) = match timing_mode {
             crate::kernels::request_timing::BenchmarkTiming::Legacy => (
@@ -151,6 +155,9 @@ pub(super) fn run(
             None,
         )?;
         let mut report = repetition_report(repetition, request, &decoded, sequence_wall_seconds);
+        if let Some(duration_us) = clock_lead_us {
+            report["clock_lead_us"] = json!(duration_us);
+        }
         if let Some(timing) = raw_timing {
             report["native_request_wall_seconds"] =
                 json!(std::time::Duration::from_nanos(timing.request_wall_ns).as_secs_f64());

@@ -184,6 +184,7 @@ pub(super) fn fixture() -> (Manifest, Vec<QualityRow>) {
         cells,
         builds: BTreeMap::from([(Side::Ours, build()), (Side::Ninfer, reference_build())]),
         required_quality: rows.iter().map(|r| r.key.clone()).collect(),
+        clock_lead_us: 0,
     };
     (manifest, rows)
 }
@@ -759,6 +760,23 @@ fn platform_transcendentals_match_independent_python_bits() {
 
 fn fixture_bits(value: &serde_json::Value) -> u64 {
     u64::from_str_radix(value.as_str().unwrap(), 16).unwrap()
+}
+
+#[test]
+fn manifest_clock_lead_is_optional_and_bounded() {
+    let (manifest, _) = fixture();
+    let mut value = serde_json::to_value(&manifest).unwrap();
+    assert!(value.get("clock_lead_us").is_none());
+    let parsed: Manifest = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(parsed.expected_clock_lead_us(), None);
+    super::validate::manifest(&parsed).unwrap();
+    value["clock_lead_us"] = 2_000.into();
+    let parsed: Manifest = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(parsed.expected_clock_lead_us(), Some(2_000));
+    super::validate::manifest(&parsed).unwrap();
+    value["clock_lead_us"] = 20_001.into();
+    let parsed: Manifest = serde_json::from_value(value).unwrap();
+    assert!(super::validate::manifest(&parsed).is_err());
 }
 
 #[test]

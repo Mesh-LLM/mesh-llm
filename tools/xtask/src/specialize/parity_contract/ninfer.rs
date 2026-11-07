@@ -27,6 +27,9 @@ struct AdapterOptions {
     allow_prefix_reuse: bool,
     stop: String,
     max_context: usize,
+    /// Absent in reports from adapters built before the equal warm-up; read as off.
+    #[serde(default)]
+    clock_lead_us: u64,
 }
 
 /// Explicit NInfer Context backing resolved from native geometry for exactly `max_context`.
@@ -125,6 +128,7 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
         .ok_or("adapter report has no parent")?;
     let report: AdapterReport = load(report)?;
     check_report(&report, cell)?;
+    check_clock_lead(&report, &manifest)?;
     let build = manifest
         .builds
         .get(&Side::Ninfer)
@@ -192,6 +196,13 @@ fn check_report(report: &AdapterReport, cell: &Cell) -> DynResult<()> {
     require(
         report.warmups.len() == 1 && report.repetitions.len() == 1,
         "adapter must run exactly one warmup and one measured request",
+    )
+}
+
+fn check_clock_lead(report: &AdapterReport, manifest: &Manifest) -> DynResult<()> {
+    require(
+        report.options.clock_lead_us == manifest.clock_lead_us,
+        "NInfer clock lead differs from the manifest warm-up",
     )
 }
 

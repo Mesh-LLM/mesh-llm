@@ -12,6 +12,7 @@ fn options(depth: u8) -> AdapterOptions {
         allow_prefix_reuse: false,
         stop: "none".into(),
         max_context: 40960,
+        clock_lead_us: 0,
     }
 }
 
@@ -113,6 +114,33 @@ fn sampling_options_are_required_numeric_fields() {
             .replace("\"temperature\":0.0", &format!("\"temperature\":{invalid}"));
         assert!(serde_json::from_str::<AdapterOptions>(&json).is_err());
     }
+}
+
+#[test]
+fn recorded_clock_lead_must_equal_the_manifest_warm_up() {
+    let (mut manifest, _) = super::super::tests::fixture();
+    let mut observed = report(0);
+    check_clock_lead(&observed, &manifest).unwrap();
+    manifest.clock_lead_us = 2_000;
+    assert!(check_clock_lead(&observed, &manifest).is_err());
+    observed.options.clock_lead_us = 2_000;
+    check_clock_lead(&observed, &manifest).unwrap();
+    observed.options.clock_lead_us = 1_999;
+    assert!(check_clock_lead(&observed, &manifest).is_err());
+    manifest.clock_lead_us = 0;
+    observed.options.clock_lead_us = 2_000;
+    assert!(check_clock_lead(&observed, &manifest).is_err());
+}
+
+#[test]
+fn adapter_reports_without_clock_lead_read_as_off() {
+    let value = serde_json::json!({
+        "kv":"bf16", "speculation":0, "proposal_head":"full", "output_tokens":256,
+        "warmup_output_tokens":2, "temperature":0.0, "seed":0,
+        "allow_prefix_reuse":false, "stop":"none", "max_context":40960,
+    });
+    let parsed: AdapterOptions = serde_json::from_value(value).unwrap();
+    assert_eq!(parsed.clock_lead_us, 0);
 }
 
 #[test]

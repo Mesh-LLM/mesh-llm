@@ -73,6 +73,34 @@ fn unsafe_paths_environment_and_builds_are_rejected() {
 }
 
 #[test]
+fn clock_lead_environment_must_match_the_manifest_for_ours_only() {
+    const KEY: &str = "MESH_SPECIALIZE_BENCH_CLOCK_LEAD_US";
+    let sandbox = Sandbox::new();
+    let (mut manifest, mut plan) = fixture(&sandbox.0);
+    let ours = plan.jobs.iter().position(|j| j.side == Side::Ours).unwrap();
+    let ninfer = plan
+        .jobs
+        .iter()
+        .position(|j| j.side == Side::Ninfer)
+        .unwrap();
+    let mut stray = plan.clone();
+    stray.jobs[ours].env = vec![(KEY.into(), "2000".into())];
+    assert!(admit(&manifest, &stray, &sandbox.0).is_err());
+    manifest.clock_lead_us = 2_000;
+    assert!(admit(&manifest, &plan, &sandbox.0).is_err());
+    for job in plan.jobs.iter_mut().filter(|j| j.side == Side::Ours) {
+        job.env = vec![(KEY.into(), "2000".into())];
+    }
+    assert!(admit(&manifest, &plan, &sandbox.0).is_ok());
+    let mut wrong = plan.clone();
+    wrong.jobs[ours].env = vec![(KEY.into(), "1999".into())];
+    assert!(admit(&manifest, &wrong, &sandbox.0).is_err());
+    let mut ninfer_env = plan.clone();
+    ninfer_env.jobs[ninfer].env = vec![(KEY.into(), "2000".into())];
+    assert!(admit(&manifest, &ninfer_env, &sandbox.0).is_err());
+}
+
+#[test]
 fn plan_parser_requires_schema_positions_and_known_fields() {
     let sandbox = Sandbox::new();
     let (_, plan) = fixture(&sandbox.0);

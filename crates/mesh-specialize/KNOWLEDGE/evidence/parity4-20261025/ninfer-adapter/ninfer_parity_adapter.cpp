@@ -1,5 +1,7 @@
 // Reference-only adapter: feeds frozen raw token IDs to the pinned NInfer Engine and reports
 // the IDs it consumed and produced plus its own clocks. It emits no verdict.
+// --clock-lead-us is DEVELOPMENT-ONLY parity harness tooling (equal untimed GPU clock warm-up,
+// findings/parity-equal-warmup-20261107.md); remove it before shipping.
 #include <ninfer/engine.h>
 
 #include <nlohmann/json.hpp>
@@ -10,11 +12,13 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <dlfcn.h>
 
 using namespace ninfer;
 using nlohmann::json;
@@ -31,7 +35,7 @@ std::map<std::string, std::string> parse_flags(int argc, char** argv) {
     std::map<std::string, std::string> flags;
     for (int i = 1; i < argc; i += 2) {
         const std::string key = argv[i];
-        bool ok = key == "--sequence";
+        bool ok = key == "--sequence" || key == "--clock-lead-us";
         for (const char* name : kFlags) ok = ok || key == name;
         if (!ok) die("unknown flag " + key);
         if (i + 1 >= argc) die("missing value for " + key);
@@ -81,6 +85,71 @@ json speculative_json(const SpeculativeStats& s) {
         {"draft_window", s.draft_window}, {"rounds", s.rounds},
         {"drafted_tokens", s.drafted_tokens}, {"accepted_tokens", s.accepted_tokens}};
 }
+
+// DEVELOPMENT-ONLY: equal untimed clock warm-up. One 256-thread CTA per SM spins on
+// %globaltimer in NInfer's primary context, synchronized before the measured `begin`.
+const char kClockLeadPtx[] = R"(.version 8.0
+.target sm_80
+.address_size 64
+.visible .entry clock_lead_spin(.param .u64 duration_ns)
+{
+ .reg .pred %p;
+ .reg .b64 %rd<4>;
+ ld.param.u64 %rd0, [duration_ns];
+ mov.u64 %rd1, %globaltimer;
+SPIN:
+ mov.u64 %rd2, %globaltimer;
+ sub.u64 %rd3, %rd2, %rd1;
+ setp.lt.u64 %p, %rd3, %rd0;
+ @%p bra SPIN;
+ ret;
+}
+)";
+
+class ClockLead {
+    void* lib_ = nullptr;
+    void* ctx_ = nullptr;
+    void* module_ = nullptr;
+    void* function_ = nullptr;
+    int device_ = 0, sms_ = 0;
+    template <class T> T sym(const char* name) {
+        void* p = dlsym(lib_, name);
+        if (!p) die(std::string("libcuda missing ") + name);
+        return reinterpret_cast<T>(p);
+    }
+    static void check(int status, const char* what) {
+        if (status != 0) die(std::string("clock lead ") + what + " failed: " + std::to_string(status));
+    }
+
+public:
+    explicit ClockLead(int ordinal) {
+        lib_ = dlopen("libcuda.so.1", RTLD_NOW | RTLD_LOCAL);
+        if (!lib_) die("clock lead cannot load libcuda.so.1");
+        check(sym<int (*)(unsigned)>("cuInit")(0), "cuInit");
+        check(sym<int (*)(int*, int)>("cuDeviceGet")(&device_, ordinal), "cuDeviceGet");
+        check(sym<int (*)(int*, int, int)>("cuDeviceGetAttribute")(&sms_, 16, device_),
+            "multiprocessor count");  // 16 = CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT
+        check(sym<int (*)(void**, int)>("cuDevicePrimaryCtxRetain")(&ctx_, device_), "cuDevicePrimaryCtxRetain");
+        check(sym<int (*)(void*)>("cuCtxPushCurrent_v2")(ctx_), "cuCtxPushCurrent");
+        check(sym<int (*)(void**, const void*)>("cuModuleLoadData")(&module_, kClockLeadPtx), "cuModuleLoadData");
+        check(sym<int (*)(void**, void*, const char*)>("cuModuleGetFunction")(&function_, module_, "clock_lead_spin"),
+            "cuModuleGetFunction");
+        void* popped = nullptr;
+        check(sym<int (*)(void**)>("cuCtxPopCurrent_v2")(&popped), "cuCtxPopCurrent");
+    }
+    void spin(std::uint64_t microseconds) {
+        std::uint64_t duration_ns = microseconds * 1000;
+        void* params[] = {&duration_ns};
+        check(sym<int (*)(void*)>("cuCtxPushCurrent_v2")(ctx_), "cuCtxPushCurrent");
+        check(sym<int (*)(void*, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, void*,
+                  void**, void**)>("cuLaunchKernel")(function_, static_cast<unsigned>(sms_), 1, 1, 256, 1, 1, 0,
+                  nullptr, params, nullptr),
+            "cuLaunchKernel");
+        check(sym<int (*)()>("cuCtxSynchronize")(), "cuCtxSynchronize");
+        void* popped = nullptr;
+        check(sym<int (*)(void**)>("cuCtxPopCurrent_v2")(&popped), "cuCtxPopCurrent");
+    }
+};
 
 struct CapacityProbe {
     std::uint64_t minimum_bytes = 0, automatic_bytes = 0, block_bytes = 0;
@@ -247,8 +316,15 @@ int main(int argc, char** argv) {
         json warmups = json::array(), reps = json::array();
         for (std::uint64_t i = 0, n = to_u64(f.at("--warmup"), "--warmup"); i < n; ++i)
             warmups.push_back(run_once(engine, ids, warmup_outputs, temperature, seed, reuse, stop_at_eos));
+        const std::uint64_t clock_lead_us =
+            f.count("--clock-lead-us") ? to_u64(f.at("--clock-lead-us"), "--clock-lead-us") : 0;
+        if (clock_lead_us > 20000) die("--clock-lead-us must be in 0..=20000");
+        if (clock_lead_us && !sequence.empty()) die("--clock-lead-us does not cover --sequence");
+        std::unique_ptr<ClockLead> clock_lead;
+        if (clock_lead_us) clock_lead = std::make_unique<ClockLead>(static_cast<int>(to_u64(f.at("--device"), "--device")));
         for (std::uint64_t i = 0, n = to_u64(f.at("--repetitions"), "--repetitions"); i < n; ++i) {
             if (sequence.empty()) {
+                if (clock_lead) clock_lead->spin(clock_lead_us);
                 reps.push_back(run_once(engine, ids, outputs, temperature, seed, reuse, stop_at_eos));
             } else {
                 for (const auto& prompt : sequence)
@@ -283,7 +359,7 @@ int main(int argc, char** argv) {
                 {"max_context", max_context}, {"prefill_chunk", f.at("--prefill-chunk")},
                 {"kv", kv}, {"speculation", depth}, {"proposal_head", head},
                 {"output_tokens", outputs}, {"warmup_output_tokens", warmup_outputs}, {"temperature", temperature}, {"seed", seed},
-                {"allow_prefix_reuse", reuse}, {"stop", stop}, {"cuda_graph", true}, {"max_concurrency", 1}}},
+                {"allow_prefix_reuse", reuse}, {"stop", stop}, {"clock_lead_us", clock_lead_us}, {"cuda_graph", true}, {"max_concurrency", 1}}},
             {"context_capacity", context_capacity},
             {"prompt_token_ids", ids}, {"prompt_token_count", ids.size()},
             {"tokenizer_probe", {{"text", "The quick brown fox jumps over the lazy dog."}, {"ids", probe}}},

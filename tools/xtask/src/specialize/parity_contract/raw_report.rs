@@ -77,6 +77,8 @@ pub(super) struct Request {
     pub draft_prefill_seconds: Option<f64>,
     pub speculation: Option<Speculation>,
     pub request_timing: Timing,
+    #[serde(default)]
+    pub clock_lead_us: Option<u64>,
 }
 
 #[derive(Deserialize)]

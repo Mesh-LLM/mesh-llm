@@ -66,6 +66,11 @@ pub(super) fn receipts(
     )?;
     selectors(raw, &cell.resolved)?;
     require(
+        raw.warmup.clock_lead_us.is_none()
+            && raw.repetitions[0].clock_lead_us == manifest.expected_clock_lead_us(),
+        "ours clock lead differs from the manifest warm-up",
+    )?;
+    require(
         raw.warmup.input_token_ids.as_ref() == Some(&cell.prompt_token_ids),
         "warmup omitted the actual prepared prompt IDs",
     )?;

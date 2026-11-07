@@ -56,7 +56,13 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
     fs::write(&tokens, encode(&cell.prompt_token_ids))?;
     let report = format!("{output}/adapter-report.json");
     let mut child = Command::new(adapter)
-        .args(adapter_args(cell, artifact, &tokens, &report)?)
+        .args(adapter_args(
+            cell,
+            artifact,
+            &tokens,
+            &report,
+            manifest.clock_lead_us,
+        )?)
         .env_clear()
         .env("LD_LIBRARY_PATH", libraries)
         .env("CUDA_VISIBLE_DEVICES", "0")
@@ -150,7 +156,13 @@ fn encode(tokens: &[u32]) -> Vec<u8> {
         .collect()
 }
 
-fn adapter_args(cell: &Cell, artifact: &str, tokens: &str, report: &str) -> DynResult<Vec<String>> {
+fn adapter_args(
+    cell: &Cell,
+    artifact: &str,
+    tokens: &str,
+    report: &str,
+    clock_lead_us: u64,
+) -> DynResult<Vec<String>> {
     require(
         cell.resolved.sampling == "greedy-temperature0-penalties0-seed0",
         "adapter requires the resolved greedy seed-zero sampling contract",
@@ -187,6 +199,10 @@ fn adapter_args(cell: &Cell, artifact: &str, tokens: &str, report: &str) -> DynR
         .into_iter()
         .flat_map(|(flag, value)| [flag.to_string(), value])
         .collect();
+    // Zero omits the flag so an adapter built before the warm-up stays usable.
+    if clock_lead_us != 0 {
+        args.extend(["--clock-lead-us".to_string(), clock_lead_us.to_string()]);
+    }
     args.extend(["--output".to_string(), report.to_string()]);
     Ok(args)
 }
@@ -199,7 +215,7 @@ mod tests {
     fn adapter_forwards_the_resolved_seed_zero_contract_for_every_cell() {
         let (manifest, _) = super::super::tests::fixture();
         for cell in manifest.cells {
-            let args = adapter_args(&cell, "/model", "/tokens", "/report").unwrap();
+            let args = adapter_args(&cell, "/model", "/tokens", "/report", 0).unwrap();
             for (flag, expected) in [("--seed", "0"), ("--temperature", "0")] {
                 let values: Vec<_> = args
                     .windows(2)
@@ -210,8 +226,23 @@ mod tests {
             }
             let mut invalid = cell;
             invalid.resolved.sampling = "greedy-temperature0-penalties0-seed1".into();
-            assert!(adapter_args(&invalid, "/model", "/tokens", "/report").is_err());
+            assert!(adapter_args(&invalid, "/model", "/tokens", "/report", 0).is_err());
         }
+    }
+
+    #[test]
+    fn adapter_receives_the_manifest_clock_lead_only_when_enabled() {
+        let (manifest, _) = super::super::tests::fixture();
+        let cell = &manifest.cells[0];
+        let lead = |us| {
+            let args = adapter_args(cell, "/model", "/tokens", "/report", us).unwrap();
+            args.windows(2)
+                .filter(|pair| pair[0] == "--clock-lead-us")
+                .map(|pair| pair[1].clone())
+                .collect::<Vec<_>>()
+        };
+        assert!(lead(0).is_empty());
+        assert_eq!(lead(2_000), vec!["2000".to_string()]);
     }
 
     #[test]

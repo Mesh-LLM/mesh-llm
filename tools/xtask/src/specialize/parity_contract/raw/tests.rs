@@ -177,6 +177,30 @@ fn converts_speculative_reports_only_with_matching_full_warmup_and_unstopped_dep
 }
 
 #[test]
+fn measured_clock_lead_must_equal_the_manifest_warm_up_and_warmup_never_leads() {
+    let (mut manifest, mut value, launch) = fixture();
+    let accepts = |manifest: &Manifest, value: &serde_json::Value| {
+        let raw = serde_json::from_value(value.clone()).unwrap();
+        receipts(&raw, &manifest.cells[0], manifest, &launch).is_ok()
+    };
+    assert!(accepts(&manifest, &value));
+    value["repetitions"][0]["clock_lead_us"] = json!(null);
+    assert!(accepts(&manifest, &value));
+    manifest.clock_lead_us = 2_000;
+    assert!(!accepts(&manifest, &value));
+    value["repetitions"][0]["clock_lead_us"] = json!(2_000);
+    assert!(accepts(&manifest, &value));
+    value["repetitions"][0]["clock_lead_us"] = json!(5_000);
+    assert!(!accepts(&manifest, &value));
+    value["repetitions"][0]["clock_lead_us"] = json!(2_000);
+    value["warmup"]["clock_lead_us"] = json!(2_000);
+    assert!(!accepts(&manifest, &value));
+    manifest.clock_lead_us = 0;
+    value["warmup"]["clock_lead_us"] = json!(null);
+    assert!(!accepts(&manifest, &value));
+}
+
+#[test]
 fn import_command_writes_joinable_receipts_and_rejects_changed_raw_file() {
     use sha2::{Digest, Sha256};
     let (manifest, value, mut launch) = fixture();

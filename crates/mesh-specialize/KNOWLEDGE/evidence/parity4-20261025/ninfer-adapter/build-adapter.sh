@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
-PIN=/home/ndizazzo/dev/oss/ninfer-dev-2c94555b
+PIN=${NINFER_PIN_SOURCE:-/home/ndizazzo/dev/oss/ninfer-dev-2c94555b}
 HEAD=2c94555b8a74c3feff25df8a50b767c22961e559
-B=$PIN/build/rtx5090-dev
+B=${NINFER_PIN_BUILD:-$PIN/build/rtx5090-dev}
+# A git-free pinned source (an isolated tar extract) is accepted only with NINFER_PIN_TREE_SHA256 matching its
+# recorded file-tree hash (sorted `sha256sum` of every file, piped to sha256sum).
+pin_check() {
+    if [[ -n ${NINFER_PIN_TREE_SHA256:-} ]]; then
+        [[ $(cd "$PIN" && find . -type f ! -path './.git/*' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1) \
+            == "$NINFER_PIN_TREE_SHA256" ]]
+    else
+        [[ $(git -C "$PIN" rev-parse HEAD) == "$HEAD" && -z $(git -C "$PIN" status --porcelain) ]]
+    fi
+}
 OWN=${NINFER_ADAPTER_OUTPUT_DIR:-/home/ndizazzo/dev/mesh/worktrees/parity4-20261025/ninfer-adapter-20261026}
 HERE=$(cd "$(dirname "$0")" && pwd -P)
-[[ $(git -C "$PIN" rev-parse HEAD) == "$HEAD" ]]
-[[ -z $(git -C "$PIN" status --porcelain) ]]
+pin_check
 mkdir -p "$OWN"
 cp "$HERE/ninfer_parity_adapter.cpp" "$OWN/"
 python3 - "$B" "$OWN" <<'PY'
@@ -32,7 +41,7 @@ PY
 cd "$B"
 mapfile -t FLAGS < "$OWN/compile.flags"
 c++ -std=c++20 -O2 "${FLAGS[@]}" -c "$OWN/ninfer_parity_adapter.cpp" -o "$OWN/ninfer_parity_adapter.o"
-eval "c++ -O2 \"$OWN/ninfer_parity_adapter.o\" -o \"$OWN/ninfer_parity_adapter\" $(sed 's/\$\$/$/g' "$OWN/link.libs")"
+eval "c++ -O2 \"$OWN/ninfer_parity_adapter.o\" -o \"$OWN/ninfer_parity_adapter\" $(sed 's/\$\$/$/g' "$OWN/link.libs") -ldl"
 (cd "$OWN" && sha256sum ninfer_parity_adapter ninfer_parity_adapter.cpp compile.flags link.libs > SHA256SUMS)
-[[ -z $(git -C "$PIN" status --porcelain) ]]
+pin_check
 printf 'NINFER_ADAPTER_BUILD_OK %s\n' "$(sha256sum "$OWN/ninfer_parity_adapter" | cut -d' ' -f1)"

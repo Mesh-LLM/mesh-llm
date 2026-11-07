@@ -3,19 +3,30 @@ use super::super::driver::{Context, Module, graph::Stream};
 use anyhow::{Result, ensure};
 use std::ptr;
 
+/// Admit the lead on every repetition path that applies it: legacy and raw-ID
+/// timing, speculation off or MTP. Host-sampled MTP has no lead hook.
 pub(super) fn admit(
     speculation: crate::kernels::stream_verify_check::speculation::mode::Mode,
 ) -> Result<crate::kernels::request_timing::BenchmarkTiming> {
     let timing = super::raw_request::current()?;
     ensure!(
         crate::kernels::bench_clock_lead::current()?.is_none()
-            || (matches!(
+            || matches!(
                 speculation,
                 crate::kernels::stream_verify_check::speculation::mode::Mode::Off
-            ) && timing == crate::kernels::request_timing::BenchmarkTiming::Legacy),
-        "benchmark clock lead requires speculation off and legacy benchmark timing"
+            )
+            || crate::kernels::sampling_request::current()?.is_none(),
+        "benchmark clock lead does not cover host-sampled speculation"
     );
     Ok(timing)
+}
+
+/// The lead duration for one repetition; the warmup (repetition 0) never leads.
+pub(super) fn measured(repetition: usize) -> Result<Option<u64>> {
+    if repetition == 0 {
+        return Ok(None);
+    }
+    crate::kernels::bench_clock_lead::current()
 }
 
 pub(in crate::kernels::cuda) fn launch(

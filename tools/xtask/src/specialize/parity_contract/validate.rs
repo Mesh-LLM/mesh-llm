@@ -28,6 +28,10 @@ pub fn manifest(manifest: &Manifest) -> DynResult<()> {
         };
     require(manifest.pairs == pairs, "wrong pair count for claim")?;
     require(
+        manifest.clock_lead_us <= 20_000,
+        "manifest clock_lead_us must be in 0..=20000 microseconds",
+    )?;
+    require(
         manifest.builds.len() == 2
             && manifest.builds.contains_key(&Side::Ours)
             && manifest.builds.contains_key(&Side::Ninfer),

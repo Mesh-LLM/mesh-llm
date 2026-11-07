@@ -118,12 +118,37 @@ pub(super) fn admit(manifest: &Manifest, plan: &Plan, root: &Path) -> DynResult<
                 "invalid/duplicate environment key",
             )?;
         }
+        clock_lead_env(job, manifest)?;
         if executables.insert((job.executable.clone(), job.side)) {
             verify_executable(job, manifest)?;
         }
     }
     Ok(())
 }
+
+/// Ours receives the manifest warm-up only through its explicit environment; NInfer
+/// receives it from the manifest inside `parity-bench-ninfer`, never from the plan.
+fn clock_lead_env(job: &Job, manifest: &Manifest) -> DynResult<()> {
+    let values: Vec<_> = job
+        .env
+        .iter()
+        .filter(|(key, _)| key == CLOCK_LEAD_ENV)
+        .map(|(_, value)| value.as_str())
+        .collect();
+    let expected = match (job.side, manifest.expected_clock_lead_us()) {
+        (Side::Ours, Some(duration)) => vec![duration.to_string()],
+        _ => Vec::new(),
+    };
+    require(
+        values
+            .iter()
+            .copied()
+            .eq(expected.iter().map(String::as_str)),
+        "job clock-lead environment differs from the manifest warm-up",
+    )
+}
+
+const CLOCK_LEAD_ENV: &str = "MESH_SPECIALIZE_BENCH_CLOCK_LEAD_US";
 
 fn clean_absolute(path: &Path) -> bool {
     path.is_absolute()
