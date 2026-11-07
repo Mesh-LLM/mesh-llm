@@ -169,3 +169,48 @@ The local working tree also contains the implementation edits; apply the patch
 to a HEAD-based integration tree, not on top of those same edits.
 kb: none in tracked knowledge files, because this scoped implementation note
 records the contract, schema, evidence, and parent commands requested here.
+
+## Harness pieces N1/N3/N4 (2026-11-07)
+
+Three CPU-buildable xtask additions from the C3 harness plan. Nothing here has
+run on a GPU, against a real NInfer bench, or against a real C2 ROOT; only the
+unit tests below have run.
+
+- **N1, raw-run envelope.** `run_probe` (every `xtask specialize *-check` probe)
+  and `qwen-model-bench` now add `process_id` (this process),
+  `exit_code` (0 on success, 1 on failure), and `completed` (the probe's
+  `all_passed`; the model bench's success). When the report has a `cases`
+  array they also add `dispatch_count` and `observed_cases` equal to its
+  length. Keys the report already carries are never replaced, and no counter is
+  written without `cases`.
+- **N3, `xtask specialize ninfer-op-probe --bench ABS_PATH --csv-out
+  ABS_NEW_FILE --output ABS_NEW_JSON -- <bench args...>`.** Spawns the bench
+  with the given arguments plus `--csv-out`, records the child pid and exit
+  status, and parses the CSV (one header row, comma-separated, quoting
+  rejected). It writes `ninfer-op-probe-v1` with `completed` (exit 0 and at
+  least one row), `exit_code`, `process_id` (child pid string), `bench`, `args`,
+  `dispatch_count` (sum of a `repeat` column, otherwise the row count),
+  `observed_cases` (row count), `columns`, `rows` (numbers where a field parses
+  as a finite f64, otherwise strings) and `rows_text` (every field as a
+  string). Existing CSV or JSON paths are refused; a failed bench is saved and
+  the command exits nonzero.
+- **N4, `xtask specialize technique-oracle-gen --row ID --ours JSON --ninfer
+  JSON --plan PLAN.json --parity-root DIR --output NEW_JSON`.** Writes the
+  `ninfer-technique-comparison-v1` oracle that `technique-runtime-report`
+  reads. The plan is `ninfer-technique-oracle-plan-v1`:
+  `{schema, row, implementation:[{repo_path, symbol}], runs:{ours, ninfer},
+  checks}`, where each run maps the five raw keys (`process_id`, `completed`,
+  `exit_code`, `dispatch_count`, `observed_cases`) to JSON pointers and
+  `checks` is copied verbatim. The generator hashes both raw files, hashes
+  `parity.json`, `manifest.json`, `samples.json` and `quality.json` from the C2
+  ROOT (`parity-run` output names) into `parity_inputs`, and hashes each
+  `repo_path` from this repository into `implementation`. `evidence_root` is
+  the parity root; every reference is an absolute canonical path. It fails
+  closed on a missing file, a check outside or missing from the row's
+  inventory, a run pointer the raw report lacks, a non-plain `repo_path`, or an
+  implementation whose bytes equal the plan or the oracle.
+
+Tests: `cargo test -p xtask -- ninfer_op_probe technique_oracle probe
+model_bench` passed 20 tests on macOS. One test runs every generated oracle
+for all 15 rows through `technique-runtime-report` on a synthetic fixture.
+Another checks that the inventory matches `verify-techniques.sh`.

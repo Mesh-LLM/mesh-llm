@@ -1,0 +1,94 @@
+{
+  "schema": "ninfer-technique-oracle-plan-v1",
+  "row": "gdn-recurrence-recovery",
+  "implementation": [
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture.rs",
+      "symbol": "Capture"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/recovery_capture.rs",
+      "symbol": "finish"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/kernels/nvptx/gdn_replay.rs",
+      "symbol": "gdn_replay_state"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/kernels/nvptx/gdn_replay.rs",
+      "symbol": "gdn_fold_batched_fma"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/kernels/nvptx/gdn_verify_v2.rs",
+      "symbol": "gdn_recurrent_ninfer_record_v2"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/prefill_boundary_check.rs",
+      "symbol": "FailureReceipt"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/prefill_boundary_check.rs",
+      "symbol": "Continuation"
+    }
+  ],
+  "runs": {
+    "ours": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    },
+    "ninfer": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    }
+  },
+  "checks": {
+    "ordinary-speculative-identity": {
+      "domain": "Ordinary versus speculative IDs on the boundary cases (ours) and MTP4 vs MTP0 (NInfer)",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours primary raw: the boundary case JSONs (run-qualification.sh:462-516, 224 cases) with Continuation.ordinary_ids/speculative_ids (prefill_boundary_check.rs:205-206); ours must be bit-identical, so /derived/full_mismatches = differing positions over the full sequence. NInfer primary raw: adapter --speculation 4 with the --speculation 0 run as /sidecars/mtp0; NInfer is not bit-identical (technique-matrix.md:110), so the predeclared NInfer domain is state-recovery equivalence over the first 3 IDs: /derived/prefix3_mismatches. Ours is held to the stricter predicate. Expected [0], error_bound 0. Cost = request_wall_ns (ours /sidecars/c2_raw/repetitions/0/request_timing/request_wall_ns, NInfer /repetitions/0/request_wall_ns).",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/full_mismatches",
+          "ninfer": "/derived/prefix3_mismatches",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/sidecars/c2_raw/repetitions/0/request_timing/request_wall_ns",
+          "ninfer_cost": "/repetitions/0/request_wall_ns"
+        }
+      ]
+    },
+    "verify-fold-teacher": {
+      "domain": "Verify/fold/teacher round accounting: accepted tokens per request",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: Continuation.accepted (prefill_boundary_check.rs:207) summed to /derived/accepted_total, and /derived/accepted_vector_mismatches = differing positions between the retained run and the skip run per-round accepted vectors. NInfer: /repetitions/0/speculative/accepted_tokens (adapter :79-83). Case 1 (round accounting identity): ours accepted_vector_mismatches vs NInfer /derived/accepted_le_drafted_violation (1 if accepted_tokens > drafted_tokens), expected [0], error_bound 0. Cost = request_wall_ns. Case shapes are scalar on both sides as required by compare().",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/accepted_vector_mismatches",
+          "ninfer": "/derived/accepted_le_drafted_violation",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/sidecars/c2_raw/repetitions/0/request_timing/request_wall_ns",
+          "ninfer_cost": "/repetitions/0/request_wall_ns"
+        }
+      ]
+    },
+    "failure-cleanup": {
+      "domain": "Injected failure then a successful follow-up request",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: failure/<kv>/<graph>/{capacity,forward,export,drain,wrongextent} rows (run-qualification.sh:518-541) with FailureReceipt.next_request_succeeded, streams_drained, live_readers==0, retained_owner==false (prefill_boundary_check.rs:195-199) as twin /derived/cleanup_ok. NInfer: needs the N2 --fail-at capacity probe that submits an over-capacity request to the engine and records the exception plus a successful follow-up (/failure_probe/next_request_succeeded twin). Planned case once N2 exists: ours /derived/cleanup_ok, NInfer /derived/cleanup_ok, expected [1], error_bound 0, cost /semantic_unit_cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [],
+      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+    }
+  }
+}

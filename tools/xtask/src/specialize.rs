@@ -24,6 +24,7 @@ mod native_mtp_qualify;
 mod native_mtp_report;
 mod native_mtp_residency;
 mod ninfer_inspect;
+mod ninfer_op_probe;
 mod nvfp4_a16_down;
 mod nvfp4_prmt;
 mod observations;
@@ -54,6 +55,13 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "technique-runtime-report" => {
             parity_contract::run_technique_runtime(rest)
         }
+        [command, rest @ ..] if command == "technique-oracle-gen" => {
+            parity_contract::run_technique_oracle(rest)
+        }
+        [command, rest @ ..] if command == "technique-raw-assemble" => {
+            parity_contract::run_technique_raw(rest)
+        }
+        [command, rest @ ..] if command == "ninfer-op-probe" => ninfer_op_probe::run(rest),
         [command, rest @ ..] if command == "parity-collect" => parity_contract::run_collect(rest),
         [command, rest @ ..] if command == "parity-import-ours" => parity_contract::run_raw(rest),
         [command, rest @ ..] if command == "parity-bench-ours" => parity_contract::run_bench(rest),

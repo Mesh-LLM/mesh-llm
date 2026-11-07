@@ -1,0 +1,106 @@
+{
+  "schema": "ninfer-technique-oracle-plan-v1",
+  "row": "sampling",
+  "implementation": [
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/sampling_request.rs",
+      "symbol": "Request"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/sampling_request.rs",
+      "symbol": "parameters"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/sampling_request.rs",
+      "symbol": "current"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/stochastic.rs",
+      "symbol": "DraftState"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/stochastic.rs",
+      "symbol": "round"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/bench/sampling.rs",
+      "symbol": "select"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/bench/sampling.rs",
+      "symbol": "report"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/kernels/nvptx/greedy_bf16.rs",
+      "symbol": "greedy_bf16_tiles"
+    }
+  ],
+  "runs": {
+    "ours": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    },
+    "ninfer": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    }
+  },
+  "checks": {
+    "seeded-filtering-penalties": {
+      "domain": "Greedy decoding with presence/frequency penalties gives identical IDs",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: MESH_SPECIALIZE_SAMPLING with temperature 0 and presence_penalty 0.1, frequency_penalty 0.1, top_k 20, top_p 0.9, min_p 0.05 (KD/run-sampling-oracle.sh:23-36) plus the 16-row independent_probability_check (support_mismatches 0, max_absolute_error <= 1e-12 per bench/sampling.rs:95). Stochastic IDs cannot match across engines (different RNG streams), so the predeclared domain is greedy + penalties, which is deterministic on both. NInfer passes only temperature and seed (adapter :137-138); needs N2 --sampling JSON for the penalty fields. Planned case: /derived/id_mismatches_vs_other_engine both sides, expected [0], error_bound 0, cost request_wall_ns.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [],
+      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+    },
+    "determinism": {
+      "domain": "Same seed in two processes gives identical IDs",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: qwen-model-bench with the same seed twice (first process retained as /sidecars/first); NInfer: two adapter processes with the same --seed and temperature (first retained as /sidecars/first). /derived/repeat_mismatches = differing positions between the two processes' generated_token_ids. Expected [0], error_bound 0. Cost = request_wall_ns (ours /repetitions/0/request_timing/request_wall_ns, NInfer /repetitions/0/request_wall_ns).",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/repeat_mismatches",
+          "ninfer": "/derived/repeat_mismatches",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/repetitions/0/request_timing/request_wall_ns",
+          "ninfer_cost": "/repetitions/0/request_wall_ns"
+        }
+      ]
+    },
+    "target-distribution": {
+      "domain": "Sampler support and probabilities on 64 retained real-logit rows",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /execution/sampling/independent_probability_check rows (bench/sampling.rs:66-69,104-106: support, support_mismatches, max_absolute_error, absolute_tolerance 1e-12). NInfer: ninfer_sampling_select_bench uses synthetic logits and prints timing only; the 64 retained BF16 logit rows (KD/optimized-sampling-real-logit-oracle.json, logits_sha256_le_bf16) need the N5 driver over ninfer::ops::sample (include/ninfer/ops/sampling.h) with the same config, followed by the same FP64 host recompute. Planned case: per-row support mismatch count both sides, expected [0], error_bound 0 (support) with the 1e-12 probability tolerance applied inside the recompute, cost = sample kernel ms.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [],
+      "incomplete_reason": "blocked_on N5: the NInfer-side observation needs the unauthorized op-identity driver N5 (ninfer-adapter/ninfer_op_identity.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+    },
+    "speculative-acceptance": {
+      "domain": "Greedy MTP4 acceptance count on the same prompt",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Temperature 0 so acceptance is deterministic argmax (speculation.rs verify_argmax_chain_equal). Ours: stochastic/speculation rounds accepted summed as /derived/accepted_total; NInfer: /repetitions/0/speculative/accepted_tokens. /derived/accepted_minus_ninfer_c2_receipt = this run's accepted total minus NInfer's accepted_tokens in the retained C2 receipt for the same cell. Expected [0], error_bound 2 tokens (c3-harness row 14; acceptance differs with verify arithmetic). Cost = decode wall: ours /repetitions/0/decode_total_seconds, NInfer /repetitions/0/timings/decode_seconds.",
+      "error_bound": 2,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/accepted_minus_ninfer_c2_receipt",
+          "ninfer": "/derived/accepted_minus_ninfer_c2_receipt",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/repetitions/0/decode_total_seconds",
+          "ninfer_cost": "/repetitions/0/timings/decode_seconds"
+        }
+      ]
+    }
+  }
+}

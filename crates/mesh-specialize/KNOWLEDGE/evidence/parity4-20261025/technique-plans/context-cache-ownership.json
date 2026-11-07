@@ -1,0 +1,110 @@
+{
+  "schema": "ninfer-technique-oracle-plan-v1",
+  "row": "context-cache-ownership",
+  "implementation": [
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/resident_state/backing.rs",
+      "symbol": "Storage"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/resident_state/backing.rs",
+      "symbol": "Backing"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/resident_state/backing.rs",
+      "symbol": "is_paged"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/resident_state/backing.rs",
+      "symbol": "fork"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/resident_state/backing.rs",
+      "symbol": "storage_report"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/driver_vmm.rs",
+      "symbol": "Vmm"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/driver_vmm.rs",
+      "symbol": "mapped_bytes"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/driver_vmm.rs",
+      "symbol": "mapped_ranges"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/driver_vmm.rs",
+      "symbol": "PagePlan"
+    }
+  ],
+  "runs": {
+    "ours": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    },
+    "ninfer": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    }
+  },
+  "checks": {
+    "memory": {
+      "domain": "Peak device memory of the measured process at the 32767-token C2 cells",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Both sides: the C2 peak-memory.json sidecar written by parity-bench-ours / parity-bench-ninfer (parity_contract/peak_memory.rs: process_id, gpu_uuid, samples, peak_bytes, nvidia-smi query-compute-apps every 10 ms), embedded as /sidecars/peak_memory. Witness /derived/peak_sampled = 1 when samples > 0 and peak_bytes is non-null; expected [1], error_bound 0. Cost = /sidecars/peak_memory/peak_bytes on both sides (direction cost; inferior if ours > NInfer).",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/peak_sampled",
+          "ninfer": "/derived/peak_sampled",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/sidecars/peak_memory/peak_bytes",
+          "ninfer_cost": "/sidecars/peak_memory/peak_bytes"
+        }
+      ]
+    },
+    "lifetime": {
+      "domain": "No live state objects after request release and engine teardown",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: failure/*/drain and wrongextent receipts (streams_drained, live_readers==0, retained_owner==false, prefill_boundary_check.rs:195-197) and context_state initial/final storage (MESH_SPECIALIZE_BOUNDARY_CONTEXT_STATE=on). NInfer needs N2 exporting the observability snapshot (state_objects, state_moves/forks/restores, context_pools[].peak_occupied_bytes) after the request and after Engine destruction. Planned case: /derived/live_state_objects both sides, expected [0], error_bound 0, cost /semantic_unit_cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [],
+      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+    },
+    "replay-ownership": {
+      "domain": "Graph replay of decode steps with owned context state",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: run-paged-explicit-graph.sh observation with MESH_SPECIALIZE_CONTEXT_STORAGE=paged; /graph/successful_replays must equal decode_steps (graph_check.rs:128; decode_graph.rs:145-150 replays). NInfer has no public graph-replay counter; the witness is identical IDs with use_cuda_graph true versus false, which needs the N2 --cuda-graph flag, plus engine_timing.decode_rounds. Planned cases: ours /derived/replay_shortfall (decode_steps - successful_replays) and NInfer /derived/graph_eager_mismatches, expected [0], error_bound 0, cost /semantic_unit_cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [],
+      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+    },
+    "throughput": {
+      "domain": "Decode tokens per second at the 32767-token C2 cells",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: C2 raw decode_tok_s derived from repetitions[0].decode_total_seconds and decode_interval_count (raw_request.rs:136-137) as /derived/decode_tok_s; NInfer: C2 adapter report, decode_tok_s from generation_wall_seconds as computed by parity_contract/ninfer.rs metrics (:264-290), as /derived/decode_tok_s. Output count identity: ours /fixed_output_tokens, NInfer /options/output_tokens, expected [256], error_bound 0. direction throughput (the reducer inverts).",
+      "error_bound": 0,
+      "direction": "throughput",
+      "cases": [
+        {
+          "ours": "/fixed_output_tokens",
+          "ninfer": "/options/output_tokens",
+          "expected": [
+            256
+          ],
+          "ours_cost": "/derived/decode_tok_s",
+          "ninfer_cost": "/derived/decode_tok_s"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,167 @@
+{
+  "schema": "ninfer-technique-oracle-plan-v1",
+  "row": "graph-device-control",
+  "implementation": [
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_graph_exec.rs",
+      "symbol": "VerifyGraph"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_graph_exec.rs",
+      "symbol": "forward_verify_graph"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/decode_graph_exec.rs",
+      "symbol": "DecodeGraph"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/decode_graph_exec.rs",
+      "symbol": "forward_graph"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_graph.rs",
+      "symbol": "admit"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_graph.rs",
+      "symbol": "report"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/decode_graph.rs",
+      "symbol": "record"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/decode_graph.rs",
+      "symbol": "report"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/device_proposal.rs",
+      "symbol": "current"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/speculation/decode/device_proposal.rs",
+      "symbol": "verify_device_proposals"
+    }
+  ],
+  "runs": {
+    "ours": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    },
+    "ninfer": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    }
+  },
+  "checks": {
+    "graph-eager": {
+      "domain": "Graph versus eager execution produce identical IDs",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: the same boundary case under graph off and auto (run-qualification.sh:25-29), twin /derived/graph_eager_mismatches = differing ID positions, plus decode_graph/verify_graph counters (decode_graph.rs:145-150, verify_graph.rs:127-133) with launches > 0. NInfer: the adapter hard-codes use_cuda_graph=true (:219); the eager run needs the N2 --cuda-graph false flag. Planned case: /derived/graph_eager_mismatches both sides, expected [0], error_bound 0, cost request_wall_ns.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [],
+      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+    },
+    "rejection": {
+      "domain": "A validated speculative rejection occurs",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: rejection_witnesses (run-qualification.sh:94-119, rejection-witnesses.jsonl) reduced to /derived/rejected_any = 1 when a validated full-depth rejection exists in a successful boundary row. NInfer: /derived/rejected_any = 1 when /repetitions/0/speculative/drafted_tokens > accepted_tokens (adapter :82). Expected [1], error_bound 0, cost /semantic_unit_cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/rejected_any",
+          "ninfer": "/derived/rejected_any",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    },
+    "eos": {
+      "domain": "EOS stop on the 22-token 'ok' fixture under MTP4",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: eos/<kv>/{off,auto}/{first,midround} rows (run-qualification.sh:520-538; KD/short-eos-fixtures.json) with Continuation.stopped as /derived/stopped. NInfer: adapter --stop eos --speculation 4 on the same 22 IDs; /derived/stopped = 1 when finish_reason is the stop reason. Case 1: stopped [1]. Case 2: first generated ID: ours /derived/first_generated_id and NInfer /repetitions/0/generated_token_ids/0, expected [3793] (the retained ours output [3793,248046]; c3-harness predeclares first-ID-only if the two engines differ later). error_bound 0. Cost /semantic_unit_cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/stopped",
+          "ninfer": "/derived/stopped",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/derived/first_generated_id",
+          "ninfer": "/repetitions/0/generated_token_ids/0",
+          "expected": [
+            3793
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    },
+    "interleaving": {
+      "domain": "Alternating prompts produce the same IDs as solo runs",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: interleaving/<kv>/<graph> rows (run-qualification.sh:1021-1046; interleaving.rs:69-71, 24 observations) as /derived/interleaving_passed. NInfer: adapter --sequence with alternating prompts and max_concurrency 1; /derived/interleaving_passed = 1 when every prompt's IDs equal its solo run in a second adapter process (retained as /sidecars/solo). Expected [1], error_bound 0, cost /semantic_unit_cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/interleaving_passed",
+          "ninfer": "/derived/interleaving_passed",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    },
+    "safety": {
+      "domain": "compute-sanitizer over the graph/device-control stack",
+      "procedure": "Ours: stack-sanitizer/<kv>/{off,auto}/{memcheck,synccheck,racecheck} rows (run-qualification.sh:648-670); NInfer: the adapter on the 106-token cell (RT/adapter-smoke4.sh pattern) run through xtask specialize ninfer-op-probe with a compute-sanitizer --tool <memcheck|synccheck|racecheck> --error-exitcode 3 prefix. Each sanitizer log is reduced to {errors, hazards} by the same predicate as run-qualification.sh sanitizer_passed() (ERROR SUMMARY: 0 errors; RACECHECK SUMMARY: 0 hazards) and embedded as /sidecars/sanitizer/<tool>. expected = [0] errors and [0] hazards per tool, error_bound 0 (exact). Semantic check: cost is /semantic_unit_cost = 1 on both sides. NInfer scope is memcheck+synccheck only (a full-engine racecheck is likely multi-hour per c3-harness); racecheck is ours-only and is recorded in the ours sidecar but not compared.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/sidecars/sanitizer/memcheck/errors",
+          "ninfer": "/sidecars/sanitizer/memcheck/errors",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/sidecars/sanitizer/synccheck/errors",
+          "ninfer": "/sidecars/sanitizer/synccheck/errors",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/sidecars/sanitizer/racecheck/hazards",
+          "ninfer": "/sidecars/sanitizer/racecheck/hazards",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    }
+  }
+}

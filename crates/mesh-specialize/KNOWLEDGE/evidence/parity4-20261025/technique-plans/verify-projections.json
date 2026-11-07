@@ -1,0 +1,204 @@
+{
+  "schema": "ninfer-technique-oracle-plan-v1",
+  "row": "verify-projections",
+  "implementation": [
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs",
+      "symbol": "current"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs",
+      "symbol": "Schedule"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs",
+      "symbol": "Kernel"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs",
+      "symbol": "admit_fp8"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs",
+      "symbol": "admit_nvfp4_down"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs",
+      "symbol": "admit_nvfp4_swiglu"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule.rs",
+      "symbol": "report"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/verify_schedule/fiverow.rs",
+      "symbol": "verify_fiverow"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/kernels/nvptx/a16_verify/down_add_v2.rs",
+      "symbol": "nvfp4_verify_down_add_v2"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/kernels/nvptx/a16_verify/nvfp4.rs",
+      "symbol": "nvfp4_swiglu_small_t_w8s2_ninfer_silu"
+    }
+  ],
+  "runs": {
+    "ours": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    },
+    "ninfer": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    }
+  },
+  "checks": {
+    "pinned-shapes": {
+      "domain": "Exact-token verify projection selection for T in 1..6 and 8",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /execution/verify_schedule (verify_schedule.rs:393-419) inside an MTP4 qwen-model-bench raw; twin /derived/selected_rows/<i> = the row count that selected the pinned kernel. NInfer primary raw: ninfer-op-probe over ninfer_nvfp4_linear_add_bench --n 5120 --k 17408 --policy a16 --t-sweep 1,2,3,4,5,6,8 under nsys (kernel name per T recorded as /rows/<i>/kernels). Shape identity per T: expected [T], error_bound 0. Cost = our verify timer at T (/sidecars/verify_timer/rows/<i>/median_us) versus /rows/<i>/median_us.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/selected_rows/0",
+          "ninfer": "/rows/0/T",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/sidecars/verify_timer/rows/0/median_us",
+          "ninfer_cost": "/rows/0/median_us"
+        },
+        {
+          "ours": "/derived/selected_rows/1",
+          "ninfer": "/rows/1/T",
+          "expected": [
+            2
+          ],
+          "ours_cost": "/sidecars/verify_timer/rows/1/median_us",
+          "ninfer_cost": "/rows/1/median_us"
+        },
+        {
+          "ours": "/derived/selected_rows/2",
+          "ninfer": "/rows/2/T",
+          "expected": [
+            3
+          ],
+          "ours_cost": "/sidecars/verify_timer/rows/2/median_us",
+          "ninfer_cost": "/rows/2/median_us"
+        },
+        {
+          "ours": "/derived/selected_rows/3",
+          "ninfer": "/rows/3/T",
+          "expected": [
+            4
+          ],
+          "ours_cost": "/sidecars/verify_timer/rows/3/median_us",
+          "ninfer_cost": "/rows/3/median_us"
+        },
+        {
+          "ours": "/derived/selected_rows/4",
+          "ninfer": "/rows/4/T",
+          "expected": [
+            5
+          ],
+          "ours_cost": "/sidecars/verify_timer/rows/4/median_us",
+          "ninfer_cost": "/rows/4/median_us"
+        },
+        {
+          "ours": "/derived/selected_rows/5",
+          "ninfer": "/rows/5/T",
+          "expected": [
+            6
+          ],
+          "ours_cost": "/sidecars/verify_timer/rows/5/median_us",
+          "ninfer_cost": "/rows/5/median_us"
+        },
+        {
+          "ours": "/derived/selected_rows/6",
+          "ninfer": "/rows/6/T",
+          "expected": [
+            8
+          ],
+          "ours_cost": "/sidecars/verify_timer/rows/6/median_us",
+          "ninfer_cost": "/rows/6/median_us"
+        }
+      ]
+    },
+    "resources": {
+      "domain": "Verify projection kernel resources: nvfp4_verify_down_add_v2 versus nvfp4_a16_sliced_k_mma / nvfp4_a16_simt_kernel",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /sidecars/resources/nvfp4_verify_down_add_v2 from module.function(name).resources() (pattern native_mtp_q8_fc_operator.rs:141; precedent KD/verify-down-offline-resources.json). NInfer: N3-offline cuobjdump --dump-resource-usage as /sidecars/cuobjdump/nvfp4_a16. No spills: expected local_bytes [0], error_bound 0. Cost = registers.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/sidecars/resources/nvfp4_verify_down_add_v2/local_bytes",
+          "ninfer": "/sidecars/cuobjdump/nvfp4_a16/local_bytes",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/sidecars/resources/nvfp4_verify_down_add_v2/registers",
+          "ninfer_cost": "/sidecars/cuobjdump/nvfp4_a16/registers"
+        }
+      ]
+    },
+    "numerics": {
+      "domain": "Verify projections numerics: our bitwise operator checks plus MTP4 acceptance on both engines",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours operator gate: nvfp4-verify-down-v2-check and fiverow-projection-check (fiverow outputs equal fp8_a16_small_t_w16s1 bit for bit, fiverow.rs:1-4) folded into /derived/operator_failures (count of those checks not all_passed); NInfer has no verify output producer, so its /derived/operator_failures is 0 by construction and the case binds ours. Cross-engine: both sides run MTP4 with 256 outputs on the same C2 cell; /derived/accepted_minus_ninfer_c2_receipt = accepted tokens in this run minus NInfer's accepted_tokens in the retained C2 receipt for that cell (the reference value is fixed before the run). Expected [0], error_bound 2 tokens (c3-harness row 8: acceptance may differ because NInfer verify arithmetic differs from its own T1). Cost = request_wall_ns.",
+      "error_bound": 2,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/operator_failures",
+          "ninfer": "/derived/operator_failures",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/derived/accepted_minus_ninfer_c2_receipt",
+          "ninfer": "/derived/accepted_minus_ninfer_c2_receipt",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/sidecars/c2_raw/repetitions/0/request_timing/request_wall_ns",
+          "ninfer_cost": "/repetitions/0/request_wall_ns"
+        }
+      ]
+    },
+    "throughput": {
+      "domain": "Verify projection time at T=5 (NVFP4 down-add and swiglu, FP8 five-row)",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: fp8_verify_path_check/timing.rs median_us (interleaved A/B, :111-112) for FP8 and a matching timer to add in verify_down_v2.rs for NVFP4, as /sidecars/verify_timer. NInfer: ninfer_nvfp4_linear_add_bench and ninfer_nvfp4_linear_swiglu_bench --policy a16 --t-sweep 5 (rows median_us). Shape identity T [5], error_bound 0. direction cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/sidecars/verify_timer/t5/down/T",
+          "ninfer": "/sidecars/t5/down/rows/0/T",
+          "expected": [
+            5
+          ],
+          "ours_cost": "/sidecars/verify_timer/t5/down/median_us",
+          "ninfer_cost": "/sidecars/t5/down/rows/0/median_us"
+        },
+        {
+          "ours": "/sidecars/verify_timer/t5/swiglu/T",
+          "ninfer": "/sidecars/t5/swiglu/rows/0/T",
+          "expected": [
+            5
+          ],
+          "ours_cost": "/sidecars/verify_timer/t5/swiglu/median_us",
+          "ninfer_cost": "/sidecars/t5/swiglu/rows/0/median_us"
+        }
+      ]
+    }
+  }
+}

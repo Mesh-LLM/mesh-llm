@@ -1,0 +1,110 @@
+{
+  "schema": "ninfer-technique-oracle-plan-v1",
+  "row": "prefix-reuse",
+  "implementation": [
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/prefix_checkpoint.rs",
+      "symbol": "Continuation"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/prefix_checkpoint.rs",
+      "symbol": "PrefixCheckpoint"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/prefix_checkpoint.rs",
+      "symbol": "RestoredPrefix"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/prefix_checkpoint.rs",
+      "symbol": "restore"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/prefix_checkpoint.rs",
+      "symbol": "restore_ranges"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/prefix_cache.rs",
+      "symbol": "PrefixIdentity"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/prefix_cache.rs",
+      "symbol": "PrefixCache"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/prefix_cache.rs",
+      "symbol": "insert"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/prefix_cache.rs",
+      "symbol": "lookup"
+    }
+  ],
+  "runs": {
+    "ours": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    },
+    "ninfer": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    }
+  },
+  "checks": {
+    "identity-bound-restore": {
+      "domain": "Exact repeat [P, P] restores the full prefix",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours primary raw: xtask specialize qwen-request-sequence (request_sequence.rs:96-101 envelope; requests[i].scheduler and controls from request_sequence/lifecycle.rs:53-55,110-116). NInfer primary raw: adapter --sequence S.json with the same prompts (adapter :185-192,260-274). Sequence prompts [P, P] with prefix reuse on (NInfer --allow-prefix-reuse true). Ours /derived/restore_shortfall = len(P) minus reused tokens of request 1 (reuse count exposed from Continuation::Selected via the N1 envelope); NInfer /derived/restore_shortfall = len(P) - /repetitions/1/reused_prompt_tokens. Ours binds identity to weights/PTX/kv/capacity (request_sequence.rs:61-66); NInfer binds by session/base (prefix_index.h:26); recorded, not compared. Expected [0], error_bound 0. Cost = second-request prefill seconds (ours /requests/1/prefill_seconds, NInfer /repetitions/1/timings/prefill_seconds).",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/restore_shortfall",
+          "ninfer": "/derived/restore_shortfall",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/requests/1/prefill_seconds",
+          "ninfer_cost": "/repetitions/1/timings/prefill_seconds"
+        }
+      ]
+    },
+    "suffix-continuation": {
+      "domain": "[P, P+S] reuses P and computes only S",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours primary raw: xtask specialize qwen-request-sequence (request_sequence.rs:96-101 envelope; requests[i].scheduler and controls from request_sequence/lifecycle.rs:53-55,110-116). NInfer primary raw: adapter --sequence S.json with the same prompts (adapter :185-192,260-274). Ours: Continuation::Suffix (prefix_checkpoint.rs:172) and prefix.rs suffixes[] give /derived/suffix_shortfall = len(P) - reused + |computed - len(S)|. NInfer: same twin from /repetitions/1/reused_prompt_tokens and computed_prefill_tokens (adapter :171-172). Expected [0], error_bound 0. Cost = second-request prefill seconds.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/suffix_shortfall",
+          "ninfer": "/derived/suffix_shortfall",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/requests/1/prefill_seconds",
+          "ninfer_cost": "/repetitions/1/timings/prefill_seconds"
+        }
+      ]
+    },
+    "eviction": {
+      "domain": "[P, Q, P] with one cache entry: the third request misses",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: sequence cache_entries=1 (request_sequence.rs:12-13), PrefixCache evictions > 0 (prefix_cache.rs counters) and request 2 reused tokens == 0. NInfer lists eviction as incomplete (:280); it needs N2 exporting context-cache counters (the small --max-context fallback is not a clean eviction witness). Planned case: /derived/third_request_reused both sides, expected [0], error_bound 0, cost /semantic_unit_cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [],
+      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+    },
+    "in-flight-retirement": {
+      "domain": "Retiring a cache entry while a request that restored from it is pending",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Both sides list this as incomplete (ours request_sequence.rs:100, adapter :280). Ours needs a new lifecycle.rs case that evicts the PrefixCache entry while the restored request is Pending, then asserts identical IDs (restore copies ranges, prefix_checkpoint.rs restore_ranges, so the entry is not borrowed after restore). NInfer needs N2 --retire-prefix-during, and no public retire API was found (prefix_index.h is internal), so this check may stay incomplete after N2. Planned case: /derived/retirement_mismatches both sides, expected [0], error_bound 0, cost /semantic_unit_cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [],
+      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+    }
+  }
+}

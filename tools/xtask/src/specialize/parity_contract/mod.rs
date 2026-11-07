@@ -9,6 +9,8 @@ mod quality;
 mod raw;
 mod raw_report;
 mod statistics;
+mod technique_oracle;
+mod technique_raw;
 mod technique_runtime;
 mod validate;
 
@@ -31,6 +33,14 @@ use std::{
 
 pub(super) fn run_technique_runtime(args: &[String]) -> DynResult<()> {
     technique_runtime::run(args)
+}
+
+pub(super) fn run_technique_oracle(args: &[String]) -> DynResult<()> {
+    technique_oracle::run(args)
+}
+
+pub(super) fn run_technique_raw(args: &[String]) -> DynResult<()> {
+    technique_raw::run(args)
 }
 
 pub(super) fn run_bench(args: &[String]) -> DynResult<()> {

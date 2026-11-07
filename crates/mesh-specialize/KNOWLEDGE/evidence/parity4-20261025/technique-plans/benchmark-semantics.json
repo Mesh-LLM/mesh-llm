@@ -1,0 +1,185 @@
+{
+  "schema": "ninfer-technique-oracle-plan-v1",
+  "row": "benchmark-semantics",
+  "implementation": [
+    {
+      "repo_path": "tools/xtask/src/specialize/parity_contract/validate.rs",
+      "symbol": "validate"
+    },
+    {
+      "repo_path": "tools/xtask/src/specialize/parity_contract/statistics.rs",
+      "symbol": "verdict"
+    },
+    {
+      "repo_path": "tools/xtask/src/specialize/parity_contract/statistics.rs",
+      "symbol": "median"
+    },
+    {
+      "repo_path": "tools/xtask/src/specialize/parity_contract/ninfer.rs",
+      "symbol": "check_report"
+    },
+    {
+      "repo_path": "tools/xtask/src/specialize/parity_contract/ninfer.rs",
+      "symbol": "metrics"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/request_timing.rs",
+      "symbol": "TimingContract"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/request_timing.rs",
+      "symbol": "RequestTiming"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/request_timing.rs",
+      "symbol": "record_result_return"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/packages/qwen3_8_27b/model_benchmark/identity.rs",
+      "symbol": "report"
+    },
+    {
+      "repo_path": "tools/xtask/src/specialize/parity_contract/raw_report.rs",
+      "symbol": "RawReport"
+    }
+  ],
+  "runs": {
+    "ours": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    },
+    "ninfer": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    }
+  },
+  "checks": {
+    "raw-input-ids": {
+      "domain": "Both engines receive the manifest cell's raw prompt IDs untransformed",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Raws are one C2 cell pair (e.g. fastest/8192 pair 0): ours raw.json (parity_contract/bench.rs) and NInfer adapter-report.json. /derived/prompt_id_mismatches = positions where /prompt_token_ids differs from the manifest.json cell IDs (plus 1 if ours raw_token_identity.prompt_transform != 'raw-ids-no-transform'). Expected [0], error_bound 0, cost /semantic_unit_cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/prompt_id_mismatches",
+          "ninfer": "/derived/prompt_id_mismatches",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    },
+    "call-return": {
+      "domain": "Request wall equals result_return_ns - request_enter_ns",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /repetitions/0/request_timing/{request_enter_ns,result_return_ns,request_wall_ns} (raw_report.rs Timing, contract raw-ids-call-return-v2); NInfer: /repetitions/0/{request_enter_ns,result_return_ns,request_wall_ns} (adapter :164-165; ninfer.rs enforces return-enter == wall). /derived/call_return_gap_ns = wall - (return - enter). Expected [0], error_bound 0. Cost = request_wall_ns, so this check's cost_ratio is the matrix wall ratio for the cell.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/call_return_gap_ns",
+          "ninfer": "/derived/call_return_gap_ns",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/repetitions/0/request_timing/request_wall_ns",
+          "ninfer_cost": "/repetitions/0/request_wall_ns"
+        }
+      ]
+    },
+    "capacity": {
+      "domain": "Matched context capacity",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours /configured_capacity versus NInfer /context_capacity/tokens, expected [40960] (the cell capacity), error_bound 0. Cost = /allocation_bytes/state_arena_payload versus /context_capacity/explicit_bytes (KD/ninfer-matched-capacity-20261030.md).",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/configured_capacity",
+          "ninfer": "/context_capacity/tokens",
+          "expected": [
+            40960
+          ],
+          "ours_cost": "/allocation_bytes/state_arena_payload",
+          "ninfer_cost": "/context_capacity/explicit_bytes"
+        }
+      ]
+    },
+    "matched-head": {
+      "domain": "Both engines use the cell's proposal head",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours /raw_token_identity/head (identity.rs report: 'full' or 'optimized'); NInfer /options/proposal_head (adapter :284; ninfer.rs requires it equal to cell.resolved.head). /derived/head_is_cell_head = 1 when equal to the manifest cell's resolved head. Expected [1], error_bound 0, cost /semantic_unit_cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/head_is_cell_head",
+          "ninfer": "/derived/head_is_cell_head",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    },
+    "kernel-attribution": {
+      "domain": "Named-kernel role attribution of the measured request",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Both sides: nsys trace of the measured request (ours RT/ours-prefill-nsys.sh, NInfer RT/prefill106-nsys-ninfer-direct.sh) reduced by KD/prefill-attribution.py compare (:102) to {roles:[{name,union_ms}]} in a fixed role order (0 attention, 1 projection, 2 norm, 3 gdn, 4 other; ours fuses activation quantize into the norm edge, so quantize is counted inside norm on both sides because a zero ours cost is rejected by compare()), embedded as /sidecars/attribution. Witness: role index per entry, expected [i], error_bound 0. Cost per role = union_ms; any role with ours > NInfer makes the row inferior, which is the intended semantics.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/sidecars/attribution/roles/0/index",
+          "ninfer": "/sidecars/attribution/roles/0/index",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/sidecars/attribution/roles/0/union_ms",
+          "ninfer_cost": "/sidecars/attribution/roles/0/union_ms"
+        },
+        {
+          "ours": "/sidecars/attribution/roles/1/index",
+          "ninfer": "/sidecars/attribution/roles/1/index",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/sidecars/attribution/roles/1/union_ms",
+          "ninfer_cost": "/sidecars/attribution/roles/1/union_ms"
+        },
+        {
+          "ours": "/sidecars/attribution/roles/2/index",
+          "ninfer": "/sidecars/attribution/roles/2/index",
+          "expected": [
+            2
+          ],
+          "ours_cost": "/sidecars/attribution/roles/2/union_ms",
+          "ninfer_cost": "/sidecars/attribution/roles/2/union_ms"
+        },
+        {
+          "ours": "/sidecars/attribution/roles/3/index",
+          "ninfer": "/sidecars/attribution/roles/3/index",
+          "expected": [
+            3
+          ],
+          "ours_cost": "/sidecars/attribution/roles/3/union_ms",
+          "ninfer_cost": "/sidecars/attribution/roles/3/union_ms"
+        },
+        {
+          "ours": "/sidecars/attribution/roles/4/index",
+          "ninfer": "/sidecars/attribution/roles/4/index",
+          "expected": [
+            4
+          ],
+          "ours_cost": "/sidecars/attribution/roles/4/union_ms",
+          "ninfer_cost": "/sidecars/attribution/roles/4/union_ms"
+        }
+      ]
+    }
+  }
+}

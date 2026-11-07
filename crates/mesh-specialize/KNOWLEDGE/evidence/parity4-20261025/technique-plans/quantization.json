@@ -1,0 +1,122 @@
+{
+  "schema": "ninfer-technique-oracle-plan-v1",
+  "row": "quantization",
+  "implementation": [
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_fused_quant.rs",
+      "symbol": "resolve"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/prefill_fused_quant.rs",
+      "symbol": "report"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/kernels/nvptx/fp8_quantize_rows.rs",
+      "symbol": "fp8_quantize_bf16_rows"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/kernels/nvptx/nvfp4_quantize_ninfer.rs",
+      "symbol": "nvfp4_quantize_ninfer"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/execution_report.rs",
+      "symbol": "report"
+    }
+  ],
+  "runs": {
+    "ours": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    },
+    "ninfer": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    }
+  },
+  "checks": {
+    "operator": {
+      "domain": "Fused residual+RMSNorm+FP8/NVFP4 activation quantize, byte-exact versus the independent codec",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours primary raw: xtask specialize prefill-fused-quant-check (checks[i].bitwise_byte_mismatches, prefill_fused_quant_trial.rs:74-75) for the FP8 and NVFP4 edges. NInfer exposes no isolated quantize output, so its observation is /sidecars/c2_ids/<cell>/generated_id_mismatches against ours on C2 fastest cells 2048 and 8192 (request-level ID identity, as row 1). Expected [0], error_bound 0 (exact). Cost = quantize+projection union ms from throughput.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/checks/0/bitwise_byte_mismatches",
+          "ninfer": "/sidecars/c2_ids/2048/generated_id_mismatches",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/sidecars/attribution/fp8/union_us",
+          "ninfer_cost": "/rows/0/median_us"
+        },
+        {
+          "ours": "/checks/1/bitwise_byte_mismatches",
+          "ninfer": "/sidecars/c2_ids/8192/generated_id_mismatches",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/sidecars/attribution/nvfp4/union_us",
+          "ninfer_cost": "/sidecars/nvfp4_a4/rows/0/median_us"
+        }
+      ]
+    },
+    "long-quality": {
+      "domain": "Quantization long-context quality: full-model NLL on the 8192-token window, stride 4096, both KV dtypes, 49148 scored tokens",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: run-qualification.sh quality/<kv>/8192/compare comparison JSON, embedded as /sidecars/quality_<kv>_8192. NInfer: pinned ninfer-perplexity report ppl-<kv>-c8192-s4096/report.json (RT/run-reference-quality.sh), embedded as /sidecars/ppl_<kv>_c8192. The reducer measures absolute error, so the one-sided +0.1% ceiling (run-qualification.sh:602-604, .overall.nll_relative_increase <= 0.001) is encoded as the twin /derived/nll_excess_<kv>_8192 = max(0, mean_nll / pinned_ninfer_mean_nll - 1), where pinned means come from pinned-reference-quality-summary.json (bf16 1.4446754970944995, fp8 1.4469157674096853). Ours uses overall.candidate_mean_nll; NInfer uses its own overall.mean_nll from the re-run. Expected [0], error_bound 0.001. Quality is a semantic check: cost /semantic_unit_cost = 1.",
+      "error_bound": 0.001,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/nll_excess_bf16_8192",
+          "ninfer": "/derived/nll_excess_bf16_8192",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/derived/nll_excess_fp8_8192",
+          "ninfer": "/derived/nll_excess_fp8_8192",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    },
+    "throughput": {
+      "domain": "Activation quantize plus projection at T=2048, FP8 A8 and NVFP4 A4",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: nsys capture of one 8K prefill reduced by KD/prefill-attribution.py to the quantize+projection union per format (ours fuses quantize into the norm edge, so quantize alone would be a zero cost the reducer rejects), embedded as /sidecars/attribution/<fmt>/{T,union_us}. NInfer primary raw: ninfer-op-probe over ninfer_fp8_linear_add_bench --k 17408 --policy a8 --t-sweep 2048 (rows[0]) plus ninfer_nvfp4_linear_add_bench --n 5120 --k 17408 --policy a4 --t-sweep 2048 as /sidecars/nvfp4_a4 (both include the activation quantize launch). Shape identity T=[2048], error_bound 0. direction cost on us.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/sidecars/attribution/fp8/T",
+          "ninfer": "/rows/0/T",
+          "expected": [
+            2048
+          ],
+          "ours_cost": "/sidecars/attribution/fp8/union_us",
+          "ninfer_cost": "/rows/0/median_us"
+        },
+        {
+          "ours": "/sidecars/attribution/nvfp4/T",
+          "ninfer": "/sidecars/nvfp4_a4/rows/0/T",
+          "expected": [
+            2048
+          ],
+          "ours_cost": "/sidecars/attribution/nvfp4/union_us",
+          "ninfer_cost": "/sidecars/nvfp4_a4/rows/0/median_us"
+        }
+      ]
+    }
+  }
+}

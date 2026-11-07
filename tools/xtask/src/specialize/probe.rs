@@ -166,6 +166,8 @@ pub(super) fn run_probe<E: std::fmt::Display>(
     };
     report["ptx_sha256"] = json!(hex::encode(Sha256::digest(ptx.as_bytes())));
     report["ptx_path"] = json!(ptx_path);
+    let passed = report["all_passed"] == true;
+    add_run_envelope(&mut report, passed);
     file.write_all(&serde_json::to_vec_pretty(&report)?)?;
     file.write_all(b"\n")?;
     file.sync_all()?;
@@ -176,6 +178,28 @@ pub(super) fn run_probe<E: std::fmt::Display>(
             .into());
     }
     Ok(())
+}
+
+/// Adds the raw-run keys `technique-runtime-report` reads (`completed`, `exit_code`,
+/// `process_id`, and the observed counters when `cases` is an array). A key the report
+/// already carries is never replaced, and no counter is invented without `cases`.
+pub(super) fn add_run_envelope(report: &mut serde_json::Value, success: bool) {
+    let Some(map) = report.as_object_mut() else {
+        return;
+    };
+    let cases = map
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::len);
+    map.entry("process_id")
+        .or_insert_with(|| json!(std::process::id()));
+    map.entry("exit_code")
+        .or_insert_with(|| json!(i32::from(!success)));
+    map.entry("completed").or_insert_with(|| json!(success));
+    if let Some(count) = cases {
+        map.entry("dispatch_count").or_insert_with(|| json!(count));
+        map.entry("observed_cases").or_insert_with(|| json!(count));
+    }
 }
 
 pub(super) fn feature_projection(args: &[String]) -> DynResult<()> {
@@ -297,6 +321,48 @@ pub(super) fn attention_prompt(args: &[String]) -> DynResult<()> {
 
 pub(super) fn native_parameter(args: &[String]) -> DynResult<()> {
     run_probe(args, mesh_specialize::kernels::native_parameter_trial)
+}
+
+#[cfg(test)]
+mod envelope_tests {
+    use super::add_run_envelope;
+    use serde_json::json;
+
+    #[test]
+    fn success_adds_envelope_and_case_counters() {
+        let mut report = json!({"all_passed": true, "cases": [{}, {}, {}]});
+        add_run_envelope(&mut report, true);
+        assert_eq!(report["completed"], true);
+        assert_eq!(report["exit_code"], 0);
+        assert_eq!(report["process_id"], std::process::id());
+        assert_eq!(report["dispatch_count"], 3);
+        assert_eq!(report["observed_cases"], 3);
+    }
+
+    #[test]
+    fn failure_marks_incomplete_and_keeps_existing_keys() {
+        let mut report = json!({"all_passed": false, "error": "boom", "cases": [{}],
+            "completed": true, "dispatch_count": 7});
+        add_run_envelope(&mut report, false);
+        assert_eq!(report["exit_code"], 1);
+        assert_eq!(
+            report["completed"], true,
+            "existing key must not be replaced"
+        );
+        assert_eq!(report["dispatch_count"], 7);
+        assert_eq!(report["observed_cases"], 1);
+        assert_eq!(report["error"], "boom");
+    }
+
+    #[test]
+    fn absent_cases_omit_counters() {
+        let mut report = json!({"all_passed": false});
+        add_run_envelope(&mut report, false);
+        assert_eq!(report["completed"], false);
+        assert_eq!(report["exit_code"], 1);
+        assert!(report.get("dispatch_count").is_none());
+        assert!(report.get("observed_cases").is_none());
+    }
 }
 
 #[cfg(test)]

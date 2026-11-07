@@ -1,0 +1,170 @@
+{
+  "schema": "ninfer-technique-oracle-plan-v1",
+  "row": "gdn-convolution-precision",
+  "implementation": [
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/conv_prefill.rs",
+      "symbol": "current"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/conv_prefill.rs",
+      "symbol": "KERNEL"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/kernels/nvptx/gdn_verify_v2.rs",
+      "symbol": "gdn_verify_conv_v2"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_record/fp32_window.rs",
+      "symbol": "resolve"
+    }
+  ],
+  "runs": {
+    "ours": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    },
+    "ninfer": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    }
+  },
+  "checks": {
+    "operator": {
+      "domain": "GDN causal conv (prefill ninfer kernel and verify gdn_verify_conv_v2) against our independent oracle; NInfer at request level",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: canonical-gdn-conv-check and gdn-verify-v2-check operator rows (run-qualification.sh:9-14); their Linux trial keys are not verified here, so the assembly records /derived/conv_operator_failures = number of those operator checks whose all_passed is not true. NInfer has no conv output producer (bench operands are synthetic); its observation is /sidecars/c2_ids/2048/generated_id_mismatches. Ours rounds projected history earlier than NInfer (technique-matrix.md:109); that structural difference is bounded by long-quality, not here. Expected [0], error_bound 0. Cost /semantic_unit_cost (operator timing is the throughput check).",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/conv_operator_failures",
+          "ninfer": "/sidecars/c2_ids/2048/generated_id_mismatches",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    },
+    "t2-t3-application": {
+      "domain": "Verify-convolution application at T2 and T3 rows",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: gdn-verify-v2-check with --rows 2 and --rows 3 (rows flag to expose via the verify_mma_shape parser, X/probe.rs) as /sidecars/rows2 and /sidecars/rows3, each with rows and median_event_us. NInfer primary raw: ninfer-op-probe over ninfer_causal_conv1d_silu_bench --distinct --channels 10240 --tokens 2,3 --execution eager --warmup 5 --repeat 30 (rows[0] T2, rows[1] T3, columns tokens, gpu_median_us). The T3 ID identity on an MTP2 adapter request is an optional extra and not part of this case set. Expected token witness [2] and [3], error_bound 0. direction cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/sidecars/rows2/rows",
+          "ninfer": "/rows/0/tokens",
+          "expected": [
+            2
+          ],
+          "ours_cost": "/sidecars/rows2/median_event_us",
+          "ninfer_cost": "/rows/0/gpu_median_us"
+        },
+        {
+          "ours": "/sidecars/rows3/rows",
+          "ninfer": "/rows/1/tokens",
+          "expected": [
+            3
+          ],
+          "ours_cost": "/sidecars/rows3/median_event_us",
+          "ninfer_cost": "/rows/1/gpu_median_us"
+        }
+      ]
+    },
+    "long-quality": {
+      "domain": "GDN convolution precision long-context quality: full-model NLL on the 8192-token window, stride 4096, both KV dtypes, 49148 scored tokens",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: run-qualification.sh quality/<kv>/8192/compare comparison JSON, embedded as /sidecars/quality_<kv>_8192. NInfer: pinned ninfer-perplexity report ppl-<kv>-c8192-s4096/report.json (RT/run-reference-quality.sh), embedded as /sidecars/ppl_<kv>_c8192. The reducer measures absolute error, so the one-sided +0.1% ceiling (run-qualification.sh:602-604, .overall.nll_relative_increase <= 0.001) is encoded as the twin /derived/nll_excess_<kv>_8192 = max(0, mean_nll / pinned_ninfer_mean_nll - 1), where pinned means come from pinned-reference-quality-summary.json (bf16 1.4446754970944995, fp8 1.4469157674096853). Ours uses overall.candidate_mean_nll; NInfer uses its own overall.mean_nll from the re-run. Expected [0], error_bound 0.001. Quality is a semantic check: cost /semantic_unit_cost = 1.",
+      "error_bound": 0.001,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/nll_excess_bf16_8192",
+          "ninfer": "/derived/nll_excess_bf16_8192",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/derived/nll_excess_fp8_8192",
+          "ninfer": "/derived/nll_excess_fp8_8192",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    },
+    "safety": {
+      "domain": "compute-sanitizer over the conv kernels",
+      "procedure": "Ours: sanitizer/*/gdn-verify-v2-check and sanitizer/*/canonical-gdn-conv-check rows; NInfer: ninfer_causal_conv1d_silu_bench --distinct --channels 10240 --tokens 5 --execution eager --warmup 1 --repeat 1 run through xtask specialize ninfer-op-probe with a compute-sanitizer --tool <memcheck|synccheck|racecheck> --error-exitcode 3 prefix. Each sanitizer log is reduced to {errors, hazards} by the same predicate as run-qualification.sh sanitizer_passed() (ERROR SUMMARY: 0 errors; RACECHECK SUMMARY: 0 hazards) and embedded as /sidecars/sanitizer/<tool>. expected = [0] errors and [0] hazards per tool, error_bound 0 (exact). Semantic check: cost is /semantic_unit_cost = 1 on both sides.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/sidecars/sanitizer/memcheck/errors",
+          "ninfer": "/sidecars/sanitizer/memcheck/errors",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/sidecars/sanitizer/synccheck/errors",
+          "ninfer": "/sidecars/sanitizer/synccheck/errors",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/sidecars/sanitizer/racecheck/errors",
+          "ninfer": "/sidecars/sanitizer/racecheck/errors",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/sidecars/sanitizer/racecheck/hazards",
+          "ninfer": "/sidecars/sanitizer/racecheck/hazards",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    },
+    "throughput": {
+      "domain": "Verify-round convolution family union time for one MTP4 round",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Both sides: an nsys trace of one MTP4 verify round reduced by KD/verify-attribution.py read_trace (:111-176) to per-family union time; the JSON emitter writes {family, launches, union_ms}. Ours from ours-nsys-verify, NInfer from the adapter under nsys (the source of 0.064 vs 0.132 ms/round, technique-matrix.md:109). The launch count per round is not predeclared, so the error is family identity: /sidecars/attribution/conv/family_is_conv = 1 on both sides, expected [1], error_bound 0. direction cost on union_ms.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/sidecars/attribution/conv/family_is_conv",
+          "ninfer": "/sidecars/attribution/conv/family_is_conv",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/sidecars/attribution/conv/union_ms",
+          "ninfer_cost": "/sidecars/attribution/conv/union_ms"
+        }
+      ]
+    }
+  }
+}

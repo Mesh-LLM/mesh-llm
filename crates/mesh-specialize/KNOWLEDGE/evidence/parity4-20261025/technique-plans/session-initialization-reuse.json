@@ -1,0 +1,171 @@
+{
+  "schema": "ninfer-technique-oracle-plan-v1",
+  "row": "session-initialization-reuse",
+  "implementation": [
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/session_zero.rs",
+      "symbol": "Mode"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/session_zero.rs",
+      "symbol": "initial_regions"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/session_zero.rs",
+      "symbol": "from_env"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/resident_state/backing.rs",
+      "symbol": "current"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/resident_state/backing.rs",
+      "symbol": "new"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/resident_state/backing.rs",
+      "symbol": "for_restore"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/resident_state/backing.rs",
+      "symbol": "initialize"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/resident_state/backing.rs",
+      "symbol": "zero_ranges"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/resident_state/backing.rs",
+      "symbol": "storage_report"
+    }
+  ],
+  "runs": {
+    "ours": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    },
+    "ninfer": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    }
+  },
+  "checks": {
+    "fresh-poison": {
+      "domain": "Fresh session after poison fill (ours) and cold process (NInfer) match the warm IDs",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: boundary/<kv>/<graph>/fresh/<n>/<depth> rows plus session-zero-check (session_zero_check.rs), twin /derived/fresh_mismatches = differing IDs versus the warm run. NInfer: adapter --warmup 0 --repetitions 1 (cold) versus a second process with --warmup 1 (/sidecars/warm). Expected [0], error_bound 0. Cost = first-token time: ours /sidecars/c2_raw/repetitions/0/request_timing/first_accepted_output_ns (raw_report.rs:96) converted to seconds as /derived/first_token_seconds, NInfer /repetitions/0/timings/first_token_seconds.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/fresh_mismatches",
+          "ninfer": "/derived/fresh_mismatches",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/derived/first_token_seconds",
+          "ninfer_cost": "/repetitions/0/timings/first_token_seconds"
+        }
+      ]
+    },
+    "retained-fused": {
+      "domain": "Second submission of the same prompt reuses the retained prefix",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: boundary/<kv>/<graph>/{retained,fused,retained_fused} rows; /derived/reuse_shortfall = prompt length minus reused tokens on the second request (0 when the retained state is used in full). NInfer: adapter --allow-prefix-reuse true --repetitions 2; /derived/reuse_shortfall = prompt_token_count - /repetitions/1/reused_prompt_tokens. Expected [0], error_bound 0. Cost = second-request wall: ours /derived/second_request_wall_seconds, NInfer /repetitions/1/request_wall_seconds.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/reuse_shortfall",
+          "ninfer": "/derived/reuse_shortfall",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/derived/second_request_wall_seconds",
+          "ninfer_cost": "/repetitions/1/request_wall_seconds"
+        }
+      ]
+    },
+    "capacity": {
+      "domain": "Configured context capacity equals the cell capacity",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /configured_capacity (resident_model_bench.rs:239). NInfer: /context_capacity/tokens (adapter :235-243; ninfer.rs:181-191 enforces resolved == explicit == minimum). Expected [40960], error_bound 0. Cost = reserved bytes: ours /allocation_bytes/state_arena_payload versus NInfer /context_capacity/explicit_bytes (ratio <= 1 means ours reserves no more).",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/configured_capacity",
+          "ninfer": "/context_capacity/tokens",
+          "expected": [
+            40960
+          ],
+          "ours_cost": "/allocation_bytes/state_arena_payload",
+          "ninfer_cost": "/context_capacity/explicit_bytes"
+        }
+      ]
+    },
+    "failure-cleanup": {
+      "domain": "Injected failure then a successful follow-up request (same rows and probe as gdn-recurrence-recovery)",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: failure/<kv>/<graph>/* rows, twin /derived/cleanup_ok from FailureReceipt (prefill_boundary_check.rs:195-199). NInfer needs the N2 --fail-at capacity probe. Planned case: /derived/cleanup_ok both sides, expected [1], error_bound 0, cost /semantic_unit_cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [],
+      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+    },
+    "interleaving": {
+      "domain": "Alternating prompts produce the same IDs as solo runs (shared with graph-device-control)",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Same producers and twin as graph-device-control interleaving: /derived/interleaving_passed on both sides. Expected [1], error_bound 0, cost /semantic_unit_cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/interleaving_passed",
+          "ninfer": "/derived/interleaving_passed",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    },
+    "safety": {
+      "domain": "compute-sanitizer over the session stack (shared with graph-device-control)",
+      "procedure": "Ours: stack-sanitizer/<kv>/<graph>/{memcheck,synccheck,racecheck} rows; NInfer: the adapter on the 106-token cell run through xtask specialize ninfer-op-probe with a compute-sanitizer --tool <memcheck|synccheck|racecheck> --error-exitcode 3 prefix. Each sanitizer log is reduced to {errors, hazards} by the same predicate as run-qualification.sh sanitizer_passed() (ERROR SUMMARY: 0 errors; RACECHECK SUMMARY: 0 hazards) and embedded as /sidecars/sanitizer/<tool>. expected = [0] errors and [0] hazards per tool, error_bound 0 (exact). Semantic check: cost is /semantic_unit_cost = 1 on both sides. NInfer scope is memcheck+synccheck only; racecheck is ours-only.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/sidecars/sanitizer/memcheck/errors",
+          "ninfer": "/sidecars/sanitizer/memcheck/errors",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/sidecars/sanitizer/synccheck/errors",
+          "ninfer": "/sidecars/sanitizer/synccheck/errors",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/sidecars/sanitizer/racecheck/hazards",
+          "ninfer": "/sidecars/sanitizer/racecheck/hazards",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    }
+  }
+}

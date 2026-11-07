@@ -1,0 +1,166 @@
+{
+  "schema": "ninfer-technique-oracle-plan-v1",
+  "row": "prompt-attention",
+  "implementation": [
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/kv_fp8_prompt_mma_v3.rs",
+      "symbol": "entries"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/kernels/nvptx/attention_prompt_fp8_mma_v3.rs",
+      "symbol": "attention_prompt_fp8_mma_v3_k_rotated"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/kernels/nvptx/attention_prompt_fp8_mma_v3.rs",
+      "symbol": "attention_prompt_fp8_mma_v3_merge"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/kernels/nvptx/attention_prompt_tiled.rs",
+      "symbol": "attention_prompt_bf16_tiled"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/prompt_attention.rs",
+      "symbol": "report"
+    }
+  ],
+  "runs": {
+    "ours": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    },
+    "ninfer": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    }
+  },
+  "checks": {
+    "numerics": {
+      "domain": "Prompt attention numerics: full-model NLL on the 4096-token window, stride 2048, both KV dtypes, 49148 scored tokens",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: run-qualification.sh quality/<kv>/4096/compare comparison JSON, embedded as /sidecars/quality_<kv>_4096. NInfer: pinned ninfer-perplexity report ppl-<kv>-c4096-s2048/report.json (RT/run-reference-quality.sh), embedded as /sidecars/ppl_<kv>_c4096. The reducer measures absolute error, so the one-sided +0.1% ceiling (run-qualification.sh:602-604, .overall.nll_relative_increase <= 0.001) is encoded as the twin /derived/nll_excess_<kv>_4096 = max(0, mean_nll / pinned_ninfer_mean_nll - 1), where pinned means come from pinned-reference-quality-summary.json (bf16 1.4632580313730301, fp8 1.4639748050100432). Ours uses overall.candidate_mean_nll; NInfer uses its own overall.mean_nll from the re-run. Expected [0], error_bound 0.001. Quality is a semantic check: cost /semantic_unit_cost = 1.",
+      "error_bound": 0.001,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/nll_excess_bf16_4096",
+          "ninfer": "/derived/nll_excess_bf16_4096",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/derived/nll_excess_fp8_4096",
+          "ninfer": "/derived/nll_excess_fp8_4096",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    },
+    "long-quality": {
+      "domain": "Prompt attention long-context quality: full-model NLL on the 8192-token window, stride 4096, both KV dtypes, 49148 scored tokens",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: run-qualification.sh quality/<kv>/8192/compare comparison JSON, embedded as /sidecars/quality_<kv>_8192. NInfer: pinned ninfer-perplexity report ppl-<kv>-c8192-s4096/report.json (RT/run-reference-quality.sh), embedded as /sidecars/ppl_<kv>_c8192. The reducer measures absolute error, so the one-sided +0.1% ceiling (run-qualification.sh:602-604, .overall.nll_relative_increase <= 0.001) is encoded as the twin /derived/nll_excess_<kv>_8192 = max(0, mean_nll / pinned_ninfer_mean_nll - 1), where pinned means come from pinned-reference-quality-summary.json (bf16 1.4446754970944995, fp8 1.4469157674096853). Ours uses overall.candidate_mean_nll; NInfer uses its own overall.mean_nll from the re-run. Expected [0], error_bound 0.001. Quality is a semantic check: cost /semantic_unit_cost = 1.",
+      "error_bound": 0.001,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/nll_excess_bf16_8192",
+          "ninfer": "/derived/nll_excess_bf16_8192",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/derived/nll_excess_fp8_8192",
+          "ninfer": "/derived/nll_excess_fp8_8192",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    },
+    "safety": {
+      "domain": "compute-sanitizer memcheck/synccheck/racecheck over the prompt attention operator",
+      "procedure": "Ours: sanitizer/{memcheck,synccheck,racecheck}/kv-fp8-prompt-mma-v3-check rows (run-qualification.sh:378-396); NInfer: ninfer_causal_softmax_attention_bench --entry append --geometry d256-h24-kv4 --kv-dtype fp8 --tokens 2048 --context 8192 --execution eager --warmup 1 --repeat 1 run through xtask specialize ninfer-op-probe with a compute-sanitizer --tool <memcheck|synccheck|racecheck> --error-exitcode 3 prefix. Each sanitizer log is reduced to {errors, hazards} by the same predicate as run-qualification.sh sanitizer_passed() (ERROR SUMMARY: 0 errors; RACECHECK SUMMARY: 0 hazards) and embedded as /sidecars/sanitizer/<tool>. expected = [0] errors and [0] hazards per tool, error_bound 0 (exact). Semantic check: cost is /semantic_unit_cost = 1 on both sides.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/sidecars/sanitizer/memcheck/errors",
+          "ninfer": "/sidecars/sanitizer/memcheck/errors",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/sidecars/sanitizer/synccheck/errors",
+          "ninfer": "/sidecars/sanitizer/synccheck/errors",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/sidecars/sanitizer/racecheck/errors",
+          "ninfer": "/sidecars/sanitizer/racecheck/errors",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/sidecars/sanitizer/racecheck/hazards",
+          "ninfer": "/sidecars/sanitizer/racecheck/hazards",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    },
+    "throughput": {
+      "domain": "Prompt attention time at 2048 query rows over 8192 keys (FP8 v3 and BF16 tiled)",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: attention-prompt-tiled-check --rows 2048 --keys 8192 (attention_prompt_trial.rs:162 median_event_ms) for BF16 as /sidecars/tiled_8192, and kv-fp8-prompt-mma-v3-check with an added median_event_ms timer for FP8 as /sidecars/fp8_v3_8192. NInfer primary raw: ninfer-op-probe over ninfer_causal_softmax_attention_bench --entry append --geometry d256-h24-kv4 --kv-dtype fp8,bf16 --tokens 2048 --context 8192 --execution eager --cache cold --warmup 5 --repeat 30 (rows[0] fp8, rows[1] bf16; columns W and median_us per its own CSV header, causal_softmax_attention_bench.cu:710-716). The assembly converts NInfer median_us to /derived/median_ms_<kv> so both costs are ms. Error = key-count identity: expected [8192], error_bound 0. direction cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/sidecars/fp8_v3_8192/keys",
+          "ninfer": "/rows/0/W",
+          "expected": [
+            8192
+          ],
+          "ours_cost": "/sidecars/fp8_v3_8192/median_event_ms",
+          "ninfer_cost": "/derived/median_ms_fp8"
+        },
+        {
+          "ours": "/sidecars/tiled_8192/keys",
+          "ninfer": "/rows/1/W",
+          "expected": [
+            8192
+          ],
+          "ours_cost": "/sidecars/tiled_8192/median_event_ms",
+          "ninfer_cost": "/derived/median_ms_bf16"
+        }
+      ]
+    }
+  }
+}

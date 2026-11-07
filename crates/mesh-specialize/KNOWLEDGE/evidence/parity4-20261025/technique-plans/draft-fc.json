@@ -1,0 +1,114 @@
+{
+  "schema": "ninfer-technique-oracle-plan-v1",
+  "row": "draft-fc",
+  "implementation": [
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule.rs",
+      "symbol": "fc_launch"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/mtp_q8_prefill_schedule.rs",
+      "symbol": "current"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/kernels/nvptx/native_mtp_q8_fc_r64t128/mma.rs",
+      "symbol": "native_mtp_q8_fc_mma"
+    }
+  ],
+  "runs": {
+    "ours": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    },
+    "ninfer": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    }
+  },
+  "checks": {
+    "operator": {
+      "domain": "Draft FC MMA operator, fixtures tokens 2048/1/2047 (mma_check.rs:54) on ours; request-level NInfer first-draft IDs at cells 106/512/2048",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: xtask specialize native-mtp-q8-fc-mma-check (cases[i].exact_mismatches versus the independent signed-Q8 FP64 oracle, mma_check.rs:74-75). NInfer has no FC output producer (benches use synthetic operands), so its observation is /sidecars/c2_ids/<cell>/generated_id_mismatches: the count of positions where the adapter generated_token_ids differ from ours on the same C2 fastest cell (106, 512, 2048). Expected 0 for both, error_bound 0 (exact). Cost = FC median event us (ours /cases/<i>/median_event_us, timer to add per c3-harness row 1) versus ninfer_linear_bench --qtype Q8 --n 5120 --k 10240 median_us, eager, cold cache, repeat 30, median.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/cases/0/exact_mismatches",
+          "ninfer": "/sidecars/c2_ids/106/generated_id_mismatches",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/cases/0/median_event_us",
+          "ninfer_cost": "/rows/0/median_us"
+        },
+        {
+          "ours": "/cases/1/exact_mismatches",
+          "ninfer": "/sidecars/c2_ids/512/generated_id_mismatches",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/cases/0/median_event_us",
+          "ninfer_cost": "/rows/0/median_us"
+        },
+        {
+          "ours": "/cases/2/exact_mismatches",
+          "ninfer": "/sidecars/c2_ids/2048/generated_id_mismatches",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/cases/2/median_event_us",
+          "ninfer_cost": "/rows/1/median_us"
+        }
+      ]
+    },
+    "resources": {
+      "domain": "FC kernel resources: ours native_mtp_q8_fc_mma CUfunction attributes; NInfer q8_a16_mma_kernel from cuobjdump --dump-resource-usage",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /kernel_resources from mma_check.rs:72 (registers, static_shared_bytes, local_bytes). NInfer: N3-offline cuobjdump --dump-resource-usage over libninfer_ops for q8_a16_mma_kernel (src/ops/linear/kernels/q8/q8_a16_mma.cuh:47), embedded as /sidecars/cuobjdump/q8_a16_mma_kernel. Predicate: no spills on either side, expected local_bytes [0], error_bound 0. Cost = registers per thread (ratio <= 1 means ours uses no more registers).",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/kernel_resources/local_bytes",
+          "ninfer": "/sidecars/cuobjdump/q8_a16_mma_kernel/local_bytes",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/kernel_resources/registers",
+          "ninfer_cost": "/sidecars/cuobjdump/q8_a16_mma_kernel/registers"
+        }
+      ]
+    },
+    "throughput": {
+      "domain": "FC timing at the shared MMA-route rows 2048 and 2047, FC shape 5120x10240",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: median CUDA event us per tokens case in mma_check.rs (timer to add, pattern src/kernels/cuda/mod.rs event_ms), repeat >= 30, median. NInfer primary raw: xtask specialize ninfer-op-probe over ninfer_linear_bench --qtype Q8 --n 5120 --k 10240 --tokens 2048,2047 --execution eager --cache cold --warmup 5 --repeat 30 (rows[k].median_us; eager is the like-for-like pairing for our event timer). Shape identity is the error: tokens on both sides must equal [2048] and [2047], error_bound 0. direction cost: ours median_event_us / NInfer median_us.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/cases/0/tokens",
+          "ninfer": "/rows/0/T",
+          "expected": [
+            2048
+          ],
+          "ours_cost": "/cases/0/median_event_us",
+          "ninfer_cost": "/rows/0/median_us"
+        },
+        {
+          "ours": "/cases/2/tokens",
+          "ninfer": "/rows/1/T",
+          "expected": [
+            2047
+          ],
+          "ours_cost": "/cases/2/median_event_us",
+          "ninfer_cost": "/rows/1/median_us"
+        }
+      ]
+    }
+  }
+}

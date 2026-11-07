@@ -88,6 +88,7 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
     report["ptx_sha256"] = json!(hex::encode(Sha256::digest(ptx.as_bytes())));
     report["executable_sha256"] = json!(executable_sha256()?);
     report["benchmark_selectors"] = benchmark_selectors()?;
+    super::probe::add_run_envelope(&mut report, !failed);
     serde_json::to_writer_pretty(&mut file, &report)?;
     file.write_all(b"\n")?;
     file.sync_all()?;
@@ -208,6 +209,21 @@ mod tests {
         args.swap(0, 2);
         let result = parse_args(&args);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn envelope_marks_success_and_failure_without_inventing_counters() {
+        let mut ok = serde_json::json!({"completed": true, "process_id": 9});
+        super::super::probe::add_run_envelope(&mut ok, true);
+        assert_eq!(ok["exit_code"], 0);
+        assert_eq!(ok["completed"], true);
+        assert_eq!(ok["process_id"], 9);
+        assert!(ok.get("dispatch_count").is_none());
+        let mut failed = serde_json::json!({"completed": false, "error": "x"});
+        super::super::probe::add_run_envelope(&mut failed, false);
+        assert_eq!(failed["exit_code"], 1);
+        assert_eq!(failed["completed"], false);
+        assert!(failed.get("observed_cases").is_none());
     }
 
     #[test]

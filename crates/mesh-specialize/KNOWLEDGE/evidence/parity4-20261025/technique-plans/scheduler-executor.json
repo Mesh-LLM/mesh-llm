@@ -1,0 +1,155 @@
+{
+  "schema": "ninfer-technique-oracle-plan-v1",
+  "row": "scheduler-executor",
+  "implementation": [
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/executor.rs",
+      "symbol": "Work"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/executor.rs",
+      "symbol": "Backend"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/scheduler.rs",
+      "symbol": "Scheduler"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/scheduler.rs",
+      "symbol": "enqueue"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/scheduler.rs",
+      "symbol": "admit"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/scheduler.rs",
+      "symbol": "cancel"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/scheduler.rs",
+      "symbol": "retire"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/scheduler.rs",
+      "symbol": "charged_capacity"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/executor.rs",
+      "symbol": "SerialExecutor"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/executor.rs",
+      "symbol": "reserve"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/executor.rs",
+      "symbol": "submit"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/executor.rs",
+      "symbol": "poll"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/executor.rs",
+      "symbol": "cancel"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/executor.rs",
+      "symbol": "commit"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/engine/executor.rs",
+      "symbol": "drain"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/request_sequence.rs",
+      "symbol": "run"
+    }
+  ],
+  "runs": {
+    "ours": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    },
+    "ninfer": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    }
+  },
+  "checks": {
+    "lifecycle": {
+      "domain": "Every request is admitted, runs and retires with no charged capacity left",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours primary raw: xtask specialize qwen-request-sequence (request_sequence.rs:96-101 envelope; requests[i].scheduler and controls from request_sequence/lifecycle.rs:53-55,110-116). NInfer primary raw: adapter --sequence S.json with the same prompts (adapter :185-192,260-274). Ours: /requests/<i>/scheduler/charged_after_retire. NInfer: /derived/unretired_<i> = 0 when the last scheduling_observations transition of request i is the retire/complete transition (enum value read from GenerationSchedulingObservation in N/include/ninfer before the run and fixed in the assembly script). Expected [0], error_bound 0. Cost = ours /requests/<i>/scheduler/wall_seconds versus NInfer /repetitions/<i>/request_wall_seconds.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/requests/0/scheduler/charged_after_retire",
+          "ninfer": "/derived/unretired_0",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/requests/0/scheduler/wall_seconds",
+          "ninfer_cost": "/repetitions/0/request_wall_seconds"
+        },
+        {
+          "ours": "/requests/1/scheduler/charged_after_retire",
+          "ninfer": "/derived/unretired_1",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/requests/1/scheduler/wall_seconds",
+          "ninfer_cost": "/repetitions/1/request_wall_seconds"
+        }
+      ]
+    },
+    "cancellation": {
+      "domain": "Synchronous cancellation discards exactly one request",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours primary raw: xtask specialize qwen-request-sequence (request_sequence.rs:96-101 envelope; requests[i].scheduler and controls from request_sequence/lifecycle.rs:53-55,110-116). NInfer primary raw: adapter --sequence S.json with the same prompts (adapter :185-192,260-274). Scope declared honestly: both sides cancel synchronously (ours cancellation_scope 'after synchronous backend completion', lifecycle.rs:116; NInfer CancellationView returning true, adapter :268). Asynchronous in-flight cancel needs N2 --cancel-at-ms and is out of this check's predeclared domain. Ours /controls/cancelled_requests, NInfer /cancellation/cancelled_requests, expected [1], error_bound 0. Cost = /controls/wall_seconds versus /cancellation/wall_seconds.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/controls/cancelled_requests",
+          "ninfer": "/cancellation/cancelled_requests",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/controls/wall_seconds",
+          "ninfer_cost": "/cancellation/wall_seconds"
+        }
+      ]
+    },
+    "fairness": {
+      "domain": "Serial prefill rotation between two independent requests",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /sidecars/boundary_scheduler/fairness/prefill_rotation = [0,1,0,1,0,1] (prefill_boundary_check/scheduler.rs:178-180); the claim is serial rotation, not concurrent batching (technique-matrix.md:116). NInfer: the adapter fixes max_concurrency=1 (:218) and lists fairness as incomplete (:280); needs N2 --max-concurrency 2 with two overlapping submits, then the owner order of the first 6 prefill transitions as /derived/prefill_rotation. Planned case: expected [0,1,0,1,0,1], error_bound 0, cost /semantic_unit_cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [],
+      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+    },
+    "admission": {
+      "domain": "Admission blocks at capacity and admits a waiter after retire",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /controls/{queue_full_rejected,executor_busy_rejected,admission_blocked_at_capacity,waiter_admitted_after_retire} (lifecycle.rs:110-113) as numeric twins. NInfer needs N2: a second concurrent submit under max_concurrency=1, observed as queue_wait_seconds > 0 for the second request. Planned case: twins expected [1], error_bound 0, cost /semantic_unit_cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [],
+      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+    },
+    "drain": {
+      "domain": "Drain closes the scheduler with nothing charged",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /controls/drain_closed (twin 1) and /controls/charged_after_drain (expected 0) (lifecycle.rs:114). NInfer lists drain completion as incomplete (:280); needs the N2 drain probe (destroy Engine with an in-flight request, record that wait() returned and the process exited 0) as /derived/drained. Planned case: expected [1], error_bound 0, cost /semantic_unit_cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [],
+      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+    }
+  }
+}

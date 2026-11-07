@@ -1,0 +1,153 @@
+{
+  "schema": "ninfer-technique-oracle-plan-v1",
+  "row": "gdn-normalization-gating",
+  "implementation": [
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_fusion_schedule.rs",
+      "symbol": "current"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/gdn_fusion_schedule.rs",
+      "symbol": "resolve_verify"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/src/kernels/cuda/stream_forward/execution_report.rs",
+      "symbol": "report"
+    },
+    {
+      "repo_path": "crates/mesh-specialize/kernels/nvptx/gated_rms_norm_ninfer.rs",
+      "symbol": "gdn_gated_rms_norm_ninfer"
+    }
+  ],
+  "runs": {
+    "ours": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    },
+    "ninfer": {
+      "process_id": "/process_id",
+      "completed": "/completed",
+      "exit_code": "/exit_code",
+      "dispatch_count": "/dispatch_count",
+      "observed_cases": "/observed_cases"
+    }
+  },
+  "checks": {
+    "default-selection": {
+      "domain": "Default GDN gating/gated-norm/conv schedule with selector env unset",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours primary raw: qwen-model-bench with MESH_SPECIALIZE_GDN_FUSION_SCHEDULE and MESH_SPECIALIZE_VERIFY_FUSED_GDN unset; on/off runs retained as sidecars. Twins /derived/gdn_gating_is_ninfer, /derived/gdn_gated_norm_prefill_is_ninfer = 1 when /execution/gdn_gating/schedule and /execution/gdn_gated_norm_prefill/schedule (execution_report.rs:165-178) name the ninfer schedule. NInfer has no selector (plan.cpp:14 is compile-time); its witness /derived/cuda_graph_selected = 1 when adapter /options/cuda_graph is true. Expected [1], error_bound 0. Cost /semantic_unit_cost.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/gdn_gating_is_ninfer",
+          "ninfer": "/derived/cuda_graph_selected",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/derived/gdn_gated_norm_prefill_is_ninfer",
+          "ninfer": "/derived/cuda_graph_selected",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    },
+    "long-quality": {
+      "domain": "GDN normalization/gating long-context quality: full-model NLL on the 8192-token window, stride 4096, both KV dtypes, 49148 scored tokens",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: run-qualification.sh quality/<kv>/8192/compare comparison JSON, embedded as /sidecars/quality_<kv>_8192. NInfer: pinned ninfer-perplexity report ppl-<kv>-c8192-s4096/report.json (RT/run-reference-quality.sh), embedded as /sidecars/ppl_<kv>_c8192. The reducer measures absolute error, so the one-sided +0.1% ceiling (run-qualification.sh:602-604, .overall.nll_relative_increase <= 0.001) is encoded as the twin /derived/nll_excess_<kv>_8192 = max(0, mean_nll / pinned_ninfer_mean_nll - 1), where pinned means come from pinned-reference-quality-summary.json (bf16 1.4446754970944995, fp8 1.4469157674096853). Ours uses overall.candidate_mean_nll; NInfer uses its own overall.mean_nll from the re-run. Expected [0], error_bound 0.001. Quality is a semantic check: cost /semantic_unit_cost = 1.",
+      "error_bound": 0.001,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/nll_excess_bf16_8192",
+          "ninfer": "/derived/nll_excess_bf16_8192",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/derived/nll_excess_fp8_8192",
+          "ninfer": "/derived/nll_excess_fp8_8192",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    },
+    "continuation": {
+      "domain": "Ordinary versus MTP4 continuation after a 2049-token prompt, first 3 outputs",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: boundary/<kv>/<graph>/retained_fused/2049/4 receipt (Continuation.ordinary_ids/speculative_ids, prefill_boundary_check.rs:205-206) as /sidecars/boundary. NInfer primary raw: adapter --speculation 4 on the same 2049 IDs, with the --speculation 0 run as /sidecars/mtp0. NInfer itself diverges at token 4 (technique-matrix.md:108), so the predeclared domain is the first 3 IDs: twin /derived/prefix3_mismatches = count of differing positions among the first 3 IDs (ours: speculative vs ordinary; NInfer: MTP4 vs MTP0). Expected [0], error_bound 0. Cost = request_wall_ns (ours /sidecars/c2_raw/repetitions/0/request_timing/request_wall_ns, NInfer /repetitions/0/request_wall_ns).",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/derived/prefix3_mismatches",
+          "ninfer": "/derived/prefix3_mismatches",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/sidecars/c2_raw/repetitions/0/request_timing/request_wall_ns",
+          "ninfer_cost": "/repetitions/0/request_wall_ns"
+        }
+      ]
+    },
+    "safety": {
+      "domain": "compute-sanitizer over the gated norm stack",
+      "procedure": "Ours: stack-sanitizer/<kv>/<graph>/{memcheck,synccheck,racecheck} rows (run-qualification.sh:648-670); NInfer: ninfer_gdn_control_bench --op norm-projection --heads 48 --input-rows 5120 --tokens 5 --execution eager --warmup 1 --repeat 1 run through xtask specialize ninfer-op-probe with a compute-sanitizer --tool <memcheck|synccheck|racecheck> --error-exitcode 3 prefix. Each sanitizer log is reduced to {errors, hazards} by the same predicate as run-qualification.sh sanitizer_passed() (ERROR SUMMARY: 0 errors; RACECHECK SUMMARY: 0 hazards) and embedded as /sidecars/sanitizer/<tool>. expected = [0] errors and [0] hazards per tool, error_bound 0 (exact). Semantic check: cost is /semantic_unit_cost = 1 on both sides.",
+      "error_bound": 0,
+      "direction": "cost",
+      "cases": [
+        {
+          "ours": "/sidecars/sanitizer/memcheck/errors",
+          "ninfer": "/sidecars/sanitizer/memcheck/errors",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/sidecars/sanitizer/synccheck/errors",
+          "ninfer": "/sidecars/sanitizer/synccheck/errors",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/sidecars/sanitizer/racecheck/errors",
+          "ninfer": "/sidecars/sanitizer/racecheck/errors",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/sidecars/sanitizer/racecheck/hazards",
+          "ninfer": "/sidecars/sanitizer/racecheck/hazards",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
+    }
+  }
+}
