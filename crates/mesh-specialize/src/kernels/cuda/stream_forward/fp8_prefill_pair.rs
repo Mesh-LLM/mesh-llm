@@ -5,7 +5,8 @@
 //! weights stay separate byte ranges, so `fp8_a8_prefill_tma_mxf8_pair` walks both in one
 //! grid with the single-matrix tile, K order and epilogue (bit-identical outputs). With
 //! `MESH_SPECIALIZE_FP8_PREFILL_LARGE=t128r256`, large chunks whose widths fill 256-row tiles
-//! take `fp8_a8_prefill_tma_mxf8_t128r256_pair` instead; the triple keeps the default tile.
+//! take `fp8_a8_prefill_tma_mxf8_t128r256_pair` instead. The triple has only the default tile
+//! and declines such chunks (`Fp8Tma::triple_tile`), since the large tile is not bit-identical.
 
 use super::{
     fp8_prefill_tma::Tile,
@@ -44,7 +45,8 @@ impl Enqueue<'_, '_, '_, '_> {
         rows: usize,
         quantized: Option<[u64; 2]>,
     ) -> Result<bool> {
-        let Some(tile) = self.fp8_tma.and_then(|tma| tma.triple_tile()) else {
+        let channels = matrices.map(|(w, _)| w.channels);
+        let Some(tile) = self.fp8_tma.and_then(|tma| tma.triple_tile(rows, channels)) else {
             return Ok(false);
         };
         self.fp8_prefill_group(tile, &matrices, input, rows, quantized)

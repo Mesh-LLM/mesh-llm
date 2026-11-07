@@ -46,6 +46,12 @@ pub(super) fn prepare_selected(specs: &mut [BufferSpec], rows: usize) -> Result<
     prepare(specs, rows, current()?)
 }
 
+/// `rows` is the plan's `max_rows`, not the chunk size. One plan serves every forward of up to
+/// `max_rows` rows (`stream_forward.rs` `forward_chunked` splits prompts into chunks of at most
+/// `max_rows`), so a 2,048-row plan still runs the triple on chunks below the large-tile
+/// threshold. The extension therefore stays for every `max_rows >= 9`. Where `triple_tile`
+/// declines, it only widens buffer intervals, which `ArenaPlan::place` uses for offsets
+/// (`plan.rs` `BufferSpec::conflicts`). Byte sizes and kernel arithmetic are unchanged.
 fn prepare(specs: &mut [BufferSpec], rows: usize, enabled: bool) -> Result<()> {
     if enabled && rows >= 9 {
         extend_lifetimes(specs)?;

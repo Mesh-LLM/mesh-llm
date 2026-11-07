@@ -27,10 +27,14 @@
 //! 128x256 tile (`fp8_a8_prefill_tma_mxf8_t128r256`, 64x64 warp tiles, two stages, and its
 //! `_pair` entry) for chunks of at least `MESH_SPECIALIZE_FP8_PREFILL_LARGE_ROWS` rows
 //! (default 512) whose output widths are multiples of 256; other chunks keep the default
-//! tile. Same MMA, fragments, K order and epilogue, so outputs stay bit-identical. It needs
-//! the mxf8f6f4 MMA and the `t64r128` base tile: by default it steps aside when another
-//! MMA or tile is selected, and an explicit `t128r256` there is an error. w71 measured
-//! identical tokens and prefill 163.7 -> 144.8 ms at 2K, 736.9 -> 660.5 ms at 8K.
+//! tile. Same MMA, but NOT bit-identical to `t64r128`: on 2026-11-07 (RTX 5090, evidence
+//! `fp8-triple-diagnostic-ab-galaxy-20261107-v2`) the default and `LARGE=off` generated
+//! different tokens at 512 rows (bf16 KV from index 24, fp8 KV from index 0). The triple
+//! entry has only the `t64r128` form, so `triple_tile` declines every chunk where a default
+//! Q, K or V launch would take this tile. It needs the mxf8f6f4 MMA and the `t64r128` base
+//! tile: by default it steps aside when another MMA or tile is selected, and an explicit
+//! `t128r256` there is an error. w71 measured identical tokens at its 1,024-row threshold
+//! and prefill 163.7 -> 144.8 ms at 2K, 736.9 -> 660.5 ms at 8K.
 //!
 //! `MESH_SPECIALIZE_FP8_PREFILL_N5120_T64R64=k6144|on` (default `off`) launches the 64x64 tile
 //! `fp8_a8_prefill_tma_mxf8_t64r64` (NInfer 2c94555b `Fp8A8T64R64K128`) for N=5120 projections
@@ -145,6 +149,15 @@ fn takes_large(threshold: Option<usize>, rows: usize, channels: &[usize]) -> boo
         && channels
             .iter()
             .all(|&width| width > 0 && width.is_multiple_of(LARGE_TILE_ROWS))
+}
+
+/// Whether the triple must decline a chunk: some default Q single or K/V launch takes the
+/// large tile. A K/V pair takes it only when both widths would alone, so checking each
+/// width separately covers the single (`tile`) and pair (`pair_tile`) paths.
+fn triple_declines(threshold: Option<usize>, rows: usize, channels: [usize; 3]) -> bool {
+    channels
+        .iter()
+        .any(|&width| takes_large(threshold, rows, &[width]))
 }
 
 /// CTAs of a TokenFast grid over `channels` output rows (one 1-D block per tile).
@@ -607,9 +620,17 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
         Some(self.default_tile(pair))
     }
 
-    /// Three-matrix tile (default geometry only), `None` when the triple entry is off.
-    pub(super) fn triple_tile(&self) -> Option<Tile<'_, 'm, 'ctx>> {
-        self.triple.as_ref().map(|triple| self.default_tile(triple))
+    /// Three-matrix tile (default geometry only) for Q, K and V widths `channels`; `None` when
+    /// the triple entry is off or [`triple_declines`] the chunk, so the default path runs.
+    pub(super) fn triple_tile(
+        &self,
+        rows: usize,
+        channels: [usize; 3],
+    ) -> Option<Tile<'_, 'm, 'ctx>> {
+        let triple = self.triple.as_ref()?;
+        let threshold = self.large.as_ref().map(|large| large.threshold);
+        let tile = self.default_tile(triple);
+        (!triple_declines(threshold, rows, channels)).then_some(tile)
     }
 }
 
@@ -653,6 +674,10 @@ impl<'ctx> Fp8Tma<'_, 'ctx> {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "fp8_prefill_tma/triple_large_tests.rs"]
+mod triple_large_tests;
 
 #[cfg(test)]
 mod tests {
