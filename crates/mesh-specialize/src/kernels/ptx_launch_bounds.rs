@@ -1,6 +1,7 @@
 //! Driver-independent entry transforms shared by offline export and CUDA loading.
 
 pub(crate) mod fp8_mainloop;
+pub(crate) mod fp8_prefill_bounds;
 pub(crate) mod grouped;
 pub(crate) mod nvfp4_down_ws2;
 pub(crate) mod nvfp4_swiglu_w16;

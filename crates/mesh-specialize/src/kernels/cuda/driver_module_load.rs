@@ -1,4 +1,4 @@
-//! Module JIT loading with an optional register limit.
+//! Module JIT loading with optional register limits and FP8 prefill launch bounds.
 use super::{
     CU_JIT_ERROR_LOG_BUFFER, CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES, CU_JIT_INFO_LOG_BUFFER,
     CU_JIT_INFO_LOG_BUFFER_SIZE_BYTES, CU_JIT_LOG_VERBOSE, CUDA_SUCCESS, Context,
@@ -19,12 +19,32 @@ impl<'ctx> Module<'ctx> {
         ptx: &str,
         register_limit: Option<u32>,
     ) -> Result<Self> {
+        let bounds = crate::kernels::ptx_launch_bounds::fp8_prefill_bounds::process_flag()?;
+        Self::load_prepared(context, ptx, register_limit, bounds)
+    }
+
+    /// Load with the FP8 prefill launch bounds set explicitly, ignoring the process flag.
+    pub(in crate::kernels::cuda) fn load_with_fp8_prefill_bounds(
+        context: &'ctx Context,
+        ptx: &str,
+        fp8_prefill_bounds: bool,
+    ) -> Result<Self> {
+        Self::load_prepared(context, ptx, None, fp8_prefill_bounds)
+    }
+
+    /// Prepare the explicitly selected FP8 prefill headers.
+    fn load_prepared(
+        context: &'ctx Context,
+        ptx: &str,
+        register_limit: Option<u32>,
+        fp8_prefill_bounds: bool,
+    ) -> Result<Self> {
         graph::ensure_driver_operation_allowed("load module")?;
         let pdl_verify = pdl::module_verify(context, ptx)?;
         if register_limit.is_some_and(|limit| !(24..=256).contains(&limit) || limit % 8 != 0) {
             bail!("register limit must be a multiple of eight from 24 through 256");
         }
-        let ptx = crate::kernels::ptx_diagnostics::prepare_ptx(ptx)?;
+        let ptx = crate::kernels::ptx_diagnostics::prepare_ptx_with(ptx, fp8_prefill_bounds)?;
         let ptx = CString::new(ptx.as_str())
             .map_err(|error| anyhow!("PTX contains an interior NUL: {error}"))?;
         let mut info_buffer = vec![0 as c_char; JIT_LOG_BUFFER_BYTES];

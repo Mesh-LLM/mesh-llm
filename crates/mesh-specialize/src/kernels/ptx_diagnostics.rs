@@ -3,14 +3,18 @@
 use anyhow::Result;
 
 /// Identifies the ordered launch-bound transformation, not the PTX build pipeline.
-pub const TRANSFORM_VERSION: &str =
-    "grouped-promptv2-promptv3-promptvio-promptsplit-verifyv2-fp8mainloop2-nvfp4ws2-swigluw16-v1";
+pub const TRANSFORM_VERSION: &str = "grouped-promptv2-promptv3-promptvio-promptsplit-verifyv2-fp8mainloop2-nvfp4ws2-swigluw16-fp8bounds-v1";
 
 /// Apply exactly the loader's existing transformations, in its existing order.
 ///
 /// This deliberately preserves each family's accepted directives and errors.
 /// Interior NUL validation remains at the CString boundary after preparation.
 pub fn prepare_ptx(raw: &str) -> Result<String> {
+    prepare_ptx_with(raw, false)
+}
+
+/// Prepare the default FP8 prefill entries with explicitly selected launch bounds.
+pub fn prepare_ptx_with(raw: &str, fp8_prefill_bounds: bool) -> Result<String> {
     let ptx = super::ptx_launch_bounds::grouped::launch_bounds(raw)?;
     let ptx = super::ptx_launch_bounds::prompt_v2::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::prompt_v3::launch_bounds(&ptx)?;
@@ -20,6 +24,8 @@ pub fn prepare_ptx(raw: &str) -> Result<String> {
     let ptx = super::ptx_launch_bounds::fp8_mainloop::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::nvfp4_down_ws2::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::nvfp4_swiglu_w16::launch_bounds(&ptx)?;
+    let ptx =
+        super::ptx_launch_bounds::fp8_prefill_bounds::launch_bounds(&ptx, fp8_prefill_bounds)?;
     Ok(ptx.into_owned())
 }
 
@@ -109,6 +115,30 @@ mod tests {
         // Given independently prepared input, when prepared again, then retain every byte.
         let bounded = current_composition(&combined()).unwrap();
         assert_eq!(prepare_ptx(&bounded).unwrap(), bounded);
+    }
+
+    #[test]
+    fn fp8_prefill_bounds_are_opt_in() {
+        // Given the combined module plus the default FP8 prefill entries and their producer.
+        let mut raw = combined();
+        for entry in super::super::ptx_launch_bounds::fp8_prefill_bounds::KERNELS
+            .iter()
+            .chain(&["fp8_a8_prefill_tma_mxf8_pair_producer"])
+        {
+            raw.push_str(&format!(".entry {entry}(\n.param .u64 q\n)\n{{ ret; }}\n"));
+        }
+        // When prepared off and on, then off is today's bytes and on adds exactly three headers.
+        let off = prepare_ptx_with(&raw, false).unwrap();
+        assert_eq!(
+            off.as_bytes(),
+            current_composition(&raw).unwrap().as_bytes()
+        );
+        assert_eq!(prepare_ptx(&raw).unwrap(), off);
+        let on = prepare_ptx_with(&raw, true).unwrap();
+        let header = ".maxntid 256, 1, 1\n.minnctapersm 1";
+        assert_eq!(on.matches(header).count(), off.matches(header).count() + 3);
+        assert!(on.contains("_pair_producer(\n.param .u64 q\n)\n.maxntid 288, 1, 1\n.maxnreg 168"));
+        assert_eq!(prepare_ptx_with(&on, true).unwrap(), on);
     }
 
     #[test]

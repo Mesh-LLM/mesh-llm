@@ -30,3 +30,14 @@ pub fn n5120_t64r64(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value>
         anyhow::bail!("FP8 N=5120 64x64 tile qualification requires Linux CUDA");
     }
 }
+
+/// Default FP8 prefill entries' opt-in launch bounds (`MESH_SPECIALIZE_FP8_PREFILL_BOUNDS`).
+pub fn prefill_bounds(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::fp8_gemm_tail_trial::prefill_bounds::run(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("FP8 prefill launch-bounds qualification requires Linux CUDA");
+    }
+}
