@@ -153,8 +153,14 @@ shared, so they already run 1 CTA/SM and the header costs no occupancy. `MESH_SP
 `...-downua-fp8bounds-v1`); with it off `prepare_ptx` is byte-identical to before, and the producer, S2 and NInfer
 entries keep their own headers. `cargo xtask specialize fp8-prefill-bounds-check <probe args>` loads each entry with
 and without the header and requires bitwise BF16/FP32 equality over the pair check's rows for GDN qkv+z, attention k+v,
-N=5120 at K=6144/17408 and the Q/K/V triple, reporting registers, local bytes and the applied header for both. GPU
-check, timing and token identity: not yet run.
+N=5120 at K=6144/17408 and the Q/K/V triple, reporting registers, local bytes and the applied header for both.
+
+GPU result (flag-batch-galaxy-20261107-v8, Carrack RTX 5090): `fp8-prefill-bounds-check` passed 10 of 10 plain runs and was
+clean under memcheck, synccheck and racecheck. In 7 alternating, token-identical pairs per cell, the `fp8lb` prefill medians
+against base were 0.9976 (7/7 faster) at bf16/106, 0.9979 (7/7) at fp8/106, 0.9999 at bf16/512 and 0.9999 at fp8/512. That is a
+consistent 0.2% gain at short prompts and neutral at 512. Combined with `FP8_PREFILL_TRIPLE` (`lbcombo`, which also sets
+`PREFILL_LAUNCH_BOUNDS`), the medians were 0.9797 at bf16/106 and 0.9786 at fp8/106, against 0.9816 and 0.9805 for TRIPLE
+alone. Status: qualified opt-in, default off; promoting it to the default needs a policy decision and the full gates.
 
 ## Opt-in launch bounds for the default NVFP4 down and FP8 SwiGLU (`MESH_SPECIALIZE_PREFILL_LAUNCH_BOUNDS`, 2026-11-07)
 
@@ -172,8 +178,13 @@ default `off`) makes `Module::load` insert those headers into these two entries 
 prefill-launch-bounds-check <probe args>` loads each entry with and without the header and requires bitwise BF16
 equality: the down entry at N=5120, K=17408 over rows {1, 31, 32, 33, 64, 106, 128, 129, 192, 512, 2048} plus in-place
 residual at 33/106/2048, and the SwiGLU at N=17408, K=5120 over rows {1, 64, 65, 106, 128, 129, 192, 512, 2048}. It
-reports registers, local bytes and the applied header for both builds. GPU check, timing and token identity: not yet
-run.
+reports registers, local bytes and the applied header for both builds.
+
+GPU result (flag-batch-galaxy-20261107-v8): `prefill-launch-bounds-check` passed 10 of 10 plain runs and was clean under all
+three sanitizers. With the header applied, the down entry is bit-identical in all 23 cases, including in-place, at 90 registers
+(72 without), 0 local and max 256 threads, and the SwiGLU `(256,2)` header is applied. The `plb` arm's prefill medians were
+0.9999 at bf16/106, 1.0000 at bf16/512, 0.9996 at fp8/106 and 0.9999 at fp8/512, all token-identical. The NInfer-like
+LDSM-to-MMA distance restored by the header does not change end-to-end prefill. Status: correct, neutral on speed, default off.
 
 ## GPU result (2026-11-07, flag-batch-galaxy-20261107-v8): DISQUALIFIED
 

@@ -1,7 +1,8 @@
 # Static-K NVFP4 down tile (`t32ldm_r128_k17408`), 2026-11-07
 
-Status: **UNQUALIFIED.** No GPU, ptxas, operator check, sanitizer or A/B evidence. The source is built locally to PTX
-only (macOS, `nightly-2026-09-25`).
+Status: **Qualified for correctness, neutral on speed; stays default off.** Bit-identical and sanitizer-clean on Carrack
+(flag-batch-galaxy-20261107-v5 and -v8). The prefill median against base is 0.999-1.000 at every measured length (GPU results
+below).
 
 Target: MLP down linear-add at short prompts, N = 5120, K = 17,408. At 106 tokens (Carrack RTX 5090, Qwen3.6-27B NVFP4,
 nsys) ours is `nvfp4_a4_linear_add_prefill_t32ldm_r128`, grid 40x4, 256 threads, 48.3 us x 56 = 2704 us. NInfer 2c94555b
@@ -105,7 +106,10 @@ synccheck and racecheck at 32 and 106 rows with `--kernel-name kns=t32ldm_r128_k
 
 ## Launch bounds and `_ua` operand pipeline (2026-11-07, later)
 
-Status: **UNQUALIFIED.** Local PTX and host tests only; no ptxas on this host, no GPU.
+Status: **Qualified for correctness, neutral on speed.** In flag-batch-galaxy-20261107-v8, `nvfp4-down-ninfer-check` (the bounded
+`_k17408` and `_ua`) passed 10 of 10 plain runs and was clean under memcheck, synccheck and racecheck. The `downlb` arm in 7
+alternating, token-identical pairs per cell gave prefill medians of 0.9996 at bf16/106, 0.9996 at bf16/512, 1.0001 at fp8/106 and 1.0003 at fp8/512.
+The NInfer load distance that the launch bounds restore does not shorten end-to-end prefill.
 
 Why the earlier candidate measured 0.9994: according to an outside SASS analysis of `_k17408`, it already gets
 NInfer's addressing (no vector integer ops between the two barriers, `[Rlane + imm]` LDSM forms). Its fault is

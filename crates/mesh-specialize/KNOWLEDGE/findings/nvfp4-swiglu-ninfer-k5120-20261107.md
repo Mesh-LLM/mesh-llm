@@ -1,6 +1,9 @@
 # NVFP4 gate/up SwiGLU: static-K NInfer schedule candidate (2026-11-07)
 
-Status: **UNQUALIFIED.** It is built to PTX locally. There is no GPU, ptxas, operator check, sanitizer or A/B evidence yet.
+Status: **Qualified for correctness, neutral on speed; stays default off.** In flag-batch-galaxy-20261107-v5 (Carrack RTX 5090)
+ptxas uses 130 registers uncapped and 128 at runtime, with 0 spill. `nvfp4-swiglu-ninfer-check` is bit-identical to the default and
+clean under memcheck, synccheck and racecheck. In 7 alternating pairs per cell, all token-identical, the prefill median against base is
+about 1.000 at 106 rows and 0.998 at 192: no measurable gain.
 
 Target: the 106-token prefill gate/up. Ours `nvfp4_a4_swiglu_prefill_t128ldm_r128_w16` runs 78.0 us per launch (x56 = 4,367 us).
 NInfer 2c94555b's `nvfp4_a4_mma_kernel<Nvfp4ScheduleInstance<Nvfp4A4MmaSchedule<128,128,256,4,4,2,1,cg,cg>,5120,0,false>,
