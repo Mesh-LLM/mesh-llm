@@ -16,6 +16,7 @@ below retain their original scope; they do not qualify later changes.
 
 | Entry | Status |
 | --- | --- |
+| [NVFP4 r128 prefetch qualification](findings/nvfp4-r128-prefetch-qualification-20261107.md) | Opt-in `MESH_SPECIALIZE_NVFP4_SMALL_R128_PREFETCH` (patch, not in tree): 42/42 pairs token-identical, prefill 0.9985-0.9995 at 106/192 tokens, neutral at 512; 18/18 sanitizer runs clean; too small to close the 1.060x short-prompt gap, kept opt-in |
 | [FP8 prompt attention split loop](findings/prompt-attn-split-loop-20261105.md) | Default-off `MESH_SPECIALIZE_PREFILL_ATTN_SPLIT_LOOP`; ptxas 255 regs 0 spill, full-tile loop 1518 -> 930 static instr (MOV 88 -> 12), 5 host tests; GPU byte-exact 28/28, all four sanitizers clean (racecheck 7805 s after a 3600 s timeout); ncu and A/B PENDING, no speedup claimed |
 | [Warp-per-row FP8 MTP draft query](findings/mtp-fp8-warp-query-20261105.md) | Default-off `MESH_SPECIALIZE_MTP_FP8_WARP_QUERY`; ptxas 107/109 regs 0 spill vs current 128 regs 88 B spill, 7 host tests; GPU bitwise check and all four sanitizers clean; timing PENDING |
 | [Snapshot efficiency](findings/snapshot-efficiency-20261105.md) | Three redundant hash/read passes removed; synthetic 256 MiB CPU bench only (NOT model timing): shared-file compare 435 -> 215 ms, fresh capture fsync-bound ~2.8 s; Linux unmeasured |
