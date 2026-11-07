@@ -86,6 +86,9 @@ fn gdn_input_projections(
     if ninfer && !fused_gating {
         e.embedding_norm(norm, &g.norm, rows, h)?;
     }
+    if e.gdn_input_projections(w, g, rows)? {
+        return Ok(false);
+    }
     let fused_conv = ninfer && rows == 1 && e.gdn_conv_projection(w, g, history)?;
     if !fused_conv {
         let first = match normalized {
@@ -178,7 +181,7 @@ pub(super) fn gdn(
         )?;
     if let Some((record, ordinal, mode)) = v2 {
         record.conv_for_forward(e, w, g, (ordinal, mode), history, rows)?;
-    } else if e.canonical {
+    } else if e.canonical_gdn_input(rows) {
         e.canonical_conv(
             [
                 g.qkv.raw,
@@ -190,6 +193,7 @@ pub(super) fn gdn(
             ],
             rows,
             qkv,
+            record.is_some(),
         )?;
     } else if prefill_conv {
         e.copy(history, g.conv[0], qkv * 6)?;
@@ -307,7 +311,9 @@ pub(super) fn gdn(
         }
     }
     gdn_gated_output(e, w, s, shapes, rows)?;
-    if e.fp8_linear_add(&w.out, g.gated[0], [s.hidden, s.post_sum], rows)? {
+    if e.gdn_output_add(&w.out, g.gated[0], [s.hidden, s.post_sum], rows)?
+        || e.fp8_linear_add(&w.out, g.gated[0], [s.hidden, s.post_sum], rows)?
+    {
         return e.post_norm(s, [w.post_norm, g.post_raw], rows, h);
     }
     e.projection(&w.out, g.gated[0], &g.out, rows)?;
@@ -547,7 +553,9 @@ pub(super) fn attention(
             gate,
         )?;
     }
-    if e.fp8_linear_add(&w.out, a.gated[0], [s.hidden, s.post_sum], rows)? {
+    if e.verify_attention_add(&w.out, a.gated[0], [s.hidden, s.post_sum], rows)?
+        || e.fp8_linear_add(&w.out, a.gated[0], [s.hidden, s.post_sum], rows)?
+    {
         return e.post_norm(s, [w.post_norm, a.post_raw], rows, h);
     }
     e.projection(&w.out, a.gated[0], &a.out, rows)?;

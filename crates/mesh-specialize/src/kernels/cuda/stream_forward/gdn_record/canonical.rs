@@ -1,11 +1,7 @@
 //! Ordinary-arithmetic canonical convolution record publication.
 use super::{GdnRecord, Mode};
-use crate::kernels::cuda::stream_forward::{
-    ops::{Args, Enqueue, to_u32},
-    program::GdnSlots,
-    weights::GdnWeights,
-};
-use anyhow::{Context as _, Result};
+use crate::kernels::cuda::stream_forward::{ops::Enqueue, program::GdnSlots, weights::GdnWeights};
+use anyhow::Result;
 
 impl GdnRecord<'_, '_> {
     pub(in crate::kernels::cuda::stream_forward) fn conv_for_forward(
@@ -17,7 +13,7 @@ impl GdnRecord<'_, '_> {
         history: u64,
         rows: usize,
     ) -> Result<()> {
-        if e.canonical {
+        if e.canonical_gdn_input(rows) {
             self.conv_canonical(e, w, g, record.0, history, rows)
         } else {
             self.conv_selected(e, w, g, record, history, rows)
@@ -33,31 +29,13 @@ impl GdnRecord<'_, '_> {
         history: u64,
         rows: usize,
     ) -> Result<()> {
-        let function = &e
-            .kernels
-            .canonical
-            .as_ref()
-            .context("canonical GDN handle missing")?
-            .conv;
         let a = self.addrs(ordinal)?;
         self.mode.set(Mode::Fused);
-        e.launch(
-            function,
-            [to_u32(self.dims.channels().div_ceil(64))?, 1, 1],
-            [64, 1, 1],
-            Args::new()
-                .ptrs(&[
-                    g.qkv.raw,
-                    w.conv,
-                    history,
-                    a.pre_history,
-                    a.qkv,
-                    g.conv[1],
-                    0,
-                    0,
-                ])
-                .u32(to_u32(rows)?)
-                .u32(to_u32(self.dims.channels())?),
+        e.canonical_conv(
+            [g.qkv.raw, w.conv, history, a.pre_history, a.qkv, g.conv[1]],
+            rows,
+            self.dims.channels(),
+            true,
         )
     }
 }

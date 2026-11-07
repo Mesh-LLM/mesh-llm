@@ -593,6 +593,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         // `forward` synchronizes this stream before returning or releasing anything.
         let mut e = unsafe { Enqueue::new(active, &self.kernels) };
         e.prefill = prefill;
+        e.verify = verify;
         e.canonical = crate::kernels::canonical_target::applies(
             self.kernels.canonical.is_some(),
             verify,
@@ -610,7 +611,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         let mut gdn_ordinal = 0;
         let (slots, shapes) = (&self.slots, &self.shapes);
         layers::entry(&e, &self.bound, slots, shapes, step.rows)?;
-        for layer in &self.bound.layers {
+        for (index, layer) in self.bound.layers.iter().enumerate() {
             e.fquant_mlp = Some((&layer.mlp, slots));
             e.fquant_ready.set(false);
             match &layer.block {
@@ -646,7 +647,16 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                     )?;
                 }
             }
-            layers::mlp(&e, &layer.mlp, slots, shapes, step.rows)?;
+            if !e.verify_mlp(&layer.mlp, slots, step.rows)?
+                && !e.layer0_mlp(
+                    (index, matches!(&layer.block, Block::Gdn(_))),
+                    &layer.mlp,
+                    slots,
+                    step.rows,
+                )?
+            {
+                layers::mlp(&e, &layer.mlp, slots, shapes, step.rows)?;
+            }
         }
         Ok(())
     }

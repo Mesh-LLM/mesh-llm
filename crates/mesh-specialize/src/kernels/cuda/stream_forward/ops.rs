@@ -64,6 +64,12 @@ impl Args {
     pub(super) fn f32(self, value: f32) -> Self {
         self.push(u64::from(value.to_bits()))
     }
+
+    #[cfg(test)]
+    pub(super) fn words(&self) -> &[u64] {
+        assert!(!self.overflow);
+        &self.storage[..self.len]
+    }
 }
 
 pub(super) fn to_u32(value: usize) -> Result<u32> {
@@ -106,6 +112,7 @@ pub(super) struct Enqueue<'a, 's, 'm, 'ctx> {
     pub(super) fquant_mlp: Option<(&'a super::weights::MlpWeights, &'a super::program::Slots)>,
     pub(super) fquant_ready: std::cell::Cell<bool>,
     pub(super) canonical: bool,
+    pub(super) verify: bool,
     pub(super) prefill: bool,
     active: &'a ActiveStream<'s, 'ctx>,
     pub(super) kernels: &'a Functions<'m, 'ctx>,
@@ -135,6 +142,7 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
             fquant_mlp: None,
             fquant_ready: std::cell::Cell::new(false),
             canonical: false,
+            verify: false,
             prefill: false,
             active,
             kernels,

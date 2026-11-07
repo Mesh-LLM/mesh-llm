@@ -4,7 +4,8 @@ use super::*;
 pub(super) fn resolve<'m, 'ctx>(
     module: &'m Module<'ctx>,
 ) -> Result<Option<[Function<'m, 'ctx>; 2]>> {
-    if !crate::kernels::canonical_target::enabled()?
+    if !(crate::kernels::canonical_target::enabled()?
+        || crate::kernels::canonical_target::verify_attention_enabled()?)
         || kv_dtype::current()? != kv_dtype::KvDtype::Bf16
     {
         return Ok(None);

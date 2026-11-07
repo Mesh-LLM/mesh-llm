@@ -248,8 +248,17 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
         pointers: [u64; 5],
         step: &Step,
     ) -> Result<()> {
-        if e.canonical {
-            return self.enqueue_canonical(e, pointers, step);
+        if e.canonical || e.verify_attention(step.rows) {
+            self.enqueue_canonical(e, pointers, step)?;
+            if e.verify_attention(step.rows) {
+                let k = e
+                    .kernels
+                    .gdn_input
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("attention kernels missing"))?;
+                k.attention_enqueues[4].set(k.attention_enqueues[4].get() + 1);
+            }
+            return Ok(());
         }
         let plan = self.plan(step)?;
         if step.rows == 1 {

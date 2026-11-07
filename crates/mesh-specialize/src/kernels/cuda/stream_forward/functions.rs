@@ -20,6 +20,7 @@ use std::cell::Cell;
 /// Every kernel the default exact profile can launch in a whole forward.
 pub(super) struct Functions<'m, 'ctx> {
     pub(super) canonical: Option<super::canonical_target::Kernels<'m, 'ctx>>,
+    pub(super) gdn_input: Option<super::canonical_target::gdn_input::Kernels<Function<'m, 'ctx>>>,
     pub(super) attn_prep: Option<super::attn_prep_fused::Kernels<'m, 'ctx>>,
     pub(super) small: Option<super::prefill_small::Kernels<'m, 'ctx>>,
     pub(super) prefill_norm: Option<super::prefill_residual_norm::Kernels<'m, 'ctx>>,
@@ -369,6 +370,11 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             "selected_conv": self.gdn_conv_selected.get(),
             "norm_gating_handle_resolved": self.gdn_norm_gating.is_some(),
             "conv_handle_resolved": self.gdn_conv.is_some(),
+            "canonical_input": match super::canonical_target::gdn_input::report(
+                self.gdn_input.as_ref(), self.canonical.is_some()) {
+                Ok(value) => value,
+                Err(error) => serde_json::json!({"error": error.to_string()}),
+            },
         })
     }
 
@@ -503,6 +509,15 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .with_context(|| format!("resolve stream forward kernel {name}"))
     }
 
+    fn gdn_recurrent_ninfer(
+        module: &'m Module<'ctx>,
+        schedule: gdn_decode_schedule::Schedule,
+    ) -> Result<Option<Function<'m, 'ctx>>> {
+        (schedule == gdn_decode_schedule::Schedule::Ninfer)
+            .then(|| Self::resolve(module, gdn_decode_schedule::NINFER_KERNEL))
+            .transpose()
+    }
+
     pub(super) fn new(module: &'m Module<'ctx>) -> Result<Self> {
         let get = |name: &str| Self::resolve(module, name);
         let decode = DecodeFunctions::resolve(get)?;
@@ -584,9 +599,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         );
         let fp8_prefill_native = fp8_prefill_profile.native_kernel().map(get).transpose()?;
         let gdn_decode_schedule = gdn_decode_schedule::current()?;
-        let gdn_recurrent_ninfer = (gdn_decode_schedule == gdn_decode_schedule::Schedule::Ninfer)
-            .then(|| get(gdn_decode_schedule::NINFER_KERNEL))
-            .transpose()?;
+        let gdn_recurrent_ninfer = Self::gdn_recurrent_ninfer(module, gdn_decode_schedule)?;
         let nvfp4_down_decode_schedule = nvfp4_down_decode_schedule::current()?;
         let nvfp4_down_decode = nvfp4_down_decode_schedule.kernel().map(get).transpose()?;
         let gdn_prefill_schedule = gdn_prefill_schedule::current()?;
@@ -606,6 +619,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .transpose()?;
         Ok(Self {
             canonical: super::canonical_target::Kernels::resolve(module)?,
+            gdn_input: super::canonical_target::gdn_input::resolve(module)?,
             decode_symbols: decode.symbols,
             causal_attention_unrolled,
             causal_attention_warp,

@@ -70,6 +70,9 @@ pub(super) fn enqueue(
     first: Option<[u64; 2]>,
     retained_for_sliced: bool,
 ) -> Result<()> {
+    if e.verify_attention(rows) {
+        return enqueue_ordinary(e, w, a, rows);
+    }
     let triple = [(&w.q, &a.q), (&w.k, &a.k), (&w.v, &a.v)];
     if e.fp8_prefill_triple(triple, a.norm.out, rows, first)?
         || e.verify_fiverow(&triple, a.norm.out, rows)?
@@ -102,6 +105,61 @@ pub(super) fn enqueue(
     Ok(())
 }
 
+fn enqueue_ordinary(
+    e: &Enqueue<'_, '_, '_, '_>,
+    w: &AttentionWeights,
+    a: &AttentionSlots,
+    rows: usize,
+) -> Result<()> {
+    let k = e
+        .kernels
+        .gdn_input
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("attention kernels missing"))?;
+    for (index, (weight, slots)) in [(&w.q, &a.q), (&w.k, &a.k), (&w.v, &a.v)]
+        .into_iter()
+        .enumerate()
+    {
+        anyhow::ensure!(
+            weight.width == 5120 && weight.channels == if index == 0 { 12288 } else { 1024 },
+            "ordinary attention projection requires Q/gate12288 and K/V1024 at K5120"
+        );
+        let (grid, args) =
+            super::canonical_target::gdn_input::projection_launch(weight, a.norm.out, slots, rows)?;
+        e.launch(&k.projection, grid, [256, 1, 1], args)?;
+        k.attention_enqueues[index].set(k.attention_enqueues[index].get() + 1);
+    }
+    Ok(())
+}
+
+impl Enqueue<'_, '_, '_, '_> {
+    pub(super) fn verify_attention_add(
+        &self,
+        w: &ProjectionWeights,
+        input: u64,
+        output: [u64; 2],
+        rows: usize,
+    ) -> Result<bool> {
+        if !self.verify_attention(rows) {
+            return Ok(false);
+        }
+        let k = self
+            .kernels
+            .gdn_input
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("attention kernels missing"))?;
+        let function = k
+            .output
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("attention add handle missing"))?;
+        let (grid, args) =
+            super::canonical_target::gdn_input::output_launch(w, input, output, rows)?;
+        self.launch(function, grid, [256, 1, 1], args)?;
+        k.attention_enqueues[3].set(k.attention_enqueues[3].get() + 1);
+        Ok(true)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,6 +172,98 @@ mod tests {
         assert!(parse_sliced(Some("on")).unwrap());
         for value in ["", "ON", "true", "1", "invalid"] {
             assert!(parse_sliced(Some(value)).is_err());
+        }
+    }
+
+    #[test]
+    fn ordinary_attention_projection_and_add_abi_preserve_gate_and_raw_planes() {
+        use super::super::canonical_target::gdn_input::{output_launch, projection_launch};
+        let slots = ProjectionSlots {
+            codes: 0,
+            scales: 0,
+            effective: 0,
+            values: 5,
+            raw: 6,
+        };
+        for rows in 2..=5 {
+            for channels in [12288, 1024] {
+                let w = ProjectionWeights {
+                    weight: 3,
+                    scale: 4,
+                    width: 5120,
+                    channels,
+                    arithmetic: Arithmetic::Fp8,
+                };
+                let (grid, args) = projection_launch(&w, 2, &slots, rows).unwrap();
+                assert_eq!(
+                    grid,
+                    [
+                        u32::try_from(channels / 16).unwrap(),
+                        u32::try_from(rows).unwrap(),
+                        1
+                    ]
+                );
+                assert_eq!(
+                    args.words(),
+                    [
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        u64::try_from(channels).unwrap(),
+                        5120,
+                        u64::try_from(rows).unwrap()
+                    ]
+                );
+            }
+            let w = ProjectionWeights {
+                weight: 3,
+                scale: 4,
+                width: 6144,
+                channels: 5120,
+                arithmetic: Arithmetic::Fp8,
+            };
+            let (grid, args) = output_launch(&w, 2, [7, 8], rows).unwrap();
+            assert_eq!(grid, [320, u32::try_from(rows).unwrap(), 1]);
+            assert_eq!(
+                args.words(),
+                [2, 3, 4, 7, 8, 5120, 6144, u64::try_from(rows).unwrap()]
+            );
+        }
+    }
+
+    #[test]
+    fn ordinary_qkv_outputs_keep_simultaneously_live_planes_disjoint() {
+        use super::super::{
+            plan::ArenaPlan,
+            program::{Shapes, forward_program},
+        };
+        let shapes = Shapes {
+            hidden: 5120,
+            intermediate: 17408,
+            vocabulary: 248320,
+            gdn_key_heads: 16,
+            gdn_value_heads: 48,
+            gdn_head_width: 128,
+            query_heads: 24,
+            kv_heads: 4,
+            attention_width: 256,
+            rotary_dim: 64,
+        };
+        for rows in [2, 3, 4, 5, 2048] {
+            let specs = forward_program(&shapes, rows, false).unwrap();
+            let plan = ArenaPlan::place(&specs).unwrap();
+            plan.validate(&specs).unwrap();
+            for (left, right) in [
+                ("attn.norm.out", "attn.q.values"),
+                ("attn.q.values", "attn.k.values"),
+                ("attn.k.values", "attn.v.values"),
+                ("attn.v.values", "attn.v.raw"),
+            ] {
+                let (a, b) = (plan.get(left).unwrap(), plan.get(right).unwrap());
+                assert!(a.offset + a.bytes <= b.offset || b.offset + b.bytes <= a.offset);
+            }
         }
     }
 

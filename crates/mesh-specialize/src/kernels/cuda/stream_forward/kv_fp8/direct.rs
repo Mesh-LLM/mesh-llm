@@ -147,21 +147,22 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             })
             .transpose()?;
         let rows = max_rows.min(DIRECT_MAX_ROWS);
-        let canonical = crate::kernels::canonical_target::enabled()?
-            .then(|| {
-                ensure!(
-                    grouped.is_some(),
-                    "canonical target requires grouped FP8 decode"
-                );
-                let functions = resolve(module, &crate::kernels::canonical_fp8_attention::ENTRIES)?;
-                for function in &functions {
-                    function.set_max_dynamic_shared(
-                        crate::kernels::canonical_fp8_attention::SHARED_BYTES,
-                    )?;
-                }
-                Ok::<_, anyhow::Error>(functions)
-            })
-            .transpose()?;
+        let canonical = (crate::kernels::canonical_target::enabled()?
+            || crate::kernels::canonical_target::verify_attention_enabled()?)
+        .then(|| {
+            ensure!(
+                grouped.is_some(),
+                "canonical target requires grouped FP8 decode"
+            );
+            let functions = resolve(module, &crate::kernels::canonical_fp8_attention::ENTRIES)?;
+            for function in &functions {
+                function.set_max_dynamic_shared(
+                    crate::kernels::canonical_fp8_attention::SHARED_BYTES,
+                )?;
+            }
+            Ok::<_, anyhow::Error>(functions)
+        })
+        .transpose()?;
         let mut bytes = persistent_workspace_bytes(rows, capacity)?;
         if fine {
             let floats = rows * QUERY_HEADS * fine_slots(capacity) * PARTIAL_FLOATS;
@@ -302,8 +303,17 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
         pointers: [u64; 3],
         step: &Step,
     ) -> Result<()> {
-        if e.canonical {
-            return self.attend_canonical(e, binding, pointers, step);
+        if e.canonical || e.verify_attention(step.rows) {
+            self.attend_canonical(e, binding, pointers, step)?;
+            if e.verify_attention(step.rows) {
+                let k = e
+                    .kernels
+                    .gdn_input
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("attention kernels missing"))?;
+                k.attention_enqueues[4].set(k.attention_enqueues[4].get() + 1);
+            }
+            return Ok(());
         }
         let plan = self.plan(step)?;
         self.validate_input(pointers[0], step)?;
@@ -520,5 +530,58 @@ mod tests {
         assert_eq!(name(true, 1, false), "attention_split_decode_fp8_position");
         assert_eq!(name(true, 5, false), "attention_split_fp8_position");
         assert_eq!(name(true, 5, true), "attention_split_fine_fp8_position");
+    }
+
+    #[test]
+    fn canonical_fp8_existing_abi_keeps_planes_position_and_ordinary_stride() {
+        use super::{Args, Plan, split_dimensions};
+        use crate::kernels::canonical_fp8_attention::{Plan as Canonical, SHARED_BYTES};
+        for rows in 2..=5 {
+            let ordinary = Plan::new(1, 126, 2048, 2048).unwrap();
+            let lift = Canonical::new(rows, 126, 2048, ordinary.split_slots).unwrap();
+            assert_eq!(lift.slots, ordinary.split_slots);
+            assert_eq!(
+                lift.grid().unwrap(),
+                [
+                    4,
+                    u32::try_from(lift.slots).unwrap(),
+                    u32::try_from(rows).unwrap()
+                ]
+            );
+            assert_eq!(lift.active(0), 1);
+            assert_eq!(lift.active(2.min(rows - 1)), if rows == 2 { 1 } else { 2 });
+            let dims = [
+                u32::try_from(rows).unwrap(),
+                24,
+                4,
+                256,
+                126,
+                2048,
+                u32::try_from(lift.slots).unwrap(),
+            ];
+            // Q, K codes, V codes, K scales, V scales, partial workspace.
+            let pointers = [1, 2, 3, 4, 5, 6];
+            let eager = split_dimensions(Args::new().ptrs(&pointers), dims, None).f32(0.0625);
+            let positional =
+                split_dimensions(Args::new().ptrs(&pointers), dims, Some(0x1000)).f32(0.0625);
+            assert_eq!(&eager.words()[..6], &pointers);
+            assert_eq!(&positional.words()[..6], &pointers);
+            assert_eq!(&eager.words()[6..13], &dims.map(u64::from));
+            assert_eq!(
+                &positional.words()[6..13],
+                &[
+                    0x1000,
+                    u64::try_from(rows).unwrap(),
+                    24,
+                    4,
+                    256,
+                    2048,
+                    u64::try_from(lift.slots).unwrap()
+                ]
+            );
+            assert_eq!(eager.words()[13], u64::from(0.0625_f32.to_bits()));
+            assert_eq!(positional.words()[13], eager.words()[13]);
+        }
+        assert_eq!(SHARED_BYTES, 40320);
     }
 }

@@ -11,6 +11,8 @@ use crate::kernels::{
 };
 use anyhow::{Context as _, Result, ensure};
 use std::cell::Cell;
+#[path = "gdn_canonical_input.rs"]
+pub(super) mod gdn_input;
 mod mlp;
 
 pub(super) struct Kernels<'m, 'ctx> {
@@ -142,7 +144,17 @@ fn shared_fp8_build(channels: usize, rows: usize) -> Option<SharedFp8> {
 }
 
 pub(super) fn prepare(specs: &mut [BufferSpec]) -> Result<()> {
-    prepare_selected(canonical_target::enabled()?, specs)
+    let full = canonical_target::enabled()?;
+    let input = canonical_target::gdn_input_enabled()?;
+    prepare_selected(full || input, specs)?;
+    let verify_mlp = canonical_target::verify_mlp_enabled()?;
+    if (canonical_target::layer0_mlp_enabled()? || verify_mlp) && !full {
+        mlp::prepare_layer0(specs)?;
+    }
+    if verify_mlp && !full {
+        mlp::prepare_verify_fp8(specs)?;
+    }
+    Ok(())
 }
 
 fn prepare_selected(enabled: bool, specs: &mut [BufferSpec]) -> Result<()> {
@@ -168,23 +180,35 @@ impl Enqueue<'_, '_, '_, '_> {
         pointers: [u64; 6],
         rows: usize,
         channels: usize,
+        recorded: bool,
     ) -> Result<()> {
-        let k = self
-            .kernels
-            .canonical
-            .as_ref()
-            .context("canonical GDN handle missing")?;
-        self.launch(
-            &k.conv,
-            [to_u32(channels.div_ceil(64))?, 1, 1],
-            [64, 1, 1],
-            Args::new()
-                .ptrs(&pointers)
-                .ptrs(&[0, 0])
-                .u32(to_u32(rows)?)
-                .u32(to_u32(channels)?),
-        )?;
-        k.selections.set(k.selections.get() + 1);
+        let function = if self.canonical {
+            &self
+                .kernels
+                .canonical
+                .as_ref()
+                .context("canonical GDN handle missing")?
+                .conv
+        } else {
+            &self
+                .kernels
+                .gdn_input
+                .as_ref()
+                .context("GDN input handle missing")?
+                .conv
+        };
+        let (grid, args) = gdn_input::conv_launch(pointers, rows, channels)?;
+        self.launch(function, grid, [64, 1, 1], args)?;
+        if let Some(k) = self.kernels.canonical.as_ref().filter(|_| self.canonical) {
+            k.selections.set(k.selections.get() + 1);
+        } else if let Some(k) = &self.kernels.gdn_input {
+            let count = if recorded {
+                &k.recorded_conv
+            } else {
+                &k.conv_enqueues
+            };
+            count.set(count.get() + 1);
+        }
         Ok(())
     }
 
@@ -314,5 +338,76 @@ mod tests {
         let raw = plan.offset("gdn.qkv.raw").unwrap();
         assert_ne!(raw, plan.offset("gdn.z.values").unwrap());
         assert_ne!(raw, plan.offset("gdn.conv.values").unwrap());
+    }
+
+    #[test]
+    fn gdn_input_raw_lifetime_covers_large_prompt_arenas_and_tiny_verify() {
+        use super::super::{
+            gdn_gating_ninfer::Schedule as Gating,
+            plan::ArenaPlan,
+            program::{Shapes, forward_program_selected},
+        };
+        use crate::kernels::{
+            gdn_prefill_schedule::Schedule as Prefill, verify_gdn_conv_arithmetic::Arithmetic,
+        };
+        let shapes = Shapes {
+            hidden: 5120,
+            intermediate: 17408,
+            vocabulary: 248320,
+            gdn_key_heads: 16,
+            gdn_value_heads: 48,
+            gdn_head_width: 128,
+            query_heads: 24,
+            kv_heads: 4,
+            attention_width: 256,
+            rotary_dim: 64,
+        };
+        for capacity in [2, 3, 4, 5, 2048] {
+            for reuse in [false, true] {
+                let original = forward_program_selected(
+                    &shapes,
+                    capacity,
+                    reuse,
+                    Prefill::Recurrent,
+                    Gating::Split,
+                    Arithmetic::Rounded,
+                )
+                .unwrap();
+                let mut off = original.clone();
+                prepare_selected(false, &mut off).unwrap();
+                assert_eq!(off, original);
+                let mut on = original.clone();
+                prepare_selected(true, &mut on).unwrap();
+                let end = original
+                    .iter()
+                    .find(|s| s.name == "gdn.conv.values")
+                    .unwrap()
+                    .last;
+                let mut expected = original;
+                let raw = expected
+                    .iter_mut()
+                    .find(|s| s.name == "gdn.qkv.raw")
+                    .unwrap();
+                raw.last = raw.last.max(end);
+                assert_eq!(on, expected);
+                let plan = ArenaPlan::place(&on).unwrap();
+                plan.validate(&on).unwrap();
+                let raw = on.iter().find(|s| s.name == "gdn.qkv.raw").unwrap();
+                let placed = plan.get(&raw.name).unwrap();
+                assert_eq!(raw.bytes, capacity * shapes.gdn_qkv() * 4);
+                for other in on
+                    .iter()
+                    .filter(|s| s.name != raw.name && s.first <= raw.last && raw.first <= s.last)
+                {
+                    let slot = plan.get(&other.name).unwrap();
+                    assert!(
+                        placed.offset + placed.bytes <= slot.offset
+                            || slot.offset + slot.bytes <= placed.offset,
+                        "{}",
+                        other.name
+                    );
+                }
+            }
+        }
     }
 }
