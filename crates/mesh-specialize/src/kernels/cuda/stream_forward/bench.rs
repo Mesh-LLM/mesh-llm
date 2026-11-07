@@ -85,6 +85,21 @@ pub(in crate::kernels::cuda) struct Runner<'a, 'm, 'w, 'ctx> {
 }
 
 impl<'a, 'm, 'w, 'ctx> Runner<'a, 'm, 'w, 'ctx> {
+    /// The benchmark-only lead uses the same stream as the upcoming prefill.
+    pub(in crate::kernels::cuda) fn bench_clock_lead(
+        &self,
+        context: &Context,
+        module: &Module<'_>,
+        duration_us: u64,
+    ) -> Result<()> {
+        super::super::resident_model_bench::clock_lead::launch(
+            context,
+            module,
+            self.stream.as_ref().map(|forward| &forward.stream),
+            duration_us,
+        )
+    }
+
     pub(in crate::kernels::cuda) fn new(
         execution: Execution,
         model: &'a Model<'w, 'ctx>,

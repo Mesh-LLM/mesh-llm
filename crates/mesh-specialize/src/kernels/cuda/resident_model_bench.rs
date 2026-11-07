@@ -1,5 +1,6 @@
 //! Fixed-length raw-token timing for the resident decoder model.
 
+pub(super) mod clock_lead;
 mod raw_request;
 mod speculation;
 mod stream_profile;
@@ -97,7 +98,7 @@ pub(in crate::kernels) fn run(
         "model bench requires SM120a PTX"
     );
     let speculation_mode = speculation_selector::current()?;
-    let timing_mode = raw_request::current()?;
+    let timing_mode = clock_lead::admit(speculation_mode)?;
     let execution = Execution::current()?;
     speculation::admit(speculation_mode, execution)?;
     let profile_phase = stream_profile::current()?;
@@ -501,6 +502,10 @@ fn run_repetition<'ctx>(
         None,
     )?;
 
+    let clock_lead_us = crate::kernels::bench_clock_lead::current()?;
+    if let Some(duration_us) = clock_lead_us {
+        model.bench_clock_lead(context, module, duration_us)?;
+    }
     let mut sequence_start = Instant::now();
     let (prefill, prefill_seconds) =
         timed_forward(context, module, model, request.tokens, &mut session)?;
@@ -563,6 +568,7 @@ fn run_repetition<'ctx>(
     let decode_seconds = decode_interval_seconds.iter().sum::<f64>();
     let mut report = json!({
         "repetition": repetition,
+        "clock_lead_us": clock_lead_us,
         "committed_output_timing": committed_output_timing.report(),
         "prefill_input_tokens": request.tokens.len(),
         "prefill_seconds": prefill_seconds,

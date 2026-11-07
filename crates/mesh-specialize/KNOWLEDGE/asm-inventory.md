@@ -1,5 +1,14 @@
 # Assembly inventory
 
+## Benchmark clock lead, 2026-11-07
+
+`kernels/nvptx/bench_clock_lead.rs::globaltimer` reads `mov.u64 %0, %globaltimer;`
+on every busy-loop iteration, without `pure`. The exported
+`bench_clock_lead_spin(duration_ns: u64)` uses wrapping elapsed nanoseconds.
+Reference: [PTX special register globaltimer](https://docs.nvidia.com/cuda/parallel-thread-execution/#special-registers-globaltimer).
+Benchmark-only, default off; [finding](findings/bench-clock-lead-20261107.md).
+GPU status UNMEASURED. No model data is accessed.
+
 ## NVFP4 down ws2, 2026-11-01
 
 Default-off `MESH_SPECIALIZE_NVFP4_DOWN_TMA_WS2=on`, entry

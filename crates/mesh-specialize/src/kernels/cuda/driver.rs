@@ -388,6 +388,27 @@ impl Context {
     pub(super) fn info(&self) -> DeviceInfo {
         self.info.clone()
     }
+    /// Query SM count only for the opt-in benchmark clock lead.
+    pub(super) fn benchmark_multiprocessors(&self) -> Result<u32> {
+        type GetAttribute = unsafe extern "C" fn(*mut c_int, c_int, CuDevice) -> CuResult;
+        let get_attribute: GetAttribute =
+            load_symbol(&self.api._library, b"cuDeviceGetAttribute\0")?;
+        let mut device = 0;
+        let mut count = 0;
+        // SAFETY: Both outputs are writable; ordinal is from this live context.
+        // Attribute 16 is CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT.
+        unsafe {
+            check_cuda(
+                (self.api.cu_device_get)(&mut device, self.info.ordinal),
+                "cuDeviceGet for benchmark clock lead",
+            )?;
+            check_cuda(
+                get_attribute(&mut count, 16, device),
+                "cuDeviceGetAttribute multiprocessor count",
+            )?;
+        }
+        Ok(u32::try_from(count)?)
+    }
     /// Return currently free and total bytes visible to the current CUDA context.
     pub(super) fn memory(&self) -> Result<(usize, usize)> {
         graph::ensure_driver_operation_allowed("query memory")?;
