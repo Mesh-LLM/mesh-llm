@@ -31,6 +31,7 @@ pub fn manifest(manifest: &Manifest) -> DynResult<()> {
         manifest.clock_lead_us <= 20_000,
         "manifest clock_lead_us must be in 0..=20000 microseconds",
     )?;
+    opt_in_env(&manifest.ours_opt_in_env)?;
     require(
         manifest.builds.len() == 2
             && manifest.builds.contains_key(&Side::Ours)
@@ -108,6 +109,26 @@ pub fn manifest(manifest: &Manifest) -> DynResult<()> {
             )
         }
     }
+}
+
+/// Declared opt-ins are distinct non-harness `MESH_SPECIALIZE_*` keys with literal values.
+fn opt_in_env(pairs: &[(String, String)]) -> DynResult<()> {
+    let mut keys = BTreeSet::new();
+    for (key, value) in pairs {
+        require(
+            key.len() > "MESH_SPECIALIZE_".len()
+                && key.starts_with("MESH_SPECIALIZE_")
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+                && !HARNESS_ENV.contains(&key.as_str())
+                && !value.is_empty()
+                && !value.contains(['=', '\0'])
+                && keys.insert(key),
+            "ours_opt_in_env needs distinct non-harness MESH_SPECIALIZE_* keys with values",
+        )?;
+    }
+    Ok(())
 }
 
 pub(super) fn statistics_source_hash() -> String {

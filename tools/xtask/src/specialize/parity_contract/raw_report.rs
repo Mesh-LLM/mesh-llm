@@ -25,6 +25,9 @@ pub(super) struct RawReport {
     pub speculation_mode: String,
     pub gpu_greedy: bool,
     pub benchmark_selectors: BTreeMap<String, Option<String>>,
+    /// Non-harness `MESH_SPECIALIZE_*` opt-ins the process ran with; absent means none.
+    #[serde(default)]
+    pub benchmark_opt_ins: BTreeMap<String, String>,
     pub raw_token_identity: Identity,
     pub model_source: Source,
     pub device: Device,

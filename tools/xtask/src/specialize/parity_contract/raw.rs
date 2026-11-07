@@ -71,6 +71,10 @@ pub(super) fn receipts(
         "ours clock lead differs from the manifest warm-up",
     )?;
     require(
+        raw.benchmark_opt_ins.iter().eq(manifest.opt_in_set()),
+        "ours recorded opt-ins differ from the manifest",
+    )?;
+    require(
         raw.warmup.input_token_ids.as_ref() == Some(&cell.prompt_token_ids),
         "warmup omitted the actual prepared prompt IDs",
     )?;

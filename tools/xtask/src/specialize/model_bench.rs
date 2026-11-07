@@ -88,6 +88,9 @@ pub(super) fn run(args: &[String]) -> DynResult<()> {
     report["ptx_sha256"] = json!(hex::encode(Sha256::digest(ptx.as_bytes())));
     report["executable_sha256"] = json!(executable_sha256()?);
     report["benchmark_selectors"] = benchmark_selectors()?;
+    if let Some(opt_ins) = benchmark_opt_ins(std::env::vars_os())? {
+        report["benchmark_opt_ins"] = opt_ins;
+    }
     super::probe::add_run_envelope(&mut report, !failed);
     serde_json::to_writer_pretty(&mut file, &report)?;
     file.write_all(b"\n")?;
@@ -113,17 +116,42 @@ fn executable_sha256() -> DynResult<String> {
     Ok(hex::encode(digest.finalize()))
 }
 
+/// Selectors always recorded in `benchmark_selectors`, `null` when unset.
+const SELECTORS: [&str; 7] = [
+    "MESH_SPECIALIZE_BENCH_TIMING",
+    "MESH_SPECIALIZE_DECODE_GRAPH",
+    "MESH_SPECIALIZE_VERIFY_GRAPH",
+    "MESH_SPECIALIZE_DEVICE_POOL",
+    "MESH_SPECIALIZE_SAMPLING",
+    "MESH_SPECIALIZE_PREFIX_CACHE",
+    "MESH_SPECIALIZE_SPECULATION_STOP",
+];
+
+/// Every other set `MESH_SPECIALIZE_*` key outside the parity harness's own controls, as
+/// this process saw it. `None` when there are none, so default reports keep their shape.
+fn benchmark_opt_ins(
+    vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> DynResult<Option<serde_json::Value>> {
+    let mut opt_ins = serde_json::Map::new();
+    for (key, value) in vars {
+        let Some(key) = key.to_str() else { continue };
+        if !key.starts_with("MESH_SPECIALIZE_")
+            || SELECTORS.contains(&key)
+            || super::parity_contract::model::HARNESS_ENV.contains(&key)
+        {
+            continue;
+        }
+        let value = value
+            .into_string()
+            .map_err(|_| format!("{key} is not Unicode"))?;
+        opt_ins.insert(key.into(), json!(value));
+    }
+    Ok((!opt_ins.is_empty()).then(|| opt_ins.into()))
+}
+
 fn benchmark_selectors() -> DynResult<serde_json::Value> {
     let mut selectors = serde_json::Map::new();
-    for name in [
-        "MESH_SPECIALIZE_BENCH_TIMING",
-        "MESH_SPECIALIZE_DECODE_GRAPH",
-        "MESH_SPECIALIZE_VERIFY_GRAPH",
-        "MESH_SPECIALIZE_DEVICE_POOL",
-        "MESH_SPECIALIZE_SAMPLING",
-        "MESH_SPECIALIZE_PREFIX_CACHE",
-        "MESH_SPECIALIZE_SPECULATION_STOP",
-    ] {
+    for name in SELECTORS {
         let value = match std::env::var(name) {
             Ok(value) => Some(value),
             Err(std::env::VarError::NotPresent) => None,
@@ -136,7 +164,36 @@ fn benchmark_selectors() -> DynResult<serde_json::Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_args;
+    use super::{benchmark_opt_ins, parse_args};
+
+    #[test]
+    fn opt_ins_record_only_non_harness_specialize_keys_and_vanish_when_none() {
+        let vars = |pairs: &[(&str, &str)]| -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect()
+        };
+        let harness = vars(&[
+            ("MESH_SPECIALIZE_EXECUTION", "stream"),
+            ("MESH_SPECIALIZE_BENCH_TIMING", "raw-ids-v2"),
+            ("MESH_SPECIALIZE_BENCH_CLOCK_LEAD_US", "2000"),
+            ("CUDA_VISIBLE_DEVICES", "0"),
+        ]);
+        assert!(benchmark_opt_ins(harness.clone()).unwrap().is_none());
+        let mut opted = harness;
+        opted.extend(vars(&[
+            ("MESH_SPECIALIZE_FP8_PREFILL_TRIPLE", "on"),
+            ("MESH_SPECIALIZE_FP8_PREFILL_BOUNDS", "on"),
+        ]));
+        assert_eq!(
+            benchmark_opt_ins(opted).unwrap().unwrap(),
+            serde_json::json!({
+                "MESH_SPECIALIZE_FP8_PREFILL_BOUNDS": "on",
+                "MESH_SPECIALIZE_FP8_PREFILL_TRIPLE": "on",
+            })
+        );
+    }
 
     fn valid() -> Vec<String> {
         [

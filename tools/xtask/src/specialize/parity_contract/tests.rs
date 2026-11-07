@@ -185,6 +185,7 @@ pub(super) fn fixture() -> (Manifest, Vec<QualityRow>) {
         builds: BTreeMap::from([(Side::Ours, build()), (Side::Ninfer, reference_build())]),
         required_quality: rows.iter().map(|r| r.key.clone()).collect(),
         clock_lead_us: 0,
+        ours_opt_in_env: Vec::new(),
     };
     (manifest, rows)
 }
@@ -200,6 +201,7 @@ fn row(key: QualityKey, evidence: QualityEvidence) -> QualityRow {
         completed: true,
         exit_code: Some(0),
         dispatch_count: 1,
+        opt_in_env: Vec::new(),
     }
 }
 
@@ -777,6 +779,76 @@ fn manifest_clock_lead_is_optional_and_bounded() {
     value["clock_lead_us"] = 20_001.into();
     let parsed: Manifest = serde_json::from_value(value).unwrap();
     assert!(super::validate::manifest(&parsed).is_err());
+}
+
+fn opt_ins() -> Vec<(String, String)> {
+    [
+        ("MESH_SPECIALIZE_FP8_PREFILL_TRIPLE", "on"),
+        ("MESH_SPECIALIZE_FP8_PREFILL_BOUNDS", "on"),
+    ]
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .to_vec()
+}
+
+#[test]
+fn manifest_opt_ins_are_optional_distinct_and_never_harness_keys() {
+    let (manifest, _) = fixture();
+    let mut value = serde_json::to_value(&manifest).unwrap();
+    assert!(value.get("ours_opt_in_env").is_none());
+    let parsed: Manifest = serde_json::from_value(value.clone()).unwrap();
+    assert!(parsed.ours_opt_in_env.is_empty());
+    super::validate::manifest(&parsed).unwrap();
+    value["ours_opt_in_env"] = serde_json::json!(opt_ins());
+    let parsed: Manifest = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(parsed.ours_opt_in_env, opt_ins());
+    super::validate::manifest(&parsed).unwrap();
+    for bad in [
+        serde_json::json!([
+            ["MESH_SPECIALIZE_FP8_PREFILL_TRIPLE", "on"],
+            ["MESH_SPECIALIZE_FP8_PREFILL_TRIPLE", "off"]
+        ]),
+        serde_json::json!([["MESH_SPECIALIZE_KV_DTYPE", "fp8"]]),
+        serde_json::json!([["MESH_SPECIALIZE_BENCH_CLOCK_LEAD_US", "2000"]]),
+        serde_json::json!([["CUDA_VISIBLE_DEVICES", "0"]]),
+        serde_json::json!([["MESH_SPECIALIZE_", "on"]]),
+        serde_json::json!([["MESH_SPECIALIZE_FP8_PREFILL_TRIPLE", ""]]),
+    ] {
+        value["ours_opt_in_env"] = bad;
+        let parsed: Manifest = serde_json::from_value(value.clone()).unwrap();
+        assert!(super::validate::manifest(&parsed).is_err());
+    }
+}
+
+#[test]
+fn quality_rows_must_state_exactly_the_manifest_opt_ins() {
+    let (mut manifest, mut rows) = fixture();
+    let failures = |manifest: &Manifest, rows: &[QualityRow]| {
+        let mut report = GateReport {
+            schema: SCHEMA.into(),
+            claim: manifest.claim,
+            speculative_identity: None,
+            speculative_identity_comparisons: Vec::new(),
+            verdict: Verdict::Incomplete,
+            statistics_verified: false,
+            incomplete: Vec::new(),
+            failures: Vec::new(),
+            metrics: Vec::new(),
+        };
+        super::quality::validate(rows, manifest, &mut report).is_err()
+    };
+    assert!(!failures(&manifest, &rows));
+    manifest.ours_opt_in_env = opt_ins();
+    assert!(failures(&manifest, &rows));
+    for row in &mut rows {
+        row.opt_in_env = opt_ins();
+        row.opt_in_env.reverse();
+    }
+    assert!(!failures(&manifest, &rows));
+    rows[0].opt_in_env.pop();
+    assert!(failures(&manifest, &rows));
+    rows[0].opt_in_env = opt_ins();
+    rows[0].opt_in_env.push(opt_ins()[0].clone());
+    assert!(failures(&manifest, &rows));
 }
 
 #[test]

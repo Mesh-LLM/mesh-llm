@@ -1,5 +1,5 @@
 //! Exact command coverage, literal paths, environments, and executable identity.
-use super::{DynResult, Job, Manifest, PLAN_SCHEMA, Plan, Side, require};
+use super::{DynResult, HARNESS_ENV, Job, Manifest, PLAN_SCHEMA, Plan, Side, require};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
@@ -119,6 +119,7 @@ pub(super) fn admit(manifest: &Manifest, plan: &Plan, root: &Path) -> DynResult<
             )?;
         }
         clock_lead_env(job, manifest)?;
+        opt_in_env(job, manifest)?;
         if executables.insert((job.executable.clone(), job.side)) {
             verify_executable(job, manifest)?;
         }
@@ -149,6 +150,38 @@ fn clock_lead_env(job: &Job, manifest: &Manifest) -> DynResult<()> {
 }
 
 const CLOCK_LEAD_ENV: &str = "MESH_SPECIALIZE_BENCH_CLOCK_LEAD_US";
+
+/// Every ours job carries exactly the declared opt-ins and no other non-harness
+/// `MESH_SPECIALIZE_*` key; NInfer jobs carry none of the declared keys.
+fn opt_in_env(job: &Job, manifest: &Manifest) -> DynResult<()> {
+    let declared: BTreeSet<_> = manifest
+        .ours_opt_in_env
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .collect();
+    match job.side {
+        Side::Ours => {
+            let observed: BTreeSet<_> = job
+                .env
+                .iter()
+                .filter(|(key, _)| {
+                    key.starts_with("MESH_SPECIALIZE_") && !HARNESS_ENV.contains(&key.as_str())
+                })
+                .map(|(key, value)| (key.as_str(), value.as_str()))
+                .collect();
+            require(
+                observed == declared,
+                "ours job opt-in environment differs from the manifest",
+            )
+        }
+        Side::Ninfer => require(
+            !job.env
+                .iter()
+                .any(|(key, _)| declared.iter().any(|(declared, _)| declared == key)),
+            "NInfer job carries an ours opt-in key",
+        ),
+    }
+}
 
 fn clean_absolute(path: &Path) -> bool {
     path.is_absolute()

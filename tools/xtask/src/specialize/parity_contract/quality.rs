@@ -70,6 +70,15 @@ pub fn validate(
                 .any(|b| b.source_tree_sha256 == row.source_sha256),
             "quality source does not join a build",
         )?;
+        require(
+            row.opt_in_env
+                .iter()
+                .map(|(k, v)| (k, v))
+                .collect::<std::collections::BTreeMap<_, _>>()
+                == manifest.opt_in_set()
+                && row.opt_in_env.len() == manifest.ours_opt_in_env.len(),
+            "quality row opt-ins differ from the manifest",
+        )?;
         if !row.completed || row.exit_code.is_none() || row.raw_output_sha256.is_none() {
             report
                 .incomplete

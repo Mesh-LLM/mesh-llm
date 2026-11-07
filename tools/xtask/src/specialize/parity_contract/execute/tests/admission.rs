@@ -101,6 +101,45 @@ fn clock_lead_environment_must_match_the_manifest_for_ours_only() {
 }
 
 #[test]
+fn ours_jobs_carry_exactly_the_manifest_opt_ins_and_ninfer_none() {
+    let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
+    let triple = pair("MESH_SPECIALIZE_FP8_PREFILL_TRIPLE", "on");
+    let bounds = pair("MESH_SPECIALIZE_FP8_PREFILL_BOUNDS", "on");
+    let harness = pair("MESH_SPECIALIZE_KV_DTYPE", "bf16");
+    let sandbox = Sandbox::new();
+    let (mut manifest, mut plan) = fixture(&sandbox.0);
+    let ours = plan.jobs.iter().position(|j| j.side == Side::Ours).unwrap();
+    let ninfer = plan
+        .jobs
+        .iter()
+        .position(|j| j.side == Side::Ninfer)
+        .unwrap();
+    let mut stray = plan.clone();
+    stray.jobs[ours].env = vec![triple.clone()];
+    assert!(admit(&manifest, &stray, &sandbox.0).is_err());
+    manifest.ours_opt_in_env = vec![triple.clone(), bounds.clone()];
+    assert!(admit(&manifest, &plan, &sandbox.0).is_err());
+    for job in plan.jobs.iter_mut().filter(|j| j.side == Side::Ours) {
+        job.env = vec![harness.clone(), bounds.clone(), triple.clone()];
+    }
+    assert!(admit(&manifest, &plan, &sandbox.0).is_ok());
+    let mut missing = plan.clone();
+    missing.jobs[ours].env = vec![harness.clone(), triple.clone()];
+    assert!(admit(&manifest, &missing, &sandbox.0).is_err());
+    let mut wrong = plan.clone();
+    wrong.jobs[ours].env = vec![harness.clone(), triple.clone(), pair(&bounds.0, "off")];
+    assert!(admit(&manifest, &wrong, &sandbox.0).is_err());
+    let mut extra = plan.clone();
+    extra.jobs[ours]
+        .env
+        .push(pair("MESH_SPECIALIZE_ATTENTION_PREFILL_SLICED", "on"));
+    assert!(admit(&manifest, &extra, &sandbox.0).is_err());
+    let mut ninfer_env = plan.clone();
+    ninfer_env.jobs[ninfer].env = vec![triple];
+    assert!(admit(&manifest, &ninfer_env, &sandbox.0).is_err());
+}
+
+#[test]
 fn plan_parser_requires_schema_positions_and_known_fields() {
     let sandbox = Sandbox::new();
     let (_, plan) = fixture(&sandbox.0);

@@ -118,7 +118,26 @@ pub struct Manifest {
     /// immediately before the measured request's timed prefill. Zero or absent disables it.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub clock_lead_us: u64,
+    /// Qualified default-off `MESH_SPECIALIZE_*` opt-ins every ours process runs with, as
+    /// `[key, value]` pairs. Admission requires them in each ours job's environment, the raw
+    /// report must record exactly them, and every quality row must state them. Empty or absent
+    /// measures the defaults.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ours_opt_in_env: Vec<(String, String)>,
 }
+
+/// `MESH_SPECIALIZE_*` keys the parity harness itself sets on ours jobs; never opt-ins.
+pub const HARNESS_ENV: [&str; 9] = [
+    "MESH_SPECIALIZE_EXECUTION",
+    "MESH_SPECIALIZE_STREAM_MAX_ROWS",
+    "MESH_SPECIALIZE_BENCH_TIMING",
+    "MESH_SPECIALIZE_SPECULATION",
+    "MESH_SPECIALIZE_KV_DTYPE",
+    "MESH_SPECIALIZE_DECODE_GRAPH",
+    "MESH_SPECIALIZE_VERIFY_GRAPH",
+    "MESH_SPECIALIZE_CANONICAL_TARGET",
+    "MESH_SPECIALIZE_BENCH_CLOCK_LEAD_US",
+];
 
 fn is_zero(value: &u64) -> bool {
     *value == 0
@@ -128,6 +147,11 @@ impl Manifest {
     /// The warm-up each engine must record for its measured request, `None` when disabled.
     pub fn expected_clock_lead_us(&self) -> Option<u64> {
         (self.clock_lead_us != 0).then_some(self.clock_lead_us)
+    }
+
+    /// The declared ours opt-ins in key order; validation guarantees distinct keys.
+    pub fn opt_in_set(&self) -> std::collections::BTreeMap<&String, &String> {
+        self.ours_opt_in_env.iter().map(|(k, v)| (k, v)).collect()
     }
 }
 
@@ -293,6 +317,9 @@ pub struct QualityRow {
     pub completed: bool,
     pub dispatch_count: usize,
     pub evidence: QualityEvidence,
+    /// Ours opt-ins this row was measured with; must equal the manifest's `ours_opt_in_env`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub opt_in_env: Vec<(String, String)>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]

@@ -201,6 +201,34 @@ fn measured_clock_lead_must_equal_the_manifest_warm_up_and_warmup_never_leads() 
 }
 
 #[test]
+fn recorded_opt_ins_must_equal_the_manifest_declaration() {
+    let (mut manifest, mut value, launch) = fixture();
+    let accepts = |manifest: &Manifest, value: &serde_json::Value| {
+        let raw = serde_json::from_value(value.clone()).unwrap();
+        receipts(&raw, &manifest.cells[0], manifest, &launch).is_ok()
+    };
+    let both = json!({"MESH_SPECIALIZE_FP8_PREFILL_BOUNDS":"on",
+        "MESH_SPECIALIZE_FP8_PREFILL_TRIPLE":"on"});
+    value["benchmark_opt_ins"] = both.clone();
+    assert!(!accepts(&manifest, &value));
+    manifest.ours_opt_in_env = vec![
+        ("MESH_SPECIALIZE_FP8_PREFILL_TRIPLE".into(), "on".into()),
+        ("MESH_SPECIALIZE_FP8_PREFILL_BOUNDS".into(), "on".into()),
+    ];
+    assert!(accepts(&manifest, &value));
+    value.as_object_mut().unwrap().remove("benchmark_opt_ins");
+    assert!(!accepts(&manifest, &value));
+    value["benchmark_opt_ins"] = json!({"MESH_SPECIALIZE_FP8_PREFILL_TRIPLE":"on"});
+    assert!(!accepts(&manifest, &value));
+    value["benchmark_opt_ins"] = both;
+    value["benchmark_opt_ins"]["MESH_SPECIALIZE_FP8_PREFILL_BOUNDS"] = json!("off");
+    assert!(!accepts(&manifest, &value));
+    value["benchmark_opt_ins"]["MESH_SPECIALIZE_FP8_PREFILL_BOUNDS"] = json!("on");
+    value["benchmark_opt_ins"]["MESH_SPECIALIZE_ATTENTION_PREFILL_SLICED"] = json!("on");
+    assert!(!accepts(&manifest, &value));
+}
+
+#[test]
 fn import_command_writes_joinable_receipts_and_rejects_changed_raw_file() {
     use sha2::{Digest, Sha256};
     let (manifest, value, mut launch) = fixture();
