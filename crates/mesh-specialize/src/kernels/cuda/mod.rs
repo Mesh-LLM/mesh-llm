@@ -58,6 +58,7 @@ mod nvfp4_exact_trial;
 pub(super) mod nvfp4_swiglu_a16_operator;
 pub(super) mod prefill_fp8_quantize_trial;
 pub(super) mod prefill_fused_quant_trial;
+pub(super) mod prefill_launch_bounds_trial;
 pub(super) mod prefill_norm_rsqrt_trial;
 pub(super) mod prefill_residual_norm_trial;
 pub(super) mod prefill_small_trial;

@@ -966,6 +966,7 @@ pub mod kv_fp8_verify_v2_check;
 pub mod mtp_draft_prefill_wide_check;
 pub mod prefill_attn_vector_io_check;
 pub mod prefill_boundary_check;
+pub mod prefill_launch_bounds_check;
 pub mod prefill_norm_rsqrt_check;
 #[cfg(any(test, target_os = "linux"))]
 #[path = "../reference/prefill_norm_rsqrt.rs"]

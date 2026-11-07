@@ -274,6 +274,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "fp8-prefill-bounds-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::fp8_gemm_tail_check::prefill_bounds)
         }
+        [command, rest @ ..] if command == "prefill-launch-bounds-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::prefill_launch_bounds_check::run)
+        }
         [command, rest @ ..] if command == "gdn-prefill-fused-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::gdn_prefill_fused_check::run)
         }

@@ -3,7 +3,7 @@
 use anyhow::Result;
 
 /// Identifies the ordered launch-bound transformation, not the PTX build pipeline.
-pub const TRANSFORM_VERSION: &str = "grouped-promptv2-promptv3-promptvio-promptsplit-verifyv2-fp8mainloop2-nvfp4ws2-swigluw16-fp8bounds-v1";
+pub const TRANSFORM_VERSION: &str = "grouped-promptv2-promptv3-promptvio-promptsplit-verifyv2-fp8mainloop2-nvfp4ws2-swigluw16-fp8bounds-prefillbounds-v1";
 
 /// Apply exactly the loader's existing transformations, in its existing order.
 ///
@@ -13,8 +13,20 @@ pub fn prepare_ptx(raw: &str) -> Result<String> {
     prepare_ptx_with(raw, false)
 }
 
-/// Prepare the default FP8 prefill entries with explicitly selected launch bounds.
+/// [`prepare_ptx`] plus, when `fp8_prefill_bounds` (`MESH_SPECIALIZE_FP8_PREFILL_BOUNDS=on`, read
+/// by the module loader), the default FP8 prefill TMA entries' opt-in launch bounds.
 pub fn prepare_ptx_with(raw: &str, fp8_prefill_bounds: bool) -> Result<String> {
+    prepare_ptx_bounded(raw, fp8_prefill_bounds, false)
+}
+
+/// [`prepare_ptx_with`] plus, when `prefill_launch_bounds`
+/// (`MESH_SPECIALIZE_PREFILL_LAUNCH_BOUNDS=on`, read by the module loader), the default NVFP4
+/// down and FP8 SwiGLU prefill entries' opt-in launch bounds.
+pub fn prepare_ptx_bounded(
+    raw: &str,
+    fp8_prefill_bounds: bool,
+    prefill_launch_bounds: bool,
+) -> Result<String> {
     let ptx = super::ptx_launch_bounds::grouped::launch_bounds(raw)?;
     let ptx = super::ptx_launch_bounds::prompt_v2::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::prompt_v3::launch_bounds(&ptx)?;
@@ -26,6 +38,10 @@ pub fn prepare_ptx_with(raw: &str, fp8_prefill_bounds: bool) -> Result<String> {
     let ptx = super::ptx_launch_bounds::nvfp4_swiglu_w16::launch_bounds(&ptx)?;
     let ptx =
         super::ptx_launch_bounds::fp8_prefill_bounds::launch_bounds(&ptx, fp8_prefill_bounds)?;
+    let ptx = super::ptx_launch_bounds::prefill_launch_bounds::launch_bounds(
+        &ptx,
+        prefill_launch_bounds,
+    )?;
     Ok(ptx.into_owned())
 }
 
@@ -139,6 +155,55 @@ mod tests {
         assert_eq!(on.matches(header).count(), off.matches(header).count() + 3);
         assert!(on.contains("_pair_producer(\n.param .u64 q\n)\n.maxntid 288, 1, 1\n.maxnreg 168"));
         assert_eq!(prepare_ptx_with(&on, true).unwrap(), on);
+    }
+
+    #[test]
+    fn prefill_launch_bounds_are_opt_in_and_spare_the_static_k_down() {
+        // Given the combined module plus both entries, the static-K down entries and the FP8
+        // prefill entries.
+        let mut raw = combined();
+        let bounded = super::super::ptx_launch_bounds::prefill_launch_bounds::KERNELS;
+        for entry in bounded.iter().map(|(name, _)| *name).chain([
+            "nvfp4_a4_linear_add_prefill_t32ldm_r128_k17408",
+            "nvfp4_a4_linear_add_prefill_t32ldm_r128_k17408_ua",
+            "fp8_a8_prefill_tma_mxf8",
+        ]) {
+            raw.push_str(&format!(".entry {entry}(\n.param .u64 q\n)\n{{ ret; }}\n"));
+        }
+        // When prepared with the flag off and on, alone and with the FP8 prefill flag.
+        let off = prepare_ptx_bounded(&raw, false, false).unwrap();
+        let on = prepare_ptx_bounded(&raw, false, true).unwrap();
+        // Then off is today's bytes; on adds exactly the two headers and nothing else.
+        assert_eq!(
+            off.as_bytes(),
+            current_composition(&raw).unwrap().as_bytes()
+        );
+        assert_eq!(prepare_ptx(&raw).unwrap(), off);
+        assert_eq!(
+            prepare_ptx_with(&raw, true).unwrap(),
+            prepare_ptx_bounded(&raw, true, false).unwrap()
+        );
+        let mut expected = off.clone();
+        for (name, min_blocks) in bounded {
+            let entry = format!(".entry {name}(\n.param .u64 q\n)");
+            let header =
+                super::super::ptx_launch_bounds::prefill_launch_bounds::directives(min_blocks);
+            expected = expected.replacen(
+                &format!("{entry}\n{{"),
+                &format!("{entry}\n{header}\n\n{{"),
+                1,
+            );
+        }
+        assert_eq!(on, expected);
+        assert_ne!(on, off);
+        assert!(on.contains("_k17408(\n.param .u64 q\n)\n{ ret; }"));
+        assert_eq!(prepare_ptx_bounded(&on, false, true).unwrap(), on);
+        let both = prepare_ptx_bounded(&raw, true, true).unwrap();
+        assert_eq!(prepare_ptx_bounded(&both, true, true).unwrap(), both);
+        assert_eq!(
+            both.matches(".minnctapersm 2").count(),
+            off.matches(".minnctapersm 2").count() + 1
+        );
     }
 
     #[test]

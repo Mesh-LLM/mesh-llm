@@ -1,4 +1,5 @@
-//! Module JIT loading with optional register limits and FP8 prefill launch bounds.
+//! Module JIT loading: the register-limit and opt-in launch-bounds loader variants, the two
+//! process-fixed launch-bounds flag reads, and the shared PTX preparation and `cuModuleLoadDataEx`.
 use super::{
     CU_JIT_ERROR_LOG_BUFFER, CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES, CU_JIT_INFO_LOG_BUFFER,
     CU_JIT_INFO_LOG_BUFFER_SIZE_BYTES, CU_JIT_LOG_VERBOSE, CUDA_SUCCESS, Context,
@@ -20,7 +21,8 @@ impl<'ctx> Module<'ctx> {
         register_limit: Option<u32>,
     ) -> Result<Self> {
         let bounds = crate::kernels::ptx_launch_bounds::fp8_prefill_bounds::process_flag()?;
-        Self::load_prepared(context, ptx, register_limit, bounds)
+        let prefill = crate::kernels::ptx_launch_bounds::prefill_launch_bounds::process_flag()?;
+        Self::load_prepared(context, ptx, register_limit, [bounds, prefill])
     }
 
     /// Load with the FP8 prefill launch bounds set explicitly, ignoring the process flag.
@@ -29,22 +31,36 @@ impl<'ctx> Module<'ctx> {
         ptx: &str,
         fp8_prefill_bounds: bool,
     ) -> Result<Self> {
-        Self::load_prepared(context, ptx, None, fp8_prefill_bounds)
+        Self::load_prepared(context, ptx, None, [fp8_prefill_bounds, false])
     }
 
-    /// Prepare the explicitly selected FP8 prefill headers.
+    /// Load with the NVFP4 down / FP8 SwiGLU prefill launch bounds
+    /// (`MESH_SPECIALIZE_PREFILL_LAUNCH_BOUNDS`) set explicitly, ignoring both process flags.
+    pub(in crate::kernels::cuda) fn load_with_prefill_launch_bounds(
+        context: &'ctx Context,
+        ptx: &str,
+        prefill_launch_bounds: bool,
+    ) -> Result<Self> {
+        Self::load_prepared(context, ptx, None, [false, prefill_launch_bounds])
+    }
+
+    /// `[fp8_prefill_bounds, prefill_launch_bounds]` select the two opt-in header sets.
     fn load_prepared(
         context: &'ctx Context,
         ptx: &str,
         register_limit: Option<u32>,
-        fp8_prefill_bounds: bool,
+        [fp8_prefill_bounds, prefill_launch_bounds]: [bool; 2],
     ) -> Result<Self> {
         graph::ensure_driver_operation_allowed("load module")?;
         let pdl_verify = pdl::module_verify(context, ptx)?;
         if register_limit.is_some_and(|limit| !(24..=256).contains(&limit) || limit % 8 != 0) {
             bail!("register limit must be a multiple of eight from 24 through 256");
         }
-        let ptx = crate::kernels::ptx_diagnostics::prepare_ptx_with(ptx, fp8_prefill_bounds)?;
+        let ptx = crate::kernels::ptx_diagnostics::prepare_ptx_bounded(
+            ptx,
+            fp8_prefill_bounds,
+            prefill_launch_bounds,
+        )?;
         let ptx = CString::new(ptx.as_str())
             .map_err(|error| anyhow!("PTX contains an interior NUL: {error}"))?;
         let mut info_buffer = vec![0 as c_char; JIT_LOG_BUFFER_BYTES];
