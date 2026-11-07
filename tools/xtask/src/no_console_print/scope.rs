@@ -65,6 +65,9 @@ pub(super) fn is_product_source(path: &str) -> bool {
     }
     let name = parts.last().expect("nonempty path");
     !NON_PRODUCT_CRATES.contains(&parts[1])
+        // A crate-root KNOWLEDGE/ tree holds retained evidence and notes, never a compiled
+        // target; its frozen source copies are records, not product code.
+        && parts[2] != "KNOWLEDGE"
         && !parts[2..].iter().any(|part| matches!(*part, "tests" | "examples" | "benches"))
         && *name != "tests.rs"
         && !name.ends_with("_tests.rs")

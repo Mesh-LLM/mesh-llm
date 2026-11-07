@@ -12,6 +12,7 @@ fn exempts_only_named_source_categories() {
         "crates/demo/src/bin/helper.rs",
         "crates/demo/src/bin/helper/main.rs",
         "crates/demo/build.rs",
+        "crates/demo/KNOWLEDGE/evidence/run-20261017/originals/main.rs",
     ] {
         assert!(!is_product_source(path), "{path}");
     }
@@ -28,6 +29,8 @@ fn exempts_only_named_source_categories() {
         "crates/demo/src/testing.rs",
         "crates/demo/src/binary_transport.rs",
         "crates/demo/src/latest.rs",
+        "crates/demo/src/knowledge/KNOWLEDGE.rs",
+        "crates/demo/src/KNOWLEDGE/mod.rs",
     ] {
         assert!(is_product_source(path), "{path}");
     }
