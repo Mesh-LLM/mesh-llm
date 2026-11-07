@@ -580,3 +580,8 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill_t128ldm_r128_w16(
     // SAFETY: The guards above and the contract cover every `run_r128_w16` requirement.
     unsafe { run_r128_w16(inputs, epilogue, [thread, shared]) };
 }
+
+// Opt-in static-K candidate (`MESH_SPECIALIZE_NVFP4_SWIGLU_NINFER`); declared last so the
+// `k64_w16!`, `pairs!` and `stage_w16!` macros above are in textual scope.
+#[path = "nvfp4_a4_swiglu/ninfer.rs"]
+mod ninfer;

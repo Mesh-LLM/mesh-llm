@@ -90,6 +90,7 @@ pub mod nvfp4_down_decode_schedule;
 pub mod nvfp4_down_ninfer_check;
 pub mod nvfp4_mlp_schedule;
 pub mod nvfp4_profile;
+pub mod nvfp4_swiglu_ninfer_check;
 pub mod nvfp4_swiglu_schedule;
 #[cfg(any(test, target_os = "linux"))]
 mod partition_audit;

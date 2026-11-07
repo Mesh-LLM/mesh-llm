@@ -17,6 +17,13 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use std::sync::OnceLock;
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_PREFILL_SCHEDULE";
+/// Opt-in candidate (`off` default): load the 16-warp r128 gate/up slot as
+/// `nvfp4_a4_swiglu_prefill_t128ldm_r128_w16_k5120`, NInfer's `Nvfp4ScheduleInstance<M128N128, 5120>`
+/// (compile-time K, K256 loop unrolled by its two stages). Same grid, block, shared window,
+/// operands, per-accumulator K order and epilogue; the slot is only launched where `admits` holds
+/// (width 5,120), and the entry returns without writing for any other K.
+const NINFER_ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_NINFER";
+const NINFER_W16: &str = "nvfp4_a4_swiglu_prefill_t128ldm_r128_w16_k5120";
 pub(super) const KERNEL: &str = "nvfp4_a4_swiglu_prefill";
 const THREADS: u32 = 256;
 const TILE_TOKENS: usize = 256;
@@ -54,6 +61,37 @@ fn parse(value: Option<&str>) -> Result<Schedule> {
         None | Some("ninfer") => Ok(Schedule::Ninfer),
         Some(other) => bail!("{ENV} must be split or ninfer, got {other:?}"),
     }
+}
+
+fn parse_ninfer(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        Some(other) => bail!("{NINFER_ENV} must be on or off, got {other:?}"),
+    }
+}
+
+fn ninfer_enabled() -> Result<bool> {
+    static ENABLED: OnceLock<Result<bool, String>> = OnceLock::new();
+    ENABLED
+        .get_or_init(|| match std::env::var(NINFER_ENV) {
+            Ok(value) => parse_ninfer(Some(&value)).map_err(|error| error.to_string()),
+            Err(std::env::VarError::NotPresent) => {
+                parse_ninfer(None).map_err(|error| error.to_string())
+            }
+            Err(error) => Err(error.to_string()),
+        })
+        .clone()
+        .map_err(|error| anyhow!(error))
+}
+
+/// The 16-warp r128 gate/up slot name: the static-K candidate under `NINFER_ENV`, else `default`.
+pub(super) fn r128_w16_name(default: &'static str) -> Result<&'static str> {
+    Ok(if ninfer_enabled()? {
+        NINFER_W16
+    } else {
+        default
+    })
 }
 
 pub(super) fn current() -> Result<Schedule> {
@@ -242,6 +280,18 @@ mod tests {
             assert!(!Schedule::Ninfer.admits(rows, channels, width));
         }
         assert!(!Schedule::Split.admits(64, 17408, 5120));
+    }
+
+    #[test]
+    fn ninfer_candidate_defaults_off() {
+        assert!(!parse_ninfer(None).unwrap());
+        assert!(!parse_ninfer(Some("off")).unwrap());
+        assert!(parse_ninfer(Some("on")).unwrap());
+        assert!(parse_ninfer(Some("1")).is_err());
+        assert_eq!(
+            NINFER_W16,
+            crate::kernels::ptx_launch_bounds::nvfp4_swiglu_w16::NINFER_KERNEL
+        );
     }
 
     #[test]

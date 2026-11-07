@@ -447,7 +447,7 @@ pub(super) fn resolve<'m, 'ctx>(
     let (swiglu_ldm_name, swiglu_ldm_shared, swiglu_ldm_threads) =
         if swiglu_r128 && swiglu_r128_w16_enabled()? {
             (
-                SWIGLU_T128_LDM_R128_W16,
+                super::nvfp4_swiglu_prefill::r128_w16_name(SWIGLU_T128_LDM_R128_W16)?,
                 SHARED_T128_R128,
                 SWIGLU_W16_THREADS,
             )
