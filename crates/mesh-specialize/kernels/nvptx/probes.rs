@@ -85,6 +85,7 @@ mod mtp_round_control;
 mod norm_prefill;
 mod norm_v2;
 mod nvfp4_a16_linear_add;
+mod nvfp4_a4_down_ninfer;
 mod nvfp4_a4_linear_add;
 mod nvfp4_a4_linear_add_tma;
 mod nvfp4_a4_linear_add_tma128;

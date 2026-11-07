@@ -464,11 +464,13 @@ pub(super) fn resolve<'m, 'ctx>(
         (SMALL_LINEAR_ADD, SMALL_SWIGLU)
     };
     let (linear_add_names, linear_add_shared) = if small_ldm && small_r128_enabled()? {
+        let hoist = small_r128_hoist_enabled()?;
+        let t32 = super::nvfp4_linear_add_prefill::r128_t32_name(LINEAR_ADD_T32_R128, hoist)?;
         (
-            if small_r128_hoist_enabled()? {
+            if hoist {
                 LINEAR_ADD_R128_HOIST
             } else {
-                [LINEAR_ADD_T32_R128, LINEAR_ADD_T64_R128]
+                [t32, LINEAR_ADD_T64_R128]
             },
             [SHARED_T32_R128, SHARED_T64_R128],
         )

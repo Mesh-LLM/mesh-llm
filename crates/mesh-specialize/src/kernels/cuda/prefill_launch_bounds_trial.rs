@@ -5,11 +5,10 @@
 //! check's N = 5120, K = 17,408 rows (with its in-place residual subset); the SwiGLU runs its
 //! production shape (17,408 gate/up channels, K = 5120).
 use super::driver::{Context, Function, Module};
-mod down_reference;
+use super::nvfp4_down_ninfer_trial::{self as down, Guarded, entry_header};
 use crate::kernels::ptx_diagnostics::prepare_ptx_bounded;
 use crate::kernels::ptx_launch_bounds::prefill_launch_bounds::{KERNELS, THREADS, directives};
 use anyhow::{Result, anyhow, ensure};
-use down_reference::{self as down, Guarded, entry_header};
 use serde_json::{Value, json};
 use std::ffi::c_void;
 

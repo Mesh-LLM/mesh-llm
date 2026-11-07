@@ -3,6 +3,7 @@
 pub(crate) mod fp8_mainloop;
 pub(crate) mod fp8_prefill_bounds;
 pub(crate) mod grouped;
+pub(crate) mod nvfp4_down_ninfer;
 pub(crate) mod nvfp4_down_ws2;
 pub(crate) mod nvfp4_swiglu_w16;
 pub(crate) mod prefill_launch_bounds;

@@ -1,10 +1,19 @@
-//! Default NVFP4 down operands, guarded buffers and bitwise comparison for launch-bounds checks.
-use super::super::driver::{Buffer, Context, Function};
+//! Static-K NVFP4 down candidates (`MESH_SPECIALIZE_NVFP4_DOWN_NINFER=on` and `=ua`), each against the default
+//! `nvfp4_a4_linear_add_prefill_t32ldm_r128` on the same operands: bitwise BF16 equality of every
+//! output word at the real MLP down shape (N = 5120, K = 17,408), poisoned guard bands around the
+//! output and residual, residual left untouched when distinct (production passes `post_sum` as
+//! residual and `hidden` as output), plus in-place cases. The default is the qualified reference;
+//! this check only certifies that the candidate reproduces it bit for bit.
+use super::driver::{Buffer, Context, Function, Module};
+use crate::kernels::ptx_diagnostics::prepare_ptx;
+use crate::kernels::ptx_launch_bounds::nvfp4_down_ninfer::{KERNEL, UA_KERNEL, directives};
 use crate::nvfp4_linear_reference::swizzle_weight_scales;
-use anyhow::Result;
+use anyhow::{Result, anyhow, ensure};
 use serde_json::{Value, json};
 use std::ffi::c_void;
 
+const CURRENT: &str = "nvfp4_a4_linear_add_prefill_t32ldm_r128";
+const CANDIDATES: [&str; 2] = [KERNEL, UA_KERNEL];
 pub(super) const SHARED: u32 = 46_080;
 const THREADS: u32 = 256;
 const TOKENS: usize = 32;
@@ -225,6 +234,36 @@ pub(super) fn run_case(
     )
 }
 
+/// Every case of one candidate against the default, plus its resource gates.
+fn check_candidate(
+    ctx: &Context,
+    module: &Module<'_>,
+    current: &Function<'_, '_>,
+    [name, header]: [&str; 2],
+    operands: &Operands<'_>,
+) -> Result<Value> {
+    let candidate = module.function(name)?;
+    candidate.set_max_dynamic_shared(SHARED)?;
+    let resources = candidate.resources()?;
+    let mut cases = Vec::with_capacity(CASE_COUNT);
+    for case in case_inventory() {
+        cases.push(run_case(ctx, [current, &candidate], case, operands)?);
+    }
+    let spill_free = resources.local_bytes == 0;
+    let threads = u32::try_from(resources.max_threads_per_block).is_ok_and(|t| t >= THREADS);
+    let bounded = header == directives();
+    let passed = spill_free
+        && threads
+        && bounded
+        && cases.len() == CASE_COUNT
+        && cases.iter().all(|c| c["all_passed"] == true);
+    Ok(
+        json!({"entry":name,"all_passed":passed,"resources":resources,"spill_free":spill_free,
+        "launch_bounds":{"applied":header,"expected":directives(),"matches":bounded},
+        "completed_case_count":cases.len(),"cases":cases}),
+    )
+}
+
 /// The prepared header of `entry`: the directives between its parameter list and body, compiler
 /// comments removed. `None` when the PTX has no such entry.
 pub(super) fn entry_header(prepared: &str, entry: &str) -> Option<String> {
@@ -237,4 +276,80 @@ pub(super) fn entry_header(prepared: &str, entry: &str) -> Option<String> {
         .filter(|line| !line.is_empty())
         .collect();
     Some(lines.join("\n"))
+}
+
+pub(in crate::kernels) fn run(ptx: &str, device: i32) -> Result<Value> {
+    let ctx = Context::new(device)?;
+    ensure!(
+        (ctx.info().major, ctx.info().minor) == (12, 0),
+        "requires SM120"
+    );
+    // `Module::load` applies this same `prepare_ptx`; the headers are read here only to report them.
+    let prepared = prepare_ptx(ptx)?;
+    let header =
+        |entry: &str| entry_header(&prepared, entry).ok_or_else(|| anyhow!("PTX lacks {entry}"));
+    let current_header = header(CURRENT)?;
+    let module = Module::load(&ctx, ptx)?;
+    let current = module.function(CURRENT)?;
+    current.set_max_dynamic_shared(SHARED)?;
+    let resources = current.resources()?;
+    let operands = Operands::new(&ctx)?;
+    let mut candidates = Vec::with_capacity(CANDIDATES.len());
+    for name in CANDIDATES {
+        let applied = header(name)?;
+        candidates.push(check_candidate(
+            &ctx,
+            &module,
+            &current,
+            [name, &applied],
+            &operands,
+        )?);
+    }
+    let passed = candidates.iter().all(|c| c["all_passed"] == true);
+    Ok(
+        json!({"kind":"nvfp4-down-ninfer-check","arithmetic_class":"EXACT",
+        "all_passed":passed,"expected_case_count":CASE_COUNT,
+        "current":{"entry":CURRENT,"resources":resources,"launch_bounds":current_header},"candidates":candidates,
+        "shape":{"n":N,"k":K,"factor":FACTOR},"gpu":ctx.info(),
+        "reference":"BF16 bitwise vs nvfp4_a4_linear_add_prefill_t32ldm_r128 (runtime K, same grid/block/shared)"}),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inventory_covers_every_row_count_and_in_place_subset() {
+        let cases = case_inventory();
+        assert_eq!(cases.len(), CASE_COUNT);
+        for m in ROWS {
+            assert!(cases.iter().any(|c| c.m == m && !c.in_place));
+        }
+        for m in IN_PLACE_ROWS {
+            assert!(cases.iter().any(|c| c.m == m && c.in_place));
+        }
+    }
+
+    #[test]
+    fn grid_matches_the_host_t32_route() {
+        assert_eq!(grid(106), [40, 4]);
+        assert_eq!(grid(1), [40, 1]);
+        assert_eq!(grid(2048), [40, 64]);
+        assert_eq!(SHARED, 2 * (32 * 144 + 18_432));
+    }
+
+    #[test]
+    fn prepared_candidates_get_ninfer_bounds_and_the_default_none() {
+        let raw: String = [CURRENT, KERNEL, UA_KERNEL]
+            .map(|entry| format!(".entry {entry}(\n.param .u64 p\n)\n{{ ret; }}\n"))
+            .concat();
+        let prepared = prepare_ptx(&raw).unwrap();
+        assert_eq!(entry_header(&prepared, CURRENT).unwrap(), "");
+        for entry in CANDIDATES {
+            assert_eq!(entry_header(&prepared, entry).unwrap(), directives());
+            assert_eq!(entry_header(&raw, entry).unwrap(), "");
+        }
+        assert_eq!(directives(), ".maxntid 256, 1, 1\n.minnctapersm 1");
+    }
 }

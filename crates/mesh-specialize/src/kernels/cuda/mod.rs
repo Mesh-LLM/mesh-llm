@@ -54,6 +54,7 @@ mod mlp_workspace_views;
 pub(super) mod nvfp4_a16_down_trial;
 pub(super) mod nvfp4_decode_prmt_entry;
 mod nvfp4_decode_prmt_trial;
+pub(super) mod nvfp4_down_ninfer_trial;
 mod nvfp4_exact_trial;
 pub(super) mod nvfp4_swiglu_a16_operator;
 pub(super) mod prefill_fp8_quantize_trial;

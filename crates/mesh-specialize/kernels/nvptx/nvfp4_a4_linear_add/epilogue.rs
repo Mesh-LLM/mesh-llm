@@ -80,13 +80,11 @@ impl Epilogue {
         if row >= self.shape[0] {
             return 0;
         }
-        let index = u64::from(row) * u64::from(self.shape[1])
-            + u64::from(self.origin[1] + channel);
+        let index = u64::from(row) * u64::from(self.shape[1]) + u64::from(self.origin[1] + channel);
         // SAFETY: row < m and the column pair is inside n (n % 128 == 0); the entry
         // contract gives m * n readable BF16 residuals, 4-byte aligned for even columns.
         let word = unsafe { self.residual.add(index as usize).cast::<u32>().read() };
-        u32::from(fuse(x, self.factor, word))
-            | (u32::from(fuse(y, self.factor, word >> 16)) << 16)
+        u32::from(fuse(x, self.factor, word)) | (u32::from(fuse(y, self.factor, word >> 16)) << 16)
     }
 
     #[inline(always)]

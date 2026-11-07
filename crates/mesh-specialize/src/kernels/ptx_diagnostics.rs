@@ -3,7 +3,7 @@
 use anyhow::Result;
 
 /// Identifies the ordered launch-bound transformation, not the PTX build pipeline.
-pub const TRANSFORM_VERSION: &str = "grouped-promptv2-promptv3-promptvio-promptsplit-verifyv2-fp8mainloop2-nvfp4ws2-swigluw16-fp8bounds-prefillbounds-v1";
+pub const TRANSFORM_VERSION: &str = "grouped-promptv2-promptv3-promptvio-promptsplit-verifyv2-fp8mainloop2-nvfp4ws2-swigluw16-downua-fp8bounds-prefillbounds-v1";
 
 /// Apply exactly the loader's existing transformations, in its existing order.
 ///
@@ -36,6 +36,7 @@ pub fn prepare_ptx_bounded(
     let ptx = super::ptx_launch_bounds::fp8_mainloop::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::nvfp4_down_ws2::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::nvfp4_swiglu_w16::launch_bounds(&ptx)?;
+    let ptx = super::ptx_launch_bounds::nvfp4_down_ninfer::launch_bounds(&ptx)?;
     let ptx =
         super::ptx_launch_bounds::fp8_prefill_bounds::launch_bounds(&ptx, fp8_prefill_bounds)?;
     let ptx = super::ptx_launch_bounds::prefill_launch_bounds::launch_bounds(
@@ -75,7 +76,8 @@ mod tests {
         let verify = super::super::kv_fp8_verify_v2::launch_bounds(&split)?;
         let fp8 = super::super::ptx_launch_bounds::fp8_mainloop::launch_bounds(&verify)?;
         let ws2 = super::super::ptx_launch_bounds::nvfp4_down_ws2::launch_bounds(&fp8)?;
-        Ok(super::super::ptx_launch_bounds::nvfp4_swiglu_w16::launch_bounds(&ws2)?.into_owned())
+        let w16 = super::super::ptx_launch_bounds::nvfp4_swiglu_w16::launch_bounds(&ws2)?;
+        Ok(super::super::ptx_launch_bounds::nvfp4_down_ninfer::launch_bounds(&w16)?.into_owned())
     }
 
     fn combined() -> String {
@@ -164,8 +166,8 @@ mod tests {
         let mut raw = combined();
         let bounded = super::super::ptx_launch_bounds::prefill_launch_bounds::KERNELS;
         for entry in bounded.iter().map(|(name, _)| *name).chain([
-            "nvfp4_a4_linear_add_prefill_t32ldm_r128_k17408",
-            "nvfp4_a4_linear_add_prefill_t32ldm_r128_k17408_ua",
+            super::super::ptx_launch_bounds::nvfp4_down_ninfer::KERNEL,
+            super::super::ptx_launch_bounds::nvfp4_down_ninfer::UA_KERNEL,
             "fp8_a8_prefill_tma_mxf8",
         ]) {
             raw.push_str(&format!(".entry {entry}(\n.param .u64 q\n)\n{{ ret; }}\n"));
@@ -196,7 +198,10 @@ mod tests {
         }
         assert_eq!(on, expected);
         assert_ne!(on, off);
-        assert!(on.contains("_k17408(\n.param .u64 q\n)\n{ ret; }"));
+        assert!(on.contains(&format!(
+            "_k17408(\n.param .u64 q\n)\n{}\n\n{{",
+            super::super::ptx_launch_bounds::nvfp4_down_ninfer::directives()
+        )));
         assert_eq!(prepare_ptx_bounded(&on, false, true).unwrap(), on);
         let both = prepare_ptx_bounded(&raw, true, true).unwrap();
         assert_eq!(prepare_ptx_bounded(&both, true, true).unwrap(), both);

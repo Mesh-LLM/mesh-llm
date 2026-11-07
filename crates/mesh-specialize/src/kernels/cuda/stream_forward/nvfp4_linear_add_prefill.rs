@@ -12,6 +12,17 @@ use anyhow::{Result, anyhow, bail};
 use std::sync::OnceLock;
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_NVFP4_LINEAR_ADD_PREFILL_SCHEDULE";
+/// Opt-in candidate (`off` default): load the t32 r128 linear-add slot as
+/// `nvfp4_a4_linear_add_prefill_t32ldm_r128_k17408`, NInfer's
+/// `Nvfp4ScheduleInstance<M32N128, 17408>` (compile-time K, stage-unrolled K256 loop). Same grid,
+/// block, shared window and per-accumulator K order, so output is bit-identical. Applies only
+/// where `t32ldm_r128` would run (small ldm and r128 on, hoist off); every launch through
+/// `nvfp4_linear_add_prefill` already has K = 17,408 (`Schedule::admits`). `ua` selects
+/// `..._k17408_ua` instead: the same static-K tile with per-thread `[base+imm]` operand addresses
+/// and NInfer's in-tile operand pipeline (step `k + 1` loaded before step `k`'s MMAs).
+const DOWN_NINFER_ENV: &str = "MESH_SPECIALIZE_NVFP4_DOWN_NINFER";
+const DOWN_NINFER_T32: &str = "nvfp4_a4_linear_add_prefill_t32ldm_r128_k17408";
+const DOWN_NINFER_T32_UA: &str = "nvfp4_a4_linear_add_prefill_t32ldm_r128_k17408_ua";
 pub(super) const KERNEL: &str = "nvfp4_a4_linear_add_prefill";
 const THREADS: u32 = 256;
 const TILE_TOKENS: usize = 256;
@@ -45,6 +56,42 @@ fn parse(value: Option<&str>) -> Result<Schedule> {
         None | Some("ninfer") => Ok(Schedule::Ninfer),
         Some(other) => bail!("{ENV} must be split or ninfer, got {other:?}"),
     }
+}
+
+/// The selected candidate entry, or `None` for the default.
+fn parse_down_ninfer(value: Option<&str>) -> Result<Option<&'static str>> {
+    match value {
+        None | Some("off") => Ok(None),
+        Some("on") => Ok(Some(DOWN_NINFER_T32)),
+        Some("ua") => Ok(Some(DOWN_NINFER_T32_UA)),
+        Some(other) => bail!("{DOWN_NINFER_ENV} must be on, ua or off, got {other:?}"),
+    }
+}
+
+fn down_ninfer_selected() -> Result<Option<&'static str>> {
+    static ENABLED: OnceLock<Result<Option<&'static str>, String>> = OnceLock::new();
+    ENABLED
+        .get_or_init(|| match std::env::var(DOWN_NINFER_ENV) {
+            Ok(value) => parse_down_ninfer(Some(&value)).map_err(|error| error.to_string()),
+            Err(std::env::VarError::NotPresent) => {
+                parse_down_ninfer(None).map_err(|error| error.to_string())
+            }
+            Err(error) => Err(error.to_string()),
+        })
+        .clone()
+        .map_err(|error| anyhow!(error))
+}
+
+/// The t32 r128 linear-add slot name: the static-K candidate under `DOWN_NINFER_ENV`, else
+/// `default`. The candidate replaces only the plain r128 entry, so the hoisted form conflicts.
+pub(super) fn r128_t32_name(default: &'static str, hoist: bool) -> Result<&'static str> {
+    let Some(candidate) = down_ninfer_selected()? else {
+        return Ok(default);
+    };
+    if hoist {
+        bail!("{DOWN_NINFER_ENV} conflicts with MESH_SPECIALIZE_NVFP4_SMALL_R128_HOIST=on");
+    }
+    Ok(candidate)
 }
 
 pub(super) fn current() -> Result<Schedule> {
@@ -178,6 +225,22 @@ mod tests {
             assert!(!Schedule::Ninfer.admits(rows, channels, width));
         }
         assert!(!Schedule::Split.admits(64, 5120, 17408));
+    }
+
+    #[test]
+    fn down_ninfer_defaults_off_and_rejects_junk() {
+        assert_eq!(parse_down_ninfer(None).unwrap(), None);
+        assert_eq!(parse_down_ninfer(Some("off")).unwrap(), None);
+        assert_eq!(
+            parse_down_ninfer(Some("on")).unwrap(),
+            Some(DOWN_NINFER_T32)
+        );
+        assert_eq!(
+            parse_down_ninfer(Some("ua")).unwrap(),
+            Some(DOWN_NINFER_T32_UA)
+        );
+        assert!(parse_down_ninfer(Some("1")).is_err());
+        assert!(parse_down_ninfer(Some("UA")).is_err());
     }
 
     #[test]

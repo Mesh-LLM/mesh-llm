@@ -87,6 +87,7 @@ mod native_mtp_q8_projection_cases;
 pub mod nvfp4_a16_down_check;
 pub mod nvfp4_decode_schedule;
 pub mod nvfp4_down_decode_schedule;
+pub mod nvfp4_down_ninfer_check;
 pub mod nvfp4_mlp_schedule;
 pub mod nvfp4_profile;
 pub mod nvfp4_swiglu_schedule;

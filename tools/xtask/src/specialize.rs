@@ -277,6 +277,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "prefill-launch-bounds-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::prefill_launch_bounds_check::run)
         }
+        [command, rest @ ..] if command == "nvfp4-down-ninfer-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::nvfp4_down_ninfer_check::run)
+        }
         [command, rest @ ..] if command == "gdn-prefill-fused-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::gdn_prefill_fused_check::run)
         }

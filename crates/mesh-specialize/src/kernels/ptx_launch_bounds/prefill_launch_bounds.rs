@@ -6,7 +6,7 @@
 //! - `fp8_a8_swiglu_prefill_mxf8`: `.minnctapersm 2`, keeping two 49,152 B static-shared CTAs
 //!   per SM possible (72 -> 95 registers, 0 spill, median 6 -> 11; 95 x 256 x 2 = 48,640).
 //!
-//! Entries with longer names keep their own headers.
+//! The static-K `_k17408` / `_ua` down entries keep their `nvfp4_down_ninfer` header.
 
 use anyhow::{Result, anyhow, ensure};
 
