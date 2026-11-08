@@ -37,6 +37,58 @@ impl SerialBackend for Reduction {
     }
 }
 
+/// Reports Pending `pending` times, then Ready, like the retiring sequence backend.
+struct Split {
+    pending: usize,
+}
+
+impl SerialBackend for Split {
+    type Work = ();
+    type Handle = ();
+    type Output = ();
+    type Receipt = ();
+    type Error = std::convert::Infallible;
+
+    fn submit(&mut self, (): &mut ()) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    fn poll(&mut self, (): &mut (), (): &mut ()) -> Result<Poll<()>, Self::Error> {
+        if self.pending == 0 {
+            return Ok(Poll::Ready(()));
+        }
+        self.pending -= 1;
+        Ok(Poll::Pending)
+    }
+    fn finish(
+        &mut self,
+        (): &mut (),
+        (): &mut (),
+        (): &mut (),
+        _: crate::engine::executor::Decision,
+    ) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    fn drain(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+}
+
+fn polls(pending: usize) -> Result<usize> {
+    let mut executor = SerialExecutor::new(Split { pending });
+    let ticket = executor.reserve().unwrap();
+    executor.submit(&ticket, ()).unwrap();
+    poll_ready(&mut executor, &ticket)
+}
+
+#[test]
+fn poll_ready_counts_the_retirement_pending_window() {
+    // Given/When: a backend that is Pending for 0, 1, or 2 polls.
+    // Then: the retirement window (one Pending) is observed; more is an error.
+    assert_eq!(polls(0).unwrap(), 0);
+    assert_eq!(polls(1).unwrap(), 1);
+    assert!(polls(2).is_err());
+}
+
 #[test]
 fn controls_observe_real_policy_and_discarded_reduction() {
     // Given: the same executor and scheduler as the GPU sequence, with CPU work.

@@ -87,6 +87,18 @@ pub(in crate::kernels) fn run(
             origin,
         )?);
     }
+    let retirement = request
+        .in_flight_retirement
+        .then(|| {
+            lifecycle::in_flight_retirement(
+                &mut scheduler,
+                &mut executor,
+                &request.prompts[0],
+                request.output_tokens,
+                origin,
+            )
+        })
+        .transpose()?;
     let controls = lifecycle::controls(&mut scheduler, &mut executor, &request.prompts[0], origin)?;
     drop(executor);
     let fairness =
@@ -95,11 +107,19 @@ pub(in crate::kernels) fn run(
     Ok(
         json!({"schema":"mesh-request-sequence-v1", "completed":true,"exit_code":0,
         "process_id":std::process::id(),"requests":rows,"controls":controls,"fairness":fairness,
-        "observed_cases":rows.len(),"dispatch_count":rows.len()+1,
+        "observed_cases":rows.len(),"dispatch_count":rows.len()+1+usize::from(retirement.is_some()),
         "scope":"serial target-only diagnostic; first-kernel CUDA event synchronization perturbs TTFT",
-        "incomplete":["asynchronous in-flight cancellation and cache retirement"],
+        "incomplete":incomplete(retirement.is_some()),"in_flight_retirement":retirement,
         "identity":artifact.identity(),"execution":stream.report()}),
     )
+}
+
+fn incomplete(retirement_observed: bool) -> Vec<&'static str> {
+    let mut missing = vec!["asynchronous in-flight cancellation"];
+    if !retirement_observed {
+        missing.push("in-flight cache retirement (not requested: set in_flight_retirement)");
+    }
+    missing
 }
 
 fn spec(tokens: usize, outputs: usize) -> RequestSpec {

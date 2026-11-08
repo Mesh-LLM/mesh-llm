@@ -73,6 +73,7 @@ pub struct PrefixCacheCounters {
     pub insertions: u64,
     pub replacements: u64,
     pub evictions: u64,
+    pub retirements: u64,
     pub rejected_inserts: u64,
 }
 
@@ -191,17 +192,7 @@ impl<T> PrefixCache<T> {
         identity: &PrefixIdentity,
         request_tokens: &[u32],
     ) -> Option<PrefixMatch<'_, T>> {
-        let mut best_match: Option<(usize, usize)> = None;
-        for (index, entry) in self.entries.iter().enumerate() {
-            if &entry.identity == identity && request_tokens.starts_with(&entry.consumed_prefix) {
-                let prefix_len = entry.consumed_prefix.len();
-                if best_match.is_none_or(|(_, best_len)| prefix_len > best_len) {
-                    best_match = Some((index, prefix_len));
-                }
-            }
-        }
-
-        let Some((index, prefix_len)) = best_match else {
+        let Some((index, prefix_len)) = self.longest_match(identity, request_tokens) else {
             increment(&mut self.counters.misses);
             return None;
         };
@@ -214,6 +205,27 @@ impl<T> PrefixCache<T> {
             payload: &entry.payload,
             prefix_len,
         })
+    }
+
+    /// Retire the entry `lookup` would select for this request, dropping its payload.
+    ///
+    /// Returns the retired prefix length, or `None` (no counter change) on a miss.
+    /// Recency of the remaining entries is unchanged.
+    pub fn retire(
+        &mut self,
+        identity: &PrefixIdentity,
+        request_tokens: &[u32],
+    ) -> Result<Option<usize>> {
+        let Some((index, prefix_len)) = self.longest_match(identity, request_tokens) else {
+            return Ok(None);
+        };
+        self.bytes = self
+            .bytes
+            .checked_sub(self.entries[index].accounted_bytes)
+            .context("prefix cache byte accounting underflow while retiring")?;
+        self.entries.remove(index);
+        increment(&mut self.counters.retirements);
+        Ok(Some(prefix_len))
     }
 
     pub fn len(&self) -> usize {
@@ -246,6 +258,23 @@ impl<T> PrefixCache<T> {
     pub fn clear(&mut self) {
         self.entries.clear();
         self.bytes = 0;
+    }
+
+    fn longest_match(
+        &self,
+        identity: &PrefixIdentity,
+        request_tokens: &[u32],
+    ) -> Option<(usize, usize)> {
+        let mut best_match: Option<(usize, usize)> = None;
+        for (index, entry) in self.entries.iter().enumerate() {
+            if &entry.identity == identity && request_tokens.starts_with(&entry.consumed_prefix) {
+                let prefix_len = entry.consumed_prefix.len();
+                if best_match.is_none_or(|(_, best_len)| prefix_len > best_len) {
+                    best_match = Some((index, prefix_len));
+                }
+            }
+        }
+        best_match
     }
 
     fn evict_lru(&mut self) -> Result<()> {
@@ -413,6 +442,29 @@ mod tests {
         fn drop(&mut self) {
             self.0.fetch_add(1, Ordering::SeqCst);
         }
+    }
+
+    #[test]
+    fn retire_drops_the_selected_entry_and_keeps_the_rest() {
+        let drops = Arc::new(AtomicUsize::new(0));
+        let mut cache = PrefixCache::new(4, 16).unwrap();
+        let key = identity();
+        cache
+            .insert(key.clone(), vec![1], 3, DropSpy(Arc::clone(&drops)))
+            .unwrap();
+        cache
+            .insert(key.clone(), vec![1, 2], 5, DropSpy(Arc::clone(&drops)))
+            .unwrap();
+
+        assert_eq!(cache.retire(&key, &[1, 2, 9]).unwrap(), Some(2));
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+        assert_eq!((cache.len(), cache.bytes()), (1, 3));
+        assert_eq!(cache.lookup(&key, &[1, 2, 9]).unwrap().prefix_len, 1);
+        assert_eq!(cache.retire(&key, &[7]).unwrap(), None);
+        let other = identity_with("weights-b", "exact-v1", "bf16-kv", "qwen-27b-131k");
+        assert_eq!(cache.retire(&other, &[1]).unwrap(), None);
+        assert_eq!(cache.counters().retirements, 1);
+        assert_eq!(cache.counters().evictions, 0);
     }
 
     #[test]

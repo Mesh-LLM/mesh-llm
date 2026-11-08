@@ -1,6 +1,6 @@
 use super::*;
 use crate::engine::{
-    executor::{Error as ExecutorError, Event, SerialBackend},
+    executor::{Error as ExecutorError, Event, SerialBackend, Ticket},
     scheduler::{Error as SchedulerError, Prefill},
 };
 use std::task::Poll;
@@ -25,12 +25,14 @@ pub(super) fn request(
         "sequence admission failed"
     );
     let admitted = origin.elapsed().as_secs_f64();
+    let retiring = work.retire_while_pending;
     executor
         .submit(&ticket, work)
         .map_err(|(e, _)| anyhow!("submit: {e:?}"))?;
+    let pending_polls = poll_ready(executor, &ticket)?;
     ensure!(
-        matches!(executor.poll(&ticket), Ok(Poll::Ready(Event::Ready(_)))),
-        "sequence not ready"
+        pending_polls == usize::from(retiring),
+        "sequence pending polls {pending_polls} for retiring={retiring}"
     );
     let mut completed = executor
         .commit(&ticket)
@@ -53,7 +55,65 @@ pub(super) fn request(
     completed.output["scheduler"] = json!({"submit_seconds":submit,"admitted_seconds":admitted,
         "retire_seconds":retire,"queue_wait_seconds":admitted-submit,"wall_seconds":retire-submit,
         "charged_after_retire":scheduler.charged_capacity()});
+    if retiring {
+        completed.output["scheduler"]["pending_polls_before_ready"] = json!(pending_polls);
+    }
     Ok(completed.output)
+}
+
+/// Poll until Ready; a split backend reports at most one Pending before Ready.
+fn poll_ready<B: SerialBackend>(executor: &mut SerialExecutor<B>, ticket: &Ticket) -> Result<usize>
+where
+    B::Error: std::fmt::Debug,
+{
+    for pending in 0..2 {
+        match executor.poll(ticket) {
+            Ok(Poll::Ready(Event::Ready(_))) => return Ok(pending),
+            Ok(Poll::Pending) => {}
+            other => anyhow::bail!("sequence not ready: {other:?}"),
+        }
+    }
+    anyhow::bail!("sequence still pending after one retirement poll")
+}
+
+fn generated(row: &Value) -> Result<&Vec<Value>> {
+    row["generated_token_ids"]
+        .as_array()
+        .ok_or_else(|| anyhow!("missing generated IDs"))
+}
+
+/// Retire the cache entry a request restored from while that request is Pending,
+/// and compare its IDs with a control that restored from the same entry untouched.
+pub(super) fn in_flight_retirement(
+    scheduler: &mut Scheduler,
+    executor: &mut SerialExecutor<Backend<'_, '_, '_, '_>>,
+    tokens: &[u32],
+    outputs: usize,
+    origin: Instant,
+) -> Result<Value> {
+    let mut control = request(scheduler, executor, Work::new(tokens, outputs), origin)?;
+    let warmed = control["reused_prompt_tokens"] == 0;
+    if warmed {
+        control = request(scheduler, executor, Work::new(tokens, outputs), origin)?;
+    }
+    let retired = request(scheduler, executor, Work::retiring(tokens, outputs), origin)?;
+    let mismatches = generated(&control)?
+        .iter()
+        .zip(generated(&retired)?)
+        .filter(|(a, b)| a != b)
+        .count();
+    ensure!(
+        generated(&control)?.len() == generated(&retired)?.len(),
+        "retirement output length differs from control"
+    );
+    let restored = control["reused_prompt_tokens"] != 0 && retired["reused_prompt_tokens"] != 0;
+    let entry_retired = retired["retirement"]["retired_prefix_tokens"].is_u64();
+    Ok(
+        json!({"control":control,"retired":retired,"control_warmup_request":warmed,
+        "both_restored":restored,"entry_retired_while_pending":entry_retired,
+        "retirement_mismatches":mismatches,
+        "scope":"serial executor; entry retired between submit (restore+prefill) and decode while the executor reports Pending"}),
+    )
 }
 
 pub(super) fn controls<B: SerialBackend<Work = Work>>(

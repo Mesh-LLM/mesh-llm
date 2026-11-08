@@ -11,6 +11,9 @@ pub struct RequestSequence {
     pub capacity: usize,
     pub cache_entries: usize,
     pub cache_bytes: usize,
+    /// Also run the in-flight retirement lifecycle case on `prompts[0]`.
+    #[serde(default)]
+    pub in_flight_retirement: bool,
 }
 
 impl RequestSequence {
@@ -76,7 +79,18 @@ mod tests {
             capacity: 6,
             cache_entries: 1,
             cache_bytes: 1024,
+            in_flight_retirement: false,
         }
+    }
+
+    #[test]
+    fn in_flight_retirement_is_opt_in() {
+        let base = r#"{"prompts":[[1,2,3],[1,2,3]],"output_tokens":2,"capacity":6,"cache_entries":1,"cache_bytes":1024"#;
+        let off: RequestSequence = serde_json::from_str(&format!("{base}}}")).unwrap();
+        assert!(!off.in_flight_retirement);
+        let on: RequestSequence =
+            serde_json::from_str(&format!("{base},\"in_flight_retirement\":true}}")).unwrap();
+        assert!(on.in_flight_retirement);
     }
 
     #[test]

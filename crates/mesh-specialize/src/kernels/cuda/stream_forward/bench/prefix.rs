@@ -131,6 +131,14 @@ impl<'ctx> CachedPrefill<'ctx> {
         Ok((session, output.token))
     }
 
+    /// Drop the entry a lookup for `tokens` would select; returns its prefix length.
+    pub(in crate::kernels::cuda::stream_forward) fn retire(
+        &mut self,
+        tokens: &[u32],
+    ) -> Result<Option<usize>> {
+        self.cache.retire(&self.identity, tokens)
+    }
+
     pub(in crate::kernels::cuda::stream_forward) fn report(&self) -> serde_json::Value {
         let counters = self.cache.counters();
         serde_json::json!({"hits":self.restored_requests,"lookup_matches":counters.hits,"misses":counters.misses,"insertions":counters.insertions,
