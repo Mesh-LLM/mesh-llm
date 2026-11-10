@@ -15,11 +15,14 @@ use super::routing_rank::descriptor_for_model;
 mod audio_multipart;
 use audio_multipart::multipart_model_field;
 mod body_rewrite;
+mod buffered_headers;
 mod effective_entity;
 mod plugin_transform;
 use crate::network::http_framing::chunked::{ChunkedDecoder, try_decode_chunked_body};
 use crate::network::http_framing::{CRLF, CRLF_HEADER_TERMINATOR, http_header_terminator};
 pub use body_rewrite::{inject_skippy_hooks_flag, rewrite_model_field};
+use buffered_headers::untrimmed_header_values_from_raw;
+pub(crate) use buffered_headers::{header_values_from_parsed_raw, header_values_from_raw};
 pub(crate) use plugin_transform::RequestTransforms;
 
 pub(crate) const MAX_HEADER_BYTES: usize = 64 * 1024;
@@ -315,9 +318,9 @@ impl BufferedHttpRequest {
     /// an attacker can't smuggle a routing decision past invalid bytes.
     pub fn mesh_routing_header_values(&self) -> Result<(Vec<String>, Vec<String>), String> {
         let target = header_values_from_raw(&self.raw, MESH_TARGET_HEADER)
-            .map_err(|()| format!("{MESH_TARGET_HEADER} header contains invalid UTF-8"))?;
+            .map_err(|error| error.describe(MESH_TARGET_HEADER))?;
         let exclude = header_values_from_raw(&self.raw, MESH_EXCLUDE_HEADER)
-            .map_err(|()| format!("{MESH_EXCLUDE_HEADER} header contains invalid UTF-8"))?;
+            .map_err(|error| error.describe(MESH_EXCLUDE_HEADER))?;
         Ok((target, exclude))
     }
 
@@ -326,7 +329,7 @@ impl BufferedHttpRequest {
     /// whitespace as malformed.
     pub fn twin_bracket_header_values(&self) -> Result<Vec<String>, String> {
         untrimmed_header_values_from_raw(&self.raw, MESH_TWIN_BRACKET_HEADER)
-            .map_err(|()| format!("{MESH_TWIN_BRACKET_HEADER} header contains invalid UTF-8"))
+            .map_err(|error| error.describe(MESH_TWIN_BRACKET_HEADER))
     }
 
     /// The only semantic request media kind trusted by artifact capture.
@@ -1159,65 +1162,6 @@ fn canonical_request_id_from_headers(headers: &[httparse::Header<'_>]) -> Option
         .filter(|header| header.name.eq_ignore_ascii_case("x-request-id"))
         .map(|header| std::str::from_utf8(header.value).ok());
     skippy_inference_api::parse_single_request_id(request_id_values)
-}
-
-/// Every value of a given header name, read back off an already-rebuilt raw
-/// HTTP request. Only the request-header block is scanned. Order matches the
-/// wire order; duplicates are returned as separate entries. `Err(())` means
-/// at least one occurrence of `name` had non-UTF-8 bytes -- the caller must
-/// reject the request rather than silently drop that occurrence.
-pub(crate) fn header_values_from_raw(raw: &[u8], name: &str) -> Result<Vec<String>, ()> {
-    untrimmed_header_values_from_raw(raw, name).map(|values| {
-        values
-            .iter()
-            .map(|value| value.trim().to_string())
-            .collect()
-    })
-}
-
-/// [`header_values_from_raw`] for a header that must not be missed: a head
-/// that cannot be parsed (too many headers, say) is `Err(())` too, rather
-/// than reading as one without the header.
-pub(crate) fn header_values_from_parsed_raw(raw: &[u8], name: &str) -> Result<Vec<String>, ()> {
-    let values = header_values_in(raw, name, true)?;
-    Ok(values
-        .iter()
-        .map(|value| value.trim().to_string())
-        .collect())
-}
-
-/// Every value of header `name`, as UTF-8, exactly as httparse returned it.
-fn untrimmed_header_values_from_raw(raw: &[u8], name: &str) -> Result<Vec<String>, ()> {
-    header_values_in(raw, name, false)
-}
-
-fn header_values_in(raw: &[u8], name: &str, strict: bool) -> Result<Vec<String>, ()> {
-    let header_end = raw
-        .windows(4)
-        .position(|window| window == b"\r\n\r\n")
-        .unwrap_or(raw.len());
-    let head = &raw[..header_end.saturating_add(4).min(raw.len())];
-    // A rebuilt head can hold more than MAX_HEADERS: ingress bounded the
-    // client's headers, and forwarding adds its own. Room for every line, up
-    // to a bound no rebuilt head reaches.
-    let lines = head.split(|byte| *byte == b'\n').count();
-    let mut headers_buf = vec![httparse::EMPTY_HEADER; lines.min(2 * MAX_HEADERS)];
-    let mut req = httparse::Request::new(&mut headers_buf);
-    match req.parse(head) {
-        Ok(httparse::Status::Complete(_)) => {}
-        _ if strict => return Err(()),
-        Err(_) => return Ok(Vec::new()),
-        Ok(httparse::Status::Partial) => {}
-    }
-    req.headers
-        .iter()
-        .filter(|header| header.name.eq_ignore_ascii_case(name))
-        .map(|header| {
-            std::str::from_utf8(header.value)
-                .map(str::to_string)
-                .map_err(|_| ())
-        })
-        .collect()
 }
 
 /// Resolve the capsule client nonce for a forwarded request, using the same
