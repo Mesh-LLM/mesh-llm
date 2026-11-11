@@ -14,6 +14,10 @@ pub(crate) const KERNELS: [&str; 3] = [
     "fp8_a8_prefill_tma_mxf8_pair",
     "fp8_a8_prefill_tma_mxf8_triple",
 ];
+/// Opt-in entries that share the pair's geometry and take the same header but are not part of
+/// the `fp8-prefill-bounds-check` inventory (whose shapes index [`KERNELS`]): the
+/// `MESH_SPECIALIZE_FP8_PREFILL_WAIT_HINT` pair, so a bounds-on wait-hint A/B compares like with like.
+pub(crate) const EXTRA_KERNELS: [&str; 1] = ["fp8_a8_prefill_tma_mxf8_pair_wait_hint"];
 pub(crate) const THREADS: u32 = 256;
 pub(crate) const MIN_BLOCKS: u32 = 1;
 
@@ -47,7 +51,7 @@ pub(crate) fn launch_bounds(ptx: &str, enabled: bool) -> Result<std::borrow::Cow
     if !enabled {
         return Ok(result);
     }
-    for name in KERNELS {
+    for name in KERNELS.iter().chain(&EXTRA_KERNELS) {
         let Some(start) = result.find(&format!(".entry {name}(")) else {
             continue;
         };
@@ -136,6 +140,19 @@ mod tests {
         ));
         assert!(bounded.contains("_pair_producer(\n.param .u64 a\n) // @"));
         assert_eq!(launch_bounds(&bounded, true).unwrap(), bounded);
+    }
+
+    #[test]
+    fn on_bounds_the_extra_wait_hint_entry_once() {
+        // Given the wait-hint entry, which is outside the GPU check inventory.
+        let name = EXTRA_KERNELS[0];
+        let raw = format!(".visible .entry {name}(\n.param .u64 a\n) // @{name}\n{{ ret; }}\n");
+        // When bounds are applied, twice, then it gains the header once and reapplying is inert.
+        let bounded = launch_bounds(&raw, true).unwrap().into_owned();
+        assert_eq!(bounded.matches(&directives()).count(), 1);
+        assert_eq!(launch_bounds(&bounded, true).unwrap(), bounded);
+        assert!(!KERNELS.contains(&name));
+        assert_eq!(launch_bounds(&raw, false).unwrap(), raw);
     }
 
     #[test]

@@ -16,6 +16,8 @@ use crate::nvfp4_a4_swiglu_tma::ptx;
 mod epilogue;
 #[path = "fp8_a8_prefill_tma_producer.rs"]
 mod producer;
+#[path = "fp8_a8_prefill_tma_wait_hint.rs"]
+mod wait_hint;
 
 /// 64 tokens x 128 K bytes.
 const STAGE_A: u32 = 64 * 128;

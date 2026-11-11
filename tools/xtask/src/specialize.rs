@@ -265,6 +265,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "fp8-gemm-tail-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::fp8_gemm_tail_check::run)
         }
+        [command, rest @ ..] if command == "fp8-prefill-wait-hint-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::fp8_gemm_tail_check::wait_hint)
+        }
         [command, rest @ ..] if command == "fp8-prefill-mainloop-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::fp8_gemm_tail_check::mainloop)
         }

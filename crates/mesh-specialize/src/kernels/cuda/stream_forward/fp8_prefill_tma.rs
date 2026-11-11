@@ -448,8 +448,21 @@ impl<'m, 'ctx> Fp8Tma<'m, 'ctx> {
         if producer && !pair_supported {
             bail!("{T64_MAINLOOP_ENV}=on needs the mxf8f6f4 MMA, the t64r128 tile and 3 stages");
         }
+        let wait_hint = crate::kernels::fp8_prefill_wait_hint::process_flag()?;
+        if wait_hint && (producer || !pair_supported) {
+            bail!(
+                "{}=on needs the 256-thread mxf8f6f4 t64r128 3-stage pair ({T64_MAINLOOP_ENV} off)",
+                crate::kernels::fp8_prefill_wait_hint::ENV
+            );
+        }
         let [name, pair_kernel, triple_kernel] = if producer {
             PRODUCER_KERNELS
+        } else if wait_hint {
+            [
+                name,
+                crate::kernels::fp8_prefill_wait_hint::KERNEL,
+                TRIPLE_KERNEL,
+            ]
         } else {
             [name, PAIR_KERNEL, TRIPLE_KERNEL]
         };

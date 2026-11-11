@@ -115,6 +115,29 @@ pub(crate) fn wait_barrier(address: u32, parity: u32) {
     }
 }
 
+/// `wait_barrier` with `mbarrier.try_wait`'s suspend-time hint (PTX ISA 7.8, sm_90+): a thread
+/// whose phase is incomplete may sleep for up to `ticks` ns, or until the phase completes,
+/// instead of re-polling. Completion semantics are those of `wait_barrier`.
+#[inline(always)]
+pub(crate) fn wait_barrier_suspend(address: u32, parity: u32, ticks: u32) {
+    loop {
+        let done: u32;
+        // SAFETY: As `wait_barrier`; `ticks` is a plain 32-bit time hint.
+        unsafe {
+            asm!("{{",
+                ".reg .pred ready;",
+                "mbarrier.try_wait.parity.shared::cta.b64 ready, [{address}], {parity}, {ticks};",
+                "selp.u32 {done}, 1, 0, ready;",
+                "}}",
+                address = in(reg32) address, parity = in(reg32) parity,
+                ticks = in(reg32) ticks, done = out(reg32) done, options(nostack));
+        }
+        if done != 0 {
+            return;
+        }
+    }
+}
+
 #[inline(always)]
 pub(crate) fn arrive(address: u32) {
     // SAFETY: `address` is an initialized mbarrier; the arrival count was sized

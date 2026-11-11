@@ -1557,6 +1557,13 @@ inline asm: TMA, mbarrier, `ldmatrix`, `mma_mxf8` and `bar.sync 1, 256` reuse `p
 bitwise against `fp8_a8_prefill_tma_mxf8[_pair|_triple]`. Finding:
 [fp8-prefill-t64-mainloop-20261102](findings/fp8-prefill-t64-mainloop-20261102.md).
 
+### Suspend-hinted pair with folded main-loop addressing (default-off, 2026-11-07)
+
+| Source symbol | New sites | Target and independent reference | Status |
+| --- | --- | --- | --- |
+| `nvfp4_a4_swiglu_tma/ptx.rs::wait_barrier_suspend` | One: `mbarrier.try_wait.parity.shared::cta.b64 ready, [addr], parity, ticks` (suspend-time hint operand, PTX ISA 7.8, sm_90+) with `selp.u32` and a Rust retry loop, as `wait_barrier`. | SM120a. Reference: PTX ISA `mbarrier.test_wait/try_wait`; NInfer 2c94555b `pipeline.cuh` `cta_mbarrier_wait` (`kSuspendTicks` 0x989680). | Inlined only into the new entry; no existing entry calls it. |
+| `fp8_a8_prefill_tma_wait_hint.rs::{x4, x2, Offsets, consume, fp8_a8_prefill_tma_mxf8_pair_wait_hint}` | None new: `ldmatrix.sync.aligned.m8n8.{x4,x2}.shared.b16` as `Layout::{a,b}` at hoisted per-lane offsets (same addresses), `wait_barrier_suspend` (10,000,000 ns) on the full and empty barriers, carried stage/phase. Reuses `ptx::{expect_tx,load_tile,arrive,init_barrier,fence_barrier_init,sync_all,sync_warp,sync_consumers,shared_base,coordinates}`, `mma_mxf8` and the epilogue asm; 256 threads, 74,816 B dynamic shared. | Opt-in `MESH_SPECIALIZE_FP8_PREFILL_WAIT_HINT=on` (`src/kernels/fp8_prefill_wait_hint.rs`). Bitwise against `fp8_a8_prefill_tma_mxf8_pair` via `xtask specialize fp8-prefill-wait-hint-check`. | NOT PROMOTED 2026-11-08: bitwise, memcheck, racecheck and synccheck pass; seven-pair A/B is parity (medians 1.0000-1.0003, `findings/fp8-prefill-wait-hint-ab-20261108.md`). |
+
 ## Fused prefill attention preparation, 2026-10-24
 
 Flag `MESH_SPECIALIZE_ATTN_PREP_FUSED=off|on` (default off); finding

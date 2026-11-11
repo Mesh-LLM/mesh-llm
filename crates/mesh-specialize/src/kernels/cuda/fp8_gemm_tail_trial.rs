@@ -11,6 +11,7 @@ const GUARD: usize = 256;
 pub(in crate::kernels) mod mainloop;
 pub(in crate::kernels) mod prefill_bounds;
 pub(in crate::kernels) mod t64r64;
+pub(in crate::kernels) mod wait_hint;
 
 struct Guarded<'a> {
     buffer: Buffer<'a>,

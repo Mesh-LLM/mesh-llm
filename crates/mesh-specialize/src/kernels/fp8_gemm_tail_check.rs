@@ -41,3 +41,14 @@ pub fn prefill_bounds(ptx: &str, device: i32) -> anyhow::Result<serde_json::Valu
         anyhow::bail!("FP8 prefill launch-bounds qualification requires Linux CUDA");
     }
 }
+
+/// Suspend-hinted pair check (`MESH_SPECIALIZE_FP8_PREFILL_WAIT_HINT`).
+pub fn wait_hint(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::fp8_gemm_tail_trial::wait_hint::run(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("FP8 suspend-hinted pair qualification requires Linux CUDA");
+    }
+}
