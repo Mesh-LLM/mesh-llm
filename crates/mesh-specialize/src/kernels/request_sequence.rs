@@ -14,6 +14,9 @@ pub struct RequestSequence {
     /// Also run the in-flight retirement lifecycle case on `prompts[0]`.
     #[serde(default)]
     pub in_flight_retirement: bool,
+    /// Pair queued cold fallback with untouched reuse using prompts[0] and [1].
+    #[serde(default)]
+    pub queued_prefix_retirement: bool,
 }
 
 impl RequestSequence {
@@ -48,6 +51,13 @@ impl RequestSequence {
                 "sequence exceeds capacity"
             );
         }
+        if self.queued_prefix_retirement {
+            ensure!(
+                self.prompts[1].len() > self.prompts[0].len()
+                    && self.prompts[1].starts_with(&self.prompts[0]),
+                "queued retirement requires prompts[1] = prompts[0] + nonempty suffix"
+            );
+        }
         Ok(())
     }
 }
@@ -80,6 +90,7 @@ mod tests {
             cache_entries: 1,
             cache_bytes: 1024,
             in_flight_retirement: false,
+            queued_prefix_retirement: false,
         }
     }
 
@@ -88,9 +99,21 @@ mod tests {
         let base = r#"{"prompts":[[1,2,3],[1,2,3]],"output_tokens":2,"capacity":6,"cache_entries":1,"cache_bytes":1024"#;
         let off: RequestSequence = serde_json::from_str(&format!("{base}}}")).unwrap();
         assert!(!off.in_flight_retirement);
+        assert!(!off.queued_prefix_retirement);
         let on: RequestSequence =
             serde_json::from_str(&format!("{base},\"in_flight_retirement\":true}}")).unwrap();
         assert!(on.in_flight_retirement);
+    }
+
+    #[test]
+    fn queued_retirement_requires_a_strict_extension_of_the_warm_prefix() {
+        let mut request = sequence();
+        request.queued_prefix_retirement = true;
+        request.validate().unwrap();
+        for prompt in [vec![1, 2, 3], vec![1, 2, 4, 5], vec![1, 2]] {
+            request.prompts[1] = prompt;
+            assert!(request.validate().is_err());
+        }
     }
 
     #[test]

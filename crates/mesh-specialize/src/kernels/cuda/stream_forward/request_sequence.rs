@@ -1,6 +1,7 @@
 //! Diagnostic scheduling of an ordered sequence through one retained prefix cache.
 mod backend;
 mod lifecycle;
+mod queued_retirement;
 
 use super::{
     StreamForward,
@@ -65,7 +66,7 @@ pub(in crate::kernels) fn run(
         format!("qwen-capacity-{}", request.capacity),
     )?;
     let cache = CachedPrefill::new(
-        identity,
+        identity.clone(),
         Limits {
             max_entries: request.cache_entries,
             max_bytes: request.cache_bytes,
@@ -99,6 +100,10 @@ pub(in crate::kernels) fn run(
             )
         })
         .transpose()?;
+    let queued_retirement = request
+        .queued_prefix_retirement
+        .then(|| queued_retirement::run(&stream, &config, request, identity))
+        .transpose()?;
     let controls = lifecycle::controls(&mut scheduler, &mut executor, &request.prompts[0], origin)?;
     drop(executor);
     let fairness =
@@ -107,9 +112,11 @@ pub(in crate::kernels) fn run(
     Ok(
         json!({"schema":"mesh-request-sequence-v1", "completed":true,"exit_code":0,
         "process_id":std::process::id(),"requests":rows,"controls":controls,"fairness":fairness,
-        "observed_cases":rows.len(),"dispatch_count":rows.len()+1+usize::from(retirement.is_some()),
+        "observed_cases":rows.len(),"dispatch_count":rows.len()+1+usize::from(retirement.is_some())
+            +6*usize::from(queued_retirement.is_some()),
         "scope":"serial target-only diagnostic; first-kernel CUDA event synchronization perturbs TTFT",
         "incomplete":incomplete(retirement.is_some()),"in_flight_retirement":retirement,
+        "queued_prefix_retirement":queued_retirement,
         "identity":artifact.identity(),"execution":stream.report()}),
     )
 }

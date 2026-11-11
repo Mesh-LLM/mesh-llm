@@ -62,7 +62,10 @@ pub(super) fn request(
 }
 
 /// Poll until Ready; a split backend reports at most one Pending before Ready.
-fn poll_ready<B: SerialBackend>(executor: &mut SerialExecutor<B>, ticket: &Ticket) -> Result<usize>
+pub(super) fn poll_ready<B: SerialBackend>(
+    executor: &mut SerialExecutor<B>,
+    ticket: &Ticket,
+) -> Result<usize>
 where
     B::Error: std::fmt::Debug,
 {
