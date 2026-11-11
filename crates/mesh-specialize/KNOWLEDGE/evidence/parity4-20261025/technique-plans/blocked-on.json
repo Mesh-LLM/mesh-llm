@@ -1,6 +1,6 @@
 {
   "schema": "ninfer-technique-plan-blocked-on-v1",
-  "note": "Kept outside the plan files because technique_oracle.rs Plan is deny_unknown_fields; a top-level blocked_on key would make technique-oracle-gen reject the plan.",
+  "note": "Kept outside the plan files because technique_oracle.rs Plan is deny_unknown_fields; a top-level blocked_on key would make technique-oracle-gen reject the plan. ninfer-public-api means the dev-only N2 adapter exists (2026-11-07) but the pinned NInfer 2c94555b public API has no hook for the predeclared observation. The development-only N3 adapter (NInfer internals, GPU smoke ninfer-adapter-n3-smoke-galaxy-20261108-v1) resolved scheduler-executor fairness and drain, context-cache-ownership lifetime and prefix-reuse in-flight-retirement on 2026-11-08.",
   "rows": {
     "draft-fc": [],
     "prompt-attention": [],
@@ -8,91 +8,21 @@
     "prefill-normalization": [],
     "gdn-normalization-gating": [],
     "gdn-convolution-precision": [],
-    "gdn-recurrence-recovery": [
-      {
-        "check": "failure-cleanup",
-        "blocked_on": [
-          "N2"
-        ]
-      }
-    ],
+    "gdn-recurrence-recovery": [],
     "verify-projections": [],
-    "graph-device-control": [
-      {
-        "check": "graph-eager",
-        "blocked_on": [
-          "N2"
-        ]
-      }
-    ],
-    "session-initialization-reuse": [
-      {
-        "check": "failure-cleanup",
-        "blocked_on": [
-          "N2"
-        ]
-      }
-    ],
-    "scheduler-executor": [
-      {
-        "check": "fairness",
-        "blocked_on": [
-          "N2"
-        ]
-      },
-      {
-        "check": "admission",
-        "blocked_on": [
-          "N2"
-        ]
-      },
-      {
-        "check": "drain",
-        "blocked_on": [
-          "N2"
-        ]
-      }
-    ],
-    "context-cache-ownership": [
-      {
-        "check": "lifetime",
-        "blocked_on": [
-          "N2"
-        ]
-      },
-      {
-        "check": "replay-ownership",
-        "blocked_on": [
-          "N2"
-        ]
-      }
-    ],
-    "prefix-reuse": [
-      {
-        "check": "eviction",
-        "blocked_on": [
-          "N2"
-        ]
-      },
-      {
-        "check": "in-flight-retirement",
-        "blocked_on": [
-          "N2"
-        ]
-      }
-    ],
+    "graph-device-control": [],
+    "session-initialization-reuse": [],
+    "scheduler-executor": [],
+    "context-cache-ownership": [],
+    "prefix-reuse": [],
     "sampling": [
-      {
-        "check": "seeded-filtering-penalties",
-        "blocked_on": [
-          "N2"
-        ]
-      },
       {
         "check": "target-distribution",
         "blocked_on": [
-          "N5"
-        ]
+          "N5-inputs",
+          "N3-implementation"
+        ],
+        "detail": "user chose support gate + reported prob error 2026-11-08; needs ours logit-row dump and --dump-target-distribution run"
       }
     ],
     "benchmark-semantics": []

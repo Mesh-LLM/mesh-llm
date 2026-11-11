@@ -129,27 +129,77 @@
     },
     "fairness": {
       "domain": "Serial prefill rotation between two independent requests",
-      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /sidecars/boundary_scheduler/fairness/prefill_rotation = [0,1,0,1,0,1] (prefill_boundary_check/scheduler.rs:178-180); the claim is serial rotation, not concurrent batching (technique-matrix.md:116). NInfer: the adapter fixes max_concurrency=1 (:218) and lists fairness as incomplete (:280); needs N2 --max-concurrency 2 with two overlapping submits, then the owner order of the first 6 prefill transitions as /derived/prefill_rotation. Planned case: expected [0,1,0,1,0,1], error_bound 0, cost /semantic_unit_cost.",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours primary raw: xtask specialize qwen-request-sequence. It embeds prefill_boundary_check/scheduler.rs run() (the serial rotation witness, scheduler.rs:117-120,178-180) at /fairness (request_sequence.rs:104-109), so the ours case reads /fairness/prefill_rotation = [0,1,0,1,0,1] from the primary. The originally planned /sidecars/boundary_scheduler pointer is not used: no producer writes that sidecar, and the same object is already in the primary. The claim is serial rotation, not concurrent batching (technique-matrix.md:116). NInfer, N3 (development-only adapter using NInfer internals; remove before ship; findings in c3-adapter-n3 and technique-plans/ninfer-n3-raw-assembly.md): `ninfer_parity_adapter <run flags> --sequence S.json --max-concurrency 2 --allow-prefix-reuse false --observe-prefill-schedule true --output fairness.json`, embedded as /sidecars/fairness, with S.json holding two independent prompts of at least 3 prefill chunks each. The adapter link-wraps qwen3_5::Session::start_prefill (engaged tickets only, engine_execution.inl:315-332) and records the owner of every prefill chunk (owner = rank of SequenceId, which follows admission order); /n3/prefill_schedule/0/prefill_rotation is the first 6 owners. The planned /derived/prefill_rotation is not built: the closed derive grammar has no array-valued function, and the owner indices are already numbers, so the NInfer case reads /sidecars/fairness/n3/prefill_schedule/0/prefill_rotation directly. Assembly preconditions (fail closed, do not assemble otherwise): /sidecars/fairness/completed == true, /sidecars/fairness/exit_code == 0, /sidecars/fairness/options/max_concurrency == 2, /sidecars/fairness/n2/concurrent_sequence == true, /sidecars/fairness/n3/flags/observe_prefill_schedule == true, and /sidecars/fairness/n3/prefill_schedule/0/sequence_ids has length 2. Scope: ours rotates 1-token chunks of two 3-token requests on the serial executor; NInfer rotates prefill-chunk-sized chunks of two concurrently admitted requests. Both report the owner order of the first 6 chunks. Case: expected [0,1,0,1,0,1], error_bound 0, cost /semantic_unit_cost (as planned). GPU smoke: ninfer-adapter-n3-smoke-galaxy-20261108-v1/fairness.json rc0, prefill_rotation [0,1,0,1,0,1].",
       "error_bound": 0,
       "direction": "cost",
-      "cases": [],
-      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+      "cases": [
+        {
+          "ours": "/fairness/prefill_rotation",
+          "ninfer": "/sidecars/fairness/n3/prefill_schedule/0/prefill_rotation",
+          "expected": [
+            0,
+            1,
+            0,
+            1,
+            0,
+            1
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
     },
     "admission": {
       "domain": "Admission blocks at capacity and admits a waiter after retire",
-      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /controls/{queue_full_rejected,executor_busy_rejected,admission_blocked_at_capacity,waiter_admitted_after_retire} (lifecycle.rs:110-113) as numeric twins. NInfer needs N2: a second concurrent submit under max_concurrency=1, observed as queue_wait_seconds > 0 for the second request. Planned case: twins expected [1], error_bound 0, cost /semantic_unit_cost.",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /controls/{queue_full_rejected,executor_busy_rejected,admission_blocked_at_capacity,waiter_admitted_after_retire} (lifecycle.rs:110-113) as numeric twins. NInfer (N2): `ninfer_parity_adapter --artifact /data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer --device 0 --proposal-head full --temperature 0 --seed 0 --stop none --warmup 1 --repetitions 1 --tokens <prompt 0 IDs> --sequence S.json --max-concurrency 1 --snapshots true --max-context <cell capacity> --prefill-chunk <cell chunk> --kv <kv> --speculation 0 --output-tokens <n> --warmup-output-tokens 2 --allow-prefix-reuse false --output admission.json` with S.json holding the same two prompts as the ours sequence. Passing --max-concurrency switches the adapter to concurrent submission (submit both, then wait each in order), so with EngineOptions::max_concurrency 1 the second request must wait for the first to retire. Derives: /derived/admission_blocked = num(/snapshots/2/runtime/waiting_requests) (snapshot 2 is repetition_0_all_submitted, taken right after both submits: with max_concurrency 1 exactly one request is held waiting); /derived/waiter_admitted = eq(/repetitions/1/generated_count, /options/output_tokens) (the queued request was admitted and ran to its full output). Ours: /derived/admission_blocked = bool(/controls/admission_blocked_at_capacity), /derived/waiter_admitted = bool(/controls/waiter_admitted_after_retire). Assembly precondition (fail closed): /options/max_concurrency == 1, /n2/concurrent_sequence == true, /snapshots/2/label == \"repetition_0_all_submitted\", and /repetitions/1/first_token_observation/queue_wait_seconds > 0 (the second request queued behind the first). Prompt 0 must be long enough (thousands of tokens) that request 0 is still active when snapshot 2 is taken; a 0 there fails the check rather than passing it. Cases: both twins expected [1], error_bound 0, cost /semantic_unit_cost. Ours /controls/queue_full_rejected and executor_busy_rejected stay ours-only: NInfer's equivalent (RequestErrorKind::Overloaded past max_pending_requests 16) would abort the adapter at submit and is not exercised. GPU smoke: ninfer-adapter-n2-smoke-galaxy-20261107-v2/sequence-concurrent.json rc0 (4 requests at max_concurrency 4, per-wait snapshots).",
       "error_bound": 0,
       "direction": "cost",
-      "cases": [],
-      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+      "cases": [
+        {
+          "ours": "/derived/admission_blocked",
+          "ninfer": "/derived/admission_blocked",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/derived/waiter_admitted",
+          "ninfer": "/derived/waiter_admitted",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
     },
     "drain": {
       "domain": "Drain closes the scheduler with nothing charged",
-      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: /controls/drain_closed (twin 1) and /controls/charged_after_drain (expected 0) (lifecycle.rs:114). NInfer lists drain completion as incomplete (:280); needs the N2 drain probe (destroy Engine with an in-flight request, record that wait() returned and the process exited 0) as /derived/drained. Planned case: expected [1], error_bound 0, cost /semantic_unit_cost.",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours (primary qwen-request-sequence): /controls/drain_closed and /controls/charged_after_drain (request_sequence/lifecycle.rs:164-174, controls()). NInfer, N3 (development-only adapter using NInfer internals; remove before ship; findings in c3-adapter-n3 and technique-plans/ninfer-n3-raw-assembly.md): `ninfer_parity_adapter <run flags> --output-tokens <n >= 64> --allow-prefix-reuse false --drain-probe wait --output drain-wait.json`, embedded as /sidecars/drain. The probe submits one request, waits until running_requests > 0, destroys the Engine with the request in flight, then wait()s the handle and releases it. Derives: ours /derived/drained = bool(/controls/drain_closed); NInfer /derived/drained = bool(/sidecars/drain/n3/drain_probe/drained) (adapter: core alive after ~Engine(), wait() returned with generated_count > 0, scheduler closed after the last handle release). The planned twin was drained && exit_code == 0; the closed grammar has no conjunction, so exit_code == 0 is an assembly precondition instead. Case 1: /derived/drained both sides, expected [1] (the planned case). Case 2: ours /controls/charged_after_drain versus NInfer /sidecars/drain/n3/drain_probe/charged_after_drain, expected [0] (the ours fact declared above as expected 0; the NInfer counter is 1 only when wait() failed after the drain, i.e. a stranded consumer). Assembly preconditions (fail closed, do not assemble otherwise): /sidecars/drain/completed == true, /sidecars/drain/exit_code == 0, /sidecars/drain/n3/drain_probe/mode == \"wait\", and /sidecars/drain/n3/drain_probe/at_engine_destroy/running_requests >= 1 (the request was in flight, so the drain is not vacuous). An optional --drain-probe abandon run may be embedded as /sidecars/drain_abandon; it is informational and not compared. error_bound 0, cost /semantic_unit_cost. GPU smoke: ninfer-adapter-n3-smoke-galaxy-20261108-v1/drain-wait.json and drain-abandon.json rc0 (drained true, scheduler_closed true, charged_after_drain 0, running_requests 1 at engine destroy). Scope (user decision 2026-11-08, \"C3 drain: Accept equivalence\"): NInfer's drain is deferred. ~Engine() does not stop in-flight work, because every GenerationHandle keeps Engine::Impl alive (engine.cpp:89-101,381). The scheduler closes when the last handle is released (~EngineCore sets stopping_ and joins, engine_core.h:101-108). NInfer witness: dev-only adapter --drain-probe wait records core_alive_after_engine_destroyed, wait_returned, scheduler_closed (Engine::impl_ weak reference expired after release) and drained; /derived/drained = drained && exit_code == 0. Ours /controls/drain_closed and /controls/charged_after_drain==0 are accepted as equivalent to NInfer's 'drain cannot strand a consumer'. NInfer has no residual-charge counter after teardown, so its side is consumer-level, not pool-occupancy. The shutdown-path terminal state (fail_all_locked -> Unavailable, engine_schedule.inl:916-921) has no consumer by construction and is not compared.",
       "error_bound": 0,
       "direction": "cost",
-      "cases": [],
-      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+      "cases": [
+        {
+          "ours": "/derived/drained",
+          "ninfer": "/derived/drained",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/controls/charged_after_drain",
+          "ninfer": "/sidecars/drain/n3/drain_probe/charged_after_drain",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
     }
   }
 }

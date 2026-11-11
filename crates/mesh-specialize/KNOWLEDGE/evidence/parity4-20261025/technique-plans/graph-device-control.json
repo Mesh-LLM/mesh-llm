@@ -62,11 +62,20 @@
   "checks": {
     "graph-eager": {
       "domain": "Graph versus eager execution produce identical IDs",
-      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: the same boundary case under graph off and auto (run-qualification.sh:25-29), twin /derived/graph_eager_mismatches = differing ID positions, plus decode_graph/verify_graph counters (decode_graph.rs:145-150, verify_graph.rs:127-133) with launches > 0. NInfer: the adapter hard-codes use_cuda_graph=true (:219); the eager run needs the N2 --cuda-graph false flag. Planned case: /derived/graph_eager_mismatches both sides, expected [0], error_bound 0, cost request_wall_ns.",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: the same boundary case under graph off and auto (run-qualification.sh:25-29), twin /derived/graph_eager_mismatches = differing ID positions, plus decode_graph/verify_graph counters (decode_graph.rs:145-150, verify_graph.rs:127-133) with launches > 0. NInfer (N2): primary = `ninfer_parity_adapter --artifact /data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer --device 0 --proposal-head full --temperature 0 --seed 0 --stop none --warmup 1 --repetitions 1 --tokens <same IDs as the ours boundary case> --max-context <cell capacity> --prefill-chunk <cell chunk> --kv <kv> --speculation 4 --output-tokens <n> --warmup-output-tokens 6 --allow-prefix-reuse false --cuda-graph true --output graph.json`; a second process with the identical flags except `--cuda-graph false` is embedded as /sidecars/eager. Derive /derived/graph_eager_mismatches = count_ne(/repetitions/0/generated_token_ids, /sidecars/eager/repetitions/0/generated_token_ids) (count_ne also fails on a length difference). Assembly precondition (fail closed): /options/cuda_graph == true and /sidecars/eager/options/cuda_graph == false and /sidecars/eager/n2/cuda_graph == false, so a missing flag cannot produce a trivial 0. Case: /derived/graph_eager_mismatches both sides, expected [0], error_bound 0, cost request_wall_ns (ours /sidecars/c2_raw/repetitions/0/request_timing/request_wall_ns, NInfer /repetitions/0/request_wall_ns). GPU smoke: ninfer-adapter-n2-smoke-galaxy-20261107-v1/graph-off.json rc0 with n2.cuda_graph false and snapshots.",
       "error_bound": 0,
       "direction": "cost",
-      "cases": [],
-      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+      "cases": [
+        {
+          "ours": "/derived/graph_eager_mismatches",
+          "ninfer": "/derived/graph_eager_mismatches",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/sidecars/c2_raw/repetitions/0/request_timing/request_wall_ns",
+          "ninfer_cost": "/repetitions/0/request_wall_ns"
+        }
+      ]
     },
     "rejection": {
       "domain": "A validated speculative rejection occurs",

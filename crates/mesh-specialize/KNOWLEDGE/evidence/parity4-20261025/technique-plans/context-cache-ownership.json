@@ -75,19 +75,55 @@
     },
     "lifetime": {
       "domain": "No live state objects after request release and engine teardown",
-      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: failure/*/drain and wrongextent receipts (streams_drained, live_readers==0, retained_owner==false, prefill_boundary_check.rs:195-197) and context_state initial/final storage (MESH_SPECIALIZE_BOUNDARY_CONTEXT_STATE=on). NInfer needs N2 exporting the observability snapshot (state_objects, state_moves/forks/restores, context_pools[].peak_occupied_bytes) after the request and after Engine destruction. Planned case: /derived/live_state_objects both sides, expected [0], error_bound 0, cost /semantic_unit_cost.",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: the lifetime receipt (schema lifetime-receipt-v1) from xtask specialize qwen-model-bench with MESH_SPECIALIZE_LIFETIME_RECEIPT=<new absolute path>, MESH_SPECIALIZE_BENCH_TIMING=raw-ids-v2, one repetition, 16 output tokens, speculation, prefix reuse and MTP session reuse off (resident_model_bench.rs run_with_lifetime_receipt; driver_lifecycle/receipt.rs), embedded as /sidecars/lifetime. It is a successful ordinary request followed by full runner, model, weights, module and context teardown, observed by a host ledger that outlives every CUDA owner. Derives: /derived/live_state_objects = num(/sidecars/lifetime/live_total) (acquired minus released over every observed resource class after teardown); /derived/retained_state_owner = eq(/sidecars/lifetime/owner_expired,/sidecars/false_literal) (1 when the request's state-owner token did not expire or its readers did not retire). Ours preconditions (fail closed): /sidecars/lifetime/passed == true, /sidecars/lifetime/schema == \"lifetime-receipt-v1\", /sidecars/lifetime/checkpoints/held == true, and /sidecars/lifetime/post_drop/exercised contains context and buffer. Admitted cells: bf16 stream, bf16 graph, fp8 stream (FP8 KV has no graph capture/replay variant). The earlier failure-drain receipt stays as error-path evidence only. NInfer, N3 (development-only adapter using NInfer internals; remove before ship; findings in c3-adapter-n3 and technique-plans/ninfer-n3-raw-assembly.md): `ninfer_parity_adapter <run flags> --allow-prefix-reuse false --snapshots true --lifetime-probe true --output lifetime.json`, embedded as /sidecars/lifetime, plus a one-value sidecar /sidecars/false_literal holding the JSON literal false. The probe interposes 14 CUDA runtime alloc/free functions from just before the measured Engine is built, holds a weak owner on Engine::impl_, destroys the Engine, and reports teardown_released = impl expired && use_count_before_teardown == 1 && all nine after_teardown ledger counters == 0 && untracked_releases == 0 && non_vacuous. The planned /derived/live_state_objects = final state_objects + (1 - teardown_released) needs a sum, which the closed grammar lacks, so it is split into its two terms. Derives: NInfer /derived/live_state_objects = num(/sidecars/lifetime/snapshots/3/runtime/state_objects) (the release half, `final` snapshot); NInfer /derived/teardown_unreleased = eq(/sidecars/lifetime/n3/lifetime_probe/teardown_released, /sidecars/false_literal) (1 - teardown_released: 0 when released). Case 1 (release): /derived/live_state_objects both sides, expected [0]. Case 2 (teardown): ours /derived/retained_state_owner versus NInfer /derived/teardown_unreleased, expected [0]. NInfer preconditions (fail closed): /sidecars/lifetime/completed == true, /sidecars/lifetime/exit_code == 0, /sidecars/lifetime/snapshots/3/label == \"final\", /sidecars/lifetime/n3/lifetime_probe/cuda_ledger/interposed == true, and /sidecars/false_literal == false. error_bound 0, cost /semantic_unit_cost. GPU smoke: ninfer-adapter-n3-smoke-galaxy-20261108-v1/lifetime.json rc0 (final state_objects 0, teardown_released true, nine after_teardown counters 0, untracked_releases 0, non_vacuous true).",
       "error_bound": 0,
       "direction": "cost",
-      "cases": [],
-      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+      "cases": [
+        {
+          "ours": "/derived/live_state_objects",
+          "ninfer": "/derived/live_state_objects",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/derived/retained_state_owner",
+          "ninfer": "/derived/teardown_unreleased",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
     },
     "replay-ownership": {
       "domain": "Graph replay of decode steps with owned context state",
-      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: run-paged-explicit-graph.sh observation with MESH_SPECIALIZE_CONTEXT_STORAGE=paged; /graph/successful_replays must equal decode_steps (graph_check.rs:128; decode_graph.rs:145-150 replays). NInfer has no public graph-replay counter; the witness is identical IDs with use_cuda_graph true versus false, which needs the N2 --cuda-graph flag, plus engine_timing.decode_rounds. Planned cases: ours /derived/replay_shortfall (decode_steps - successful_replays) and NInfer /derived/graph_eager_mismatches, expected [0], error_bound 0, cost /semantic_unit_cost.",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: run-paged-explicit-graph.sh observation with MESH_SPECIALIZE_CONTEXT_STORAGE=paged; /graph/successful_replays must equal decode_steps (graph_check.rs:128; decode_graph.rs:145-150 replays). NInfer has no public graph-replay counter; the witness is identical IDs and identical decode-round counts with use_cuda_graph true versus false. NInfer (N2): primary = `ninfer_parity_adapter --artifact /data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer --device 0 --proposal-head full --temperature 0 --seed 0 --stop none --warmup 1 --repetitions 1 --tokens <same IDs as the ours graph check prompt> --max-context <cell capacity> --prefill-chunk <cell chunk> --kv <kv> --speculation 0 --output-tokens <decode_steps + 1> --warmup-output-tokens 2 --allow-prefix-reuse false --cuda-graph true --snapshots true --output graph.json`; the same flags with `--cuda-graph false` embedded as /sidecars/eager. Derives: NInfer /derived/graph_eager_mismatches = count_ne(/repetitions/0/generated_token_ids, /sidecars/eager/repetitions/0/generated_token_ids); NInfer /derived/decode_rounds_match = eq(/repetitions/0/engine_timing/decode_rounds, /sidecars/eager/repetitions/0/engine_timing/decode_rounds). Ours: /derived/replay_shortfall (decode_steps - /graph/successful_replays) and /derived/decode_rounds_match = bool(/actual_replay_count_matches) (graph_check.rs:128). Assembly precondition (fail closed): /options/cuda_graph == true and /sidecars/eager/options/cuda_graph == false. Case 1: ours /derived/replay_shortfall vs NInfer /derived/graph_eager_mismatches, expected [0]. Case 2: /derived/decode_rounds_match both sides, expected [1]. error_bound 0, cost /semantic_unit_cost. GPU smoke: ninfer-adapter-n2-smoke-galaxy-20261107-v1/graph-off.json rc0.",
       "error_bound": 0,
       "direction": "cost",
-      "cases": [],
-      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+      "cases": [
+        {
+          "ours": "/derived/replay_shortfall",
+          "ninfer": "/derived/graph_eager_mismatches",
+          "expected": [
+            0
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/derived/decode_rounds_match",
+          "ninfer": "/derived/decode_rounds_match",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
     },
     "throughput": {
       "domain": "Decode tokens per second at the 32767-token C2 cells",

@@ -109,11 +109,29 @@
     },
     "failure-cleanup": {
       "domain": "Injected failure then a successful follow-up request (same rows and probe as gdn-recurrence-recovery)",
-      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: failure/<kv>/<graph>/* rows, twin /derived/cleanup_ok from FailureReceipt (prefill_boundary_check.rs:195-199). NInfer needs the N2 --fail-at capacity probe. Planned case: /derived/cleanup_ok both sides, expected [1], error_bound 0, cost /semantic_unit_cost.",
+      "procedure": "Raw assembly (CPU, before technique-oracle-gen): each side's raw is the primary producer's JSON, unchanged at the top level, with secondary producer outputs copied under /sidecars/<name> and numeric twins of boolean or string facts under /derived/<name>; /semantic_unit_cost is 1. Ours: failure/<kv>/<graph>/* rows, twin /derived/cleanup_ok from FailureReceipt (prefill_boundary_check.rs:195-199). NInfer (N2, development-only adapter flags): a separate adapter process `ninfer_parity_adapter --artifact /data/ai/ninfer/models/qwen3_8_27b_nvfp4.ninfer --device 0 --proposal-head full --temperature 0 --seed 0 --stop none --warmup 1 --repetitions 1 --tokens <same IDs as the ours capacity row> --max-context <cell capacity> --prefill-chunk <cell chunk> --kv <kv> --speculation 0 --output-tokens <n> --warmup-output-tokens 2 --allow-prefix-reuse false --fail-at capacity --snapshots true --output fail-capacity.json`, embedded as /sidecars/fail_capacity. The probe prepares a prompt of max_context+1 tokens, submits it, records the RequestError and the throwing stage, then runs one normal request (adapter capacity_failure_probe). Derives: /derived/cleanup_ok = bool(/sidecars/fail_capacity/failure_probe/next_request_succeeded); /derived/rejected = bool(/sidecars/fail_capacity/failure_probe/request_error) (1 only when a typed RequestError was caught, so a non-RequestError exception or an accepted over-capacity request gives 0). Assembly precondition (fail closed, do not assemble otherwise): /sidecars/fail_capacity/n2/fail_at == \"capacity\" and /sidecars/fail_capacity/failure_probe/error_kind == \"ContextLengthExceeded\". Ours pairs with the failure/<kv>/<graph>/capacity row: /derived/cleanup_ok as above and /derived/rejected = bool(FailureReceipt.rejected_before_mutation). Cases: cleanup_ok [1] and rejected [1], error_bound 0, cost /semantic_unit_cost. The NInfer probe covers the capacity site only; ours forward/export/drain/wrongextent rows have no public NInfer injection point and stay ours-only evidence. GPU smoke: ninfer-adapter-n2-smoke-galaxy-20261107-v1/fail-capacity.json rc0 (error_kind ContextLengthExceeded, error_stage prepare, prompt_tokens 4097, max_context 4096, rejected true, next_request_succeeded true).",
       "error_bound": 0,
       "direction": "cost",
-      "cases": [],
-      "incomplete_reason": "blocked_on N2: the NInfer-side observation needs the unauthorized adapter extension N2 (KNOWLEDGE/evidence/parity4-20261025/ninfer-adapter/ninfer_parity_adapter.cpp); cases stay empty until it exists, per technique_runtime.rs compare()"
+      "cases": [
+        {
+          "ours": "/derived/cleanup_ok",
+          "ninfer": "/derived/cleanup_ok",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        },
+        {
+          "ours": "/derived/rejected",
+          "ninfer": "/derived/rejected",
+          "expected": [
+            1
+          ],
+          "ours_cost": "/semantic_unit_cost",
+          "ninfer_cost": "/semantic_unit_cost"
+        }
+      ]
     },
     "interleaving": {
       "domain": "Alternating prompts produce the same IDs as solo runs (shared with graph-device-control)",

@@ -1,12 +1,31 @@
 # Successful request release and resource-scope teardown
 
-Status (2026-11-11): Rust implemented, CPU-gated, GPU UNRUN. The design below is implemented as an opt-in
+Status (2026-11-11): Rust implemented, CPU-gated, and GPU-verified on the three supported cells (see GPU result). The design below is implemented as an opt-in
 lifetime receipt. A 2026-11-11 snapshot (`c3-lifetime-receipt-source-20261111-v1.tar`, sha256
 `a6bb5d08ecea2f2b8b80fef7e9ad4b5fb4804107185f71cf88b0b24c7b4d3288`, HEAD 0daf4c09b plus the C3 files) passed
 the Linux CPU gates on Carrack: fmt, check, clippy -D warnings (crate and xtask), `cargo test -p mesh-specialize
 --lib` 2048 passed / 2 ignored, xtask 274 passed, no-console-print, xtask build, PTX and ptxas. It includes 24
-`driver_lifecycle` tests. No real-model receipt exists yet, and the C3 `context-cache-ownership / lifetime` plan
-still points at the failure-drain receipt until one does.
+`driver_lifecycle` tests. The C3 `context-cache-ownership / lifetime` plan now consumes this receipt on our side.
+
+## GPU result (2026-11-11, Carrack RTX 5090, driver 620.70.06)
+
+Root `evidence/c3-lifetime-receipt-galaxy-20261111-v2` (v1 failed on CLI argument order; kept). Bundle
+`final-bundle-ff42444399`, pg19-512 prompt, 16 output tokens, raw-ids-v2, one repetition.
+
+| Cell | rc | Receipt | Post-drop counts (acquired/released) |
+|---|---|---|---|
+| bf16 stream | 0 | passed, live 0, 0 errors | context 1/1, buffer 249/249, module 1/1, stream 1/1, graph 2/2, graph executable 2/2 |
+| bf16 graph | 0 | passed, live 0, 0 errors | context 1/1, buffer 250/250, module 1/1, stream 1/1, graph 2/2, graph executable 2/2 |
+| fp8 stream | 0 | passed, live 0, 0 errors | context 1/1, buffer 255/255, module 1/1, stream 1/1, graph 2/2, graph executable 2/2 |
+| fp8 graph | 1 | failed (correctly) | context 1/1, buffer 254/254, module 1/1, stream 1/1 |
+
+The fp8 graph cell is unsupported, not a teardown fault: the bench rejects it ("graph execution requires
+MESH_SPECIALIZE_KV_DTYPE=bf16; FP8 KV storage has no graph capture/replay variant"). The receipt records that error and
+fails, while the ledger still balances. That error path proves a failed request never yields a passing receipt.
+The stream cells exercise graphs because the default decode graph is on (2 captures, 2 instantiations, 14 replays),
+and each was destroyed. `technique-raw-assemble` with the plan's derives gives live_state_objects 0 and
+retained_state_owner 0 for the three supported cells (1 for fp8 graph, as expected). The C3 plan's ours side now
+consumes this receipt (procedure updated; xtask technique tests 25/25).
 
 ## Implementation (2026-11-11)
 

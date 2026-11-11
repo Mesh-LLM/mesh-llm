@@ -66,15 +66,51 @@ commit made before that GPU run.
 | `prefill-normalization` | Prefill normalization | operator, resources, throughput | prefill-residual-norm-check probe (timer to add) | ninfer-op-probe over ninfer_rmsnorm_bench; cuobjdump sidecar; C2 adapter IDs | none |
 | `gdn-normalization-gating` | GDN normalization/gating | default-selection, long-quality, continuation, safety | qwen-model-bench execution report; boundary receipts; stack-sanitizer rows; quality JSON | adapter report (MTP4 + MTP0 sidecar); ninfer-op-probe over ninfer_gdn_control_bench under compute-sanitizer; pinned perplexity | none |
 | `gdn-convolution-precision` | GDN convolution precision | operator, t2-t3-application, long-quality, safety, throughput | canonical-gdn-conv-check / gdn-verify-v2-check probes; verify-attribution.py sidecar; sanitizer rows | ninfer-op-probe over ninfer_causal_conv1d_silu_bench; adapter nsys attribution; pinned perplexity | none |
-| `gdn-recurrence-recovery` | GDN recurrence/recovery | ordinary-speculative-identity, verify-fold-teacher, failure-cleanup | boundary and failure case JSONs (qwen-prefill-boundary-check) | adapter report (MTP4 + MTP0 sidecar) | N2: failure-cleanup |
+| `gdn-recurrence-recovery` | GDN recurrence/recovery | ordinary-speculative-identity, verify-fold-teacher, failure-cleanup | boundary and failure case JSONs (qwen-prefill-boundary-check) | adapter report (MTP4 + MTP0 sidecar); N2 `--fail-at capacity` sidecar | none |
 | `verify-projections` | Verify projections | pinned-shapes, resources, numerics, throughput | qwen-model-bench MTP4 raw with verify_schedule report; verify timers; resources sidecar | ninfer-op-probe over ninfer_nvfp4_linear_add/swiglu_bench --policy a16; cuobjdump sidecar; C2 adapter acceptance | none |
-| `graph-device-control` | Graph/device control | graph-eager, rejection, eos, interleaving, safety | boundary/eos/interleaving rows; rejection witnesses; stack-sanitizer rows | adapter report (--stop eos, --sequence); adapter under compute-sanitizer | N2: graph-eager |
-| `session-initialization-reuse` | Session initialization/reuse | fresh-poison, retained-fused, capacity, failure-cleanup, interleaving, safety | boundary fresh/retained rows; session-zero-check; C2 raw | adapter report (cold/warm processes, --allow-prefix-reuse) | N2: failure-cleanup |
-| `scheduler-executor` | Scheduler/executor | lifecycle, cancellation, fairness, admission, drain | qwen-request-sequence report | adapter --sequence report | N2: fairness, admission, drain |
-| `context-cache-ownership` | Context/cache ownership | memory, lifetime, replay-ownership, throughput | C2 raw + peak-memory.json sidecar; paged graph observation | C2 adapter report + peak-memory.json sidecar | N2: lifetime, replay-ownership |
-| `prefix-reuse` | Prefix reuse | identity-bound-restore, suffix-continuation, eviction, in-flight-retirement | qwen-request-sequence report | adapter --sequence --allow-prefix-reuse true report | N2: eviction, in-flight-retirement |
-| `sampling` | Sampling | seeded-filtering-penalties, determinism, target-distribution, speculative-acceptance | qwen-model-bench with MESH_SPECIALIZE_SAMPLING(_CHECK) | adapter report (two processes); N5 driver for target-distribution | N2: seeded-filtering-penalties; N5: target-distribution |
+| `graph-device-control` | Graph/device control | graph-eager, rejection, eos, interleaving, safety | boundary/eos/interleaving rows; rejection witnesses; stack-sanitizer rows | adapter report (--stop eos, --sequence); N2 `--cuda-graph false` sidecar; adapter under compute-sanitizer | none |
+| `session-initialization-reuse` | Session initialization/reuse | fresh-poison, retained-fused, capacity, failure-cleanup, interleaving, safety | boundary fresh/retained rows; session-zero-check; C2 raw | adapter report (cold/warm processes, --allow-prefix-reuse); N2 `--fail-at capacity` sidecar | none |
+| `scheduler-executor` | Scheduler/executor | lifecycle, cancellation, fairness, admission, drain | qwen-request-sequence report | adapter --sequence report; N2 `--max-concurrency 1 --snapshots true` for admission; N3 `--observe-prefill-schedule`, `--drain-probe wait` sidecars | none |
+| `context-cache-ownership` | Context/cache ownership | memory, lifetime, replay-ownership, throughput | C2 raw + peak-memory.json sidecar; paged graph observation | C2 adapter report + peak-memory.json sidecar; N2 `--cuda-graph true/false` pair for replay-ownership; N3 `--lifetime-probe` sidecar | none |
+| `prefix-reuse` | Prefix reuse | identity-bound-restore, suffix-continuation, eviction, in-flight-retirement | qwen-request-sequence report | adapter --sequence --allow-prefix-reuse true report; N2 `--host-cache-bytes 0` [P,Q,P] for eviction; N3 `--retire-prefix-probe retire/control` sidecars | none |
+| `sampling` | Sampling | seeded-filtering-penalties, determinism, target-distribution, speculative-acceptance | qwen-model-bench with MESH_SPECIALIZE_SAMPLING(_CHECK) | adapter report (two processes); N2 sampling overrides; N5 driver for target-distribution | N5: target-distribution |
 | `benchmark-semantics` | Benchmark semantics | raw-input-ids, call-return, capacity, matched-head, kernel-attribution | C2 ours raw.json; nsys prefill-attribution.py sidecar | C2 adapter-report.json; adapter nsys attribution | none |
+
+## N2 adapter flags (2026-11-07)
+
+The development-only N2 adapter flags (`ninfer-adapter/ninfer_parity_adapter.cpp`;
+`KNOWLEDGE/findings/ninfer-adapter-n2-20261107.md`) unblocked seven checks:
+gdn-recurrence-recovery/failure-cleanup, session-initialization-reuse/failure-cleanup,
+graph-device-control/graph-eager, scheduler-executor/admission,
+context-cache-ownership/replay-ownership, prefix-reuse/eviction, and
+sampling/seeded-filtering-penalties. Each now has `cases` and its `procedure` names the
+NInfer invocation, the derives, and the fail-closed assembly preconditions. Bounds and
+expected values are unchanged. GPU smoke roots on Carrack:
+`ninfer-adapter-n2-smoke-galaxy-20261107-v1` (baseline, graph-off, fail-capacity) and
+`ninfer-adapter-n2-smoke-galaxy-20261107-v2` (concurrent sequence with sampling overrides).
+`--host-cache-bytes` has no smoke yet.
+
+Five checks stayed incomplete after N2. Their `incomplete_reason` began `blocked_on
+ninfer-public-api:` when N2 existed but the pinned public API had no hook for the
+predeclared observation (fairness, drain, lifetime, in-flight-retirement), or `blocked_on
+N5:` (target-distribution). Partial witnesses (the `final` snapshot for lifetime, the
+cancellation snapshots for drain) were not substituted, because they would change the
+predeclared domain.
+
+## N3 adapter probes (2026-11-08)
+
+The development-only N3 adapter probes (`ninfer-adapter/ninfer_parity_adapter_n3.inc`)
+use NInfer internals and must be removed before ship. They unblocked
+scheduler-executor/fairness, scheduler-executor/drain, context-cache-ownership/lifetime and
+prefix-reuse/in-flight-retirement. GPU smoke: `ninfer-adapter-n3-smoke-galaxy-20261108-v1`
+on Carrack. Each check now has `cases` and no `incomplete_reason`. Bounds, directions and
+expected values are unchanged. Where the closed derive grammar could not build a planned
+twin, the `procedure` names the substitute: lifetime is split into two cases, drain moves
+`exit_code == 0` into a precondition, and fairness reads the numeric rotation array
+directly. `ninfer-n3-raw-assembly.md` gives the exact assembly commands and preconditions.
+Drain keeps the user's "accept equivalence" scope: NInfer's drain is deferred until the
+last handle is released. Only sampling/target-distribution is still
+blocked (`blocked-on.json`).
 
 ## Raw assembly (2026-11-07)
 
