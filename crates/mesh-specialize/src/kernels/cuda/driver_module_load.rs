@@ -3,8 +3,8 @@
 use super::{
     CU_JIT_ERROR_LOG_BUFFER, CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES, CU_JIT_INFO_LOG_BUFFER,
     CU_JIT_INFO_LOG_BUFFER_SIZE_BYTES, CU_JIT_LOG_VERBOSE, CUDA_SUCCESS, Context,
-    JIT_LOG_BUFFER_BYTES, Module, decode_c_string_buffer, format_jit_logs, function_cache, graph,
-    launch_limits, pdl,
+    JIT_LOG_BUFFER_BYTES, Module, ResourceKind, decode_c_string_buffer, format_jit_logs,
+    function_cache, graph, launch_limits, pdl,
 };
 use anyhow::{Result, anyhow, bail};
 use std::ffi::{CString, c_char, c_uint, c_void};
@@ -100,9 +100,14 @@ impl<'ctx> Module<'ctx> {
         let error_log = decode_c_string_buffer(&error_buffer);
         let jit_log = format_jit_logs(&info_log, &error_log);
         if result != CUDA_SUCCESS {
+            if !raw.is_null() {
+                // Not unloaded here, so the observed lifetime stays unbalanced.
+                context.observe_error("cuModuleLoadDataEx", "failure returned a module handle");
+            }
             bail!("cuModuleLoadDataEx failed with CUDA result code {result}; JIT logs: {jit_log}");
         }
         if raw.is_null() {
+            context.observe_error("cuModuleLoadDataEx", "success returned a null module");
             bail!("cuModuleLoadDataEx succeeded but returned a null module; JIT logs: {jit_log}");
         }
         Ok(Self {
@@ -112,6 +117,7 @@ impl<'ctx> Module<'ctx> {
             functions: function_cache::FunctionCache::default(),
             max_threads: launch_limits::MaxThreadsCache::default(),
             pdl_verify,
+            resource: context.observe_acquired(ResourceKind::Module),
             _thread_bound: PhantomData,
         })
     }

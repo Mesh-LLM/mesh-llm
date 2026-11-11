@@ -183,6 +183,31 @@ mod tests {
     }
 
     #[test]
+    fn park_take_and_drain_keep_one_physical_lifetime() {
+        use crate::kernels::driver_lifecycle::{Observer, Ownership, ResourceKind};
+        let observer = Observer::default();
+        let owner = Ownership::acquired_context(observer.clone());
+        let pool = enabled_pool(300);
+        owner.acquired_buffer(16);
+        assert!(pool.park(100, 16));
+        assert_eq!(pool.take(100), Some(16));
+        assert!(pool.park(100, 16));
+        let parked = observer.snapshot().unwrap();
+        assert_eq!(parked.counts(ResourceKind::Buffer).acquired, 1);
+        assert_eq!(parked.counts(ResourceKind::Buffer).released, 0);
+        for (_, pointer) in pool.drain() {
+            owner.freed_buffer(pointer, 0);
+        }
+        owner.destroyed_context(0);
+        assert!(
+            observer
+                .snapshot()
+                .unwrap()
+                .releases_balanced(&[ResourceKind::Buffer, ResourceKind::Context,])
+        );
+    }
+
+    #[test]
     fn reuses_only_exact_sizes_and_respects_cap() {
         let pool = enabled_pool(300);
         assert!(pool.park(100, 0x1000));

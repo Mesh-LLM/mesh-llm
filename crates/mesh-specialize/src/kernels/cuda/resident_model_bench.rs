@@ -11,6 +11,7 @@ use super::{
     resident_weights::ResidentWeights,
     stream_forward::bench::{DecodeRunner, Execution, Runner},
 };
+use crate::kernels::driver_lifecycle::receipt as lifetime_receipt;
 use crate::{
     artifact::{model_source::ModelArtifact, schema::Object},
     engine::layout::Layout,
@@ -64,6 +65,66 @@ const REQUIRED_KERNELS: [&str; 22] = [
     "causal_attention_bf16",
     "attention_gate_bf16",
 ];
+
+/// [`run`], optionally inside a lifetime-receipt scope (`MESH_SPECIALIZE_LIFETIME_RECEIPT`).
+/// The observer outlives every CUDA owner `run` creates; the receipt is written after
+/// `run` returns or fails, and a failure never produces a passing receipt.
+pub(in crate::kernels) fn run_with_lifetime_receipt(
+    ptx: &str,
+    device: i32,
+    artifact: &mut ModelArtifact,
+    objects: &[Object],
+    config: &DecoderConfig,
+    request: &ModelBenchRequest<'_>,
+) -> Result<Value> {
+    let Some(path) = lifetime_receipt::configured()? else {
+        return run(ptx, device, artifact, objects, config, request);
+    };
+    lifetime_receipt_admission(request)?;
+    let observer = crate::kernels::driver_lifecycle::Observer::default();
+    let (outcome, checkpoints) = lifetime_receipt::recording(|| {
+        observer.scope(|| run(ptx, device, artifact, objects, config, request))
+    });
+    let status = outcome
+        .as_ref()
+        .map(|_| ())
+        .map_err(|error| anyhow::anyhow!("{error:#}"));
+    let receipt = lifetime_receipt::build(&observer, &checkpoints, &status);
+    lifetime_receipt::write(&path, &receipt)?;
+    let mut report = outcome?;
+    report["lifetime_receipt"] = json!({ "path": path, "passed": receipt["passed"] });
+    Ok(report)
+}
+
+/// The receipt covers one ordinary, non-speculative, prefix-free raw-ID request.
+fn lifetime_receipt_admission(request: &ModelBenchRequest<'_>) -> Result<()> {
+    ensure!(
+        matches!(speculation_selector::current()?, Mode::Off),
+        "lifetime receipt covers non-speculative requests only"
+    );
+    ensure!(
+        !super::stream_forward::bench::prefix_requested()?,
+        "lifetime receipt requires prefix reuse off"
+    );
+    ensure!(
+        crate::kernels::mtp_session_reuse::current()?
+            == crate::kernels::mtp_session_reuse::Mode::Off,
+        "lifetime receipt does not cover MTP session reuse"
+    );
+    ensure!(
+        raw_request::current()? == crate::kernels::request_timing::BenchmarkTiming::RawIdsV2,
+        "lifetime receipt requires MESH_SPECIALIZE_BENCH_TIMING=raw-ids-v2"
+    );
+    ensure!(
+        request.repetitions == 1 && request.output_tokens > 1,
+        "lifetime receipt requires exactly one repetition with more than one output token"
+    );
+    ensure!(
+        Execution::current()? != Execution::Legacy,
+        "lifetime receipt covers stream and graph execution only"
+    );
+    Ok(())
+}
 
 pub(in crate::kernels) fn run(
     ptx: &str,

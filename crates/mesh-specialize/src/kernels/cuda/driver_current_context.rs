@@ -15,6 +15,7 @@
 //! pop unconditionally until every mirrored frame is gone.
 
 use super::{Api, CUDA_SUCCESS, CuContext, CuResult, check_cuda, report_cleanup_error};
+use crate::kernels::driver_lifecycle::Ownership;
 use anyhow::{Result, bail};
 use std::{cell::RefCell, marker::PhantomData, mem, ptr, rc::Rc};
 
@@ -183,11 +184,16 @@ pub(in super::super) struct CurrentContextGuard<'api> {
     api: &'api Api,
     context: CuContext,
     hold: Hold,
+    ownership: Option<&'api Ownership>,
     _thread_bound: PhantomData<Rc<()>>,
 }
 
 impl<'api> CurrentContextGuard<'api> {
-    pub(super) fn push(api: &'api Api, context: CuContext) -> Result<Self> {
+    pub(super) fn push(
+        api: &'api Api,
+        context: CuContext,
+        ownership: Option<&'api Ownership>,
+    ) -> Result<Self> {
         let hold = enter(context, || {
             // SAFETY: The context is live for the guard's lifetime (`api` is borrowed from
             // its owning `Context`) and CUDA pushes it on this thread's stack.
@@ -197,6 +203,7 @@ impl<'api> CurrentContextGuard<'api> {
             api,
             context,
             hold,
+            ownership,
             _thread_bound: PhantomData,
         })
     }
@@ -206,6 +213,7 @@ impl<'api> CurrentContextGuard<'api> {
             api,
             context,
             hold: Hold::Owned,
+            ownership: None,
             _thread_bound: PhantomData,
         }
     }
@@ -237,6 +245,9 @@ impl<'api> CurrentContextGuard<'api> {
 impl Drop for CurrentContextGuard<'_> {
     fn drop(&mut self) {
         if let Err(error) = self.pop_inner() {
+            if let Some(ownership) = self.ownership {
+                ownership.error("restore prior CUDA context", &error);
+            }
             tracing::warn!(error = %error, "failed to restore prior CUDA context");
         }
     }

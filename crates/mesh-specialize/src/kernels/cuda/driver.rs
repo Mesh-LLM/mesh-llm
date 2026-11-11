@@ -22,6 +22,8 @@ mod launch_limits;
 mod module_load;
 #[path = "driver_pdl.rs"]
 mod pdl;
+#[path = "driver_resource_observation.rs"]
+mod resource_observation;
 #[path = "driver_vmm.rs"]
 pub(super) mod vmm;
 
@@ -33,6 +35,7 @@ use std::marker::PhantomData;
 use std::ptr;
 use std::rc::Rc;
 
+use crate::kernels::driver_lifecycle::{Observer, Ownership, Resource, ResourceKind};
 use crate::kernels::driver_memory::Accounting;
 pub(super) use crate::kernels::driver_memory::{Attribution, Category};
 pub(super) use current_context::CurrentContextGuard;
@@ -316,6 +319,7 @@ pub(super) struct Context {
     info: DeviceInfo,
     pool: DevicePool,
     pub(super) memory_accounting: Accounting,
+    ownership: Option<Ownership>,
     // CUDA contexts are current-thread state; never move or share this wrapper across threads.
     _thread_bound: PhantomData<Rc<()>>,
 }
@@ -361,11 +365,21 @@ impl Context {
                 "cuCtxCreate_v2",
             )?;
             if raw.is_null() {
+                if let Some(observer) = Observer::active() {
+                    observer.error("cuCtxCreate_v2", "success returned a null context");
+                }
                 bail!("cuCtxCreate_v2 succeeded but returned a null context");
             }
+            let ownership = Observer::active().map(Ownership::acquired_context);
             if let Err(error) = CurrentContextGuard::adopt_current(&api, raw).pop() {
+                if let Some(ownership) = &ownership {
+                    ownership.error("restore context after creation", &error);
+                }
                 // SAFETY: `raw` is the context just created above; the library remains alive.
                 let destroy_result = unsafe { (api.cu_ctx_destroy_v2)(raw) };
+                if let Some(ownership) = &ownership {
+                    ownership.destroyed_context(destroy_result);
+                }
                 report_cleanup_error(
                     "cuCtxDestroy_v2 after context restore failure",
                     destroy_result,
@@ -380,6 +394,7 @@ impl Context {
                 info,
                 pool: DevicePool::from_env(),
                 memory_accounting: Accounting::default(),
+                ownership,
                 _thread_bound: PhantomData,
             })
         }
@@ -433,27 +448,41 @@ impl Context {
         )
     }
     pub(super) fn activate(&self) -> Result<CurrentContextGuard<'_>> {
-        CurrentContextGuard::push(&self.api, self.raw)
+        CurrentContextGuard::push(&self.api, self.raw, self.ownership.as_ref())
+            .inspect_err(|error| self.observe_error("activate context", error))
     }
 }
 impl Drop for Context {
     fn drop(&mut self) {
         let parked = self.pool.drain();
-        if !parked.is_empty()
-            && let Ok(_current_context) = self.activate()
-        {
-            for (bytes, pointer) in parked {
-                // SAFETY: Each parked pointer is a live allocation owned only by this pool.
-                let result = unsafe { (self.api.cu_mem_free_v2)(pointer) };
-                if result == CUDA_SUCCESS {
-                    self.memory_accounting
-                        .free(Attribution::new(Category::PoolParked, bytes));
+        if !parked.is_empty() {
+            match self.activate() {
+                Ok(_current_context) => {
+                    for (bytes, pointer) in parked {
+                        // SAFETY: Each parked pointer is a live allocation owned only by this pool.
+                        let result = unsafe { (self.api.cu_mem_free_v2)(pointer) };
+                        if let Some(ownership) = &self.ownership {
+                            ownership.freed_buffer(pointer, result);
+                        }
+                        if result == CUDA_SUCCESS {
+                            self.memory_accounting
+                                .free(Attribution::new(Category::PoolParked, bytes));
+                        }
+                        report_cleanup_error("cuMemFree_v2", result);
+                    }
                 }
-                report_cleanup_error("cuMemFree_v2", result);
+                Err(error) => {
+                    if let Some(ownership) = &self.ownership {
+                        ownership.error("pool drain skipped: context activation failed", &error);
+                    }
+                }
             }
         }
         // SAFETY: This wrapper uniquely owns `raw`, is thread-bound, and `api` still owns libcuda.
         let result = unsafe { (self.api.cu_ctx_destroy_v2)(self.raw) };
+        if let Some(ownership) = &self.ownership {
+            ownership.destroyed_context(result);
+        }
         report_cleanup_error("cuCtxDestroy_v2", result);
     }
 }
@@ -504,9 +533,15 @@ impl<'ctx> Buffer<'ctx> {
             "cuMemAlloc_v2",
         )?;
         if pointer == 0 {
+            if let Some(ownership) = &context.ownership {
+                ownership.error("cuMemAlloc_v2", "success returned a null device pointer");
+            }
             bail!("cuMemAlloc_v2 succeeded but returned a null device pointer");
         }
         context.memory_accounting.allocate(attribution);
+        if let Some(ownership) = &context.ownership {
+            ownership.acquired_buffer(pointer);
+        }
         Ok(Self {
             context,
             pointer,
@@ -643,12 +678,18 @@ impl Drop for Buffer<'_> {
             Ok(_current_context) => {
                 // SAFETY: This wrapper uniquely owns the allocation and its context is current.
                 let result = unsafe { (self.context.api.cu_mem_free_v2)(self.pointer) };
+                if let Some(ownership) = &self.context.ownership {
+                    ownership.freed_buffer(self.pointer, result);
+                }
                 if result == CUDA_SUCCESS {
                     self.context.memory_accounting.free(self.attribution);
                 }
                 report_cleanup_error("cuMemFree_v2", result);
             }
             Err(error) => {
+                if let Some(ownership) = &self.context.ownership {
+                    ownership.error("buffer free skipped: context activation failed", &error);
+                }
                 tracing::warn!(error = %error, "failed to activate CUDA context before freeing buffer");
             }
         }
@@ -664,6 +705,7 @@ pub(super) struct Module<'ctx> {
     max_threads: launch_limits::MaxThreadsCache,
     /// `MESH_SPECIALIZE_PDL` verify scope applies to this module's verify entries.
     pdl_verify: bool,
+    resource: Option<Resource>,
     _thread_bound: PhantomData<Rc<()>>,
 }
 impl<'ctx> Module<'ctx> {
@@ -718,9 +760,11 @@ impl Drop for Module<'_> {
             Ok(_current_context) => {
                 // SAFETY: This wrapper uniquely owns the module and its context is current.
                 let result = unsafe { (self.context.api.cu_module_unload)(self.raw) };
+                self.context.observe_released(self.resource, result);
                 report_cleanup_error("cuModuleUnload", result);
             }
             Err(error) => {
+                self.context.observe_error("module unload skipped", &error);
                 tracing::warn!(error = %error, "failed to activate CUDA context before unloading module");
             }
         }
@@ -819,6 +863,7 @@ impl Function<'_, '_> {
 pub(super) struct Event<'ctx> {
     context: &'ctx Context,
     raw: CuEvent,
+    resource: Option<Resource>,
     _thread_bound: PhantomData<Rc<()>>,
 }
 impl<'ctx> Event<'ctx> {
@@ -833,11 +878,13 @@ impl<'ctx> Event<'ctx> {
             "cuEventCreate",
         )?;
         if raw.is_null() {
+            context.observe_error("cuEventCreate", "success returned a null event");
             bail!("cuEventCreate succeeded but returned a null event");
         }
         Ok(Self {
             context,
             raw,
+            resource: context.observe_acquired(ResourceKind::Event),
             _thread_bound: PhantomData,
         })
     }
@@ -898,9 +945,11 @@ impl Drop for Event<'_> {
             Ok(_current_context) => {
                 // SAFETY: This wrapper uniquely owns the event and its context is current.
                 let result = unsafe { (self.context.api.cu_event_destroy_v2)(self.raw) };
+                self.context.observe_released(self.resource, result);
                 report_cleanup_error("cuEventDestroy_v2", result);
             }
             Err(error) => {
+                self.context.observe_error("event destroy skipped", &error);
                 tracing::warn!(error = %error, "failed to activate CUDA context before destroying event");
             }
         }

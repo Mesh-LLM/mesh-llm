@@ -1,6 +1,7 @@
 //! Raw-ID call-return measurement without per-step memory queries or JSON assembly.
 use super::{Context, DecoderConfig, ModelBenchRequest, Module, Runner};
 use crate::kernels::cuda::resident_native_mtp_forward::{ChainCompletion, drain_chain_context};
+use crate::kernels::driver_lifecycle::receipt;
 use crate::kernels::request_timing::{
     BenchmarkTiming, CompletedGroup, CompletionPolicy, RequestTiming, RequestTimingReport,
     TimingContract, monotonic_now_ns,
@@ -46,8 +47,15 @@ fn execute<'ctx>(
     request: &ModelBenchRequest<'_>,
     timing: &mut RequestTiming,
 ) -> Result<Completed> {
+    receipt::record(|c| c.before_request_live = Some(context.observed_live()));
     let (mut session, first, prefill_seconds) =
         model.prefill_request(context, module, config, request.tokens)?;
+    let owner = session.state.lifetime_token();
+    let storage = session.state.storage_report();
+    receipt::record(|c| {
+        c.prefill_state_owner = owner.strong_count() > 0;
+        c.prefill_storage_bytes = storage["logical_bytes"].as_u64().unwrap_or(0);
+    });
     let completion = ChainCompletion::new(|| drain_chain_context(context));
     let generated = (|| -> Result<Completed> {
         let mut ids = Vec::with_capacity(request.output_tokens);
@@ -82,11 +90,18 @@ fn execute<'ctx>(
         Ok(result)
     })();
     let retired = model.retire_request_readers();
+    receipt::record(|c| c.readers_retired = retired.is_ok());
     retired?;
     let result = generated?;
+    receipt::record(|c| {
+        c.output_tokens = result.ids.len();
+        c.expected_output_tokens = request.output_tokens;
+        c.cursor_ok = result.past == request.tokens.len() + request.output_tokens - 1;
+    });
     completion.complete();
     drop(session);
     context.synchronize()?;
+    receipt::record(|c| c.state_owner_expired = owner.strong_count() == 0);
     timing.record_owners_released(monotonic_now_ns())?;
     Ok(result)
 }

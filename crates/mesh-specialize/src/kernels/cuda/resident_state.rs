@@ -19,6 +19,8 @@ pub(super) struct ResidentState<'ctx> {
     arena: Backing<'ctx>,
     layout: Layout,
     v_format: SessionVFormat,
+    // Diagnostic owner witness: weak references observe that this state was dropped.
+    lifetime: std::rc::Rc<()>,
 }
 
 impl<'ctx> ResidentState<'ctx> {
@@ -39,6 +41,7 @@ impl<'ctx> ResidentState<'ctx> {
             arena,
             layout: canonical,
             v_format,
+            lifetime: std::rc::Rc::new(()),
         })
     }
 
@@ -54,6 +57,7 @@ impl<'ctx> ResidentState<'ctx> {
             arena,
             layout: canonical,
             v_format,
+            lifetime: std::rc::Rc::new(()),
         })
     }
 
@@ -75,6 +79,7 @@ impl<'ctx> ResidentState<'ctx> {
             arena,
             layout: canonical,
             v_format,
+            lifetime: std::rc::Rc::new(()),
         })
     }
 
@@ -120,6 +125,7 @@ impl<'ctx> ResidentState<'ctx> {
             arena,
             layout,
             v_format: self.v_format.clone(),
+            lifetime: std::rc::Rc::new(()),
         })
     }
 
@@ -149,6 +155,11 @@ impl<'ctx> ResidentState<'ctx> {
     /// Actual allocation kind and physical backing, not virtual reservation size.
     pub(super) fn storage_report(&self) -> Value {
         self.arena.storage_report()
+    }
+
+    /// Weak witness that expires exactly when this state is dropped.
+    pub(super) fn lifetime_token(&self) -> std::rc::Weak<()> {
+        std::rc::Rc::downgrade(&self.lifetime)
     }
 
     /// Reset recurrence after a completed request. KV rows are overwritten before

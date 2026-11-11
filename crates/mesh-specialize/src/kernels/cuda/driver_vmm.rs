@@ -6,8 +6,8 @@
 //! failure to drain or retire aborts rather than freeing borrowed GPU resources.
 
 use super::{
-    Attribution, Category, Context, CuDevicePtr, CuResult, CurrentContextGuard, check_cuda,
-    checked_device_pointer_offset, graph, load_symbol,
+    Attribution, Category, Context, CuDevicePtr, CuResult, CurrentContextGuard, Resource,
+    ResourceKind, check_cuda, checked_device_pointer_offset, graph, load_symbol,
 };
 use anyhow::{Context as _, Result, ensure};
 use std::ffi::{c_int, c_uchar, c_ulonglong, c_ushort, c_void};
@@ -216,6 +216,8 @@ struct PhysicalPage<'ctx> {
     bytes: usize,
     handle: Option<AllocationHandle>,
     mapped: bool,
+    physical: Option<Resource>,
+    mapping: Option<Resource>,
 }
 
 impl<'ctx> PhysicalPage<'ctx> {
@@ -235,14 +237,20 @@ impl<'ctx> PhysicalPage<'ctx> {
             bytes,
             handle: Some(handle),
             mapped: false,
+            physical: arena
+                .context
+                .observe_acquired(ResourceKind::PhysicalAllocation),
+            mapping: None,
         };
         // SAFETY: The page owns handle, and pointer covers one unused, aligned page
         // of arena's reservation. Offset zero maps the entire physical allocation.
         check_cuda(
             unsafe { (page.api.map)(pointer, bytes, 0, handle, 0) },
             "cuMemMap",
-        )?;
+        )
+        .inspect_err(|error| page.context.observe_error("cuMemMap", error))?;
         page.mapped = true;
+        page.mapping = page.context.observe_acquired(ResourceKind::Mapping);
         page.context
             .memory_accounting
             .allocate(Attribution::new(Category::TargetKv, bytes));
@@ -264,14 +272,15 @@ impl<'ctx> PhysicalPage<'ctx> {
             if self.mapped {
                 // SAFETY: All work has drained; this is exactly the complete range
                 // used by this page's one successful cuMemMap call.
-                check_cuda(
-                    unsafe { (self.api.unmap)(self.pointer, self.bytes) },
-                    "cuMemUnmap",
-                )?;
+                let result = unsafe { (self.api.unmap)(self.pointer, self.bytes) };
+                self.context.observe_released(self.mapping.take(), result);
+                check_cuda(result, "cuMemUnmap")?;
             }
             // SAFETY: This owner retains the valid create reference until here.
             // All mappings owned by it have been successfully unmapped above.
-            check_cuda(unsafe { (self.api.release)(handle) }, "cuMemRelease")?;
+            let result = unsafe { (self.api.release)(handle) };
+            self.context.observe_released(self.physical.take(), result);
+            check_cuda(result, "cuMemRelease")?;
             self.handle = None;
             if self.mapped {
                 self.context
@@ -306,6 +315,7 @@ pub(in super::super) struct Vmm<'ctx> {
     plan: PagePlan,
     pages: Vec<Option<PhysicalPage<'ctx>>>,
     mapped_bytes: usize,
+    reservation: Option<Resource>,
 }
 
 impl<'ctx> Vmm<'ctx> {
@@ -351,6 +361,7 @@ impl<'ctx> Vmm<'ctx> {
             plan,
             pages,
             mapped_bytes: 0,
+            reservation: context.observe_acquired(ResourceKind::VirtualReservation),
         };
         ensure!(
             pointer != 0,
@@ -616,10 +627,10 @@ impl Drop for Vmm<'_> {
         }
         // SAFETY: Context drain preceded all unmaps/releases; the pointer and
         // size exactly match the successful reservation owned by this instance.
-        retire_or_abort(check_cuda(
-            unsafe { (self.api.free)(self.pointer, self.plan.reserved_bytes) },
-            "cuMemAddressFree",
-        ));
+        let result = unsafe { (self.api.free)(self.pointer, self.plan.reserved_bytes) };
+        self.context
+            .observe_released(self.reservation.take(), result);
+        retire_or_abort(check_cuda(result, "cuMemAddressFree"));
     }
 }
 

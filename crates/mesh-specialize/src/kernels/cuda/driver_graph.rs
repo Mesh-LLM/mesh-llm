@@ -7,7 +7,8 @@
 //! require the caller to retain every referenced module and allocation.
 
 use super::{
-    Context, CuResult, CurrentContextGuard, Function, check_cuda, load_symbol, report_cleanup_error,
+    Context, CuResult, CurrentContextGuard, Function, Resource, ResourceKind, check_cuda,
+    load_symbol, report_cleanup_error,
 };
 use anyhow::{Result, anyhow, bail, ensure};
 use std::cell::{Cell, RefCell};
@@ -167,6 +168,7 @@ pub(in super::super) struct Stream<'ctx> {
     raw: CuStream,
     capturing: Cell<bool>,
     pdl_verify: Cell<bool>,
+    resource: Option<Resource>,
     _thread_bound: PhantomData<Rc<()>>,
 }
 
@@ -197,11 +199,13 @@ impl<'ctx> Stream<'ctx> {
                 // SAFETY: CUDA returned a handle despite the failed create result; the context
                 // guard is still active and the handle is released before returning the error.
                 let cleanup = unsafe { (api.stream_destroy_v2)(raw) };
+                context.observe_partial(ResourceKind::Stream, cleanup);
                 report_cleanup_error("cuStreamDestroy_v2 after create failure", cleanup);
             }
             check_cuda(result, "cuStreamCreate")?;
         }
         if raw.is_null() {
+            context.observe_error("cuStreamCreate", "success returned a null stream");
             bail!("cuStreamCreate succeeded but returned a null stream");
         }
         Ok(Self {
@@ -210,6 +214,7 @@ impl<'ctx> Stream<'ctx> {
             raw,
             capturing: Cell::new(false),
             pdl_verify: Cell::new(false),
+            resource: context.observe_acquired(ResourceKind::Stream),
             _thread_bound: PhantomData,
         })
     }
@@ -328,15 +333,19 @@ impl Drop for Stream<'_> {
             && let Err(error) =
                 abort_capture_inner(self.context, self.api, self.raw, &self.capturing)
         {
+            self.context
+                .observe_error("abort capture before stream destroy", &error);
             tracing::warn!(error = %error, "failed to abort CUDA capture before destroying stream");
         }
         match self.context.activate() {
             Ok(_current_context) => {
                 // SAFETY: This wrapper uniquely owns the stream and its context is current.
                 let result = unsafe { (self.api.stream_destroy_v2)(self.raw) };
+                self.context.observe_released(self.resource, result);
                 report_cleanup_error("cuStreamDestroy_v2", result);
             }
             Err(error) => {
+                self.context.observe_error("stream destroy skipped", &error);
                 tracing::warn!(error = %error, "failed to activate CUDA context before destroying stream");
             }
         }
@@ -370,17 +379,24 @@ impl<'ctx> StreamCapture<'_, 'ctx> {
             if !raw.is_null() {
                 // SAFETY: The partial graph was returned by this context's EndCapture call.
                 let cleanup = unsafe { (self.stream.api.graph_destroy)(raw) };
+                self.stream
+                    .context
+                    .observe_partial(ResourceKind::Graph, cleanup);
                 report_cleanup_error("cuGraphDestroy after capture failure", cleanup);
             }
             check_cuda(result, "cuStreamEndCapture")?;
         }
         if raw.is_null() {
+            self.stream
+                .context
+                .observe_error("cuStreamEndCapture", "success returned a null graph");
             bail!("cuStreamEndCapture succeeded but returned a null graph");
         }
         Ok(Graph {
             context: self.stream.context,
             api: self.stream.api,
             raw,
+            resource: self.stream.context.observe_acquired(ResourceKind::Graph),
             _thread_bound: PhantomData,
         })
     }
@@ -418,6 +434,9 @@ impl<'ctx> StreamCapture<'_, 'ctx> {
 impl Drop for StreamCapture<'_, '_> {
     fn drop(&mut self) {
         if let Err(error) = self.abort_inner() {
+            self.stream
+                .context
+                .observe_error("clean up dropped capture", &error);
             tracing::warn!(error = %error, "failed to clean up dropped CUDA graph capture");
         }
     }
@@ -436,6 +455,7 @@ fn abort_capture_inner(
     if !graph.is_null() {
         // SAFETY: EndCapture transferred ownership of this partial graph to the caller.
         let cleanup = unsafe { (api.graph_destroy)(graph) };
+        context.observe_partial(ResourceKind::Graph, cleanup);
         report_cleanup_error("cuGraphDestroy after capture abort", cleanup);
     }
     capturing.set(false);
@@ -448,6 +468,7 @@ pub(in super::super) struct Graph<'ctx> {
     context: &'ctx Context,
     api: GraphApi,
     raw: CuGraph,
+    resource: Option<Resource>,
     _thread_bound: PhantomData<Rc<()>>,
 }
 
@@ -471,17 +492,24 @@ impl<'ctx> Graph<'ctx> {
             if !raw.is_null() {
                 // SAFETY: CUDA returned a partial executable handle in this context.
                 let cleanup = unsafe { (self.api.graph_exec_destroy)(raw) };
+                self.context
+                    .observe_partial(ResourceKind::GraphExecutable, cleanup);
                 report_cleanup_error("cuGraphExecDestroy after instantiate failure", cleanup);
             }
             check_cuda(result, "cuGraphInstantiateWithFlags")?;
         }
         if raw.is_null() {
+            self.context.observe_error(
+                "cuGraphInstantiateWithFlags",
+                "success returned a null executable graph",
+            );
             bail!("cuGraphInstantiateWithFlags succeeded but returned a null executable graph");
         }
         Ok(GraphExec {
             context: self.context,
             api: self.api,
             raw,
+            resource: self.context.observe_acquired(ResourceKind::GraphExecutable),
             _thread_bound: PhantomData,
         })
     }
@@ -493,9 +521,11 @@ impl Drop for Graph<'_> {
             Ok(_current_context) => {
                 // SAFETY: This wrapper uniquely owns the graph and its context is current.
                 let result = unsafe { (self.api.graph_destroy)(self.raw) };
+                self.context.observe_released(self.resource, result);
                 report_cleanup_error("cuGraphDestroy", result);
             }
             Err(error) => {
+                self.context.observe_error("graph destroy skipped", &error);
                 tracing::warn!(error = %error, "failed to activate CUDA context before destroying graph");
             }
         }
@@ -507,6 +537,7 @@ pub(in super::super) struct GraphExec<'ctx> {
     context: &'ctx Context,
     api: GraphApi,
     raw: CuGraphExec,
+    resource: Option<Resource>,
     _thread_bound: PhantomData<Rc<()>>,
 }
 
@@ -544,9 +575,12 @@ impl Drop for GraphExec<'_> {
             Ok(_current_context) => {
                 // SAFETY: This wrapper uniquely owns the executable graph and its context is current.
                 let result = unsafe { (self.api.graph_exec_destroy)(self.raw) };
+                self.context.observe_released(self.resource, result);
                 report_cleanup_error("cuGraphExecDestroy", result);
             }
             Err(error) => {
+                self.context
+                    .observe_error("executable graph destroy skipped", &error);
                 tracing::warn!(error = %error, "failed to activate CUDA context before destroying executable graph");
             }
         }

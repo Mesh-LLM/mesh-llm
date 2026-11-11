@@ -25,6 +25,8 @@ pub(crate) mod decode_attention_plan;
 pub mod decode_codegen;
 pub mod decode_load_schedule;
 mod device_probes;
+#[path = "kernels/cuda/driver_lifecycle.rs"]
+pub mod driver_lifecycle;
 pub mod gdn_t5_projection_check;
 pub mod gdn_verify_fp32_window_check;
 pub mod verify_down_v2;
