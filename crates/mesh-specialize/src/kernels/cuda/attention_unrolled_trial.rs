@@ -9,7 +9,8 @@ use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::ffi::c_void;
 
-const KERNEL: &str = "causal_attention_unrolled_fp64";
+const CONTROL: &str = "causal_attention_bf16_coefficient_control";
+const KERNEL: &str = "causal_attention_bf16";
 const GUARD: usize = 64;
 const WARMUP: usize = 3;
 const REPETITIONS: usize = 5;
@@ -239,7 +240,7 @@ fn case(
     };
     let control = outputs(ctx, f.q.len())?;
     let candidate = outputs(ctx, f.q.len())?;
-    let baseline = module.function("causal_attention_bf16")?;
+    let baseline = module.function(CONTROL)?;
     let unrolled = module.function(KERNEL)?;
     execute(ctx, &baseline, &input, &control, dims)?;
     execute(ctx, &unrolled, &input, &candidate, dims)?;
@@ -308,7 +309,8 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
     Ok(
         json!({"kind":"bf16-unrolled-fp64-exact-order-v1","device":info,"exponential":exponential,
         "all_passed":exponential["all_passed"]==true && !cases.is_empty() && cases.iter().all(|c| c["all_passed"]==true),
-        "cases":cases,"resources":{"control":module.function("causal_attention_bf16")?.resources()?,
+        "cases":cases,"control_kernel":CONTROL,"candidate_kernel":KERNEL,
+        "resources":{"control":module.function(CONTROL)?.resources()?,
             "candidate":module.function(KERNEL)?.resources()?},
         "scope":"isolated exponential delivery, synthetic M=1/17/128 operator qualification only; graph and model performance unqualified"}),
     )

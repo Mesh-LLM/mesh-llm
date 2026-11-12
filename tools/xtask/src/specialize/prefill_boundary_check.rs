@@ -10,9 +10,36 @@ use std::{
     path::Path,
 };
 
-const USAGE: &str = "qwen-prefill-boundary-check --artifact PATH --tokens @FILE --ptx PATH --device ORDINAL --cases CASES_JSON --output NEW_DIRECTORY [--case-range A..B] | qwen-prefill-boundary-check replay --report PATH --output NEW_JSON";
+const USAGE: &str = "qwen-prefill-boundary-check --artifact PATH --tokens @FILE --ptx PATH --device ORDINAL --cases CASES_JSON --output NEW_DIRECTORY [--case-range A..B] | qwen-prefill-boundary-check replay --report PATH --output NEW_JSON | qwen-prefill-boundary-check replay-prefix --report PATH --output NEW_JSON";
 
 pub(super) fn run(args: &[String]) -> DynResult<()> {
+    if let [
+        command,
+        calibration_flag,
+        calibration,
+        confirmation_flag,
+        confirmation,
+        output_flag,
+        output,
+    ] = args
+        && command == "quota-replay"
+        && calibration_flag == "--calibration"
+        && confirmation_flag == "--confirmation"
+        && output_flag == "--output"
+    {
+        return replay_quota_reports(
+            Path::new(calibration),
+            Path::new(confirmation),
+            Path::new(output),
+        );
+    }
+    if let [command, report_flag, report, output_flag, output] = args
+        && command == "replay-prefix"
+        && report_flag == "--report"
+        && output_flag == "--output"
+    {
+        return replay_prefix_report(Path::new(report), Path::new(output));
+    }
     if let [command, report_flag, report, output_flag, output] = args
         && command == "replay"
         && report_flag == "--report"
@@ -144,6 +171,58 @@ fn replay_report(report: &Path, output: &Path) -> DynResult<()> {
     print_json(&value)?;
     if !verdict.all_passed {
         return Err("boundary evidence replay failed; retained replay verdict".into());
+    }
+    Ok(())
+}
+
+fn replay_prefix_report(report: &Path, output: &Path) -> DynResult<()> {
+    use mesh_specialize::kernels::prefill_boundary_check::{prefix_replay, replay};
+    let mut input = Vec::new();
+    fs::File::open(report)?
+        .take(u64::try_from(replay::MAX_REPORT_BYTES)? + 1)
+        .read_to_end(&mut input)?;
+    if input.len() > replay::MAX_REPORT_BYTES {
+        return Err("boundary report exceeds replay size limit".into());
+    }
+    let verdict = prefix_replay::revalidate(&input);
+    let value = serde_json::to_value(&verdict)?;
+    write_new(output, &value)?;
+    print_json(&value)?;
+    if !verdict.all_passed {
+        return Err("prefix evidence replay failed; retained replay verdict".into());
+    }
+    Ok(())
+}
+
+fn read_quota_report(path: &Path) -> DynResult<Vec<u8>> {
+    use mesh_specialize::kernels::prefill_boundary_check::quota_replay;
+
+    let mut input = Vec::new();
+    fs::File::open(path)?
+        .take(u64::try_from(quota_replay::MAX_REPORT_BYTES)? + 1)
+        .read_to_end(&mut input)?;
+    if input.len() > quota_replay::MAX_REPORT_BYTES {
+        return Err("quota report exceeds replay size limit".into());
+    }
+    Ok(input)
+}
+
+fn replay_quota_reports(calibration: &Path, confirmation: &Path, output: &Path) -> DynResult<()> {
+    use mesh_specialize::kernels::prefill_boundary_check::quota_replay;
+
+    if ![calibration, confirmation, output]
+        .into_iter()
+        .all(Path::is_absolute)
+    {
+        return Err("quota replay requires absolute report and output paths".into());
+    }
+    let calibration = read_quota_report(calibration)?;
+    let confirmation = read_quota_report(confirmation)?;
+    let verdict = quota_replay::revalidate(&calibration, &confirmation);
+    write_new(output, &serde_json::to_value(&verdict)?)?;
+    print_json(&verdict)?;
+    if !verdict.all_passed {
+        return Err("quota saved-state replay failed; retained replay verdict".into());
     }
     Ok(())
 }
@@ -292,6 +371,40 @@ mod tests {
         ] {
             assert!(parse_case_range(text).is_err(), "{text:?}");
         }
+    }
+
+    #[test]
+    fn prefix_replay_command_retains_verdict_and_refuses_overwrite() {
+        let directory = std::env::temp_dir().join(format!(
+            "prefix-replay-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&directory).unwrap();
+        let scratch = Scratch(directory);
+        let report = scratch.0.join("report.json");
+        let output = scratch.0.join("verdict.json");
+        fs::write(&report, b"{}").unwrap();
+        let args = [
+            "replay-prefix".to_owned(),
+            "--report".to_owned(),
+            report.display().to_string(),
+            "--output".to_owned(),
+            output.display().to_string(),
+        ];
+        assert!(run(&args).is_err());
+        let original = fs::read(&output).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&original).unwrap();
+        let expected =
+            mesh_specialize::kernels::prefill_boundary_check::prefix_replay::revalidate(b"{}");
+        assert_eq!(value, serde_json::to_value(expected).unwrap());
+        assert_eq!(value["schema"], "prefill-prefix-replay-v1");
+        assert_eq!(value["all_passed"], false);
+        assert!(run(&args).is_err());
+        assert_eq!(fs::read(&output).unwrap(), original);
+        fs::remove_file(report).unwrap();
+        assert!(run(&args).is_err());
+        assert_eq!(fs::read(&output).unwrap(), original);
     }
 
     #[test]

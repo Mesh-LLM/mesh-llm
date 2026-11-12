@@ -214,6 +214,7 @@ pub(in crate::kernels::cuda::stream_forward) fn report<F>(
     let requested = policy::gdn_input_enabled()?;
     Ok(serde_json::json!({
         "env": policy::GDN_INPUT_ENV,
+        "ordinary_verify_policy": policy::ordinary_verify_policy_report()?,
         "requested": requested,
         "handles_resolved": k.is_some(),
         "full_canonical_precedence": full,
@@ -259,7 +260,7 @@ pub(in crate::kernels::cuda::stream_forward) fn report<F>(
                 "enqueues": k.map_or(0, |k| k.verify_shared_swiglu_enqueues.get()),
             },
         },
-        "status": "unqualified default-off experiment",
+        "status": "unqualified ordinary-verify policy",
         "verify_attention": {
             "env": policy::GDN_VERIFY_ATTENTION_ENV,
             "requested": policy::verify_attention_enabled()?,
@@ -729,6 +730,14 @@ mod tests {
         k.recorded_conv.set(1);
         let value = report(Some(&k), false).unwrap();
         assert_eq!(value["qkv_enqueues"], 2);
+        assert_eq!(
+            value["ordinary_verify_policy"],
+            policy::ordinary_verify_policy_report().unwrap()
+        );
+        assert_eq!(
+            value["ordinary_verify_policy"]["effective"]["input"],
+            value["requested"]
+        );
         assert_eq!(value["z_enqueues"], 2);
         assert_eq!(value["conv_enqueues"], 1);
         assert_eq!(value["recorded_conv_enqueues"], 1);

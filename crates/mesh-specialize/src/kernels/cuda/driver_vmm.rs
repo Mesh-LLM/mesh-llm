@@ -5,10 +5,14 @@
 //! every graph/executable that embeds its address. Drop drains the whole context;
 //! failure to drain or retire aborts rather than freeing borrowed GPU resources.
 
+#[path = "driver_vmm/reservation.rs"]
+mod reservation;
+
 use super::{
     Attribution, Category, Context, CuDevicePtr, CuResult, CurrentContextGuard, Resource,
     ResourceKind, check_cuda, checked_device_pointer_offset, graph, load_symbol,
 };
+use crate::engine::context_budget::Lease;
 use anyhow::{Context as _, Result, ensure};
 use std::ffi::{c_int, c_uchar, c_ulonglong, c_ushort, c_void};
 use std::ops::Range;
@@ -218,10 +222,11 @@ struct PhysicalPage<'ctx> {
     mapped: bool,
     physical: Option<Resource>,
     mapping: Option<Resource>,
+    credit: Option<Lease>,
 }
 
 impl<'ctx> PhysicalPage<'ctx> {
-    fn create(arena: &Vmm<'ctx>, pointer: CuDevicePtr) -> Result<Self> {
+    fn create(arena: &Vmm<'ctx>, pointer: CuDevicePtr, credit: Option<Lease>) -> Result<Self> {
         let bytes = arena.plan.granularity;
         let mut handle = 0;
         // SAFETY: Caller holds this context current; output is writable, properties
@@ -241,6 +246,7 @@ impl<'ctx> PhysicalPage<'ctx> {
                 .context
                 .observe_acquired(ResourceKind::PhysicalAllocation),
             mapping: None,
+            credit,
         };
         // SAFETY: The page owns handle, and pointer covers one unused, aligned page
         // of arena's reservation. Offset zero maps the entire physical allocation.
@@ -288,6 +294,8 @@ impl<'ctx> PhysicalPage<'ctx> {
                     .free(Attribution::new(Category::TargetKv, self.bytes));
                 self.mapped = false;
             }
+            // Only a successful unmap AND physical handle release refund credit.
+            drop(self.credit.take());
         }
         Ok(())
     }
@@ -375,35 +383,37 @@ impl<'ctx> Vmm<'ctx> {
         Ok(arena)
     }
 
-    /// Map only missing minimum-granularity pages intersecting this logical range.
-    ///
-    /// On failure, prior successful pages remain owned and mapped. The failed
-    /// page is retired before returning, or the process aborts if retirement fails.
-    /// Retrying the range therefore never remaps an already mapped page.
+    /// Singleton callers share the same whole-request admission path.
     pub(in super::super) fn ensure_range(&mut self, offset: usize, bytes: usize) -> Result<()> {
+        self.ensure_ranges(&[byte_range(offset, bytes)?])
+    }
+
+    /// Reserve all missing physical pages before the first driver allocation.
+    /// Quota denial maps nothing. Driver errors retain successful pages/credits;
+    /// unused reservation credit drops, but this is not an allocation rollback.
+    pub(in super::super) fn ensure_ranges(&mut self, ranges: &[Range<usize>]) -> Result<()> {
         graph::ensure_driver_operation_allowed("map CUDA VMM memory")?;
-        let range = self.plan.pages(byte_range(offset, bytes)?)?;
+        let mut reservation = reservation::Reservation::new(
+            &self.plan,
+            &self.pages,
+            ranges,
+            self.context.target_vmm_budget.as_ref(),
+        )?;
         let _current = self.context.activate()?;
-        let mut remaining = range;
-        loop {
-            let next = missing_pages(&self.pages, remaining.clone()).next();
-            let Some(index) = next else {
-                break;
-            };
+        for position in 0..reservation.indices.len() {
+            let index = reservation.indices[position];
             let offset = index
                 .checked_mul(self.plan.granularity)
                 .context("CUDA VMM page offset overflows usize")?;
             let pointer = checked_device_pointer_offset(self.pointer, offset, "CUDA VMM page")?;
-            // Count is bounded by the checked reservation, but keep it fallible
-            // before acquiring resources so a bookkeeping error cannot lose one.
             let mapped_bytes = self
                 .mapped_bytes
                 .checked_add(self.plan.granularity)
                 .context("CUDA VMM mapped byte count overflows usize")?;
-            let page = PhysicalPage::create(self, pointer)?;
+            let credit = reservation.page_credit(self.plan.granularity)?;
+            let page = PhysicalPage::create(self, pointer, credit)?;
             self.pages[index] = Some(page);
             self.mapped_bytes = mapped_bytes;
-            remaining.start = index + 1;
         }
         Ok(())
     }
@@ -432,6 +442,19 @@ impl<'ctx> Vmm<'ctx> {
     /// Physical backing bytes, including mapped tail padding, never virtual size.
     pub(in super::super) fn mapped_bytes(&self) -> usize {
         self.mapped_bytes
+    }
+
+    /// Host-only owner facts; granularity was queried from CUDA at construction.
+    pub(in super::super) fn storage_report(&self) -> serde_json::Value {
+        let budget = self
+            .context
+            .target_vmm_budget_usage()
+            .map(|(limit, used)| serde_json::json!({"limit_bytes":limit,"used_bytes":used}));
+        serde_json::json!({
+            "page_granularity_bytes":self.plan.granularity,
+            "mapped_bytes":self.mapped_bytes,
+            "target_vmm_budget":budget,
+        })
     }
 
     pub(in super::super) fn context(&self) -> &'ctx Context {

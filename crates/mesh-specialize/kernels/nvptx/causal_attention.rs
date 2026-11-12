@@ -313,7 +313,7 @@ pub unsafe extern "ptx-kernel" fn causal_attention_bf16(
 ) {
     // SAFETY: The entry's contract is exactly the shared body's contract.
     unsafe {
-        attention_body::<false>(
+        attention_body::<true>(
             q,
             cache_k,
             cache_v,
@@ -336,6 +336,45 @@ fn attention_exp<const UNROLLED: bool>(value: f64) -> f64 {
         super::exponential_unrolled::exp_nonpositive(value)
     } else {
         super::exponential::exp_nonpositive(value)
+    }
+}
+
+/// Original coefficient-array arithmetic retained only as an operator control.
+///
+/// # Safety
+/// Identical pointer, extent, alignment, disjointness, lifetime and launch contract
+/// to `causal_attention_bf16`: grid `[rows * query_heads, 1, 1]`, CTA `[256, 1, 1]`.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn causal_attention_bf16_coefficient_control(
+    q: *const u16,
+    cache_k: *const u16,
+    cache_v: *const u16,
+    output: *mut u16,
+    unrounded: *mut f32,
+    rows: u32,
+    query_heads: u32,
+    kv_heads: u32,
+    width: u32,
+    past: u32,
+    capacity: u32,
+    scale: f32,
+) {
+    // SAFETY: The entry inherits the unchanged shared body's full safety contract.
+    unsafe {
+        attention_body::<false>(
+            q,
+            cache_k,
+            cache_v,
+            output,
+            unrounded,
+            rows,
+            query_heads,
+            kv_heads,
+            width,
+            past,
+            capacity,
+            scale,
+        );
     }
 }
 

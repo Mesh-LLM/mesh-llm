@@ -139,9 +139,19 @@ impl<'ctx> Backing<'ctx> {
         match self {
             Self::Dense(buffer) => zero_ranges(buffer, ranges, mode),
             Self::Paged(vmm) => {
+                let ranges = ranges
+                    .into_iter()
+                    .map(|(offset, bytes)| {
+                        let end = offset
+                            .checked_add(bytes)
+                            .context("state zero range overflow")?;
+                        Ok(offset..end)
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                vmm.ensure_ranges(&ranges)?;
                 let zeroes = (mode == ZeroMode::Host).then(|| vec![0; TRANSFER_CHUNK_BYTES]);
-                for (offset, bytes) in ranges {
-                    vmm.ensure_range(offset, bytes)?;
+                for range in ranges {
+                    let (offset, bytes) = (range.start, range.len());
                     match mode {
                         ZeroMode::Host => {
                             let chunk = zeroes.as_deref().context("missing host zero buffer")?;
@@ -189,6 +199,14 @@ impl<'ctx> Backing<'ctx> {
         match self {
             Self::Dense(_) => Ok(()),
             Self::Paged(vmm) => vmm.ensure_range(offset, bytes),
+        }
+    }
+
+    /// All planes share one physical admission; dense storage needs no growth.
+    pub(super) fn ensure_ranges(&mut self, ranges: &[Range<usize>]) -> Result<()> {
+        match self {
+            Self::Dense(_) => Ok(()),
+            Self::Paged(vmm) => vmm.ensure_ranges(ranges),
         }
     }
 
@@ -286,8 +304,9 @@ impl<'ctx> Backing<'ctx> {
                 let mut copy = Vmm::new(ctx, vmm.len())?;
                 // Copy physical backing, not logical initialized state: padding
                 // may be undefined, but no host read or unmapped read occurs.
-                for range in vmm.mapped_ranges() {
-                    copy.ensure_range(range.start, range.len())?;
+                let ranges = vmm.mapped_ranges();
+                copy.ensure_ranges(&ranges)?;
+                for range in ranges {
                     copy.copy_from_vmm(range.start, vmm, range.start, range.len())?;
                 }
                 Ok(Backing::Paged(copy))
@@ -300,11 +319,15 @@ impl<'ctx> Backing<'ctx> {
             Self::Dense(buffer) => ("dense", buffer.len()),
             Self::Paged(vmm) => ("paged", vmm.mapped_bytes()),
         };
-        json!({
+        let mut report = json!({
             "kind": kind,
             "logical_bytes": self.len(),
             "physical_mapped_bytes": mapped,
-        })
+        });
+        if let Self::Paged(vmm) = self {
+            report["vmm"] = vmm.storage_report();
+        }
+        report
     }
 }
 

@@ -1,5 +1,6 @@
 //! Device-independent allocation and execution contracts.
 
+pub mod context_budget;
 pub mod executor;
 pub mod layout;
 pub mod logit_quality;

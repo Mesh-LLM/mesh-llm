@@ -1,6 +1,9 @@
 //! Canonical persistent model state with dense or demand-backed target storage.
 
 mod backing;
+mod diagnostic_rewind;
+
+pub(super) use diagnostic_rewind::DiagnosticRewind;
 
 use super::driver::{Attribution, Buffer, Category, Context};
 use crate::engine::layout::Layout;
@@ -146,10 +149,8 @@ impl<'ctx> ResidentState<'ctx> {
         if !self.arena.is_paged() {
             return Ok(());
         }
-        for range in frontier_ranges(&self.layout, past, rows, capacity)? {
-            self.arena.ensure_range(range.start, range.len())?;
-        }
-        Ok(())
+        let ranges = frontier_ranges(&self.layout, past, rows, capacity)?;
+        self.arena.ensure_ranges(&ranges)
     }
 
     /// Actual allocation kind and physical backing, not virtual reservation size.
@@ -222,6 +223,24 @@ impl<'ctx> ResidentState<'ctx> {
         let start = self.region_range(name, offset, bytes)?;
         self.arena
             .copy_to_buffer(start, destination, destination_offset, bytes)
+    }
+
+    /// Pre-admit a complete named-region copy unit before any destination mapping.
+    pub(super) fn ensure_regions<'a>(
+        &mut self,
+        regions: impl IntoIterator<Item = (&'a str, usize, usize)>,
+    ) -> Result<()> {
+        let ranges = regions
+            .into_iter()
+            .map(|(name, offset, bytes)| {
+                let start = self.region_range(name, offset, bytes)?;
+                let end = start
+                    .checked_add(bytes)
+                    .context("state region end overflow")?;
+                Ok(start..end)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        self.arena.ensure_ranges(&ranges)
     }
 
     pub(super) fn copy_region_from_at(

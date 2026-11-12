@@ -4,6 +4,8 @@ mod context;
 mod context_state;
 mod executor;
 pub(super) mod live;
+mod pending_budget;
+mod pending_prefix;
 mod prefix;
 pub(super) mod scheduler;
 
@@ -47,9 +49,15 @@ pub(in crate::kernels) fn run(request: LoadRequest<'_>) -> Result<serde_json::Va
     let mut stream = span("stream", || {
         recorded_stream(&weights, &module, request.config, request.case.tokens.len())
     })?;
+    if let Some(report) = pending_budget::selected(&mut stream, &request)? {
+        return Ok(report);
+    }
     if matches!(
         std::env::var("MESH_SPECIALIZE_BOUNDARY_EXECUTOR").as_deref(),
         Ok("eager-pending" | "eager-pending-gated")
+    ) || matches!(
+        std::env::var("MESH_SPECIALIZE_BOUNDARY_PREFIX").as_deref(),
+        Ok("eager-pending-eviction")
     ) {
         super::pending_forward::ensure_eager(&stream)?;
     }
@@ -127,7 +135,7 @@ pub(in crate::kernels) fn run(request: LoadRequest<'_>) -> Result<serde_json::Va
     report["prefix"] = match std::env::var("MESH_SPECIALIZE_BOUNDARY_PREFIX") {
         Err(std::env::VarError::NotPresent) => serde_json::Value::Null,
         Ok(value) if value == "off" => serde_json::Value::Null,
-        Ok(value) if value == "on" => {
+        Ok(value) if matches!(value.as_str(), "on" | "eager-pending-eviction") => {
             use sha2::{Digest, Sha256};
             let identity = crate::engine::prefix_cache::PrefixIdentity::new(
                 hex::encode(Sha256::digest(serde_json::to_vec(
@@ -137,15 +145,18 @@ pub(in crate::kernels) fn run(request: LoadRequest<'_>) -> Result<serde_json::Va
                 stream.kv_dtype.name(),
                 format!("qwen-capacity-{}", request.case.capacity),
             )?;
-            prefix::run(
-                &stream,
+            pending_prefix::selected(
+                &value,
+                &mut stream,
                 request.config,
                 &request.case.tokens,
                 identity,
                 request.sidecars,
             )?
         }
-        _ => anyhow::bail!("MESH_SPECIALIZE_BOUNDARY_PREFIX must be off or on"),
+        _ => anyhow::bail!(
+            "MESH_SPECIALIZE_BOUNDARY_PREFIX must be off, on or eager-pending-eviction"
+        ),
     };
     report["stochastic"] = match std::env::var("MESH_SPECIALIZE_BOUNDARY_STOCHASTIC") {
         Err(std::env::VarError::NotPresent) => serde_json::Value::Null,

@@ -1,4 +1,6 @@
-//! Explicit target-verification arithmetic experiment. Default execution is unchanged.
+//! Target-verify arithmetic policy and independent full-canonical diagnostics.
+mod ordinary_verify_policy;
+
 use anyhow::{Result, anyhow, bail};
 use std::sync::OnceLock;
 
@@ -120,15 +122,9 @@ fn parse_gdn_input(value: Option<&std::ffi::OsStr>) -> Result<bool> {
     }
 }
 
-/// Independent, process-fixed input-only experiment; never enables full canonical.
+/// Process-fixed ordinary-verify input selection; never enables full canonical.
 pub fn gdn_input_enabled() -> Result<bool> {
-    static MODE: OnceLock<Result<bool, String>> = OnceLock::new();
-    MODE.get_or_init(|| {
-        parse_gdn_input(std::env::var_os(GDN_INPUT_ENV).as_deref())
-            .map_err(|error| error.to_string())
-    })
-    .clone()
-    .map_err(anyhow::Error::msg)
+    ordinary_verify_policy::current().map(|policy| policy.input())
 }
 
 fn parse_gdn_output(value: Option<&std::ffi::OsStr>, input: bool) -> Result<bool> {
@@ -143,16 +139,9 @@ fn parse_gdn_output(value: Option<&std::ffi::OsStr>, input: bool) -> Result<bool
     }
 }
 
-/// Independent output discriminator; input-only execution remains reproducible.
+/// Output selection from the same policy; explicit input-only diagnostics remain valid.
 pub fn gdn_output_enabled() -> Result<bool> {
-    static MODE: OnceLock<Result<bool, String>> = OnceLock::new();
-    MODE.get_or_init(|| {
-        gdn_input_enabled()
-            .and_then(|input| parse_gdn_output(std::env::var_os(GDN_OUTPUT_ENV).as_deref(), input))
-            .map_err(|error| error.to_string())
-    })
-    .clone()
-    .map_err(anyhow::Error::msg)
+    ordinary_verify_policy::current().map(|policy| policy.output())
 }
 
 fn parse_layer0_mlp(value: Option<&std::ffi::OsStr>, input: bool) -> Result<bool> {
@@ -193,19 +182,7 @@ fn parse_verify_mlp(value: Option<&std::ffi::OsStr>, input: bool, output: bool) 
 }
 
 pub fn verify_mlp_enabled() -> Result<bool> {
-    static MODE: OnceLock<Result<bool, String>> = OnceLock::new();
-    MODE.get_or_init(|| {
-        (|| {
-            parse_verify_mlp(
-                std::env::var_os(GDN_VERIFY_MLP_ENV).as_deref(),
-                gdn_input_enabled()?,
-                gdn_output_enabled()?,
-            )
-        })()
-        .map_err(|error| error.to_string())
-    })
-    .clone()
-    .map_err(anyhow::Error::msg)
+    ordinary_verify_policy::current().map(|policy| policy.mlp())
 }
 
 fn parse_verify_shared_swiglu(
@@ -257,22 +234,12 @@ fn parse_verify_attention(value: Option<&std::ffi::OsStr>, parents: [bool; 3]) -
 }
 
 pub fn verify_attention_enabled() -> Result<bool> {
-    static MODE: OnceLock<Result<bool, String>> = OnceLock::new();
-    MODE.get_or_init(|| {
-        (|| {
-            parse_verify_attention(
-                std::env::var_os(GDN_VERIFY_ATTENTION_ENV).as_deref(),
-                [
-                    gdn_input_enabled()?,
-                    gdn_output_enabled()?,
-                    verify_mlp_enabled()?,
-                ],
-            )
-        })()
-        .map_err(|error| error.to_string())
-    })
-    .clone()
-    .map_err(anyhow::Error::msg)
+    ordinary_verify_policy::current().map(|policy| policy.attention())
+}
+
+/// Effective process-fixed selection, without inventing explicit environment keys.
+pub fn ordinary_verify_policy_report() -> Result<serde_json::Value> {
+    ordinary_verify_policy::current().map(|policy| policy.report())
 }
 
 /// The caller supplies the actual forward role, not a row-count approximation.
@@ -319,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn verify_attention_defaults_off_and_requires_all_three_parents() {
+    fn diagnostic_attention_defaults_off_and_requires_all_three_parents() {
         use std::ffi::OsStr;
         for bits in 0..8 {
             let parents = [bits & 1 != 0, bits & 2 != 0, bits & 4 != 0];
@@ -344,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn verify_mlp_defaults_off_requires_both_parents_and_rejects_unknown() {
+    fn diagnostic_mlp_defaults_off_requires_both_parents_and_rejects_unknown() {
         use std::ffi::OsStr;
         for input in [false, true] {
             for output in [false, true] {
@@ -394,7 +361,7 @@ mod tests {
     }
 
     #[test]
-    fn gdn_output_defaults_off_and_requires_explicit_input() {
+    fn diagnostic_output_defaults_off_and_requires_explicit_input() {
         use std::ffi::OsStr;
         for input in [false, true] {
             assert!(!parse_gdn_output(None, input).unwrap());
@@ -418,7 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn gdn_input_is_independent_strict_and_default_off() {
+    fn diagnostic_input_is_independent_strict_and_default_off() {
         use std::ffi::OsStr;
         assert!(!parse_gdn_input(None).unwrap());
         assert!(!parse_gdn_input(Some(OsStr::new("off"))).unwrap());

@@ -52,9 +52,15 @@ impl State {
     }
 
     fn check(&self) -> Result<()> {
+        let report = self.lock().watchdog;
         ensure!(
-            self.lock().watchdog.failure.is_none(),
-            "host watchdog released after failure"
+            report.failure.is_none(),
+            "host watchdog released after failure: failure={:?}, release_cause={:?}, armed={}, retired={}, joined={}",
+            report.failure,
+            report.release_cause,
+            report.armed,
+            report.retired,
+            report.joined
         );
         Ok(())
     }

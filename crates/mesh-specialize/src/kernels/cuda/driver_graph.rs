@@ -751,38 +751,53 @@ impl ActiveStream<'_, '_> {
         } else {
             args.as_mut_ptr()
         };
-        let timing = if self.stream.capturing.get() {
-            None
-        } else {
-            super::super::launch_profile::begin_on(
-                context,
-                self.stream.raw,
-                function.name.to_str()?,
-                grid,
-                block,
-                shared_bytes,
-            )?
-        };
+        let kernel = function.name.to_str()?;
+        let timing = super::pending_host_trace::call(
+            "profiler_begin",
+            Some(kernel),
+            Some(grid),
+            None,
+            || {
+                Ok(if self.stream.capturing.get() {
+                    None
+                } else {
+                    super::super::launch_profile::begin_on(
+                        context,
+                        self.stream.raw,
+                        function.name.to_str()?,
+                        grid,
+                        block,
+                        shared_bytes,
+                    )?
+                })
+            },
+        )?;
         // SAFETY: The guard keeps this stream's context current; the caller upholds the
         // argument, retention and dimension contracts; function and stream are live.
-        let result = unsafe {
-            super::pdl::launch(
-                function,
-                (grid, block, shared_bytes),
-                self.stream.raw,
-                kernel_params,
-                (self.stream.capturing.get() && mode.permits(draft, function.pdl_wait))
-                    || (self.stream.pdl_verify.get() && mode.permits_verify(function.pdl_verify)),
-            )?
-        };
-        if result != super::CUDA_SUCCESS {
-            return check_cuda(
-                result,
-                &format!("cuLaunchKernel ({})", function.name.to_str()?),
-            );
-        }
-        super::boundary_trace::launched(function.name.to_str()?);
-        timing.map_or(Ok(()), |timing| timing.finish())
+        super::pending_host_trace::call("pdl_launch", Some(kernel), Some(grid), None, || {
+            let result = unsafe {
+                super::pdl::launch(
+                    function,
+                    (grid, block, shared_bytes),
+                    self.stream.raw,
+                    kernel_params,
+                    (self.stream.capturing.get() && mode.permits(draft, function.pdl_wait))
+                        || (self.stream.pdl_verify.get()
+                            && mode.permits_verify(function.pdl_verify)),
+                )?
+            };
+            if result != super::CUDA_SUCCESS {
+                return check_cuda(
+                    result,
+                    &format!("cuLaunchKernel ({})", function.name.to_str()?),
+                );
+            }
+            super::boundary_trace::launched(kernel);
+            Ok(())
+        })?;
+        super::pending_host_trace::call("profiler_finish", Some(kernel), Some(grid), None, || {
+            timing.map_or(Ok(()), |timing| timing.finish())
+        })
     }
 
     /// Enqueue a stream-ordered device-to-device copy.

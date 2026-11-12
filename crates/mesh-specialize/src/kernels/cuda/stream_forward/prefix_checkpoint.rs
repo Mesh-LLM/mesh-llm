@@ -6,7 +6,7 @@
 //! Session/Buffer do not themselves record token or weight provenance. Extent and
 //! frontier checks cannot certify the contents of an unrelated same-sized buffer.
 //!
-//! No checkpoint device pointer or buffer is exposed. Restore makes synchronous,
+//! Only diagnostic address intervals are exposed, never buffers. Restore makes synchronous,
 //! independent copies before returning, so cache eviction cannot invalidate a graph
 //! reader. Graph bindings of the returned session remain the caller's responsibility.
 
@@ -334,6 +334,11 @@ mod device {
             self.packed.len()
         }
 
+        /// Diagnostic address interval only, not access or physical-page provenance.
+        pub(in crate::kernels::cuda::stream_forward) fn diagnostic_extent(&self) -> (u64, usize) {
+            (self.packed.pointer(), self.packed.len())
+        }
+
         pub(in crate::kernels::cuda) fn capture_stats(&self) -> CopyStats {
             self.captured
         }
@@ -421,6 +426,10 @@ mod device {
         packed: &Buffer<'_>,
         plan: &Plan,
     ) -> Result<CopyStats> {
+        state.ensure_regions(plan.entries.iter().map(|entry| {
+            let range = &entry.range;
+            (range.name.as_str(), range.offset, range.bytes)
+        }))?;
         let mut stats = CopyStats::default();
         for entry in &plan.entries {
             let range = &entry.range;

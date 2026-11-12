@@ -2,6 +2,8 @@
 
 #[path = "driver_boundary_trace.rs"]
 pub(super) mod boundary_trace;
+#[path = "driver_context_budget.rs"]
+mod context_budget;
 #[path = "driver_current_context.rs"]
 mod current_context;
 #[path = "driver_pool.rs"]
@@ -22,6 +24,8 @@ mod launch_limits;
 mod module_load;
 #[path = "driver_pdl.rs"]
 mod pdl;
+#[path = "driver_pending_host_trace.rs"]
+pub(super) mod pending_host_trace;
 #[path = "driver_resource_observation.rs"]
 mod resource_observation;
 #[path = "driver_vmm.rs"]
@@ -320,6 +324,7 @@ pub(super) struct Context {
     pool: DevicePool,
     pub(super) memory_accounting: Accounting,
     ownership: Option<Ownership>,
+    target_vmm_budget: Option<crate::engine::context_budget::ContextBudget>,
     // CUDA contexts are current-thread state; never move or share this wrapper across threads.
     _thread_bound: PhantomData<Rc<()>>,
 }
@@ -342,6 +347,7 @@ impl Context {
             if device_ordinal < 0 {
                 bail!("CUDA device ordinal must be nonnegative, got {device_ordinal}");
             }
+            let target_vmm_budget = context_budget::from_env()?;
             let api = Api::load()?;
             // SAFETY: `cuInit` takes only a flags value and the resolved pointer has the declared ABI.
             check_cuda(unsafe { (api.cu_init)(0) }, "cuInit")?;
@@ -395,6 +401,7 @@ impl Context {
                 pool: DevicePool::from_env(),
                 memory_accounting: Accounting::default(),
                 ownership,
+                target_vmm_budget,
                 _thread_bound: PhantomData,
             })
         }

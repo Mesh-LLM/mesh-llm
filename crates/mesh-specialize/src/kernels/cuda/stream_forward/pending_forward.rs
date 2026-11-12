@@ -11,10 +11,15 @@ use crate::{
     kernels::cuda::driver::{
         Event,
         host_gate::{GateFlight, HostGate, ReleaseHandle, Watchdog, WatchdogReport},
+        pending_host_trace,
     },
 };
 use anyhow::{Context as _, Result, ensure};
 use std::{cell::RefCell, rc::Rc, task::Poll, time::Duration};
+
+#[path = "pending_enqueue_order.rs"]
+mod enqueue_order;
+pub(super) use enqueue_order::GatePlacement;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
@@ -114,6 +119,7 @@ impl Wait<'_> {
             .as_ref()
             .context("missing eager host gate")?
             .wait_entered(Duration::from_secs(5))
+            .context("eager entered: wait for host callback")
     }
 
     pub(super) fn release(&self) {
@@ -132,15 +138,17 @@ impl Wait<'_> {
             "no recorded eager event to wait for"
         );
         if let Some(gate) = self.gate.borrow().as_ref() {
-            gate.check_watchdog()?;
+            gate.check_watchdog()
+                .context("eager complete: before release/event wait")?;
         }
         self.release();
         if let Err(error) = self.event.synchronize() {
             self.retirement.borrow_mut().phase = Phase::Failed;
-            return Err(error);
+            return Err(error).context("eager complete: event synchronize");
         }
         if let Some(gate) = self.gate.borrow().as_ref() {
-            gate.check_watchdog()?;
+            gate.check_watchdog()
+                .context("eager complete: after event synchronize")?;
         }
         Ok(())
     }
@@ -161,6 +169,8 @@ pub(super) struct EagerBackend<'a, 'm, 'w, 'ctx> {
     retirement: Rc<RefCell<Retirement>>,
     flight: Option<Flight<'ctx>>,
     gated: bool,
+    gate_placement: GatePlacement,
+    _host_trace: Option<pending_host_trace::Scope>,
     gate_control: Rc<RefCell<Option<ReleaseHandle>>>,
     reports: Rc<RefCell<Vec<WatchdogReport>>>,
 }
@@ -183,7 +193,29 @@ impl<'a, 'm, 'w, 'ctx> EagerBackend<'a, 'm, 'w, 'ctx> {
         stream: &'a mut StreamForward<'m, 'w, 'ctx>,
         gated: bool,
     ) -> Result<(Self, Wait<'ctx>)> {
+        Self::with_gate_placement(stream, gated, GatePlacement::BeforeBody)
+    }
+
+    /// Quota denial needs retained owners and a pending completion event, not a
+    /// blocked model body. Other eager diagnostics keep the pre-body constructor.
+    pub(super) fn new_for_quota(
+        stream: &'a mut StreamForward<'m, 'w, 'ctx>,
+        placement: GatePlacement,
+    ) -> Result<(Self, Wait<'ctx>)> {
+        ensure!(
+            placement == GatePlacement::BeforeCompletion,
+            "quota gate must precede the completion event"
+        );
+        Self::with_gate_placement(stream, true, placement)
+    }
+
+    fn with_gate_placement(
+        stream: &'a mut StreamForward<'m, 'w, 'ctx>,
+        gated: bool,
+        gate_placement: GatePlacement,
+    ) -> Result<(Self, Wait<'ctx>)> {
         ensure_eager(stream)?;
+        let host_trace = pending_host_trace::Scope::from_env()?;
         let event = Rc::new(Event::new(stream.context)?);
         let retirement = Rc::new(RefCell::new(Retirement::new()));
         let gate_control = Rc::new(RefCell::new(None));
@@ -201,6 +233,8 @@ impl<'a, 'm, 'w, 'ctx> EagerBackend<'a, 'm, 'w, 'ctx> {
                 retirement,
                 flight: None,
                 gated,
+                gate_placement,
+                _host_trace: host_trace,
                 gate_control,
                 reports,
             },
@@ -307,15 +341,37 @@ impl<'a, 'm, 'w, 'ctx> EagerBackend<'a, 'm, 'w, 'ctx> {
                 flight.bytes.len() <= stream.max_rows * 4,
                 "eager token upload extent exceeded"
             );
-            // SAFETY: Stable flight bytes and exclusive arena/session owners are
-            // retained through event completion or the backend's fail-closed drain.
-            unsafe { active.copy_from_host(stream.slots.tokens, &flight.bytes)? };
-            // Never gate ahead of pageable H2D. The callback waits only on the host.
-            stream.stream.host_gate(gate)?;
-            stream.enqueue_body(&active, &work.session.state, step, None, false, false)?;
-            super::prefill_boundary_check::live::body_completed();
-            stream.enqueue_head(&active, step.rows, Head::Last)?;
-            stream.enqueue_verify_export(&active, Head::Last, step.rows)?;
+            enqueue_order::enqueue(self.gate_placement, |stage| -> Result<()> {
+                pending_host_trace::call(stage.trace_name(), None, None, Some(step.rows), || {
+                    match stage {
+                        enqueue_order::Stage::H2d => {
+                            // SAFETY: Stable flight bytes and exclusive owners
+                            // survive completion or the fail-closed backend drain.
+                            unsafe { active.copy_from_host(stream.slots.tokens, &flight.bytes) }
+                        }
+                        enqueue_order::Stage::Gate => stream.stream.host_gate(gate),
+                        enqueue_order::Stage::Body => stream.enqueue_body(
+                            &active,
+                            &work.session.state,
+                            step,
+                            None,
+                            false,
+                            false,
+                        ),
+                        enqueue_order::Stage::Head => {
+                            stream.enqueue_head(&active, step.rows, Head::Last)
+                        }
+                        enqueue_order::Stage::Export => {
+                            stream.enqueue_verify_export(&active, Head::Last, step.rows)
+                        }
+                        enqueue_order::Stage::Event => stream.stream.record_event(&self.event),
+                    }
+                })?;
+                if stage == enqueue_order::Stage::Body {
+                    super::prefill_boundary_check::live::body_completed();
+                }
+                Ok(())
+            })?;
         } else {
             stream.enqueue(
                 &active,
@@ -325,8 +381,10 @@ impl<'a, 'm, 'w, 'ctx> EagerBackend<'a, 'm, 'w, 'ctx> {
                 Head::Last,
                 None,
             )?;
+            pending_host_trace::call("record_event", None, None, Some(step.rows), || {
+                stream.stream.record_event(&self.event)
+            })?;
         }
-        stream.stream.record_event(&self.event)?;
         self.retirement.borrow_mut().record(flight.generation)?;
         Ok(())
     }

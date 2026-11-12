@@ -563,13 +563,19 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
         let mut inputs = Vec::with_capacity(count + 1);
         inputs.push(state.pending);
         inputs.extend_from_slice(&proposals);
-        let checkpoint = if diagnosed {
-            Some(state.target.fork(self.context)?)
-        } else {
-            None
-        };
-        let serial_verify = if let Some(checkpoint) = &checkpoint {
-            let mut serial = checkpoint.fork(self.context)?;
+        let serial_verify = if diagnosed {
+            // Keep one independent runnable branch. Its KV prefix is append-only;
+            // only GDN history/recurrence must be restored before accepted replay.
+            // Do not retain a second full-capacity target arena as a checkpoint.
+            let mut serial = state.target.fork(self.context)?;
+            let rewind = crate::kernels::cuda::resident_state::DiagnosticRewind::capture(
+                &serial,
+                check
+                    .as_ref()
+                    .context("missing verify diagnostic")?
+                    .request
+                    .kv,
+            )?;
             let mut ids = Vec::with_capacity(inputs.len());
             let mut top_two = Vec::with_capacity(inputs.len());
             for &input in &inputs {
@@ -579,7 +585,7 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
                     &output.logits.context("missing diagnostic serial logits")?,
                 )?);
             }
-            Some((ids, top_two, serial))
+            Some((ids, top_two, serial, rewind))
         } else {
             None
         };
@@ -614,9 +620,10 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
             phase.verify = seconds_since(start);
             verified
         };
+        let mut accepted_reference = None;
         if let Some(check) = check.as_deref_mut() {
             if check.diagnoses_round(round_index) {
-                let (serial_ids, serial_top_two, serial) =
+                let (serial_ids, serial_top_two, serial, rewind) =
                     serial_verify.context("missing independent serial verify")?;
                 let full_state_mismatch = check.compare_targets(&serial, &state.target)?;
                 check.verify_comparisons.push(
@@ -631,6 +638,7 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
                         accepted_state_mismatch: None,
                     },
                 );
+                accepted_reference = Some((serial, rewind));
             }
             check.cursors(
                 round_index,
@@ -669,7 +677,8 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
         let emitted = resident_speculation::teacher_tokens(&proposals[..accepted], correction);
         let start = Instant::now();
         self.teach(state, &emitted)?;
-        if let Some(mut serial) = checkpoint {
+        if let Some((mut serial, rewind)) = accepted_reference {
+            rewind.restore(&mut serial)?;
             for &input in &inputs[..accepted + 1] {
                 self.stream.forward(&[input], &mut serial, false)?;
             }
