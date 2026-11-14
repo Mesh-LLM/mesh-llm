@@ -164,6 +164,11 @@ pub(crate) const VERIFY_ENTRIES: &[&str] = &[
     "attention_kv_append_fp8_hadamard_position",
     "attention_split_fine_bf16_mma",
     "attention_split_fine_bf16_mma_position",
+    // `MESH_SPECIALIZE_KV_V_FP16=on` forms: same wait-first/trigger-last bodies.
+    "attention_kv_append_v_fp16_guarded",
+    "attention_kv_append_v_fp16_guarded_position",
+    "attention_split_fine_vf16_mma",
+    "attention_split_fine_vf16_mma_position",
     "fp8_kv_verify_v2_kernel",
     "fp8_kv_verify_v2_kernel_position",
     "fp8_kv_verify_vector_kernel",

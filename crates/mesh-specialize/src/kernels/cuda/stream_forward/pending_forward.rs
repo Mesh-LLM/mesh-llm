@@ -398,6 +398,7 @@ impl<'a, 'm, 'w, 'ctx> EagerBackend<'a, 'm, 'w, 'ctx> {
                 &flight.step,
             )?;
         }
+        self.stream.check_vf16()?;
         Ok(StreamOutput {
             token: self.stream.read_selection()?,
             past: flight.transaction.end(),

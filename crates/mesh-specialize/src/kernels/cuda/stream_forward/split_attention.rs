@@ -143,13 +143,22 @@ fn fine_slots_with(capacity: usize, cap: usize) -> usize {
 }
 
 impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
+    /// `vf16`: `MESH_SPECIALIZE_KV_V_FP16=on`; every resolved V reader is its FP16-V form
+    /// (`kv_v_format::stream_fp16`), and a selection with none is rejected.
     pub(super) fn new(
         context: &'ctx Context,
         module: &'m Module<'ctx>,
         shapes: &Shapes,
-        max_rows: usize,
-        capacity: usize,
+        (max_rows, capacity): (usize, usize),
+        vf16: bool,
     ) -> Result<Self> {
+        let vf16_name = |bf16: &'static str| -> Result<&'static str> {
+            if vf16 {
+                crate::kernels::kv_v_format::stream_fp16::split_entry(bf16)
+            } else {
+                Ok(bf16)
+            }
+        };
         ensure!(
             module.belongs_to(context),
             "stream split attention module/context mismatch"
@@ -176,8 +185,8 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
         let v2 = (fine.is_some() && v2_from_env()?)
             .then(|| -> Result<_> {
                 Ok([
-                    module.function(V2_KERNELS[0])?,
-                    module.function(V2_KERNELS[1])?,
+                    module.function(vf16_name(V2_KERNELS[0])?)?,
+                    module.function(vf16_name(V2_KERNELS[1])?)?,
                 ])
             })
             .transpose()?;
@@ -203,12 +212,12 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
         )?
         .then(|| -> Result<_> {
             Ok([
-                module.function(mma::KERNELS[0])?,
-                module.function(mma::KERNELS[1])?,
+                module.function(vf16_name(mma::KERNELS[0])?)?,
+                module.function(vf16_name(mma::KERNELS[1])?)?,
             ])
         })
         .transpose()?;
-        let decode = decode::Decode::new(module, capacity)?;
+        let decode = decode::Decode::new(module, capacity, vf16)?;
         let mma_reduce = mma
             .as_ref()
             .map(|_| module.function(mma::MERGE))
@@ -396,6 +405,25 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
 
     pub(super) fn workspace_bytes(&self) -> usize {
         self.workspace.len()
+    }
+
+    /// M=1 runs the v2 decode partial (the only decode reader with an FP16-V form).
+    pub(super) fn vf16_decode(&self) -> bool {
+        self.decode.is_v2()
+    }
+
+    /// Rows 2..=8 run the fine v2 partial (and the MMA partial at rows 2..=5 if selected).
+    pub(super) fn vf16_verify(&self) -> bool {
+        self.fine.is_some() && self.v2.is_some()
+    }
+
+    pub(super) fn qcache_selected(&self) -> bool {
+        self.qcache.is_some()
+    }
+
+    /// The canonical lift (ordinary-exact verify) reads BF16 V.
+    pub(super) fn canonical_selected(&self) -> bool {
+        self.canonical.is_some()
     }
 
     /// Whether a verify forward may replay the graph captured with this partial kernel.

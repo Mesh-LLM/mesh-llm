@@ -156,7 +156,7 @@ unsafe fn compute_shared<const M: usize>(
             if tokens[z].owns(tile) {
                 let count = KEYS.min(tokens[z].total - start);
                 let (p, alpha) = weights[z];
-                states[z].accumulate(vbuf, lane, count, &p, &alpha);
+                states[z].accumulate::<false>(vbuf, lane, count, &p, &alpha);
             }
         });
         math::barrier();

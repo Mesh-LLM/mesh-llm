@@ -221,6 +221,9 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "attn-prep-qk-v2-timing" => {
             probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::prefill_wave2::attn_prep_qk_v2_timing)
         }
+        [command, rest @ ..] if command == "kv-v-fp16-exact-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::prefill_wave2::kv_v_fp16_exact)
+        }
         [command, rest @ ..] if command == "fp8-grouped-reduce-v2-exact-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::prefill_wave2::fp8_grouped_reduce_v2_exact)
         }

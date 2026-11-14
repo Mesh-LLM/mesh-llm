@@ -6,6 +6,8 @@ use super::{CacheAccess, SessionScope, VStorage};
 pub(crate) enum FormatError {
     InvalidSelector(OsString),
     NonUnicodeSelector,
+    /// `MESH_SPECIALIZE_KV_V_FP16` was neither `off` nor `on`.
+    InvalidStreamSelector(String),
     Fp8Conflict,
     IncompleteAccessList,
     IncompatibleAccess {
@@ -33,6 +35,11 @@ impl fmt::Display for FormatError {
             Self::NonUnicodeSelector => {
                 write!(formatter, "{} must be Unicode bf16 or fp16", super::ENV)
             }
+            Self::InvalidStreamSelector(value) => write!(
+                formatter,
+                "{} must be off or on, found {value:?}",
+                super::stream_fp16::ENV
+            ),
             Self::Fp8Conflict => write!(
                 formatter,
                 "{}=fp16 requires MESH_SPECIALIZE_KV_DTYPE=bf16; FP8 codecs require BF16 input and scratch",

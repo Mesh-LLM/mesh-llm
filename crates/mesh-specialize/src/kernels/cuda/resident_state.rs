@@ -9,7 +9,7 @@ use super::driver::{Attribution, Buffer, Category, Context};
 use crate::engine::layout::Layout;
 use crate::kernels::{
     kv_dtype,
-    kv_v_format::{CacheAccess, SessionScope, SessionVFormat},
+    kv_v_format::{CacheAccess, SessionVFormat},
     session_zero::{self, Mode as ZeroMode},
 };
 use anyhow::{Context as _, Result, ensure};
@@ -28,8 +28,8 @@ pub(super) struct ResidentState<'ctx> {
 
 impl<'ctx> ResidentState<'ctx> {
     pub(super) fn new(ctx: &'ctx Context, layout: &Layout) -> Result<Self> {
-        let format =
-            SessionVFormat::continuation(SessionScope::ResidentForward, kv_dtype::current()?)?;
+        // Under `MESH_SPECIALIZE_KV_V_FP16=on` a target state is the stream FP16-V contract.
+        let format = SessionVFormat::target(kv_dtype::current()?)?;
         Self::new_with_format(ctx, layout, format)
     }
 
@@ -52,8 +52,7 @@ impl<'ctx> ResidentState<'ctx> {
     /// `verify_zero`, unused-tail checks). Independent of the process default,
     /// whose `selective` mode leaves unexposed KV rows uninitialized.
     pub(super) fn new_whole_zero(ctx: &'ctx Context, layout: &Layout) -> Result<Self> {
-        let v_format =
-            SessionVFormat::continuation(SessionScope::ResidentForward, kv_dtype::current()?)?;
+        let v_format = SessionVFormat::target(kv_dtype::current()?)?;
         let canonical = canonical_layout(layout)?;
         let arena = Backing::new(ctx, &canonical, ZeroMode::Device)?;
         Ok(Self {

@@ -25,6 +25,8 @@ use core::arch::asm;
 
 #[path = "attention_split_v2/shared.rs"]
 mod shared;
+#[path = "attention_split_v2/vf16.rs"]
+mod vf16;
 
 const THREADS: usize = 192;
 const KEYS: usize = 32;
@@ -260,17 +262,28 @@ impl<const M: usize> State<M> {
     }
 
     /// Lane `l` owns channels `8l..8l+8`; `p` of key `j` is broadcast from lane `j`.
+    /// `VF16` reads FP16 V words (`cvt.f32.f16`) instead of BF16 (`vf16.rs`).
     #[inline(always)]
-    fn accumulate(&mut self, vbuf: u32, lane: usize, count: usize, p: &[f32; M], alpha: &[f32; M]) {
+    fn accumulate<const VF16: bool>(
+        &mut self,
+        vbuf: u32,
+        lane: usize,
+        count: usize,
+        p: &[f32; M],
+        alpha: &[f32; M],
+    ) {
         for r in 0..M {
             for i in 0..8 {
                 self.acc[r][i] *= alpha[r];
             }
         }
         for key in 0..count {
-            let v = unpack(load_shared_v4(
-                vbuf + key as u32 * ROW_BYTES + lane as u32 * 16,
-            ));
+            let words = load_shared_v4(vbuf + key as u32 * ROW_BYTES + lane as u32 * 16);
+            let v = if VF16 {
+                vf16::unpack(words)
+            } else {
+                unpack(words)
+            };
             for r in 0..M {
                 let weight = shuffle_index(p[r], key as u32);
                 for i in 0..8 {
@@ -303,7 +316,7 @@ impl<const M: usize> State<M> {
 }
 
 #[inline(always)]
-unsafe fn compute<const M: usize>(
+unsafe fn compute<const M: usize, const VF16: bool>(
     input: Inputs,
     head: usize,
     split: usize,
@@ -346,7 +359,7 @@ unsafe fn compute<const M: usize>(
         // V(tile) and K(tile+1) must be complete and visible to all warps.
         ops::wait_all();
         math::barrier();
-        state.accumulate(vbuf, lane, KEYS.min(total - start), &p, &alpha);
+        state.accumulate::<VF16>(vbuf, lane, KEYS.min(total - start), &p, &alpha);
         // No producer may replace V before all six consumer warps finish PV.
         math::barrier();
     }
@@ -357,7 +370,7 @@ unsafe fn compute<const M: usize>(
 }
 
 #[inline(always)]
-unsafe fn dispatch(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
+unsafe fn dispatch<const VF16: bool>(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
     if !(1..=8).contains(&input.rows)
         || qheads != 24
         || kvheads != 4
@@ -387,14 +400,14 @@ unsafe fn dispatch(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
             return;
         }
         match input.rows {
-            1 => compute::<1>(input, head, split, thread, active, base),
-            2 => compute::<2>(input, head, split, thread, active, base),
-            3 => compute::<3>(input, head, split, thread, active, base),
-            4 => compute::<4>(input, head, split, thread, active, base),
-            5 => compute::<5>(input, head, split, thread, active, base),
-            6 => compute::<6>(input, head, split, thread, active, base),
-            7 => compute::<7>(input, head, split, thread, active, base),
-            8 => compute::<8>(input, head, split, thread, active, base),
+            1 => compute::<1, VF16>(input, head, split, thread, active, base),
+            2 => compute::<2, VF16>(input, head, split, thread, active, base),
+            3 => compute::<3, VF16>(input, head, split, thread, active, base),
+            4 => compute::<4, VF16>(input, head, split, thread, active, base),
+            5 => compute::<5, VF16>(input, head, split, thread, active, base),
+            6 => compute::<6, VF16>(input, head, split, thread, active, base),
+            7 => compute::<7, VF16>(input, head, split, thread, active, base),
+            8 => compute::<8, VF16>(input, head, split, thread, active, base),
             _ => {}
         }
     }
@@ -426,7 +439,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_fine_bf16_v2(
 ) {
     // SAFETY: Caller upholds the allocation, launch, and finite-input contracts above.
     unsafe {
-        dispatch(
+        dispatch::<false>(
             Inputs {
                 q,
                 k,
@@ -470,7 +483,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_fine_bf16_v2_position(
     let past = unsafe { position.read_volatile() };
     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
     unsafe {
-        dispatch(
+        dispatch::<false>(
             Inputs {
                 q,
                 k,
@@ -516,7 +529,7 @@ unsafe fn canonical_dispatch(mut input: Inputs, qheads: u32, kvheads: u32, width
         input.partial = input.partial.add(token * 24 * input.slots * STRIDE);
         input.past += token;
         input.rows = 1;
-        dispatch(input, qheads, kvheads, width);
+        dispatch::<false>(input, qheads, kvheads, width);
     }
 }
 

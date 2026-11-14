@@ -95,6 +95,7 @@ mod verify_graph;
 mod verify_graph_exec;
 mod verify_logits;
 mod verify_schedule;
+mod vf16;
 mod weights;
 pub(in crate::kernels) mod zero_check;
 
@@ -145,6 +146,7 @@ pub(super) struct StreamForward<'m, 'w, 'ctx> {
     v_format: crate::kernels::kv_v_format::SessionVFormat,
     kv_fp8: Option<KvFp8<'ctx>>,
     kv_direct: Option<Direct<'m, 'ctx>>,
+    vf16: Option<vf16::Vf16<'m, 'ctx>>,
     ab_schedule: ab_profile::Schedule,
     paired_ab: Option<PairedAb<'m, 'ctx>>,
     stream: Stream<'ctx>,
@@ -235,7 +237,15 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         let shapes = Shapes::from_config(config)?;
         // Default construction neither resolves split handles nor allocates scratch.
         let split_attention = (attention_profile == attention_profile::Profile::SplitDecode)
-            .then(|| SplitAttention::new(context, module, &shapes, max_rows, config.capacity))
+            .then(|| {
+                SplitAttention::new(
+                    context,
+                    module,
+                    &shapes,
+                    (max_rows, config.capacity),
+                    vf16::selected()?,
+                )
+            })
             .transpose()?;
         ensure!(
             split_attention.is_some()
@@ -260,6 +270,16 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             })
             .transpose()?;
         let prompt_attention = prompt_attention::PromptAttention::new(module, &shapes, &v_format)?;
+        let vf16 = vf16::Vf16::new(
+            context,
+            module,
+            &v_format,
+            vf16::Selection {
+                profile: attention_profile,
+                split: split_attention.as_ref(),
+                prompt: prompt_attention.as_ref(),
+            },
+        )?;
         let kv_fp8 = (kv_dtype == kv_dtype::KvDtype::Fp8)
             .then(|| KvFp8::new(context, &shapes, config.capacity))
             .transpose()?;
@@ -358,6 +378,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             v_format,
             kv_fp8,
             kv_direct,
+            vf16,
             ab_schedule,
             paired_ab,
             stream,
@@ -535,6 +556,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         if let Some(kv) = &self.kv_fp8 {
             kv.check_encode_status(&session.state, self.attention_weights(), &step)?;
         }
+        self.check_vf16()?;
         let value = read(self)?;
         self.completed_rows.set(rows);
         if self.exports_verify(head) {
@@ -657,6 +679,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                             kv_fp8: self.kv_fp8.as_ref(),
                             kv_direct: self.kv_direct.as_ref(),
                             prompt: self.prompt_attention.as_ref(),
+                            vf16: self.vf16.as_ref(),
                         },
                     )?;
                 }
@@ -736,6 +759,12 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                 Block::Attention(w) => Some(&**w),
                 Block::Gdn(_) => None,
             })
+    }
+
+    /// `MESH_SPECIALIZE_KV_V_FP16=on`: fail a completed forward before its cursor commits
+    /// if any appended V value is not exact in FP16.
+    fn check_vf16(&self) -> Result<()> {
+        self.vf16.as_ref().map_or(Ok(()), vf16::Vf16::check)
     }
 
     fn read_selection(&self) -> Result<u32> {

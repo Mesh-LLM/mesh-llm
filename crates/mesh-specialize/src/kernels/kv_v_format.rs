@@ -14,6 +14,7 @@ use super::kv_dtype::KvDtype;
 pub(crate) mod access;
 mod continuation;
 mod error;
+pub(crate) mod stream_fp16;
 
 pub(crate) use access::{CacheAccess, Reader, Writer};
 pub(crate) use error::FormatError;
@@ -130,6 +131,11 @@ impl SessionVFormat {
                 | SessionScope::Diagnostics => {
                     return Err(FormatError::UnsupportedSession(plan.scope));
                 }
+                // Admitted only with every stream FP16 writer/reader (`stream_fp16::ACCESSES`).
+                SessionScope::StreamForward
+                    if stream_fp16::ACCESSES
+                        .iter()
+                        .all(|access| plan.accesses.contains(access)) => {}
                 SessionScope::StreamForward
                 | SessionScope::ResidentForward
                 | SessionScope::NativeDraft

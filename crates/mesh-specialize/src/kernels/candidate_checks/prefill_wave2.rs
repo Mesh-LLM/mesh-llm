@@ -52,6 +52,12 @@ linux_cuda!(
     "E-3 attention prep v2 timing"
 );
 linux_cuda!(
+    /// Wave 3: `MESH_SPECIALIZE_KV_V_FP16` off vs on through append/prompt/decode/verify/merge
+    /// at 2K and 32K, zero tolerance, FP64 third way, adversarial V rejected by the guard.
+    kv_v_fp16_exact => super::super::cuda::kv_v_fp16_trial::run,
+    "FP16 V cache exact check"
+);
+linux_cuda!(
     /// FP8 decode/draft merge: real FP8 grouped partials merged by reduce v1 vs v2, zero tolerance.
     fp8_grouped_reduce_v2_exact => super::super::cuda::kv_fp8_grouped_trial::reduce_v2::run,
     "FP8 grouped reduce v2 exact check"

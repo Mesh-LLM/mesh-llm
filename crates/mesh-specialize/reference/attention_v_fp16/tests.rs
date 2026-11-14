@@ -172,3 +172,29 @@ fn prompt_preserves_subnormal_v_when_only_one_key_is_visible() {
 
     assert_eq!(actual.to_bits(), (-2.0_f64.powi(-24)).to_bits());
 }
+
+/// `MESH_SPECIALIZE_KV_V_FP16` guard predicate, over every BF16 word: the FP16 word reads
+/// back as the identical FP32 bits iff the value is zero, infinite, |v| in [2^-24, 65280]
+/// with bits FP16 can hold (all normals below 65536, subnormal-range values that are
+/// multiples of 2^-24). Everything else (|v| >= 65536 finite, finer subnormals, NaN) is
+/// counted by the guarded append. -0 keeps its sign.
+#[test]
+fn readback_is_exact_exactly_inside_the_fp16_lattice() {
+    let mut exact = 0_u32;
+    for bits in 0..=u16::MAX {
+        let value = f32::from_bits(u32::from(bits) << 16);
+        let half = bf16_to_fp16(bits);
+        let back = fp16_value(half);
+        let same = !value.is_nan() && back.to_bits() == f64::from(value).to_bits();
+        let magnitude = f64::from(value.abs());
+        let representable = value.is_infinite()
+            || magnitude == 0.0
+            || (magnitude <= 65_504.0 && (magnitude * 2.0_f64.powi(24)).fract() == 0.0);
+        assert_eq!(same, representable, "{bits:#06x}");
+        exact += u32::from(same);
+    }
+    // Per sign: 30 binades [2^-14, 2^16) x 128 normals, plus BF16 values in [2^-24, 2^-14)
+    // whose 8 significant bits fit the FP16 subnormal step: 2^k in binade 2^(k-24), k=0..9.
+    let subnormal: u32 = (0..10).map(|k| 1_u32 << k.min(7)).sum();
+    assert_eq!(exact, 4 + 2 * (30 * 128 + subnormal));
+}

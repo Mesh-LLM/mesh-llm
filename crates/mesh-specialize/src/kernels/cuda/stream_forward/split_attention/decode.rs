@@ -15,7 +15,8 @@ pub(super) struct Decode<'m, 'ctx> {
 }
 
 impl<'m, 'ctx> Decode<'m, 'ctx> {
-    pub(super) fn new(module: &'m Module<'ctx>, capacity: usize) -> Result<Self> {
+    /// `vf16`: `MESH_SPECIALIZE_KV_V_FP16=on`, resolve the FP16-V forms of the partial.
+    pub(super) fn new(module: &'m Module<'ctx>, capacity: usize, vf16: bool) -> Result<Self> {
         let kernel = decode_attention_plan::from_env()?.resolve(kv_dtype::current()?)?;
         let frozen = Plan::new(
             kernel,
@@ -25,9 +26,17 @@ impl<'m, 'ctx> Decode<'m, 'ctx> {
                 max_length: capacity,
             },
         )?;
+        let name = |position| -> Result<&'static str> {
+            let bf16 = frozen.partial_kernel(position);
+            if vf16 {
+                crate::kernels::kv_v_format::stream_fp16::split_entry(bf16)
+            } else {
+                Ok(bf16)
+            }
+        };
         let partial = [
-            module.function(frozen.partial_kernel(Position::Eager))?,
-            module.function(frozen.partial_kernel(Position::Device))?,
+            module.function(name(Position::Eager)?)?,
+            module.function(name(Position::Device)?)?,
         ];
         Ok(Self {
             frozen,
@@ -65,6 +74,10 @@ impl<'m, 'ctx> Decode<'m, 'ctx> {
             );
         }
         Ok(())
+    }
+
+    pub(super) fn is_v2(&self) -> bool {
+        self.frozen.kernel() == Kernel::V2
     }
 
     pub(super) fn workspace_bytes(&self) -> usize {

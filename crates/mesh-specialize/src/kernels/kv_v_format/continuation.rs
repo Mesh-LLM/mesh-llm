@@ -39,12 +39,44 @@ const FP8_READERS: &[Reader] = &[
 ];
 
 impl SessionVFormat {
+    /// `MESH_SPECIALIZE_KV_V_FP16=on` makes the stream-forward target cache FP16 V; the
+    /// draft caches (`NativeDraft`, `Bf16Draft`) stay BF16, and the legacy resident forward,
+    /// whose readers are all BF16, is rejected.
     #[cfg(target_os = "linux")]
     pub(crate) fn continuation(
         scope: SessionScope,
         kv_dtype: KvDtype,
     ) -> Result<Self, FormatError> {
-        Self::new_continuation(VStorage::current()?, scope, kv_dtype)
+        match (super::stream_fp16::selected()?, scope) {
+            (true, SessionScope::StreamForward) => Self::stream_fp16(kv_dtype),
+            (true, SessionScope::ResidentForward) => Err(FormatError::UnsupportedSession(scope)),
+            _ => Self::new_continuation(VStorage::current()?, scope, kv_dtype),
+        }
+    }
+
+    /// The stream FP16-V contract: exactly `stream_fp16::ACCESSES`. FP8 KV is rejected.
+    #[cfg(any(test, target_os = "linux"))]
+    fn stream_fp16(kv_dtype: KvDtype) -> Result<Self, FormatError> {
+        Self::new(
+            VStorage::Fp16,
+            SessionPlan {
+                scope: SessionScope::StreamForward,
+                kv_dtype,
+                accesses: &super::stream_fp16::ACCESSES,
+            },
+        )
+    }
+
+    /// The format of a target session's state: the stream contract under
+    /// `MESH_SPECIALIZE_KV_V_FP16=on`, the resident continuation otherwise (same storage).
+    #[cfg(target_os = "linux")]
+    pub(crate) fn target(kv_dtype: KvDtype) -> Result<Self, FormatError> {
+        let scope = if super::stream_fp16::selected()? {
+            SessionScope::StreamForward
+        } else {
+            SessionScope::ResidentForward
+        };
+        Self::continuation(scope, kv_dtype)
     }
 
     fn new_continuation(

@@ -8,6 +8,9 @@ pub(crate) enum Writer {
     AppendBf16Position,
     #[cfg(test)]
     AppendFp16,
+    /// `MESH_SPECIALIZE_KV_V_FP16=on`: FP16 V with the inexact-conversion counter.
+    AppendFp16Guarded,
+    AppendFp16GuardedPosition,
     Fp8Encode,
     Fp8Decode,
     Fp8Append,
@@ -21,6 +24,12 @@ pub(crate) enum Reader {
     PromptTiledBf16,
     #[cfg(test)]
     PromptFp16,
+    /// `MESH_SPECIALIZE_KV_V_FP16=on` stream readers: tiled prompt and lane-parallel split.
+    PromptTiledVf16,
+    SplitFineVf16V2,
+    SplitFineVf16V2Position,
+    SplitFineVf16Mma,
+    SplitFineVf16MmaPosition,
     CausalBf16,
     CausalBf16Position,
     OnlineBf16,
@@ -83,6 +92,14 @@ impl CacheAccess {
         match self {
             #[cfg(test)]
             Self::Write(Writer::AppendFp16) | Self::Read(Reader::PromptFp16) => VStorage::Fp16,
+            Self::Write(Writer::AppendFp16Guarded | Writer::AppendFp16GuardedPosition)
+            | Self::Read(
+                Reader::PromptTiledVf16
+                | Reader::SplitFineVf16V2
+                | Reader::SplitFineVf16V2Position
+                | Reader::SplitFineVf16Mma
+                | Reader::SplitFineVf16MmaPosition,
+            ) => VStorage::Fp16,
             Self::Write(
                 Writer::AppendBf16
                 | Writer::AppendBf16Position
@@ -133,6 +150,8 @@ impl CacheAccess {
                 Writer::AppendBf16Position => "attention_kv_append_position",
                 #[cfg(test)]
                 Writer::AppendFp16 => super::APPEND_ENTRY,
+                Writer::AppendFp16Guarded => super::stream_fp16::APPEND[0],
+                Writer::AppendFp16GuardedPosition => super::stream_fp16::APPEND[1],
                 Writer::Fp8Encode => "kv_fp8_encode_bf16_width256",
                 Writer::Fp8Decode => "kv_fp8_decode_bf16_width256",
                 Writer::Fp8Append => "attention_kv_append_fp8",
@@ -144,6 +163,11 @@ impl CacheAccess {
                 Reader::PromptTiledBf16 => "attention_prompt_bf16_tiled",
                 #[cfg(test)]
                 Reader::PromptFp16 => super::PROMPT_ENTRY,
+                Reader::PromptTiledVf16 => super::stream_fp16::PROMPT,
+                Reader::SplitFineVf16V2 => super::stream_fp16::SPLIT[0],
+                Reader::SplitFineVf16V2Position => super::stream_fp16::SPLIT[1],
+                Reader::SplitFineVf16Mma => super::stream_fp16::MMA[0],
+                Reader::SplitFineVf16MmaPosition => super::stream_fp16::MMA[1],
                 Reader::CausalBf16 => "causal_attention_bf16",
                 Reader::CausalBf16Position => "causal_attention_bf16_position",
                 Reader::OnlineBf16 => "attention_online_bf16",

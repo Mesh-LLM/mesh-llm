@@ -90,6 +90,7 @@ impl StreamForward<'_, '_, '_> {
             "status":"unqualified default-off experiment",
         });
         report["kv_fp8_direct"] = json!(self.kv_direct.as_ref().map(Direct::report));
+        report["kv_v_fp16"] = super::vf16::Vf16::report(self.vf16.as_ref());
         report["verify_gdn_conv_arithmetic"] =
             match crate::kernels::verify_gdn_conv_arithmetic::report() {
                 Ok(value) => value,

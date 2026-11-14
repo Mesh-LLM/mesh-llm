@@ -167,6 +167,7 @@ impl<'a, 'm, 'w, 'ctx> GraphDecode<'a, 'm, 'w, 'ctx> {
         // also drains on unwinding while its host byte storage still exists.
         let drained = uploads.finish();
         result.and(drained)?;
+        self.forward.check_vf16()?;
         let token = self.forward.read_selection()?;
         let logits = logits.then(|| self.forward.download_logits()).transpose()?;
         let past = transaction.commit();

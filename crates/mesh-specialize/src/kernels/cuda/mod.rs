@@ -372,6 +372,7 @@ pub(super) mod kv_fp8_hw_decode_trial;
 pub(super) mod kv_fp8_prompt_direct_trial;
 pub(super) mod kv_fp8_prompt_mma_trial;
 pub(super) mod kv_fp8_verify_mma_trial;
+pub(super) mod kv_v_fp16_trial;
 pub(super) mod mtp_draft_fp8_kv_trial;
 pub(super) mod mtp_draft_prefill_fused;
 pub(super) mod mtp_draft_prefill_fused_check;

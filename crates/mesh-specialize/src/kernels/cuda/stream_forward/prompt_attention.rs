@@ -77,7 +77,16 @@ fn parse_pipeline(value: Option<&str>) -> Result<bool> {
 
 /// Which BF16 prompt kernel a session launches. `Tiled` is the default and
 /// refines the pipelined schedule, so it is only admitted with `pipeline` on.
+/// `MESH_SPECIALIZE_KV_V_FP16=on` binds only `attention_prompt_bf16_tiled_vf16`.
 fn reader(pipeline: bool, tiled: bool) -> Result<Reader> {
+    if crate::kernels::kv_v_format::stream_fp16::selected()? {
+        ensure!(
+            tiled && pipeline,
+            "{}=on requires the tiled prompt attention (its FP16-V form)",
+            crate::kernels::kv_v_format::stream_fp16::ENV
+        );
+        return Ok(Reader::PromptTiledVf16);
+    }
     match (tiled, pipeline) {
         (true, true) => Ok(Reader::PromptTiledBf16),
         (true, false) => anyhow::bail!(
@@ -210,6 +219,13 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             fp8_enqueues: Cell::new(0),
             scale: 1.0 / (shapes.attention_width as f32).sqrt(),
         }))
+    }
+
+    /// The BF16 prompt reader is the FP16-V tiled entry and no FP8 prompt path is selected.
+    pub(super) fn vf16(&self) -> bool {
+        self.kernel == crate::kernels::kv_v_format::stream_fp16::PROMPT
+            && self.fp8.is_none()
+            && self.mma.is_none()
     }
 
     pub(super) fn admits(&self, rows: usize) -> bool {

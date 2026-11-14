@@ -27,6 +27,9 @@ use super::{
 };
 use core::arch::asm;
 
+#[path = "attention_split_mma/vf16.rs"]
+mod vf16;
+
 const THREADS: usize = 128;
 const KEYS: usize = 32;
 const WIDTH: usize = 256;
@@ -365,7 +368,7 @@ impl State {
 }
 
 #[inline(always)]
-unsafe fn compute(
+unsafe fn compute<const VF16: bool>(
     input: Inputs,
     head: usize,
     split: usize,
@@ -417,6 +420,10 @@ unsafe fn compute(
         }
         ops::commit();
         ops::wait_all();
+        if VF16 {
+            // FP16 V words back to the BF16 words the MMA reads (`vf16.rs`); own chunks only.
+            vf16::convert_own_chunks(vbuf, thread);
+        }
         ops::barrier();
         let s = shared_scores(qbuf, base, g);
         let (hi, lo) = state.update(bound, input.scale, start, g, &s);
@@ -431,7 +438,7 @@ unsafe fn compute(
 }
 
 #[inline(always)]
-unsafe fn dispatch(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
+unsafe fn dispatch<const VF16: bool>(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
     if !(1..=MAX_ROWS).contains(&input.rows)
         || qheads != 24
         || kvheads != 4
@@ -465,7 +472,7 @@ unsafe fn dispatch(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
             clear_inactive(input, head, split, thread);
             return;
         }
-        compute(input, head, split, thread, keys_per_split, base);
+        compute::<VF16>(input, head, split, thread, keys_per_split, base);
     }
 }
 
@@ -497,7 +504,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_fine_bf16_mma(
     crate::grid_dependency::wait();
     // SAFETY: Caller upholds the allocation, launch, and finite-input contracts above.
     unsafe {
-        dispatch(
+        dispatch::<false>(
             Inputs {
                 q,
                 k,
@@ -543,7 +550,7 @@ pub unsafe extern "ptx-kernel" fn attention_split_fine_bf16_mma_position(
     let past = unsafe { position.read_volatile() };
     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
     unsafe {
-        dispatch(
+        dispatch::<false>(
             Inputs {
                 q,
                 k,

@@ -32,6 +32,8 @@ pub(super) struct AttentionSchedules<'a, 'm, 'ctx> {
     pub(super) kv_fp8: Option<&'a KvFp8<'ctx>>,
     pub(super) kv_direct: Option<&'a Direct<'m, 'ctx>>,
     pub(super) prompt: Option<&'a super::prompt_attention::PromptAttention<'m, 'ctx>>,
+    /// `MESH_SPECIALIZE_KV_V_FP16=on`: the guarded FP16-V append replaces the BF16 append.
+    pub(super) vf16: Option<&'a super::vf16::Vf16<'m, 'ctx>>,
 }
 
 /// Embedding gather plus first norm; the residual output becomes `hidden`.
@@ -434,14 +436,17 @@ pub(super) fn attention(
     super::attention_projections::enqueue(e, w, a, rows, first, retained_for_sliced)?;
     prepare_qk(e, (w, a), (shapes, step))?;
     let (past, capacity) = (to_u32(step.past)?, to_u32(step.capacity)?);
+    let kv = [a.k_prepared[0], a.v.values, key_state, value_state];
     let append = Args::new()
-        .ptrs(&[a.k_prepared[0], a.v.values, key_state, value_state])
+        .ptrs(&kv)
         .u32(to_u32(rows)?)
         .u32(to_u32(kvh)?)
         .u32(to_u32(aw)?);
     let append = past_argument(append, e.position.map(|p| p.past), past).u32(capacity);
     let direct = direct.zip(kv_fp8.as_ref());
-    if let Some((direct, binding)) = direct {
+    if let Some(vf16) = schedules.vf16 {
+        vf16.append(e, kv, [rows, kvh, aw], step)?;
+    } else if let Some((direct, binding)) = direct {
         direct.append(e, binding, [a.k_prepared[0], a.v.values], step)?;
     } else if !e.kv_fp8_fused_encode(
         kv_fp8.as_ref().filter(|_| prompt_direct.is_some()),
