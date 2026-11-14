@@ -54,19 +54,24 @@ pub fn mainloop() -> Result<bool> {
 
 /// B-2 (`prefill-wave2-20261114`): `on` loads `fp8_gemm_tail_partial_producer_hint`, the
 /// producer mainloop with NInfer's suspend-time hint on every mbarrier wait (bit-identical).
-/// Default `off`; `on` needs the producer mainloop (`MAINLOOP_ENV`, default on).
+/// Default `on` whenever the producer mainloop is selected (lead A/B on 6215e12ea: prefill
+/// -0.22% at 32K, -0.16% at 8K, -0.22% at FP8-KV 8K, tokens identical, 0 MiB); unset follows
+/// `mainloop` so `MAINLOOP=off` alone stays valid. Explicit `on` needs the producer mainloop
+/// (`MAINLOOP_ENV`, default on); `off` keeps `fp8_gemm_tail_partial_producer`.
 pub const MAINLOOP_HINT_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_MAINLOOP_HINT";
 
-pub fn parse_mainloop_hint(value: Option<&str>) -> Result<bool> {
+/// `Some(choice)` when set, `None` when unset (then the hint follows the mainloop).
+pub fn parse_mainloop_hint(value: Option<&str>) -> Result<Option<bool>> {
     match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
+        None => Ok(None),
+        Some("off") => Ok(Some(false)),
+        Some("on") => Ok(Some(true)),
         Some(other) => bail!("{MAINLOOP_HINT_ENV} must be off or on, got {other:?}"),
     }
 }
 
-pub fn mainloop_hint() -> Result<bool> {
-    static VALUE: OnceLock<Result<bool, String>> = OnceLock::new();
+pub fn mainloop_hint() -> Result<Option<bool>> {
+    static VALUE: OnceLock<Result<Option<bool>, String>> = OnceLock::new();
     match VALUE.get_or_init(|| match std::env::var(MAINLOOP_HINT_ENV) {
         Ok(value) => parse_mainloop_hint(Some(&value)).map_err(|error| error.to_string()),
         Err(std::env::VarError::NotPresent) => {
@@ -154,9 +159,16 @@ mod tests {
     }
 
     #[test]
-    fn mainloop_hint_defaults_off_and_rejects_invalid() {
+    fn mainloop_hint_defaults_on_with_the_mainloop_and_rejects_invalid() {
         let settings = [None, Some("off"), Some("on")].map(parse_mainloop_hint);
-        assert_eq!(settings.map(Result::unwrap), [false, false, true]);
+        assert_eq!(
+            settings.map(Result::unwrap),
+            [None, Some(false), Some(true)]
+        );
+        // Unset follows the producer mainloop (default on), so the default is the hint.
+        let default = parse_mainloop_hint(None).unwrap();
+        assert!(default.unwrap_or(parse_mainloop(None).unwrap()));
+        assert!(!default.unwrap_or(parse_mainloop(Some("off")).unwrap()));
         for invalid in ["", "ON", "1", "hint"] {
             assert!(parse_mainloop_hint(Some(invalid)).is_err());
         }

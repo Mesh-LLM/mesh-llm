@@ -31,7 +31,9 @@ pub(super) struct Tail<'m, 'ctx> {
 impl<'m, 'ctx> Tail<'m, 'ctx> {
     pub fn load(module: &'m Module<'ctx>) -> Result<Option<Self>> {
         let mainloop = fp8_gemm_tail::mainloop()?;
-        let hint = fp8_gemm_tail::mainloop_hint()?;
+        let explicit = fp8_gemm_tail::mainloop_hint()?;
+        // Unset follows the mainloop (B-2 default on); only an explicit `on` can conflict.
+        let hint = explicit.unwrap_or(mainloop);
         if hint && !mainloop {
             bail!(
                 "{}=on needs {}=on",

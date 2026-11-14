@@ -35,9 +35,9 @@ favor of separate entry bodies, so the production entries' code generation is un
 
 | ID | Status | Selector (default) | Exact check | Timing |
 | --- | --- | --- | --- | --- |
-| C-1/D-1 | done | `MESH_SPECIALIZE_NVFP4_TMA_WS=off\|on\|down\|swiglu` (`off`) | `nvfp4-tma-ws-exact-check` | `nvfp4-tma-ws-timing` |
-| C-2 | done | `MESH_SPECIALIZE_NVFP4_TMA_WS_HINT=off\|on` (`off`; needs WS) | same | same |
-| B-2 | done | `MESH_SPECIALIZE_FP8_PREFILL_MAINLOOP_HINT=off\|on` (`off`) | `fp8-prefill-wave2-exact-check` | `fp8-prefill-wave2-timing` |
+| C-1/D-1 | done; **rejected: slower on the model** | `MESH_SPECIALIZE_NVFP4_TMA_WS=off\|on\|down\|swiglu` (`off`) | `nvfp4-tma-ws-exact-check` | `nvfp4-tma-ws-timing` |
+| C-2 | done; **rejected: slower on the model** | `MESH_SPECIALIZE_NVFP4_TMA_WS_HINT=off\|on` (`off`; needs WS) | same | same |
+| B-2 | done; **default `on`** (wave 3) | `MESH_SPECIALIZE_FP8_PREFILL_MAINLOOP_HINT=off\|on` (`on` with the producer mainloop) | `fp8-prefill-wave2-exact-check` | `fp8-prefill-wave2-timing` |
 | B-1 | done | `MESH_SPECIALIZE_FP8_SWIGLU_PRODUCER=off\|on\|hint` (`off`) | same | same |
 | A-0 | done (falsifier) | none; entry never routed | output equality inside the timing | `prompt-v-convert-timing` |
 | E-3 | done (Q/K part) | `MESH_SPECIALIZE_ATTN_PREP_QK=v1\|v2` (`v1`) | `attn-prep-qk-v2-exact-check` | `attn-prep-qk-v2-timing` |
@@ -116,10 +116,35 @@ rounding, so Q, K and gate words equal v1. The host routes v2 only for rotary 64
 aligned norm weights. Check: zero tolerance on Q, K and gate at 24/4 heads, width 256,
 rotary 64, rows 1/7/9/64/255/2047/2048.
 
+## Model A/B on 6215e12ea (lead, 2026-11-14)
+
+Evidence: Carrack `evidence/wave2-gpu-galaxy-20261114-v1/` (`mtp0-32k-*`, `mtp4-8k-*`,
+`mtp4fp8-8k-*`, raw.json + peak-memory.json per arm; `checks/` for the operator runs). Tokens
+identical in every arm; arena change 0 MiB. Lead's reading: B-2 -0.22% at 32K, -0.16% at 8K,
+-0.22% at FP8 8K; WS +1.7% at 32K, +2.7% at 8K; SWP, QK and WQ within +-0.3%. Single-repetition
+`prefill_seconds` deltas against arm `D` recomputed by wave 3 from those raw.json files
+(`.omo/evidence/wave3/wave2-ab-deltas.txt`; D2, a second default arm, moves -0.27..+0.03%,
+which is the noise floor):
+
+| Arm | mtp0 32K prefill | mtp4 8K prefill | mtp4 FP8-KV 8K prefill | Decode (all cells) | Decision |
+|---|---|---|---|---|---|
+| D2 (default repeat) | +0.03% | -0.27% | -0.06% | -0.18..+0.03% | noise floor |
+| B-2 `FP8_PREFILL_MAINLOOP_HINT=on` (MLH) | -0.20% | -0.29% | -0.25% | -0.00..+0.02% | **default `on`** (wave 3; `off` selectable) |
+| C-1/D-1 `NVFP4_TMA_WS=on` (WS) | +1.69% | +2.53% | +2.15% | -0.10..+0.05% | **rejected: slower on the model**; stays opt-in, not deleted |
+| C-2 `NVFP4_TMA_WS_HINT=on` (WSH) | +1.67% | +2.26% | +2.35% | +0.02..+0.03% | **rejected: slower on the model** |
+| B-1 `FP8_SWIGLU_PRODUCER` (SWP) | +0.02% | -0.04% | -0.33% | -0.08..+0.09% | stays off (within noise) |
+| E-3 `ATTN_PREP_QK=v2` (QK) | +0.08% | -0.16% | -0.26% | -0.03..+0.03% | stays off (within noise) |
+| `MTP_FP8_WARP_QUERY=on` (WQ, FP8 cell only) | | | -0.12% | 172.28 vs 172.02 tok/s (+0.15%) | stays off |
+
+The NVFP4 WS operator timing (`nvfp4-tma-ws-timing`) did not run on 6215e12ea because of a
+harness bug (SwiGLU timing sliced the down-projection residual; fixed in wave 3), so the
+model-level slowdown has no operator breakdown yet.
+
 ## Skipped (not bit-identical, or not bounded here)
 
 - **A-3, FP16 V cache.** Decode and verify read V through FP16, which changes rounding
   (DESIGN A3). Not implemented, as instructed. A-0 decides whether it is worth an NLL gate.
+  Superseded in wave 3 by a bit-identical form (`prefill-wave3-vf16-20261114.md`).
 - **E-3, gate read in place** (drop the 6,144-wide gate copy). This is bit-identical, but the
   copy's destination `attn.qp.gate` is a planned buffer that the unfused gate and the planner
   read. Dropping it needs an ABI change of `attention_gate_fused` (row stride), a lifetime
@@ -187,6 +212,46 @@ merge timing.
 NInfer, fast default), round-windowed as `round-attribution-allflags.md` did, with
 `accepted_per_round` from both reports. Then the 7-pair A/B of `MTP_FP8_WARP_QUERY=on` with
 this tree's merge default.
+
+## FP8-KV decode (wave 3 follow-up, from existing evidence)
+
+Source: the same A/B (`mtp4-8k-D` vs `mtp4fp8-8k-D`, same prompt and 256 output tokens,
+tokens differ between KV dtypes only through FP8 KV), the `request_timing.groups` (one group
+per speculative round) and `device_proposal.rounds`, plus stage 3's NInfer FP8 round profile
+(`evidence/stage3-20261024/round-attribution-allflags.md`, 8K: 96 rounds x 16.923 ms).
+
+| | BF16 KV (ours) | FP8 KV (ours) | NInfer FP8 KV (stage 3) |
+|---|---|---|---|
+| decode tok/s | 179.10 | 172.02 (WQ 172.28) | 190.5 |
+| rounds for 256 tokens | 86 | 90 | 96 (for its own output) |
+| tokens per round | 2.977 | 2.844 | |
+| decode ms / round (`decode_total_seconds` / rounds) | 16.555 (D2 16.585) | 16.471 (D2 16.482) | 16.923 |
+| median spacing of consecutive round completions | 16.780 ms | 16.668 ms | |
+
+1. **The FP8 round is not slower than the BF16 round: it is 0.084 ms/round faster**
+   (16.471 vs 16.555 ms; median round-completion spacing 16.668 vs 16.780 ms, -0.112 ms;
+   both repeats agree; numbers in `.omo/evidence/wave3/wave2-ab-deltas.txt`). FP8 KV
+   dequant in verify attention, the FP8 draft cache, and the FP8 merges therefore cost nothing
+   net per round against BF16. The whole BF16-to-FP8 drop (179.10 to 172.02 tok/s, -3.95%) is
+   **acceptance**: FP8 needs 90 rounds where BF16 needs 86 (+4.65% rounds, -4.47% tokens per
+   round), and 90 x 16.471 = 1,482 ms vs 86 x 16.555 = 1,424 ms.
+2. **Against NInfer the FP8 round is 0.45 ms faster (16.47 vs 16.92 ms), not slower.** NInfer's
+   190.5 tok/s therefore needs about 3.22 accepted tokens per round (190.5 x 16.923 ms / 1000),
+   against our 2.84. NInfer's stage-3 profile took 96 rounds for its 8K request, so its output
+   length or prompt differs from this A/B; the per-round time comparison holds, the tokens per
+   round figure is derived from 190.5 tok/s and its round time, not measured in the same run.
+3. **Concrete per-round cost difference:** BF16 vs FP8 ours: -0.084 ms/round (FP8 cheaper).
+   FP8 ours vs NInfer FP8: -0.452 ms/round (ours cheaper). The 0.90x is entirely
+   tokens-per-round (2.84 vs about 3.22, -12%), i.e. draft acceptance under FP8 KV. Kernel-only
+   levers (warp query: +0.15%) cannot close it.
+4. **Suspects for the acceptance gap (not bit-identical, not implemented):** the draft model's
+   own KV cache is FP8 by default with an FP8 target (`MESH_SPECIALIZE_MTP_DRAFT_FP8_KV`, class
+   CHANGED, Hadamard-rotated K); NInfer's draft K/V is built inside its target prefill. A
+   BF16 draft cache with an FP8 target (`MTP_DRAFT_FP8_KV=off`) is the cheapest A/B: if
+   rounds drop toward 86 at the same round time, the draft cache quantization is the cause.
+   Second, the target FP8 verify attention (`fp8_kv_verify_v2`) and its natural merge differ
+   from NInfer's rounding, which changes target logits and so acceptance. Both need GPU runs
+   with `device_proposal.rounds` recorded; neither is a kernel-time problem.
 
 ## Commands (not run)
 

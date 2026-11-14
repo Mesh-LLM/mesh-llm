@@ -123,6 +123,12 @@ From Carrack `evidence/wave2-gpu-galaxy-20261114-v1/checks` (6215e12ea):
   arm has a positive finite median (`all_passed_scope` says correctness is the exact check);
   also used by `nvfp4-tma-ws-timing`.
 
+## Defaults changed
+
+- B-2 `MESH_SPECIALIZE_FP8_PREFILL_MAINLOOP_HINT` now defaults `on` (follows the producer
+  mainloop when unset; `off` selectable; explicit `on` with `MAINLOOP=off` still errors). Lead
+  A/B on 6215e12ea: tokens identical, prefill -0.20..-0.29%, 0 MiB (wave-2 finding table).
+
 ## Unverified
 
 - Every GPU check, ptxas registers/spill of the new entries (the vf16 MMA rewrite adds a
