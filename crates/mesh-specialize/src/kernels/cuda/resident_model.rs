@@ -12,9 +12,8 @@ use super::{
 use crate::{
     engine::{sampling, session::Cursor},
     kernels::{
-        DecoderBlockKind, DecoderConfig, DecoderMlpKind,
-        kv_dtype::KvDtype,
-        kv_v_format::{SessionScope, SessionVFormat},
+        DecoderBlockKind, DecoderConfig, DecoderMlpKind, kv_dtype::KvDtype,
+        kv_v_format::SessionVFormat,
     },
 };
 use anyhow::{Result, ensure};
@@ -85,7 +84,10 @@ impl<'ctx> Session<'ctx> {
 }
 impl<'w, 'ctx> Model<'w, 'ctx> {
     pub(super) fn new(weights: &'w ResidentWeights<'ctx>, config: &DecoderConfig) -> Result<Self> {
-        SessionVFormat::continuation(SessionScope::ResidentForward, KvDtype::Bf16)?;
+        // Selector check only. The resident `Model` is also built when the stream forward runs
+        // the request, so `MESH_SPECIALIZE_KV_V_FP16=on` is admitted here; a resident forward on
+        // an FP16 target state fails when it binds its first BF16-V entry (`StreamFp16Reader`).
+        SessionVFormat::target(KvDtype::Bf16)?;
         ensure!(
             !config.layers.is_empty() && config.layers.len() <= 256,
             "invalid decoder layer count"

@@ -161,6 +161,8 @@ impl SessionVFormat {
     pub(crate) fn entry(&self, access: CacheAccess) -> Result<&'static str, FormatError> {
         if self.accesses.contains(&access) {
             Ok(access.entry())
+        } else if self.storage == VStorage::Fp16 && self.scope == SessionScope::StreamForward {
+            Err(FormatError::StreamFp16Reader(access))
         } else {
             Err(FormatError::UnboundAccess(access))
         }

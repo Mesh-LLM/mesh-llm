@@ -15,6 +15,12 @@ pub(crate) enum FormatError {
         access: CacheAccess,
     },
     UnsupportedSession(SessionScope),
+    /// `MESH_SPECIALIZE_KV_V_FP16=on`: an explicit non-stream target contract.
+    StreamFp16Scope(SessionScope),
+    /// `MESH_SPECIALIZE_KV_V_FP16=on` with FP8 KV.
+    StreamFp16Fp8,
+    /// `MESH_SPECIALIZE_KV_V_FP16=on`: a BF16-V (resident, legacy) entry bound to the FP16 cache.
+    StreamFp16Reader(CacheAccess),
     UnboundAccess(CacheAccess),
     KvDtypeMismatch,
     Fp8AccessRequiresCodes(CacheAccess),
@@ -60,6 +66,23 @@ impl fmt::Display for FormatError {
                 formatter,
                 "{}=fp16 cannot construct {scope:?}: this batch supplies only an eager prompt-only reader; compatible continuation readers and writers are required",
                 super::ENV
+            ),
+            Self::StreamFp16Scope(scope) => write!(
+                formatter,
+                "{}=on cannot construct {scope:?}: only the stream forward reads an FP16 V cache",
+                super::stream_fp16::ENV
+            ),
+            Self::StreamFp16Fp8 => write!(
+                formatter,
+                "{}=on requires MESH_SPECIALIZE_KV_DTYPE=bf16; FP8 KV has its own V codes",
+                super::stream_fp16::ENV
+            ),
+            Self::StreamFp16Reader(access) => write!(
+                formatter,
+                "{}=on stores V as FP16; {} reads or writes BF16 V and cannot run on this cache \
+                 (only the stream forward's FP16-V entries can)",
+                super::stream_fp16::ENV,
+                access.entry()
             ),
             Self::UnboundAccess(access) => write!(
                 formatter,
