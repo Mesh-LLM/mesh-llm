@@ -1,4 +1,4 @@
-# Prefill wave 3: FP16 V cache (bit-identical) (2026-11-14)
+# Prefill wave 3: FP16 V cache (bit-identical), wave-2 harness fixes (2026-11-14)
 
 Design: `.omo/notes/prefill-mtp0-gap/DESIGN.md` section A; progress
 `.omo/notes/prefill-mtp0-gap/WAVE3-PROGRESS.md`. Base 7a1fcb4af plus the uncommitted
@@ -102,6 +102,26 @@ and verify outputs. Adversarial pass per context: every 97th V word out of range
 -98304, sub-2^-24 BF16, a BF16 subnormal); the guard count must equal the host count and be
 nonzero (the stream forward would reject it). Covers append by value and by position (the
 verify append of the `on` arm uses the position entry).
+
+## Wave-2 harness fixes (test code only)
+
+From Carrack `evidence/wave2-gpu-galaxy-20261114-v1/checks` (6215e12ea):
+
+- `nvfp4-tma-ws-exact-check`: `all_passed` false only from `reference_unwritten_words` 1-2 per
+  SwiGLU case (0xa5a5 is a valid BF16 value); all 52 arms had 0 mismatches. Now the `_ldm`
+  reference runs again over poison 0x5a; a word is unwritten only if it holds 0xa5a5 in run 1
+  and 0x5a5a in run 2, and the rerun must otherwise be bit-identical. Same rule applied to
+  `attn-prep-qk-v2-exact-check` and `fp8-grouped-reduce-v2-exact-check` (passed on that run, but
+  had the same latent bug). Others compare bytes or never-written planes, use two poisons
+  already (`canonical_*` three-way), or poison with NaN (`prompt-v-convert-timing`).
+- `nvfp4-tma-ws-timing`: panicked slicing the 2,048 x 5,120 residual with the SwiGLU output
+  size (m x 17,408). The residual is uploaded only for the down projection now; SwiGLU's ABI
+  has no residual slot.
+- `fp8-prefill-wave2-timing`, `attn-prep-qk-v2-timing`: every arm was timed, but the reports
+  had no `all_passed`, and `run_probe` fails any report without `all_passed == true`. No launch
+  bound or resource guard was involved. `cuda/timing_verdict.rs` sets `all_passed` when every
+  arm has a positive finite median (`all_passed_scope` says correctness is the exact check);
+  also used by `nvfp4-tma-ws-timing`.
 
 ## Unverified
 

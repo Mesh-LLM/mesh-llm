@@ -14,6 +14,8 @@ use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 
 const SLOTS: usize = 85;
+const POISON: u8 = 0xa5;
+const POISON_ALT: u8 = 0x5a;
 const PASTS: [usize; 5] = [0, 31, 2047, 8191, 32_767];
 
 fn case(ctx: &Context, module: &Module<'_>, rows: usize, past: usize) -> Result<Value> {
@@ -57,9 +59,11 @@ fn case(ctx: &Context, module: &Module<'_>, rows: usize, past: usize) -> Result<
     )?;
     args.clear();
     let mut merged = Vec::new();
-    for name in [V1, V2] {
-        let output = allocate(ctx, &vec![0xa5; rows * 24 * 256 * 2])?;
-        let raw = allocate(ctx, &vec![0xa5; rows * 24 * 256 * 4])?;
+    // v1, v2, then v1 again over the alternate poison: a word is unwritten only if it holds
+    // the poison in both v1 runs (0xa5a5 is a valid BF16 output).
+    for (name, poison) in [(V1, POISON), (V2, POISON), (V1, POISON_ALT)] {
+        let output = allocate(ctx, &vec![poison; rows * 24 * 256 * 2])?;
+        let raw = allocate(ctx, &vec![poison; rows * 24 * 256 * 4])?;
         launch(
             &module.function(name)?,
             [u32::try_from(rows * 24)?, 1, 1],
@@ -88,8 +92,11 @@ fn case(ctx: &Context, module: &Module<'_>, rows: usize, past: usize) -> Result<
         .as_chunks::<2>()
         .0
         .iter()
-        .filter(|w| **w == [0xa5, 0xa5])
+        .zip(merged[2].0.as_chunks::<2>().0)
+        .filter(|(a, b)| (**a, **b) == ([POISON; 2], [POISON_ALT; 2]))
         .count();
+    let rerun_mismatches =
+        count(&merged[0].0, &merged[2].0, 2) - unwritten + count(&merged[0].1, &merged[2].1, 4);
     let (key, value) = (download(&cache.key)?, download(&cache.value)?);
     let (key_scale, value_scale) = (
         words(&download(&cache.key_scale)?),
@@ -104,11 +111,12 @@ fn case(ctx: &Context, module: &Module<'_>, rows: usize, past: usize) -> Result<
     let passed = bf16_mismatches == 0
         && raw_mismatches == 0
         && unwritten == 0
+        && rerun_mismatches == 0
         && host.0 <= 2e-2
         && host.1 <= 2e-3;
     Ok(
         json!({"rows":rows,"past":past,"slots":SLOTS,"bf16_bit_mismatch_count":bf16_mismatches,
-        "raw_bit_mismatch_count":raw_mismatches,"unwritten_words":unwritten,
+        "raw_bit_mismatch_count":raw_mismatches,"unwritten_words":unwritten,"v1_rerun_mismatches":rerun_mismatches,
         "v2_vs_fp64":{"max_abs":host.0,"mean_abs":host.1},"all_passed":passed}),
     )
 }

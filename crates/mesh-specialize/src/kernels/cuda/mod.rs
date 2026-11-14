@@ -378,4 +378,5 @@ pub(super) mod mtp_draft_prefill_fused;
 pub(super) mod mtp_draft_prefill_fused_check;
 pub(super) mod mtp_draft_prefill_wide_check;
 pub(super) mod session_zero_trial;
+mod timing_verdict;
 pub(super) mod verify_attention_mma_trial;

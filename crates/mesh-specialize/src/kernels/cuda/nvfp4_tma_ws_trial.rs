@@ -23,6 +23,9 @@ const SHARED: u32 = 91_200;
 const FACTOR: f32 = 0.012_345_678;
 const GUARD: usize = 256;
 const POISON: u8 = 0xa5;
+/// Second reference poison: a word counts as unwritten only if it holds the poison in both
+/// reference runs (0xa5a5 is itself a valid BF16 output, about -2.9e-16).
+const POISON_ALT: u8 = 0x5a;
 /// SwiGLU takes the TMA route from 256 rows, the down projection from 1,024.
 const SWIGLU_ROWS: [usize; 7] = [256, 257, 511, 1023, 1024, 2047, 2048];
 const DOWN_ROWS: [usize; 4] = [1024, 1025, 2047, 2048];
@@ -113,16 +116,21 @@ fn upload<'a>(ctx: &'a Context, bytes: &[u8]) -> Result<Buffer<'a>> {
 struct Guarded<'a> {
     buffer: Buffer<'a>,
     bytes: usize,
+    poison: u8,
 }
 
 impl<'a> Guarded<'a> {
-    fn new(ctx: &'a Context, payload: Option<&[u8]>, bytes: usize) -> Result<Self> {
+    fn new(ctx: &'a Context, payload: Option<&[u8]>, bytes: usize, poison: u8) -> Result<Self> {
         let buffer = Buffer::new(ctx, bytes + 2 * GUARD)?;
-        buffer.upload(&vec![POISON; bytes + 2 * GUARD])?;
+        buffer.upload(&vec![poison; bytes + 2 * GUARD])?;
         if let Some(payload) = payload {
             buffer.upload_at(GUARD, payload)?;
         }
-        Ok(Self { buffer, bytes })
+        Ok(Self {
+            buffer,
+            bytes,
+            poison,
+        })
     }
 
     fn pointer(&self) -> u64 {
@@ -135,7 +143,7 @@ impl<'a> Guarded<'a> {
         let guards = bytes[..GUARD]
             .iter()
             .chain(&bytes[GUARD + self.bytes..])
-            .all(|&b| b == POISON);
+            .all(|&b| b == self.poison);
         Ok((bytes[GUARD..GUARD + self.bytes].to_vec(), guards))
     }
 }
@@ -307,19 +315,25 @@ struct Run {
     residual_intact: bool,
 }
 
-fn run_arm(
-    ctx: &Context,
-    function: &Function<'_, '_>,
+/// `(kind, m, in_place)` of one case.
+#[derive(Clone, Copy)]
+struct Shape {
     kind: Kind,
     m: usize,
     in_place: bool,
-    threads: u32,
+}
+
+fn run_arm(
+    ctx: &Context,
+    (function, threads): (&Function<'_, '_>, u32),
+    Shape { kind, m, in_place }: Shape,
+    poison: u8,
     operands: &Operands<'_>,
 ) -> Result<Run> {
     let bytes = m * kind.shape()[0] * 2;
     let source = (kind == Kind::Down).then(|| &operands.residual[..bytes]);
-    let residual = Guarded::new(ctx, source, bytes)?;
-    let distinct = Guarded::new(ctx, None, bytes)?;
+    let residual = Guarded::new(ctx, source, bytes, poison)?;
+    let distinct = Guarded::new(ctx, None, bytes, poison)?;
     let out = if in_place { &residual } else { &distinct };
     let mut slots = operands.slots(kind, m, [residual.pointer(), out.pointer()])?;
     launch(function, kind, m, threads, &mut slots)?;
@@ -342,18 +356,21 @@ fn case(
     in_place: bool,
     operands: &Operands<'_>,
 ) -> Result<Value> {
+    let shape = Shape { kind, m, in_place };
     let mut runs = Vec::with_capacity(ARMS.len());
     for (function, (_, threads)) in functions.iter().zip(ARMS) {
-        runs.push(run_arm(
-            ctx, function, kind, m, in_place, threads, operands,
-        )?);
+        runs.push(run_arm(ctx, (function, threads), shape, POISON, operands)?);
     }
     let reference = &runs[0].out;
-    let unwritten = reference
+    // The reference again over the alternate poison: unwritten only if poison in both runs.
+    let again = run_arm(ctx, (&functions[0], ARMS[0].1), shape, POISON_ALT, operands)?;
+    let unwritten = unwritten_in_both(reference, &again.out);
+    let rerun_mismatches = reference
         .as_chunks::<2>()
         .0
         .iter()
-        .filter(|w| **w == [POISON; 2])
+        .zip(again.out.as_chunks::<2>().0)
+        .filter(|(a, b)| a != b && (**a, **b) != ([POISON; 2], [POISON_ALT; 2]))
         .count();
     let finite = reference
         .as_chunks::<2>()
@@ -377,11 +394,28 @@ fn case(
             "passed":mismatches == 0 && run.guards && run.residual_intact})
         })
         .collect();
-    let passed = unwritten == 0 && finite && arms.iter().all(|a| a["passed"] == true);
+    let passed = unwritten == 0
+        && rerun_mismatches == 0
+        && again.guards
+        && finite
+        && arms.iter().all(|a| a["passed"] == true);
     Ok(
         json!({"rows":m,"in_place":in_place,"grid":kind.grid(m),"compared_words":reference.len()/2,
-        "reference_unwritten_words":unwritten,"finite":finite,"arms":arms,"all_passed":passed}),
+        "reference_unwritten_words":unwritten,"reference_rerun_mismatches":rerun_mismatches,
+        "poison_bytes":[POISON, POISON_ALT],"finite":finite,"arms":arms,"all_passed":passed}),
     )
+}
+
+/// Words holding `POISON` in `first` and `POISON_ALT` in `second` (the same reference run
+/// over two differently poisoned outputs): only these were never written.
+fn unwritten_in_both(first: &[u8], second: &[u8]) -> usize {
+    first
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(second.as_chunks::<2>().0)
+        .filter(|(a, b)| **a == [POISON; 2] && **b == [POISON_ALT; 2])
+        .count()
 }
 
 fn resolve<'m, 'ctx>(module: &'m Module<'ctx>, kind: Kind) -> Result<Vec<Function<'m, 'ctx>>> {
@@ -493,11 +527,16 @@ pub(crate) fn timing(ptx: &str, device: i32) -> Result<Value> {
         let operands = Operands::new(&ctx, kind)?;
         for m in [1024, 2048] {
             let bytes = m * kind.shape()[0] * 2;
-            let residual = upload(&ctx, &operands.residual[..bytes])?;
+            // Only the down projection reads a residual (m x 5,120); SwiGLU's output is
+            // m x 17,408 and its ABI has no residual slot.
+            let residual = (kind == Kind::Down)
+                .then(|| upload(&ctx, &operands.residual[..bytes]))
+                .transpose()?;
+            let residual = residual.as_ref().map_or(0, Buffer::pointer);
             let out = Buffer::new(&ctx, bytes)?;
             let mut arms = Vec::new();
             for (function, (suffix, threads)) in functions.iter().zip(ARMS) {
-                let mut slots = operands.slots(kind, m, [residual.pointer(), out.pointer()])?;
+                let mut slots = operands.slots(kind, m, [residual, out.pointer()])?;
                 arms.push(
                     json!({"entry":format!("{}{suffix}", kind.prefix()),"threads":threads,
                     "timing":median_us(&ctx, function, kind, m, threads, &mut slots)?}),
@@ -506,11 +545,21 @@ pub(crate) fn timing(ptx: &str, device: i32) -> Result<Value> {
             rows_out.push(json!({"kernel":kind.prefix(),"rows":m,"arms":arms}));
         }
     }
+    let timed = super::timing_verdict::medians_valid(rows_out.iter().flat_map(arm_timings));
     Ok(
         json!({"kind":"nvfp4-tma-ws-timing","warmups":WARMUPS,"timed":TIMED,"cases":rows_out,
+        "all_passed":timed,"all_passed_scope":super::timing_verdict::SCOPE,
         "gpu":ctx.info(),"ninfer_reference_us":{"down_2048":293.0,"swiglu_2048":576.3},
         "scope":"kernel-only CUDA-event time on synthetic operands; not model prefill"}),
     )
+}
+
+fn arm_timings(case: &Value) -> impl Iterator<Item = &Value> {
+    case["arms"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|arm| &arm["timing"])
 }
 
 #[cfg(test)]
@@ -530,6 +579,25 @@ mod tests {
                 .all(|&m| (1024..=PLAN_ROWS).contains(&m))
         );
         assert_eq!(ARMS[0], ("_ldm", 256));
+        assert_ne!(POISON, POISON_ALT);
         assert!(ARMS.iter().filter(|(_, t)| *t == WS_THREADS).count() == 2);
+    }
+
+    #[test]
+    fn a_word_is_unwritten_only_when_poisoned_in_both_runs() {
+        let first = [POISON, POISON, POISON, POISON, 1, 2];
+        let second = [POISON_ALT, POISON_ALT, 7, 7, 1, 2];
+        assert_eq!(unwritten_in_both(&first, &second), 1);
+        // A legitimately produced 0xa5a5 word is written in both runs.
+        assert_eq!(unwritten_in_both(&[POISON; 2], &[POISON; 2]), 0);
+    }
+
+    #[test]
+    fn timing_operands_fit_every_timed_shape() {
+        // The residual covers the down projection only; SwiGLU passes a null residual.
+        for m in [1024, 2048] {
+            assert!(m * Kind::Down.shape()[0] * 2 <= PLAN_ROWS * HIDDEN * 2);
+            assert!(m * Kind::Swiglu.shape()[0] * 2 > PLAN_ROWS * HIDDEN * 2);
+        }
     }
 }

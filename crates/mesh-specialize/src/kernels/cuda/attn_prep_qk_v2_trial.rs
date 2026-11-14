@@ -17,6 +17,9 @@ const EPSILON: f32 = 1.0e-6;
 const ROWS: [usize; 7] = [1, 7, 9, 64, 255, 2047, 2048];
 const GUARD: usize = 64;
 const POISON: u8 = 0xa5;
+/// The reference also runs over this poison; a word is unwritten only if it holds the poison
+/// in both reference runs (0xa5a5 is a valid BF16 output, about -2.9e-16).
+const POISON_ALT: u8 = 0x5a;
 const WARMUPS: usize = 5;
 const TIMED: usize = 50;
 
@@ -67,19 +70,21 @@ impl<'a> Inputs<'a> {
 struct Outputs<'a> {
     buffers: [Buffer<'a>; 3],
     bytes: [usize; 3],
+    poison: u8,
 }
 
 impl<'a> Outputs<'a> {
-    fn new(ctx: &'a Context, rows: usize) -> Result<Self> {
+    fn new(ctx: &'a Context, rows: usize, poison: u8) -> Result<Self> {
         let bytes = [
             rows * Q_HEADS * WIDTH * 2,
             rows * KV_HEADS * WIDTH * 2,
             rows * Q_HEADS * WIDTH * 2,
         ];
-        let make = |n: usize| upload(ctx, &vec![POISON; n + 2 * GUARD]);
+        let make = |n: usize| upload(ctx, &vec![poison; n + 2 * GUARD]);
         Ok(Self {
             buffers: [make(bytes[0])?, make(bytes[1])?, make(bytes[2])?],
             bytes,
+            poison,
         })
     }
 
@@ -96,7 +101,7 @@ impl<'a> Outputs<'a> {
             guards &= bytes[..GUARD]
                 .iter()
                 .chain(&bytes[GUARD + n..])
-                .all(|&b| b == POISON);
+                .all(|&b| b == self.poison);
             planes.push(bytes[GUARD..GUARD + n].to_vec());
         }
         Ok((planes, guards))
@@ -137,15 +142,21 @@ fn launch(
 fn case(ctx: &Context, functions: &[Function<'_, '_>; 2], rows: usize) -> Result<Value> {
     let inputs = Inputs::new(ctx, rows)?;
     let mut results = Vec::new();
-    for function in functions {
-        let out = Outputs::new(ctx, rows)?;
+    // v1, v2, then v1 again over the alternate poison.
+    for (function, poison) in [
+        (&functions[0], POISON),
+        (&functions[1], POISON),
+        (&functions[0], POISON_ALT),
+    ] {
+        let out = Outputs::new(ctx, rows, poison)?;
         launch(function, rows, &inputs, &out)?;
         ctx.synchronize()?;
         results.push(out.read()?);
     }
     let names = ["q_out", "k_out", "gate"];
     let mut planes = Vec::new();
-    let mut passed = results[0].1 && results[1].1;
+    let guards = results.iter().all(|r| r.1);
+    let mut passed = guards;
     for (i, name) in names.iter().enumerate() {
         let (old, new) = (&results[0].0[i], &results[1].0[i]);
         let mismatches = old
@@ -155,19 +166,22 @@ fn case(ctx: &Context, functions: &[Function<'_, '_>; 2], rows: usize) -> Result
             .zip(new.as_chunks::<2>().0)
             .filter(|(a, b)| a != b)
             .count();
-        let unwritten = old
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .filter(|w| **w == [POISON; 2])
-            .count();
-        passed &= mismatches == 0 && unwritten == 0;
+        let again = &results[2].0[i];
+        let (mut unwritten, mut rerun) = (0, 0);
+        for (a, b) in old.as_chunks::<2>().0.iter().zip(again.as_chunks::<2>().0) {
+            let poisoned = (*a, *b) == ([POISON; 2], [POISON_ALT; 2]);
+            unwritten += usize::from(poisoned);
+            rerun += usize::from(a != b && !poisoned);
+        }
+        passed &= mismatches == 0 && unwritten == 0 && rerun == 0;
         planes.push(
-            json!({"plane":name,"bit_mismatch_count":mismatches,"reference_unwritten":unwritten}),
+            json!({"plane":name,"bit_mismatch_count":mismatches,"reference_unwritten":unwritten,
+            "reference_rerun_mismatches":rerun}),
         );
     }
     Ok(
-        json!({"rows":rows,"planes":planes,"guards":results[0].1 && results[1].1,"all_passed":passed}),
+        json!({"rows":rows,"planes":planes,"guards":guards,"poison_bytes":[POISON, POISON_ALT],
+        "all_passed":passed}),
     )
 }
 
@@ -204,7 +218,7 @@ pub(crate) fn timing(ptx: &str, device: i32) -> Result<Value> {
     let module = load(&ctx, ptx)?;
     let rows = 2048;
     let inputs = Inputs::new(&ctx, rows)?;
-    let out = Outputs::new(&ctx, rows)?;
+    let out = Outputs::new(&ctx, rows, POISON)?;
     let mut arms = Vec::new();
     for name in [QK_V1, QK_V2] {
         let function = module.function(name)?;
@@ -227,8 +241,10 @@ pub(crate) fn timing(ptx: &str, device: i32) -> Result<Value> {
             "p10_us":samples[TIMED / 10],"p90_us":samples[TIMED * 9 / 10]}),
         );
     }
+    let timed = super::timing_verdict::medians_valid(&arms);
     Ok(
         json!({"kind":"attn-prep-qk-v2-timing","rows":rows,"arms":arms,"gpu":ctx.info(),
+        "all_passed":timed,"all_passed_scope":super::timing_verdict::SCOPE,
         "ninfer_us":27.7,"ours_trace_us":46.5,
         "scope":"kernel-only CUDA-event time, synthetic operands; not model prefill"}),
     )

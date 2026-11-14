@@ -511,8 +511,15 @@ pub(in crate::kernels) fn timing(ptx: &str, device: i32) -> Result<Value> {
             "timing":median_us(&ctx, || launch(&f, grid, block, &mut slots))?}));
     }
     cases.push(json!({"shape":"fp8_swiglu","rows":2048,"arms":arms}));
+    let timed = crate::kernels::cuda::timing_verdict::medians_valid(
+        cases
+            .iter()
+            .flat_map(|c| c["arms"].as_array().into_iter().flatten())
+            .map(|arm| &arm["timing"]),
+    );
     Ok(
         json!({"kind":"fp8-prefill-wave2-timing","warmups":WARMUPS,"timed":TIMED,"cases":cases,
+        "all_passed":timed,"all_passed_scope":crate::kernels::cuda::timing_verdict::SCOPE,
         "gpu":ctx.info(),"scope":"kernel-only CUDA-event time, synthetic operands; not model prefill"}),
     )
 }
