@@ -4,11 +4,12 @@
 //! layout with vector loads; `warp` keeps `nvfp4_quantize_bf16`, one warp per
 //! group. Both write identical codes, scales and effective scales.
 //!
-//! E-1: `MESH_SPECIALIZE_NVFP4_QUANTIZE_PACKED=off|on` (unset = off) swaps the `ninfer`
-//! entry for `nvfp4_quantize_ninfer_packed` (hardware `cvt.rn.satfinite.e2m1x2`, same
-//! code, scale and effective bytes) and lets A4/TMA consumers, which never read the
-//! FP32 effective plane, skip it (`nvfp4_quantize_codes`). It also selects the packed
-//! fused norm epilogue at every fused row count. Off leaves every launch unchanged.
+//! E-1: `MESH_SPECIALIZE_NVFP4_QUANTIZE_PACKED=off|on` (unset = on since 2026-11-14:
+//! prefill -0.86% at 8K, tokens identical) swaps the `ninfer` entry for
+//! `nvfp4_quantize_ninfer_packed` (hardware `cvt.rn.satfinite.e2m1x2`, same code, scale and
+//! effective bytes) and lets A4/TMA consumers, which never read the FP32 effective plane,
+//! skip it (`nvfp4_quantize_codes`). It also selects the packed fused norm epilogue at
+//! every fused row count. `off` restores the software encoder and the effective plane.
 
 use super::super::driver::{Function, Module};
 use super::ops::{Args, Enqueue, to_u32};
@@ -60,8 +61,8 @@ pub(super) const PACKED_KERNEL: &str = "nvfp4_quantize_ninfer_packed";
 
 fn parse_packed(value: Option<&std::ffi::OsStr>) -> Result<bool> {
     match value.map(std::ffi::OsStr::to_str) {
-        None | Some(Some("off")) => Ok(false),
-        Some(Some("on")) => Ok(true),
+        Some(Some("off")) => Ok(false),
+        None | Some(Some("on")) => Ok(true),
         Some(other) => bail!("{PACKED_ENV} must be off or on, got {other:?}"),
     }
 }
@@ -81,7 +82,7 @@ pub(super) fn packed() -> Result<bool> {
 pub(super) struct Kernels<'m, 'ctx> {
     pub(super) warp: Function<'m, 'ctx>,
     pub(super) ninfer: Option<Function<'m, 'ctx>>,
-    /// `Some` only under `PACKED_ENV=on` with the `ninfer` schedule.
+    /// `Some` under `PACKED_ENV=on` (default) with the `ninfer` schedule.
     pub(super) packed: Option<Function<'m, 'ctx>>,
 }
 
@@ -156,9 +157,9 @@ mod tests {
     use super::{Schedule, parse, parse_packed};
 
     #[test]
-    fn packed_defaults_off_and_rejects_junk() {
+    fn packed_defaults_on_and_rejects_junk() {
         use std::ffi::OsStr;
-        assert!(!parse_packed(None).unwrap());
+        assert!(parse_packed(None).unwrap());
         assert!(!parse_packed(Some(OsStr::new("off"))).unwrap());
         assert!(parse_packed(Some(OsStr::new("on"))).unwrap());
         for junk in ["", "ON", "1", "packed"] {

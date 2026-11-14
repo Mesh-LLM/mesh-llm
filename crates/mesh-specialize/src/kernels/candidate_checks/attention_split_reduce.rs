@@ -1,8 +1,9 @@
 //! Split-attention merge selection (G-1). `MESH_SPECIALIZE_ATTENTION_REDUCE=v1|v2`
-//! (unset = `v1`) picks the merge launched after the BF16 split partials of
-//! `SplitAttention`: `v1` is `attention_split_reduce_bf16`, `v2` is
-//! `attention_split_reduce_bf16_v2`, which builds the channel-independent softmax
-//! weights once per CTA and writes the same BF16 and FP32 bits (same ABI, grid, block).
+//! (unset = `v2` since 2026-11-14: decode +1.22% at 32K, tokens identical) picks the
+//! merge launched after the BF16 split partials of `SplitAttention`: `v1` is
+//! `attention_split_reduce_bf16`, `v2` is `attention_split_reduce_bf16_v2`, which builds
+//! the channel-independent softmax weights once per CTA and writes the same BF16 and FP32
+//! bits (same ABI, grid, block).
 use anyhow::{Result, anyhow, bail};
 use std::{ffi::OsStr, sync::OnceLock};
 
@@ -12,8 +13,8 @@ pub(crate) const V2: &str = "attention_split_reduce_bf16_v2";
 
 fn parse(value: Option<&OsStr>) -> Result<&'static str> {
     match value.map(OsStr::to_str) {
-        None | Some(Some("v1")) => Ok(V1),
-        Some(Some("v2")) => Ok(V2),
+        Some(Some("v1")) => Ok(V1),
+        None | Some(Some("v2")) => Ok(V2),
         Some(other) => bail!("{ENV} must be v1 or v2 (found {other:?})"),
     }
 }
@@ -44,8 +45,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_to_v1_and_rejects_junk() {
-        assert_eq!(parse(None).unwrap(), V1);
+    fn defaults_to_v2_and_rejects_junk() {
+        assert_eq!(parse(None).unwrap(), V2);
         assert_eq!(parse(Some(OsStr::new("v1"))).unwrap(), V1);
         assert_eq!(parse(Some(OsStr::new("v2"))).unwrap(), V2);
         for junk in ["", "V2", "v2 ", "on", "2"] {

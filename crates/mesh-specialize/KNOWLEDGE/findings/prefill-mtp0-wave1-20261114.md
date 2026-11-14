@@ -3,12 +3,13 @@
 Design: `.omo/notes/prefill-mtp0-gap/DESIGN.md` sections G-1, H-1, E-1, E-2.
 Base revision 7a1fcb4af plus the uncommitted tree. Host only: macOS arm64 and the aarch64
 Linux container (`rust@sha256:809725748b72`), rustc 1.98.0, NVPTX via nightly-2026-09-25.
-**No GPU run, no ptxas run, no timing.** Every item is selector-gated and default off; the
-default binary is unchanged.
+**No GPU run, no ptxas run, no timing by this worker.** Every item is selector-gated.
+Defaults changed after the lead's GPU A/B (see "GPU A/B and default decisions" below):
+G-1 and E-1 are now on by default; E-2 stays off.
 
 ## G-1 decode attention merge: `attention_split_reduce_bf16_v2`
 
-Selector `MESH_SPECIALIZE_ATTENTION_REDUCE=v1|v2` (unset `v1`), read in `SplitAttention::new`
+Selector `MESH_SPECIALIZE_ATTENTION_REDUCE=v1|v2` (unset `v2` since the A/B; was `v1`), read in `SplitAttention::new`
 for both the M=1 decode merge and the verify merge. Same ABI, grid `[rows*24]`, block 256.
 
 Why the output bits are identical. In v1, every channel thread runs, per nonempty split
@@ -59,7 +60,7 @@ Layout only: no kernel, launch or arithmetic change. No GPU check is needed or w
 
 ## E-1 hardware NVFP4 quantize without the effective plane
 
-Selector `MESH_SPECIALIZE_NVFP4_QUANTIZE_PACKED=off|on` (unset off).
+Selector `MESH_SPECIALIZE_NVFP4_QUANTIZE_PACKED=off|on` (unset `on` since the A/B; was off).
 
 - New entry `nvfp4_quantize_ninfer_packed`: `quantize_group_packed`, and a null `effective`
   skips the store. `nvfp4_quantize_ninfer` is unchanged.
@@ -85,7 +86,7 @@ rows 1..2048 (14 classes) and global scales 0.5, 1 and 64:
 
 ## E-2 fold the FP8-MLP residual add into the next norm
 
-Selector `MESH_SPECIALIZE_PREFILL_RESIDUAL_FOLD=off|on` (unset off), in
+Selector `MESH_SPECIALIZE_PREFILL_RESIDUAL_FOLD=off|on` (unset off; rejected as default), in
 `stream_forward/residual_fold.rs`.
 
 In explicit prefill, the `residual_add_bf16(post.sum, mlp8.down.values -> hidden)` that
@@ -118,6 +119,21 @@ with and without the normalized plane, at rows 9..2048. Third way: host BF16 add
 Of the design's `layers.rs:627,648,673` sites, 627 and 673 (the FP8 MLP paths) fold. The
 NVFP4 fallback at 648 keeps its explicit add: the design scopes E-2 to the FP8 MLP. Whether
 that fallback is reachable in prefill was not traced.
+
+## GPU A/B and default decisions (lead, candidate 45a260ea1e, `wave1-split-ab`)
+
+Measured by the lead on Carrack, not by this worker. Generated tokens were identical in
+every arm.
+
+| Item | Selector arm | Result | Decision |
+|---|---|---|---|
+| G-1 | `MESH_SPECIALIZE_ATTENTION_REDUCE=v2` | decode +1.22% at 32K, peak +0 MiB | default `v2`; `v1` selectable |
+| E-1 | `MESH_SPECIALIZE_NVFP4_QUANTIZE_PACKED=on` | prefill -0.86% at 8K, peak +0 MiB | default `on`; `off` selectable |
+| E-2 | `MESH_SPECIALIZE_PREFILL_RESIDUAL_FOLD=on` | no gain (<= 0.04%), arena +20.0 MiB | rejected as default: +20 MiB, no gain; stays opt-in |
+
+The default flips are host-side parse changes only (`candidate_checks/attention_split_reduce.rs`,
+`stream_forward/nvfp4_quantize_schedule.rs`); the parse tests now pin `v2` and `on`. Wave-1
+prefill moved by at most 0.75% overall (E-1 and E-2 about 0 at 32K).
 
 ## Not shipped / not bit-identical
 
