@@ -8,6 +8,8 @@ use std::ffi::c_void;
 
 const GUARD: usize = 256;
 const ROWS: usize = 6;
+mod shared;
+pub(crate) use shared::run as run_shared;
 
 pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
     let ctx = Context::new(device)?;

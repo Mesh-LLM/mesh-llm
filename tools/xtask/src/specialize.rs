@@ -182,6 +182,15 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "verify-shared-fp8-exact-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::canonical_fp8_shared::check_verify_shared)
         }
+        [command, rest @ ..] if command == "verify-shared-nvfp4-split-exact-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::canonical_nvfp4_rows::check_verify_shared_split)
+        }
+        [command, rest @ ..] if command == "verify-shared-fp8-add-exact-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::canonical_fp8_add_rows::check_shared)
+        }
+        [command, rest @ ..] if command == "verify-shared-attention-exact-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::canonical_bf16_attention::check_shared)
+        }
         [command, rest @ ..] if command == "nvfp4-shared-token-guards-check" => {
             probe::run_probe(rest,mesh_specialize::kernels::canonical_nvfp4_rows::check_shared_rejected)
         }

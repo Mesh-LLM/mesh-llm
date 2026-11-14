@@ -29,6 +29,12 @@ impl Policy {
     }
 }
 
+/// Shared-weight entries, index 0 K6144 and 1 K17408.
+pub const SHARED: [&str; 2] = [
+    "fp8_a16_add_shared_tokens_k6144",
+    "fp8_a16_add_shared_tokens_k17408",
+];
+
 pub fn geometry(n: usize, k: usize, tokens: usize, policy: Policy) -> Result<[u32; 3]> {
     ensure!(
         n > 0 && k > 0 && k.is_multiple_of(256),
@@ -58,6 +64,17 @@ pub fn check(ptx: &str, device: i32) -> Result<serde_json::Value> {
     {
         let _ = (ptx, device);
         anyhow::bail!("canonical FP8 add requires Linux CUDA");
+    }
+}
+
+/// Zero-tolerance M1 vs token-row vs shared check, both static K entries.
+pub fn check_shared(ptx: &str, device: i32) -> Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::canonical_fp8_add_rows_trial::run_shared(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("verify shared FP8 add exact check requires Linux CUDA");
     }
 }
 

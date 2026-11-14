@@ -13,6 +13,9 @@ pub const GDN_VERIFY_MLP_ENV: &str = "MESH_SPECIALIZE_GDN_VERIFY_MLP";
 pub const VERIFY_SHARED_SWIGLU_ENV: &str = "MESH_SPECIALIZE_VERIFY_SHARED_SWIGLU";
 pub const VERIFY_SHARED_DOWN_ENV: &str = "MESH_SPECIALIZE_VERIFY_SHARED_DOWN";
 pub const VERIFY_SHARED_FP8_ENV: &str = "MESH_SPECIALIZE_VERIFY_SHARED_FP8";
+pub const VERIFY_SHARED_NVFP4_SPLIT_ENV: &str = "MESH_SPECIALIZE_VERIFY_SHARED_NVFP4_SPLIT";
+pub const VERIFY_SHARED_FP8_ADD_ENV: &str = "MESH_SPECIALIZE_VERIFY_SHARED_FP8_ADD";
+pub const VERIFY_SHARED_ATTENTION_ENV: &str = "MESH_SPECIALIZE_VERIFY_SHARED_ATTENTION";
 pub const GDN_VERIFY_ATTENTION_ENV: &str = "MESH_SPECIALIZE_GDN_VERIFY_ATTENTION";
 pub const SHARED_DOWN_ENV: &str = "MESH_SPECIALIZE_CANONICAL_SHARED_DOWN";
 pub const SHARED_SWIGLU_ENV: &str = "MESH_SPECIALIZE_CANONICAL_SHARED_SWIGLU";
@@ -193,12 +196,12 @@ pub fn verify_shared_swiglu_enabled() -> Result<bool> {
     verify_shared::swiglu().map(|selection| selection.enabled)
 }
 
-/// Shared NVFP4 down/add child: explicit opt-in only.
+/// Shared NVFP4 down/add child: on by default under the binary-default policy.
 pub fn verify_shared_down_enabled() -> Result<bool> {
     verify_shared::down().map(|selection| selection.enabled)
 }
 
-/// Shared FP8 projection child: explicit opt-in only.
+/// Shared FP8 projection child: on by default under the binary-default policy.
 pub fn verify_shared_fp8_enabled() -> Result<bool> {
     verify_shared::fp8().map(|selection| selection.enabled)
 }

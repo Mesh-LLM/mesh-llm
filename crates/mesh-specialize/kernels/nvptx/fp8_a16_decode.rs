@@ -702,7 +702,7 @@ pub(super) const STATIC_VALUES_PER_ITERATION: usize =
 /// `load_codes` (`ld.global.nc.v2.u32`, default L1 policy) without `pure`: LLVM keeps
 /// these loads in source order and cannot sink them to their first use.
 #[inline(always)]
-unsafe fn load_codes_ordered(pointer: *const u8) -> [u32; 2] {
+pub(super) unsafe fn load_codes_ordered(pointer: *const u8) -> [u32; 2] {
     let low: u32;
     let high: u32;
     // SAFETY: The caller supplies an 8-byte aligned, readable span of immutable codes.
@@ -721,7 +721,7 @@ unsafe fn load_codes_ordered(pointer: *const u8) -> [u32; 2] {
 /// `load_activation_pairs` (coherent `ld.global.v4.u32`) without `pure`, for the same
 /// source-order reason as `load_codes_ordered`.
 #[inline(always)]
-unsafe fn load_activation_pairs_ordered(pointer: *const u16) -> [u32; 4] {
+pub(super) unsafe fn load_activation_pairs_ordered(pointer: *const u16) -> [u32; 4] {
     let (x, y, z, w): (u32, u32, u32, u32);
     // SAFETY: The caller supplies a 16-byte aligned, readable span of eight BF16 values.
     unsafe {
@@ -742,7 +742,7 @@ unsafe fn load_activation_pairs_ordered(pointer: *const u16) -> [u32; 4] {
 /// runtime value for LLVM, so it keeps the loop rolled (a full static-K unroll of FP8
 /// decode measured slower); ptxas still sees the `mov.u32` immediate.
 #[inline(always)]
-fn opaque_u32(value: u32) -> u32 {
+pub(super) fn opaque_u32(value: u32) -> u32 {
     let result: u32;
     // SAFETY: Register-only move.
     unsafe {

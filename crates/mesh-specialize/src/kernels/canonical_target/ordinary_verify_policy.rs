@@ -167,6 +167,9 @@ mod tests {
             super::super::VERIFY_SHARED_SWIGLU_ENV,
             super::super::VERIFY_SHARED_DOWN_ENV,
             super::super::VERIFY_SHARED_FP8_ENV,
+            super::super::VERIFY_SHARED_NVFP4_SPLIT_ENV,
+            super::super::VERIFY_SHARED_FP8_ADD_ENV,
+            super::super::VERIFY_SHARED_ATTENTION_ENV,
         ] {
             assert!(!bytes.contains(child));
         }

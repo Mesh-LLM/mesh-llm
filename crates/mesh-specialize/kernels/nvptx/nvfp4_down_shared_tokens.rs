@@ -414,6 +414,116 @@ unsafe fn project<const T: usize, const PREFETCH: bool>(
     finish!(4, t5);
 }
 
+/// One launch's planes and scalars; token `i` reads input row `i` and residual/out row `i`.
+#[derive(Clone, Copy)]
+struct Planes {
+    input: *const u16,
+    codes: *const u8,
+    scales: *const u8,
+    residual: *const u16,
+    out: *mut u16,
+    n: u32,
+    inverse: f32,
+}
+
+impl Planes {
+    /// Token row `first` becomes token 0; only formed after the caller's count guard.
+    #[inline(always)]
+    fn from_token(self, first: usize) -> Self {
+        let rows = first * self.n as usize;
+        Self {
+            input: self.input.wrapping_add(first * K),
+            residual: self.residual.wrapping_add(rows),
+            out: self.out.wrapping_add(rows),
+            ..self
+        }
+    }
+}
+
+#[inline(always)]
+fn launch_guard(tokens: u32, capacity: u32) -> bool {
+    let (y, z): (u32, u32);
+    // SAFETY: [8,13] Register-only CTA coordinates, not pointer reconstruction.
+    unsafe {
+        asm!("mov.u32 {y}, %ctaid.y;", "mov.u32 {z}, %ctaid.z;",
+            y = out(reg32) y, z = out(reg32) z, options(pure, nomem, nostack));
+    }
+    y == 0 && z == 0 && tokens != 0 && tokens <= capacity
+}
+
+/// The complete ordinary per-token program of one warp for channels `row` and
+/// `row + 1` and the first `active` (<= T) token rows of `p`.
+#[inline(always)]
+unsafe fn pair_tokens<const T: usize, const PREFETCH: bool>(
+    p: Planes,
+    lane: usize,
+    row: usize,
+    active: usize,
+) {
+    let rows = [
+        Row {
+            codes: p.codes.wrapping_add(row * (K / 2) + lane * 8),
+            scale: p.scales.wrapping_add(swizzled_scale_offset(row, lane, K)),
+            inverse_divisor: p.inverse,
+        },
+        Row {
+            codes: p.codes.wrapping_add((row + 1) * (K / 2) + lane * 8),
+            scale: p
+                .scales
+                .wrapping_add(swizzled_scale_offset(row + 1, lane, K)),
+            inverse_divisor: p.inverse,
+        },
+    ];
+    let mut acc = Tokens::splat([[0.0; 4]; 2]);
+    // Weights for the next phase pair are issued before the current pair's
+    // activation loads and decode, so two pairs of weight loads are in flight.
+    // Arithmetic order and operands are unchanged.
+    let mut next = if PREFETCH {
+        // SAFETY: Phases 0 and 1 are complete lane-relative spans.
+        unsafe { (load_weights(rows, 0), load_weights(rows, 1)) }
+    } else {
+        (WeightLoads::ZERO, WeightLoads::ZERO)
+    };
+    let mut first = 0;
+    while first < PHASES {
+        let current = if PREFETCH {
+            next
+        } else {
+            // SAFETY: first+1 < PHASES, inside both live rows.
+            unsafe { (load_weights(rows, first), load_weights(rows, first + 1)) }
+        };
+        if PREFETCH && first + 2 < PHASES {
+            // SAFETY: [6,10,11,13] first+3 < PHASES, inside both live rows.
+            next = unsafe { (load_weights(rows, first + 2), load_weights(rows, first + 3)) };
+        }
+        // SAFETY: [6,10,11,13] Active dense token rows and complete phase pairs.
+        unsafe { phase_pair::<T>(current, rows, p.input, lane * 16, first, active, &mut acc) };
+        first += 2;
+    }
+    macro_rules! finish {
+        ($i:literal, $field:ident) => {
+            if T > $i && active > $i {
+                // SAFETY: [1,2,3,6,10,11,13] Guarded token pointers; full warp
+                // participates uniformly in the two ordinary channel reductions.
+                unsafe {
+                    store(
+                        acc.$field,
+                        lane,
+                        row,
+                        p.residual.wrapping_add($i * p.n as usize),
+                        p.out.wrapping_add($i * p.n as usize),
+                    )
+                };
+            }
+        };
+    }
+    finish!(0, t1);
+    finish!(1, t2);
+    finish!(2, t3);
+    finish!(3, t4);
+    finish!(4, t5);
+}
+
 macro_rules! entry {
     ($name:ident, $capacity:literal, $prefetch:literal) => {
         /// Inactive exact ordinary-down projection sharing phase weight decode.
@@ -465,3 +575,54 @@ entry!(nvfp4_down_shared_t2, 2, true);
 entry!(nvfp4_down_shared_t3, 3, false);
 entry!(nvfp4_down_shared_t4, 4, false);
 entry!(nvfp4_down_shared_t5, 5, true);
+
+/// Default-off token-split form of `nvfp4_down_shared_t5`: two warps share each
+/// channel pair. The even warp runs tokens 1..=3 (T3 program, no prefetch) and the
+/// odd warp tokens 4..=5 (T2 program, prefetch), both the unchanged `pair_tokens`,
+/// so each token's operations, operands and residual read-before-write are the
+/// ordinary per-token ones. The odd warp re-reads the same weights, mostly from L1.
+///
+/// # Safety
+/// The `nvfp4_down_shared_t5` contract (including exact residual/out alias), except
+/// the grid is [n/8,1,1] (four channel pairs of two warps per 256-thread CTA).
+/// Each token/channel element still has exactly one reading and writing lane.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_down_shared_split_t5(
+    input: *const u16,
+    codes: *const u8,
+    scales: *const u8,
+    residual: *const u16,
+    out: *mut u16,
+    n: u32,
+    tokens: u32,
+    inverse_divisor: f32,
+) {
+    if !launch_guard(tokens, 5) {
+        return;
+    }
+    let (thread, block) = coordinates();
+    if block >= n / 8 {
+        return;
+    }
+    let warp = thread / 32;
+    let lane = (thread % 32) as usize;
+    let row = block as usize * 8 + (warp / 2) as usize * 2;
+    let p = Planes {
+        input,
+        codes,
+        scales,
+        residual,
+        out,
+        n,
+        inverse: inverse_divisor,
+    };
+    let tokens = tokens as usize;
+    // Warp-uniform split over disjoint token subsets of the same channel pair.
+    if warp % 2 == 0 {
+        // SAFETY: Tokens 0..min(3,T) are active rows of a valid channel pair.
+        unsafe { pair_tokens::<3, false>(p, lane, row, tokens.min(3)) };
+    } else if tokens > 3 {
+        // SAFETY: Tokens 3..T exist (guard above) and are rebased to rows 0..T-3.
+        unsafe { pair_tokens::<2, true>(p.from_token(3), lane, row, tokens - 3) };
+    }
+}

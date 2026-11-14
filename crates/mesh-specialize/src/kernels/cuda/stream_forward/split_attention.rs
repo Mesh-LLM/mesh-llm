@@ -56,6 +56,10 @@ pub(super) struct SplitAttention<'m, 'ctx> {
     mma_enqueues: Cell<u64>,
     canonical: Option<[Function<'m, 'ctx>; 2]>,
     canonical_enqueues: Cell<usize>,
+    /// Exact shared-cache replacement of `canonical` for ordinary-exact verify rows.
+    canonical_shared: Option<[Function<'m, 'ctx>; 2]>,
+    canonical_shared_selection: crate::kernels::canonical_target::verify_shared::Selection,
+    canonical_shared_enqueues: Cell<usize>,
 }
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_VERIFY_ATTENTION_SCHEDULE";
@@ -219,6 +223,11 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
         let verify = module.function("attention_split_bf16")?;
         let reduce = module.function("attention_split_reduce_bf16")?;
         let workspace = Buffer::new(context, bytes)?;
+        let canonical = canonical::resolve(module)?;
+        let canonical_shared_selection =
+            crate::kernels::canonical_target::verify_shared::attention()?;
+        let canonical_shared =
+            canonical::resolve_shared(module, canonical.is_some(), canonical_shared_selection)?;
         Ok(Self {
             decode,
             verify,
@@ -233,8 +242,11 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             mma,
             mma_reduce,
             mma_enqueues: Cell::new(0),
-            canonical: canonical::resolve(module)?,
+            canonical,
             canonical_enqueues: Cell::new(0),
+            canonical_shared,
+            canonical_shared_selection,
+            canonical_shared_enqueues: Cell::new(0),
         })
     }
 
@@ -392,6 +404,11 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
     pub(super) fn report(&self) -> Value {
         json!({"workspace_bytes":self.workspace.len(),"max_rows":self.max_rows,
             "canonical_enqueues":self.canonical_enqueues.get(),
+            "canonical_shared":canonical::shared_report(
+                self.canonical_shared_selection,
+                self.canonical_shared.is_some(),
+                self.canonical_shared_enqueues.get(),
+            ),
             "capacity":self.capacity,"split_slots":self.split_slots,
             "decode": self.decode.report(),
             "baseline_kernels":["attention_split_decode_bf16","attention_split_bf16","attention_split_reduce_bf16"],

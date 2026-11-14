@@ -2,7 +2,7 @@
 //! the token-row lift and the shared-token candidate must agree on every output
 //! bit for every shape, active row count and capacity. No timing, no model claim.
 use super::super::driver::Module;
-use super::{Context, Fixture, Function, Operator, Output, Pattern, execute, rejected};
+use super::{Context, Device, Fixture, Function, Operator, Output, Pattern, execute, rejected};
 use crate::entry_reference::bf16_to_f32;
 use crate::kernels::canonical_nvfp4_rows as candidate;
 use anyhow::Result;
@@ -51,7 +51,8 @@ pub(crate) fn run(ptx: &str, device: i32, op: Operator) -> Result<Value> {
                     if op == Operator::SwiGlu && matches!(pattern, Pattern::Random) {
                         fixture.up.divisor = 32.0;
                     }
-                    let mut row = case(&ctx, [&ordinary, &token_row, &shared], &mut fixture)?;
+                    let functions = [&ordinary, &token_row, &shared];
+                    let mut row = case(&ctx, functions, &mut fixture, false)?;
                     row["capacity"] = json!(capacity);
                     row["pattern"] = json!(format!("{pattern:?}"));
                     cases.push(row);
@@ -82,7 +83,97 @@ fn intact(outputs: &[&Output]) -> bool {
     outputs.iter().all(|o| o.guards && o.immutable)
 }
 
-fn case(ctx: &Context, functions: [&Function<'_, '_>; 3], f: &mut Fixture) -> Result<Value> {
+/// One shared-entry launch (grid Y collapsed); `split` doubles the channel CTAs.
+fn launch_shared(
+    ctx: &Context,
+    function: &Function<'_, '_>,
+    f: &Fixture,
+    alias: bool,
+    poison: u8,
+    split: bool,
+) -> Result<Output> {
+    let mut device = Device::new(ctx, f, poison)?;
+    device.x_factor = if split { 2 } else { 1 };
+    device.enqueue_mode(function, f, true, alias, true, true)?;
+    ctx.synchronize()?;
+    device.result(f, alias)
+}
+
+/// M1 vs token-row vs the two-warps-per-channel T5 entry, both operators,
+/// active rows 1..5, every edge and model shape, plus guard launches.
+pub(crate) fn run_split(ptx: &str, device: i32) -> Result<Value> {
+    let ctx = Context::new(device)?;
+    let module = Module::load(&ctx, ptx)?;
+    let safety = crate::kernels::canonical_operator_scope::safety()?;
+    let mut cases = Vec::new();
+    let mut resources = Vec::new();
+    let mut rejected_cases = Vec::new();
+    for op in [Operator::SwiGlu, Operator::DownAdd] {
+        let [control, lifted] = op.symbols();
+        let name = candidate::SHARED_SPLIT[op as usize];
+        let (ordinary, token_row) = (module.function(control)?, module.function(lifted)?);
+        let split = module.function(name)?;
+        let single = module.function(match op {
+            Operator::SwiGlu => candidate::SHARED_SWIGLU[4],
+            Operator::DownAdd => candidate::SHARED_DOWN[4],
+        })?;
+        for (role, symbol, function) in [
+            ("m1", control, &ordinary),
+            ("token-row", lifted, &token_row),
+            ("candidate", name, &split),
+        ] {
+            resources.push(json!({"role":role,"symbol":symbol,"resources":function.resources()?}));
+        }
+        let mut guard = rejected::check(&ctx, &split, op, 5)?;
+        guard["symbol"] = json!(name);
+        rejected_cases.push(guard);
+        for tokens in 1..=5 {
+            for n in shapes(op) {
+                if safety && n != op.channels_per_cta() {
+                    continue;
+                }
+                for pattern in [Pattern::Random, Pattern::Cancellation, Pattern::Boundary] {
+                    let mut fixture = Fixture::new(op, n, tokens, pattern);
+                    if op == Operator::SwiGlu && matches!(pattern, Pattern::Random) {
+                        fixture.up.divisor = 32.0;
+                    }
+                    let mut row = case(&ctx, [&ordinary, &token_row, &split], &mut fixture, true)?;
+                    // The single-warp T5 entry is a fourth bitwise witness.
+                    let t5 = launch_shared(&ctx, &single, &fixture, false, 0xff, false)?;
+                    let split_now = launch_shared(&ctx, &split, &fixture, false, 0xff, true)?;
+                    row["split_vs_single_warp_t5_bf16_mismatches"] =
+                        json!(mismatches(&split_now, &t5));
+                    if mismatches(&split_now, &t5) != 0 {
+                        row["all_passed"] = json!(false);
+                    }
+                    row["symbol"] = json!(name);
+                    row["pattern"] = json!(format!("{pattern:?}"));
+                    cases.push(row);
+                }
+            }
+        }
+    }
+    let all_passed = cases
+        .iter()
+        .chain(&rejected_cases)
+        .all(|c| c["all_passed"] == true);
+    Ok(
+        json!({"kind":"verify-shared-nvfp4-split-exact-check","all_passed":all_passed,
+        "device":ctx.info(),"jit_log":module.jit_log(),"tolerance":"zero: every output BF16 bit",
+        "authority":"per-row single-token M1 launched once per active row",
+        "case_count":cases.len(),"cases":cases,"resources":resources,
+        "rejected_launches":rejected_cases,
+        "scope":if safety {"bounded sanitizer cases: one channel CTA pair, rows 1..5, all patterns"}
+            else {"standalone exact operator, all model and edge shapes; no timing or model claim"}}),
+    )
+}
+
+fn case(
+    ctx: &Context,
+    functions: [&Function<'_, '_>; 3],
+    f: &mut Fixture,
+    split: bool,
+) -> Result<Value> {
     let [ordinary, token_row, shared] = functions;
     let mut variants = Vec::new();
     let mut previous: Option<Vec<u16>> = None;
@@ -92,14 +183,14 @@ fn case(ctx: &Context, functions: [&Function<'_, '_>; 3], f: &mut Fixture) -> Re
         }
         let m1 = execute(ctx, ordinary, f, false, false, poison, false)?;
         let rows = execute(ctx, token_row, f, true, false, poison, false)?;
-        let candidate = execute(ctx, shared, f, true, false, poison, true)?;
+        let candidate = launch_shared(ctx, shared, f, false, poison, split)?;
         let mut alias = Value::Null;
         let mut alias_passed = true;
         if f.op == Operator::DownAdd {
             // Exact residual alias: each kernel writes over a fresh residual plane.
             let am = execute(ctx, ordinary, f, false, true, poison, false)?;
             let ar = execute(ctx, token_row, f, true, true, poison, false)?;
-            let ac = execute(ctx, shared, f, true, true, poison, true)?;
+            let ac = launch_shared(ctx, shared, f, true, poison, split)?;
             let counts = [
                 mismatches(&am, &m1),
                 mismatches(&ar, &m1),

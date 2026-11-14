@@ -25,6 +25,10 @@ pub(in crate::kernels::cuda::stream_forward) struct Kernels<F> {
     pub(in crate::kernels::cuda::stream_forward) verify_shared_down_enqueues: Cell<usize>,
     pub(in crate::kernels::cuda::stream_forward) verify_shared_fp8: Option<[F; 2]>,
     pub(in crate::kernels::cuda::stream_forward) verify_shared_fp8_enqueues: Cell<usize>,
+    pub(in crate::kernels::cuda::stream_forward) verify_shared_split: Option<[F; 2]>,
+    pub(in crate::kernels::cuda::stream_forward) verify_shared_split_enqueues: Cell<usize>,
+    pub(in crate::kernels::cuda::stream_forward) verify_shared_fp8_add: Option<[F; 2]>,
+    pub(in crate::kernels::cuda::stream_forward) verify_shared_fp8_add_enqueues: Cell<usize>,
     pub(in crate::kernels::cuda::stream_forward) output: Option<F>,
     pub(in crate::kernels::cuda::stream_forward) attention: bool,
     pub(in crate::kernels::cuda::stream_forward) attention_enqueues: [Cell<usize>; 5],
@@ -58,6 +62,10 @@ impl<F> Kernels<F> {
             verify_shared_down_enqueues: Cell::new(0),
             verify_shared_fp8: None,
             verify_shared_fp8_enqueues: Cell::new(0),
+            verify_shared_split: None,
+            verify_shared_split_enqueues: Cell::new(0),
+            verify_shared_fp8_add: None,
+            verify_shared_fp8_add_enqueues: Cell::new(0),
             conv: get(CONV)?,
             output: output.then(|| get(OUTPUT)).transpose()?,
             output_enqueues: Cell::new(0),
@@ -140,6 +148,8 @@ pub(in crate::kernels::cuda::stream_forward) fn resolve<'m, 'ctx>(
     let shared_swiglu = policy::verify_shared_swiglu_enabled()?;
     let shared_down = policy::verify_shared_down_enabled()?;
     let shared_fp8 = policy::verify_shared_fp8_enabled()?;
+    let shared_split = policy::verify_shared::nvfp4_split()?.enabled;
+    let shared_fp8_add = policy::verify_shared::fp8_add()?.enabled;
     let attention = policy::verify_attention_enabled()?;
     let selected = policy::gdn_input_enabled()? && !policy::enabled()?;
     if selected {
@@ -184,6 +194,9 @@ pub(in crate::kernels::cuda::stream_forward) fn resolve<'m, 'ctx>(
         k.verify_mlp_add = Some(module.function("fp8_a16_add_token_rows_k17408")?);
         k.resolve_verify_shared_swiglu(shared_swiglu, |symbol| module.function(symbol))?;
         k.resolve_verify_shared_children(shared_down, shared_fp8, |symbol| {
+            module.function(symbol)
+        })?;
+        k.resolve_verify_shared_wide(shared_split, shared_fp8_add, |symbol| {
             module.function(symbol)
         })?;
     }
@@ -279,7 +292,21 @@ pub(in crate::kernels::cuda::stream_forward) fn report<F>(
                 &crate::kernels::canonical_nvfp4_rows::SHARED_DOWN,
                 k.map_or(0, |k| k.verify_shared_down_enqueues.get()),
             ),
+            "shared_nvfp4_split": super::verify_shared::child_report(
+                policy::VERIFY_SHARED_NVFP4_SPLIT_ENV,
+                policy::verify_shared::nvfp4_split()?,
+                k.is_some_and(|k| k.verify_shared_split.is_some()),
+                &crate::kernels::canonical_nvfp4_rows::SHARED_SPLIT,
+                k.map_or(0, |k| k.verify_shared_split_enqueues.get()),
+            ),
         },
+        "shared_fp8_add": super::verify_shared::child_report(
+            policy::VERIFY_SHARED_FP8_ADD_ENV,
+            policy::verify_shared::fp8_add()?,
+            k.is_some_and(|k| k.verify_shared_fp8_add.is_some()),
+            &crate::kernels::canonical_fp8_add_rows::SHARED,
+            k.map_or(0, |k| k.verify_shared_fp8_add_enqueues.get()),
+        ),
         "shared_fp8": super::verify_shared::child_report(
             policy::VERIFY_SHARED_FP8_ENV,
             policy::verify_shared::fp8()?,
@@ -393,9 +420,8 @@ impl Enqueue<'_, '_, '_, '_> {
             return Ok(false);
         }
         let k = k.context("GDN output kernels missing")?;
-        let function = k.output.as_ref().context("GDN output handle missing")?;
         let (grid, args) = output_launch(w, input, output, rows)?;
-        self.launch(function, grid, [256, 1, 1], args)?;
+        self.ordinary_fp8_add(0, rows, grid, args)?;
         k.output_enqueues.set(k.output_enqueues.get() + 1);
         Ok(true)
     }

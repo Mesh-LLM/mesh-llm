@@ -130,17 +130,28 @@ fn layer0_args(w: &MlpWeights, pointers: [u64; 4], rows: usize) -> Result<[Args;
     ])
 }
 
-fn verify_nvfp4_grids(rows: usize, shared: [bool; 2]) -> Result<[[u32; 3]; 2]> {
+/// The split entry replaces a selected shared T5 only at 4-5 rows.
+fn split_selection(resolved: bool, shared: [bool; 2], rows: usize) -> [bool; 2] {
+    let wide = resolved && crate::kernels::canonical_target::verify_shared::wide_rows(rows);
+    shared.map(|on| on && wide)
+}
+
+fn verify_nvfp4_grids(rows: usize, shared: [bool; 2], split: [bool; 2]) -> Result<[[u32; 3]; 2]> {
+    use crate::kernels::canonical_nvfp4_rows::{Operator, shared_split_geometry};
     ensure!((2..=5).contains(&rows), "verify MLP requires rows2..5");
     let tokens = to_u32(rows)?;
     let [swiglu, down] = shared;
     Ok([
-        if swiglu {
+        if split[0] {
+            shared_split_geometry(Operator::SwiGlu, 17408, rows)?
+        } else if swiglu {
             crate::kernels::canonical_nvfp4_rows::shared_swiglu_geometry(17408, rows)?
         } else {
             [2176, tokens, 1]
         },
-        if down {
+        if split[1] {
+            shared_split_geometry(Operator::DownAdd, 5120, rows)?
+        } else if down {
             crate::kernels::canonical_nvfp4_rows::shared_down_geometry(5120, rows)?
         } else {
             [320, tokens, 1]
@@ -179,12 +190,19 @@ impl Enqueue<'_, '_, '_, '_> {
                 (&k.verify_shared_swiglu, &k.verify_shared_swiglu_enqueues),
                 (&k.verify_shared_down, &k.verify_shared_down_enqueues),
             ];
-            let grids = verify_nvfp4_grids(rows, shared.map(|(handles, _)| handles.is_some()))?;
+            let present = shared.map(|(handles, _)| handles.is_some());
+            let split = split_selection(k.verify_shared_split.is_some(), present, rows);
+            let grids = verify_nvfp4_grids(rows, present, split)?;
             for (index, args) in args.into_iter().enumerate() {
                 let (handles, count) = shared[index];
-                let function = match handles {
-                    Some(handles) => &handles[rows - 1],
-                    None => &functions[index],
+                let function = match (handles, &k.verify_shared_split) {
+                    (Some(_), Some(wide)) if split[index] => {
+                        let count = &k.verify_shared_split_enqueues;
+                        count.set(count.get() + 1);
+                        &wide[index]
+                    }
+                    (Some(handles), _) => &handles[rows - 1],
+                    (None, _) => &functions[index],
                 };
                 self.launch(function, grids[index], [256, 1, 1], args)?;
                 if handles.is_some() {
@@ -219,14 +237,7 @@ impl Enqueue<'_, '_, '_, '_> {
         self.silu_product(m.gate.values, m.up.values, m.activation, rows * 17408)?;
         k.verify_mlp_enqueues[4].set(k.verify_mlp_enqueues[4].get() + 1);
         let (grid, args) = fp8_down_launch(&w.down, [m.activation[0], s.post_sum, s.hidden], rows)?;
-        self.launch(
-            k.verify_mlp_add
-                .as_ref()
-                .context("verify FP8 add handle missing")?,
-            grid,
-            [256, 1, 1],
-            args,
-        )?;
+        self.ordinary_fp8_add(1, rows, grid, args)?;
         k.verify_mlp_enqueues[5].set(k.verify_mlp_enqueues[5].get() + 1);
         Ok(())
     }
@@ -532,7 +543,7 @@ mod tests {
             for swiglu in [false, true] {
                 for down in [false, true] {
                     assert_eq!(
-                        verify_nvfp4_grids(rows, [swiglu, down]).unwrap(),
+                        verify_nvfp4_grids(rows, [swiglu, down], [false; 2]).unwrap(),
                         [
                             [2176, if swiglu { 1 } else { tokens }, 1],
                             [320, if down { 1 } else { tokens }, 1],
@@ -583,7 +594,27 @@ mod tests {
         assert!(layer0_args(&w, [1, 6, 9, 10], 2).is_err());
         for rows in [0, 1, 6, 2048] {
             for shared in [[false; 2], [true, false], [false, true], [true; 2]] {
-                assert!(verify_nvfp4_grids(rows, shared).is_err());
+                assert!(verify_nvfp4_grids(rows, shared, shared).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn split_replaces_only_selected_shared_entries_at_four_or_five_rows() {
+        for rows in 2..=5 {
+            for shared in [[false; 2], [true, false], [false, true], [true; 2]] {
+                for resolved in [false, true] {
+                    let split = split_selection(resolved, shared, rows);
+                    let wide = resolved && rows >= 4;
+                    assert_eq!(split, shared.map(|on| on && wide));
+                    let grids = verify_nvfp4_grids(rows, shared, split).unwrap();
+                    assert_eq!(grids[0][0], if split[0] { 4352 } else { 2176 });
+                    assert_eq!(grids[1][0], if split[1] { 640 } else { 320 });
+                    for (index, grid) in grids.iter().enumerate() {
+                        let rows = u32::try_from(rows).unwrap();
+                        assert_eq!(grid[1], if shared[index] { 1 } else { rows });
+                    }
+                }
             }
         }
     }

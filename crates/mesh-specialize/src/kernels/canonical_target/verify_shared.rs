@@ -2,8 +2,9 @@
 //! keys: the `ordinary-verify-policy-v1` marker never reads them. Only the
 //! binary-default ordinary-exact policy turns a child on without an explicit key.
 use super::{
-    ENV, GDN_INPUT_ENV, GDN_OUTPUT_ENV, GDN_VERIFY_MLP_ENV, VERIFY_SHARED_DOWN_ENV,
-    VERIFY_SHARED_FP8_ENV, VERIFY_SHARED_SWIGLU_ENV,
+    ENV, GDN_INPUT_ENV, GDN_OUTPUT_ENV, GDN_VERIFY_ATTENTION_ENV, GDN_VERIFY_MLP_ENV,
+    VERIFY_SHARED_ATTENTION_ENV, VERIFY_SHARED_DOWN_ENV, VERIFY_SHARED_FP8_ADD_ENV,
+    VERIFY_SHARED_FP8_ENV, VERIFY_SHARED_NVFP4_SPLIT_ENV, VERIFY_SHARED_SWIGLU_ENV,
     ordinary_verify_policy::{self, Policy},
 };
 use anyhow::{Result, bail};
@@ -63,21 +64,35 @@ pub(super) fn parse(
     }
 }
 
+/// A child that replaces verify attention also needs the attention parent.
+pub(super) fn require_attention(
+    env: &str,
+    selection: Selection,
+    attention: bool,
+) -> Result<Selection> {
+    if selection.enabled && !attention {
+        bail!("{env}=on requires {GDN_VERIFY_ATTENTION_ENV}=on");
+    }
+    Ok(selection)
+}
+
 fn current(
     env: &'static str,
     default_on: bool,
+    attention_child: bool,
     cell: &'static OnceLock<Result<Selection, String>>,
 ) -> Result<Selection> {
     cell.get_or_init(|| {
         (|| {
             let policy = ordinary_verify_policy::current()?;
-            parse(
+            let selection = parse(
                 env,
                 std::env::var_os(env).as_deref(),
                 [policy.input(), policy.output(), policy.mlp()],
                 super::enabled()?,
                 default_on && policy == Policy::OrdinaryExact,
-            )
+            )?;
+            require_attention(env, selection, !attention_child || policy.attention())
         })()
         .map_err(|error| error.to_string())
     })
@@ -88,19 +103,44 @@ fn current(
 /// Shared NVFP4 SwiGLU: default on under the binary-default ordinary-exact policy.
 pub fn swiglu() -> Result<Selection> {
     static MODE: OnceLock<Result<Selection, String>> = OnceLock::new();
-    current(VERIFY_SHARED_SWIGLU_ENV, true, &MODE)
+    current(VERIFY_SHARED_SWIGLU_ENV, true, false, &MODE)
 }
 
-/// Shared NVFP4 down/add: explicit opt-in only.
+/// Shared NVFP4 down/add: default on under the binary-default ordinary-exact policy.
 pub fn down() -> Result<Selection> {
     static MODE: OnceLock<Result<Selection, String>> = OnceLock::new();
-    current(VERIFY_SHARED_DOWN_ENV, false, &MODE)
+    current(VERIFY_SHARED_DOWN_ENV, true, false, &MODE)
 }
 
-/// Shared FP8 projection: explicit opt-in only.
+/// Shared FP8 projection: default on under the binary-default ordinary-exact policy.
 pub fn fp8() -> Result<Selection> {
     static MODE: OnceLock<Result<Selection, String>> = OnceLock::new();
-    current(VERIFY_SHARED_FP8_ENV, false, &MODE)
+    current(VERIFY_SHARED_FP8_ENV, true, false, &MODE)
+}
+
+/// Two-warps-per-channel NVFP4 SwiGLU/down at 4-5 rows: explicit opt-in only. It
+/// replaces whichever of shared SwiGLU and shared down is selected.
+pub fn nvfp4_split() -> Result<Selection> {
+    static MODE: OnceLock<Result<Selection, String>> = OnceLock::new();
+    current(VERIFY_SHARED_NVFP4_SPLIT_ENV, false, false, &MODE)
+}
+
+/// Shared FP8 fused residual add (K6144 and K17408): explicit opt-in only.
+pub fn fp8_add() -> Result<Selection> {
+    static MODE: OnceLock<Result<Selection, String>> = OnceLock::new();
+    current(VERIFY_SHARED_FP8_ADD_ENV, false, false, &MODE)
+}
+
+/// Shared-cache exact BF16 verify attention: explicit opt-in only.
+pub fn attention() -> Result<Selection> {
+    static MODE: OnceLock<Result<Selection, String>> = OnceLock::new();
+    current(VERIFY_SHARED_ATTENTION_ENV, false, true, &MODE)
+}
+
+/// Rows at which the NVFP4 split and shared FP8 add entries replace their
+/// single-warp or token-row forms (the measured high-register window).
+pub const fn wide_rows(rows: usize) -> bool {
+    rows >= 4 && rows <= 5
 }
 
 /// Shared FP8 build measured fastest at each width, 4-5 verify rows only.
@@ -128,8 +168,8 @@ mod tests {
 
     const ENVS: [(&str, bool); 3] = [
         (VERIFY_SHARED_SWIGLU_ENV, true),
-        (VERIFY_SHARED_DOWN_ENV, false),
-        (VERIFY_SHARED_FP8_ENV, false),
+        (VERIFY_SHARED_DOWN_ENV, true),
+        (VERIFY_SHARED_FP8_ENV, true),
     ];
 
     #[test]
@@ -166,11 +206,11 @@ mod tests {
     }
 
     #[test]
-    fn only_swiglu_defaults_on_and_explicit_off_restores_token_rows() {
+    fn swiglu_down_and_fp8_default_on_and_explicit_off_restores_token_rows() {
         let off = Some(OsStr::new("off"));
         for (env, default_on) in ENVS {
             let absent = parse(env, None, [true; 3], false, default_on).unwrap();
-            assert_eq!(absent.enabled, env == VERIFY_SHARED_SWIGLU_ENV);
+            assert!(absent.enabled && absent.source == Source::BinaryDefault);
             assert!(
                 !parse(env, off, [true; 3], false, default_on)
                     .unwrap()
@@ -181,11 +221,61 @@ mod tests {
         }
     }
 
+    const OPT_IN: [&str; 3] = [
+        VERIFY_SHARED_NVFP4_SPLIT_ENV,
+        VERIFY_SHARED_FP8_ADD_ENV,
+        VERIFY_SHARED_ATTENTION_ENV,
+    ];
+
+    #[test]
+    fn batch_two_children_stay_default_off_and_keep_explicit_on_and_off() {
+        for env in OPT_IN {
+            let absent = parse(env, None, [true; 3], false, false).unwrap();
+            assert_eq!(
+                absent,
+                Selection {
+                    enabled: false,
+                    source: Source::BinaryDefault
+                }
+            );
+            let on = parse(env, Some(OsStr::new("on")), [true; 3], false, false).unwrap();
+            assert!(on.enabled && on.source == Source::Explicit);
+            assert!(parse(env, Some(OsStr::new("on")), [true; 3], true, false).is_err());
+            for bad in ["", "ON", "true", "1", " on", "off "] {
+                assert!(parse(env, Some(OsStr::new(bad)), [true; 3], false, false).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn shared_attention_also_requires_the_attention_parent() {
+        let on = Selection {
+            enabled: true,
+            source: Source::Explicit,
+        };
+        let off = Selection {
+            enabled: false,
+            source: Source::BinaryDefault,
+        };
+        let env = VERIFY_SHARED_ATTENTION_ENV;
+        assert_eq!(require_attention(env, on, true).unwrap(), on);
+        assert!(require_attention(env, on, false).is_err());
+        assert_eq!(require_attention(env, off, false).unwrap(), off);
+    }
+
+    #[test]
+    fn wide_rows_are_exactly_four_and_five() {
+        for rows in 0..=8 {
+            assert_eq!(wide_rows(rows), (4..=5).contains(&rows));
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn children_reject_non_unicode() {
         use std::os::unix::ffi::OsStrExt;
-        for (env, default_on) in ENVS {
+        let all = ENVS.into_iter().chain(OPT_IN.map(|env| (env, false)));
+        for (env, default_on) in all {
             let value = Some(OsStr::from_bytes(&[0xff]));
             assert!(parse(env, value, [true; 3], false, default_on).is_err());
         }

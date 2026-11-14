@@ -23,6 +23,9 @@ use super::{
 };
 use core::arch::asm;
 
+#[path = "attention_split_v2/shared.rs"]
+mod shared;
+
 const THREADS: usize = 192;
 const KEYS: usize = 32;
 const WIDTH: usize = 256;

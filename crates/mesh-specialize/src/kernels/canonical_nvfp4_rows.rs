@@ -24,6 +24,16 @@ pub const SHARED_SWIGLU: [&str; 5] = [
     "nvfp4_swiglu_shared_t5",
 ];
 
+/// Two-warps-per-channel T5 entries, index 0 SwiGLU and 1 down (`Operator as usize`).
+pub const SHARED_SPLIT: [&str; 2] = ["nvfp4_swiglu_shared_split_t5", "nvfp4_down_shared_split_t5"];
+
+/// `[n / (channels_per_cta / 2), 1, 1]`: each 256-thread CTA covers half as many
+/// channels because two warps share every channel (SwiGLU) or channel pair (down).
+pub fn shared_split_geometry(op: Operator, n: usize, tokens: usize) -> Result<[u32; 3]> {
+    let [x, _, _] = geometry(op, n, tokens)?;
+    Ok([x * 2, 1, 1])
+}
+
 pub fn shared_down_geometry(n: usize, tokens: usize) -> Result<[u32; 3]> {
     let [x, _, _] = geometry(Operator::DownAdd, n, tokens)?;
     Ok([x, 1, 1])
@@ -121,6 +131,16 @@ pub fn check_verify_shared_down(ptx: &str, device: i32) -> Result<serde_json::Va
     check_verify_shared(ptx, device, Operator::DownAdd)
 }
 
+pub fn check_verify_shared_split(ptx: &str, device: i32) -> Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::canonical_nvfp4_rows_trial::run_split(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("verify shared NVFP4 split exact check requires Linux CUDA")
+    }
+}
+
 pub fn check_shared_rejected(ptx: &str, device: i32) -> Result<serde_json::Value> {
     #[cfg(target_os = "linux")]
     return super::cuda::canonical_nvfp4_rows_trial::check_rejected(ptx, device);
@@ -181,6 +201,28 @@ mod tests {
                 .into_iter()
                 .all(|(op, n, t)| geometry(op, n, t).is_err())
         );
+    }
+
+    #[test]
+    fn split_entries_double_the_channel_ctas_and_keep_one_token_row() {
+        assert_eq!(
+            shared_split_geometry(Operator::SwiGlu, 17408, 5).unwrap(),
+            [4352, 1, 1]
+        );
+        assert_eq!(
+            shared_split_geometry(Operator::DownAdd, 5120, 4).unwrap(),
+            [640, 1, 1]
+        );
+        assert_eq!(
+            SHARED_SPLIT[Operator::SwiGlu as usize],
+            "nvfp4_swiglu_shared_split_t5"
+        );
+        assert_eq!(
+            SHARED_SPLIT[Operator::DownAdd as usize],
+            "nvfp4_down_shared_split_t5"
+        );
+        assert!(shared_split_geometry(Operator::DownAdd, 5121, 4).is_err());
+        assert!(shared_split_geometry(Operator::SwiGlu, 17408, 6).is_err());
     }
 
     #[test]

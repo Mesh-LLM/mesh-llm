@@ -148,13 +148,9 @@ impl Enqueue<'_, '_, '_, '_> {
             .gdn_input
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("attention kernels missing"))?;
-        let function = k
-            .output
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("attention add handle missing"))?;
         let (grid, args) =
             super::canonical_target::gdn_input::output_launch(w, input, output, rows)?;
-        self.launch(function, grid, [256, 1, 1], args)?;
+        self.ordinary_fp8_add(0, rows, grid, args)?;
         k.attention_enqueues[3].set(k.attention_enqueues[3].get() + 1);
         Ok(true)
     }

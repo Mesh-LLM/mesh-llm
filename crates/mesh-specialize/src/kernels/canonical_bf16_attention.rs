@@ -8,6 +8,12 @@ pub(crate) const ENTRIES: [&str; 2] = [
     "attention_split_canonical_bf16_v2",
     "attention_split_canonical_bf16_v2_position",
 ];
+/// Exact shared-cache entries (by value, device position), grid `[4, slots, 1]`.
+#[cfg(target_os = "linux")]
+pub(crate) const SHARED_ENTRIES: [&str; 2] = [
+    "attention_split_shared_bf16_v2",
+    "attention_split_shared_bf16_v2_position",
+];
 #[cfg(target_os = "linux")]
 pub(crate) const SHARED_BYTES: u32 = 0;
 #[cfg(target_os = "linux")]
@@ -24,6 +30,17 @@ pub fn check(ptx: &str, device: i32) -> Result<serde_json::Value> {
     {
         let _ = (ptx, device);
         anyhow::bail!("canonical BF16 attention check requires Linux CUDA");
+    }
+}
+
+/// Zero-tolerance M1 vs canonical lift vs shared-cache check of every partial record.
+pub fn check_shared(ptx: &str, device: i32) -> Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::canonical_bf16_attention_trial::run_shared(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("verify shared BF16 attention check requires Linux CUDA");
     }
 }
 
@@ -72,6 +89,11 @@ impl Plan {
     pub(crate) fn grid(self) -> Result<[u32; 3]> {
         Ok([4, u32::try_from(self.slots)?, u32::try_from(self.rows)?])
     }
+
+    /// The shared-cache entry stages K/V once per (head, split) for all rows.
+    pub(crate) fn shared_grid(self) -> Result<[u32; 3]> {
+        Ok([4, u32::try_from(self.slots)?, 1])
+    }
 }
 
 #[cfg(test)]
@@ -112,6 +134,7 @@ mod tests {
             [1, 1, 2, 2, 2]
         );
         assert_eq!(plan.grid().unwrap(), [4, 9, 5]);
+        assert_eq!(plan.shared_grid().unwrap(), [4, 9, 1]);
         assert_eq!(plan.capacity, 64);
         assert_eq!(plan.partial_floats(), 5 * 24 * 9 * 258);
     }

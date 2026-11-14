@@ -2,7 +2,7 @@
 //! Synthetic attention timings are not model throughput.
 use super::driver::{Buffer, Context, Event, Function, Module};
 use crate::kernels::canonical_bf16_attention::{
-    ENTRIES, Plan, QUERY_ROW, RECORD, SHARED_BYTES, THREADS,
+    ENTRIES, Plan, QUERY_ROW, RECORD, SHARED_BYTES, SHARED_ENTRIES, THREADS,
 };
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
@@ -10,6 +10,8 @@ use std::ffi::c_void;
 
 #[path = "../../../reference/canonical_bf16_attention.rs"]
 mod reference;
+mod shared;
+pub(crate) use shared::run as run_shared;
 
 /// Each CUDA argument points to storage of its declared scalar type and size.
 enum Arg {
@@ -60,6 +62,8 @@ enum Mode {
     Position,
     Ordinary,
     Verify,
+    Shared,
+    SharedPosition,
 }
 
 struct Operator<'ctx> {
@@ -96,8 +100,11 @@ impl<'ctx> Operator<'ctx> {
         let (name, shared) = match mode {
             Mode::Canonical => (ENTRIES[0], SHARED_BYTES),
             Mode::Position => (ENTRIES[1], SHARED_BYTES),
+            Mode::Shared => (SHARED_ENTRIES[0], SHARED_BYTES),
+            Mode::SharedPosition => (SHARED_ENTRIES[1], SHARED_BYTES),
             Mode::Ordinary | Mode::Verify => ("attention_split_fine_bf16_v2", SHARED_BYTES),
         };
+        let position = matches!(mode, Mode::Position | Mode::SharedPosition);
         let function = module.function(name)?;
         let mut args = vec![Arg::Pointer(
             self.q.pointer() + u64::try_from(offset * QUERY_ROW * 2)?,
@@ -106,7 +113,7 @@ impl<'ctx> Operator<'ctx> {
         args.push(Arg::Pointer(
             self.partial.pointer() + u64::try_from(offset * 24 * plan.slots * RECORD * 4)?,
         ));
-        if matches!(mode, Mode::Position) {
+        if position {
             args.push(Arg::Pointer(self.position.pointer()));
         }
         args.extend([
@@ -115,7 +122,7 @@ impl<'ctx> Operator<'ctx> {
             Arg::U32(4),
             Arg::U32(256),
         ]);
-        if !matches!(mode, Mode::Position) {
+        if !position {
             args.push(Arg::U32(u32::try_from(plan.past + offset)?));
         }
         args.extend([
@@ -123,8 +130,10 @@ impl<'ctx> Operator<'ctx> {
             Arg::U32(u32::try_from(plan.slots)?),
             Arg::F32(0.0625),
         ]);
+        // Extra Z CTAs on the shared entry must exit before touching memory.
         let grid = match mode {
             Mode::Canonical | Mode::Position => plan.grid()?,
+            Mode::Shared | Mode::SharedPosition => [4, u32::try_from(plan.slots)?, 2],
             Mode::Ordinary | Mode::Verify => [4, u32::try_from(plan.slots)?, 1],
         };
         launch(&function, grid, THREADS, shared, &mut args)
@@ -159,7 +168,11 @@ impl<'ctx> Operator<'ctx> {
                     self.reduce(module, Some(token))?;
                 }
             }
-            Mode::Canonical | Mode::Position | Mode::Verify => {
+            Mode::Canonical
+            | Mode::Position
+            | Mode::Verify
+            | Mode::Shared
+            | Mode::SharedPosition => {
                 self.partial(module, mode, 0)?;
                 self.reduce(module, None)?;
             }

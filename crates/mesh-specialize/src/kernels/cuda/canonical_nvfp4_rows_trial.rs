@@ -14,7 +14,7 @@ const GUARD: usize = 256;
 const ROWS: usize = 6;
 mod rejected;
 mod three_way;
-pub(crate) use three_way::run as run_three_way;
+pub(crate) use three_way::{run as run_three_way, run_split};
 pub(crate) fn check_rejected(ptx: &str, device: i32) -> Result<Value> {
     rejected::run(ptx, device)
 }
@@ -197,6 +197,8 @@ struct Device<'a> {
     weights: [Guarded<'a>; 4],
     residual: Guarded<'a>,
     output: Guarded<'a>,
+    /// Channel-CTA multiplier: 2 for the two-warps-per-channel split entries.
+    x_factor: u32,
 }
 
 impl<'a> Device<'a> {
@@ -216,6 +218,7 @@ impl<'a> Device<'a> {
             ],
             residual: Guarded::new(ctx, &residual, poison)?,
             output: Guarded::new(ctx, &vec![poison; ROWS * f.n * 2], poison)?,
+            x_factor: 1,
         })
     }
 
@@ -280,7 +283,7 @@ impl<'a> Device<'a> {
             unsafe {
                 function.launch(
                     [
-                        grid[0] + u32::from(extra),
+                        grid[0] * self.x_factor + u32::from(extra),
                         if shared {
                             1 + u32::from(extra)
                         } else if lifted {

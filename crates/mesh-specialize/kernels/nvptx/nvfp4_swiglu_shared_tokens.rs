@@ -479,6 +479,115 @@ unsafe fn project<const T: usize, const PREFETCH: bool>(
     finish!(4, t5);
 }
 
+/// One launch's planes and scalars; token `i` reads input row `i`, writes output row `i`.
+#[derive(Clone, Copy)]
+struct Planes {
+    input: *const u16,
+    gate_codes: *const u8,
+    gate_scales: *const u8,
+    up_codes: *const u8,
+    up_scales: *const u8,
+    out: *mut u16,
+    n: u32,
+    gate_inverse: f32,
+    up_inverse: f32,
+}
+
+impl Planes {
+    /// Token row `first` becomes token 0; only formed after the caller's count guard.
+    #[inline(always)]
+    fn from_token(self, first: usize) -> Self {
+        Self {
+            input: self.input.wrapping_add(first * K),
+            out: self.out.wrapping_add(first * self.n as usize),
+            ..self
+        }
+    }
+}
+
+#[inline(always)]
+fn launch_guard(tokens: u32, capacity: u32) -> bool {
+    let (y, z): (u32, u32);
+    // SAFETY: Register-only CTA coordinates, with no memory or pointer operand.
+    unsafe {
+        asm!("mov.u32 {y}, %ctaid.y;", "mov.u32 {z}, %ctaid.z;",
+            y = out(reg32) y, z = out(reg32) z, options(pure, nomem, nostack));
+    }
+    y == 0 && z == 0 && tokens != 0 && tokens <= capacity
+}
+
+/// The complete ordinary per-token program of one warp for one channel and the
+/// first `active` (<= T) token rows of `p`.
+#[inline(always)]
+unsafe fn channel_tokens<const T: usize, const PREFETCH: bool>(
+    p: Planes,
+    lane: usize,
+    channel: usize,
+    active: usize,
+) {
+    let code_offset = channel * (K / 2) + lane * 8;
+    let scale_offset = swizzled_scale_offset(channel, lane, K);
+    let rows = [
+        Row {
+            codes: p.gate_codes.wrapping_add(code_offset),
+            scale: p.gate_scales.wrapping_add(scale_offset),
+            inverse_divisor: p.gate_inverse,
+        },
+        Row {
+            codes: p.up_codes.wrapping_add(code_offset),
+            scale: p.up_scales.wrapping_add(scale_offset),
+            inverse_divisor: p.up_inverse,
+        },
+    ];
+    let mut acc = Tokens::splat([[0.0; 4]; 2]);
+    // Weights for the next phase pair are issued before the current pair's
+    // activation loads and decode, so two pairs of weight loads are in flight.
+    // Arithmetic order and operands are unchanged.
+    let mut next = if PREFETCH {
+        // SAFETY: Phases 0 and 1 are complete lane-relative spans.
+        unsafe { (load_weights(rows, 0), load_weights(rows, 1)) }
+    } else {
+        (WeightLoads::ZERO, WeightLoads::ZERO)
+    };
+    let mut first = 0;
+    while first < PHASES {
+        let current = if PREFETCH {
+            next
+        } else {
+            // SAFETY: first+1 < PHASES, inside both live rows.
+            unsafe { (load_weights(rows, first), load_weights(rows, first + 1)) }
+        };
+        if PREFETCH && first + 2 < PHASES {
+            // SAFETY: first+3 < PHASES, inside both live rows.
+            next = unsafe { (load_weights(rows, first + 2), load_weights(rows, first + 3)) };
+        }
+        // SAFETY: Active dense token rows and complete phase pairs.
+        unsafe { phase_pair::<T>(current, rows, p.input, lane * 16, first, active, &mut acc) };
+        first += 2;
+    }
+    macro_rules! finish {
+        ($i:literal, $field:ident) => {
+            if T > $i && active > $i {
+                // SAFETY: Guard precedes token pointer formation; a complete
+                // warp reduces this valid channel, then lane zero alone writes.
+                unsafe {
+                    store(
+                        acc.$field,
+                        lane,
+                        channel,
+                        p.out.wrapping_add($i * p.n as usize),
+                    )
+                };
+            }
+        };
+    }
+    finish!(0, t1);
+    finish!(1, t2);
+    finish!(2, t3);
+    finish!(3, t4);
+    finish!(4, t5);
+}
+
 macro_rules! entry {
     ($name:ident, $capacity:literal, $prefetch:literal) => {
         /// Inactive ordinary K5120 SwiGLU with shared phase weight decoding.
@@ -533,3 +642,57 @@ entry!(nvfp4_swiglu_shared_t2, 2, true);
 entry!(nvfp4_swiglu_shared_t3, 3, false);
 entry!(nvfp4_swiglu_shared_t4, 4, true);
 entry!(nvfp4_swiglu_shared_t5, 5, true);
+
+/// Default-off token-split form of `nvfp4_swiglu_shared_t5`: two warps share each
+/// channel. The even warp runs tokens 1..=3 and the odd warp tokens 4..=5, each
+/// with the unchanged `channel_tokens` program (T3 without and T2 with prefetch),
+/// so every token's operations and operands equal the ordinary per-token kernel.
+/// The odd warp re-reads the same weight bytes, mostly from L1.
+///
+/// # Safety
+/// The `nvfp4_swiglu_shared_t5` contract, except the grid is [n/4,1,1] (four
+/// channels of two warps per 256-thread CTA). Extra X/Y/Z CTAs exit before memory.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_swiglu_shared_split_t5(
+    input: *const u16,
+    gate_codes: *const u8,
+    gate_scales: *const u8,
+    up_codes: *const u8,
+    up_scales: *const u8,
+    out: *mut u16,
+    n: u32,
+    tokens: u32,
+    gate_inverse: f32,
+    up_inverse: f32,
+) {
+    if !launch_guard(tokens, 5) {
+        return;
+    }
+    let (thread, block) = coordinates();
+    if block >= n / 4 {
+        return;
+    }
+    let warp = thread / 32;
+    let lane = (thread % 32) as usize;
+    let channel = block as usize * 4 + (warp / 2) as usize;
+    let p = Planes {
+        input,
+        gate_codes,
+        gate_scales,
+        up_codes,
+        up_scales,
+        out,
+        n,
+        gate_inverse,
+        up_inverse,
+    };
+    let tokens = tokens as usize;
+    // Warp-uniform split; the caller's contract covers both token subsets.
+    if warp % 2 == 0 {
+        // SAFETY: Tokens 0..min(3,T) are active dense rows of a valid channel.
+        unsafe { channel_tokens::<3, false>(p, lane, channel, tokens.min(3)) };
+    } else if tokens > 3 {
+        // SAFETY: Tokens 3..T exist (guard above) and are rebased to rows 0..T-3.
+        unsafe { channel_tokens::<2, true>(p.from_token(3), lane, channel, tokens - 3) };
+    }
+}

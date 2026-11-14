@@ -2,7 +2,7 @@
 //! resolution, the FP8 projection choice and their additive report fields.
 use super::super::ops::{Args, Enqueue};
 use super::gdn_input::Kernels;
-use crate::kernels::canonical_target::verify_shared::{Selection, fp8_build};
+use crate::kernels::canonical_target::verify_shared::{Selection, fp8_build, wide_rows};
 use anyhow::{Context as _, Result, ensure};
 
 /// Index 0 is uncapped, index 1 the `.maxnreg 80` build (`Fp8Build` discriminants).
@@ -41,6 +41,41 @@ impl<F> Kernels<F> {
         }
         Ok(())
     }
+
+    /// Default-off NVFP4 split and shared FP8 add. The split replaces a selected
+    /// shared SwiGLU/down, so it needs at least one of them already resolved.
+    pub(super) fn resolve_verify_shared_wide(
+        &mut self,
+        split: bool,
+        fp8_add: bool,
+        mut get: impl FnMut(&str) -> Result<F>,
+    ) -> Result<()> {
+        if !(split || fp8_add) {
+            return Ok(());
+        }
+        ensure!(
+            self.output.is_some() && self.layer0_mlp.is_some() && self.verify_mlp_add.is_some(),
+            "verify shared split/FP8 add require coherent verify MLP handles"
+        );
+        ensure!(
+            !split || self.verify_shared_swiglu.is_some() || self.verify_shared_down.is_some(),
+            "verify NVFP4 split requires shared SwiGLU or shared down"
+        );
+        if split {
+            let symbols = crate::kernels::canonical_nvfp4_rows::SHARED_SPLIT;
+            self.verify_shared_split = Some([get(symbols[0])?, get(symbols[1])?]);
+        }
+        if fp8_add {
+            let symbols = crate::kernels::canonical_fp8_add_rows::SHARED;
+            self.verify_shared_fp8_add = Some([get(symbols[0])?, get(symbols[1])?]);
+        }
+        Ok(())
+    }
+}
+
+/// Index 0 is the K6144 add (GDN and attention output), 1 the K17408 FP8 down.
+fn shared_fp8_add(enabled: bool, index: usize, rows: usize) -> Option<usize> {
+    (enabled && index < 2 && wide_rows(rows)).then_some(index)
 }
 
 /// The ordinary token-row grid `[ceil(N/16), rows, 1]` collapses to one token CTA
@@ -79,6 +114,40 @@ impl Enqueue<'_, '_, '_, '_> {
     }
 }
 
+impl Enqueue<'_, '_, '_, '_> {
+    /// Every ordinary-verify FP8 fused residual add launches through here.
+    pub(in crate::kernels::cuda::stream_forward) fn ordinary_fp8_add(
+        &self,
+        index: usize,
+        rows: usize,
+        grid: [u32; 3],
+        args: Args,
+    ) -> Result<()> {
+        let k = self
+            .kernels
+            .gdn_input
+            .as_ref()
+            .context("ordinary verify add kernels missing")?;
+        let shared = shared_fp8_add(k.verify_shared_fp8_add.is_some(), index, rows);
+        match shared.zip(k.verify_shared_fp8_add.as_ref()) {
+            Some((build, handles)) => {
+                self.launch(&handles[build], [grid[0], 1, 1], [256, 1, 1], args)?;
+                let count = &k.verify_shared_fp8_add_enqueues;
+                count.set(count.get() + 1);
+            }
+            None => {
+                let function = match index {
+                    0 => k.output.as_ref(),
+                    _ => k.verify_mlp_add.as_ref(),
+                };
+                let function = function.context("ordinary verify add handle missing")?;
+                self.launch(function, grid, [256, 1, 1], args)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Existing `env`/`requested`/`handles_resolved`/`kernels`/`enqueues` fields plus
 /// the additive `selection` and `source`.
 pub(super) fn child_report(
@@ -107,6 +176,13 @@ mod tests {
             .unwrap();
         k.verify_mlp_add = Some("fp8_a16_add_token_rows_k17408".to_owned());
         k
+    }
+
+    impl Kernels<String> {
+        fn resolve_verify_shared_swiglu_for_test(&mut self) {
+            self.verify_shared_swiglu =
+                Some(crate::kernels::canonical_nvfp4_rows::SHARED_SWIGLU.map(str::to_owned));
+        }
     }
 
     #[test]
@@ -264,9 +340,87 @@ mod tests {
                 assert!(child.get(field).is_some(), "{field}");
             }
         }
+        for (child, kernels) in [
+            (
+                &value["verify_mlp"]["shared_nvfp4_split"],
+                &crate::kernels::canonical_nvfp4_rows::SHARED_SPLIT,
+            ),
+            (
+                &value["shared_fp8_add"],
+                &crate::kernels::canonical_fp8_add_rows::SHARED,
+            ),
+        ] {
+            assert_eq!(child["handles_resolved"], false);
+            assert_eq!(child["enqueues"], 0);
+            assert_eq!(child["kernels"], serde_json::json!(kernels));
+            assert!(child.get("requested").is_some() && child.get("source").is_some());
+        }
         let full = super::super::gdn_input::report::<String>(None, true).unwrap();
         assert_eq!(full["shared_fp8"]["handles_resolved"], false);
         assert_eq!(full["verify_mlp"]["shared_down"]["enqueues"], 0);
+    }
+
+    #[test]
+    fn wide_children_resolve_their_symbols_and_require_a_shared_nvfp4_parent() {
+        use crate::kernels::{canonical_fp8_add_rows::SHARED, canonical_nvfp4_rows::SHARED_SPLIT};
+        for (split, add) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut k = coherent();
+            k.resolve_verify_shared_swiglu_for_test();
+            let mut symbols = Vec::new();
+            k.resolve_verify_shared_wide(split, add, |symbol| {
+                symbols.push(symbol.to_owned());
+                Ok(symbol.to_owned())
+            })
+            .unwrap();
+            let mut expected = Vec::new();
+            if split {
+                expected.extend(SHARED_SPLIT.map(str::to_owned));
+            }
+            if add {
+                expected.extend(SHARED.map(str::to_owned));
+            }
+            assert_eq!(symbols, expected);
+            assert_eq!(k.verify_shared_split.is_some(), split);
+            assert_eq!(k.verify_shared_fp8_add.is_some(), add);
+        }
+        // No shared SwiGLU/down resolved: the split has nothing to replace.
+        let mut k = coherent();
+        assert!(
+            k.resolve_verify_shared_wide(true, false, |s| Ok(s.to_owned()))
+                .is_err()
+        );
+        assert!(k.verify_shared_split.is_none());
+        let mut k = coherent();
+        k.output = None;
+        assert!(
+            k.resolve_verify_shared_wide(false, true, |s| Ok(s.to_owned()))
+                .is_err()
+        );
+        for missing in SHARED_SPLIT.into_iter().chain(SHARED) {
+            let mut k = coherent();
+            k.resolve_verify_shared_swiglu_for_test();
+            let result = k.resolve_verify_shared_wide(true, true, |symbol| {
+                ensure!(symbol != missing, "missing entry");
+                Ok(symbol.to_owned())
+            });
+            assert!(result.is_err());
+        }
+    }
+
+    #[test]
+    fn shared_fp8_add_takes_both_static_widths_at_four_or_five_rows_only() {
+        use crate::kernels::canonical_fp8_add_rows::SHARED;
+        for enabled in [false, true] {
+            for index in 0..2 {
+                for rows in 1..=6 {
+                    let expected = (enabled && (4..=5).contains(&rows)).then_some(index);
+                    assert_eq!(shared_fp8_add(enabled, index, rows), expected);
+                }
+            }
+        }
+        assert_eq!(SHARED[0], "fp8_a16_add_shared_tokens_k6144");
+        assert_eq!(SHARED[1], "fp8_a16_add_shared_tokens_k17408");
+        assert_eq!(shared_fp8_add(true, 2, 5), None);
     }
 
     #[test]
