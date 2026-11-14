@@ -191,17 +191,17 @@ pub fn verify_mlp_enabled() -> Result<bool> {
     ordinary_verify_policy::current().map(|policy| policy.mlp())
 }
 
-/// Shared NVFP4 SwiGLU child: on by default under the binary-default policy.
+/// Shared NVFP4 SwiGLU child: on by default only under the ordinary-exact opt-in.
 pub fn verify_shared_swiglu_enabled() -> Result<bool> {
     verify_shared::swiglu().map(|selection| selection.enabled)
 }
 
-/// Shared NVFP4 down/add child: on by default under the binary-default policy.
+/// Shared NVFP4 down/add child: on by default only under the ordinary-exact opt-in.
 pub fn verify_shared_down_enabled() -> Result<bool> {
     verify_shared::down().map(|selection| selection.enabled)
 }
 
-/// Shared FP8 projection child: on by default under the binary-default policy.
+/// Shared FP8 projection child: on by default only under the ordinary-exact opt-in.
 pub fn verify_shared_fp8_enabled() -> Result<bool> {
     verify_shared::fp8().map(|selection| selection.enabled)
 }
@@ -223,7 +223,8 @@ pub fn verify_attention_enabled() -> Result<bool> {
 }
 
 /// Effective process-fixed selection, without inventing explicit environment keys.
-pub fn ordinary_verify_policy_report() -> Result<serde_json::Value> {
+/// `None` under the fast binary default: reports then carry no policy marker.
+pub fn ordinary_verify_policy_report() -> Result<Option<serde_json::Value>> {
     ordinary_verify_policy::current().map(|policy| policy.report())
 }
 

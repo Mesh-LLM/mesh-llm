@@ -1,11 +1,12 @@
 //! Exact shared-weight children of the ordinary verify policy. They are not policy
 //! keys: the `ordinary-verify-policy-v1` marker never reads them. Only the
-//! binary-default ordinary-exact policy turns a child on without an explicit key.
+//! ordinary-exact opt-in (all four policy keys explicitly `on`) turns a child on
+//! without its own key; under the fast binary default every child is inert.
 use super::{
     ENV, GDN_INPUT_ENV, GDN_OUTPUT_ENV, GDN_VERIFY_ATTENTION_ENV, GDN_VERIFY_MLP_ENV,
     VERIFY_SHARED_ATTENTION_ENV, VERIFY_SHARED_DOWN_ENV, VERIFY_SHARED_FP8_ADD_ENV,
     VERIFY_SHARED_FP8_ENV, VERIFY_SHARED_NVFP4_SPLIT_ENV, VERIFY_SHARED_SWIGLU_ENV,
-    ordinary_verify_policy::{self, Policy},
+    ordinary_verify_policy,
 };
 use anyhow::{Result, bail};
 use std::{ffi::OsStr, sync::OnceLock};
@@ -90,7 +91,7 @@ fn current(
                 std::env::var_os(env).as_deref(),
                 [policy.input(), policy.output(), policy.mlp()],
                 super::enabled()?,
-                default_on && policy == Policy::OrdinaryExact,
+                default_on && policy.ordinary_exact(),
             )?;
             require_attention(env, selection, !attention_child || policy.attention())
         })()
@@ -100,19 +101,19 @@ fn current(
     .map_err(anyhow::Error::msg)
 }
 
-/// Shared NVFP4 SwiGLU: default on under the binary-default ordinary-exact policy.
+/// Shared NVFP4 SwiGLU: default on under the ordinary-exact opt-in only.
 pub fn swiglu() -> Result<Selection> {
     static MODE: OnceLock<Result<Selection, String>> = OnceLock::new();
     current(VERIFY_SHARED_SWIGLU_ENV, true, false, &MODE)
 }
 
-/// Shared NVFP4 down/add: default on under the binary-default ordinary-exact policy.
+/// Shared NVFP4 down/add: default on under the ordinary-exact opt-in only.
 pub fn down() -> Result<Selection> {
     static MODE: OnceLock<Result<Selection, String>> = OnceLock::new();
     current(VERIFY_SHARED_DOWN_ENV, true, false, &MODE)
 }
 
-/// Shared FP8 projection: default on under the binary-default ordinary-exact policy.
+/// Shared FP8 projection: default on under the ordinary-exact opt-in only.
 pub fn fp8() -> Result<Selection> {
     static MODE: OnceLock<Result<Selection, String>> = OnceLock::new();
     current(VERIFY_SHARED_FP8_ENV, true, false, &MODE)
@@ -125,10 +126,11 @@ pub fn nvfp4_split() -> Result<Selection> {
     current(VERIFY_SHARED_NVFP4_SPLIT_ENV, false, false, &MODE)
 }
 
-/// Shared FP8 fused residual add (K6144 and K17408): explicit opt-in only.
+/// Shared FP8 fused residual add (K6144 and K17408): default on under the
+/// ordinary-exact opt-in only.
 pub fn fp8_add() -> Result<Selection> {
     static MODE: OnceLock<Result<Selection, String>> = OnceLock::new();
-    current(VERIFY_SHARED_FP8_ADD_ENV, false, false, &MODE)
+    current(VERIFY_SHARED_FP8_ADD_ENV, true, false, &MODE)
 }
 
 /// Shared-cache exact BF16 verify attention: explicit opt-in only.
@@ -166,10 +168,11 @@ pub fn fp8_build(channels: usize, rows: usize) -> Option<Fp8Build> {
 mod tests {
     use super::*;
 
-    const ENVS: [(&str, bool); 3] = [
+    const ENVS: [(&str, bool); 4] = [
         (VERIFY_SHARED_SWIGLU_ENV, true),
         (VERIFY_SHARED_DOWN_ENV, true),
         (VERIFY_SHARED_FP8_ENV, true),
+        (VERIFY_SHARED_FP8_ADD_ENV, true),
     ];
 
     #[test]
@@ -206,7 +209,7 @@ mod tests {
     }
 
     #[test]
-    fn swiglu_down_and_fp8_default_on_and_explicit_off_restores_token_rows() {
+    fn default_on_children_apply_under_exact_and_explicit_off_restores_token_rows() {
         let off = Some(OsStr::new("off"));
         for (env, default_on) in ENVS {
             let absent = parse(env, None, [true; 3], false, default_on).unwrap();
@@ -221,14 +224,10 @@ mod tests {
         }
     }
 
-    const OPT_IN: [&str; 3] = [
-        VERIFY_SHARED_NVFP4_SPLIT_ENV,
-        VERIFY_SHARED_FP8_ADD_ENV,
-        VERIFY_SHARED_ATTENTION_ENV,
-    ];
+    const OPT_IN: [&str; 2] = [VERIFY_SHARED_NVFP4_SPLIT_ENV, VERIFY_SHARED_ATTENTION_ENV];
 
     #[test]
-    fn batch_two_children_stay_default_off_and_keep_explicit_on_and_off() {
+    fn split_and_attention_stay_default_off_and_keep_explicit_on_and_off() {
         for env in OPT_IN {
             let absent = parse(env, None, [true; 3], false, false).unwrap();
             assert_eq!(

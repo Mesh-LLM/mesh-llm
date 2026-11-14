@@ -332,7 +332,7 @@ mod tests {
         assert_eq!(value["verify_mlp"]["shared_swiglu"]["enqueues"], 0);
         assert_eq!(value["verify_mlp"]["nvfp4_down_add_enqueues"], 0);
         assert_eq!(
-            value["ordinary_verify_policy"],
+            value.get("ordinary_verify_policy").cloned(),
             crate::kernels::canonical_target::ordinary_verify_policy_report().unwrap()
         );
         for child in [down, fp8, &value["verify_mlp"]["shared_swiglu"]] {

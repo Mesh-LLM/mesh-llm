@@ -238,9 +238,8 @@ pub(in crate::kernels::cuda::stream_forward) fn report<F>(
     full: bool,
 ) -> Result<serde_json::Value> {
     let requested = policy::gdn_input_enabled()?;
-    Ok(serde_json::json!({
+    let mut value = serde_json::json!({
         "env": policy::GDN_INPUT_ENV,
-        "ordinary_verify_policy": policy::ordinary_verify_policy_report()?,
         "requested": requested,
         "handles_resolved": k.is_some(),
         "full_canonical_precedence": full,
@@ -326,7 +325,13 @@ pub(in crate::kernels::cuda::stream_forward) fn report<F>(
             "split_reduce_enqueues": k.map_or(0, |k| k.attention_enqueues[4].get()),
             "counts_are": "successful host enqueues including capture, excluding graph replays; split count requires partial and reduce success",
         },
-    }))
+    });
+    // The fast binary default carries no marker, so score dispatch keeps its
+    // unmarked branch; any explicit policy key adds the diagnostic marker.
+    if let Some(marker) = policy::ordinary_verify_policy_report()? {
+        value["ordinary_verify_policy"] = marker;
+    }
+    Ok(value)
 }
 
 pub(in crate::kernels::cuda::stream_forward) fn projection_launch(
@@ -783,14 +788,16 @@ mod tests {
         k.recorded_conv.set(1);
         let value = report(Some(&k), false).unwrap();
         assert_eq!(value["qkv_enqueues"], 2);
-        assert_eq!(
-            value["ordinary_verify_policy"],
-            policy::ordinary_verify_policy_report().unwrap()
-        );
-        assert_eq!(
-            value["ordinary_verify_policy"]["effective"]["input"],
-            value["requested"]
-        );
+        match policy::ordinary_verify_policy_report().unwrap() {
+            Some(marker) => {
+                assert_eq!(value["ordinary_verify_policy"], marker);
+                assert_eq!(marker["effective"]["input"], value["requested"]);
+            }
+            None => {
+                assert!(value.get("ordinary_verify_policy").is_none());
+                assert_eq!(value["requested"], false);
+            }
+        }
         assert_eq!(value["z_enqueues"], 2);
         assert_eq!(value["conv_enqueues"], 1);
         assert_eq!(value["recorded_conv_enqueues"], 1);

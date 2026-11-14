@@ -110,12 +110,20 @@ $s.kv_dtype == $kv and
     $s.prefill_small_kernels.fp8_quantize.mode == "Exact" and
     (if $mode == "verify" and ($exact | not) then
         $s.verify_schedule.handles_resolved == true and
-        $s.verify_schedule.selected_fp8_w16s1 > 0 and
+        # Five-row segments (default on since 40c494c4b) replace every T5 w16s1
+        # single and w16s1 pair with bit-identical segmented launches.
+        (if $s.verify_schedule.fiverow_projection.requested == "on" then
+            $s.verify_schedule.fiverow_projection.resolved == true and
+            $s.verify_schedule.fiverow_projection.gdn_enqueues > 0 and
+            $s.verify_schedule.fiverow_projection.attention_enqueues > 0
+         else
+            $s.verify_schedule.selected_fp8_w16s1 > 0 and
+            $s.verify_schedule.fp8_pair.launches > 0
+         end) and
         $s.verify_schedule.selected_nvfp4_swiglu > 0 and
         $s.verify_schedule.epilogues.down_add.dispatches > 0 and
         $s.verify_schedule.epilogues.down_v2.dispatches > 0 and
-        $s.verify_schedule.epilogues.fp8_swiglu.dispatches > 0 and
-        $s.verify_schedule.fp8_pair.launches > 0
+        $s.verify_schedule.epilogues.fp8_swiglu.dispatches > 0
      else true end) and
     (if $kv == "fp8" then
         $s.kv_fp8_direct_launches > 0 and

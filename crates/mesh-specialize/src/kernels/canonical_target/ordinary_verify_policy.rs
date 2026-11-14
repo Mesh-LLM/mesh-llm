@@ -1,5 +1,7 @@
-//! One process-fixed policy. Any explicit key selects the existing diagnostic
-//! parser family (unspecified diagnostic children remain off), not default merges.
+//! One process-fixed policy. With no key set, verify runs the fast NInfer-style
+//! schedule and reports no policy marker (the pre-merge contract). Any explicit key
+//! selects the existing diagnostic parser family (unspecified children remain off);
+//! all four keys explicitly `on` is the ordinary-exact opt-in.
 
 use super::{
     GDN_INPUT_ENV, GDN_OUTPUT_ENV, GDN_VERIFY_ATTENTION_ENV, GDN_VERIFY_MLP_ENV, parse_gdn_input,
@@ -10,7 +12,8 @@ use std::{ffi::OsStr, sync::OnceLock};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Policy {
-    OrdinaryExact,
+    /// Binary default (user decision 2026-11-13): all four lifts off, no marker.
+    Fast,
     Diagnostic {
         input: bool,
         output: bool,
@@ -20,56 +23,62 @@ pub(super) enum Policy {
 }
 
 impl Policy {
-    pub(super) fn input(self) -> bool {
+    fn bits(self) -> [bool; 4] {
         match self {
-            Self::OrdinaryExact => true,
-            Self::Diagnostic { input, .. } => input,
+            Self::Fast => [false; 4],
+            Self::Diagnostic {
+                input,
+                output,
+                mlp,
+                attention,
+            } => [input, output, mlp, attention],
         }
+    }
+
+    pub(super) fn input(self) -> bool {
+        self.bits()[0]
     }
 
     pub(super) fn output(self) -> bool {
-        match self {
-            Self::OrdinaryExact => true,
-            Self::Diagnostic { output, .. } => output,
-        }
+        self.bits()[1]
     }
 
     pub(super) fn mlp(self) -> bool {
-        match self {
-            Self::OrdinaryExact => true,
-            Self::Diagnostic { mlp, .. } => mlp,
-        }
+        self.bits()[2]
     }
 
     pub(super) fn attention(self) -> bool {
-        match self {
-            Self::OrdinaryExact => true,
-            Self::Diagnostic { attention, .. } => attention,
-        }
+        self.bits()[3]
     }
 
-    pub(super) fn report(self) -> serde_json::Value {
-        let (selection, source) = match self {
-            Self::OrdinaryExact => ("ordinary-exact", "binary-default"),
-            Self::Diagnostic { .. } => ("diagnostic", "explicit-selectors"),
-        };
-        serde_json::json!({
-            "schema": "ordinary-verify-policy-v1",
-            "selection": selection,
-            "source": source,
-            "effective": {
-                "input": self.input(),
-                "output": self.output(),
-                "mlp": self.mlp(),
-                "attention": self.attention(),
-            },
-        })
+    /// The ordinary-exact opt-in: all four keys explicitly `on`. Only this policy
+    /// lets the default-on shared verify children apply without their own key.
+    pub(super) fn ordinary_exact(self) -> bool {
+        self.bits() == [true; 4]
+    }
+
+    /// `None` under the fast default, so score dispatch keeps its unmarked branch.
+    pub(super) fn report(self) -> Option<serde_json::Value> {
+        match self {
+            Self::Fast => None,
+            Self::Diagnostic { .. } => Some(serde_json::json!({
+                "schema": "ordinary-verify-policy-v1",
+                "selection": "diagnostic",
+                "source": "explicit-selectors",
+                "effective": {
+                    "input": self.input(),
+                    "output": self.output(),
+                    "mlp": self.mlp(),
+                    "attention": self.attention(),
+                },
+            })),
+        }
     }
 }
 
 fn parse(values: [Option<&OsStr>; 4]) -> Result<Policy> {
     if values.iter().all(Option::is_none) {
-        return Ok(Policy::OrdinaryExact);
+        return Ok(Policy::Fast);
     }
     let input = parse_gdn_input(values[0])?;
     let output = parse_gdn_output(values[1], input)?;
@@ -115,52 +124,60 @@ mod tests {
     }
 
     #[test]
-    fn absent_is_one_coherent_exact_policy_and_explicit_all_on_matches() {
-        assert_eq!(parse([None; 4]).unwrap(), Policy::OrdinaryExact);
-        assert_eq!(bits(parse([None; 4]).unwrap()), [true; 4]);
-        assert_eq!(bits(parse([Some(OsStr::new("on")); 4]).unwrap()), [true; 4]);
-        assert_eq!(
-            bits(parse([Some(OsStr::new("off")); 4]).unwrap()),
-            [false; 4]
-        );
+    fn absent_is_the_fast_default_and_explicit_all_on_is_the_exact_opt_in() {
+        let on = Some(OsStr::new("on"));
+        assert_eq!(parse([None; 4]).unwrap(), Policy::Fast);
+        assert_eq!(bits(parse([None; 4]).unwrap()), [false; 4]);
+        assert!(!parse([None; 4]).unwrap().ordinary_exact());
+        let exact = parse([on; 4]).unwrap();
+        assert_eq!(bits(exact), [true; 4]);
+        assert!(exact.ordinary_exact());
+        let off = parse([Some(OsStr::new("off")); 4]).unwrap();
+        assert_eq!(bits(off), [false; 4]);
+        assert!(!off.ordinary_exact());
+        // A partial opt-in is a diagnostic, never ordinary-exact.
+        for missing in 0..4 {
+            let mut values = [on; 4];
+            values[missing] = None;
+            if let Ok(policy) = parse(values) {
+                assert!(!policy.ordinary_exact());
+            }
+        }
     }
 
     #[test]
-    fn report_distinguishes_default_and_diagnostics_without_process_environment() {
+    fn fast_default_emits_no_marker_and_explicit_keys_emit_the_diagnostic_marker() {
+        assert_eq!(parse([None; 4]).unwrap().report(), None);
         let on = Some(OsStr::new("on"));
         let off = Some(OsStr::new("off"));
-        for (values, selection, source, effective) in [
-            ([None; 4], "ordinary-exact", "binary-default", [true; 4]),
-            ([on; 4], "diagnostic", "explicit-selectors", [true; 4]),
-            ([off; 4], "diagnostic", "explicit-selectors", [false; 4]),
-            (
-                [on, None, None, None],
-                "diagnostic",
-                "explicit-selectors",
-                [true, false, false, false],
-            ),
+        for (values, effective) in [
+            ([on; 4], [true; 4]),
+            ([off; 4], [false; 4]),
+            ([on, None, None, None], [true, false, false, false]),
         ] {
             let [input, output, mlp, attention] = effective;
             assert_eq!(
                 parse(values).unwrap().report(),
-                serde_json::json!({
-                    "schema": "ordinary-verify-policy-v1", "selection": selection, "source": source,
+                Some(serde_json::json!({
+                    "schema": "ordinary-verify-policy-v1", "selection": "diagnostic",
+                    "source": "explicit-selectors",
                     "effective": {"input": input, "output": output, "mlp": mlp, "attention": attention},
-                })
+                }))
             );
         }
     }
 
     #[test]
-    fn default_marker_bytes_are_fixed_and_independent_of_shared_children() {
+    fn exact_opt_in_marker_bytes_are_fixed_and_independent_of_shared_children() {
         // The shared children are not policy keys; the marker reads only the four.
-        let bytes = serde_json::to_string(&parse([None; 4]).unwrap().report()).unwrap();
+        let on = Some(OsStr::new("on"));
+        let bytes = serde_json::to_string(&parse([on; 4]).unwrap().report()).unwrap();
         assert_eq!(
             bytes,
             concat!(
                 r#"{"effective":{"attention":true,"input":true,"mlp":true,"output":true},"#,
-                r#""schema":"ordinary-verify-policy-v1","selection":"ordinary-exact","#,
-                r#""source":"binary-default"}"#
+                r#""schema":"ordinary-verify-policy-v1","selection":"diagnostic","#,
+                r#""source":"explicit-selectors"}"#
             )
         );
         for child in [
@@ -172,6 +189,33 @@ mod tests {
             super::super::VERIFY_SHARED_ATTENTION_ENV,
         ] {
             assert!(!bytes.contains(child));
+        }
+    }
+
+    #[test]
+    fn shared_children_are_inert_under_the_fast_default_and_default_on_only_under_exact() {
+        use super::super::verify_shared::{self, Source};
+        let on = Some(OsStr::new("on"));
+        let off = Some(OsStr::new("off"));
+        let child = |policy: Policy, value, default_on| {
+            let parents = [policy.input(), policy.output(), policy.mlp()];
+            let default_on = default_on && policy.ordinary_exact();
+            verify_shared::parse("X", value, parents, false, default_on)
+        };
+        let fast = parse([None; 4]).unwrap();
+        let exact = parse([on; 4]).unwrap();
+        let all_off = parse([off; 4]).unwrap();
+        for default_on in [false, true] {
+            for policy in [fast, all_off] {
+                let absent = child(policy, None, default_on).unwrap();
+                assert!(!absent.enabled && absent.source == Source::BinaryDefault);
+                assert!(!child(policy, off, default_on).unwrap().enabled);
+                // Explicit `on` without the exact parents is a startup error, not a no-op.
+                assert!(child(policy, on, default_on).is_err());
+            }
+            assert_eq!(child(exact, None, default_on).unwrap().enabled, default_on);
+            assert!(!child(exact, off, default_on).unwrap().enabled);
+            assert!(child(exact, on, default_on).unwrap().enabled);
         }
     }
 
@@ -225,8 +269,9 @@ mod tests {
     }
 
     #[test]
-    fn exact_default_changes_only_actual_verify_rows_two_through_five() {
+    fn exact_opt_in_changes_only_actual_verify_rows_two_through_five() {
         for policy in [
+            parse([Some(OsStr::new("on")); 4]).unwrap(),
             parse([None; 4]).unwrap(),
             parse([Some(OsStr::new("off")); 4]).unwrap(),
         ] {

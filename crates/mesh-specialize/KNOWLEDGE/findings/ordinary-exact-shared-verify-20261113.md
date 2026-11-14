@@ -1,5 +1,11 @@
 # Ordinary-exact shared-weight verify children (2026-11-13)
 
+**Superseded default (later on 2026-11-13).** Per the user decision, see
+[fast verify default](fast-verify-default-20261113.md). The binary default is now the fast verify path, which
+has no policy marker and leaves every child below inert. The "binary-default ordinary-exact" policy described
+here is now the explicit opt-in, with all four GDN keys `on`. Under the opt-in, SwiGLU, down, FP8 and FP8 add
+default on, and the marker is the four-true `diagnostic` marker. The rest of this entry is unchanged history.
+
 Status (batch 2, below): shared SwiGLU, shared down and shared FP8 are all the default. Batch 1 made
 shared SwiGLU the default and wired down/FP8 default-off. This change has
 not been built into a product or run on a GPU. The zero-tolerance operator checks below are written, and the lead
