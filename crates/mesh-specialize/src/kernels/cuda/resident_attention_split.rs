@@ -97,7 +97,7 @@ impl<'m, 'module_ctx, 'workspace> Prepared<'m, 'module_ctx, 'workspace> {
             v_format.entry(CacheAccess::Read(reader))?
         };
         let partial = module.function(entry)?;
-        let reduce = module.function(crate::kernels::mtp_ops::merge_entry(candidate))?;
+        let reduce = module.function(crate::kernels::mtp_ops::merge_entry(candidate)?)?;
         let workspace = Buffer::new(context, plan.workspace_bytes)?;
         Ok(Self {
             partial,

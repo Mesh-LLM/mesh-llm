@@ -13,6 +13,8 @@ use anyhow::Result;
 
 pub(super) struct Kernels<'m, 'ctx> {
     qk: Function<'m, 'ctx>,
+    /// E-3 (`MESH_SPECIALIZE_ATTN_PREP_QK=v2`): the register-resident Q/K entry.
+    qk_v2: Option<Function<'m, 'ctx>>,
     gate: Function<'m, 'ctx>,
     pub(super) kv_encode: Function<'m, 'ctx>,
 }
@@ -22,8 +24,10 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
         if !geometry::enabled()? {
             return Ok(None);
         }
+        let v2 = geometry::qk_kernel()? == geometry::QK_V2;
         Ok(Some(Self {
-            qk: module.function("attention_prep_qk_fused")?,
+            qk: module.function(geometry::QK_V1)?,
+            qk_v2: v2.then(|| module.function(geometry::QK_V2)).transpose()?,
             gate: module.function("attention_gate_fused")?,
             kv_encode: module.function("attention_prep_kv_encode")?,
         }))
@@ -64,7 +68,12 @@ impl Enqueue<'_, '_, '_, '_> {
             .u32(to_u32(shapes.rotary_dim)?)
             .f32(EPSILON);
         let ctas = geometry::qk_grid(step.rows, shapes.query_heads, shapes.kv_heads);
-        self.launch(&kernels.qk, [to_u32(ctas)?, 1, 1], [256, 1, 1], args)?;
+        let function = kernels
+            .qk_v2
+            .as_ref()
+            .filter(|_| geometry::qk_v2_admits(shapes.rotary_dim, [w.q_norm, w.k_norm]))
+            .unwrap_or(&kernels.qk);
+        self.launch(function, [to_u32(ctas)?, 1, 1], [256, 1, 1], args)?;
         Ok(true)
     }
 

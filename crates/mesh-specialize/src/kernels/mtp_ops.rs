@@ -116,11 +116,12 @@ pub(crate) fn norm_entry(
     })
 }
 
-pub(crate) fn merge_entry(candidate: bool) -> &'static str {
+/// The non-candidate merge follows `MESH_SPECIALIZE_ATTENTION_REDUCE` (default v2, bit-identical).
+pub(crate) fn merge_entry(candidate: bool) -> anyhow::Result<&'static str> {
     if candidate {
-        "fp8_kv_verify_v2_merge"
+        Ok("fp8_kv_verify_v2_merge")
     } else {
-        "attention_split_reduce_bf16"
+        super::candidate_checks::attention_split_reduce::kernel()
     }
 }
 

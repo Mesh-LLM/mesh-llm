@@ -28,6 +28,35 @@ pub(crate) fn enabled() -> Result<bool> {
     }
 }
 
+/// E-3 (`prefill-wave2-20261114`): `v2` launches `attention_prep_qk_fused_v2` (register-resident
+/// normalize, RoPE partner by `shfl.bfly 16`; same output bits) where `rotary_dim == 64` and the
+/// norm weights are 4-byte aligned; `v1` (default) keeps `attention_prep_qk_fused`.
+pub(crate) const QK_ENV: &str = "MESH_SPECIALIZE_ATTN_PREP_QK";
+pub(crate) const QK_V1: &str = "attention_prep_qk_fused";
+pub(crate) const QK_V2: &str = "attention_prep_qk_fused_v2";
+
+fn parse_qk(value: Option<&OsStr>) -> Result<&'static str> {
+    match value.map(OsStr::to_str) {
+        None | Some(Some("v1")) => Ok(QK_V1),
+        Some(Some("v2")) => Ok(QK_V2),
+        Some(other) => bail!("{QK_ENV} must be v1 or v2 (found {other:?})"),
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn qk_kernel() -> Result<&'static str> {
+    static KERNEL: OnceLock<Result<&'static str, String>> = OnceLock::new();
+    KERNEL
+        .get_or_init(|| parse_qk(std::env::var_os(QK_ENV).as_deref()).map_err(|e| e.to_string()))
+        .clone()
+        .map_err(|e| anyhow::anyhow!(e))
+}
+
+/// Whether the v2 Q/K entry admits a launch (it requires the 64-channel rotary half-split).
+pub(crate) const fn qk_v2_admits(rotary_dim: usize, weights: [u64; 2]) -> bool {
+    rotary_dim == 64 && weights[0].is_multiple_of(4) && weights[1].is_multiple_of(4)
+}
+
 /// CTAs of `attention_prep_qk_fused`: one warp per Q or K head of every row.
 pub(crate) fn qk_grid(rows: usize, query_heads: usize, kv_heads: usize) -> usize {
     (rows * (query_heads + kv_heads)).div_ceil(HEADS_PER_CTA)
@@ -58,6 +87,19 @@ mod tests {
         for value in ["", "ON", "true", "1"] {
             assert!(parse(Some(OsStr::new(value))).is_err());
         }
+    }
+
+    #[test]
+    fn qk_v2_is_opt_in_and_admits_only_rotary_64_aligned_weights() {
+        assert_eq!(parse_qk(None).unwrap(), QK_V1);
+        assert_eq!(parse_qk(Some(OsStr::new("v1"))).unwrap(), QK_V1);
+        assert_eq!(parse_qk(Some(OsStr::new("v2"))).unwrap(), QK_V2);
+        for junk in ["", "V2", "on", "2"] {
+            assert!(parse_qk(Some(OsStr::new(junk))).is_err());
+        }
+        assert!(qk_v2_admits(64, [256, 512]));
+        assert!(!qk_v2_admits(128, [256, 512]));
+        assert!(!qk_v2_admits(64, [258, 512]));
     }
 
     #[test]

@@ -52,6 +52,33 @@ pub fn mainloop() -> Result<bool> {
     }
 }
 
+/// B-2 (`prefill-wave2-20261114`): `on` loads `fp8_gemm_tail_partial_producer_hint`, the
+/// producer mainloop with NInfer's suspend-time hint on every mbarrier wait (bit-identical).
+/// Default `off`; `on` needs the producer mainloop (`MAINLOOP_ENV`, default on).
+pub const MAINLOOP_HINT_ENV: &str = "MESH_SPECIALIZE_FP8_PREFILL_MAINLOOP_HINT";
+
+pub fn parse_mainloop_hint(value: Option<&str>) -> Result<bool> {
+    match value {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        Some(other) => bail!("{MAINLOOP_HINT_ENV} must be off or on, got {other:?}"),
+    }
+}
+
+pub fn mainloop_hint() -> Result<bool> {
+    static VALUE: OnceLock<Result<bool, String>> = OnceLock::new();
+    match VALUE.get_or_init(|| match std::env::var(MAINLOOP_HINT_ENV) {
+        Ok(value) => parse_mainloop_hint(Some(&value)).map_err(|error| error.to_string()),
+        Err(std::env::VarError::NotPresent) => {
+            parse_mainloop_hint(None).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }) {
+        Ok(value) => Ok(*value),
+        Err(error) => bail!("{error}"),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub full: usize,
@@ -123,6 +150,15 @@ mod tests {
         assert_eq!(settings.map(Result::unwrap), [true, false, true]);
         for invalid in ["", "ON", "1", "on "] {
             assert!(parse_mainloop(Some(invalid)).is_err());
+        }
+    }
+
+    #[test]
+    fn mainloop_hint_defaults_off_and_rejects_invalid() {
+        let settings = [None, Some("off"), Some("on")].map(parse_mainloop_hint);
+        assert_eq!(settings.map(Result::unwrap), [false, false, true]);
+        for invalid in ["", "ON", "1", "hint"] {
+            assert!(parse_mainloop_hint(Some(invalid)).is_err());
         }
     }
 

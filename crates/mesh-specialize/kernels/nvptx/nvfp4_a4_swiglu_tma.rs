@@ -287,13 +287,13 @@ macro_rules! row_loaded {
 /// Called by exactly one thread (lane 0 of warp 8) after the CTA barrier that published
 /// the mbarrier initialization; `maps` and `work` satisfy `issue`'s contract.
 #[inline(always)]
-unsafe fn produce(maps: Maps, work: Work) {
+unsafe fn produce<const HINT: bool>(maps: Maps, work: Work) {
     for k_tile in 0..work.k / 128 {
         if k_tile >= STAGES {
             // Phase `k_tile / STAGES - 1` of this stage's empty barrier: the eight
             // consumer warps released tile `k_tile - STAGES` (and thereby every older
             // tile of the shared scale slot, as warps arrive in tile order).
-            ptx::wait_barrier(empty(work.base, k_tile % STAGES), (k_tile / STAGES + 1) & 1);
+            ptx::wait::<HINT>(empty(work.base, k_tile % STAGES), (k_tile / STAGES + 1) & 1);
         }
         // SAFETY: The empty wait retired every reader of this stage.
         unsafe { issue(maps, work, k_tile) };
@@ -307,14 +307,18 @@ unsafe fn produce(maps: Maps, work: Work) {
 /// Called uniformly by the 256 consumer threads (`tid.x < 256`) after the CTA barrier;
 /// the entry contract covers `epilogue.out`.
 #[inline(always)]
-unsafe fn consume_ws(work: Work, epilogue: epilogue::Epilogue, thread: u32) {
+unsafe fn consume_ws<const HINT: bool>(
+    work: Work,
+    epilogue: epilogue::Epilogue,
+    thread: u32,
+) {
     let lane = thread & 31;
     let warp = thread / 32;
     let who = Who { lane, warp_n: warp % 2, token: (warp / 2) * 64 + lane / 4 };
     let mut acc = [[ZERO; 8]; 4];
     for k_tile in 0..work.k / 128 {
         let stage = k_tile % STAGES;
-        ptx::wait_barrier(full(work.base, stage), (k_tile / STAGES) & 1);
+        ptx::wait::<HINT>(full(work.base, stage), (k_tile / STAGES) & 1);
         ptx::sync_warp();
         let tile = tile_at(work.base, k_tile, work.channel);
         for half in 0..2 {
@@ -605,6 +609,40 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill_tma_ws(
     map_a: *const u8, map_sa: *const u8, map_gate: *const u8, map_gate_sw: *const u8,
     map_up: *const u8, map_up_sw: *const u8,
 ) {
+    // SAFETY: Forwarded entry contract.
+    unsafe { swiglu_ws::<false>(out, [m, n, k], global_factor,
+        [map_a, map_sa, map_gate, map_gate_sw, map_up, map_up_sw]) };
+}
+
+/// C-2 (`prefill-wave2-20261114`): `nvfp4_a4_swiglu_prefill_tma_ws` with every mbarrier wait
+/// (consumer full, producer empty) carrying NInfer's suspend-time hint (`ptx::SUSPEND_TICKS`).
+/// A wait returns only after the same phase completes, so operands, MMA order, epilogue and
+/// output bits are those of `_ws`.
+///
+/// # Safety
+/// As `nvfp4_a4_swiglu_prefill_tma_ws` (same ABI, grid, block 384, shared, `.maxnreg 168`).
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill_tma_ws_hint(
+    _a: *const u8, _sa: *const u8, _gate_w: *const u8, _gate_sw: *const u8,
+    _up_w: *const u8, _up_sw: *const u8, out: *mut u16,
+    m: u32, n: u32, k: u32, global_factor: f32,
+    map_a: *const u8, map_sa: *const u8, map_gate: *const u8, map_gate_sw: *const u8,
+    map_up: *const u8, map_up_sw: *const u8,
+) {
+    // SAFETY: Forwarded entry contract.
+    unsafe { swiglu_ws::<true>(out, [m, n, k], global_factor,
+        [map_a, map_sa, map_gate, map_gate_sw, map_up, map_up_sw]) };
+}
+
+/// Body of both `_ws` SwiGLU entries; `HINT` selects the waits only.
+///
+/// # Safety
+/// The `nvfp4_a4_swiglu_prefill_tma_ws` contract.
+#[inline(always)]
+unsafe fn swiglu_ws<const HINT: bool>(
+    out: *mut u16, [m, n, k]: [u32; 3], global_factor: f32,
+    [map_a, map_sa, map_gate, map_gate_sw, map_up, map_up_sw]: [*const u8; 6],
+) {
     let [thread, block_x, block_y, grid_x, grid_y] = ptx::coordinates();
     let linear = block_y * grid_x + block_x;
     let (tile_m, tile_n) = (linear % grid_y, linear / grid_y);
@@ -630,7 +668,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill_tma_ws(
             let maps = Maps { a: map_a, sa: map_sa, w: [map_gate, map_up],
                 sw: [map_gate_sw, map_up_sw] };
             // SAFETY: One thread after the init barrier; the contract covers the maps.
-            unsafe { produce(maps, work) };
+            unsafe { produce::<HINT>(maps, work) };
         }
         return;
     }
@@ -640,5 +678,5 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_swiglu_prefill_tma_ws(
     let epilogue = epilogue::Epilogue { shared: base, factor: global_factor, out,
         shape: [m, n], origin: [work.row, work.channel] };
     // SAFETY: Uniform call by the 256 consumer threads; the contract covers `out`.
-    unsafe { consume_ws(work, epilogue, thread) };
+    unsafe { consume_ws::<HINT>(work, epilogue, thread) };
 }

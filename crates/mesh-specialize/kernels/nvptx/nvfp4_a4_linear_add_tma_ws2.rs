@@ -238,7 +238,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ws2(
             };
             // SAFETY: One producer after init; each empty phase retires eleven
             // consumer warps before reuse, including paired scale-slot readers.
-            unsafe { produce(maps, work) };
+            unsafe { produce::<false>(maps, work) };
         }
         return;
     }

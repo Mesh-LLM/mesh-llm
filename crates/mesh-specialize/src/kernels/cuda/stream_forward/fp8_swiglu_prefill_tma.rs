@@ -20,7 +20,7 @@ use super::super::driver::{
     graph::tensor_map::{Promotion, Swizzle, Tiled2d},
 };
 use super::fp8_swiglu_prefill::Schedule;
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
 
 pub(super) const ENV: &str = "MESH_SPECIALIZE_FP8_SWIGLU_TMA";
@@ -35,6 +35,53 @@ pub(super) const ACTIVATION_BOX_ROWS: u32 = 64;
 pub(super) const WEIGHT_BOX_ROWS: u32 = 16;
 const BULK_KERNEL: &str = "fp8_a8_swiglu_prefill_tma_t128r256";
 const BULK_SHARED_BYTES: u32 = 99_392;
+/// B-1 (`prefill-wave2-20261114`): `on` launches the Bulk tile on the producer-warp mainloop
+/// (`fp8_a8_swiglu_prefill_tma_t128r256_producer`, 288 threads, same bits); `hint` also adds
+/// NInfer's suspend-time hint to its waits (B-2). Default `off`; needs `ENV=bulk`.
+pub(super) const PRODUCER_ENV: &str = "MESH_SPECIALIZE_FP8_SWIGLU_PRODUCER";
+use crate::kernels::ptx_launch_bounds::fp8_mainloop::{
+    MAX_REGISTERS as PRODUCER_MAX_REGISTERS, SWIGLU_HINT_KERNEL, SWIGLU_KERNEL,
+    THREADS as PRODUCER_THREADS,
+};
+/// Block of the 256-thread SwiGLU entries.
+const THREADS: u32 = 256;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Producer {
+    Off,
+    On,
+    Hint,
+}
+
+impl Producer {
+    const fn kernel(self) -> Option<&'static str> {
+        match self {
+            Self::Off => None,
+            Self::On => Some(SWIGLU_KERNEL),
+            Self::Hint => Some(SWIGLU_HINT_KERNEL),
+        }
+    }
+}
+
+fn parse_producer(value: Option<&str>) -> Result<Producer> {
+    match value {
+        None | Some("off") => Ok(Producer::Off),
+        Some("on") => Ok(Producer::On),
+        Some("hint") => Ok(Producer::Hint),
+        Some(other) => bail!("{PRODUCER_ENV} must be off, on or hint, got {other:?}"),
+    }
+}
+
+fn producer() -> Result<Producer> {
+    static VALUE: OnceLock<std::result::Result<Producer, String>> = OnceLock::new();
+    VALUE
+        .get_or_init(|| {
+            parse_producer(std::env::var(PRODUCER_ENV).ok().as_deref())
+                .map_err(|error| error.to_string())
+        })
+        .clone()
+        .map_err(anyhow::Error::msg)
+}
 
 pub(super) const fn takes_bulk(rows: usize) -> bool {
     rows > 192 && rows <= 2048
@@ -140,6 +187,8 @@ pub(super) struct SwigluTma<'m, 'ctx> {
     /// Loaded symbol for profiling attribution.
     pub(super) kernel: &'static str,
     pub(super) mode: Mode,
+    /// Block size of `function` (288 for the B-1 producer entries).
+    pub(super) threads: u32,
     context: &'ctx Context,
     maps: RefCell<HashMap<[u64; 4], Buffer<'ctx>>>,
 }
@@ -154,20 +203,36 @@ impl<'m, 'ctx> SwigluTma<'m, 'ctx> {
     ) -> Result<Option<Self>> {
         let mma = current_mma()?;
         let mode = current()?;
+        let producer = producer()?;
+        if producer != Producer::Off && mode != Mode::Bulk {
+            bail!("{PRODUCER_ENV}=on|hint needs {ENV}=bulk");
+        }
         if mode == Mode::Off || schedule != Schedule::Ninfer {
             return Ok(None);
         }
-        let kernel = match mode {
-            Mode::Off => return Ok(None),
-            Mode::On => mma.kernel(),
-            Mode::Bulk => BULK_KERNEL,
+        let (kernel, threads) = match (mode, producer.kernel()) {
+            (Mode::Off, _) => return Ok(None),
+            (Mode::On, _) => (mma.kernel(), THREADS),
+            (Mode::Bulk, Some(kernel)) => (kernel, PRODUCER_THREADS),
+            (Mode::Bulk, None) => (BULK_KERNEL, THREADS),
         };
         let function = module.function(kernel)?;
         function.set_max_dynamic_shared(mode.shared())?;
+        if threads == PRODUCER_THREADS {
+            let r = function.resources()?;
+            ensure!(
+                r.local_bytes == 0
+                    && u32::try_from(r.registers).is_ok_and(|g| g <= PRODUCER_MAX_REGISTERS)
+                    && u32::try_from(r.max_threads_per_block).is_ok_and(|t| t >= threads),
+                "{PRODUCER_ENV} needs <= {PRODUCER_MAX_REGISTERS} registers, zero local bytes \
+                 and {threads} threads, got {r:?}"
+            );
+        }
         Ok(Some(Self {
             function,
             kernel,
             mode,
+            threads,
             context,
             maps: RefCell::new(HashMap::new()),
         }))
@@ -211,7 +276,24 @@ impl<'m, 'ctx> SwigluTma<'m, 'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use super::{KERNEL, Mma, Mode, parse, parse_mma, takes_bulk};
+    use super::{KERNEL, Mma, Mode, Producer, parse, parse_mma, parse_producer, takes_bulk};
+
+    #[test]
+    fn producer_swiglu_is_opt_in_and_names_the_bounded_entries() {
+        assert_eq!(parse_producer(None).unwrap(), Producer::Off);
+        assert_eq!(parse_producer(Some("off")).unwrap(), Producer::Off);
+        assert_eq!(parse_producer(Some("on")).unwrap(), Producer::On);
+        assert_eq!(parse_producer(Some("hint")).unwrap(), Producer::Hint);
+        for junk in ["", "ON", "1", "bulk"] {
+            assert!(parse_producer(Some(junk)).is_err());
+        }
+        assert_eq!(Producer::Off.kernel(), None);
+        let bounded = crate::kernels::ptx_launch_bounds::fp8_mainloop::KERNELS;
+        for producer in [Producer::On, Producer::Hint] {
+            assert!(bounded.contains(&producer.kernel().unwrap()));
+        }
+        assert!(!bounded.contains(&super::BULK_KERNEL));
+    }
 
     #[test]
     fn bulk_admission_preserves_small_rows_and_verify() {

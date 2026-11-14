@@ -5,6 +5,8 @@ use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::ffi::c_void;
 
+#[path = "kv_fp8_grouped_trial/reduce_v2.rs"]
+pub(crate) mod reduce_v2;
 #[path = "kv_fp8_grouped_trial/reference.rs"]
 pub(in crate::kernels::cuda) mod reference;
 #[path = "kv_fp8_grouped_trial/verify_v2.rs"]

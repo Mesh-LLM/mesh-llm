@@ -3,7 +3,7 @@
 use anyhow::Result;
 
 /// Identifies the ordered launch-bound transformation, not the PTX build pipeline.
-pub const TRANSFORM_VERSION: &str = "grouped-promptv2-promptv3-promptvio-promptsplit-verifyv2-fp8mainloop2-nvfp4ws2-swigluw16-downua-fp8bounds-prefillbounds-downfold-v1";
+pub const TRANSFORM_VERSION: &str = "grouped-promptv2-promptv3-promptvio-promptsplit-verifyv2-fp8mainloop2-nvfp4ws2-nvfp4ws-swigluw16-downua-fp8bounds-prefillbounds-downfold-v1";
 
 /// Apply exactly the loader's existing transformations, in its existing order.
 ///
@@ -35,6 +35,7 @@ pub fn prepare_ptx_bounded(
     let ptx = super::ptx_launch_bounds::verify_v2::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::fp8_mainloop::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::nvfp4_down_ws2::launch_bounds(&ptx)?;
+    let ptx = super::ptx_launch_bounds::nvfp4_tma_ws::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::nvfp4_swiglu_w16::launch_bounds(&ptx)?;
     let ptx = super::ptx_launch_bounds::nvfp4_down_ninfer::launch_bounds(&ptx)?;
     let ptx =
@@ -51,7 +52,7 @@ mod tests {
     use super::*;
     use std::ffi::CString;
 
-    const ENTRIES: [&str; 12] = [
+    const ENTRIES: [&str; 14] = [
         "fp8_kv_grouped_mma_kernel",
         "fp8_kv_grouped_mma_kernel_position",
         "fp8_kv_grouped_mma_decode",
@@ -64,6 +65,8 @@ mod tests {
         "fp8_kv_verify_v2_kernel_position",
         "nvfp4_a4_linear_add_prefill_tma_ws2",
         "nvfp4_a4_swiglu_prefill_t128ldm_r128_w16",
+        "nvfp4_a4_swiglu_prefill_tma_ws",
+        "nvfp4_a4_linear_add_prefill_tma_ws_hint",
     ];
 
     // Independent call sequence retained from Module::load_with_register_limit.
@@ -76,7 +79,8 @@ mod tests {
         let verify = super::super::kv_fp8_verify_v2::launch_bounds(&split)?;
         let fp8 = super::super::ptx_launch_bounds::fp8_mainloop::launch_bounds(&verify)?;
         let ws2 = super::super::ptx_launch_bounds::nvfp4_down_ws2::launch_bounds(&fp8)?;
-        let w16 = super::super::ptx_launch_bounds::nvfp4_swiglu_w16::launch_bounds(&ws2)?;
+        let ws = super::super::ptx_launch_bounds::nvfp4_tma_ws::launch_bounds(&ws2)?;
+        let w16 = super::super::ptx_launch_bounds::nvfp4_swiglu_w16::launch_bounds(&ws)?;
         Ok(super::super::ptx_launch_bounds::nvfp4_down_ninfer::launch_bounds(&w16)?.into_owned())
     }
 
@@ -120,6 +124,8 @@ mod tests {
             ".maxntid 256, 1, 1\n.maxnreg 232",
             ".maxntid 384, 1, 1\n.maxnreg 168",
             ".maxntid 512, 1, 1\n.maxnreg 128",
+            ".maxntid 384, 1, 1\n.maxnreg 168",
+            ".maxntid 384, 1, 1\n.maxnreg 168",
         ]) {
             let raw = format!(".entry {entry}() {{ ret; }}");
             let actual = prepare_ptx(&raw).unwrap();

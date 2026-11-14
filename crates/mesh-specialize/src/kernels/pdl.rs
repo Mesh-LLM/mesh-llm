@@ -108,6 +108,8 @@ pub(crate) const ENTRIES: &[&str] = &[
     "attention_kv_append_position",
     "attention_split_decode_bf16_position",
     "attention_split_reduce_bf16",
+    // Default draft merge under `MESH_SPECIALIZE_ATTENTION_REDUCE=v2`: wait first, trigger last.
+    "attention_split_reduce_bf16_v2",
     "native_mtp_attention_gate",
     "native_mtp_q8_projection_attention_output_c4",
     "residual_norm_bf16",

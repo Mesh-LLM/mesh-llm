@@ -1,15 +1,25 @@
-//! Pure launch bounds for the producer-warp FP8 mainloop entries (128x256 tail and t64r128).
+//! Pure launch bounds for the producer-warp FP8 mainloop entries (128x256 tail, t64r128, and
+//! the wave-2 hinted tail and producer SwiGLU).
 
 use anyhow::{Result, anyhow, ensure};
 
 pub(crate) const KERNEL: &str = KERNELS[0];
 /// Every producer-warp FP8 entry; each gets the same 288-thread / 168-register header.
-pub(crate) const KERNELS: [&str; 4] = [
+pub(crate) const KERNELS: [&str; 7] = [
     "fp8_gemm_tail_partial_producer",
     "fp8_a8_prefill_tma_mxf8_producer",
     "fp8_a8_prefill_tma_mxf8_pair_producer",
     "fp8_a8_prefill_tma_mxf8_triple_producer",
+    // Wave 2 (`prefill-wave2-20261114`): B-2 hinted 128x256 mainloop, B-1 producer SwiGLU.
+    HINT_KERNEL,
+    SWIGLU_KERNEL,
+    SWIGLU_HINT_KERNEL,
 ];
+/// B-2: suspend-hinted `fp8_gemm_tail_partial_producer`.
+pub(crate) const HINT_KERNEL: &str = "fp8_gemm_tail_partial_producer_hint";
+/// B-1: producer-warp `fp8_a8_swiglu_prefill_tma_t128r256`, and its hinted form.
+pub(crate) const SWIGLU_KERNEL: &str = "fp8_a8_swiglu_prefill_tma_t128r256_producer";
+pub(crate) const SWIGLU_HINT_KERNEL: &str = "fp8_a8_swiglu_prefill_tma_t128r256_producer_hint";
 /// Eight consumer warps plus one producer warp.
 pub(crate) const THREADS: u32 = 288;
 /// Nine warps put three on one SM sub-partition (16,384 registers): 3 * 32 * 168 fits, 176
@@ -80,6 +90,28 @@ mod tests {
             launch_bounds(".entry y() {}").unwrap(),
             std::borrow::Cow::Borrowed(_)
         ));
+    }
+
+    #[test]
+    fn wave2_producer_entries_get_bounds_and_the_256_thread_swiglu_does_not() {
+        // Given: the three wave-2 entries beside the 256-thread SwiGLU Bulk entry.
+        let mut raw = String::new();
+        for entry in [HINT_KERNEL, SWIGLU_KERNEL, SWIGLU_HINT_KERNEL] {
+            raw.push_str(&format!(".entry {entry}(\n.param .u64 a\n)\n{{ ret; }}\n"));
+        }
+        raw.push_str(".entry fp8_a8_swiglu_prefill_tma_t128r256(\n.param .u64 a\n)\n{ ret; }\n");
+        // When: bounds are applied.
+        let bounded = launch_bounds(&raw).unwrap().into_owned();
+        // Then: exactly the three producer entries are bounded.
+        assert_eq!(
+            bounded.matches(".maxntid 288, 1, 1\n.maxnreg 168").count(),
+            3
+        );
+        assert!(
+            bounded.ends_with(
+                ".entry fp8_a8_swiglu_prefill_tma_t128r256(\n.param .u64 a\n)\n{ ret; }\n"
+            )
+        );
     }
 
     #[test]

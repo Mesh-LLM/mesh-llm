@@ -138,6 +138,20 @@ pub(crate) fn wait_barrier_suspend(address: u32, parity: u32, ticks: u32) {
     }
 }
 
+/// NInfer `cta_mbarrier_wait` suspend-time hint (`kSuspendTicks`, 10,000,000 ns).
+pub(crate) const SUSPEND_TICKS: u32 = 0x0098_9680;
+
+/// `wait_barrier` (`HINT == false`) or `wait_barrier_suspend` at `SUSPEND_TICKS`; both return
+/// only after the same phase completes, so the choice cannot change any value read after it.
+#[inline(always)]
+pub(crate) fn wait<const HINT: bool>(address: u32, parity: u32) {
+    if HINT {
+        wait_barrier_suspend(address, parity, SUSPEND_TICKS);
+    } else {
+        wait_barrier(address, parity);
+    }
+}
+
 #[inline(always)]
 pub(crate) fn arrive(address: u32) {
     // SAFETY: `address` is an initialized mbarrier; the arrival count was sized

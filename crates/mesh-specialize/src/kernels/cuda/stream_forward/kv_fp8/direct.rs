@@ -4,7 +4,7 @@
 //! planes (`attention_kv_append_fp8[_position]`); attention then reads codes and FP16
 //! scales in the split-KV partial kernels (`attention_split_*_fp8[_position]`), which
 //! dequantize into the shared tile exactly as the stage-1 decode kernel does, and the
-//! unchanged `attention_split_reduce_bf16` merges the partials. No BF16 prefix scratch
+//! split reduce selected by `MESH_SPECIALIZE_ATTENTION_REDUCE` merges the partials. No BF16 prefix scratch
 //! is written or read. Under graph capture the row position is a device u32 (the same
 //! one the BF16 graph path uses); grids and the split workspace are fixed for every past.
 
@@ -35,7 +35,6 @@ use std::cell::Cell;
 
 const APPEND_THREADS: u32 = 256;
 const SPLIT_THREADS: u32 = 192;
-const REDUCE_KERNEL: &str = "attention_split_reduce_bf16";
 
 impl Binding<'_, '_> {
     /// Tiled prompt ABI order: K codes, V codes, K scales, V scales.
@@ -57,6 +56,8 @@ pub(in super::super) struct Direct<'m, 'ctx> {
     hw: bool,
     verify: verify::Verify<'m, 'ctx>,
     reduce: Function<'m, 'ctx>,
+    /// `MESH_SPECIALIZE_ATTENTION_REDUCE` entry (default v2, bit-identical to v1).
+    reduce_kernel: &'static str,
     workspace: Buffer<'ctx>,
     max_rows: usize,
     capacity: usize,
@@ -122,6 +123,7 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             })
             .transpose()?;
         let vector = v2::vector_from_env()?;
+        let reduce_kernel = crate::kernels::candidate_checks::attention_split_reduce::kernel()?;
         let verify_v2 = (v2::from_env()? == v2::Mode::On)
             .then(|| {
                 v2::ensure_prerequisites(grouped.is_some(), mma::from_env()? == mma::Mode::On)?;
@@ -181,7 +183,8 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             split_names,
             hw,
             verify,
-            reduce: module.function(REDUCE_KERNEL)?,
+            reduce: module.function(reduce_kernel)?,
+            reduce_kernel,
             workspace: Buffer::new_tagged(
                 context,
                 bytes,
@@ -503,7 +506,7 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
                 "threads": mma::THREADS, "dispatch_count": self.mma_enqueues.get(),
                 "dispatch_count_scope": "host enqueues including capture, excluding graph replays"
             },
-            "reduce_kernel": REDUCE_KERNEL,
+            "reduce_kernel": self.reduce_kernel,
             "rows": format!("1..={}; larger chunks use stage 1", self.max_rows),
             "verify_schedule": if self.fine { "fine" } else { "split" },
             "workspace_bytes": self.workspace.len(),

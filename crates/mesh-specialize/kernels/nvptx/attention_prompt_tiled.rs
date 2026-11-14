@@ -219,6 +219,7 @@ struct Cta {
 }
 
 /// One key block. `FULL` blocks lie wholly below every row's causal limit and skip masking.
+/// `CONVERT` is the BF16->FP16 V pass; `false` (A-0 falsifier only) reads V already in FP16.
 ///
 /// Order: wait K(kb) + barrier; issue V(kb); QK; wait V; convert V; barrier; prefetch
 /// K(kb+1); softmax; first V fragment; PV. Identical to the pipelined schedule except the
@@ -227,7 +228,7 @@ struct Cta {
 /// # Safety
 /// `kb < n_block_max`; the Staging bounds and barrier uniformity contract of the kernel.
 #[inline(always)]
-unsafe fn block_step<const FULL: bool>(c: &Cta, kb: u32, run: &mut Running) {
+unsafe fn block_step<const FULL: bool, const CONVERT: bool>(c: &Cta, kb: u32, run: &mut Running) {
     let k0 = kb * BC;
     ops::wait_all(); // K(kb) landed (also Q, and the previous PV is complete after the barrier).
     ops::barrier();
@@ -238,7 +239,9 @@ unsafe fn block_step<const FULL: bool>(c: &Cta, kb: u32, run: &mut Running) {
     let mut score = scores(&c.lanes);
 
     ops::wait_all(); // V(kb) landed; this thread's chunks are visible to it.
-    convert_v(c.v_s, c.v_stage.slots);
+    if CONVERT {
+        convert_v(c.v_s, c.v_stage.slots);
+    }
     ops::barrier(); // QK done reading k_s; converted V published.
     if kb + 1 < c.n_block_max {
         // SAFETY: Same bound for the next key tile; k_s is free after the barrier.
@@ -362,12 +365,135 @@ pub unsafe extern "ptx-kernel" fn attention_prompt_bf16_tiled(
     let mut kb = 0;
     while kb < n_full {
         // SAFETY: kb < n_full <= n_block_max; all threads iterate identically.
-        unsafe { block_step::<true>(&cta, kb, &mut run) };
+        unsafe { block_step::<true, true>(&cta, kb, &mut run) };
         kb += 1;
     }
     while kb < n_block_max {
         // SAFETY: kb < n_block_max; all threads iterate identically.
-        unsafe { block_step::<false>(&cta, kb, &mut run) };
+        unsafe { block_step::<false, true>(&cta, kb, &mut run) };
+        kb += 1;
+    }
+    let out = Output {
+        bf16: output,
+        raw,
+        rows,
+        q_head,
+    };
+    // SAFETY: Launch contract covers both output extents; rows are bounds-checked.
+    unsafe { epilogue(out, &run.state, &run.acc, qrow0, lid) };
+}
+
+/// A-0 falsifier (`prefill-wave2-20261114`), not a production entry: `attention_prompt_bf16_tiled`
+/// with the per-key-block BF16->FP16 V pass removed, reading a V cache that is already FP16
+/// (NInfer's layout). With `cache_v` the RNE FP16 image of the BF16 V the tiled entry reads,
+/// every staged V word, MMA and output bit is the same; the time difference is the conversion
+/// cost per key block. Not routed: A-3 (an FP16 V cache) changes decode/verify rounding. The
+/// body is a copy of the tiled entry so the production entry's code generation is untouched.
+///
+/// # Safety
+/// As `attention_prompt_bf16_tiled`, except `cache_v` holds finite FP16 words.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn attention_prompt_bf16_tiled_vf16(
+    q: *const u16,
+    cache_k: *const u16,
+    cache_v: *const u16,
+    output: *mut u16,
+    raw: *mut f32,
+    rows: u32,
+    past: u32,
+    capacity: u32,
+    scale: f32,
+) {
+    if !valid_launch(rows, past, capacity, scale) {
+        return;
+    }
+    let (block, q_head, tid) = ops::coordinates();
+    let q0 = block * BR;
+    // Uniform per CTA, before any barrier.
+    if q_head >= Q_HEADS || q0 >= rows {
+        return;
+    }
+    let kv_head = q_head / GROUP;
+    let (lane, warp) = (tid & 31, tid >> 5);
+    let (gid, lid) = (lane >> 2, lane & 3);
+    let warp_row0 = warp * 16;
+    let shared = ops::shared_base();
+    let tile_rows = if rows - q0 < BR { rows - q0 } else { BR };
+    let max_query_abs = past + q0 + tile_rows - 1;
+    let n_block_max = max_query_abs / BC + 1;
+    // Key blocks 0..n_full end at or below `past + q0` (the first row's causal limit).
+    let n_full = if q0 + BR <= rows {
+        (past + q0 + 1) / BC
+    } else {
+        0
+    };
+
+    let slots = Slots::new(tid);
+    let qrow0 = q0 + warp_row0 + gid;
+    let qrow1 = qrow0 + 8;
+    let cta = Cta {
+        lanes: LaneBases::new(shared, lane, warp_row0),
+        k_stage: Staging {
+            cache: cache_k,
+            kv_head,
+            max_abs: max_query_abs,
+            slots,
+        },
+        v_stage: Staging {
+            cache: cache_v,
+            kv_head,
+            max_abs: max_query_abs,
+            slots,
+        },
+        k_s: shared + TILE_BYTES,
+        v_s: shared + 2 * TILE_BYTES,
+        tile: TileRows {
+            rows,
+            qrow0,
+            qrow1,
+            qabs0: if qrow0 < rows { past + qrow0 } else { 0 },
+            qabs1: if qrow1 < rows { past + qrow1 } else { 0 },
+            k0: 0,
+            lid,
+        },
+        n_block_max,
+        scale_l2: scale * LOG2E,
+    };
+
+    // SAFETY: Launch contract bounds Q rows and the visible cache prefix.
+    unsafe {
+        QStage {
+            q,
+            q_head,
+            q0,
+            rows,
+            slots,
+        }
+        .stage(shared)
+    };
+    ops::commit();
+    // SAFETY: Key 0 <= max_query_abs < past + rows <= capacity.
+    unsafe { cta.k_stage.stage(cta.k_s, 0) };
+    ops::commit();
+
+    let mut run = Running {
+        state: RowState {
+            m0: f32::NEG_INFINITY,
+            m1: f32::NEG_INFINITY,
+            l0: 0.0,
+            l1: 0.0,
+        },
+        acc: [[0.0_f32; 4]; 32],
+    };
+    let mut kb = 0;
+    while kb < n_full {
+        // SAFETY: kb < n_full <= n_block_max; all threads iterate identically.
+        unsafe { block_step::<true, false>(&cta, kb, &mut run) };
+        kb += 1;
+    }
+    while kb < n_block_max {
+        // SAFETY: kb < n_block_max; all threads iterate identically.
+        unsafe { block_step::<false, false>(&cta, kb, &mut run) };
         kb += 1;
     }
     let out = Output {

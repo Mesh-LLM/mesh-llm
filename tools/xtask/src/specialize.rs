@@ -200,6 +200,30 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "residual-fold-exact-check" => {
             probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::residual_fold)
         }
+        [command, rest @ ..] if command == "nvfp4-tma-ws-exact-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::prefill_wave2::nvfp4_tma_ws_exact)
+        }
+        [command, rest @ ..] if command == "nvfp4-tma-ws-timing" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::prefill_wave2::nvfp4_tma_ws_timing)
+        }
+        [command, rest @ ..] if command == "fp8-prefill-wave2-exact-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::prefill_wave2::fp8_prefill_wave2_exact)
+        }
+        [command, rest @ ..] if command == "fp8-prefill-wave2-timing" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::prefill_wave2::fp8_prefill_wave2_timing)
+        }
+        [command, rest @ ..] if command == "prompt-v-convert-timing" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::prefill_wave2::prompt_v_convert_timing)
+        }
+        [command, rest @ ..] if command == "attn-prep-qk-v2-exact-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::prefill_wave2::attn_prep_qk_v2_exact)
+        }
+        [command, rest @ ..] if command == "attn-prep-qk-v2-timing" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::prefill_wave2::attn_prep_qk_v2_timing)
+        }
+        [command, rest @ ..] if command == "fp8-grouped-reduce-v2-exact-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::candidate_checks::prefill_wave2::fp8_grouped_reduce_v2_exact)
+        }
         [command, rest @ ..] if command == "nvfp4-shared-token-guards-check" => {
             probe::run_probe(rest,mesh_specialize::kernels::canonical_nvfp4_rows::check_shared_rejected)
         }

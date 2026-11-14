@@ -37,12 +37,18 @@ const LINEAR_ADD_KERNEL: &str = "nvfp4_a4_linear_add_prefill_tma";
 /// keeps the cooperative-copy tiles.
 const LINEAR_ADD_128_ENV: &str = "MESH_SPECIALIZE_NVFP4_LINEAR_ADD_TMA128";
 const LINEAR_ADD_128_KERNEL: &str = "nvfp4_a4_linear_add_prefill_tma128";
-/// `on` swaps the 256- and 1024-row TMA kernels for NInfer's warp-specialized
-/// variants (producer warpgroup, `setmaxnreg`, `ldmatrix`; 384 threads, PTX capped
-/// at 168 registers by `just specialize-ptx`). Default `off`.
+/// C-1/D-1 (`prefill-wave2-20261114`): `on` swaps the 256-token SwiGLU and down TMA kernels
+/// for NInfer's warp-specialized variants (producer warpgroup, `setmaxnreg` 40/232, `ldmatrix`;
+/// 384 threads, `.maxntid 384` / `.maxnreg 168` from `ptx_launch_bounds::nvfp4_tma_ws`);
+/// `down` / `swiglu` swap only that kernel (the other keeps its `_ldm` default). Default `off`.
+/// Construction fails unless the driver reports <= 168 registers and zero local bytes.
 const WS_ENV: &str = "MESH_SPECIALIZE_NVFP4_TMA_WS";
-const WS_THREADS: u32 = 384;
-const WS_MAX_REGISTERS: i32 = 168;
+/// C-2: `on` loads the `_ws_hint` forms, whose mbarrier waits carry NInfer's suspend-time
+/// hint (same operands, order and epilogue). Needs `WS_ENV` other than `off`. Default `off`.
+const WS_HINT_ENV: &str = "MESH_SPECIALIZE_NVFP4_TMA_WS_HINT";
+use crate::kernels::ptx_launch_bounds::nvfp4_tma_ws::{
+    MAX_REGISTERS as WS_MAX_REGISTERS, THREADS as WS_THREADS,
+};
 /// Down-only experiment: eleven consumers and one producer, no setmaxnreg.
 /// Takes precedence over LDM for the 256-token down tile, never for SwiGLU.
 const WS2_ENV: &str = "MESH_SPECIALIZE_NVFP4_DOWN_TMA_WS2";
@@ -125,19 +131,54 @@ fn linear_add_128() -> Result<bool> {
         .map_err(anyhow::Error::msg)
 }
 
-fn parse_ws(value: Option<&str>) -> Result<bool> {
-    match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
-        Some(other) => bail!("{WS_ENV} must be on or off, got {other:?}"),
+/// Which 256-token TMA kernels take the 384-thread warp-specialized entry, and whether
+/// those entries use the suspend-hinted waits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Ws {
+    swiglu: bool,
+    down: bool,
+    hint: bool,
+}
+
+impl Ws {
+    const fn any(self) -> bool {
+        self.swiglu || self.down
+    }
+
+    const fn suffix(self) -> &'static str {
+        if self.hint { "_ws_hint" } else { "_ws" }
     }
 }
 
-fn ws() -> Result<bool> {
-    static VALUE: OnceLock<std::result::Result<bool, String>> = OnceLock::new();
+fn parse_ws(value: Option<&str>, hint: Option<&str>) -> Result<Ws> {
+    let (swiglu, down) = match value {
+        None | Some("off") => (false, false),
+        Some("on") => (true, true),
+        Some("down") => (false, true),
+        Some("swiglu") => (true, false),
+        Some(other) => bail!("{WS_ENV} must be off, on, down or swiglu, got {other:?}"),
+    };
+    let hint = match hint {
+        None | Some("off") => false,
+        Some("on") => true,
+        Some(other) => bail!("{WS_HINT_ENV} must be on or off, got {other:?}"),
+    };
+    ensure!(
+        !hint || swiglu || down,
+        "{WS_HINT_ENV}=on needs {WS_ENV}=on, down or swiglu"
+    );
+    Ok(Ws { swiglu, down, hint })
+}
+
+fn ws() -> Result<Ws> {
+    static VALUE: OnceLock<std::result::Result<Ws, String>> = OnceLock::new();
     VALUE
         .get_or_init(|| {
-            parse_ws(std::env::var(WS_ENV).ok().as_deref()).map_err(|error| error.to_string())
+            parse_ws(
+                std::env::var(WS_ENV).ok().as_deref(),
+                std::env::var(WS_HINT_ENV).ok().as_deref(),
+            )
+            .map_err(|error| error.to_string())
         })
         .clone()
         .map_err(anyhow::Error::msg)
@@ -329,20 +370,25 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
         let ws2 = ws2()?;
         let ldm = ldm()?;
         ensure!(
-            !(ws && ws2),
-            "{WS_ENV}=on and {WS2_ENV}=on are mutually exclusive"
+            !(ws.down && ws2),
+            "{WS_ENV}=on|down and {WS2_ENV}=on are mutually exclusive"
         );
         ensure!(
-            !(ws && ldm != Ldm::Off && std::env::var_os(LDM_ENV).is_some()),
-            "{WS_ENV}=on and {LDM_ENV} are mutually exclusive"
+            !(ws.any() && ldm != Ldm::Off && std::env::var_os(LDM_ENV).is_some()),
+            "{WS_ENV} and {LDM_ENV} are mutually exclusive"
         );
-        let (threads, suffix, swiglu_suffix) = match (ws, ldm) {
-            (true, _) => (WS_THREADS, "_ws", "_ws"),
-            (false, Ldm::Off) => (THREADS, "", ""),
-            (false, Ldm::On) => (THREADS, "_ldm", "_ldm"),
-            (false, Ldm::Split) => (THREADS, "_ldm", "_ldm_split"),
+        let [suffix, swiglu_suffix] = match ldm {
+            Ldm::Off => ["", ""],
+            Ldm::On => ["_ldm", "_ldm"],
+            Ldm::Split => ["_ldm", "_ldm_split"],
         };
-        let ldm_active = !ws && ldm != Ldm::Off;
+        // `on` keeps its original routing: the 128-token down entry without `_ldm`.
+        let ldm_active = !(ws.swiglu && ws.down) && ldm != Ldm::Off;
+        let (threads, swiglu_suffix) = if ws.swiglu {
+            (WS_THREADS, ws.suffix())
+        } else {
+            (THREADS, swiglu_suffix)
+        };
         let swiglu = resolve(swiglu, &format!("{KERNEL}{swiglu_suffix}"), SHARED_BYTES)?;
         let (linear_add_name, linear_add_threads, linear_add_shared) = if ws2 {
             (
@@ -350,10 +396,16 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
                 ws2_bounds::THREADS,
                 ws2_bounds::SHARED_BYTES,
             )
+        } else if ws.down {
+            (
+                format!("{LINEAR_ADD_KERNEL}{}", ws.suffix()),
+                WS_THREADS,
+                SHARED_BYTES,
+            )
         } else {
             (
                 format!("{LINEAR_ADD_KERNEL}{suffix}"),
-                threads,
+                THREADS,
                 SHARED_BYTES,
             )
         };
@@ -367,14 +419,20 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
                 "{WS2_ENV}=on requires <=168 registers, zero local bytes and 384 threads, got {resources:?}"
             );
         }
-        if ws {
-            for function in swiglu.iter().chain(&linear_add) {
-                let registers = function.resources()?.registers;
-                ensure!(
-                    registers <= WS_MAX_REGISTERS,
-                    "{WS_ENV}=on needs PTX capped at {WS_MAX_REGISTERS} registers, got {registers}"
-                );
-            }
+        let ws_functions = [
+            swiglu.as_ref().filter(|_| ws.swiglu),
+            linear_add.as_ref().filter(|_| ws.down),
+        ];
+        for function in ws_functions.into_iter().flatten() {
+            let resources = function.resources()?;
+            ensure!(
+                u32::try_from(resources.registers).is_ok_and(|r| r <= WS_MAX_REGISTERS)
+                    && resources.local_bytes == 0
+                    && u32::try_from(resources.max_threads_per_block)
+                        .is_ok_and(|t| t >= WS_THREADS),
+                "{WS_ENV} needs <= {WS_MAX_REGISTERS} registers, zero local bytes and \
+                 {WS_THREADS} threads, got {resources:?}"
+            );
         }
         Ok(Some(Self {
             swiglu,
@@ -468,8 +526,8 @@ const _: () = assert!(std::mem::size_of::<TensorMap>() == MAP_BYTES);
 #[cfg(test)]
 mod tests {
     use super::{
-        Ldm, Schedule, parse, parse_ldm, parse_linear_add, parse_linear_add_128, parse_ws,
-        parse_ws2,
+        KERNEL, LINEAR_ADD_KERNEL, Ldm, Schedule, Ws, parse, parse_ldm, parse_linear_add,
+        parse_linear_add_128, parse_ws, parse_ws2,
     };
 
     #[test]
@@ -493,10 +551,45 @@ mod tests {
     }
 
     #[test]
-    fn warp_specialized_kernels_are_opt_in() {
-        assert!(!parse_ws(None).unwrap());
-        assert!(parse_ws(Some("on")).unwrap());
-        assert!(parse_ws(Some("ws")).is_err());
+    fn warp_specialized_kernels_are_opt_in_and_split_per_kernel() {
+        let ws = |swiglu, down, hint| Ws { swiglu, down, hint };
+        assert_eq!(parse_ws(None, None).unwrap(), Ws::default());
+        assert_eq!(parse_ws(Some("off"), None).unwrap(), Ws::default());
+        assert_eq!(parse_ws(Some("on"), None).unwrap(), ws(true, true, false));
+        assert_eq!(
+            parse_ws(Some("down"), None).unwrap(),
+            ws(false, true, false)
+        );
+        assert_eq!(
+            parse_ws(Some("swiglu"), None).unwrap(),
+            ws(true, false, false)
+        );
+        assert_eq!(
+            parse_ws(Some("down"), Some("on")).unwrap(),
+            ws(false, true, true)
+        );
+        assert_eq!(ws(true, true, false).suffix(), "_ws");
+        assert_eq!(ws(true, true, true).suffix(), "_ws_hint");
+        for junk in ["ws", "", "ON", "both"] {
+            assert!(parse_ws(Some(junk), None).is_err());
+        }
+        assert!(parse_ws(None, Some("on")).is_err());
+        assert!(parse_ws(Some("on"), Some("1")).is_err());
+    }
+
+    #[test]
+    fn ws_entries_are_the_bounded_inventory() {
+        use crate::kernels::ptx_launch_bounds::nvfp4_tma_ws::KERNELS;
+        for hint in [false, true] {
+            let suffix = Ws {
+                swiglu: true,
+                down: true,
+                hint,
+            }
+            .suffix();
+            assert!(KERNELS.contains(&format!("{KERNEL}{suffix}").as_str()));
+            assert!(KERNELS.contains(&format!("{LINEAR_ADD_KERNEL}{suffix}").as_str()));
+        }
     }
 
     #[test]

@@ -14,12 +14,15 @@ use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 
 const PRODUCER: &str = "fp8_gemm_tail_partial_producer";
+use crate::kernels::ptx_launch_bounds::fp8_mainloop::{HINT_KERNEL, MAX_REGISTERS};
 
 pub(super) struct Tail<'m, 'ctx> {
     partial: Function<'m, 'ctx>,
     reduce: Function<'m, 'ctx>,
     /// `MESH_SPECIALIZE_FP8_PREFILL_MAINLOOP=on`: producer-warp form of every 128x256 launch.
     producer: Option<Function<'m, 'ctx>>,
+    /// Loaded producer symbol (`PRODUCER` or, under B-2, `HINT_KERNEL`).
+    producer_name: &'static str,
     /// Producer launches as `[unsplit, split]`.
     launches: Cell<[usize; 2]>,
     workspace: RefCell<Option<Buffer<'ctx>>>,
@@ -28,6 +31,15 @@ pub(super) struct Tail<'m, 'ctx> {
 impl<'m, 'ctx> Tail<'m, 'ctx> {
     pub fn load(module: &'m Module<'ctx>) -> Result<Option<Self>> {
         let mainloop = fp8_gemm_tail::mainloop()?;
+        let hint = fp8_gemm_tail::mainloop_hint()?;
+        if hint && !mainloop {
+            bail!(
+                "{}=on needs {}=on",
+                fp8_gemm_tail::MAINLOOP_HINT_ENV,
+                fp8_gemm_tail::MAINLOOP_ENV
+            );
+        }
+        let producer_name = if hint { HINT_KERNEL } else { PRODUCER };
         if !fp8_gemm_tail::current()? {
             if mainloop {
                 bail!(
@@ -41,8 +53,17 @@ impl<'m, 'ctx> Tail<'m, 'ctx> {
         let partial = module.function("fp8_gemm_tail_partial")?;
         partial.set_max_dynamic_shared(99_392)?;
         let producer = if mainloop {
-            let producer = module.function(PRODUCER)?;
+            let producer = module.function(producer_name)?;
             producer.set_max_dynamic_shared(99_392)?;
+            if hint {
+                let r = producer.resources()?;
+                anyhow::ensure!(
+                    r.local_bytes == 0
+                        && u32::try_from(r.registers).is_ok_and(|g| g <= MAX_REGISTERS),
+                    "{}=on needs <= {MAX_REGISTERS} registers and zero local bytes, got {r:?}",
+                    fp8_gemm_tail::MAINLOOP_HINT_ENV
+                );
+            }
             Some(producer)
         } else {
             None
@@ -51,6 +72,7 @@ impl<'m, 'ctx> Tail<'m, 'ctx> {
             partial,
             reduce: module.function("fp8_gemm_tail_reduce")?,
             producer,
+            producer_name,
             launches: Cell::new([0; 2]),
             workspace: RefCell::new(None),
         }))
@@ -61,7 +83,8 @@ impl<'m, 'ctx> Tail<'m, 'ctx> {
         json!({
             "env": fp8_gemm_tail::MAINLOOP_ENV,
             "mode": if self.producer.is_some() { "on" } else { "off" },
-            "kernel": self.producer.as_ref().map(|_| PRODUCER),
+            "kernel": self.producer.as_ref().map(|_| self.producer_name),
+            "hint_env": fp8_gemm_tail::MAINLOOP_HINT_ENV,
             "threads": if self.producer.is_some() { 288 } else { 256 },
             "resources": self.producer.as_ref().and_then(|f| f.resources().ok())
                 .map(|r| [r.registers, r.local_bytes]),

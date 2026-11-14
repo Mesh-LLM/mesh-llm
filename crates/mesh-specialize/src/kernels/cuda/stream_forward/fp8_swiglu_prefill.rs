@@ -158,7 +158,7 @@ impl Enqueue<'_, '_, '_, '_> {
             ];
             self.launch_shared(
                 &tma.function,
-                [tma_grid, [THREADS, 1, 1]],
+                [tma_grid, [tma.threads, 1, 1]],
                 tma.shared(),
                 args.ptrs(&maps),
             )?;

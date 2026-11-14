@@ -247,3 +247,103 @@ unsafe fn store8(output: *mut u16, [a, b, c, d]: [u32; 4]) {
         asm!("st.global.v4.u32 [{p}], {{{a}, {b}, {c}, {d}}};", p=in(reg64) output, a=in(reg32) a,b=in(reg32) b,c=in(reg32) c,d=in(reg32) d,options(nostack))
     };
 }
+
+/// E-3 (`prefill-wave2-20261114`): `attention_prep_qk_fused` normalizing from the vector-loaded
+/// pairs already in registers (no per-channel scalar reloads), with the RoPE partner taken from
+/// lane `lane ^ 16` (`shfl.sync.bfly 16`) instead of being normalized a second time. With
+/// `rotary_dim == 64` the rotary channels are exactly pair 0 (`col = 2 * lane`), and the
+/// partner of `col` is `col ^ 32`, held by lane `lane ^ 16` at the same pair slot. Each channel
+/// still computes `mul(mul(x, inverse), add(1, w))`, rounds once, and runs the same RoPE
+/// product/add/rounding sequence, so every output word equals `attention_prep_qk_fused`.
+/// # Safety
+/// As `attention_prep_qk_fused`, plus `rotary_dim == 64` (other values return without writing;
+/// the host only routes 64) and 4-byte-aligned `q_weight` / `k_weight` (read as BF16 pairs).
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn attention_prep_qk_fused_v2(
+    q_in: *const u16,
+    k_in: *const u16,
+    q_weight: *const u16,
+    k_weight: *const u16,
+    cos: *const u16,
+    sin: *const u16,
+    q_out: *mut u16,
+    k_out: *mut u16,
+    gate: *mut u16,
+    rows: u32,
+    q_heads: u32,
+    kv_heads: u32,
+    width: u32,
+    rotary_dim: u32,
+    epsilon: f32,
+) {
+    let (block, thread) = coordinates();
+    let unit = block * 8 + thread / 32;
+    let total = q_heads + kv_heads;
+    // Warp-uniform: every lane of a live warp reaches the shuffles below.
+    if unit >= rows * total || rotary_dim != 64 {
+        return;
+    }
+    let lane = thread & 31;
+    let (row, slot) = (unit / total, unit % total);
+    let is_q = slot < q_heads;
+    let (input, weight, output, heads, head) = if is_q {
+        (q_in, q_weight, q_out, q_heads, slot)
+    } else {
+        (k_in, k_weight, k_out, kv_heads, slot - q_heads)
+    };
+    let start = (row * heads * width * (1 + u32::from(is_q)) + head * width) as usize;
+    let out_base = ((row * heads + head) * width) as usize;
+    // SAFETY: This live warp owns one aligned head; the weight vector has the same layout.
+    let (values, weights) = unsafe { (load_pairs(input, start, lane, width), load_pairs(weight, 0, lane, width)) };
+    let inverse = rsqrt(add(div(square_sum(&values, width), width as f32), epsilon));
+    let normal = |pair: u32, weights: u32, hi: bool| -> u16 {
+        let shift = if hi { 16 } else { 0 };
+        rounded(mul(mul(bf16((pair >> shift) as u16), inverse), add(1.0, bf16((weights >> shift) as u16))))
+    };
+    unroll!(i in [0, 1, 2, 3] {
+        if (i as u32) < width / 64 {
+            let col = (lane * 2 + i as u32 * 64) as usize;
+            let mut low = normal(values[i], weights[i], false);
+            let mut high = normal(values[i], weights[i], true);
+            if i == 0 {
+                // Every lane exchanges, so the shuffle is converged; only pair 0 is rotary.
+                let partner = shuffle_bits(u32::from(low) | (u32::from(high) << 16), 16);
+                let first = col < 32;
+                // SAFETY: Trig rows cover 32 entries; `col % 32` and `col % 32 + 1` are in range.
+                let ((c0, s0), (c1, s1)) = unsafe {
+                    let at = row as usize * 32 + col % 32;
+                    ((*cos.add(at), *sin.add(at)), (*cos.add(at + 1), *sin.add(at + 1)))
+                };
+                low = rope(low, partner as u16, c0, s0, first);
+                high = rope(high, (partner >> 16) as u16, c1, s1, first);
+            }
+            // SAFETY: Each lane owns two adjacent channels of this head per pair slot.
+            unsafe {
+                output.add(out_base + col).cast::<u32>().write(u32::from(low) | (u32::from(high) << 16));
+                if is_q {
+                    let source = input.add(start + (heads * width) as usize + col);
+                    gate.add(out_base + col).cast::<u32>().write(*source.cast::<u32>());
+                }
+            }
+        }
+    });
+}
+
+/// `Head::column`'s half-split RoPE on an already rounded channel and its rounded partner.
+#[inline(always)]
+fn rope(bits: u16, partner: u16, c: u16, s: u16, first: bool) -> u16 {
+    let a = bf16(rounded(mul(bf16(bits), bf16(c))));
+    let b = bf16(rounded(mul(bf16(partner), bf16(s))));
+    rounded(if first { a - b } else { add(a, b) })
+}
+
+#[inline(always)]
+fn shuffle_bits(value: u32, offset: u32) -> u32 {
+    let out: u32;
+    // SAFETY: All 32 lanes of a live warp participate with the full mask.
+    unsafe {
+        asm!("shfl.sync.bfly.b32 {o}, {v}, {s}, 31, -1;", o = out(reg32) out, v = in(reg32) value,
+            s = in(reg32) offset, options(nomem, nostack))
+    };
+    out
+}

@@ -257,13 +257,13 @@ macro_rules! row_loaded {
 /// Called by exactly one thread after the CTA barrier that published the mbarrier
 /// initialization; `maps` and `work` satisfy `issue`'s contract.
 #[inline(always)]
-unsafe fn produce(maps: Maps, work: Work) {
+unsafe fn produce<const HINT: bool>(maps: Maps, work: Work) {
     for k_tile in 0..work.k / 128 {
         if k_tile >= STAGES {
             // Phase `k_tile / STAGES - 1` of this stage's empty barrier: all
             // consumer warps released tile `k_tile - STAGES`, and (arriving in tile
             // order) every older tile sharing its scale slot.
-            ptx::wait_barrier(empty(work.base, k_tile % STAGES), (k_tile / STAGES + 1) & 1);
+            ptx::wait::<HINT>(empty(work.base, k_tile % STAGES), (k_tile / STAGES + 1) & 1);
         }
         // SAFETY: The empty wait retired every reader of this stage.
         unsafe { issue(maps, work, k_tile) };
@@ -277,7 +277,11 @@ unsafe fn produce(maps: Maps, work: Work) {
 /// Called uniformly by the 256 consumer threads (`tid.x < 256`) after the CTA barrier;
 /// the entry contract covers `residual` and `out`.
 #[inline(always)]
-unsafe fn consume_ws(work: Work, epilogue: epilogue::Epilogue, thread: u32) {
+unsafe fn consume_ws<const HINT: bool>(
+    work: Work,
+    epilogue: epilogue::Epilogue,
+    thread: u32,
+) {
     let lane = thread & 31;
     let warp = thread / 32;
     let who = Who {
@@ -288,7 +292,7 @@ unsafe fn consume_ws(work: Work, epilogue: epilogue::Epilogue, thread: u32) {
     let mut acc = [[ZERO; 8]; 4];
     for k_tile in 0..work.k / 128 {
         let stage = k_tile % STAGES;
-        ptx::wait_barrier(full(work.base, stage), (k_tile / STAGES) & 1);
+        ptx::wait::<HINT>(full(work.base, stage), (k_tile / STAGES) & 1);
         ptx::sync_warp();
         let tile = tile_at(work.base, k_tile);
         for half in 0..2 {
@@ -555,20 +559,40 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ldm(
 /// registers and the consumers at 232 (`128 * 40 + 256 * 232 = 64,512`).
 #[unsafe(no_mangle)]
 pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ws(
-    _a: *const u8,
-    _w: *const u8,
-    _sa: *const u8,
-    _sw: *const u8,
-    residual: *const u16,
-    out: *mut u16,
-    m: u32,
-    n: u32,
-    k: u32,
-    global_factor: f32,
-    map_a: *const u8,
-    map_sa: *const u8,
-    map_w: *const u8,
-    map_sw: *const u8,
+    _a: *const u8, _w: *const u8, _sa: *const u8, _sw: *const u8,
+    residual: *const u16, out: *mut u16, m: u32, n: u32, k: u32, global_factor: f32,
+    map_a: *const u8, map_sa: *const u8, map_w: *const u8, map_sw: *const u8,
+) {
+    // SAFETY: Forwarded entry contract.
+    unsafe { linear_add_ws::<false>(residual, out, [m, n, k],
+        global_factor, [map_a, map_sa, map_w, map_sw]) };
+}
+
+/// C-2 (`prefill-wave2-20261114`): `nvfp4_a4_linear_add_prefill_tma_ws` with every mbarrier
+/// wait carrying NInfer's suspend-time hint (`ptx::SUSPEND_TICKS`). Waits complete on the
+/// same phases, so operands, MMA order, epilogue and output bits equal `_ws`.
+///
+/// # Safety
+/// As `nvfp4_a4_linear_add_prefill_tma_ws` (same ABI, grid, block 384, shared, `.maxnreg 168`).
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ws_hint(
+    _a: *const u8, _w: *const u8, _sa: *const u8, _sw: *const u8,
+    residual: *const u16, out: *mut u16, m: u32, n: u32, k: u32, global_factor: f32,
+    map_a: *const u8, map_sa: *const u8, map_w: *const u8, map_sw: *const u8,
+) {
+    // SAFETY: Forwarded entry contract.
+    unsafe { linear_add_ws::<true>(residual, out, [m, n, k],
+        global_factor, [map_a, map_sa, map_w, map_sw]) };
+}
+
+/// Body of both `_ws` linear-add entries; `HINT` selects the waits only.
+///
+/// # Safety
+/// The `nvfp4_a4_linear_add_prefill_tma_ws` contract.
+#[inline(always)]
+unsafe fn linear_add_ws<const HINT: bool>(
+    residual: *const u16, out: *mut u16, [m, n, k]: [u32; 3], global_factor: f32,
+    [map_a, map_sa, map_w, map_sw]: [*const u8; 4],
 ) {
     let [thread, block_x, block_y, grid_x, grid_y] = ptx::coordinates();
     let linear = block_y * grid_x + block_x;
@@ -603,7 +627,7 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ws(
                 sw: map_sw,
             };
             // SAFETY: One thread after the init barrier; the contract covers the maps.
-            unsafe { produce(maps, work) };
+            unsafe { produce::<HINT>(maps, work) };
         }
         return;
     }
@@ -619,5 +643,5 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ws(
         origin: [work.row, work.column],
     };
     // SAFETY: Uniform call by the 256 consumer threads; the contract covers outputs.
-    unsafe { consume_ws(work, epilogue, thread) };
+    unsafe { consume_ws::<HINT>(work, epilogue, thread) };
 }

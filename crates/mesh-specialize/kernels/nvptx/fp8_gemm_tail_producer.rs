@@ -52,14 +52,14 @@ fn x2<const OFF: u32>(address: u32) -> [u32; 2] {
 /// `step` is `(stage + base) ^ (step * 32)` and tile `mt` / `mr` adds `mt * 2048` / `mr * 1024`
 /// (NInfer's per-step `LOP3` with an immediate).
 #[derive(Clone, Copy)]
-struct Bases {
+pub(super) struct Bases {
     a: u32,
     b: u32,
 }
 
 impl Bases {
     #[inline(always)]
-    fn new(lane: Lane) -> Self {
+    pub(super) fn new(lane: Lane) -> Self {
         let matrix = lane.lane >> 3;
         let low = lane.lane & 7;
         Self {
@@ -73,7 +73,7 @@ impl Bases {
     /// most 16 + 2 fragment registers are needed. Each accumulator still adds the steps in
     /// ascending order (`compute` order), so results equal `t128r256::compute`.
     #[inline(always)]
-    fn step(self, acc: &mut Acc, stage: u32, step: u32) {
+    pub(super) fn step(self, acc: &mut Acc, stage: u32, step: u32) {
         let a = (stage + self.a) ^ (step * 32);
         let b = (stage + self.b) ^ (step * 32);
         let f = [x4::<0>(a), x4::<2048>(a), x4::<4096>(a), x4::<6144>(a)];
@@ -184,7 +184,7 @@ unsafe fn stage_partial(workspace: *mut f32, partial: u32, lane: Lane, acc: &Acc
 /// # Safety
 /// Entry ABI as `fp8_gemm_tail_partial`, block of 288 threads.
 #[inline(always)]
-unsafe fn run(input: Input, matrices: [Matrix; 2], sink: (*mut f32, Plan)) {
+unsafe fn run<const HINT: bool>(input: Input, matrices: [Matrix; 2], sink: (*mut f32, Plan)) {
     let (workspace, plan) = sink;
     let [thread, block, ..] = ptx::coordinates();
     let (tile, part, parts) = plan.tile(block);
@@ -207,7 +207,7 @@ unsafe fn run(input: Input, matrices: [Matrix; 2], sink: (*mut f32, Plan)) {
             let maps = Maps { a: input.map, w: matrix.map };
             for kt in 0..count {
                 // A fresh barrier's preceding (odd) phase counts as complete.
-                ptx::wait_barrier(base + BARRIER + 16 + (kt % 2) * 8, ((kt / 2) & 1) ^ 1);
+                ptx::wait::<HINT>(base + BARRIER + 16 + (kt % 2) * 8, ((kt / 2) & 1) ^ 1);
                 // SAFETY: Every consumer warp released this stage (or it was never read).
                 unsafe { issue(maps, [base, token, row], [kt, first + kt]) };
             }
@@ -219,7 +219,7 @@ unsafe fn run(input: Input, matrices: [Matrix; 2], sink: (*mut f32, Plan)) {
     let mut acc: Acc = [[[0.0; 4]; 8]; 4];
     for kt in 0..count {
         let s = kt % 2;
-        ptx::wait_barrier(base + BARRIER + s * 8, (kt / 2) & 1);
+        ptx::wait::<HINT>(base + BARRIER + s * 8, (kt / 2) & 1);
         let stage = base + s * STAGE_BYTES;
         bases.step(&mut acc, stage, 0);
         bases.step(&mut acc, stage, 1);
@@ -268,5 +268,29 @@ pub unsafe extern "ptx-kernel" fn fp8_gemm_tail_partial_producer(
     let matrices = [Matrix { scales: ws0, out: out0, raw: raw0, n: n0, map: map0 },
         Matrix { scales: ws1, out: out1, raw: raw1, n: n1, map: map1 }];
     // SAFETY: Uniform valid block, full tile maps, and caller-sized workspace.
-    unsafe { run(input, matrices, (workspace, Plan { full, tail, partials })) };
+    unsafe { run::<false>(input, matrices, (workspace, Plan { full, tail, partials })) };
+}
+
+/// B-2 (`prefill-wave2-20261114`): `fp8_gemm_tail_partial_producer` whose consumer full waits
+/// and producer empty waits carry NInfer's suspend-time hint (`pipeline.cuh:87-100`,
+/// `0x989680`). A wait returns only after the same phase completes, so fragments, MMA order,
+/// partials and outputs equal the unhinted entry bit for bit.
+/// # Safety
+/// As `fp8_gemm_tail_partial_producer` (same ABI, grid, 288 threads, bounds, shared).
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn fp8_gemm_tail_partial_producer_hint(
+    scales: *const f32, m: u32, k: u32, map: *const u8,
+    ws0: *const u16, out0: *mut u16, raw0: *mut f32, n0: u32, map0: *const u8,
+    ws1: *const u16, out1: *mut u16, raw1: *mut f32, n1: u32, map1: *const u8,
+    workspace: *mut f32, full: u32, tail: u32, partials: u32,
+) {
+    let [_, block, ..] = ptx::coordinates();
+    let split = tail > 0 && partials >= tail * 2;
+    if m == 0 || k == 0 || k % 128 != 0 || n0 % 256 != 0 || n1 % 256 != 0
+        || !(split || (tail == 0 && partials == 0)) || block >= full + partials { return; }
+    let input = Input { scales, m, k, map };
+    let matrices = [Matrix { scales: ws0, out: out0, raw: raw0, n: n0, map: map0 },
+        Matrix { scales: ws1, out: out1, raw: raw1, n: n1, map: map1 }];
+    // SAFETY: Uniform valid block, full tile maps, and caller-sized workspace.
+    unsafe { run::<true>(input, matrices, (workspace, Plan { full, tail, partials })) };
 }

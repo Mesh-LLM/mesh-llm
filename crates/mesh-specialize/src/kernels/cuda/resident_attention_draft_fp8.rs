@@ -17,7 +17,6 @@ use anyhow::{Result, ensure};
 use std::ffi::c_void;
 
 const PREFIX: &str = "mtp";
-const REDUCE: &str = "attention_split_reduce_bf16";
 
 pub(super) fn selected(state: &ResidentState<'_>, prefix: &str) -> bool {
     prefix == PREFIX && state.layout().region(layout::K_SCALE).is_ok()
@@ -154,7 +153,9 @@ pub(super) fn run<'a>(
     ))?;
     let shared = grouped::shared_bytes(shape.rows);
     partial.set_max_dynamic_shared(shared)?;
-    let reduce = module.function(REDUCE)?;
+    // `MESH_SPECIALIZE_ATTENTION_REDUCE` (default v2, bit-identical to v1; prefill-wave2 FP8 section).
+    let reduce =
+        module.function(crate::kernels::candidate_checks::attention_split_reduce::kernel()?)?;
     let workspace = Buffer::new(context, plan.workspace_bytes)?;
     let output = Buffer::new(context, query_values * 2)?;
     let raw = Buffer::new(context, query_values * 4)?;

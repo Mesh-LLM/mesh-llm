@@ -198,8 +198,9 @@ fn finish<'ctx>(
     let slots = u32::try_from(plan.split_slots)?;
     let output = p.allocate(ctx, "attended", 6144 * 2)?;
     let raw = p.allocate(ctx, "attention_raw", 6144 * 4)?;
+    // `MESH_SPECIALIZE_ATTENTION_REDUCE` (default v2, bit-identical to v1; prefill-wave2 FP8 section).
     p.bind(
-        "attention_split_reduce_bf16",
+        crate::kernels::candidate_checks::attention_split_reduce::kernel()?,
         plan.reduce_grid,
         256,
         vec![P(workspace), P(output), P(raw), W(1), W(slots)],
@@ -284,7 +285,7 @@ fn core<'ctx>(
     let output = p.allocate(ctx, "attended", 6144 * 2)?;
     let raw = p.allocate(ctx, "attention_raw", 6144 * 4)?;
     p.bind(
-        crate::kernels::mtp_ops::merge_entry(candidate),
+        crate::kernels::mtp_ops::merge_entry(candidate)?,
         plan.reduce_grid,
         256,
         vec![P(workspace), P(output), P(raw), W(1), W(slots)],

@@ -1,5 +1,7 @@
 /// G-1 merge selection and its exact check.
 pub mod attention_split_reduce;
+/// Wave-2 prefill exact checks and kernel timings (`prefill-wave2-20261114`).
+pub mod prefill_wave2;
 
 pub fn mtp_ops(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
     #[cfg(target_os = "linux")]
