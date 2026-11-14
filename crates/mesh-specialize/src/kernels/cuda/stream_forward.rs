@@ -16,6 +16,7 @@
 //! readback. Full BF16 logits are downloaded only when requested.
 
 mod ab_schedule;
+mod activation_planes;
 mod attention_projections;
 mod attn_prep_fused;
 pub(super) mod bench;
@@ -82,6 +83,7 @@ pub(in crate::kernels::cuda) mod prompt_attention;
 mod prompt_attention_schedule;
 mod prompt_attention_tiled_schedule;
 pub(in crate::kernels) mod request_sequence;
+mod residual_fold;
 pub(in crate::kernels) mod speculation;
 mod split_attention;
 mod staged_attention;
@@ -290,6 +292,13 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         verify_schedule::prepare_selected(&mut specs)?;
         gdn_fusion::prepare_selected(gdn_fusion_schedule::current()?, &mut specs)?;
         canonical_target::prepare(&mut specs)?;
+        residual_fold::prepare_selected(&mut specs)?;
+        activation_planes::prepare_selected(
+            &mut specs,
+            &shapes,
+            max_rows,
+            bound.layers.iter().map(|layer| &layer.mlp),
+        )?;
         let paired_ab = PairedAb::new(ab_schedule, module, &shapes, &mut specs)?;
         let plan = ArenaPlan::place(&specs)?;
         if let Some(paired) = &paired_ab {
@@ -616,6 +625,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             e.fquant_ready.set(false);
             match &layer.block {
                 Block::Gdn(weights) => {
+                    // E-2 folds only into the shared input norm; the NInfer fused
+                    // norm/gating and recording read `hidden` directly.
+                    if self.kernels.gdn_fusion_schedule().is_ninfer() || recording.is_some() {
+                        e.flush_residual_add()?;
+                    }
                     e.record = recording.map(|record| (record, gdn_ordinal));
                     gdn_ordinal += 1;
                     layers::gdn(
@@ -658,7 +672,8 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                 layers::mlp(&e, &layer.mlp, slots, shapes, step.rows)?;
             }
         }
-        Ok(())
+        // E-2: the final layer keeps its explicit add; `hidden` is complete on return.
+        e.flush_residual_add()
     }
 
     fn enqueue_head(&self, active: &ActiveStream<'_, 'ctx>, rows: usize, head: Head) -> Result<()> {

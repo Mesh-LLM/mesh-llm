@@ -225,6 +225,41 @@ pub unsafe extern "ptx-kernel" fn nvfp4_quantize_ninfer(
     }
 }
 
+/// `nvfp4_quantize_ninfer` with the hardware E2M1 encoder (`quantize_group_packed`,
+/// the same code, scale and effective bytes) and an optional effective plane (E-1).
+///
+/// # Safety
+/// Same as `nvfp4_quantize_ninfer`, except that `effective` may be null, in which case
+/// no effective scale is stored. A non-null `effective` covers `rows * width / 16` f32.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn nvfp4_quantize_ninfer_packed(
+    input: *const u16,
+    packed: *mut u8,
+    scales: *mut u8,
+    effective: *mut f32,
+    rows: u32,
+    width: u32,
+    global_scale: f32,
+) {
+    let group = thread_index();
+    if group >= rows as usize * width as usize / GROUP_VALUES {
+        return;
+    }
+    // SAFETY: The group lies inside the 16-byte-aligned input extent.
+    let first = load_v4(unsafe { input.add(group * GROUP_VALUES) });
+    // SAFETY: Same group, second 16-byte half.
+    let second = load_v4(unsafe { input.add(group * GROUP_VALUES + 8) });
+    let (codes, scale_code, effective_scale) = quantize_group_packed(first, second, global_scale);
+    // SAFETY: This thread owns the aligned output group and its scale slots.
+    unsafe {
+        packed.cast::<u64>().add(group).write(codes);
+        scales.add(group).write(scale_code);
+        if !effective.is_null() {
+            effective.add(group).write(effective_scale);
+        }
+    }
+}
+
 /// Group scale code (zero replaced by 0x20) and effective scale of eight BF16 words.
 #[inline(always)]
 fn group_scale(
@@ -249,7 +284,8 @@ fn group_scale(
 }
 
 /// `quantize_group` with the E2M1 codes from paired hardware conversions
-/// (`prefill_fused_quant_packed` only). Same scale, effective scale and code bytes.
+/// (`prefill_fused_quant_packed`, `nvfp4_quantize_ninfer_packed`). Same scale,
+/// effective scale and code bytes.
 #[inline(always)]
 pub(super) fn quantize_group_packed(
     first: [u32; 4],

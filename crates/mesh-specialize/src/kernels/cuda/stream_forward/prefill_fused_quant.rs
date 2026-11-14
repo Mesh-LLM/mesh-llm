@@ -88,14 +88,16 @@ const fn shape_admits(prefill: bool, canonical: bool, rows: usize, width: usize)
 
 /// The kernel's bf16x2 loads/stores need four-byte BF16 pointers; FP8 codes are
 /// written as pairs and NVFP4 codes as eight-byte groups. Null pointers are skipped.
-fn aligned(bf16: &[u64], codes: u64, nvfp4: bool) -> bool {
+pub(super) fn aligned(bf16: &[u64], codes: u64, nvfp4: bool) -> bool {
     bf16.iter().all(|p| p.is_multiple_of(4)) && codes.is_multiple_of(if nvfp4 { 8 } else { 2 })
 }
 
 pub(super) struct Kernels<'m, 'ctx> {
     function: Function<'m, 'ctx>,
-    /// `Some` only with `PACKED_ENV=on`.
+    /// `Some` with `PACKED_ENV=on` or E-1's `NVFP4_QUANTIZE_PACKED=on`.
     packed: Option<Function<'m, 'ctx>>,
+    /// E-1: the packed export at every NVFP4 row count, without the effective plane.
+    packed_all_rows: bool,
     fp8: Cell<usize>,
     nvfp4: Cell<usize>,
     packed_nvfp4: Cell<usize>,
@@ -107,12 +109,14 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
         get: impl Fn(&str) -> Result<Function<'m, 'ctx>>,
     ) -> Result<Option<Self>> {
         // Validated before the parent selector so a malformed value always fails startup.
-        let packed = packed_enabled()?;
+        let packed_all_rows = super::nvfp4_quantize_schedule::packed()?;
+        let packed = packed_enabled()? || packed_all_rows;
         enabled()?
             .then(|| {
                 Ok(Self {
                     function: get(KERNEL)?,
                     packed: packed.then(|| get(PACKED_KERNEL)).transpose()?,
+                    packed_all_rows,
                     fp8: Cell::new(0),
                     nvfp4: Cell::new(0),
                     packed_nvfp4: Cell::new(0),
@@ -123,9 +127,11 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
     }
 
     /// The packed handle when resolved and admitted, else the original export.
+    /// Under E-1 (`nvfp4_quantize_schedule::PACKED_ENV`) every NVFP4 row count is admitted.
     fn function_for(&self, nvfp4: bool, rows: usize) -> (&Function<'m, 'ctx>, bool) {
+        let admitted = packed_admits(nvfp4, rows) || (nvfp4 && self.packed_all_rows);
         match &self.packed {
-            Some(packed) if packed_admits(nvfp4, rows) => (packed, true),
+            Some(packed) if admitted => (packed, true),
             _ => (&self.function, false),
         }
     }
@@ -139,7 +145,8 @@ pub(super) fn report(k: Option<&Kernels<'_, '_>>) -> serde_json::Value {
         "packed": {"env": PACKED_ENV, "enabled": k.is_some_and(|k| k.packed.is_some()),
             "kernel": PACKED_KERNEL, "classification": "EXACT, UNQUALIFIED",
             "selected_nvfp4": k.map_or(0, |k| k.packed_nvfp4.get()),
-            "scope": "NVFP4 fused launches with 65..=255 rows; FP8 and other rows use the original kernel"},
+            "scope": "NVFP4 fused launches with 65..=255 rows; FP8 and other rows use the original kernel",
+            "all_rows_without_effective": k.is_some_and(|k| k.packed_all_rows)},
         "counts_are": "host enqueue decisions, not GPU timings",
         "scope": "explicit prefill, 9..=2048 rows, width 5120, v2 exact norm, exact quantizers; GDN keeps BF16; attention omits BF16 only without BF16 consumers; admitted fused SwiGLU omits BF16"})
 }
@@ -154,7 +161,7 @@ pub(super) fn prepare_selected(specs: &mut [BufferSpec]) -> Result<()> {
 /// The fused launch writes the quantized slots at the norm op and the shared codes
 /// are read by every projection of the edge, so they live from the norm output's
 /// first write through the last consumer's output.
-fn extend_lifetimes(specs: &mut [BufferSpec]) -> Result<()> {
+pub(super) fn extend_lifetimes(specs: &mut [BufferSpec]) -> Result<()> {
     let first_step = |specs: &[BufferSpec], name: &str| {
         specs
             .iter()
@@ -186,7 +193,7 @@ impl Enqueue<'_, '_, '_, '_> {
             && self.kernels.fused_norm_fp8.is_none())
     }
 
-    fn fused_quant_launch(
+    pub(super) fn fused_quant_launch(
         &self,
         inputs: [u64; 4],
         outputs: [u64; 2],
@@ -199,13 +206,19 @@ impl Enqueue<'_, '_, '_, '_> {
             .fused_quant
             .as_ref()
             .context("fused quant kernel not resolved")?;
+        let (function, packed) = k.function_for(scale.is_some(), rows);
+        // E-1: the fused SwiGLU reads only codes and scales; the packed entry skips a null plane.
+        let effective = if packed && k.packed_all_rows {
+            0
+        } else {
+            slots.effective
+        };
         let args = Args::new()
             .ptrs(&inputs)
             .ptrs(&outputs)
-            .ptrs(&[slots.codes, slots.scales, slots.effective])
+            .ptrs(&[slots.codes, slots.scales, effective])
             .f32(scale.unwrap_or(1.0))
             .u32(u32::from(scale.is_some()));
-        let (function, packed) = k.function_for(scale.is_some(), rows);
         self.launch(function, [to_u32(rows)?, 1, 1], [256, 1, 1], args)?;
         let count = if scale.is_some() { &k.nvfp4 } else { &k.fp8 };
         count.set(count.get() + 1);

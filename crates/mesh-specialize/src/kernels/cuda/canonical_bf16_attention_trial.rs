@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::ffi::c_void;
 
 #[path = "../../../reference/canonical_bf16_attention.rs"]
-mod reference;
+pub(super) mod reference;
 mod shared;
 pub(crate) use shared::run as run_shared;
 

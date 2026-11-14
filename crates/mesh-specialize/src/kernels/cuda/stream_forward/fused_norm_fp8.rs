@@ -80,6 +80,16 @@ impl Enqueue<'_, '_, '_, '_> {
         keep_bf16: bool,
     ) -> Result<Option<[u64; 2]>> {
         let (weights, slots) = projection;
+        // E-2: a deferred residual add either folds into this launch or is flushed here.
+        if let Some(first) = self.fold_residual_input_norm(
+            [table, ids, weight],
+            out,
+            [rows, width],
+            projection,
+            keep_bf16,
+        )? {
+            return Ok(Some(first));
+        }
         if matches!(weights.arithmetic, Arithmetic::Fp8)
             && self.fused_quant_norm_input(
                 [table, ids, weight],

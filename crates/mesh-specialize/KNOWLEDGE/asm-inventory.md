@@ -1678,3 +1678,14 @@ See [the finding](findings/prefill-fused-quant-packed-20261107.md).
 | --- | --- | --- | --- |
 | `fp8_a8_prefill_tma_tiles.rs::t64r64::fp8_a8_prefill_tma_mxf8_t64r64` | None: a new `tile!` instance (64x64, 2x2 warps of 32x32, 128 threads, 3 stages, 50,240 B) reusing `ptx::{expect_tx,load_tile,wait_barrier,arrive,init_barrier,sync_all}`, `ldmatrix_x4/_x2`, `instructions.rs::{swizzle,mma_mxf8}` and the macro's `mul.rn`/`cvt.rn.bf16.f32`/`st.shared.b32`/`v4` epilogue | SM120a; NInfer 2c94555b `Fp8A8T64R64K128` (`fp8_instances.cuh:22`, `projection/fp8/shapes/n5120_k6144.cu:36-37`); `fp8-prefill-n5120-t64r64-check`: BF16/FP32 bitwise vs `fp8_a8_prefill_tma_mxf8` plus host FP64 | Opt-in `MESH_SPECIALIZE_FP8_PREFILL_N5120_T64R64`, default off; NOT BUILT, GPU NOT RUN |
 
+### Prefill/MTP0 wave 1 (bit-preserving), 2026-11-14
+
+See [the finding](findings/prefill-mtp0-wave1-20261114.md). NOT RUN on GPU; ptxas not run.
+
+| Source symbol | New sites | Target and independent reference | Status |
+| --- | --- | --- | --- |
+| `attention_split_reduce_v2.rs::scratch` | Module-scope `global_asm!` `.shared .align 16 .b8 attention_split_reduce_v2_scratch[14344]` (512 headers, 512 max/exp pairs, 512 entries, count+sum) and `mov.u32` of its address (`pure, nomem`) | SM120a; `attention-reduce-v2-exact-check`: bitwise vs `attention_split_reduce_bf16`, plus the FP64 attention oracle on real `attention_split_fine_bf16_v2` partials and a host FP64 merge on synthetic records | Opt-in `MESH_SPECIALIZE_ATTENTION_REDUCE=v2`, default `v1` |
+| `attention_split_reduce_v2.rs::load_word` | `ld.shared.b32` of a published scratch word after `bar.sync 0` | Same check | Same |
+| `attention_split_reduce_v2.rs::attention_split_reduce_bf16_v2` | No other new sites. Reuses `attention_split_math.rs` (`coordinates`, `store_word` = `st.shared.b32`, `barrier` = `bar.sync 0` x4 reached by all 256 threads, `exp` = `mul.rn` + `ex2.approx.f32`, `divide` = `div.rn.f32`, `round_bf16` = `cvt.rn.bf16.f32`) and `grid_dependency` wait/trigger. Rustc PTX (local `just specialize-ptx`): 0 `.local`, 0 `fma` | Same check | Not in `pdl::ENTRIES`/`VERIFY_ENTRIES` (no PDL attribute) |
+| `nvfp4_quantize_ninfer.rs::nvfp4_quantize_ninfer_packed` | New entry, no new sites: existing `thread_index`, `ld.global.nc.v4.u32`, `quantize_group_packed` (`cvt.rn.satfinite.e2m1x2.f32`, E4M3 scale `cvt`, `div.rn`/`mul.rn`); the effective store is skipped for a null pointer | SM120a; `nvfp4-quantize-packed-exact-check`: bitwise vs `nvfp4_quantize_ninfer` and host `nvfp4_quantize_reference`, widths 5120/17408, rows 1..2048 | Opt-in `MESH_SPECIALIZE_NVFP4_QUANTIZE_PACKED=on`, default off |
+| `prefill_fused_quant.rs::quantize_nvfp4::<true>` | No new sites: the effective store is skipped for a null pointer (packed entry only) | Same check (fused site, every row count) | Same opt-in; 65..=255-row packed opt-in unchanged |

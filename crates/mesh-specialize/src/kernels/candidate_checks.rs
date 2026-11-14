@@ -1,3 +1,6 @@
+/// G-1 merge selection and its exact check.
+pub mod attention_split_reduce;
+
 pub fn mtp_ops(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
     #[cfg(target_os = "linux")]
     return super::cuda::mtp_ops_trial::run(ptx, device);
@@ -25,6 +28,28 @@ pub fn prefill_fused_quant(ptx: &str, device: i32) -> anyhow::Result<serde_json:
     {
         let _ = (ptx, device);
         anyhow::bail!("prefill fused quant qualification requires Linux and CUDA")
+    }
+}
+
+/// E-1: old vs packed NVFP4 quantize (standalone and fused norm) vs host reference.
+pub fn nvfp4_quantize_packed(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::nvfp4_quantize_packed_trial::run(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("packed NVFP4 quantize qualification requires Linux and CUDA")
+    }
+}
+
+/// E-2: explicit residual add + fused norm vs the folded fused norm vs host references.
+pub fn residual_fold(ptx: &str, device: i32) -> anyhow::Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::residual_fold_trial::run(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("residual fold qualification requires Linux and CUDA")
     }
 }
 

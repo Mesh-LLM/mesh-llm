@@ -208,6 +208,7 @@ mod attention_split_fp8_v2;
 mod attention_split_math;
 mod attention_split_mma;
 mod attention_split_reduce;
+mod attention_split_reduce_v2;
 mod attention_split_v2;
 mod attention_verify_qcache;
 mod kv_fp8_append;

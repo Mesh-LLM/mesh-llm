@@ -103,6 +103,7 @@ impl StreamForward<'_, '_, '_> {
             prefill_residual_norm::report(self.kernels.prefill_norm.is_some());
         report["prefill_fused_quant"] =
             prefill_fused_quant::report(self.kernels.fused_quant.as_ref());
+        report["prefill_residual_fold"] = super::residual_fold::report();
         report["fp8_prefill_tma_resources"] = json!(self.fp8_tma.as_ref().map(|tma| {
             [Some(&tma.function), tma.pair.as_ref()]
                 .into_iter()
@@ -124,6 +125,9 @@ impl StreamForward<'_, '_, '_> {
             "schedule": nvfp4_quantize_schedule::current().map(|s| s.name()).unwrap_or("invalid"),
             "env": nvfp4_quantize_schedule::ENV,
             "ninfer_kernel": self.kernels.nvfp4_quantize.ninfer.as_ref().map(|_| nvfp4_quantize_schedule::KERNEL),
+            "packed": {"env": nvfp4_quantize_schedule::PACKED_ENV,
+                "kernel": self.kernels.nvfp4_quantize.packed.as_ref().map(|_| nvfp4_quantize_schedule::PACKED_KERNEL),
+                "class": "EXACT (E-1); effective plane skipped for A4/TMA consumers"},
         });
         report["fp8_swiglu_prefill"] = json!({
             "schedule": self.kernels.fp8_swiglu_prefill_schedule.name(),

@@ -111,6 +111,8 @@ pub(super) fn nvfp4_schedule(rows: usize) -> (bool, usize, usize, u32) {
 pub(super) struct Enqueue<'a, 's, 'm, 'ctx> {
     pub(super) fquant_mlp: Option<(&'a super::weights::MlpWeights, &'a super::program::Slots)>,
     pub(super) fquant_ready: std::cell::Cell<bool>,
+    /// E-2: a deferred FP8-MLP residual add (`residual_fold`); flushed before any other use.
+    pub(super) pending_add: std::cell::Cell<Option<super::residual_fold::Pending>>,
     pub(super) canonical: bool,
     pub(super) verify: bool,
     pub(super) prefill: bool,
@@ -141,6 +143,7 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         Self {
             fquant_mlp: None,
             fquant_ready: std::cell::Cell::new(false),
+            pending_add: std::cell::Cell::new(None),
             canonical: false,
             verify: false,
             prefill: false,

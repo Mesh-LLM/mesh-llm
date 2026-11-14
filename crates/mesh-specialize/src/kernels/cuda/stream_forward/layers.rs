@@ -624,7 +624,7 @@ pub(super) fn mlp(
             return Ok(());
         }
         e.projection(&w.down, m.activation[0], &m.down, rows)?;
-        return e.residual_add(s.post_sum, m.down.values, s.hidden, rows * shapes.hidden);
+        return e.residual_add_or_defer(s, m.down.values, rows, shapes.hidden);
     }
     if fused {
         if !e.canonical
@@ -660,6 +660,11 @@ pub(super) fn mlp(
         e.projection_with_input(&w.gate, s.post_x, &m.gate, rows, shared_fp8)?;
         e.projection_with_input(&w.up, s.post_x, &m.up, rows, shared_fp8)?;
     }
+    // H-1 plans the SiLU side planes only for forwards no fused SwiGLU covers.
+    anyhow::ensure!(
+        rows * shapes.intermediate * 4 <= m.silu_bytes,
+        "unfused SwiGLU at {rows} rows exceeds the planned activation planes"
+    );
     e.silu_product(
         m.gate.values,
         m.up.values,
@@ -670,7 +675,10 @@ pub(super) fn mlp(
         return Ok(());
     }
     e.projection(&w.down, m.activation[0], &m.down, rows)?;
-    e.residual_add(s.post_sum, m.down.values, s.hidden, rows * shapes.hidden)
+    if w.nvfp4 {
+        return e.residual_add(s.post_sum, m.down.values, s.hidden, rows * shapes.hidden);
+    }
+    e.residual_add_or_defer(s, m.down.values, rows, shapes.hidden)
 }
 
 /// Final norm of the last row (gathered through the persistent row-ID table,

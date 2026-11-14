@@ -221,7 +221,9 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
         }
         let split_slots = split_count(capacity)?;
         let verify = module.function("attention_split_bf16")?;
-        let reduce = module.function("attention_split_reduce_bf16")?;
+        // G-1: same ABI/grid/block and output bits; `MESH_SPECIALIZE_ATTENTION_REDUCE`.
+        let reduce =
+            module.function(crate::kernels::candidate_checks::attention_split_reduce::kernel()?)?;
         let workspace = Buffer::new(context, bytes)?;
         let canonical = canonical::resolve(module)?;
         let canonical_shared_selection =
@@ -412,6 +414,9 @@ impl<'m, 'ctx> SplitAttention<'m, 'ctx> {
             "capacity":self.capacity,"split_slots":self.split_slots,
             "decode": self.decode.report(),
             "baseline_kernels":["attention_split_decode_bf16","attention_split_bf16","attention_split_reduce_bf16"],
+            "reduce":{"env":crate::kernels::candidate_checks::attention_split_reduce::ENV,
+                "kernel":crate::kernels::candidate_checks::attention_split_reduce::kernel().unwrap_or("invalid"),
+                "class":"EXACT (G-1); v2 builds the softmax weights once per CTA"},
             "prefill_kernel":"causal_attention_bf16","prefill_min_rows":9,
             "position_abi":"by-value u32 eagerly; device u32 with the selected decode entry under M=1 graph decode and the selected verify entry under verify graph replay",
             "verify_schedule":if self.fine.is_some() {"fine"} else {"split"},

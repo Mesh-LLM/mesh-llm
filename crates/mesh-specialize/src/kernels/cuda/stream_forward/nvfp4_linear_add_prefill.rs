@@ -139,7 +139,7 @@ impl Enqueue<'_, '_, '_, '_> {
         {
             return Ok(false);
         }
-        self.nvfp4_quantize(
+        self.nvfp4_quantize_codes(
             [input, s.codes, s.scales, s.effective],
             rows,
             w.width,

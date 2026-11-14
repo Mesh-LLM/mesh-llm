@@ -3,6 +3,12 @@
 //! `ninfer` (default) runs `nvfp4_quantize_ninfer`, NInfer's one-thread-per-group
 //! layout with vector loads; `warp` keeps `nvfp4_quantize_bf16`, one warp per
 //! group. Both write identical codes, scales and effective scales.
+//!
+//! E-1: `MESH_SPECIALIZE_NVFP4_QUANTIZE_PACKED=off|on` (unset = off) swaps the `ninfer`
+//! entry for `nvfp4_quantize_ninfer_packed` (hardware `cvt.rn.satfinite.e2m1x2`, same
+//! code, scale and effective bytes) and lets A4/TMA consumers, which never read the
+//! FP32 effective plane, skip it (`nvfp4_quantize_codes`). It also selects the packed
+//! fused norm epilogue at every fused row count. Off leaves every launch unchanged.
 
 use super::super::driver::{Function, Module};
 use super::ops::{Args, Enqueue, to_u32};
@@ -49,11 +55,34 @@ pub(super) fn current() -> Result<Schedule> {
 }
 
 pub(super) const WARP_KERNEL: &str = "nvfp4_quantize_bf16";
+pub(super) const PACKED_ENV: &str = "MESH_SPECIALIZE_NVFP4_QUANTIZE_PACKED";
+pub(super) const PACKED_KERNEL: &str = "nvfp4_quantize_ninfer_packed";
+
+fn parse_packed(value: Option<&std::ffi::OsStr>) -> Result<bool> {
+    match value.map(std::ffi::OsStr::to_str) {
+        None | Some(Some("off")) => Ok(false),
+        Some(Some("on")) => Ok(true),
+        Some(other) => bail!("{PACKED_ENV} must be off or on, got {other:?}"),
+    }
+}
+
+/// Process-fixed E-1 selection; a malformed value fails every resolution.
+pub(super) fn packed() -> Result<bool> {
+    static PACKED: OnceLock<Result<bool, String>> = OnceLock::new();
+    PACKED
+        .get_or_init(|| {
+            parse_packed(std::env::var_os(PACKED_ENV).as_deref()).map_err(|e| e.to_string())
+        })
+        .clone()
+        .map_err(|error| anyhow!(error))
+}
 
 /// The warp quantizer plus the NInfer one when the schedule selects it.
 pub(super) struct Kernels<'m, 'ctx> {
     pub(super) warp: Function<'m, 'ctx>,
     pub(super) ninfer: Option<Function<'m, 'ctx>>,
+    /// `Some` only under `PACKED_ENV=on` with the `ninfer` schedule.
+    pub(super) packed: Option<Function<'m, 'ctx>>,
 }
 
 impl<'m, 'ctx> Kernels<'m, 'ctx> {
@@ -63,11 +92,12 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
                 .function(name)
                 .with_context(|| format!("resolve NVFP4 quantize kernel {name}"))
         };
+        let ninfer = current()? == Schedule::Ninfer;
+        let packed = packed()?;
         Ok(Self {
             warp: get(WARP_KERNEL)?,
-            ninfer: (current()? == Schedule::Ninfer)
-                .then(|| get(KERNEL))
-                .transpose()?,
+            ninfer: ninfer.then(|| get(KERNEL)).transpose()?,
+            packed: (ninfer && packed).then(|| get(PACKED_KERNEL)).transpose()?,
         })
     }
 }
@@ -88,7 +118,8 @@ impl Enqueue<'_, '_, '_, '_> {
             .u32(to_u32(rows)?)
             .u32(to_u32(width)?)
             .f32(input_scale);
-        match &self.kernels.nvfp4_quantize.ninfer {
+        let kernels = &self.kernels.nvfp4_quantize;
+        match kernels.packed.as_ref().or(kernels.ninfer.as_ref()) {
             Some(function) if input % 16 == 0 && codes % 8 == 0 => self.launch(
                 function,
                 [to_u32(groups.div_ceil(THREADS))?, 1, 1],
@@ -103,11 +134,37 @@ impl Enqueue<'_, '_, '_, '_> {
             ),
         }
     }
+
+    /// As `nvfp4_quantize` for a consumer that reads only codes and scales (A4/TMA):
+    /// under E-1 the packed entry skips the effective plane, otherwise it is written.
+    pub(super) fn nvfp4_quantize_codes(
+        &self,
+        [input, codes, scales, effective]: [u64; 4],
+        rows: usize,
+        width: usize,
+        input_scale: f32,
+    ) -> Result<()> {
+        let packed =
+            self.kernels.nvfp4_quantize.packed.is_some() && input % 16 == 0 && codes % 8 == 0;
+        let effective = if packed { 0 } else { effective };
+        self.nvfp4_quantize([input, codes, scales, effective], rows, width, input_scale)
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Schedule, parse};
+    use super::{Schedule, parse, parse_packed};
+
+    #[test]
+    fn packed_defaults_off_and_rejects_junk() {
+        use std::ffi::OsStr;
+        assert!(!parse_packed(None).unwrap());
+        assert!(!parse_packed(Some(OsStr::new("off"))).unwrap());
+        assert!(parse_packed(Some(OsStr::new("on"))).unwrap());
+        for junk in ["", "ON", "1", "packed"] {
+            assert!(parse_packed(Some(OsStr::new(junk))).is_err(), "{junk:?}");
+        }
+    }
 
     #[test]
     fn defaults_to_ninfer_and_rejects_junk() {

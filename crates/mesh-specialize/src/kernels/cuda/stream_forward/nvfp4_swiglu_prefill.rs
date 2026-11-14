@@ -149,7 +149,7 @@ impl Enqueue<'_, '_, '_, '_> {
         }
         let g = &s.gate;
         if !self.fquant_ready.get() {
-            self.nvfp4_quantize(
+            self.nvfp4_quantize_codes(
                 [input, g.codes, g.scales, g.effective],
                 rows,
                 w.gate.width,

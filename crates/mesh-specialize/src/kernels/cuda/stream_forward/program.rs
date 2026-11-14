@@ -526,6 +526,8 @@ pub(super) struct MlpSlots {
     pub(super) up: ProjectionSlots,
     /// SiLU-product outputs in kernel order: values, SiLU, activated, raw.
     pub(super) activation: [u64; 4],
+    /// Planned bytes of `act.silu`; H-1 may plan it below `max_rows`.
+    pub(super) silu_bytes: usize,
     pub(super) down: ProjectionSlots,
 }
 
@@ -645,6 +647,7 @@ impl Resolver<'_> {
                 &format!("{name}.act"),
                 ["values", "silu", "activated", "raw"],
             )?,
+            silu_bytes: self.plan.get(&format!("{name}.act.silu"))?.bytes,
             down: self.projection(&format!("{name}.down"))?,
         })
     }

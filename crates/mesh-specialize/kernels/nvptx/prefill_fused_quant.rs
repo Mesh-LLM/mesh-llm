@@ -113,7 +113,8 @@ pub unsafe extern "ptx-kernel" fn prefill_fused_quant(
 /// geometry and output bytes.
 ///
 /// # Safety
-/// Same as `prefill_fused_quant`. The host selects it only for NVFP4 (`nvfp4 != 0`).
+/// Same as `prefill_fused_quant`, except that `effective` may be null (no effective
+/// plane is stored). The host selects it only for NVFP4 (`nvfp4 != 0`).
 #[unsafe(no_mangle)]
 pub unsafe extern "ptx-kernel" fn prefill_fused_quant_packed(
     input: *const u32,
@@ -304,11 +305,14 @@ unsafe fn quantize_nvfp4<const PACKED: bool>(
                 load_quad(row_words, p + 4),
                 global_scale,
             );
-            // SAFETY: Disjoint lane groups index the validated output extents.
+            // SAFETY: Disjoint lane groups index the validated output extents; the
+            // packed entry alone accepts a null effective plane (E-1).
             unsafe {
                 codes.cast::<u64>().add(output).write(packed);
                 scales.add(output).write(scale);
-                effective.add(output).write(decoded);
+                if !effective.is_null() {
+                    effective.add(output).write(decoded);
+                }
             }
             group += 256;
             continue;
