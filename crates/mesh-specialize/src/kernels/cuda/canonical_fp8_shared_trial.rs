@@ -11,6 +11,8 @@ const SLOTS: usize = 6;
 const CONTROL: &str = canonical_fp8_rows::CONTROL;
 const ROW_LIFT: &str = canonical_fp8_rows::KERNEL;
 const SLICED: &str = "fp8_a16_small_t_w16s1";
+mod three_way;
+pub(crate) use three_way::run as run_three_way;
 
 pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
     let ctx = Context::new(device)?;
@@ -127,7 +129,7 @@ fn launch(
     ctx: &Context,
     function: &Function<'_, '_>,
     f: &Fixture,
-    ordinary: bool,
+    kind: Kind,
     poison: u8,
 ) -> Result<Planes> {
     candidate::geometry(f.n, f.k, f.tokens)?;
@@ -150,17 +152,7 @@ fn launch(
         u32::try_from(f.k)?,
         u32::try_from(f.tokens)?,
     ];
-    enqueue(
-        function,
-        if ordinary {
-            Kind::Ordinary
-        } else {
-            Kind::Shared
-        },
-        pointers,
-        dims,
-        true,
-    )?;
+    enqueue(function, kind, pointers, dims, true)?;
     ctx.synchronize()?;
     let vb = values.read()?;
     let rb = raw.read()?;
@@ -204,8 +196,8 @@ fn case(
                     .copy_from_slice(&original[(f.tokens - 1 - t) * f.k..(f.tokens - t) * f.k]);
             }
         }
-        let control = launch(ctx, functions[0], &f, true, poison)?;
-        let actual = launch(ctx, functions[1], &f, false, poison)?;
+        let control = launch(ctx, functions[0], &f, Kind::Ordinary, poison)?;
+        let actual = launch(ctx, functions[1], &f, Kind::Shared, poison)?;
         let compared = candidate::compare(
             &f,
             (&control.values, &control.raw),

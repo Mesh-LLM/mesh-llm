@@ -130,16 +130,21 @@ fn layer0_args(w: &MlpWeights, pointers: [u64; 4], rows: usize) -> Result<[Args;
     ])
 }
 
-fn verify_nvfp4_grids(rows: usize, shared_swiglu: bool) -> Result<[[u32; 3]; 2]> {
+fn verify_nvfp4_grids(rows: usize, shared: [bool; 2]) -> Result<[[u32; 3]; 2]> {
     ensure!((2..=5).contains(&rows), "verify MLP requires rows2..5");
     let tokens = to_u32(rows)?;
+    let [swiglu, down] = shared;
     Ok([
-        if shared_swiglu {
+        if swiglu {
             crate::kernels::canonical_nvfp4_rows::shared_swiglu_geometry(17408, rows)?
         } else {
             [2176, tokens, 1]
         },
-        [320, tokens, 1],
+        if down {
+            crate::kernels::canonical_nvfp4_rows::shared_down_geometry(5120, rows)?
+        } else {
+            [320, tokens, 1]
+        },
     ])
 }
 
@@ -170,17 +175,20 @@ impl Enqueue<'_, '_, '_, '_> {
                 [s.post_x, s.mlp_nvfp4.activation[0], s.post_sum, s.hidden],
                 rows,
             )?;
-            let grids = verify_nvfp4_grids(rows, k.verify_shared_swiglu.is_some())?;
+            let shared = [
+                (&k.verify_shared_swiglu, &k.verify_shared_swiglu_enqueues),
+                (&k.verify_shared_down, &k.verify_shared_down_enqueues),
+            ];
+            let grids = verify_nvfp4_grids(rows, shared.map(|(handles, _)| handles.is_some()))?;
             for (index, args) in args.into_iter().enumerate() {
-                let shared = k.verify_shared_swiglu.as_ref().filter(|_| index == 0);
-                let function = match shared {
+                let (handles, count) = shared[index];
+                let function = match handles {
                     Some(handles) => &handles[rows - 1],
                     None => &functions[index],
                 };
                 self.launch(function, grids[index], [256, 1, 1], args)?;
-                if shared.is_some() {
-                    k.verify_shared_swiglu_enqueues
-                        .set(k.verify_shared_swiglu_enqueues.get() + 1);
+                if handles.is_some() {
+                    count.set(count.get() + 1);
                 }
                 k.verify_mlp_enqueues[index].set(k.verify_mlp_enqueues[index].get() + 1);
             }
@@ -204,7 +212,7 @@ impl Enqueue<'_, '_, '_, '_> {
         let m = &s.mlp_fp8;
         for (index, (w, slots)) in [(&w.gate, &m.gate), (&w.up, &m.up)].into_iter().enumerate() {
             let (grid, args) = fp8_gate_launch(w, s.post_x, slots, rows)?;
-            self.launch(&k.projection, grid, [256, 1, 1], args)?;
+            self.ordinary_fp8_projection(w.channels, rows, grid, args)?;
             let count = &k.verify_mlp_enqueues[index + 2];
             count.set(count.get() + 1);
         }
@@ -520,23 +528,17 @@ mod tests {
             nvfp4: true,
         };
         for rows in 2..=5 {
-            for shared in [false, true] {
-                let grids = verify_nvfp4_grids(rows, shared).unwrap();
-                assert_eq!(
-                    grids,
-                    [
+            let tokens = u32::try_from(rows).unwrap();
+            for swiglu in [false, true] {
+                for down in [false, true] {
+                    assert_eq!(
+                        verify_nvfp4_grids(rows, [swiglu, down]).unwrap(),
                         [
-                            2176,
-                            if shared {
-                                1
-                            } else {
-                                u32::try_from(rows).unwrap()
-                            },
-                            1
-                        ],
-                        [320, u32::try_from(rows).unwrap(), 1],
-                    ]
-                );
+                            [2176, if swiglu { 1 } else { tokens }, 1],
+                            [320, if down { 1 } else { tokens }, 1],
+                        ]
+                    );
+                }
             }
             let [front, down] = layer0_args(&w, [1, 6, 9, 10], rows).unwrap();
             assert_eq!(
@@ -580,7 +582,7 @@ mod tests {
         w.nvfp4 = false;
         assert!(layer0_args(&w, [1, 6, 9, 10], 2).is_err());
         for rows in [0, 1, 6, 2048] {
-            for shared in [false, true] {
+            for shared in [[false; 2], [true, false], [false, true], [true; 2]] {
                 assert!(verify_nvfp4_grids(rows, shared).is_err());
             }
         }

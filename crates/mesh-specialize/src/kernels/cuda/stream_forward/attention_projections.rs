@@ -126,7 +126,7 @@ fn enqueue_ordinary(
         );
         let (grid, args) =
             super::canonical_target::gdn_input::projection_launch(weight, a.norm.out, slots, rows)?;
-        e.launch(&k.projection, grid, [256, 1, 1], args)?;
+        e.ordinary_fp8_projection(weight.channels, rows, grid, args)?;
         k.attention_enqueues[index].set(k.attention_enqueues[index].get() + 1);
     }
     Ok(())

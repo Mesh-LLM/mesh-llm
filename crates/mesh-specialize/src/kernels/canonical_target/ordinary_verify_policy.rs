@@ -152,6 +152,27 @@ mod tests {
     }
 
     #[test]
+    fn default_marker_bytes_are_fixed_and_independent_of_shared_children() {
+        // The shared children are not policy keys; the marker reads only the four.
+        let bytes = serde_json::to_string(&parse([None; 4]).unwrap().report()).unwrap();
+        assert_eq!(
+            bytes,
+            concat!(
+                r#"{"effective":{"attention":true,"input":true,"mlp":true,"output":true},"#,
+                r#""schema":"ordinary-verify-policy-v1","selection":"ordinary-exact","#,
+                r#""source":"binary-default"}"#
+            )
+        );
+        for child in [
+            super::super::VERIFY_SHARED_SWIGLU_ENV,
+            super::super::VERIFY_SHARED_DOWN_ENV,
+            super::super::VERIFY_SHARED_FP8_ENV,
+        ] {
+            assert!(!bytes.contains(child));
+        }
+    }
+
+    #[test]
     fn every_explicit_diagnostic_combination_preserves_parent_dependencies() {
         let options = [None, Some(OsStr::new("off")), Some(OsStr::new("on"))];
         for a in options {
@@ -219,6 +240,9 @@ mod tests {
         }
         assert!(!super::super::parse(None).unwrap());
         assert!(!super::super::parse_layer0_mlp(None, true).unwrap());
-        assert!(!super::super::parse_verify_shared_swiglu(None, [true; 3], false).unwrap());
+        let shared = |default_on| {
+            super::super::verify_shared::parse("X", None, [true; 3], false, default_on).unwrap()
+        };
+        assert!(shared(true).enabled && !shared(false).enabled);
     }
 }

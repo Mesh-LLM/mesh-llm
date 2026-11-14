@@ -173,6 +173,15 @@ pub(crate) fn run(args: &[String]) -> DynResult<()> {
         [command, rest @ ..] if command == "nvfp4-swiglu-shared-check" => {
             probe::run_probe(rest,mesh_specialize::kernels::canonical_nvfp4_rows::check_shared_swiglu)
         }
+        [command, rest @ ..] if command == "verify-shared-swiglu-exact-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::canonical_nvfp4_rows::check_verify_shared_swiglu)
+        }
+        [command, rest @ ..] if command == "verify-shared-down-exact-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::canonical_nvfp4_rows::check_verify_shared_down)
+        }
+        [command, rest @ ..] if command == "verify-shared-fp8-exact-check" => {
+            probe::run_probe(rest, mesh_specialize::kernels::canonical_fp8_shared::check_verify_shared)
+        }
         [command, rest @ ..] if command == "nvfp4-shared-token-guards-check" => {
             probe::run_probe(rest,mesh_specialize::kernels::canonical_nvfp4_rows::check_shared_rejected)
         }

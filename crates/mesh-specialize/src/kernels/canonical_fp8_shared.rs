@@ -1,4 +1,4 @@
-//! Inactive shared-weight projection operator. No runtime selector is installed.
+//! Shared-weight FP8 projection; selected only by `MESH_SPECIALIZE_VERIFY_SHARED_FP8=on`.
 #[cfg(any(target_os = "linux", test))]
 use super::canonical_fp8_rows::reference as oracle;
 use anyhow::{Result, ensure};
@@ -35,6 +35,17 @@ pub fn check(ptx: &str, device: i32) -> Result<serde_json::Value> {
     {
         let _ = (ptx, device);
         anyhow::bail!("canonical FP8 shared check requires Linux CUDA");
+    }
+}
+
+/// Zero-tolerance M1 vs token-row vs both shared builds over every model width.
+pub fn check_verify_shared(ptx: &str, device: i32) -> Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::canonical_fp8_shared_trial::run_three_way(ptx, device);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device);
+        anyhow::bail!("verify shared FP8 exact check requires Linux CUDA");
     }
 }
 

@@ -1,5 +1,6 @@
 //! Target-verify arithmetic policy and independent full-canonical diagnostics.
 mod ordinary_verify_policy;
+pub mod verify_shared;
 
 use anyhow::{Result, anyhow, bail};
 use std::sync::OnceLock;
@@ -10,6 +11,8 @@ pub const GDN_OUTPUT_ENV: &str = "MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT";
 pub const GDN_LAYER0_MLP_ENV: &str = "MESH_SPECIALIZE_GDN_LAYER0_MLP";
 pub const GDN_VERIFY_MLP_ENV: &str = "MESH_SPECIALIZE_GDN_VERIFY_MLP";
 pub const VERIFY_SHARED_SWIGLU_ENV: &str = "MESH_SPECIALIZE_VERIFY_SHARED_SWIGLU";
+pub const VERIFY_SHARED_DOWN_ENV: &str = "MESH_SPECIALIZE_VERIFY_SHARED_DOWN";
+pub const VERIFY_SHARED_FP8_ENV: &str = "MESH_SPECIALIZE_VERIFY_SHARED_FP8";
 pub const GDN_VERIFY_ATTENTION_ENV: &str = "MESH_SPECIALIZE_GDN_VERIFY_ATTENTION";
 pub const SHARED_DOWN_ENV: &str = "MESH_SPECIALIZE_CANONICAL_SHARED_DOWN";
 pub const SHARED_SWIGLU_ENV: &str = "MESH_SPECIALIZE_CANONICAL_SHARED_SWIGLU";
@@ -185,40 +188,19 @@ pub fn verify_mlp_enabled() -> Result<bool> {
     ordinary_verify_policy::current().map(|policy| policy.mlp())
 }
 
-fn parse_verify_shared_swiglu(
-    value: Option<&std::ffi::OsStr>,
-    parents: [bool; 3],
-    canonical: bool,
-) -> Result<bool> {
-    match value {
-        None => Ok(false),
-        Some(value) if value == "off" => Ok(false),
-        Some(value) if value == "on" && !canonical && parents.into_iter().all(|on| on) => Ok(true),
-        Some(value) if value == "on" => bail!(
-            "{VERIFY_SHARED_SWIGLU_ENV}=on requires {GDN_INPUT_ENV}=on, {GDN_OUTPUT_ENV}=on, {GDN_VERIFY_MLP_ENV}=on and {ENV}=off"
-        ),
-        Some(value) => bail!("{VERIFY_SHARED_SWIGLU_ENV} must be off or on (found {value:?})"),
-    }
+/// Shared NVFP4 SwiGLU child: on by default under the binary-default policy.
+pub fn verify_shared_swiglu_enabled() -> Result<bool> {
+    verify_shared::swiglu().map(|selection| selection.enabled)
 }
 
-pub fn verify_shared_swiglu_enabled() -> Result<bool> {
-    static MODE: OnceLock<Result<bool, String>> = OnceLock::new();
-    MODE.get_or_init(|| {
-        (|| {
-            parse_verify_shared_swiglu(
-                std::env::var_os(VERIFY_SHARED_SWIGLU_ENV).as_deref(),
-                [
-                    gdn_input_enabled()?,
-                    gdn_output_enabled()?,
-                    verify_mlp_enabled()?,
-                ],
-                enabled()?,
-            )
-        })()
-        .map_err(|error| error.to_string())
-    })
-    .clone()
-    .map_err(anyhow::Error::msg)
+/// Shared NVFP4 down/add child: explicit opt-in only.
+pub fn verify_shared_down_enabled() -> Result<bool> {
+    verify_shared::down().map(|selection| selection.enabled)
+}
+
+/// Shared FP8 projection child: explicit opt-in only.
+pub fn verify_shared_fp8_enabled() -> Result<bool> {
+    verify_shared::fp8().map(|selection| selection.enabled)
 }
 
 fn parse_verify_attention(value: Option<&std::ffi::OsStr>, parents: [bool; 3]) -> Result<bool> {
@@ -250,40 +232,6 @@ pub const fn applies(enabled: bool, verify: bool, rows: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn verify_shared_swiglu_requires_coherent_mlp_and_excludes_global_canonical() {
-        use std::ffi::OsStr;
-        for bits in 0..8 {
-            let parents = [bits & 1 != 0, bits & 2 != 0, bits & 4 != 0];
-            for canonical in [false, true] {
-                assert!(!parse_verify_shared_swiglu(None, parents, canonical).unwrap());
-                assert!(
-                    !parse_verify_shared_swiglu(Some(OsStr::new("off")), parents, canonical)
-                        .unwrap()
-                );
-                assert_eq!(
-                    parse_verify_shared_swiglu(Some(OsStr::new("on")), parents, canonical).is_ok(),
-                    bits == 7 && !canonical
-                );
-                for bad in ["", "ON", "true", "1", " on", "off "] {
-                    assert!(
-                        parse_verify_shared_swiglu(Some(OsStr::new(bad)), parents, canonical)
-                            .is_err()
-                    );
-                }
-            }
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn verify_shared_swiglu_rejects_non_unicode() {
-        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
-        assert!(
-            parse_verify_shared_swiglu(Some(OsStr::from_bytes(&[0xff])), [true; 3], false).is_err()
-        );
-    }
 
     #[test]
     fn diagnostic_attention_defaults_off_and_requires_all_three_parents() {

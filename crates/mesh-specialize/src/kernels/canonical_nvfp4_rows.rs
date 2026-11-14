@@ -102,6 +102,25 @@ pub fn check_shared_swiglu(ptx: &str, device: i32) -> Result<serde_json::Value> 
     }
 }
 
+/// Zero-tolerance M1 vs token-row vs shared check for one operator family.
+pub fn check_verify_shared(ptx: &str, device: i32, op: Operator) -> Result<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return super::cuda::canonical_nvfp4_rows_trial::run_three_way(ptx, device, op);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ptx, device, op);
+        anyhow::bail!("verify shared NVFP4 exact check requires Linux CUDA")
+    }
+}
+
+pub fn check_verify_shared_swiglu(ptx: &str, device: i32) -> Result<serde_json::Value> {
+    check_verify_shared(ptx, device, Operator::SwiGlu)
+}
+
+pub fn check_verify_shared_down(ptx: &str, device: i32) -> Result<serde_json::Value> {
+    check_verify_shared(ptx, device, Operator::DownAdd)
+}
+
 pub fn check_shared_rejected(ptx: &str, device: i32) -> Result<serde_json::Value> {
     #[cfg(target_os = "linux")]
     return super::cuda::canonical_nvfp4_rows_trial::check_rejected(ptx, device);

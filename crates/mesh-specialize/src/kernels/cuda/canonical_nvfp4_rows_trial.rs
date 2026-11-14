@@ -13,6 +13,8 @@ use std::ffi::c_void;
 const GUARD: usize = 256;
 const ROWS: usize = 6;
 mod rejected;
+mod three_way;
+pub(crate) use three_way::run as run_three_way;
 pub(crate) fn check_rejected(ptx: &str, device: i32) -> Result<Value> {
     rejected::run(ptx, device)
 }

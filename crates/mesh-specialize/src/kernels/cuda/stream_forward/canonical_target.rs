@@ -14,6 +14,7 @@ use std::cell::Cell;
 #[path = "gdn_canonical_input.rs"]
 pub(super) mod gdn_input;
 mod mlp;
+mod verify_shared;
 
 pub(super) struct Kernels<'m, 'ctx> {
     pub(super) projection: Function<'m, 'ctx>,
@@ -124,25 +125,6 @@ impl<'m, 'ctx> Kernels<'m, 'ctx> {
     }
 }
 
-/// Shared FP8 build measured fastest at each width, 4-5 verify rows only.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SharedFp8 {
-    Uncapped = 0,
-    Capped80 = 1,
-}
-
-/// Unmeasured widths, and every 1-3 row verify, keep the per-token kernel.
-fn shared_fp8_build(channels: usize, rows: usize) -> Option<SharedFp8> {
-    if !(4..=5).contains(&rows) {
-        return None;
-    }
-    match channels {
-        6144 => Some(SharedFp8::Capped80),
-        5120 | 10240 | 17408 => Some(SharedFp8::Uncapped),
-        _ => None,
-    }
-}
-
 pub(super) fn prepare(specs: &mut [BufferSpec]) -> Result<()> {
     let full = canonical_target::enabled()?;
     let input = canonical_target::gdn_input_enabled()?;
@@ -234,7 +216,7 @@ impl Enqueue<'_, '_, '_, '_> {
         let shared = k
             .projection_shared
             .as_ref()
-            .zip(shared_fp8_build(w.channels, rows))
+            .zip(canonical_target::verify_shared::fp8_build(w.channels, rows))
             .map(|(builds, build)| &builds[build as usize]);
         let (function, grid_y) = match shared {
             Some(function) => (function, 1),
@@ -300,20 +282,6 @@ impl Enqueue<'_, '_, '_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn shared_fp8_selector_takes_only_measured_builds() {
-        for rows in 1..=5 {
-            for channels in [1024, 5120, 6144, 10240, 12288, 17408] {
-                let expected = match ((4..=5).contains(&rows), channels) {
-                    (true, 6144) => Some(SharedFp8::Capped80),
-                    (true, 5120 | 10240 | 17408) => Some(SharedFp8::Uncapped),
-                    _ => None,
-                };
-                assert_eq!(shared_fp8_build(channels, rows), expected);
-            }
-        }
-    }
 
     #[test]
     fn canonical_raw_projection_survives_intervening_z_and_gating_slots() {

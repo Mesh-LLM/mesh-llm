@@ -21,6 +21,10 @@ pub(in crate::kernels::cuda::stream_forward) struct Kernels<F> {
     pub(in crate::kernels::cuda::stream_forward) verify_mlp_enqueues: [Cell<usize>; 6],
     pub(in crate::kernels::cuda::stream_forward) verify_shared_swiglu: Option<[F; 5]>,
     pub(in crate::kernels::cuda::stream_forward) verify_shared_swiglu_enqueues: Cell<usize>,
+    pub(in crate::kernels::cuda::stream_forward) verify_shared_down: Option<[F; 5]>,
+    pub(in crate::kernels::cuda::stream_forward) verify_shared_down_enqueues: Cell<usize>,
+    pub(in crate::kernels::cuda::stream_forward) verify_shared_fp8: Option<[F; 2]>,
+    pub(in crate::kernels::cuda::stream_forward) verify_shared_fp8_enqueues: Cell<usize>,
     pub(in crate::kernels::cuda::stream_forward) output: Option<F>,
     pub(in crate::kernels::cuda::stream_forward) attention: bool,
     pub(in crate::kernels::cuda::stream_forward) attention_enqueues: [Cell<usize>; 5],
@@ -35,7 +39,7 @@ pub(in crate::kernels::cuda::stream_forward) struct Kernels<F> {
 }
 
 impl<F> Kernels<F> {
-    fn resolve_selected(
+    pub(super) fn resolve_selected(
         enabled: bool,
         output: bool,
         layer0_mlp: bool,
@@ -50,6 +54,10 @@ impl<F> Kernels<F> {
             verify_mlp_enqueues: Default::default(),
             verify_shared_swiglu: None,
             verify_shared_swiglu_enqueues: Cell::new(0),
+            verify_shared_down: None,
+            verify_shared_down_enqueues: Cell::new(0),
+            verify_shared_fp8: None,
+            verify_shared_fp8_enqueues: Cell::new(0),
             conv: get(CONV)?,
             output: output.then(|| get(OUTPUT)).transpose()?,
             output_enqueues: Cell::new(0),
@@ -130,6 +138,8 @@ pub(in crate::kernels::cuda::stream_forward) fn resolve<'m, 'ctx>(
     let layer0_mlp = policy::layer0_mlp_enabled()?;
     let verify_mlp = policy::verify_mlp_enabled()?;
     let shared_swiglu = policy::verify_shared_swiglu_enabled()?;
+    let shared_down = policy::verify_shared_down_enabled()?;
+    let shared_fp8 = policy::verify_shared_fp8_enabled()?;
     let attention = policy::verify_attention_enabled()?;
     let selected = policy::gdn_input_enabled()? && !policy::enabled()?;
     if selected {
@@ -173,6 +183,9 @@ pub(in crate::kernels::cuda::stream_forward) fn resolve<'m, 'ctx>(
         );
         k.verify_mlp_add = Some(module.function("fp8_a16_add_token_rows_k17408")?);
         k.resolve_verify_shared_swiglu(shared_swiglu, |symbol| module.function(symbol))?;
+        k.resolve_verify_shared_children(shared_down, shared_fp8, |symbol| {
+            module.function(symbol)
+        })?;
     }
     if let Some(k) = kernels.as_mut().filter(|_| attention) {
         ensure!(
@@ -252,14 +265,28 @@ pub(in crate::kernels::cuda::stream_forward) fn report<F>(
             "fp8_up_enqueues": k.map_or(0, |k| k.verify_mlp_enqueues[3].get()),
             "fp8_silu_enqueues": k.map_or(0, |k| k.verify_mlp_enqueues[4].get()),
             "fp8_down_add_enqueues": k.map_or(0, |k| k.verify_mlp_enqueues[5].get()),
-            "shared_swiglu": {
-                "env": policy::VERIFY_SHARED_SWIGLU_ENV,
-                "requested": policy::verify_shared_swiglu_enabled()?,
-                "handles_resolved": k.is_some_and(|k| k.verify_shared_swiglu.is_some()),
-                "kernels": crate::kernels::canonical_nvfp4_rows::SHARED_SWIGLU,
-                "enqueues": k.map_or(0, |k| k.verify_shared_swiglu_enqueues.get()),
-            },
+            "shared_swiglu": super::verify_shared::child_report(
+                policy::VERIFY_SHARED_SWIGLU_ENV,
+                policy::verify_shared::swiglu()?,
+                k.is_some_and(|k| k.verify_shared_swiglu.is_some()),
+                &crate::kernels::canonical_nvfp4_rows::SHARED_SWIGLU,
+                k.map_or(0, |k| k.verify_shared_swiglu_enqueues.get()),
+            ),
+            "shared_down": super::verify_shared::child_report(
+                policy::VERIFY_SHARED_DOWN_ENV,
+                policy::verify_shared::down()?,
+                k.is_some_and(|k| k.verify_shared_down.is_some()),
+                &crate::kernels::canonical_nvfp4_rows::SHARED_DOWN,
+                k.map_or(0, |k| k.verify_shared_down_enqueues.get()),
+            ),
         },
+        "shared_fp8": super::verify_shared::child_report(
+            policy::VERIFY_SHARED_FP8_ENV,
+            policy::verify_shared::fp8()?,
+            k.is_some_and(|k| k.verify_shared_fp8.is_some()),
+            &super::verify_shared::FP8_KERNELS,
+            k.map_or(0, |k| k.verify_shared_fp8_enqueues.get()),
+        ),
         "status": "unqualified ordinary-verify policy",
         "verify_attention": {
             "env": policy::GDN_VERIFY_ATTENTION_ENV,
@@ -407,7 +434,7 @@ impl Enqueue<'_, '_, '_, '_> {
             .context("GDN input kernels missing")?;
         for (w, slots, count) in [(&w.qkv, &g.qkv, &k.qkv), (&w.z, &g.z, &k.z)] {
             let (grid, args) = projection_launch(w, g.norm.out, slots, rows)?;
-            self.launch(&k.projection, grid, [256, 1, 1], args)?;
+            self.ordinary_fp8_projection(w.channels, rows, grid, args)?;
             count.set(count.get() + 1);
         }
         Ok(true)
