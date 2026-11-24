@@ -4,6 +4,7 @@ mod network;
 mod private;
 mod profile;
 mod receipts;
+mod request_tiers;
 mod runtime;
 mod schema_types;
 mod updates;
