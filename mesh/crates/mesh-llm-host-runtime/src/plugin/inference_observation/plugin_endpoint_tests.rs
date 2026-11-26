@@ -48,6 +48,54 @@ fn ready_models_for_endpoints_filters_by_availability_and_protocol() {
 }
 
 #[test]
+fn locality_rule_trusts_only_managed_loopback_endpoints() {
+    assert!(is_local_inference_endpoint(
+        "http://127.0.0.1:8080/v1",
+        true
+    ));
+    assert!(is_local_inference_endpoint("http://[::1]:8080/v1", true));
+    assert!(is_local_inference_endpoint(
+        "http://localhost:8080/v1",
+        true
+    ));
+    assert!(is_local_inference_endpoint(
+        "https://localhost.:8443/v1",
+        true
+    ));
+    // Remote host is never local, even when managed_by_plugin is true.
+    assert!(!is_local_inference_endpoint(
+        "http://192.0.2.10:8080/v1",
+        true
+    ));
+    assert!(!is_local_inference_endpoint(
+        "http://gpu-box.lan:8080/v1",
+        true
+    ));
+    // Unmanaged proxy is ambiguous and stays non-local.
+    assert!(!is_local_inference_endpoint(
+        "http://127.0.0.1:8080/v1",
+        false
+    ));
+    assert!(!is_local_inference_endpoint(
+        "http://192.0.2.10:8080/v1",
+        false
+    ));
+
+    let mut remote = summary_with("inference", true, Some("openai_compatible"), &["remote-m"]);
+    remote.address = Some("http://192.0.2.10:8080/v1".into());
+    remote.managed_by_plugin = false;
+    let mut proxy_loopback =
+        summary_with("inference", true, Some("openai_compatible"), &["proxy-m"]);
+    proxy_loopback.managed_by_plugin = false;
+    let managed_loopback = summary_with("inference", true, Some("openai_compatible"), &["local-m"]);
+
+    assert_eq!(
+        ready_models_for_endpoints(&[remote, proxy_loopback, managed_loopback]),
+        model_set(&["local-m"])
+    );
+}
+
+#[test]
 fn readiness_tracker_reconciles_transitions_blocks_after_close_and_cleans_up_on_drop() {
     let hub = Arc::new(ObservationHub::new());
     let (sub, _, _) = hub.subscribe();

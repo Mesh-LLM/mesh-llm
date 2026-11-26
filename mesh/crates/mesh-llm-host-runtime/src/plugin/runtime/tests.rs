@@ -234,7 +234,7 @@ pub(super) fn plugin_for_spec_with_mesh_tx(
         next_generation: AtomicU64::new(1),
         in_process: None,
         peer_evidence_verifier: Default::default(),
-        observed_models: std::sync::OnceLock::new(),
+        observed_models: Arc::new(std::sync::OnceLock::new()),
     };
     (plugin, runtime_data)
 }

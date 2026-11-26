@@ -77,8 +77,10 @@ pub(crate) struct ExternalPlugin {
     /// The peer evidence verifier its first initialized generation declared,
     /// which every later generation must declare too.
     peer_evidence_verifier: std::sync::OnceLock<Option<proto::PeerEvidenceVerifierManifest>>,
-    observed_models: std::sync::OnceLock<
-        Arc<super::inference_observation::plugin_endpoint::PluginModelReadinessTracker>,
+    observed_models: Arc<
+        std::sync::OnceLock<
+            Arc<super::inference_observation::plugin_endpoint::PluginModelReadinessTracker>,
+        >,
     >,
 }
 
@@ -183,7 +185,7 @@ impl ExternalPlugin {
             next_generation: AtomicU64::new(1),
             in_process,
             peer_evidence_verifier: Default::default(),
-            observed_models: std::sync::OnceLock::new(),
+            observed_models: Arc::new(std::sync::OnceLock::new()),
         };
         if spec.startup.lazy_start {
             plugin.mark_deferred().await;
@@ -347,6 +349,7 @@ impl ExternalPlugin {
             outbound_tx_for_runtime,
             generation,
             self.authenticated_peer.clone(),
+            self.observed_models.clone(),
         ));
         *self.runtime.lock().await = Some(PluginRuntime {
             managed_models,
@@ -547,7 +550,7 @@ impl ExternalPlugin {
         }
     }
 
-    async fn ensure_running(&self) -> Result<()> {
+    pub(in crate::plugin) async fn ensure_running(&self) -> Result<()> {
         self.reject_shutdown()?;
         if let Some(reason) = self.disabled_reason().await {
             bail!("Plugin '{}' is disabled: {}", self.spec.name, reason);
@@ -956,11 +959,16 @@ impl ExternalPlugin {
     ) -> bool {
         let runtime = self.runtime.lock().await;
         let current_generation = runtime.as_ref().map(|r| r.generation);
-        if current_generation != expected_generation || current_generation.is_none() {
+        if current_generation != expected_generation {
             return false;
         }
+        let effective_models = if current_generation.is_some() {
+            models
+        } else {
+            std::collections::BTreeSet::new()
+        };
         if let Some(tracker) = self.observed_models.get() {
-            tracker.sync_plugin_models(&self.spec.name, models);
+            tracker.sync_plugin_models(&self.spec.name, effective_models);
         }
         true
     }
@@ -1060,6 +1068,9 @@ impl ExternalPlugin {
         .flatten();
         if disabled_runtime.is_some() {
             self.authenticated_peer.store(false, Ordering::Release);
+            if let Some(tracker) = self.observed_models.get() {
+                tracker.clear_plugin(&self.spec.name);
+            }
         }
         drop(runtime);
         if let Some(runtime) = disabled_runtime {

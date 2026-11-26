@@ -49,8 +49,20 @@ impl PluginManager {
             self.manifest(plugin_name).await.ok().flatten()
         };
         let Some(manifest) = manifest else {
+            if let Some(plugin) = self.inner.plugins.get(plugin_name) {
+                if !plugin
+                    .sync_observed_models_if_generation(
+                        observed_generation,
+                        std::collections::BTreeSet::new(),
+                    )
+                    .await
+                {
+                    return Ok(());
+                }
+            } else {
+                self.inner.observed_models.clear_plugin(plugin_name);
+            }
             self.clear_plugin_endpoint_health(plugin_name).await;
-            self.inner.observed_models.clear_plugin(plugin_name);
             self.publish_plugin_summary(&summary);
             self.publish_plugin_providers(plugin_name, Vec::new());
             return Ok(());
@@ -141,7 +153,6 @@ impl PluginManager {
             return Ok(());
         }
         if let Some(plugin) = self.inner.plugins.get(plugin_name)
-            && observed_generation.is_some()
             && plugin.current_generation().await != observed_generation
         {
             return Ok(());
@@ -159,13 +170,9 @@ impl PluginManager {
         registry.extend(endpoint_states);
         drop(registry);
         if let Some(plugin) = self.inner.plugins.get(plugin_name) {
-            if observed_generation.is_some() {
-                plugin
-                    .sync_observed_models_if_generation(observed_generation, ready_models)
-                    .await;
-            } else {
-                self.inner.observed_models.clear_plugin(plugin_name);
-            }
+            plugin
+                .sync_observed_models_if_generation(observed_generation, ready_models)
+                .await;
         } else {
             self.inner
                 .observed_models
@@ -204,12 +211,20 @@ impl PluginManager {
             let Some(address) = endpoint.address.clone() else {
                 continue;
             };
+            let observe_local_inference =
+                super::inference_observation::plugin_endpoint::is_observable_inference_protocol(
+                    endpoint.protocol.as_deref(),
+                ) && super::inference_observation::plugin_endpoint::is_local_inference_endpoint(
+                    &address,
+                    endpoint.managed_by_plugin,
+                );
             endpoints.push(InferenceEndpointRoute {
                 plugin_name: endpoint.plugin_name,
                 endpoint_id: endpoint.endpoint_id,
                 protocol: endpoint.protocol,
                 address,
                 models: endpoint.models,
+                observe_local_inference,
             });
         }
         Ok(endpoints)
