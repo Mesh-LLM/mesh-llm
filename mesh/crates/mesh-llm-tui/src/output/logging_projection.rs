@@ -1,7 +1,7 @@
 pub(super) mod privacy;
 
-use super::OutputEvent;
 use super::formatting::OutputEventPresentation;
+use super::{LogFormat, OutputEvent};
 use mesh_llm_events::logging::{
     envelope::CanonicalEnvelope,
     events::{LifecycleEvent, TokenUsage},
@@ -10,16 +10,19 @@ use serde_json::{Map, Value, json};
 
 use self::privacy::{
     json_scalar, native_category, safe_native_params, sanitize_map, sanitize_text,
+    sanitize_text_for_mode,
 };
 
 pub(super) fn projected_message(event: &OutputEvent) -> String {
     match event {
         OutputEvent::CanonicalLog(envelope) => envelope.presentation_message(),
-        OutputEvent::LlamaNativeLog { message, .. } => sanitize_text(message),
+        OutputEvent::LlamaNativeLog { message, .. } => {
+            sanitize_text_for_mode(message, LogFormat::Json)
+        }
         OutputEvent::Info { message, .. }
         | OutputEvent::Warning { message, .. }
         | OutputEvent::Error { message, .. }
-        | OutputEvent::Fatal { message, .. } => sanitize_text(message),
+        | OutputEvent::Fatal { message, .. } => sanitize_text_for_mode(message, LogFormat::Json),
         _ => event.message(),
     }
 }
@@ -31,7 +34,7 @@ pub(super) fn projected_pretty_text(event: &OutputEvent) -> String {
             message, params, ..
         } => {
             let mut rendered = sanitize_text(message);
-            for (key, value) in safe_native_params(params) {
+            for (key, value) in safe_native_params(params, LogFormat::Pretty) {
                 rendered.push_str("\n  ↳ ");
                 rendered.push_str(&key);
                 rendered.push('=');
@@ -67,7 +70,7 @@ pub(super) fn projected_json_fields(event: &OutputEvent) -> Map<String, Value> {
         OutputEvent::LlamaNativeLog {
             category, params, ..
         } => {
-            let mut fields = safe_native_params(params);
+            let mut fields = safe_native_params(params, LogFormat::Json);
             fields.insert(
                 "native_category".to_string(),
                 Value::String(native_category(category).to_string()),
@@ -77,7 +80,7 @@ pub(super) fn projected_json_fields(event: &OutputEvent) -> Map<String, Value> {
         OutputEvent::Info { .. }
         | OutputEvent::Warning { .. }
         | OutputEvent::Error { .. }
-        | OutputEvent::Fatal { .. } => sanitize_map(event.json_fields()),
+        | OutputEvent::Fatal { .. } => sanitize_map(event.json_fields(), LogFormat::Json),
         _ => event.json_fields(),
     }
 }

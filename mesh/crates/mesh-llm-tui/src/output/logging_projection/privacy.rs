@@ -1,26 +1,33 @@
+use crate::output::LogFormat;
 use serde_json::{Map, Value};
 
 const MAX_PRESENTATION_CHARS: usize = 1024;
 
-pub(super) fn safe_native_params(params: &[(String, Value)]) -> Map<String, Value> {
+pub(super) fn safe_native_params(
+    params: &[(String, Value)],
+    mode: LogFormat,
+) -> Map<String, Value> {
     params
         .iter()
         .filter(|(key, _)| safe_param_key(key))
         .filter_map(|(key, value)| match value {
             Value::Null | Value::Bool(_) | Value::Number(_) => Some((key.clone(), value.clone())),
-            Value::String(value) => Some((key.clone(), Value::String(sanitize_text(value)))),
+            Value::String(value) => Some((
+                key.clone(),
+                Value::String(sanitize_text_for_mode(value, mode)),
+            )),
             Value::Array(_) | Value::Object(_) => None,
         })
         .collect()
 }
 
-pub(super) fn sanitize_map(mut fields: Map<String, Value>) -> Map<String, Value> {
+pub(super) fn sanitize_map(mut fields: Map<String, Value>, mode: LogFormat) -> Map<String, Value> {
     fields.retain(|key, value| {
         safe_param_key(key)
             && match value {
                 Value::Null | Value::Bool(_) | Value::Number(_) => true,
                 Value::String(text) => {
-                    *text = sanitize_text(text);
+                    *text = sanitize_text_for_mode(text, mode);
                     true
                 }
                 Value::Array(_) | Value::Object(_) => false,
@@ -30,9 +37,18 @@ pub(super) fn sanitize_map(mut fields: Map<String, Value>) -> Map<String, Value>
 }
 
 pub(super) fn sanitize_text(input: &str) -> String {
-    let redact_paths = !interactive_output();
+    sanitize_text_for_mode(input, LogFormat::Pretty)
+}
+
+pub(super) fn sanitize_text_for_mode(input: &str, mode: LogFormat) -> String {
+    let redact_paths = !interactive_output(mode);
+    let home = if redact_paths { operator_home() } else { None };
+    sanitize_text_with_home(input, home.as_deref(), redact_paths)
+}
+
+fn sanitize_text_with_home(input: &str, home: Option<&str>, redact_paths: bool) -> String {
     let masked = if redact_paths {
-        mask_operator_home(input, operator_home().as_deref())
+        mask_operator_home(input, home)
     } else {
         input.to_owned()
     };
@@ -69,23 +85,25 @@ pub(super) fn sanitize_text(input: &str) -> String {
 /// "unattended" for the operator watching the Events panel. An
 /// installed capture means a dashboard is live on the controlling
 /// terminal, which counts as attached.
-fn interactive_output() -> bool {
+fn interactive_output(mode: LogFormat) -> bool {
     #[cfg(test)]
-    if let Some(forced) = TEST_ATTACHMENT_OVERRIDE.with(std::cell::Cell::get) {
-        return forced;
+    if let Some((pretty, json)) = TEST_ATTACHMENT_OVERRIDE.with(std::cell::Cell::get) {
+        return match mode {
+            LogFormat::Pretty => pretty,
+            LogFormat::Json => json,
+        };
     }
-    std::io::IsTerminal::is_terminal(&std::io::stderr())
-        || super::super::console_capture::capture_installed()
+    super::super::formatting::event_stream_is_terminal(mode)
 }
 
 #[cfg(test)]
 thread_local! {
-    /// Test-only attachment override: `Some(attached)` while a test
-    /// forces the probe, `None` when unforced (the real stderr probe
+    /// Test-only attachment override: `Some((pretty, json))` while a test
+    /// forces both probes, `None` when unforced (the real stream probe
     /// runs). Thread-local by design — tests run on parallel threads,
     /// and a shared flag would let one test's teardown un-force
     /// another test's override mid-flight.
-    static TEST_ATTACHMENT_OVERRIDE: std::cell::Cell<Option<bool>> =
+    static TEST_ATTACHMENT_OVERRIDE: std::cell::Cell<Option<(bool, bool)>> =
         const { std::cell::Cell::new(None) };
 }
 
@@ -97,7 +115,11 @@ pub(in crate::output) mod test_support {
 
     impl AttachmentOverride {
         pub(in crate::output) fn set(attached: bool) -> Self {
-            super::TEST_ATTACHMENT_OVERRIDE.with(|cell| cell.set(Some(attached)));
+            Self::for_streams(attached, attached)
+        }
+
+        pub(in crate::output) fn for_streams(pretty: bool, json: bool) -> Self {
+            super::TEST_ATTACHMENT_OVERRIDE.with(|cell| cell.set(Some((pretty, json))));
             Self
         }
     }
@@ -424,7 +446,8 @@ fn is_credential_value(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::test_support::AttachmentOverride;
-    use super::{safe_native_params, sanitize_text};
+    use super::{safe_native_params, sanitize_text, sanitize_text_with_home};
+    use crate::output::LogFormat;
     use serde_json::json;
 
     #[test]
@@ -558,7 +581,7 @@ mod tests {
 
         let params = vec![("invite_token".to_string(), json!(invite))];
         assert_eq!(
-            safe_native_params(&params).get("invite_token"),
+            safe_native_params(&params, LogFormat::Pretty).get("invite_token"),
             Some(&json!(invite))
         );
     }
@@ -596,18 +619,25 @@ mod tests {
         );
     }
 
-    /// The same warning, unattended (stderr redirected — service
-    /// journal, container log, CI capture): the diagnostic category
-    /// survives, the operator's paths do not.
     #[test]
-    fn forced_attached_mode_preserves_paths() {
-        // Before any override the probe consults the real stderr (a
-        // captured pipe under the test harness): either value is
-        // possible, so only assert the override once set.
-        let _guard = AttachmentOverride::set(true);
-        let attached_input = "startup failed at (/home/operator/x)";
-        assert_eq!(sanitize_text(attached_input), attached_input);
-        drop(_guard);
+    fn unattended_masks_a_home_with_spaces_inside_a_path_assignment() {
+        let home = r"C:\Users\Jane Doe";
+        let input = format!(r"path={home}\models\model.gguf");
+        assert_eq!(
+            sanitize_text_with_home(&input, Some(home), true),
+            "[REDACTED_PATH]"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unattended_masks_home_case_insensitively() {
+        let home = r"C:\Users\Jane Doe";
+        let input = r"failed to open c:\users\jane doe\cache\index.json";
+        assert_eq!(
+            sanitize_text_with_home(input, Some(home), true),
+            "failed to open [REDACTED_PATH]"
+        );
     }
 
     #[test]
@@ -688,7 +718,7 @@ mod tests {
             ("batch_size".to_string(), json!(32)),
         ];
 
-        let safe = safe_native_params(&params);
+        let safe = safe_native_params(&params, LogFormat::Pretty);
 
         assert_eq!(safe.len(), 1);
         assert_eq!(safe.get("batch_size"), Some(&json!(32)));

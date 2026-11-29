@@ -210,11 +210,11 @@ HTTP `status`, `duration`, and numeric `tokens` when present. It excludes
 prompts, completions, artifact bodies, credentials, URLs, and free-form
 payload/error detail. Fatal startup projection redacts credentials and
 URL-embedded secrets selectively in every mode. The operator's local
-paths render verbatim while stderr is attached to a terminal (an
-installed dashboard console capture counts as attached — its Events
-panel is the operator's screen), and are redacted (`[REDACTED_PATH]`)
-when stderr is redirected — the mode a service journal, container
-log, or CI capture reads. Durable artifacts
+paths render verbatim while the event stream is attached to a terminal.
+Pretty events use stderr, and JSON events use stdout. The dashboard's Events
+panel counts as an attached terminal for pretty events. Redirected event
+streams, such as a service journal, container log, or CI capture, redact
+local paths as `[REDACTED_PATH]`. Durable artifacts
 keep the stricter, unconditional path redaction of the host runtime's
 logging policy (`mesh-llm-host-runtime`). These local correlation IDs do not cross mesh/network or
 OTLP telemetry boundaries, and the CLI stream remains a process-observation

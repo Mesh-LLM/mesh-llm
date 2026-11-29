@@ -161,6 +161,26 @@ fn canonical_projection_exposes_truthful_request_context_in_pretty_and_jsonl() {
 }
 
 #[test]
+fn redirected_json_redacts_paths_even_when_pretty_stderr_is_attached() {
+    let _attachment =
+        super::super::logging_projection::privacy::test_support::AttachmentOverride::for_streams(
+            true, false,
+        );
+    let path = "/srv/operator/model.gguf";
+    let event = OutputEvent::Warning {
+        message: format!("could not open {path}"),
+        context: Some(format!("using {path}")),
+    };
+
+    let json = JsonFormatter.format(&event).expect("JSON projection");
+    assert!(!json.contains(path));
+    assert!(json.contains("[REDACTED_PATH]"));
+
+    let pretty = PrettyFormatter.format(&event).expect("pretty projection");
+    assert!(pretty.contains(path));
+}
+
+#[test]
 fn canonical_jsonl_uses_stdout_and_pretty_uses_stderr() {
     let event = canonical_output(
         RequestId::new(),
