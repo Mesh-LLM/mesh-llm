@@ -52,7 +52,7 @@ fn sanitize_text_with_home(input: &str, home: Option<&str>, redact_paths: bool) 
     } else {
         input.to_owned()
     };
-    let sanitized = redact_sensitive_fragments(&redact_url_query_values(&masked), redact_paths);
+    let sanitized = redact_sensitive_fragments(&masked, redact_paths);
     if sanitized.chars().count() <= MAX_PRESENTATION_CHARS {
         sanitized
     } else {
@@ -143,33 +143,52 @@ fn redact_sensitive_fragments(input: &str, redact_paths: bool) -> String {
     let mut redact_next = false;
     let mut sensitive_key_pending = false;
     let mut previous = String::new();
-    let mut output = Vec::new();
+    let mut output = String::with_capacity(input.len());
+    let mut rest = input;
 
-    for word in input.split_whitespace() {
+    for token in input.split_whitespace() {
+        let trimmed_rest = rest.trim_start();
+        let separator = &rest[..rest.len() - trimmed_rest.len()];
+        rest = &trimmed_rest[token.len()..];
+
+        let word = redact_query_in_token(token);
+        if word.is_empty() {
+            continue;
+        }
+        let word = word.as_str();
+        if !output.is_empty() {
+            // Preserve spaces in attached paths while keeping line breaks and
+            // other control whitespace out of the log projection.
+            if !redact_paths && separator.bytes().all(|byte| byte == b' ') {
+                output.push_str(separator);
+            } else {
+                output.push(' ');
+            }
+        }
         let trimmed = trim_presentation_punctuation(word);
         let normalized = trimmed.to_ascii_lowercase();
 
         if redact_next {
             sensitive_key_pending = false;
             if matches!(normalized.as_str(), "bearer" | "basic") {
-                output.push(word.to_owned());
+                output.push_str(word);
             } else {
                 redact_next = false;
-                output.push(redact_word(word, "[REDACTED]"));
+                output.push_str(&redact_word(word, "[REDACTED]"));
             }
         } else if sensitive_key_pending && matches!(trimmed, ":" | "=") {
             sensitive_key_pending = false;
             redact_next = true;
-            output.push(word.to_owned());
+            output.push_str(word);
         } else {
             sensitive_key_pending = false;
             if matches!(normalized.as_str(), "bearer" | "basic") {
                 redact_next = true;
-                output.push(word.to_owned());
+                output.push_str(word);
             } else if redact_paths && is_private_absolute_path(trimmed) {
-                output.push(redact_word(word, "[REDACTED_PATH]"));
+                output.push_str(&redact_word(word, "[REDACTED_PATH]"));
             } else if is_credential_value(trimmed) {
-                output.push(redact_word(word, "[REDACTED]"));
+                output.push_str(&redact_word(word, "[REDACTED]"));
             } else if !trimmed.contains(['?', '&'])
                 && let Some((key, separator, value)) = split_key_value(trimmed)
                 && is_sensitive_key(key)
@@ -179,22 +198,24 @@ fn redact_sensitive_fragments(input: &str, redact_paths: bool) -> String {
                     || matches!(value.to_ascii_lowercase().as_str(), "bearer" | "basic")
                 {
                     redact_next = true;
-                    output.push(word.to_owned());
+                    output.push_str(word);
                 } else if value == "[REDACTED]" {
-                    output.push(word.to_owned());
+                    output.push_str(word);
                 } else {
-                    output.push(format!("{key}{separator}[REDACTED]"));
+                    output.push_str(key);
+                    output.push(separator);
+                    output.push_str("[REDACTED]");
                 }
             } else {
                 sensitive_key_pending =
                     is_sensitive_key(trimmed) && !is_invite_token_context(&previous, trimmed);
-                output.push(word.to_owned());
+                output.push_str(word);
             }
         }
         previous = normalized;
     }
 
-    output.join(" ")
+    output
 }
 
 fn trim_presentation_punctuation(word: &str) -> &str {
@@ -328,17 +349,7 @@ fn is_windows_absolute_path(value: &str) -> bool {
     drive_root || unc_or_device
 }
 
-/// Apply the host logging policy's query-value rule before projecting text.
-/// Endpoint and non-sensitive query metadata remain useful to an operator,
-/// but credentials may not survive in any TUI surface.
-fn redact_url_query_values(input: &str) -> String {
-    input
-        .split_whitespace()
-        .map(redact_query_in_token)
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
+/// Apply the host logging policy's URL credential rules to one word.
 fn redact_query_in_token(token: &str) -> String {
     let token = redact_url_userinfo(token);
     let Some((base, query_and_fragment)) = token.split_once('?') else {
@@ -464,6 +475,16 @@ mod tests {
         ] {
             assert_eq!(sanitize_text(&input), input);
         }
+    }
+
+    #[test]
+    fn attached_paths_keep_repeated_spaces_without_exposing_credentials() {
+        let _attached = AttachmentOverride::set(true);
+        let input = "failed to open /srv/Jane  Doe/model.gguf at https://provider.example/v1?api_key=query-secret\nauthorization: Bearer  header-secret";
+        assert_eq!(
+            sanitize_text(input),
+            "failed to open /srv/Jane  Doe/model.gguf at https://provider.example/v1?api_key=[REDACTED] authorization: Bearer  [REDACTED]"
+        );
     }
 
     #[test]
