@@ -103,12 +103,12 @@ export function QuoteSelectionPopover({ onQuote }: { onQuote: (quote: ComposerQu
         event.shiftKey && (event.key.startsWith('Arrow') || ['Home', 'End', 'PageUp', 'PageDown'].includes(event.key))
       const selectsAll = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a'
       if (extendsSelection || selectsAll) touchGesture = false
-      if (event.key !== 'Escape' || !showing) return
+      if (event.key !== 'Escape') return
       // Capture phase + stopPropagation: while the popover is up it owns
       // Escape, so the same keypress cannot also trigger the composer's
       // documented Escape-to-stop on a streaming response. Once dismissed,
       // the next Escape reaches the composer as before.
-      event.stopPropagation()
+      if (showing) event.stopPropagation()
       dismiss()
     }
     document.addEventListener('pointerdown', onPointerDown)

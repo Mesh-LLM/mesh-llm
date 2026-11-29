@@ -98,6 +98,27 @@ describe('QuoteSelectionPopover', () => {
     expect(screen.queryByRole('button', { name: /ask about this/i })).toBeNull()
   })
 
+  it('cancels a pending keyboard selection on Escape without consuming the key', async () => {
+    selectText('selected assistant passage', { 'data-quote-source': 'assistant' })
+    const onKeyDown = vi.fn()
+    render(
+      <div onKeyDown={onKeyDown}>
+        <button type="button">Composer</button>
+        <QuoteSelectionPopover onQuote={vi.fn()} />
+      </div>
+    )
+
+    await act(async () => {
+      vi.advanceTimersByTime(1)
+      document.dispatchEvent(new Event('selectionchange'))
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Composer' }), { key: 'Escape' })
+      vi.advanceTimersByTime(150)
+    })
+
+    expect(onKeyDown).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('button', { name: /ask about this/i })).toBeNull()
+  })
+
   it('stays dismissed after a scroll cancels an armed keyboard read', async () => {
     selectText('selected assistant passage', { 'data-quote-source': 'assistant' })
     render(<QuoteSelectionPopover onQuote={vi.fn()} />)
