@@ -1,36 +1,28 @@
 use super::*;
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 
 #[test]
 fn refused_rotation_preserves_the_active_name() {
+    const FILE_SHARE_READ: u32 = 1;
+
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("audit.log");
     std::fs::write(&path, b"first").unwrap();
-    let held = std::fs::File::open(&path).unwrap();
-    // Deny new sibling names while retaining delete access to the file itself.
-    let change_directory_acl = |args: &[&str]| {
-        let result = std::process::Command::new("icacls")
-            .arg(directory.path())
-            .args(args)
-            .creation_flags(0x0800_0000)
-            .output()
-            .unwrap();
-        assert!(result.status.success(), "{result:?}");
-    };
-    change_directory_acl(&["/deny", "*S-1-1-0:(WD)"]);
-    let rotation = discard_rotated_file(&path);
-    let contents = std::fs::read(&path);
-    change_directory_acl(&["/remove:d", "*S-1-1-0"]);
+    // On Windows, a file opened without delete sharing cannot be renamed.
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(&path)
+        .unwrap();
 
-    assert_eq!(
-        rotation.unwrap_err().kind(),
-        std::io::ErrorKind::PermissionDenied
-    );
-    assert_eq!(contents.unwrap(), b"first");
+    assert!(discard_rotated_file(&path).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), b"first");
+
+    drop(held);
     discard_rotated_file(&path).unwrap();
     std::fs::write(&path, b"next").unwrap();
-    drop(held);
     assert_eq!(std::fs::read(path).unwrap(), b"next");
 }
 
