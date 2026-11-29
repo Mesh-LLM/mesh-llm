@@ -1786,13 +1786,6 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
         behavior: WiringBehavior::None,
     },
     WiringEntry {
-        path: "plugin.<name>.url",
-        status: WiringStatus::Wired,
-        owner: "PR8",
-        reason: "",
-        behavior: WiringBehavior::None,
-    },
-    WiringEntry {
         path: "plugin.<name>.models",
         status: WiringStatus::Wired,
         owner: "n/a",

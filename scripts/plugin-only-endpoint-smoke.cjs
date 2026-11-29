@@ -2,8 +2,7 @@
 'use strict';
 
 // Qualification against a built release host and the real protocol-3 adapter.
-// Usage: node scripts/plugin-only-endpoint-smoke.cjs /absolute/mesh-llm [adapter.tar.gz]
-// Without an archive, installs the pinned published openai-endpoint 0.2.0.
+// Usage: node scripts/plugin-only-endpoint-smoke.cjs /absolute/mesh-llm adapter.tar.gz
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -11,12 +10,14 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const sourceBinary = path.resolve(process.argv[2] || 'target/release/mesh-llm');
-const archive = process.argv[3] && path.resolve(process.argv[3]);
+assert(process.argv[2] && process.argv[3], 'Pass the Mesh executable and an adapter archive that declares plugin.settings.url');
+const sourceBinary = path.resolve(process.argv[2]);
+const archive = path.resolve(process.argv[3]);
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-plugin-only-'));
 const binary = path.join(root, process.platform === 'win32' ? 'mesh-llm.exe' : 'mesh-llm');
 const model = 'fixture-endpoint-model';
 const reply = 'Endpoint fixture reply';
+const loopbackMesh = ['--mesh-discovery-mode', 'mdns', '--bind-ip', '127.0.0.1'];
 const children = [];
 const requests = [];
 let stub;
@@ -118,7 +119,7 @@ async function failureControl(name, config, hostEnv, args = [], diagnostic = /na
   fs.cpSync(hostEnv.MESH_LLM_PLUGIN_DIR, env.MESH_LLM_PLUGIN_DIR, { recursive: true });
   fs.writeFileSync(env.MESH_LLM_CONFIG, config);
   setup(env);
-  const child = launch(name, ['serve', '--headless', '--no-default-plugins', ...args], env);
+  const child = launch(name, ['serve', '--headless', '--no-default-plugins', ...loopbackMesh, ...args], env);
   const code = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => { child.kill(); reject(new Error(name + ': expected startup failure, process remained alive')); }, 30000);
     child.once('error', error => { clearTimeout(timer); reject(error); });
@@ -141,19 +142,19 @@ async function startupControls(hostEnv, endpointConfig) {
   });
   assert.doesNotMatch(corruptLog, /Serving external plugin inference without a native runtime/);
   await failureControl('no-endpoint', '', hostEnv);
-  await failureControl('missing-url', endpointConfig.replace(/url = .*\n/, ''), hostEnv);
-  await failureControl('disabled-endpoint', endpointConfig + 'enabled = false\n', hostEnv);
-  await failureControl('missing-endpoint', endpointConfig + 'command = "' + path.join(root, 'does-not-exist').replaceAll('\\', '/') + '"\n', hostEnv, [], /Failed to launch plugin|native runtime|native-runtime/i);
-  await failureControl('resolved-non-provider', endpointConfig + 'command = ' + JSON.stringify(process.execPath.replaceAll('\\', '/')) + '\nargs = ["-e", "process.exit(0)"]\n[plugin.startup]\nconnect_timeout_secs = 1\ninit_timeout_secs = 1\noptional = true\n', hostEnv);
-  const nonInference = '[[plugin]]\nname = "fixture-non-inference"\ncommand = ' + JSON.stringify(process.execPath.replaceAll('\\', '/')) + '\nargs = [' + JSON.stringify(path.join(__dirname, 'fixtures/non-inference-plugin.cjs').replaceAll('\\', '/')) + ']\nurl = "http://127.0.0.1:' + stub.address().port + '/v1"\n';
+  await failureControl('misplaced-url', endpointConfig.replace('[plugin.settings]\n', ''), hostEnv, [], /move it under \[plugin\.settings\]/i);
+  const withHostFields = fields => endpointConfig.replace('[plugin.settings]\n', fields + '\n[plugin.settings]\n');
+  await failureControl('disabled-endpoint', withHostFields('enabled = false'), hostEnv);
+  await failureControl('missing-endpoint', withHostFields('command = ' + JSON.stringify(path.join(root, 'does-not-exist').replaceAll('\\', '/'))), hostEnv, [], /Failed to launch plugin|native runtime|native-runtime/i);
+  await failureControl('resolved-non-provider', withHostFields('command = ' + JSON.stringify(process.execPath.replaceAll('\\', '/')) + '\nargs = ["-e", "process.exit(0)"]\n[plugin.startup]\nconnect_timeout_secs = 1\ninit_timeout_secs = 1\noptional = true'), hostEnv);
+  const nonInference = '[[plugin]]\nname = "fixture-non-inference"\ncommand = ' + JSON.stringify(process.execPath.replaceAll('\\', '/')) + '\nargs = [' + JSON.stringify(path.join(__dirname, 'fixtures/non-inference-plugin.cjs').replaceAll('\\', '/')) + ']\n';
   const nonInferenceLog = await failureControl('non-inference-endpoint', nonInference, hostEnv, [], /no enabled plugin completed a compatible inference endpoint handshake/);
   assert.match(nonInferenceLog, /fixture protocol-3 non-inference initialize response sent/);
   assert.doesNotMatch(nonInferenceLog, /identified itself as|uses protocol|failed initialize|invalid server_info_json/);
-  const reservedConfig = endpointConfig.replace('name = "openai-endpoint"', 'name = "mesh-moa"')
-    + 'command = ' + JSON.stringify(process.execPath.replaceAll('\\', '/')) + '\nargs = ["-e", "process.exit(0)"]\n';
-  const reservedLog = await failureControl('reserved-moa-name', reservedConfig, hostEnv, [], /reserved for the built-in MoA/);
+  const reservedConfig = '[[plugin]]\nname = "mesh-moa"\nenabled = true\n';
+  const reservedLog = await failureControl('builtin-moa', reservedConfig, hostEnv);
   assert.doesNotMatch(reservedLog, /Serving external plugin inference without a native runtime/);
-  await failureControl('blank-endpoint', endpointConfig.replace(/url = .*\n/, 'url = " "\n'), hostEnv, [], /url.*http|url.*absolute|invalid.*url/i);
+  await failureControl('blank-endpoint', endpointConfig.replace(/url = .*\n/, 'url = " "\n'), hostEnv, [], /expected a valid absolute URL/i);
   for (const [name, args] of [
     ['explicit-model', ['--model', local]],
     ['explicit-gguf', ['--gguf', local]],
@@ -204,14 +205,12 @@ async function main() {
   // A closed loopback listener gives a bounded connection-refused catalog failure.
   unavailableManifestPort = await port();
   const hostEnv = environment('host');
-  const endpointConfig = `[[plugin]]\nname = "openai-endpoint"\nurl = "http://127.0.0.1:${stub.address().port}/v1"\n`;
+  const endpointConfig = `[[plugin]]\nname = "openai-endpoint"\n\n[plugin.settings]\nurl = "http://127.0.0.1:${stub.address().port}/v1"\n`;
   fs.writeFileSync(hostEnv.MESH_LLM_CONFIG, endpointConfig);
-  await command('install', archive
-    ? ['plugins', 'install', '--archive', archive, '--name', 'openai-endpoint', '--version', '0.2.0']
-    : ['plugins', 'install', 'Mesh-LLM/openai-endpoint@0.2.0'], hostEnv);
+  await command('install', ['plugins', 'install', '--archive', archive, '--name', 'openai-endpoint'], hostEnv);
   await startupControls(hostEnv, endpointConfig);
   const api = await port(), consolePort = await port(), bind = await port();
-  const host = launch('host', ['serve', '--headless', '--no-default-plugins', '--port', String(api), '--console', String(consolePort), '--bind-port', String(bind)], hostEnv);
+  const host = launch('host', ['serve', '--headless', '--no-default-plugins', ...loopbackMesh, '--port', String(api), '--console', String(consolePort), '--bind-port', String(bind)], hostEnv);
   const status = await waitFor(host, 'host API and endpoint discovery', async () => {
     const value = await json(`http://127.0.0.1:${consolePort}/api/status`);
     const models = await json(`http://127.0.0.1:${api}/v1/models`);
@@ -235,7 +234,7 @@ async function main() {
   const clientEnv = environment('client');
   fs.writeFileSync(clientEnv.MESH_LLM_CONFIG, '');
   const clientApi = await port(), clientConsole = await port();
-  const client = launch('client', ['client', '--headless', '--no-default-plugins', '--join', status.token, '--port', String(clientApi), '--console', String(clientConsole)], clientEnv);
+  const client = launch('client', ['client', '--headless', '--no-default-plugins', ...loopbackMesh, '--join', status.token, '--port', String(clientApi), '--console', String(clientConsole)], clientEnv);
   await waitFor(client, 'client discovers endpoint model', async () => {
     const value = await json(`http://127.0.0.1:${clientApi}/v1/models`);
     return value.data.some(item => item.id === model);

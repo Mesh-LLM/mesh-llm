@@ -22,7 +22,6 @@ fn external_plugin_startup_policy_is_resolved() {
             openai_exchange_grant: None,
             command: Some("mesh-llm-plugin-metrics".into()),
             args: Vec::new(),
-            url: None,
             models: None,
             settings: Default::default(),
             startup: PluginStartupConfig {
@@ -64,7 +63,6 @@ fn optional_missing_installed_plugin_becomes_inactive_summary() {
             openai_exchange_grant: None,
             command: None,
             args: Vec::new(),
-            url: None,
             models: None,
             settings: Default::default(),
             startup: PluginStartupConfig {
@@ -114,7 +112,8 @@ async fn required_plugin_load_failure_stops_manager_startup() {
             name: "broken".into(),
             command: "mesh-llm-definitely-missing-plugin-binary".into(),
             args: vec!["--stdio".into()],
-            url: None,
+            #[cfg(test)]
+            test_url: None,
             env: BTreeMap::new(),
             settings: Default::default(),
             startup: PluginStartupOptions::default(),
@@ -187,7 +186,8 @@ async fn required_plugin_failure_rolls_back_plugins_loaded_earlier() {
                 name: "first".into(),
                 command: String::new(),
                 args: Vec::new(),
-                url: Some(format!("test+tcp://{address}")),
+                #[cfg(test)]
+                test_url: Some(format!("test+tcp://{address}")),
                 env: BTreeMap::new(),
                 settings: Default::default(),
                 startup: PluginStartupOptions::default(),
@@ -202,7 +202,8 @@ async fn required_plugin_failure_rolls_back_plugins_loaded_earlier() {
                 name: "broken".into(),
                 command: "mesh-llm-definitely-missing-plugin-binary".into(),
                 args: Vec::new(),
-                url: None,
+                #[cfg(test)]
+                test_url: None,
                 env: BTreeMap::new(),
                 settings: Default::default(),
                 startup: PluginStartupOptions::default(),
@@ -238,7 +239,8 @@ async fn optional_plugin_load_failure_becomes_inactive_summary() {
             name: "optional-broken".into(),
             command: "mesh-llm-definitely-missing-plugin-binary".into(),
             args: Vec::new(),
-            url: None,
+            #[cfg(test)]
+            test_url: None,
             env: BTreeMap::new(),
             settings: Default::default(),
             startup: PluginStartupOptions {
@@ -284,7 +286,8 @@ async fn remote_connect_failures_honor_required_and_optional_policy() {
         name: name.into(),
         command: String::new(),
         args: Vec::new(),
-        url: Some(format!("tcp://{address}")),
+        #[cfg(test)]
+        test_url: Some(format!("tcp://{address}")),
         env: BTreeMap::new(),
         settings: Default::default(),
         startup: PluginStartupOptions {
@@ -335,7 +338,8 @@ async fn lazy_start_plugin_does_not_block_manager_startup() {
             name: "lazy".into(),
             command: "mesh-llm-definitely-missing-plugin-binary".into(),
             args: Vec::new(),
-            url: None,
+            #[cfg(test)]
+            test_url: None,
             env: BTreeMap::new(),
             settings: Default::default(),
             startup: PluginStartupOptions {
@@ -390,7 +394,6 @@ fn builtin_toggle_entry(name: &str, enabled: Option<bool>) -> PluginConfigEntry 
         openai_exchange_grant: None,
         command: None,
         args: Vec::new(),
-        url: None,
         models: None,
         settings: Default::default(),
         startup: PluginStartupConfig::default(),

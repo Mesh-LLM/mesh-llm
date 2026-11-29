@@ -642,24 +642,13 @@ ctx_size = 4096
         let config = store
             .update(|config| {
                 config.enable_builtin_plugin("telemetry")?;
-                config
-                    .upsert_plugin("endpoint-plugin")?
-                    .enabled(true)
-                    .url("http://localhost:8000/v1");
+                config.upsert_plugin("endpoint-plugin")?.enabled(true);
                 config.upsert_external_plugin("custom-tool", "mesh-tool", ["--serve"])?;
                 Ok(())
             })
             .unwrap();
 
         assert_eq!(config.plugins.len(), 3);
-        assert_eq!(
-            config
-                .plugins
-                .iter()
-                .find(|plugin| plugin.name == "endpoint-plugin")
-                .and_then(|plugin| plugin.url.as_deref()),
-            Some("http://localhost:8000/v1")
-        );
         assert!(fs::read_to_string(path).unwrap().contains("[[plugin]]"));
     }
 
@@ -1033,7 +1022,6 @@ gpu_id = "pci:0000:65:00.0"
                 "PluginConfigEditor::openai_exchange_grant",
                 vec!["plugin.<plugin-name>.openai_exchange_grant.metadata"],
             ),
-            ("PluginConfigEditor::url", vec!["plugin.<plugin-name>.url"]),
             (
                 "PluginConfigEditor::models",
                 vec!["plugin.<plugin-name>.models"],
