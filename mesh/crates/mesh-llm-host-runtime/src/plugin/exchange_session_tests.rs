@@ -457,8 +457,23 @@ async fn denied_attempt_does_not_become_the_served_dispatch() {
         .and_then(Weak::upgrade)
         .unwrap();
     assert_eq!(
-        state.lock().unwrap().served_exchange_id.as_deref(),
+        state
+            .lock()
+            .unwrap()
+            .served
+            .as_ref()
+            .and_then(|served| served.exchange_id.as_deref()),
         Some("admitted")
+    );
+    // The later denied attempt did not replace the admitted one's attempt either.
+    assert_eq!(
+        state
+            .lock()
+            .unwrap()
+            .served
+            .as_ref()
+            .map(|s| s.attempt.clone()),
+        Some(json!(2))
     );
 }
 
@@ -551,6 +566,7 @@ async fn terminal_keeps_the_sessions_exchange_id_after_a_repick() {
         selected["phase"] = json!("backend_selected");
         selected["attempt"] = json!(attempt);
         selected["target"] = json!(format!("peer-{attempt}"));
+        selected["target_peer_id"] = json!(format!("peer-id-{attempt}"));
         manager
             .selected_exchange_phase_for_candidate(session.observation_id(), selected, false)
             .await;
@@ -571,6 +587,8 @@ async fn terminal_keeps_the_sessions_exchange_id_after_a_repick() {
     assert_eq!(terminal["attempt_history"][0]["exchange_id"], "dispatch-0");
     assert_eq!(terminal["attempt_history"][1]["exchange_id"], "dispatch-1");
     assert_eq!(terminal["served_exchange_id"], "dispatch-1");
+    assert_eq!(terminal["served_attempt"], 2);
+    assert_eq!(terminal["served_target_peer_id"], "peer-id-2");
 }
 
 /// A required hook that fails at `backend_selected` (a 503 before dispatch,
@@ -618,7 +636,7 @@ async fn failed_required_hook_does_not_become_the_served_dispatch() {
         .get(session.observation_id())
         .and_then(Weak::upgrade)
         .unwrap();
-    assert!(state.lock().unwrap().served_exchange_id.is_none());
+    assert!(state.lock().unwrap().served.is_none());
 }
 
 /// An admitted dispatch that did not complete (routing exhausted its
@@ -670,6 +688,13 @@ async fn terminal_names_no_served_dispatch_when_the_exchange_failed() {
     .unwrap();
     assert_eq!(terminal["execution_outcome"], "backend_error");
     assert!(terminal["served_exchange_id"].is_null(), "{terminal}");
+    // The other served fields are explicit nulls, not absent, when nothing served.
+    for field in ["served_attempt", "served_target_peer_id"] {
+        assert!(
+            terminal.get(field).is_some_and(Value::is_null),
+            "{terminal}"
+        );
+    }
     assert_eq!(terminal["attempt_history"][0]["exchange_id"], "dispatch-1");
 }
 
@@ -704,6 +729,7 @@ async fn terminal_names_the_served_dispatch_past_the_attempt_history_cap() {
         selected["phase"] = json!("backend_selected");
         selected["attempt"] = json!(attempt);
         selected["target"] = json!(format!("peer-{attempt}"));
+        selected["target_peer_id"] = json!(format!("peer-id-{attempt}"));
         manager
             .selected_exchange_phase_for_candidate(session.observation_id(), selected, false)
             .await;
@@ -722,6 +748,8 @@ async fn terminal_names_the_served_dispatch_past_the_attempt_history_cap() {
     .unwrap();
     assert_eq!(terminal["attempt_history"].as_array().unwrap().len(), 16);
     assert_eq!(terminal["served_exchange_id"], "dispatch-20");
+    assert_eq!(terminal["served_attempt"], 20);
+    assert_eq!(terminal["served_target_peer_id"], "peer-id-20");
     assert_eq!(terminal["request_id"], "client-request");
 }
 

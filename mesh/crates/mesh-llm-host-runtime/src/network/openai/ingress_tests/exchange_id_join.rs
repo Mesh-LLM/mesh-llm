@@ -194,8 +194,14 @@ async fn peer_failover_joins_lifecycle_callbacks_and_channel_events_on_one_id() 
     // the second `backend_selected` (the first was denied), not the first.
     assert_eq!(channel[1]["served_attempt"], 2, "terminal: {}", channel[1]);
     assert_eq!(selected[1]["attempt"], channel[1]["served_attempt"]);
-    // The terminal callback names the served peer and the denied attempt too.
+    // The lifecycle terminal names the served dispatch too: attempt and peer.
     let finished = phase(&lifecycle, "exchange_finished")[0];
+    assert_eq!(finished["served_attempt"], 2, "terminal: {finished}");
+    assert_eq!(selected[1]["attempt"], finished["served_attempt"]);
+    assert_eq!(
+        finished["served_target_peer_id"],
+        selected[1]["target_peer_id"]
+    );
     assert_eq!(finished["attempt_history"].as_array().unwrap().len(), 2);
     assert_eq!(finished["attempt_history"][0]["exchange_id"], id.as_str());
     assert_eq!(finished["attempt_history"][1]["exchange_id"], id.as_str());
@@ -474,5 +480,6 @@ async fn cancelled_typed_chat_keeps_the_one_id_on_its_terminal_channel_event() {
     // served what it sent, so the terminal still names it.
     let finished = phase(&lifecycle, "exchange_finished")[0];
     assert_eq!(finished["served_exchange_id"], id.as_str(), "{finished}");
+    assert!(!finished["served_attempt"].is_null(), "{finished}");
     server.abort();
 }

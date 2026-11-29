@@ -309,7 +309,11 @@ impl PluginManager {
         // Only an admitted attempt can be the one that served: a denied one or
         // one a required hook failed (a 503 before dispatch) never ran.
         if result.error_status().is_none() {
-            state.served_exchange_id = event["exchange_id"].as_str().map(str::to_owned);
+            state.served = Some(ServedDispatch {
+                exchange_id: event["exchange_id"].as_str().map(str::to_owned),
+                attempt: event["attempt"].clone(),
+                target_peer_id: event["target_peer_id"].clone(),
+            });
         }
         state.selected = Some(event);
         result
@@ -659,6 +663,13 @@ fn annotation_prefix(name: &str) -> String {
     format!("{}.", name.replace('%', "%25").replace('.', "%2e"))
 }
 
+/// The facts of one admitted dispatch the terminal reports as having served.
+struct ServedDispatch {
+    exchange_id: Option<String>,
+    attempt: Value,
+    target_peer_id: Value,
+}
+
 #[derive(Default)]
 struct EmissionState {
     usage: Option<Value>,
@@ -672,10 +683,10 @@ struct EmissionState {
     /// The request id the session's lifecycle callbacks carry; every event of
     /// the exchange, `backend_selected` included, reports this one.
     request_id: String,
-    /// Exchange id of the latest admitted `backend_selected` dispatch: the one
-    /// that served when the exchange completed (the terminal reports it only
-    /// then). Unlike `attempt_history`, never capped.
-    served_exchange_id: Option<String>,
+    /// The latest admitted `backend_selected` dispatch: the one that served
+    /// when the exchange completed (the terminal reports it only then).
+    /// Unlike `attempt_history`, never capped.
+    served: Option<ServedDispatch>,
     endpoint: String,
     headers: Vec<(String, String)>,
     annotations: BTreeMap<String, String>,
@@ -795,7 +806,7 @@ impl ExchangeSession {
             copies,
             exchange_id: event["exchange_id"].as_str().unwrap_or_default().into(),
             request_id: event["request_id"].as_str().unwrap_or_default().into(),
-            served_exchange_id: None,
+            served: None,
             endpoint: event["endpoint"].as_str().unwrap_or_default().into(),
             headers: result.headers.clone(),
             annotations: result.annotations.clone(),
@@ -931,12 +942,15 @@ impl ExchangeSession {
                 .commitment
                 .as_ref()
                 .is_some_and(|commitment| commitment.byte_count > 0);
-        event["served_exchange_id"] = json!(
-            emission
-                .served_exchange_id
-                .as_deref()
-                .filter(|_| execution_outcome == "completed" || partly_served)
-        );
+        let served = emission
+            .served
+            .as_ref()
+            .filter(|_| execution_outcome == "completed" || partly_served);
+        event["served_exchange_id"] =
+            json!(served.and_then(|served| served.exchange_id.as_deref()));
+        event["served_attempt"] = served.map_or(Value::Null, |served| served.attempt.clone());
+        event["served_target_peer_id"] =
+            served.map_or(Value::Null, |served| served.target_peer_id.clone());
         event["any_response_bytes_emitted"] = json!(
             emission
                 .commitment

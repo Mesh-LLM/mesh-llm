@@ -276,6 +276,14 @@ pub struct OpenAiExchangeEvent {
     /// began a 2xx response); this view reads that as `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub served_exchange_id: Option<String>,
+    /// On `exchange_finished`: the `attempt` of the `backend_selected` dispatch
+    /// that served (`null`/`None` when none did).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub served_attempt: Option<u64>,
+    /// On `exchange_finished`: the `target_peer_id` of the dispatch that served
+    /// (`None` for a local or URL backend, or when none served).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub served_target_peer_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observation_id: Option<String>,
     pub phase: String,
@@ -349,6 +357,7 @@ mod event_tests {
             assert_eq!(event.observation_id.as_deref(), Some("local-observation"));
             assert_eq!(event.request_id.as_deref(), Some("request"));
             assert!(event.served_exchange_id.is_none());
+            assert!(event.served_attempt.is_none());
             assert_eq!(
                 event.evidence_complete,
                 (phase == "exchange_finished").then_some(false)

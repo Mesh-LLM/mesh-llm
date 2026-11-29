@@ -120,6 +120,9 @@ kept apart from the node-internal `exchange_id`), `served_exchange_id` (on
 `exchange_finished`, the exchange id of the dispatch that served, which differs
 from `exchange_id` after a model re-pick; `null` when no dispatch served the
 exchange, that is when it neither completed nor began a 2xx response),
+`served_attempt` and `served_target_peer_id` (on `exchange_finished`, the `attempt`
+and `target_peer_id` of the `backend_selected` dispatch that served; `null` when none
+did; they do not depend on the `attempt_history` cap),
 `observation_id` and the optional
 boolean fields `evidence_complete` and `observer_evidence_complete`. An absent
 field means unknown, rather than false. The old `evidence_completeness` string
@@ -210,7 +213,13 @@ peer's `target_peer_id`), but they share the exchange id. A served `raw_proxy`
 or `remote_mesh` terminal therefore carries an additive `served_attempt`, the
 `attempt` of the `backend_selected` that served it, so a plugin can tell the
 served attempt from a failed earlier one. It is absent when nothing was served
-or no attempt was recorded. Joining a payment leg to an attempt also needs the
+or no attempt was recorded. The lifecycle callbacks carry the same fact for
+every dispatch path: `exchange_finished` has `served_exchange_id`,
+`served_attempt` and `served_target_peer_id`, which name the admitted dispatch
+that served (the exchange completed or a 2xx response had begun reaching the
+client) and are `null` otherwise. A denied attempt is never named as served.
+A model re-pick has its own `exchange_id`, which `served_exchange_id` names.
+Joining a payment leg to an attempt also needs the
 payer's own events to name their peer; that is the payer plugin's to emit.
 
 ### Client-marked pairs (`twin_bracket_id`)
