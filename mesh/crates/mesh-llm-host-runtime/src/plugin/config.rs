@@ -68,7 +68,7 @@ pub fn validate_config_file(override_path: Option<&Path>) -> Result<ConfigFileVa
     }
     let raw = std::fs::read_to_string(&path)
         .with_context(|| format!("Failed to read config {}", path.display()))?;
-    let mut config = base_parse_config_toml(&raw)
+    let mut config = mesh_llm_config::parse_config_toml_structural(&raw)
         .with_context(|| format!("Invalid config {}", path.display()))?;
     apply_env_overrides(&mut config)?;
     let diagnostics =
@@ -306,8 +306,8 @@ pub struct ExternalPluginSpec {
     pub name: String,
     pub command: String,
     pub args: Vec<String>,
-    /// Optional plugin URL passed through the generic plugin launch contract.
-    pub url: Option<String>,
+    #[cfg(test)]
+    pub test_url: Option<String>,
     /// Extra environment passed only to the plugin process.
     pub env: BTreeMap<String, String>,
     /// The operator's `[plugin.settings]` for this plugin, validated against
@@ -445,7 +445,7 @@ pub fn resolve_plugins(config: &MeshConfig, _host_mode: PluginHostMode) -> Resul
 fn ensure_builtin_entry_only_toggles_enabled(entry: &PluginConfigEntry) -> Result<()> {
     if entry.command.is_some()
         || !entry.args.is_empty()
-        || entry.url.is_some()
+        || !entry.settings.is_empty()
         || entry.models.is_some()
         || !entry.startup.is_default()
     {
@@ -466,7 +466,8 @@ pub fn in_process_builtin_spec(name: &str) -> ExternalPluginSpec {
         name: name.to_string(),
         command: String::new(),
         args: Vec::new(),
-        url: None,
+        #[cfg(test)]
+        test_url: None,
         env: BTreeMap::new(),
         settings: Default::default(),
         startup: PluginStartupOptions {
@@ -503,7 +504,8 @@ pub fn builtin_plugin_spec(name: &str, plugin_args: &[String]) -> Result<Externa
         name: name.to_string(),
         command,
         args,
-        url: None,
+        #[cfg(test)]
+        test_url: None,
         env: BTreeMap::new(),
         settings: Default::default(),
         startup: PluginStartupOptions {

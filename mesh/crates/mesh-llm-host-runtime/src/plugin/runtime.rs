@@ -5,9 +5,7 @@ mod request_dispatch;
 use super::config::{ExternalPluginSpec, PluginHostMode};
 use super::plugin_manifest_overview;
 use super::support::{PluginTimeout, plugin_error, serialize_params, summarize_capabilities};
-use super::transport::{
-    LocalListener, LocalStream, bind_local_listener, connection_loop, reject_remote_control,
-};
+use super::transport::{LocalListener, LocalStream, bind_local_listener, connection_loop};
 use super::{
     PROTOCOL_VERSION, PluginMeshEvent, PluginRpcBridge, PluginSummary, PluginWebUiState,
     PluginWebUiStateInput, REQUEST_TIMEOUT_SECS, ToolCallResult, ToolSummary,
@@ -276,9 +274,6 @@ impl ExternalPlugin {
         child.env("MESH_LLM_PLUGIN_ENDPOINT", endpoint);
         child.env("MESH_LLM_PLUGIN_TRANSPORT", transport);
         child.env("MESH_LLM_PLUGIN_NAME", &self.spec.name);
-        if let Some(ref url) = self.spec.url {
-            child.env("MESH_LLM_PLUGIN_URL", url);
-        }
         for (key, value) in &self.spec.env {
             child.env(key, value);
         }
@@ -577,7 +572,7 @@ impl ExternalPlugin {
         #[cfg(test)]
         if let Some(address) = self
             .spec
-            .url
+            .test_url
             .as_deref()
             .and_then(|url| url.strip_prefix("test+tcp://"))
         {
@@ -593,10 +588,11 @@ impl ExternalPlugin {
             return self.finish_startup(generation, outbound_tx, pending).await;
         }
 
-        if let Some(remote_url) = self.spec.url.as_deref()
+        #[cfg(test)]
+        if let Some(remote_url) = self.spec.test_url.as_deref()
             && url::Url::parse(remote_url).is_ok_and(|url| url.scheme() == "tcp")
         {
-            return reject_remote_control(remote_url);
+            return super::transport::reject_remote_control(remote_url);
         }
 
         let listener = bind_local_listener(&self.instance_id, &self.spec.name).await?;

@@ -981,7 +981,6 @@ mod tests {
                             | "models.<model-ref>.hardware.device"
                             | "models.<model-ref>.hardware.rpc_backend"
                             | "plugin.<plugin-name>.startup.connect_timeout_secs"
-                            | "plugin.<plugin-name>.url"
                             | "plugin.blackboard.settings.retention_days"
                             | "plugin.blackboard.settings.projector_path"
                             | "plugin.blackboard.settings.projector_url"
@@ -1187,12 +1186,12 @@ mod tests {
             .expect("model rpc backend should be exported");
         assert_eq!(model_rpc_backend.support, ConfigSupportState::Rejected);
 
-        let plugin_url = exported
-            .settings
-            .iter()
-            .find(|entry| entry.canonical_path == "plugin.<plugin-name>.url")
-            .expect("plugin url template should be exported");
-        assert_eq!(plugin_url.value_schema, ConfigValueSchema::Url);
+        assert!(
+            !exported
+                .settings
+                .iter()
+                .any(|entry| entry.canonical_path == "plugin.<plugin-name>.url")
+        );
 
         let plugin_timeout = exported
             .settings

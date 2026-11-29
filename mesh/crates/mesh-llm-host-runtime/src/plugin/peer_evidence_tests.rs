@@ -350,7 +350,7 @@ async fn verifier_spec(
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut spec = crate::plugin::config::in_process_builtin_spec(&name);
     spec.command = metadata.executable_path().to_str().unwrap().into();
-    spec.url = Some(format!("test+tcp://{}", listener.local_addr().unwrap()));
+    spec.test_url = Some(format!("test+tcp://{}", listener.local_addr().unwrap()));
     spec.startup.optional = false;
     spec.installed_metadata = Some(metadata);
     tokio::spawn(async move {

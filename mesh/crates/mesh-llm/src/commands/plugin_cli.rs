@@ -169,7 +169,6 @@ fn resolve_installed_cli_plugin(command: &str) -> Result<Option<plugin::External
         name: metadata.name.clone(),
         command: executable.display().to_string(),
         args: Vec::new(),
-        url: None,
         env: Default::default(),
         settings: Default::default(),
         startup: Default::default(),

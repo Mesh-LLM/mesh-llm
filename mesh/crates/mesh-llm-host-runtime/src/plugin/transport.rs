@@ -445,6 +445,7 @@ impl LocalStream {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn reject_remote_control(_url: &str) -> Result<()> {
     bail!(
         "tcp:// plugin control is unsupported because it has no authenticated capability handshake"
