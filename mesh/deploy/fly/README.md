@@ -23,7 +23,9 @@ Exposes `:3131` for the dashboard, browser Chat, and topology. Browser Chat uses
 expose the native inference routes (`/v1/*`, `/models*`, `/mesh/v1/*`).
 OpenAI-compatible clients should run their own `mesh-llm client --auto` and use
 `http://127.0.0.1:9337/v1`, or use a separately exposed native inference listener.
-The single-port Fly Console is not a public inference API.
+The Fly service publishes the Console port. Its browser inference routes,
+`POST /api/chat` and `POST /api/responses`, are reachable by any HTTP client
+that can reach the Console, subject to the same request rules as browser Chat.
 
 ## Deploy
 

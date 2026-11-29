@@ -373,8 +373,11 @@ The Console does not expose native inference routes: `/v1/*`, `/models*`, and
 OpenAI-compatible clients use the native inference listener at port 9337 (or
 its configured replacement), not the Console origin. Browser Chat retains its
 two exact `/api/` routes, caller-trust propagation, and sandboxed responses.
-Single-port Console deployments provide browser Chat, not a public inference API;
-operators needing remote API access must expose the native listener separately.
+A single-port Console exposes `POST /api/chat` and `POST /api/responses` to
+clients that can reach it. Operators who need an OpenAI-compatible `/v1`
+base URL must expose the native listener separately. On LAN HTTP, a Console
+started with `--listen-all` shows the native listener on the same host and
+its own port.
 
 The dashboard is a thin client. Live node state comes from `/api/status` and
 `/api/events`, while model inventory comes from `/api/models`. `/api/search`

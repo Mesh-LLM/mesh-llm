@@ -111,6 +111,7 @@ fn split_generation_cli_device_override_survives_pinned_stage_selection() {
         ..Default::default()
     };
     let pinned_gpu = crate::runtime::StartupPinnedGpuTarget {
+        unified_memory: false,
         index: 0,
         stable_id: "pci:0000:65:00.0".to_string(),
         backend_device: "CUDA0".to_string(),
@@ -1084,6 +1085,7 @@ max_tokens = 222
         pinned_gpu: None,
         device_override: Some("CPU".to_string()),
         capacity_budget_bytes: node.vram_bytes(),
+        unified_memory: false,
         cache_type_k_override: None,
         cache_type_v_override: None,
         n_batch_override: None,
@@ -1137,6 +1139,7 @@ max_tokens = 222
         pinned_gpu: None,
         device_override: None,
         capacity_budget_bytes: node.vram_bytes(),
+        unified_memory: false,
         cache_type_k_override: None,
         cache_type_v_override: None,
         n_batch_override: None,

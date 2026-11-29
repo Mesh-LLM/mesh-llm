@@ -616,6 +616,17 @@ pub(crate) fn control_endpoint_addr(
 }
 
 impl Node {
+    /// Open a remote inference tunnel and recheck eligibility after dialing.
+    pub(crate) async fn open_inference_http_tunnel(
+        &self,
+        peer_id: EndpointId,
+    ) -> Result<(iroh::endpoint::SendStream, iroh::endpoint::RecvStream)> {
+        self.ensure_provider_evidence_for_dispatch(peer_id).await?;
+        let tunnel = self.open_http_tunnel(peer_id).await?;
+        self.ensure_provider_evidence_for_dispatch(peer_id).await?;
+        Ok(tunnel)
+    }
+
     /// Open an HTTP tunnel bi-stream to a peer (tagged STREAM_TUNNEL_HTTP).
     /// If no connection exists, tries to connect on-demand (for passive nodes
     /// that learned about hosts from routing table but aren't directly connected).
@@ -655,8 +666,9 @@ impl Node {
     pub(crate) async fn accept_loop(&self) {
         // Wait until start_accepting() is called before processing any connections.
         // Check flag first to handle the case where start_accepting() was called before we got here.
+        let accepting = self.accepting.0.notified();
         if !self.accepting.1.load(std::sync::atomic::Ordering::Acquire) {
-            self.accepting.0.notified().await;
+            accepting.await;
         }
         tracing::info!("Accept loop: now accepting inbound connections");
 
