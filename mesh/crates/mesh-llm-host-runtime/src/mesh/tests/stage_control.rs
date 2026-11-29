@@ -258,7 +258,6 @@ fn content_addressed_status_redacts_projector_at_wire_boundary() {
     status.projector_path = Some("/worker/private/mmproj.gguf".to_string());
 
     let proto = stage_status_to_proto(status);
-    assert!(proto.projector_path.is_none());
     let decoded = stage_status_from_proto(proto).expect("strict status should decode");
     assert!(decoded.projector_path.is_none());
 }

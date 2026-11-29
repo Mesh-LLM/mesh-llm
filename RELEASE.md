@@ -108,11 +108,10 @@ rolling preview.
 ## Compatibility archive names
 
 For one transition release only, the Linux and Windows host archives are also
-published under the CUDA and ROCm archive names that 0.80.0 used (`-cuda-12`,
-`-cuda-13`, `-rocm`). A 0.80.0 install on one of those GPU machines asks for
-those names when it updates. The Vulkan alias is withheld because the pinned
-Skippy release publishes no Vulkan runtime. Vulkan users must update manually
-after building or obtaining a compatible runtime.
+published under the CUDA, ROCm and Vulkan archive names that 0.80.0 used
+(`-cuda-12`, `-cuda-13`, `-rocm`, `-vulkan`) where the pinned Skippy release
+publishes the matching runtime. A 0.80.0 install on one of those GPU machines
+asks for those names when it updates.
 
 Each one is a byte-for-byte copy of the plain host archive. It is not a GPU
 build: it bundles the CPU runtime and says so in its manifest. After the

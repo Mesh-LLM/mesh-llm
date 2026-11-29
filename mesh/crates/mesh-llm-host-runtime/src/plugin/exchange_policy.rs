@@ -251,6 +251,7 @@ impl HttpExchangePolicy for NodeExchangePolicy {
         });
         HttpExchangeAdmission {
             observation_id: Some(session.observation_id().to_owned()),
+            exchange_id: None,
             observer: Some(TypedEmission::new(session)),
             denial,
             response_headers: result.headers,

@@ -553,9 +553,7 @@ jobs:
             test -s "$file.sha256" || { echo "$file has no checksum" >&2; exit 1; }
             sha256sum -c "$file.sha256"
           done
-      # One transition release: Vulkan aliases are withheld until Skippy
-      # publishes a matching runtime. The CUDA and ROCm runtimes exist in the
-      # pinned Skippy catalog.
+      # One transition release for CUDA, ROCm and Vulkan installs on 0.80.0.
       - name: Offer supported 0.80.0 GPU archive names
         run: scripts/create-compatibility-aliases.sh release-artifacts
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
