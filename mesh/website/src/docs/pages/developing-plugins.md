@@ -333,9 +333,12 @@ Plugins → Integrations**. Operators can set `web_ui_enabled = false` or use th
 console toggle to hide that projection without affecting the plugin's other
 capabilities.
 
-The maintained [web UI exemplar](https://github.com/Mesh-LLM/mesh-llm/tree/main/docs/plugins/exemplars/web-ui)
+The maintained [web UI exemplar](https://github.com/Mesh-LLM/mesh-llm/tree/main/mesh/docs/plugins/exemplars/web-ui)
 includes a matching author manifest, packaged metadata, config, typed bundle,
 and lifecycle-state reference. Use it as the release check for this contract.
+The [React and Vite starter](https://github.com/Mesh-LLM/mesh-llm/tree/main/mesh/docs/plugins/exemplars/web-ui/react)
+builds the same page and settings section from TSX as a self-contained bundle
+that you can ship in your plugin archive.
 
 ## Package and release a plugin
 
