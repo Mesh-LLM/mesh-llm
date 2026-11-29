@@ -328,12 +328,8 @@ async fn pending_connection_handshake_single_flights_waiters() -> Result<()> {
         }
     };
     assert!(
-        node.discovered_peer_already_known(peer_id, true).await,
-        "connection-based discovery must treat pending handshakes as known"
-    );
-    assert!(
-        node.discovered_peer_already_known(peer_id, false).await,
-        "peer-based discovery must also avoid redialing pending handshakes"
+        node.state.lock().await.pending_connection_is_active(peer_id),
+        "the reservation must stay active while its owner is live"
     );
 
     let waiter = match node.reserve_pending_connection(peer_id).await {
@@ -490,7 +486,7 @@ async fn dropped_pending_connection_owner_is_pruned() -> Result<()> {
         "unexpected error: {error:#}"
     );
     assert!(
-        !node.discovered_peer_already_known(peer_id, true).await,
+        !node.state.lock().await.pending_connection_is_active(peer_id),
         "stale pending slots must not suppress rediscovery"
     );
 
@@ -598,6 +594,115 @@ async fn recovered_connection_gossip_failure_does_not_publish_unadmitted_connect
     Ok(())
 }
 
+/// #3095 follow-up: a redial can fail while the peer reconnects on its own.
+/// The connection the peer opened keeps it in routing; any other removal
+/// reason still removes it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_redial_keeps_a_peer_that_reconnected_meanwhile() -> Result<()> {
+    let requester = make_test_node(super::super::NodeRole::Worker).await?;
+    let remote = make_test_node(super::super::NodeRole::Worker).await?;
+    remote.start_accepting();
+    {
+        let mut peer = make_test_peer(remote.id(), Some(20), 8);
+        peer.addr = remote.endpoint_addr_for_advertisement();
+        requester.state.lock().await.peers.insert(remote.id(), peer);
+    }
+    let live = connect_mesh(
+        &requester.endpoint,
+        remote.endpoint_addr_for_advertisement(),
+    )
+    .await?;
+    requester
+        .state
+        .lock()
+        .await
+        .connections
+        .insert(remote.id(), live.clone());
+
+    for reason in [
+        super::super::MeshPeerRemovalReason::ReconnectFailed,
+        super::super::MeshPeerRemovalReason::RecoveredGossipFailed,
+    ] {
+        requester.remove_peer(remote.id(), reason).await;
+        assert!(
+            requester.state.lock().await.peers.contains_key(&remote.id()),
+            "{reason:?} must keep a peer with a live connection"
+        );
+    }
+
+    requester
+        .remove_peer(
+            remote.id(),
+            super::super::MeshPeerRemovalReason::HeartbeatUnreachable,
+        )
+        .await;
+    assert!(
+        !requester.state.lock().await.peers.contains_key(&remote.id()),
+        "other removal reasons are unchanged"
+    );
+    live.close(0u32.into(), b"test-done");
+    Ok(())
+}
+
+/// #3095 follow-up: both peers recover at once. Each dials the other, and
+/// each dial reaches the other side before its own recovered gossip
+/// completes. Neither side may close a connection the other keeps, so the
+/// pair still has a live connection on both sides.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn simultaneous_recoveries_keep_a_live_connection_on_both_sides() -> Result<()> {
+    let a = make_test_node(super::super::NodeRole::Worker).await?;
+    let b = make_test_node(super::super::NodeRole::Worker).await?;
+    let trusted_signer = test_release_signer_key_id(9);
+    let policy = requirement_policy(&trusted_signer);
+    configure_requirement_node(&a, &policy, Some(&trusted_signer)).await?;
+    configure_requirement_node(&b, &policy, Some(&trusted_signer)).await?;
+    a.start_accepting();
+    b.start_accepting();
+    for (node, other) in [(&a, &b), (&b, &a)] {
+        let mut peer = make_test_peer(other.id(), Some(20), 8);
+        peer.addr = other.endpoint_addr_for_advertisement();
+        node.state.lock().await.peers.insert(other.id(), peer);
+    }
+
+    // Each side's dial, accepted and cached by the other before either
+    // recovered gossip runs.
+    let x = connect_mesh(&a.endpoint, b.endpoint_addr_for_advertisement()).await?;
+    let y = connect_mesh(&b.endpoint, a.endpoint_addr_for_advertisement()).await?;
+    for (node, other) in [(&a, &b), (&b, &a)] {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while !node.state.lock().await.connections.contains_key(&other.id()) {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+    }
+
+    tokio::join!(
+        a.complete_recovered_connection(b.id(), x.clone()),
+        b.complete_recovered_connection(a.id(), y.clone()),
+    );
+
+    let held_by_a = a.state.lock().await.connections.get(&b.id()).cloned();
+    let held_by_b = b.state.lock().await.connections.get(&a.id()).cloned();
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    for (dial, conn) in [("a's dial", &x), ("b's dial", &y)] {
+        assert!(
+            conn.close_reason().is_none(),
+            "{dial} was closed: {:?}",
+            conn.close_reason()
+        );
+    }
+    for (who, held) in [("a", held_by_a), ("b", held_by_b)] {
+        let held = held.unwrap_or_else(|| panic!("{who} holds no connection"));
+        assert!(
+            held.close_reason().is_none(),
+            "{who} holds a connection that was closed: {:?}",
+            held.close_reason()
+        );
+    }
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn connection_failure_cleanup_removes_only_matching_connection() -> Result<()> {
     let requester = make_test_node(super::super::NodeRole::Worker).await?;
@@ -670,4 +775,176 @@ fn legacy_config_stream_ids_are_reserved_and_require_admission() {
         !stream_allowed_before_admission(STREAM_CONFIG_PUSH, TrustPolicy::Off),
         "reserved STREAM_CONFIG_PUSH (0x0c) must not bypass admission"
     );
+}
+
+/// A requester that knows `remote` as a peer at its advertised address.
+async fn requester_knowing(remote: &Node) -> Result<Node> {
+    let requester = make_test_node(super::super::NodeRole::Worker).await?;
+    let mut peer = make_test_peer(remote.id(), Some(20), 8);
+    peer.addr = remote.endpoint_addr_for_advertisement();
+    requester.state.lock().await.peers.insert(remote.id(), peer);
+    Ok(requester)
+}
+
+fn redial_ticket(
+    recovery: crate::mesh::connections::ClosedConnectionRecovery,
+) -> mesh_llm_membership::redial_backoff::RedialTicket {
+    match recovery {
+        crate::mesh::connections::ClosedConnectionRecovery::Reconnect { ticket, .. } => ticket,
+        _ => panic!("a closed connection to a known peer must be redialed"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_replacement_closing_during_an_earlier_close_owns_the_next_dial() -> Result<()> {
+    let remote = make_test_node(super::super::NodeRole::Worker).await?;
+    remote.start_accepting();
+    let requester = requester_knowing(&remote).await?;
+    let addr = remote.endpoint_addr_for_advertisement();
+    let first = connect_mesh(&requester.endpoint, addr.clone()).await?;
+    let replacement = connect_mesh(&requester.endpoint, addr).await?;
+
+    // The first connection closes. Its dispatcher removes it, then is still
+    // cleaning up (releasing its direct-path endpoint) when...
+    requester
+        .state
+        .lock()
+        .await
+        .connections
+        .insert(remote.id(), first.clone());
+    let earlier = redial_ticket(
+        requester
+            .remove_closed_connection(remote.id(), first.stable_id())
+            .await,
+    );
+    // ...an inbound replacement is put in place and closes as well.
+    requester
+        .state
+        .lock()
+        .await
+        .connections
+        .insert(remote.id(), replacement.clone());
+    let later = redial_ticket(
+        requester
+            .remove_closed_connection(remote.id(), replacement.stable_id())
+            .await,
+    );
+
+    // The earlier dispatcher finishes cleaning up and reaches its redial
+    // while the replacement's still waits out its backoff: it stands down,
+    // and the replacement's dispatcher starts the next dial.
+    let later_task = {
+        let requester = requester.clone();
+        let remote = remote.id();
+        tokio::spawn(async move { requester.claim_redial_after_wait(remote, later).await })
+    };
+    assert!(
+        requester
+            .claim_redial_after_wait(remote.id(), earlier)
+            .await
+            .is_none(),
+        "the earlier close's dispatcher must not dial"
+    );
+    let owner = later_task.await?;
+    assert!(
+        owner.is_some(),
+        "the replacement's dispatcher must own the next dial"
+    );
+    assert!(
+        requester
+            .state
+            .lock()
+            .await
+            .pending_connections
+            .contains_key(&remote.id()),
+        "the next dial holds the pending handshake"
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_redial_stands_down_for_a_pending_handshake_or_a_departed_peer() -> Result<()> {
+    let remote = make_test_node(super::super::NodeRole::Worker).await?;
+    remote.start_accepting();
+    let addr = remote.endpoint_addr_for_advertisement();
+
+    // An on-demand handshake to the peer is already in progress.
+    let requester = requester_knowing(&remote).await?;
+    let closed = connect_mesh(&requester.endpoint, addr.clone()).await?;
+    requester
+        .state
+        .lock()
+        .await
+        .connections
+        .insert(remote.id(), closed.clone());
+    let ticket = redial_ticket(
+        requester
+            .remove_closed_connection(remote.id(), closed.stable_id())
+            .await,
+    );
+    let _on_demand = match requester.reserve_pending_connection(remote.id()).await {
+        PendingConnectionReservation::Owner(owner) => owner,
+        PendingConnectionReservation::Waiter(_) => panic!("no handshake was pending yet"),
+    };
+    assert!(
+        requester
+            .claim_redial_after_wait(remote.id(), ticket)
+            .await
+            .is_none(),
+        "a redial must not start beside a pending handshake"
+    );
+
+    // The peer said it was leaving while its recovery waited.
+    let requester = requester_knowing(&remote).await?;
+    let closed = connect_mesh(&requester.endpoint, addr.clone()).await?;
+    requester
+        .state
+        .lock()
+        .await
+        .connections
+        .insert(remote.id(), closed.clone());
+    let ticket = redial_ticket(
+        requester
+            .remove_closed_connection(remote.id(), closed.stable_id())
+            .await,
+    );
+    requester.state.lock().await.peers.remove(&remote.id());
+    assert!(
+        requester
+            .claim_redial_after_wait(remote.id(), ticket)
+            .await
+            .is_none(),
+        "a departed peer must not be redialed"
+    );
+
+    // The departure is recorded before the peer record goes, under separate
+    // locks: a recovery claiming in between still finds the record.
+    let requester = requester_knowing(&remote).await?;
+    let closed = connect_mesh(&requester.endpoint, addr).await?;
+    requester
+        .state
+        .lock()
+        .await
+        .connections
+        .insert(remote.id(), closed.clone());
+    let ticket = redial_ticket(
+        requester
+            .remove_closed_connection(remote.id(), closed.stable_id())
+            .await,
+    );
+    requester
+        .state
+        .lock()
+        .await
+        .departed_peers
+        .insert(remote.id(), std::time::Instant::now());
+    assert!(requester.state.lock().await.peers.contains_key(&remote.id()));
+    assert!(
+        requester
+            .claim_redial_after_wait(remote.id(), ticket)
+            .await
+            .is_none(),
+        "a peer whose departure is recorded must not be redialed"
+    );
+    Ok(())
 }

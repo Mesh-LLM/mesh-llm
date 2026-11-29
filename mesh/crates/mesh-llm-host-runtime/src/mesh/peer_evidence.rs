@@ -37,14 +37,21 @@ pub(super) struct EvidenceGate {
 }
 
 impl EvidenceGate {
+    fn accepts_provider_record(&self, peer: EndpointId, record: &NodeRecord) -> bool {
+        self.manager.peer_evidence().provider_cached(
+            &self.mesh,
+            &peer.to_string(),
+            &record.peer_evidence,
+        )
+    }
+
     /// Whether the peer is a client, or a provider whose signed `record`
     /// carries evidence the verifier currently accepts.
     pub(super) fn admits(&self, peer: &PeerInfo, record: Option<&VerifiedRecord>) -> bool {
         match record.and_then(|held| NodeRecord::decode(held.body()).ok()) {
-            Some(record) if is_provider(peer) || record_is_provider(&record) => self
-                .manager
-                .peer_evidence()
-                .provider_cached(&self.mesh, &peer.id.to_string(), &record.peer_evidence),
+            Some(record) if is_provider(peer) || record_is_provider(&record) => {
+                self.accepts_provider_record(peer.id, &record)
+            }
             Some(_) => true,
             // A provider without a signed record has no evidence to accept.
             None => !is_provider(peer),
@@ -98,6 +105,30 @@ impl Node {
         let state = self.state.lock().await;
         let now = super::requirements::current_time_unix_ms();
         peers.retain(|peer| gate.admits(peer, state.node_records.fresh(&peer.id, now)));
+    }
+
+    /// A route may have been selected before an await or a previous attempt.
+    /// Require a current verdict on the peer's current signed provider record.
+    pub(crate) async fn ensure_provider_evidence_for_dispatch(
+        &self,
+        peer: EndpointId,
+    ) -> anyhow::Result<()> {
+        let Some(gate) = self.evidence_gate().await else {
+            return Ok(());
+        };
+        let state = self.state.lock().await;
+        let now = super::requirements::current_time_unix_ms();
+        let accepted = state
+            .node_records
+            .fresh(&peer, now)
+            .and_then(|held| NodeRecord::decode(held.body()).ok())
+            .is_some_and(|record| gate.accepts_provider_record(peer, &record));
+        anyhow::ensure!(
+            accepted,
+            "peer {} has no current provider verdict",
+            peer.fmt_short()
+        );
+        Ok(())
     }
 
     pub(super) async fn request_peer_evidence_refresh(&self) {

@@ -221,11 +221,26 @@ async fn peer_evidence_gates_relay_and_routing_to_providers() -> Result<()> {
     assert!(!observer.verify_undecided_providers(&manager).await);
     assert_eq!(calls.load(Ordering::SeqCst), verified);
 
+    // A retry using the previously selected provider must recheck the verdict
+    // immediately before dispatch, even though the peer is still connected.
+    let previously_selected = accepted.id();
+    observer
+        .open_inference_http_tunnel(previously_selected)
+        .await?;
+
     // A verifier restart withdraws eligibility until the provider is
     // verified again.
     maintenance.abort();
     let _ = maintenance.await;
     manager.peer_evidence().invalidate("evidence");
+    assert!(
+        observer
+            .open_inference_http_tunnel(previously_selected)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("no current provider verdict")
+    );
     assert!(!is_routable(&observer, accepted.id()).await);
     let maintenance = maintain();
     wait_for_routable(&observer, accepted.id()).await;
