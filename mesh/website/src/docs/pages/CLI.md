@@ -70,7 +70,6 @@ mesh-llm serve --auto
 
 ```bash
 mesh-llm models search gemma --gguf
-mesh-llm models search smoll --mlx
 ```
 
 5. Inspect a model before downloading:
@@ -352,21 +351,19 @@ speculative decoding plan. CLI values have highest precedence; fields you omit
 continue to come from the selected model, defaults, or model package.
 
 ```bash
-mesh-llm serve meshllm/GLM-4.7-Flash-MTP-GGUF:Q4_K_M --split --no-draft \
+mesh-llm serve --model meshllm/GLM-4.7-Flash-MTP-GGUF:Q4_K_M --split --no-draft \
   --speculative-strategy mtp \
   --speculative-ngram-min 2 \
   --speculative-ngram-max 4 \
   --speculative-ngram-max-proposal-tokens 32 \
-  --speculative-extension-initial-tokens 4 \
   --speculative-extension-max-tokens 32 \
   --speculative-verify-window-pipeline-depth 8
 ```
 
-- `--speculative-strategy <STRATEGY>`: select `auto`, `disabled`, `mtp`, or a strategy declared by the model package. N-gram is a request-local extension of native MTP, not a standalone strategy.
+- `--speculative-strategy <STRATEGY>`: select `auto`, `disabled`, `mtp`, `ngram-cache`, `ngram-suffix`, `dflash`, or a strategy declared by the model package.
 - `--speculative-ngram-min <N>` / `--speculative-ngram-max <N>`: set the request-local cache history match bounds used to extend native MTP.
 - `--speculative-ngram-max-proposal-tokens <N>`: cap the N-gram continuation proposed at once.
-- `--speculative-extension-initial-tokens <N>` / `--speculative-extension-max-tokens <N>`: set the adaptive N-gram tail bounds when extending native MTP.
-- `--speculative-extension-tail-backoff-proposals <N>`: pause extension attempts after a rejected N-gram tail.
+- `--speculative-extension-max-tokens <N>`: set the adaptive N-gram tail bound when extending native MTP.
 - `--speculative-native-mtp-reject-cooldown-tokens <N>`: set the generated-token cooldown after native MTP rejection.
 - `--speculative-native-mtp-suppress-cooldown-drafts`: suppress native drafts during cooldown; `--speculative-native-mtp-allow-cooldown-drafts` explicitly disables a configured suppression policy.
 - `--speculative-native-mtp-suppress-cooldown-draft-limit <N>`: cap the native drafts suppressed by one cooldown.
@@ -434,20 +431,19 @@ The default is a preview and active or pinned stage artifacts are preserved.
 
 ### `models search`
 
-Use this to find something you can actually download and run (GGUF or MLX).
+Use this to find something you can actually download and run. Search returns GGUF models only.
 
 Usage:
 
 ```bash
 mesh-llm models search gemma --gguf
-mesh-llm models search smoll --mlx --limit 5
+mesh-llm models search smoll --limit 5
 mesh-llm models search qwen --catalog
 ```
 
 Switches:
 
-- `--gguf`: GGUF-only search (default).
-- `--mlx`: MLX-only search.
+- `--gguf`: GGUF search. This is the only artifact type, so the flag is optional.
 - `--catalog`: search only built-in catalog.
 - `--limit <LIMIT>`: max results (default `20`).
 - `--json`: machine-readable output.
@@ -460,7 +456,6 @@ Usage:
 
 ```bash
 mesh-llm models show unsloth/gemma-4-31B-it-GGUF:UD-Q4_K_XL
-mesh-llm models show mlx-community/SmolLM-135M-8bit
 ```
 
 Switches:
@@ -475,7 +470,6 @@ Usage:
 
 ```bash
 mesh-llm models download unsloth/gemma-4-31B-it-GGUF:UD-Q4_K_XL
-mesh-llm models download mlx-community/SmolLM-135M-8bit
 ```
 
 Switches:
@@ -612,6 +606,27 @@ runtime. Set `runtime.native_runtime.download = false` in `config.toml` (or
 `MESH_LLM_NO_RUNTIME_DOWNLOAD=1` for one process) to use only bundled and
 installed runtimes, for example when a package manager ships them.
 `mesh-llm runtime install` is not affected.
+
+Native runtimes are built and published by Skippy. `mesh-llm` looks for them
+in this order:
+
+1. directories given on the command line;
+2. `MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR`;
+3. `SKIPPY_NATIVE_RUNTIME_BUNDLE_DIR`;
+4. `native-runtimes/` beside the executable, and the install prefix;
+5. the runtime cache.
+
+Both variables are read and may hold several directories. When two places
+hold the same runtime, the earlier one is used. A directory you name, on the
+command line or in either variable, must exist and contain a runtime;
+otherwise the command fails. The places in 4 and 5 are optional. Empty values
+count as unset.
+
+The cache directory (`MESH_LLM_NATIVE_RUNTIME_CACHE_DIR`, then
+`SKIPPY_NATIVE_RUNTIME_CACHE_DIR`) and the release catalog URL
+(`MESH_LLM_NATIVE_RUNTIME_MANIFEST_URL`, then
+`SKIPPY_NATIVE_RUNTIME_MANIFEST_URL`) are single values: the first one set is
+used.
 
 Use `--json` for machine-readable output. Runtime selection is constrained by
 the running Mesh version, platform, backend, and Skippy ABI.
@@ -1089,15 +1104,7 @@ mesh-llm models show https://huggingface.co/unsloth/gemma-4-31B-it-GGUF
 ```bash
 mesh-llm models show unsloth/gemma-4-31B-it-GGUF:UD-Q4_K_XL@main
 mesh-llm models show unsloth/gemma-4-31B-it-GGUF:UD-Q4_K_XL@<commit-sha>
-mesh-llm models show mlx-community/SmolLM-135M-8bit@<commit-sha>
 mesh-llm models show https://huggingface.co/unsloth/gemma-4-31B-it-GGUF/tree/main
-```
-
-For MLX, use repo shorthand (not `/model`):
-
-```bash
-mesh-llm models show mlx-community/SmolLM-135M-8bit
-mesh-llm models download mlx-community/SmolLM-135M-8bit
 ```
 
 ## Model resolution behavior
@@ -1113,16 +1120,28 @@ GGUF behavior:
 
 1. GGUF search uses Hub `gguf` pre-filter.
 2. Excludes sidecars like `mmproj*.gguf`.
-3. Split GGUF uses first shard (`-00001-of-...`) for selection/display.
+3. Split GGUF uses first shard (`-00001-of-...`) for selection/display, and is selected only when every shard is listed in the repository.
 4. `repo` with no selector uses fit-aware ranking against local VRAM.
 5. `repo:SELECTOR` resolves exact quant/variant.
 
-MLX behavior:
+SafeTensors and MLX repositories are not served; see
+[Migrating from SafeTensors and MLX serving](#migrating-from-safetensors-and-mlx-serving).
 
-1. MLX search uses Hub `mlx` pre-filter.
-2. Model must include weight files (`model.safetensors` or split first shard).
-3. `model.safetensors.index.json` by itself is not treated as a model artifact.
-4. Display reference stays repo shorthand.
+## Migrating from SafeTensors and MLX serving
+
+MeshLLM serves GGUF models only.
+
+- `mesh-llm serve --quant`, `--checkpoint-quantization` and
+  `--checkpoint-imatrix` are removed. Convert the checkpoint to GGUF ahead of
+  time, or pick a published GGUF such as `org/repo:Q4_K_M`.
+- A SafeTensors or MLX ref (`org/repo/model.safetensors`, an MLX repo with no
+  GGUF) is refused with a message asking for a GGUF.
+- A repository that holds both formats resolves to its GGUF.
+- `mesh-llm models search --mlx` and the `artifact=mlx` search filter are
+  removed.
+- `hardware.checkpoint_quantization` and `hardware.checkpoint_imatrix` do
+  nothing; `mesh-llm config validate` rejects them. Remove them from
+  `config.toml`.
 
 ## Machine-readable output (`--json`)
 
@@ -1131,8 +1150,8 @@ All `models` subcommands support `--json`.
 Examples:
 
 ```bash
-mesh-llm models search smoll --mlx --limit 1 --json | jq .
-mesh-llm models show mlx-community/SmolLM-135M-8bit --json | jq .
+mesh-llm models search smoll --limit 1 --json | jq .
+mesh-llm models show unsloth/gemma-4-31B-it-GGUF:UD-Q4_K_XL --json | jq .
 mesh-llm models download Qwen3-0.6B-Q4_K_M --json | jq .
 mesh-llm models installed --json | jq .
 mesh-llm models recommended --json | jq .
