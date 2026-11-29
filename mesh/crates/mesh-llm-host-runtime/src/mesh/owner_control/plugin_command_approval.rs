@@ -93,7 +93,6 @@ mod tests {
             openai_exchange_grant: None,
             command: command.map(str::to_owned),
             args: Vec::new(),
-            url: None,
             models: None,
             settings: std::collections::BTreeMap::new(),
             startup: PluginStartupConfig::default(),

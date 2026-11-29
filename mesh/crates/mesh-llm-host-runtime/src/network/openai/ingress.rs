@@ -1897,3 +1897,7 @@ mod telemetry_rejection;
 #[cfg(test)]
 #[path = "ingress_tests/exchange_id_join.rs"]
 mod exchange_id_join;
+
+#[cfg(test)]
+#[path = "ingress_tests/unknown_path.rs"]
+mod unknown_path;

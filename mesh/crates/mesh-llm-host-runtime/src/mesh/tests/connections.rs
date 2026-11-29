@@ -298,7 +298,6 @@ fn stage_load_request() -> crate::inference::skippy::StageLoadRequest {
         model_path: Some("/models/demo.gguf".to_string()),
         source_model_bytes: Some(123_456_789),
         source_model_sha256: None,
-        split_certification: Some("certified".to_string()),
         local_source_required: false,
         projector_path: None,
         projector_use_gpu: Some(false),
@@ -332,7 +331,6 @@ fn stage_load_request() -> crate::inference::skippy::StageLoadRequest {
         load_mode: skippy_protocol::LoadMode::RuntimeSlice,
         upstream: None,
         downstream: None,
-        max_request_tier: None,
     }
 }
 
@@ -402,6 +400,7 @@ async fn make_configured_test_node(
         public_addr: None,
         quic_bind: QuicBindSelection::default(),
         relay_policy: RelayPolicy::DefaultPublic,
+        dns_fallback: None,
         owner_keypair: None,
         local_mesh_requirements,
         state: Arc::new(Mutex::new(MembershipState::default())),

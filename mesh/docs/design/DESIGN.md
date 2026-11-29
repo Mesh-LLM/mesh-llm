@@ -3,10 +3,10 @@
 > Current serving note: mesh serving embeds the Skippy/llama.cpp stage runtime
 > in `mesh-llm`. Operator runbooks are available in
 > [`../MESHES.md`](../MESHES.md) and
-> [`../SKIPPY_SPLITS.md`](../../../skippy/docs/SKIPPY_SPLITS.md).
+> [`../SKIPPY_SPLITS.md`](https://github.com/Mesh-LLM/skippy/blob/main/docs/SKIPPY_SPLITS.md).
 
 The proposed graph-derived replacement for model-aware stage filtering is
-specified in [`SKIPPY_GRAPH_FILTER_V2.md`](../../../skippy/docs/design/SKIPPY_GRAPH_FILTER_V2.md).
+specified in [`SKIPPY_GRAPH_FILTER_V2.md`](https://github.com/Mesh-LLM/skippy/blob/main/docs/design/SKIPPY_GRAPH_FILTER_V2.md).
 
 mesh-llm connects nodes over QUIC (via [iroh](https://iroh.computer)), gossips
 capabilities and model state, routes OpenAI-compatible requests through the
@@ -186,7 +186,7 @@ the packaged `mesh-llm` binary, not SDK, XCFramework, or other native
 artifacts. `missing` is expected for unstamped local and dev builds, `valid`
 means the packaged binary matches a trusted release signer, and `invalid` means
 the bytes changed after packaging. Operators can verify stamped packaged
-binaries with `cargo run -p xtask -- release-attestation inspect --binary <path-to-packaged-mesh-llm> --public-key-file <release-signing-public-key.json>`.
+binaries with `cargo run -p mesh-llm-release-attestation -- inspect --binary <path-to-packaged-mesh-llm> --public-key-file <release-signing-public-key.json>`.
 Bare `inspect --binary ...` is only sufficient for unstamped binaries that
 should classify as `missing`; stamped binaries require `--public-key-file` and
 otherwise report `invalid` with an explicit error.
@@ -364,8 +364,20 @@ and the embedded web dashboard.
 | `/api/events` | GET | SSE stream of status updates (2s interval + on change) |
 | `/api/discover` | GET | Browse Nostr-published meshes, or LAN mDNS advertisements when `--mesh-discovery-mode mdns` is active |
 | `/api/discovery/lan-details` | POST | Return local LAN discovery detail after invite-token proof; advertised only when the management API is LAN-reachable, and the raw token is never returned |
-| `/api/chat` | POST | Proxy to inference API (`/v1/chat/completions`) |
+| `/api/chat` | POST | Browser Chat proxy to inference API (`/v1/chat/completions`) |
+| `/api/responses` | POST | Browser Chat proxy to inference API (`/v1/responses`) |
 | `/` | GET | Embedded web dashboard |
+
+The Console does not expose native inference routes: `/v1/*`, `/models*`, and
+`/mesh/v1/*` return 404 on this listener, including preflight requests.
+OpenAI-compatible clients use the native inference listener at port 9337 (or
+its configured replacement), not the Console origin. Browser Chat retains its
+two exact `/api/` routes, caller-trust propagation, and sandboxed responses.
+A single-port Console exposes `POST /api/chat` and `POST /api/responses` to
+clients that can reach it. Operators who need an OpenAI-compatible `/v1`
+base URL must expose the native listener separately. On LAN HTTP, a Console
+started with `--listen-all` shows the native listener on the same host and
+its own port.
 
 The dashboard is a thin client. Live node state comes from `/api/status` and
 `/api/events`, while model inventory comes from `/api/models`. `/api/search`
@@ -534,10 +546,18 @@ model-output verification. The operator-facing behavior is specified in
 
 Opt-in mesh advertisement via Nostr relays (NIP-89, kind 31990):
 - `--publish`: republish listing every 60s (TTL 120s)
-- `--auto`: discover meshes, score them, health-probe, join best
-- Publish watchdog: if publisher dies, another node takes over
+- `--auto`: discover meshes, score them, join best. Serving may join partial results but cannot start a new mesh without a query completing below the requested event limit. Clients report outages and start their API while discovery continues
+- Publish watchdog: if publisher dies, another node takes over — only when a relay reached EOSE below the requested event limit without the listing, on both the first check and the recheck after backoff, for the same mesh ID. Silent, interrupted, or limit-truncated queries mean "cannot tell", not "listing gone"
 - `score_mesh()`: region match (+200), capacity, node count, VRAM, sticky preference (+500)
 - `smart_auto()`: picks best mesh or recommends starting new one with models for your VRAM
+
+The completion check detects interrupted queries and the requested 100-event
+limit. It does not yet read NIP-11 relay limits: a relay silently clamping the
+request below 100 may still look complete. Absence inference is therefore not
+proof against a relay returning a smaller window. If that window omits a live
+listing on both watchdog checks, the watchdog can start an additional publisher
+for a mesh that is still live. Listings with the same mesh ID still appear as
+one mesh in grouped discovery results, but redundant publishing remains possible.
 
 ### Mesh transport ownership
 

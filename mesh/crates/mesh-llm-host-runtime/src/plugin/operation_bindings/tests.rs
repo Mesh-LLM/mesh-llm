@@ -316,7 +316,6 @@ fn installed_package_grant_survives_config_apply_until_replaced() {
             openai_exchange_grant: None,
             command: None,
             args: Vec::new(),
-            url: None,
             settings: std::collections::BTreeMap::new(),
             startup: crate::plugin::PluginStartupConfig::default(),
         });
@@ -446,7 +445,6 @@ fn resolved_provider_is_exclusive_and_leaves_the_grant_comparable() {
         openai_exchange_grant: None,
         command: None,
         args: Vec::new(),
-        url: None,
         settings: std::collections::BTreeMap::new(),
         startup: crate::plugin::PluginStartupConfig::default(),
     });
@@ -467,7 +465,6 @@ fn resolved_provider_is_exclusive_and_leaves_the_grant_comparable() {
         openai_exchange_grant: None,
         command: None,
         args: Vec::new(),
-        url: None,
         settings: std::collections::BTreeMap::new(),
         startup: crate::plugin::PluginStartupConfig::default(),
     });

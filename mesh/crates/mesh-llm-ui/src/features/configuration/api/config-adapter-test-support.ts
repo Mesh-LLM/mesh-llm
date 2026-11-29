@@ -323,10 +323,10 @@ export const SCHEMA_REFERENCE: RuntimeConfigSchemaReference = {
       }
     },
     {
-      canonical_path: 'plugin.<plugin-name>.url',
-      owner: 'built_in',
-      source: { kind: 'built_in' },
-      value_schema: { kind: 'string' },
+      canonical_path: 'plugin.blackboard.settings.url',
+      owner: 'plugin',
+      source: { kind: 'plugin', plugin_name: 'blackboard', allow_unvalidated_config: false },
+      value_schema: { kind: 'url' },
       support: 'supported',
       control_surfaces: ['config_file', 'plugin_manifest'],
       apply_mode: 'static_on_load',

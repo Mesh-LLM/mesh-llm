@@ -737,7 +737,7 @@ fn fixture_spec(
         name: NAME.into(),
         command: installed.executable_path().display().to_string(),
         args,
-        url: None,
+        test_url: None,
         settings: Default::default(),
         startup: Default::default(),
         web_ui_enabled: None,
