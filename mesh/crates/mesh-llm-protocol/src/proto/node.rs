@@ -140,6 +140,12 @@ pub struct NodeRecord {
     /// node accepts peer model downloads.
     #[prost(bool, optional, tag = "26")]
     pub refuses_peer_model_downloads: ::core::option::Option<bool>,
+    /// Namespaced opaque references, authenticated by the origin's record signature.
+    #[prost(btree_map = "string, bytes", tag = "27")]
+    pub peer_evidence: ::prost::alloc::collections::BTreeMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::vec::Vec<u8>,
+    >,
 }
 /// Decode-only projection of the old LightningOffer wire message. Prices,
 /// invoice settings and payment protocol details are intentionally not read.
@@ -634,12 +640,17 @@ pub struct CacheAffinityEntry {
     pub prefix_digest: ::prost::alloc::vec::Vec<u8>,
     #[prost(uint32, tag = "3")]
     pub matched_tokens: u32,
+    /// Still populated for v0.79 and earlier peers; current routing does not
+    /// read it. Retire once v0.79 no longer needs to interoperate.
     #[prost(uint32, tag = "4")]
     pub suffix_prefill_tokens: u32,
     #[prost(enumeration = "CacheTier", tag = "5")]
     pub tier: i32,
     #[prost(uint64, tag = "6")]
     pub restore_micros: u64,
+    /// Still populated for v0.79 and earlier peers, which add it to a hit's
+    /// cost; current routing does not read it. Retire once v0.79 no longer
+    /// needs to interoperate.
     #[prost(uint64, tag = "7")]
     pub queue_delay_micros: u64,
     /// measured; zero means unavailable
