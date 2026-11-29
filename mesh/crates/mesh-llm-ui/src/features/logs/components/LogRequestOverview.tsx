@@ -35,7 +35,7 @@ import {
   LogRequestRoutingOverview
 } from '@/features/logs/components/LogRequestOverviewEvidence'
 import { LogRequestOverviewMetadata } from '@/features/logs/components/LogRequestOverviewMetadata'
-import { outcomeLabels } from '@/features/logs/lib/receipt-words'
+import { outcomeLabels } from '@/features/logs/lib/log-display-text'
 
 type LogRequestOverviewProps = {
   readonly request: LogRequest

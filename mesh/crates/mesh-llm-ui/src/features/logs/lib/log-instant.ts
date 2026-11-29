@@ -17,8 +17,7 @@ type FormatInstantOptions = {
 }
 
 /**
- * Says a recorded instant with its date and zone ("Oct 27, 2026, 5:09:03 PM CDT", seconds kept so retries within one minute stay ordered), the receipt
- * presentation rule R6. The text locale is fixed to en-US so only the zone comes from the reader;
+ * Says a recorded instant with its date and zone ("Oct 27, 2026, 5:09:03 PM CDT", seconds kept so retries within one minute stay ordered). The text locale is fixed to en-US so only the zone comes from the reader;
  * the sealed instant stays on the caller's `<time dateTime>` attribute.
  */
 export function formatInstant(value: string, options: FormatInstantOptions = {}): string {

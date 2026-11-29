@@ -1,5 +1,5 @@
 import type { LogArtifact } from '@/features/logs/api/schemas'
-import { groupThousands } from '@/features/logs/lib/receipt-words'
+import { groupThousands } from '@/features/logs/lib/log-display-text'
 
 export type ArtifactCounts = {
   readonly total: number

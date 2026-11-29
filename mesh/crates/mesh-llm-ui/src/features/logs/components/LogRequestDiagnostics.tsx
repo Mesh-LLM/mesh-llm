@@ -12,7 +12,7 @@ import {
   LogRequestDiagnosticSummary
 } from '@/features/logs/components/LogRequestDiagnosticSummary'
 import { artifactMatchesTab, isErrorEvent } from '@/features/logs/lib/log-request-details'
-import { receiptWord } from '@/features/logs/lib/receipt-words'
+import { anomaliesHeading, noAnomaliesText } from '@/features/logs/lib/log-display-text'
 import { LogRequestEvidenceTimeline } from './LogRequestEvidenceTimeline'
 
 export type LogRequestDiagnosticsProps = {
@@ -126,10 +126,10 @@ export function LogRequestDiagnostics(props: LogRequestDiagnosticsProps) {
             </div>
           ) : null}
           <section aria-label="Problems spotted" className="min-w-0 space-y-[var(--shell-normal)]">
-            <h3 className="type-label text-fg-faint">{receiptWord('section.anomalies')}</h3>
+            <h3 className="type-label text-fg-faint">{anomaliesHeading}</h3>
             {noProblems ? (
               <p className="type-caption text-fg-dim" role="status">
-                {receiptWord('anomalies.none')}
+                {noAnomaliesText}
               </p>
             ) : null}
             <LogRequestEvidenceTimeline

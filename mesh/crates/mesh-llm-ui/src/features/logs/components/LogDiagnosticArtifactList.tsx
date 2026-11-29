@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import type { LogArtifact } from '@/features/logs/api/schemas'
 import { LogArtifactStateBadges } from '@/features/logs/components/LogArtifactStateBadges'
 import { formatInstant, sortByOccurredAt } from '@/features/logs/lib/log-instant'
-import { groupThousands } from '@/features/logs/lib/receipt-words'
+import { groupThousands } from '@/features/logs/lib/log-display-text'
 
 export type LogDiagnosticArtifactListProps = {
   readonly artifacts: readonly LogArtifact[]

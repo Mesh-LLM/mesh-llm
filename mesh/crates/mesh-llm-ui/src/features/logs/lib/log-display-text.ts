@@ -1,18 +1,6 @@
 import type { LogOutcome } from '@/features/logs/api/schemas'
-import wording from '@/features/logs/lib/receipt-wording-en.json'
 
-/**
- * Receipt presentation rules R1 to R8 (capsule-viewer docs/design/receipt-presentation.md) say
- * what words a view of a request's evidence uses. The sentences live in receipt-wording-en.json,
- * a copy of capsule-viewer's wording pack; no sentence is typed into a component.
- */
-type WordingKey = keyof typeof wording.entries
-
-export function receiptWord(key: WordingKey, values: Readonly<Record<string, string>> = {}): string {
-  return wording.entries[key].replace(/\{(\w+)\}/g, (placeholder, name: string) => values[name] ?? placeholder)
-}
-
-/** R5: group thousands with a comma by hand, so the text cannot change with the reader's locale. */
+/** Group thousands with a comma by hand, so the text cannot change with the reader's locale. */
 export function groupThousands(value: number): string {
   if (!Number.isInteger(value)) return String(value)
   const grouped = Math.abs(value)
@@ -21,7 +9,7 @@ export function groupThousands(value: number): string {
   return value < 0 ? `-${grouped}` : grouped
 }
 
-/** R3: a recorded token such as `attempt_failed` read as words; the caller keeps the token small beside it. */
+/** A recorded token such as `attempt_failed` read as words; the caller keeps the token small beside it. */
 export function tokenWords(token: string): string {
   const spaced = token.replace(/[_-]+/g, ' ').trim()
   return spaced.length === 0 ? token : spaced.charAt(0).toUpperCase() + spaced.slice(1)
@@ -43,7 +31,7 @@ function checkResult(count: number | undefined, historyPartial: boolean): string
 }
 
 /**
- * R1: who reported, what it checked with each result, and that this view did not re-check. Each
+ * Says who reported, what was checked with each result, and that this view did not re-check. Each
  * record type is counted on its own, since one failure can leave both an event and a failed attempt.
  */
 export function selfReportedLine(checks: SelfReportedChecks): string {
@@ -54,13 +42,10 @@ export function selfReportedLine(checks: SelfReportedChecks): string {
     `error files kept: ${checkResult(checks.errorFiles, checks.historyPartial)}`,
     `retries: ${checkResult(retries, checks.historyPartial)}`
   ]
-  return receiptWord('verify.self_reported', {
-    verifier: "this node's own request log",
-    checks: results.join('; ')
-  })
+  return `Reported by this node's own request log: ${results.join('; ')}. This view shows that report; it did not re-check anything itself.`
 }
 
-/** The console's plain words for each recorded request outcome (R3); the token stays small beside them. */
+/** The console's plain words for each recorded request outcome; the token stays small beside them. */
 export const outcomeLabels: Record<LogOutcome, string> = {
   active: 'Active',
   completed: 'Completed',
@@ -69,3 +54,6 @@ export const outcomeLabels: Record<LogOutcome, string> = {
   cancelled: 'Cancelled',
   dropped: 'Dropped'
 }
+
+export const anomaliesHeading = 'Problems spotted'
+export const noAnomaliesText = 'None reported.'

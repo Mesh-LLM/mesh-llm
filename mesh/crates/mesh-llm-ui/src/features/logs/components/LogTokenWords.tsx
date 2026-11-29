@@ -6,7 +6,7 @@ type LogTokenWordsProps = {
   readonly className?: string
 }
 
-/** A recorded token read as plain words with its code kept small beside it (receipt rule R3). */
+/** A recorded token read as plain words with its code kept small beside it. */
 export function LogTokenWords({ words, token, className }: LogTokenWordsProps) {
   return (
     <>

@@ -6,7 +6,7 @@ import { LogRequestOverviewPanel } from '@/features/logs/components/LogRequestOv
 import { deriveArtifactCounts } from '@/features/logs/lib/log-artifact-counts'
 import { formatInstant } from '@/features/logs/lib/log-instant'
 import { trailingRowSpanClass } from '@/features/logs/lib/log-grid'
-import { groupThousands } from '@/features/logs/lib/receipt-words'
+import { groupThousands } from '@/features/logs/lib/log-display-text'
 import { cn } from '@/lib/cn'
 
 type LogRequestOverviewMetadataProps = {

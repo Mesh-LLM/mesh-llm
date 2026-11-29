@@ -6,7 +6,7 @@ import { LogTokenWords } from '@/features/logs/components/LogTokenWords'
 import { formatRequestDuration, machineValue } from '@/features/logs/components/LogRequestOverviewDerivations'
 import { trailingRowSpanClass } from '@/features/logs/lib/log-grid'
 import { formatInstant } from '@/features/logs/lib/log-instant'
-import { groupThousands, outcomeLabels, selfReportedLine } from '@/features/logs/lib/receipt-words'
+import { groupThousands, outcomeLabels, selfReportedLine } from '@/features/logs/lib/log-display-text'
 import { cn } from '@/lib/cn'
 
 export type LogRequestDiagnosticEvidence = {

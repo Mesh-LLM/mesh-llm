@@ -284,7 +284,7 @@ describe('LogRequestDiagnostics', () => {
 })
 
 describe('LogRequestDiagnostics receipt presentation rules', () => {
-  it('R1: says who reported, what was checked with each result, and that this view did not re-check', () => {
+  it('says who reported, what was checked with each result, and that this view did not re-check', () => {
     renderDiagnostics({ request: request(), attempts: [attempt(1), attempt(2)] })
 
     expect(screen.getByTestId('diagnostic-self-report')).toHaveTextContent(
@@ -292,7 +292,7 @@ describe('LogRequestDiagnostics receipt presentation rules', () => {
     )
   })
 
-  it('R3: reads the outcome and event tokens as words with the recorded code kept beside them', () => {
+  it('reads the outcome and event tokens as words with the recorded code kept beside them', () => {
     renderDiagnostics({
       request: request({ outcome: 'failed', statusCode: 502 }),
       events: [event({ sequence: 1, kind: 'attempt_failed', occurredAt: '2026-08-04T12:00:01Z' })]
@@ -305,7 +305,7 @@ describe('LogRequestDiagnostics receipt presentation rules', () => {
     expect(screen.getByText('attempt_failed', { selector: 'code' })).toBeInTheDocument()
   })
 
-  it('R6: says each instant with its date and the reader zone', () => {
+  it('says each instant with its date and the reader zone', () => {
     renderDiagnostics({
       request: request({ outcome: 'failed' }),
       events: [event({ sequence: 1, kind: 'attempt_failed', occurredAt: '2026-08-04T12:00:01Z' })]
@@ -319,7 +319,7 @@ describe('LogRequestDiagnostics receipt presentation rules', () => {
     }
   })
 
-  it('R7: lists problems in one section and says "None reported." once when there are none', () => {
+  it('lists problems in one section and says "None reported." once when there are none', () => {
     renderDiagnostics({ request: request({ outcome: 'failed' }) })
 
     const section = screen.getByRole('region', { name: 'Problems spotted' })
@@ -327,7 +327,7 @@ describe('LogRequestDiagnostics receipt presentation rules', () => {
     expect(screen.getAllByText('None reported.')).toHaveLength(1)
   })
 
-  it('R7: does not say "None reported." while a problem is listed', () => {
+  it('does not say "None reported." while a problem is listed', () => {
     renderDiagnostics({
       request: request({ outcome: 'failed' }),
       artifacts: [artifact({ sequence: 1, kind: 'error_body' })]
@@ -336,14 +336,14 @@ describe('LogRequestDiagnostics receipt presentation rules', () => {
     expect(screen.queryByText('None reported.')).not.toBeInTheDocument()
   })
 
-  it('R7: does not say "None reported." above a failed attempt the summary reports', () => {
+  it('does not say "None reported." above a failed attempt the summary reports', () => {
     renderDiagnostics({ request: request(), attempts: [attempt(1)] })
 
     expect(screen.queryByText('None reported.')).not.toBeInTheDocument()
     expect(screen.getByText('HTTP 502', { exact: true })).toBeInTheDocument()
   })
 
-  it('R6: keeps the recorded terminal instant on a time element', () => {
+  it('keeps the recorded terminal instant on a time element', () => {
     renderDiagnostics({ request: request({ outcome: 'failed' }) })
 
     const terminal = within(screen.getByRole('region', { name: 'Terminal record' })).getByText(/2026/)
@@ -351,7 +351,7 @@ describe('LogRequestDiagnostics receipt presentation rules', () => {
     expect(terminal).toHaveAttribute('datetime', '2026-08-04T12:00:04Z')
   })
 
-  it('R1: counts a failed attempt under its own record type', () => {
+  it('counts a failed attempt under its own record type', () => {
     renderDiagnostics({ request: request(), attempts: [attempt(1)] })
 
     expect(screen.getByTestId('diagnostic-self-report')).toHaveTextContent(
@@ -359,7 +359,7 @@ describe('LogRequestDiagnostics receipt presentation rules', () => {
     )
   })
 
-  it('R7: never says "None reported." when later records were not loaded, and keeps the loaded rows', () => {
+  it('never says "None reported." when later records were not loaded, and keeps the loaded rows', () => {
     render(
       <LogRequestDiagnostics
         artifacts={[]}
@@ -385,7 +385,7 @@ describe('LogRequestDiagnostics receipt presentation rules', () => {
     expect(screen.getByTestId('diagnostic-self-report')).toHaveTextContent('failed attempts: at least 1')
   })
 
-  it('R3: separates the words from the recorded code in the text, not only by margin', () => {
+  it('separates the words from the recorded code in the text, not only by margin', () => {
     renderDiagnostics({ request: request({ outcome: 'failed' }) })
 
     expect(screen.getAllByText((_, element) => element?.textContent === 'Failed failed').length).toBeGreaterThan(0)

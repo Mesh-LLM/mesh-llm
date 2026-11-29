@@ -1,5 +1,5 @@
 import type { LogLifecycleEvent } from '@/features/logs/api/schemas'
-import { groupThousands } from '@/features/logs/lib/receipt-words'
+import { groupThousands } from '@/features/logs/lib/log-display-text'
 
 type TokenUsageEvent = Pick<
   LogLifecycleEvent,

@@ -1,6 +1,6 @@
 import type { LogLifecycleEvent, LogProxyAttempt, LogRequest } from '@/features/logs/api/schemas'
 import { compareLogInstants } from '@/features/logs/lib/log-instant'
-import { groupThousands } from '@/features/logs/lib/receipt-words'
+import { groupThousands } from '@/features/logs/lib/log-display-text'
 import { completionTokenCount } from '@/features/logs/lib/log-token-usage'
 
 export type RetainedQueryState<T> = {
