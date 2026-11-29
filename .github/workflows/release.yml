@@ -258,7 +258,7 @@ jobs:
           echo "MESH_LLM_NATIVE_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
 
       - name: Build the host
-        run: just release-build
+        run: just release-build ${{ matrix.target == 'aarch64-pc-windows-msvc' && 'arm64' || '' }}
 
       - name: Select the Windows ARM64 build output
         if: matrix.target == 'aarch64-pc-windows-msvc'

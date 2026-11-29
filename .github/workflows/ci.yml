@@ -298,7 +298,7 @@ jobs:
       - name: Build MeshLLM host
         env:
           MESH_LLM_SKIP_UI: "1"
-        run: just mesh
+        run: just mesh debug ${{ matrix.os == 'windows-11-arm' && 'arm64' || '' }}
       - name: Run CPU host smoke
         run: ${{ matrix.python }} scripts/ci-cpu-host-smoke.py ${{ matrix.binary }} smoke-model.gguf
 
