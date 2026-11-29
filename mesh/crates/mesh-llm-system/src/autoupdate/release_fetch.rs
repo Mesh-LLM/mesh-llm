@@ -20,6 +20,9 @@ const DEFAULT_RELEASE_REPO: &str = "Mesh-LLM/mesh-llm";
 const PRODUCT_MANIFEST_NAME: &str = "product-manifest.json";
 const NATIVE_RUNTIMES_DIR_NAME: &str = "native-runtimes";
 const PATH_WRITE_PROBE_PREFIX: &str = ".mesh-llm-write-probe";
+const UPDATE_WORKSPACE_PREFIX: &str = ".mesh-llm-update-";
+/// An update workspace this old belongs to an update that is over.
+const STALE_UPDATE_WORKSPACE_SECS: u64 = 60 * 60;
 #[cfg(not(windows))]
 pub(super) const INSTALL_SCRIPT_URL: &str =
     "https://raw.githubusercontent.com/Mesh-LLM/mesh-llm/main/install.sh";
@@ -389,15 +392,13 @@ pub(super) async fn install_latest_bundle(
     expected_flavor: backend::BinaryFlavor,
     action: PostInstallAction,
 ) -> Result<InstallOutcome> {
-    let unique = format!(
-        "{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs()
-    );
-    let workspace = install_dir.join(format!(".mesh-llm-update-{unique}"));
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    remove_stale_update_workspaces(install_dir, now_secs);
+    let unique = format!("{}-{now_secs}", std::process::id());
+    let workspace = install_dir.join(format!("{UPDATE_WORKSPACE_PREFIX}{unique}"));
     let extracted = workspace.join("bundle");
     let archive = workspace.join(asset_name);
     let backup = workspace.join("backup");
@@ -435,6 +436,38 @@ pub(super) async fn install_latest_bundle(
         let _ = std::fs::remove_dir_all(&workspace);
     }
     result
+}
+
+/// Remove the update workspaces earlier updates left in `install_dir`. On
+/// Windows the update script cannot delete the old host and runtime while a
+/// node still runs them, so their workspace stays behind. A workspace name
+/// ends in its creation time; one younger than an hour, which another update
+/// may still be using, is kept. A failure is ignored: whatever is still held
+/// open is tried again at the next update.
+fn remove_stale_update_workspaces(install_dir: &Path, now_secs: u64) {
+    let Ok(entries) = std::fs::read_dir(install_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(created) = name.to_str().and_then(update_workspace_created_secs) else {
+            continue;
+        };
+        if now_secs.saturating_sub(created) < STALE_UPDATE_WORKSPACE_SECS {
+            continue;
+        }
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// The creation time in a `.mesh-llm-update-<pid>-<secs>` name.
+fn update_workspace_created_secs(name: &str) -> Option<u64> {
+    let (_pid, secs) = name
+        .strip_prefix(UPDATE_WORKSPACE_PREFIX)?
+        .split_once('-')?;
+    secs.parse().ok()
 }
 
 #[cfg(not(windows))]
@@ -611,6 +644,41 @@ fn extract_zip_archive(archive: &Path, extracted: &Path) -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod stale_workspace_tests {
+    use super::*;
+
+    #[test]
+    fn only_an_update_workspace_older_than_an_hour_is_removed() {
+        let install =
+            std::env::temp_dir().join(format!("mesh-llm-stale-workspaces-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&install);
+        std::fs::create_dir_all(&install).unwrap();
+        let now = 1_800_000_000;
+        let old = install.join(format!(".mesh-llm-update-11-{}", now - 2 * 60 * 60));
+        let fresh = install.join(format!(".mesh-llm-update-12-{}", now - 60));
+        let unparsed = install.join(".mesh-llm-update-tmp");
+        let other = install.join("native-runtimes");
+        for dir in [&old, &fresh, &unparsed, &other] {
+            std::fs::create_dir_all(dir.join("backup")).unwrap();
+            std::fs::write(dir.join("backup").join("mesh-llm.exe"), b"old host").unwrap();
+        }
+        let file = install.join(format!(".mesh-llm-update-13-{}", now - 2 * 60 * 60));
+        std::fs::write(&file, b"not a workspace").unwrap();
+
+        remove_stale_update_workspaces(&install, now);
+
+        assert!(!old.exists());
+        assert!(fresh.exists() && unparsed.exists() && other.exists() && file.exists());
+        std::fs::remove_dir_all(&install).unwrap();
+    }
+
+    #[test]
+    fn a_missing_install_directory_is_not_an_error() {
+        remove_stale_update_workspaces(Path::new("/nonexistent/mesh-llm-install"), 0);
+    }
 }
 
 #[cfg(test)]
