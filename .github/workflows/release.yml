@@ -55,7 +55,7 @@ jobs:
           missing=(
             "Host import check and report: on Linux only stubbed tools have run, and on Windows nothing has, including the call from package-release.ps1."
             "Docker images and npm: the mesh-packaging handoff is off. Its new contract is only a draft that mesh-packaging has not adopted, and the dispatch is not wired."
-            "GPU smoke: a MeshLLM host has not yet downloaded and loaded the pinned Skippy release's CUDA and ROCm runtimes on representative NVIDIA and AMD machines."
+            "GPU smoke: a MeshLLM host has not yet downloaded and loaded the pinned Skippy release's ROCm runtime on a representative AMD machine. CUDA is done on NVIDIA."
             "Updating from 0.80.0 on Windows: the step that swaps in the new runtime and manifest is a PowerShell script that no test runs. The Unix path is covered."
           )
           for item in "${missing[@]}"; do

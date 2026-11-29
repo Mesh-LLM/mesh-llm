@@ -35,11 +35,14 @@ An entry is removed in the same change that closes it.
   drafted in `mesh/docs/design/PACKAGING_HANDOFF.md`, and the receipt wait is
   back as `scripts/wait-packaging-receipt.sh`, tested against a stub. The
   dispatch itself is not wired, and mesh-packaging has not adopted the draft.
-- **GPU smoke.** On representative NVIDIA and AMD machines, the MeshLLM host
-  has not yet downloaded and loaded the CUDA and ROCm runtimes from the pinned
-  Skippy release and answered a short request. This checks the MeshLLM
-  integration; Skippy qualifies its own runtimes. Catalog selection has unit
-  tests, and Metal has been exercised on a Mac.
+- **GPU smoke.** On a representative AMD machine, the MeshLLM host has not
+  yet downloaded and loaded the ROCm runtime from the pinned Skippy release and
+  answered a short request. On Windows that needs a GPU the ROCm runtime
+  lists (gfx1100 to gfx1102, gfx1151, gfx1200, gfx1201). NVIDIA is done: on
+  Windows with an RTX 4070 Ti, the host downloaded the CUDA 13 runtime of
+  Skippy 0.80.5 and answered on the GPU. This checks the MeshLLM integration;
+  Skippy qualifies its own runtimes. Catalog selection has unit tests, and
+  Metal has been exercised on a Mac.
 - **Updating from 0.80.0 on Windows.** The updater swaps in the new runtime
   and manifest with a PowerShell script that no test runs. The Unix path is
   covered. See [Compatibility archive names](#compatibility-archive-names).
