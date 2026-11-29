@@ -263,7 +263,7 @@ pub(in crate::network::openai) async fn route_remote_attempt(
         served_by,
         peer_capsule_id,
     } = logging;
-    let (mut quic_send, mut quic_recv) = match node.open_http_tunnel(host_id).await {
+    let (mut quic_send, mut quic_recv) = match node.open_inference_http_tunnel(host_id).await {
         Ok(tunnel) => tunnel,
         Err(err) => {
             tracing::warn!(

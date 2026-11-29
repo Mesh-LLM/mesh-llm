@@ -289,7 +289,7 @@ async fn relay_remote(
     opening: &[u8],
     peer: iroh::EndpointId,
 ) -> anyhow::Result<SessionEnd> {
-    let (mut send, recv) = node.open_http_tunnel(peer).await?;
+    let (mut send, recv) = node.open_inference_http_tunnel(peer).await?;
     // The peer serves the session no higher than this node's client.
     let mut opening = opening.to_vec();
     mesh::request_tier::insert_request_tier_header(
