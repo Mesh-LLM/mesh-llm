@@ -59,6 +59,7 @@ pub(super) struct StartupModelSpec {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct StartupPinnedGpuTarget {
+    pub(crate) unified_memory: bool,
     pub(crate) index: usize,
     pub(crate) stable_id: String,
     pub(crate) backend_device: String,
@@ -1484,6 +1485,7 @@ pub(super) fn preflight_pinned_startup_models_with_gpus(
         };
 
         plan.pinned_gpu = Some(StartupPinnedGpuTarget {
+            unified_memory: resolved_gpu.unified_memory,
             index: resolved_gpu.index,
             stable_id,
             backend_device,

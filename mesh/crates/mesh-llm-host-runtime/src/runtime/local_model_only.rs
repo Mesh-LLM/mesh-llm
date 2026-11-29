@@ -728,6 +728,7 @@ mod local_capacity_tests {
         assert_eq!(local_capacity_bytes(None, None, &hw, true), 31_427_447_193);
 
         let pinned = StartupPinnedGpuTarget {
+            unified_memory: false,
             index: 0,
             stable_id: "pci:0000:01:00.0".to_string(),
             backend_device: "CUDA0".to_string(),

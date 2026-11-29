@@ -486,6 +486,7 @@ pub(super) fn startup_model_plan_fixture() -> Vec<StartupModelPlan> {
             ctx_size: Some(4096),
             gpu_id: None,
             pinned_gpu: Some(StartupPinnedGpuTarget {
+                unified_memory: false,
                 index: 1,
                 stable_id: "gpu-b".to_string(),
                 backend_device: "CUDA1".to_string(),

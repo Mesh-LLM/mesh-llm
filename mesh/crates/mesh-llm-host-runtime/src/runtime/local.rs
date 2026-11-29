@@ -1051,7 +1051,11 @@ pub(super) async fn start_local_openai_model(
         projector_bytes: planned_projector_bytes(&spec, &model_name),
         vram_bytes: context_planning_budget_bytes(
             my_vram,
-            spec.unified_memory,
+            super::local_memory_plan::selected_device_uses_unified_memory(
+                spec.device_override.as_deref(),
+                spec.pinned_gpu,
+                spec.unified_memory,
+            ),
             skippy::effective_safety_margin_bytes(spec.mesh_config.defaults.as_ref()),
             required_bytes,
         ),

@@ -56,6 +56,7 @@ fn pinned_gpu_startup_preflight_uses_config_gpu_id() {
     assert_eq!(
         plans[0].pinned_gpu,
         Some(StartupPinnedGpuTarget {
+            unified_memory: false,
             index: 0,
             stable_id: "pci:0000:65:00.0".into(),
             backend_device: "CUDA0".into(),

@@ -113,6 +113,7 @@ fn split_generation_cli_device_override_survives_pinned_stage_selection() {
         ..Default::default()
     };
     let pinned_gpu = crate::runtime::StartupPinnedGpuTarget {
+        unified_memory: false,
         index: 0,
         stable_id: "pci:0000:65:00.0".to_string(),
         backend_device: "CUDA0".to_string(),

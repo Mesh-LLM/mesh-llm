@@ -96,8 +96,19 @@ fn completed_measurement_snapshot(
     })
 }
 
-/// Return a completed native buffer measurement only when its model identity,
-/// capacity pool, and allocation-affecting configuration all match.
+/// The explicit CPU selection and a pinned GPU both take precedence over the
+/// host-wide survey when deciding which memory pool is being budgeted.
+pub(super) fn selected_device_uses_unified_memory(
+    device_override: Option<&str>,
+    pinned_gpu: Option<&super::StartupPinnedGpuTarget>,
+    host_unified_memory: bool,
+) -> bool {
+    if device_override.is_some_and(|device| device.eq_ignore_ascii_case("CPU")) {
+        return false;
+    }
+    pinned_gpu.map_or(host_unified_memory, |gpu| gpu.unified_memory)
+}
+
 /// The budget the context planner may fill. On unified memory outside Metal
 /// the budget is system RAM the OS and other programs share, so the
 /// configured safety margin is kept out of the KV cache and compute buffers
@@ -120,6 +131,8 @@ pub(super) fn context_planning_budget_bytes(
         .max(required_bytes.min(capacity_bytes))
 }
 
+/// Return a completed native buffer measurement only when its model identity,
+/// capacity pool, and allocation-affecting configuration all match.
 pub(super) fn measured_buffers_footprint(
     key: &MemoryPlanMeasurementKey,
 ) -> Option<MeasuredBufferFootprint> {
@@ -213,6 +226,40 @@ pub(super) fn emit_measured_memory_reconciliation(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn memory_pool_follows_the_selected_device_on_a_mixed_host() {
+        let mut pinned = super::super::StartupPinnedGpuTarget {
+            unified_memory: true,
+            index: 1,
+            stable_id: "integrated".into(),
+            backend_device: "Vulkan1".into(),
+            vram_bytes: 8 * 1024 * 1024 * 1024,
+            reserved_bytes: None,
+        };
+        assert!(super::selected_device_uses_unified_memory(
+            None,
+            Some(&pinned),
+            false
+        ));
+        assert!(!super::selected_device_uses_unified_memory(
+            Some("CPU"),
+            Some(&pinned),
+            true
+        ));
+        assert!(!super::selected_device_uses_unified_memory(
+            Some("CPU"),
+            None,
+            true
+        ));
+        pinned.unified_memory = false;
+        assert!(!super::selected_device_uses_unified_memory(
+            None,
+            Some(&pinned),
+            true
+        ));
+        assert!(super::selected_device_uses_unified_memory(None, None, true));
+    }
+
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn unified_memory_plans_context_inside_the_safety_margin() {
