@@ -36,6 +36,14 @@ the service, otherwise with `mesh-llm serve` in the background. Set
 `MESH_LLM_INSTALL_NO_SHORTCUT=1` (or pass `-NoShortcut` to a saved copy of the
 script) to skip it.
 
+It also installs the MeshLLM notification-area icon from the latest
+[Mesh-LLM/mesh-llm-tray](https://github.com/Mesh-LLM/mesh-llm-tray) release
+into `%LOCALAPPDATA%\Programs\MeshLLM Tray`, checked against its `.sha256`,
+and starts it after `setup` in an interactive session. The icon shows whether
+the node is up and opens the console, starts and stops the node; tick **Start
+with Windows** in its menu to keep it. A copy that is already running is kept.
+Set `MESH_LLM_INSTALL_NO_TRAY=1` (or pass `-NoTray`) to skip it.
+
 If you set `MESH_LLM_VULKAN_AVAILABLE=1` on 0.80.0 because `vulkaninfo` is
 unavailable, use `SKIPPY_VULKAN_AVAILABLE=1` in your shell or service
 environment before restarting the upgraded host.
