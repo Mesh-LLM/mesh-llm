@@ -379,7 +379,9 @@ fn stage_load_proto_carries_a_split_dflash_plan() {
 
     let decoded = stage_load_from_proto(stage_load_to_proto(load)).unwrap();
 
-    assert_eq!(decoded.dflash, Some(plan));
+    let mut expected = plan;
+    expected.draft_model_path = None;
+    assert_eq!(decoded.dflash, Some(expected));
 }
 
 #[test]

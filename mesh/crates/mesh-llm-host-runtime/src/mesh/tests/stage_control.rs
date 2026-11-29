@@ -466,7 +466,8 @@ fn stage_control_inventory_response_round_trips_plain_gguf_source() {
         inventory.source_model_kind,
         crate::inference::skippy::SourceModelKind::PlainGguf
     );
-    assert_eq!(inventory.source_model_path.as_deref(), Some("/model.gguf"));
+    assert!(inventory.source_model_path.is_none());
+    assert_eq!(inventory.source_model_bytes, Some(4_096));
     assert_eq!(inventory.available_ranges[0].layer_start, 0);
     assert_eq!(inventory.available_ranges[0].layer_end, 32);
 }
