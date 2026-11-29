@@ -100,8 +100,7 @@ export function QuoteSelectionPopover({ onQuote }: { onQuote: (quote: ComposerQu
     }
     const onKeyDown = (event: KeyboardEvent) => {
       const extendsSelection =
-        event.shiftKey &&
-        (event.key.startsWith('Arrow') || ['Home', 'End', 'PageUp', 'PageDown'].includes(event.key))
+        event.shiftKey && (event.key.startsWith('Arrow') || ['Home', 'End', 'PageUp', 'PageDown'].includes(event.key))
       const selectsAll = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a'
       if (extendsSelection || selectsAll) touchGesture = false
       if (event.key !== 'Escape' || !showing) return
