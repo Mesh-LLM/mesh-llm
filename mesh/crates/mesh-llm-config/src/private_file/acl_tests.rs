@@ -166,7 +166,9 @@ mod macos {
             .lines()
             .skip(1)
             .map(str::trim)
-            .map(str::to_owned)
+            // `ls -le` falls back to the well-known `nobody` UUID when directory
+            // services don't resolve it.
+            .map(|line| line.replace("FFFFEEEE-DDDD-CCCC-BBBB-AAAAFFFFFFFE", "user:nobody"))
             .collect()
     }
 
