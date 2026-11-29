@@ -15,7 +15,7 @@ Mesh can run on one machine or across several machines. The release flavor contr
 | Windows AMD | `rocm` | Use when the Windows HIP runtime is available. |
 | Any supported OS | `cpu` | Slowest, but useful for testing and API-only workflows. |
 
-The `cuda` flavor covers all NVIDIA GPUs. The legacy `cuda-blackwell` name was introduced when Blackwell hardware required a separate CUDA toolkit (12.8) due to an nvcc/driver cubin incompatibility. In the runtime source at [`skippy/crates/skippy-native-runtime/src/flavor.rs`](https://github.com/Mesh-LLM/mesh-llm/blob/main/skippy/crates/skippy-native-runtime/src/flavor.rs), `cuda-blackwell` and `blackwell` are parsed as aliases for the same `Cuda` backend kind — there has never been a separate Blackwell runtime backend. As the mesh runtimes are consolidated into a unified release lane, these legacy aliases will be removed. Users currently selecting `cuda-blackwell` should use `cuda` instead.
+The `cuda` flavor covers all NVIDIA GPUs. The legacy `cuda-blackwell` name was introduced when Blackwell hardware required a separate CUDA toolkit (12.8) due to an nvcc/driver cubin incompatibility. In the runtime source at [`skippy/crates/skippy-native-runtime/src/flavor.rs`](https://github.com/Mesh-LLM/skippy/blob/main/crates/skippy-native-runtime/src/flavor.rs), `cuda-blackwell` and `blackwell` are parsed as aliases for the same `Cuda` backend kind — there has never been a separate Blackwell runtime backend. As the mesh runtimes are consolidated into a unified release lane, these legacy aliases will be removed. Users currently selecting `cuda-blackwell` should use `cuda` instead.
 
 ## Model fit
 
@@ -31,14 +31,18 @@ Add another machine when:
 - you want a second machine to serve a different model
 - you want a laptop to use a workstation through a local API
 
-Start every serving machine with the same private mesh name:
+Start every serving machine with the same discovery name:
 
 ```sh
-mesh-llm serve --discover=my-private-mesh --model <model-ref>
+mesh-llm serve --discover=my-mesh --model <model-ref>
 ```
 
 Join from an API-only laptop:
 
 ```sh
-mesh-llm client --discover=my-private-mesh
+mesh-llm client --discover=my-mesh
 ```
+
+Named discovery publishes mesh discovery information to Nostr. It is public even
+when the name is only shared with your team. For restricted membership, configure
+[admission control](/docs/pages/private-meshes/#restrict-membership).

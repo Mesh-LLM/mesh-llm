@@ -14,9 +14,9 @@ on:
       - "Justfile"
       - "just/**"
       - "mesh/crates/**"
-      - "skippy/crates/**"
       - "scripts/build-crate-docs.sh"
       - "scripts/publish-crates.sh"
+      - "scripts/published-crates.sh"
       - ".github/workflows/website-pages.yml"
 
 permissions:
@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     container:
-      image: ghcr.io/mesh-llm/mesh-llm-cuda-runner@sha256:ff53048ee7a87b3244ccbfa1b2888fde5db31a73d0dfa42f283d25dde0115307
+      image: ghcr.io/mesh-llm/mesh-llm-cuda-runner@sha256:857e6641d78868318d81a353c13d5a021187dec8694ffc4a2ecdf6c34b84de0f
 
     steps:
       - name: Checkout repository
@@ -102,6 +102,8 @@ jobs:
           cp -R docs/docs "$artifact_dir/"
           cp -R docs/crates "$artifact_dir/"
           cp -R docs/pagefind "$artifact_dir/"
+          cp -R docs/plugins "$artifact_dir/"
+          test -f "$artifact_dir/plugins/index.html"
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1

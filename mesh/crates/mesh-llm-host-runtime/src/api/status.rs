@@ -182,8 +182,6 @@ pub(crate) struct RuntimeStagePayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) source_model_sha256: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) split_certification: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) source_model_bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) materialized_path: Option<String>,
@@ -520,6 +518,10 @@ pub(crate) struct WakeableNode {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(crate) struct PeerPayload {
     pub(crate) id: String,
+    /// The full node id, as `[private] nodes` and `mesh-llm private add` take it.
+    pub(crate) node_id: String,
+    /// Whether this node has a live connection to the peer now.
+    pub(crate) connected: bool,
     pub(crate) owner: OwnershipPayload,
     pub(crate) release_attestation: ReleaseAttestationSummary,
     pub(crate) role: String,
@@ -840,7 +842,6 @@ pub(crate) fn build_runtime_stage_payloads(
                 manifest_sha256: status.manifest_sha256,
                 source_model_path: status.source_model_path,
                 source_model_sha256: status.source_model_sha256,
-                split_certification: status.split_certification,
                 source_model_bytes: status.source_model_bytes,
                 materialized_bytes: materialized_stage_bytes(status.materialized_path.as_deref()),
                 materialized_path: status.materialized_path,
@@ -965,6 +966,8 @@ mod tests {
         let peer = PeerPayload {
             memory: None,
             id: "test-id".to_string(),
+            node_id: "test-id".to_string(),
+            connected: true,
             owner: test_owner_payload(),
             release_attestation: test_release_attestation_summary(),
             role: "Worker".to_string(),
@@ -999,6 +1002,8 @@ mod tests {
         let peer = PeerPayload {
             memory: None,
             id: "test-id".to_string(),
+            node_id: "test-id".to_string(),
+            connected: true,
             owner: test_owner_payload(),
             release_attestation: test_release_attestation_summary(),
             role: "Worker".to_string(),
@@ -1331,6 +1336,8 @@ mod tests {
         let peer = PeerPayload {
             memory: None,
             id: "test-id".to_string(),
+            node_id: "test-id".to_string(),
+            connected: true,
             owner: test_owner_payload(),
             release_attestation: test_release_attestation_summary(),
             role: "Host".to_string(),

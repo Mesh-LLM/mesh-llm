@@ -46,7 +46,9 @@ pub(super) fn make_test_peer(id: EndpointId, rtt_ms: Option<u32>, vram_gb: u64) 
         local_gguf_content_id_supported: false,
         decode_batch_policy_supported: false,
         plugin_origin_signature_supported: false,
+        private_routing_supported: false,
         persistent_lane_marker_supported: false,
+        refuses_peer_model_downloads: false,
         owner_summary: OwnershipSummary::default(),
         advertised_model_throughput: vec![],
         cache_affinity: None,
@@ -154,6 +156,11 @@ pub(super) async fn start_owner_control_test_server(
 ) -> Result<(Node, SecretKey, std::path::PathBuf)> {
     let (node, secret_key) =
         Node::new_for_tests_with_secret(super::NodeRole::Host { http_port: 9337 }).await?;
+    // Config semantics tests must not race the 5 s production ApplyConfig
+    // watchdog on loaded runners; none of them asserts that watchdog.
+    node.test_apply_config_deadline
+        .set(std::time::Duration::from_secs(120))
+        .unwrap();
     let config_path = config_dir.join("config.toml");
     *node.config_state.lock().await =
         crate::runtime::config_state::ConfigState::load(&config_path).unwrap_or_default();
@@ -431,7 +438,9 @@ pub(super) fn requirement_peer_announcement(
         local_gguf_content_id_supported: true,
         decode_batch_policy_supported: true,
         plugin_origin_signature_supported: false,
+        private_routing_supported: false,
         persistent_lane_marker_supported: false,
+        refuses_peer_model_downloads: false,
         advertised_model_throughput: vec![],
         cache_affinity: None,
         latency_ms: None,

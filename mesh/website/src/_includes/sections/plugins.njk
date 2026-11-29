@@ -3,9 +3,10 @@
 <section class="sec" id="plugins" style="padding-top: 56px;">
   <div class="shell">
     {{ sectionHead(
-      '<span class="title-line">Pluggable architecture</span><br/><span class="title-line">for distributed agents.</span>',
-      "Plugins declare what they provide in a manifest. The runtime starts them, routes calls, and exposes capabilities over MCP, HTTP, inference, and mesh events."
+      'Plugins',
+      "Use another inference engine, connect agent tools, monitor your node or add Lightning payments."
     ) }}
+    <p class="mb-8"><a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/plugins/">Explore {{ plugins.count }} released plugins →</a></p>
 
     {% include "components/plugin-architecture.njk" %}
   </div>

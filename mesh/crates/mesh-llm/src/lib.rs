@@ -8,6 +8,7 @@ use std::{ffi::OsString, fmt, path::PathBuf};
 use clap::{CommandFactory, Parser};
 
 mod commands;
+mod runtime_session;
 
 pub use mesh_llm_host_runtime::*;
 
@@ -169,29 +170,9 @@ async fn run_cli_entrypoint() -> anyhow::Result<()> {
             return Ok(());
         }
     }
-
     let session = mesh_llm_commands::usage_reporting::ServeSession::start(&cli);
     let options = runtime_options_from_cli(cli);
-    // Report a failed startup rather than returning through `?`, which would
-    // leave `serve_started` queued and undelivered and hide exactly the
-    // failures worth seeing.
-    if let Err(error) = mesh_llm_host_runtime::initialize_host_runtime_for_options(&options).await {
-        session.finish(false);
-        mesh_llm_commands::usage_reporting::shutdown().await;
-        return Err(error);
-    }
-    install_cli_operational_audit_bridge();
-    mesh_llm_tui::output::OutputManager::init_global(
-        options.log_format,
-        mesh_llm_host_runtime::console_session_mode_for_runtime_surface(explicit_surface),
-    );
-    mesh_llm_tui::install_terminal_panic_hook();
-
-    let outcome =
-        mesh_llm_host_runtime::run_runtime_initialized(options, explicit_surface, warning).await;
-    session.finish(outcome.is_ok());
-    mesh_llm_commands::usage_reporting::shutdown().await;
-    outcome
+    runtime_session::run(options, explicit_surface, warning, session).await
 }
 
 async fn emit_early_cli_process_event(
@@ -486,8 +467,6 @@ fn runtime_options_from_cli(cli: mesh_llm_cli::Cli) -> mesh_llm_host_runtime::Ru
         gguf: cli.serving.gguf,
         memberships_config: cli.serving.memberships_config,
         mmproj: cli.serving.mmproj,
-        checkpoint_quantization: cli.serving.checkpoint_quantization,
-        checkpoint_imatrix: cli.serving.checkpoint_imatrix,
         port: cli.serving.port,
         local_model_only: cli.serving.local_model_only,
         native_serving_plugin: cli.serving.native_serving_plugin,
@@ -519,7 +498,6 @@ fn runtime_options_from_cli(cli: mesh_llm_cli::Cli) -> mesh_llm_host_runtime::Ru
         speculative_overrides,
         strategy: cli.placement.strategy.map(map_serving_strategy),
         split: cli.placement.split,
-        allow_uncertified_split: cli.placement.allow_uncertified_split,
         split_topology_lock: cli.placement.split_topology_lock,
         auto_balance: cli.placement.auto_balance,
         ctx_size: cli.placement.ctx_size,
@@ -543,6 +521,7 @@ fn runtime_options_from_cli(cli: mesh_llm_cli::Cli) -> mesh_llm_host_runtime::Ru
         kv_cache_disk: cli.kv_cache.kv_cache_disk,
         kv_cache_disk_dir: cli.kv_cache.kv_cache_disk_dir,
         kv_cache_min_free: cli.kv_cache.kv_cache_min_free,
+        no_peer_model_downloads: cli.no_peer_model_downloads,
         owner_key: cli.owner.owner_key,
         control_bind: cli.owner.control_bind,
         control_advertise_addr: cli.owner.control_advertise_addr,
@@ -772,18 +751,6 @@ mod cli_entrypoint_tests {
             OsString::from("help"),
             OsString::from("--help"),
         ]));
-    }
-
-    #[test]
-    fn advanced_help_lists_the_complete_checkpoint_quantization_surface() {
-        let help = super::advanced_help_text();
-
-        assert!(help.contains("--quant <CHECKPOINT_QUANTIZATION>"));
-        assert!(help.contains("Valid recipes: preserve, F32, F16, BF16, Q1_0, Q2_0"));
-        assert!(help.contains("IQ2_XXS"));
-        assert!(help.contains("IQ1_M"));
-        assert!(help.contains("MXFP4_MOE"));
-        assert!(help.contains("--checkpoint-imatrix"));
     }
 
     #[test]

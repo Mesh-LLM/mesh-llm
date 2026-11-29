@@ -10,24 +10,31 @@ For command-by-command CLI usage, model resolution rules, and JSON automation ex
 Install the latest release executable:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Mesh-LLM/mesh-llm/main/install.sh | bash
+curl -fsSL https://meshllm.cloud/install.sh | bash
 ```
 
 On Windows, use PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/Mesh-LLM/mesh-llm/main/install.ps1 | iex
+irm https://meshllm.cloud/install.ps1 | iex
 ```
 
 To opt into the latest published prerelease bundle instead:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Mesh-LLM/mesh-llm/main/install.sh | bash -s -- --pre-release
+curl -fsSL https://meshllm.cloud/install.sh | bash -s -- --pre-release
 ```
 
 The installer puts `mesh-llm` on your `PATH`. After install, run `mesh-llm setup`
 to finish runtime configuration and, on macOS, Linux, and Windows, optionally
 install the background service.
+
+On Windows the installer also adds a **MeshLLM** entry to the Start menu. It
+opens the web console at `http://127.0.0.1:3131/`, starting the node first when
+it is not running: through the `mesh-llm` scheduled task when `setup` installed
+the service, otherwise with `mesh-llm serve` in the background. Set
+`MESH_LLM_INSTALL_NO_SHORTCUT=1` (or pass `-NoShortcut` to a saved copy of the
+script) to skip it.
 
 Source builds must use `just`:
 
@@ -74,7 +81,7 @@ To pin an inference request to a specific mesh provider, use the HTTP API's
 fail-closed behavior, and paid-provider requirements.
 
 Mesh workflow details live in [MESHES.md](MESHES.md). Big-model split serving
-lives in [SKIPPY_SPLITS.md](../../skippy/docs/SKIPPY_SPLITS.md).
+lives in [SKIPPY_SPLITS.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/SKIPPY_SPLITS.md).
 
 If you run `mesh-llm` with no arguments, it prints `--help` and exits. It does not start the console or bind ports until you choose a mode.
 Bare `mesh-llm serve` loads startup models from `[[models]]` in `~/.mesh-llm/config.toml`.
@@ -187,7 +194,9 @@ model_path = "/mnt/fast-storage/llms/orca-70b-q4-k-m.gguf"
 source_policy = "local-required"
 ```
 
-Start the private mesh on node A, then use its invite token on node B:
+Start an unpublished mesh on node A, then use its join token on node B.
+For private membership, configure [admission control](MESHES.md#ownership-and-admission-control)
+on the participating nodes:
 
 ```bash
 # node A
@@ -337,6 +346,39 @@ advertisement = "coarse_state"        # "none" | "availability_only" | "coarse_s
   Per-command overrides are capped by this value.
 - Force drain uses deadline 0 (immediate unload).
 
+### Peer model downloads
+
+A peer that coordinates a split model can ask this node to inventory and load
+one stage of it. By default the node fetches what the stage needs: layer
+packages and GGUFs from Hugging Face, or package artifacts from the
+coordinator. This happens even for a model this node never configured.
+
+```toml
+[runtime]
+peer_model_downloads = false   # or: mesh-llm serve --no-peer-model-downloads
+```
+
+With this setting:
+
+- Configured models, `--model`/`--gguf` models, local API loads, and this
+  node's own split coordination still download and serve as usual.
+- A peer's stage load is accepted only when its model files are already on
+  local disk. Otherwise the node refuses it with an error that names
+  `runtime.peer_model_downloads`, and the coordinator logs that error.
+- A peer's inventory query for a layer package that is not in the local cache
+  gets an empty answer.
+- The node tells the mesh in gossip that it refuses peer model downloads.
+  A coordinator that knows this leaves the node out of a split when its
+  inventory shows it would have to fetch, and reports
+  `peer_model_downloads_refused` for it. The split readiness API reports
+  the same reason. Older nodes ignore the gossip field and fall back to the
+  refusal error above.
+
+`runtime.mode = "client"` also stops peer stage loads, but it stops all local
+serving too. Owner-control `load` and `ensure` commands are not affected: they
+come from a node with this node's owner key, and they only start models listed
+in this node's config.
+
 ### Host activity policy
 
 Activity adaptation is **opt-in** (`enabled = false` by default). When enabled,
@@ -360,7 +402,7 @@ the daemon detects host activity and adapts inference admission:
     explicitly-known-and-empty while non-admitting.
   - `coarse_state` (default): emit the admission enum and also publish
     known-empty availability for old peers.
-  - `private_coarse_state`: emit the enum only on private meshes; use
+  - `private_coarse_state`: emit the enum only when public-discovery mode is off; use
     known-empty availability publicly.
 
 **Platform support**: unsupported or headless platforms report `Unknown` and
@@ -1112,7 +1154,7 @@ verify_window_pipeline_depth = 2
 Suffix can also run without MTP by setting `strategy = "ngram-suffix"` and
 omitting the extension controls. Layer packages may declare `ngram-suffix` as
 a request-local proposer and standalone strategy. See
-[Suffix N-gram Proposer](../../skippy/docs/SUFFIX_NGRAM_PROPOSER.md) for the lookup
+[Suffix N-gram Proposer](https://github.com/Mesh-LLM/skippy/blob/main/docs/SUFFIX_NGRAM_PROPOSER.md) for the lookup
 contract, telemetry, and benchmark requirements.
 
 ### DFlash block drafts
@@ -1260,12 +1302,12 @@ input-grounded output and can be a net loss on freeform prose, so measure the
 target workload rather than assuming an uplift.
 
 For package-authoring rules, see
-[Layer Package Repositories](../../skippy/docs/specs/layer-package-repos.md#generation-defaults).
+[Layer Package Repositories](https://github.com/Mesh-LLM/skippy/blob/main/docs/LAYER_PACKAGE_REPOS.md#generation-defaults).
 For the wire shape of the `generation.speculative_decoding` manifest field, see
-[Skippy Model Package v2 Schema](../../skippy/docs/design/SKIPPY_PACKAGE_V2_SCHEMA.md#generation).
+[Skippy Model Package v2 Schema](https://github.com/Mesh-LLM/skippy/blob/main/docs/design/SKIPPY_PACKAGE_V2_SCHEMA.md#generation).
 For strategy diagrams, CLI overrides, and the VerifyWindow telemetry used to
 evaluate a configuration, see
-[Pipelined VerifyWindow Decode](../../skippy/docs/PIPELINED_VERIFY_WINDOW.md).
+[Pipelined VerifyWindow Decode](https://github.com/Mesh-LLM/skippy/blob/main/docs/PIPELINED_VERIFY_WINDOW.md).
 
 ## Lemonade integration
 
@@ -1700,7 +1742,7 @@ To validate the harness contract without starting processes or writing evidence,
 
 `--config-only` skips public-mesh probes and focuses on the owner-control migration lane:
 
-- loopback released/current private-mesh coexistence in both directions
+- loopback released/current unpublished-mesh coexistence in both directions
 - current-branch proof that new clients prefer `mesh-llm-control/2`
 - current-branch proof that missing endpoints fail with `ControlEndpointRequired`
 - current-node `runtime bootstrap` / `runtime get-config` evidence when owner-control is enabled

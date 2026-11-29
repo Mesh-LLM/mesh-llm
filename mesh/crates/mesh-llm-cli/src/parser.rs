@@ -2,6 +2,7 @@ mod commands;
 mod logging_help;
 mod normalization;
 mod runtime_surface_help;
+mod subcommand_options;
 mod suggestion_redaction;
 mod top_level_options;
 mod validation;
@@ -9,7 +10,8 @@ mod validation;
 pub use commands::{
     AnalyticsCommand, AuthCommand, BinaryFlavor, Cli, Command, ConfigCommand, DiscoveryScope,
     DoctorCommand, GpuCommand, KvCacheCommand, MeshDiscoveryMode, MeshGuardrailCliMode,
-    PluginCommand, ServingStrategyCli, SkillAgentArg, SkillCommand, TrustCommand, TrustPolicy,
+    PluginCommand, PrivateCommand, ServingStrategyCli, SkillAgentArg, SkillCommand, TrustCommand,
+    TrustPolicy,
 };
 pub use logging_help::logging_help;
 pub use normalization::{
@@ -17,6 +19,7 @@ pub use normalization::{
     normalize_runtime_surface_args, raw_args_invoke_analytics, value_taking_option_names,
 };
 pub use runtime_surface_help::runtime_surface_help;
+pub use subcommand_options::{DiscoverArgs, ModelPrepareArgs, SetupArgs, UninstallArgs};
 pub use top_level_options::{
     JoiningOptions, KvCacheOptions, LoggingOptions, MeshPolicyOptions, NetworkOptions,
     NodeModeOptions, OwnerOptions, PlacementOptions, ServingOptions, SpeculativeOptions,
@@ -233,6 +236,21 @@ mod tests {
     }
 
     #[test]
+    fn serve_takes_no_peer_model_downloads_flag() {
+        let parse = |args: &[&str]| {
+            let normalized = super::normalize_runtime_surface_args(
+                args.iter()
+                    .map(std::ffi::OsString::from)
+                    .collect::<Vec<_>>(),
+            );
+            Cli::try_parse_from(normalized.normalized).expect("serve flags should parse")
+        };
+
+        assert!(!parse(&["mesh-llm", "serve"]).no_peer_model_downloads);
+        assert!(parse(&["mesh-llm", "serve", "--no-peer-model-downloads"]).no_peer_model_downloads);
+    }
+
+    #[test]
     fn kv_cache_lifecycle_commands_parse_exact_model_identity_and_confirmation() {
         let cli = Cli::try_parse_from([
             "mesh-llm",
@@ -270,34 +288,6 @@ mod tests {
             }
             other => panic!("unexpected command: {other:?}"),
         }
-    }
-
-    #[test]
-    fn uncertified_split_override_requires_explicit_split_mode() {
-        let error = Cli::try_parse_from([
-            "mesh-llm",
-            "--model",
-            "model.gguf",
-            "--allow-uncertified-split",
-        ])
-        .expect_err("uncertified override without --split should fail");
-
-        assert!(error.to_string().contains("--split"));
-    }
-
-    #[test]
-    fn uncertified_split_override_parses_with_split_mode() {
-        let cli = Cli::try_parse_from([
-            "mesh-llm",
-            "--model",
-            "model.gguf",
-            "--split",
-            "--allow-uncertified-split",
-        ])
-        .expect("explicit uncertified split CLI should parse");
-
-        assert!(cli.placement.split);
-        assert!(cli.placement.allow_uncertified_split);
     }
 
     #[test]

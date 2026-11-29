@@ -23,16 +23,16 @@ anyhow.workspace = true
 base64 = "0.22"
 hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-mesh-llm-events = { path = "../mesh-llm-events", version = "0.78.0" }
-mesh-llm-plugin = { path = "../mesh-llm-plugin", version = "0.78.0" }
+mesh-llm-events = { path = "../mesh-llm-events", version = "0.80.0" }
+mesh-llm-plugin = { path = "../mesh-llm-plugin", version = "0.80.0" }
 schemars = "1"
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-skippy-api = { path = "../../../skippy/crates/skippy-api", version = "0.78.0", features = ["dynamic-native-runtime"] }
-skippy-inference-api = { path = "../../../skippy/crates/skippy-inference-api", version = "0.78.0" }
-skippy-runtime = { path = "../../../skippy/crates/skippy-runtime", version = "0.78.0", features = ["dynamic-native-runtime"] }
-skippy-runtime-install = { path = "../../../skippy/crates/skippy-runtime-install", version = "0.78.0" }
-skippy-serving = { path = "../../../skippy/crates/skippy-serving", version = "0.78.0", features = ["dynamic-native-runtime"] }
+skippy-api = { workspace = true, features = ["dynamic-native-runtime"] }
+skippy-inference-api = { workspace = true }
+skippy-runtime = { workspace = true, features = ["dynamic-native-runtime"] }
+skippy-runtime-install = { workspace = true }
+skippy-serving = { workspace = true, features = ["dynamic-native-runtime"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1"

@@ -221,11 +221,12 @@ impl PluginManager {
                 ..Default::default()
             };
         };
-        {
+        let tier = {
             let state = state.lock().unwrap();
             event["exchange_id"] = json!(state.exchange_id);
             event["endpoint"] = json!(state.endpoint);
-        }
+            state.tier
+        };
         event["observation_id"] = json!(observation_id);
         if let Some(id) = event["backend_exchange_id"].as_str() {
             let mut emission = state.lock().unwrap();
@@ -247,7 +248,10 @@ impl PluginManager {
         let mut result = self
             .exchange_permissions_preflight(event["endpoint"].as_str().unwrap_or_default())
             .await;
-        result.merge(self.exchange_phase(event.clone()).await);
+        result.merge(
+            crate::mesh::request_tier::with_request_tier(tier, self.exchange_phase(event.clone()))
+                .await,
+        );
         let mut state = state.lock().unwrap();
         let skipped = more_candidates && result.is_candidate_deny();
         // A hook that failed to observe the skipped attempt still leaves the
@@ -480,11 +484,26 @@ async fn invoke_phase(
     phase_deadline: (&str, Instant),
 ) -> Result<OpenAiExchangeDecision, HookFailure> {
     let (phase, deadline) = phase_deadline;
-    if let Some(encoded) = event["body_hex"].as_str() {
-        let bytes = hex::decode(encoded).map_err(|_| HookFailure::Internal)?;
-        if bytes.len() as u64 > grant.max_body_bytes {
-            return Err(HookFailure::EvidenceUnavailable);
-        }
+    // A hook's own inference for a private request stays private, from the
+    // moment it can see the request: the body stream is sent first.
+    let private_call = crate::mesh::current_private_scope()
+        .map(|scope| manager.begin_private_invocation(name, Some(scope)));
+    let body = event["body_hex"]
+        .as_str()
+        .map(|encoded| hex::decode(encoded).map_err(|_| HookFailure::Internal))
+        .transpose()?;
+    if body
+        .as_ref()
+        .is_some_and(|bytes| bytes.len() as u64 > grant.max_body_bytes)
+    {
+        return Err(HookFailure::EvidenceUnavailable);
+    }
+    // It also runs no higher than the request's tier, from just before the
+    // body is sent to the hook's reply: a hook past its deadline may still
+    // be working.
+    let tiered_call =
+        manager.begin_tiered_invocation(name, crate::mesh::request_tier::current_request_tier());
+    if let Some(bytes) = body {
         let kind = if phase == "request_received" {
             "openai_exchange_original"
         } else {
@@ -508,10 +527,40 @@ async fn invoke_phase(
         event["body_stream_kind"] = json!(kind);
     }
     let input = serde_json::to_string(&event).map_err(|_| HookFailure::Internal)?;
-    let reply = plugin
-        .invoke_exchange_service(declaration, &input, deadline)
-        .await
-        .map_err(|_| HookFailure::Internal)?;
+    let reply = match private_call {
+        // The exchange waits until its deadline. The private binding is
+        // held on its own task until the plugin replies or disconnects,
+        // even past that deadline or if this exchange is dropped: the hook
+        // may still be working and calling back. A hook still working
+        // `ABANDONED_LINGER` past the deadline is restarted.
+        Some(call) => {
+            let (manager, name, declaration) =
+                (manager.clone(), name.to_string(), declaration.clone());
+            let hold_until = deadline + super::private_invocations::ABANDONED_LINGER;
+            let held = super::private_invocations::run_to_reply(Some(call), async move {
+                let plugin = manager
+                    .inner
+                    .plugins
+                    .get(&name)
+                    .ok_or_else(|| anyhow::anyhow!("Unknown plugin '{name}'"))?;
+                plugin
+                    .invoke_private_exchange_service(&declaration, &input, hold_until)
+                    .await
+            });
+            tokio::time::timeout_at(deadline, held)
+                .await
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("Plugin exchange hook deadline expired")))
+        }
+        None => {
+            plugin
+                .invoke_exchange_service(declaration, &input, deadline)
+                .await
+        }
+    };
+    let reply = reply.map_err(|_| HookFailure::Internal)?;
+    if let Some(call) = tiered_call {
+        call.finish();
+    }
     if reply.is_error || reply.output_json.len() > 32 * 1024 {
         return Err(HookFailure::Internal);
     }
@@ -613,6 +662,9 @@ struct EmissionState {
     selected: Option<Value>,
     evidence_unavailable: bool,
     internal_hook_failure: bool,
+    /// The exchange's request tier: a phase reached from the backend runs on
+    /// the backend's task, not the request's.
+    tier: crate::mesh::request_tier::InferenceRequestTier,
 }
 
 #[derive(Default)]
@@ -649,6 +701,14 @@ pub(crate) struct ExchangeSession {
     incomplete: bool,
     finished: bool,
     response_delivery: BTreeMap<String, bool>,
+    /// A private exchange's private scope, restored for its terminal callback.
+    scope: Option<crate::mesh::PrivateScope>,
+    /// The exchange's request tier, restored for its terminal callback.
+    tier: crate::mesh::request_tier::InferenceRequestTier,
+    /// For a private exchange, keeps every observing plugin's own inference
+    /// private from admission to its terminal callback: between callbacks it
+    /// still holds request and response content.
+    private_observers: Vec<super::private_invocations::PrivateInvocationGuard>,
 }
 
 impl ExchangeSession {
@@ -679,6 +739,18 @@ impl ExchangeSession {
                 .unwrap_or(1),
         );
         let deadline = Instant::now() + budget;
+        let tier = crate::mesh::request_tier::current_request_tier();
+        let scope = crate::mesh::current_private_scope();
+        let private_observers = match &scope {
+            Some(scope) => manager
+                .inner
+                .plugins
+                .keys()
+                .filter(|name| manager.effective_exchange_grant(name).is_some())
+                .map(|name| manager.begin_private_invocation(name, Some(scope.clone())))
+                .collect(),
+            None => Vec::new(),
+        };
         let mut result = manager
             .exchange_permissions_preflight(event["endpoint"].as_str().unwrap_or_default())
             .await;
@@ -707,6 +779,7 @@ impl ExchangeSession {
             denied: result.denied,
             evidence_unavailable: result.evidence_unavailable,
             internal_hook_failure: result.internal_hook_failure,
+            tier,
             ..Default::default()
         }));
         manager
@@ -734,6 +807,9 @@ impl ExchangeSession {
                 incomplete: result.incomplete,
                 finished: false,
                 response_delivery: BTreeMap::new(),
+                scope,
+                tier,
+                private_observers,
             },
             result,
         )
@@ -760,15 +836,11 @@ impl ExchangeSession {
             .lock()
             .unwrap()
             .remove(self.observation_id());
-        let mut owner = self.terminal_owner();
+        let owner = self.terminal_owner();
         let outcome = outcome.to_owned();
-        exchange_terminal_completion::complete(async move {
-            let terminal = owner.final_terminal_event(&outcome).await;
-            owner.manager.exchange_phase(terminal).await;
-        })
-        .await;
+        exchange_terminal_completion::complete(owner.run_terminal(outcome)).await;
     }
-    fn terminal_owner(&self) -> Self {
+    fn terminal_owner(&mut self) -> Self {
         Self {
             started: self.started,
             manager: self.manager.clone(),
@@ -777,6 +849,25 @@ impl ExchangeSession {
             incomplete: self.incomplete,
             finished: true,
             response_delivery: BTreeMap::new(),
+            scope: self.scope.clone(),
+            tier: self.tier,
+            private_observers: std::mem::take(&mut self.private_observers),
+        }
+    }
+    /// Send `exchange_finished` in the exchange's own scope, then release
+    /// its observers' private binding.
+    async fn run_terminal(mut self, outcome: String) {
+        let scope = self.scope.clone();
+        crate::mesh::with_private_scope(
+            scope,
+            crate::mesh::request_tier::with_request_tier(self.tier, async {
+                let terminal = self.final_terminal_event(&outcome).await;
+                self.manager.exchange_phase(terminal).await;
+            }),
+        )
+        .await;
+        for observer in std::mem::take(&mut self.private_observers) {
+            observer.finish();
         }
     }
     async fn final_terminal_event(&mut self, outcome: &str) -> Value {
@@ -861,12 +952,10 @@ impl Drop for ExchangeSession {
             .lock()
             .unwrap()
             .remove(self.observation_id());
-        let mut owner = self.terminal_owner();
+        let owner = self.terminal_owner();
+        // Without a runtime the guards drop unfinished and linger.
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move {
-                let terminal = owner.final_terminal_event("client_cancelled").await;
-                owner.manager.exchange_phase(terminal).await;
-            });
+            runtime.spawn(owner.run_terminal("client_cancelled".to_owned()));
         }
     }
 }

@@ -14,7 +14,6 @@ fn test_stage_status(
         manifest_sha256: Some("direct-gguf:1:model.gguf".to_string()),
         source_model_path: Some("/model.gguf".to_string()),
         source_model_sha256: None,
-        split_certification: Some("certified".to_string()),
         source_model_bytes: Some(1),
         materialized_path: None,
         materialized_pinned: false,
@@ -45,6 +44,7 @@ fn test_stage_status(
         compute_busy_nanos: 0,
         compute_operations: 0,
         compute_decode_tokens: 0,
+        compute_verify_tokens: 0,
     }
 }
 
@@ -87,7 +87,6 @@ fn test_stage_load_request() -> crate::inference::skippy::StageLoadRequest {
         model_path: Some("/model.gguf".to_string()),
         source_model_bytes: Some(123_456_789),
         source_model_sha256: None,
-        split_certification: Some("certified".to_string()),
         local_source_required: false,
         projector_path: None,
         projector_use_gpu: None,
@@ -283,6 +282,34 @@ fn status_conversions_preserve_activation_codec_policy() {
 }
 
 #[test]
+fn status_conversions_preserve_the_compute_meter() {
+    let node_id = make_test_endpoint_id(0x92);
+    let load = test_stage_load_request();
+    let mut status =
+        stage_status_from_load(&load, crate::inference::skippy::StageRuntimeState::Ready);
+    status.compute_busy_nanos = 9_000;
+    status.compute_operations = 3;
+    status.compute_decode_tokens = 40;
+    status.compute_verify_tokens = 12;
+    let runtime = stage_runtime_status_from_snapshot(Some(node_id), status);
+    // a stage's last status, kept once it has stopped, keeps the count it reached
+    let snapshot = stage_snapshot_from_runtime_status(
+        &runtime,
+        crate::inference::skippy::StageRuntimeState::Stopped,
+        None,
+    );
+    assert_eq!(
+        (
+            snapshot.compute_busy_nanos,
+            snapshot.compute_operations,
+            snapshot.compute_decode_tokens,
+            snapshot.compute_verify_tokens,
+        ),
+        (9_000, 3, 40, 12)
+    );
+}
+
+#[test]
 fn strict_local_load_uses_distinct_fail_closed_proto_command() {
     let requester = make_test_endpoint_id(0x85);
     let digest = "a".repeat(64);
@@ -468,7 +495,6 @@ fn stage_control_status_list_response_round_trips_all_statuses() {
     };
     assert_eq!(statuses.len(), 2);
     assert_eq!(statuses[0].stage_id, first.stage_id);
-    assert_eq!(statuses[0].split_certification.as_deref(), Some("certified"));
     assert_eq!(statuses[1].stage_id, second.stage_id);
     assert_eq!(statuses[1].bind_addr, "127.0.0.1:51235");
 }
@@ -953,4 +979,45 @@ fn passive_streams_are_gated_when_trust_policy_enforces_ownership() {
             policy
         ));
     }
+}
+
+#[tokio::test]
+async fn peer_load_without_downloads_is_refused_before_execution() -> Result<()> {
+    let node = Node::new_for_tests(crate::mesh::NodeRole::Worker).await?;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let executed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let executed_by_loop = Arc::clone(&executed);
+    tokio::spawn(async move {
+        while let Some(command) = rx.recv().await {
+            match command {
+                crate::inference::skippy::StageControlCommand::ValidateLoad { resp, .. } => {
+                    let _ = resp.send(None);
+                }
+                crate::inference::skippy::StageControlCommand::Execute { .. } => {
+                    executed_by_loop.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
+        }
+    });
+    let mut load = test_stage_load_request();
+    load.model_path = Some("/nonexistent/peer-requested.gguf".to_string());
+    let mut request = crate::inference::skippy::StageControlRequest::Load(load);
+
+    let error = node
+        .resolve_stage_control_request(
+            Some(&tx),
+            &mut request,
+            crate::inference::skippy::StageSourceFetch::LocalOnly,
+        )
+        .await
+        .expect_err("a peer load with no local source must be refused");
+
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("model model-a is not on local disk"),
+        "{message}"
+    );
+    assert!(message.contains("refuses peer model downloads"), "{message}");
+    assert!(!executed.load(std::sync::atomic::Ordering::SeqCst));
+    Ok(())
 }

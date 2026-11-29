@@ -11,6 +11,8 @@ pub(crate) enum StageControlCommand {
         /// control channel. Stage transitions bind terms and shutdown to it
         /// (#2217).
         requester: iroh::EndpointId,
+        /// `LocalOnly` for a peer's request when peer model downloads are off.
+        source_fetch: crate::inference::skippy::StageSourceFetch,
         resp: oneshot::Sender<Result<StageControlResponse>>,
     },
     ValidateLoad {
@@ -77,7 +79,6 @@ pub(crate) struct StageLoadRequest {
     pub(crate) model_path: Option<String>,
     pub(crate) source_model_bytes: Option<u64>,
     pub(crate) source_model_sha256: Option<String>,
-    pub(crate) split_certification: Option<String>,
     pub(crate) local_source_required: bool,
     pub(crate) projector_path: Option<String>,
     pub(crate) projector_use_gpu: Option<bool>,
@@ -255,7 +256,6 @@ pub(crate) struct StageStatusSnapshot {
     pub(crate) manifest_sha256: Option<String>,
     pub(crate) source_model_path: Option<String>,
     pub(crate) source_model_sha256: Option<String>,
-    pub(crate) split_certification: Option<String>,
     pub(crate) source_model_bytes: Option<u64>,
     pub(crate) materialized_path: Option<String>,
     pub(crate) materialized_pinned: bool,
@@ -287,6 +287,8 @@ pub(crate) struct StageStatusSnapshot {
     pub(crate) compute_operations: u64,
     /// Serial decode steps run on this stage; see `skippy_serving::compute_meter`.
     pub(crate) compute_decode_tokens: u64,
+    /// Token positions run in speculative verify windows on this stage.
+    pub(crate) compute_verify_tokens: u64,
     /// On a split final stage that attached its DFlash draft, the target
     /// layers the draft reads. `None` when the stage drafts nothing, so the
     /// coordinator serves stage 0 without DFlash.

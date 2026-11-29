@@ -119,6 +119,19 @@ mod dynamic {
                 },
             })
         }
+
+        /// The selection `serve` would load, restricted to bundled and installed
+        /// runtimes, for a read-only command (`gpus`, model sizing) that must
+        /// never download one, whatever `runtime.native_runtime.download` says.
+        pub(crate) fn for_read_only_command(
+            config: mesh_llm_config::NativeRuntimeConfig,
+            llama_flavor: Option<mesh_llm_system::backend::BinaryFlavor>,
+        ) -> Result<Self> {
+            Ok(Self {
+                allow_download: false,
+                ..Self::from_config(config, llama_flavor)?
+            })
+        }
     }
 
     pub(crate) fn load_local_native_runtime_for_embedded_serving(
@@ -851,7 +864,7 @@ mod dynamic {
 
         #[tokio::test]
         async fn default_startup_selects_the_verified_product_runtime_release() {
-            skippy_runtime_install::rerun_without_bundle_env!(
+            mesh_llm_system::rerun_without_bundle_env!(
                 default_startup_selects_the_verified_product_runtime_release
             );
             let temp = tempfile::tempdir().unwrap();
@@ -1197,7 +1210,7 @@ mod dynamic {
 
         #[test]
         fn startup_local_discovery_keeps_cached_fallback_after_legacy_bundle() {
-            skippy_runtime_install::rerun_without_bundle_env!(
+            mesh_llm_system::rerun_without_bundle_env!(
                 startup_local_discovery_keeps_cached_fallback_after_legacy_bundle
             );
             let temp = tempfile::tempdir().unwrap();
@@ -1250,7 +1263,7 @@ mod dynamic {
 
         #[tokio::test]
         async fn startup_bundle_with_newer_glibc_does_not_block_compatible_cache() {
-            skippy_runtime_install::rerun_without_bundle_env!(
+            mesh_llm_system::rerun_without_bundle_env!(
                 startup_bundle_with_newer_glibc_does_not_block_compatible_cache
             );
             let temp = tempfile::tempdir().unwrap();
@@ -1316,7 +1329,7 @@ mod dynamic {
 
         #[tokio::test]
         async fn startup_does_not_pass_legacy_linux_bundle_to_installer() {
-            skippy_runtime_install::rerun_without_bundle_env!(
+            mesh_llm_system::rerun_without_bundle_env!(
                 startup_does_not_pass_legacy_linux_bundle_to_installer
             );
             let temp = tempfile::tempdir().unwrap();
@@ -1645,7 +1658,7 @@ mod dynamic {
 
         #[tokio::test]
         async fn cache_hit_skips_install_and_loads_cached_runtime_once() {
-            skippy_runtime_install::rerun_without_bundle_env!(
+            mesh_llm_system::rerun_without_bundle_env!(
                 cache_hit_skips_install_and_loads_cached_runtime_once
             );
             let temp = tempfile::tempdir().unwrap();
@@ -1772,7 +1785,7 @@ mod dynamic {
 
         #[tokio::test]
         async fn cache_miss_installs_once_and_loads_post_install_runtime() {
-            skippy_runtime_install::rerun_without_bundle_env!(
+            mesh_llm_system::rerun_without_bundle_env!(
                 cache_miss_installs_once_and_loads_post_install_runtime
             );
             let temp = tempfile::tempdir().unwrap();
@@ -1966,6 +1979,28 @@ mod dynamic {
         }
 
         #[test]
+        fn read_only_command_selection_never_downloads_but_keeps_the_serve_selection() {
+            for download in [None, Some(true), Some(false)] {
+                let config = mesh_llm_config::NativeRuntimeConfig {
+                    mesh_version: Some("0.75.0".to_string()),
+                    skippy_abi: Some("0.1.52".to_string()),
+                    selection: Some("cuda13".to_string()),
+                    download,
+                    ..Default::default()
+                };
+                let serve = NativeRuntimeStartupSelection::from_config(config.clone(), None)
+                    .expect("configured selection should resolve");
+                let read_only = NativeRuntimeStartupSelection::for_read_only_command(config, None)
+                    .expect("configured selection should resolve");
+
+                assert!(!read_only.allow_download, "download = {download:?}");
+                assert_eq!(read_only.mesh_version, serve.mesh_version);
+                assert_eq!(read_only.skippy_abi, serve.skippy_abi);
+                assert_eq!(read_only.runtime_selection, serve.runtime_selection);
+            }
+        }
+
+        #[test]
         fn configured_native_runtime_selection_is_used_without_cli_override() {
             let selection = NativeRuntimeStartupSelection::from_config(
                 mesh_llm_config::NativeRuntimeConfig {
@@ -1995,7 +2030,7 @@ mod dynamic {
         // never consulted the flavor.
         #[tokio::test]
         async fn vulkan_flavor_loads_vulkan_runtime_over_higher_ranked_cuda() {
-            skippy_runtime_install::rerun_without_bundle_env!(
+            mesh_llm_system::rerun_without_bundle_env!(
                 vulkan_flavor_loads_vulkan_runtime_over_higher_ranked_cuda
             );
             let temp = tempfile::tempdir().unwrap();

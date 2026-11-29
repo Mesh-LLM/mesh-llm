@@ -35,6 +35,8 @@ pub(crate) mod mcp;
 pub mod openai_exchange;
 mod operation_bindings;
 pub(crate) mod operations;
+pub(crate) mod private_invocations;
+mod request_transform;
 mod runtime;
 mod schema_validation;
 pub(crate) mod stapler;
@@ -43,6 +45,7 @@ mod startup;
 mod startup_tests;
 mod supervision;
 mod support;
+pub(crate) mod tiered_invocations;
 mod transport;
 mod types;
 mod web_ui;
@@ -86,6 +89,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::{Mutex, mpsc};
 
 pub use self::config::ExternalPluginSpec;
+#[cfg(test)]
+pub(crate) use self::config::HardwareConfig;
 pub use self::config::{
     ConfigEditor, ConfigStore, GpuAssignment, GpuConfig, LocalServingNodeConfig, MeshConfig,
     MeshRequirementsConfig, ModelConfigEditor, ModelConfigEntry, ModelDefaultsEditor,
@@ -94,7 +99,7 @@ pub use self::config::{
     TelemetryConfig, TelemetryMetricsConfig, bundled_cli_plugin_spec, config_path, config_to_toml,
     in_process_builtin_spec, load_config, parse_config_toml, resolve_plugins, validate_config_file,
 };
-pub(crate) use self::config::{HardwareConfig, ModelConfigDefaults, SkippyConfig};
+pub(crate) use self::config::{ModelConfigDefaults, SkippyConfig};
 #[cfg(test)]
 pub(crate) use self::config::{ModelFitConfig, RequestDefaultsConfig, ThroughputConfig};
 pub(crate) use self::config::{
@@ -149,6 +154,8 @@ pub(in crate::plugin) struct PluginManagerInner {
     pub(in crate::plugin) runtime_data: RuntimeDataCollector,
     pub(in crate::plugin) rpc_bridge: Arc<Mutex<Option<Arc<dyn PluginRpcBridge>>>>,
     pub(in crate::plugin) shutting_down: AtomicBool,
+    pub(in crate::plugin) private_invocations: private_invocations::PrivateInvocations,
+    pub(in crate::plugin) tiered_invocations: tiered_invocations::TieredInvocations,
     #[cfg(test)]
     pub(in crate::plugin) bridged_plugins: BTreeSet<String>,
     #[cfg(test)]
@@ -247,6 +254,8 @@ impl PluginManager {
                 runtime_data,
                 rpc_bridge,
                 shutting_down: AtomicBool::new(false),
+                private_invocations: Default::default(),
+                tiered_invocations: Default::default(),
                 #[cfg(test)]
                 bridged_plugins: BTreeSet::new(),
                 #[cfg(test)]
@@ -475,6 +484,8 @@ impl PluginManager {
                 runtime_data: RuntimeDataCollector::new(),
                 rpc_bridge: Arc::new(Mutex::new(Some(bridge))),
                 shutting_down: AtomicBool::new(false),
+                private_invocations: Default::default(),
+                tiered_invocations: Default::default(),
                 bridged_plugins: plugin_names
                     .iter()
                     .map(|name| (*name).to_string())
@@ -506,6 +517,8 @@ impl PluginManager {
                 runtime_data: RuntimeDataCollector::new(),
                 rpc_bridge: Arc::new(Mutex::new(None)),
                 shutting_down: AtomicBool::new(false),
+                private_invocations: Default::default(),
+                tiered_invocations: Default::default(),
                 bridged_plugins: BTreeSet::new(),
                 test_endpoints: Arc::new(Mutex::new(Vec::new())),
                 test_inference_endpoints: Arc::new(Mutex::new(Vec::new())),
@@ -963,25 +976,82 @@ impl PluginManager {
             .await
     }
 
+    /// Mark `plugin_name` as handling a private request until the guard
+    /// drops; `nodes` is that request's scope, when it has one yet. See
+    /// [`private_invocations`].
+    pub(crate) fn begin_private_invocation(
+        &self,
+        plugin_name: &str,
+        nodes: Option<crate::mesh::PrivateScope>,
+    ) -> private_invocations::PrivateInvocationGuard {
+        self.inner.private_invocations.begin(plugin_name, nodes)
+    }
+
+    /// Mark `plugin_name` as handling a request at `tier` until the guard
+    /// drops; `None` for a `local` request. See [`tiered_invocations`].
+    pub(crate) fn begin_tiered_invocation(
+        &self,
+        plugin_name: &str,
+        tier: crate::mesh::request_tier::InferenceRequestTier,
+    ) -> Option<tiered_invocations::TieredInvocationGuard> {
+        self.inner.tiered_invocations.begin(plugin_name, tier)
+    }
+
+    /// The tier nested inference from `plugin_name` runs at.
+    pub(crate) fn nested_request_tier(
+        &self,
+        plugin_name: &str,
+    ) -> crate::mesh::request_tier::InferenceRequestTier {
+        self.inner.tiered_invocations.nested_tier(plugin_name)
+    }
+
+    /// How nested inference from `plugin_name` must be scoped, if private.
+    pub(crate) fn private_nested_scope(
+        &self,
+        plugin_name: &str,
+    ) -> Option<private_invocations::NestedScope> {
+        self.inner.private_invocations.nested_scope(plugin_name)
+    }
+
     pub async fn invoke_virtual_model(
         &self,
         route: &VirtualModelRoute,
         input_json: &str,
         timeout: Option<std::time::Duration>,
     ) -> Result<mesh_llm_plugin::VirtualModelResponse> {
+        let response = self
+            .invoke_virtual_model_service(route, input_json, timeout)
+            .await?;
+        Self::virtual_model_response(route, response)
+    }
+
+    /// Send a virtual-model turn and wait for the plugin's reply, whatever
+    /// it says; [`Self::virtual_model_response`] reads it.
+    pub(crate) async fn invoke_virtual_model_service(
+        &self,
+        route: &VirtualModelRoute,
+        input_json: &str,
+        timeout: Option<std::time::Duration>,
+    ) -> Result<proto::InvokeServiceResponse> {
         let plugin = self
             .inner
             .plugins
             .get(&route.plugin_name)
             .with_context(|| format!("Unknown plugin '{}'", route.plugin_name))?;
-        let response = plugin
+        plugin
             .invoke_service(
                 proto::ServiceKind::VirtualModel,
                 &route.handler,
                 input_json,
                 timeout,
             )
-            .await?;
+            .await
+    }
+
+    pub(crate) fn virtual_model_response(
+        route: &VirtualModelRoute,
+        response: proto::InvokeServiceResponse,
+    ) -> Result<mesh_llm_plugin::VirtualModelResponse> {
         if response.is_error {
             bail!(
                 "Virtual model '{}' failed: {}",
@@ -1261,6 +1331,7 @@ impl PluginManager {
                 proto::ServiceKind::OpenaiExchange => {
                     bail!("OpenAI lifecycle services have no MCP projection")
                 }
+                proto::ServiceKind::RequestTransform => "request_transform/invoke",
                 proto::ServiceKind::Unspecified => {
                     bail!("Service kind is required for test plugin '{plugin_name}'")
                 }

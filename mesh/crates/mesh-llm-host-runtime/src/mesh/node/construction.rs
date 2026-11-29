@@ -2,6 +2,8 @@
 
 use super::startup::*;
 use super::*;
+use crate::mesh::private_nodes::PrivateNodes;
+use crate::mesh::request_tier::RequestTierOwners;
 
 pub(crate) struct ScopedNodeIdentity {
     pub key: SecretKey,
@@ -91,7 +93,6 @@ impl Node {
             bind_discoverable_endpoint(secret_key.clone(), relay, quic_bind).await?;
 
         let (peer_change_tx, peer_change_rx) = watch::channel(0usize);
-        let (inflight_change_tx, _inflight_change_rx) = watch::channel(0u64);
         let (tunnel_tx, tunnel_rx) = tokio::sync::mpsc::channel(256);
         let (tunnel_http_tx, tunnel_http_rx) = tokio::sync::mpsc::channel(256);
         let (stage_transport_tx, stage_transport_rx) = tokio::sync::mpsc::channel(256);
@@ -99,6 +100,7 @@ impl Node {
         super::startup::end_if_stopping(&endpoint).await?;
         let config_state_init = super::startup::load_config_state(config_path)?;
         let config = config_state_init.config();
+        let reload = identity.is_none();
         let hardware = hardware_for_identity(config, &role, max_vram_gb, identity.as_ref());
         let owner_runtime = init_owner_runtime(
             owner_config.as_ref(),
@@ -118,12 +120,7 @@ impl Node {
         let config_revision_init = config_state_init.revision();
         let live_request_defaults = config_state_init.live_request_defaults();
         let runtime_data_collector = crate::runtime_data::RuntimeDataCollector::new();
-        let runtime_data_producer =
-            runtime_data_collector.producer(crate::runtime_data::RuntimeDataSource {
-                scope: "routing",
-                plugin_data_key: None,
-                plugin_endpoint_key: None,
-            });
+        let runtime_data_producer = routing_runtime_data_producer(&runtime_data_collector);
 
         let owner_keypair = owner_config
             .as_ref()
@@ -164,10 +161,13 @@ impl Node {
             identity_state_dir: identity.as_ref().map(|identity| identity.state_dir.clone()),
             full_model_only: identity.is_some(),
             mesh_id: Arc::new(Mutex::new(None)),
+            mesh_id_changed: Arc::new(tokio::sync::watch::channel(()).0),
             mesh_policy_hash: Arc::new(Mutex::new(None)),
             signed_genesis_policy: Arc::new(Mutex::new(None)),
             gossip_verification: Arc::default(),
             gossip_encoder: Arc::default(),
+            gossip_reply_limiter: Arc::default(),
+            peer_discovery: Arc::default(),
             bootstrap_token: Arc::new(Mutex::new(None)),
             join_targets: Arc::new(Mutex::new(Vec::new())),
             first_joined_mesh_ts: Arc::new(Mutex::new(None)),
@@ -182,7 +182,7 @@ impl Node {
             peer_change_tx,
             peer_change_rx,
             inflight_requests: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-            inflight_change_tx,
+            inflight_change_tx: watch::channel(0u64).0,
             routing_metrics: crate::network::metrics::RoutingMetrics::default(),
             routing_telemetry: Arc::new(std::sync::Mutex::new(None)),
             cache_affinity_inventory: Arc::new(std::sync::Mutex::new(
@@ -208,13 +208,13 @@ impl Node {
             model_requirements: Default::default(),
             unmatched_model_requirements: Default::default(),
             release_attestation: Arc::new(Mutex::new(None)),
-            release_attestation_summary: Arc::new(Mutex::new(
-                crate::ReleaseAttestationSummary::default(),
-            )),
+            release_attestation_summary: Arc::default(),
             owner_summary: Arc::new(Mutex::new(owner_summary)),
             control_listener: Arc::new(Mutex::new(None)),
             trust_store: Arc::new(Mutex::new(owner_runtime.trust_store)),
             trust_policy: owner_runtime.trust_policy,
+            private_nodes: PrivateNodes::kept_current(config, config_path, reload),
+            request_tier_owners: RequestTierOwners::kept_current(config, config_path, reload),
             enumerate_host,
             gpu_name: hardware.gpu_name,
             hostname: hardware.hostname,
@@ -240,9 +240,12 @@ impl Node {
             public_mesh: policy.public_mesh,
             drain_timeout_secs: policy.drain_timeout_secs,
             drain_timeout_max_secs: policy.drain_timeout_max_secs,
+            peer_stage_source_fetch: policy.peer_stage_source_fetch,
             runtime_intents: Arc::new(std::sync::Mutex::new(Vec::new())),
             runtime_instance_lifecycles: Arc::new(std::sync::Mutex::new(HashMap::new())),
             owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
+            #[cfg(test)]
+            test_apply_config_deadline: Arc::default(),
             native_model_lifecycle: Arc::default(),
             model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
             memberships: MeshMemberships::default(),
@@ -302,10 +305,12 @@ struct StartupPolicies {
     public_mesh: bool,
     drain_timeout_secs: u64,
     drain_timeout_max_secs: u64,
+    peer_stage_source_fetch: crate::inference::skippy::StageSourceFetch,
 }
 
 impl StartupPolicies {
-    /// Resolve activity, public-mesh and drain policies from optional owner settings.
+    /// Resolve activity, public-mesh, drain and peer-download policies from
+    /// optional owner settings.
     fn new(owner: Option<&OwnerRuntimeConfig>) -> Self {
         let activity = owner
             .map(|owner| owner.activity.clone())
@@ -321,6 +326,7 @@ impl StartupPolicies {
                 .map_or(mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_MAX_SECS, |owner| {
                     owner.drain_timeout_max_secs
                 }),
+            peer_stage_source_fetch: OwnerRuntimeConfig::peer_stage_source_fetch(owner),
         }
     }
 }
@@ -347,4 +353,14 @@ async fn bind_discoverable_endpoint(
     // of the externally visible NAT-mapped address.
     let public_addr = Node::startup_public_addr(&endpoint, relay).await;
     Ok((endpoint, public_addr))
+}
+
+fn routing_runtime_data_producer(
+    collector: &crate::runtime_data::RuntimeDataCollector,
+) -> crate::runtime_data::RuntimeDataProducer {
+    collector.producer(crate::runtime_data::RuntimeDataSource {
+        scope: "routing",
+        plugin_data_key: None,
+        plugin_endpoint_key: None,
+    })
 }

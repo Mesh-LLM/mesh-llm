@@ -26,24 +26,25 @@ pub use super::request_parse::{
     rewrite_model_field, rewrite_public_model_alias,
 };
 pub(crate) use super::response::{
-    PeerCapsuleIdSink, PipelineCapsuleNonce, PipelineProxyResult, ServedByNodeIdSink,
-    append_safe_header, is_valid_header_name, pipeline_proxy_local, send_400_observed,
-    send_409_observed, send_503_observed, send_error_observed,
+    PeerCapsuleIdSink, ServedByNodeIdSink, append_safe_header, is_valid_header_name,
+    send_400_observed, send_409_observed, send_503_observed, send_error_observed,
     send_json_with_status_and_headers_observed, send_model_not_ready_observed,
 };
 pub(crate) use super::routing_rank::request_budget_tokens_from_parts;
 
 use super::response::{
     CacheCostObservation, ResponseRetryPolicy, RouteAttemptLoggingContext, RouteAttemptResult,
-    attempt_outcome_for_result, completion_tokens_for_result, request_outcome_for_status,
-    request_service_for_target, route_attempt_result_label, route_http_endpoint_attempt,
-    route_local_attempt, route_remote_attempt, target_health_outcome_for_attempt,
+    attempt_outcome_for_result, attempt_report_for_result, completion_tokens_for_result,
+    request_outcome_for_status, request_service_for_target, route_attempt_result_label,
+    route_http_endpoint_attempt, route_local_attempt, route_remote_attempt,
+    target_health_outcome_for_attempt,
 };
 #[cfg(test)]
 use super::routing_rank::order_remote_hosts_by_context;
 use super::routing_rank::{
     cached_auto_model_satisfies_media_requirements, move_target_first, rank_remote_hosts_by_context,
 };
+use crate::network::router::PlacementWeight;
 use mesh_llm_events::logging::events::TokenUsage;
 use mesh_llm_events::logging::identifiers::RequestId;
 
@@ -306,6 +307,10 @@ struct MeshRequestPlan {
     /// Leading run of `target_hosts` whose throughput rank ties with the best
     /// one; reservation spreading is confined to this run.
     equivalent_hosts: usize,
+    /// Capacity and RTT per host for the two-choice pick of new sessions.
+    placements: std::collections::HashMap<iroh::EndpointId, PlacementWeight>,
+    /// Hosts that accept work only as spillover capacity.
+    deprioritized: std::collections::HashSet<iroh::EndpointId>,
     affinity_applied: bool,
 }
 
@@ -321,6 +326,9 @@ struct MeshAttemptState {
     attempts: usize,
     last_retryable: bool,
     refreshed: bool,
+    /// Prompt bytes of the request body, to learn the model's bytes per token
+    /// from the reply's `usage.prompt_tokens`.
+    prompt_bytes: Option<usize>,
 }
 
 enum MeshAttemptDisposition {
@@ -420,6 +428,7 @@ async fn build_mesh_request_plan(
     }
     rewrite_effective_model(request, effective_model.as_deref());
     if is_auto_request {
+        request.automatic_route = true;
         inject_skippy_hooks_flag(&mut request.raw, true);
     }
     if track_demand && let Some(name) = effective_model.as_deref() {
@@ -455,12 +464,18 @@ async fn build_mesh_request_plan(
         &resolved_hosts,
         affinity,
     );
-    let (target_hosts, equivalent_hosts) = order_mesh_target_hosts(
+    let request_cost = crate::network::affinity::request_cost_input(
+        super::workload_routing::affinity_body(request),
+        affinity,
+        effective_model.as_deref().unwrap_or_default(),
+    );
+    let (target_hosts, equivalent_hosts, placements) = order_mesh_target_hosts(
         node,
         effective_model.as_deref(),
         required_tokens,
         &mut prepared,
         affinity,
+        request_cost,
     )
     .await;
     Ok(MeshRequestPlan {
@@ -468,6 +483,8 @@ async fn build_mesh_request_plan(
         auto_session_key,
         target_hosts,
         equivalent_hosts,
+        placements,
+        deprioritized: node.deprioritized_peer_ids().await,
         affinity_applied: prepared.affinity_applied,
     })
 }
@@ -516,7 +533,12 @@ async fn order_mesh_target_hosts(
     required_tokens: Option<u32>,
     prepared: &mut PreparedTargets,
     affinity: &AffinityRouter,
-) -> (Vec<iroh::EndpointId>, usize) {
+    request_cost: mesh_llm_routing::request_cost::RequestCostInput,
+) -> (
+    Vec<iroh::EndpointId>,
+    usize,
+    std::collections::HashMap<iroh::EndpointId, PlacementWeight>,
+) {
     let target_hosts: Vec<iroh::EndpointId> = prepared
         .ordered
         .iter()
@@ -527,10 +549,11 @@ async fn order_mesh_target_hosts(
         .collect();
     let Some(name) = effective_model else {
         let hosts_len = target_hosts.len();
-        return (target_hosts, hosts_len);
+        return (target_hosts, hosts_len, Default::default());
     };
     let ranked = rank_remote_hosts_by_context(node, name, required_tokens, &target_hosts).await;
     let equivalent_hosts = ranked.equivalent_prefix;
+    let placements = ranked.placements;
     let mut ordered = ranked.ordered;
     if affinity.prefix_enabled()
         && let Some(prefix_hash) = prepared.prefix_hash
@@ -540,19 +563,9 @@ async fn order_mesh_target_hosts(
             .copied()
             .map(election::InferenceTarget::Remote)
             .collect();
-        prepared.cache_target = match affinity.lookup_cache_lease(name, prefix_hash, &candidates) {
-            Some(target) => Some(target),
-            None => {
-                let lease_epoch = affinity.cache_lease_epoch();
-                let selected = node
-                    .select_cache_target(name, prefix_hash, &candidates)
-                    .await;
-                if let Some(target) = selected.as_ref() {
-                    affinity.remember_cache_lease_if_epoch(name, prefix_hash, target, lease_epoch);
-                }
-                selected
-            }
-        };
+        prepared.cache_target = node
+            .cache_target_with_lease(affinity, name, prefix_hash, &candidates, request_cost)
+            .await;
         prepared.affinity_applied |= prepared.cache_target.is_some();
         affinity.record_cache_probe(prepared.cache_target.is_some());
         if let Some(election::InferenceTarget::Remote(cache_host)) = prepared.cache_target.as_ref()
@@ -563,7 +576,7 @@ async fn order_mesh_target_hosts(
             move_target_first(&mut ordered, cache_host);
         }
     }
-    (ordered, equivalent_hosts)
+    (ordered, equivalent_hosts, placements)
 }
 
 async fn handle_mesh_request_failure(
@@ -645,6 +658,9 @@ async fn route_mesh_request_attempts(
         attempts: 0,
         last_retryable: false,
         refreshed: false,
+        prompt_bytes: crate::network::affinity::prompt_bytes(
+            super::workload_routing::affinity_body(request),
+        ),
     };
     for (idx, target_host) in target_hosts.iter().enumerate() {
         transfer_mesh_reservation(reservation.as_mut(), *target_host);
@@ -756,14 +772,32 @@ fn reserve_mesh_request_target(
             .copied()
             .map(election::InferenceTarget::Remote)
             .collect::<Vec<_>>();
-        let preferred = candidates.first()?;
-        let (selected, reservation) = affinity.reserve_route(
-            model,
-            &candidates,
-            plan.equivalent_hosts,
-            preferred,
-            plan.affinity_applied,
-        )?;
+        // Affinity pins its host; so does the two-choice draw, which already
+        // weighed load per unit of capacity and reserves its own pick. Neither
+        // is re-spread by the reservation's raw in-flight scan.
+        let (selected, reservation) = if plan.affinity_applied {
+            let preferred = candidates.first()?.clone();
+            affinity.reserve_route(model, &candidates, plan.equivalent_hosts, &preferred, true)?
+        } else {
+            // New session: two-choice draw weighted by capacity × locality,
+            // fewer local in-flight wins; see
+            // `RoutingReservations::reserve_two_choice`.
+            affinity.reserve_two_choice_target(
+                model,
+                &candidates,
+                |target| {
+                    matches!(target, election::InferenceTarget::Remote(host) if plan.deprioritized.contains(host))
+                },
+                |target| match target {
+                    election::InferenceTarget::Remote(host) => plan
+                        .placements
+                        .get(host)
+                        .copied()
+                        .unwrap_or_else(PlacementWeight::unmeasured),
+                    _ => PlacementWeight::unmeasured(),
+                },
+            )?
+        };
         if let election::InferenceTarget::Remote(selected_host) = selected {
             move_target_first(&mut target_hosts, &selected_host);
         }
@@ -831,8 +865,10 @@ fn proxy_result_metadata(result: &RouteAttemptResult) -> (Option<u16>, Option<&'
             (!(200..400).contains(status_code)).then_some("upstream_status"),
         ),
         RouteAttemptResult::RetryableTimeout => (None, Some("timeout")),
-        RouteAttemptResult::RetryableUnavailable => (None, Some("unavailable")),
+        RouteAttemptResult::RetryableUnavailable
+        | RouteAttemptResult::RetryableUpstreamUnavailable => (None, Some("unavailable")),
         RouteAttemptResult::RetryableContextOverflow
+        | RouteAttemptResult::RetryableShedding { .. }
         | RouteAttemptResult::RetryableGateUnsatisfied
         | RouteAttemptResult::RetryableResponseQuality(_) => (None, Some("rejected")),
         RouteAttemptResult::CommittedStreamFailure { status_code, cause } => {
@@ -850,16 +886,10 @@ fn record_mesh_request_attempt(
     attempt_time: Duration,
     attempt_result: &RouteAttemptResult,
 ) {
-    if matches!(attempt_result, RouteAttemptResult::ClientDisconnected) {
-        return;
-    }
-    node.record_inference_attempt(
+    node.record_inference_attempt_report(
         effective_model,
         attempt_target,
-        queue_wait,
-        attempt_time,
-        attempt_outcome_for_result(attempt_result),
-        completion_tokens_for_result(attempt_result),
+        attempt_report_for_result(attempt_result, queue_wait, attempt_time, false),
     );
 }
 
@@ -894,6 +924,14 @@ fn handle_mesh_attempt_result(
                     usage.completion_tokens,
                     outcome,
                 );
+                if (200..300).contains(&status_code)
+                    && let Some(((model, bytes), tokens)) = context
+                        .effective_model
+                        .zip(context.state.prompt_bytes)
+                        .zip(usage.prompt_tokens)
+                {
+                    context.affinity.observe_prompt_size(model, bytes, tokens);
+                }
             }
             handle_delivered_mesh_attempt(context, status_code);
             MeshAttemptDisposition::Return(RouteAttemptResult::Delivered {
@@ -904,12 +942,16 @@ fn handle_mesh_attempt_result(
             })
         }
         RouteAttemptResult::RetryableContextOverflow => handle_retryable_context_overflow(context),
+        RouteAttemptResult::RetryableShedding { .. } => MeshAttemptDisposition::Continue,
         RouteAttemptResult::RetryableGateUnsatisfied => handle_retryable_gate_unsatisfied(context),
         RouteAttemptResult::RetryableResponseQuality(failure) => {
             handle_retryable_mesh_response_quality(context, failure)
         }
         RouteAttemptResult::RetryableTimeout => handle_retryable_mesh_timeout(context),
-        RouteAttemptResult::RetryableUnavailable => handle_retryable_mesh_unavailable(context),
+        RouteAttemptResult::RetryableUnavailable
+        | RouteAttemptResult::RetryableUpstreamUnavailable => {
+            handle_retryable_mesh_unavailable(context)
+        }
         RouteAttemptResult::CommittedStreamFailure { .. } => {
             // Terminal once committed, and a failed request, not a success.
             context.node.record_routed_request(
@@ -982,10 +1024,12 @@ fn terminal_outcome_for_mesh_route_result(
             crate::logging::TerminalOutcome::Cancelled(Some("client_disconnected".into()))
         }
         RouteAttemptResult::RetryableContextOverflow
+        | RouteAttemptResult::RetryableShedding { .. }
         | RouteAttemptResult::RetryableGateUnsatisfied
         | RouteAttemptResult::RetryableResponseQuality(_)
         | RouteAttemptResult::RetryableTimeout
-        | RouteAttemptResult::RetryableUnavailable => {
+        | RouteAttemptResult::RetryableUnavailable
+        | RouteAttemptResult::RetryableUpstreamUnavailable => {
             crate::logging::TerminalOutcome::Failed("mesh_route_unavailable".into())
         }
     }
@@ -1171,7 +1215,7 @@ async fn resolve_auto_model_request(args: AutoModelRequestArgs<'_>) -> AutoModel
     let body_json = request.body_json.as_ref().unwrap_or(&empty_body);
     let media = workload_routing::request_media(&request.client_path, request.body_json.as_ref());
     let with_caps =
-        workload_routing::routing_candidates(node, served, &request.client_path, descriptors);
+        workload_routing::routing_candidates(node, served, &request.client_path, descriptors).await;
     if with_caps.is_empty()
         && (workload_routing::request_workload_class(&request.client_path).is_some()
             || workload_routing::is_system_one_path(&request.client_path))
@@ -1213,9 +1257,7 @@ async fn resolve_auto_model_request(args: AutoModelRequestArgs<'_>) -> AutoModel
     let picked = router::pick_model_classified(&cl, &available).map(str::to_string);
     if let Some(name) = picked.as_deref() {
         tracing::info!(
-            "router: {:?}/{:?} tools={} media={} → {name}",
-            cl.category,
-            cl.complexity,
+            "router: tools={} media={} → {name}",
             cl.needs_tools,
             cl.has_media_inputs
         );
@@ -1528,13 +1570,10 @@ pub async fn route_to_target(
         },
     )
     .await;
-    node.record_inference_attempt(
+    node.record_inference_attempt_report(
         model,
         &target,
-        Duration::ZERO,
-        route_started.elapsed(),
-        attempt_outcome_for_result(&result),
-        completion_tokens_for_result(&result),
+        attempt_report_for_result(&result, Duration::ZERO, route_started.elapsed(), true),
     );
     tracing::info!(
         target = ?target,
@@ -1582,9 +1621,11 @@ pub async fn route_to_target(
             response_outcome(504, result)
         }
         RouteAttemptResult::RetryableContextOverflow
+        | RouteAttemptResult::RetryableShedding { .. }
         | RouteAttemptResult::RetryableGateUnsatisfied
         | RouteAttemptResult::RetryableResponseQuality(_)
-        | RouteAttemptResult::RetryableUnavailable => {
+        | RouteAttemptResult::RetryableUnavailable
+        | RouteAttemptResult::RetryableUpstreamUnavailable => {
             node.record_routed_request(
                 model,
                 1,
@@ -1705,9 +1746,11 @@ pub async fn route_http_endpoint_request(
         }
         RouteAttemptResult::RetryableTimeout
         | RouteAttemptResult::RetryableContextOverflow
+        | RouteAttemptResult::RetryableShedding { .. }
         | RouteAttemptResult::RetryableGateUnsatisfied
         | RouteAttemptResult::RetryableResponseQuality(_)
-        | RouteAttemptResult::RetryableUnavailable => {
+        | RouteAttemptResult::RetryableUnavailable
+        | RouteAttemptResult::RetryableUpstreamUnavailable => {
             node.record_routed_request(
                 model,
                 1,

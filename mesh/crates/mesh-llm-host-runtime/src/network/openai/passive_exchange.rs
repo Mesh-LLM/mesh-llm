@@ -28,6 +28,28 @@ fn attach_request_logging(
     lifecycle
 }
 
+/// Private routing is decided by the full ingress; the bootstrap path never
+/// scopes, so it refuses a private request instead of routing it to whichever
+/// host it finds. Returns the stream back when the request is not private.
+async fn refuse_private_at_bootstrap(
+    node: &mesh::Node,
+    tcp_stream: ClientStream,
+    request: &mut BufferedHttpRequest,
+) -> Option<ClientStream> {
+    let (status, message) =
+        match crate::network::openai::routing_scope::resolve(node, request).await {
+            Ok(None) => return Some(tcp_stream),
+            Ok(Some(_)) => (
+                503,
+                "private routing is not available until this node finishes starting".to_string(),
+            ),
+            Err(rejection) => (rejection.status, rejection.message),
+        };
+    release_request_objects(node, &request.request_object_request_ids).await;
+    let _ = crate::network::openai::response::send_error(tcp_stream, status, &message).await;
+    None
+}
+
 /// The common request-handling path used by idle proxy, passive proxy, and bootstrap proxy.
 ///
 /// Peeks at the HTTP request, handles `/v1/models`, resolves the target host
@@ -43,9 +65,10 @@ pub async fn handle_mesh_request(
     let mut tcp_stream = tcp_stream;
     let source_addr = tcp_stream.peer_addr().ok();
     let plugin_manager = node.plugin_manager().await;
-    let mut request = match read_http_request_with_plugin_manager_with_context(
+    let request = match read_http_request_with_plugin_manager_with_context(
         &mut tcp_stream,
         plugin_manager.as_ref(),
+        crate::network::openai::request_parse::RequestTransforms::Apply,
     )
     .await
     {
@@ -55,6 +78,35 @@ pub async fn handle_mesh_request(
                 crate::network::openai::parse_failure::send_read_failure(tcp_stream, &err).await;
             return;
         }
+    };
+    // Every client of this port is local; one may lower its own request.
+    let tier = crate::mesh::request_tier::claimed_request_tier(&request.raw);
+    crate::mesh::request_tier::with_request_tier(
+        tier,
+        Box::pin(serve_mesh_request(
+            node,
+            tcp_stream,
+            request,
+            source_addr,
+            track_demand,
+            affinity,
+        )),
+    )
+    .await;
+}
+
+/// Serve a request read by [`handle_mesh_request`], at the tier in scope.
+async fn serve_mesh_request(
+    node: mesh::Node,
+    tcp_stream: ClientStream,
+    mut request: BufferedHttpRequest,
+    source_addr: Option<std::net::SocketAddr>,
+    track_demand: bool,
+    affinity: AffinityRouter,
+) {
+    let Some(tcp_stream) = refuse_private_at_bootstrap(&node, tcp_stream, &mut request).await
+    else {
+        return;
     };
     // The parsed host ingress owns the parent. Downstream route code receives
     // only the attachment's metadata observer and cannot terminalize it.
@@ -81,34 +133,39 @@ pub async fn handle_mesh_request(
     };
 
     // Manifest-declared virtual models run through their owning plugin.
-    // Tokenization remains a direct capability RPC.
-    let tcp_stream =
-        match crate::network::openai::virtual_model::route_virtual_model_or_passthrough(
+    // Tokenization remains a direct capability RPC. A plugin's own nested
+    // single-model call (one-use capability) must not re-enter the plugin;
+    // the bootstrap proxy serves the same port before the full API proxy.
+    let tcp_stream = if crate::network::openai::nested_inference::consume(request.request_id) {
+        Ok(tcp_stream)
+    } else {
+        crate::network::openai::virtual_model::route_virtual_model_or_passthrough(
             &node,
             tcp_stream,
             &mut request,
             lifecycle.route_observer(),
         )
         .await
-        {
-            Ok(stream) => stream,
-            Err(outcome) => {
-                // A virtual-model plugin handled the request and consumed the
-                // stream. A streamed virtual model owes the same stream lifecycle
-                // the active ingress records, so its events are not invisible to a
-                // passive (mesh transport) caller.
-                record_virtual_model_stream_lifecycle(
-                    lifecycle.route_observer(),
-                    request.model_name.as_deref().unwrap_or("virtual-model"),
-                    request.response_adapter,
-                    outcome,
-                );
-                let outcome = response_safety.finish(&node, outcome).await;
-                lifecycle.terminal(outcome.terminal_outcome());
-                release_request_objects(&node, &request.request_object_request_ids).await;
-                return;
-            }
-        };
+    };
+    let tcp_stream = match tcp_stream {
+        Ok(stream) => stream,
+        Err(outcome) => {
+            // A virtual-model plugin handled the request and consumed the
+            // stream. A streamed virtual model owes the same stream lifecycle
+            // the active ingress records, so its events are not invisible to a
+            // passive (mesh transport) caller.
+            record_virtual_model_stream_lifecycle(
+                lifecycle.route_observer(),
+                request.model_name.as_deref().unwrap_or("virtual-model"),
+                request.response_adapter,
+                outcome,
+            );
+            let outcome = response_safety.finish(&node, outcome).await;
+            lifecycle.terminal(outcome.terminal_outcome());
+            release_request_objects(&node, &request.request_object_request_ids).await;
+            return;
+        }
+    };
 
     let plan = match build_mesh_request_plan(&node, &mut request, track_demand, &affinity).await {
         Ok(plan) => plan,

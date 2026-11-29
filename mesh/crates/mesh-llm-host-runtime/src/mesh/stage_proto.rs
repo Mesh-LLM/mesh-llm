@@ -60,7 +60,6 @@ pub(super) fn stage_runtime_status_from_snapshot(
         manifest_sha256: status.manifest_sha256,
         source_model_path: status.source_model_path,
         source_model_sha256: status.source_model_sha256,
-        split_certification: status.split_certification,
         source_model_bytes: status.source_model_bytes,
         materialized_path: status.materialized_path,
         materialized_pinned: status.materialized_pinned,
@@ -88,6 +87,7 @@ pub(super) fn stage_runtime_status_from_snapshot(
         compute_busy_nanos: status.compute_busy_nanos,
         compute_operations: status.compute_operations,
         compute_decode_tokens: status.compute_decode_tokens,
+        compute_verify_tokens: status.compute_verify_tokens,
     }
 }
 
@@ -109,7 +109,6 @@ pub(crate) fn stage_snapshot_from_runtime_status(
         manifest_sha256: status.manifest_sha256.clone(),
         source_model_path: status.source_model_path.clone(),
         source_model_sha256: status.source_model_sha256.clone(),
-        split_certification: status.split_certification.clone(),
         source_model_bytes: status.source_model_bytes,
         materialized_path: status.materialized_path.clone(),
         materialized_pinned: status.materialized_pinned,
@@ -136,9 +135,10 @@ pub(crate) fn stage_snapshot_from_runtime_status(
         coordinator_term: 0,
         coordinator_id: None,
         lease_until_unix_ms: 0,
-        compute_busy_nanos: 0,
-        compute_operations: 0,
-        compute_decode_tokens: 0,
+        compute_busy_nanos: status.compute_busy_nanos,
+        compute_operations: status.compute_operations,
+        compute_decode_tokens: status.compute_decode_tokens,
+        compute_verify_tokens: status.compute_verify_tokens,
         dflash_target_layers: None,
         dflash_context_window: None,
         dflash_feature_encodings: Vec::new(),
@@ -259,7 +259,6 @@ pub(super) fn stage_load_to_proto(
         model_path: load.model_path,
         source_model_bytes: load.source_model_bytes,
         source_model_sha256: load.source_model_sha256,
-        split_certification: load.split_certification,
         source_resolution_policy: source_resolution_policy_to_proto(load.local_source_required)
             as i32,
         projector_path,
@@ -534,7 +533,6 @@ pub(super) fn stage_load_from_proto(
         model_path: load.model_path,
         source_model_bytes: load.source_model_bytes,
         source_model_sha256: load.source_model_sha256,
-        split_certification: load.split_certification,
         local_source_required,
         projector_path,
         projector_use_gpu: load.projector_use_gpu,
@@ -810,7 +808,6 @@ pub(super) fn stage_control_unavailable_response(
                 manifest_sha256: None,
                 source_model_path: None,
                 source_model_sha256: None,
-                split_certification: None,
                 source_model_bytes: None,
                 materialized_path: None,
                 materialized_pinned: false,
@@ -840,6 +837,7 @@ pub(super) fn stage_control_unavailable_response(
                 compute_busy_nanos: 0,
                 compute_operations: 0,
                 compute_decode_tokens: 0,
+                compute_verify_tokens: 0,
                 dflash_target_layers: None,
                 dflash_context_window: None,
                 dflash_feature_encodings: Vec::new(),
@@ -894,7 +892,6 @@ pub(crate) fn stage_status_from_load(
             .then(|| load.model_path.clone())
             .flatten(),
         source_model_sha256: load.source_model_sha256.clone(),
-        split_certification: load.split_certification.clone(),
         source_model_bytes: load.source_model_bytes,
         materialized_path: None,
         materialized_pinned: false,
@@ -926,6 +923,7 @@ pub(crate) fn stage_status_from_load(
         compute_busy_nanos: 0,
         compute_operations: 0,
         compute_decode_tokens: 0,
+        compute_verify_tokens: 0,
         dflash_target_layers: None,
         dflash_context_window: None,
         dflash_feature_encodings: Vec::new(),
@@ -1201,7 +1199,6 @@ pub(super) fn stage_status_to_proto(
         manifest_sha256: status.manifest_sha256,
         source_model_path: status.source_model_path,
         source_model_sha256: status.source_model_sha256,
-        split_certification: status.split_certification,
         source_model_bytes: status.source_model_bytes,
         materialized_path: status.materialized_path,
         materialized_pinned: Some(status.materialized_pinned),
@@ -1218,6 +1215,7 @@ pub(super) fn stage_status_to_proto(
         compute_busy_nanos: status.compute_busy_nanos,
         compute_operations: status.compute_operations,
         compute_decode_tokens: status.compute_decode_tokens,
+        compute_verify_tokens: status.compute_verify_tokens,
         dflash_draft: status.dflash_target_layers.map(|target_layers| {
             skippy_stage_proto::StageDFlashDraftStatus {
                 target_layers,
@@ -1287,7 +1285,6 @@ pub(super) fn stage_status_from_proto(
         manifest_sha256: status.manifest_sha256,
         source_model_path: status.source_model_path,
         source_model_sha256: status.source_model_sha256,
-        split_certification: status.split_certification,
         source_model_bytes: status.source_model_bytes,
         materialized_path: status.materialized_path,
         materialized_pinned: status.materialized_pinned.unwrap_or(false),
@@ -1305,6 +1302,7 @@ pub(super) fn stage_status_from_proto(
         compute_busy_nanos: status.compute_busy_nanos,
         compute_operations: status.compute_operations,
         compute_decode_tokens: status.compute_decode_tokens,
+        compute_verify_tokens: status.compute_verify_tokens,
         dflash_context_window: status
             .dflash_draft
             .as_ref()

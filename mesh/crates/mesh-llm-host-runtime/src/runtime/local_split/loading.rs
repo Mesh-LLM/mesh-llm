@@ -81,7 +81,6 @@ pub(super) struct SplitGenerationLoadSpec<'a> {
     pub(super) projector_path: Option<String>,
     pub(super) ctx_size: u32,
     pub(super) compact_meta: &'a models::gguf::GgufCompactMeta,
-    pub(super) split_certification: skippy::SplitCertificationAdmission,
     pub(super) capacity_budget_bytes: Option<u64>,
     pub(super) pinned_gpu: Option<&'a crate::runtime::StartupPinnedGpuTarget>,
     pub(super) device_override: Option<&'a str>,
@@ -582,10 +581,12 @@ pub(super) async fn stage0_runtime_options(
     {
         let stage0_load = stage0_load.clone();
         Some(
-            tokio::task::spawn_blocking(move || skippy::resolve_stage_load_package(&stage0_load))
-                .await
-                .context("join resolve package-v2 stage 0 task")??
-                .context("package-v2 stage 0 did not resolve to a local package")?,
+            tokio::task::spawn_blocking(move || {
+                skippy::resolve_stage_load_package(&stage0_load, skippy::StageSourceFetch::Allowed)
+            })
+            .await
+            .context("join resolve package-v2 stage 0 task")??
+            .context("package-v2 stage 0 did not resolve to a local package")?,
         )
     } else {
         None
@@ -918,7 +919,6 @@ pub(super) fn split_runtime_stage_load_request(
         }),
         source_model_bytes: Some(spec.package.source_model_bytes),
         source_model_sha256: Some(spec.package.source_model_sha256.clone()),
-        split_certification: Some(spec.split_certification.as_str().to_string()),
         local_source_required: spec.local_source_required,
         projector_path: (!spec.local_source_required || stage.stage_index == 0)
             .then(|| resolved_config.projector_path.clone())
@@ -1105,10 +1105,13 @@ pub(super) async fn split_generation_load_settings_with<'a>(
         Some(_) => Some(split_dflash_fallback(&resolved, spec, &load_mode)?),
         None => None,
     };
-    runtime_options.recurrent_rollback_tokens = split_dflash.as_ref().map_or(
-        0,
-        skippy_serving::split_dflash::SplitDFlashStage::recurrent_rollback_tokens,
-    );
+    runtime_options.recurrent_rollback_tokens =
+        runtime_options
+            .recurrent_rollback_tokens
+            .max(split_dflash.as_ref().map_or(
+                0,
+                skippy_serving::split_dflash::SplitDFlashStage::recurrent_rollback_tokens,
+            ));
     tracing::info!(
         model = spec.model_ref,
         "KV cache: {} K + {} V",
