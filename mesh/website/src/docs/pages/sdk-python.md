@@ -36,12 +36,16 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-For a private mesh, use `join_tokens=(token,)` instead of `auto_join=True`.
+To join a mesh by token, use `join_tokens=(token,)` instead of `auto_join=True`.
 Pass `owner_key_path` when an owner keystore is required. To serve local models,
 select `mode="serve"` or `"combined"` and pass
 `models=("publisher/model:quant",)`. Local serving requires a compatible installed
 native runtime. Client mode does not load a model-serving runtime. A serve-only
 node rejects SDK inference calls.
+
+Join tokens locate a mesh; they do not make membership private. Configure
+[admission control](/docs/pages/private-meshes/#restrict-membership) separately
+when participation must be restricted.
 
 ## Discover every advertised workload
 
@@ -239,9 +243,9 @@ library's metadata so the wrapper checksums match the packaged artifact.
 After regeneration, update the matching generated file hash in
 `mesh/sdk/python/sdk-inputs.json`. For `mesh_ffi.py`, hash
 `mesh/sdk/python/src/meshllm/_generated/mesh_ffi.py` with `shasum -a 256` or
-`sha256sum`, replace its `files` entry, then validate the manifest from the
-repository root with `cargo xtool automation smoke-observation sdk-source
---kind root`.
+`sha256sum`, and replace its `files` entry. The `cargo xtool` command that
+validated this manifest was removed with `tools/xtask`; nothing replaces it
+yet.
 The source distribution includes the prebuilt native bridge, allowing the
 default `python -m build` sdist-to-wheel flow to produce a platform wheel
 without compiling or downloading the bridge.
