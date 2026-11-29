@@ -996,6 +996,9 @@ pub(super) async fn setup_run_auto_console_state(
         runtime_data_collector,
         runtime_data_producer,
     });
+    console_state
+        .set_api_listen_all(ctx.options.listen_all)
+        .await;
     console_state.set_primary_backend("skippy".into()).await;
     console_state.set_update_check(ctx.update_check).await;
     apply_owner_control_token(&console_state, ctx.owner_key_path.as_deref()).await;
