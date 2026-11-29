@@ -256,15 +256,22 @@ fn skippy_host_profile(
         mesh_llm_analytics::Value::Static(text) => skippy_analytics::Value::from(text),
         _ => skippy_analytics::Value::from("unreported"),
     };
-    let properties = skippy_analytics::host_profile::properties(profile, survey.system_ram_bytes)
-        .with("gpu_model", gpu_model)
-        .with("gpu_family", hardware.gpu_family.clone())
-        .with(
-            "gpu_count",
-            skippy_analytics::bucket_count(u64::from(survey.gpu_count)),
-        )
-        .with("unified_memory", survey.is_soc)
-        .with("backend", hardware.backend);
+    // Use the probe's backend capabilities. All GPU facts come from the survey,
+    // including the absence of measured accelerator memory.
+    let capabilities = skippy_native_runtime::HostRuntimeProfile {
+        gpus: Vec::new(),
+        ..profile.clone()
+    };
+    let properties =
+        skippy_analytics::host_profile::properties(&capabilities, survey.system_ram_bytes)
+            .with("gpu_model", gpu_model)
+            .with("gpu_family", hardware.gpu_family.clone())
+            .with(
+                "gpu_count",
+                skippy_analytics::bucket_count(u64::from(survey.gpu_count)),
+            )
+            .with("unified_memory", survey.is_soc)
+            .with("backend", hardware.backend);
     match hardware.vram_gb {
         Some(vram_gb) => properties.with("vram_gb", vram_gb),
         None => properties,
@@ -580,7 +587,7 @@ mod tests {
             backend_device: Some("Vulkan0".to_string()),
             ..Default::default()
         }];
-        let profile = HostRuntimeProfile {
+        let mut profile = HostRuntimeProfile {
             os: "windows".to_owned(),
             arch: "x86_64".to_owned(),
             target_triple: None,
@@ -620,6 +627,16 @@ mod tests {
         assert_eq!(
             properties.get("unified_memory"),
             Some(&skippy_analytics::Value::Bool(true))
+        );
+
+        // A probe may see memory even when the survey measured none.
+        profile.gpus[0].vram_bytes = Some(8 << 30);
+        survey.vram_bytes = 0;
+        let hardware = serving_hardware(&survey, &profile.available_flavors);
+        assert_eq!(hardware.vram_gb, None);
+        assert_eq!(
+            skippy_host_profile(&profile, &survey, &hardware).get("vram_gb"),
+            None
         );
     }
 

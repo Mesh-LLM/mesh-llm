@@ -1,8 +1,8 @@
 # mesh-llm-analytics
 
-Anonymous, opt-out product analytics for mesh-llm. This is the only crate in
-the workspace that reports anything to a vendor, which is the point: keeping
-it in one place makes the full reported surface reviewable in one sitting.
+Opt-out MeshLLM product analytics. This crate reports MeshLLM usage and
+network events. The published [Skippy analytics crate](https://github.com/Mesh-LLM/skippy/tree/v0.80.6/crates/skippy-analytics)
+reports engine events under the same consent and install identifier.
 
 Not to be confused with the `[telemetry]` config section, which exports OTLP
 metrics to an endpoint the operator chooses and never leaves their network.
