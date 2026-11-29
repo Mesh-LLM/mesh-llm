@@ -1,0 +1,52 @@
+{
+  "name": "mesh-docs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate:cli": "node ./scripts/generate-cli-inventory.mjs",
+    "check:cli": "node ./scripts/generate-cli-inventory.mjs --check",
+    "build:css": "tailwindcss -i ./styles/site.tailwind.css -o ./public/assets/site.generated.css --minify",
+    "sync:public": "node ./scripts/sync-public.mjs",
+    "dev": "npm run generate:cli && npm run build:css && npm run sync:public && next dev",
+    "build": "npm run generate:cli && npm run build:css && npm run sync:public && next build --webpack",
+    "postbuild": "pagefind --site out --output-path out/_pagefind && node ./scripts/generate-legacy-redirects.mjs",
+    "test:cli-explorer": "node ./scripts/test-cli-explorer.mjs",
+    "test:website-data": "node ./scripts/test-website-data.mjs",
+    "clean": "node ./scripts/clean.mjs",
+    "test:catalog-filters": "node ./scripts/test-catalog-filters.mjs"
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "nextra": "4.6.1",
+    "nextra-theme-docs": "4.6.1",
+    "react": "19.1.0",
+    "react-dom": "19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.2",
+    "@types/node": "^24.10.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "pagefind": "^1.4.0",
+    "playwright": "1.62.1",
+    "tailwindcss": "4.3.2",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22.23.0"
+  },
+  "overrides": {
+    "nextra": {
+      "zod": "4.1.12"
+    },
+    "nextra-theme-docs": {
+      "zod": "4.1.12"
+    }
+  },
+  "allowScripts": {
+    "@parcel/watcher@2.5.1": true,
+    "fsevents@2.3.3": true,
+    "fsevents@2.3.2": true
+  }
+}

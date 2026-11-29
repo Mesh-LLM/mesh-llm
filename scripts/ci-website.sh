@@ -3,12 +3,12 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$root/mesh/website"
+cd "$root/mesh/docs-site"
 npm ci
 npm run test:website-data
 npm run test:catalog-filters
 npm run build
-[[ -s "$root/docs/index.html" && -s "$root/docs/crates/index.html" ]] || {
-    echo "website build did not produce the home page and crate index" >&2
+[[ -s "$root/mesh/docs-site/out/index.html" && -s "$root/mesh/docs-site/out/docs/index.html" ]] || {
+    echo "website build did not produce the home page and docs index" >&2
     exit 1
 }

@@ -50,20 +50,8 @@ mesh/sdk/swift/Generated/FFI/
 mesh/sdk/swift/Generated/MeshLLMFFI.xcframework/
 .impeccable.md
 
-# Generated website output (source: mesh/website/src/)
-/docs/funding.json
-/docs/.well-known/
-/docs/index.html
-/docs/CNAME
-/docs/install.sh
-/docs/install.ps1
-/docs/setup-mesh
-/docs/mesh-llm-logo.svg
-/docs/assets/
-/docs/catalog/
-/docs/docs/
-/docs/crates/
-/docs/pagefind/
+# Generated website output lives in mesh/docs-site/out (see
+# mesh/docs-site/.gitignore for the build-state entries).
 /dist/openai-exchange-observer.tar.gz
 
 # Local UI build coordination and retained process logs.

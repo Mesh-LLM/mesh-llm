@@ -1,0 +1,10 @@
+.next/
+node_modules/
+out/
+# Generated into public/ by the build pipeline (npm scripts and sync-public).
+public/assets/site.generated.css
+public/cli-inventory.js
+public/crates/
+public/install.sh
+public/install.ps1
+public/setup-mesh

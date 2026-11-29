@@ -51,7 +51,7 @@ Install the Apple Silicon Homebrew formula with
 `brew install Mesh-LLM/tap/mesh-llm`. Versioned formulas, Ubuntu and Arch
 packages, checksums, SBOMs, and OCI images are produced by the public
 [`Mesh-LLM/mesh-packaging`](https://github.com/Mesh-LLM/mesh-packaging)
-repository. See the [platform install guides](https://meshllm.cloud/docs/pages/installing-mesh/)
+repository. See the [platform install guides](https://meshllm.cloud/docs/getting-started/installing-mesh/)
 for the supported package matrix and install commands.
 
 Finish setup:

@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+
+  <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+
+
+<title>CLI explorer - Mesh LLM</title>
+<meta name="description" content="Explore the mesh-llm command tree, flags, aliases, defaults, and relationships from the generated CLI inventory.">
+<link rel="canonical" href="https://meshllm.cloud/docs/pages/cli-explorer/">
+<meta name="theme-color" content="#09090b">
+<meta property="og:type" content="website">
+<meta property="og:title" content="CLI explorer - Mesh LLM">
+<meta property="og:description" content="Explore the mesh-llm command tree, flags, aliases, defaults, and relationships from the generated CLI inventory.">
+<meta property="og:url" content="https://meshllm.cloud/docs/pages/cli-explorer/">
+<meta property="og:site_name" content="Mesh LLM">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="CLI explorer - Mesh LLM">
+<meta name="twitter:description" content="Explore the mesh-llm command tree, flags, aliases, defaults, and relationships from the generated CLI inventory.">
+<link rel="icon" href="/mesh-llm-logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/site.generated.css">
+
+  <script>
+    document.documentElement.classList.add('js');
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Rajdhani:wght@700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="/assets/lucide.min.js" defer></script>
+  <script src="/assets/copy-code.js" defer></script>
+  <script>window.addEventListener('DOMContentLoaded', () => { if (typeof lucide !== 'undefined') lucide.createIcons(); });</script>
+</head>
+<body class="docs-body"><!--
+  THESIS: The live CLI should read as navigable topology sourced from code, refusing a static option table as the only representation.
+  OWN-WORLD: Mesh documentation surfaces, precise 1px seams, 8px geometry, Electric Blue interaction, Geist for reading, and Geist Mono only for syntax.
+  STORY: A developer searches or expands from mesh-llm, inspects one authoritative node, and copies a valid invocation while the prose guide remains nearby.
+  FIRST VIEWPORT: Docs navigation stays fixed; the page title and short explanation lead into a wide search-and-tree workspace with a quiet inspector rail.
+  FORM: Established-world local extension in Read mode with an embedded Operate tool; seed key not-applicable-local-extension.
+  FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md
+  -->
+  <nav class="top sticky top-0 z-50 border-b border-line-soft bg-void/90 backdrop-blur-xl supports-[backdrop-filter]:bg-void/75" data-pagefind-ignore="all">
+  <div class="shell nav-inner flex min-h-16 items-center gap-3 sm:gap-5">
+    <a class="brand min-w-0 shrink-0" href="/" aria-label="Mesh LLM home"><img
+  class="brand-mark-img"
+  src="/assets/images/jelly-logo-color.png"
+  width="180"
+  height="180"
+  alt=""
+  decoding="async">
+<span class="brand-name">mesh<span>llm</span></span>
+
+</a>
+    <div class="nav-links ml-auto flex min-w-0 items-center gap-2 text-sm text-muted sm:gap-4">
+      <a class="hidden whitespace-nowrap transition-colors hover:text-fg md:inline-flex" href="https://public.meshllm.cloud">Public Mesh</a>
+      <a class="hidden whitespace-nowrap transition-colors hover:text-fg sm:inline-flex" href="/catalog/">Catalog</a>
+      <a class="hidden whitespace-nowrap transition-colors hover:text-fg sm:inline-flex" href="/docs/">Docs</a>
+      <div class="nav-cta flex min-w-0 items-center gap-2">
+        <a class="nav-github btn ghost btn-sm inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-mesh border border-line px-3 text-sm" href="https://github.com/Mesh-LLM/mesh-llm" data-github-stars-link data-github-repo="Mesh-LLM/mesh-llm" aria-label="View Mesh-LLM/mesh-llm on GitHub, 4.2k stars, v0.80.0 release">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.7.5.5 5.6.5 12c0 5 3.3 9.3 7.8 10.8.6.1.8-.2.8-.6V20c-3.2.7-3.8-1.4-3.8-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2.9-.3 1.9-.4 2.9-.4s2 .1 2.9.4c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.7.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.3-5.3 5.6.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6 4.5-1.5 7.8-5.8 7.8-10.8C23.5 5.6 18.3.5 12 .5Z"/></svg>
+          <span data-github-stars>4.2k</span>
+          <span class="github-separator" aria-hidden="true">·</span>
+          <span data-github-release>v0.80.0</span>
+        </a>
+        <a class="btn primary btn-sm inline-flex h-11 min-h-0 items-center justify-center whitespace-nowrap rounded-mesh px-3 text-sm font-semibold sm:px-4" href="/docs/pages/installing-mesh/">Install</a>
+      </div>
+    </div>
+  </div>
+</nav>
+
+
+<main class="cli-explorer-page docs-shell cli-explorer-standalone">
+
+
+
+
+
+  <article class="cli-explorer-main doc" data-pagefind-body>
+    <header class="cli-explorer-intro" data-pagefind-body>
+      <div class="cli-explorer-crumb"><a href="/docs/">Docs</a><span aria-hidden="true">/</span><span>CLI explorer</span></div>
+      <h1>CLI explorer</h1>
+      <p class="cli-explorer-lead">Trace the live <code>mesh-llm</code> command surface as a navigable tree. Search a command or flag, reveal its ancestry, then inspect the generated metadata and copy the exact invocation.</p>
+      <p class="cli-explorer-guide">The explorer is generated from the CLI definition at build time. For task-oriented examples and explanations, continue to the <a href="/docs/reference/cli/">CLI user guide</a>.</p>
+    </header>
+
+    <section class="cli-explorer-app" data-cli-explorer aria-labelledby="cli-explorer-workspace-title" data-pagefind-ignore="all">
+      <h2 id="cli-explorer-workspace-title" class="cli-explorer-sr-only">Interactive CLI hierarchy</h2>
+      <header class="cli-explorer-toolbar">
+        <div class="cli-explorer-search-wrap">
+          <svg class="cli-explorer-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <label class="cli-explorer-sr-only" for="cli-explorer-search">Search commands and options</label>
+          <input id="cli-explorer-search" class="cli-explorer-search" type="search" autocomplete="off" placeholder="Search commands and options" aria-controls="cli-explorer-search-results" aria-expanded="false" aria-autocomplete="list" role="combobox">
+          <span class="cli-explorer-shortcut" aria-hidden="true">/</span>
+          <div id="cli-explorer-search-results" class="cli-explorer-search-results" role="listbox" aria-label="CLI search results" aria-hidden="true"></div>
+        </div>
+
+        <div class="cli-explorer-controls" aria-label="Tree controls">
+          <div class="cli-explorer-orientation" role="group" aria-label="Tree orientation">
+            <span class="cli-explorer-orientation-label">Layout</span>
+            <div class="cli-explorer-orientation-segmented">
+              <button class="cli-explorer-orientation-button" type="button" data-action="orientation" data-orientation="horizontal" aria-pressed="false" aria-label="Horizontal tree layout, left to right" title="Horizontal tree layout · left to right">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16"></path><path d="m14 7 5 5-5 5"></path><path d="M4 7v10"></path></svg>
+                <span>Horizontal</span>
+              </button>
+              <button class="cli-explorer-orientation-button" type="button" data-action="orientation" data-orientation="vertical" aria-pressed="false" aria-label="Vertical tree layout, top to bottom" title="Vertical tree layout · top to bottom">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16"></path><path d="m7 14 5 5 5-5"></path><path d="M7 4h10"></path></svg>
+                <span>Vertical</span>
+              </button>
+            </div>
+          </div>
+          <button class="cli-explorer-tool-button" type="button" data-action="collapse" aria-label="Collapse all commands" title="Collapse all">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m7 15 5-5 5 5"></path><path d="M5 20h14"></path></svg>
+          </button>
+          <button class="cli-explorer-tool-button" type="button" data-action="fit" aria-label="Fit visible tree" title="Fit tree">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"></path></svg>
+          </button>
+          <button class="cli-explorer-toggle" type="button" data-action="root-options" aria-label="Show root flags" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path><circle cx="9" cy="6" r="2" fill="currentColor" stroke="none"></circle><circle cx="15" cy="12" r="2" fill="currentColor" stroke="none"></circle><circle cx="11" cy="18" r="2" fill="currentColor" stroke="none"></circle></svg>
+            <span>Root flags</span>
+          </button>
+          <button class="cli-explorer-toggle" type="button" data-action="hidden" aria-label="Show hidden commands and options" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"></path><circle cx="12" cy="12" r="2.5"></circle></svg>
+            <span>Hidden</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="cli-explorer-workspace" aria-label="CLI hierarchy workspace">
+        <div class="cli-explorer-canvas-wrap">
+          <svg class="cli-explorer-tree" data-tree role="tree" aria-label="Interactive mesh-llm command hierarchy">
+            <defs data-link-defs></defs>
+            <g data-zoom-layer>
+              <g data-links-layer></g>
+              <g data-nodes-layer></g>
+            </g>
+          </svg>
+          <div class="cli-explorer-legend" aria-hidden="true">
+            <span class="cli-explorer-legend-item"><i class="cli-explorer-legend-mark"></i>Command</span>
+            <span class="cli-explorer-legend-item"><i class="cli-explorer-legend-mark option"></i>Option</span>
+            <span class="cli-explorer-legend-item"><i class="cli-explorer-legend-mark positional"></i>Argument</span>
+          </div>
+          <div class="cli-explorer-canvas-status" aria-live="polite">
+            <span class="cli-explorer-status-chip" data-visible-count>Loading inventory…</span>
+            <span class="cli-explorer-status-chip cli-explorer-help-chip">Scroll to zoom · drag to pan · select to expand</span>
+          </div>
+          <div class="cli-explorer-error" data-load-error role="alert" hidden>The generated CLI inventory or graph library could not be loaded. Reload this page, or read the <a href="/docs/reference/cli/">CLI user guide</a> while the interactive surface is unavailable.</div>
+        </div>
+
+        <aside id="cli-explorer-inspector" class="cli-explorer-inspector" data-cli-inspector aria-label="Selected CLI item">
+          <div class="cli-explorer-inspector-inner" data-inspector>
+            <div class="cli-explorer-inspector-empty">
+              <h2>Select a command</h2>
+              <p>Choose a node to inspect its description, aliases, values, and constraints.</p>
+            </div>
+          </div>
+        </aside>
+      </div>
+      <div class="cli-explorer-copy-status" data-copy-status aria-live="polite"></div>
+    </section>
+
+    <noscript>
+      <div class="cli-explorer-noscript">
+        <h2>Read the CLI guide</h2>
+        <p>The interactive explorer needs JavaScript. The <a href="/docs/reference/cli/">CLI user guide</a> has the same command examples and operational guidance in a linear format.</p>
+      </div>
+    </noscript>
+  </article>
+</main>
+
+<script src="/assets/anime.min.js" defer></script>
+<script src="/assets/d3.min.js" defer></script>
+<script src="/cli-inventory.js" defer></script>
+<script src="/assets/cli-explorer.js" defer></script>
+
+</body>
+</html>
