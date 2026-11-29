@@ -93,6 +93,8 @@ For the maintained source-owned sample, start with
 [`docs/plugins/exemplars/web-ui/`](exemplars/web-ui/README.md). The manifest,
 bundle, config, and lifecycle fixtures there are part of the contract, and the
 tests read them directly so the docs and implementation stay aligned.
+Use the [React and Vite starter](exemplars/web-ui/react/README.md) to build
+the same contributions from TSX and ship them in your plugin archive.
 
 ### Manifest Fields
 

@@ -1,0 +1,24 @@
+{
+  "name": "mesh-plugin-web-ui-react-starter",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.5",
+  "engines": {
+    "node": ">=24",
+    "pnpm": ">=10"
+  },
+  "scripts": {
+    "typecheck": "tsc6 --noEmit",
+    "build": "pnpm typecheck && vite build"
+  },
+  "dependencies": {
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.7",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vite": "8.2.2"
+  }
+}
