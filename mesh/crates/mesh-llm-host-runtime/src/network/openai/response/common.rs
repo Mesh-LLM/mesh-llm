@@ -39,7 +39,7 @@ pub(crate) struct RouteAttemptLoggingContext<'a> {
 }
 
 /// A single-slot, write-once-per-attempt side channel for the peer's
-/// `X-Capsule-Id` response header, threaded through
+/// served-model response headers, threaded through
 /// [`RouteAttemptLoggingContext`] rather than added to [`RouteAttemptResult`]
 /// — the latter is constructed at call sites across local, remote, and
 /// adapted-response paths that have nothing to do with the `RemoteMesh`
@@ -59,21 +59,12 @@ pub(crate) struct PeerCapsuleIdSink(std::sync::Mutex<PeerResponseMarkers>);
 
 #[derive(Default)]
 struct PeerResponseMarkers {
-    capsule_id: Option<String>,
     served_model: super::ServedModelHeaders,
 }
 
 impl PeerCapsuleIdSink {
     pub(crate) fn new() -> Self {
         Self::default()
-    }
-
-    pub(in crate::network::openai) fn set(&self, value: String) {
-        self.0.lock().unwrap().capsule_id = Some(value);
-    }
-
-    pub(crate) fn take(&self) -> Option<String> {
-        self.0.lock().unwrap().capsule_id.take()
     }
 
     pub(in crate::network::openai) fn set_served_model(&self, value: super::ServedModelHeaders) {

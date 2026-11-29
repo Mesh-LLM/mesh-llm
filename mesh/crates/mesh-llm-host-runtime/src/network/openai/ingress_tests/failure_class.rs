@@ -80,8 +80,6 @@ fn failure_class_rides_the_terminal_envelope_as_an_additive_member() {
         OpenAiExchangeDispatchPath::RawProxy,
         "acme/model",
         Some(200),
-        None,
-        None,
     );
     assert!(
         serde_json::to_value(&served)
@@ -109,15 +107,10 @@ fn remote_delivered_terminal_states_the_failure_class() {
             RemoteDeliveredFacts {
                 exchange_id: "exchange-failed".to_string(),
                 model_name: "acme/remote-model",
-                nonce: None,
-                nonce_source: None,
-                peer_capsule_id: None,
                 target: None,
                 observed_served_by_hex: Some("ab".repeat(32)),
                 peer_served_model: ServedModelHeaders::default(),
                 request_digest: None,
-                twin_bracket_id: None,
-                selected_attempt: Some(3),
             },
             &outcome,
         )
@@ -128,16 +121,13 @@ fn remote_delivered_terminal_states_the_failure_class() {
     });
     assert_eq!(cut.status, Some(200));
     assert_eq!(cut.failure_class, Some(ExchangeFailureClass::UpstreamError));
-    assert_eq!(cut.served_attempt, Some(3));
     assert!(cut.serving_provenance.is_none());
     let refused = terminal_for(proxy::RouteDispatchOutcome::Responded(402));
     assert_eq!(
         refused.failure_class,
         Some(ExchangeFailureClass::PaymentRequired)
     );
-    assert_eq!(refused.served_attempt, None);
     let delivered = terminal_for(proxy::RouteDispatchOutcome::Responded(200));
     assert_eq!(delivered.failure_class, None);
-    assert_eq!(delivered.served_attempt, Some(3));
     assert!(delivered.serving_provenance.is_some());
 }

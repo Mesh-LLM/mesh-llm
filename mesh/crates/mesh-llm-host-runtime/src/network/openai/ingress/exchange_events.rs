@@ -5,11 +5,11 @@ use crate::mesh;
 use crate::network::openai::ServedModelHeaders;
 use crate::network::openai::transport as proxy;
 use crate::plugin::openai_exchange::{
-    ClientNonceSource, ExchangeFailureClass, ExchangeUsage, OpenAiExchangeChannel,
-    OpenAiExchangeDispatchPath, OpenAiExchangeEnvelope, ServingProvenance,
+    ExchangeFailureClass, ExchangeUsage, OpenAiExchangeChannel, OpenAiExchangeDispatchPath,
+    OpenAiExchangeEnvelope, ServingProvenance,
 };
 
-use super::{IngressRouteContext, twin_bracket_id};
+use super::IngressRouteContext;
 
 /// The status code an out-of-process plugin sees for path 2's terminal
 /// event, best-effort from [`proxy::RouteDispatchOutcome`] — `None` when the
@@ -183,18 +183,6 @@ fn outcome_was_served(outcome: &proxy::RouteDispatchOutcome) -> bool {
     )
 }
 
-/// Whether the selected dispatch began delivering a 2xx response.
-fn outcome_started_successful_response(outcome: &proxy::RouteDispatchOutcome) -> bool {
-    outcome_was_served(outcome)
-        || matches!(
-            outcome,
-            proxy::RouteDispatchOutcome::FailedWithStatus {
-                status_code: 200..=299,
-                ..
-            }
-        )
-}
-
 /// The serving provenance a routing node can state for an exchange a peer
 /// delivered: only `served_by_node_id`, naming that peer, never this node,
 /// and the weights digest that peer reported for it.
@@ -263,13 +251,6 @@ pub(in crate::network::openai) struct RawProxyTerminalFacts<'a> {
     /// raw-proxy exchange that failed (host-served or plugin-served); an
     /// exchange a peer delivered takes `remote_delivered_terminal`, which has none.
     pub(in crate::network::openai) requested_by_node_id: Option<&'a str>,
-    /// The request's stabilized `x-capsule-client-nonce` and who contributed
-    /// it ([`request_client_nonce`]), as the `RemoteMesh` terminal reports it.
-    /// Host-served only.
-    pub(in crate::network::openai) client_nonce: Option<(&'a str, ClientNonceSource)>,
-    /// [`proxy::BufferedHttpRequest::selected_attempt`], reported only when the
-    /// exchange was served.
-    pub(in crate::network::openai) selected_attempt: Option<u32>,
 }
 
 /// Publish the raw-proxy path's terminal event for a served exchange, enriched
@@ -279,11 +260,8 @@ pub(in crate::network::openai) struct RawProxyTerminalFacts<'a> {
 /// real values ride along; anything the node doesn't know for this model, or
 /// the dispatch didn't carry, stays omitted (never fabricated). No
 /// `X-Capsule-Id` marker exists on this path (it never runs through
-/// `skippy-inference-api`'s `InferenceHookPolicy`, the only place a marker is minted),
-/// so `capsule_id` is `None`. `nonce`/`nonce_source` come from the request's
-/// own stabilized client nonce when the caller passes one (the host-served
-/// branch does), so a node serving a routed exchange reports the same nonce as
-/// the routing node's `RemoteMesh` terminal; otherwise they are `None`.
+/// `skippy-inference-api`'s `InferenceHookPolicy`, the only place a marker is minted).
+/// The channel envelope carries no capsule id or nonce.
 ///
 /// `served_locally` distinguishes the host-served path (this node's own
 /// weights, via `route_model_request`) from the plugin-served path (a plugin
@@ -309,28 +287,20 @@ pub(in crate::network::openai) async fn publish_raw_proxy_terminal(
         served_locally,
         request_digest,
         requested_by_node_id,
-        client_nonce,
-        selected_attempt,
     } = facts;
     let mut envelope = OpenAiExchangeEnvelope::terminal(
         exchange_id.to_string(),
         OpenAiExchangeDispatchPath::RawProxy,
         model_name,
         plugin_route_status(final_outcome),
-        None,
-        client_nonce.map(|(_, source)| source),
     )
-    .with_failure_class(exchange_failure_class(final_outcome))
-    .with_served_attempt(
-        selected_attempt.filter(|_| outcome_started_successful_response(final_outcome)),
-    );
+    .with_failure_class(exchange_failure_class(final_outcome));
     // A failed exchange has no serving provenance to name the asker in, so
     // it is stated here, only for the exchanges that failed: the same value
     // a served one already gives plugins inside its provenance.
     if envelope.failure_class.is_some() {
         envelope = envelope.with_requested_by_node_id(requested_by_node_id);
     }
-    envelope.nonce = client_nonce.map(|(nonce, _)| nonce.to_string());
     // Nothing was served on a 503 / `Failed` / `Dropped` outcome, so there is
     // no hardware or model identity to report — and no reason to pay the
     // `served_model_descriptors()` lock for a lookup whose result would be
@@ -418,46 +388,11 @@ pub(super) async fn derive_and_publish_effective_raw_proxy(
     Some(exchange_id)
 }
 
-/// Map a request nonce's origin marker (see
-/// [`proxy::BufferedHttpRequest::capsule_nonce_headers`]) to the tri-state a
-/// plugin uses to judge trust. An origin marker present means THIS frontend
-/// minted the nonce (the client sent none, so a fallback was generated at
-/// ingress); its absence means the value came from the client unchanged.
-/// `None` exactly when there is no nonce to report at all.
-pub(super) fn client_nonce_source(
-    nonce: &Option<String>,
-    nonce_origin: &Option<String>,
-) -> Option<ClientNonceSource> {
-    nonce.as_ref().map(|_| {
-        if nonce_origin.is_some() {
-            ClientNonceSource::SidecarGeneratedFallback
-        } else {
-            ClientNonceSource::ClientSupplied
-        }
-    })
-}
-
-/// The request's stabilized client nonce with its [`client_nonce_source`],
-/// for the host-served terminal. On a node serving a tunnelled request this
-/// is the routing node's nonce: ingress keeps a single valid inbound nonce and
-/// strips the origin marker, so it reads `ClientSupplied` (the cross-node
-/// asymmetry documented on `OpenAiExchangeEnvelope::nonce_source`).
-pub(super) fn request_client_nonce(
-    request: &proxy::BufferedHttpRequest,
-) -> Option<(String, ClientNonceSource)> {
-    let (nonce, nonce_origin) = request.capsule_nonce_headers();
-    let source = client_nonce_source(&nonce, &nonce_origin)?;
-    nonce.map(|nonce| (nonce, source))
-}
-
 /// What this node knows about an exchange a peer delivered while this node
 /// only routed it.
 pub(super) struct RemoteDeliveredFacts<'a> {
     pub(super) exchange_id: String,
     pub(super) model_name: &'a str,
-    pub(super) nonce: Option<String>,
-    pub(super) nonce_source: Option<ClientNonceSource>,
-    pub(super) peer_capsule_id: Option<String>,
     /// An explicit `x-mesh-target`, when the client named the peer.
     pub(super) target: Option<iroh::EndpointId>,
     /// The peer `route_model_request` saw deliver the attempt.
@@ -465,11 +400,6 @@ pub(super) struct RemoteDeliveredFacts<'a> {
     /// The served-model headers that peer returned with its response.
     pub(super) peer_served_model: ServedModelHeaders,
     pub(super) request_digest: Option<String>,
-    /// The client's `x-mesh-twin-bracket` value, copied unread.
-    pub(super) twin_bracket_id: Option<String>,
-    /// [`proxy::BufferedHttpRequest::selected_attempt`], reported only when the
-    /// exchange was served.
-    pub(super) selected_attempt: Option<u32>,
 }
 
 /// The terminal envelope for an exchange a peer delivered: `RemoteMesh`,
@@ -486,15 +416,6 @@ pub(super) fn remote_delivered_terminal(
         facts.exchange_id,
         facts.model_name,
         plugin_route_status(outcome),
-        facts.nonce,
-        facts.nonce_source,
-        facts.peer_capsule_id,
-    )
-    .with_twin_bracket_id(facts.twin_bracket_id)
-    .with_served_attempt(
-        facts
-            .selected_attempt
-            .filter(|_| outcome_started_successful_response(outcome)),
     )
     .with_failure_class(exchange_failure_class(outcome));
     if let Some(provenance) = serving_provenance_for_remote_mesh(
@@ -519,32 +440,21 @@ pub(super) fn remote_delivered_terminal(
 }
 
 /// The facts for a local-candidates exchange that election delivered from a
-/// peer: the request's nonce and twin bracket, as on the remote-mesh branch,
-/// and the peer that delivered it.
+/// peer: the peer that delivered it.
 pub(super) fn local_route_delivered_by_peer<'a>(
-    request: &proxy::BufferedHttpRequest,
     exchange_id: String,
     model_name: &'a str,
     peer_hex: String,
-    peer_capsule_id: Option<String>,
     peer_served_model: ServedModelHeaders,
     request_digest: Option<String>,
 ) -> RemoteDeliveredFacts<'a> {
-    let (nonce, nonce_origin) = request.capsule_nonce_headers();
-    let nonce_source = client_nonce_source(&nonce, &nonce_origin);
     RemoteDeliveredFacts {
         exchange_id,
         model_name,
-        nonce,
-        nonce_source,
-        peer_capsule_id,
         target: None,
         observed_served_by_hex: Some(peer_hex),
         peer_served_model,
         request_digest,
-        // Validated in `route_request`; copied unread.
-        twin_bracket_id: twin_bracket_id(request).ok().flatten(),
-        selected_attempt: request.selected_attempt(),
     }
 }
 

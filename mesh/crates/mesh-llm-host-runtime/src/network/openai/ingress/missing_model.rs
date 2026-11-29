@@ -96,28 +96,12 @@ pub(super) async fn route_missing_local_model(
             // routed exchange). The peer's `X-Capsule-Id` response header IS
             // read back here -- see `PeerCapsuleIdSink` below.
             let exchange_id = request.exchange_id();
-            // The client-contributed capsule nonce, already stabilized (and,
-            // if the client sent none, minted) by `finalize_forwarded_request`
-            // at ingress -- read back off the already-buffered request rather
-            // than minted here: a second fallback minted on THIS node would
-            // not match whatever was already stamped into the request this
-            // node forwards to the peer byte-for-byte, breaking "same nonce
-            // both sides."
-            let (forwarded_nonce, nonce_origin) = request.capsule_nonce_headers();
-            let nonce_source = client_nonce_source(&forwarded_nonce, &nonce_origin);
-            // Validated in `route_request`; copied onto both events unread.
-            let twin_bracket = twin_bracket_id(request).ok().flatten();
             let channel = ctx.exchange_events_channel();
             if let Some(ch) = channel {
-                ch.publish(
-                    &OpenAiExchangeEnvelope::effective_remote_mesh(
-                        exchange_id.clone(),
-                        model_name,
-                        forwarded_nonce.clone(),
-                        nonce_source,
-                    )
-                    .with_twin_bracket_id(twin_bracket.clone()),
-                )
+                ch.publish(&OpenAiExchangeEnvelope::effective_remote_mesh(
+                    exchange_id.clone(),
+                    model_name,
+                ))
                 .await;
             }
             // Only echoed when the client asked for a specific peer via
@@ -167,15 +151,10 @@ pub(super) async fn route_missing_local_model(
                     RemoteDeliveredFacts {
                         exchange_id,
                         model_name,
-                        nonce: forwarded_nonce,
-                        nonce_source,
-                        peer_capsule_id: peer_capsule_id_sink.take(),
                         target,
                         observed_served_by_hex: served_by_node_id_sink.take(),
                         peer_served_model: peer_capsule_id_sink.take_served_model(),
                         request_digest,
-                        twin_bracket_id: twin_bracket,
-                        selected_attempt: request.selected_attempt(),
                     },
                     &outcome,
                 );

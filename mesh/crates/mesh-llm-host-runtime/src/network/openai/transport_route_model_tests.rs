@@ -564,7 +564,6 @@ async fn a_retry_to_a_different_target_does_not_inherit_the_previous_peers_stale
         exchange_observation_id: None,
         exchange_seq: 0,
         automatic_repick: 0,
-        selected_attempt: Default::default(),
         automatic_route: false,
     };
 
@@ -603,13 +602,10 @@ async fn a_retry_to_a_different_target_does_not_inherit_the_previous_peers_stale
     }
     client.await.unwrap();
 
-    assert_eq!(
-        sink.take(),
-        None,
-        "the sink must not carry the FIRST (retried-away-from) peer's \
-         capsule_id onto a later attempt that never asserted one itself"
+    assert!(
+        sink.take_served_model().is_empty(),
+        "the sink must not carry the FIRST (retried-away-from) peer's served model onto a later attempt"
     );
-    assert!(sink.take_served_model().is_empty(), "nor its served model");
     assert_eq!(
         served_by.take(),
         None,
@@ -751,7 +747,6 @@ async fn route_across_mock_backends(
         exchange_observation_id: None,
         exchange_seq: 0,
         automatic_repick: 0,
-        selected_attempt: Default::default(),
         automatic_route: false,
     };
 

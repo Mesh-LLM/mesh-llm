@@ -4,10 +4,7 @@ use super::common::{
     retryable_route_result_from_error,
 };
 use super::dispatch::{RelayAttemptContext, relay_attempted_response};
-use super::probe::{
-    PEER_CAPSULE_ID_HEADER, ResponseProbe, peer_response_header_value, probe_http_response,
-    probe_http_response_local,
-};
+use super::probe::{ResponseProbe, probe_http_response, probe_http_response_local};
 use super::served_model_headers::{ServedModelHeaders, set_served_model_headers};
 use crate::logging::OpenAiRouteObserver;
 use crate::mesh;
@@ -331,7 +328,7 @@ async fn forward_buffered_request<W: AsyncWrite + Unpin>(
 }
 
 /// Peek the just-probed, untouched response headers for a peer's
-/// `X-Capsule-Id` and served-model headers and stash them in `sink`, before
+/// served-model headers and stash them in `sink`, before
 /// any relay/adapter rewrite runs. A no-op when `sink` is `None` (every attempt
 /// except the `RemoteMesh` dispatch path) or a header is absent — never
 /// invents a value.
@@ -339,11 +336,6 @@ fn record_peer_response_markers(sink: Option<&PeerCapsuleIdSink>, probe: &Respon
     let Some(sink) = sink else {
         return;
     };
-    if let Some(capsule_id) =
-        peer_response_header_value(&probe.buffered, probe.header_end, PEER_CAPSULE_ID_HEADER)
-    {
-        sink.set(capsule_id);
-    }
     let served_model = ServedModelHeaders::read(&probe.buffered, probe.header_end);
     if !served_model.is_empty() {
         sink.set_served_model(served_model);
@@ -658,49 +650,6 @@ mod tests {
         assert_eq!(cancels.load(Ordering::SeqCst), 0);
     }
 
-    /// A `RemoteMesh` attempt records the
-    /// peer's `X-Capsule-Id` response header into the caller-supplied sink —
-    /// this is how the routing node learns what to thread onto its own
-    /// terminal plugin event (see `ingress.rs`'s remote-mesh routing).
-    #[tokio::test]
-    async fn a_remote_attempt_records_the_peers_capsule_id_into_the_sink() {
-        let body = "x".repeat(8);
-        let header = format!(
-            "HTTP/1.1 200 OK\r\nX-Capsule-Id: cap-peer-1\r\nx-mesh-weights-digest: 74a4da8c\r\nx-mesh-model-canonical-ref: org/repo@main:Q4_K_M\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        );
-        let mut upstream = ScriptedUpstream::new(vec![Ok(header.into_bytes())]);
-        let host_id = iroh::SecretKey::generate().public();
-        let sink = PeerCapsuleIdSink::new();
-
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let task = tokio::spawn(async move {
-            let (client, _) = listener.accept().await.unwrap();
-            let mut client: ClientStream = client.into();
-            route_remote_attempt_after_forward(
-                &mut client,
-                &mut upstream,
-                host_id,
-                RequestId::new(),
-                ResponseRetryPolicy::next_target_available(false),
-                ResponseAdapter::None,
-                None,
-                Some(&sink),
-                OpenAiRouteObserver::default(),
-            )
-            .await;
-            sink
-        });
-        let mut socket = TcpStream::connect(address).await.unwrap();
-        let mut relayed = Vec::new();
-        socket.read_to_end(&mut relayed).await.unwrap();
-
-        let sink = task.await.unwrap();
-        assert_eq!(sink.take(), Some("cap-peer-1".to_string()));
-        assert_eq!(sink.take_served_model(), test_served_model());
-    }
-
     /// The peer's served-model headers are recorded for this node's own events
     /// but never relayed on to this node's client, whether the head is relayed
     /// as is or rebuilt by a response adapter.
@@ -759,47 +708,6 @@ mod tests {
                 "{adapter:?}: {relayed}"
             );
         }
-    }
-
-    /// Mutant: no `X-Capsule-Id` on the peer's response — the sink stays
-    /// empty. Never invented.
-    #[tokio::test]
-    async fn a_remote_attempt_without_a_capsule_id_header_leaves_the_sink_empty() {
-        let body = "x".repeat(8);
-        let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        );
-        let mut upstream = ScriptedUpstream::new(vec![Ok(header.into_bytes())]);
-        let host_id = iroh::SecretKey::generate().public();
-        let sink = PeerCapsuleIdSink::new();
-
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let task = tokio::spawn(async move {
-            let (client, _) = listener.accept().await.unwrap();
-            let mut client: ClientStream = client.into();
-            route_remote_attempt_after_forward(
-                &mut client,
-                &mut upstream,
-                host_id,
-                RequestId::new(),
-                ResponseRetryPolicy::next_target_available(false),
-                ResponseAdapter::None,
-                None,
-                Some(&sink),
-                OpenAiRouteObserver::default(),
-            )
-            .await;
-            sink
-        });
-        let mut socket = TcpStream::connect(address).await.unwrap();
-        let mut relayed = Vec::new();
-        socket.read_to_end(&mut relayed).await.unwrap();
-
-        let sink = task.await.unwrap();
-        assert_eq!(sink.take(), None);
-        assert!(sink.take_served_model().is_empty());
     }
 
     fn test_served_model() -> ServedModelHeaders {

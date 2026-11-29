@@ -200,10 +200,6 @@ pub struct BufferedHttpRequest {
     /// How many times an automatic route has re-picked a model for this
     /// request; 0 for the first dispatch. See [`Self::exchange_id`].
     pub automatic_repick: u32,
-    /// The `attempt` of the latest selected-route admission (`0` before any):
-    /// which `backend_selected` dispatch a served terminal belongs to. Written
-    /// through a shared reference, since routing borrows the request.
-    pub(super) selected_attempt: std::sync::atomic::AtomicU32,
     /// Set once automatic routing (`mesh`/`auto` or no model) resolved this
     /// request. The resolved model is written back into the body, so the model
     /// name alone can no longer tell an automatic request from a named one;
@@ -258,17 +254,6 @@ impl BufferedHttpRequest {
     /// gets its own.
     pub(crate) fn exchange_id(&self) -> String {
         exchange_id_for(self.exchange_seq, self.automatic_repick)
-    }
-
-    /// The latest selected-route attempt number, if any was admitted.
-    pub(crate) fn selected_attempt(&self) -> Option<u32> {
-        match self
-            .selected_attempt
-            .load(std::sync::atomic::Ordering::Relaxed)
-        {
-            0 => None,
-            attempt => Some(attempt),
-        }
     }
 
     /// Whether this is the product tokenizer capability route.
@@ -328,6 +313,7 @@ impl BufferedHttpRequest {
     /// byte-for-byte (the pipeline / MoA strong-model proxy) must read the
     /// stabilized value back out here so the outbound request carries the same
     /// nonce every downstream reader expects, rather than dropping it.
+    #[cfg(test)]
     pub fn capsule_nonce_headers(&self) -> (Option<String>, Option<String>) {
         capsule_nonce_headers_from_raw(&self.raw)
     }
@@ -645,7 +631,6 @@ where
         exchange_observation_id: None,
         exchange_seq: next_exchange_seq(),
         automatic_repick: 0,
-        selected_attempt: Default::default(),
         automatic_route: false,
     })
 }
@@ -1220,6 +1205,7 @@ fn canonical_request_id_from_headers(headers: &[httparse::Header<'_>]) -> Option
 /// paths (pipeline / MoA) that would otherwise emit an outbound request with no
 /// nonce because they construct it from a parsed JSON body rather than
 /// forwarding `raw`.
+#[cfg(test)]
 fn capsule_nonce_headers_from_raw(raw: &[u8]) -> (Option<String>, Option<String>) {
     let header_end = raw
         .windows(4)

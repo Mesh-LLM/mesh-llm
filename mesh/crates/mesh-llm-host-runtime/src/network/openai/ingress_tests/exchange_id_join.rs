@@ -190,11 +190,10 @@ async fn peer_failover_joins_lifecycle_callbacks_and_channel_events_on_one_id() 
     }
     assert_eq!(channel[0]["phase"], "effective_request");
     assert_eq!(channel[1]["phase"], "terminal");
-    // Both attempts share `id`, so the terminal names the attempt that served:
-    // the second `backend_selected` (the first was denied), not the first.
-    assert_eq!(channel[1]["served_attempt"], 2, "terminal: {}", channel[1]);
-    assert_eq!(selected[1]["attempt"], channel[1]["served_attempt"]);
-    // The lifecycle terminal names the served dispatch too: attempt and peer.
+    // The channel envelope carries no attempt: that lives on the lifecycle terminal.
+    assert!(channel[1].get("served_attempt").is_none(), "{}", channel[1]);
+    // Both attempts share `id`, so the lifecycle terminal names the attempt that
+    // served: the second `backend_selected` (the first was denied), not the first.
     let finished = phase(&lifecycle, "exchange_finished")[0];
     assert_eq!(finished["served_attempt"], 2, "terminal: {finished}");
     assert_eq!(selected[1]["attempt"], finished["served_attempt"]);

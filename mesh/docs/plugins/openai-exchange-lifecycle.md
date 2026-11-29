@@ -120,9 +120,7 @@ kept apart from the node-internal `exchange_id`), `served_exchange_id` (on
 `exchange_finished`, the exchange id of the dispatch that served, which differs
 from `exchange_id` after a model re-pick; `null` when no dispatch served the
 exchange, that is when it neither completed nor began a 2xx response),
-`served_attempt` and `served_target_peer_id` (on `exchange_finished`, the `attempt`
-and `target_peer_id` of the `backend_selected` dispatch that served; `null` when none
-did; they do not depend on the `attempt_history` cap),
+`served_attempt` and `served_target_peer_id` (see Which dispatch served),
 `observation_id` and the optional
 boolean fields `evidence_complete` and `observer_evidence_complete`. An absent
 field means unknown, rather than false. The old `evidence_completeness` string
@@ -205,46 +203,30 @@ nothing; the lifecycle service's `exchange_finished` callbacks do not carry
 it. Other phases never carry it, so existing consumers read what they read
 before.
 
-### Which attempt served (`served_attempt`)
+### Which dispatch served
 
 A same-model peer failover tries several peers under one `exchange_id`: each
 attempt's `backend_selected` callback carries its own `attempt` number (and the
-peer's `target_peer_id`), but they share the exchange id. A served `raw_proxy`
-or `remote_mesh` terminal therefore carries an additive `served_attempt`, the
-`attempt` of the `backend_selected` that served it, so a plugin can tell the
-served attempt from a failed earlier one. It is absent when nothing was served
-or no attempt was recorded. The lifecycle callbacks carry the same fact for
-every dispatch path: `exchange_finished` has `served_exchange_id`,
-`served_attempt` and `served_target_peer_id`, which name the admitted dispatch
-that served (the exchange completed or a 2xx response had begun reaching the
-client) and are `null` otherwise. A denied attempt is never named as served.
-A model re-pick has its own `exchange_id`, which `served_exchange_id` names.
-Joining a payment leg to an attempt also needs the
-payer's own events to name their peer; that is the payer plugin's to emit.
+peer's `target_peer_id`), but they share the exchange id. `exchange_finished`
+therefore names the dispatch that served in `served_exchange_id`,
+`served_attempt` and `served_target_peer_id`, so a plugin can match its own
+per-attempt record to the attempt that served and tell it from a failed earlier
+one. A dispatch served when the exchange completed or a 2xx response had begun
+reaching the client; otherwise the three fields are `null`. They do not depend on
+the `attempt_history` cap. A model re-pick has its own `exchange_id`, which
+`served_exchange_id` names. `attempt` is 1-based on mesh routes and `0` on the
+typed frontend.
 
-### Client-marked pairs (`twin_bracket_id`)
+### Client-marked pairs (`x-mesh-twin-bracket`)
 
-A client can mark two or more exchanges as one pair it sent to different nodes
-on purpose, for example to compare their answers. It sends the same value in the
-`x-mesh-twin-bracket` request header on each. The host trims spaces and tabs from
-the value's ends and accepts 1 to 128 characters of `[A-Za-z0-9._:-]`; a malformed
-value, or the header sent more than once, gets `400`. It copies the accepted value,
-otherwise unread, into `twin_bracket_id` on the exchange's `openai.exchange.v1`
-events. Without the header the field is absent.
-
-Three things the host never does:
-
-- **It sends no second request.** It never picks a second node or compares
-  answers; pairing is the client's choice.
-- **The serving node is not told.** The header is stripped before a request is
-  forwarded to a peer, so a serving node cannot know its answer is half of a pair.
-- **A pair is never inferred.** It is never derived from timing or content, only
-  copied from the client's header.
-
-A node that accepts the header advertises it as `capabilities.twin_bracket`
-(`{"version": 1, "header": "x-mesh-twin-bracket"}`) on `GET /api/status` and
-`GET /api/runtime`. Check it before asking a user to mark a pair: an exchange
-without `twin_bracket_id` does not show the node lacks support.
+The host still validates the `x-mesh-twin-bracket` request header (1 to 128
+characters of `[A-Za-z0-9._:-]` after trimming spaces and tabs; a malformed value
+or a repeated header gets `400`), strips it before forwarding to a peer, and
+advertises `capabilities.twin_bracket` on `GET /api/status` and
+`GET /api/runtime`. It no longer copies the value into the `openai.exchange.v1`
+events: the channel envelope carries no payload-specific fields (it formerly had
+`twin_bracket_id`, `capsule_id`, `capsule_id_provenance`, `nonce` and
+`nonce_source`).
 
 ## Exact bytes and bounded side streams
 
