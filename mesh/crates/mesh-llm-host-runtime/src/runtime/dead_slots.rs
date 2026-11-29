@@ -233,9 +233,10 @@ fn remove_unclaimed_slot(
         tracing::debug!(path = %dir.display(), %error, "kept a stopped instance's runtime directory: rename failed");
         return Ok(false);
     }
-    // A scan that fails is no proof the slot is still old, so it goes back too.
-    if scan_entry_writes(&removing)
-        .map_or(true, |newest| newest.is_some_and(|time| time > last_write))
+    // Recheck ownership and age on the actual directory we renamed.
+    if !holds_only_instance_files(&removing)
+        || scan_entry_writes(&removing)
+            .map_or(true, |newest| newest.is_some_and(|time| time > last_write))
     {
         // Back where its instance expects it, unless one has recreated it, in
         // which case a later cleanup finds it under its removal name.
@@ -384,6 +385,18 @@ mod tests {
             fs::write(dir.join("owner.json"), owner.to_string()).unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn preserves_an_unrecognized_file_found_after_the_initial_scan() {
+        let root = tempdir().unwrap();
+        let dir = slot(root.path(), DEAD_PID, None);
+        let last_write = SystemTime::now() + Duration::from_secs(60);
+        let notes = dir.join("logs/operator-notes.txt");
+        fs::write(&notes, "preserve me").unwrap();
+        assert!(scan_entry_writes(&dir).unwrap().unwrap() <= last_write);
+        assert!(!remove_unclaimed_slot(root.path(), &dir, DEAD_PID, last_write).unwrap());
+        assert_eq!(fs::read_to_string(notes).unwrap(), "preserve me");
     }
 
     fn dead_owner(pid: u32) -> serde_json::Value {
