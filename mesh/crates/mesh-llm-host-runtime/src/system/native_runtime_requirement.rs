@@ -47,26 +47,16 @@ pub(crate) fn permits_external_startup(
         && config.runtime.native_runtime.selection.is_none()
         && config.runtime.native_runtime.mesh_version.is_none()
         && config.runtime.native_runtime.skippy_abi.is_none()
-        && config.plugins.iter().any(declares_external_provider)
+        && config.plugins.iter().any(is_external_startup_candidate)
 }
 
-/// An enabled plugin entry that runs a provider process of its own.
-///
-/// Either a `command` (a locally installed plugin binary, which is how
-/// `mesh-llm plugins install` declares one) or a `url` selects a real provider.
-/// Built-in plugins are configuration toggles that carry neither, and a blank
-/// value is not a provider.
 #[cfg(any(feature = "dynamic-native-runtime", test))]
-fn declares_external_provider(entry: &mesh_llm_config::PluginConfigEntry) -> bool {
+fn is_external_startup_candidate(entry: &plugin::PluginConfigEntry) -> bool {
     entry.enabled.unwrap_or(true)
-        && (entry
-            .command
-            .as_deref()
-            .is_some_and(|command| !command.trim().is_empty())
-            || entry
-                .url
-                .as_deref()
-                .is_some_and(|url| !url.trim().is_empty()))
+        && !matches!(
+            entry.name.as_str(),
+            plugin::BLOBSTORE_PLUGIN_ID | plugin::MOA_PLUGIN_ID
+        )
 }
 
 pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
@@ -112,11 +102,12 @@ pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
                         mesh_visibility: mesh_llm_plugin::MeshVisibility::Private,
                     },
                 )?;
-                if !resolved
-                    .externals
-                    .iter()
-                    .any(plugin::ExternalPluginSpec::serves_models_itself)
-                {
+                if !resolved.externals.iter().any(|spec| {
+                    spec.serves_models_itself()
+                        && config.plugins.iter().any(|entry| {
+                            entry.name == spec.name && is_external_startup_candidate(entry)
+                        })
+                }) {
                     return Err(error);
                 }
                 *EXTERNAL_STARTUP_FAILURE

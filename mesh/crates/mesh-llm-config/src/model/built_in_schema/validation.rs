@@ -99,10 +99,6 @@ fn built_in_schema_uses_explicit_path_and_url_value_kinds() {
         ConfigValueSchema::Url
     );
     assert_eq!(
-        schema_value("plugin.<plugin-name>.url"),
-        ConfigValueSchema::Url
-    );
-    assert_eq!(
         schema_value("defaults.hardware.model_path"),
         ConfigValueSchema::Path
     );

@@ -160,7 +160,6 @@ The host launches the plugin as a child process and supplies:
 | `MESH_LLM_PLUGIN_ENDPOINT` | Local control endpoint to connect to |
 | `MESH_LLM_PLUGIN_TRANSPORT` | Transport kind, such as `unix` or `pipe` |
 | `MESH_LLM_PLUGIN_NAME` | Configured plugin name |
-| `MESH_LLM_PLUGIN_URL` | Optional `[[plugin]].url` value |
 
 Use lifecycle hooks only when the plugin needs them:
 
@@ -187,8 +186,9 @@ retention_days = 14
 ```
 
 Declare the schema in the same `plugin!` invocation as the plugin's real
-handlers. The host receives this manifest during initialization and uses it to
-validate `[plugin.settings]`:
+handlers and include it in the packaged `plugin-manifest.json`. The host
+validates `[plugin.settings]` against the installed manifest and passes the
+settings to the plugin as `request.settings_json` during initialization.
 
 ```rust
 use mesh_llm_plugin::{

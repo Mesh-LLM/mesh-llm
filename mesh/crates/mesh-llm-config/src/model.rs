@@ -1877,9 +1877,6 @@ pub struct PluginConfigEntry {
     pub command: Option<String>,
     #[serde(default)]
     pub args: Vec<String>,
-    /// Optional URL passed to the plugin as `MESH_LLM_PLUGIN_URL`.
-    #[serde(default)]
-    pub url: Option<String>,
     /// Upstream models this plugin's inference endpoints may expose. Unset
     /// exposes every model the endpoint lists; models left out are neither
     /// advertised nor routed to the endpoint.

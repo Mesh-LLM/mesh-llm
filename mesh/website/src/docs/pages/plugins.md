@@ -79,6 +79,8 @@ Installed, enabled plugins are discovered automatically when Mesh starts. Add a 
 ```toml
 [[plugin]]
 name = "openai-endpoint"
+
+[plugin.settings]
 url = "http://127.0.0.1:8000/v1"
 ```
 
@@ -91,7 +93,10 @@ Use `serve` on the provider machine and `client --join` on a consuming machine.
 See [Share Ollama, vLLM or LM Studio](/docs/pages/external-model-endpoints/) for
 the short setup, provider-specific URLs, a completion check and troubleshooting.
 
-**Release compatibility:** adapter **0.2.0** uses plugin protocol 3, as does Mesh {{ plugins.hostVersion }}. Adapter 0.1.2 uses protocol 2 and cannot initialize on that host, despite installing successfully. Check the [adapter compatibility/build instructions](https://github.com/Mesh-LLM/openai-endpoint-plugin/blob/v0.2.0/README.md#compatibility) before installing; do not assume “latest” means compatible. Older protocol-2 hosts must retain a compatible adapter such as 0.1.2 rather than blindly updating.
+**Release compatibility:** published adapter 0.1.2 uses plugin protocol 2 and
+cannot initialize on Mesh 0.76.0 (protocol 3), despite installing successfully.
+For the configuration above, install a protocol 3 adapter package that declares
+the `url` setting. [Adapter compatibility](https://github.com/Mesh-LLM/openai-endpoint-plugin#compatibility)
 
 See [Runtime Lifecycle](/docs/pages/runtime-lifecycle/) for zero-model and
 on-demand behavior, and [OpenAI-Compatible API](/docs/pages/openai-compatible-api/)
@@ -127,7 +132,6 @@ For Flash-MoE, see the [Flash-MoE repository](https://github.com/Mesh-LLM/flash-
 | `allow_inference_observation` | Let the plugin follow what this node executes (requests, timing and token counts, never prompts or answers). Defaults to `false` when omitted, and its subscription is refused. Read when the plugin subscribes. |
 | `command` | Explicit executable path or command. Useful for locally built plugins. |
 | `args` | Arguments passed to the plugin process. |
-| `url` | Optional endpoint passed to the plugin as `MESH_LLM_PLUGIN_URL`. |
 | `models` | Model IDs this plugin's inference endpoints may share. Mesh does not advertise or route the other models the endpoint lists. Omit it to share every listed model. |
 | `settings` | Plugin-specific settings declared by the installed plugin. Use `[plugin.settings]` in TOML. |
 | `[plugin.startup]` | Startup and failure behavior. |
