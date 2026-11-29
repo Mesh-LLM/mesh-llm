@@ -1,0 +1,15 @@
+name: README smoke
+description: Read-only repository orientation check.
+provider: zai
+model: glm-5.3-flash
+runner: any
+concurrency: 1
+timeout_s: 600
+max_turns: 12
+tools: [filesystem, shell]
+instructions: |
+  Perform a read-only repository orientation check. Read the first 100 lines
+  of README.md and report one sentence on what the project does, the first
+  three top-level README headings, and the exact checked-out Git revision.
+  Use only local repository tools. Do not change files or access the network.
+  Keep the report under 12 lines.
