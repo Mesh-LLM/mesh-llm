@@ -277,6 +277,8 @@ pub(crate) struct PeerDownReport {
     pub(crate) peer_addr: Option<EndpointAddr>,
     pub(crate) recently_seen: bool,
     pub(crate) reporter_cooled: bool,
+    /// The target is in the peer table or has a connection.
+    pub(crate) known_target: bool,
 }
 
 pub(crate) fn peer_down_endpoint_id(frame: &crate::proto::node::PeerDown) -> Option<EndpointId> {
@@ -677,6 +679,14 @@ impl Node {
         }
 
         close_endpoint_gracefully(&self.endpoint, "mesh").await;
+        // Keep the verifier registry until work entry points have closed, then
+        // release runner references before an embedded restart.
+        drop(self.take_plugin_manager().await);
+        // Release an accept task parked before startup so it observes closure.
+        self.accepting
+            .1
+            .store(true, std::sync::atomic::Ordering::Release);
+        self.accepting.0.notify_waiters();
     }
 
     fn spawn_accept_loop(&self) {

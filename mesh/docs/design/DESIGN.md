@@ -364,8 +364,20 @@ and the embedded web dashboard.
 | `/api/events` | GET | SSE stream of status updates (2s interval + on change) |
 | `/api/discover` | GET | Browse Nostr-published meshes, or LAN mDNS advertisements when `--mesh-discovery-mode mdns` is active |
 | `/api/discovery/lan-details` | POST | Return local LAN discovery detail after invite-token proof; advertised only when the management API is LAN-reachable, and the raw token is never returned |
-| `/api/chat` | POST | Proxy to inference API (`/v1/chat/completions`) |
+| `/api/chat` | POST | Browser Chat proxy to inference API (`/v1/chat/completions`) |
+| `/api/responses` | POST | Browser Chat proxy to inference API (`/v1/responses`) |
 | `/` | GET | Embedded web dashboard |
+
+The Console does not expose native inference routes: `/v1/*`, `/models*`, and
+`/mesh/v1/*` return 404 on this listener, including preflight requests.
+OpenAI-compatible clients use the native inference listener at port 9337 (or
+its configured replacement), not the Console origin. Browser Chat retains its
+two exact `/api/` routes, caller-trust propagation, and sandboxed responses.
+A single-port Console exposes `POST /api/chat` and `POST /api/responses` to
+clients that can reach it. Operators who need an OpenAI-compatible `/v1`
+base URL must expose the native listener separately. On LAN HTTP, a Console
+started with `--listen-all` shows the native listener on the same host and
+its own port.
 
 The dashboard is a thin client. Live node state comes from `/api/status` and
 `/api/events`, while model inventory comes from `/api/models`. `/api/search`

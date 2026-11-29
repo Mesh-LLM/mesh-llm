@@ -1208,6 +1208,7 @@ mod capacity_fallback_tests {
 
     fn pinned_12gb() -> StartupPinnedGpuTarget {
         StartupPinnedGpuTarget {
+            unified_memory: false,
             index: 0,
             stable_id: "pci:0000:01:00.0".to_string(),
             backend_device: "CUDA0".to_string(),
