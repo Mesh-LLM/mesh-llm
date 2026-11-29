@@ -455,23 +455,20 @@ fn a_stage_load_from_a_peer_without_split_dflash_has_no_plan() {
 }
 
 #[test]
-fn a_split_dflash_plan_from_an_older_planner_keeps_its_draft_path() {
+fn a_split_dflash_plan_without_a_pinned_source_drops_the_planner_path() {
     let mut load = stage_load_request();
     load.dflash = Some(skippy_serving::split_dflash::SplitDFlashStage {
         target_layers: vec![2, 62],
         draft_model_path: Some("/models/draft-dflash.gguf".into()),
         ..Default::default()
     });
-    let mut proto = stage_load_to_proto(load);
-    proto.dflash.as_mut().unwrap().draft_source = None;
-
-    let plan = stage_load_from_proto(proto).unwrap().dflash.unwrap();
+    let plan = stage_load_from_proto(stage_load_to_proto(load))
+        .unwrap()
+        .dflash
+        .unwrap();
 
     assert_eq!(plan.draft_source, None);
-    assert_eq!(
-        plan.draft_model_path.as_deref(),
-        Some(std::path::Path::new("/models/draft-dflash.gguf"))
-    );
+    assert!(plan.draft_model_path.is_none());
 }
 
 #[test]
