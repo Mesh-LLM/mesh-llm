@@ -52,6 +52,10 @@ fn build_built_in_config_schema() -> ConfigSchema {
         telemetry_setting("telemetry.metrics.endpoint", ConfigValueSchema::Url),
         analytics_setting("analytics.enabled", ConfigValueSchema::Boolean),
         updates_setting("updates.check", ConfigValueSchema::Boolean),
+        network_setting(
+            "network.dns_fallback",
+            string_enum(["never", "if-system-empty", "deferred"]),
+        ),
         logging_audit_setting("logging.audit.enabled", ConfigValueSchema::Boolean),
         logging_audit_setting("logging.audit.log_path", ConfigValueSchema::Path),
         logging_audit_setting("logging.audit.log_format", string_enum(["json_lines"])),
@@ -218,14 +222,38 @@ fn model_entry_settings() -> Vec<ConfigSettingSchema> {
         ConfigValueSchema::String,
     )];
     settings.extend([
-        basic_setting(&format!("{model_prefix}.provider"), ConfigValueSchema::String),
-        basic_setting(&format!("{model_prefix}.variant"), ConfigValueSchema::String),
-        basic_setting(&format!("{model_prefix}.options"), ConfigValueSchema::object()),
-        basic_setting(&format!("{model_prefix}.request_defaults"), ConfigValueSchema::object()),
-        top_level_setting(&format!("{model_prefix}.lifecycle.load"), string_enum(["startup", "on_demand"])),
-        top_level_setting(&format!("{model_prefix}.lifecycle.idle_timeout_secs"), ConfigValueSchema::Integer),
-        top_level_setting(&format!("{model_prefix}.lifecycle.prefetch"), ConfigValueSchema::Boolean),
-        basic_setting(&format!("{model_prefix}.source"), ConfigValueSchema::object()),
+        basic_setting(
+            &format!("{model_prefix}.provider"),
+            ConfigValueSchema::String,
+        ),
+        basic_setting(
+            &format!("{model_prefix}.variant"),
+            ConfigValueSchema::String,
+        ),
+        basic_setting(
+            &format!("{model_prefix}.options"),
+            ConfigValueSchema::object(),
+        ),
+        basic_setting(
+            &format!("{model_prefix}.request_defaults"),
+            ConfigValueSchema::object(),
+        ),
+        top_level_setting(
+            &format!("{model_prefix}.lifecycle.load"),
+            string_enum(["startup", "on_demand"]),
+        ),
+        top_level_setting(
+            &format!("{model_prefix}.lifecycle.idle_timeout_secs"),
+            ConfigValueSchema::Integer,
+        ),
+        top_level_setting(
+            &format!("{model_prefix}.lifecycle.prefetch"),
+            ConfigValueSchema::Boolean,
+        ),
+        basic_setting(
+            &format!("{model_prefix}.source"),
+            ConfigValueSchema::object(),
+        ),
     ]);
     settings.extend(model_fit_settings(
         &format!("{model_prefix}.model_fit"),
@@ -357,7 +385,6 @@ fn plugin_entry_settings() -> Vec<ConfigSettingSchema> {
                 items: Box::new(ConfigValueSchema::String),
             },
         ),
-        plugin_setting(&format!("{plugin_prefix}.url"), ConfigValueSchema::Url),
         // Resolved into the plugin launch spec, so a change applies when the
         // node restarts.
         plugin_setting(
@@ -385,15 +412,37 @@ fn plugin_entry_settings() -> Vec<ConfigSettingSchema> {
     ];
     let mut binding = plugin_setting(
         &format!("{plugin_prefix}.operation_bindings"),
-        ConfigValueSchema::Array { items: Box::new(ConfigValueSchema::Object {
-            properties: ["name", "provider", "profile", "setup_operation", "setup_input_json", "operations"]
-                .into_iter().map(|name| ConfigObjectPropertySchema {
-                    name: name.into(), label: name.into(), required: true,
-                    value_schema: if name == "operations" { ConfigValueSchema::Array { items: Box::new(ConfigValueSchema::String) } } else { ConfigValueSchema::String },
-                }).collect(),
-        }) },
+        ConfigValueSchema::Array {
+            items: Box::new(ConfigValueSchema::Object {
+                properties: [
+                    "name",
+                    "provider",
+                    "profile",
+                    "setup_operation",
+                    "setup_input_json",
+                    "operations",
+                ]
+                .into_iter()
+                .map(|name| ConfigObjectPropertySchema {
+                    name: name.into(),
+                    label: name.into(),
+                    required: true,
+                    value_schema: if name == "operations" {
+                        ConfigValueSchema::Array {
+                            items: Box::new(ConfigValueSchema::String),
+                        }
+                    } else {
+                        ConfigValueSchema::String
+                    },
+                })
+                .collect(),
+            }),
+        },
     );
-    binding.control_surfaces = vec![ConfigControlSurface::ConfigFile, ConfigControlSurface::OwnerControl];
+    binding.control_surfaces = vec![
+        ConfigControlSurface::ConfigFile,
+        ConfigControlSurface::OwnerControl,
+    ];
     binding.description = Some("Operator-approved exclusive local provider/profile, fixed setup payload and operation allowlist. Changes revoke existing handles; restart applies new bindings.".into());
     settings.push(binding);
     settings.extend(exchange_grants::exchange_grant_settings(&plugin_prefix));
@@ -577,50 +626,15 @@ fn hardware_settings(
             &format!("{prefix}.check_tensors"),
             ConfigValueSchema::Boolean,
         ),
-        experimental_setting(
+        rejected_setting(
             &format!("{prefix}.checkpoint_quantization"),
-            string_enum([
-                "preserve",
-                "F32",
-                "F16",
-                "BF16",
-                "Q1_0",
-                "Q2_0",
-                "Q4_0",
-                "Q4_1",
-                "Q5_0",
-                "Q5_1",
-                "IQ2_XXS",
-                "IQ2_XS",
-                "IQ2_S",
-                "IQ2_M",
-                "IQ1_S",
-                "IQ1_M",
-                "TQ1_0",
-                "TQ2_0",
-                "Q2_K",
-                "Q2_K_S",
-                "IQ3_XS",
-                "IQ3_XXS",
-                "IQ3_S",
-                "IQ3_M",
-                "Q3_K_S",
-                "Q3_K_M",
-                "Q3_K_L",
-                "IQ4_NL",
-                "IQ4_XS",
-                "Q4_K_S",
-                "Q4_K_M",
-                "Q5_K_S",
-                "Q5_K_M",
-                "Q6_K",
-                "Q8_0",
-                "MXFP4_MOE",
-            ]),
+            ConfigValueSchema::String,
+            "Skippy serves GGUF only; convert SafeTensors checkpoints to GGUF.",
         ),
-        experimental_setting(
+        rejected_setting(
             &format!("{prefix}.checkpoint_imatrix"),
             ConfigValueSchema::String,
+            "Skippy serves GGUF only; convert SafeTensors checkpoints to GGUF.",
         ),
         basic_setting(&format!("{prefix}.mmap"), bool_or_auto_schema()),
         unsupported_setting(
@@ -782,15 +796,15 @@ fn skippy_settings(prefix: &str) -> Vec<ConfigSettingSchema> {
         basic_setting(
             &format!("{prefix}.activation_codec"),
             string_enum([
-            "lossless",
-            "f16",
-            "bf16",
-            "s8-row",
-            "fp8-e4m3-row",
-            "fp8-e4m3-block32",
-            "fp8-e5m2-row",
-            "f32",
-        ]),
+                "lossless",
+                "f16",
+                "bf16",
+                "s8-row",
+                "fp8-e4m3-row",
+                "fp8-e4m3-block32",
+                "fp8-e5m2-row",
+                "f32",
+            ]),
         ),
     ]
 }

@@ -10,8 +10,8 @@ mod plugin_cli;
 mod runtime;
 mod setup;
 
-use anyhow::Result;
-use mesh_llm_cli::{Cli, Command, DiscoverArgs, ModelPrepareArgs, UninstallArgs};
+use anyhow::{Context, Result};
+use mesh_llm_cli::{Cli, Command, DiscoverArgs, JoiningOptions, ModelPrepareArgs, UninstallArgs};
 
 use self::analytics::dispatch_analytics_command;
 use self::config::dispatch_config_command;
@@ -46,7 +46,20 @@ pub async fn dispatch(cli: &Cli) -> Result<bool> {
 
 async fn dispatch_command(cli: &Cli, cmd: &Command) -> Result<()> {
     match cmd {
-        Command::Auth { command } => mesh_llm_commands::auth::run_auth_command(command),
+        Command::Auth { command } => {
+            mesh_llm_host_runtime::command_support::audit::initialize_audit_logging_for_cli(
+                cli.config.as_deref(),
+                cli.logging.audit_log_path.clone(),
+                cli.logging.audit_log_format,
+                cli.logging.audit_log_level,
+            )
+            .context("Failed to initialize auth audit logging")?;
+            let result = mesh_llm_commands::auth::run_auth_command(command);
+            let flushed = mesh_llm_events::audit::flush_audit()
+                .await
+                .context("Failed to flush the auth audit log");
+            result.and(flushed)
+        }
         Command::KvCache { command } => {
             mesh_llm_commands::kv_cache::dispatch_kv_cache_command(command).await
         }
@@ -257,7 +270,7 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
         Command::Goose { .. }
         | Command::Claude { .. }
         | Command::Pi { .. }
-        | Command::Opencode { .. } => dispatch_agent_command(cmd).await,
+        | Command::Opencode { .. } => dispatch_agent_command(cmd, &cli.joining).await,
         Command::Skills { command } => mesh_llm_commands::skills::run_skills_command(command),
         Command::Plugin { command } => run_plugin_command(command, cli).await,
         Command::Benchmark { command } => {
@@ -272,23 +285,26 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
     }
 }
 
-async fn dispatch_agent_command(cmd: &Command) -> Result<()> {
+/// A launcher that finds no node on its port starts one, joining with `joining`.
+async fn dispatch_agent_command(cmd: &Command, joining: &JoiningOptions) -> Result<()> {
     match cmd {
         Command::Goose {
             model,
             port,
             console,
-        } => mesh_llm_commands::agent_cli::run_goose(model.clone(), *port, *console).await,
+        } => mesh_llm_commands::agent_cli::run_goose(model.clone(), *port, *console, joining).await,
         Command::Claude {
             model,
             port,
             console,
-        } => mesh_llm_commands::agent_cli::run_claude(model.clone(), *port, *console).await,
+        } => {
+            mesh_llm_commands::agent_cli::run_claude(model.clone(), *port, *console, joining).await
+        }
         Command::Pi { model, host, write } => {
-            mesh_llm_commands::agent_cli::run_pi(model.clone(), host, *write).await
+            mesh_llm_commands::agent_cli::run_pi(model.clone(), host, *write, joining).await
         }
         Command::Opencode { model, host, write } => {
-            mesh_llm_commands::agent_cli::run_opencode(model.clone(), host, *write).await
+            mesh_llm_commands::agent_cli::run_opencode(model.clone(), host, *write, joining).await
         }
         _ => unreachable!("dispatch_agent_command called for non-agent command"),
     }
@@ -302,7 +318,7 @@ async fn dispatch_model_prepare(cmd: &Command) -> Result<()> {
         model_id,
         flavor,
         timeout,
-        mesh_llm_ref,
+        skippy_ref,
         dry_run,
         confirm,
         follow,
@@ -326,7 +342,7 @@ async fn dispatch_model_prepare(cmd: &Command) -> Result<()> {
             generation_defaults: None,
             flavor,
             timeout,
-            mesh_llm_ref,
+            skippy_ref,
             experimental: false,
             dry_run: *dry_run,
             confirm: *confirm,

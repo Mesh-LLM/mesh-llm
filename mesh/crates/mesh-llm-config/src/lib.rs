@@ -32,13 +32,15 @@ pub use authoring::{
 pub use env_overrides::{
     CONFIG_OVERRIDE_ENV_NAMES, ConfigValueSource, EventSystemTrialMode,
     LifecycleLogParserSelection, MESH_LLM_BENCHMARK_TUNE_TRIAL_ENV, MESH_LLM_CONFIG_ENV,
-    MESH_LLM_EVENT_SYSTEM_TRIAL_MODE_ENV, MESH_LLM_LIFECYCLE_LOG_PARSER_ENV,
-    MESH_LLM_NO_RUNTIME_DOWNLOAD_ENV, MESH_LLM_NO_UPDATE_CHECK_ENV, apply_env_overrides,
-    benchmark_tune_trial_enabled, env_override_in_child_for_test, event_system_off,
+    MESH_LLM_DNS_FALLBACK_ENV, MESH_LLM_EVENT_SYSTEM_TRIAL_MODE_ENV,
+    MESH_LLM_LIFECYCLE_LOG_PARSER_ENV, MESH_LLM_NO_RUNTIME_DOWNLOAD_ENV,
+    MESH_LLM_NO_UPDATE_CHECK_ENV, apply_env_overrides, benchmark_tune_trial_enabled,
+    env_override_in_child_for_test, event_system_off,
     event_system_progress_diagnostic_bypass_enabled, event_system_trial_mode,
-    resolve_benchmark_tune_trial_gate, resolve_event_system_trial_mode,
-    resolve_lifecycle_log_parser_override, resolve_no_runtime_download_override,
-    resolve_no_update_check_override, with_env_override_for_test,
+    resolve_benchmark_tune_trial_gate, resolve_dns_fallback_override,
+    resolve_event_system_trial_mode, resolve_lifecycle_log_parser_override,
+    resolve_no_runtime_download_override, resolve_no_update_check_override,
+    with_env_override_for_test,
 };
 pub use local_model_path::{
     LocalModelPathError, check_local_model_path, local_model_path_diagnostics,
@@ -642,24 +644,13 @@ ctx_size = 4096
         let config = store
             .update(|config| {
                 config.enable_builtin_plugin("telemetry")?;
-                config
-                    .upsert_plugin("endpoint-plugin")?
-                    .enabled(true)
-                    .url("http://localhost:8000/v1");
+                config.upsert_plugin("endpoint-plugin")?.enabled(true);
                 config.upsert_external_plugin("custom-tool", "mesh-tool", ["--serve"])?;
                 Ok(())
             })
             .unwrap();
 
         assert_eq!(config.plugins.len(), 3);
-        assert_eq!(
-            config
-                .plugins
-                .iter()
-                .find(|plugin| plugin.name == "endpoint-plugin")
-                .and_then(|plugin| plugin.url.as_deref()),
-            Some("http://localhost:8000/v1")
-        );
         assert!(fs::read_to_string(path).unwrap().contains("[[plugin]]"));
     }
 
@@ -1033,7 +1024,6 @@ gpu_id = "pci:0000:65:00.0"
                 "PluginConfigEditor::openai_exchange_grant",
                 vec!["plugin.<plugin-name>.openai_exchange_grant.metadata"],
             ),
-            ("PluginConfigEditor::url", vec!["plugin.<plugin-name>.url"]),
             (
                 "PluginConfigEditor::models",
                 vec!["plugin.<plugin-name>.models"],

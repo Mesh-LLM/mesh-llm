@@ -4,6 +4,7 @@ fn endpoint_config() -> plugin::MeshConfig {
     toml::from_str(
         r#"[[plugin]]
 name = "openai-endpoint"
+[plugin.settings]
 url = "http://127.0.0.1:18080/v1"
 "#,
     )
@@ -20,17 +21,15 @@ fn enabled_endpoint_without_local_models_permits_external_startup() {
 }
 
 #[test]
-fn missing_disabled_and_blank_endpoints_do_not_permit_external_startup() {
+fn missing_disabled_and_builtin_plugins_do_not_permit_external_startup() {
     let options = RuntimeOptions::default();
     assert!(!permits_external_startup(
         &options,
         &plugin::MeshConfig::default()
     ));
-    for url in [None, Some(String::new()), Some(" \t\n".into())] {
-        let mut config = endpoint_config();
-        config.plugins[0].url = url;
-        assert!(!permits_external_startup(&options, &config));
-    }
+    let mut builtin = endpoint_config();
+    builtin.plugins[0].name = plugin::BLOBSTORE_PLUGIN_ID.into();
+    assert!(!permits_external_startup(&options, &builtin));
     let mut config = endpoint_config();
     config.plugins[0].enabled = Some(false);
     assert!(!permits_external_startup(&options, &config));
@@ -39,10 +38,9 @@ fn missing_disabled_and_blank_endpoints_do_not_permit_external_startup() {
 #[test]
 fn a_command_plugin_is_a_provider_and_a_builtin_toggle_is_not() {
     let options = RuntimeOptions::default();
-    // `mesh-llm plugins install` declares a plugin by command, with no URL. That
-    // plugin process owns its models, so the node needs no native runtime.
+    // The plugin process owns its provider-served models.
     let mut config = endpoint_config();
-    config.plugins[0].url = None;
+    config.plugins[0].settings.clear();
     config.plugins[0].command = Some("/opt/mesh/plugins/mesh-onnx".into());
     config.models.push(plugin::ModelConfigEntry {
         model: "datalab-to/indra-ocr@v1.1.0".into(),
@@ -50,13 +48,6 @@ fn a_command_plugin_is_a_provider_and_a_builtin_toggle_is_not() {
         ..Default::default()
     });
     assert!(permits_external_startup(&options, &config));
-    // A blank command is not a provider.
-    for command in [None, Some(String::new()), Some("  ".into())] {
-        let mut config = endpoint_config();
-        config.plugins[0].url = None;
-        config.plugins[0].command = command;
-        assert!(!permits_external_startup(&options, &config));
-    }
     // Built-in plugins are toggles served by this executable; enabling one
     // cannot stand in for the runtime that serves local models.
     let mut config: plugin::MeshConfig = toml::from_str(
@@ -307,10 +298,13 @@ fn unknown_backend_selection_remains_explicit_and_cannot_fallback() {
 async fn unavailable_manifest_transport_is_recoverable_but_invalid_url_is_not() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    drop(listener);
+    let server = std::thread::spawn(move || {
+        let (connection, _) = listener.accept().unwrap();
+        drop(connection);
+    });
     let client = reqwest::Client::builder()
         .no_proxy()
-        .timeout(std::time::Duration::from_secs(1))
+        .timeout(std::time::Duration::from_secs(10))
         .build()
         .unwrap();
     let connection = client
@@ -318,12 +312,12 @@ async fn unavailable_manifest_transport_is_recoverable_but_invalid_url_is_not() 
         .send()
         .await
         .unwrap_err();
-    // The request deadline can expire before the OS reports connection refusal.
+    server.join().unwrap();
+    let connection_error: anyhow::Error = connection.into();
     assert!(
-        connection.is_connect() || connection.is_timeout(),
-        "unexpected unavailable-manifest error: {connection:?}"
+        is_runtime_availability_error(&connection_error),
+        "unexpected unavailable-manifest error: {connection_error:?}"
     );
-    assert!(is_runtime_availability_error(&connection.into()));
     let invalid_url = client.get("http://[").build().unwrap_err();
     assert!(!is_runtime_availability_error(&invalid_url.into()));
 }

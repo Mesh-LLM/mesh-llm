@@ -29,6 +29,13 @@ The installer puts `mesh-llm` on your `PATH`. After install, run `mesh-llm setup
 to finish runtime configuration and, on macOS, Linux, and Windows, optionally
 install the background service.
 
+On Windows the installer also adds a **MeshLLM** entry to the Start menu. It
+opens the web console at `http://127.0.0.1:3131/`, starting the node first when
+it is not running: through the `mesh-llm` scheduled task when `setup` installed
+the service, otherwise with `mesh-llm serve` in the background. Set
+`MESH_LLM_INSTALL_NO_SHORTCUT=1` (or pass `-NoShortcut` to a saved copy of the
+script) to skip it.
+
 Source builds must use `just`:
 
 ```bash
@@ -74,7 +81,7 @@ To pin an inference request to a specific mesh provider, use the HTTP API's
 fail-closed behavior, and paid-provider requirements.
 
 Mesh workflow details live in [MESHES.md](MESHES.md). Big-model split serving
-lives in [SKIPPY_SPLITS.md](../../skippy/docs/SKIPPY_SPLITS.md).
+lives in [SKIPPY_SPLITS.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/SKIPPY_SPLITS.md).
 
 If you run `mesh-llm` with no arguments, it prints `--help` and exits. It does not start the console or bind ports until you choose a mode.
 Bare `mesh-llm serve` loads startup models from `[[models]]` in `~/.mesh-llm/config.toml`.
@@ -968,6 +975,7 @@ command = "mesh-llm-plugin-blackboard"
 
 # [[plugin]]
 # name    = "openai-endpoint"
+# [plugin.settings]
 # url     = "http://localhost:8000/api/v1"
 #
 # [plugin.startup]
@@ -1147,7 +1155,7 @@ verify_window_pipeline_depth = 2
 Suffix can also run without MTP by setting `strategy = "ngram-suffix"` and
 omitting the extension controls. Layer packages may declare `ngram-suffix` as
 a request-local proposer and standalone strategy. See
-[Suffix N-gram Proposer](../../skippy/docs/SUFFIX_NGRAM_PROPOSER.md) for the lookup
+[Suffix N-gram Proposer](https://github.com/Mesh-LLM/skippy/blob/main/docs/SUFFIX_NGRAM_PROPOSER.md) for the lookup
 contract, telemetry, and benchmark requirements.
 
 ### DFlash block drafts
@@ -1295,12 +1303,12 @@ input-grounded output and can be a net loss on freeform prose, so measure the
 target workload rather than assuming an uplift.
 
 For package-authoring rules, see
-[Layer Package Repositories](../../skippy/docs/specs/layer-package-repos.md#generation-defaults).
+[Layer Package Repositories](https://github.com/Mesh-LLM/skippy/blob/main/docs/LAYER_PACKAGE_REPOS.md#generation-defaults).
 For the wire shape of the `generation.speculative_decoding` manifest field, see
-[Skippy Model Package v2 Schema](../../skippy/docs/design/SKIPPY_PACKAGE_V2_SCHEMA.md#generation).
+[Skippy Model Package v2 Schema](https://github.com/Mesh-LLM/skippy/blob/main/docs/design/SKIPPY_PACKAGE_V2_SCHEMA.md#generation).
 For strategy diagrams, CLI overrides, and the VerifyWindow telemetry used to
 evaluate a configuration, see
-[Pipelined VerifyWindow Decode](../../skippy/docs/PIPELINED_VERIFY_WINDOW.md).
+[Pipelined VerifyWindow Decode](https://github.com/Mesh-LLM/skippy/blob/main/docs/PIPELINED_VERIFY_WINDOW.md).
 
 ## Lemonade integration
 
@@ -1333,6 +1341,8 @@ mode = "on_demand"
 
 [[plugin]]
 name = "openai-endpoint"
+
+[plugin.settings]
 url = "http://localhost:8000/api/v1"
 ```
 
@@ -1350,9 +1360,8 @@ web_ui_enabled = false
 `web_ui_enabled` is meaningful only for a plugin that declares a web UI. It
 does not install, start, stop, or disable the plugin process.
 
-If you are running the plugin binary yourself instead of using
-`mesh-llm plugins install`, set `command = "openai-endpoint"` in the same
-plugin block.
+Install a package that includes the adapter's configuration schema. For an
+existing configuration, move the top-level `url` into `[plugin.settings]`.
 
 Start mesh-llm normally:
 
@@ -1367,9 +1376,9 @@ native model capacity, and rejects local-model and split-stage loads until a
 compatible runtime is installed and Mesh restarts. Explicit local model arguments
 and configured `[[models]]` entries retain the native runtime requirement.
 
-Use a host-compatible adapter release. Adapter 0.2.0 uses plugin protocol 3;
-0.1.2 uses protocol 2 and cannot initialize on a protocol-3 host. A missing or
-disabled plugin, blank URL, or non-inference plugin does not enable this flow.
+Use an adapter release that declares `[plugin.settings].url` and supports the
+host's plugin protocol. The enabled adapter must register an inference endpoint
+during initialization to serve without a native runtime.
 
 After startup, mesh-llm should include Lemonade-hosted models in its own model list:
 
@@ -1394,7 +1403,7 @@ Notes:
 
 - mesh-llm does not start or supervise Lemonade; run it separately with the Desktop app or CLI.
 - Use the exact model ID returned by Lemonade's `/api/v1/models`.
-- mesh-llm passes the configured URL to the plugin through `MESH_LLM_PLUGIN_URL`.
+- The plugin reads the URL from its validated settings at initialization.
 - Plugin-process health and Lemonade endpoint health are separate; verify both
   before reinstalling the plugin.
 

@@ -46,15 +46,11 @@ an existing shared service. See the API-key FAQ below.
 
 ### 2. Install the compatible adapter
 
-**Adapter 0.2.0 supports Mesh 0.76.0 / plugin protocol 3.** Install it with:
+Install a protocol 3 adapter package that declares the `url` setting:
 
 ```bash
 mesh-llm plugins install openai-endpoint
 ```
-
-The unversioned command selects the latest published release, not a negotiated
-protocol match. To select this version explicitly, use
-`mesh-llm plugins install Mesh-LLM/openai-endpoint@0.2.0`.
 
 Already installed? Run `mesh-llm plugins update openai-endpoint`, remove any
 source-build `command` override, and restart your Mesh instance.
@@ -62,8 +58,8 @@ source-build `command` override, and restart your Mesh instance.
 Adapter **0.1.2 uses protocol 2 and is incompatible with Mesh 0.76.0**. Older
 protocol-2 hosts must retain it using
 `mesh-llm plugins install Mesh-LLM/openai-endpoint@0.1.2` rather than updating.
-See the [adapter source-build instructions](https://github.com/Mesh-LLM/openai-endpoint/blob/v0.2.0/README.md#build-from-source)
-if you prefer to build the pinned release yourself.
+See the [adapter source-build instructions](https://github.com/Mesh-LLM/openai-endpoint-plugin#build-from-source)
+if you need to build and package the adapter yourself.
 
 ### 3. Set the URL once
 
@@ -75,10 +71,14 @@ mode = "on_demand"
 
 [[plugin]]
 name = "openai-endpoint"
+
+[plugin.settings]
 url = "http://127.0.0.1:11434/v1"
 ```
 
 For vLLM or LM Studio, change **only the URL** to the value in the table.
+If you are upgrading an older configuration, move `url` into `[plugin.settings]`
+and install an adapter package that declares the setting.
 Merge into an existing `[runtime]` section and existing `openai-endpoint` entry;
 do not append duplicate tables. No `[[models]]` entry is needed for the provider.
 With an enabled, installed, host-compatible inference adapter and no local model
@@ -178,8 +178,10 @@ Yes. List the model IDs to share in the plugin entry's `models`:
 ```toml
 [[plugin]]
 name = "openai-endpoint"
-url = "http://127.0.0.1:8888/v1"
 models = ["deepseek-v4-1-flash"]
+
+[plugin.settings]
+url = "http://127.0.0.1:8888/v1"
 ```
 
 Mesh does not advertise the other models the provider lists, and it does not
@@ -231,16 +233,16 @@ No blanket guarantee. Features depend on the provider/model and Mesh's routing
 path. The bounded endpoint fixture exercises the real protocol-3 adapter against a
 local OpenAI stub. It checks model discovery and streaming and non-streaming chat
 through a serving node and a joined client with empty native runtime directories.
-Run it against a release host built from the branch you are qualifying:
+Run it against a host built from the branch you are qualifying and a local
+adapter archive that declares `[plugin.settings].url`:
 
 ```bash
 just release-host-build
-node scripts/plugin-only-endpoint-smoke.cjs "$PWD/target/release/mesh-llm"
+node scripts/plugin-only-endpoint-smoke.cjs "$PWD/target/release/mesh-llm" /path/to/openai-endpoint.tar.gz
 ```
 
-The fixture installs adapter 0.2.0 in temporary directories. Pass a local adapter
-release archive as its second argument to avoid downloading it during the run.
-It retains process logs, status JSON, and upstream request records at the printed
+The fixture installs the adapter in temporary directories. It retains process
+logs, status JSON, and upstream request records at the printed
 path. These checks do not certify every provider, platform, tool, vision, or
 authentication mode.
 
