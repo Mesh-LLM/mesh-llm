@@ -54,7 +54,10 @@ the ARM64 MSVC tools (`Microsoft.VisualStudio.Component.VC.Tools.ARM64`) and the
 C++ Clang compiler (`Microsoft.VisualStudio.Component.VC.Llvm.Clang`), which
 builds the `ring` crate for ARM64. The host lands in
 `target\aarch64-pc-windows-msvc\debug`. It runs a Skippy CPU runtime for
-Windows ARM64, which Skippy does not publish yet.
+Windows ARM64, which the pinned Skippy release does not publish. To build
+an x64 host on Windows on ARM, install `x86_64-pc-windows-msvc` with Rustup
+and pass `-TargetArch x64`. The host lands in
+`target\x86_64-pc-windows-msvc\debug`.
 
 ## Build from source
 

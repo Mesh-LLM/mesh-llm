@@ -26,7 +26,14 @@ $windowsArch = if ($TargetArch) { $TargetArch.ToLowerInvariant() } elseif (Test-
 if ($windowsArch -notin @("x64", "arm64")) {
     throw "Unsupported -TargetArch '$TargetArch'. Expected x64 or arm64."
 }
-$cargoTarget = if ($windowsArch -eq "arm64") { "aarch64-pc-windows-msvc" } else { $null }
+$cargoTarget = if ($windowsArch -eq "arm64") {
+    "aarch64-pc-windows-msvc"
+} elseif (Test-HostIsArm64) {
+    # An ARM64 Rust toolchain defaults to ARM64 even with x64 MSVC on PATH.
+    "x86_64-pc-windows-msvc"
+} else {
+    $null
+}
 
 switch ($buildProfile) {
     "debug" { if (-not $env:VITE_MESH_LLM_DEBUG_UI) { $env:VITE_MESH_LLM_DEBUG_UI = "true" } }
