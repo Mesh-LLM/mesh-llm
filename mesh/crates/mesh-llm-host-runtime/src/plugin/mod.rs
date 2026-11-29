@@ -14,6 +14,7 @@ mod identity_registry;
 mod identity_transport;
 pub(crate) mod inference_routing;
 mod model_assets;
+pub(crate) mod peer_evidence;
 #[cfg(test)]
 pub(crate) mod selected_attempt_test_support;
 pub(crate) use exchange_lifecycle::{ExchangeSession, PhaseResult, request_event};
@@ -44,6 +45,7 @@ mod startup;
 mod startup_tests;
 mod supervision;
 mod support;
+pub(crate) mod tiered_invocations;
 mod transport;
 mod types;
 mod web_ui;
@@ -87,6 +89,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::{Mutex, mpsc};
 
 pub use self::config::ExternalPluginSpec;
+#[cfg(test)]
+pub(crate) use self::config::HardwareConfig;
 pub use self::config::{
     ConfigEditor, ConfigStore, GpuAssignment, GpuConfig, LocalServingNodeConfig, MeshConfig,
     MeshRequirementsConfig, ModelConfigEditor, ModelConfigEntry, ModelDefaultsEditor,
@@ -95,7 +99,7 @@ pub use self::config::{
     TelemetryConfig, TelemetryMetricsConfig, bundled_cli_plugin_spec, config_path, config_to_toml,
     in_process_builtin_spec, load_config, parse_config_toml, resolve_plugins, validate_config_file,
 };
-pub(crate) use self::config::{HardwareConfig, ModelConfigDefaults, SkippyConfig};
+pub(crate) use self::config::{ModelConfigDefaults, SkippyConfig};
 #[cfg(test)]
 pub(crate) use self::config::{ModelFitConfig, RequestDefaultsConfig, ThroughputConfig};
 pub(crate) use self::config::{
@@ -137,6 +141,7 @@ pub struct PluginManager {
 }
 
 pub(in crate::plugin) struct PluginManagerInner {
+    peer_evidence: peer_evidence::EvidenceRegistry,
     operation_bindings: operation_bindings::BindingRegistry,
     capability_registration: capability_registration::CapabilityRegistration,
     pub(in crate::plugin) identity_registry: Arc<Mutex<identity_registry::PluginIdentityRegistry>>,
@@ -151,6 +156,7 @@ pub(in crate::plugin) struct PluginManagerInner {
     pub(in crate::plugin) rpc_bridge: Arc<Mutex<Option<Arc<dyn PluginRpcBridge>>>>,
     pub(in crate::plugin) shutting_down: AtomicBool,
     pub(in crate::plugin) private_invocations: private_invocations::PrivateInvocations,
+    pub(in crate::plugin) tiered_invocations: tiered_invocations::TieredInvocations,
     #[cfg(test)]
     pub(in crate::plugin) bridged_plugins: BTreeSet<String>,
     #[cfg(test)]
@@ -235,8 +241,18 @@ impl PluginManager {
             &in_process,
         )
         .await?;
+        let peer_evidence = match peer_evidence::EvidenceRegistry::from_plugins(&plugins) {
+            Ok(registry) => registry,
+            Err(error) => {
+                for plugin in plugins.values() {
+                    plugin.shutdown().await;
+                }
+                return Err(error);
+            }
+        };
         let manager = Self {
             inner: Arc::new(PluginManagerInner {
+                peer_evidence,
                 operation_bindings,
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
@@ -250,6 +266,7 @@ impl PluginManager {
                 rpc_bridge,
                 shutting_down: AtomicBool::new(false),
                 private_invocations: Default::default(),
+                tiered_invocations: Default::default(),
                 #[cfg(test)]
                 bridged_plugins: BTreeSet::new(),
                 #[cfg(test)]
@@ -469,6 +486,7 @@ impl PluginManager {
                 operation_bindings: Default::default(),
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
+                peer_evidence: Default::default(),
                 exchange_grants: Default::default(),
                 exchange_observations: Arc::default(),
                 exchange_health: Arc::default(),
@@ -479,6 +497,7 @@ impl PluginManager {
                 rpc_bridge: Arc::new(Mutex::new(Some(bridge))),
                 shutting_down: AtomicBool::new(false),
                 private_invocations: Default::default(),
+                tiered_invocations: Default::default(),
                 bridged_plugins: plugin_names
                     .iter()
                     .map(|name| (*name).to_string())
@@ -498,6 +517,7 @@ impl PluginManager {
                 operation_bindings: Default::default(),
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
+                peer_evidence: Default::default(),
                 exchange_grants: Default::default(),
                 exchange_observations: Arc::default(),
                 exchange_health: Arc::default(),
@@ -511,6 +531,7 @@ impl PluginManager {
                 rpc_bridge: Arc::new(Mutex::new(None)),
                 shutting_down: AtomicBool::new(false),
                 private_invocations: Default::default(),
+                tiered_invocations: Default::default(),
                 bridged_plugins: BTreeSet::new(),
                 test_endpoints: Arc::new(Mutex::new(Vec::new())),
                 test_inference_endpoints: Arc::new(Mutex::new(Vec::new())),
@@ -728,6 +749,7 @@ impl PluginManager {
         self.inner.shutting_down.store(true, Ordering::SeqCst);
         for plugin in self.inner.plugins.values() {
             plugin.shutdown().await;
+            self.inner.peer_evidence.clear_plugin(plugin.name());
         }
         self.inner.endpoint_health.lock().await.clear();
     }
@@ -965,6 +987,24 @@ impl PluginManager {
         nodes: Option<crate::mesh::PrivateScope>,
     ) -> private_invocations::PrivateInvocationGuard {
         self.inner.private_invocations.begin(plugin_name, nodes)
+    }
+
+    /// Mark `plugin_name` as handling a request at `tier` until the guard
+    /// drops; `None` for a `local` request. See [`tiered_invocations`].
+    pub(crate) fn begin_tiered_invocation(
+        &self,
+        plugin_name: &str,
+        tier: crate::mesh::request_tier::InferenceRequestTier,
+    ) -> Option<tiered_invocations::TieredInvocationGuard> {
+        self.inner.tiered_invocations.begin(plugin_name, tier)
+    }
+
+    /// The tier nested inference from `plugin_name` runs at.
+    pub(crate) fn nested_request_tier(
+        &self,
+        plugin_name: &str,
+    ) -> crate::mesh::request_tier::InferenceRequestTier {
+        self.inner.tiered_invocations.nested_tier(plugin_name)
     }
 
     /// How nested inference from `plugin_name` must be scoped, if private.

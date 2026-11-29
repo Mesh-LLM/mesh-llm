@@ -29,6 +29,7 @@ pub(crate) use super::response::{
     PeerCapsuleIdSink, ServedByNodeIdSink, append_safe_header, is_valid_header_name,
     send_400_observed, send_409_observed, send_503_observed, send_error_observed,
     send_json_with_status_and_headers_observed, send_model_not_ready_observed,
+    send_route_not_found_observed,
 };
 pub(crate) use super::routing_rank::request_budget_tokens_from_parts;
 
@@ -394,6 +395,24 @@ async fn handle_mesh_control_request(
         return None;
     }
 
+    if !super::workload_routing::is_openai_ingress_backend_path(
+        &request.method,
+        &request.client_path,
+    ) {
+        let outcome = response_outcome(
+            404,
+            send_route_not_found_observed(
+                tcp_stream,
+                "route not found on OpenAI ingress",
+                lifecycle.route_observer(),
+            )
+            .await,
+        );
+        lifecycle.terminal(outcome.terminal_outcome());
+        release_request_objects(node, &request.request_object_request_ids).await;
+        return None;
+    }
+
     Some(tcp_stream)
 }
 
@@ -435,7 +454,7 @@ pub async fn handle_mesh_request(
     let mut tcp_stream = tcp_stream;
     let source_addr = tcp_stream.peer_addr().ok();
     let plugin_manager = node.plugin_manager().await;
-    let mut request = match read_http_request_with_plugin_manager_with_context(
+    let request = match read_http_request_with_plugin_manager_with_context(
         &mut tcp_stream,
         plugin_manager.as_ref(),
         super::request_parse::RequestTransforms::Apply,
@@ -448,6 +467,31 @@ pub async fn handle_mesh_request(
             return;
         }
     };
+    // Every client of this port is local; one may lower its own request.
+    let tier = crate::mesh::request_tier::claimed_request_tier(&request.raw);
+    crate::mesh::request_tier::with_request_tier(
+        tier,
+        Box::pin(serve_mesh_request(
+            node,
+            tcp_stream,
+            request,
+            source_addr,
+            track_demand,
+            affinity,
+        )),
+    )
+    .await;
+}
+
+/// Serve a request read by [`handle_mesh_request`], at the tier in scope.
+async fn serve_mesh_request(
+    node: mesh::Node,
+    tcp_stream: ClientStream,
+    mut request: BufferedHttpRequest,
+    source_addr: Option<std::net::SocketAddr>,
+    track_demand: bool,
+    affinity: AffinityRouter,
+) {
     let Some(tcp_stream) = refuse_private_at_bootstrap(&node, tcp_stream, &mut request).await
     else {
         return;

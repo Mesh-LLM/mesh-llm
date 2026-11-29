@@ -9,6 +9,24 @@ The `serve` role serves local models; `combined` also permits mesh inference.
 Client mode starts no native serving runtime. Supply a Mesh LLM owner keystore
 path through `ownerKeyPath`/`owner_key_path` if owner identity is required.
 
+## Local runtime capacity
+
+For a started serving node and an exact local serving ID:
+
+```python
+capacity = await node.runtime_capacity("exact-serving-id")
+if capacity is not None:
+    print(capacity.execution_lanes, capacity.context_tokens_per_lane,
+          capacity.context_pool_tokens, capacity.captured_at_unix_ms)
+```
+
+`LaneCapacity` fields are unsigned 64-bit values preserved as Python `int`.
+This reads the latest native observation, including busy lanes, without HTTP
+or a reservation. Unknown, unsupported, unavailable or incomplete capacity
+returns `None`; stopped nodes raise the native error. The timestamp is the
+oldest observation in Unix milliseconds; callers choose the freshness policy.
+The total pool is not a per-request context limit.
+
 ## Component tests
 
 From the repository root, use an existing Python 3.10 or newer interpreter:
@@ -49,9 +67,9 @@ UniFFI output is preserved apart from trailing whitespace normalization.
 After regenerating bindings, update the matching file hash in `sdk-inputs.json`;
 for `mesh_ffi.py`, use the SHA-256 of
 `src/meshllm/_generated/mesh_ffi.py` for the
-`files["src/meshllm/_generated/mesh_ffi.py"]` entry. Verify the updated source
-manifest from the repository root with
-`cargo xtool automation smoke-observation sdk-source --kind root`.
+`files["src/meshllm/_generated/mesh_ffi.py"]` entry. The
+`cargo xtool` command that verified this manifest was removed with
+`tools/xtask`; nothing replaces it yet.
 The component tests above use mock handles; the binding tests require the real
 sibling bridge and test checksum refusal and native version readback without
 constructing a node or starting services. Neither test suite qualifies model

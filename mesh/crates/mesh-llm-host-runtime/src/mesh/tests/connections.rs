@@ -298,7 +298,6 @@ fn stage_load_request() -> crate::inference::skippy::StageLoadRequest {
         model_path: Some("/models/demo.gguf".to_string()),
         source_model_bytes: Some(123_456_789),
         source_model_sha256: None,
-        split_certification: Some("certified".to_string()),
         local_source_required: false,
         projector_path: None,
         projector_use_gpu: Some(false),
@@ -391,6 +390,7 @@ async fn make_configured_test_node(
         gossip_verification: Arc::default(),
         gossip_encoder: Arc::default(),
         gossip_reply_limiter: Arc::default(),
+        peer_discovery: Arc::default(),
         native_inference: Default::default(),
         adopted_membership_file: None,
         identity_state_dir: None,
@@ -400,6 +400,7 @@ async fn make_configured_test_node(
         public_addr: None,
         quic_bind: QuicBindSelection::default(),
         relay_policy: RelayPolicy::DefaultPublic,
+        dns_fallback: None,
         owner_keypair: None,
         local_mesh_requirements,
         state: Arc::new(Mutex::new(MembershipState::default())),
@@ -470,6 +471,7 @@ async fn make_configured_test_node(
         trust_store: Arc::new(Mutex::new(TrustStore::default())),
         trust_policy: TrustPolicy::Off,
         private_nodes: Default::default(),
+        request_tier_owners: Default::default(),
         enumerate_host: false,
         gpu_name: None,
         hostname: None,
@@ -501,6 +503,7 @@ async fn make_configured_test_node(
         runtime_intents: Arc::new(std::sync::Mutex::new(Vec::new())),
         runtime_instance_lifecycles: Arc::new(std::sync::Mutex::new(HashMap::new())),
         owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
+        test_apply_config_deadline: Arc::default(),
         native_model_lifecycle: Arc::default(),
         model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
         memberships: super::node::MeshMemberships::default(),
@@ -520,11 +523,14 @@ async fn make_configured_test_node(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial]
 async fn join_rejects_token_naming_own_identity() -> Result<()> {
     // #1699: two serve processes on one machine silently load the same node
     // key, so the joiner's token names its own endpoint id. iroh refuses
     // self-connections, so before the guard this failed opaquely (or looked
     // like a successful one-node mesh). It must fail loudly instead.
+    let root = tempfile::tempdir()?;
+    let _guard = RuntimeRootGuard::set(root.path());
     let node = make_test_node(super::NodeRole::Worker).await?;
     node.start_accepting();
 

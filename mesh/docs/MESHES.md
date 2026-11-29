@@ -9,6 +9,17 @@ join as an API-only client, or do both.
 
 ## Join tokens, discovery, and admission
 
+A **private mesh** restricts membership through enforced
+[admission control](#ownership-and-admission-control). Public discovery and
+private membership are independent: advertising a mesh reveals its discovery
+information, while admission policy determines who may participate.
+
+Publishing discovery information to Nostr makes it public, with or without a
+mesh name. Names help people find meshes; they do not restrict access. Private
+membership requires enforced admission control. Private request routing is a
+separate choice about which nodes may compute a request; see
+[private routing](https://meshllm.cloud/docs/pages/private-routing/).
+
 These are separate properties; a **join token** (also called an invite token)
 does not by itself mean a mesh is private:
 
@@ -18,8 +29,7 @@ does not by itself mean a mesh is private:
   unpublished or published mesh; reading a file does not enable admission control.
 - **Discoverability:** `--publish` advertises a mesh for discovery. A mesh you
   create without publishing is **unpublished**, not necessarily access-controlled.
-  The existing publication status value `private` means unpublished; it is not
-  evidence of an admission policy. `--auto` discovers published meshes.
+  `--auto` discovers published meshes.
 - **Admission:** describe the actual enforced policy, such as owner allowlisting
   or mesh version/build requirements. For a controlled private deployment,
   configure and verify that policy on the participating nodes rather than relying
@@ -67,7 +77,7 @@ attestation proves a peer's binary was published by a trusted release signer.
 It does not prove the remote process is actually running unmodified code, nor
 that the host OS or hardware has not been tampered with. The shipped
 `mesh-llm` executable uses embedded release attestation, and operators can
-verify a stamped packaged binary with `cargo run -p xtask -- release-attestation inspect --binary <path-to-packaged-mesh-llm> --public-key-file <release-signing-public-key.json>`.
+verify a stamped packaged binary with `cargo run -p mesh-llm-release-attestation -- inspect --binary <path-to-packaged-mesh-llm> --public-key-file <release-signing-public-key.json>`.
 `valid` means a stamped package, `missing` is normal for unstamped local or dev
 builds, and `invalid` means the bytes changed after packaging. Bare
 `inspect --binary ...` is only sufficient for unstamped binaries that should
@@ -328,6 +338,17 @@ mesh-llm discover --auto
 ```
 
 `discover --auto` prints the best invite token, which is useful for scripts.
+It skips publishers at their client limit, trying the next ranked mesh if needed,
+and exits nonzero if all matching publishers are full. Browsing still lists them.
+When some Nostr relays stay silent, `discover` prints an `N of M Nostr
+relay(s) answered` line. It exits nonzero when no relay answers, or when
+nothing matched and no relay reached EOSE below the requested event limit,
+so scripts can tell an unreachable or incomplete search from an empty one.
+Listings received before interruption or truncation remain usable, but cannot
+prove an unlisted mesh is absent. `serve --auto` refuses to start a new mesh
+unless a relay completed a query below the requested event limit. Partial
+results can still supply join candidates. `client --auto` reports discovery
+outages but starts its local API and continues discovery instead of exiting.
 When using `--mesh-discovery-mode mdns`, discovery is LAN-scoped: mDNS TXT
 records advertise bounded capacity/model summaries and a token fingerprint.
 When the management API is reachable from LAN peers, for example with
@@ -475,20 +496,20 @@ Advertisement behavior is configured via `[runtime.activity].advertisement`:
   explicitly-known-and-empty while non-admitting.
 - `coarse_state` (default): emit the admission enum and also publish
   known-empty availability for old peers.
-- `private_coarse_state`: emit the enum only on private meshes; use
+- `private_coarse_state`: emit the enum only when public-discovery mode is off; use
   known-empty availability publicly.
 
 **Privacy**: only the coarse admission state is advertised. No raw activity
 data, input events, app/window names, usernames, idle durations, timestamps, or
 detector errors are ever encoded in gossip.
 
-### Public/private identity transitions
+### Discovery-mode identity transitions
 
-Switching between private mode and Nostr public discovery (`--auto`,
+Switching between unpublished operation and Nostr public discovery (`--auto`,
 `--publish`, or `--discover`) starts a fresh node and mesh identity in either
 direction. The active node key, Nostr key, mesh ID, last-mesh hint, signed
 genesis policy, and adopted membership are cleared. Other node-key namespaces,
 owner-account credentials, and trust-store settings are preserved. Restarts
-within the same mode retain identity; an expired invite cannot restore private
+within the same discovery mode retain identity; an expired invite cannot restore prior
 membership after crossing this boundary. A supplied fresh invite can still join
 its intended mesh normally.

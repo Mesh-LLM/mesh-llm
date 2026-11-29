@@ -611,3 +611,55 @@ describe('MessageRow copy button', () => {
     expect(await screen.findByRole('button', { name: 'Copy message failed' })).toBeInTheDocument()
   })
 })
+
+describe('MessageRow quote-to-ask marker', () => {
+  it('marks only assistant bodies as quotable', () => {
+    const assistant = render(<MessageRow messageRole="assistant" body="Answer text" timestamp="12:00" />)
+    expect(assistant.container.querySelector('[data-quote-source="assistant"]')).not.toBeNull()
+
+    const user = render(<MessageRow messageRole="user" body="Question text" timestamp="12:00" />)
+    expect(user.container.querySelector('[data-quote-source]')).toBeNull()
+  })
+})
+
+describe('MessageRow thinking-text exclusion', () => {
+  it('does not mark thinking segments as quotable', () => {
+    render(
+      <MessageRow
+        messageRole="assistant"
+        body="<think>reasoning about the nodes</think>The mesh has 3 nodes online."
+        timestamp="12:00"
+      />
+    )
+    // The response segment is marked
+    const markers = document.querySelectorAll('[data-quote-source="assistant"]')
+    expect(markers.length).toBeGreaterThan(0)
+    // The thinking text must not be inside any marker
+    for (const marker of Array.from(markers)) {
+      expect(marker.textContent).not.toContain('reasoning about the nodes')
+      expect(marker.textContent).toContain('The mesh has 3 nodes online.')
+    }
+  })
+})
+
+describe('MessageRow copy placement', () => {
+  it('renders the copy affordance below the answer body and above the stats bar', () => {
+    render(
+      <MessageRow messageRole="assistant" body="The mesh has 3 nodes online." tokens="120 tok" timestamp="12:11" />
+    )
+    const copyRow = screen.getByTestId('message-copy-row')
+    expect(screen.getByText('The mesh has 3 nodes online.').compareDocumentPosition(copyRow)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+    const stats = screen.getByText('120')
+    expect(copyRow.compareDocumentPosition(stats)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  it('renders the copy affordance below a user message body', () => {
+    render(<MessageRow messageRole="user" body="Summarize this mesh status" timestamp="12:10" />)
+    const copyRow = screen.getByTestId('message-copy-row')
+    expect(screen.getByText('Summarize this mesh status').compareDocumentPosition(copyRow)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+  })
+})

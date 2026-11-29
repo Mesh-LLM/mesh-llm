@@ -171,6 +171,20 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
         behavior: WiringBehavior::None,
     },
     WiringEntry {
+        path: "request_tiers.owners",
+        status: WiringStatus::Wired,
+        owner: "n/a",
+        reason: "",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
+        path: "request_tiers.local_kv_reserve_percent",
+        status: WiringStatus::Partial,
+        owner: "n/a",
+        reason: "The node validates and resolves it; reserving KV needs request tiers in Skippy (Mesh-LLM/skippy#113), which the pinned release lacks",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
         path: "owner_control.bind",
         status: WiringStatus::Wired,
         owner: "n/a",
@@ -200,6 +214,13 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
     },
     WiringEntry {
         path: "updates.check",
+        status: WiringStatus::Wired,
+        owner: "n/a",
+        reason: "",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
+        path: "network.dns_fallback",
         status: WiringStatus::Wired,
         owner: "n/a",
         reason: "",

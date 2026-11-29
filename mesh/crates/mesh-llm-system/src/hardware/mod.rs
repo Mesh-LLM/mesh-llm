@@ -1,6 +1,7 @@
 //! Hardware detection via Collector trait pattern.
 //! VRAM formula preserved byte-identical from mesh.rs:detect_vram_bytes().
 
+mod default_collector;
 #[cfg(any(feature = "skippy-devices", test))]
 mod enrichers;
 mod parsers;
@@ -269,7 +270,8 @@ fn detect_hostname() -> Option<String> {
 
 #[cfg(not(unix))]
 fn detect_hostname_from_command() -> Option<String> {
-    let out = std::process::Command::new("hostname").output().ok()?;
+    let out =
+        skippy_hardware_profile::probe::output(&mut std::process::Command::new("hostname")).ok()?;
     if !out.status.success() {
         return None;
     }
@@ -296,7 +298,7 @@ fn read_system_ram_bytes() -> u64 {
     .unwrap_or(0)
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(all(target_os = "windows", any(feature = "skippy-devices", test)))]
 fn read_system_ram_bytes() -> u64 {
     read_windows_total_ram_bytes().unwrap_or(0)
 }
@@ -352,23 +354,20 @@ fn apply_cpu_only_runtime_budget(
     )
 ))]
 fn try_tegrastats_ram() -> Option<u64> {
-    use std::io::BufRead;
-    let mut child = std::process::Command::new("tegrastats")
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .ok()?;
-    let stdout = child.stdout.take()?;
-    let line = std::io::BufReader::new(stdout).lines().next()?.ok()?;
-    let _ = child.kill();
-    let _ = child.wait();
-    parse_tegrastats_ram(&line)
+    let output =
+        skippy_hardware_profile::probe::first_line(&mut std::process::Command::new("tegrastats"))
+            .ok()?;
+    parse_tegrastats_ram(std::str::from_utf8(&output).ok()?)
 }
 
 #[cfg(target_os = "windows")]
 fn powershell_output(script: &str) -> Option<String> {
-    let output = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", script])
-        .output()
+    let output =
+        skippy_hardware_profile::probe::output(std::process::Command::new("powershell").args([
+            "-NoProfile",
+            "-Command",
+            script,
+        ]))
         .ok()?;
     if !output.status.success() {
         return None;
@@ -390,7 +389,13 @@ fn read_windows_total_ram_bytes() -> Option<u64> {
 /// none) keep a zero entry so this stays index-aligned with the adapter name
 /// list that `hydrate_gpu_facts_with_identities` indexes into. Dropping those
 /// entries shifts every later adapter's VRAM onto the wrong device.
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(
+    all(
+        target_os = "windows",
+        any(not(feature = "skippy-devices"), feature = "dynamic-native-runtime")
+    ),
+    test
+))]
 fn windows_per_gpu_vram(controllers: &[(String, u64)]) -> Vec<u64> {
     controllers.iter().map(|(_, ram)| *ram).collect()
 }
@@ -402,7 +407,13 @@ fn windows_per_gpu_vram(controllers: &[(String, u64)]) -> Vec<u64> {
 /// That is the misalignment #1163 fixed for `AdapterRAM` and it must not come
 /// back here. Identical cards share a name, so equal names are consumed in
 /// order. An adapter with no usable entry keeps whatever CIM reported.
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(
+    all(
+        target_os = "windows",
+        any(not(feature = "skippy-devices"), feature = "dynamic-native-runtime")
+    ),
+    test
+))]
 fn merge_adapter_memory(
     controllers: &[(String, u64)],
     adapter_memory: &[(String, u64)],
@@ -431,7 +442,10 @@ fn merge_adapter_memory(
 /// carry the property leaves it false even under `-ErrorAction SilentlyContinue`,
 /// which would make `powershell_output` discard a perfectly good JSON body. An
 /// adapter without an entry is an ordinary outcome here, not a failure.
-#[cfg(target_os = "windows")]
+#[cfg(all(
+    target_os = "windows",
+    any(not(feature = "skippy-devices"), feature = "dynamic-native-runtime")
+))]
 fn read_windows_adapter_memory() -> Vec<(String, u64)> {
     let Some(output) = powershell_output(
         r"Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue; $q = $p.'HardwareInformation.qwMemorySize'; if ($q) { [pscustomobject]@{ Name = $p.DriverDesc; Bytes = [uint64]$q } } } | ConvertTo-Json -Compress; exit 0",
@@ -441,7 +455,13 @@ fn read_windows_adapter_memory() -> Vec<(String, u64)> {
     parse_windows_adapter_memory_json(&output)
 }
 
-#[cfg(target_os = "windows")]
+/// Only the Windows survey in `default_collector.rs` reads the adapters, and
+/// it is compiled out when `skippy-devices` supplies the devices without the
+/// dynamic runtime, so these helpers follow its `cfg`.
+#[cfg(all(
+    target_os = "windows",
+    any(not(feature = "skippy-devices"), feature = "dynamic-native-runtime")
+))]
 fn read_windows_video_controllers() -> Vec<(String, u64)> {
     let Some(output) = powershell_output(
         "Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM | ConvertTo-Json -Compress",
@@ -575,6 +595,7 @@ fn apply_skippy_backend_devices_to_survey(survey: &mut HardwareSurvey, metrics: 
         metrics,
         skippy_devices::gpu_facts(),
         survey_system_ram,
+        survey_igpu_memory_ceiling,
     )
 }
 
@@ -595,6 +616,126 @@ fn survey_system_ram() -> u64 {
     }
 }
 
+/// The most memory an integrated GPU outside Metal can get: what the BIOS set
+/// aside as its dedicated memory, which the OS never sees, plus the system RAM
+/// the OS could hand out right now. Read on Linux and Windows; `None`
+/// elsewhere, and when free RAM can't be read, leaves the budget as the device
+/// reported it. An unreadable dedicated size counts as none, which keeps the
+/// pre-dedicated behavior: the budget is the free RAM.
+#[cfg(feature = "skippy-devices")]
+fn survey_igpu_memory_ceiling() -> Option<u64> {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    {
+        igpu_memory_ceiling(
+            read_available_ram_bytes(),
+            read_dedicated_graphics_memory_bytes(),
+        )
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        None
+    }
+}
+
+/// Dedicated memory plus free RAM, or `None` when free RAM is unknown.
+#[cfg(any(
+    all(
+        any(target_os = "linux", target_os = "windows"),
+        feature = "skippy-devices"
+    ),
+    test
+))]
+fn igpu_memory_ceiling(available: Option<u64>, dedicated: Option<u64>) -> Option<u64> {
+    Some(available?.saturating_add(dedicated.unwrap_or(0)))
+}
+
+#[cfg(all(target_os = "linux", any(feature = "skippy-devices", test)))]
+fn read_available_ram_bytes() -> Option<u64> {
+    parse_meminfo_available(&std::fs::read_to_string("/proc/meminfo").ok()?)
+}
+
+/// `MemAvailable` from `/proc/meminfo`, in bytes: the kernel's estimate of
+/// what new allocations can get without swapping, page cache included.
+#[cfg(any(all(target_os = "linux", feature = "skippy-devices"), test))]
+fn parse_meminfo_available(meminfo: &str) -> Option<u64> {
+    meminfo.lines().find_map(|line| {
+        let kb = line
+            .strip_prefix("MemAvailable:")?
+            .split_whitespace()
+            .next()?
+            .parse::<u64>()
+            .ok()?;
+        kb.checked_mul(1024)
+    })
+}
+
+/// Memory the BIOS reserved as dedicated graphics memory on an amdgpu
+/// integrated GPU (AMD's UMA frame buffer or Variable Graphics Memory): the
+/// amdgpu driver reports it as the card's VRAM. On a host whose memory-bearing
+/// GPUs are all integrated, which is the only place the ceiling applies, those
+/// cards are the iGPU. `None` when no card reports it (Intel, NVIDIA's DGX Spark
+/// and Jetson).
+#[cfg(all(target_os = "linux", any(feature = "skippy-devices", test)))]
+fn read_dedicated_graphics_memory_bytes() -> Option<u64> {
+    let mut total: Option<u64> = None;
+    for entry in std::fs::read_dir("/sys/class/drm").ok()?.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        // `card0` is a device, `card0-DP-1` one of its connectors.
+        if !name.starts_with("card") || name.contains('-') {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(entry.path().join("device/mem_info_vram_total"))
+        else {
+            continue;
+        };
+        if let Ok(bytes) = text.trim().parse::<u64>() {
+            total = Some(total.unwrap_or(0).saturating_add(bytes));
+        }
+    }
+    total
+}
+
+#[cfg(all(target_os = "windows", any(feature = "skippy-devices", test)))]
+fn windows_memory_status() -> Option<windows_sys::Win32::System::SystemInformation::MEMORYSTATUSEX>
+{
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+
+    // SAFETY: MEMORYSTATUSEX only holds integers, so all zeroes is a valid
+    // value.
+    let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    status.dwLength = u32::try_from(std::mem::size_of::<MEMORYSTATUSEX>()).ok()?;
+    // SAFETY: `status` is writable and `dwLength` gives its size, as the API
+    // requires.
+    if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 {
+        return None;
+    }
+    Some(status)
+}
+
+#[cfg(all(target_os = "windows", any(feature = "skippy-devices", test)))]
+fn read_available_ram_bytes() -> Option<u64> {
+    windows_memory_status().map(|status| status.ullAvailPhys)
+}
+
+/// Memory installed in the machine that Windows doesn't see: what the
+/// firmware keeps back, chiefly an integrated GPU's dedicated memory (512 MiB
+/// of UMA on a Radeon 780M laptop, 96 GB on a Strix Halo set that way). It
+/// also holds a few hundred MiB of firmware reservations, which errs toward a
+/// slightly larger ceiling.
+#[cfg(all(target_os = "windows", any(feature = "skippy-devices", test)))]
+fn read_dedicated_graphics_memory_bytes() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::GetPhysicallyInstalledSystemMemory;
+
+    let mut installed_kib = 0_u64;
+    // SAFETY: the API writes one u64 through the pointer it is given.
+    if unsafe { GetPhysicallyInstalledSystemMemory(&mut installed_kib) } == 0 {
+        return None;
+    }
+    let visible = windows_memory_status()?.ullTotalPhys;
+    Some(installed_kib.saturating_mul(1024).saturating_sub(visible))
+}
+
 /// Applies a GPU probe outcome to the survey. The real probe (skippy device
 /// enumeration, /proc/meminfo, the Windows CIM query) stays in the callers so
 /// this decision can be exercised with injected values on every platform.
@@ -604,15 +745,19 @@ fn survey_system_ram() -> u64 {
 /// otherwise, so probes that skip VramBytes never pay for it. A
 /// unified-memory survey records the reading but never credits it. Platform
 /// gating lives in the production RAM source (`survey_system_ram`), which
-/// keeps this seam platform-pure.
+/// keeps this seam platform-pure. The memory ceiling closure runs only
+/// for a unified-memory survey outside Metal that requests VramBytes or
+/// GpuFacts: it caps the budget and each integrated GPU's facts there (see the
+/// comment at its use).
 #[cfg(any(feature = "skippy-devices", test))]
 fn apply_gpu_probe_outcome_to_survey<E>(
     survey: &mut HardwareSurvey,
     metrics: &[Metric],
     probe: Result<Vec<GpuFacts>, E>,
     system_ram: impl FnOnce() -> u64,
+    memory_ceiling: impl FnOnce() -> Option<u64>,
 ) -> bool {
-    let gpus = match probe {
+    let mut gpus = match probe {
         Ok(gpus) => gpus,
         Err(_) => {
             #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
@@ -632,12 +777,7 @@ fn apply_gpu_probe_outcome_to_survey<E>(
         // runtime reported, not from the target OS: a macOS host running
         // MoltenVK/Vulkan stamps non-MTL device names and must not be
         // labelled MetalDefaultDevice.
-        let is_metal = gpus.iter().any(|gpu| {
-            gpu.backend_device
-                .as_deref()
-                .map(|d| d.starts_with("MTL"))
-                .unwrap_or(false)
-        });
+        let is_metal = gpus.iter().any(is_metal_device);
         let name = summarize_gpu_name(&names);
         let source = if is_metal {
             GpuNameSource::MetalDefaultDevice
@@ -659,8 +799,25 @@ fn apply_gpu_probe_outcome_to_survey<E>(
     if metrics.contains(&Metric::IsSoc) {
         survey.is_soc = unified_memory;
     }
+    // Outside Metal, an integrated GPU reports everything it may map as its
+    // memory (every Vulkan heap on an AMD APU), yet beyond what the BIOS set
+    // aside for it that is system RAM the OS and other processes already use:
+    // planning against it overcommits the machine before the KV cache is even
+    // allocated. So its memory is capped at its dedicated memory plus the RAM
+    // the OS can still hand out, read once at survey time. The cap reaches
+    // both the budget and the GPU's own facts, which a pinned target plans
+    // against. Metal's working set is already such a bound.
+    let ceiling = if unified_memory
+        && !memory_bearing_gpus(&gpus).any(is_metal_device)
+        && (metrics.contains(&Metric::VramBytes) || metrics.contains(&Metric::GpuFacts))
+    {
+        memory_ceiling()
+    } else {
+        None
+    };
     if metrics.contains(&Metric::VramBytes) {
-        // Index-aligned with the facts, so every GPU keeps its entry.
+        // Index-aligned with the facts, so every GPU keeps its entry: the
+        // figure the device reported, before the cap.
         survey.gpu_vram = gpus.iter().map(|gpu| gpu.vram_bytes).collect();
         survey.gpu_reserved = gpus.iter().map(|gpu| gpu.reserved_bytes).collect();
         let vram: u64 = memory_bearing_gpus(&gpus).map(|gpu| gpu.vram_bytes).sum();
@@ -672,407 +829,33 @@ fn apply_gpu_probe_outcome_to_survey<E>(
         }
         if unified_memory {
             let reserved: u64 = survey.gpu_reserved.iter().flatten().copied().sum();
-            survey.vram_bytes = vram.saturating_sub(reserved);
+            let budget = vram.saturating_sub(reserved);
+            survey.vram_bytes = ceiling.map_or(budget, |ceiling| budget.min(ceiling));
         } else {
             let ram_offload = system_ram.saturating_sub(vram);
             survey.vram_bytes = vram + (ram_offload as f64 * 0.90) as u64;
         }
     }
     if metrics.contains(&Metric::GpuFacts) {
+        if let Some(ceiling) = ceiling {
+            for gpu in gpus.iter_mut().filter(|gpu| gpu.unified_memory) {
+                gpu.vram_bytes = gpu.vram_bytes.min(ceiling);
+            }
+        }
         survey.gpus = gpus;
     }
 
     true
 }
 
-impl Collector for DefaultCollector {
-    fn collect(&self, metrics: &[Metric]) -> HardwareSurvey {
-        let mut survey = HardwareSurvey::default();
-
-        #[cfg(feature = "skippy-devices")]
-        if apply_skippy_backend_devices_to_survey(&mut survey, metrics) {
-            return survey;
-        }
-
-        #[cfg(all(
-            target_os = "macos",
-            any(not(feature = "skippy-devices"), feature = "dynamic-native-runtime")
-        ))]
-        {
-            if metrics.contains(&Metric::IsSoc) {
-                survey.is_soc = true;
-            }
-            let metal_budget = if metrics.contains(&Metric::VramBytes) {
-                macos_metal_gpu_budget(query_metal_recommended_working_set_bytes())
-            } else {
-                None
-            };
-            if let Some((vram_bytes, reserved_bytes)) = metal_budget {
-                survey.vram_bytes = vram_bytes;
-                survey.gpu_vram = vec![vram_bytes];
-                survey.gpu_reserved = vec![reserved_bytes];
-            }
-            if metrics.contains(&Metric::GpuName) {
-                let name = sanitize_macos_gpu_name(query_metal_device_name());
-                survey.gpu_name_source =
-                    name.is_some().then_some(GpuNameSource::MetalDefaultDevice);
-                survey.gpu_name = name;
-            }
-            if metrics.contains(&Metric::GpuCount) {
-                survey.gpu_count = 1;
-            }
-        }
-
-        #[cfg(all(
-            target_os = "linux",
-            any(not(feature = "skippy-devices"), feature = "dynamic-native-runtime")
-        ))]
-        {
-            let system_ram = read_system_ram_bytes();
-            if system_ram > 0 {
-                survey.system_ram_bytes = Some(system_ram);
-            }
-
-            if metrics.contains(&Metric::VramBytes) {
-                // Try NVIDIA (mesh.rs:284-316)
-                let nvidia_vram: Option<(u64, Vec<u64>)> = (|| {
-                    let out = std::process::Command::new("nvidia-smi")
-                        .args([
-                            "--query-gpu=memory.total,memory.reserved",
-                            "--format=csv,noheader,nounits",
-                        ])
-                        .output()
-                        .ok();
-                    match out {
-                        Some(out) if out.status.success() => {
-                            let s = String::from_utf8(out.stdout).ok()?;
-                            let parsed = parse_nvidia_gpu_memory_and_reserved(&s);
-                            if !parsed.is_empty() {
-                                survey.gpu_reserved =
-                                    parsed.iter().map(|(_, reserved)| *reserved).collect();
-                                let per_gpu: Vec<u64> =
-                                    parsed.iter().map(|(total, _)| *total).collect();
-                                let total: u64 = per_gpu.iter().sum();
-                                if total > 0 {
-                                    return Some((total, per_gpu));
-                                }
-                            }
-                        }
-                        Some(_) | None => {}
-                    }
-                    let out = std::process::Command::new("nvidia-smi")
-                        .args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"])
-                        .output()
-                        .ok()?;
-                    if !out.status.success() {
-                        return None;
-                    }
-                    let s = String::from_utf8(out.stdout).ok()?;
-                    let per_gpu: Vec<u64> = s
-                        .lines()
-                        .filter_map(|line| {
-                            let mib = line.trim().parse::<u64>().ok()?;
-                            Some(mib * 1024 * 1024)
-                        })
-                        .collect();
-                    let total: u64 = per_gpu.iter().sum();
-                    if total > 0 {
-                        survey.gpu_reserved = vec![None; per_gpu.len()];
-                        Some((total, per_gpu))
-                    } else {
-                        None
-                    }
-                })();
-
-                if let Some((vram, per_gpu)) = nvidia_vram {
-                    survey.gpu_vram = per_gpu;
-                    let ram_offload = system_ram.saturating_sub(vram);
-                    survey.vram_bytes = vram + (ram_offload as f64 * 0.90) as u64;
-                } else {
-                    // Try AMD ROCm (mesh.rs:295-316)
-                    let rocm_vram: Option<(Vec<u64>, bool)> = (|| {
-                        let out = std::process::Command::new("rocm-smi")
-                            .args(["--showmeminfo", "vram", "--csv"])
-                            .output()
-                            .ok()?;
-                        if !out.status.success() {
-                            return None;
-                        }
-                        let s = String::from_utf8(out.stdout).ok()?;
-                        let parsed = parse_rocm_gpu_memory_and_used(&s);
-                        // ROCm exposes total and live used VRAM here, not a
-                        // true reserved/unavailable metric, so leave
-                        // reserved_bytes unavailable for this backend.
-                        survey.gpu_reserved = vec![None; parsed.len()];
-                        let vrams: Vec<u64> = parsed.iter().map(|(total, _)| *total).collect();
-                        if vrams.is_empty() {
-                            None
-                        } else {
-                            let gtt_totals = std::process::Command::new("rocm-smi")
-                                .args(["--showmeminfo", "gtt", "--csv"])
-                                .output()
-                                .ok()
-                                .filter(|out| out.status.success())
-                                .and_then(|out| String::from_utf8(out.stdout).ok())
-                                .map(|stdout| {
-                                    parse_rocm_gpu_memory_and_used(&stdout)
-                                        .into_iter()
-                                        .map(|(total, _)| total)
-                                        .collect::<Vec<_>>()
-                                })
-                                .unwrap_or_default();
-                            if let Some(usable_bytes) =
-                                rocm_unified_memory_usable_bytes(&vrams, &gtt_totals, system_ram)
-                            {
-                                Some((vec![usable_bytes], true))
-                            } else {
-                                Some((vrams, false))
-                            }
-                        }
-                    })();
-
-                    if let Some((per_gpu, unified_memory)) = rocm_vram {
-                        let vram: u64 = per_gpu.iter().sum();
-                        survey.gpu_vram = per_gpu;
-                        if unified_memory {
-                            survey.is_soc = true;
-                            survey.vram_bytes = vram;
-                        } else {
-                            let ram_offload = system_ram.saturating_sub(vram);
-                            survey.vram_bytes = vram + (ram_offload as f64 * 0.90) as u64;
-                        }
-                    } else {
-                        let intel_gpus: Option<Vec<XpuSmiGpuInfo>> = (|| {
-                            for args in [["discovery", "--json"], ["discovery", "-j"]] {
-                                let out = std::process::Command::new("xpu-smi")
-                                    .args(args)
-                                    .output()
-                                    .ok()?;
-                                if !out.status.success() {
-                                    continue;
-                                }
-                                let stdout = String::from_utf8(out.stdout).ok()?;
-                                let gpus = parse_xpu_smi_discovery_json(&stdout);
-                                if !gpus.is_empty() {
-                                    return Some(gpus);
-                                }
-                            }
-                            None
-                        })();
-
-                        if let Some(intel_gpus) = intel_gpus {
-                            // xpu-smi discovery reports capacity plus used
-                            // bytes, but not a true reserved/unavailable
-                            // metric, so leave reserved_bytes unavailable.
-                            survey.gpu_reserved = vec![None; intel_gpus.len()];
-                            let per_gpu: Vec<u64> = intel_gpus
-                                .iter()
-                                .map(|gpu| gpu.total_bytes.unwrap_or(0))
-                                .collect();
-                            let total: u64 = per_gpu.iter().sum();
-                            survey.gpu_vram = per_gpu;
-                            if total > 0 {
-                                let ram_offload = system_ram.saturating_sub(total);
-                                survey.vram_bytes = total + (ram_offload as f64 * 0.90) as u64;
-                            } else if system_ram > 0 {
-                                survey.vram_bytes = (system_ram as f64 * 0.90) as u64;
-                            }
-                        } else if system_ram > 0 {
-                            // CPU-only (mesh.rs:320-322)
-                            survey.vram_bytes = (system_ram as f64 * 0.90) as u64;
-                        }
-                    }
-                }
-            }
-
-            if metrics.contains(&Metric::GpuName) || metrics.contains(&Metric::GpuCount) {
-                let nvidia_names: Option<Vec<String>> = (|| {
-                    let out = std::process::Command::new("nvidia-smi")
-                        .args(["--query-gpu=name", "--format=csv,noheader"])
-                        .output()
-                        .ok()?;
-                    if !out.status.success() {
-                        return None;
-                    }
-                    let s = String::from_utf8(out.stdout).ok()?;
-                    let names = parse_nvidia_gpu_names(&s);
-                    if names.is_empty() { None } else { Some(names) }
-                })();
-
-                if let Some(ref names) = nvidia_names {
-                    if metrics.contains(&Metric::GpuName) {
-                        let name = summarize_gpu_name(names);
-                        survey.gpu_name_source = name.is_some().then_some(GpuNameSource::NvidiaSmi);
-                        survey.gpu_name = name;
-                    }
-                    if metrics.contains(&Metric::GpuCount) {
-                        survey.gpu_count = u8::try_from(names.len()).unwrap_or(u8::MAX);
-                    }
-                } else {
-                    let out = std::process::Command::new("rocm-smi")
-                        .args(["--showproductname"])
-                        .output()
-                        .ok();
-                    match out {
-                        Some(out) if out.status.success() => {
-                            if let Ok(s) = String::from_utf8(out.stdout) {
-                                let names = parse_rocm_gpu_names(&s);
-                                if metrics.contains(&Metric::GpuName) {
-                                    let name = summarize_gpu_name(&names);
-                                    survey.gpu_name_source =
-                                        name.is_some().then_some(GpuNameSource::RocmSmi);
-                                    survey.gpu_name = name;
-                                }
-                                if metrics.contains(&Metric::GpuCount) {
-                                    survey.gpu_count = u8::try_from(names.len()).unwrap_or(u8::MAX);
-                                }
-                            }
-                        }
-                        None => {
-                            for args in [["discovery", "--json"], ["discovery", "-j"]] {
-                                let out = std::process::Command::new("xpu-smi")
-                                    .args(args)
-                                    .output()
-                                    .ok();
-                                if let Some(out) = out {
-                                    if !out.status.success() {
-                                        continue;
-                                    }
-                                    let Ok(stdout) = String::from_utf8(out.stdout) else {
-                                        continue;
-                                    };
-                                    let gpus = parse_xpu_smi_discovery_json(&stdout);
-                                    if !gpus.is_empty() {
-                                        let names: Vec<String> =
-                                            gpus.iter().map(|gpu| gpu.name.clone()).collect();
-                                        if metrics.contains(&Metric::GpuName) {
-                                            let name = summarize_gpu_name(&names);
-                                            survey.gpu_name_source =
-                                                name.is_some().then_some(GpuNameSource::XpuSmi);
-                                            survey.gpu_name = name;
-                                        }
-                                        if metrics.contains(&Metric::GpuCount) {
-                                            survey.gpu_count =
-                                                u8::try_from(names.len()).unwrap_or(u8::MAX);
-                                        }
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                        Some(_) => {}
-                    }
-                }
-            }
-        }
-
-        #[cfg(all(
-            target_os = "windows",
-            any(not(feature = "skippy-devices"), feature = "dynamic-native-runtime")
-        ))]
-        {
-            let system_ram = read_windows_total_ram_bytes().unwrap_or(0);
-            if system_ram > 0 {
-                survey.system_ram_bytes = Some(system_ram);
-            }
-            let want_gpu_info =
-                metrics.contains(&Metric::GpuName) || metrics.contains(&Metric::GpuCount);
-            let want_vram = metrics.contains(&Metric::VramBytes);
-
-            let nvidia_names = if want_gpu_info {
-                std::process::Command::new("nvidia-smi")
-                    .args(["--query-gpu=name", "--format=csv,noheader"])
-                    .output()
-                    .ok()
-                    .and_then(|out| {
-                        if !out.status.success() {
-                            return None;
-                        }
-                        let s = String::from_utf8(out.stdout).ok()?;
-                        let names = parse_nvidia_gpu_names(&s);
-                        if names.is_empty() { None } else { Some(names) }
-                    })
-            } else {
-                None
-            };
-
-            let nvidia_vram = if want_vram {
-                std::process::Command::new("nvidia-smi")
-                    .args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"])
-                    .output()
-                    .ok()
-                    .and_then(|out| {
-                        if !out.status.success() {
-                            return None;
-                        }
-                        let s = String::from_utf8(out.stdout).ok()?;
-                        let per_gpu = parse_nvidia_gpu_memory(&s);
-                        if per_gpu.is_empty() {
-                            None
-                        } else {
-                            Some(per_gpu)
-                        }
-                    })
-            } else {
-                None
-            };
-
-            let windows_gpus = if want_gpu_info || want_vram {
-                read_windows_video_controllers()
-            } else {
-                Vec::new()
-            };
-
-            if want_vram {
-                if let Some(per_gpu) = nvidia_vram {
-                    let total: u64 = per_gpu.iter().sum();
-                    if total > 0 {
-                        survey.gpu_vram = per_gpu;
-                        let ram_offload = system_ram.saturating_sub(total);
-                        survey.vram_bytes = total + (ram_offload as f64 * 0.90) as u64;
-                    }
-                } else {
-                    let per_gpu: Vec<u64> = windows_per_gpu_vram(&windows_gpus);
-                    let total: u64 = per_gpu.iter().sum();
-                    survey.gpu_vram = per_gpu;
-                    if total > 0 {
-                        let ram_offload = system_ram.saturating_sub(total);
-                        survey.vram_bytes = total + (ram_offload as f64 * 0.90) as u64;
-                    } else if system_ram > 0 {
-                        survey.vram_bytes = (system_ram as f64 * 0.90) as u64;
-                    }
-                }
-            }
-
-            if want_gpu_info {
-                if let Some(ref names) = nvidia_names {
-                    if metrics.contains(&Metric::GpuName) {
-                        let name = summarize_gpu_name(names);
-                        survey.gpu_name_source = name.is_some().then_some(GpuNameSource::NvidiaSmi);
-                        survey.gpu_name = name;
-                    }
-                    if metrics.contains(&Metric::GpuCount) {
-                        survey.gpu_count = u8::try_from(names.len()).unwrap_or(u8::MAX);
-                    }
-                } else {
-                    let names: Vec<String> =
-                        windows_gpus.iter().map(|(name, _)| name.clone()).collect();
-                    if metrics.contains(&Metric::GpuName) {
-                        let name = summarize_gpu_name(&names);
-                        survey.gpu_name_source = name
-                            .is_some()
-                            .then_some(GpuNameSource::WindowsVideoController);
-                        survey.gpu_name = name;
-                    }
-                    if metrics.contains(&Metric::GpuCount) {
-                        survey.gpu_count = u8::try_from(names.len()).unwrap_or(u8::MAX);
-                    }
-                }
-            }
-        }
-
-        survey
-    }
+/// Whether the runtime reached this GPU through Metal, judged from the
+/// backend device name rather than the target OS: MoltenVK on macOS stamps
+/// non-MTL names.
+#[cfg(any(feature = "skippy-devices", test))]
+fn is_metal_device(gpu: &GpuFacts) -> bool {
+    gpu.backend_device
+        .as_deref()
+        .is_some_and(|device| device.starts_with("MTL"))
 }
 
 /// Read the Tegra/Jetson model name from `model_path` and record it (with its
@@ -1230,12 +1013,27 @@ fn backend_device_for_name_for_platform(
     } else if upper.contains("AMD")
         || upper.contains("RADEON")
         || upper.contains("INSTINCT")
-        || upper.starts_with("MI")
+        || is_bare_instinct_model(&upper)
     {
         Some(format!("ROCm{index}"))
     } else {
         None
     }
+}
+
+/// An AMD Instinct model reported without its brand, such as `MI300X`. A bare
+/// "MI" prefix is not enough: Windows names its VM and driverless adapters
+/// "Microsoft Hyper-V Video" and "Microsoft Basic Display Adapter".
+#[cfg(any(
+    not(feature = "skippy-devices"),
+    feature = "dynamic-native-runtime",
+    test
+))]
+fn is_bare_instinct_model(upper: &str) -> bool {
+    upper
+        .strip_prefix("MI")
+        .and_then(|rest| rest.bytes().next())
+        .is_some_and(|byte| byte.is_ascii_digit())
 }
 
 #[cfg(all(
@@ -1247,10 +1045,10 @@ fn backend_device_for_name_for_platform(
     any(target_os = "linux", target_os = "windows")
 ))]
 fn detect_nvidia_identities() -> Vec<(Option<String>, Option<String>)> {
-    let out = match std::process::Command::new("nvidia-smi")
-        .args(["--query-gpu=pci.bus_id,uuid", "--format=csv,noheader"])
-        .output()
-    {
+    let out = match skippy_hardware_profile::probe::output(
+        std::process::Command::new("nvidia-smi")
+            .args(["--query-gpu=pci.bus_id,uuid", "--format=csv,noheader"]),
+    ) {
         Ok(out) if out.status.success() => out,
         _ => return Vec::new(),
     };

@@ -9,6 +9,7 @@ use skippy_inference_api::{
     PrefillHookSignals, chat_skippy_hooks_enabled, first_chat_media, generation::GenerationRequest,
 };
 
+use crate::mesh::request_tier::{InferenceRequestTier, classified_request_tier, with_request_tier};
 use crate::{inference::virtual_llm, mesh};
 
 const PREFILL_ENTROPY_THRESHOLD: f64 = 3.0;
@@ -39,13 +40,30 @@ impl MeshAutoHookPolicy {
     }
 }
 
+/// Whether a request may start hook consultations. A private request never
+/// does: a consultation would pick peers outside its scope. The node turns
+/// the hooks flag off on a private request before it reaches the server
+/// (`mark_private_for_local_server`, `prepare_native_chat`); the scope check
+/// covers a request served on its own task.
+fn mesh_hooks_allowed(request: &GenerationRequest) -> bool {
+    chat_skippy_hooks_enabled(request) && crate::mesh::current_private_scope().is_none()
+}
+
+/// The tier hook consultations run at. Skippy does not carry a request's
+/// class, so a hook on the local server's task cannot tell whose request it
+/// serves: it runs at `mesh`, the lowest tier, rather than above its request.
+/// A request served on its own task keeps that task's tier.
+fn hook_request_tier() -> InferenceRequestTier {
+    classified_request_tier().unwrap_or(InferenceRequestTier::Mesh)
+}
+
 #[async_trait]
 impl InferenceHookPolicy for MeshAutoHookPolicy {
     async fn before_chat_completion(
         &self,
         request: &mut GenerationRequest,
     ) -> InferenceResult<ChatHookOutcome> {
-        if !chat_skippy_hooks_enabled(request) {
+        if !mesh_hooks_allowed(request) {
             return Ok(ChatHookOutcome::none());
         }
 
@@ -58,10 +76,12 @@ impl InferenceHookPolicy for MeshAutoHookPolicy {
         };
 
         let trigger = media_trigger(media.kind);
-        let response = self
-            .executor
-            .handle_image(trigger, &request.model, &media.url, &media.user_text)
-            .await;
+        let response = with_request_tier(
+            hook_request_tier(),
+            self.executor
+                .handle_image(trigger, &request.model, &media.url, &media.user_text),
+        )
+        .await;
         Ok(virtual_media_hook_response_to_outcome(&response, media))
     }
 
@@ -70,7 +90,7 @@ impl InferenceHookPolicy for MeshAutoHookPolicy {
         request: &mut GenerationRequest,
         signals: PrefillHookSignals,
     ) -> InferenceResult<ChatHookOutcome> {
-        if !chat_skippy_hooks_enabled(request) {
+        if !mesh_hooks_allowed(request) {
             return Ok(ChatHookOutcome::none());
         }
 
@@ -85,15 +105,16 @@ impl InferenceHookPolicy for MeshAutoHookPolicy {
         }
 
         let messages = chat_messages_as_values(&request.messages);
-        let response = self
-            .executor
-            .handle_uncertain(
+        let response = with_request_tier(
+            hook_request_tier(),
+            self.executor.handle_uncertain(
                 &request.model,
                 &messages,
                 signals.first_token_entropy,
                 signals.first_token_margin,
-            )
-            .await;
+            ),
+        )
+        .await;
         Ok(virtual_hook_response_to_outcome(&response))
     }
 
@@ -102,7 +123,7 @@ impl InferenceHookPolicy for MeshAutoHookPolicy {
         request: &mut GenerationRequest,
         signals: GenerationHookSignals,
     ) -> InferenceResult<ChatHookOutcome> {
-        if !chat_skippy_hooks_enabled(request) {
+        if !mesh_hooks_allowed(request) {
             return Ok(ChatHookOutcome::none());
         }
 
@@ -117,10 +138,12 @@ impl InferenceHookPolicy for MeshAutoHookPolicy {
         }
 
         let messages = chat_messages_as_values(&request.messages);
-        let response = self
-            .executor
-            .handle_drift(&request.model, &messages, signals.n_decoded)
-            .await;
+        let response = with_request_tier(
+            hook_request_tier(),
+            self.executor
+                .handle_drift(&request.model, &messages, signals.n_decoded),
+        )
+        .await;
         Ok(virtual_hook_response_to_outcome(&response))
     }
 
@@ -371,11 +394,20 @@ mod tests {
     #[derive(Default)]
     struct RecordingHookExecutor {
         calls: Mutex<Vec<RecordedHookCall>>,
+        /// The tier each call ran at.
+        tiers: Mutex<Vec<crate::mesh::request_tier::InferenceRequestTier>>,
     }
 
     impl RecordingHookExecutor {
         fn calls(&self) -> Vec<RecordedHookCall> {
             self.calls.lock().unwrap().clone()
+        }
+
+        fn record_tier(&self) {
+            self.tiers
+                .lock()
+                .unwrap()
+                .push(crate::mesh::request_tier::current_request_tier());
         }
     }
 
@@ -388,6 +420,7 @@ mod tests {
             media_url: &str,
             user_text: &str,
         ) -> Value {
+            self.record_tier();
             self.calls.lock().unwrap().push(RecordedHookCall::Image {
                 trigger: trigger.to_string(),
                 model: model.to_string(),
@@ -404,6 +437,7 @@ mod tests {
             entropy: f64,
             margin: f64,
         ) -> Value {
+            self.record_tier();
             self.calls
                 .lock()
                 .unwrap()
@@ -417,6 +451,7 @@ mod tests {
         }
 
         async fn handle_drift(&self, model: &str, messages: &[Value], n_decoded: i64) -> Value {
+            self.record_tier();
             self.calls.lock().unwrap().push(RecordedHookCall::Drift {
                 model: model.to_string(),
                 n_decoded,
@@ -817,5 +852,64 @@ mod tests {
                 repetition_count: 0,
             }
         ));
+    }
+
+    /// A hook on a classified task runs at that task's tier; on the local
+    /// server's task, which nothing classified, it runs at the lowest tier.
+    #[tokio::test]
+    async fn hook_consultations_never_run_above_the_request_tier() {
+        let (policy, executor) = policy_with_recorder(HookDebugConfig::default());
+
+        let mut trusted_request = text_request(true);
+        with_request_tier(
+            InferenceRequestTier::Trusted,
+            policy.after_prefill(&mut trusted_request, uncertain_signals()),
+        )
+        .await
+        .unwrap();
+        let mut image = image_request(true);
+        with_request_tier(
+            InferenceRequestTier::Local,
+            policy.before_chat_completion(&mut image),
+        )
+        .await
+        .unwrap();
+        let mut unclassified = text_request(true);
+        policy
+            .after_prefill(&mut unclassified, uncertain_signals())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            *executor.tiers.lock().unwrap(),
+            [
+                InferenceRequestTier::Trusted,
+                InferenceRequestTier::Local,
+                InferenceRequestTier::Mesh
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_private_request_starts_no_hook_consultation() {
+        let (policy, executor) = policy_with_recorder(HookDebugConfig::default());
+        let scope = crate::mesh::PrivateScope::of(["me".to_string()]);
+
+        crate::mesh::with_private_scope(Some(scope), async {
+            let mut text = text_request(true);
+            policy
+                .after_prefill(&mut text, uncertain_signals())
+                .await
+                .unwrap();
+            policy
+                .mid_generation(&mut text, drift_signals())
+                .await
+                .unwrap();
+            let mut image = image_request(true);
+            policy.before_chat_completion(&mut image).await.unwrap();
+        })
+        .await;
+
+        assert!(executor.calls().is_empty());
     }
 }

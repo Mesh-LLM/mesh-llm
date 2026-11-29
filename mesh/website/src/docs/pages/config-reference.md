@@ -32,8 +32,9 @@ built-in runtime default.
 | `MESH_LLM_CONFIG` | Full path to the config file, instead of `~/.mesh-llm/config.toml` |
 | `MESH_LLM_LIFECYCLE_LOG_PARSER` | Overrides `runtime.lifecycle_log_parser`; accepts `auto`, `enabled`, or `disabled` |
 | `MESH_LLM_NO_UPDATE_CHECK` | Overrides `updates.check`; `1` turns the release checks off, `0` on |
+| `MESH_LLM_DNS_FALLBACK` | Overrides `network.dns_fallback`; accepts `never`, `if-system-empty`, or `deferred` |
 | `MESH_LLM_NO_RUNTIME_DOWNLOAD` | Overrides `runtime.native_runtime.download`; `1` turns runtime downloads at startup off, `0` on |
-| `MESH_LLM_JOIN` | Invite token for a private mesh; equivalent to one `--join` |
+| `MESH_LLM_JOIN` | Join token for a published or unpublished mesh; equivalent to one `--join` |
 | `MESH_LLM_JOIN_FILE` | Path to a file holding the invite token; equivalent to `--join-file`, and re-read on every rejoin attempt |
 | `MESH_LLM_OPENAI_FIRST_BYTE_TIMEOUT_SECS` | Whole seconds the local proxy waits for the first byte of a local model response; `0` removes this local deadline. Defaults to 600. The frontend independently applies `MESH_OPENAI_BACKEND_TIMEOUT_SECS` (also 600 by default), so raising only the proxy timeout does not extend the frontend deadline. A non-streaming request's first byte is its whole completion. For long prefills, raise the backend timeout to the required duration; with this local setting unset, a longer configured backend timeout gets a one-second margin. If setting the local timeout explicitly, set it longer than the backend timeout |
 
@@ -87,6 +88,8 @@ produces a clear startup error rather than a partial start.
 | `mesh_requirements.require_signed_gossip` | boolean | `false`; require origin signatures for relayed node/cache records; changing this creates a new mesh and requires upgraded participants | node-level | process restart | wired | `--require-signed-gossip` |
 | `mesh_requirements.release_signer_keys` | array of string | `[]`; when non-empty, only those signer keys admit peers | node-level | process restart | wired | none |
 | `private.nodes` | array of string | `[]` (private requests stay on this node); node ids of 64 hex characters. See [Private routing](/docs/pages/config-toml/#private-nodes) | node-level | applies dynamically | wired | `mesh-llm private add` / `remove` |
+| `request_tiers.owners` | object (string map) | `{}`; owner id (64 hex characters) to `local`, `trusted` or `mesh`, overriding the tier that owner's nodes are served at. See [Request tiers](/docs/pages/config-toml/#request-tiers) | node-level | applies dynamically | wired | none |
+| `request_tiers.local_kv_reserve_percent` | integer | `0` (no reserve); 0 to 100, the share of each model's KV token budget only `local` requests may use | node-level | model reload | partial (accepted and resolved; no KV is reserved until the Skippy runtime has request tiers) | none |
 | `owner_control.bind` | socket address | unset (auto); e.g. `[::]:7447` | node-level | process restart | wired | none |
 | `owner_control.advertise_addr` | socket address | unset (auto-detected) | node-level | process restart | wired | none |
 | `telemetry.enabled` | boolean | `false` | node-level | process restart | wired | none |
@@ -99,6 +102,7 @@ produces a clear startup error rather than a partial start.
 | `telemetry.metrics.endpoint` | URL | unset (falls back to `telemetry.endpoint`) | node-level | process restart | wired | none |
 | `analytics.enabled` | boolean | unset (anonymous usage reporting is on when an analytics key is available, compiled in or set at run time); `false` opts out permanently | node-level | process restart | wired | `mesh-llm analytics disable` |
 | `updates.check` | boolean | unset (mesh-llm checks for a newer release at startup and shows it as a notice and in the web console); `false` turns the checks off, e.g. for installs that a package manager updates | node-level | process restart | wired | none |
+| `network.dns_fallback` | enum | unset (uses iroh's `deferred` default); `never` uses only the system resolver, `if-system-empty` falls back to public resolvers (1.1.1.1, 8.8.8.8, 9.9.9.9) when system DNS discovery yields no nameservers, including when discovery fails, `deferred` falls back after system resolvers fail. Applies to main node and membership endpoints (direct/rescue endpoints and `mesh-client` do not read it) | node-level | process restart | wired | none |
 | `logging.audit.enabled` | boolean | unset | node-level | process restart | wired | none |
 | `logging.audit.log_path` | path | unset | node-level | process restart | wired | none |
 | `logging.audit.log_format` | enum | `json_lines` | node-level | process restart | wired | none |
@@ -246,8 +250,8 @@ Lifecycle settings apply to native and provider model entries. Native policy cha
 | `hardware.lora_adapters` | array of string | unsupported | both | not applicable | rejected | none |
 | `hardware.control_vectors` | array of string | unsupported | both | not applicable | rejected | none |
 | `hardware.check_tensors` | boolean | `false` | both | model reload | partial (single-node resolution only; multi-node stages use disabled default) | none |
-| `hardware.checkpoint_quantization` | enum | `preserve` (default), `F32`, `F16`, `BF16`, `Q1_0`, `Q2_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ2_M`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `Q2_K`, `Q2_K_S`, `IQ3_XS`, `IQ3_XXS`, `IQ3_S`, `IQ3_M`, `Q3_K_S`, `Q3_K_M`, `Q3_K_L`, `IQ4_NL`, `IQ4_XS`, `Q4_K_S`, `Q4_K_M`, `Q5_K_S`, `Q5_K_M`, `Q6_K`, `Q8_0`, `MXFP4_MOE` | both | model reload | partial (single-node direct SafeTensors checkpoints only) | none |
-| `hardware.checkpoint_imatrix` | string path | unset; relative paths resolve from the checkpoint directory | both | model reload | partial (single-node direct SafeTensors checkpoints only); required by importance-aware recipes | none |
+| `hardware.checkpoint_quantization` | string | unsupported | both | not applicable | rejected (Skippy serves GGUF only) | none |
+| `hardware.checkpoint_imatrix` | string | unsupported | both | not applicable | rejected (Skippy serves GGUF only) | none |
 | `hardware.mmap` | bool-or-`auto` | `auto` | both | model reload | wired | `--mmap` |
 | `hardware.use_mmap_prefetch` | boolean | unsupported | both | not applicable | rejected (the native model loader does not consume it) | none |
 | `hardware.use_mmap_buffer` | boolean | unsupported | both | not applicable | rejected (the native model loader does not consume it) | none |
@@ -258,10 +262,10 @@ Lifecycle settings apply to native and provider model entries. Native policy cha
 | `hardware.no_host_buffer` | boolean | `false` | both | model reload | partial (single-node resolution only; multi-node stages use disabled default) | none |
 | `hardware.warmup` | bool-or-`auto` | unsupported | both | not applicable | rejected | none |
 
-For one-off SafeTensors serving, `mesh-llm serve --quant <RECIPE>` overrides
-`hardware.checkpoint_quantization`; `--checkpoint-imatrix <PATH>` supplies the
-optional importance matrix. Run `mesh-llm serve --help-advanced` for the full
-recipe list.
+SafeTensors checkpoints are not served. Convert the checkpoint to GGUF or pick
+a published GGUF. `hardware.checkpoint_quantization` and
+`hardware.checkpoint_imatrix` no longer do anything, and `mesh-llm config
+validate` rejects them.
 
 Missing TOML for this group: LoRA per-adapter scale, control-vector scale and
 layer range (`il_start`/`il_end`), RoPE/YaRN load-time overrides, and general
@@ -492,7 +496,7 @@ deployment environment and must never be persisted in `config.toml`.
 
 ## Internal status matrix
 
-[`skippy/docs/CONFIGURATION.md`](https://github.com/Mesh-LLM/mesh-llm/blob/main/skippy/docs/CONFIGURATION.md)
+[`skippy/docs/CONFIGURATION.md`](https://github.com/Mesh-LLM/skippy/blob/main/docs/CONFIGURATION.md)
 is the internal, per-field status inventory this reference is generated
 against: owner module, translation target, supported serving modes, and test
 evidence for every key path above. Keep both in sync; a compile-time test in
