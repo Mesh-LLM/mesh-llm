@@ -1,7 +1,7 @@
 use crate::policy::{PolicyStore, PolicyUpdateResult};
 use crate::proto::node::{MeshModelIntentAction, MeshPolicyPayload, SignedMeshPolicy};
-use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU16, Ordering};
 
 pub(crate) struct PolicyApplicator {
     store: Arc<PolicyStore>,
@@ -44,9 +44,8 @@ impl PolicyApplicator {
             return;
         }
         // Check expiry
-        if let Ok(payload) =
-            prost::Message::decode(incoming.policy_payload_bytes.as_slice())
-                as Result<MeshPolicyPayload, _>
+        if let Ok(payload) = prost::Message::decode(incoming.policy_payload_bytes.as_slice())
+            as Result<MeshPolicyPayload, _>
         {
             if payload.expires_at_unix_ms > 0 {
                 let now_ms = std::time::SystemTime::now()
@@ -60,7 +59,11 @@ impl PolicyApplicator {
         }
         // Pass None for node_mesh_id on the gossip path: mesh_id scoping is
         // validated at the management-API ingestion point instead.
-        match self.store.update(incoming, &self.authorized_owner_ids, None).await {
+        match self
+            .store
+            .update(incoming, &self.authorized_owner_ids, None)
+            .await
+        {
             PolicyUpdateResult::Accepted { .. } => {
                 if let Some(state_dir) = self.data_dir.clone() {
                     let store = Arc::clone(&self.store);

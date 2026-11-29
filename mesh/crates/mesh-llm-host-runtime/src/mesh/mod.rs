@@ -98,6 +98,7 @@ mod operational_logging;
 mod owner_control;
 mod owner_control_response;
 mod owner_lifecycle_cache;
+pub(crate) mod peer_evidence;
 mod peer_state;
 mod plugin_config;
 pub(crate) mod plugin_keys;
@@ -116,8 +117,8 @@ mod stage_transport_bridge;
 mod stun;
 mod weights_digest;
 
-pub(crate) use connections::{encode_endpoint_addr_token, parse_invite_token};
 use connections::*;
+pub(crate) use connections::{encode_endpoint_addr_token, parse_invite_token};
 pub(crate) use host_role_claims::{HostRoleClaim, HostRoleClaims};
 use mesh_llm_membership::connection_reservation::*;
 use mesh_llm_membership::state::MembershipState;

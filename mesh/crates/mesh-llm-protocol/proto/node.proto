@@ -97,11 +97,13 @@ message NodeRecord {
   // Mirrors PeerAnnouncement.refuses_peer_model_downloads. Absent means the
   // node accepts peer model downloads.
   optional bool refuses_peer_model_downloads = 26;
-  // Cumulative completion tokens this node has generated since last restart.
-  // Additive; older nodes ignore it.
-  optional uint64 cumulative_completion_tokens = 27;
+  // Namespaced opaque references, authenticated by the origin's record signature.
+  map<string, bytes> peer_evidence = 27;
   // Cumulative prompt tokens processed since last restart.
   optional uint64 cumulative_prompt_tokens = 28;
+  // Cumulative completion tokens this node has generated since last restart.
+  // Additive; older nodes ignore it.
+  optional uint64 cumulative_completion_tokens = 29;
 }
 
 // Decode-only projection of the old LightningOffer wire message. Prices,

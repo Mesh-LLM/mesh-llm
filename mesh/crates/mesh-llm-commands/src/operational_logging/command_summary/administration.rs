@@ -143,10 +143,7 @@ fn format_plugin_name(name: &str, assembly: &mut SummaryAssembly) {
     assembly.redact("name", true);
 }
 
-pub(super) fn format_policy(
-    command: &mesh_llm_cli::PolicyCommand,
-    assembly: &mut SummaryAssembly,
-) {
+pub(super) fn format_policy(command: &mesh_llm_cli::PolicyCommand, assembly: &mut SummaryAssembly) {
     use mesh_llm_cli::PolicyCommand;
     match command {
         PolicyCommand::Set { port, json, .. } => {

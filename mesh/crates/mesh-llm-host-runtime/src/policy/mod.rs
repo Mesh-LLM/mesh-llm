@@ -65,7 +65,7 @@ impl PolicyStore {
                 Err(_) => {
                     return PolicyUpdateResult::Invalid(
                         "owner_sign_public_key is not valid hex".into(),
-                    )
+                    );
                 }
             };
             let key_arr: [u8; 32] = match key_bytes_vec.try_into() {
@@ -73,7 +73,7 @@ impl PolicyStore {
                 Err(_) => {
                     return PolicyUpdateResult::Invalid(
                         "owner_sign_public_key must be 32 bytes".into(),
-                    )
+                    );
                 }
             };
             match ed25519_dalek::VerifyingKey::from_bytes(&key_arr) {
@@ -81,7 +81,7 @@ impl PolicyStore {
                 Err(_) => {
                     return PolicyUpdateResult::Invalid(
                         "owner_sign_public_key is not a valid Ed25519 key".into(),
-                    )
+                    );
                 }
             }
         };
@@ -94,7 +94,10 @@ impl PolicyStore {
         }
         // Reject policies from owners not on this node's trust list.
         // This prevents any valid Ed25519 key-pair from injecting policy.
-        if !authorized_owner_ids.iter().any(|id| id == &payload.owner_id) {
+        if !authorized_owner_ids
+            .iter()
+            .any(|id| id == &payload.owner_id)
+        {
             return PolicyUpdateResult::Invalid(
                 "owner_id is not authorised to control this node".into(),
             );
@@ -114,9 +117,7 @@ impl PolicyStore {
         // Signature must cover the raw policy_payload_bytes.
         let sig_arr: [u8; 64] = match incoming.signature.as_slice().try_into() {
             Ok(a) => a,
-            Err(_) => {
-                return PolicyUpdateResult::Invalid("signature must be 64 bytes".into())
-            }
+            Err(_) => return PolicyUpdateResult::Invalid("signature must be 64 bytes".into()),
         };
         let sig = ed25519_dalek::Signature::from_bytes(&sig_arr);
         if vk
@@ -250,9 +251,7 @@ impl PolicyStore {
         let path = data_dir.join("mesh_policy_gens.json");
         match tokio::fs::read(&path).await {
             Ok(bytes) => {
-                if let Ok(gens) =
-                    serde_json::from_slice::<HashMap<String, u32>>(&bytes)
-                {
+                if let Ok(gens) = serde_json::from_slice::<HashMap<String, u32>>(&bytes) {
                     let mut guard = self.owner_gens.write().await;
                     for (owner, r#gen) in gens {
                         guard.entry(owner).or_insert(r#gen);

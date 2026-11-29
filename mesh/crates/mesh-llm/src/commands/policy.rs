@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
-use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use mesh_llm_cli::{Cli, PolicyCommand};
 use mesh_llm_system::local_http::local_http_client_builder;
 use reqwest::header::AUTHORIZATION;
@@ -61,6 +61,15 @@ async fn run_policy_set(
         // Pre-signed mode: use the values directly.
         (p.to_string(), s.to_string())
     } else {
+        let status = client
+            .get(format!("http://127.0.0.1:{port}/api/status"))
+            .send()
+            .await
+            .context("Read the local node's mesh before signing the policy")?
+            .error_for_status()?
+            .json::<serde_json::Value>()
+            .await?;
+        let mesh_id = status["mesh_id"].as_str().unwrap_or_default();
         // Auto-sign mode: build the payload from the model lists, load the
         // owner keypair, sign, and base64-encode.
         build_and_sign_policy(
@@ -69,6 +78,7 @@ async fn run_policy_set(
             expires_in_secs,
             policy_gen,
             owner_key,
+            mesh_id,
         )?
     };
 
@@ -102,12 +112,15 @@ fn build_and_sign_policy(
     expires_in_secs: Option<u64>,
     policy_gen: Option<u32>,
     owner_key: Option<&std::path::Path>,
+    mesh_id: &str,
 ) -> Result<(String, String)> {
     use mesh_llm_identity::{
         CryptoError, KeystoreInfo, OwnerKeypair, default_keystore_path, keystore_metadata,
         load_keystore,
     };
-    use mesh_llm_protocol::proto::node::{MeshModelIntent, MeshModelIntentAction, MeshPolicyPayload};
+    use mesh_llm_protocol::proto::node::{
+        MeshModelIntent, MeshModelIntentAction, MeshPolicyPayload,
+    };
     use prost::Message;
 
     let keystore_path = match owner_key {
@@ -117,8 +130,12 @@ fn build_and_sign_policy(
     // Respect encrypted keystores: check MESH_LLM_OWNER_PASSPHRASE first,
     // then prompt interactively (same unlock flow as the runtime).
     let passphrase: Option<String> = {
-        let info: KeystoreInfo = keystore_metadata(&keystore_path)
-            .with_context(|| format!("Could not read keystore metadata from {}", keystore_path.display()))?;
+        let info: KeystoreInfo = keystore_metadata(&keystore_path).with_context(|| {
+            format!(
+                "Could not read keystore metadata from {}",
+                keystore_path.display()
+            )
+        })?;
         if info.encrypted {
             if let Ok(p) = std::env::var("MESH_LLM_OWNER_PASSPHRASE") {
                 Some(p)
@@ -127,8 +144,7 @@ fn build_and_sign_policy(
                     "Enter owner keystore passphrase for {}: ",
                     keystore_path.display()
                 );
-                Some(rpassword::prompt_password(&prompt)
-                    .context("Failed to read passphrase")?)
+                Some(rpassword::prompt_password(&prompt).context("Failed to read passphrase")?)
             } else {
                 return Err(CryptoError::MissingPassphrase.into());
             }
@@ -137,13 +153,15 @@ fn build_and_sign_policy(
         }
     };
     let keypair: OwnerKeypair =
-        load_keystore(&keystore_path, passphrase.as_deref())
-            .with_context(|| format!("Failed to load owner keypair from {}", keystore_path.display()))?;
+        load_keystore(&keystore_path, passphrase.as_deref()).with_context(|| {
+            format!(
+                "Failed to load owner keypair from {}",
+                keystore_path.display()
+            )
+        })?;
 
     let issued = now_ms();
-    let expires = expires_in_secs
-        .map(|s| issued + s * 1000)
-        .unwrap_or(0);
+    let expires = expires_in_secs.map(|s| issued + s * 1000).unwrap_or(0);
 
     let mut model_intents = Vec::new();
     for m in ensure_models {
@@ -166,6 +184,7 @@ fn build_and_sign_policy(
         owner_sign_public_key: hex::encode(keypair.verifying_key().as_bytes()),
         policy_gen: policy_gen.unwrap_or(1),
         model_intents,
+        mesh_id: mesh_id.to_owned(),
     };
 
     let payload_bytes = payload.encode_to_vec();
@@ -213,11 +232,7 @@ async fn run_policy_clear(port: u16, json_output: bool) -> Result<()> {
     print_policy_response("Clear mesh policy", &response, json_output)
 }
 
-fn print_policy_response(
-    title: &str,
-    body: &serde_json::Value,
-    json_output: bool,
-) -> Result<()> {
+fn print_policy_response(title: &str, body: &serde_json::Value, json_output: bool) -> Result<()> {
     if !json_output {
         let mut out = mesh_llm_events::console_out();
         writeln!(out, "🔐 {title}")?;

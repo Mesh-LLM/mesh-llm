@@ -215,6 +215,8 @@ fn advertised_model_throughput_roundtrips_through_proto_announcement() {
         requested_models: vec![],
         explicit_model_interests: vec![],
         version: None,
+        cumulative_completion_tokens: None,
+        cumulative_prompt_tokens: None,
         model_demand: HashMap::new(),
         mesh_id: None,
         mesh_policy_hash: None,

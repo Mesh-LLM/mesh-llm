@@ -205,12 +205,18 @@ pub struct NodeRecord {
     /// node accepts peer model downloads.
     #[prost(bool, optional, tag = "26")]
     pub refuses_peer_model_downloads: ::core::option::Option<bool>,
-    /// Cumulative completion tokens this node has generated since last restart.
-    #[prost(uint64, optional, tag = "27")]
-    pub cumulative_completion_tokens: ::core::option::Option<u64>,
+    /// Namespaced opaque references, authenticated by the origin's record signature.
+    #[prost(btree_map = "string, bytes", tag = "27")]
+    pub peer_evidence: ::prost::alloc::collections::BTreeMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::vec::Vec<u8>,
+    >,
     /// Cumulative prompt tokens processed since last restart.
     #[prost(uint64, optional, tag = "28")]
     pub cumulative_prompt_tokens: ::core::option::Option<u64>,
+    /// Cumulative completion tokens this node has generated since last restart.
+    #[prost(uint64, optional, tag = "29")]
+    pub cumulative_completion_tokens: ::core::option::Option<u64>,
 }
 /// Decode-only projection of the old LightningOffer wire message. Prices,
 /// invoice settings and payment protocol details are intentionally not read.

@@ -180,9 +180,7 @@ impl Node {
             .await,
             inference_admission_state: activity_advertisement.admission_state,
             cumulative_completion_tokens: {
-                let snapshot = self
-                    .routing_metrics
-                    .status_snapshot(0);
+                let snapshot = self.routing_metrics.status_snapshot(0);
                 let v = snapshot.cumulative_completion_tokens;
                 if v > 0 { Some(v) } else { None }
             },

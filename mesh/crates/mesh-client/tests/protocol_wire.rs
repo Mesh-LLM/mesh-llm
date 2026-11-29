@@ -219,6 +219,7 @@ fn mesh_requirements_missing_optional_fields_remain_legacy_compatible() {
     let frame = GossipFrame {
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
+        signed_mesh_policy: None,
         r#gen: NODE_PROTOCOL_GENERATION,
         sender_id: vec![0x44; 32],
         peers: vec![PeerAnnouncement {
@@ -247,6 +248,7 @@ fn mesh_requirements_gossip_roundtrip_preserves_policy_and_attestation_fields() 
     let frame = GossipFrame {
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
+        signed_mesh_policy: None,
         r#gen: NODE_PROTOCOL_GENERATION,
         sender_id: vec![0x44; 32],
         peers: vec![PeerAnnouncement {

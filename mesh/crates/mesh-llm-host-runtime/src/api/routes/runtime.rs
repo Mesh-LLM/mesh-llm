@@ -3,12 +3,12 @@ use super::super::{
     http::{respond_error, respond_json, respond_runtime_error},
     status::decode_runtime_model_path,
 };
-use crate::mesh::encode_endpoint_addr_token;
 use super::control_apply_diagnostics::{
     LocalControlApplyDiagnosticPayload, local_control_apply_diagnostic_payload,
     local_control_apply_diagnostic_payload_from_local,
 };
 use super::runtime_control_state::collect_runtime_config_control_state_payload;
+use crate::mesh::encode_endpoint_addr_token;
 mod owner_control_credential;
 mod plugin_approval;
 use super::runtime_load_request::parse_runtime_load_request;
@@ -97,7 +97,7 @@ fn requires_owner_control_credential(method: &str, path_only: &str) -> bool {
             | ("POST", "/api/runtime/control/fleet")
             | ("POST", "/api/runtime/control/mesh-policy")
             | ("DELETE", "/api/runtime/kv-cache")
-        | ("DELETE", "/api/runtime/control/mesh-policy")
+            | ("DELETE", "/api/runtime/control/mesh-policy")
     ) || (method == "DELETE"
         && (path_only.starts_with("/api/runtime/models/")
             || path_only.starts_with("/api/runtime/instances/")))
@@ -196,9 +196,7 @@ async fn handle_delete(
             super::runtime_activity::handle_delete(stream, state).await
         }
         "/api/runtime/kv-cache" => super::kv_cache::handle_clear(stream, body).await,
-        "/api/runtime/control/mesh-policy" => {
-            handle_control_clear_mesh_policy(stream, state).await
-        }
+        "/api/runtime/control/mesh-policy" => handle_control_clear_mesh_policy(stream, state).await,
         p if p.starts_with("/api/runtime/instances/") => {
             handle_unload_instance(stream, state, p).await
         }
@@ -1999,9 +1997,11 @@ async fn handle_control_fleet(
             // Apply node_filter
             if !request.node_filter.is_empty() {
                 let node_id_hex = hex::encode(peer.id.as_bytes());
-                if !request.node_filter.iter().any(|n| {
-                    node_id_hex.starts_with(n.as_str()) || node_id_hex == n.as_str()
-                }) {
+                if !request
+                    .node_filter
+                    .iter()
+                    .any(|n| node_id_hex.starts_with(n.as_str()) || node_id_hex == n.as_str())
+                {
                     return false;
                 }
             }
@@ -2045,9 +2045,7 @@ async fn handle_control_fleet(
         });
     }
     if let Some(ref owner) = request.owner_id {
-        filtered_peers.retain(|p| {
-            p.owner_summary.owner_id.as_deref() == Some(owner.as_str())
-        });
+        filtered_peers.retain(|p| p.owner_summary.owner_id.as_deref() == Some(owner.as_str()));
     }
 
     if request.dry_run {
@@ -2239,10 +2237,7 @@ struct FleetModelThroughput {
     samples: u64,
 }
 
-async fn handle_fleet_metrics(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-) -> anyhow::Result<()> {
+async fn handle_fleet_metrics(stream: &mut TcpStream, state: &MeshApi) -> anyhow::Result<()> {
     if !ensure_loopback_control_caller(stream).await? {
         return Ok(());
     }
@@ -2418,12 +2413,13 @@ async fn handle_set_mesh_policy(
         Err(_) => return respond_error(stream, 400, "Invalid JSON body").await,
     };
     use base64::Engine;
-    let payload_bytes = match base64::engine::general_purpose::STANDARD
-        .decode(&request.policy_payload_bytes)
-    {
-        Ok(b) => b,
-        Err(_) => return respond_error(stream, 400, "Invalid base64 for policy_payload_bytes").await,
-    };
+    let payload_bytes =
+        match base64::engine::general_purpose::STANDARD.decode(&request.policy_payload_bytes) {
+            Ok(b) => b,
+            Err(_) => {
+                return respond_error(stream, 400, "Invalid base64 for policy_payload_bytes").await;
+            }
+        };
     let signature = match base64::engine::general_purpose::STANDARD.decode(&request.signature) {
         Ok(b) => b,
         Err(_) => return respond_error(stream, 400, "Invalid base64 for signature").await,
@@ -2491,9 +2487,7 @@ async fn handle_set_mesh_policy(
         // `apply_if_newer` will return `Stale` if called again via gossip, but
         // the applicator spawns the intent loop only on `Accepted`, so we call
         // it via a stored snapshot to avoid the stale-rejection short-circuit.
-        if let (Some(applicator), Some(stored)) =
-            (applicator, policy_store.current().await)
-        {
+        if let (Some(applicator), Some(stored)) = (applicator, policy_store.current().await) {
             tokio::spawn(async move {
                 applicator.apply_policy_payload(&stored.payload).await;
             });
@@ -2524,10 +2518,7 @@ struct GetMeshPolicyIntent {
     action: String,
 }
 
-async fn handle_get_mesh_policy(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-) -> anyhow::Result<()> {
+async fn handle_get_mesh_policy(stream: &mut TcpStream, state: &MeshApi) -> anyhow::Result<()> {
     if !ensure_loopback_control_caller(stream).await? {
         return Ok(());
     }

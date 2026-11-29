@@ -316,6 +316,7 @@ fn proto_v1_control_frames_reject_legacy_json_and_wrong_gen() {
     let bad_gen_gossip = GossipFrame {
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
+        signed_mesh_policy: None,
         r#gen: 0,
         sender_id: vec![],
         peers: vec![PeerAnnouncement {
@@ -360,6 +361,7 @@ fn proto_v1_control_frames_reject_legacy_json_and_wrong_gen() {
     let wrong_gen_gossip = GossipFrame {
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
+        signed_mesh_policy: None,
         r#gen: 2,
         sender_id: vec![0u8; 32],
         peers: vec![PeerAnnouncement {
