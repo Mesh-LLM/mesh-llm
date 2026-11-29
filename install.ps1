@@ -12,7 +12,6 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
 $Repo = if ($env:MESH_LLM_INSTALL_REPO) { $env:MESH_LLM_INSTALL_REPO } else { "Mesh-LLM/mesh-llm" }
-$HostArchive = "mesh-llm-x86_64-pc-windows-msvc.zip"
 $ReleaseUrlBase = $env:MESH_LLM_INSTALL_URL_BASE
 $ComposedProductMinVersion = [System.Version]::Parse("0.75.0")
 
@@ -52,7 +51,7 @@ Usage: install.ps1 [-PreRelease] [-InstallDir <DIR>] [-Flavor <FLAVOR>] [-NoPath
 Options:
   -PreRelease             Install the latest published GitHub prerelease instead of the latest stable release.
   -InstallDir <DIR>       Install directory. Defaults to %LOCALAPPDATA%\mesh-llm\bin.
-  -Flavor <FLAVOR>        Legacy compatibility flag. The installer installs the Windows x64 product bundle, including its packaged runtime; ``mesh-llm.exe setup`` may select another compatible runtime.
+  -Flavor <FLAVOR>        Legacy compatibility flag. The installer installs the matching Windows product bundle, including its packaged runtime; ``mesh-llm.exe setup`` may select another compatible runtime.
   -NoPathUpdate           Do not add the install directory to the user Path.
   -NoSetup                Do not run ``mesh-llm.exe setup``; print the exact command instead.
   -NoShortcut             Do not add the MeshLLM Start menu shortcut, which opens the console and starts the node when it is not running.
@@ -74,9 +73,9 @@ if ($Help) {
     exit 0
 }
 
-function Require-WindowsX64 {
+function Get-WindowsTarget {
     if (Test-Truthy $env:MESH_LLM_INSTALL_TEST_ALLOW_NONWINDOWS) {
-        return
+        return "x86_64-pc-windows-msvc"
     }
 
     if (-not $IsWindows -and $PSVersionTable.PSEdition -eq "Core") {
@@ -85,14 +84,16 @@ function Require-WindowsX64 {
 
     # Windows PowerShell 5.1 can expose RuntimeInformation while returning a
     # null OSArchitecture value. Casting avoids calling ToString() on null and
-    # PROCESSOR_ARCHITECTURE provides the legacy Windows fallback.
+    # PROCESSOR_ARCHITEW6432 reports the native OS under emulation.
     $arch = [string][System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
     if (-not $arch) {
-        $arch = [string]$env:PROCESSOR_ARCHITECTURE
+        $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
     }
 
-    if (-not $arch -or @("X64", "AMD64", "X86_64") -notcontains $arch) {
-        throw "unsupported Windows architecture: $arch. Published Windows release bundles target x86_64."
+    switch ($arch) {
+        { $_ -in @("X64", "AMD64", "X86_64") } { return "x86_64-pc-windows-msvc" }
+        { $_ -in @("ARM64", "AARCH64") } { return "aarch64-pc-windows-msvc" }
+        default { throw "unsupported Windows architecture: $arch. Published Windows release bundles target x86_64 and ARM64." }
     }
 }
 
@@ -219,7 +220,7 @@ function Write-FlavorCompatibilityWarning {
         return
     }
 
-    Write-Warning "Ignoring legacy -Flavor '$legacyFlavor'. The Windows installer now installs the x64 product bundle and its packaged runtime; run ``mesh-llm.exe setup`` to select the recommended runtime."
+    Write-Warning "Ignoring legacy -Flavor '$legacyFlavor'. The Windows installer installs the matching Windows product bundle and its packaged runtime; run ``mesh-llm.exe setup`` to select the recommended runtime."
 }
 
 function Get-StaleBinaryNames {
@@ -826,10 +827,10 @@ function Invoke-SetupOrPrint {
     }
 }
 
-Require-WindowsX64
+$target = Get-WindowsTarget
 Write-FlavorCompatibilityWarning
 
-$asset = $HostArchive
+$asset = "mesh-llm-$target.zip"
 $url = Get-ReleaseUrl $asset
 $tmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("mesh-llm-install-" + [System.Guid]::NewGuid().ToString("N"))
 $archive = Join-Path $tmpRoot $asset
@@ -837,7 +838,7 @@ $archive = Join-Path $tmpRoot $asset
 New-Item -ItemType Directory -Path $tmpRoot -Force | Out-Null
 
 try {
-    Write-Host "Installing Windows x64 MeshLLM product bundle"
+    Write-Host "Installing MeshLLM product bundle for $target"
     if ($PreRelease) {
         Write-Host "Release channel: prerelease"
     } else {

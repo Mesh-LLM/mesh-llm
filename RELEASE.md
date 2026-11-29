@@ -12,6 +12,7 @@ machine needs one.
 | Linux x86_64 | `mesh-llm-x86_64-unknown-linux-gnu.tar.gz` | CPU |
 | Linux arm64 | `mesh-llm-aarch64-unknown-linux-gnu.tar.gz` | CPU |
 | Windows x86_64 | `mesh-llm-x86_64-pc-windows-msvc.zip` | CPU |
+| Windows ARM64 | `mesh-llm-aarch64-pc-windows-msvc.zip` | CPU |
 
 Every archive is also published under a versioned name
 (`mesh-llm-<tag>-<target>`), and each has a `.sha256` file.

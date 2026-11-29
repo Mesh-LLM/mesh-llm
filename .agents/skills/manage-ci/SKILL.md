@@ -23,14 +23,13 @@ skill and the inventory in the same change.
 
 - `ci.yml` runs on every pull request and on pushes to `main`: `just lint`,
   `just test-rust --locked --no-fail-fast` on Linux, macOS and Windows, `just test-ui`, and
-  one Linux CPU inference and mesh routing smoke plus short macOS and Windows
-  CPU host smokes. The latter install Skippy's published CPU package and make
-  one request; they do not qualify the runtime backend.
+  one Linux CPU inference and mesh routing smoke plus short CPU host smokes on
+  macOS and both Windows architectures. Each host smoke installs the published
+  Skippy CPU runtime and makes one request.
 - `release.yml` is started by hand (`just release vX.Y.Z`). It builds, signs,
   checks and publishes one host archive per platform and the Swift, Kotlin and
   Node SDK artifacts. It runs short CPU host smokes on Linux x86_64, macOS and
-  Windows; Skippy qualifies its runtimes, so MeshLLM does not run a backend
-  qualification matrix.
+  Windows x86_64 and ARM64. Skippy owns backend qualification.
 - The remaining workflows deploy the website and the Fly console, check the
   client Dockerfile, assign pull requests and close stale ones.
 

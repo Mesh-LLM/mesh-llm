@@ -26,7 +26,7 @@ runners.
 | Console | `ubuntu-24.04` | `just test-ui` |
 | Public website | `ubuntu-24.04` | `scripts/ci-website.sh` |
 | Inference smoke (CPU) | `ubuntu-24.04` | Download release runtime or `scripts/ci-skippy-runtime.sh`; `just mesh`, `just smoke`, `just test-with-runtime --locked` |
-| CPU host smoke | `macos-15`, `windows-2022` | Pinned runs only: `just mesh`, `scripts/ci-cpu-host-smoke.py` (published CPU runtime) |
+| CPU host smoke | `macos-15`, `windows-2022`, `windows-11-arm` | Pinned runs only: `just mesh`, `scripts/ci-cpu-host-smoke.py` (published CPU runtime) |
 | PR / Quality, Linux, macOS, Windows, Website | `ubuntu-24.04` | All seven prerequisite jobs succeeded, selected pin (no override), and current PR description has no override |
 
 `just lint` is `cargo fmt --all -- --check`, Clippy on the workspace with
@@ -61,7 +61,7 @@ website job, to pass in the fresh pinned run before merging.
 | `release_readiness` | `ubuntu-24.04` | Lists the missing checks; fails a real release, lets a canary continue |
 | `metadata` | `ubuntu-24.04` | Prepares the release source and tag (`contents: write`) |
 | `runtime_download_gate` | `ubuntu-24.04` | Refuses runtimes that differ from their catalog entry |
-| `build` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022` | Builds, stamps, packages and checks one host archive per platform |
+| `build` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm` | Builds, stamps, packages and checks one host archive per platform |
 | `swift_sdk` | `macos-15` | Swift SDK artifact |
 | `kotlin_sdk` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm` | Kotlin SDK native libraries |
 | `node_sdk` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022` | Node SDK addons |
@@ -101,7 +101,8 @@ Every other checkout sets `persist-credentials: false`, including the two
 
 `.github/actions/setup` installs stable Rust with `rustfmt`, `clippy` and
 `llvm-tools-preview`, sccache v0.16.0, `just`, the Linux build packages
-(including `mold`, `lld`, `jq`), and `lld` on macOS.
+(including `mold`, `lld`, `jq`), and `lld` on macOS. Windows ARM64
+uses the native Just package and verifies the Rust host target.
 
 ## Secrets and variables
 
