@@ -6,6 +6,7 @@ mod context_planning;
 mod control_loop;
 mod daemon_startup;
 mod dashboard;
+mod dead_slots;
 mod discovery;
 mod embedded_readiness;
 mod failed_node_start;
@@ -59,9 +60,11 @@ pub(crate) fn placement_policy_for(
         },
     )
 }
+mod serving_ports;
 mod serving_surface;
 pub mod shared_serving;
 mod shutdown_signal;
+mod shutdown_steps;
 mod split_participant_settle;
 mod split_planning;
 mod split_topology_lock;
