@@ -27,6 +27,15 @@ export function resolveOpenAIBaseUrl(status?: StatusPayload) {
     return normalizeOpenAIBaseUrl(`http://127.0.0.1:${status?.api_port ?? 9337}`)
   }
 
+  if (
+    !env.apiUrlConfigured &&
+    status?.api_listen_all &&
+    typeof window !== 'undefined' &&
+    window.location.protocol === 'http:'
+  ) {
+    return normalizeOpenAIBaseUrl(`http://${window.location.hostname}:${status.api_port ?? 9337}`)
+  }
+
   return normalizeOpenAIBaseUrl(env.apiUrl)
 }
 
