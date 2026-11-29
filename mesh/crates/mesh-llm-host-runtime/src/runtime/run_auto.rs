@@ -135,7 +135,10 @@ pub(super) fn acquire_instance_runtime(
     }
 
     match crate::runtime::instance::InstanceRuntime::acquire(std::process::id()) {
-        Ok(rt) => Some(Arc::new(rt)),
+        Ok(rt) => {
+            super::dead_slots::spawn_dead_slot_prune(std::process::id());
+            Some(Arc::new(rt))
+        }
         Err(err) => {
             tracing::warn!("failed to acquire instance runtime: {err}");
             None
@@ -856,7 +859,6 @@ pub(super) async fn start_run_auto_node_and_plugins(
         options,
     )))
     .await;
-    node.start_accepting();
     node.set_display_name(node_display_name(options, &node))
         .await;
 
@@ -883,6 +885,7 @@ pub(super) async fn start_run_auto_node_and_plugins(
     node.install_plugin_manager_with_exchange_grants(plugin_manager.clone())
         .await?;
     node.start_plugin_channel_forwarder(plugin_mesh_rx);
+    node.start_accepting();
     Ok((node, channels, plugin_manager))
 }
 
@@ -1930,7 +1933,6 @@ mod tests {
             openai_exchange_grant: None,
             command: None,
             args: Vec::new(),
-            url: None,
             models: None,
             settings: Default::default(),
             startup: Default::default(),
@@ -2122,7 +2124,6 @@ mod tests {
                 openai_exchange_grant: None,
                 command: Some("invalid-blobstore-command".to_owned()),
                 args: Vec::new(),
-                url: None,
                 models: None,
                 settings: Default::default(),
                 startup: Default::default(),

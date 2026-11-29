@@ -160,7 +160,6 @@ The host launches the plugin as a child process and supplies:
 | `MESH_LLM_PLUGIN_ENDPOINT` | Local control endpoint to connect to |
 | `MESH_LLM_PLUGIN_TRANSPORT` | Transport kind, such as `unix` or `pipe` |
 | `MESH_LLM_PLUGIN_NAME` | Configured plugin name |
-| `MESH_LLM_PLUGIN_URL` | Optional `[[plugin]].url` value |
 
 Use lifecycle hooks only when the plugin needs them:
 
@@ -187,8 +186,9 @@ retention_days = 14
 ```
 
 Declare the schema in the same `plugin!` invocation as the plugin's real
-handlers. The host receives this manifest during initialization and uses it to
-validate `[plugin.settings]`:
+handlers and include it in the packaged `plugin-manifest.json`. The host
+validates `[plugin.settings]` against the installed manifest and passes the
+settings to the plugin as `request.settings_json` during initialization.
 
 ```rust
 use mesh_llm_plugin::{
@@ -333,9 +333,12 @@ Plugins → Integrations**. Operators can set `web_ui_enabled = false` or use th
 console toggle to hide that projection without affecting the plugin's other
 capabilities.
 
-The maintained [web UI exemplar](https://github.com/Mesh-LLM/mesh-llm/tree/main/docs/plugins/exemplars/web-ui)
+The maintained [web UI exemplar](https://github.com/Mesh-LLM/mesh-llm/tree/main/mesh/docs/plugins/exemplars/web-ui)
 includes a matching author manifest, packaged metadata, config, typed bundle,
 and lifecycle-state reference. Use it as the release check for this contract.
+The [React and Vite starter](https://github.com/Mesh-LLM/mesh-llm/tree/main/mesh/docs/plugins/exemplars/web-ui/react)
+builds the same page and settings section from TSX as a self-contained bundle
+that you can ship in your plugin archive.
 
 ## Package and release a plugin
 

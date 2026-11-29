@@ -56,7 +56,8 @@ mod tests {
             name: metadata.name.clone(),
             command: metadata.executable_path().to_str().unwrap().into(),
             args: vec!["--identity".into()],
-            url: None,
+            #[cfg(test)]
+            test_url: None,
             env: BTreeMap::new(),
             settings: Default::default(),
             startup: Default::default(),

@@ -25,7 +25,8 @@ fn assert_encoded_stage_load(proto: &skippy_stage_proto::LoadStage) {
 fn assert_decoded_stage_load(decoded: &crate::inference::skippy::StageLoadRequest) {
     assert_eq!(decoded.source_model_bytes, Some(123_456_789));
     assert!(!decoded.continuous_batching);
-    assert_eq!(decoded.model_path.as_deref(), Some("/models/demo.gguf"));
+    assert!(decoded.model_path.is_none());
+    assert_eq!(decoded.bind_addr, "127.0.0.1:0");
     assert_eq!(decoded.mmap, Some(false));
     assert!(decoded.mlock);
     assert_eq!(decoded.projector_use_gpu, Some(false));
@@ -378,7 +379,9 @@ fn stage_load_proto_carries_a_split_dflash_plan() {
 
     let decoded = stage_load_from_proto(stage_load_to_proto(load)).unwrap();
 
-    assert_eq!(decoded.dflash, Some(plan));
+    let mut expected = plan;
+    expected.draft_model_path = None;
+    assert_eq!(decoded.dflash, Some(expected));
 }
 
 #[test]

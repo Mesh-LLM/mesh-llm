@@ -105,6 +105,14 @@
   },
   {
     "os": "windows",
+    "arch": "aarch64",
+    "flavor": "cpu",
+    "support": "supported",
+    "stable_asset": "mesh-llm-aarch64-pc-windows-msvc.zip",
+    "versioned_asset": "mesh-llm-v0.60.0-aarch64-pc-windows-msvc.zip"
+  },
+  {
+    "os": "windows",
     "arch": "x86_64",
     "flavor": "cpu",
     "support": "supported",

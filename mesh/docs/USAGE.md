@@ -975,6 +975,7 @@ command = "mesh-llm-plugin-blackboard"
 
 # [[plugin]]
 # name    = "openai-endpoint"
+# [plugin.settings]
 # url     = "http://localhost:8000/api/v1"
 #
 # [plugin.startup]
@@ -1340,6 +1341,8 @@ mode = "on_demand"
 
 [[plugin]]
 name = "openai-endpoint"
+
+[plugin.settings]
 url = "http://localhost:8000/api/v1"
 ```
 
@@ -1357,9 +1360,8 @@ web_ui_enabled = false
 `web_ui_enabled` is meaningful only for a plugin that declares a web UI. It
 does not install, start, stop, or disable the plugin process.
 
-If you are running the plugin binary yourself instead of using
-`mesh-llm plugins install`, set `command = "openai-endpoint"` in the same
-plugin block.
+Install a package that includes the adapter's configuration schema. For an
+existing configuration, move the top-level `url` into `[plugin.settings]`.
 
 Start mesh-llm normally:
 
@@ -1374,9 +1376,9 @@ native model capacity, and rejects local-model and split-stage loads until a
 compatible runtime is installed and Mesh restarts. Explicit local model arguments
 and configured `[[models]]` entries retain the native runtime requirement.
 
-Use a host-compatible adapter release. Adapter 0.2.0 uses plugin protocol 3;
-0.1.2 uses protocol 2 and cannot initialize on a protocol-3 host. A missing or
-disabled plugin, blank URL, or non-inference plugin does not enable this flow.
+Use an adapter release that declares `[plugin.settings].url` and supports the
+host's plugin protocol. The enabled adapter must register an inference endpoint
+during initialization to serve without a native runtime.
 
 After startup, mesh-llm should include Lemonade-hosted models in its own model list:
 
@@ -1401,7 +1403,7 @@ Notes:
 
 - mesh-llm does not start or supervise Lemonade; run it separately with the Desktop app or CLI.
 - Use the exact model ID returned by Lemonade's `/api/v1/models`.
-- mesh-llm passes the configured URL to the plugin through `MESH_LLM_PLUGIN_URL`.
+- The plugin reads the URL from its validated settings at initialization.
 - Plugin-process health and Lemonade endpoint health are separate; verify both
   before reinstalling the plugin.
 

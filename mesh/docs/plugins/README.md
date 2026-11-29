@@ -75,13 +75,10 @@ details through environment variables:
 | `MESH_LLM_PLUGIN_ENDPOINT`  | Local IPC endpoint the plugin connects to   |
 | `MESH_LLM_PLUGIN_TRANSPORT` | Transport kind, such as `unix` or `pipe`    |
 | `MESH_LLM_PLUGIN_NAME`      | Configured plugin name                      |
-| `MESH_LLM_PLUGIN_URL`       | Optional `[[plugin]].url` value from config |
 
-An HTTP or HTTPS URL configures a locally launched adapter plugin and is
-provided through `MESH_LLM_PLUGIN_URL`. `plugin.url` does not support `tcp://`
-control sessions, including loopback endpoints, because the control handshake
-has no per-instance capability secret or authenticated peer identity. Static
-configuration validation and the runtime resolver both reject that scheme.
+A plugin can declare an upstream URL under `[plugin.settings]`. The host
+validates declared settings and passes them to the plugin in the initialization
+request over local IPC.
 
 Plugin-specific configuration should live in the plugin process or use generic
 plugin config fields. The host should not special-case behavior for a plugin by
@@ -93,6 +90,8 @@ For the maintained source-owned sample, start with
 [`docs/plugins/exemplars/web-ui/`](exemplars/web-ui/README.md). The manifest,
 bundle, config, and lifecycle fixtures there are part of the contract, and the
 tests read them directly so the docs and implementation stay aligned.
+Use the [React and Vite starter](exemplars/web-ui/react/README.md) to build
+the same contributions from TSX and ship them in your plugin archive.
 
 ### Manifest Fields
 
@@ -1404,6 +1403,41 @@ Every change is published once, as JSON, on the local channel
 
 `until_ms` and `reason` are omitted when absent. The host keeps no ranking, no
 history of changes, and no shared lists.
+
+## Peer Evidence
+
+A plugin can make a node route inference only to providers whose evidence it
+accepts, such as a payment bond. It declares
+`mesh_llm_plugin::peer_evidence::peer_evidence_verifier(namespace, handler)` in
+its manifest (`PluginManifest.peer_evidence_verifier`), and the host asks that
+handler about each provider's evidence over the operation transport. A node
+runs at most one verifier; it must start eagerly from an OS-authenticated
+process, and a restart must declare the same namespace and handler.
+
+The plugin publishes this node's own evidence with the `PublishPeerEvidence`
+host request: `{"evidence": ...}` puts a JSON value of at most 1,024 encoded
+bytes into the node's signed record under the declared namespace, and
+`{"evidence": null}` stops publishing it. A request sent before the node is
+ready fails and is not queued, so a plugin sends it again until it succeeds.
+Withdrawing does not revoke: a peer that has not yet received the record
+without the evidence may rely on it until its verdict expires.
+
+While a verifier is loaded, the host takes third-party peer descriptions only
+from origin-signed records, and relays, lists and routes inference only to
+providers whose evidence the verifier currently accepts; pure clients need no
+verdict. This applies to the node's own mesh: additional mesh memberships do
+not apply the verifier. Verification runs in the background and routing reads
+cached verdicts.
+If the verifier never initializes, the node runs without one, so no provider
+is checked; once it has initialized, the node keeps enforcing its declaration,
+even while the plugin restarts.
+
+The host advertises the `peer_evidence.v1` host capability in its
+`InitializeRequest`. The request and result types, deadlines and failure
+handling are in the
+[plugin contract](../../crates/mesh-llm-plugin/README.md#peer-evidence-verification),
+and the host's enforcement in the
+[host runtime README](../../crates/mesh-llm-host-runtime/README.md#provider-evidence).
 
 ## Status Contributions
 

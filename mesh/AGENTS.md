@@ -370,7 +370,7 @@ bash -c './target/debug/mesh-llm serve --model "..." --auto > /tmp/mesh.log 2>&1
     from both nodes before attributing failures to candidate selection or
     collecting performance data.
 14. Test inference through every model in `/v1/models`.
-15. Test `/v1/` passthrough on port 3131.
+15. Verify browser Chat works on port 3131, native `/v1/` inference works on port 9337 (or its configured replacement), and native inference routes return 404 on the Console port.
 
 ### Debugging Embedded Runtime Startup
 
@@ -389,7 +389,8 @@ To override the runtime root (e.g., for tests or systemd):
 - `$HOME/.mesh-llm/runtime` — default fallback
 
 For stale instances (crashed mesh-llm leaving behind a runtime dir):
-- Other running mesh-llm instances GC dead-owner dirs older than 1 hour on startup
+- Each mesh-llm node that acquires its own runtime dir tries to remove, in the background, the dirs of instances that are no longer running once seven days have passed since their last write (the dir, `owner.json`, `lock` or anything in `logs/`), so a crash's logs stay readable for a week
+- Only dirs holding the `lock` file every instance creates are considered, and a dir whose `owner.json` cannot be read is kept
 - Manual cleanup: `rm -rf ~/.mesh-llm/runtime/<stale_pid>/`
 
 ### Common failures

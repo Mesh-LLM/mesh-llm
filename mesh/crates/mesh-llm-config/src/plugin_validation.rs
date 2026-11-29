@@ -208,22 +208,6 @@ where
 }
 
 fn validate_plugin_startup(entry: &PluginConfigEntry, index: usize) -> DiagnosticResult {
-    if let Some(raw_url) = entry.url.as_deref() {
-        let url = url::Url::parse(raw_url.trim()).map_err(|_| {
-            validation_diagnostic(
-                &format!("plugin[{index}].url"),
-                format!("plugin[{index}].url must be an absolute http:// or https:// URL"),
-            )
-        })?;
-        if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-            return Err(validation_diagnostic(
-                &format!("plugin[{index}].url"),
-                format!(
-                    "plugin[{index}].url must be an absolute http:// or https:// URL; tcp:// plugin control is unsupported because it has no authenticated capability handshake"
-                ),
-            ));
-        }
-    }
     if matches!(entry.startup.connect_timeout_secs, Some(0)) {
         return Err(validation_diagnostic(
             &format!("plugin[{index}].startup.connect_timeout_secs"),
@@ -426,10 +410,10 @@ fn validate_plugin_value_kind(value: &Value, schema: &PluginValueSchema) -> Resu
             let Some(raw) = value.as_str() else {
                 return Err("expected URL string".into());
             };
-            if raw.contains("://") {
+            if raw.contains("://") && url::Url::parse(raw.trim()).is_ok() {
                 Ok(())
             } else {
-                Err(format!("expected valid URL, got {raw:?}"))
+                Err("expected a valid absolute URL".into())
             }
         }
         PluginValueKind::Enum => {
@@ -522,7 +506,7 @@ fn validate_plugin_constraint(
     }
 }
 
-fn plugin_misplaced_key_diagnostics(raw_toml: Option<&str>) -> Vec<ConfigDiagnostic> {
+pub(crate) fn plugin_misplaced_key_diagnostics(raw_toml: Option<&str>) -> Vec<ConfigDiagnostic> {
     let Some(raw_toml) = raw_toml else {
         return Vec::new();
     };
@@ -544,7 +528,6 @@ fn plugin_misplaced_key_diagnostics(raw_toml: Option<&str>) -> Vec<ConfigDiagnos
         "operation_bindings",
         "command",
         "args",
-        "url",
         "models",
         "startup",
         "settings",
@@ -577,7 +560,7 @@ fn plugin_misplaced_key_diagnostics(raw_toml: Option<&str>) -> Vec<ConfigDiagnos
                     ConfigDiagnosticSeverity::Error,
                     plugin_setting_path(&plugin_name, [key.as_str()]),
                     format!(
-                        "plugin[{index}].{key} is a custom plugin setting in a host-owned location; move it under [[plugin]].settings.{key}"
+                        "plugin[{index}].{key} is a custom plugin setting in a host-owned location; move it under [plugin.settings] as {key} and use a plugin version that declares it"
                     ),
                 )
                 .at_path(ConfigPath::parse_rendered(&format!("plugin[{index}].{key}")).unwrap_or_default()),
@@ -712,6 +695,41 @@ mod tests {
     }
 
     #[test]
+    fn plugin_manifest_owns_nested_url_validation() {
+        let mut schema = schema();
+        schema.plugin_name = "adapter".into();
+        schema.settings.truncate(1);
+        let setting = &mut schema.settings[0];
+        setting.key = "url".into();
+        setting.value_schema.kind = PluginValueKind::Url;
+        setting.constraints.clear();
+
+        let raw =
+            "[[plugin]]\nname = \"adapter\"\n[plugin.settings]\nurl = \"http://localhost:8000/v1\"";
+        let config = crate::parse_config_toml(raw).unwrap();
+        let diagnostics = validate_plugin_entries_strict(&config.plugins, Some(raw), |_| {
+            PluginSchemaAvailability::Available(schema.clone())
+        });
+        assert!(diagnostics.is_empty());
+
+        let raw = raw.replace("http://localhost:8000/v1", "http://");
+        let config = crate::parse_config_toml(&raw).unwrap();
+        let diagnostics = validate_plugin_entries_strict(&config.plugins, Some(&raw), |_| {
+            PluginSchemaAvailability::Available(schema.clone())
+        });
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, ConfigDiagnosticCode::InvalidValue);
+        assert_eq!(
+            diagnostics[0]
+                .canonical_path
+                .as_ref()
+                .map(ConfigPath::render)
+                .as_deref(),
+            Some("plugin.adapter.settings.url")
+        );
+    }
+
+    #[test]
     fn strict_plugin_validation_reports_misplaced_and_unknown_keys() {
         let config: crate::MeshConfig = toml::from_str(
             r#"
@@ -801,50 +819,6 @@ retention_days = 14
     }
 
     #[test]
-    fn plugin_url_rejects_unsupported_remote_control_schemes() {
-        let config: crate::MeshConfig = toml::from_str(
-            r#"
-[[plugin]]
-name = "remote-demo"
-url = "udp://127.0.0.1:9000"
-"#,
-        )
-        .expect("config should parse before validation");
-
-        let diagnostic = validate_plugin_entries(&config.plugins)
-            .expect_err("unsupported remote control URL must fail static validation");
-        assert_eq!(
-            diagnostic
-                .path
-                .as_ref()
-                .map(crate::ConfigPath::render)
-                .as_deref(),
-            Some("plugin[0].url")
-        );
-        assert_eq!(
-            diagnostic
-                .canonical_path
-                .as_ref()
-                .map(crate::ConfigPath::render)
-                .as_deref(),
-            Some("plugin.<plugin-name>.url")
-        );
-        assert!(diagnostic.message.contains("tcp://"));
-    }
-
-    #[test]
-    fn plugin_url_accepts_http_payload_urls() {
-        for url in [
-            "http://plugin.example.test/v1",
-            "https://plugin.example.test/v1",
-        ] {
-            let raw = format!("[[plugin]]\nname = \"demo\"\nurl = {url:?}\n");
-            let config: crate::MeshConfig = toml::from_str(&raw).expect("config should parse");
-            validate_plugin_entries(&config.plugins).expect("supported URL should validate");
-        }
-    }
-
-    #[test]
     fn plugin_models_allowlist_parses_and_rejects_blank_ids() {
         let config: crate::MeshConfig = toml::from_str(
             r#"
@@ -891,37 +865,6 @@ name = "other-endpoint"
     }
 
     #[test]
-    fn tcp_plugin_url_static_validation_rejects_every_form_without_leaking_values() {
-        for url in [
-            "tcp://127.0.0.1:9000",
-            "TcP://127.0.0.1:9000",
-            "tcp://localhost:9000",
-            "tcp://192.0.2.1:9000",
-            "tcp://127.0.0.1",
-            "tcp://user:secret@127.0.0.1:9000",
-            "tcp://127.0.0.1:9000/control",
-            "tcp://127.0.0.1:9000?token=secret",
-        ] {
-            let raw = format!("[[plugin]]\nname = \"demo\"\nurl = {url:?}\n");
-            let config: crate::MeshConfig = toml::from_str(&raw).expect("config should parse");
-
-            let diagnostic = validate_plugin_entries(&config.plugins)
-                .expect_err("runtime-invalid TCP control URL must fail static validation");
-
-            assert_eq!(
-                diagnostic
-                    .path
-                    .as_ref()
-                    .map(crate::ConfigPath::render)
-                    .as_deref(),
-                Some("plugin[0].url"),
-                "URL {url:?}"
-            );
-            assert!(!diagnostic.message.contains("secret"), "URL {url:?}");
-        }
-    }
-
-    #[test]
     fn plugin_web_ui_preference_resolves_declared_absent_and_explicit_choices() {
         let absent = crate::PluginConfigEntry {
             operation_bindings: Vec::new(),
@@ -934,7 +877,6 @@ name = "other-endpoint"
             openai_exchange_grant: None,
             command: None,
             args: Vec::new(),
-            url: None,
             models: None,
             settings: BTreeMap::new(),
             startup: Default::default(),

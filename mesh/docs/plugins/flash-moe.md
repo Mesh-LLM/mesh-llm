@@ -70,6 +70,8 @@ If Flash-MoE is already running, attach the endpoint instead of letting mesh-llm
 ```toml
 [[plugin]]
 name = "flash-moe"
+
+[plugin.settings]
 url = "http://127.0.0.1:8000/v1"
 ```
 

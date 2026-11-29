@@ -460,6 +460,7 @@ pub(crate) mod tests {
             hosted_models: vec![],
             draft_name: None,
             api_port: 3131,
+            api_listen_all: false,
             my_vram_gb: 25.769803776,
             model_size_gb: 12.5,
             peers: vec![],

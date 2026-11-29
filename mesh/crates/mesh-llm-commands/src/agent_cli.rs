@@ -1,3 +1,4 @@
+mod auto_join_node;
 pub mod config_write;
 mod model_inventory;
 use model_inventory::ModelInventory;
@@ -8,7 +9,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use crate::skills::install_skills_for_agent;
-use mesh_llm_cli::shell;
+use mesh_llm_cli::{JoiningOptions, shell};
 use url::Url;
 
 const OPENCODE_PROVIDER_ID: &str = "mesh";
@@ -64,6 +65,43 @@ fn configure_claude_launch_command(command: &mut Command, args: [&str; 6]) {
     // Claude Code's native build runs on Bun, which expects the original
     // terminal file descriptors. Reopening /dev/tty here can make Bun fail
     // while initializing its kqueue-registered stdin (EINVAL on macOS).
+}
+
+/// Exit code a launcher propagates: `None` when the agent ran to success,
+/// the agent's own code when it exited nonzero (128 + signal, per shell
+/// convention, when a signal killed it), and 1 when the binary never
+/// started — the caller already printed its install guidance.
+fn launcher_exit_code(status: &std::io::Result<std::process::ExitStatus>) -> Option<i32> {
+    match status {
+        Ok(status) if status.success() => None,
+        Ok(status) => Some(child_exit_code(status)),
+        Err(_) => Some(1),
+    }
+}
+
+fn child_exit_code(status: &std::process::ExitStatus) -> i32 {
+    if let Some(code) = status.code() {
+        return code;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return 128 + signal;
+        }
+    }
+    1
+}
+
+/// Translate the agent's exit status into the launcher's result: success
+/// stays success, and anything else becomes a `ReportedExit` — the caller
+/// already printed the status line or the install guidance, so only the
+/// code remains to deliver.
+fn launcher_result(status: &std::io::Result<std::process::ExitStatus>) -> Result<()> {
+    match launcher_exit_code(status) {
+        Some(code) => Err(anyhow::Error::new(mesh_llm_events::ReportedExit(code))),
+        None => Ok(()),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -453,11 +491,13 @@ fn cleanup_mesh_child(mesh_child: &mut Option<std::process::Child>) {
 }
 
 /// Ensure mesh-llm is running on `port`, then return available models, chosen model, spawned child.
-/// A node started here uses `console_port` for its console when one is given.
+/// A node started here uses `console_port` for its console when one is given,
+/// and joins with the launcher's `joining` flags.
 async fn check_mesh(
     client: &reqwest::Client,
     port: u16,
     console_port: Option<u16>,
+    joining: &JoiningOptions,
     model: &Option<String>,
 ) -> Result<(ModelInventory, String, Option<std::process::Child>)> {
     let mut err = mesh_llm_events::console_err();
@@ -469,19 +509,7 @@ async fn check_mesh(
             err,
             "🚀 No mesh-llm on port {port}; starting background auto-join node"
         )?;
-        let exe = std::env::current_exe().unwrap_or_else(|_| "mesh-llm".into());
-        let mut command = std::process::Command::new(&exe);
-        command.args(["client", "--auto", "--port", &port.to_string()]);
-        if let Some(console_port) = console_port {
-            command.args(["--console", &console_port.to_string()]);
-        }
-        child = Some(
-            command
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .context("Failed to start mesh-llm node")?,
-        );
+        child = Some(auto_join_node::spawn(port, console_port, joining)?);
     }
 
     let models_url = format!("http://127.0.0.1:{port}/v1/models");
@@ -609,12 +637,17 @@ async fn fetch_mesh_models(
     Ok((models, chosen))
 }
 
-pub async fn run_goose(model: Option<String>, port: u16, console_port: u16) -> Result<()> {
+pub async fn run_goose(
+    model: Option<String>,
+    port: u16,
+    console_port: u16,
+    joining: &JoiningOptions,
+) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
     let (models, chosen, mut mesh_child) =
-        check_mesh(&client, port, Some(console_port), &model).await?;
+        check_mesh(&client, port, Some(console_port), joining, &model).await?;
 
     let providers_dir = goose_config_dir().join("custom_providers");
     std::fs::create_dir_all(&providers_dir)?;
@@ -646,6 +679,9 @@ pub async fn run_goose(model: Option<String>, port: u16, console_port: u16) -> R
     if goose_app.exists() {
         writeln!(err, "🪿 Launching Goose.app...")?;
         let _ = err.flush();
+        // `open` detaches the app, so its exit status is unobservable and
+        // no code is propagated; blocking on a GUI app (`open -W`) would
+        // pin the terminal for the whole session.
         std::process::Command::new("open")
             .arg("-a")
             .arg(goose_app)
@@ -668,7 +704,7 @@ pub async fn run_goose(model: Option<String>, port: u16, console_port: u16) -> R
             .env("GOOSE_MODEL", &chosen);
         configure_interactive_stdio(&mut command);
         let status = command.status();
-        match status {
+        match &status {
             Ok(s) if s.success() => {}
             Ok(s) => writeln!(err, "goose exited with {s}")?,
             Err(_) => {
@@ -688,16 +724,22 @@ pub async fn run_goose(model: Option<String>, port: u16, console_port: u16) -> R
             let _ = c.kill();
             let _ = c.wait();
         }
+        return launcher_result(&status);
     }
     Ok(())
 }
 
-pub async fn run_claude(model: Option<String>, port: u16, console_port: u16) -> Result<()> {
+pub async fn run_claude(
+    model: Option<String>,
+    port: u16,
+    console_port: u16,
+    joining: &JoiningOptions,
+) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
     let (models, chosen, mut mesh_child) =
-        check_mesh(&client, port, Some(console_port), &model).await?;
+        check_mesh(&client, port, Some(console_port), joining, &model).await?;
 
     let base_url = format!("http://127.0.0.1:{port}");
     let mut settings = serde_json::json!({
@@ -752,7 +794,7 @@ pub async fn run_claude(model: Option<String>, port: u16, console_port: u16) -> 
         ],
     );
     let status = command.status();
-    match status {
+    match &status {
         Ok(s) if s.success() => {}
         Ok(s) => writeln!(err, "claude exited with {s}")?,
         Err(_) => {
@@ -772,7 +814,7 @@ pub async fn run_claude(model: Option<String>, port: u16, console_port: u16) -> 
         let _ = c.kill();
         let _ = c.wait();
     }
-    Ok(())
+    launcher_result(&status)
 }
 
 fn resolve_pi_models_path() -> std::path::PathBuf {
@@ -949,7 +991,12 @@ fn write_pi_config_for_test(
     write_pi_config_to_path(models_path, model_names, &target.api_base_url)
 }
 
-pub async fn run_pi(model: Option<String>, host: &str, write: bool) -> Result<()> {
+pub async fn run_pi(
+    model: Option<String>,
+    host: &str,
+    write: bool,
+    joining: &JoiningOptions,
+) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
@@ -959,7 +1006,7 @@ pub async fn run_pi(model: Option<String>, host: &str, write: bool) -> Result<()
         let port = target
             .local_port
             .ok_or_else(|| anyhow::anyhow!("Pi host '{}' is missing a usable port", host))?;
-        let (models, chosen, child) = check_mesh(&client, port, None, &model).await?;
+        let (models, chosen, child) = check_mesh(&client, port, None, joining, &model).await?;
         (models, chosen, child)
     } else {
         let (models, chosen) = fetch_mesh_models(&client, &target.api_models_url, &model).await?;
@@ -1001,7 +1048,7 @@ fn run_pi_with_mesh(
     command.args(["--model", &model_arg]);
     configure_interactive_stdio(&mut command);
     let status = command.status();
-    match status {
+    match &status {
         Ok(s) if s.success() => {}
         Ok(s) => writeln!(err, "pi exited with {s}")?,
         Err(_) => {
@@ -1011,10 +1058,15 @@ fn run_pi_with_mesh(
         }
     }
 
-    Ok(())
+    launcher_result(&status)
 }
 
-pub async fn run_opencode(model: Option<String>, host: &str, write: bool) -> Result<()> {
+pub async fn run_opencode(
+    model: Option<String>,
+    host: &str,
+    write: bool,
+    joining: &JoiningOptions,
+) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
@@ -1024,7 +1076,7 @@ pub async fn run_opencode(model: Option<String>, host: &str, write: bool) -> Res
         let port = target
             .local_port
             .ok_or_else(|| anyhow::anyhow!("OpenCode host '{}' is missing a usable port", host))?;
-        let (models, chosen, child) = check_mesh(&client, port, None, &model).await?;
+        let (models, chosen, child) = check_mesh(&client, port, None, joining, &model).await?;
         (models, chosen, child)
     } else {
         let (models, chosen) = fetch_mesh_models(&client, &target.api_models_url, &model).await?;
@@ -1056,7 +1108,7 @@ pub async fn run_opencode(model: Option<String>, host: &str, write: bool) -> Res
                 let mut command = Command::new("opencode");
                 configure_opencode_launch_command(&mut command, &spec);
                 let status = command.status();
-                match status {
+                match &status {
                     Ok(s) if s.success() => {}
                     Ok(s) => writeln!(err, "opencode exited with {s}")?,
                     Err(_) => {
@@ -1066,7 +1118,9 @@ pub async fn run_opencode(model: Option<String>, host: &str, write: bool) -> Res
                         }
                     }
                 }
-                Ok(())
+                // Returned through `result` so the mesh child cleanup below
+                // still runs.
+                launcher_result(&status)
             }
             Err(error) => Err(error),
         }

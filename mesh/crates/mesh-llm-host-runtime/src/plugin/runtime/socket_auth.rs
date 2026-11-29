@@ -105,7 +105,8 @@ mod tests {
                 "--exact".into(),
                 "plugin::runtime::socket_auth::tests::launched_control_client".into(),
             ],
-            url: None,
+            #[cfg(test)]
+            test_url: None,
             env: [("PLUGIN_PEER_AUTH_TEST_HOLD".into(), "1".into())].into(),
             settings: Default::default(),
             startup: Default::default(),

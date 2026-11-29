@@ -213,7 +213,8 @@ Switches:
 - `--owner-key <OWNER_KEY>`: keystore used to attest this runtime node.
 - `--owner-required`: fail startup if owner attestation cannot be loaded.
 - `--node-label <NODE_LABEL>`: attach a human label to this runtime node certificate.
-- `--trust-policy <TRUST_POLICY>`: override peer ownership trust policy.
+- `--trust-policy <TRUST_POLICY>`: override the trust policy stored in the
+  trust store (set with `auth trust policy`; `off` when unset).
 - `--trust-owner <TRUST_OWNER>`: add trusted owner IDs on top of the local trust store.
 - `--mesh-guardrails <MODE>`: server-side mesh guardrail mode for hosted
   Skippy backends (`disabled`, `metrics`, or `enforce`; default `disabled`).
@@ -513,7 +514,7 @@ Use this to inspect local GPU identity and capacity, including per-device VRAM, 
 
 With a dynamically loaded native runtime (`dynamic-native-runtime` is a default feature of `mesh-llm`, so default Linux and macOS release binaries behave the same as Windows), `gpus` first loads the runtime `serve` would select, from bundled and installed runtimes only (it never downloads one), so devices, stable IDs and memory are the ones the node uses. The `download` command and the `models` subcommands that report or resolve a local fit (`search`, `show`, `download`) do the same before sizing models; the other `models` subcommands skip the load. Loading the runtime costs a few seconds (about five with a Vulkan runtime on a laptop; unmeasured with CUDA). When no runtime can be loaded, `gpus` falls back to what the operating system reports and says so on stderr; that fallback can miss memory the runtime does use, such as the shared memory of an integrated GPU.
 
-After the per-device lines, `gpus` prints what this host would advertise to a mesh and where each byte went: the enumerated device memory, the driver reserve, a platform reserve on unified-memory hosts, the configured safety margin (`defaults.hardware.safety_margin_gb`, or the built-in 2 GB when unset), and the share left for mesh placement. On a host with accelerator memory the local fit plans on that memory only, unless `gpu.host_ram_offload = true` lets it also count system RAM; `gpus` then lists the RAM-backed budget, and otherwise says what the setting would add. Either way that budget feeds the local fit only and is never advertised as accelerator capacity. A CPU-only host keeps its RAM-backed budget regardless. `--json` carries the same figures under `advertised_memory`, with `host_ram_offload` stating the setting. A `serve --max-vram` ceiling is not applied here, so the usable share shown is the uncapped one.
+On an integrated GPU outside Metal, the device memory shown is already capped at its dedicated memory plus the RAM free when the node starts, so it moves with what other programs use at that moment. After the per-device lines, `gpus` prints what this host would advertise to a mesh and where each byte went: the enumerated device memory, the driver reserve, a platform reserve on unified-memory hosts, the configured safety margin (`defaults.hardware.safety_margin_gb`, or the built-in 2 GB when unset), and the share left for mesh placement. On a host with accelerator memory the local fit plans on that memory only, unless `gpu.host_ram_offload = true` lets it also count system RAM; `gpus` then lists the RAM-backed budget, and otherwise says what the setting would add. Either way that budget feeds the local fit only and is never advertised as accelerator capacity. A CPU-only host keeps its RAM-backed budget regardless. `--json` carries the same figures under `advertised_memory`, with `host_ram_offload` stating the setting. A `serve --max-vram` ceiling is not applied here, so the usable share shown is the uncapped one.
 
 ### `benchmark tune`
 
@@ -861,11 +862,16 @@ alias for scripts that used the older singular spelling.
 
 Subcommands:
 
-- `plugins install <REFERENCE>`: install from a catalog name, GitHub
-  `owner/repository`, or GitHub URL.
+- `plugins install <REFERENCE>...`: install one or more plugins from catalog
+  names, GitHub `owner/repository` references, or GitHub URLs. References are
+  installed in the order given; the command stops at the first failure and
+  keeps the installs of other plugins that already succeeded. Two references
+  to the same plugin share one install directory and metadata record, so the
+  later reference replaces the earlier version. To install plugins together,
+  list them in one command: `mesh-llm plugins install <NAME> <NAME>`.
 - `plugins install --archive <PATH> --name <NAME> [--version <VERSION>]`:
   install a local `.tar.gz` or `.zip` release archive. `--name` is required;
-  `--version` defaults to `dev`. These flags conflict with `<REFERENCE>`.
+  `--version` defaults to `dev`. These flags conflict with `<REFERENCE>...`.
 - `plugins update <NAME>`: install the latest compatible release for an
   installed plugin.
 - `plugins enable <NAME>`: mark an installed plugin runnable by mesh-llm.

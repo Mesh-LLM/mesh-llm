@@ -220,6 +220,13 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
         behavior: WiringBehavior::None,
     },
     WiringEntry {
+        path: "network.dns_fallback",
+        status: WiringStatus::Wired,
+        owner: "n/a",
+        reason: "",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
         path: "telemetry.service_name",
         status: WiringStatus::Wired,
         owner: "n/a",
@@ -1782,13 +1789,6 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
         path: "plugin.<name>.args",
         status: WiringStatus::Wired,
         owner: "n/a",
-        reason: "",
-        behavior: WiringBehavior::None,
-    },
-    WiringEntry {
-        path: "plugin.<name>.url",
-        status: WiringStatus::Wired,
-        owner: "PR8",
         reason: "",
         behavior: WiringBehavior::None,
     },

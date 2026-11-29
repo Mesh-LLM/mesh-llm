@@ -454,6 +454,7 @@ mod tests {
         let laya = metadata("laya");
         let llama_named_laya = metadata("llama");
         let gpu = StartupPinnedGpuTarget {
+            unified_memory: false,
             index: 0,
             stable_id: "gpu-a".to_string(),
             backend_device: "CUDA0".to_string(),

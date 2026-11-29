@@ -28,6 +28,7 @@ export function stripBasePath(pathname: string, basePath = env.routerBasePath) {
 export const env = {
   appVersion: import.meta.env.VITE_APP_VERSION ?? 'dev',
   apiUrl: import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:9337',
+  apiUrlConfigured: Boolean(import.meta.env.VITE_API_URL?.trim()),
   managementApiUrl: import.meta.env.VITE_MANAGEMENT_API_URL ?? '',
   routerBasePath: normalizeRouterBasePath(import.meta.env.VITE_ROUTER_BASE_PATH ?? import.meta.env.BASE_URL),
   storageNamespace: import.meta.env.VITE_STORAGE_NAMESPACE ?? 'mesh-llm-ui-preview',
