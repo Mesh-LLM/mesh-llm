@@ -298,7 +298,12 @@ pub fn env_override_in_child_for_test(test: &str, name: &str, value: &str) -> bo
     if std::env::var_os(ENV_OVERRIDE_TEST_CHILD_ENV).is_some_and(|child| child == test) {
         return true;
     }
-    let output = std::process::Command::new(std::env::current_exe().expect("test binary path"))
+    let mut command =
+        std::process::Command::new(std::env::current_exe().expect("test binary path"));
+    for &override_name in CONFIG_OVERRIDE_ENV_NAMES {
+        command.env_remove(override_name);
+    }
+    let output = command
         .args([test, "--exact", "--nocapture", "--test-threads", "1"])
         .env(ENV_OVERRIDE_TEST_CHILD_ENV, test)
         .env(name, value)
@@ -484,6 +489,30 @@ mod tests {
         assert_eq!(
             resolve_config_path_override(Some("/etc/mesh-llm/config.toml".into())),
             Some(std::path::PathBuf::from("/etc/mesh-llm/config.toml"))
+        );
+    }
+
+    #[test]
+    fn child_override_uses_only_the_selected_setting() {
+        if !env_override_in_child_for_test(
+            concat!(
+                module_path!(),
+                "::child_override_uses_only_the_selected_setting"
+            ),
+            MESH_LLM_DNS_FALLBACK_ENV,
+            "never",
+        ) {
+            return;
+        }
+        assert_eq!(
+            std::env::var(MESH_LLM_DNS_FALLBACK_ENV).as_deref(),
+            Ok("never")
+        );
+        assert!(
+            CONFIG_OVERRIDE_ENV_NAMES
+                .iter()
+                .filter(|&&name| name != MESH_LLM_DNS_FALLBACK_ENV)
+                .all(|name| std::env::var_os(name).is_none())
         );
     }
 
