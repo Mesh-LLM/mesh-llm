@@ -26,9 +26,10 @@ An entry is removed in the same change that closes it.
   links CUDA, ROCm, Vulkan, Metal, ggml or llama, or that needs a newer glibc
   than the Linux floor, and writes `host-imports.json` into the archive with
   the SHA-256 of the signed host. A report exists only for a host that passed,
-  so its `rejected_imports` is always empty. Its macOS branch has run on a real host. The
-  Linux branch has run only against stubbed tools. Nothing has run on Windows,
-  including the call from `package-release.ps1`.
+  so its `rejected_imports` is always empty. Its macOS branch has run on a real host, and
+  its Windows branch on Windows 11 through `package-release.ps1` (it reads
+  imports with `llvm-objdump` from Rust's `llvm-tools-preview` component). The
+  Linux branch has run only against stubbed tools.
 - **Docker images and npm.** The handoff to `Mesh-LLM/mesh-packaging` is off.
   That repository reads `native-runtimes.json` and the GPU archives from the
   MeshLLM release, which no longer has them. A replacement contract is
@@ -44,8 +45,13 @@ An entry is removed in the same change that closes it.
   Skippy qualifies its own runtimes. Catalog selection has unit tests, and
   Metal has been exercised on a Mac.
 - **Updating from 0.80.0 on Windows.** The updater swaps in the new runtime
-  and manifest with a PowerShell script that no test runs. The Unix path is
-  covered. See [Compatibility archive names](#compatibility-archive-names).
+  and manifest with a PowerShell script that no automated test runs. It has
+  run end to end by hand on Windows 11: a 0.80.0 install took a test 0.80.99
+  release through its `-cuda-13` compatibility name, with and without a
+  running node, and served afterwards. With a node running, the update
+  workspace and the old files it holds stay in the install directory. The
+  Unix path is covered. See
+  [Compatibility archive names](#compatibility-archive-names).
 
 Two more things stop a release before it publishes:
 
