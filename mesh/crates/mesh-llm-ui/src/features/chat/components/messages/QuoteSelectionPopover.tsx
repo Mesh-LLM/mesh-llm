@@ -99,6 +99,11 @@ export function QuoteSelectionPopover({ onQuote }: { onQuote: (quote: ComposerQu
       if (!pointerDown && !touchGesture) keyboardReadTimer = window.setTimeout(readSelection, 150)
     }
     const onKeyDown = (event: KeyboardEvent) => {
+      const extendsSelection =
+        event.shiftKey &&
+        (event.key.startsWith('Arrow') || ['Home', 'End', 'PageUp', 'PageDown'].includes(event.key))
+      const selectsAll = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a'
+      if (extendsSelection || selectsAll) touchGesture = false
       if (event.key !== 'Escape' || !showing) return
       // Capture phase + stopPropagation: while the popover is up it owns
       // Escape, so the same keypress cannot also trigger the composer's

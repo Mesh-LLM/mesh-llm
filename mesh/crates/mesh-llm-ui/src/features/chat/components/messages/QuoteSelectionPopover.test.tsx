@@ -230,6 +230,25 @@ describe('QuoteSelectionPopover', () => {
     expect(screen.queryByRole('button', { name: /ask about this/i })).toBeNull()
   })
 
+  it('allows keyboard selection after a touch gesture', async () => {
+    selectText('touch then keyboard passage', { 'data-quote-source': 'assistant' })
+    render(<QuoteSelectionPopover onQuote={vi.fn()} />)
+
+    await act(async () => {
+      document.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch' }))
+      document.dispatchEvent(new Event('selectionchange'))
+      vi.advanceTimersByTime(150)
+    })
+    expect(screen.queryByRole('button', { name: /ask about this/i })).toBeNull()
+
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: 'ArrowRight', shiftKey: true })
+      document.dispatchEvent(new Event('selectionchange'))
+      vi.advanceTimersByTime(150)
+    })
+    expect(screen.getByRole('button', { name: /ask about this/i })).not.toBeNull()
+  })
+
   it('arms the keyboard read again after a non-touch pointer event clears the touch flag', async () => {
     selectText('touch then mouse passage', { 'data-quote-source': 'assistant' })
     render(<QuoteSelectionPopover onQuote={vi.fn()} />)
