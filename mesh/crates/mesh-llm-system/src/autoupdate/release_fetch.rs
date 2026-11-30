@@ -1264,7 +1264,7 @@ fn finish_bundle_install(
     std::fs::write(&script, script_body)
         .with_context(|| format!("Failed to write {}", script.display()))?;
 
-    Command::new("powershell")
+    let child = Command::new("powershell")
         .arg("-NoProfile")
         .arg("-ExecutionPolicy")
         .arg("Bypass")
@@ -1272,6 +1272,15 @@ fn finish_bundle_install(
         .arg(&script)
         .spawn()
         .with_context(|| format!("Failed to launch Windows updater {}", script.display()))?;
+    // The child is the script itself. Recording it here, while this updater
+    // still runs, leaves no moment where a later update's cleanup sees the
+    // workspace unowned; the script writes the same id when it starts.
+    if let Err(error) = std::fs::write(
+        workspace.join(UPDATE_SCRIPT_PID_FILE),
+        child.id().to_string(),
+    ) {
+        tracing::warn!(%error, "Failed to record the Windows updater's process id");
+    }
 
     Ok(())
 }
