@@ -79,7 +79,6 @@ Environment overrides:
   MESH_LLM_INSTALL_START_MENU_DIR (folder for the shortcut; defaults to the user's Start menu Programs folder)
   MESH_LLM_INSTALL_NO_TRAY=1
   MESH_LLM_INSTALL_TRAY_REPO=Mesh-LLM/mesh-llm-tray
-  MESH_LLM_INSTALL_TRAY_DIR (folder for the icon; defaults to %LOCALAPPDATA%\Programs\MeshLLM Tray)
 "@
 }
 
@@ -816,12 +815,11 @@ function Install-StartMenuShortcut {
 }
 
 function Get-TrayDir {
-    if ($env:MESH_LLM_INSTALL_TRAY_DIR) {
-        return $env:MESH_LLM_INSTALL_TRAY_DIR
-    }
     $localAppData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME "AppData\Local" }
     # The folder the icon's own "Start with Windows" copies itself to, so
-    # ticking it there starts this copy instead of making another.
+    # ticking it there starts this copy instead of making another, and the
+    # recorded icon is the one that starts at sign-in. It is not
+    # configurable for that reason.
     return Join-Path $localAppData "Programs\MeshLLM Tray"
 }
 
@@ -877,7 +875,11 @@ function Write-TrayRecord {
     param([string]$TrayPath)
 
     $record = Join-Path (Resolve-Path -LiteralPath $InstallDir).ProviderPath $TrayRecordName
-    [System.IO.File]::WriteAllText($record, $TrayPath)
+    # Written beside it, then moved over it, so a failed write keeps the
+    # earlier record whole.
+    $pending = "$record.tmp"
+    [System.IO.File]::WriteAllText($pending, $TrayPath)
+    Move-Item -LiteralPath $pending -Destination $record -Force
 }
 
 function Start-Tray {
