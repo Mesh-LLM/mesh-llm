@@ -93,7 +93,15 @@ pub async fn install_set_command(
     if catalog.find_set(set_name).is_none() {
         bail!("{}", no_set_reason(&catalog, set_name, problem));
     }
-    install_set(&catalog, set_name, &SetOffer::default(), options, progress).await
+    install_set(
+        &catalog,
+        set_name,
+        &SetOffer::default(),
+        false,
+        options,
+        progress,
+    )
+    .await
 }
 
 /// Setup's plugin step. Every failure (offline, a slow catalog host, no such
@@ -136,7 +144,7 @@ async fn install_set_for_setup(
             return SetupPluginsOutcome::Unavailable(no_set_reason(&catalog, set_name, problem));
         };
         let set_members = set.plugins.clone();
-        match install_set(&catalog, set_name, &offer, options, progress).await {
+        match install_set(&catalog, set_name, &offer, true, options, progress).await {
             Ok(result) => {
                 let recorded = record_set_offer(
                     &options.store_root,

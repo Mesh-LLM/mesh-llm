@@ -303,13 +303,51 @@ pub async fn install_catalog_entry(
     install_resolved_plugin(resolved, options, progress, None, CommitMode::CreateOnly).await
 }
 
+/// `install_catalog_entry` for setup's offer of `set`: also leaves the plugin
+/// out when the set's offer record lists it when the package is put in place
+/// (checked under the same lock as the write). Another setup that finished
+/// while this one downloaded recorded it, and an operator who removed it
+/// since must not get it back. Fails with [`OfferedMeanwhile`] then.
+pub async fn install_catalog_entry_unless_offered(
+    entry: &CatalogEntry,
+    set: &str,
+    options: &PluginInstallOptions,
+    progress: &mut impl PluginProgressReporter,
+) -> Result<InstallOutcome> {
+    let resolved = resolve_catalog_entry(entry, None, options)?;
+    install_resolved_plugin(
+        resolved,
+        options,
+        progress,
+        None,
+        CommitMode::CreateUnlessOffered { set },
+    )
+    .await
+}
+
+/// The set offer record already lists the plugin: nothing was installed.
+#[derive(Debug, PartialEq, Eq)]
+pub struct OfferedMeanwhile;
+
+impl std::fmt::Display for OfferedMeanwhile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("another setup run offered this plugin while it downloaded")
+    }
+}
+
+impl std::error::Error for OfferedMeanwhile {}
+
 /// Whether an install may replace a plugin that is installed when its
 /// package is put in place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CommitMode {
+enum CommitMode<'a> {
     Replace,
     /// Keep a plugin that appeared since the install started.
     CreateOnly,
+    /// `CreateOnly`, and leave out a plugin the offer record of this set lists.
+    CreateUnlessOffered {
+        set: &'a str,
+    },
 }
 
 async fn install_resolved_plugin(
@@ -317,7 +355,7 @@ async fn install_resolved_plugin(
     options: &PluginInstallOptions,
     progress: &mut impl PluginProgressReporter,
     current: Option<InstalledPluginMetadata>,
-    mode: CommitMode,
+    mode: CommitMode<'_>,
 ) -> Result<InstallOutcome> {
     let release_client = GitHubReleaseClient::new()?;
     progress.report(PluginProgressEvent::ResolvingGitHub {
@@ -411,6 +449,7 @@ async fn install_resolved_plugin(
     })?;
     let metadata = match committed {
         Committed::Placed(metadata) => metadata,
+        Committed::Offered => return Err(OfferedMeanwhile.into()),
         Committed::Kept(present) => {
             progress.report(PluginProgressEvent::AlreadyCurrent {
                 name: present.name.clone(),
@@ -447,6 +486,8 @@ enum Committed {
     Placed(InstalledPluginMetadata),
     /// `CommitMode::CreateOnly` found this plugin installed and left it.
     Kept(InstalledPluginMetadata),
+    /// `CommitMode::CreateUnlessOffered` found the plugin offered and left it out.
+    Offered,
 }
 
 /// Put `staged` in place and record it, under the store's write lock, so no
@@ -455,11 +496,18 @@ fn commit_staged(
     store: &PluginStore,
     staged: StagedPluginArchive,
     name: &str,
-    mode: CommitMode,
+    mode: CommitMode<'_>,
     metadata_for: impl FnOnce(ExtractedPluginArchive) -> InstalledPluginMetadata,
 ) -> Result<Committed> {
     let _lock = store.lock_writes()?;
-    if mode == CommitMode::CreateOnly
+    if let CommitMode::CreateUnlessOffered { set } = mode
+        && crate::sets::offered_members(store.root(), set)?
+            .iter()
+            .any(|offered| offered == name)
+    {
+        return Ok(Committed::Offered);
+    }
+    if mode != CommitMode::Replace
         && let Some(present) = store.load_optional(name)?
     {
         return Ok(Committed::Kept(present));
@@ -1108,6 +1156,35 @@ mod tests {
         assert_eq!(committed, Committed::Kept(theirs.clone()));
         assert_eq!(store.load("demo").unwrap(), theirs);
         assert!(theirs.install_path.join("operator-marker").is_file());
+    }
+
+    /// A plugin the operator removed after another setup offered it is not
+    /// put back by a setup that was downloading it meanwhile.
+    #[test]
+    fn a_commit_unless_offered_leaves_out_a_plugin_offered_meanwhile() {
+        let temp = TempDir::new().unwrap();
+        let options = options_for(temp.path(), "linux", "x86_64");
+        let archive_path = temp.path().join("demo.tar.gz");
+        write_archive_with(&archive_path, "demo");
+        let staged = stage_for_install(&archive_path, ArchiveExt::TarGz, "demo", &options).unwrap();
+        crate::sets::record_set_offer(
+            &options.store_root,
+            "recommended",
+            crate::sets::SetOffer {
+                complete: true,
+                snapshot: vec!["demo".to_string()],
+                members: vec!["demo".to_string()],
+            },
+        )
+        .unwrap();
+        let store = PluginStore::new(&options.store_root);
+        let mode = CommitMode::CreateUnlessOffered { set: "recommended" };
+        let committed = commit_staged(&store, staged, "demo", mode, |_| {
+            panic!("an offered plugin is not installed")
+        })
+        .unwrap();
+        assert_eq!(committed, Committed::Offered);
+        assert!(store.load_optional("demo").unwrap().is_none());
     }
 
     /// The lock is not reentrant, so a reporter that changes the store when
