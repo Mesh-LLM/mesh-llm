@@ -4,11 +4,24 @@
 //! takes this lock, so a check made under it (is this plugin installed? what
 //! does the offer record say?) still holds when the write lands. Writers hold
 //! it only for the write itself, never across a download.
-use std::{fs, fs::OpenOptions, path::Path};
+//!
+//! The wait is bounded: a writer that is suspended while holding the lock
+//! must not hang a caller that runs under a deadline (setup), so a wait that
+//! outlasts the bound fails and names the store.
+use std::{
+    fs,
+    fs::OpenOptions,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 use anyhow::{Context, Result};
 
 const LOCK_FILE: &str = ".write.lock";
+/// Holders keep the lock for one small write, so a wait this long means the
+/// holder is stuck, not busy.
+const LOCK_WAIT: Duration = Duration::from_secs(10);
+const LOCK_POLL: Duration = Duration::from_millis(25);
 
 /// Held until dropped. Advisory: it orders plugin store writers, which all
 /// take it; readers do not.
@@ -19,8 +32,12 @@ pub struct StoreWriteLock {
 
 impl StoreWriteLock {
     /// Wait for the store's write lock. A lock is per open file, so a holder
-    /// must not take it again: the second wait would never end.
+    /// must not take it again: the second wait would fail after the bound.
     pub(crate) fn acquire(store_root: &Path) -> Result<Self> {
+        Self::acquire_within(store_root, LOCK_WAIT)
+    }
+
+    pub(crate) fn acquire_within(store_root: &Path, wait: Duration) -> Result<Self> {
         fs::create_dir_all(store_root)
             .with_context(|| format!("create plugin store {}", store_root.display()))?;
         let path = store_root.join(LOCK_FILE);
@@ -31,9 +48,26 @@ impl StoreWriteLock {
             .truncate(false)
             .open(&path)
             .with_context(|| format!("open plugin store lock {}", path.display()))?;
-        fs2::FileExt::lock_exclusive(&file)
-            .with_context(|| format!("lock plugin store {}", path.display()))?;
-        Ok(Self { file })
+        let started = Instant::now();
+        loop {
+            match fs2::FileExt::try_lock_exclusive(&file) {
+                Ok(()) => return Ok(Self { file }),
+                Err(error) if error.kind() == fs2::lock_contended_error().kind() => {
+                    if started.elapsed() >= wait {
+                        anyhow::bail!(
+                            "plugin store {} is busy: another mesh-llm process has held its write lock for {}s",
+                            store_root.display(),
+                            wait.as_secs()
+                        );
+                    }
+                    std::thread::sleep(LOCK_POLL);
+                }
+                Err(error) => {
+                    return Err(error)
+                        .with_context(|| format!("lock plugin store {}", path.display()));
+                }
+            }
+        }
     }
 }
 
@@ -64,6 +98,19 @@ mod tests {
         drop(first);
         received.recv_timeout(Duration::from_secs(60))?;
         waiter.join().expect("waiter thread")?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_wait_for_a_stuck_holder_ends_with_an_error_naming_the_store() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let _holder = StoreWriteLock::acquire(dir.path())?;
+        let started = Instant::now();
+        let error = StoreWriteLock::acquire_within(dir.path(), Duration::from_millis(100))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("is busy"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(30));
         Ok(())
     }
 }

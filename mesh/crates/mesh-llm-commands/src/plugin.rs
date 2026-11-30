@@ -281,7 +281,7 @@ async fn install_set_by_name(set: &str) -> Result<()> {
         writeln!(err, "Failed {name}: {reason}")?;
     }
     bail!(
-        "{} of the plugins in set '{set}' failed to install; rerun `mesh-llm plugins install --set {set}` to retry the rest",
+        "{} of the plugins in set '{set}' failed to install; rerun the same `mesh-llm plugins install --set` command to retry the rest",
         result.failed.len()
     )
 }
