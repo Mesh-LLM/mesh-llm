@@ -21,8 +21,12 @@ const PRODUCT_MANIFEST_NAME: &str = "product-manifest.json";
 const NATIVE_RUNTIMES_DIR_NAME: &str = "native-runtimes";
 const PATH_WRITE_PROBE_PREFIX: &str = ".mesh-llm-write-probe";
 const UPDATE_WORKSPACE_PREFIX: &str = ".mesh-llm-update-";
-/// An update workspace this old belongs to an update that is over.
+/// An update workspace younger than this is kept even when no process using
+/// it can be found.
 const STALE_UPDATE_WORKSPACE_SECS: u64 = 60 * 60;
+/// Where the Windows update script records its own PID, so cleanup can tell
+/// it still runs after the updater that started it has exited.
+const UPDATE_SCRIPT_PID_FILE: &str = "apply-update.pid";
 #[cfg(not(windows))]
 pub(super) const INSTALL_SCRIPT_URL: &str =
     "https://raw.githubusercontent.com/Mesh-LLM/mesh-llm/main/install.sh";
@@ -440,34 +444,62 @@ pub(super) async fn install_latest_bundle(
 
 /// Remove the update workspaces earlier updates left in `install_dir`. On
 /// Windows the update script cannot delete the old host and runtime while a
-/// node still runs them, so their workspace stays behind. A workspace name
-/// ends in its creation time; one younger than an hour, which another update
-/// may still be using, is kept. A failure is ignored: whatever is still held
-/// open is tried again at the next update.
+/// node still runs them, so their workspace stays behind.
+///
+/// A workspace is removed only when it is an hour old and nothing that may
+/// still use it runs: neither the updater whose PID is in its name nor the
+/// Windows update script, which records its PID inside. A PID that cannot be
+/// checked, or that a new process reused, keeps the workspace. A failure is
+/// ignored: whatever is still held open is tried again at the next update.
 fn remove_stale_update_workspaces(install_dir: &Path, now_secs: u64) {
     let Ok(entries) = std::fs::read_dir(install_dir) else {
         return;
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        let Some(created) = name.to_str().and_then(update_workspace_created_secs) else {
+        let Some((updater_pid, created)) = name.to_str().and_then(parse_update_workspace_name)
+        else {
             continue;
         };
         if now_secs.saturating_sub(created) < STALE_UPDATE_WORKSPACE_SECS {
             continue;
         }
-        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            let _ = std::fs::remove_dir_all(entry.path());
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
         }
+        let workspace = entry.path();
+        if update_workspace_in_use(&workspace, updater_pid) {
+            continue;
+        }
+        let _ = std::fs::remove_dir_all(workspace);
     }
 }
 
-/// The creation time in a `.mesh-llm-update-<pid>-<secs>` name.
-fn update_workspace_created_secs(name: &str) -> Option<u64> {
-    let (_pid, secs) = name
+/// The updater PID and creation time in a `.mesh-llm-update-<pid>-<secs>`
+/// name, as `install_latest_bundle` writes it: both parts digits only.
+fn parse_update_workspace_name(name: &str) -> Option<(u32, u64)> {
+    let (pid, secs) = name
         .strip_prefix(UPDATE_WORKSPACE_PREFIX)?
         .split_once('-')?;
-    secs.parse().ok()
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    if !digits(pid) || !digits(secs) {
+        return None;
+    }
+    Some((pid.parse().ok()?, secs.parse().ok()?))
+}
+
+/// Whether the updater named in the workspace, or the update script that
+/// recorded its PID there, may still be running.
+fn update_workspace_in_use(workspace: &Path, updater_pid: u32) -> bool {
+    let running =
+        |pid: u32| crate::process::process_liveness(pid) != crate::process::Liveness::Dead;
+    if running(updater_pid) {
+        return true;
+    }
+    match std::fs::read_to_string(workspace.join(UPDATE_SCRIPT_PID_FILE)) {
+        Ok(text) => text.trim().parse::<u32>().map_or(true, running),
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
 }
 
 #[cfg(not(windows))]
@@ -650,29 +682,116 @@ fn extract_zip_archive(archive: &Path, extracted: &Path) -> Result<()> {
 mod stale_workspace_tests {
     use super::*;
 
-    #[test]
-    fn only_an_update_workspace_older_than_an_hour_is_removed() {
-        let install =
-            std::env::temp_dir().join(format!("mesh-llm-stale-workspaces-{}", std::process::id()));
+    const NOW: u64 = 1_800_000_000;
+    const TWO_HOURS_AGO: u64 = NOW - 2 * 60 * 60;
+
+    /// The PID of a process that has exited.
+    fn exited_pid() -> u32 {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        pid
+    }
+
+    fn install_dir(name: &str) -> PathBuf {
+        let install = std::env::temp_dir().join(format!("mesh-llm-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&install);
         std::fs::create_dir_all(&install).unwrap();
-        let now = 1_800_000_000;
-        let old = install.join(format!(".mesh-llm-update-11-{}", now - 2 * 60 * 60));
-        let fresh = install.join(format!(".mesh-llm-update-12-{}", now - 60));
-        let unparsed = install.join(".mesh-llm-update-tmp");
-        let other = install.join("native-runtimes");
-        for dir in [&old, &fresh, &unparsed, &other] {
-            std::fs::create_dir_all(dir.join("backup")).unwrap();
-            std::fs::write(dir.join("backup").join("mesh-llm.exe"), b"old host").unwrap();
-        }
-        let file = install.join(format!(".mesh-llm-update-13-{}", now - 2 * 60 * 60));
+        install
+    }
+
+    fn workspace(install: &Path, name: &str) -> PathBuf {
+        let dir = install.join(name);
+        std::fs::create_dir_all(dir.join("backup")).unwrap();
+        std::fs::write(dir.join("backup").join("mesh-llm.exe"), b"old host").unwrap();
+        dir
+    }
+
+    #[test]
+    fn only_an_old_workspace_nobody_uses_is_removed() {
+        let install = install_dir("stale-workspaces");
+        let dead = exited_pid();
+        let old = workspace(
+            &install,
+            &format!(".mesh-llm-update-{dead}-{TWO_HOURS_AGO}"),
+        );
+        let fresh = workspace(&install, &format!(".mesh-llm-update-{dead}-{}", NOW - 60));
+        let malformed_pid = workspace(
+            &install,
+            &format!(".mesh-llm-update-manual-{TWO_HOURS_AGO}"),
+        );
+        let malformed_secs = workspace(&install, &format!(".mesh-llm-update-{dead}-1x"));
+        let other = workspace(&install, "native-runtimes");
+        let file = install.join(format!(".mesh-llm-update-{dead}-{}", TWO_HOURS_AGO + 1));
         std::fs::write(&file, b"not a workspace").unwrap();
 
-        remove_stale_update_workspaces(&install, now);
+        remove_stale_update_workspaces(&install, NOW);
 
         assert!(!old.exists());
-        assert!(fresh.exists() && unparsed.exists() && other.exists() && file.exists());
+        for kept in [&fresh, &malformed_pid, &malformed_secs, &other, &file] {
+            assert!(kept.exists(), "{} was removed", kept.display());
+        }
         std::fs::remove_dir_all(&install).unwrap();
+    }
+
+    /// An update still running, or the Windows script it handed over to, owns
+    /// its workspace however old it is.
+    #[test]
+    fn a_workspace_an_update_still_uses_is_kept() {
+        let install = install_dir("active-workspaces");
+        let running = std::process::id();
+        let dead = exited_pid();
+        let updater_running = workspace(
+            &install,
+            &format!(".mesh-llm-update-{running}-{TWO_HOURS_AGO}"),
+        );
+        let script_running = workspace(
+            &install,
+            &format!(".mesh-llm-update-{dead}-{}", TWO_HOURS_AGO + 1),
+        );
+        std::fs::write(
+            script_running.join(UPDATE_SCRIPT_PID_FILE),
+            format!("{running}\r\n"),
+        )
+        .unwrap();
+        let script_exited = workspace(
+            &install,
+            &format!(".mesh-llm-update-{dead}-{}", TWO_HOURS_AGO + 2),
+        );
+        std::fs::write(
+            script_exited.join(UPDATE_SCRIPT_PID_FILE),
+            format!("{dead}\r\n"),
+        )
+        .unwrap();
+
+        remove_stale_update_workspaces(&install, NOW);
+
+        assert!(updater_running.exists());
+        assert!(script_running.exists());
+        assert!(!script_exited.exists());
+        std::fs::remove_dir_all(&install).unwrap();
+    }
+
+    #[test]
+    fn only_the_name_the_updater_writes_parses() {
+        assert_eq!(
+            parse_update_workspace_name(".mesh-llm-update-42-1800000000"),
+            Some((42, 1_800_000_000))
+        );
+        for name in [
+            ".mesh-llm-update-manual-1",
+            ".mesh-llm-update-42-",
+            ".mesh-llm-update--1800000000",
+            ".mesh-llm-update-+42-1800000000",
+            ".mesh-llm-update-42-1800000000-x",
+            "mesh-llm-update-42-1800000000",
+        ] {
+            assert_eq!(parse_update_workspace_name(name), None, "{name}");
+        }
     }
 
     #[test]
@@ -1199,6 +1318,10 @@ $managedNames = @((ConvertFrom-Json '{managed_json_ps}'))
 $stagedNames = @((ConvertFrom-Json '{staged_json_ps}'))
 $args = @((ConvertFrom-Json '{args_json_ps}'))
 
+# The updater exits before this script finishes, so the script records its
+# own PID: a later update's cleanup leaves this workspace alone while it runs.
+Set-Content -LiteralPath (Join-Path $workspace '{script_pid_file}') -Value $PID -Encoding ascii
+
 function Ensure-Parent([string]$Path) {{
     $parent = Split-Path -Parent $Path
     if (-not (Test-Path $parent)) {{
@@ -1291,7 +1414,8 @@ try {{
         },
         managed_json_ps = managed_json_ps,
         staged_json_ps = staged_json_ps,
-        args_json_ps = args_json_ps
+        args_json_ps = args_json_ps,
+        script_pid_file = UPDATE_SCRIPT_PID_FILE
     ))
 }
 
