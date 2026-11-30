@@ -82,12 +82,19 @@ function Get-WindowsTarget {
         throw "install.ps1 only supports native Windows. Use install.sh on macOS or Linux."
     }
 
-    # Windows PowerShell 5.1 can expose RuntimeInformation while returning a
-    # null OSArchitecture value. Casting avoids calling ToString() on null and
-    # PROCESSOR_ARCHITEW6432 reports the native OS under emulation.
+    # Win32_Processor reports the native processor even when x64 Windows
+    # PowerShell on ARM64 reports X64 through RuntimeInformation.
+    $processor = Get-CimInstance -ClassName Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+    switch ($processor.Architecture) {
+        9 { return "x86_64-pc-windows-msvc" }
+        12 { return "aarch64-pc-windows-msvc" }
+    }
+
     $arch = [string][System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
-    if (-not $arch) {
-        $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    if ($env:PROCESSOR_ARCHITEW6432) {
+        $arch = $env:PROCESSOR_ARCHITEW6432
+    } elseif (-not $arch) {
+        $arch = $env:PROCESSOR_ARCHITECTURE
     }
 
     switch ($arch) {

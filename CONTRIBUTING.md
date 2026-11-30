@@ -67,7 +67,9 @@ Build the Skippy runtime, then the MeshLLM host and console:
 just
 ```
 
-This produces `target/debug/mesh-llm` and `target/debug/native-runtimes`. `just build` is the same thing, and
+This produces `target/debug/mesh-llm` and `target/debug/native-runtimes`.
+On native Windows ARM64, both the host and `native-runtimes` are under
+`target/aarch64-pc-windows-msvc/debug`. `just build` is the same thing, and
 `just build-dev` is a faster build for local iteration.
 
 `just build` also gets the inference runtime. It downloads the native runtime
@@ -138,6 +140,18 @@ Build the release host and package it with a runtime:
 just release-build
 MESH_LLM_NATIVE_RUNTIME_DIR=<unpacked-skippy-runtime> just release-bundle v0.X.0 dist
 ```
+
+On Windows ARM64, set the binary directory in PowerShell before packaging.
+
+```powershell
+just release-build arm64
+$env:MESH_LLM_RELEASE_BIN_DIR = 'target\aarch64-pc-windows-msvc\release'
+$env:MESH_LLM_NATIVE_RUNTIME_DIR = '<unpacked ARM64 Skippy runtime>'
+just release-bundle v0.X.0 dist
+```
+
+For an explicit `just release-build x64`, set `MESH_LLM_RELEASE_BIN_DIR` to
+`target\x86_64-pc-windows-msvc\release` and package with an x64 runtime.
 
 [RELEASE.md](RELEASE.md) covers signing and the release workflow.
 

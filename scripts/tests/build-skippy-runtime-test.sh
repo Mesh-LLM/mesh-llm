@@ -19,7 +19,7 @@ cat >"$work/mesh/scripts/fetch-skippy-runtime.sh" <<'EOF'
 #!/bin/sh
 echo called >>"$FETCH_LOG"
 mkdir -p "$1/skippy-test"
-echo '{"schema_version":2,"runtime":{"backend":{"kind":"cuda"},"release_version":"0.80.3","skippy_abi":"1"}}' >"$1/skippy-test/manifest.json"
+printf '{"schema_version":2,"runtime":{"backend":{"kind":"%s"},"release_version":"0.80.3","skippy_abi":"1"}}\n' "$2" >"$1/skippy-test/manifest.json"
 EOF
 cat >"$work/bin/nvcc" <<'EOF'
 #!/bin/sh
@@ -37,4 +37,8 @@ CUDA_TEST_MAJOR=13 "$work/mesh/scripts/build-skippy-runtime.sh" --backend cuda >
 [[ "$(cat "$runtime/.built-from")" == 'release deadbeef cuda 13' ]]
 CUDA_TEST_MAJOR=13 "$work/mesh/scripts/build-skippy-runtime.sh" --backend cuda >/dev/null
 [[ "$(wc -l <"$FETCH_LOG" | tr -d ' ')" == 1 ]]
+arm_runtime="$work/mesh/target/aarch64-pc-windows-msvc/debug/native-runtimes"
+MESH_LLM_RUNTIME_BACKEND='' "$work/mesh/scripts/build-skippy-runtime.sh" --profile dev --target aarch64-pc-windows-msvc >/dev/null
+jq -e '.runtime.backend.kind == "cpu"' "$arm_runtime/skippy-test/manifest.json" >/dev/null
+[[ "$(wc -l <"$FETCH_LOG" | tr -d ' ')" == 2 ]]
 echo 'skippy runtime cache: ok'

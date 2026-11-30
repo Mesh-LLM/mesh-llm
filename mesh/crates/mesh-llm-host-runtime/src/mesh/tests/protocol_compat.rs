@@ -472,6 +472,65 @@ fn a_split_dflash_plan_without_a_pinned_source_drops_the_planner_path() {
 }
 
 #[test]
+fn a_configured_hf_draft_loads_from_the_final_stages_own_cache() {
+    use crate::inference::skippy::{
+        pinned_split_dflash_draft_source, resolve_split_dflash_from_test_cache,
+    };
+    use prost::Message;
+
+    let cache = tempfile::tempdir().unwrap();
+    let revision = "a".repeat(40);
+    let snapshot = format!("models--meshllm--draft/snapshots/{revision}/draft.gguf");
+    let planner_path = cache.path().join("planner").join(&snapshot);
+    let final_stage_cache = cache.path().join("final-stage");
+    let final_stage_path = final_stage_cache.join(&snapshot);
+    std::fs::create_dir_all(planner_path.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(final_stage_path.parent().unwrap()).unwrap();
+    write_split_test_draft(&planner_path);
+    std::fs::copy(&planner_path, &final_stage_path).unwrap();
+
+    let mut load = stage_load_request();
+    load.dflash = Some(skippy_serving::split_dflash::SplitDFlashStage {
+        target_layers: vec![2],
+        draft_source: Some(pinned_split_dflash_draft_source(&planner_path).unwrap()),
+        draft_model_path: Some(planner_path.clone()),
+        ..Default::default()
+    });
+    let wire = stage_load_to_proto(load).encode_to_vec();
+    let mut plan = stage_load_from_proto(skippy_stage_proto::LoadStage::decode(wire.as_slice()).unwrap())
+        .unwrap().dflash.unwrap();
+    std::fs::remove_file(planner_path).unwrap();
+    assert!(plan.draft_model_path.is_none());
+    resolve_split_dflash_from_test_cache(&mut plan, &final_stage_cache);
+    assert_eq!(plan.draft_model_path.as_ref(), Some(&final_stage_path));
+
+    plan.draft_source.as_mut().unwrap().sha256 = "0".repeat(64);
+    resolve_split_dflash_from_test_cache(&mut plan, &final_stage_cache);
+    assert!(plan.draft_model_path.is_none());
+    assert!(final_stage_path.is_file());
+}
+
+fn write_split_test_draft(path: &std::path::Path) {
+    fn string(bytes: &mut Vec<u8>, value: &str) {
+        bytes.extend_from_slice(&(value.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(value.as_bytes());
+    }
+    let mut bytes = Vec::from(*b"GGUF");
+    bytes.extend_from_slice(&3_u32.to_le_bytes());
+    bytes.extend_from_slice(&0_u64.to_le_bytes());
+    bytes.extend_from_slice(&2_u64.to_le_bytes());
+    string(&mut bytes, "general.architecture");
+    bytes.extend_from_slice(&8_u32.to_le_bytes()); // string
+    string(&mut bytes, "dflash");
+    string(&mut bytes, "dflash.target_layers");
+    bytes.extend_from_slice(&9_u32.to_le_bytes()); // array
+    bytes.extend_from_slice(&4_u32.to_le_bytes()); // u32 items
+    bytes.extend_from_slice(&1_u64.to_le_bytes());
+    bytes.extend_from_slice(&2_u32.to_le_bytes());
+    std::fs::write(path, bytes).unwrap();
+}
+
+#[test]
 fn stage_load_proto_roundtrip_preserves_every_split_activation_codec() {
     use skippy_protocol::{StageActivationCodec as Codec, StageActivationCodecPolicy as Policy};
     for (codec, policy) in [

@@ -1224,11 +1224,16 @@ measured verify cost and acceptance of each request, up to the cap;
 A split serves DFlash too. Each stage forwards the target features the draft
 reads, the final stage holds the draft (a default draft is fetched into that
 node's own cache), and each block is verified in one pass through every
-stage. The split plan charges the final stage for the draft, its context and
-the target tensors it borrows. Until the final stage has its copy of a
-default draft, the split serves the native MTP the draft replaces, if the
-model has it. Split blocks are capped at four draft tokens unless `draft_max_tokens`
-is set, because every drafted token is a verify row on every stage.
+stage. To use an explicit draft on a remote final stage, point `draft_model`
+at a file under a commit-pinned Hugging Face cache snapshot on the planner.
+The final stage resolves the same revision and verifies the file size and
+SHA-256 in its own cache. A draft outside a pinned snapshot can be used when
+the planner also runs the final stage. The split plan charges the final stage
+for the draft, its context and the target tensors it borrows. Until the final
+stage has its copy of a default draft, the split serves the native MTP the
+draft replaces, if the model has it. Split blocks are capped at four draft
+tokens unless `draft_max_tokens` is set, because every drafted token is a
+verify row on every stage.
 
 Three split optimisations are on by default, and each has an
 environment-variable off switch for diagnosis. The final stage answers a

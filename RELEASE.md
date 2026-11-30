@@ -121,6 +121,10 @@ online. A machine that runs offline or with downloads turned off needs a
 matching GPU runtime installed first (`mesh-llm runtime install`), otherwise it
 runs on CPU. The update does not keep the old GPU runtime.
 
+If your 0.80.0 installation sets `MESH_LLM_VULKAN_AVAILABLE=1` because
+`vulkaninfo` is unavailable, rename the variable to `SKIPPY_VULKAN_AVAILABLE=1`
+in your shell or service environment before restarting the upgraded host.
+
 Remove the step `Offer supported 0.80.0 GPU archive names`
 from `release.yml` after that release.
 

@@ -4,7 +4,11 @@ param(
     [string]$BuildProfile = "",
     # Architecture of the host to build: x64 or arm64. Defaults to the
     # machine's own, so an x64 machine cross-compiles arm64 only when asked.
-    [string]$TargetArch = ""
+    [string]$TargetArch = "",
+    [switch]$RuntimeOnly,
+    [string]$Backend = "",
+    [string]$CudaArch = "",
+    [string]$RocmArch = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -17,22 +21,44 @@ $compilerCacheBin = $null
 $buildProfile = if ($BuildProfile) { $BuildProfile.ToLowerInvariant() } elseif ($env:MESH_LLM_BUILD_PROFILE) { $env:MESH_LLM_BUILD_PROFILE.ToLowerInvariant() } else { "debug" }
 
 function Test-HostIsArm64 {
-    # PROCESSOR_ARCHITEW6432 names the machine when a 32-bit shell runs under WOW64.
     $hostArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
-    return $hostArch -eq "ARM64"
+    if ($hostArch -eq "ARM64") { return $true }
+    # An emulated x64 PowerShell can report AMD64 through both environment
+    # and runtime APIs. Win32_Processor reports the native architecture.
+    $processor = Get-CimInstance -ClassName Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+    return $processor.Architecture -eq 12
 }
 
-$windowsArch = if ($TargetArch) { $TargetArch.ToLowerInvariant() } elseif (Test-HostIsArm64) { "arm64" } else { "x64" }
+$hostIsArm64 = Test-HostIsArm64
+$windowsArch = if ($TargetArch) { $TargetArch.ToLowerInvariant() } elseif ($hostIsArm64) { "arm64" } else { "x64" }
 if ($windowsArch -notin @("x64", "arm64")) {
     throw "Unsupported -TargetArch '$TargetArch'. Expected x64 or arm64."
 }
 $cargoTarget = if ($windowsArch -eq "arm64") {
     "aarch64-pc-windows-msvc"
-} elseif (Test-HostIsArm64) {
-    # An ARM64 Rust toolchain defaults to ARM64 even with x64 MSVC on PATH.
+} elseif ($TargetArch) {
+    # An explicit target overrides Cargo configuration, including on x64.
     "x86_64-pc-windows-msvc"
 } else {
     $null
+}
+
+$outputProfile = if ($buildProfile -eq "release") { "release" } else { "debug" }
+$outputDir = if ($cargoTarget) { "$cargoTarget\$outputProfile" } else { $outputProfile }
+
+if ($RuntimeOnly) {
+    Push-Location $repoRoot
+    try {
+        $runtimeArgs = @("scripts/build-skippy-runtime.sh", "--profile", $buildProfile)
+        if ($Backend) { $runtimeArgs += @("--backend", $Backend) }
+        if ($CudaArch) { $runtimeArgs += @("--cuda-arch", $CudaArch) }
+        if ($RocmArch) { $runtimeArgs += @("--rocm-arch", $RocmArch) }
+        if ($cargoTarget) { $runtimeArgs += @("--target", $cargoTarget) }
+        & bash @runtimeArgs
+        exit $LASTEXITCODE
+    } finally {
+        Pop-Location
+    }
 }
 
 switch ($buildProfile) {
@@ -463,7 +489,7 @@ function Ensure-MsvcArm64Toolchain {
         throw "Visual Studio Build Tools with the ARM64 MSVC tools (component Microsoft.VisualStudio.Component.VC.Tools.ARM64) were not found. Install them to build -TargetArch arm64."
     }
     $vcvarsall = Join-Path $installationPath "VC\Auxiliary\Build\vcvarsall.bat"
-    $vcvarsArch = if (Test-HostIsArm64) { "arm64" } else { "amd64_arm64" }
+    $vcvarsArch = if ($hostIsArm64) { "arm64" } else { "amd64_arm64" }
     Write-Host "Importing the MSVC environment for ARM64: vcvarsall $vcvarsArch"
     Import-CmdEnvironment "`"$vcvarsall`" $vcvarsArch >nul"
 
@@ -480,7 +506,7 @@ function Ensure-ClangForArm64 {
         return
     }
     $installationPath = Resolve-VsInstallationPath "Microsoft.VisualStudio.Component.VC.Llvm.Clang"
-    $llvmHost = if (Test-HostIsArm64) { "ARM64" } else { "x64" }
+    $llvmHost = if ($hostIsArm64) { "ARM64" } else { "x64" }
     $llvmBin = if ($installationPath) { Join-Path $installationPath "VC\Tools\Llvm\$llvmHost\bin" } else { $null }
     if (-not $llvmBin -or -not (Test-Path (Join-Path $llvmBin "clang.exe"))) {
         throw "clang was not found. Install the Visual Studio component Microsoft.VisualStudio.Component.VC.Llvm.Clang (C++ Clang compiler for Windows), or put clang on PATH, to build -TargetArch arm64."
@@ -532,15 +558,11 @@ Invoke-InRepo {
 
     Set-BuildVersionStamp
     $hostArgs = @("build", "--locked", "-p", "mesh-llm", "--bin", "mesh-llm", "--no-default-features", "--features", "web-ui,dynamic-native-runtime")
-    $outputProfile = "debug"
     if ($buildProfile -eq "release") {
         $hostArgs += "--release"
-        $outputProfile = "release"
     }
-    $outputDir = $outputProfile
     if ($cargoTarget) {
         $hostArgs += @("--target", $cargoTarget)
-        $outputDir = "$cargoTarget\$outputProfile"
     }
     Invoke-NativeCommand "cargo" $hostArgs
     Write-Host "Mesh host: target\$outputDir\mesh-llm.exe"

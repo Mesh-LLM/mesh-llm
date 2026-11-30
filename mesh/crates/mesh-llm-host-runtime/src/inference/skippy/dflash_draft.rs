@@ -207,7 +207,30 @@ fn discard_cached_artifact(path: &Path) {
 pub(crate) fn split_dflash_draft_source(
     chosen: &DefaultDFlash,
 ) -> skippy_serving::split_dflash::SplitDFlashDraftSource {
-    let draft = &chosen.pairing.draft;
+    split_source_from_draft(&chosen.pairing.draft)
+}
+
+/// Resolve a configured draft's portable identity from its pinned HF snapshot.
+pub(crate) fn pinned_split_dflash_draft_source(
+    path: &Path,
+) -> Result<skippy_serving::split_dflash::SplitDFlashDraftSource> {
+    let identity = crate::models::huggingface_identity_for_path(path)
+        .context("configured draft is outside a Hugging Face snapshot")?;
+    let bytes = std::fs::metadata(path)?.len();
+    let draft = DFlashDraft {
+        repo: identity.repo_id,
+        revision: identity.revision,
+        file: identity.file,
+        sha256: crate::models::artifact_transfer::file_sha256_hex(path)?,
+        bytes,
+    };
+    anyhow::ensure!(draft.is_pinned(), "configured draft is not pinned");
+    Ok(split_source_from_draft(&draft))
+}
+
+fn split_source_from_draft(
+    draft: &DFlashDraft,
+) -> skippy_serving::split_dflash::SplitDFlashDraftSource {
     skippy_serving::split_dflash::SplitDFlashDraftSource {
         repo: draft.repo.clone(),
         revision: draft.revision.clone(),
@@ -226,10 +249,8 @@ pub(crate) fn split_dflash_draft_source(
 /// never waits for the draft: a missing draft downloads in the background,
 /// this load serves without speculation, and the next load of the model picks
 /// the draft up. A draft that fails its checks also serves without
-/// speculation. A plan without a source (a configured draft, or an older
-/// planner) loads its path as sent. A source that does not pin an immutable
-/// commit, digest and size serves without speculation: the planner's path
-/// names a file on the planner's node, which this node cannot check.
+/// speculation. A configured path without a source is usable when the planner
+/// also runs the final stage. Only a pinned source crosses the wire.
 ///
 /// A peer's load under `runtime.peer_model_downloads = false` uses a pinned
 /// draft only when it is already cached, and never starts its download.
@@ -242,10 +263,11 @@ pub(crate) async fn materialize_split_dflash_draft(
         let mut plan = resolved;
         resolve_split_dflash_draft(
             &mut plan,
-            |draft, layers| split_draft_cached_or_fetch(draft, layers, source_fetch),
-            |draft, layers, path| {
-                verify_dflash_draft(draft, path, |path| check_split_dflash_draft(path, layers))
+            |draft, layers| {
+                let path = dflash_draft_cache_path(draft);
+                split_draft_cached_or_fetch(draft, layers, &path, source_fetch).then_some(path)
             },
+            verify_split_dflash_draft,
         );
         plan
     })
@@ -262,43 +284,39 @@ pub(crate) async fn materialize_split_dflash_draft(
 fn split_draft_cached_or_fetch(
     draft: &DFlashDraft,
     target_layers: &[u32],
+    cache_path: &Path,
     source_fetch: StageSourceFetch,
 ) -> bool {
     if !source_fetch.allows_fetch() {
-        return dflash_draft_cache_path(draft).is_file();
+        return cache_path.is_file();
     }
     let draft_for_fetch = draft.clone();
     let layers = target_layers.to_vec();
-    draft_cached_or_fetch(
-        &dflash_draft_cache_path(draft),
-        &draft_fetch_key(draft),
-        async move {
-            let path = fetch_dflash_draft(&draft_for_fetch).await?;
-            tokio::task::spawn_blocking(move || {
-                verify_dflash_draft(&draft_for_fetch, path, |path| {
-                    check_split_dflash_draft(path, &layers)
-                })
+    draft_cached_or_fetch(cache_path, &draft_fetch_key(draft), async move {
+        let path = fetch_dflash_draft(&draft_for_fetch).await?;
+        tokio::task::spawn_blocking(move || {
+            verify_dflash_draft(&draft_for_fetch, path, |path| {
+                check_split_dflash_draft(path, &layers)
             })
-            .await
-            .context("join DFlash draft check")?
-        },
-    )
+        })
+        .await
+        .context("join DFlash draft check")?
+    })
 }
 
 fn resolve_split_dflash_draft(
     plan: &mut skippy_serving::split_dflash::SplitDFlashStage,
-    cached_or_fetch: impl FnOnce(&DFlashDraft, &[u32]) -> bool,
+    cached_or_fetch: impl FnOnce(&DFlashDraft, &[u32]) -> Option<PathBuf>,
     verify: impl FnOnce(&DFlashDraft, &[u32], PathBuf) -> Result<PathBuf>,
 ) {
     let Some(draft) = split_dflash_pinned_draft(plan) else {
         return;
     };
-    if !cached_or_fetch(&draft, &plan.target_layers) {
+    let Some(cache_path) = cached_or_fetch(&draft, &plan.target_layers) else {
         plan.draft_model_path = None;
         return;
-    }
-    let cache_path = dflash_draft_cache_path(&draft);
-    plan.draft_model_path = match verify(&draft, &plan.target_layers, cache_path.clone()) {
+    };
+    plan.draft_model_path = match verify(&draft, &plan.target_layers, cache_path) {
         Ok(path) => {
             tracing::info!(draft = %path.display(), "split DFlash draft verified on this node");
             Some(path)
@@ -308,12 +326,41 @@ fn resolve_split_dflash_draft(
                 draft = draft.repo,
                 "split DFlash draft unavailable, serving without speculation: {error:#}"
             );
-            if error.downcast_ref::<CorruptDraft>().is_some() {
-                discard_cached_artifact(&cache_path);
-            }
+            // The expected digest came from the planner. A mismatch does not
+            // establish that this node's cached snapshot is corrupt.
             None
         }
     };
+}
+
+fn verify_split_dflash_draft(
+    draft: &DFlashDraft,
+    layers: &[u32],
+    path: PathBuf,
+) -> Result<PathBuf> {
+    verify_dflash_draft(draft, path, |path| check_split_dflash_draft(path, layers))
+}
+
+#[cfg(test)]
+pub(crate) fn resolve_split_dflash_from_test_cache(
+    plan: &mut skippy_serving::split_dflash::SplitDFlashStage,
+    cache: &Path,
+) {
+    resolve_split_dflash_draft(
+        plan,
+        |draft, _| {
+            let path = cache
+                .join(skippy_model_hf::store::local::huggingface_repo_folder_name(
+                    &draft.repo,
+                    hf_hub::RepoTypeModel,
+                ))
+                .join("snapshots")
+                .join(&draft.revision)
+                .join(&draft.file);
+            path.is_file().then_some(path)
+        },
+        verify_split_dflash_draft,
+    );
 }
 
 /// The pinned draft a split plan's source names, or `None` when the plan has
@@ -528,7 +575,7 @@ mod tests {
             |draft, layers| {
                 assert_eq!(draft.repo, source.repo);
                 assert_eq!(layers, [2, 62]);
-                true
+                Some(dflash_draft_cache_path(draft))
             },
             |draft, layers, path| {
                 assert_eq!(draft.bytes, 1_849_481_472);
@@ -547,13 +594,13 @@ mod tests {
     #[test]
     fn a_final_stage_without_the_draft_yet_serves_without_speculation() {
         let mut plan = final_stage_plan(Some(pinned_source()));
-        resolve_split_dflash_draft(&mut plan, |_, _| false, |_, _, _| unreachable!());
+        resolve_split_dflash_draft(&mut plan, |_, _| None, |_, _, _| unreachable!());
         assert_eq!(plan.draft_model_path, None);
 
         let mut plan = final_stage_plan(Some(pinned_source()));
         resolve_split_dflash_draft(
             &mut plan,
-            |_, _| true,
+            |draft, _| Some(dflash_draft_cache_path(draft)),
             |_, _, _| anyhow::bail!("sha256 mismatch"),
         );
         assert_eq!(plan.draft_model_path, None);
@@ -569,6 +616,7 @@ mod tests {
         assert!(!split_draft_cached_or_fetch(
             &draft,
             &plan.target_layers,
+            &dflash_draft_cache_path(&draft),
             StageSourceFetch::LocalOnly,
         ));
         assert!(
