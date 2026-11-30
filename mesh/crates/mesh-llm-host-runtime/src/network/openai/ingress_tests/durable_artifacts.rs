@@ -259,6 +259,7 @@ async fn publish_raw_proxy_terminal_states_the_failure_class() {
     let node = node_with_hardware_and_descriptor("test-model").await;
     let mut classes = Vec::new();
     let mut asked = Vec::new();
+    let mut served_attempts = Vec::new();
     for outcome in [
         proxy::RouteDispatchOutcome::PolicyDenied { status_code: 402 },
         proxy::RouteDispatchOutcome::FailedWithStatus {
@@ -275,15 +276,20 @@ async fn publish_raw_proxy_terminal_states_the_failure_class() {
             "test-model",
             &outcome,
             RawProxyTerminalFacts {
-                served_locally: false,
+                served_locally: true,
                 request_digest: None,
                 requested_by_node_id: Some("abcd"),
                 client_nonce: None,
-                selected_attempt: None,
+                selected_attempt: Some(2),
             },
         )
         .await;
         let event = channel.events()[0].clone();
+        assert_eq!(
+            event.serving_provenance.is_some(),
+            matches!(outcome, proxy::RouteDispatchOutcome::Responded(200))
+        );
+        served_attempts.push(event.served_attempt);
         asked.push(event.requested_by_node_id);
         classes.push(event.failure_class);
     }
@@ -300,6 +306,7 @@ async fn publish_raw_proxy_terminal_states_the_failure_class() {
         asked,
         [Some("abcd".to_string()), Some("abcd".to_string()), None]
     );
+    assert_eq!(served_attempts, [None, Some(2), Some(2)]);
 }
 
 /// A served 2xx outcome on the host-served path attaches the full serving

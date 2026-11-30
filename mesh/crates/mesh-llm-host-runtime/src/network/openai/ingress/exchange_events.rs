@@ -183,6 +183,18 @@ fn outcome_was_served(outcome: &proxy::RouteDispatchOutcome) -> bool {
     )
 }
 
+/// Whether the selected dispatch began delivering a 2xx response.
+fn outcome_started_successful_response(outcome: &proxy::RouteDispatchOutcome) -> bool {
+    outcome_was_served(outcome)
+        || matches!(
+            outcome,
+            proxy::RouteDispatchOutcome::FailedWithStatus {
+                status_code: 200..=299,
+                ..
+            }
+        )
+}
+
 /// The serving provenance a routing node can state for an exchange a peer
 /// delivered: only `served_by_node_id`, naming that peer, never this node,
 /// and the weights digest that peer reported for it.
@@ -309,7 +321,9 @@ pub(in crate::network::openai) async fn publish_raw_proxy_terminal(
         client_nonce.map(|(_, source)| source),
     )
     .with_failure_class(exchange_failure_class(final_outcome))
-    .with_served_attempt(selected_attempt.filter(|_| outcome_was_served(final_outcome)));
+    .with_served_attempt(
+        selected_attempt.filter(|_| outcome_started_successful_response(final_outcome)),
+    );
     // A failed exchange has no serving provenance to name the asker in, so
     // it is stated here, only for the exchanges that failed: the same value
     // a served one already gives plugins inside its provenance.
@@ -480,7 +494,7 @@ pub(super) fn remote_delivered_terminal(
     .with_served_attempt(
         facts
             .selected_attempt
-            .filter(|_| outcome_was_served(outcome)),
+            .filter(|_| outcome_started_successful_response(outcome)),
     )
     .with_failure_class(exchange_failure_class(outcome));
     if let Some(provenance) = serving_provenance_for_remote_mesh(
