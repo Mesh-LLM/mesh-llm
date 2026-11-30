@@ -74,6 +74,11 @@ pub enum UninstallStep {
     RemoveStartMenuEntry {
         launcher: PathBuf,
     },
+    /// Stop and remove the notification-area icon `install.ps1` installed and
+    /// recorded beside the binary, with its Start with Windows value.
+    RemoveTray {
+        record: PathBuf,
+    },
     RemoveBinary {
         path: PathBuf,
     },
@@ -177,6 +182,7 @@ pub fn plan_uninstall(options: &UninstallOptions, env: &UninstallEnvironment) ->
         UninstallPlatform::Windows => {
             steps.extend(windows_task::task_file_steps(env));
             steps.push(windows_task::start_menu_step(env));
+            steps.push(windows_task::tray_step(env));
         }
         UninstallPlatform::Other => {}
     }
@@ -321,6 +327,10 @@ where
         UninstallStep::RemoveStartMenuEntry { launcher } => {
             windows_task::remove_start_menu_entry(launcher, outcome)
                 .with_context(|| format!("failed to remove {}", launcher.display()))?;
+        }
+        UninstallStep::RemoveTray { record } => {
+            windows_task::remove_tray(record, outcome)
+                .with_context(|| format!("failed to remove the icon {}", record.display()))?;
         }
         UninstallStep::RemoveBinary { path } => remove_binary(path, outcome)
             .with_context(|| format!("failed to remove {}", path.display()))?,
@@ -635,6 +645,10 @@ fn step_label(step: &UninstallStep) -> String {
         UninstallStep::RemoveStartMenuEntry { launcher } => format!(
             "remove the console launcher and its Start menu shortcut: {}",
             launcher.display()
+        ),
+        UninstallStep::RemoveTray { record } => format!(
+            "stop and remove the notification-area icon it records: {}",
+            record.display()
         ),
         UninstallStep::RemoveBinary { path } => format!("remove binary: {}", path.display()),
     }

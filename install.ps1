@@ -40,6 +40,7 @@ if (Test-Truthy $env:MESH_LLM_INSTALL_NO_TRAY) {
 
 $TrayRepo = if ($env:MESH_LLM_INSTALL_TRAY_REPO) { $env:MESH_LLM_INSTALL_TRAY_REPO } else { "Mesh-LLM/mesh-llm-tray" }
 $TrayExeName = "mesh-llm-tray.exe"
+$TrayRecordName = "mesh-llm-tray.path"
 
 $RequireChecksum = Test-Truthy $env:MESH_LLM_REQUIRE_CHECKSUM
 
@@ -827,16 +828,25 @@ function Get-TrayDir {
 # the node without a terminal. Returns the installed path, or $null when
 # there is none.
 function Install-Tray {
-    param([string]$DownloadDir)
+    param([string]$DownloadDir, [string]$VersionText)
 
     if ($NoTray) {
+        return $null
+    }
+    # `mesh-llm uninstall` removes the icon from the same release on, as it
+    # does the Start menu shortcut.
+    $version = Get-MeshVersion -VersionText $VersionText
+    if (-not $version -or $version -lt $StartMenuMinimumVersion) {
+        Write-Host "Skipping the MeshLLM icon: this mesh-llm cannot remove it on uninstall (it can from $StartMenuMinimumVersion)."
         return $null
     }
     $url = "https://github.com/$TrayRepo/releases/latest/download/$TrayExeName"
     $download = Join-Path $DownloadDir $TrayExeName
     Write-Host "Downloading $url"
     Invoke-WebRequest -Uri $url -OutFile $download
-    Assert-DownloadedFileChecksum -Path $download -Url $url
+    # The icon is started, so it is never run unverified: its release
+    # publishes the sidecar, and without one the icon is skipped.
+    Assert-DownloadedFileChecksum -Path $download -Url $url -RequireSidecar $true
 
     $trayDir = Get-TrayDir
     New-Item -ItemType Directory -Path $trayDir -Force | Out-Null
@@ -847,6 +857,7 @@ function Install-Tray {
         Where-Object { $_.Path -and ($_.Path -ieq $target) }
     if ($running) {
         Write-Host "The MeshLLM icon is running from $target; keeping that copy."
+        Write-TrayRecord -TrayPath $target
         return $target
     }
     # Written beside it, then moved over it, so a failed copy leaves an
@@ -854,7 +865,17 @@ function Install-Tray {
     $pending = "$target.tmp"
     Copy-Item -LiteralPath $download -Destination $pending -Force
     Move-Item -LiteralPath $pending -Destination $target -Force
+    Write-TrayRecord -TrayPath $target
     return $target
+}
+
+# Beside the binary, the path of the icon this installer put in place, so
+# `mesh-llm uninstall` removes that icon and nothing else.
+function Write-TrayRecord {
+    param([string]$TrayPath)
+
+    $record = Join-Path (Resolve-Path -LiteralPath $InstallDir).ProviderPath $TrayRecordName
+    [System.IO.File]::WriteAllText($record, $TrayPath)
 }
 
 function Start-Tray {
@@ -961,7 +982,7 @@ try {
     # The icon is a convenience too: a failure to add it must not stop setup.
     $trayPath = $null
     try {
-        $trayPath = Install-Tray -DownloadDir $tmpRoot
+        $trayPath = Install-Tray -DownloadDir $tmpRoot -VersionText $versionText
         if ($trayPath) {
             Write-Host "Installed the MeshLLM notification-area icon to $trayPath"
         }
