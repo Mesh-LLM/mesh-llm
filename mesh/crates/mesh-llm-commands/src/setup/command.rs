@@ -247,7 +247,17 @@ impl<'a> CliSetupActions<'a> {
                 Some(context) => context,
                 None => ServiceInstallContext::detect(self.environment.platform, true)?,
             };
-            if let Some(root) = service_plugin_store(&context)?
+            // Windows has no service.env: the task keeps the user's own
+            // environment but starts in the home directory, so a relative
+            // store names a place there, not under setup's directory.
+            let root = match service_plugin_store(&context)? {
+                Some(root) => Some(root),
+                None if options.store_root.is_relative() => {
+                    Some(context.home_dir.join(&options.store_root))
+                }
+                None => None,
+            };
+            if let Some(root) = root
                 && root != options.store_root
             {
                 options.install_root = root.join("installed");

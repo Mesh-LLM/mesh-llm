@@ -13,6 +13,7 @@ use crate::{
     catalog::{CatalogEntry, PluginCatalog},
     install::{
         InstallOutcome, PluginInstallOptions, PluginProgressReporter, install_catalog_entry,
+        install_catalog_entry_unless_offered,
     },
     store::PluginStore,
 };
@@ -51,6 +52,9 @@ pub struct SetInstallResult {
     /// `(member, reason)` for members this platform cannot install: no catalog
     /// entry, release or checksum for it.
     pub unavailable: Vec<(String, String)>,
+    /// Members another setup run offered while this one downloaded them:
+    /// not installed here, and counted as offered.
+    pub offered_elsewhere: Vec<String>,
 }
 
 const OFFERED_FILE: &str = "offered-sets.json";
@@ -84,6 +88,7 @@ impl SetOffer {
         members.extend(result.installed.iter().map(|o| o.metadata.name.clone()));
         members.extend(result.already_installed.iter().cloned());
         members.extend(result.unavailable.iter().map(|(name, _)| name.clone()));
+        members.extend(result.offered_elsewhere.iter().cloned());
         members.extend(
             self.snapshot
                 .iter()
@@ -133,6 +138,11 @@ pub fn read_set_offer(store_root: &std::path::Path, set_name: &str) -> Result<Se
     Ok(read_offers(store_root)?
         .remove(set_name)
         .unwrap_or_default())
+}
+
+/// The members the record lists as offered for `set_name`.
+pub(crate) fn offered_members(store_root: &std::path::Path, set_name: &str) -> Result<Vec<String>> {
+    Ok(read_set_offer(store_root, set_name)?.members)
 }
 
 /// Record `offer` for `set_name`, merged with the record as it is now under
@@ -248,13 +258,9 @@ pub async fn install_set_with<P>(
 ) -> Result<SetInstallResult> {
     let mut result = SetInstallResult::default();
     for member in &resolution.members {
-        if let MemberAvailability::Unavailable(reason) = &member.availability {
-            result
-                .unavailable
-                .push((member.name.clone(), reason.clone()));
-            continue;
-        }
-        // One member's unreadable record fails that member only.
+        // Installed first: a member installed from an archive has no catalog
+        // pin, and is still installed. One member's unreadable record fails
+        // that member only.
         match store.load_optional(&member.name) {
             Ok(Some(_)) => {
                 result.already_installed.push(member.name.clone());
@@ -269,6 +275,12 @@ pub async fn install_set_with<P>(
                 continue;
             }
         }
+        if let MemberAvailability::Unavailable(reason) = &member.availability {
+            result
+                .unavailable
+                .push((member.name.clone(), reason.clone()));
+            continue;
+        }
         match install_member(&member.name, progress).await {
             // Installed by someone else while this member downloaded: theirs
             // is kept, as for a member that was already there.
@@ -276,6 +288,9 @@ pub async fn install_set_with<P>(
                 result.already_installed.push(member.name.clone());
             }
             Ok(outcome) => result.installed.push(outcome),
+            Err(error) if error.is::<crate::install::OfferedMeanwhile>() => {
+                result.offered_elsewhere.push(member.name.clone());
+            }
             Err(error) => result
                 .failed
                 .push((member.name.clone(), format!("{error:#}"))),
@@ -285,11 +300,15 @@ pub async fn install_set_with<P>(
 }
 
 /// Install a set from one catalog snapshot: every member is installed at the
-/// release that snapshot pins.
+/// release that snapshot pins. `respect_offer_record` is setup's: a member
+/// the offer record lists by commit time is left out (see
+/// [`install_catalog_entry_unless_offered`]); `plugins install --set` is an
+/// explicit request and ignores the record.
 pub async fn install_set(
     catalog: &PluginCatalog,
     set_name: &str,
     offer: &SetOffer,
+    respect_offer_record: bool,
     options: &PluginInstallOptions,
     progress: &mut impl PluginProgressReporter,
 ) -> Result<SetInstallResult> {
@@ -303,7 +322,11 @@ pub async fn install_set(
         let entry = catalog
             .find_exact(name)
             .with_context(|| format!("'{name}' is not in the plugin catalog"))?;
-        install_catalog_entry(entry, options, progress).await
+        if respect_offer_record {
+            install_catalog_entry_unless_offered(entry, set_name, options, progress).await
+        } else {
+            install_catalog_entry(entry, options, progress).await
+        }
     })
     .await
 }
@@ -459,6 +482,49 @@ mod tests {
         .unwrap();
         assert_eq!(retried, ["beta"]);
         assert_eq!(second.already_installed, ["alpha"]);
+    }
+
+    /// A member installed from an archive has no catalog pin on this platform
+    /// and is still reported as installed, not unavailable.
+    #[tokio::test]
+    async fn an_installed_member_without_a_pin_is_installed_not_unavailable() {
+        let catalog = catalog(
+            &[("alpha", false)],
+            r#"{"name":"recommended","description":"d","plugins":["alpha"]}"#,
+        );
+        let resolution = resolve_set(&catalog, "recommended", TARGET).unwrap();
+        let temp = TempDir::new().unwrap();
+        let store = PluginStore::new(temp.path());
+        store.save(&installed("alpha")).unwrap();
+        let result = install_set_with(&resolution, &store, &mut (), async |_, _| {
+            panic!("an installed member is not installed again")
+        })
+        .await
+        .unwrap();
+        assert_eq!(result.already_installed, ["alpha"]);
+        assert!(result.unavailable.is_empty());
+    }
+
+    /// A member another setup run offered while this one downloaded is not
+    /// installed by this one and counts as offered.
+    #[tokio::test]
+    async fn a_member_offered_meanwhile_is_counted_as_offered() {
+        let catalog = catalog(
+            &[("alpha", true)],
+            r#"{"name":"recommended","description":"d","plugins":["alpha"]}"#,
+        );
+        let resolution = resolve_set(&catalog, "recommended", TARGET).unwrap();
+        let temp = TempDir::new().unwrap();
+        let store = PluginStore::new(temp.path());
+        let result = install_set_with(&resolution, &store, &mut (), async |_, _| {
+            Err(crate::install::OfferedMeanwhile.into())
+        })
+        .await
+        .unwrap();
+        assert_eq!(result.offered_elsewhere, ["alpha"]);
+        assert!(result.failed.is_empty());
+        let offer = SetOffer::default().after(&["alpha".to_string()], &result);
+        assert!(offer.complete && offer.members == ["alpha"]);
     }
 
     /// A corrupt installed record fails that member only; the rest of the set

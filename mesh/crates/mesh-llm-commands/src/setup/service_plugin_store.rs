@@ -61,7 +61,16 @@ fn plugin_dir_from_env_file(contents: &str, platform: SetupPlatform) -> Result<O
         if line.starts_with('#') {
             continue;
         }
-        let line = line.strip_prefix("export ").unwrap_or(line);
+        // The macOS runner sources the file with bash, where `export` plus
+        // any whitespace precedes an assignment. systemd has no such word:
+        // `export KEY=value` there sets a variable named `export KEY`, which
+        // the node never reads, so the store is the default one.
+        let line = match line.strip_prefix("export") {
+            Some(rest) if platform == SetupPlatform::MacOs && rest.starts_with([' ', '\t']) => {
+                rest.trim_start()
+            }
+            _ => line,
+        };
         let Some((key, raw)) = line.split_once('=') else {
             continue;
         };
@@ -196,6 +205,24 @@ mod tests {
         }
     }
 
+    /// macOS sources the file with bash (`export` plus any whitespace);
+    /// systemd has no `export` and reads that line as another variable.
+    #[test]
+    fn export_is_read_as_the_platform_reads_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = temp.path().join("srv").join("plugins");
+        let line = format!("export\tMESH_LLM_PLUGIN_DIR='{}'\n", store.display());
+        let mac = context(SetupPlatform::MacOs, temp.path());
+        write_env(&mac, &line);
+        assert_eq!(service_plugin_store(&mac).unwrap(), Some(store));
+        let linux = context(SetupPlatform::Linux, temp.path());
+        write_env(&linux, &line);
+        assert_eq!(
+            service_plugin_store(&linux).unwrap(),
+            Some(temp.path().join("home/.mesh-llm/plugins"))
+        );
+    }
+
     #[test]
     fn windows_uses_the_invoking_store() {
         let temp = tempfile::tempdir().unwrap();
@@ -207,9 +234,10 @@ mod tests {
     fn env_file_values_parse_as_the_service_reads_them() {
         for platform in [SetupPlatform::Linux, SetupPlatform::MacOs] {
             let parse = |contents| plugin_dir_from_env_file(contents, platform).unwrap();
+            // `export` is bash's, so only the macOS runner reads it.
             assert_eq!(
                 parse("export MESH_LLM_PLUGIN_DIR='/a b'\n"),
-                Some(PathBuf::from("/a b"))
+                (platform == SetupPlatform::MacOs).then(|| PathBuf::from("/a b"))
             );
             assert_eq!(
                 parse("  MESH_LLM_PLUGIN_DIR=/x\nOTHER=/y\n"),
