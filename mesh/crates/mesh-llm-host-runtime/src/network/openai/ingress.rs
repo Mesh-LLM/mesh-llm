@@ -1400,11 +1400,11 @@ fn mesh_routing_unsupported_dispatch_kind(
 /// parses the headers, so a malformed header on one of those paths used to
 /// reach whatever status that dispatch kind happens to fail with instead of
 /// 400, and a *valid* header was silently ignored rather than being honored
-/// or explicitly rejected (CodeRabbit + ndizazzo P1, PR #1671 round 2 --
-/// "where are these headers enforced" is answered once, here, rather than
-/// once per dispatch kind). Returns the stream to continue dispatch when the
-/// headers are absent or compatible with where this request is headed;
-/// returns the terminal outcome (already written to the stream) otherwise.
+/// or explicitly rejected ("where are these headers enforced" is
+/// answered once, here, rather than once per dispatch kind). Returns
+/// the stream to continue dispatch when the headers are absent or
+/// compatible with where this request is headed; returns the terminal
+/// outcome (already written to the stream) otherwise.
 /// `route_request` re-parses the same immutable request headers for its own
 /// model-bearing enforcement; that second parse is cheap and keeps this
 /// function from having to thread the parsed values through.

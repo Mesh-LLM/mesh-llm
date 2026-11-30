@@ -1,25 +1,24 @@
-//! Task 13 (`.omo/plans/event-system-fixes.md`, "Must NOT: allocate on the
-//! submit path") -- proves `RuntimeEventEngine::submit`'s ingress-latency
-//! recording is allocation-free, via a thread-local counting
+//! Proves `RuntimeEventEngine::submit`'s ingress-latency recording is
+//! allocation-free ("must NOT allocate on the submit path"), via a
+//! thread-local counting
 //! `#[global_allocator]`. Safe to install here ONLY because integration
 //! tests under `tests/*.rs` each compile as their OWN separate binary
 //! crate: this allocator applies to this one binary alone, never to the
 //! crate's `--lib` unit-test binary or any other integration test.
 //!
-//! ## Task 13 alloc-fix (post-review strengthening)
+//! ## Counting every allocation call
 //!
-//! An adversarial review of the original version of this file found that
-//! it asserted only `NET_ALLOCS` -- outstanding allocations, incremented
-//! by `alloc`/`realloc` and decremented by `dealloc` -- returning to its
-//! starting value. That is a strictly WEAKER property than "no heap
-//! allocation": a transient allocation that is both allocated AND freed
-//! inside the very same measured `try_submit` call (a stray `format!()`,
-//! `to_string()`, or scratch `Vec`) nets to zero and sails straight
-//! through a net-only assertion. The review proved this empirically by
-//! planting exactly such a `format!()` on the submit path and observing
-//! every test in this file stay green. Re-run that mutation against this
-//! file to reproduce it: the net-only assertion still passes, the
-//! `TOTAL_ALLOC_CALLS` assertions below do not.
+//! The original version of this file asserted only `NET_ALLOCS` --
+//! outstanding allocations, incremented by `alloc`/`realloc` and
+//! decremented by `dealloc` -- returning to its starting value. That is a
+//! strictly WEAKER property than "no heap allocation": a transient
+//! allocation that is both allocated AND freed inside the very same
+//! measured `try_submit` call (a stray `format!()`, `to_string()`, or
+//! scratch `Vec`) nets to zero and sails straight through a net-only
+//! assertion. Planting exactly such a `format!()` on the submit path
+//! demonstrates it: the net-only assertion stays green while the
+//! `TOTAL_ALLOC_CALLS` assertions below fail. Re-run that mutation
+//! against this file to reproduce it.
 //!
 //! `TOTAL_ALLOC_CALLS` below fixes this: a monotonic counter incremented
 //! on every `alloc`/`realloc` call and NEVER decremented, so a

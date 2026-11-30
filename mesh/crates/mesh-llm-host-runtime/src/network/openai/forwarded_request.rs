@@ -200,9 +200,9 @@ pub(super) fn is_ingress_credential_header(name: &str) -> bool {
 /// the node the client is talking to; they must never survive onto a
 /// peer-to-peer hop. Without this, a peer that re-enters `route_request`
 /// still carrying the original target/exclude can re-route the request
-/// itself -- and since nothing here carries a hop count or visited-peer
-/// list, a stale advertisement can bounce a request between peers with no
-/// bound (CodeRabbit / erlich, PR #1671 round 2).
+/// itself -- and since nothing here carries a hop count or
+/// visited-peer list, a stale advertisement can bounce a request
+/// between peers with no bound.
 pub(super) fn prepare_peer_forwarded_request(raw: &[u8]) -> Result<Vec<u8>> {
     const OMITTED_ON_PEER_FORWARD: &[&str] = &[
         super::request_parse::MESH_TARGET_HEADER,
@@ -348,9 +348,9 @@ mod tests {
         );
     }
 
-    /// Regression (CodeRabbit / erlich, PR #1671 round 2): routing headers
-    /// must never survive a peer-to-peer hop, or a peer that re-enters
-    /// `route_request` can re-route the request again with no hop bound.
+    /// Regression: routing headers must never survive a peer-to-peer
+    /// hop, or a peer that re-enters `route_request` can re-route the
+    /// request again with no hop bound.
     #[test]
     fn peer_forwarding_strips_mesh_routing_headers() {
         let body = b"{}";

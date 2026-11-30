@@ -710,7 +710,7 @@ pub(super) async fn virtual_model_candidates(
         //
         // The exception is a host filtered out on *workload class*: it cannot
         // serve this request at all, so it must not hide the local plugin that
-        // serves the requested class (ndizazzo [P2], PR #2560). Requiring a
+        // serves the requested class. Requiring a
         // matching plugin descriptor -- rather than model-level admission,
         // which treats an absent descriptor as a legacy name-only chat
         // advertisement -- keeps a name no plugin serves, such as a paid-only

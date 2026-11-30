@@ -314,7 +314,7 @@ mod tests {
         assert_eq!(response_header_end(response), Some(response.len()));
     }
 
-    /// Regression (erlich, PR #1671 round 2): a response whose header block
+    /// Regression: a response whose header block
     /// ends in a bare LF (no `\r\n\r\n`) must report `None`, not
     /// `response.len()` -- the old fallback looked like a valid offset to
     /// `insert_header_before_body` and caused it to splice two bytes before
@@ -325,7 +325,7 @@ mod tests {
         assert_eq!(response_header_end(response), None);
     }
 
-    /// Regression (erlich, PR #1671 round 2): with no terminator found,
+    /// Regression: with no terminator found,
     /// `append_served_by_to_error_response` must be a no-op -- never splice
     /// at `buf.len() - 2`, which would corrupt whatever bytes are there
     /// (here, the tail of the body) instead of skipping the insert.
