@@ -4,12 +4,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use anyhow::{Context, Result};
+use skippy_serving::DFlashProposalConfig;
+use skippy_serving::split_dflash::{SplitDFlashDraftSource, SplitDFlashStage};
 
 use super::StageSourceFetch;
 use super::resolver::{
     DFlashDraft, DFlashPairingIndexPin, DefaultDFlash, check_split_dflash_draft,
     dflash_draft_cache_path, dflash_pairing_index_installed, install_dflash_pairing_index,
 };
+
+mod repair;
 
 /// Brings in the DFlash pairing index this release pins, without waiting.
 ///
@@ -202,18 +206,39 @@ fn discard_cached_artifact(path: &Path) {
     }
 }
 
-/// The pinned source of a default DFlash draft, for a split plan to carry to
-/// the final stage.
-pub(crate) fn split_dflash_draft_source(
-    chosen: &DefaultDFlash,
-) -> skippy_serving::split_dflash::SplitDFlashDraftSource {
-    split_source_from_draft(&chosen.pairing.draft)
+/// Plan for either a local final stage or a remote final stage with a portable draft.
+pub(crate) async fn plan_split_dflash_draft(
+    dflash: &DFlashProposalConfig,
+    chosen: Option<&DefaultDFlash>,
+    draft_n_gpu_layers: Option<i32>,
+    remote_final_stage: bool,
+) -> Result<SplitDFlashStage> {
+    let mut plan = if chosen.is_some() && !dflash.draft_model_path.is_file() {
+        SplitDFlashStage {
+            max_draft_tokens: dflash.max_draft_tokens,
+            draft_n_gpu_layers,
+            ..Default::default()
+        }
+    } else {
+        SplitDFlashStage::from_draft(dflash, true, draft_n_gpu_layers)?
+    };
+    plan.draft_source = match chosen {
+        Some(chosen) => Some(split_source_from_draft(&chosen.pairing.draft)),
+        None if remote_final_stage => {
+            let path = dflash.draft_model_path.clone();
+            let source =
+                tokio::task::spawn_blocking(move || pinned_split_dflash_draft_source(&path))
+                    .await
+                    .context("join configured split draft identity task")??;
+            Some(source)
+        }
+        None => None,
+    };
+    Ok(plan)
 }
 
 /// Resolve a configured draft's portable identity from its pinned HF snapshot.
-pub(crate) fn pinned_split_dflash_draft_source(
-    path: &Path,
-) -> Result<skippy_serving::split_dflash::SplitDFlashDraftSource> {
+fn pinned_split_dflash_draft_source(path: &Path) -> Result<SplitDFlashDraftSource> {
     let identity = crate::models::huggingface_identity_for_path(path)
         .context("configured draft is outside a Hugging Face snapshot")?;
     let bytes = std::fs::metadata(path)?.len();
@@ -228,10 +253,8 @@ pub(crate) fn pinned_split_dflash_draft_source(
     Ok(split_source_from_draft(&draft))
 }
 
-fn split_source_from_draft(
-    draft: &DFlashDraft,
-) -> skippy_serving::split_dflash::SplitDFlashDraftSource {
-    skippy_serving::split_dflash::SplitDFlashDraftSource {
+fn split_source_from_draft(draft: &DFlashDraft) -> SplitDFlashDraftSource {
+    SplitDFlashDraftSource {
         repo: draft.repo.clone(),
         revision: draft.revision.clone(),
         file: draft.file.clone(),
@@ -267,7 +290,17 @@ pub(crate) async fn materialize_split_dflash_draft(
                 let path = dflash_draft_cache_path(draft);
                 split_draft_cached_or_fetch(draft, layers, &path, source_fetch).then_some(path)
             },
-            verify_split_dflash_draft,
+            |draft, layers, path| {
+                let result = verify_split_dflash_draft(draft, layers, path.clone());
+                if source_fetch.allows_fetch()
+                    && result
+                        .as_ref()
+                        .is_err_and(|error| error.is::<CorruptDraft>())
+                {
+                    repair::schedule(draft.clone(), layers.to_vec(), path);
+                }
+                result
+            },
         );
         plan
     })
@@ -326,8 +359,6 @@ fn resolve_split_dflash_draft(
                 draft = draft.repo,
                 "split DFlash draft unavailable, serving without speculation: {error:#}"
             );
-            // The expected digest came from the planner. A mismatch does not
-            // establish that this node's cached snapshot is corrupt.
             None
         }
     };
@@ -430,7 +461,7 @@ fn fetch_in_background(
     }
     tracing::info!(
         artifact = key,
-        "DFlash artifact is not cached; downloading it in the background, and this load goes on without it"
+        "fetching DFlash artifact in the background; this load goes on without it"
     );
     Some(runtime.spawn(async move {
         let fetched = match fetch.await {
@@ -497,6 +528,28 @@ fn verify_dflash_draft(
     }
     check(&path)?;
     Ok(path)
+}
+
+#[cfg(test)]
+pub(crate) fn write_split_test_draft(path: &Path) -> Vec<u8> {
+    fn string(bytes: &mut Vec<u8>, value: &str) {
+        bytes.extend_from_slice(&(value.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(value.as_bytes());
+    }
+    let mut bytes = Vec::from(*b"GGUF");
+    bytes.extend_from_slice(&3_u32.to_le_bytes());
+    bytes.extend_from_slice(&0_u64.to_le_bytes());
+    bytes.extend_from_slice(&2_u64.to_le_bytes());
+    string(&mut bytes, "general.architecture");
+    bytes.extend_from_slice(&8_u32.to_le_bytes()); // string
+    string(&mut bytes, "dflash");
+    string(&mut bytes, "dflash.target_layers");
+    bytes.extend_from_slice(&9_u32.to_le_bytes()); // array
+    bytes.extend_from_slice(&4_u32.to_le_bytes()); // u32 items
+    bytes.extend_from_slice(&1_u64.to_le_bytes());
+    bytes.extend_from_slice(&2_u32.to_le_bytes());
+    std::fs::write(path, &bytes).unwrap();
+    bytes
 }
 
 #[cfg(test)]

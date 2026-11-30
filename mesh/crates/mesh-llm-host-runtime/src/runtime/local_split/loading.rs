@@ -1284,37 +1284,12 @@ async fn split_dflash_plan(
         dflash.max_draft_tokens,
         speculative.draft_max_tokens_configured,
     );
-    let chosen = speculative.default_dflash.as_ref();
-    let local = dflash.draft_model_path.is_file();
-    let plan = async {
-        let mut plan = if !local && chosen.is_some() {
-            skippy_serving::split_dflash::SplitDFlashStage {
-                max_draft_tokens: dflash.max_draft_tokens,
-                draft_n_gpu_layers: speculative.draft_n_gpu_layers,
-                ..Default::default()
-            }
-        } else {
-            skippy_serving::split_dflash::SplitDFlashStage::from_draft(
-                dflash,
-                true,
-                speculative.draft_n_gpu_layers,
-            )?
-        };
-        plan.draft_source = match chosen {
-            Some(chosen) => Some(skippy::split_dflash_draft_source(chosen)),
-            None if remote_final_stage => {
-                let path = dflash.draft_model_path.clone();
-                let source = tokio::task::spawn_blocking(move || {
-                    skippy::pinned_split_dflash_draft_source(&path)
-                })
-                .await
-                .context("join configured split draft identity task")??;
-                Some(source)
-            }
-            None => None,
-        };
-        Ok::<_, anyhow::Error>(plan)
-    }
+    let plan = skippy::plan_split_dflash_draft(
+        dflash,
+        speculative.default_dflash.as_ref(),
+        speculative.draft_n_gpu_layers,
+        remote_final_stage,
+    )
     .await;
     match plan {
         Ok(mut plan) => {

@@ -134,7 +134,7 @@ else
             exit 0
         fi
         status=0
-        "$REPO_ROOT/scripts/fetch-skippy-runtime.sh" "$out" "$backend" || status=$?
+        "$REPO_ROOT/scripts/fetch-skippy-runtime.sh" "$out" "$backend" "$target" || status=$?
         if ((status == 0)); then
             echo "$stamp" >"$out/.built-from"
             exit 0

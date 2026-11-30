@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -41,7 +42,7 @@ def isolated_environment(work: Path, cache: Path) -> dict[str, str]:
     return env
 
 
-def install_cpu_runtime(host: Path, cache: Path, env: dict[str, str]) -> str:
+def install_cpu_runtime(host: Path, cache: Path, env: dict[str, str]) -> None:
     result = subprocess.run(
         [str(host), "runtime", "install", "cpu", "--cache-dir", str(cache), "--json"],
         env=env,
@@ -52,14 +53,16 @@ def install_cpu_runtime(host: Path, cache: Path, env: dict[str, str]) -> str:
     )
     if result.returncode:
         raise RuntimeError(f"CPU runtime install failed: {result.stdout}\n{result.stderr}")
-    manifests = list(cache.rglob("manifest.json"))
+
+
+def cpu_runtime_id(root: Path) -> str:
     cpu_ids = []
-    for manifest in manifests:
+    for manifest in root.rglob("manifest.json"):
         runtime = json.loads(manifest.read_text(encoding="utf-8"))["runtime"]
         if runtime["backend"]["kind"] == "cpu":
             cpu_ids.append(runtime["id"])
     if len(cpu_ids) != 1:
-        raise RuntimeError(f"expected one installed CPU runtime, found {cpu_ids}")
+        raise RuntimeError(f"expected one CPU runtime in {root}, found {cpu_ids}")
     return cpu_ids[0]
 
 
@@ -106,15 +109,20 @@ def stop(process: subprocess.Popen) -> None:
             process.wait(timeout=10)
 
 
-def smoke(host: Path, model: Path) -> None:
+def smoke(host: Path, model: Path, adjacent_runtime: bool) -> None:
     with tempfile.TemporaryDirectory(prefix="mesh-cpu-smoke-") as temporary:
         work = Path(temporary).resolve()
         cache = work / "runtime-cache"
         cache.mkdir()
-        binary = work / ("mesh-llm.exe" if os.name == "nt" else "mesh-llm")
-        shutil.copy2(host, binary)
         env = isolated_environment(work, cache)
-        runtime_id = install_cpu_runtime(binary, cache, env)
+        if adjacent_runtime:
+            binary = host
+            runtime_id = cpu_runtime_id(binary.parent / "native-runtimes")
+        else:
+            binary = work / ("mesh-llm.exe" if os.name == "nt" else "mesh-llm")
+            shutil.copy2(host, binary)
+            install_cpu_runtime(binary, cache, env)
+            runtime_id = cpu_runtime_id(cache)
         env["MESH_LLM_NO_RUNTIME_DOWNLOAD"] = "1"
         port = available_port()
         log_path = work / "host.log"
@@ -166,12 +174,15 @@ def smoke(host: Path, model: Path) -> None:
 
 
 def main() -> None:
-    if len(sys.argv) != 3:
-        raise SystemExit(f"usage: {sys.argv[0]} <mesh-llm-binary> <model.gguf>")
-    host, model = (Path(value).resolve() for value in sys.argv[1:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("host", type=Path)
+    parser.add_argument("model", type=Path)
+    parser.add_argument("--adjacent-runtime", action="store_true", help="use the runtime beside the built host")
+    args = parser.parse_args()
+    host, model = args.host.resolve(), args.model.resolve()
     if not host.is_file() or not model.is_file():
         raise SystemExit("host binary and GGUF model must exist")
-    smoke(host, model)
+    smoke(host, model, args.adjacent_runtime)
 
 
 if __name__ == "__main__":

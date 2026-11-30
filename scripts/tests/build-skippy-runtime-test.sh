@@ -17,7 +17,7 @@ echo 'https://example.invalid/skippy.git deadbeef 0.80.3'
 EOF
 cat >"$work/mesh/scripts/fetch-skippy-runtime.sh" <<'EOF'
 #!/bin/sh
-echo called >>"$FETCH_LOG"
+printf '%s\n' "${3:-native}" >>"$FETCH_LOG"
 mkdir -p "$1/skippy-test"
 printf '{"schema_version":2,"runtime":{"backend":{"kind":"%s"},"release_version":"0.80.3","skippy_abi":"1"}}\n' "$2" >"$1/skippy-test/manifest.json"
 EOF
@@ -41,4 +41,5 @@ arm_runtime="$work/mesh/target/aarch64-pc-windows-msvc/debug/native-runtimes"
 MESH_LLM_RUNTIME_BACKEND='' "$work/mesh/scripts/build-skippy-runtime.sh" --profile dev --target aarch64-pc-windows-msvc >/dev/null
 jq -e '.runtime.backend.kind == "cpu"' "$arm_runtime/skippy-test/manifest.json" >/dev/null
 [[ "$(wc -l <"$FETCH_LOG" | tr -d ' ')" == 2 ]]
+[[ "$(tail -n 1 "$FETCH_LOG")" == aarch64-pc-windows-msvc ]]
 echo 'skippy runtime cache: ok'

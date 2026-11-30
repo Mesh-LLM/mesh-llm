@@ -202,6 +202,40 @@ fn transitive_serving_update_preserves_live_direct_state_and_proof() {
 }
 
 #[test]
+fn a_relay_cannot_restore_v17_after_a_direct_withdrawal_goes_stale() {
+    let mut state = MembershipState::default();
+    let mut relayed = test_announcement(None);
+    relayed.stage_protocol_v17_supported = true;
+    let id = relayed.addr.id;
+    let TransitivePeerUpdate::Added(peer) = apply(&mut state, &relayed) else {
+        panic!("expected new peer");
+    };
+    assert!(peer.stage_protocol_v17_supported);
+
+    let direct = test_announcement(None);
+    let stale = Instant::now() - Duration::from_secs(PEER_STALE_SECS + 1);
+    state
+        .upsert_existing_direct_peer(
+            id,
+            direct.addr.clone(),
+            &direct,
+            OwnershipSummary::default(),
+            stale,
+        )
+        .unwrap();
+    assert!(!state.has_fresh_direct_admission(&id));
+
+    // The bridge can refresh the stale record but cannot restore V17.
+    relayed.vram_bytes = 1024;
+    let TransitivePeerUpdate::Updated { peer, .. } = apply(&mut state, &relayed) else {
+        panic!("expected existing peer");
+    };
+    assert_eq!(peer.vram_bytes, 1024);
+    assert!(peer.stage_protocol_generation_supported);
+    assert!(!peer.stage_protocol_v17_supported);
+}
+
+#[test]
 fn disallowed_removal_preserves_quarantine_and_rejection_records() {
     let mut state = MembershipState::default();
     let ann = test_announcement(None);

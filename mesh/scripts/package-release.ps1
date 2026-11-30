@@ -235,19 +235,7 @@ function Test-HasValue {
     return -not [string]::IsNullOrWhiteSpace($Value)
 }
 
-# Git for Windows' bash, found from git itself. A bare `bash` can be WSL's,
-# which would inspect the host with Linux tools.
-function Get-GitBash {
-    $execPath = & git --exec-path
-    if ($LASTEXITCODE -ne 0 -or -not (Test-HasValue $execPath)) { throw "git --exec-path failed; Git for Windows is required" }
-    # <root>\mingw64\libexec\git-core
-    $root = [System.IO.Path]::GetFullPath((Join-Path $execPath "..\..\.."))
-    $bash = Join-Path $root "bin\bash.exe"
-    if (-not (Test-Path $bash)) { throw "Git Bash not found at $bash" }
-    $kernel = & $bash -c "uname -s"
-    if ($LASTEXITCODE -ne 0 -or "$kernel" -notmatch '^(MINGW|MSYS)') { throw "$bash is not Git Bash (uname -s: $kernel)" }
-    return $bash
-}
+. (Join-Path $PSScriptRoot "git-bash.ps1")
 
 function Write-HostImportReport {
     param([string]$HostPath, [string]$ReportPath)

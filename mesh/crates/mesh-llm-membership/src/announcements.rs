@@ -242,8 +242,11 @@ pub fn apply_transitive_ann(
     existing.served_model_runtime = ann.served_model_runtime.clone();
     existing.artifact_transfer_supported = ann.artifact_transfer_supported;
     existing.stage_status_list_supported = ann.stage_status_list_supported;
-    // This flag only relays the old bundle. It never grants local eligibility.
-    existing.stage_protocol_v17_supported = ann.stage_protocol_v17_supported;
+    // Relay the old bundle for peers we only know through gossip. Once a peer
+    // speaks directly, its capability claim wins even after liveness expires.
+    if !existing.is_admitted() {
+        existing.stage_protocol_v17_supported = ann.stage_protocol_v17_supported;
+    }
     // `stage_protocol_generation_supported` and
     // `local_gguf_content_id_supported` require capability provenance from the
     // peer itself. A transitive announcer is not authoritative in either

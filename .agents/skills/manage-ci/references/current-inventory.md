@@ -26,7 +26,7 @@ runners.
 | Console | `ubuntu-24.04` | `just test-ui` |
 | Public website | `ubuntu-24.04` | `scripts/ci-website.sh` |
 | Inference smoke (CPU) | `ubuntu-24.04` | Download release runtime or `scripts/ci-skippy-runtime.sh`; `just mesh`, `just smoke`, `just test-with-runtime --locked` |
-| CPU host smoke | `macos-15`, `windows-2022`, `windows-11-arm` | Pinned runs only: `just mesh`, `scripts/ci-cpu-host-smoke.py` (published CPU runtime) |
+| CPU host smoke | `macos-15`, `windows-2022`, `windows-11-arm` | Pinned runs only: `scripts/ci-cpu-host-smoke.py` installs and uses the published CPU runtime. Windows ARM64 also exercises `just build backend=cpu` and starts with its adjacent runtime and an empty cache. |
 | PR / Quality, Linux, macOS, Windows, Website | `ubuntu-24.04` | All seven prerequisite jobs succeeded, selected pin (no override), and current PR description has no override |
 
 `just lint` is `cargo fmt --all -- --check`, Clippy on the workspace with

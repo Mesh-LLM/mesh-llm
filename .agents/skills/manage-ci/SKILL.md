@@ -25,7 +25,8 @@ skill and the inventory in the same change.
   `just test-rust --locked --no-fail-fast` on Linux, macOS and Windows, `just test-ui`, and
   one Linux CPU inference and mesh routing smoke plus short CPU host smokes on
   macOS and both Windows architectures. Each host smoke installs the published
-  Skippy CPU runtime and makes one request.
+  Skippy CPU runtime and makes one request. Windows ARM64 also runs the normal
+  build and serves from the runtime beside the executable with an empty cache.
 - `release.yml` is started by hand (`just release vX.Y.Z`). It builds, signs,
   checks and publishes one host archive per platform and the Swift, Kotlin and
   Node SDK artifacts. It runs short CPU host smokes on Linux x86_64, macOS and

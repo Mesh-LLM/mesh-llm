@@ -1,10 +1,11 @@
-# Build the MeshLLM host and console on Windows. Skippy is external: the host
-# loads a packaged Skippy runtime at run time, so no native backend is built here.
+# Build the MeshLLM host and console on Windows and optionally prepare its
+# adjacent Skippy runtime. The host loads the native backend at run time.
 param(
     [string]$BuildProfile = "",
     # Architecture of the host to build: x64 or arm64. Defaults to the
     # machine's own, so an x64 machine cross-compiles arm64 only when asked.
     [string]$TargetArch = "",
+    [switch]$BuildRuntime,
     [switch]$RuntimeOnly,
     [string]$Backend = "",
     [string]$CudaArch = "",
@@ -46,7 +47,8 @@ $cargoTarget = if ($windowsArch -eq "arm64") {
 $outputProfile = if ($buildProfile -eq "release") { "release" } else { "debug" }
 $outputDir = if ($cargoTarget) { "$cargoTarget\$outputProfile" } else { $outputProfile }
 
-if ($RuntimeOnly) {
+if ($BuildRuntime -or $RuntimeOnly) {
+    . (Join-Path $PSScriptRoot "git-bash.ps1")
     Push-Location $repoRoot
     try {
         $runtimeArgs = @("scripts/build-skippy-runtime.sh", "--profile", $buildProfile)
@@ -54,8 +56,9 @@ if ($RuntimeOnly) {
         if ($CudaArch) { $runtimeArgs += @("--cuda-arch", $CudaArch) }
         if ($RocmArch) { $runtimeArgs += @("--rocm-arch", $RocmArch) }
         if ($cargoTarget) { $runtimeArgs += @("--target", $cargoTarget) }
-        & bash @runtimeArgs
-        exit $LASTEXITCODE
+        & (Get-GitBash) @runtimeArgs
+        if ($RuntimeOnly) { exit $LASTEXITCODE }
+        if ($LASTEXITCODE -ne 0) { throw "Preparing the Skippy runtime failed (exit $LASTEXITCODE)." }
     } finally {
         Pop-Location
     }

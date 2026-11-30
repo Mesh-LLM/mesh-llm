@@ -36,6 +36,10 @@ the service, otherwise with `mesh-llm serve` in the background. Set
 `MESH_LLM_INSTALL_NO_SHORTCUT=1` (or pass `-NoShortcut` to a saved copy of the
 script) to skip it.
 
+If you set `MESH_LLM_VULKAN_AVAILABLE=1` on 0.80.0 because `vulkaninfo` is
+unavailable, use `SKIPPY_VULKAN_AVAILABLE=1` in your shell or service
+environment before restarting the upgraded host.
+
 Source builds must use `just`:
 
 ```bash

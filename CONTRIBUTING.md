@@ -74,8 +74,8 @@ On native Windows ARM64, both the host and `native-runtimes` are under
 
 `just build` also gets the inference runtime. It downloads the native runtime
 that the Skippy release pinned in `Cargo.toml` published for this machine,
-checks it against the release's checksums, and puts it in
-`target/debug/native-runtimes`, where the host finds it with no settings.
+checks it against the release's checksums, and puts it in the
+`native-runtimes` directory beside the host executable.
 It builds the runtime from source instead (the commit in `scripts/skippy-pin.sh`, fetched into
 `.deps/skippy`) when the release has no package for this machine and backend
 (including Vulkan), when you select another Skippy source (below), or when
@@ -85,7 +85,8 @@ CPU), or name it: `just build backend=cuda cuda_arch='120;86'`. Naming
 `cuda_arch` or `rocm_arch` builds from source. A runtime
 already there for the same pin and backend is reused. `just mesh` rebuilds the
 host alone, and `just runtime` the runtime alone. On Windows the runtime step
-needs Git Bash.
+needs Git Bash, and the release catalog download needs `jq`. ARM64 selects
+the published CPU runtime by default.
 
 MeshLLM itself never links llama.cpp: it loads that packaged runtime at run
 time, or one it downloads from a Skippy release.

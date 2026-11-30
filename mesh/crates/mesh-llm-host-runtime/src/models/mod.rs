@@ -86,8 +86,12 @@ pub(crate) fn build_hf_api(_progress: bool) -> Result<HFClientSync> {
 pub(crate) use skippy_model_hf::blocking::run_hf_sync;
 
 pub(crate) fn build_hf_tokio_api(_progress: bool) -> Result<HFClient> {
+    build_hf_tokio_api_in(huggingface_hub_cache_dir())
+}
+
+pub(crate) fn build_hf_tokio_api_in(cache_dir: std::path::PathBuf) -> Result<HFClient> {
     let _ = skippy_model_hf::configure_hf_tls_provider();
-    let mut builder = HFClientBuilder::new().cache_dir(huggingface_hub_cache_dir());
+    let mut builder = HFClientBuilder::new().cache_dir(cache_dir);
     if let Ok(endpoint) = std::env::var("HF_ENDPOINT") {
         let endpoint = endpoint.trim();
         if !endpoint.is_empty() {

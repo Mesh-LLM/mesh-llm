@@ -1,6 +1,7 @@
 param(
     [string]$BuildProfile = "",
     [string]$TargetArch = "",
+    [switch]$BuildRuntime,
     [switch]$RuntimeOnly,
     [string]$Backend = "",
     [string]$CudaArch = "",
