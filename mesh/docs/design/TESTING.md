@@ -465,18 +465,18 @@ mesh-llm serve --model Qwen2.5-32B --join <TOKEN>
 ```bash
 # node A (coordinator)
 mesh-llm serve \
-  --model meshllm/Qwen3-8B-Q4_K_M-layers \
+  --model meshllm/Llama-3.2-1B-Instruct-Q4_K_M-layers@0d6f65863c57efa6fdd59d827eedd4f50e22cb27 \
   --split \
-  --max-vram 5 \
+  --max-vram 3 \
   --bind-port 7842 \
   --port 9447 \
   --console 3232
 
 # node B (worker)
 mesh-llm serve \
-  --model meshllm/Qwen3-8B-Q4_K_M-layers \
+  --model meshllm/Llama-3.2-1B-Instruct-Q4_K_M-layers@0d6f65863c57efa6fdd59d827eedd4f50e22cb27 \
   --split \
-  --max-vram 5 \
+  --max-vram 3 \
   --join <TOKEN> \
   --bind-port 7843 \
   --port 9447 \
@@ -485,14 +485,25 @@ mesh-llm serve \
 
 - `--split` forces staged execution even when the model fits on the host
 - Use a published layer package (`*-layers`) so each node downloads only the
-  shared artifacts and layer files assigned to its stage.
+  shared artifacts and layer files assigned to its stage. This one is public
+  and pinned to a revision, so neither node needs Hugging Face credentials.
 - Embedded runtime assigns participating stage routes
 - Stage placement is proportional to available VRAM (e.g. `0.67,0.33`)
-- If `--max-vram` is too low, planning should fail before startup with the
-  required memory estimate. In lab testing, `3` GB was too low for this Qwen3
-  8B package at the default context, while `5` GB per node reached readiness.
+- If `--max-vram` is too low, the coordinator keeps retrying and logs
+  `split_capacity_shortfall` with the memory estimate. In lab testing (both
+  nodes on one 12 GB GPU), `2` GB per node was too low for this package at the
+  65536-token minimum context (about 3.3 GB in total), while `3` GB per node
+  reached readiness.
 - Wait for `/api/status` on the coordinator to show `node_state="serving"`,
   `llama_ready=true`, a ready runtime stage, and one peer.
+- Check that both nodes own a stage: the coordinator's topology should list
+  two distinct node ids.
+
+  ```bash
+  curl -s http://localhost:3232/api/runtime/stages \
+    | jq '[.topologies[].stages[].node_id] | unique | length'   # 2
+  ```
+
 - `GET /v1/models` should list the full layer-package model id.
 - A short `/v1/chat/completions` request should return an OpenAI-shaped
   response from the layer-package model.

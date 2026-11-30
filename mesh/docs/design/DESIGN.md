@@ -99,7 +99,7 @@ enum NodeRole {
 
 Roles are exchanged via gossip. Live-state badges are separate and use `Client`, `Standby`, `Loading`, and `Serving`. Peers use `meshllm.node.v1` protobuf on QUIC ALPN `mesh-llm/1`; the host no longer accepts the legacy `mesh-llm/0` JSON protocol. A node transitions Worker → Host when elected.
 
-A newly connected peer is quarantined until it sends a valid `GossipFrame` with `gen = 1` (quarantine-until-gossip admission model). Stream 0x01 (GOSSIP) is always accepted before admission. Under the `Off` and `PreferOwned` trust policies, 0x05 (ROUTE_REQUEST) and 0x04 (TUNNEL_HTTP) are too, so passive SDK clients can route and run inference without gossiping; `RequireOwned` and `Allowlist` reject them until admission. All other streams are rejected until the peer is admitted.
+A newly connected peer is quarantined until it sends a valid `GossipFrame` with `gen = 1` (quarantine-until-gossip admission model). Stream 0x01 (GOSSIP) is always accepted before admission. Under the `Off` and `PreferOwned` trust policies, 0x05 (ROUTE_REQUEST) and 0x04 (TUNNEL_HTTP) are too, so passive SDK clients can route and run inference without gossiping; `RequireOwned` and `Allowlist` reject them until admission. All other streams are rejected until the peer is admitted. This exception applies to regular mesh nodes only: a [shared serving](../SHARED_SERVING.md) attachment accepts only GOSSIP before admission, whatever the trust policy, and even after admission it accepts only GOSSIP, ROUTE_REQUEST, TUNNEL_HTTP, PEER_DOWN, PEER_LEAVING and DIRECT_PATH_REQUEST.
 
 ## Control-Plane Protocol
 
