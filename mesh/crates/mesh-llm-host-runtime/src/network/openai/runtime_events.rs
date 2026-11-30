@@ -400,8 +400,8 @@ impl InferenceLifecycleObserver for OpenAiRuntimeEventObserver {
 /// Composite observer that fans a frontend lifecycle event out to every
 /// installed sink. `InferenceFrontendConfig` has exactly one observer slot
 /// (`serving_hooks`-style single occupancy), so this is the fan-out point
-/// combining the existing logging adapter with this task's runtime-event
-/// adapter -- mirroring task 12's planned `GenerationLifecycleIngress`
+/// combining the existing logging adapter with the runtime-event
+/// adapter -- mirroring the `GenerationLifecycleIngress`
 /// composite for the same single-slot reason.
 struct CompositeOpenAiLifecycleObserver {
     sinks: Vec<Arc<dyn InferenceLifecycleObserver>>,

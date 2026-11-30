@@ -1024,7 +1024,7 @@ fn public_model_id_with_huggingface_ref_and_profile() {
     assert_eq!(result, "org/repo:Q4_K_M#high-ctx");
 }
 
-// ── Capsule client-nonce ingress normalization (PR #1397) ──
+// ── Capsule client-nonce ingress normalization ──
 
 fn client_nonce_header_values(raw: &[u8]) -> Vec<String> {
     let nonce_header = skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str();

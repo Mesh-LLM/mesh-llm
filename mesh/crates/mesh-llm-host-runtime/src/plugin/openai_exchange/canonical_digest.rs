@@ -432,9 +432,9 @@ mod tests {
     }
 
     /// `float_repr`'s fixed-vs-exponent switch and digit sequence, each
-    /// checked directly against the Python `repr()` values ndizazzo's review
-    /// tabulated (`1e-05`, `1e-07`, `1e+16`, `1e+20`), plus the boundary the
-    /// table didn't cover (`1e-4` stays fixed) and `-0.0`.
+    /// checked directly against Python `repr()` values tabulated during
+    /// verification (`1e-05`, `1e-07`, `1e+16`, `1e+20`), plus a boundary
+    /// those values didn't cover (`1e-4` stays fixed) and `-0.0`.
     #[test]
     fn float_repr_matches_python_repr_at_and_around_the_exponent_boundaries() {
         assert_eq!(float_repr(1e-5), "1e-05");
@@ -450,8 +450,8 @@ mod tests {
         assert_eq!(float_repr(1.0), "1.0");
     }
 
-    /// The tie class ndizazzo's reproducer comes from (PR #1946 review): a
-    /// double whose shortest round-trip decimal is 17 significant digits and
+    /// The tie class the reproduction case covers: a double whose
+    /// shortest round-trip decimal is 17 significant digits and
     /// whose last digit is a tie between two candidates. Rust's `Display`
     /// breaks the tie away from zero (`…605.3`); Python's `repr` — and `ryu`,
     /// which is now the digit source — keep the even digit (`…605.2`).
