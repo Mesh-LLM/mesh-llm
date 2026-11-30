@@ -146,12 +146,12 @@ impl PolicyApplicator {
         // Fetch current serving models for idempotency check
         let serving_models = self.fetch_serving_models(&client).await;
 
-        for intent in &payload.model_intents {
+        let mut failed_indices: Vec<usize> = Vec::new();
+        for (idx, intent) in payload.model_intents.iter().enumerate() {
             let action = match MeshModelIntentAction::try_from(intent.action) {
                 Ok(a) => a,
                 Err(_) => continue,
             };
-            // Skip if already satisfied
             if self
                 .intent_already_satisfied(action, &intent.canonical_model_ref, &serving_models)
                 .await
@@ -169,7 +169,7 @@ impl PolicyApplicator {
             });
             let port = self.management_port.load(Ordering::Relaxed);
             let url = format!("http://127.0.0.1:{port}{path}");
-            let _ = client
+            let result = client
                 .post(&url)
                 .header(
                     reqwest::header::AUTHORIZATION,
@@ -178,12 +178,79 @@ impl PolicyApplicator {
                 .json(&body)
                 .send()
                 .await;
+            match result {
+                Ok(resp) if resp.status().is_success() => {}
+                Ok(resp) => {
+                    tracing::warn!(
+                        "PolicyApplicator: intent {:?} for {} failed with HTTP {}; \
+                         will retry while policy is current",
+                        action, intent.canonical_model_ref, resp.status()
+                    );
+                    failed_indices.push(idx);
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        "PolicyApplicator: intent {:?} for {} transport error: {e:#}; \
+                         will retry while policy is current",
+                        action, intent.canonical_model_ref
+                    );
+                    failed_indices.push(idx);
+                }
+            }
+        }
+
+        // One retry pass for failed intents, only while this policy is still active.
+        if !failed_indices.is_empty() {
+            let still_current = self
+                .store
+                .current()
+                .await
+                .map_or(false, |s| {
+                    s.payload.policy_gen == payload.policy_gen
+                        && s.payload.owner_id == payload.owner_id
+                });
+            if still_current {
+                let serving_models = self.fetch_serving_models(&client).await;
+                for idx in failed_indices {
+                    let intent = &payload.model_intents[idx];
+                    let action = match MeshModelIntentAction::try_from(intent.action) {
+                        Ok(a) => a,
+                        Err(_) => continue,
+                    };
+                    if self
+                        .intent_already_satisfied(action, &intent.canonical_model_ref, &serving_models)
+                        .await
+                    {
+                        continue;
+                    }
+                    let path = match action {
+                        MeshModelIntentAction::Ensure => "/api/runtime/control/ensure-model",
+                        MeshModelIntentAction::Drain => "/api/runtime/control/drain-model",
+                        MeshModelIntentAction::Unspecified => continue,
+                    };
+                    let body = serde_json::json!({
+                        "endpoint": local_endpoint,
+                        "model": intent.canonical_model_ref,
+                    });
+                    let port = self.management_port.load(Ordering::Relaxed);
+                    let url = format!("http://127.0.0.1:{port}{path}");
+                    let _ = client
+                        .post(&url)
+                        .header(
+                            reqwest::header::AUTHORIZATION,
+                            format!("Bearer {}", self.owner_control_token),
+                        )
+                        .json(&body)
+                        .send()
+                        .await;
+                }
+            }
         }
     }
 
     async fn fetch_serving_models(&self, client: &reqwest::Client) -> Vec<String> {
         let port = self.management_port.load(Ordering::Relaxed);
-        let url = format!("http://127.0.0.1:{port}/api/runtime");
+        let url = format!("http://127.0.0.1:{port}/api/status");
         let Ok(response) = client.get(&url).send().await else {
             return Vec::new();
         };

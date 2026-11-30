@@ -1961,6 +1961,61 @@ struct FleetDryRunTarget {
 
 const FLEET_CONCURRENCY: usize = 32;
 
+/// Resolve a peer's owner-control QUIC endpoint by calling the peer's HTTP
+/// management API. Only Host-role peers advertise an HTTP management port in
+/// their gossip state; for other roles we return an error.
+async fn resolve_peer_control_endpoint(
+    peer: &crate::mesh::PeerInfo,
+    client: &reqwest::Client,
+) -> Result<String, LocalControlErrorPayload> {
+    let http_port = match &peer.role {
+        mesh_llm_membership::NodeRole::Host { http_port } => http_port,
+        _ => {
+            return Err(LocalControlErrorPayload {
+                code: "control_endpoint_not_resolvable".to_string(),
+                message: format!(
+                    "Cannot resolve owner-control endpoint for a {:?} node; \
+                     configure owner_control.advertise_addr on the target",
+                    peer.role,
+                ),
+                legacy_retry_allowed: false,
+                current_revision: None,
+            });
+        }
+    };
+    for transport_addr in &peer.addr.addrs {
+        let ip = match transport_addr {
+            iroh::TransportAddr::Ip(socket) => socket.ip(),
+            _ => continue,
+        };
+        let url = format!("http://{ip}:{http_port}/api/runtime/control-bootstrap");
+        let Ok(resp) = client
+            .get(&url)
+            .timeout(std::time::Duration::from_secs(5))
+            .send()
+            .await
+        else {
+            continue;
+        };
+        let Ok(json) = resp.json::<serde_json::Value>().await else {
+            continue;
+        };
+        if let Some(ep) = json.get("endpoint").and_then(|v| v.as_str()) {
+            return Ok(ep.to_string());
+        }
+    }
+    Err(LocalControlErrorPayload {
+        code: "control_endpoint_not_resolvable".to_string(),
+        message: format!(
+            "No reachable owner-control endpoint found for node {}; \
+             ensure the node is accessible and owner_control.advertise_addr is configured",
+            hex::encode(peer.id.as_bytes()),
+        ),
+        legacy_retry_allowed: false,
+        current_revision: None,
+    })
+}
+
 async fn handle_control_fleet(
     stream: &mut TcpStream,
     state: &MeshApi,
@@ -2093,23 +2148,56 @@ async fn handle_control_fleet(
     let mut results: Vec<FleetNodeResult> = Vec::with_capacity(filtered_peers.len());
     let total = filtered_peers.len();
 
-    let peers_with_endpoints: Vec<(String, Option<String>, String)> = filtered_peers
-        .iter()
-        .map(|peer| {
-            let node_id = hex::encode(peer.id.as_bytes());
-            let hostname = peer.hostname.clone();
-            let endpoint = encode_endpoint_addr_token(&peer.addr);
-            (node_id, hostname, endpoint)
-        })
-        .collect();
+    // Build a plain-HTTP client for control-bootstrap discovery.
+    // local_http_client_builder is used here because peer management APIs are plain HTTP
+    // (no TLS, no proxy) even when the target is a remote peer on the LAN.
+    let bootstrap_client = match mesh_llm_system::local_http::local_http_client_builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            return respond_error(
+                stream,
+                500,
+                &format!("failed to build HTTP client for endpoint discovery: {e}"),
+            )
+            .await;
+        }
+    };
+
+    // Resolve the owner-control endpoint for each peer. For Host nodes this
+    // calls their management API's control-bootstrap route. For Worker nodes
+    // the resolution fails because their HTTP port is not in gossip state.
+    let mut peers_with_endpoints: Vec<(String, Option<String>, Result<String, LocalControlErrorPayload>)> =
+        Vec::with_capacity(filtered_peers.len());
+    for peer in &filtered_peers {
+        let node_id = hex::encode(peer.id.as_bytes());
+        let hostname = peer.hostname.clone();
+        let endpoint_result = resolve_peer_control_endpoint(peer, &bootstrap_client).await;
+        peers_with_endpoints.push((node_id, hostname, endpoint_result));
+    }
 
     // We need to pass state's owner key path; clone what we need
     let owner_key_path = state.owner_key_path().await;
 
-    for (node_id, hostname, endpoint) in peers_with_endpoints {
+    for (node_id, hostname, endpoint_result) in peers_with_endpoints {
+        let endpoint = match endpoint_result {
+            Ok(ep) => ep,
+            Err(error) => {
+                // Cannot resolve owner-control endpoint; record failure without spawning a task.
+                results.push(FleetNodeResult {
+                    node_id,
+                    hostname,
+                    success: false,
+                    error: Some(error),
+                    duration_ms: 0,
+                });
+                continue;
+            }
+        };
         let node_id_clone = node_id.clone();
         let hostname_clone = hostname.clone();
-        let endpoint_clone = endpoint.clone();
         let owner_key_path_clone = owner_key_path.clone();
         // Clone target fields for each task
         let model = target.model.clone();
@@ -2125,7 +2213,7 @@ async fn handle_control_fleet(
             };
             let result = execute_fleet_node_lifecycle(
                 owner_key_path_clone,
-                endpoint_clone,
+                endpoint,
                 operation,
                 fleet_target,
             )

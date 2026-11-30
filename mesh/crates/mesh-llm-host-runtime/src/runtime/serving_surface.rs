@@ -1014,7 +1014,7 @@ async fn wire_policy_store_into_node(
         management_port,
         token,
         state_dir.clone(),
-        authorized_owner_ids,
+        authorized_owner_ids.clone(),
     );
     node.set_policy_store(store.clone(), applicator.clone());
     // Phase 3.2: load persisted policy from disk and re-apply it so the fleet
@@ -1023,7 +1023,14 @@ async fn wire_policy_store_into_node(
         store.restore_owner_gens(dir).await;
         match crate::policy::PolicyStore::load_from_disk(dir).await {
             Ok(Some(signed)) => {
-                applicator.apply_if_newer(signed).await;
+                if let Some(payload) =
+                    store.install_startup_policy(signed, &authorized_owner_ids).await
+                {
+                    let applicator_clone = applicator.clone();
+                    tokio::spawn(async move {
+                        applicator_clone.apply_policy_payload(&payload).await;
+                    });
+                }
             }
             Ok(None) => {}
             Err(error) => {

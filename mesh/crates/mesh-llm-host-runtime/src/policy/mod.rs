@@ -190,6 +190,54 @@ impl PolicyStore {
         *self.current.write().await = None;
     }
 
+    /// Install a persisted policy on startup, bypassing the monotonic-generation
+    /// stale check. Used after `restore_owner_gens` has pre-populated generation
+    /// counters so that the saved policy (which carries the same generation that
+    /// was persisted) would otherwise be rejected as `Stale`.
+    ///
+    /// Re-verifies the signature and owner authorization. Sets both `current`
+    /// and the per-owner generation counter atomically so gossip with the same
+    /// or older generation is correctly rejected afterward.
+    pub(crate) async fn install_startup_policy(
+        &self,
+        signed: SignedMeshPolicy,
+        authorized_owner_ids: &[String],
+    ) -> Option<MeshPolicyPayload> {
+        let payload = MeshPolicyPayload::decode(signed.policy_payload_bytes.as_slice()).ok()?;
+        let key_bytes: Vec<u8> = hex::decode(&payload.owner_sign_public_key).ok()?;
+        let key_arr: [u8; 32] = key_bytes.try_into().ok()?;
+        let vk = ed25519_dalek::VerifyingKey::from_bytes(&key_arr).ok()?;
+        let derived = owner_id_from_verifying_key(&vk);
+        if payload.owner_id != derived {
+            return None;
+        }
+        if !authorized_owner_ids
+            .iter()
+            .any(|id| id == &payload.owner_id)
+        {
+            return None;
+        }
+        let sig_arr: [u8; 64] = signed.signature.as_slice().try_into().ok()?;
+        let sig = ed25519_dalek::Signature::from_bytes(&sig_arr);
+        if vk
+            .verify_strict(&signed.policy_payload_bytes, &sig)
+            .is_err()
+        {
+            return None;
+        }
+        let mut owner_gens_guard = self.owner_gens.write().await;
+        owner_gens_guard.insert(payload.owner_id.clone(), payload.policy_gen);
+        let mut current_guard = self.current.write().await;
+        drop(owner_gens_guard);
+        let p = payload.clone();
+        *current_guard = Some(StoredPolicy {
+            signed,
+            payload,
+            received_at: std::time::Instant::now(),
+        });
+        Some(p)
+    }
+
     pub async fn persist(&self, data_dir: &std::path::Path) -> anyhow::Result<()> {
         if let Some(stored) = self.current().await {
             let bytes = prost::Message::encode_to_vec(&stored.signed);
