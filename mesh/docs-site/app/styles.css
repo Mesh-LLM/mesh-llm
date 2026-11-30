@@ -1,6 +1,12 @@
 :root {
   --mesh-blue: #3b82f6;
-  --mesh-blue-dark: #60a5fa;
+  --mesh-blue-fg: #1d4ed8;
+  --mesh-muted-fg: #52525b;
+}
+
+html.dark {
+  --mesh-blue-fg: #60a5fa;
+  --mesh-muted-fg: #a1a1aa;
 }
 
 html {
@@ -21,7 +27,7 @@ body {
 }
 
 .mesh-nav-link {
-  color: var(--nextra-muted-fg, #667);
+  color: var(--mesh-muted-fg);
   font-size: 0.875rem;
   text-decoration: none;
   white-space: nowrap;
@@ -32,7 +38,7 @@ body {
 }
 
 .mesh-nav-link:hover {
-  color: var(--mesh-blue);
+  color: var(--mesh-blue-fg);
 }
 
 .mesh-nav-github {
@@ -46,7 +52,7 @@ body {
 .mesh-nav-install {
   border: 1px solid color-mix(in srgb, var(--mesh-blue) 55%, transparent);
   border-radius: 0.5rem;
-  color: var(--mesh-blue);
+  color: var(--mesh-blue-fg);
   font-size: 0.8rem;
   font-weight: 600;
   padding: 0.3rem 0.75rem;
@@ -87,7 +93,7 @@ body {
 }
 
 .mesh-brand-name > span {
-  color: var(--mesh-blue);
+  color: var(--mesh-blue-fg);
 }
 
 .nextra-content {
@@ -128,7 +134,7 @@ body {
 }
 
 .mesh-not-found__eyebrow {
-  color: var(--mesh-blue);
+  color: var(--mesh-blue-fg);
   font-weight: 700;
   letter-spacing: 0.08em;
 }
@@ -160,7 +166,7 @@ body {
 
 .skippy-api-quicknav__item small {
   grid-column: 2;
-  color: var(--nextra-muted-fg, #667);
+  color: var(--mesh-muted-fg);
   font-size: 0.75rem;
 }
 
@@ -173,13 +179,13 @@ body {
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.12em;
-  color: var(--mesh-blue);
+  color: var(--mesh-blue-fg);
   text-transform: uppercase;
 }
 
 .skippy-api-index__hint {
   margin: 0.25rem 0 0;
-  color: var(--nextra-muted-fg, #667);
+  color: var(--mesh-muted-fg);
   font-size: 0.85rem;
 }
 
@@ -197,7 +203,7 @@ body {
 
 .skippy-api-index__group-title span {
   font-weight: 400;
-  color: var(--nextra-muted-fg, #667);
+  color: var(--mesh-muted-fg);
 }
 
 .skippy-api-index__functions {

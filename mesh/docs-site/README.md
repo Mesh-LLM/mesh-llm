@@ -26,9 +26,13 @@ repository root also merges the published crate API docs under `out/crates/`.
 homepage from `public/` at `/` and the documentation with hot reload at
 `/docs`.
 
-`content/reference/skippy-api.mdx` is generated from the patched llama.cpp
-public headers with `cargo xtool automation native-generator contracts api-doc`;
-never edit it by hand. The CLI explorer's `/cli-inventory.js` bootstrap is
+Import `docs/native-api.md` from the Skippy commit reported by
+`scripts/skippy-pin.sh`. Preserve the Mesh page's frontmatter and copy the
+upstream Markdown body into `content/reference/skippy-api.mdx`, adapting any
+raw HTML to MDX. Build the docs to check the import. Make changes to the
+underlying native API reference in Skippy.
+
+The CLI explorer's `/cli-inventory.js` bootstrap is
 generated from the live CLI surface by `scripts/generate-cli-inventory.mjs`
 (it invokes Cargo, which is why the website build runs after SDK checks in the
 portable gate).

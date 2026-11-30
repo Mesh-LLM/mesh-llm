@@ -101,6 +101,12 @@ The [model catalog](/catalog/) lists mesh-ready models with run mode, layer
 packages, and copyable model refs for single-machine and multi-machine
 serving.
 
+## Troubleshoot your first run
+
+If a request returns `model not found`, call `GET /v1/models` on the same endpoint and use an exact model ID from the response. If the list is empty, check that a serving node has finished loading a model and has joined your mesh. If the endpoint refuses the connection, check that Mesh is running and that your client uses the inference port, `9337` by default.
+
+See [Troubleshooting](/docs/help/troubleshooting/) for runtime downloads, connections, and model loading.
+
 ## Learn
 
 - [Run the quickstart](/docs/getting-started/)

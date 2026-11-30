@@ -22,9 +22,7 @@
 <meta name="twitter:title" content="Extending Mesh - Mesh LLM">
 <meta name="twitter:description" content="Published Mesh plugins for alternative inference engines, agent tools, observability and Lightning payments.">
 <link rel="icon" href="/mesh-llm-logo.svg" type="image/svg+xml">
-<link href="/pagefind/pagefind-component-ui.css" rel="stylesheet">
 <link rel="stylesheet" href="/assets/site.generated.css">
-<link href="/assets/pagefind-theme.css" rel="stylesheet">
 
   <script>
     document.documentElement.classList.add('js');
@@ -34,8 +32,6 @@
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Rajdhani:wght@700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script src="/assets/lucide.min.js" defer></script>
   <script src="/assets/copy-code.js" defer></script>
-  <script type="module" src="/assets/mermaid.js"></script>
-  <script src="/pagefind/pagefind-component-ui.js" type="module"></script>
   <script>window.addEventListener('DOMContentLoaded', () => { if (typeof lucide !== 'undefined') lucide.createIcons(); });</script>
 </head>
 <body class="docs-body">
@@ -47,7 +43,6 @@
   FORM: Established-world local extension in Read mode; seed key not-applicable-local-extension.
   FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md
   -->
-  <pagefind-config bundle-path="/pagefind/" base-url="/"></pagefind-config>
   <nav class="top sticky top-0 z-50 border-b border-line-soft bg-void/90 backdrop-blur-xl supports-[backdrop-filter]:bg-void/75" data-pagefind-ignore="all">
   <div class="shell nav-inner flex min-h-16 items-center gap-3 sm:gap-5">
     <a class="brand min-w-0 shrink-0" href="/" aria-label="Mesh LLM home"><img
@@ -71,7 +66,7 @@
           <span class="github-separator" aria-hidden="true">·</span>
           <span data-github-release>v0.80.0</span>
         </a>
-        <a class="btn primary btn-sm inline-flex h-11 min-h-0 items-center justify-center whitespace-nowrap rounded-mesh px-3 text-sm font-semibold sm:px-4" href="/docs/pages/installing-mesh/">Install</a>
+        <a class="btn primary btn-sm inline-flex h-11 min-h-0 items-center justify-center whitespace-nowrap rounded-mesh px-3 text-sm font-semibold sm:px-4" href="/docs/getting-started/installing-mesh/">Install</a>
       </div>
     </div>
   </div>
@@ -83,8 +78,8 @@
     <p class="lead mt-4 max-w-[42rem] text-pretty text-base leading-7 text-muted sm:text-lg">Plugins run alongside Mesh as separate processes. Use them to run another inference engine, connect agent tools, keep signed records, track GPU energy use or add Lightning payments.</p>
     <p class="mt-4 max-w-[48rem] text-sm leading-6 text-muted">Mesh 0.79.0 does not bundle plugins. These 15 integrations have published binary releases in the Mesh-LLM organization. Choose a plugin below, download the release for your machine, and follow its setup instructions.</p>
     <div class="mt-6 flex flex-wrap gap-x-6 gap-y-3 text-sm">
-      <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/pages/plugins/#install-a-plugin">Install and configure plugins →</a>
-      <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/pages/developing-plugins/">Build a plugin →</a>
+      <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/#install-a-plugin">Install and configure plugins →</a>
+      <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/developing-plugins/">Build a plugin →</a>
     </div>
   </header>
 
@@ -135,7 +130,7 @@
             <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
               <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/ds4-plugin#readme">Setup and source</a>
               <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/ds4-plugin/releases/tag/v0.2.0">v0.2.0 binaries</a>
-              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/pages/plugins/#install-a-downloaded-archive">Install downloaded archive</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/#install-a-downloaded-archive">Install downloaded archive</a>
             </div>
             <p class="mt-1 text-sm leading-6 text-muted">On Mesh 0.79, use the downloaded archive with <code>--name ds4-plugin</code>; the GitHub installer's name matching does not resolve this release's archive.</p>
           </div>
@@ -171,7 +166,7 @@
             <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
               <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/uzu-runtime-plugin#readme">Setup and source</a>
               <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/uzu-runtime-plugin/releases/tag/v0.1.1">v0.1.1 binaries</a>
-              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/pages/plugins/#install-a-downloaded-archive">Install downloaded archive</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/#install-a-downloaded-archive">Install downloaded archive</a>
             </div>
             <p class="mt-1 text-sm leading-6 text-muted">On Mesh 0.79, use the downloaded archive with <code>--name uzu-runtime-plugin</code>; the GitHub installer's name matching does not resolve this release's archive.</p>
           </div>
@@ -189,7 +184,7 @@
             <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
               <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/slotstream-plugin#readme">Setup and source</a>
               <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/slotstream-plugin/releases/tag/v0.1.1">v0.1.1 binaries</a>
-              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/pages/plugins/#install-a-downloaded-archive">Install downloaded archive</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/#install-a-downloaded-archive">Install downloaded archive</a>
             </div>
             <p class="mt-1 text-sm leading-6 text-muted">On Mesh 0.79, use the downloaded archive with <code>--name slotstream-plugin</code>; the GitHub installer's name matching does not resolve this release's archive.</p>
           </div>
@@ -393,10 +388,9 @@
   <section class="mt-12 border-t border-line-soft pt-8" aria-labelledby="more-plugins-title">
     <h2 class="font-display text-2xl leading-tight text-fg" id="more-plugins-title">Find more, or build your own</h2>
     <p class="mt-3 max-w-[48rem] text-base leading-7 text-muted">Run <code>mesh-llm plugins search</code> to browse the plugin catalog. A catalog entry is a discovery aid, not a trust or compatibility guarantee. Repositories without published binary releases are not included above.</p>
-    <p class="mt-4 text-sm leading-6"><a class="text-blue-3 underline underline-offset-4" href="/docs/pages/plugin-architecture/">Plugin architecture</a> · <a class="text-blue-3 underline underline-offset-4" href="/docs/pages/developing-plugins/">Authoring and packaging</a> · <a class="text-blue-3 underline underline-offset-4" href="/docs/pages/plugins/">Configuration and troubleshooting</a></p>
+    <p class="mt-4 text-sm leading-6"><a class="text-blue-3 underline underline-offset-4" href="/docs/plugins/plugin-architecture/">Plugin architecture</a> · <a class="text-blue-3 underline underline-offset-4" href="/docs/plugins/developing-plugins/">Authoring and packaging</a> · <a class="text-blue-3 underline underline-offset-4" href="/docs/plugins/">Configuration and troubleshooting</a></p>
   </section>
 </main>
 
-  <pagefind-modal reset-on-close data-pf-theme="dark" data-pagefind-ignore="all"></pagefind-modal>
 </body>
 </html>

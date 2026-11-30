@@ -1,3 +1,4 @@
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants.js";
 import nextra from "nextra";
 
 const withNextra = nextra({
@@ -11,8 +12,20 @@ const withNextra = nextra({
   contentDirBasePath: "/docs",
 });
 
-export default withNextra({
-  output: "export",
+// GitHub Pages serves directory indexes in production. Next dev needs a
+// rewrite for each static page to provide the same URLs.
+const staticRoutes = ["/", "/catalog/", "/plugins/", "/cli-explorer/", "/crates/"];
+
+export default (phase) => withNextra({
+  ...(phase === PHASE_DEVELOPMENT_SERVER ? {
+    async rewrites() {
+      return staticRoutes.map((route) => ({
+        source: route,
+        destination: `${route}index.html`,
+      }));
+    },
+  } : { output: "export" }),
+  agentRules: false,
   trailingSlash: true,
   images: {
     unoptimized: true,

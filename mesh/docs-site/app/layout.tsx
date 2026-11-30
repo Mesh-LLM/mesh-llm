@@ -35,6 +35,7 @@ const logo = (
 // marketing homepage navbar.
 const projectIcon = (
   <span className="mesh-nav-github">
+    <span className="x:sr-only">Mesh LLM on GitHub</span>
     <svg
       width="20"
       height="20"
@@ -88,7 +89,7 @@ export default async function RootLayout({
         <Layout
           navbar={navbar}
           pageMap={sidebarPageMap}
-          docsRepositoryBase="https://github.com/Mesh-LLM/mesh-llm/tree/main/mesh/docs-site/content"
+          docsRepositoryBase="https://github.com/Mesh-LLM/mesh-llm/tree/main/mesh/docs-site"
           editLink="Edit this page on GitHub"
           feedback={{ content: "Question or correction? Open an issue →" }}
         >

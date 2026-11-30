@@ -52,6 +52,21 @@ mesh/sdk/swift/Generated/MeshLLMFFI.xcframework/
 
 # Generated website output lives in mesh/docs-site/out (see
 # mesh/docs-site/.gitignore for the build-state entries).
+
+# Generated output from older Eleventy checkouts.
+/docs/funding.json
+/docs/.well-known/
+/docs/index.html
+/docs/CNAME
+/docs/install.sh
+/docs/install.ps1
+/docs/setup-mesh
+/docs/mesh-llm-logo.svg
+/docs/assets/
+/docs/catalog/
+/docs/docs/
+/docs/crates/
+/docs/pagefind/
 /dist/openai-exchange-observer.tar.gz
 
 # Local UI build coordination and retained process logs.

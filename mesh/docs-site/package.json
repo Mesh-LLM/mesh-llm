@@ -29,6 +29,7 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "pagefind": "^1.4.0",
+    "parse5": "8.1.1",
     "playwright": "1.62.1",
     "tailwindcss": "4.3.2",
     "typescript": "^5.9.3"

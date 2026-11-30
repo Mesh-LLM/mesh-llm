@@ -5,14 +5,16 @@
 // refresh, a canonical link, and client-side hash forwarding so anchors
 // like `/docs/pages/runtime-lifecycle/#runtime-modes` keep working.
 //
-// Run automatically after `next build` via the `docs-redirects` npm script.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+// Run automatically after `next build` via the npm postbuild script.
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse } from "parse5";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const docsSiteDir = path.resolve(scriptDir, "..");
-const outputRoot = path.join(docsSiteDir, "out", "docs", "pages");
+const siteOutput = path.join(docsSiteDir, "out");
+const outputRoot = path.join(siteOutput, "docs", "pages");
 
 // Legacy Eleventy slug -> canonical Nextra route.
 // Keep in sync with the content tree under mesh/docs-site/content.
@@ -91,7 +93,35 @@ const escapeHtml = (value) =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 
-const stub = (target) => `<!doctype html>
+function textContent(node) {
+  return node.value ?? (node.childNodes ?? []).map(textContent).join("");
+}
+
+function legacyHeadingAliases(target) {
+  const page = path.join(siteOutput, target, "index.html");
+  if (!target.startsWith("/docs/") || !existsSync(page)) return {};
+
+  const aliases = Object.create(null);
+  const used = new Set();
+  function visit(node, inArticle = false) {
+    inArticle ||= node.tagName === "article";
+    if (inArticle && /^h[1-6]$/.test(node.tagName)) {
+      // Match the slugification and duplicate suffixes used by Eleventy.
+      const base = textContent(node).trim().toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+      let oldId = base;
+      for (let suffix = 1; used.has(oldId); suffix++) oldId = `${base}-${suffix}`;
+      used.add(oldId);
+      const id = node.attrs.find(({ name }) => name === "id")?.value;
+      if (id && id !== oldId) aliases[`#${oldId}`] = `#${encodeURIComponent(id)}`;
+    }
+    for (const child of node.childNodes ?? []) visit(child, inArticle);
+  }
+  visit(parse(readFileSync(page, "utf8")));
+  return aliases;
+}
+
+const stub = (target, aliases) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -99,11 +129,14 @@ const stub = (target) => `<!doctype html>
 <meta name="robots" content="noindex">
 <title>Moved: ${escapeHtml(target)}</title>
 <link rel="canonical" href="${escapeHtml(target)}">
-<meta http-equiv="refresh" content="0;url=${escapeHtml(target)}">
+<noscript><meta http-equiv="refresh" content="0;url=${escapeHtml(target)}"></noscript>
 </head>
 <body>
 <p>This page moved to <a href="${escapeHtml(target)}">${escapeHtml(target)}</a>.</p>
-<script>location.replace(${JSON.stringify(target)} + (location.hash || ""));</script>
+<script>
+const aliases = ${JSON.stringify(aliases)};
+location.replace(${JSON.stringify(target)} + (aliases[location.hash] ?? location.hash));
+</script>
 </body>
 </html>
 `;
@@ -114,7 +147,7 @@ let count = 0;
 for (const [slug, target] of Object.entries(redirects)) {
   const file = path.join(outputRoot, slug, "index.html");
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, stub(target));
+  writeFileSync(file, stub(target, legacyHeadingAliases(target)));
   count += 1;
 }
 

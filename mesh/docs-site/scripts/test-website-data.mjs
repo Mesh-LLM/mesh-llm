@@ -68,15 +68,21 @@ assert.equal(releasedPlugins.find((plugin) => plugin.repository === "ln-payments
 assert.equal(releasedPlugins.find((plugin) => plugin.repository === "model-price-plugin")?.name, "model-prices");
 
 const pluginGuide = readSite("content/plugins/index.mdx");
+const pluginDirectory = readSite("public/plugins/index.html");
+assert.match(pluginGuide, /\| Installed identifier \/ release \| Pinned GitHub reference \|\n\| --- \| --- \|/);
 for (const plugin of releasedPlugins) {
+  const releaseUrl = `https://github.com/Mesh-LLM/${plugin.repository}/releases/tag/${plugin.version}`;
   assert.ok(
-    pluginGuide.includes(`[${plugin.name}](https://github.com/Mesh-LLM/${plugin.repository}#readme)`),
+    pluginGuide.includes(`[\`${plugin.name}\`](https://github.com/Mesh-LLM/${plugin.repository}#readme)`),
     `baked plugins table must reference ${plugin.name}`,
   );
   assert.ok(
-    pluginGuide.includes(`/releases/tag/${plugin.version})`) ||
-      pluginGuide.includes(`(${plugin.version})`),
+    pluginGuide.includes(`[${plugin.version}](${releaseUrl})`),
     `baked plugins table must pin ${plugin.name} ${plugin.version}`,
+  );
+  assert.ok(
+    pluginDirectory.includes(`href="${releaseUrl}">${plugin.version} binaries</a>`),
+    `plugin directory must link and display ${plugin.name} ${plugin.version}`,
   );
 }
 assert.ok(

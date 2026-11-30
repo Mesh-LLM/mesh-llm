@@ -6,10 +6,11 @@
 // - root install.sh / install.ps1 / install.md (served at /install.sh,
 //   /install.ps1 and /setup-mesh)
 // - the crate API reference landing page, generated from the published
-//   crate list in scripts/publish-crates.sh (the same source of truth the
+//   crate roster from scripts/published-crates.sh (the same source of truth the
 //   rustdoc build uses) into scripts/crates-landing-template.html
 // - the plugins page release table, regenerated from the curated release
 //   data in data/plugins.js into content/plugins/index.mdx
+import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -30,14 +31,13 @@ copy("install.ps1", "install.ps1");
 copy("install.md", "setup-mesh");
 
 // ── Crate API reference landing page ────────────────────────────────────────
-const publishScript = readFileSync(path.join(repoRoot, "scripts/publish-crates.sh"), "utf8");
-const crateNames = Array.from(
-  publishScript.matchAll(/^    ([a-z0-9_-]+)$/gm),
-  ([, name]) => name,
-);
+const crateNames = execFileSync("bash", ["scripts/published-crates.sh"], {
+  cwd: repoRoot,
+  encoding: "utf8",
+}).trim().split(/\r?\n/);
 
-if (!crateNames.length) {
-  throw new Error("Unable to determine the published crate list from scripts/publish-crates.sh");
+if (crateNames.some((name) => !/^[a-z0-9_-]+$/.test(name))) {
+  throw new Error("scripts/published-crates.sh did not return a valid published crate roster");
 }
 
 const escapeHtml = (value) =>
@@ -94,10 +94,13 @@ if (start === -1 || end === -1 || end < start) {
   throw new Error("plugins/index.mdx is missing the release table markers");
 }
 
-const rows = [];
+const rows = [
+  "| Installed identifier / release | Pinned GitHub reference |",
+  "| --- | --- |",
+];
 for (const group of plugins.groups) {
   for (const plugin of group.plugins) {
-    const identifier = `\`[${plugin.name}](https://github.com/Mesh-LLM/${plugin.repository}#readme)\`<br />[${plugin.version}](https://github.com/Mesh-LLM/${plugin.repository}/releases/tag/${plugin.version})`;
+    const identifier = `[\`${plugin.name}\`](https://github.com/Mesh-LLM/${plugin.repository}#readme)<br />[${plugin.version}](https://github.com/Mesh-LLM/${plugin.repository}/releases/tag/${plugin.version})`;
     const reference = plugin.archiveInstall
       ? `[Download archive](#install-a-downloaded-archive)`
       : `\`Mesh-LLM/${plugin.repository}@${plugin.version}\``;
@@ -107,9 +110,9 @@ for (const group of plugins.groups) {
 
 const regenerated =
   pluginsPage.slice(0, start + startMarker.length) +
-  "\n" +
+  "\n\n" +
   rows.join("\n") +
-  "\n" +
+  "\n\n" +
   pluginsPage.slice(end);
 if (regenerated !== pluginsPage) {
   writeFileSync(pluginsPagePath, regenerated);
@@ -117,5 +120,28 @@ if (regenerated !== pluginsPage) {
 } else {
   console.log("Plugins page release table is already current.");
 }
+
+// Keep the directory's hand-authored cards while syncing their release links
+// and visible version labels from the same roster as the installation guide.
+const pluginDirectoryPath = path.join(publicDir, "plugins/index.html");
+const pluginDirectory = readFileSync(pluginDirectoryPath, "utf8");
+const releasesByRepo = new Map(
+  plugins.groups.flatMap((group) =>
+    group.plugins.map(({ repository, version }) => [repository, version]),
+  ),
+);
+const syncedDirectory = pluginDirectory.replace(
+  /(href="https:\/\/github\.com\/Mesh-LLM\/([a-z0-9-]+)\/releases\/tag\/)v[0-9.]+(">)(v[0-9.]+) binaries<\/a>/g,
+  (_, url, repository, label) => {
+    const version = releasesByRepo.get(repository);
+    if (!version) throw new Error(`Unexpected release link for ${repository} in the plugin directory`);
+    releasesByRepo.delete(repository);
+    return `${url}${version}${label}${version} binaries</a>`;
+  },
+);
+if (releasesByRepo.size) {
+  throw new Error(`Missing directory release links for ${[...releasesByRepo.keys()].join(", ")}`);
+}
+if (syncedDirectory !== pluginDirectory) writeFileSync(pluginDirectoryPath, syncedDirectory);
 
 console.log(`Synced public assets and generated the crate landing (${crateNames.length} crates).`);

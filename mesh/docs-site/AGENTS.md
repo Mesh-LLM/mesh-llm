@@ -92,7 +92,7 @@ authoritative commands, settings, accepted values, and defaults.
   inventory generator invokes Cargo; keep the build ordering in
   `scripts/test-portable.sh` (SDK checks finish before the website build).
 - The crate API reference landing page is generated at build time by
-  `scripts/sync-public.mjs` from `scripts/publish-crates.sh` into the template
+  `scripts/sync-public.mjs` from `scripts/published-crates.sh` into the template
   `scripts/crates-landing-template.html`; do not hand-edit
   `public/crates/index.html`.
 - Vendored libraries (`anime.min.js`, `d3.min.js`, `lucide.min.js`) live in

@@ -1220,6 +1220,14 @@ assertAnimationIntegrationContract();
 const { server, url } = await serveDocs();
 const browser = await chromium.launch({ headless: true });
 try {
+  const redirectPage = await browser.newPage();
+  try {
+    await redirectPage.goto(`${url}/docs/pages/CLI/#runtime-entrypoints-serve-client`);
+    await redirectPage.waitForURL(`${url}/docs/reference/cli/#runtime-entrypoints-serve--client`);
+    assert.match(await redirectPage.locator(":target").innerText(), /Runtime entrypoints/);
+  } finally {
+    await redirectPage.close();
+  }
   for (const [name, viewport] of [
     ["desktop", { width: 1440, height: 1000 }],
     ["mobile", { width: 390, height: 844 }],
