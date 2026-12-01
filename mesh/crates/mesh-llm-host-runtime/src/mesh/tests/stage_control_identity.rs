@@ -331,3 +331,46 @@ async fn remote_status_query_outside_the_target_topology_is_rejected() -> Result
 
     Ok(())
 }
+
+// #2889: a client-only node starts with no VRAM and never serves a stage, so
+// an admitted peer must not be able to make it claim, load or stop one.
+#[tokio::test]
+async fn client_only_node_refuses_remote_stage_writes() -> Result<()> {
+    let node = Node::new_for_tests(super::NodeRole::Client).await?;
+    let coordinator = make_test_endpoint_id(0x60);
+    let writes = [
+        crate::inference::skippy::StageControlRequest::Claim(identity_test_claim(coordinator, 1)),
+        crate::inference::skippy::StageControlRequest::Load(identity_test_load_request()),
+        crate::inference::skippy::StageControlRequest::LoadLocal(identity_test_load_request()),
+    ];
+    for request in &writes {
+        let error = node
+            .authorize_remote_stage_control_request(coordinator, request)
+            .await
+            .expect_err("a client-only node must refuse remote stage writes")
+            .to_string();
+        assert!(error.contains("client-only"), "{error}");
+    }
+
+    node.authorize_remote_stage_control_request(
+        coordinator,
+        &crate::inference::skippy::StageControlRequest::Inventory(
+            identity_test_inventory_request(),
+        ),
+    )
+    .await
+    .map_err(|error| anyhow::anyhow!("inventory probes must stay readable on clients: {error}"))?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn worker_node_still_admits_remote_stage_loads() -> Result<()> {
+    let node = Node::new_for_tests(super::NodeRole::Worker).await?;
+    node.authorize_remote_stage_control_request(
+        make_test_endpoint_id(0x60),
+        &crate::inference::skippy::StageControlRequest::Load(identity_test_load_request()),
+    )
+    .await
+    .map_err(|error| anyhow::anyhow!("worker loads must stay admitted: {error}"))?;
+    Ok(())
+}
