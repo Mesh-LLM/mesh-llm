@@ -161,7 +161,7 @@ fn request_body(wire: &[u8], chunked: bool) -> Option<Value> {
 /// Why an honest peer's answer to `body` may be other than one choice of
 /// plain text: the request offered tools or asked for several choices.
 fn shaped_answer(body: &Value) -> Option<&'static str> {
-    if any_present(body, &TOOL_FIELDS) {
+    if offers_tools(body) {
         Some("the request offered tools, so the answer may call them")
     } else if body["n"].as_u64().is_some_and(|n| n > 1) {
         Some("the request asked for several choices")
@@ -174,6 +174,7 @@ fn present(body: &Value, field: &str) -> bool {
     match body.get(field) {
         None | Some(Value::Null) => false,
         Some(Value::Array(entries)) => !entries.is_empty(),
+        Some(Value::Object(entries)) => !entries.is_empty(),
         Some(Value::String(text)) => !text.is_empty(),
         Some(_) => true,
     }
@@ -181,6 +182,62 @@ fn present(body: &Value, field: &str) -> bool {
 
 fn any_present(body: &Value, fields: &[&str]) -> bool {
     fields.iter().any(|field| present(body, field))
+}
+
+/// Whether `tool_choice` enables tool calling (`"none"` explicitly forbids it).
+fn active_tool_choice(body: &Value) -> bool {
+    match body.get("tool_choice") {
+        Some(Value::String(s)) if s.eq_ignore_ascii_case("none") => false,
+        _ => present(body, "tool_choice"),
+    }
+}
+
+/// Whether `response_format` constrains output beyond plain text.
+fn active_response_format(body: &Value) -> bool {
+    match body.get("response_format") {
+        Some(Value::Object(map))
+            if map.get("type").and_then(Value::as_str) == Some("text") && map.len() == 1 =>
+        {
+            false
+        }
+        _ => present(body, "response_format"),
+    }
+}
+
+fn offers_tools(body: &Value) -> bool {
+    TOOL_FIELDS.iter().any(|&field| match field {
+        "tool_choice" => active_tool_choice(body),
+        _ => present(body, field),
+    })
+}
+
+fn shapes_output(body: &Value) -> bool {
+    SHAPING_FIELDS.iter().any(|&field| match field {
+        "tool_choice" => active_tool_choice(body),
+        "response_format" => active_response_format(body),
+        _ => present(body, field),
+    })
+}
+
+fn active_penalty(body: &Value, field: &str) -> bool {
+    if !present(body, field) {
+        return false;
+    }
+    let Some(num) = body.get(field).and_then(Value::as_f64) else {
+        return true;
+    };
+    match field {
+        "repeat_penalty" | "repetition_penalty" | "typical_p" => (num - 1.0).abs() > f64::EPSILON,
+        "presence_penalty" | "frequency_penalty" | "dynatemp_range" => num.abs() > f64::EPSILON,
+        "top_nsigma" | "top_n_sigma" => num > 0.0,
+        _ => true,
+    }
+}
+
+fn any_active_penalty(body: &Value) -> bool {
+    PENALTY_FIELDS
+        .iter()
+        .any(|field| active_penalty(body, field))
 }
 
 /// The sampling parameters `body` sets. A parameter the request leaves out
@@ -194,8 +251,8 @@ fn requested_sampling(body: &Value) -> RequestedSampling {
         min_p: number("min_p"),
         seed: body.get("seed").and_then(Value::as_u64),
         reasoning_budget: reasoning_budget(body),
-        grammar: Some(present(body, "grammar") || any_present(body, &SHAPING_FIELDS)),
-        penalties: Some(any_present(body, &PENALTY_FIELDS)),
+        grammar: Some(present(body, "grammar") || shapes_output(body)),
+        penalties: Some(any_active_penalty(body)),
         logit_bias: Some(present(body, "logit_bias")),
         sampler_chain: Some(any_present(body, &["samplers", "sampler_sequence"])),
         ignore_eos: Some(body.get("ignore_eos").and_then(Value::as_bool) == Some(true)),
@@ -229,7 +286,7 @@ fn text_unavailable(body: &Value) -> Option<&'static str> {
     let format = body.get("reasoning_format").and_then(Value::as_str);
     if present(body, "stop") {
         Some("the request set stop strings, which cut the text")
-    } else if any_present(body, &SHAPING_FIELDS) {
+    } else if shapes_output(body) {
         Some("the request set tools or a response format, which shape the text")
     } else if body["n"].as_u64().is_some_and(|n| n > 1) {
         Some("the request asked for several choices")
@@ -272,7 +329,8 @@ fn has_media(message: &Value) -> bool {
 /// The last user message's text, when the text of the receipt's prompt
 /// tokens must hold it: one text in characters every tokenizer keeps. A
 /// tokenizer may write other characters another way, and a template may put
-/// its own text between parts, so such a prompt is not checked.
+/// its own text between parts or trim leading/trailing whitespace, so we trim
+/// outer ASCII whitespace and exclude `\r`.
 fn checkable_prompt(messages: &Value) -> Option<String> {
     let message = messages
         .as_array()?
@@ -284,23 +342,56 @@ fn checkable_prompt(messages: &Value) -> Option<String> {
         Value::Array(parts) if parts.len() == 1 => parts[0]["text"].as_str()?,
         _ => return None,
     };
-    let kept = |c: char| c.is_ascii_graphic() || c.is_ascii_whitespace();
-    text.chars().all(kept).then(|| text.to_owned())
+    let trimmed = text.trim_ascii();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let kept = |c: char| c != '\r' && (c.is_ascii_graphic() || c.is_ascii_whitespace());
+    trimmed.chars().all(kept).then(|| trimmed.to_owned())
 }
 
 /// `raw` with each `name: value` of `headers` added after its last header.
+/// Any existing headers matching a name being inserted are stripped first so
+/// an invalid client-supplied header (e.g. `x-receipt-seed: 0`) cannot
+/// shadow the fresh header appended here.
 pub(super) fn with_headers(raw: &[u8], header_end: usize, headers: &[(&str, String)]) -> Vec<u8> {
-    // the head ends with an empty line, in the line ending the request
-    // uses; the headers go before it
-    let line_ending = http_header_terminator(&raw[..header_end]).map_or(&b"\r\n"[..], |(_, e)| e);
-    let at = header_end - line_ending.len();
+    let head = &raw[..header_end];
+    let (body_less_end, line_ending) = match http_header_terminator(head) {
+        Some((term_end, eol)) => (term_end.saturating_sub(eol.len()), eol),
+        None => {
+            // Mixed terminator such as `\r\n\n`: strip only the final empty line.
+            if head.ends_with(b"\n") {
+                (header_end - 1, &b"\n"[..])
+            } else {
+                (header_end, &b"\r\n"[..])
+            }
+        }
+    };
+    let replacing = |line: &[u8]| {
+        line.iter().position(|&b| b == b':').is_some_and(|colon| {
+            let name = &line[..colon];
+            headers
+                .iter()
+                .any(|(inserted, _)| name.eq_ignore_ascii_case(inserted.as_bytes()))
+        })
+    };
     let mut out = Vec::with_capacity(raw.len() + 128 * headers.len());
-    out.extend_from_slice(&raw[..at]);
+    let mut first = true;
+    for line in head[..body_less_end].split_inclusive(|&b| b == b'\n') {
+        if first {
+            first = false;
+            out.extend_from_slice(line);
+            continue;
+        }
+        if !replacing(line) {
+            out.extend_from_slice(line);
+        }
+    }
     for (name, value) in headers {
         out.extend_from_slice(format!("{name}: {value}").as_bytes());
         out.extend_from_slice(line_ending);
     }
-    out.extend_from_slice(&raw[at..]);
+    out.extend_from_slice(&raw[body_less_end..]);
     out
 }
 
@@ -620,10 +711,9 @@ mod tests {
             ))
             .prompt
         };
-        assert_eq!(
-            user(r#""What is 2+2?\n""#).as_deref(),
-            Some("What is 2+2?\n")
-        );
+        assert_eq!(user(r#""What is 2+2?\n""#).as_deref(), Some("What is 2+2?"));
+        assert_eq!(user(r#""   \n\t  ""#), None);
+        assert_eq!(user(r#""a\r\nb""#), None);
         // a tokenizer may normalize these, and its text then differs
         assert_eq!(user(r#""ﬁn de siècle""#), None);
         assert_eq!(user(r#""bell \u0007""#), None);
@@ -633,5 +723,29 @@ mod tests {
             None
         );
         assert_eq!(user("7"), None);
+    }
+
+    #[test]
+    fn with_headers_strips_invalid_client_seed_and_ignores_neutral_shaping_defaults() {
+        let raw = request(&chat(""), "X-Receipt-Seed: 0\r\n");
+        let own = parse(&raw).unwrap();
+        assert_eq!(own.seed_header, None);
+        let (headers, sampling) = receipt_headers("ab", own.sampling.clone(), own.seed_header, 77);
+        assert_eq!(sampling.seed, Some(77));
+        let forwarded = String::from_utf8(with_headers(&raw, own.header_end, &headers)).unwrap();
+        assert!(
+            !forwarded.contains("X-Receipt-Seed: 0"),
+            "invalid seed must be stripped: {forwarded}"
+        );
+        assert!(forwarded.contains("x-receipt-seed: 77\r\n"), "{forwarded}");
+
+        let neutral = parsed(&chat(
+            r#","tool_choice":"none","response_format":{"type":"text"},"logit_bias":{},"repeat_penalty":1.0,"presence_penalty":0.0,"frequency_penalty":0.0"#,
+        ));
+        assert_eq!(neutral.shaped_answer, None);
+        assert_eq!(neutral.text_unavailable, None);
+        assert_eq!(neutral.sampling.grammar, Some(false));
+        assert_eq!(neutral.sampling.penalties, Some(false));
+        assert_eq!(neutral.sampling.logit_bias, Some(false));
     }
 }

@@ -171,9 +171,38 @@ pub(crate) enum Unsatisfied {
     NoCandidate(String),
 }
 
+const RECEIPT_CLIENT_KEY_HEADER: &str = "x-receipt-client-key";
+
+/// Validates any client-supplied `x-receipt-client-key` header and enforces
+/// that local clients cannot bypass host receipt auditing when the operator
+/// requires receipts (`[receipts] require = true`).
+fn validate_client_receipt_key(receipts: &ReceiptsConfig, raw: &[u8]) -> Result<(), String> {
+    let values = header_values_from_raw(raw, RECEIPT_CLIENT_KEY_HEADER)
+        .map_err(|error| error.describe(RECEIPT_CLIENT_KEY_HEADER))?;
+    if values.is_empty() {
+        return Ok(());
+    }
+    if values.len() > 1 {
+        return Err(format!("{RECEIPT_CLIENT_KEY_HEADER} must not be repeated"));
+    }
+    let key = values[0].trim();
+    if key.len() != 64 || !key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(format!(
+            "{RECEIPT_CLIENT_KEY_HEADER} must be a 64-character hex VRF public key"
+        ));
+    }
+    if receipts.require {
+        return Err(format!(
+            "{RECEIPT_CLIENT_KEY_HEADER} is not allowed when [receipts] require = true"
+        ));
+    }
+    Ok(())
+}
+
 /// The policy of the request `raw` under the node's `[receipts]` settings.
 /// A head that cannot be read is an error, never "no header".
 fn decide_with(receipts: &ReceiptsConfig, raw: &[u8]) -> Result<RequestTrust, String> {
+    validate_client_receipt_key(receipts, raw)?;
     let values = header_values_from_raw(raw, MESH_TRUST_HEADER)
         .map_err(|error| error.describe(MESH_TRUST_HEADER))?;
     let required = receipts_required(parse_tiers(&values)?.as_deref(), receipts.require)?;
@@ -207,16 +236,6 @@ fn with_auditor(trust: RequestTrust, ready: bool) -> RequestTrust {
         RequestTrust::Receipts { audit: true } if !ready => RequestTrust::Receipts { audit: false },
         trust => trust,
     }
-}
-
-/// Whether this node audits the turn the forwarded request `raw` asks a
-/// peer for: `[receipts] audit` or a policy that requires receipts, and
-/// never with `[receipts] offline`. For the audit itself
-/// (`network::receipt_audit`), which sees only the forwarded bytes.
-pub(crate) async fn audits_turn(node: &mesh::Node, raw: &[u8]) -> bool {
-    let receipts = node.config_state.lock().await.config().receipts.clone();
-    // a malformed policy never reaches a peer; were it to, it is audited
-    decide_with(&receipts, raw).map_or(!receipts.offline, RequestTrust::audits_peers)
 }
 
 /// Whether the `receipts` tier covers the endpoint at `path`.
@@ -494,5 +513,51 @@ mod tests {
         for path in ["/v1/embeddings", "/v1/realtime", "/v1/completions"] {
             assert!(!covers(path), "{path}");
         }
+    }
+
+    #[test]
+    fn client_supplied_receipt_key_is_validated_and_blocked_when_require_is_true() {
+        let valid_key = "ab".repeat(32);
+        let req = |headers: &str| {
+            format!("POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\n{headers}\r\n").into_bytes()
+        };
+        let default_cfg = ReceiptsConfig::default();
+        let requiring = ReceiptsConfig {
+            require: true,
+            ..Default::default()
+        };
+        // Valid 64-hex key allowed when node default does not require receipts.
+        assert!(
+            decide_with(
+                &default_cfg,
+                &req(&format!("x-receipt-client-key: {valid_key}\r\n"))
+            )
+            .is_ok()
+        );
+        // Empty, short, non-hex, or duplicate key is rejected with an error (400).
+        for bad in [
+            "x-receipt-client-key: \r\n",
+            "x-receipt-client-key: deadbeef\r\n",
+            "x-receipt-client-key: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\r\n",
+        ] {
+            assert!(decide_with(&default_cfg, &req(bad)).is_err(), "{bad}");
+        }
+        assert!(
+            decide_with(
+                &default_cfg,
+                &req(&format!(
+                    "x-receipt-client-key: {valid_key}\r\nx-receipt-client-key: {valid_key}\r\n"
+                ))
+            )
+            .is_err()
+        );
+        // Under `[receipts] require = true`, client-supplied receipt keys are forbidden.
+        assert!(
+            decide_with(
+                &requiring,
+                &req(&format!("x-receipt-client-key: {valid_key}\r\n"))
+            )
+            .is_err()
+        );
     }
 }

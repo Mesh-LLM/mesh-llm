@@ -46,8 +46,7 @@ impl ReceiptWatch {
         if !trust.audits_peers() || client.is_mesh_peer() {
             return Ok(Self(None));
         }
-        let tier = trust.requires_receipts();
-        receipt_audit::watch(node, host_id, request, tier, require_verdict)
+        receipt_audit::watch(node, host_id, request, trust, require_verdict)
             .await
             .map(Self)
     }
@@ -85,8 +84,7 @@ impl ReceiptWatch {
 
     pub(super) fn take_verdict(
         &mut self,
-    ) -> Option<tokio::sync::oneshot::Receiver<mesh_llm_plugin::openai_exchange::ReceiptAuditStatus>>
-    {
+    ) -> Option<tokio::sync::oneshot::Receiver<receipt_audit::ReceiptAuditOutcome>> {
         self.0.as_mut()?.verdict.take()
     }
 

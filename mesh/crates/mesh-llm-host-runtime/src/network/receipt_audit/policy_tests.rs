@@ -237,18 +237,36 @@ fn text_that_is_not_plain_is_unavailable_and_never_a_failure() {
         ..asked()
     };
     assert!(matches!(shaped(stopped, cut_at_a_stop), Verdict::Passed));
-    // the answer called a tool
+    // the answer called a tool (allowed by the request)
+    let tool_asked = Asked {
+        shaped_answer: Some("the request offered tools, so the answer may call them"),
+        ..asked()
+    };
     let called = |reply: &mut Reply| {
         reply.content.clear();
-        reply.text_unavailable = Some("the answer called tools");
+        reply.shape = Some("the answer called tools");
     };
-    assert!(matches!(shaped(asked(), called), Verdict::Passed));
-    // the model reasons in a format whose markers are not `<think>`
+    assert!(matches!(shaped(tool_asked, called), Verdict::Passed));
+    // peer-supplied reasoning_content alone must NOT disable the text check
     let reasoned = |reply: &mut Reply| {
         reply.reasoning = "hm".into();
         reply.content.truncate(3);
     };
-    assert!(matches!(shaped(asked(), reasoned), Verdict::Passed));
+    strike(&shaped(asked(), reasoned));
+    // prompt checking still runs even when output text checking is unavailable
+    let stopped_wrong_prompt = Asked {
+        prompt: Some("a prompt the peer did not run".into()),
+        text_unavailable: Some("the request set stop strings"),
+        ..asked()
+    };
+    let why = strike(&shaped(stopped_wrong_prompt, cut_at_a_stop));
+    assert!(why.contains("prompt"), "{why}");
+    // peer-induced text overflow or unread frame must never yield Passed
+    let overflowed = |reply: &mut Reply| {
+        reply.text_unavailable = Some("the answer is longer than this node keeps");
+        reply.content.truncate(3);
+    };
+    strike(&shaped(asked(), overflowed));
     // the same cut text, with nothing that explains it, is a strike
     strike(&shaped(asked(), cut_at_a_stop));
     // an answer cut at the token limit is still the node's text

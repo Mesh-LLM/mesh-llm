@@ -158,7 +158,14 @@ impl Verdict {
             (Outcome::Pass, _) => Self::Passed,
             (_, Some(late)) => Self::late(late),
             (Outcome::Unanswered, None) => {
-                Self::strike("no usable signed answer to /v1/receipts/rows")
+                let detail = output.unchecked.join("; ");
+                if detail.is_empty() {
+                    Self::strike("no usable signed answer to /v1/receipts/rows")
+                } else {
+                    Self::strike(format!(
+                        "no usable signed answer to /v1/receipts/rows: {detail}"
+                    ))
+                }
             }
             (Outcome::NoAudit | Outcome::Fail, None) => Self::no_audit(format!(
                 "checks could not run here: {}",

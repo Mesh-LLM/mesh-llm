@@ -157,6 +157,20 @@ Both phases carry the same
 host-generated `receipt_audit_attempt_id` and authenticated `target_peer_id`.
 The field reports the local verifier's result, which peers cannot set.
 
+When a judged attempt carried a receipt, `exchange_finished` also includes
+optional, additive receipt-identity fields so audit or archival plugins can
+reference the exact artifact for third-party rechecking (e.g., with
+`skippy audit-receipt` / `skippy recheck-receipt --evidence`):
+
+| Field | Meaning |
+| --- | --- |
+| `receipt_digest` | Lowercase hex SHA-256 of the signed receipt JSON bytes as received from the peer |
+| `receipt_version` | Wire version stated by the received receipt (for example, `7`) |
+| `receipt_evidence_digest` | On `failed`, lowercase hex SHA-256 of the evidence JSON file kept beside `peer_blocks_receipts.json`, when evidence was persisted |
+
+Plugins that do not read these fields ignore them; none of them alter the
+`receipt_audit` statuses or payment semantics.
+
 A settlement plugin can record the requirement at selection and use the
 terminal result when deciding whether to make the final usage payment. Match
 the event to the recorded local exchange, authenticated peer, and audit

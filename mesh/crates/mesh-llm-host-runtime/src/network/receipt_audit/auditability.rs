@@ -46,8 +46,9 @@ fn window_ms() -> u64 {
 /// What an unauditable receipt came to.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Unaudited {
-    /// The peer was not demoted before: say so, once.
-    pub(super) newly_demoted: bool,
+    /// When the peer was not demoted before, how long it is now demoted for:
+    /// say so, once.
+    pub(super) newly_demoted: Option<Duration>,
     /// This node audited a receipt of the peer for the model within
     /// [`DEMOTION`]: the peer changed what it runs.
     pub(super) audited_before: bool,
@@ -85,9 +86,9 @@ impl Auditability {
         }
     }
 
-    /// Demotes `peer` from the tier from `now_ms`; `true` when it was not
-    /// demoted before.
-    pub(super) fn demote(&mut self, peer: EndpointId, now_ms: u64) -> bool {
+    /// Demotes `peer` from the tier from `now_ms`; returns `Some(duration)`
+    /// when it was not demoted before.
+    pub(super) fn demote(&mut self, peer: EndpointId, now_ms: u64) -> Option<Duration> {
         self.expire(now_ms);
         if !self.demoted.contains_key(&peer) && self.demoted.len() >= MAX_KEPT {
             // the demotion that ends first goes first
@@ -107,7 +108,7 @@ impl Auditability {
             .demoted
             .get(&peer)
             .map_or(until, |held| until.max(*held));
-        self.demoted.insert(peer, until).is_none()
+        self.demoted.insert(peer, until).is_none().then_some(length)
     }
 
     /// Whether `peer` does not satisfy the tier at `now_ms`.
@@ -165,12 +166,12 @@ mod tests {
         assert_eq!(
             first,
             Unaudited {
-                newly_demoted: true,
+                newly_demoted: Some(DEMOTION),
                 audited_before: false
             }
         );
         // said once
-        assert!(!kept.unauditable(a, "m", HOUR_MS).newly_demoted);
+        assert_eq!(kept.unauditable(a, "m", HOUR_MS).newly_demoted, None);
         assert!(kept.demoted(&a, 23 * HOUR_MS) && !kept.demoted(&b, HOUR_MS));
         // a day after the last one, the peer qualifies again
         assert!(kept.demoted(&a, 24 * HOUR_MS));

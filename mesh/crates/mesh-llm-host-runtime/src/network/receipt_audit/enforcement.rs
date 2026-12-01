@@ -13,11 +13,12 @@
 //! (`peer_text::Shown`), so a peer puts no line of its own into the log.
 
 use std::sync::Mutex;
+use std::time::Duration;
 
 use iroh::EndpointId;
 
 use super::auditability::{Auditability, DEMOTION};
-use super::evidence_store::EvidenceStore;
+use super::evidence_store::{EvidenceStore, KeptEvidence};
 use super::peer_text::Shown;
 use super::strikes::{Count, STRIKE_LIMIT, STRIKE_WINDOW, Strike, Strikes};
 use super::verdict::{Proof, Verdict};
@@ -64,12 +65,21 @@ pub(super) enum Level {
     Warn,
 }
 
-/// What a verdict came to: the lines to log, and the block to publish when
-/// the peer was blocked.
+/// What a verdict came to: the lines to log, any block to publish, whether an
+/// unauditable verdict escalated to a strike, and any kept evidence digest.
 #[derive(Default)]
 pub(super) struct Concluded {
     pub(super) lines: Vec<(Level, String)>,
     pub(super) blocked: Option<RoutingChoice>,
+    pub(super) escalated_to_strike: bool,
+    pub(super) evidence_digest: Option<String>,
+}
+
+/// What [`conclude_for`] reports back to the turn's caller.
+#[derive(Default)]
+pub(super) struct EnforcementOutcome {
+    pub(super) escalated_to_strike: bool,
+    pub(super) evidence_digest: Option<String>,
 }
 
 impl Concluded {
@@ -115,8 +125,8 @@ impl Enforcement<'_> {
             }
             Verdict::AnotherModel(reason) => {
                 out.say(Level::Info, format!("{turn}: no audit: {reason}"));
-                if self.demote(subject.host, now_ms) {
-                    self.say_demoted(subject, &reason, &mut out);
+                if let Some(duration) = self.demote(subject.host, now_ms) {
+                    self.say_demoted(subject, &reason, duration, &mut out);
                 }
             }
             Verdict::Strike(reason) => self.strike(subject, reason, now_ms, &mut out),
@@ -143,14 +153,15 @@ impl Enforcement<'_> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .unauditable(subject.host, model, now_ms);
-        if unaudited.newly_demoted {
-            self.say_demoted(subject, reason, out);
+        if let Some(duration) = unaudited.newly_demoted {
+            self.say_demoted(subject, reason, duration, out);
         }
         if !unaudited.audited_before {
             let turn = subject.turn();
             out.say(Level::Info, format!("{turn}: no audit: {reason}"));
             return;
         }
+        out.escalated_to_strike = true;
         let hours = DEMOTION.as_secs() / 3600;
         let changed = Shown::of(&format!(
             "this node audited the peer's receipts for this model within {hours} h, and it now sends one this node cannot audit: {reason}"
@@ -158,19 +169,25 @@ impl Enforcement<'_> {
         self.strike(subject, changed, now_ms, out);
     }
 
-    fn demote(&self, peer: EndpointId, now_ms: u64) -> bool {
+    fn demote(&self, peer: EndpointId, now_ms: u64) -> Option<Duration> {
         self.auditability
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .demote(peer, now_ms)
     }
 
-    fn say_demoted(&self, subject: &Subject, reason: &Shown, out: &mut Concluded) {
-        let hours = DEMOTION.as_secs() / 3600;
+    fn say_demoted(
+        &self,
+        subject: &Subject,
+        reason: &Shown,
+        duration: Duration,
+        out: &mut Concluded,
+    ) {
+        let label = format_demotion_duration(duration);
         out.say(
             Level::Warn,
             format!(
-                "peer {} does not satisfy the receipts trust tier on this node for {hours} h: {reason}",
+                "peer {} does not satisfy the receipts trust tier on this node for {label}: {reason}",
                 subject.host.fmt_short()
             ),
         );
@@ -236,27 +253,31 @@ impl Enforcement<'_> {
             Level::Warn,
             format!("{}: audit failed: {}", subject.turn(), listed.join("; ")),
         );
-        let evidence = self.keep(subject, proof, now_ms, out);
+        let kept = self.keep(subject, proof, now_ms, out);
+        let evidence = kept.as_ref().map(|k| k.path.display().to_string());
+        let evidence_digest = kept.as_ref().map(|k| k.sha256.clone());
+        out.evidence_digest = evidence_digest.clone();
         let reason = serde_json::json!({
             "receipt_audit": {
                 "receipt_id": subject.receipt_id.as_str(),
                 "model": subject.model.as_str(),
                 "failures": listed,
                 "evidence": evidence,
+                "evidence_digest": evidence_digest,
             }
         });
         self.block(subject, reason, "a receipt audit failed", now_ms, out);
     }
 
-    /// Keeps the proof of a failure, and returns its file. A proof that is
-    /// not kept does not stop the block.
+    /// Keeps the proof of a failure, and returns its file and content digest.
+    /// A proof that is not kept does not stop the block.
     fn keep(
         &self,
         subject: &Subject,
         proof: &Proof,
         now_ms: u64,
         out: &mut Concluded,
-    ) -> Option<String> {
+    ) -> Option<KeptEvidence> {
         let Some(store) = &self.evidence else {
             out.say(
                 Level::Warn,
@@ -276,7 +297,7 @@ impl Enforcement<'_> {
             }
         };
         match kept {
-            Ok(path) => Some(path.display().to_string()),
+            Ok(kept) => Some(kept),
             Err(error) => {
                 // the error names this node's own paths, and no peer text
                 out.say(
@@ -317,13 +338,20 @@ impl Enforcement<'_> {
     }
 }
 
-/// Where `node` keeps evidence: under its identity state directory.
+pub(super) fn format_demotion_duration(duration: Duration) -> String {
+    let secs = duration.as_secs();
+    if secs >= 86_400 && secs.is_multiple_of(86_400) && secs > 86_400 {
+        format!("{} days", secs / 86_400)
+    } else {
+        format!("{} h", secs / 3600)
+    }
+}
+
+/// Where `node` keeps evidence: under its own identity state directory.
+/// Ephemeral nodes with `identity_state_dir == None` do not fall back to a
+/// process-global home directory.
 fn evidence_store(node: &mesh::Node) -> Option<EvidenceStore> {
-    let state_dir = node
-        .identity_state_dir
-        .clone()
-        .or_else(|| mesh::identity_state_dir().ok());
-    EvidenceStore::under(state_dir.as_deref())
+    EvidenceStore::under(node.identity_state_dir.as_deref())
 }
 
 /// Acts on `verdict` about a peer of `node`, logs it, and tells plugins of
@@ -335,7 +363,7 @@ pub(super) fn conclude_for(
     subject: &Subject,
     verdict: Verdict,
     runtime: Option<&tokio::runtime::Handle>,
-) {
+) -> EnforcementOutcome {
     let enforcement = Enforcement {
         strikes: &node.receipt_audits.strikes,
         auditability: &node.receipt_audits.auditability,
@@ -350,5 +378,9 @@ pub(super) fn conclude_for(
     concluded.log();
     if let (Some(choice), Some(runtime)) = (&concluded.blocked, runtime) {
         runtime.block_on(peer_blocks::publish(node, choice));
+    }
+    EnforcementOutcome {
+        escalated_to_strike: concluded.escalated_to_strike,
+        evidence_digest: concluded.evidence_digest,
     }
 }

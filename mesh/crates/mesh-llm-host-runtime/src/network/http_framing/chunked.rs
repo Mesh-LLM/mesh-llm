@@ -41,7 +41,10 @@ impl ChunkedDecoder {
                         return Ok(None);
                     };
                     let header = std::str::from_utf8(line).context("invalid chunk header")?;
-                    let text = header.split(';').next().unwrap_or("").trim();
+                    let text = header.split(';').next().unwrap_or("").trim_ascii();
+                    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                        bail!("invalid chunk size: {text}");
+                    }
                     let size = usize::from_str_radix(text, 16)
                         .with_context(|| format!("invalid chunk size: {text}"))?;
                     if size > self.limit - self.decoded.len() {

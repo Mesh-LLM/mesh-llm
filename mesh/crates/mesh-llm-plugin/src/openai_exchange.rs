@@ -334,6 +334,17 @@ pub struct OpenAiExchangeEvent {
     /// Host-minted id shared only by this selected attempt and its verdict.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receipt_audit_attempt_id: Option<String>,
+    /// Lowercase hex SHA-256 of the signed receipt JSON bytes as received from
+    /// the peer, when a receipt was carried on the judged attempt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt_digest: Option<String>,
+    /// Wire version stated by the receipt the host judged (e.g. `7`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt_version: Option<u32>,
+    /// On `failed`, lowercase hex SHA-256 of the evidence JSON file kept beside
+    /// `peer_blocks_receipts.json`, when the host kept evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt_evidence_digest: Option<String>,
     /// Authenticated remote endpoint for the selected inference attempt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_peer_id: Option<String>,
@@ -392,6 +403,20 @@ mod event_tests {
                 Some(expected)
             );
         }
+        payload["receipt_audit"] = json!("failed");
+        payload["receipt_digest"] = json!("aa".repeat(32));
+        payload["receipt_version"] = json!(7);
+        payload["receipt_evidence_digest"] = json!("bb".repeat(32));
+        let parsed = OpenAiExchangeEvent::parse(&payload).unwrap();
+        assert_eq!(
+            parsed.receipt_digest.as_deref(),
+            Some("aa".repeat(32).as_str())
+        );
+        assert_eq!(parsed.receipt_version, Some(7));
+        assert_eq!(
+            parsed.receipt_evidence_digest.as_deref(),
+            Some("bb".repeat(32).as_str())
+        );
     }
 
     #[test]

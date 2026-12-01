@@ -187,6 +187,10 @@ impl<'a> WindowedOpener<'a> {
         let mut body = serde_json::to_value(request)?;
         body["model"] = self.model.into();
         let body = serde_json::to_vec(&body)?;
+        // Measure prompt-window lateness against the first attempt so a peer
+        // cannot push an in-window challenge past PROMPT_WINDOW with an
+        // unsigned 503 stall.
+        let first_sent = (self.clock)();
         loop {
             let sent = (self.clock)();
             let answer = self.transport.post(action, &body, wait, max_body)?;
@@ -195,7 +199,7 @@ impl<'a> WindowedOpener<'a> {
             }
             let refusal = format!("{}: {}", answer.status, shown_bytes(&answer.body));
             let Some(pause) = busy_pause(&answer) else {
-                let waited = sent.saturating_duration_since(self.received);
+                let waited = first_sent.saturating_duration_since(self.received);
                 if action == "open" && waited > PROMPT_WINDOW && turn_gone(&answer) {
                     self.late.set(Some(Late::Gone(waited)));
                 }
@@ -287,6 +291,7 @@ impl Transport for TunnelTransport {
         wait: Duration,
         max_body: usize,
     ) -> Result<Answer> {
+        let _waiting = super::PeerWaitGuard::acquire(self.node.receipt_audits.clone(), self.host);
         // the timer belongs to the runtime, so it is made inside it
         self.runtime
             .block_on(within(wait, action, self.exchange(action, body, max_body)))

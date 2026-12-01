@@ -120,15 +120,21 @@ impl<J: Send + 'static> Slot<J> {
             State::ShutDown => return Err(Refused::ShutDown(job)),
             State::Disabled => return Err(Refused::Disabled(job)),
             State::NotStarted => job,
-            State::Running(running) => match running.queue.try_send(job) {
-                Ok(()) => {
-                    self.held.fetch_add(1, Ordering::AcqRel);
-                    return Ok(());
+            State::Running(running) => {
+                self.held.fetch_add(1, Ordering::AcqRel);
+                match running.queue.try_send(job) {
+                    Ok(()) => return Ok(()),
+                    Err(TrySendError::Full(job)) => {
+                        self.held.fetch_sub(1, Ordering::AcqRel);
+                        return Err(Refused::Busy(job));
+                    }
+                    // the thread is gone: another takes the job, or none does
+                    Err(TrySendError::Disconnected(job)) => {
+                        self.held.fetch_sub(1, Ordering::AcqRel);
+                        job
+                    }
                 }
-                Err(TrySendError::Full(job)) => return Err(Refused::Busy(job)),
-                // the thread is gone: another takes the job, or none does
-                Err(TrySendError::Disconnected(job)) => job,
-            },
+            }
         };
         let ended = matches!(&*state, State::Running(_));
         let started = match ended && !self.may_restart() {
@@ -139,16 +145,14 @@ impl<J: Send + 'static> Slot<J> {
             *state = State::Disabled;
             return Err(Refused::Disabled(job));
         };
-        let queued = running
-            .queue
-            .try_send(job)
-            .map_err(|refused| match refused {
+        self.held.fetch_add(1, Ordering::AcqRel);
+        let queued = running.queue.try_send(job).map_err(|refused| {
+            self.held.fetch_sub(1, Ordering::AcqRel);
+            match refused {
                 TrySendError::Full(job) => Refused::Busy(job),
                 TrySendError::Disconnected(job) => Refused::Disabled(job),
-            });
-        if queued.is_ok() {
-            self.held.fetch_add(1, Ordering::AcqRel);
-        }
+            }
+        });
         *state = State::Running(running);
         queued
     }

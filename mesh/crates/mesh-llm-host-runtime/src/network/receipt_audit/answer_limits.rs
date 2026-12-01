@@ -141,30 +141,40 @@ impl AnswerLimits {
             return MAX_ANSWER_BYTES;
         }
         let positions = challenge.positions().len();
-        let boundary = PATH_BYTES + OBJECT_BYTES;
-        let mut total = OBJECT_BYTES + self.stages * OBJECT_BYTES;
+        let boundary = PATH_BYTES.saturating_add(OBJECT_BYTES);
+        let mut total = OBJECT_BYTES.saturating_add(self.stages.saturating_mul(OBJECT_BYTES));
         // every stage: the leaves entering and leaving it at each position
-        total = total.saturating_add(self.stages * positions * 2 * boundary);
+        total = total.saturating_add(
+            self.stages
+                .saturating_mul(positions)
+                .saturating_mul(2)
+                .saturating_mul(boundary),
+        );
         // the input of layer 0 at each position
-        total = total.saturating_add(positions * (self.row() + boundary));
+        total = total.saturating_add(positions.saturating_mul(self.row().saturating_add(boundary)));
         for pick in &challenge.picks {
             let leaves = pick.positions.len().saturating_mul(self.leaf(pick.layer));
             total = total.saturating_add(leaves);
         }
-        let head = self.row() + values_len(self.vocabulary) + boundary;
+        let head = self
+            .row()
+            .saturating_add(values_len(self.vocabulary))
+            .saturating_add(boundary);
         total = total.saturating_add(challenge.head.len().saturating_mul(head));
         // one head's partials: per block of attended positions, a logit, a
         // sum and a value row
-        let partials = blocks(self.positions).saturating_mul(values_len(2 + self.hidden));
+        let partials =
+            blocks(self.positions).saturating_mul(values_len(2usize.saturating_add(self.hidden)));
         let attention = challenge.attention.len();
-        total = total.saturating_add(attention.saturating_mul(partials + OBJECT_BYTES));
+        total =
+            total.saturating_add(attention.saturating_mul(partials.saturating_add(OBJECT_BYTES)));
         // the tokens of the prefix, and what every stage committed at each
         // of its picked positions
         let picked = challenge.prefix_positions(self.prefix).len();
         let position = self
             .prefix_hashes
             .saturating_mul(HASH_BYTES)
-            .saturating_add(self.stages * (PATH_BYTES + OBJECT_BYTES));
+            .saturating_add(self.stages.saturating_mul(boundary));
         total = total
             .saturating_add((self.prefix as usize).saturating_mul(TOKEN_BYTES))
             .saturating_add(picked.saturating_mul(position));
@@ -174,13 +184,17 @@ impl AnswerLimits {
     /// The most bytes the rows of `blocks` may take: the stored rows of
     /// every position of every picked block, each with its proof.
     pub(super) fn rows(&self, blocks: &BlockChallenge) -> usize {
-        let row = STORED_ROWS * self.row() + 2 * PATH_BYTES + OBJECT_BYTES;
-        let positions: usize = blocks
-            .picks
-            .iter()
-            .map(|pick| pick.blocks.len() * BLOCK_POSITIONS)
-            .sum();
-        let total = (1 + self.stages) * OBJECT_BYTES + positions.saturating_mul(row);
+        let row = STORED_ROWS
+            .saturating_mul(self.row())
+            .saturating_add(2usize.saturating_mul(PATH_BYTES))
+            .saturating_add(OBJECT_BYTES);
+        let positions: usize = blocks.picks.iter().fold(0usize, |acc, pick| {
+            acc.saturating_add(pick.blocks.len().saturating_mul(BLOCK_POSITIONS))
+        });
+        let total = 1usize
+            .saturating_add(self.stages)
+            .saturating_mul(OBJECT_BYTES)
+            .saturating_add(positions.saturating_mul(row));
         total.saturating_mul(2).min(MAX_ANSWER_BYTES)
     }
 }

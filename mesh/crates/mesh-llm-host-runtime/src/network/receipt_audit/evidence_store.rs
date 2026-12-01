@@ -40,6 +40,14 @@ pub(super) struct EvidenceStore {
     max_file_bytes: u64,
 }
 
+/// Evidence written to disk: its path and the lowercase hex SHA-256 of the
+/// compact JSON bytes written to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct KeptEvidence {
+    pub(super) path: PathBuf,
+    pub(super) sha256: String,
+}
+
 impl EvidenceStore {
     /// The store under `state_dir`, the node's identity state directory.
     /// `None` when the node has none, or only one relative to the working
@@ -56,26 +64,29 @@ impl EvidenceStore {
     }
 
     /// Keeps `evidence` of a failed audit of `peer`'s turn `receipt_id`, and
-    /// returns the file. Never replaces a file.
+    /// returns the file and its content digest. Never replaces a file.
     pub(super) fn keep<T: serde::Serialize>(
         &self,
         peer: &EndpointId,
         receipt_id: &str,
         evidence: &T,
         now_ms: u64,
-    ) -> Result<PathBuf> {
+    ) -> Result<KeptEvidence> {
         create_private_dir(&self.directory)?;
         let (path, file) = self.create(peer, receipt_id, now_ms)?;
-        let written = self
+        let sha256 = match self
             .write(file, evidence)
-            .with_context(|| format!("write {}", path.display()));
-        if let Err(error) = written {
-            // a partial file is no evidence
-            let _ = std::fs::remove_file(&path);
-            return Err(error);
-        }
+            .with_context(|| format!("write {}", path.display()))
+        {
+            Ok(sha256) => sha256,
+            Err(error) => {
+                // a partial file is no evidence
+                let _ = std::fs::remove_file(&path);
+                return Err(error);
+            }
+        };
         self.prune(&path);
-        Ok(path)
+        Ok(KeptEvidence { path, sha256 })
     }
 
     /// Creates a file no earlier evidence has: its name is the time and a
@@ -109,14 +120,15 @@ impl EvidenceStore {
         bail!("no free evidence file name in {}", self.directory.display())
     }
 
-    fn write<T: serde::Serialize>(&self, file: std::fs::File, evidence: &T) -> Result<()> {
+    fn write<T: serde::Serialize>(&self, file: std::fs::File, evidence: &T) -> Result<String> {
         let mut out = Capped {
             inner: std::io::BufWriter::new(file),
             left: self.max_file_bytes,
+            hasher: Sha256::new(),
         };
         serde_json::to_writer(&mut out, evidence)?;
         out.flush()?;
-        Ok(())
+        Ok(hex::encode(out.hasher.finalize()))
     }
 
     /// Removes the oldest files until the directory is within its bounds.
@@ -146,6 +158,10 @@ impl EvidenceStore {
                     count -= 1;
                     bytes = bytes.saturating_sub(*len);
                 }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    count -= 1;
+                    bytes = bytes.saturating_sub(*len);
+                }
                 Err(error) => {
                     tracing::warn!(
                         "old receipt evidence {} not removed: {error}",
@@ -157,10 +173,12 @@ impl EvidenceStore {
     }
 }
 
-/// A writer that refuses to write past `left` bytes.
+/// A writer that refuses to write past `left` bytes and hashes every written
+/// byte with SHA-256.
 struct Capped<W> {
     inner: W,
     left: u64,
+    hasher: Sha256,
 }
 
 impl<W: Write> Write for Capped<W> {
@@ -172,6 +190,7 @@ impl<W: Write> Write for Capped<W> {
         }
         self.left -= bytes.len() as u64;
         self.inner.write_all(bytes)?;
+        self.hasher.update(bytes);
         Ok(bytes.len())
     }
 
@@ -256,17 +275,16 @@ mod tests {
         // ids a peer would choose to break the write or leave the directory
         let long = "r".repeat(4096);
         for id in ["../../escape", "a/b\\c\n", long.as_str(), "", "."] {
-            let path = store.keep(&peer(1), id, &evidence, 1_000).unwrap();
+            let kept = store.keep(&peer(1), id, &evidence, 1_000).unwrap();
+            let path = kept.path;
             assert_eq!(path.parent(), Some(store.directory.as_path()), "{id}");
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             assert_eq!(name.len(), 20 + 1 + 32 + SUFFIX.len(), "{name}");
             let digits = |text: &str| text.bytes().all(|b| b.is_ascii_hexdigit());
             assert!(digits(&name[..20]) && digits(&name[21..53]), "{name}");
-            assert_eq!(
-                std::fs::read(&path).unwrap(),
-                br#"{"opening":"abc"}"#,
-                "written compactly"
-            );
+            let bytes = std::fs::read(&path).unwrap();
+            assert_eq!(bytes, br#"{"opening":"abc"}"#, "written compactly");
+            assert_eq!(kept.sha256, hex::encode(Sha256::digest(&bytes)));
         }
         assert_eq!(names(&store).len(), 5);
     }
@@ -276,10 +294,10 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let store = store(state.path());
         // the same peer, id and time; another peer with the same id
-        let first = store.keep(&peer(1), "r", &"first", 7).unwrap();
-        let again = store.keep(&peer(1), "r", &"again", 7).unwrap();
-        let other = store.keep(&peer(2), "r", &"other", 7).unwrap();
-        let later = store.keep(&peer(1), "r", &"later", 8).unwrap();
+        let first = store.keep(&peer(1), "r", &"first", 7).unwrap().path;
+        let again = store.keep(&peer(1), "r", &"again", 7).unwrap().path;
+        let other = store.keep(&peer(2), "r", &"other", 7).unwrap().path;
+        let later = store.keep(&peer(1), "r", &"later", 8).unwrap().path;
         let all = [&first, &again, &other, &later];
         let distinct: std::collections::BTreeSet<_> = all.iter().collect();
         assert_eq!(distinct.len(), 4);
@@ -297,7 +315,7 @@ mod tests {
         // a directory an earlier version left open to others
         std::fs::create_dir(&store.directory).unwrap();
         std::fs::set_permissions(&store.directory, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let path = store.keep(&peer(1), "r", &"evidence", 1).unwrap();
+        let path = store.keep(&peer(1), "r", &"evidence", 1).unwrap().path;
         let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&store.directory), 0o700);
         assert_eq!(mode(&path), 0o600);
@@ -311,7 +329,7 @@ mod tests {
             ..store(state.path())
         };
         let kept: Vec<PathBuf> = (1..=5u64)
-            .map(|at| store.keep(&peer(1), "r", &at, at).unwrap())
+            .map(|at| store.keep(&peer(1), "r", &at, at).unwrap().path)
             .collect();
         let left = names(&store);
         assert_eq!(left.len(), 3);
@@ -333,10 +351,10 @@ mod tests {
             ..store(state.path())
         };
         let big = "x".repeat(98); // 100 bytes as JSON
-        let first = store.keep(&peer(1), "a", &big, 1).unwrap();
-        let second = store.keep(&peer(1), "b", &big, 2).unwrap();
+        let first = store.keep(&peer(1), "a", &big, 1).unwrap().path;
+        let second = store.keep(&peer(1), "b", &big, 2).unwrap().path;
         assert!(first.exists() && second.exists());
-        let third = store.keep(&peer(1), "c", &big, 3).unwrap();
+        let third = store.keep(&peer(1), "c", &big, 3).unwrap().path;
         assert!(!first.exists(), "300 bytes are past the bound");
         assert!(second.exists() && third.exists());
     }

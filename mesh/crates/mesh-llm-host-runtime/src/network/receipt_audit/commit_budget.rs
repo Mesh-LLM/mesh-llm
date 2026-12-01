@@ -37,6 +37,7 @@ impl CommitBudget {
     /// Whether this node may open `commit` of `model` for an audit of
     /// `peer`'s turn at `now_ms`: a commit admitted within the window is
     /// free, a new one takes one of [`COMMITS_PER_DAY`].
+    #[cfg(test)]
     pub(super) fn admit(
         &mut self,
         peer: EndpointId,
@@ -44,6 +45,19 @@ impl CommitBudget {
         commit: &str,
         now_ms: u64,
     ) -> bool {
+        self.admit_tracking(peer, model, commit, now_ms).is_some()
+    }
+
+    /// Like `admit`, returning `Some(true)` if `commit` newly consumed a slot,
+    /// `Some(false)` if it was already admitted, and `None` if the budget was
+    /// exceeded.
+    pub(super) fn admit_tracking(
+        &mut self,
+        peer: EndpointId,
+        model: &str,
+        commit: &str,
+        now_ms: u64,
+    ) -> Option<bool> {
         self.expire(now_ms);
         let key = (peer, model.to_owned());
         if !self.by_pair.contains_key(&key) && self.by_pair.len() >= MAX_KEPT {
@@ -51,13 +65,24 @@ impl CommitBudget {
         }
         let commits = self.by_pair.entry(key).or_default();
         if commits.iter().any(|(named, _)| named == commit) {
-            return true;
+            return Some(false);
         }
         if commits.len() >= COMMITS_PER_DAY {
-            return false;
+            return None;
         }
         commits.push_back((commit.to_owned(), now_ms));
-        true
+        Some(true)
+    }
+
+    /// Refunds a newly consumed slot when the job was refused before running.
+    pub(super) fn refund(&mut self, peer: EndpointId, model: &str, commit: &str) {
+        let key = (peer, model.to_owned());
+        if let Some(commits) = self.by_pair.get_mut(&key) {
+            commits.retain(|(named, _)| named != commit);
+            if commits.is_empty() {
+                self.by_pair.remove(&key);
+            }
+        }
     }
 
     fn expire(&mut self, now_ms: u64) {

@@ -270,8 +270,15 @@ async fn receipt_verdict_is_bound_to_the_selected_attempt_and_completed_delivery
         );
         // When no output arrives, keep the sender alive through the timeout.
         let _pending = if let Some(verdict) = verdict {
+            let outcome_payload = crate::network::receipt_audit::ReceiptAuditOutcome {
+                status: verdict,
+                receipt_digest: Some("ab".repeat(32)),
+                receipt_version: Some(7),
+                receipt_evidence_digest: (verdict == ReceiptAuditStatus::Failed)
+                    .then(|| "cd".repeat(32)),
+            };
             assert_eq!(
-                sender.send(verdict).is_ok(),
+                sender.send(outcome_payload).is_ok(),
                 matching_attempt && matching_peer
             );
             None
@@ -283,6 +290,24 @@ async fn receipt_verdict_is_bound_to_the_selected_attempt_and_completed_delivery
         assert_eq!(terminal["target_peer_id"], hex::encode(peer.as_bytes()));
         assert_eq!(terminal["receipt_audit_attempt_id"], json!(attempt));
         assert_eq!(terminal["receipt_audit"], expected);
+        let expect_identity =
+            matching_attempt && matching_peer && verdict.is_some() && outcome == "completed";
+        assert_eq!(
+            terminal.get("receipt_digest").and_then(|v| v.as_str()),
+            expect_identity.then_some("ab".repeat(32)).as_deref()
+        );
+        assert_eq!(
+            terminal.get("receipt_version").and_then(|v| v.as_u64()),
+            expect_identity.then_some(7)
+        );
+        assert_eq!(
+            terminal
+                .get("receipt_evidence_digest")
+                .and_then(|v| v.as_str()),
+            (expect_identity && verdict == Some(ReceiptAuditStatus::Failed))
+                .then_some("cd".repeat(32))
+                .as_deref()
+        );
         session.finish(outcome).await;
     }
     manager.shutdown().await;

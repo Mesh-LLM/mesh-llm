@@ -11,16 +11,36 @@
 
 use std::sync::Mutex;
 
-use skippy_inference_api::wire_bytes::{WireBytesCommitment, WireBytesObserver};
+use sha2::{Digest, Sha256};
+use skippy_inference_api::wire_bytes::{
+    WireBytesCommitment, WireBytesIncomplete, WireBytesObserver,
+};
 
 use super::WatchedTurn;
 
-/// The most of a JSON body, or of one SSE line, that is read. A receipt
+/// The most of a JSON body, or of one SSE event/line, that is read. A receipt
 /// names every token of its turn and is the largest thing either holds.
 const MAX_KEPT: usize = 16 << 20;
 /// The most answered text kept across a response: content and reasoning
 /// together.
-const MAX_TEXT: usize = 4 << 20;
+pub(super) const MAX_TEXT: usize = 4 << 20;
+
+#[derive(serde::Deserialize)]
+struct RawReceiptField<'a> {
+    #[serde(borrow, default)]
+    receipt: Option<&'a serde_json::value::RawValue>,
+}
+
+/// Lowercase hex SHA-256 of the raw `"receipt"` JSON value bytes as received.
+fn raw_receipt_digest(raw_json: &[u8], fallback: &serde_json::Value) -> String {
+    let bytes = serde_json::from_slice::<RawReceiptField<'_>>(raw_json)
+        .ok()
+        .and_then(|field| field.receipt)
+        .map(|raw| raw.get().as_bytes().to_vec())
+        .or_else(|| serde_json::to_vec(fallback).ok())
+        .unwrap_or_default();
+    hex::encode(Sha256::digest(&bytes))
+}
 
 /// A chat completion a peer answered with.
 #[derive(Default)]
@@ -39,6 +59,8 @@ pub(super) struct Reply {
     /// that (`intake::contradiction`).
     pub(super) shape: Option<&'static str>,
     pub(super) receipt: Option<serde_json::Value>,
+    /// Lowercase hex SHA-256 of the signed receipt JSON bytes as received.
+    pub(super) receipt_digest: Option<String>,
     /// A line or the body was too large to read, so a receipt in it was
     /// not seen.
     pub(super) unread: bool,
@@ -75,7 +97,7 @@ impl Reply {
         }
     }
 
-    fn read_event(&mut self, value: &serde_json::Value) {
+    fn read_event(&mut self, value: &serde_json::Value, raw_json: &[u8]) {
         let choices = value["choices"].as_array();
         if choices.is_some_and(|c| c.len() > 1) {
             self.shape = Some("the answer holds several choices");
@@ -90,6 +112,7 @@ impl Reply {
             }
         }
         if let Some(receipt) = value.get("receipt").filter(|r| !r.is_null()) {
+            self.receipt_digest = Some(raw_receipt_digest(raw_json, receipt));
             self.receipt = Some(receipt.clone());
         }
         if value.get("error").is_some_and(|error| !error.is_null()) {
@@ -100,8 +123,10 @@ impl Reply {
 
 /// What a relayed response gave the audit.
 pub(super) enum Collected {
-    /// A whole answer with status 200.
+    /// A whole answer with a 2xx status.
     Reply(Reply),
+    /// A 2xx response whose HTTP framing was invalid before the turn ended.
+    InvalidFraming(String),
     /// No turn to audit, and why: the response broke off, or was an error.
     NotATurn(String),
 }
@@ -113,6 +138,10 @@ struct State {
     sse: Option<bool>,
     kept: Vec<u8>,
     overflow: bool,
+    /// Accumulated `data:` lines of the current SSE event, joined with `\n`.
+    event_data: Vec<u8>,
+    event_has_data: bool,
+    event_overflow: bool,
     /// The stream's last event, `[DONE]`, came.
     done: bool,
     reply: Reply,
@@ -150,9 +179,52 @@ impl State {
 
     fn end_line(&mut self) {
         let line = std::mem::take(&mut self.kept);
-        match std::mem::take(&mut self.overflow) {
-            true => self.reply.unread = true,
-            false => self.read_line(&line),
+        if std::mem::take(&mut self.overflow) {
+            self.reply.unread = true;
+            self.event_overflow = true;
+            self.event_data.clear();
+            return;
+        }
+        let line = line.strip_suffix(b"\r").unwrap_or(&line);
+        if line.is_empty() {
+            self.flush_event();
+            return;
+        }
+        if self.done {
+            return;
+        }
+        let Some(data) = line.strip_prefix(b"data:") else {
+            return;
+        };
+        let data = data.trim_ascii_start();
+        let sep = usize::from(self.event_has_data);
+        if self.event_overflow || self.event_data.len() + sep + data.len() > MAX_KEPT {
+            self.event_overflow = true;
+            self.reply.unread = true;
+            self.event_data.clear();
+        } else {
+            if self.event_has_data {
+                self.event_data.push(b'\n');
+            }
+            self.event_data.extend_from_slice(data);
+        }
+        self.event_has_data = true;
+    }
+
+    fn flush_event(&mut self) {
+        let data = std::mem::take(&mut self.event_data);
+        let has_data = std::mem::take(&mut self.event_has_data);
+        let overflow = std::mem::take(&mut self.event_overflow);
+        if self.done || overflow || !has_data {
+            return;
+        }
+        let data = data.trim_ascii();
+        if data == b"[DONE]" {
+            self.done = true;
+            return;
+        }
+        if let Ok(value) = serde_json::from_slice::<serde_json::Value>(data) {
+            self.reply.read_event(&value, data);
         }
     }
 
@@ -163,34 +235,24 @@ impl State {
         self.sse == Some(true) && self.done
     }
 
-    fn read_line(&mut self, line: &[u8]) {
-        if self.done {
-            return;
-        }
-        let Some(data) = line.strip_prefix(b"data:") else {
-            return;
-        };
-        let data = data.trim_ascii();
-        if data == b"[DONE]" {
-            self.done = true;
-            return;
-        }
-        if let Ok(value) = serde_json::from_slice::<serde_json::Value>(data) {
-            self.reply.read_event(&value);
-        }
-    }
-
     fn finish(mut self) -> Collected {
         match (self.status, self.sse) {
-            (Some(200), Some(true)) => self.end_line(),
-            (Some(200), Some(false)) if self.overflow => self.reply.unread = true,
-            (Some(200), Some(false)) => {
+            (Some(200..=299), Some(true)) => {
+                if !self.kept.is_empty() || self.overflow {
+                    self.end_line();
+                }
+                self.flush_event();
+            }
+            (Some(200..=299), Some(false)) if self.overflow => self.reply.unread = true,
+            (Some(200..=299), Some(false)) => {
                 // a body that is not JSON holds no receipt, like one without
                 if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&self.kept) {
-                    self.reply.read_event(&value);
+                    self.reply.read_event(&value, &self.kept);
                 }
             }
-            (Some(200), None) => return Collected::NotATurn("the response had no body".into()),
+            (Some(200..=299), None) => {
+                return Collected::NotATurn("the response had no body".into());
+            }
             (Some(status), _) => {
                 return Collected::NotATurn(format!("the peer answered with status {status}"));
             }
@@ -219,9 +281,11 @@ impl Collector {
     }
 
     fn with_state(&self, f: impl FnOnce(&mut State)) {
-        if let Ok(mut state) = self.state.lock()
-            && let Some(state) = state.as_mut()
-        {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(state) = state.as_mut() {
             f(state);
         }
     }
@@ -238,8 +302,16 @@ impl WireBytesObserver for Collector {
     }
 
     fn finish(&self, commitment: WireBytesCommitment) {
-        let state = self.state.lock().ok().and_then(|mut s| s.take());
-        let turn = self.turn.lock().ok().and_then(|mut t| t.take());
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        let turn = self
+            .turn
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         let (Some(state), Some(turn)) = (state, turn) else {
             return;
         };
@@ -254,6 +326,11 @@ impl WireBytesObserver for Collector {
 fn collected(state: State, commitment: &WireBytesCommitment) -> Collected {
     if !commitment.side_stream_complete {
         Collected::NotATurn("this node did not read the whole response".into())
+    } else if commitment.incomplete == Some(WireBytesIncomplete::InvalidFraming)
+        && !state.ended_its_stream()
+        && matches!(state.status, Some(200..=299))
+    {
+        Collected::InvalidFraming("the peer's 2xx response had invalid HTTP framing".into())
     } else if commitment.incomplete.is_some() && !state.ended_its_stream() {
         Collected::NotATurn("the response did not end whole".into())
     } else {
@@ -284,7 +361,7 @@ pub(crate) mod probe {
             let collected = self.collected.lock().unwrap();
             Some(match collected.as_ref()? {
                 Collected::Reply(reply) => Ok(reply.receipt.clone()),
-                Collected::NotATurn(why) => Err(why.clone()),
+                Collected::InvalidFraming(why) | Collected::NotATurn(why) => Err(why.clone()),
             })
         }
     }
@@ -324,6 +401,7 @@ mod tests {
     fn read(bytes: &[&[u8]]) -> Reply {
         match collect(200, bytes) {
             Collected::Reply(reply) => reply,
+            Collected::InvalidFraming(why) => panic!("invalid framing: {why}"),
             Collected::NotATurn(why) => panic!("not a turn: {why}"),
         }
     }
@@ -496,5 +574,28 @@ mod tests {
             panic!("a turn");
         };
         assert!(reply.unread && reply.receipt.is_none());
+    }
+
+    #[test]
+    fn multiline_sse_data_and_2xx_status_and_raw_receipt_digest_match_wire() {
+        // Multi-line SSE event split across two `data:` lines is joined with `\n`,
+        // matching the streaming relays, while a frame with trailing garbage `data:`
+        // is ignored by both.
+        let raw_receipt = br#"{"receipt_id":"r",  "version":7}"#;
+        let stream = format!(
+            "data: {{\"choices\":[{{\"delta\":\ndata: {{\"content\":\"Fake?\"}}}}]}}\n\n\
+             data: {{\"choices\":[{{\"delta\":{{\"content\":\"Ignored\"}}}}]}}\ndata: not-json\n\n\
+             data: {{\"choices\":[],\"receipt\":{}}}\n\n\
+             data: [DONE]\n\n",
+            std::str::from_utf8(raw_receipt).unwrap()
+        );
+        let Collected::Reply(reply) = collect(201, &[stream.as_bytes()]) else {
+            panic!("201 Created with SSE body must be audited as a turn");
+        };
+        assert_eq!(reply.content, "Fake?");
+        assert_eq!(
+            reply.receipt_digest.as_deref(),
+            Some(hex::encode(Sha256::digest(raw_receipt)).as_str())
+        );
     }
 }

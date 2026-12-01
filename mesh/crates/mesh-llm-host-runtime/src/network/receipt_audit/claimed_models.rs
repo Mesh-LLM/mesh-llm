@@ -12,6 +12,7 @@
 //! the branch the request named, which is checked on every audit, before a
 //! file at a new commit is opened.
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -23,6 +24,8 @@ use skippy_receipt_audit::turn_audit::ClaimedSetup;
 const KEPT_MODELS: usize = 2;
 /// How long a claimed model stays open without an audit that uses it.
 pub(super) const MODEL_IDLE: Duration = Duration::from_secs(10 * 60);
+/// Maximum verified `(repo, branch, commit)` tuples cached between audits.
+const MAX_BRANCH_VERIFICATIONS: usize = 256;
 
 /// Opens the claimed model `file` names on Hugging Face (or `HF_ENDPOINT`)
 /// and loads it here. An error is this node's: Hugging Face is out of
@@ -56,6 +59,10 @@ pub(super) struct ClaimedModels<O> {
     open: O,
     on_branch: OnBranch,
     kept: Vec<Kept>,
+    /// Verified `(file_id, branch)` memberships cached for `MODEL_IDLE`
+    /// so repeated audits of an already-verified file do not hit Hugging Face
+    /// on every turn.
+    verified_branches: HashMap<(String, String), Instant>,
 }
 
 impl<O: Fn(&HfFile) -> Result<ClaimedSetup>> ClaimedModels<O> {
@@ -69,6 +76,7 @@ impl<O: Fn(&HfFile) -> Result<ClaimedSetup>> ClaimedModels<O> {
             open,
             on_branch,
             kept: Vec::new(),
+            verified_branches: HashMap::new(),
         }
     }
 
@@ -84,7 +92,29 @@ impl<O: Fn(&HfFile) -> Result<ClaimedSetup>> ClaimedModels<O> {
         now: Instant,
     ) -> Result<&ClaimedSetup> {
         if let Some(branch) = branch {
-            (self.on_branch)(file, branch)?;
+            let key = (file.to_string(), branch.to_owned());
+            let fresh = self.verified_branches.get(&key).is_some_and(|verified_at| {
+                now.saturating_duration_since(*verified_at) < MODEL_IDLE
+            });
+            if !fresh {
+                (self.on_branch)(file, branch)?;
+                if !self.verified_branches.contains_key(&key)
+                    && self.verified_branches.len() >= MAX_BRANCH_VERIFICATIONS
+                {
+                    self.verified_branches
+                        .retain(|_, at| now.saturating_duration_since(*at) < MODEL_IDLE);
+                    if self.verified_branches.len() >= MAX_BRANCH_VERIFICATIONS
+                        && let Some(oldest) = self
+                            .verified_branches
+                            .iter()
+                            .min_by_key(|(_, at)| **at)
+                            .map(|(k, _)| k.clone())
+                    {
+                        self.verified_branches.remove(&oldest);
+                    }
+                }
+                self.verified_branches.insert(key, now);
+            }
         }
         let name = file.to_string();
         let at = match self.kept.iter().position(|kept| kept.name == name) {

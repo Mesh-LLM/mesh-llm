@@ -56,7 +56,8 @@ pub(super) async fn read_answer<R: AsyncRead + Unpin>(
             .find(|h| h.name.eq_ignore_ascii_case(name))
             .and_then(|h| std::str::from_utf8(h.value).ok())
     };
-    let chunked = header("transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked"));
+    let chunked =
+        header("transfer-encoding").is_some_and(|v| v.trim().eq_ignore_ascii_case("chunked"));
     let length = header("content-length").and_then(|v| v.trim().parse::<usize>().ok());
     let framing = match (chunked, length) {
         (true, _) => Framing::Chunked,
@@ -162,8 +163,18 @@ async fn read_body<R: AsyncRead + Unpin>(
         Framing::Chunked => loop {
             let size = chunk_size(reader).await?;
             if size == 0 {
-                // trailers, to the empty line
-                while !framing_line(reader).await?.is_empty() {}
+                // trailers, to the empty line, bounded by MAX_HEAD_BYTES
+                let mut trailer_bytes = 0usize;
+                loop {
+                    let line = framing_line(reader).await?;
+                    if line.is_empty() {
+                        break;
+                    }
+                    trailer_bytes = trailer_bytes.saturating_add(line.len().saturating_add(2));
+                    if trailer_bytes > MAX_HEAD_BYTES {
+                        bail!("the answer's chunked trailers exceed {MAX_HEAD_BYTES} bytes");
+                    }
+                }
                 break;
             }
             if size > max_body - body.len() {
@@ -216,10 +227,12 @@ async fn framing_line<R: AsyncRead + Unpin>(reader: &mut BufReader<R>) -> Result
 async fn chunk_size<R: AsyncRead + Unpin>(reader: &mut BufReader<R>) -> Result<usize> {
     let line = framing_line(reader).await?;
     let digits = line.split(|&b| b == b';').next().unwrap_or_default();
-    std::str::from_utf8(digits)
+    let text = std::str::from_utf8(digits)
         .ok()
-        .and_then(|digits| usize::from_str_radix(digits.trim(), 16).ok())
-        .context("a chunk of the answer has no size")
+        .map(str::trim_ascii)
+        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .context("a chunk of the answer has no size")?;
+    usize::from_str_radix(text, 16).context("a chunk of the answer has no size")
 }
 
 #[cfg(test)]

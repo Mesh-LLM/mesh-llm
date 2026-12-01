@@ -362,12 +362,15 @@ impl PeerBlocks {
         self.update(|store| {
             store.prune(now_ms);
             // A plugin may not re-block over someone else's block: that would
-            // make it the requester, and so able to undo it.
+            // make it the requester, and so able to undo it. Receipt audits
+            // may supersede a plugin block so the plugin cannot unblock a
+            // proven cheating peer, while never superseding an operator block.
             if requested_by != Requester::Operator
-                && store
-                    .blocks
-                    .get(&peer_key(peer))
-                    .is_some_and(|block| block.requested_by != requested_by)
+                && store.blocks.get(&peer_key(peer)).is_some_and(|block| {
+                    block.requested_by != requested_by
+                        && !(requested_by == Requester::Receipts
+                            && matches!(block.requested_by, Requester::Plugin(_)))
+                })
             {
                 return Err(BlockError::NotRequester);
             }

@@ -132,29 +132,80 @@ struct Asked {
     rate: f64,
 }
 
+/// What a watched turn's receipt audit reports back to the exchange lifecycle.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ReceiptAuditOutcome {
+    pub(crate) status: ReceiptAuditStatus,
+    pub(crate) receipt_digest: Option<String>,
+    pub(crate) receipt_version: Option<u32>,
+    pub(crate) receipt_evidence_digest: Option<String>,
+}
+
+impl ReceiptAuditOutcome {
+    pub(crate) fn status_only(status: ReceiptAuditStatus) -> Self {
+        Self {
+            status,
+            receipt_digest: None,
+            receipt_version: None,
+            receipt_evidence_digest: None,
+        }
+    }
+}
+
 /// A turn this node watches for a receipt to audit.
 pub(crate) struct WatchedTurn {
     node: mesh::Node,
     asked: Asked,
-    verdict: Option<oneshot::Sender<ReceiptAuditStatus>>,
+    verdict: Option<oneshot::Sender<ReceiptAuditOutcome>>,
     /// The VRF drew the turn for an audit.
     drawn: bool,
+    /// Lowercase hex SHA-256 of the signed receipt JSON bytes received from
+    /// the peer, once collected.
+    receipt_digest: Option<String>,
+    /// Wire version stated by the receipt, once collected.
+    receipt_version: Option<u32>,
+}
+
+impl Drop for WatchedTurn {
+    fn drop(&mut self) {
+        if let Some(sender) = self.verdict.take() {
+            let status = if self.drawn {
+                ReceiptAuditStatus::NotAudited
+            } else {
+                ReceiptAuditStatus::Unverified
+            };
+            let _ = sender.send(ReceiptAuditOutcome {
+                status,
+                receipt_digest: self.receipt_digest.take(),
+                receipt_version: self.receipt_version,
+                receipt_evidence_digest: None,
+            });
+        }
+    }
 }
 
 impl WatchedTurn {
     fn conclude(
-        self,
+        mut self,
         subject: &enforcement::Subject,
         verdict: verdict::Verdict,
         runtime: Option<&tokio::runtime::Handle>,
     ) {
-        let status = verdict.status(self.drawn);
+        let mut status = verdict.status(self.drawn);
         if self.verdict.is_some() && self.drawn {
             self.note_drawn(subject, &verdict);
         }
-        enforcement::conclude_for(&self.node, subject, verdict, runtime);
-        if let Some(sender) = self.verdict {
-            let _ = sender.send(status);
+        let enforced = enforcement::conclude_for(&self.node, subject, verdict, runtime);
+        if enforced.escalated_to_strike {
+            status = ReceiptAuditStatus::Failed;
+        }
+        if let Some(sender) = self.verdict.take() {
+            let _ = sender.send(ReceiptAuditOutcome {
+                status,
+                receipt_digest: self.receipt_digest.take(),
+                receipt_version: self.receipt_version,
+                receipt_evidence_digest: enforced.evidence_digest,
+            });
         }
     }
 }
@@ -196,12 +247,11 @@ impl WatchedTurn {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .demote(host, now_ms);
-        if newly {
+        if let Some(duration) = newly {
+            let label = enforcement::format_demotion_duration(duration);
             tracing::warn!(
-                "peer {} does not satisfy the receipts trust tier on this node for {} h, or {} days when that happened within a week: {} of its drawn turns in {} h ended without a verdict, for reasons a peer can cause; the last: {reason}",
+                "peer {} does not satisfy the receipts trust tier on this node for {label}: {} of its drawn turns in {} h ended without a verdict, for reasons a peer can cause; the last: {reason}",
                 host.fmt_short(),
-                auditability::DEMOTION.as_secs() / 3600,
-                auditability::REPEAT_DEMOTION.as_secs() / 86_400,
                 strikes::STRIKE_LIMIT,
                 strikes::STRIKE_WINDOW.as_secs() / 3600
             );
@@ -217,7 +267,7 @@ pub(crate) struct Watch {
     pub(crate) receipt_id: String,
     pub(crate) observer: Arc<dyn skippy_inference_api::wire_bytes::WireBytesObserver>,
     /// Present only when the exchange lifecycle needs an authoritative verdict.
-    pub(crate) verdict: Option<oneshot::Receiver<ReceiptAuditStatus>>,
+    pub(crate) verdict: Option<oneshot::Receiver<ReceiptAuditOutcome>>,
 }
 
 /// A receipt requested with the caller's key cannot prove a local audit.
@@ -227,20 +277,30 @@ pub(crate) fn can_watch_with_host_key(request: &[u8]) -> bool {
 
 /// When this node audits the turn `request` asks `host` for: the request
 /// to forward instead, and the observer to attach to the client stream.
-/// `None` for a request this node leaves alone: it audits no turn of the
-/// request (`request_trust::audits_turn`: auditing is off and no policy
-/// requires receipts, or the node is offline), it is not a chat completion,
-/// or its client named a receipt key of its own. An error for a chat
-/// completion this node cannot read when its policy requires receipts
-/// (`tier`): such a request is never served unwatched.
+/// `None` for a request this node leaves alone: `trust` does not audit
+/// peers, the node is offline or lacks an auditor, it is not a chat
+/// completion, or its client named a receipt key of its own. An error for
+/// a chat completion this node cannot read when its policy requires
+/// receipts (`trust.requires_receipts()`): such a request is never served
+/// unwatched.
 pub(crate) async fn watch(
     node: &mesh::Node,
     host: EndpointId,
     request: &[u8],
-    tier: bool,
+    trust: crate::network::request_trust::RequestTrust,
     require_verdict: bool,
 ) -> Result<Option<Watch>, String> {
-    if !crate::network::request_trust::audits_turn(node, request).await {
+    let tier = trust.requires_receipts();
+    let (offline, rate, threads) = {
+        let config = node.config_state.lock().await;
+        let receipts = &config.config().receipts;
+        (
+            receipts.offline,
+            receipts.audit_rate(),
+            receipts.audit_threads(),
+        )
+    };
+    if !trust.audits_peers() || offline || !node.receipt_audits.auditor_ready() {
         return if require_verdict {
             Err("this node cannot audit the selected attempt".into())
         } else {
@@ -280,11 +340,6 @@ pub(crate) async fn watch(
     let receipt_id = uuid::Uuid::new_v4().hyphenated().to_string();
     // a turn that needs a verdict is drawn like any other: the peer cannot
     // tell which turns the VRF will draw, and a turn it does not draw says so
-    let (rate, threads) = {
-        let config = node.config_state.lock().await;
-        let receipts = &config.config().receipts;
-        (receipts.audit_rate(), receipts.audit_threads())
-    };
     let rate = node
         .receipt_audits
         .draw_rate(&host, &parsed.model, rate, require_verdict);
@@ -316,6 +371,8 @@ pub(crate) async fn watch(
         asked,
         verdict,
         drawn: false,
+        receipt_digest: None,
+        receipt_version: None,
     };
     Ok(Some(Watch {
         request,
@@ -323,6 +380,45 @@ pub(crate) async fn watch(
         observer: Arc::new(collector::Collector::new(turn)),
         verdict: receiver,
     }))
+}
+
+/// RAII guard for one queued or running audit of `host` in [`Audits::queued`].
+pub(super) struct QueuedPeerGuard {
+    audits: Arc<Audits>,
+    host: EndpointId,
+}
+
+impl QueuedPeerGuard {
+    pub(super) fn acquire(audits: Arc<Audits>, host: EndpointId) -> Self {
+        audits.audit_queued(host);
+        Self { audits, host }
+    }
+}
+
+impl Drop for QueuedPeerGuard {
+    fn drop(&mut self) {
+        self.audits.audit_ended(&self.host);
+    }
+}
+
+/// RAII guard for an audit worker currently blocked waiting on a network
+/// response from `host` (`/v1/receipts/open` or `/v1/receipts/rows`).
+pub(super) struct PeerWaitGuard {
+    audits: Arc<Audits>,
+    host: EndpointId,
+}
+
+impl PeerWaitGuard {
+    pub(super) fn acquire(audits: Arc<Audits>, host: EndpointId) -> Self {
+        audits.peer_wait_started(host);
+        Self { audits, host }
+    }
+}
+
+impl Drop for PeerWaitGuard {
+    fn drop(&mut self) {
+        self.audits.peer_wait_ended(&self.host);
+    }
 }
 
 /// This node's audits of its peers: the workers that run them and the
@@ -344,9 +440,13 @@ pub(crate) struct Audits {
     threads: std::sync::atomic::AtomicU32,
     /// Drawn turns not audited because every worker was busy.
     busy: std::sync::atomic::AtomicU64,
-    /// The audits each peer has waiting or running on the workers: a peer
-    /// whose own audits hold workers may be the reason one is busy.
+    /// The audits each peer has waiting or running on the workers.
     queued: Mutex<std::collections::HashMap<EndpointId, u32>>,
+    /// The audits currently waiting on a network response from each peer
+    /// (as opposed to opening a model from Hugging Face or running local CPU
+    /// checks). Only a peer holding a worker in network wait can be blamed
+    /// for worker-pool saturation.
+    peer_waiting: Mutex<std::collections::HashMap<EndpointId, u32>>,
     /// What the worker opens a claimed model with, in a test that audits
     /// the toy model (`two_node_seam`); Hugging Face otherwise.
     #[cfg(test)]
@@ -408,8 +508,39 @@ impl Audits {
     }
 
     /// Whether an audit of a turn of `peer` waits or runs on a worker.
+    #[cfg(test)]
     fn holds_a_worker(&self, peer: &EndpointId) -> bool {
         self.queued
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains_key(peer)
+    }
+
+    fn peer_wait_started(&self, peer: EndpointId) {
+        let mut waiting = self
+            .peer_waiting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *waiting.entry(peer).or_default() += 1;
+    }
+
+    fn peer_wait_ended(&self, peer: &EndpointId) {
+        let mut waiting = self
+            .peer_waiting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(count) = waiting.get_mut(peer) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                waiting.remove(peer);
+            }
+        }
+    }
+
+    /// Whether an audit worker is currently waiting on a network response
+    /// from `peer` (`/v1/receipts/open` or `/v1/receipts/rows`).
+    fn waiting_on_peer(&self, peer: &EndpointId) -> bool {
+        self.peer_waiting
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .contains_key(peer)

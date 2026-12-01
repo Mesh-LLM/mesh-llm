@@ -61,9 +61,16 @@ pub(super) fn load(directory: &Path, now_ms: u64) -> Loaded {
         }
     };
     for (peer, block) in receipts.blocks {
-        // A peer has one block. The operator's file wins: it is the one the
-        // operator can read and undo on any release.
-        store.blocks.entry(peer).or_insert(block);
+        // A peer has one block. An active block in the operator's file wins:
+        // it is the one the operator can read and undo on any release. An
+        // expired timed entry in `peer_blocks.json` must not shadow an active
+        // receipts block.
+        match store.blocks.get(&peer) {
+            Some(existing) if existing.until_ms.is_none_or(|until| until > now_ms) => {}
+            _ => {
+                store.blocks.insert(peer, block);
+            }
+        }
     }
     Loaded {
         store,
@@ -312,6 +319,77 @@ mod tests {
         assert_eq!(
             read_by_a_release_without_receipts(directory.path()),
             Some(vec![super::super::peer_key(&bad)])
+        );
+    }
+
+    #[test]
+    fn expired_operator_block_does_not_shadow_active_receipts_block_and_receipts_supersedes_plugin()
+    {
+        let directory = tempfile::tempdir().unwrap();
+        let bad = peer();
+        let key = super::super::peer_key(&bad);
+        // Expired block in peer_blocks.json + active block in peer_blocks_receipts.json
+        std::fs::write(
+            directory.path().join(FILE_NAME),
+            format!(
+                r#"{{"blocks":{{"{key}":{{"blocked_at_ms":1,"until_ms":100,"requested_by":"plugin:p"}}}}}}"#
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            directory.path().join(RECEIPTS_FILE_NAME),
+            format!(
+                r#"{{"blocks":{{"{key}":{{"blocked_at_ms":200,"until_ms":999999999999999,"requested_by":"receipts"}}}}}}"#
+            ),
+        )
+        .unwrap();
+        let loaded = load(directory.path(), 500);
+        assert_eq!(
+            loaded.store.blocks.get(&key).map(|b| &b.requested_by),
+            Some(&Requester::Receipts)
+        );
+
+        // In-memory: Requester::Receipts supersedes Requester::Plugin(_), and plugin cannot undo it.
+        let blocks = PeerBlocks::load(directory.path());
+        let p = peer();
+        blocks
+            .block(
+                &p,
+                BlockLength::SevenDays,
+                Requester::Plugin("pay".into()),
+                None,
+                1_000,
+            )
+            .unwrap();
+        blocks
+            .block(&p, BlockLength::SevenDays, Requester::Receipts, None, 2_000)
+            .unwrap();
+        assert!(
+            blocks
+                .unblock(&p, Requester::Plugin("pay".into()), None, 3_000)
+                .is_err()
+        );
+        // Operator blocks cannot be superseded by Receipts.
+        let op = peer();
+        blocks
+            .block(
+                &op,
+                BlockLength::UntilUndone,
+                Requester::Operator,
+                None,
+                1_000,
+            )
+            .unwrap();
+        assert!(
+            blocks
+                .block(
+                    &op,
+                    BlockLength::SevenDays,
+                    Requester::Receipts,
+                    None,
+                    2_000
+                )
+                .is_err()
         );
     }
 }
