@@ -8,9 +8,7 @@ requiring mesh-llm to deploy and operate its own relay servers:
 | Relay | Region | URL |
 |-------|--------|-----|
 | USW1-2 | US West | `https://usw1-2.relay.michaelneale.mesh-llm.iroh.link./` |
-| APS1-1 | Asia-Pacific South | `https://aps1-1.relay.michaelneale.mesh-llm.iroh.link./` |
 | EUC1-1 | Europe Central | `https://euc1-1.relay.michaelneale.mesh-llm.iroh.link./` |
-| USE1-1 | US East | `https://use1-1.relay.michaelneale.mesh-llm.iroh.link./` |
 
 These are configured as defaults in
 `mesh/crates/mesh-llm-host-runtime/src/mesh/connections.rs`.

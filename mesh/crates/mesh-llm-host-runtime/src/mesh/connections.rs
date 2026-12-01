@@ -181,9 +181,7 @@ pub(crate) fn effective_relay_urls(policy: RelayPolicy, relay_urls: &[String]) -
         RelayPolicy::Disabled | RelayPolicy::ExplicitlyDisabled => Vec::new(),
         RelayPolicy::DefaultPublic if relay_urls.is_empty() => vec![
             "https://usw1-2.relay.michaelneale.mesh-llm.iroh.link./".into(),
-            "https://aps1-1.relay.michaelneale.mesh-llm.iroh.link./".into(),
             "https://euc1-1.relay.michaelneale.mesh-llm.iroh.link./".into(),
-            "https://use1-1.relay.michaelneale.mesh-llm.iroh.link./".into(),
         ],
         RelayPolicy::DefaultPublic => relay_urls.to_vec(),
     }
@@ -201,9 +199,7 @@ mod relay_policy_tests {
             urls,
             vec![
                 "https://usw1-2.relay.michaelneale.mesh-llm.iroh.link./",
-                "https://aps1-1.relay.michaelneale.mesh-llm.iroh.link./",
                 "https://euc1-1.relay.michaelneale.mesh-llm.iroh.link./",
-                "https://use1-1.relay.michaelneale.mesh-llm.iroh.link./",
             ]
         );
     }
