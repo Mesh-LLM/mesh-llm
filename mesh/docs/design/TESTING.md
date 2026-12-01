@@ -497,28 +497,13 @@ mesh-llm serve \
 - A short `/v1/chat/completions` request should return an OpenAI-shaped
   response from the layer-package model.
 
-> **CI coverage:** `two_node_split_smoke` runs
-> `scripts/ci-two-node-split-smoke.sh` against the Linux composed product in two
-> registry-pinned model legs: dense SmolLM2-135M Q8 and recurrent IBM Granite
-> 4.0 H 350M Q4. Each leg starts two serving nodes (the recurrent leg fixes a
-> 4096-token context), waits for matching two-observer topology evidence, checks
-> `/v1/models`, and sends three progressively longer shared-prefix prompts twice
-> through stage 0. Dense repeats must restore a near-full prefix; Granite repeats
-> must report exact `kv-recurrent` checkpoint restoration. The workflow uploads
-> strict identity/stage/model snapshots, reconciled split evidence, and logs on
-> success or failure.
->
-> Other nearby CI coverage:
->
-> - `.github/workflows/smoke.yml` — restores the same dense/recurrent pair once
->   and runs both through standalone inference, OpenAI client compatibility,
->   and constrained-stack restart on CPU, CUDA, and Metal product rows.
-> - `scripts/ci-two-node-client-serving-smoke.sh` — two nodes, but only tests
->   `client` -> `serve` routing. The model is held entirely on one node.
-> - `scripts/skippy-ci-smoke.sh` — exercises 3-stage layer splits via
->   `skippy-correctness chain`, but all stages run on `127.0.0.1` in a single
->   runner. It validates the staged-runtime ABI, not mesh-llm node-to-node
->   split serving over QUIC.
+> **CI coverage:** no CI job runs this split today. The two-node split smoke
+> (`scripts/ci-two-node-split-smoke.sh`), `.github/workflows/smoke.yml` and
+> `scripts/skippy-ci-smoke.sh` left this repository with the in-tree Skippy
+> crates (#3193). The nearest remaining job is
+> `scripts/ci-two-node-client-serving-smoke.sh`: two nodes, but it only tests
+> `client` -> `serve` routing, with the model held entirely on one node. Run
+> the steps above by hand before trusting a change to split serving.
 >
 > Use real flags only: `--split`, `--max-vram`, `--join`, `--bind-port`,
 > `--port`, `--console`. There is no `--layer-range` flag — layer placement

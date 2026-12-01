@@ -22,8 +22,9 @@ adds peer discovery, transport, routing, plugins and the console around the
 same Skippy serving implementation.
 
 This repository holds Mesh only: the host, console, website and SDKs. It uses
-the Skippy crates as Git dependencies pinned in the root `Cargo.toml`, and loads
-Skippy's native runtime at run time instead of linking it.
+the Skippy crates from crates.io at the exact version pinned in the root
+`Cargo.toml`, and loads Skippy's native runtime at run time instead of linking
+it.
 
 Bare `just` (or `just build`) builds everything needed to run a model: it
 downloads the native runtime the pinned Skippy release published for this

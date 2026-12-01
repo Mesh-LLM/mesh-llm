@@ -1,7 +1,7 @@
 # mesh-llm Design
 
-> Current serving note: mesh serving embeds the Skippy/llama.cpp stage runtime
-> in `mesh-llm`. Operator runbooks are available in
+> Current serving note: `mesh-llm` loads Skippy's native runtime, which holds
+> llama.cpp and the stage runtime, at run time instead of linking it. Operator runbooks are available in
 > [`../MESHES.md`](../MESHES.md) and
 > [`../SKIPPY_SPLITS.md`](https://github.com/Mesh-LLM/skippy/blob/main/docs/SKIPPY_SPLITS.md).
 
@@ -97,9 +97,9 @@ enum NodeRole {
 }
 ```
 
-Roles are exchanged via gossip. Live-state badges are separate and use `Client`, `Standby`, `Loading`, and `Serving`. Preferred peers use `meshllm.node.v1` protobuf on QUIC ALPN `mesh-llm/1`; legacy peers may still negotiate `mesh-llm/0` and use the older JSON gossip payloads. A node transitions Worker → Host when elected.
+Roles are exchanged via gossip. Live-state badges are separate and use `Client`, `Standby`, `Loading`, and `Serving`. Peers use `meshllm.node.v1` protobuf on QUIC ALPN `mesh-llm/1`; the host no longer accepts the legacy `mesh-llm/0` JSON protocol. A node transitions Worker → Host when elected.
 
-A newly connected peer is quarantined until it sends a valid `GossipFrame` with `gen = 1` (quarantine-until-gossip admission model). Only streams 0x01 (GOSSIP) and 0x05 (ROUTE_REQUEST) are accepted before admission. All other streams are rejected until the peer is admitted.
+A newly connected peer is quarantined until it sends a valid `GossipFrame` with `gen = 1` (quarantine-until-gossip admission model). Stream 0x01 (GOSSIP) is always accepted before admission. Under the `Off` and `PreferOwned` trust policies, 0x05 (ROUTE_REQUEST) and 0x04 (TUNNEL_HTTP) are too, so passive SDK clients can route and run inference without gossiping; `RequireOwned` and `Allowlist` reject them until admission. All other streams are rejected until the peer is admitted.
 
 ## Control-Plane Protocol
 
