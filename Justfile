@@ -4,7 +4,10 @@ mesh_dir := "mesh/crates/mesh-llm"
 ui_dir := "mesh/crates/mesh-llm-ui"
 # CI resolves this explicitly for dual-layout compatibility. A standalone
 # checkout only carries the relocated tree, so use it as the local default.
-website_dir := env("MESH_LLM_WEBSITE_DIR", "mesh/website")
+# The Nextra site that renders the whole public website: the static marketing
+# homepage in public/, the documentation content tree, and the merged crate
+# API reference. It only exists in the relocated product tree.
+docs_dir := "mesh/docs-site"
 home_dir := if os_family() == "windows" { env("USERPROFILE") } else { env("HOME") }
 xdg_cache_dir := env("XDG_CACHE_HOME", home_dir / ".cache")
 hf_home := env("HF_HOME", xdg_cache_dir / "huggingface")

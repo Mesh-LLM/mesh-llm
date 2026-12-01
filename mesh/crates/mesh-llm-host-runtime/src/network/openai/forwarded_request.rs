@@ -174,7 +174,7 @@ pub(super) fn finalize_forwarded_request(
 /// Endpoint-side credentials are a separate concern and are never sourced from
 /// a caller header: the external-endpoint adapter is configured with a URL
 /// only, so there is nothing to inject here. See the upstream API-key FAQ in
-/// `mesh/website/src/docs/pages/external-model-endpoints.md`.
+/// `mesh/docs-site/content/plugins/external-model-endpoints.mdx`.
 pub(super) const INGRESS_CREDENTIAL_HEADERS: &[&str] = &[
     "authorization",
     "proxy-authorization",

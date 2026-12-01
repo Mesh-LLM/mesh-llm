@@ -1737,7 +1737,7 @@ fn integrated_full_surface_fixture_parses_validates_and_tracks_docs() {
 
     let reference = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../website/src/docs/pages/config-reference.md"
+        "/../../docs-site/content/configuration/config-reference.mdx"
     ));
     for key in [
         "model_fit.ctx_size",

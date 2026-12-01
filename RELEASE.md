@@ -216,5 +216,5 @@ it. A build without the secret is valid and reports nothing unless someone sets
 self-hosting path.
 
 Forks build without the secret and therefore never report. See
-`website/src/docs/pages/analytics.md` for the collected surface and the
+`mesh/docs-site/content/reference/analytics.mdx` for the collected surface and the
 opt-out, and `crates/mesh-llm-analytics/README.md` for the design.
