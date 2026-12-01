@@ -25,7 +25,7 @@ fn buffered_head(raw: &[u8]) -> &[u8] {
 /// one slot for each line of the head, up to twice the client's limit: a
 /// bound no head this node rebuilt reaches. A head past it does not parse,
 /// which every reader here treats as an error.
-pub(super) fn buffered_head_header_capacity(head: &[u8]) -> usize {
+pub(in crate::network::openai) fn buffered_head_header_capacity(head: &[u8]) -> usize {
     head.split(|byte| *byte == b'\n')
         .count()
         .min(2 * super::MAX_HEADERS)

@@ -403,7 +403,11 @@ impl Node {
             serving_models: self.serving_models.clone(),
             startup_models_resolving: self.startup_models_resolving.clone(),
             served_model_descriptors: self.served_model_descriptors.clone(),
-            receipt_models: self.receipt_models.clone(),
+            // Membership nodes have a distinct iroh keypair from the main node,
+            // while local Skippy runtimes sign receipts with the main node's key.
+            // Never advertise receipts on a membership node until per-membership
+            // signing keys exist.
+            receipt_models: Arc::default(),
             served_model_generations: self.served_model_generations.clone(),
             served_model_weights_ports: self.served_model_weights_ports.clone(),
             model_runtime_descriptors: self.model_runtime_descriptors.clone(),

@@ -303,4 +303,11 @@ pub(crate) struct StageStatusSnapshot {
     /// With those layers: the feature-row encodings the stage reads, by name.
     /// Empty from a stage that drafts nothing.
     pub(crate) dflash_feature_encodings: Vec<String>,
+    /// Local-stage receipts attestation: whether this stage's embedded Skippy
+    /// server actually started receipt recording on an auditable backend.
+    /// Remote stages never cross this field over the wire (`false`).
+    pub(crate) issues_receipts: bool,
+    /// Local-stage receipts attestation: whether this stage's receipts keep
+    /// recurrent state (hybrid models, which omit receipts on cached prefixes).
+    pub(crate) receipts_keep_recurrent_state: bool,
 }

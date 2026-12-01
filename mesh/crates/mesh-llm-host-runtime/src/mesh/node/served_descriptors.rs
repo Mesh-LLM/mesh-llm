@@ -207,7 +207,9 @@ impl Node {
     /// Endpoint-local workload admission also snapshots only this node's
     /// models, never a peer's copy.
     pub async fn served_model_descriptors(&self) -> Vec<ServedModelDescriptor> {
-        self.served_model_descriptors.lock().await.clone()
+        let mut descriptors = self.served_model_descriptors.lock().await.clone();
+        self.mark_receipts(&mut descriptors);
+        descriptors
     }
 
     pub async fn all_served_model_descriptors(&self) -> Vec<ServedModelDescriptor> {

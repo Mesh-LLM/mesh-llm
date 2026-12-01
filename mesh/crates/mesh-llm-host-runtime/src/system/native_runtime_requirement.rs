@@ -47,6 +47,7 @@ pub(crate) fn permits_external_startup(
         && config.runtime.native_runtime.selection.is_none()
         && config.runtime.native_runtime.mesh_version.is_none()
         && config.runtime.native_runtime.skippy_abi.is_none()
+        && !client_audits_receipts(&config.receipts)
         && config.plugins.iter().any(is_external_startup_candidate)
 }
 

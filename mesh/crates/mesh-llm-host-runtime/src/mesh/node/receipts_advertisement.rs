@@ -30,12 +30,17 @@ impl Node {
     }
 
     /// Whether this node's runtime for `model_name` issues inference receipts.
+    /// Membership nodes have a distinct identity key from the main node's
+    /// local Skippy signing key and never advertise or claim local receipts.
     pub(crate) fn issues_receipts(&self, model_name: &str) -> bool {
-        self.receipt_models().contains(model_name)
+        !self.is_membership && self.receipt_models().contains(model_name)
     }
 
     /// The served models this node advertises with receipts.
     fn models_issuing_receipts(&self) -> std::collections::HashSet<String> {
+        if self.is_membership {
+            return std::collections::HashSet::new();
+        }
         self.receipt_models().clone()
     }
 
@@ -45,7 +50,8 @@ impl Node {
     pub(in crate::mesh) fn mark_receipts(&self, descriptors: &mut [ServedModelDescriptor]) {
         let receipt_models = self.models_issuing_receipts();
         for descriptor in descriptors {
-            descriptor.receipts = receipt_models.contains(&descriptor.identity.model_name)
+            descriptor.receipts = !self.is_membership
+                && receipt_models.contains(&descriptor.identity.model_name)
                 && client_can_tie(descriptor);
         }
     }
@@ -126,5 +132,12 @@ mod tests {
         node.mark_receipts(&mut descriptors);
         assert!(!descriptors[0].receipts, "routed by a local file's id");
         assert!(descriptors[1].receipts, "routed by a model reference");
+        node.set_served_model_descriptors(descriptors.clone()).await;
+        let served = node.served_model_descriptors().await;
+        assert!(!served[0].receipts);
+        assert!(
+            served[1].receipts,
+            "served_model_descriptors must mark receipts"
+        );
     }
 }

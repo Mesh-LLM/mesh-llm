@@ -21,6 +21,7 @@ mod plugin_transform;
 use crate::network::http_framing::chunked::{ChunkedDecoder, try_decode_chunked_body};
 use crate::network::http_framing::{CRLF, CRLF_HEADER_TERMINATOR, http_header_terminator};
 pub use body_rewrite::{inject_skippy_hooks_flag, rewrite_model_field};
+pub(super) use buffered_headers::buffered_head_header_capacity;
 use buffered_headers::untrimmed_header_values_from_raw;
 pub(crate) use buffered_headers::{header_values_from_parsed_raw, header_values_from_raw};
 pub(crate) use plugin_transform::RequestTransforms;
@@ -875,7 +876,7 @@ fn finalize_forwarded_request(
 ) -> Result<Vec<u8>> {
     let original_body = raw.split_off(header_end);
     // Re-parse with httparse so we iterate over validated header structs.
-    let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
+    let mut headers_buf = vec![httparse::EMPTY_HEADER; buffered_head_header_capacity(&raw)];
     let mut req = httparse::Request::new(&mut headers_buf);
     let _ = req.parse(&raw).context("re-parse headers for forwarding")?;
 
@@ -890,7 +891,8 @@ fn finalize_forwarded_request(
     // canonical `x-request-id` is resolved and re-stamped below.
     let (client_nonce, client_nonce_origin) = client_nonce_from_headers(req.headers);
 
-    let mut rebuilt = format!("{method} {path} HTTP/1.{version}\r\n");
+    let mut rebuilt = Vec::with_capacity(raw.len() + 256);
+    rebuilt.extend_from_slice(format!("{method} {path} HTTP/1.{version}\r\n").as_bytes());
 
     for header in req.headers.iter() {
         let name = header.name;
@@ -935,35 +937,45 @@ fn finalize_forwarded_request(
         {
             continue;
         }
-        let value = std::str::from_utf8(header.value).unwrap_or("");
-        rebuilt.push_str(&format!("{name}: {value}\r\n"));
+        // Preserve raw header value octets verbatim so downstream header
+        // parsers can detect and reject invalid UTF-8 rather than silently
+        // coercing it to an empty string.
+        rebuilt.extend_from_slice(name.as_bytes());
+        rebuilt.extend_from_slice(b": ");
+        rebuilt.extend_from_slice(header.value);
+        rebuilt.extend_from_slice(b"\r\n");
     }
     if let Some(body) = rewritten_body {
-        rebuilt.push_str(&format!("Content-Length: {}\r\n", body.len()));
+        rebuilt.extend_from_slice(format!("Content-Length: {}\r\n", body.len()).as_bytes());
     }
-    rebuilt.push_str(&format!("x-request-id: {}\r\n", request_id.as_uuid()));
+    rebuilt.extend_from_slice(format!("x-request-id: {}\r\n", request_id.as_uuid()).as_bytes());
     if private_base {
-        rebuilt.push_str(&super::routing_scope::private_scope_header_line());
+        rebuilt.extend_from_slice(super::routing_scope::private_scope_header_line().as_bytes());
     }
-    rebuilt.push_str(&format!(
-        "{}: {}\r\n",
-        skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str(),
-        client_nonce,
-    ));
+    rebuilt.extend_from_slice(
+        format!(
+            "{}: {}\r\n",
+            skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str(),
+            client_nonce,
+        )
+        .as_bytes(),
+    );
     if let Some(origin) = client_nonce_origin {
-        rebuilt.push_str(&format!(
-            "{}: {origin}\r\n",
-            skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str(),
-        ));
+        rebuilt.extend_from_slice(
+            format!(
+                "{}: {origin}\r\n",
+                skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str(),
+            )
+            .as_bytes(),
+        );
     }
 
     // The proxy buffers exactly one request for routing, so force a single-request
     // connection contract upstream instead of reusing the client connection blindly.
-    rebuilt.push_str("Connection: close\r\n\r\n");
+    rebuilt.extend_from_slice(b"Connection: close\r\n\r\n");
 
-    let mut forwarded = rebuilt.into_bytes();
-    forwarded.extend_from_slice(rewritten_body.unwrap_or(&original_body));
-    Ok(forwarded)
+    rebuilt.extend_from_slice(rewritten_body.unwrap_or(&original_body));
+    Ok(rebuilt)
 }
 
 /// Read from the stream until httparse can fully parse the request headers.
@@ -1078,7 +1090,7 @@ where
 /// This never generates an identifier: tunnel ingress must fail open when the
 /// trusted forwarded header is absent, malformed, or duplicated.
 pub(crate) fn canonical_request_id_from_header_prefix(prefix: &[u8]) -> Option<RequestId> {
-    let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
+    let mut headers_buf = vec![httparse::EMPTY_HEADER; buffered_head_header_capacity(prefix)];
     let mut request = httparse::Request::new(&mut headers_buf);
     match request.parse(prefix) {
         Ok(httparse::Status::Complete(_)) => canonical_request_id_from_headers(request.headers),
@@ -1089,7 +1101,7 @@ pub(crate) fn canonical_request_id_from_header_prefix(prefix: &[u8]) -> Option<R
 pub(crate) fn ensure_canonical_request_id_in_header_prefix(
     mut prefix: Vec<u8>,
 ) -> (Vec<u8>, Option<RequestId>) {
-    let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
+    let mut headers_buf = vec![httparse::EMPTY_HEADER; buffered_head_header_capacity(&prefix)];
     let mut request = httparse::Request::new(&mut headers_buf);
     let Ok(httparse::Status::Complete(header_end)) = request.parse(&prefix) else {
         return (prefix, None);
@@ -1133,7 +1145,7 @@ pub(crate) fn ensure_canonical_request_id_in_header_prefix(
 /// exactly matches the one canonical `x-request-id` header.
 pub(crate) fn raw_lifecycle_owner_from_header_prefix(prefix: &[u8]) -> Option<RequestId> {
     let parsed = canonical_request_id_from_header_prefix(prefix)?;
-    let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
+    let mut headers_buf = vec![httparse::EMPTY_HEADER; buffered_head_header_capacity(prefix)];
     let mut request = httparse::Request::new(&mut headers_buf);
     let httparse::Status::Complete(_) = request.parse(prefix).ok()? else {
         return None;

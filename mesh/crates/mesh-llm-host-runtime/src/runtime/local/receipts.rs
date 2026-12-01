@@ -178,6 +178,29 @@ pub(in crate::runtime) fn model_issues_receipts(instances: impl IntoIterator<Ite
     instances.peek().is_some() && instances.all(|issues| issues)
 }
 
+/// Says when a solo local layer-package load uses a quantized KV cache because
+/// the package defaults to it, and names the setting that fixes it.
+pub(super) fn warn_if_package_quantizes_cache(
+    spec: &LocalOpenAiModelStartSpec<'_>,
+    model_name: &str,
+    package: &crate::inference::skippy::SkippyPackageIdentity,
+    compact_meta: Option<&crate::models::gguf::GgufCompactMeta>,
+) {
+    let package_default = crate::inference::skippy::KvCachePolicy::from_publisher_defaults(
+        package.publisher_defaults.as_ref(),
+    )
+    .guarded_for_model(compact_meta);
+    warn_quantized_default_cache(
+        spec.mesh_config.receipts.enabled,
+        model_name,
+        [
+            package_default.cache_type_k(),
+            package_default.cache_type_v(),
+        ],
+        [spec.cache_type_k_override, spec.cache_type_v_override],
+    );
+}
+
 /// Whether the node advertises receipts for the model it just loaded from
 /// the GGUF at `model_path`.
 pub(super) fn advertised(

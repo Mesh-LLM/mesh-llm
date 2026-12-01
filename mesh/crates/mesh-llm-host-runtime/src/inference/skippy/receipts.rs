@@ -40,7 +40,7 @@ impl SkippyModelHandle {
 
 /// Whether receipts that name `backend` can be audited: the verifier has
 /// rounding profiles for its family.
-fn receipts_backend_is_audited(backend: &str) -> bool {
+pub(super) fn receipts_backend_is_audited(backend: &str) -> bool {
     skippy_receipts::rounding_profiles::BackendFamily::of(backend).is_some()
 }
 

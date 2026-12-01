@@ -22,15 +22,8 @@ pub(super) async fn handle_buffered_api_request(
     trust_decided: Result<(), crate::network::request_trust::Unsatisfied>,
 ) {
     let mut lifecycle = attach_ingress_lifecycle(&mut request, source_addr, ingress_type);
-    let (tcp_stream, mut exchange) =
-        match begin_exchange(tcp_stream, &mut request, &ctx, &mut lifecycle).await {
-            Ok(admitted) => admitted,
-            Err(()) => return,
-        };
-    if exchange.is_some() {
-        request.mark_raw_lifecycle_owned();
-    }
     if let Err(rejection) = trust_decided {
+        let mut exchange = None;
         return finish_trust_rejection(
             tcp_stream,
             &ctx,
@@ -47,7 +40,6 @@ pub(super) async fn handle_buffered_api_request(
             .await
         {
             Ok(outcome) => {
-                finish_exchange(&mut exchange, outcome).await;
                 lifecycle.terminal(terminal_outcome_for_dispatch(outcome));
                 return;
             }
@@ -55,13 +47,15 @@ pub(super) async fn handle_buffered_api_request(
         };
 
     if !workload_routing::is_openai_ingress_backend_path(&request.method, &request.client_path) {
+        let mut exchange = None;
         return finish_route_not_found(tcp_stream, &ctx, &request, &mut exchange, &mut lifecycle)
             .await;
     }
     // Every inference path below runs under the request's trust policy, so
-    // an endpoint the policy does not cover ends here, whatever would have
-    // served it: a peer, a plugin, a virtual model.
+    // an endpoint the policy does not cover ends here, before invoking
+    // exchange plugins or routing.
     if let Some(rejection) = trust_policy::uncovered(&request) {
+        let mut exchange = None;
         return finish_trust_rejection(
             tcp_stream,
             &ctx,
@@ -71,6 +65,15 @@ pub(super) async fn handle_buffered_api_request(
             &mut lifecycle,
         )
         .await;
+    }
+
+    let (tcp_stream, mut exchange) =
+        match begin_exchange(tcp_stream, &mut request, &ctx, &mut lifecycle).await {
+            Ok(admitted) => admitted,
+            Err(()) => return,
+        };
+    if exchange.is_some() {
+        request.mark_raw_lifecycle_owned();
     }
 
     let callable = callable_models(ctx.route.targets);

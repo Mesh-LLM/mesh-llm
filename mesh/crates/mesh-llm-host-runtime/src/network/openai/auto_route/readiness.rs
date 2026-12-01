@@ -50,7 +50,12 @@ pub(crate) async fn ready_models<'a>(
                 .any(|target| !matches!(target, InferenceTarget::None))
             && model_is_locally_served(node, model).await
             && request_trust::permits_local_runtime(node, trust, model);
-        admitted.push(candidate.clone());
+        if !matches!(trust, request_trust::RequestTrust::Receipts { .. })
+            || !candidates.is_empty()
+            || locally_starting
+        {
+            admitted.push(candidate.clone());
+        }
         if locally_starting
             || model_has_eligible_target(
                 node,

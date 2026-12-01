@@ -1466,6 +1466,7 @@ async fn start_local_package_v2_model(
     runtime_options.config.downstream = None;
     // the receipts name the package's source GGUF, as a split's do
     let source_gguf = &package.source_model_path;
+    receipts::warn_if_package_quantizes_cache(&spec, &model_name, &package, compact_meta);
     runtime_options.receipts = receipts::receipts_options(&spec, source_gguf, &model_name);
     let hook_policy = spec.hook_policy.clone();
     let model_ref = model_name.clone();

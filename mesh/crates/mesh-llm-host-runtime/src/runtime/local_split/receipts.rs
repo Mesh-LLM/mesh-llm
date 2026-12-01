@@ -92,11 +92,46 @@ pub(super) fn split_receipts_advertisement(
     Ok(())
 }
 
+/// Combines stage 0's receipt capability with every downstream local stage's
+/// reported receipt status. Every stage `0..N` must report `EveryTurn` before
+/// the split can claim `EveryTurn`.
+fn all_local_stages_receipts(
+    stage0: RuntimeReceipts,
+    downstream: impl IntoIterator<Item = RuntimeReceipts>,
+) -> RuntimeReceipts {
+    downstream
+        .into_iter()
+        .fold(stage0, |acc, stage| match (acc, stage) {
+            (RuntimeReceipts::None, _) | (_, RuntimeReceipts::None) => RuntimeReceipts::None,
+            (RuntimeReceipts::NotForCachedPrefixes, _)
+            | (_, RuntimeReceipts::NotForCachedPrefixes) => RuntimeReceipts::NotForCachedPrefixes,
+            (RuntimeReceipts::EveryTurn, RuntimeReceipts::EveryTurn) => RuntimeReceipts::EveryTurn,
+        })
+}
+
+fn stage_status_receipts(
+    status: Option<&crate::inference::skippy::StageStatusSnapshot>,
+) -> RuntimeReceipts {
+    match status {
+        Some(status) if !status.issues_receipts => RuntimeReceipts::None,
+        Some(status) if status.receipts_keep_recurrent_state => {
+            RuntimeReceipts::NotForCachedPrefixes
+        }
+        Some(_) => RuntimeReceipts::EveryTurn,
+        None => RuntimeReceipts::None,
+    }
+}
+
 /// Whether the node advertises receipts for the split it just loaded, whose
-/// stage 0 runtime is `stage0`.
+/// stage 0 runtime is `stage0` and whose downstream stages reported
+/// `ready_by_stage`.
 pub(super) fn advertised(
     spec: &SplitGenerationLoadSpec<'_>,
     stage0: &crate::inference::skippy::SkippyModelHandle,
+    ready_by_stage: &std::collections::HashMap<
+        String,
+        crate::inference::skippy::StageStatusSnapshot,
+    >,
 ) -> bool {
     let this_node = spec.node.id();
     let remote_stages = spec
@@ -105,11 +140,18 @@ pub(super) fn advertised(
         .iter()
         .filter(|stage| stage.node_id != this_node)
         .count();
+    let downstream_local = spec
+        .generation
+        .stages
+        .iter()
+        .filter(|stage| stage.stage_index > 0 && stage.node_id == this_node)
+        .map(|stage| stage_status_receipts(ready_by_stage.get(&stage.stage_id)));
+    let combined = all_local_stages_receipts(RuntimeReceipts::of(stage0), downstream_local);
     report_advertisement(
         spec.model_ref,
         split_receipts_advertisement(
             split_issues_receipts(spec),
-            RuntimeReceipts::of(stage0),
+            combined,
             remote_stages,
             &stage0_receipt_model(spec),
         ),
@@ -153,5 +195,16 @@ mod tests {
             split_receipts_advertisement(true, RuntimeReceipts::NotForCachedPrefixes, 0, PUBLIC),
             Err(NoReceipts::RecurrentState)
         );
+        // a local downstream stage without receipts or with recurrent state
+        // downgrades the whole split even when stage 0 reports EveryTurn
+        assert_eq!(
+            all_local_stages_receipts(EVERY, [EVERY, RuntimeReceipts::None]),
+            RuntimeReceipts::None
+        );
+        assert_eq!(
+            all_local_stages_receipts(EVERY, [RuntimeReceipts::NotForCachedPrefixes]),
+            RuntimeReceipts::NotForCachedPrefixes
+        );
+        assert_eq!(all_local_stages_receipts(EVERY, [EVERY]), EVERY);
     }
 }

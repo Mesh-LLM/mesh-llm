@@ -220,10 +220,16 @@ fn selected_route_event(
         if request.exchange_observation_id.is_some()
             && request.trust.requires_receipts()
             && request.trust.audits_peers()
-            && crate::network::receipt_audit::can_watch_with_host_key(&request.raw)
         {
-            event["receipt_audit"] = json!(ReceiptAuditStatus::Pending);
-            event["receipt_audit_attempt_id"] = json!(uuid::Uuid::new_v4().to_string());
+            if crate::network::receipt_audit::can_watch_with_host_key(&request.raw) {
+                event["receipt_audit"] = json!(ReceiptAuditStatus::Pending);
+                event["receipt_audit_attempt_id"] = json!(uuid::Uuid::new_v4().to_string());
+            } else {
+                // Client supplied its own receipt key (or request is not host-watchable):
+                // surface explicit `unverified` so plugins never mistake it for an
+                // audited or exempted turn.
+                event["receipt_audit"] = json!(ReceiptAuditStatus::Unverified);
+            }
         }
     }
     if let Some(identity) = model_identity {

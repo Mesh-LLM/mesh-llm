@@ -11,7 +11,7 @@
 
 use anyhow::{Context, Result, bail};
 
-use super::request_parse::MAX_HEADERS;
+use super::request_parse::buffered_head_header_capacity;
 use super::response::is_valid_header_name;
 
 /// Parse every `Connection` header on the request and return its nominated
@@ -99,7 +99,12 @@ pub(super) fn finalize_forwarded_request(
     omitted_headers: &[&str],
 ) -> Result<Vec<u8>> {
     // Re-parse with httparse so we iterate over validated header structs.
-    let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
+    let head_len = raw
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .map_or(raw.len(), |pos| pos + 4);
+    let mut headers_buf =
+        vec![httparse::EMPTY_HEADER; buffered_head_header_capacity(&raw[..head_len])];
     let mut req = httparse::Request::new(&mut headers_buf);
     let header_end = match req.parse(raw).context("re-parse headers for forwarding")? {
         httparse::Status::Complete(header_end) => header_end,
