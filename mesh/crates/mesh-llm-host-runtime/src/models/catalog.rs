@@ -1074,6 +1074,65 @@ fn path_suffix_matches_ignore_case(path: &Path, expected: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn asset_download_stops_when_hub_retry_after_exceeds_budget() {
+        use axum::response::IntoResponse;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let requests = Arc::new(AtomicUsize::new(0));
+        let hub_requests = Arc::clone(&requests);
+        let app = axum::Router::new().route(
+            "/owner/model/resolve/main/config.json",
+            axum::routing::head(move || {
+                let count = hub_requests.fetch_add(1, Ordering::Relaxed);
+                async move {
+                    if count == 0 {
+                        (
+                            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                            [(axum::http::header::RETRY_AFTER, "3600")],
+                        )
+                            .into_response()
+                    } else {
+                        axum::http::StatusCode::NOT_FOUND.into_response()
+                    }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+        let cache = tempfile::tempdir().unwrap();
+        let client = hf_hub::HFClient::builder()
+            .endpoint(endpoint)
+            .token("")
+            .cache_dir(cache.path())
+            .retry_max_attempts(1)
+            .retry_base_delay(std::time::Duration::from_millis(1))
+            .build()
+            .unwrap();
+        let asset = HfAsset {
+            repo: "owner/model".into(),
+            revision: "main".into(),
+            file: "config.json".into(),
+        };
+
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            ensure_cached_hf_asset(&client, &asset),
+        )
+        .await;
+        server.abort();
+
+        let error = result.unwrap().unwrap_err();
+        assert!(
+            matches!(error.downcast_ref::<hf_hub::HFError>(),
+                Some(hf_hub::HFError::Http { context }) if context.status.as_u16() == 503),
+            "{error:#}"
+        );
+        assert_eq!(requests.load(Ordering::Relaxed), 1);
+        assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
+    }
+
     #[test]
     fn test_split_gguf_detection() {
         let re = regex_lite::Regex::new(r"-00001-of-(\d{5})\.gguf$").unwrap();
