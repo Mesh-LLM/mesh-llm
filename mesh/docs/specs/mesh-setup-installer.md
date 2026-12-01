@@ -117,8 +117,10 @@ member's pinned release and checksums come from the plugin catalog.
 When the set installs the `capsules` plugin, setup also writes `witness = "off"`
 under that plugin's `[plugin.settings]` in `config.toml`, unless a `witness` is
 already set, so a node whose operator never chose capsules does not send
-checkpoints to Action State's hosted witness; the operator opts in by setting
-a witness. A direct `plugins install capsules` keeps the plugin's own default.
+checkpoints to a witness, whichever release the catalog pins (capsules v0.1.26
+and later default to off; v0.1.25 and earlier defaulted to Action State's hosted
+witness); the operator opts in by setting a witness. A direct
+`plugins install capsules` keeps the plugin's own default.
 
 Plugin install is optional and never fails setup: an unreachable or slow
 catalog (reads are bounded), a catalog that publishes no `recommended` set, a

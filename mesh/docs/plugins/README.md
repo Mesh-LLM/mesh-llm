@@ -574,16 +574,17 @@ the installed archive, extracted files, and local plugin metadata.
 `capsules` is a reviewed plugin that keeps a signed record of each request this
 node serves, on the node's own disk. By default it keeps SHA-256 digests of the
 request and response, never their text; it sees no OpenAI exchange text.
-A node that installed capsules by itself sends signed checkpoints (log size,
-root commitment, the previous one, a timestamp and the log's identity; never
-prompts, outputs or request contents) to Action State's hosted witness once it
-has activity, unless the `witness` setting is `off` or names other witnesses.
-Installing capsules through a plugin set (`mesh-llm setup`, or
-`mesh-llm plugins install --set`) writes `witness = "off"` into its
-`[plugin.settings]` in `config.toml`, so a node whose operator never chose it
-keeps its checkpoints local until the operator sets a witness (Configuration
-tab, or `witness` under `[plugin.settings]`). A `witness` the operator already
-set is left alone.
+From capsules v0.1.26 the `witness` setting defaults to off: the plugin makes no
+network calls unless the operator names a witness. A witness receives the
+signed checkpoint only (log size, root commitment, the previous one, a timestamp
+and the log's identity; never prompts, outputs or request contents). Capsules
+v0.1.25 and earlier sent checkpoints to Action State's hosted witness when
+`witness` was unset, so installing capsules through a plugin set (`mesh-llm
+setup`, or `mesh-llm plugins install --set`) also writes `witness = "off"` into
+its `[plugin.settings]` in `config.toml`: a node whose operator never chose it
+keeps its checkpoints local whichever release it gets, until the operator sets a
+witness (Configuration tab, or `witness` under `[plugin.settings]`). A `witness`
+the operator already set is left alone.
 Install it like any plugin:
 
 ```bash

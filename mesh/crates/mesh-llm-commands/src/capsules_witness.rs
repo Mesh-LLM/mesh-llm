@@ -1,13 +1,13 @@
 //! Keeps checkpoint delivery off for a capsules install made through a plugin
 //! set.
 //!
-//! The capsules plugin sends signed checkpoints to Action State's hosted
-//! witness when its `witness` setting is unset. A plugin set installs it
-//! without the operator choosing it (`mesh-llm setup` installs the
-//! `recommended` set with no prompt), so a set install writes
-//! `witness = "off"` into the plugin's settings. Steven and Ethan ruled this
-//! on Mesh-LLM/mesh-llm#3219: the hosted default stays for an operator who
-//! installs capsules directly, and the operator who wants a witness sets it.
+//! Capsules v0.1.25 and earlier send signed checkpoints to Action State's
+//! hosted witness when the `witness` setting is unset; v0.1.26 and later
+//! default to off. A plugin set installs capsules without the operator
+//! choosing it (`mesh-llm setup` installs the `recommended` set with no
+//! prompt), so a set install writes `witness = "off"` into the plugin's
+//! settings whichever release the catalog pins, and an operator who wants a
+//! witness sets it. Agreed on Mesh-LLM/mesh-llm#3219.
 
 use std::io::Write;
 
@@ -35,7 +35,7 @@ pub fn keep_installed_capsules_local(installed: &[String]) {
         Ok(false) => Ok(()),
         Err(error) => writeln!(
             err,
-            "⚠️ Could not set the capsules witness to off ({error:#}). Until `witness = \"off\"` is set under `[plugin.settings]` for `capsules`, it sends signed checkpoints to Action State's hosted witness."
+            "⚠️ Could not set the capsules witness to off ({error:#}). Until `witness = \"off\"` is set under `[plugin.settings]` for `capsules`, a capsules release before v0.1.26 sends signed checkpoints to Action State's hosted witness."
         ),
     };
 }
