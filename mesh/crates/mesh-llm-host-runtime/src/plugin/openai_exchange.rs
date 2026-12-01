@@ -856,8 +856,8 @@ mod tests {
     /// The exact scenario `TerminalGuard` (in `skippy-inference-api`) exists to
     /// close: the backend future never returns, so `HookedInferenceBackend`
     /// reports `ChatCompletionOutcome::Cancelled` instead of nothing — this
-    /// bridge must still publish a terminal event for it, with no status,
-    /// capsule id, nonce, or nonce_source to report.
+    /// bridge must still publish a terminal event for it, with no status to
+    /// report.
     #[tokio::test]
     async fn cancelled_outcome_publishes_a_status_free_terminal_event() {
         let channel = Arc::new(RecordingChannel::default());
@@ -1139,12 +1139,9 @@ mod tests {
     // on the fields they set. They do NOT invoke `route_missing_local_model`
     // or `try_route_plugin_model`, so they would still pass if the publish
     // calls inside those routing functions were deleted. Real end-to-end
-    // publish coverage (including both envelopes being emitted and their
-    // nonce_source values) lives in `ingress_tests::tests`.
+    // publish coverage (including both envelopes being emitted) lives in
+    // `ingress_tests::tests`.
 
-    /// Mutant: the peer's response carried no `X-Capsule-Id` header —
-    /// `capsule_id` and its provenance both stay honestly absent, never
-    /// invented.
     /// The channel envelope carries no payload-specific fields: the ones it used
     /// to (`capsule_id`, `capsule_id_provenance`, `nonce`, `nonce_source`,
     /// `twin_bracket_id`) and `served_attempt`, which lives on the lifecycle
@@ -1177,10 +1174,9 @@ mod tests {
     }
 
     /// Verifies the envelope constructor shape for the RawProxy effective +
-    /// terminal pair: both envelopes carry `RawProxy` dispatch path, and
-    /// nonce/nonce_source/capsule_id are all absent (the raw-proxy path never
-    /// runs through `skippy-inference-api`'s `InferenceHookPolicy`, so no marker is
-    /// minted).
+    /// terminal pair: both envelopes carry `RawProxy` dispatch path (the
+    /// raw-proxy path never runs through `skippy-inference-api`'s
+    /// `InferenceHookPolicy`, so no marker is minted).
     ///
     /// // Shape test only — does not invoke the routing function.
     /// // Real publish coverage is in ingress_tests::tests.

@@ -1,6 +1,6 @@
 use super::cancellation::{CancelUpstream, cancel_upstream_if_client_disconnected};
 use super::common::{
-    PeerCapsuleIdSink, ResponseRetryPolicy, RouteAttemptLoggingContext, RouteAttemptResult,
+    PeerServedModelSink, ResponseRetryPolicy, RouteAttemptLoggingContext, RouteAttemptResult,
     retryable_route_result_from_error,
 };
 use super::dispatch::{RelayAttemptContext, relay_attempted_response};
@@ -32,7 +32,7 @@ pub(in crate::network::openai) async fn route_local_attempt(
         response_adapter,
         route_observer,
         served_by,
-        peer_capsule_id,
+        peer_served_model_sink,
     } = logging;
     let marked;
     let private_scope = mesh::current_private_scope();
@@ -76,7 +76,7 @@ pub(in crate::network::openai) async fn route_local_attempt(
         response_adapter,
         served_by,
         served_model.as_ref(),
-        peer_capsule_id,
+        peer_served_model_sink,
         route_observer,
     )
     .await
@@ -127,7 +127,7 @@ pub(super) async fn route_local_attempt_after_forward<U: AsyncRead + Unpin + Can
     response_adapter: ResponseAdapter,
     served_by: Option<&str>,
     served_model: Option<&ServedModelHeaders>,
-    peer_capsule_id: Option<&PeerCapsuleIdSink>,
+    peer_served_model_sink: Option<&PeerServedModelSink>,
     route_observer: OpenAiRouteObserver<'_>,
 ) -> RouteAttemptResult {
     match probe_with_downstream_disconnect(tcp_stream, probe_http_response_local(upstream)).await {
@@ -136,7 +136,7 @@ pub(super) async fn route_local_attempt_after_forward<U: AsyncRead + Unpin + Can
                 .await
         }
         ProbeOutcome::Response(Ok(mut probe)) => {
-            record_peer_response_markers(peer_capsule_id, &probe);
+            record_peer_response_markers(peer_served_model_sink, &probe);
             // Recorded before the headers are set below, so this node never
             // records its own model as a peer's, and a paid seller's headers
             // read here never reach this node's client.
@@ -202,7 +202,7 @@ async fn route_remote_attempt_after_forward<R: AsyncRead + Unpin + CancelUpstrea
     retry_policy: ResponseRetryPolicy,
     response_adapter: ResponseAdapter,
     served_by: Option<&str>,
-    peer_capsule_id: Option<&PeerCapsuleIdSink>,
+    peer_served_model_sink: Option<&PeerServedModelSink>,
     route_observer: OpenAiRouteObserver<'_>,
 ) -> RouteAttemptResult {
     match probe_with_downstream_disconnect(tcp_stream, probe_http_response(quic_recv)).await {
@@ -214,7 +214,7 @@ async fn route_remote_attempt_after_forward<R: AsyncRead + Unpin + CancelUpstrea
             .await
         }
         ProbeOutcome::Response(Ok(mut probe)) => {
-            record_peer_response_markers(peer_capsule_id, &probe);
+            record_peer_response_markers(peer_served_model_sink, &probe);
             // The peer's served-model headers are for this node's own exchange
             // events; they are never relayed on to this node's client.
             set_served_model_headers(&mut probe, None);
@@ -258,7 +258,7 @@ pub(in crate::network::openai) async fn route_remote_attempt(
         response_adapter,
         route_observer,
         served_by,
-        peer_capsule_id,
+        peer_served_model_sink,
     } = logging;
     let (mut quic_send, mut quic_recv) = match node.open_inference_http_tunnel(host_id).await {
         Ok(tunnel) => tunnel,
@@ -286,7 +286,7 @@ pub(in crate::network::openai) async fn route_remote_attempt(
         retry_policy,
         response_adapter,
         served_by,
-        peer_capsule_id,
+        peer_served_model_sink,
         route_observer,
     )
     .await
@@ -332,7 +332,7 @@ async fn forward_buffered_request<W: AsyncWrite + Unpin>(
 /// any relay/adapter rewrite runs. A no-op when `sink` is `None` (every attempt
 /// except the `RemoteMesh` dispatch path) or a header is absent — never
 /// invents a value.
-fn record_peer_response_markers(sink: Option<&PeerCapsuleIdSink>, probe: &ResponseProbe) {
+fn record_peer_response_markers(sink: Option<&PeerServedModelSink>, probe: &ResponseProbe) {
     let Some(sink) = sink else {
         return;
     };
@@ -666,7 +666,7 @@ mod tests {
         ] {
             let mut upstream = ScriptedUpstream::new(vec![Ok(response.clone().into_bytes())]);
             let host_id = iroh::SecretKey::generate().public();
-            let sink = PeerCapsuleIdSink::new();
+            let sink = PeerServedModelSink::new();
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
             let task = tokio::spawn(async move {

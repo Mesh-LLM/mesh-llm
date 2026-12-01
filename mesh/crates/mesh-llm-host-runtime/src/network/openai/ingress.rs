@@ -1110,7 +1110,7 @@ async fn route_prepared_request(
         // record which peer delivered (and the response marker it returned),
         // so the terminal names the real server instead of this node.
         let served_by_node_id_sink = proxy::ServedByNodeIdSink::new();
-        let peer_capsule_id_sink = proxy::PeerCapsuleIdSink::new();
+        let peer_served_model_sink = proxy::PeerServedModelSink::new();
         let outcome = proxy::route_model_request(
             ctx.node.clone(),
             tcp_stream,
@@ -1124,7 +1124,7 @@ async fn route_prepared_request(
                 affinity: ctx.affinity,
                 route_observer,
                 served_by_header: served_by_hex.as_deref(),
-                peer_capsule_id: Some(&peer_capsule_id_sink),
+                peer_served_model_sink: Some(&peer_served_model_sink),
                 served_by_node_id: Some(&served_by_node_id_sink),
             },
         )
@@ -1135,7 +1135,7 @@ async fn route_prepared_request(
                     exchange_id.clone(),
                     model_name,
                     peer_hex,
-                    peer_capsule_id_sink.take_served_model(),
+                    peer_served_model_sink.take_served_model(),
                     request_digest.clone(),
                 )
             });

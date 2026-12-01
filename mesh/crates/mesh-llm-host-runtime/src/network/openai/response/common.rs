@@ -32,10 +32,10 @@ pub(crate) struct RouteAttemptLoggingContext<'a> {
     /// Hex-encoded `EndpointId` to echo back as `x-mesh-served-by` on
     /// delivery. See `RouteModelRequestContext::served_by_header`.
     pub(in crate::network::openai) served_by: Option<&'a str>,
-    /// Where to record a peer's `X-Capsule-Id` response header, when this
+    /// Where to record a peer's served-model response headers, when this
     /// attempt targets a remote peer this node is routing to (not serving).
     /// `None` on every attempt that isn't the `RemoteMesh` dispatch path.
-    pub(in crate::network::openai) peer_capsule_id: Option<&'a PeerCapsuleIdSink>,
+    pub(in crate::network::openai) peer_served_model_sink: Option<&'a PeerServedModelSink>,
 }
 
 /// A single-slot, write-once-per-attempt side channel for the peer's
@@ -50,19 +50,17 @@ pub(crate) struct RouteAttemptLoggingContext<'a> {
 /// must stay `Send`, which `RefCell` is not. The lock is never held across
 /// an `.await`.
 ///
-/// It also keeps the peer's served-model response headers
-/// (`served_model_headers`), read at the same point and cleared with it
-/// before each attempt, so a retry never inherits the previous peer's model.
-/// All of these are the peer's own unverified statements.
+/// It is cleared before each attempt, so a retry never inherits the previous
+/// peer's model. The headers are the peer's own unverified statement.
 #[derive(Default)]
-pub(crate) struct PeerCapsuleIdSink(std::sync::Mutex<PeerResponseMarkers>);
+pub(crate) struct PeerServedModelSink(std::sync::Mutex<PeerResponseMarkers>);
 
 #[derive(Default)]
 struct PeerResponseMarkers {
     served_model: super::ServedModelHeaders,
 }
 
-impl PeerCapsuleIdSink {
+impl PeerServedModelSink {
     pub(crate) fn new() -> Self {
         Self::default()
     }
@@ -83,7 +81,7 @@ impl PeerCapsuleIdSink {
 
 /// A single-slot side channel for the hex-encoded `EndpointId` of the peer that
 /// actually delivered a routed attempt. Same threading rationale as
-/// [`PeerCapsuleIdSink`]: `RouteDispatchOutcome` is `Copy` and built on paths
+/// [`PeerServedModelSink`]: `RouteDispatchOutcome` is `Copy` and built on paths
 /// that have nothing to do with which peer served, so the served peer id rides
 /// this sink rather than being folded into the outcome.
 ///

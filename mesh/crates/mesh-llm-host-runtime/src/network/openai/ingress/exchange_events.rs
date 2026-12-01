@@ -203,8 +203,7 @@ fn outcome_was_served(outcome: &proxy::RouteDispatchOutcome) -> bool {
 /// exchange that is the descriptor its own host-served terminal reports. A
 /// paid seller's own terminal looks the model up by the buyer's public ID,
 /// so it can lack what these headers carry. This node cannot check them
-/// against the bytes, as with the peer's `X-Capsule-Id`; they are recorded
-/// as the peer's statement.
+/// against the bytes; they are recorded as the peer's statement.
 pub(super) fn serving_provenance_for_remote_mesh(
     target: Option<iroh::EndpointId>,
     observed_served_by_hex: Option<String>,

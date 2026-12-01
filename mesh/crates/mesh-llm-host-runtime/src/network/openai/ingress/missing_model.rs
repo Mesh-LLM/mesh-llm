@@ -93,8 +93,8 @@ pub(super) async fn route_missing_local_model(
             // already does for its own dispatch below, with `RemoteMesh` in
             // place of `RawProxy`, so a plugin on the ROUTING node can observe
             // this exchange too (previously it observed nothing at all for a
-            // routed exchange). The peer's `X-Capsule-Id` response header IS
-            // read back here -- see `PeerCapsuleIdSink` below.
+            // routed exchange). The peer's served-model response headers ARE
+            // read back here -- see `PeerServedModelSink` below.
             let exchange_id = request.exchange_id();
             let channel = ctx.exchange_events_channel();
             if let Some(ch) = channel {
@@ -108,13 +108,11 @@ pub(super) async fn route_missing_local_model(
             // `x-mesh-target` -- absent headers must produce today's
             // response byte-for-byte, with no `x-mesh-served-by` added.
             let served_by_hex = target.map(|id| hex::encode(id.as_bytes()));
-            // Where `route_model_request` records the peer's `X-Capsule-Id`
-            // response header, when it reads one back. See
-            // `PeerCapsuleIdSink` -- this is the peer's own UNVERIFIED
-            // assertion of its capsule, never elevated to verified here
-            // (that happens in whatever later pulls the capsule via a later
-            // out-of-band fetch and checks its digest).
-            let peer_capsule_id_sink = proxy::PeerCapsuleIdSink::new();
+            // Where `route_model_request` records the peer's served-model
+            // response headers, when it reads them back. See
+            // `PeerServedModelSink` -- this is the peer's own UNVERIFIED
+            // statement of what it ran, never elevated to verified here.
+            let peer_served_model_sink = proxy::PeerServedModelSink::new();
             // Where `route_model_request` records which peer delivered, so the
             // terminal names the server even when the client named no
             // `x-mesh-target`. See `serving_provenance_for_remote_mesh`.
@@ -132,7 +130,7 @@ pub(super) async fn route_missing_local_model(
                     affinity: ctx.affinity,
                     route_observer,
                     served_by_header: served_by_hex.as_deref(),
-                    peer_capsule_id: Some(&peer_capsule_id_sink),
+                    peer_served_model_sink: Some(&peer_served_model_sink),
                     served_by_node_id: Some(&served_by_node_id_sink),
                 },
             )
@@ -153,7 +151,7 @@ pub(super) async fn route_missing_local_model(
                         model_name,
                         target,
                         observed_served_by_hex: served_by_node_id_sink.take(),
-                        peer_served_model: peer_capsule_id_sink.take_served_model(),
+                        peer_served_model: peer_served_model_sink.take_served_model(),
                         request_digest,
                     },
                     &outcome,
