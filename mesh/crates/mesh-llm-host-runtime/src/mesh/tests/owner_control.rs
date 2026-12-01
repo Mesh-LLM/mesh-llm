@@ -1179,3 +1179,38 @@ async fn a_legacy_snapshot_keeps_network_dns_fallback() -> Result<()> {
     assert_eq!(modern_applied.network.dns_fallback, None);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_legacy_snapshot_keeps_plugin_exclusive_gpu() -> Result<()> {
+    let node = make_test_node(super::NodeRole::Worker).await?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("config.toml");
+    std::fs::write(
+        &path,
+        "[[plugin]]\nname = \"layerstream\"\nexclusive_gpu = true\n",
+    )?;
+    *node.config_state.lock().await = crate::runtime::config_state::ConfigState::load(&path)?;
+
+    let legacy_snapshot = crate::proto::node::NodeConfigSnapshot {
+        plugins: vec![crate::proto::node::NodePluginEntry {
+            name: "layerstream".into(),
+            enabled: Some(true),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut legacy_applied = crate::protocol::convert::proto_config_to_mesh(&legacy_snapshot);
+    node.restore_unsent_settings(&mut legacy_applied, &legacy_snapshot)
+        .await;
+    assert_eq!(legacy_applied.plugins[0].exclusive_gpu, Some(true));
+
+    let modern_snapshot = crate::proto::node::NodeConfigSnapshot {
+        config_toml: Some("[[plugin]]\nname = \"layerstream\"\nenabled = true\n".into()),
+        ..legacy_snapshot
+    };
+    let mut modern_applied = crate::protocol::convert::proto_config_to_mesh(&modern_snapshot);
+    node.restore_unsent_settings(&mut modern_applied, &modern_snapshot)
+        .await;
+    assert_eq!(modern_applied.plugins[0].exclusive_gpu, None);
+    Ok(())
+}

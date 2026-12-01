@@ -173,8 +173,8 @@ where
 
 impl Node {
     /// Put back what an applied snapshot does not carry: redacted telemetry
-    /// headers, and the `[private]`, `[request_tiers]`, and `[network]`
-    /// settings a legacy snapshot has no field for.
+    /// headers, and the `[private]`, `[request_tiers]`, `[network]`, and
+    /// plugin `exclusive_gpu` settings a legacy snapshot has no field for.
     pub(super) async fn restore_unsent_settings(
         &self,
         mesh_config: &mut crate::plugin::MeshConfig,
@@ -189,6 +189,16 @@ impl Node {
             mesh_config.private = state.config().private.clone();
             mesh_config.request_tiers = state.config().request_tiers.clone();
             mesh_config.network = state.config().network.clone();
+            for plugin in &mut mesh_config.plugins {
+                if let Some(existing) = state
+                    .config()
+                    .plugins
+                    .iter()
+                    .find(|entry| entry.name == plugin.name)
+                {
+                    plugin.exclusive_gpu = existing.exclusive_gpu;
+                }
+            }
         }
     }
 }

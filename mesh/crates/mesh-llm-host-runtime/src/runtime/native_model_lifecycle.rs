@@ -144,6 +144,18 @@ impl NativeModelLifecycle {
     }
 
     #[cfg(test)]
+    pub(crate) fn record_test_checkpoint(&self, label: &'static str) {
+        if let Some(tx) = self
+            .gate_wait_checkpoint
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            let _ = tx.send(label);
+        }
+    }
+
+    #[cfg(test)]
     async fn await_gate_with_checkpoint<F>(&self, fut: F, label: &'static str) -> F::Output
     where
         F: std::future::Future,

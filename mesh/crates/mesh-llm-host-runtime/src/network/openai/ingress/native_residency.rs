@@ -169,6 +169,29 @@ async fn local_may_serve_current_request(node: &crate::mesh::Node) -> bool {
     }
 }
 
+enum ColdLeaseFailure {
+    NestedHandoffRejected,
+    AcquireFailed,
+}
+
+/// Acquire a cold lease, rejecting nested calls from an `exclusive_gpu` plugin.
+async fn acquire_cold_lease(
+    lifecycle: &std::sync::Arc<crate::runtime::native_model_lifecycle::NativeModelLifecycle>,
+    request_id: mesh_llm_events::logging::identifiers::RequestId,
+    model_name: &str,
+) -> Result<Option<crate::runtime::native_model_lifecycle::RequestLease>, ColdLeaseFailure> {
+    if crate::network::openai::nested_inference::consume_exclusive_gpu_caller(request_id) {
+        return Err(ColdLeaseFailure::NestedHandoffRejected);
+    }
+    match lifecycle.acquire(model_name).await {
+        Ok(lease) => Ok(lease),
+        Err(error) => {
+            tracing::warn!(model = model_name, %error, "native model not ready");
+            Err(ColdLeaseFailure::AcquireFailed)
+        }
+    }
+}
+
 /// Load a cold named model, verify its descriptor, then dispatch to its owned instance.
 async fn dispatch_cold(
     local_only: bool,
@@ -192,10 +215,18 @@ async fn dispatch_cold(
         )
         .await;
     };
-    let lease = match lifecycle.acquire(model_name).await {
+    let lease = match acquire_cold_lease(lifecycle, request.request_id, model_name).await {
         Ok(lease) => lease,
-        Err(error) => {
-            tracing::warn!(model = model_name, %error, "native model not ready");
+        Err(ColdLeaseFailure::NestedHandoffRejected) => {
+            return response_outcome(
+                503,
+                super::plugin_gpu_handoff::send_nested_handoff_rejected(
+                    stream, model_name, observer,
+                )
+                .await,
+            );
+        }
+        Err(ColdLeaseFailure::AcquireFailed) => {
             return cold_failure(
                 local_only,
                 stream,

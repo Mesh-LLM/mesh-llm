@@ -1898,6 +1898,12 @@ pub async fn route_http_endpoint_request(
         route_metadata.provider,
         route_metadata.engine,
     );
+    #[cfg(test)]
+    if route_metadata.provider.is_some()
+        && let Some(lifecycle) = node.native_model_lifecycle.get()
+    {
+        lifecycle.record_test_checkpoint("plugin_endpoint_dial");
+    }
     let lifecycle_attempt = route_observer.start_proxy_attempt();
     let result = route_http_endpoint_attempt(
         tcp_stream,

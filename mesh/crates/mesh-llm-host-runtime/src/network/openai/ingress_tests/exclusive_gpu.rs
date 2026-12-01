@@ -135,6 +135,8 @@ fn assert_responded_status(outcome: proxy::RouteDispatchOutcome, expected: u16) 
 async fn exclusive_gpu_plugin_unloads_native_model_before_forwarding_request() {
     let (node, mut intents, targets_tx, _config_dir) =
         node_with_plugin_and_on_demand_native(Some(true)).await;
+    let lifecycle = node.native_model_lifecycle.get().unwrap().clone();
+    let mut checkpoints = lifecycle.install_gate_wait_checkpoint();
 
     let plugin_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let plugin_addr = plugin_listener.local_addr().unwrap();
@@ -157,8 +159,7 @@ async fn exclusive_gpu_plugin_unloads_native_model_before_forwarding_request() {
     assert_eq!(target, UnloadTarget::Instance("runtime-1".into()));
 
     // Keep unload completion unsent and confirm dispatch stays parked on the
-    // unload completion without dialing the plugin listener.
-    tokio::task::yield_now().await;
+    // unload completion without reaching the plugin dial checkpoint.
     assert!(
         !completion.is_closed(),
         "handoff must still be awaiting unload completion"
@@ -167,13 +168,10 @@ async fn exclusive_gpu_plugin_unloads_native_model_before_forwarding_request() {
         !dispatch.is_finished(),
         "dispatch must not finish before unload completes"
     );
-    tokio::select! {
-        biased;
-        accepted = plugin_listener.accept() => {
-            panic!("plugin endpoint must not receive a connection before unload completes: {accepted:?}");
-        }
-        _ = tokio::task::yield_now() => {}
-    }
+    assert!(
+        checkpoints.try_recv().is_err(),
+        "plugin endpoint dial must not start before unload completes"
+    );
 
     targets_tx.send_modify(|t| t.targets.clear());
     completion
@@ -184,6 +182,13 @@ async fn exclusive_gpu_plugin_unloads_native_model_before_forwarding_request() {
         }))
         .unwrap();
 
+    assert_eq!(
+        tokio::time::timeout(std::time::Duration::from_secs(5), checkpoints.recv())
+            .await
+            .expect("plugin dial checkpoint should fire after unload completes")
+            .expect("checkpoint channel open"),
+        "plugin_endpoint_dial"
+    );
     let (mut stream, _) =
         tokio::time::timeout(std::time::Duration::from_secs(5), plugin_listener.accept())
             .await
@@ -895,5 +900,189 @@ async fn endpoint_route_without_a_plugin_provider_takes_no_gpu_handoff() {
         intents.try_recv().is_err(),
         "a route with no plugin provider must not unload native models"
     );
+    node.endpoint.close().await;
+}
+
+#[tokio::test]
+async fn nested_plugin_infer_to_local_only_managed_model_rejects_without_deadlocking_while_unmanaged_succeeds()
+ {
+    let (node, mut intents, _targets_tx, _config_dir) =
+        node_with_plugin_and_on_demand_native(Some(true)).await;
+    let plugin_manager = tests::empty_test_plugin_manager();
+    node.set_plugin_manager(plugin_manager.clone()).await;
+
+    let plugin_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let plugin_addr = plugin_listener.local_addr().unwrap();
+    plugin_manager
+        .set_test_inference_endpoints(vec![crate::plugin::InferenceEndpointRoute {
+            plugin_name: PLUGIN_NAME.to_string(),
+            endpoint_id: "layerstream".to_string(),
+            protocol: Some("openai_compatible".to_string()),
+            address: format!("http://{plugin_addr}"),
+            models: vec![PLUGIN_MODEL.to_string()],
+        }])
+        .await;
+
+    // Unmanaged model backend on a local port to prove non-managed nested calls still succeed.
+    let unmanaged_backend = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let unmanaged_port = unmanaged_backend.local_addr().unwrap().port();
+    let unmanaged_task = tokio::spawn(async move {
+        let (mut stream, _) = unmanaged_backend.accept().await.unwrap();
+        let _req = proxy::read_http_request(&mut stream).await.unwrap();
+        stream
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}",
+            )
+            .await
+            .unwrap();
+    });
+
+    // Ingress HTTP server for InferenceRpcBridge nested calls.
+    let ingress_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ingress_addr = ingress_listener.local_addr().unwrap();
+    let ingress_node = node.clone();
+    let ingress_task = tokio::spawn(async move {
+        for _ in 0..2 {
+            let (stream, _) = ingress_listener.accept().await.unwrap();
+            let mut targets = election::ModelTargets::default();
+            targets.targets.insert(
+                "unmanaged-model".into(),
+                vec![election::InferenceTarget::Local(unmanaged_port)],
+            );
+            let n = ingress_node.clone();
+            tokio::spawn(async move {
+                handle_api_proxy_connection(
+                    n,
+                    stream.into(),
+                    targets,
+                    affinity::AffinityRouter::new(),
+                    crate::runtime::IngressType::LocalOpenAi,
+                    None,
+                )
+                .await;
+            });
+        }
+    });
+
+    let bridge = crate::network::openai::virtual_model::InferenceRpcBridge::new(
+        ingress_addr.port(),
+        plugin_manager.clone(),
+    );
+
+    let client_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client_addr = client_listener.local_addr().unwrap();
+    let (client_res, server_res) =
+        tokio::join!(TcpStream::connect(client_addr), client_listener.accept());
+    let mut client = client_res.unwrap();
+    let (server, _) = server_res.unwrap();
+    let request = tests::plugin_only_request(PLUGIN_MODEL);
+
+    let dispatch_node = node.clone();
+    let dispatch_pm = plugin_manager.clone();
+    let dispatch = tokio::spawn(async move {
+        let targets = election::ModelTargets::default();
+        let affinity = affinity::AffinityRouter::new();
+        let ctx = IngressRouteContext {
+            node: &dispatch_node,
+            targets: &targets,
+            affinity: &affinity,
+            plugin_manager: Some(&dispatch_pm),
+            requested_by_node_id: None,
+            automatic_retry: None,
+            #[cfg(test)]
+            exchange_channel: None,
+        };
+        try_route_plugin_model(
+            &ctx,
+            server.into(),
+            &request,
+            PLUGIN_MODEL,
+            OpenAiRouteObserver::default(),
+        )
+        .await
+    });
+
+    let ModelIntent::Unload {
+        completion: Some(completion),
+        ..
+    } = tokio::time::timeout(std::time::Duration::from_secs(2), intents.recv())
+        .await
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("expected unload intent");
+    };
+    node.native_model_lifecycle
+        .get()
+        .unwrap()
+        .record_unloaded("runtime-1");
+    completion
+        .send(Ok(RuntimeUnloadResponse {
+            model: NATIVE_MODEL.into(),
+            instance_id: "runtime-1".into(),
+            unloaded: true,
+        }))
+        .unwrap();
+
+    // Plugin receives the request while holding the exclusive_gpu handoff lease.
+    let (mut plugin_stream, _) =
+        tokio::time::timeout(std::time::Duration::from_secs(2), plugin_listener.accept())
+            .await
+            .unwrap()
+            .unwrap();
+    let _req = proxy::read_http_request(&mut plugin_stream).await.unwrap();
+
+    // 1. Nested call to local-only managed model rejects immediately with 503 plugin_gpu_handoff_failed.
+    let nested_managed = serde_json::json!({
+        "model_id": NATIVE_MODEL,
+        "request": {"messages": [{"role": "user", "content": "hi"}]}
+    });
+    let rpc_res = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        bridge.infer(PLUGIN_NAME, &nested_managed.to_string()),
+    )
+    .await
+    .expect("nested call to managed local model must not deadlock")
+    .unwrap();
+    let host_resp: mesh_llm_plugin::HostInferenceResponse =
+        serde_json::from_str(&rpc_res.result_json).unwrap();
+    assert_eq!(host_resp.status_code, 503);
+    assert_eq!(
+        host_resp.body["error"]["code"].as_str(),
+        Some("plugin_gpu_handoff_failed")
+    );
+
+    // 2. Nested call to an unmanaged model still succeeds.
+    let nested_unmanaged = serde_json::json!({
+        "model_id": "unmanaged-model",
+        "request": {"messages": [{"role": "user", "content": "hi"}]}
+    });
+    let rpc_ok = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        bridge.infer(PLUGIN_NAME, &nested_unmanaged.to_string()),
+    )
+    .await
+    .expect("nested call to unmanaged model should succeed")
+    .unwrap();
+    let ok_resp: mesh_llm_plugin::HostInferenceResponse =
+        serde_json::from_str(&rpc_ok.result_json).unwrap();
+    assert_eq!(ok_resp.status_code, 200);
+
+    plugin_stream
+        .write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}",
+        )
+        .await
+        .unwrap();
+
+    let mut client_response = String::new();
+    client.read_to_string(&mut client_response).await.unwrap();
+    assert!(
+        client_response.starts_with("HTTP/1.1 200"),
+        "{client_response}"
+    );
+    assert_responded_status(dispatch.await.unwrap(), 200);
+    unmanaged_task.await.unwrap();
+    ingress_task.await.unwrap();
     node.endpoint.close().await;
 }

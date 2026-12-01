@@ -70,6 +70,19 @@ impl InferenceRpcBridge {
         let capability = request
             .single_model_only
             .then(super::nested_inference::SingleModelCapability::new);
+        let exclusive_gpu_caller = self
+            .plugins
+            .has_active_exclusive_gpu_handoff(plugin_name)
+            .then(|| {
+                let id = capability
+                    .as_ref()
+                    .map(|cap| cap.request_id())
+                    .unwrap_or_else(mesh_llm_events::logging::identifiers::RequestId::new);
+                (
+                    id,
+                    super::nested_inference::ExclusiveGpuCallerCapability::new(id),
+                )
+            });
         let mut request_builder = self
             .client
             .post(format!(
@@ -78,11 +91,13 @@ impl InferenceRpcBridge {
             ))
             .timeout(timeout)
             .json(&request.request);
-        if let Some(capability) = capability.as_ref() {
-            request_builder = request_builder.header(
-                "x-request-id",
-                capability.request_id().as_uuid().to_string(),
-            );
+        if let Some(request_id) = capability
+            .as_ref()
+            .map(super::nested_inference::SingleModelCapability::request_id)
+            .or_else(|| exclusive_gpu_caller.as_ref().map(|(id, _)| *id))
+        {
+            request_builder =
+                request_builder.header("x-request-id", request_id.as_uuid().to_string());
         }
         let tier = self.plugins.nested_request_tier(plugin_name);
         if tier != crate::mesh::request_tier::InferenceRequestTier::Local {
