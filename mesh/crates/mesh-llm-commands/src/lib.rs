@@ -4,6 +4,7 @@ pub mod agent_cli;
 pub mod analytics;
 pub mod auth;
 pub mod benchmark;
+mod capsules_witness;
 pub mod config;
 pub mod doctor;
 pub mod gpus;

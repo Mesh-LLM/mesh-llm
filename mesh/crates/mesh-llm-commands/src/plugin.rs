@@ -260,6 +260,13 @@ async fn install_set_by_name(set: &str) -> Result<()> {
     let result = crate::plugin_sets::install_set_command(set, &options, &mut progress).await;
     progress.finish();
     let result = result?;
+    crate::capsules_witness::keep_installed_capsules_local(
+        &result
+            .installed
+            .iter()
+            .map(|outcome| outcome.metadata.name.clone())
+            .collect::<Vec<_>>(),
+    );
     let mut err = mesh_llm_events::console_err();
     for outcome in &result.installed {
         writeln!(
