@@ -591,6 +591,81 @@ async fn terminal_keeps_the_sessions_exchange_id_after_a_repick() {
     assert_eq!(terminal["served_target_peer_id"], "peer-id-2");
 }
 
+/// Terminal for a two-attempt exchange whose second attempt started a response
+/// with `status` and then failed before completing.
+async fn repicked_exchange_cut_mid_response(status: u16) -> Value {
+    let (manager, _, terminals) =
+        crate::plugin::selected_attempt_test_support::attempt_policy_manager(0, false).await;
+    let (mut session, _) = ExchangeSession::begin(
+        &manager,
+        request_event(
+            "dispatch-0".into(),
+            "chat_completions",
+            "POST",
+            "/v1/chat/completions",
+            b"{}",
+            Default::default(),
+            false,
+        ),
+    )
+    .await;
+    for (attempt, id) in [(1, "dispatch-0"), (2, "dispatch-1")] {
+        let mut selected = request_event(
+            id.into(),
+            "chat_completions",
+            "POST",
+            "/v1/chat/completions",
+            b"{}",
+            Default::default(),
+            false,
+        );
+        selected["phase"] = json!("backend_selected");
+        selected["attempt"] = json!(attempt);
+        selected["target"] = json!(format!("peer-{attempt}"));
+        selected["target_peer_id"] = json!(format!("peer-id-{attempt}"));
+        manager
+            .selected_exchange_phase_for_candidate(session.observation_id(), selected, false)
+            .await;
+    }
+    session.observer().response_status(status);
+    session.observer().finish(commit_wire_bytes(b"partial"));
+    session.finish("backend_error").await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(event) = terminals.lock().unwrap().first().cloned() {
+                break event;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+/// A 2xx response that had started reaching the client served what it sent,
+/// even though the exchange then failed: the terminal names the attempt that
+/// sent it, not the first one. A non-2xx response that failed serves nothing.
+#[tokio::test]
+async fn terminal_names_the_attempt_whose_2xx_response_started_before_a_failure() {
+    let terminal = repicked_exchange_cut_mid_response(200).await;
+    assert_eq!(terminal["execution_outcome"], "backend_error", "{terminal}");
+    assert_eq!(terminal["served_exchange_id"], "dispatch-1", "{terminal}");
+    assert_eq!(terminal["served_attempt"], 2, "{terminal}");
+    assert_eq!(terminal["served_target_peer_id"], "peer-id-2", "{terminal}");
+
+    let terminal = repicked_exchange_cut_mid_response(502).await;
+    for field in [
+        "served_exchange_id",
+        "served_attempt",
+        "served_target_peer_id",
+    ] {
+        assert!(
+            terminal.get(field).is_some_and(Value::is_null),
+            "{field}: {terminal}"
+        );
+    }
+}
+
 /// A required hook that fails at `backend_selected` (a 503 before dispatch,
 /// not a deny) leaves no served dispatch either.
 #[tokio::test]
