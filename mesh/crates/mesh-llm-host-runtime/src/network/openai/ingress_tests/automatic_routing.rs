@@ -128,6 +128,9 @@ fn request_with_body(model: Option<&str>, body: &serde_json::Value) -> proxy::Bu
         response_adapter: proxy::ResponseAdapter::OpenAiChatCompletionsJson,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
+        selected_attempt: Default::default(),
         automatic_route: false,
     }
 }
@@ -724,6 +727,7 @@ fn peer_serving(peer_id: iroh::EndpointId, model: &str, vision: bool) -> mesh::P
         release_attestation_summary: crate::ReleaseAttestationSummary::default(),
         artifact_transfer_supported: false,
         stage_protocol_generation_supported: false,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: false,
         decode_batch_policy_supported: false,

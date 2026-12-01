@@ -29,8 +29,10 @@ mod projector;
 mod resolver_host_tests;
 pub(crate) use dflash_draft::{
     default_dflash_draft_cached, materialize_default_dflash_draft, materialize_split_dflash_draft,
-    refresh_dflash_pairing_index, split_dflash_draft_source,
+    plan_split_dflash_draft, refresh_dflash_pairing_index,
 };
+#[cfg(test)]
+pub(crate) use dflash_draft::{resolve_split_dflash_from_test_cache, write_split_test_draft};
 use mesh_llm_skippy_adapter::config as resolver;
 pub(crate) use projector::materialize_projector_url;
 pub(crate) mod runtime_events;

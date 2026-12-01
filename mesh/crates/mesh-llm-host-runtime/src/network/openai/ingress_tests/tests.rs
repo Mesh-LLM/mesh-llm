@@ -43,6 +43,9 @@ fn large_tokenize_request(model: &str) -> proxy::BufferedHttpRequest {
         response_adapter: proxy::ResponseAdapter::None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
+        selected_attempt: Default::default(),
         automatic_route: false,
     }
 }
@@ -220,6 +223,9 @@ fn dispatch_kind_request(
         response_adapter,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
+        selected_attempt: Default::default(),
         automatic_route: false,
     }
 }
@@ -319,6 +325,9 @@ async fn enforce_mesh_routing_headers_before_dispatch_rejects_malformed_header_w
         response_adapter: proxy::ResponseAdapter::None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
+        selected_attempt: Default::default(),
         automatic_route: false,
     };
     let decision = AutoRouteDecision {
@@ -1148,6 +1157,7 @@ pub(super) fn test_remote_peer(seed: u32, model: &str) -> mesh::PeerInfo {
         release_attestation_summary: crate::ReleaseAttestationSummary::default(),
         artifact_transfer_supported: false,
         stage_protocol_generation_supported: false,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: false,
         decode_batch_policy_supported: false,
@@ -1246,6 +1256,9 @@ async fn route_missing_local_model_enters_remote_mesh_branch_when_peer_serves_mo
         response_adapter: proxy::ResponseAdapter::OpenAiChatCompletionsJson,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
+        selected_attempt: Default::default(),
         automatic_route: false,
     };
 
@@ -1328,6 +1341,17 @@ async fn route_missing_local_model_enters_remote_mesh_branch_when_peer_serves_mo
     assert_eq!(
         events[0].exchange_id, events[1].exchange_id,
         "effective and terminal envelopes must share the same exchange_id"
+    );
+    // The id is the node-internal one `backend_selected` carries too, so a
+    // consumer can join them; it is not the ingress request id.
+    assert_eq!(
+        events[0].exchange_id,
+        request.exchange_id(),
+        "exchange_id must be the dispatch's node-internal id"
+    );
+    assert_ne!(
+        events[0].exchange_id,
+        request.request_id.as_uuid().to_string()
     );
 
     // (4) The SAME nonce on both envelopes, matching the request's nonce header.
@@ -1417,6 +1441,9 @@ async fn route_missing_local_model_sidecar_generated_nonce_origin_sets_sidecar_f
         response_adapter: proxy::ResponseAdapter::OpenAiChatCompletionsJson,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
+        selected_attempt: Default::default(),
         automatic_route: false,
     };
 
@@ -1611,6 +1638,9 @@ fn twin_bracket_header_values_keep_non_http_whitespace_for_the_parser() {
         response_adapter: proxy::ResponseAdapter::OpenAiChatCompletionsJson,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
+        selected_attempt: Default::default(),
         automatic_route: false,
     };
 
@@ -1938,6 +1968,9 @@ pub(super) fn plugin_only_request(model: &str) -> proxy::BufferedHttpRequest {
         response_adapter: proxy::ResponseAdapter::None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
+        selected_attempt: Default::default(),
         automatic_route: false,
     }
 }
@@ -2363,6 +2396,9 @@ async fn route_missing_local_model_remote_mesh_terminal_carries_the_real_request
         response_adapter: proxy::ResponseAdapter::OpenAiChatCompletionsJson,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
+        selected_attempt: Default::default(),
         automatic_route: false,
     };
 
@@ -2538,6 +2574,7 @@ fn remote_delivered_terminal_carries_the_relayed_response_digests() {
             },
             request_digest: Some("d".repeat(64)),
             twin_bracket_id: None,
+            selected_attempt: None,
         },
         &outcome,
     );
@@ -2613,12 +2650,14 @@ async fn local_route_terminal_names_the_peer_that_delivered() {
             peer_served_model: ServedModelHeaders::default(),
             request_digest: Some(digest.clone()),
             twin_bracket_id: None,
+            selected_attempt: None,
         }),
         RawProxyTerminalFacts {
             served_locally: true,
             request_digest: Some(&digest),
             requested_by_node_id: None,
             client_nonce: None,
+            selected_attempt: None,
         },
     )
     .await;
@@ -2672,6 +2711,9 @@ async fn local_route_terminal_from_a_peer_keeps_the_twin_bracket_id() {
         response_adapter: proxy::ResponseAdapter::OpenAiChatCompletionsJson,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
+        selected_attempt: Default::default(),
         automatic_route: false,
     };
     let peer_hex = "ab".repeat(32);

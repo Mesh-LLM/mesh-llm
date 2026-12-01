@@ -2,9 +2,9 @@
 # Download the Skippy native runtime published for the Skippy release pinned
 # in Cargo.toml, check it against the release's checksums, and unpack it.
 #
-#   scripts/fetch-skippy-runtime.sh <out-dir> [backend]
+#   scripts/fetch-skippy-runtime.sh <out-dir> [backend] [windows-target]
 #
-# backend: cpu, metal, cuda, cuda12 or cuda13. Default: metal on macOS, cpu
+# backend: cpu, metal, cuda, cuda12, cuda13, rocm or vulkan. Default: metal on macOS, cpu
 # elsewhere. Plain `cuda` picks the package for the installed CUDA toolkit.
 # <out-dir> ends up as a directory of packaged runtimes, the same shape a
 # source build writes.
@@ -14,21 +14,29 @@
 # then build from source. Any other failure is a real error.
 set -euo pipefail
 
-(($# >= 1 && $# <= 2)) || { sed -n '2,14s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+(($# >= 1 && $# <= 3)) || { sed -n '2,14s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2; exit 2; }
 out="$1"
 backend="${2:-}"
+target="${3:-}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pin="$("$REPO_ROOT/scripts/skippy-pin.sh")"
 read -r url rev version <<<"$pin"
 none() { echo "No Skippy runtime to download: $1" >&2; exit 3; }
 command -v jq >/dev/null 2>&1 || none "jq is not installed"
 
-case "$(uname -s)" in
+platform="$(uname -s)"
+case "$platform" in
     Darwin) os=macos ;;
     Linux) os=linux ;;
-    *) none "Skippy v$version publishes no package for $(uname -s)" ;;
+    MINGW* | MSYS* | CYGWIN*) os=windows ;;
+    *) none "Skippy v$version publishes no package for $platform" ;;
 esac
-arch="$(uname -m)"
+case "${os}:$target" in
+    windows:aarch64-pc-windows-msvc) arch=aarch64 ;;
+    windows:x86_64-pc-windows-msvc) arch=x86_64 ;;
+    *:) arch="$(uname -m)" ;;
+    *) echo "unsupported target: $target on $os" >&2; exit 2 ;;
+esac
 [[ "$arch" != arm64 ]] || arch=aarch64
 [[ -n "$backend" ]] || { [[ "$os" == macos ]] && backend=metal || backend=cpu; }
 toolkit=""

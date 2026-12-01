@@ -275,6 +275,9 @@ jobs:
           - os: windows-2022
             python: python
             binary: target/debug/mesh-llm.exe
+          - os: windows-11-arm
+            python: python
+            binary: target/aarch64-pc-windows-msvc/debug/mesh-llm.exe
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -293,9 +296,18 @@ jobs:
         shell: bash
         run: echo "$MODEL_SHA256  smoke-model.gguf" | sha256sum -c -
       - name: Build MeshLLM host
+        if: matrix.os != 'windows-11-arm'
         env:
           MESH_LLM_SKIP_UI: "1"
-        run: just mesh
+        run: just mesh debug
+      - name: Build MeshLLM with its adjacent ARM64 CPU runtime
+        if: matrix.os == 'windows-11-arm'
+        env:
+          MESH_LLM_SKIP_UI: "1"
+        run: just build backend=cpu
+      - name: Run ARM64 CPU smoke from the build output
+        if: matrix.os == 'windows-11-arm'
+        run: ${{ matrix.python }} scripts/ci-cpu-host-smoke.py ${{ matrix.binary }} smoke-model.gguf --adjacent-runtime
       - name: Run CPU host smoke
         run: ${{ matrix.python }} scripts/ci-cpu-host-smoke.py ${{ matrix.binary }} smoke-model.gguf
 

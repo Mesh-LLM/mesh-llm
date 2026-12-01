@@ -46,6 +46,19 @@ inference runtime is built and released by
 `rustup component add llvm-tools-preview`, or install LLVM with `winget install
 LLVM.LLVM`.
 
+**Windows ARM64**: `scripts\build-windows.ps1 -TargetArch arm64` builds the host
+for `aarch64-pc-windows-msvc`, cross-compiling from an x64 machine or natively
+on Windows on ARM, which is also the default architecture there. It needs
+`rustup target add aarch64-pc-windows-msvc` and two Visual Studio components:
+the ARM64 MSVC tools (`Microsoft.VisualStudio.Component.VC.Tools.ARM64`) and the
+C++ Clang compiler (`Microsoft.VisualStudio.Component.VC.Llvm.Clang`), which
+builds the `ring` crate for ARM64. The host lands in
+`target\aarch64-pc-windows-msvc\debug`. It runs a Skippy CPU runtime for
+Windows ARM64 from the pinned Skippy release. To build
+an x64 host on Windows on ARM, install `x86_64-pc-windows-msvc` with Rustup
+and pass `-TargetArch x64`. The host lands in
+`target\x86_64-pc-windows-msvc\debug`.
+
 ## Build from source
 
 Build the Skippy runtime, then the MeshLLM host and console:
@@ -54,13 +67,15 @@ Build the Skippy runtime, then the MeshLLM host and console:
 just
 ```
 
-This produces `target/debug/mesh-llm` and `target/debug/native-runtimes`. `just build` is the same thing, and
+This produces `target/debug/mesh-llm` and `target/debug/native-runtimes`.
+On native Windows ARM64, both the host and `native-runtimes` are under
+`target/aarch64-pc-windows-msvc/debug`. `just build` is the same thing, and
 `just build-dev` is a faster build for local iteration.
 
 `just build` also gets the inference runtime. It downloads the native runtime
 that the Skippy release pinned in `Cargo.toml` published for this machine,
-checks it against the release's checksums, and puts it in
-`target/debug/native-runtimes`, where the host finds it with no settings.
+checks it against the release's checksums, and puts it in the
+`native-runtimes` directory beside the host executable.
 It builds the runtime from source instead (the commit in `scripts/skippy-pin.sh`, fetched into
 `.deps/skippy`) when the release has no package for this machine and backend
 (including Vulkan), when you select another Skippy source (below), or when
@@ -70,7 +85,8 @@ CPU), or name it: `just build backend=cuda cuda_arch='120;86'`. Naming
 `cuda_arch` or `rocm_arch` builds from source. A runtime
 already there for the same pin and backend is reused. `just mesh` rebuilds the
 host alone, and `just runtime` the runtime alone. On Windows the runtime step
-needs Git Bash.
+needs Git Bash, and the release catalog download needs `jq`. ARM64 selects
+the published CPU runtime by default.
 
 MeshLLM itself never links llama.cpp: it loads that packaged runtime at run
 time, or one it downloads from a Skippy release.
@@ -125,6 +141,18 @@ Build the release host and package it with a runtime:
 just release-build
 MESH_LLM_NATIVE_RUNTIME_DIR=<unpacked-skippy-runtime> just release-bundle v0.X.0 dist
 ```
+
+On Windows ARM64, set the binary directory in PowerShell before packaging.
+
+```powershell
+just release-build arm64
+$env:MESH_LLM_RELEASE_BIN_DIR = 'target\aarch64-pc-windows-msvc\release'
+$env:MESH_LLM_NATIVE_RUNTIME_DIR = '<unpacked ARM64 Skippy runtime>'
+just release-bundle v0.X.0 dist
+```
+
+For an explicit `just release-build x64`, set `MESH_LLM_RELEASE_BIN_DIR` to
+`target\x86_64-pc-windows-msvc\release` and package with an x64 runtime.
 
 [RELEASE.md](RELEASE.md) covers signing and the release workflow.
 

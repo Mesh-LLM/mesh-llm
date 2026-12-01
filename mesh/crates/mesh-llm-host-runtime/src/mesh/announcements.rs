@@ -305,6 +305,7 @@ impl Node {
             direct_admission_proof: data.direct_admission_proof,
             artifact_transfer_supported: !self.full_model_only && data.artifact_transfer_supported,
             stage_protocol_generation_supported: !self.full_model_only && !self.is_membership,
+            stage_protocol_v17_supported: false,
             stage_status_list_supported: !self.full_model_only && !self.is_membership,
             local_gguf_content_id_supported: !self.full_model_only,
             // Full-model attachments cannot participate in stage scheduling.

@@ -12,6 +12,7 @@ machine needs one.
 | Linux x86_64 | `mesh-llm-x86_64-unknown-linux-gnu.tar.gz` | CPU |
 | Linux arm64 | `mesh-llm-aarch64-unknown-linux-gnu.tar.gz` | CPU |
 | Windows x86_64 | `mesh-llm-x86_64-pc-windows-msvc.zip` | CPU |
+| Windows ARM64 | `mesh-llm-aarch64-pc-windows-msvc.zip` | CPU |
 
 Every archive is also published under a versioned name
 (`mesh-llm-<tag>-<target>`), and each has a `.sha256` file.
@@ -108,11 +109,10 @@ rolling preview.
 ## Compatibility archive names
 
 For one transition release only, the Linux and Windows host archives are also
-published under the CUDA and ROCm archive names that 0.80.0 used (`-cuda-12`,
-`-cuda-13`, `-rocm`). A 0.80.0 install on one of those GPU machines asks for
-those names when it updates. The Vulkan alias is withheld because the pinned
-Skippy release publishes no Vulkan runtime. Vulkan users must update manually
-after building or obtaining a compatible runtime.
+published under the CUDA, ROCm and Vulkan archive names that 0.80.0 used
+(`-cuda-12`, `-cuda-13`, `-rocm`, `-vulkan`) where the pinned Skippy release
+publishes the matching runtime. A 0.80.0 install on one of those GPU machines
+asks for those names when it updates.
 
 Each one is a byte-for-byte copy of the plain host archive. It is not a GPU
 build: it bundles the CPU runtime and says so in its manifest. After the
@@ -120,6 +120,10 @@ update, the host downloads the recommended GPU runtime from Skippy when it is
 online. A machine that runs offline or with downloads turned off needs a
 matching GPU runtime installed first (`mesh-llm runtime install`), otherwise it
 runs on CPU. The update does not keep the old GPU runtime.
+
+If your 0.80.0 installation sets `MESH_LLM_VULKAN_AVAILABLE=1` because
+`vulkaninfo` is unavailable, rename the variable to `SKIPPY_VULKAN_AVAILABLE=1`
+in your shell or service environment before restarting the upgraded host.
 
 Remove the step `Offer supported 0.80.0 GPU archive names`
 from `release.yml` after that release.

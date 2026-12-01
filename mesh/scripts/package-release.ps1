@@ -161,6 +161,25 @@ function New-ZipArchive {
     )
 }
 
+function Get-WindowsHostTarget {
+    param([string]$Path)
+
+    $reader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead($Path))
+    try {
+        if ($reader.ReadUInt16() -ne 0x5a4d) { throw "not a Windows executable: $Path" }
+        $reader.BaseStream.Position = 0x3c
+        $reader.BaseStream.Position = $reader.ReadUInt32()
+        if ($reader.ReadUInt32() -ne 0x4550) { throw "invalid PE header: $Path" }
+        switch ($reader.ReadUInt16()) {
+            0x8664 { return 'x86_64-pc-windows-msvc' }
+            0xaa64 { return 'aarch64-pc-windows-msvc' }
+            default { throw "unsupported Windows executable architecture: $Path" }
+        }
+    } finally {
+        $reader.Dispose()
+    }
+}
+
 function Get-Sha256Hex {
     param([string]$Path)
 
@@ -216,19 +235,7 @@ function Test-HasValue {
     return -not [string]::IsNullOrWhiteSpace($Value)
 }
 
-# Git for Windows' bash, found from git itself. A bare `bash` can be WSL's,
-# which would inspect the host with Linux tools.
-function Get-GitBash {
-    $execPath = & git --exec-path
-    if ($LASTEXITCODE -ne 0 -or -not (Test-HasValue $execPath)) { throw "git --exec-path failed; Git for Windows is required" }
-    # <root>\mingw64\libexec\git-core
-    $root = [System.IO.Path]::GetFullPath((Join-Path $execPath "..\..\.."))
-    $bash = Join-Path $root "bin\bash.exe"
-    if (-not (Test-Path $bash)) { throw "Git Bash not found at $bash" }
-    $kernel = & $bash -c "uname -s"
-    if ($LASTEXITCODE -ne 0 -or "$kernel" -notmatch '^(MINGW|MSYS)') { throw "$bash is not Git Bash (uname -s: $kernel)" }
-    return $bash
-}
+. (Join-Path $PSScriptRoot "git-bash.ps1")
 
 function Write-HostImportReport {
     param([string]$HostPath, [string]$ReportPath)
@@ -327,7 +334,8 @@ function Write-ProductManifest {
         [string]$HostPath,
         [string]$RuntimeDir,
         [string]$ProductVersion,
-        [string]$Backend
+        [string]$Backend,
+        [string]$TargetTriple
     )
 
     $expectedKind = switch ($Backend) {
@@ -350,9 +358,10 @@ function Write-ProductManifest {
     if ($runtime.backend.kind -ne $expectedKind) {
         throw "native runtime backend is $($runtime.backend.kind), expected $expectedKind for $Backend"
     }
-    if ($runtime.platform.os -ne "windows" -or $runtime.platform.arch -ne "x86_64" -or
-        $runtime.platform.target -ne "x86_64-pc-windows-msvc") {
-        throw "native runtime platform does not match Windows x86_64 host target"
+    $targetArch = $TargetTriple.Split('-')[0]
+    if ($runtime.platform.os -ne "windows" -or $runtime.platform.arch -ne $targetArch -or
+        $runtime.platform.target -ne $TargetTriple) {
+        throw "native runtime platform does not match host target $TargetTriple"
     }
     if ($expectedKind -eq "cuda" -and $env:MESH_CUDA_VERSION) {
         $requestedMajor = $env:MESH_CUDA_VERSION.Split('.')[0]
@@ -393,13 +402,13 @@ $Flavor = Normalize-RecipeArgument $Flavor @("flavor", "backend")
 
 $releaseFlavor = Get-ReleaseFlavor $Flavor
 $binaryFlavor = Get-BinaryFlavor $Flavor
-$targetTriple = "x86_64-pc-windows-msvc"
+$meshBinary = Join-Path $releaseBinDir "mesh-llm.exe"
+if (-not (Test-Path $meshBinary)) { throw "Required file not found: $meshBinary" }
+$targetTriple = Get-WindowsHostTarget -Path $meshBinary
 $archiveExt = "zip"
 $stableAsset = New-ReleaseAssetName -Prefix "mesh-llm" -TargetTriple $targetTriple -ArchiveExt $archiveExt -BinaryFlavor $releaseFlavor
 $versionedAsset = New-ReleaseAssetName -Prefix "mesh-llm-$Version" -TargetTriple $targetTriple -ArchiveExt $archiveExt -BinaryFlavor $releaseFlavor
 
-$meshBinary = Join-Path $releaseBinDir "mesh-llm.exe"
-if (-not (Test-Path $meshBinary)) { throw "Required file not found: $meshBinary" }
 if (-not (Test-HasValue $nativeRuntimeDir) -or -not (Test-Path (Join-Path $nativeRuntimeDir "manifest.json"))) {
     throw "MESH_LLM_NATIVE_RUNTIME_DIR must name a native runtime directory with manifest.json (got '$nativeRuntimeDir')"
 }
@@ -423,7 +432,7 @@ try {
     $bundledRuntime = Join-Path $runtimeRoot (Split-Path -Leaf ([System.IO.Path]::GetFullPath($nativeRuntimeDir).TrimEnd("\")))
     New-Item -ItemType Directory -Path $runtimeRoot -Force | Out-Null
     Copy-Item $nativeRuntimeDir -Destination $bundledRuntime -Recurse -Force
-    Write-ProductManifest -BundleDir $bundleDir -HostPath $bundleBinary -RuntimeDir $bundledRuntime -ProductVersion $Version.TrimStart("v") -Backend $releaseFlavor
+    Write-ProductManifest -BundleDir $bundleDir -HostPath $bundleBinary -RuntimeDir $bundledRuntime -ProductVersion $Version.TrimStart("v") -Backend $releaseFlavor -TargetTriple $targetTriple
 
     $versionedPath = Join-Path $resolvedOutputDir $versionedAsset
     $stablePath = Join-Path $resolvedOutputDir $stableAsset

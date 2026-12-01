@@ -204,6 +204,11 @@ jobs:
             target: x86_64-pc-windows-msvc
             backend: cpu
             python: python
+          - name: Windows ARM64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            backend: cpu
+            python: python
     defaults:
       run:
         shell: bash
@@ -253,7 +258,11 @@ jobs:
           echo "MESH_LLM_NATIVE_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
 
       - name: Build the host
-        run: just release-build
+        run: just release-build ${{ matrix.target == 'aarch64-pc-windows-msvc' && 'arm64' || '' }}
+
+      - name: Select the Windows ARM64 build output
+        if: matrix.target == 'aarch64-pc-windows-msvc'
+        run: echo "MESH_LLM_RELEASE_BIN_DIR=$GITHUB_WORKSPACE/target/aarch64-pc-windows-msvc/release" >> "$GITHUB_ENV"
 
       - name: Write the release signing keys
         env:
@@ -358,7 +367,7 @@ jobs:
           scripts/ci-smoke-test.sh unpacked/mesh-bundle/native-runtimes smoke-model.gguf
 
       - name: Run macOS and Windows CPU host smokes
-        if: matrix.target == 'aarch64-apple-darwin' || matrix.target == 'x86_64-pc-windows-msvc'
+        if: runner.os == 'macOS' || runner.os == 'Windows'
         run: ${{ matrix.python }} scripts/ci-cpu-host-smoke.py ${{ steps.bundle.outputs.host }} smoke-model.gguf
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -546,16 +555,16 @@ jobs:
             test -s "mesh-llm-$RELEASE_TAG-$target.tar.gz"
             test -s "mesh-llm-$target.tar.gz"
           done
-          test -s "mesh-llm-$RELEASE_TAG-x86_64-pc-windows-msvc.zip"
-          test -s "mesh-llm-x86_64-pc-windows-msvc.zip"
+          for target in x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do
+            test -s "mesh-llm-$RELEASE_TAG-$target.zip"
+            test -s "mesh-llm-$target.zip"
+          done
           for file in *; do
             [[ "$file" == *.sha256 ]] && continue
             test -s "$file.sha256" || { echo "$file has no checksum" >&2; exit 1; }
             sha256sum -c "$file.sha256"
           done
-      # One transition release: Vulkan aliases are withheld until Skippy
-      # publishes a matching runtime. The CUDA and ROCm runtimes exist in the
-      # pinned Skippy catalog.
+      # One transition release for CUDA, ROCm and Vulkan installs on 0.80.0.
       - name: Offer supported 0.80.0 GPU archive names
         run: scripts/create-compatibility-aliases.sh release-artifacts
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1

@@ -5,8 +5,8 @@ mesh profile="debug":
     @scripts/build-host.sh --profile "{{ profile }}"
 
 [windows]
-mesh profile="debug":
-    @powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -BuildProfile "{{ profile }}"
+mesh profile="debug" target_arch="":
+    @powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -BuildProfile "{{ profile }}" -TargetArch "{{ target_arch }}"
 
 # Download the default model (GLM-4.7-Flash Q4_K_M, 17GB)
 download-model:
