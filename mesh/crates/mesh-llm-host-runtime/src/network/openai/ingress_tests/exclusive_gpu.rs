@@ -210,7 +210,7 @@ async fn default_plugin_leaves_on_demand_native_model_loaded() {
 
     let plugin_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let plugin_addr = plugin_listener.local_addr().unwrap();
-    let plugin_task = tokio::spawn(async move {
+    let mut plugin_task = tokio::spawn(async move {
         let (mut stream, _) = plugin_listener.accept().await.unwrap();
         let _req = proxy::read_http_request(&mut stream).await.unwrap();
         stream
@@ -221,8 +221,33 @@ async fn default_plugin_leaves_on_demand_native_model_loaded() {
             .unwrap();
     });
 
-    let (response, outcome) = run_plugin_dispatch(&node, plugin_addr).await;
-    plugin_task.await.unwrap();
+    let dispatch_node = node.clone();
+    let mut dispatch =
+        tokio::spawn(async move { run_plugin_dispatch(&dispatch_node, plugin_addr).await });
+    let (response, outcome) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::select! {
+            biased;
+            intent = intents.recv() => {
+                plugin_task.abort();
+                dispatch.abort();
+                panic!("non-exclusive plugin must not unload native models: got {intent:?}");
+            }
+            res = &mut dispatch => res.expect("dispatch task should not panic"),
+        }
+    })
+    .await
+    .unwrap_or_else(|_| {
+        plugin_task.abort();
+        dispatch.abort();
+        panic!("default plugin dispatch timed out");
+    });
+    match tokio::time::timeout(std::time::Duration::from_secs(5), &mut plugin_task).await {
+        Ok(res) => res.unwrap(),
+        Err(_) => {
+            plugin_task.abort();
+            panic!("plugin listener task timed out");
+        }
+    }
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     assert_responded_status(outcome, 200);
     assert!(
@@ -270,6 +295,15 @@ async fn exclusive_gpu_handoff_failure_returns_503_without_calling_plugin() {
         "503 response body must include the stable plugin_gpu_handoff_failed code: {body}"
     );
     assert_responded_status(outcome, 503);
+    let metrics = node.routing_metrics.status_snapshot(0);
+    assert_eq!(
+        metrics.request_count, 1,
+        "failed exclusive_gpu handoff must be counted as a routed request"
+    );
+    assert_eq!(
+        metrics.successful_requests, 0,
+        "failed exclusive_gpu handoff must not count as successful"
+    );
     tokio::select! {
         biased;
         accepted = plugin_listener.accept() => {
@@ -519,12 +553,18 @@ async fn client_disconnect_after_unload_accepted_keeps_gate_until_unload_complet
         "detached unload owner must remain alive waiting for control-loop unload completion"
     );
 
-    // While unload is in flight, a fresh handoff must block behind the detached unload owner.
+    // While unload is in flight, both a fresh handoff and a native read must
+    // block behind the detached unload owner's operation lock and write gate.
+    let mut native_read = std::pin::pin!(lifecycle.lease_port(4321));
     let mut second_handoff = std::pin::pin!(lifecycle.acquire_exclusive_gpu_handoff());
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
     assert!(
+        native_read.as_mut().poll(&mut cx).is_pending(),
+        "write gate must remain held against native reads until the accepted unload completes"
+    );
+    assert!(
         second_handoff.as_mut().poll(&mut cx).is_pending(),
-        "write gate must remain held until the accepted unload completes"
+        "operation lock and write gate must remain held until the accepted unload completes"
     );
 
     completion
@@ -535,11 +575,34 @@ async fn client_disconnect_after_unload_accepted_keeps_gate_until_unload_complet
         }))
         .unwrap();
 
-    // Completing the unload clears residency and releases the gate cleanly.
-    let _lease = tokio::time::timeout(std::time::Duration::from_secs(2), second_handoff)
-        .await
-        .expect("second handoff should proceed once accepted unload completes")
-        .unwrap();
+    // Completing the unload clears residency and releases the gate cleanly;
+    // poll both concurrently and drop the second handoff lease immediately so
+    // either wakeup order completes without blocking the other.
+    let (_, port_lease) = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        tokio::join!(
+            async {
+                let lease = second_handoff
+                    .await
+                    .expect("second handoff should proceed once accepted unload completes");
+                drop(lease);
+            },
+            native_read,
+        )
+    })
+    .await
+    .expect("both second handoff and native read should resolve once accepted unload completes");
+    assert!(
+        matches!(
+            port_lease,
+            crate::runtime::native_model_lifecycle::PortLease::Retired
+        ),
+        "native read for unloaded port must resolve as Retired"
+    );
+    assert_eq!(
+        node.routing_metrics.status_snapshot(0).request_count,
+        0,
+        "client disconnect during handoff must not count as an unavailable routed request"
+    );
     assert!(
         intents.try_recv().is_err(),
         "completed unload must have cleared instance residency"

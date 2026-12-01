@@ -145,8 +145,9 @@ async fn run_session(
             .get()
             .and_then(|service| service.managed_model_for(port, Some(model)));
         match node.begin_runtime_instance_request(port).await {
-            Ok(guard) => guard,
-            Err(_) => {
+            Ok(Some(guard)) => Some(guard),
+            Ok(None) if managed_model.is_none() => None,
+            Ok(None) | Err(_) => {
                 let reacquired = if let (Some(service), Some(managed_model)) =
                     (node.native_model_lifecycle.get(), managed_model)
                 {

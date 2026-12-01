@@ -157,7 +157,7 @@ impl NativeModelLifecycle {
         let mut notified = false;
         std::future::poll_fn(|cx| {
             let result = fut.as_mut().poll(cx);
-            if !notified {
+            if !notified && result.is_pending() {
                 notified = true;
                 if let Some(tx) = &checkpoint {
                     let _ = tx.send(label);

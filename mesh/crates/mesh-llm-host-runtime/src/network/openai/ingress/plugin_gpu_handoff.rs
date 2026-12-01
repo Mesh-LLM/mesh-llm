@@ -65,6 +65,30 @@ pub(in crate::network::openai) async fn acquire_for_route(
 }
 
 impl PluginGpuHandoffError {
+    /// Record route selection and an unavailable routed-request outcome when
+    /// handoff acquisition fails. Client disconnects stay out of unavailable
+    /// request accounting, matching the relay disconnect path.
+    pub(in crate::network::openai) fn record_route_accounting(
+        &self,
+        node: &mesh::Node,
+        model: Option<&str>,
+        route_metadata: proxy::RouteSelectionMetadata<'_>,
+        route_observer: OpenAiRouteObserver<'_>,
+    ) {
+        if matches!(self, Self::Failed(_)) {
+            route_observer.route_selected_with_metadata(
+                model,
+                route_metadata.provider,
+                route_metadata.engine,
+            );
+            node.record_routed_request(
+                model,
+                0,
+                crate::network::metrics::RequestOutcome::Unavailable,
+            );
+        }
+    }
+
     /// The outcome a route returns instead of dialing the plugin.
     pub(in crate::network::openai) fn into_outcome(self) -> proxy::RouteDispatchOutcome {
         match self {

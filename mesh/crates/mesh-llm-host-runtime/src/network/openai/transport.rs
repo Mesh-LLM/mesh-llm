@@ -1887,7 +1887,10 @@ pub async fn route_http_endpoint_request(
     .await
     {
         Ok(lease) => lease,
-        Err(error) => return error.into_outcome(),
+        Err(error) => {
+            error.record_route_accounting(node, model, route_metadata, route_observer);
+            return error.into_outcome();
+        }
     };
     let started = Instant::now();
     route_observer.route_selected_with_metadata(

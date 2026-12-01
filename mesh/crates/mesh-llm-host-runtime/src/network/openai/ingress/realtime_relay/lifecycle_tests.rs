@@ -213,3 +213,126 @@ async fn a_session_on_a_retired_port_that_cannot_be_reacquired_is_refused_as_dra
         node.endpoint.close().await;
     }
 }
+
+#[tokio::test]
+async fn a_session_on_an_unregistered_managed_port_reloads_the_model_and_relays_to_its_new_port() {
+    let node = Box::pin(Node::new_for_tests(NodeRole::Worker))
+        .await
+        .unwrap();
+    let old_backend = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let old_port = old_backend.local_addr().unwrap().port();
+    // Simulate a port whose lifecycle record was already removed after unload.
+    let config: crate::plugin::MeshConfig = toml::from_str(&format!(
+        "[[models]]\nmodel = \"{MODEL}\"\n[models.lifecycle]\nload = \"on_demand\"\nprefetch = false\n"
+    ))
+    .unwrap();
+    let (lifecycle, mut intents, targets) = NativeModelLifecycle::test_service(&config);
+    assert!(node.native_model_lifecycle.set(lifecycle.clone()).is_ok());
+
+    let (mut client, session) = start_session(&node, old_port).await;
+
+    let ModelIntent::Load {
+        config_model_id,
+        completion: Some(completion),
+        ..
+    } = tokio::time::timeout(HANG_GUARD, intents.recv())
+        .await
+        .expect("the unregistered managed model should be reloaded")
+        .unwrap()
+    else {
+        panic!("expected a load intent");
+    };
+    assert_eq!(config_model_id.as_deref(), Some(MODEL));
+
+    let new_backend = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let new_port = new_backend.local_addr().unwrap().port();
+    let backend = tokio::spawn(async move {
+        let (mut stream, _) = new_backend.accept().await.unwrap();
+        let mut received = Vec::new();
+        let mut buf = [0u8; 4096];
+        while !received.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = stream.read(&mut buf).await.unwrap();
+            assert_ne!(n, 0, "relay closed before sending the head");
+            received.extend_from_slice(&buf[..n]);
+        }
+        stream
+            .write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+            .await
+            .unwrap();
+        stream.shutdown().await.unwrap();
+        String::from_utf8_lossy(&received).into_owned()
+    });
+    node.register_runtime_instance_lifecycle(
+        new_port,
+        instance_record(InstanceLifecycleState::Serving),
+    );
+    targets.send_modify(|t| {
+        t.targets
+            .insert(MODEL.into(), vec![InferenceTarget::Local(new_port)]);
+    });
+    lifecycle.record_loaded(MODEL, "runtime-2", MODEL, new_port);
+    completion
+        .send(Ok(crate::api::RuntimeLoadResponse {
+            model_ref: MODEL.into(),
+            model: MODEL.into(),
+            instance_id: "runtime-2".into(),
+            profile: String::new(),
+            backend: None,
+            context_length: None,
+        }))
+        .unwrap();
+
+    let response = read_all(&mut client).await;
+    assert!(response.starts_with("HTTP/1.1 101"), "{response}");
+    let head = tokio::time::timeout(HANG_GUARD, backend)
+        .await
+        .expect("the new port should receive the session")
+        .unwrap();
+    assert!(
+        head.starts_with(&format!("GET /v1/realtime?model={MODEL} HTTP/1.1\r\n")),
+        "{head}"
+    );
+    assert_not_dialed(&old_backend).await;
+    tokio::time::timeout(HANG_GUARD, session)
+        .await
+        .expect("session should end once the host closes")
+        .unwrap();
+    node.endpoint.close().await;
+}
+
+#[tokio::test]
+async fn a_session_on_an_unregistered_unmanaged_port_relays_directly() {
+    let node = Box::pin(Node::new_for_tests(NodeRole::Worker))
+        .await
+        .unwrap();
+    let backend_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = backend_listener.local_addr().unwrap().port();
+    let backend = tokio::spawn(async move {
+        let (mut stream, _) = backend_listener.accept().await.unwrap();
+        let mut received = Vec::new();
+        let mut buf = [0u8; 4096];
+        while !received.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = stream.read(&mut buf).await.unwrap();
+            assert_ne!(n, 0, "relay closed before sending the head");
+            received.extend_from_slice(&buf[..n]);
+        }
+        stream
+            .write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+            .await
+            .unwrap();
+        stream.shutdown().await.unwrap();
+    });
+
+    let (mut client, session) = start_session(&node, port).await;
+    let response = read_all(&mut client).await;
+    assert!(response.starts_with("HTTP/1.1 101"), "{response}");
+    tokio::time::timeout(HANG_GUARD, backend)
+        .await
+        .expect("unmanaged backend should receive the session")
+        .unwrap();
+    tokio::time::timeout(HANG_GUARD, session)
+        .await
+        .expect("session should end once the backend closes")
+        .unwrap();
+    node.endpoint.close().await;
+}
