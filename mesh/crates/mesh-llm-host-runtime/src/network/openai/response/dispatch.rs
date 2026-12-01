@@ -122,6 +122,8 @@ pub(in crate::network::openai::response) struct RelayAttemptContext<'a> {
     pub(in crate::network::openai::response) served_by: Option<&'a str>,
     pub(in crate::network::openai::response) route_observer: OpenAiRouteObserver<'a>,
     pub(in crate::network::openai::response) require_sse_done: bool,
+    pub(in crate::network::openai::response) responses_turn:
+        Option<&'a std::sync::Arc<skippy_inference_api::responses::ResponsesTurn>>,
 }
 
 /// Relay one probed upstream response through the adapter, error, or success path.
@@ -136,6 +138,7 @@ pub(in crate::network::openai::response) async fn relay_probed_response<R: Async
     served_by: Option<&str>,
     route_observer: OpenAiRouteObserver<'_>,
     require_sse_done: bool,
+    responses_turn: Option<&std::sync::Arc<skippy_inference_api::responses::ResponsesTurn>>,
 ) -> Result<RouteAttemptResult> {
     if let Some(result) = relay_adapted_response(
         tcp_stream,
@@ -146,6 +149,7 @@ pub(in crate::network::openai::response) async fn relay_probed_response<R: Async
         response_adapter,
         served_by,
         route_observer,
+        responses_turn,
     )
     .await?
     {
@@ -205,6 +209,7 @@ async fn relay_adapted_response<R: AsyncRead + Unpin>(
     response_adapter: ResponseAdapter,
     served_by: Option<&str>,
     route_observer: OpenAiRouteObserver<'_>,
+    responses_turn: Option<&std::sync::Arc<skippy_inference_api::responses::ResponsesTurn>>,
 ) -> Result<Option<RouteAttemptResult>> {
     match response_adapter {
         ResponseAdapter::AnthropicMessagesJson => Ok(Some(
@@ -264,6 +269,7 @@ async fn relay_adapted_response<R: AsyncRead + Unpin>(
                 served_by,
                 route_observer,
                 request_id,
+                responses_turn.map(std::sync::Arc::as_ref),
             )
             .await?,
         )),
@@ -276,6 +282,7 @@ async fn relay_adapted_response<R: AsyncRead + Unpin>(
                 served_by,
                 route_observer,
                 request_id,
+                responses_turn.cloned(),
             )
             .await?,
         )),
@@ -302,6 +309,7 @@ pub(in crate::network::openai::response) async fn relay_attempted_response<R: As
         context.served_by,
         context.route_observer,
         context.require_sse_done,
+        context.responses_turn,
     )
     .await
     {
@@ -328,6 +336,12 @@ fn map_relay_attempt_error(
         return RouteAttemptResult::ClientDisconnected;
     }
     tracing::debug!("{}: {err}", context.commit_message);
+    // Buffered adapters validate and translate the whole body before writing
+    // a response head. Their failures are safe to retry and cannot be called
+    // delivered or committed.
+    if is_buffered_response_adapter(response_adapter) {
+        return RouteAttemptResult::RetryableUnavailable;
+    }
     RouteAttemptResult::CommittedStreamFailure {
         status_code: if is_streaming_response_adapter(response_adapter) {
             200
@@ -336,6 +350,15 @@ fn map_relay_attempt_error(
         },
         cause: CommittedStreamFailureCause::Truncated,
     }
+}
+
+const fn is_buffered_response_adapter(response_adapter: ResponseAdapter) -> bool {
+    matches!(
+        response_adapter,
+        ResponseAdapter::OpenAiChatCompletionsJson
+            | ResponseAdapter::OpenAiResponsesJson
+            | ResponseAdapter::AnthropicMessagesJson
+    )
 }
 
 const fn is_streaming_response_adapter(response_adapter: ResponseAdapter) -> bool {
@@ -513,6 +536,7 @@ mod tests {
                     served_by: None,
                     route_observer: observer,
                     require_sse_done: false,
+                    responses_turn: None,
                 },
                 ResponseRetryPolicy::next_target_available(false),
                 adapter,
@@ -544,5 +568,80 @@ mod tests {
                 "upstream reset on {adapter:?} must end observation as Failed"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn invalid_buffered_responses_json_is_retryable_not_delivered() {
+        let header =
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1\r\n\r\n";
+        let mut buffered = header.to_vec();
+        buffered.push(b'{');
+        let mut client = ClientStream::null();
+        let mut reader = std::io::Cursor::new(Vec::<u8>::new());
+        let result = relay_attempted_response(
+            &mut client,
+            &mut reader,
+            ResponseProbe {
+                buffered,
+                header_end: header.len(),
+                status_code: 200,
+                retryable_context_overflow: false,
+            },
+            RelayAttemptContext {
+                request_id: RequestId::new(),
+                disconnect_message: "test disconnect",
+                commit_message: "test failure",
+                served_by: None,
+                route_observer: OpenAiRouteObserver::default(),
+                require_sse_done: false,
+                responses_turn: None,
+            },
+            ResponseRetryPolicy::next_target_available(false),
+            ResponseAdapter::OpenAiResponsesJson,
+        )
+        .await;
+        assert!(matches!(result, RouteAttemptResult::RetryableUnavailable));
+    }
+
+    #[tokio::test]
+    async fn invalid_buffered_compaction_is_retryable_before_commit_not_delivered() {
+        let body = br#"{"choices":[{"message":{"content":"partial"},"finish_reason":"length"}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}"#;
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        let mut request = serde_json::json!({"model":"m","input":"remember"});
+        let turn = std::sync::Arc::new(
+            skippy_inference_api::responses::ResponsesTurn::prepare_compact(
+                &mut request,
+                skippy_inference_api::responses::ResponseContinuation::disabled(),
+            )
+            .unwrap(),
+        );
+        let mut client = ClientStream::null();
+        let mut reader = std::io::Cursor::new(body.to_vec());
+        let result = relay_attempted_response(
+            &mut client,
+            &mut reader,
+            ResponseProbe {
+                buffered: header.as_bytes().to_vec(),
+                header_end: header.len(),
+                status_code: 200,
+                retryable_context_overflow: false,
+            },
+            RelayAttemptContext {
+                request_id: RequestId::new(),
+                disconnect_message: "test disconnect",
+                commit_message: "test failure",
+                served_by: None,
+                route_observer: OpenAiRouteObserver::default(),
+                require_sse_done: false,
+                responses_turn: Some(&turn),
+            },
+            ResponseRetryPolicy::next_target_available(false),
+            ResponseAdapter::OpenAiResponsesJson,
+        )
+        .await;
+        assert!(matches!(result, RouteAttemptResult::RetryableUnavailable));
     }
 }
