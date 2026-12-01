@@ -16,7 +16,7 @@ mod served_model_headers;
 mod stream_translation;
 
 pub(super) use cache_cost::CacheCostObservation;
-pub(crate) use common::{PeerCapsuleIdSink, ServedByNodeIdSink};
+pub(crate) use common::{PeerServedModelSink, ServedByNodeIdSink};
 pub(super) use common::{
     ResponseRetryPolicy, RouteAttemptLoggingContext, RouteAttemptResult,
     attempt_outcome_for_result, attempt_report_for_result, completion_tokens_for_result,

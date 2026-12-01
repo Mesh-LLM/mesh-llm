@@ -26,7 +26,7 @@ pub use super::request_parse::{
     rewrite_model_field, rewrite_public_model_alias,
 };
 pub(crate) use super::response::{
-    PeerCapsuleIdSink, ServedByNodeIdSink, append_safe_header, is_valid_header_name,
+    PeerServedModelSink, ServedByNodeIdSink, append_safe_header, is_valid_header_name,
     send_400_observed, send_409_observed, send_503_observed, send_error_observed,
     send_json_with_status_and_headers_observed, send_model_not_ready_observed,
     send_route_not_found_observed,
@@ -907,9 +907,9 @@ async fn route_mesh_request_attempts(
                 served_by: None,
                 // Not the `RemoteMesh` dispatch path (see
                 // `network::openai::ingress::route_missing_local_model`) —
-                // this fan-out has no plugin-channel pair to attach a peer
-                // capsule id to.
-                peer_capsule_id: None,
+                // this fan-out has no plugin-channel pair to attach a peer's
+                // served model to.
+                peer_served_model_sink: None,
             },
         )
         .await;
@@ -1765,7 +1765,7 @@ pub async fn route_to_target(
             response_adapter,
             route_observer,
             served_by: None,
-            peer_capsule_id: None,
+            peer_served_model_sink: None,
         },
     )
     .await;
@@ -1895,7 +1895,7 @@ pub async fn route_http_endpoint_request(
             response_adapter: request.response_adapter,
             route_observer,
             served_by: None,
-            peer_capsule_id: None,
+            peer_served_model_sink: None,
         },
     )
     .await;

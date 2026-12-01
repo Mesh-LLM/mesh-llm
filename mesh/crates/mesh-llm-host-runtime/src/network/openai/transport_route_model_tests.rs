@@ -447,14 +447,14 @@ async fn local_hit_records_measured_queue_restore_and_prefill_costs() {
 }
 
 /// Regression for the sink-drain gap: the
-/// FIRST target's response carries an `X-Capsule-Id` header but is itself
+/// FIRST target's response carries served-model headers but is itself
 /// retryable (a context-overflow 400), so the loop moves on to a SECOND
-/// target that delivers successfully without ever asserting a
-/// capsule_id. Without draining the sink before the next attempt, the
-/// terminal event would misattribute the first (failed) peer's asserted
-/// capsule_id to the second (actually serving) peer.
+/// target that delivers successfully without asserting a served model.
+/// Without draining the sink before the next attempt, the terminal event
+/// would misattribute the first (failed) peer's asserted model to the
+/// second (actually serving) peer.
 #[tokio::test]
-async fn a_retry_to_a_different_target_does_not_inherit_the_previous_peers_stale_capsule_id() {
+async fn a_retry_to_a_different_target_does_not_inherit_the_previous_peers_stale_served_model() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -487,14 +487,14 @@ async fn a_retry_to_a_different_target_does_not_inherit_the_previous_peers_stale
             let (mut stream, _) = listener.accept().await.unwrap();
             drain_request_headers(&mut stream).await;
             // Whichever backend the loop dials FIRST plays the failed,
-            // capsule_id-asserting peer; whichever it dials second plays
+            // model-asserting peer; whichever it dials second plays
             // the eventual, silent success -- this pins the scenario to
             // connection order rather than to which port the router
             // happens to rank first.
             let response = if connect_order.fetch_add(1, Ordering::SeqCst) == 0 {
                 let body = r#"{"error":"prompt exceeds the context window limit"}"#;
                 format!(
-                    "HTTP/1.1 400 Bad Request\r\nX-Capsule-Id: cap-from-the-first-peer\r\nx-mesh-weights-digest: digest-from-the-first-peer\r\nx-mesh-model-canonical-ref: ref-from-the-first-peer\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                    "HTTP/1.1 400 Bad Request\r\nx-mesh-weights-digest: digest-from-the-first-peer\r\nx-mesh-model-canonical-ref: ref-from-the-first-peer\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
                     body.len(),
                     body
                 )
@@ -526,7 +526,7 @@ async fn a_retry_to_a_different_target_does_not_inherit_the_previous_peers_stale
         .await
         .unwrap();
     let affinity = AffinityRouter::new();
-    let sink = PeerCapsuleIdSink::new();
+    let sink = PeerServedModelSink::new();
     let served_by = ServedByNodeIdSink::new();
 
     let mut targets = election::ModelTargets::default();
@@ -564,7 +564,6 @@ async fn a_retry_to_a_different_target_does_not_inherit_the_previous_peers_stale
         exchange_observation_id: None,
         exchange_seq: 0,
         automatic_repick: 0,
-        selected_attempt: Default::default(),
         automatic_route: false,
     };
 
@@ -581,7 +580,7 @@ async fn a_retry_to_a_different_target_does_not_inherit_the_previous_peers_stale
             affinity: &affinity,
             route_observer: OpenAiRouteObserver::default(),
             served_by_header: None,
-            peer_capsule_id: Some(&sink),
+            peer_served_model_sink: Some(&sink),
             served_by_node_id: Some(&served_by),
         },
     )
@@ -603,13 +602,10 @@ async fn a_retry_to_a_different_target_does_not_inherit_the_previous_peers_stale
     }
     client.await.unwrap();
 
-    assert_eq!(
-        sink.take(),
-        None,
-        "the sink must not carry the FIRST (retried-away-from) peer's \
-         capsule_id onto a later attempt that never asserted one itself"
+    assert!(
+        sink.take_served_model().is_empty(),
+        "the sink must not carry the FIRST (retried-away-from) peer's served model onto a later attempt"
     );
-    assert!(sink.take_served_model().is_empty(), "nor its served model");
     assert_eq!(
         served_by.take(),
         None,
@@ -751,7 +747,6 @@ async fn route_across_mock_backends(
         exchange_observation_id: None,
         exchange_seq: 0,
         automatic_repick: 0,
-        selected_attempt: Default::default(),
         automatic_route: false,
     };
 
@@ -768,7 +763,7 @@ async fn route_across_mock_backends(
             affinity: &affinity,
             route_observer: OpenAiRouteObserver::default(),
             served_by_header: None,
-            peer_capsule_id: None,
+            peer_served_model_sink: None,
             served_by_node_id: None,
         },
     )

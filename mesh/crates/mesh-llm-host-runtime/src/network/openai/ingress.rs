@@ -36,9 +36,8 @@ mod request_tier_tests;
 use buffered_exchange::handle_buffered_api_request;
 pub(super) use exchange_events::{RawProxyTerminalFacts, publish_raw_proxy_terminal};
 use exchange_events::{
-    RemoteDeliveredFacts, client_nonce_source, derive_and_publish_effective_raw_proxy,
-    local_route_delivered_by_peer, publish_local_route_terminal, remote_delivered_terminal,
-    request_client_nonce,
+    RemoteDeliveredFacts, derive_and_publish_effective_raw_proxy, local_route_delivered_by_peer,
+    publish_local_route_terminal, remote_delivered_terminal,
 };
 #[cfg(test)]
 use exchange_events::{
@@ -886,8 +885,6 @@ async fn try_route_plugin_model(
                     served_locally: false, // plugin-served: never this node's own hardware/weights
                     request_digest: request_digest.as_deref(),
                     requested_by_node_id: ctx.requested_by_node_id.as_deref(), // named on a failed exchange only; no provenance block on this path
-                    client_nonce: None,
-                    selected_attempt: request.selected_attempt(),
                 },
             )
             .await;
@@ -1110,10 +1107,10 @@ async fn route_prepared_request(
             .map(|id| hex::encode(id.as_bytes()));
         // Election here chooses among this node AND every peer serving the
         // model, so a delivered attempt may come from a peer. These sinks
-        // record which peer delivered (and the response marker it returned),
+        // record which peer delivered (and the served-model headers it returned),
         // so the terminal names the real server instead of this node.
         let served_by_node_id_sink = proxy::ServedByNodeIdSink::new();
-        let peer_capsule_id_sink = proxy::PeerCapsuleIdSink::new();
+        let peer_served_model_sink = proxy::PeerServedModelSink::new();
         let outcome = proxy::route_model_request(
             ctx.node.clone(),
             tcp_stream,
@@ -1127,7 +1124,7 @@ async fn route_prepared_request(
                 affinity: ctx.affinity,
                 route_observer,
                 served_by_header: served_by_hex.as_deref(),
-                peer_capsule_id: Some(&peer_capsule_id_sink),
+                peer_served_model_sink: Some(&peer_served_model_sink),
                 served_by_node_id: Some(&served_by_node_id_sink),
             },
         )
@@ -1135,16 +1132,13 @@ async fn route_prepared_request(
         if let Some((channel, exchange_id)) = announce.as_ref() {
             let delivered_by_peer = served_by_node_id_sink.take().map(|peer_hex| {
                 local_route_delivered_by_peer(
-                    request,
                     exchange_id.clone(),
                     model_name,
                     peer_hex,
-                    peer_capsule_id_sink.take(),
-                    peer_capsule_id_sink.take_served_model(),
+                    peer_served_model_sink.take_served_model(),
                     request_digest.clone(),
                 )
             });
-            let client_nonce = request_client_nonce(request);
             publish_local_route_terminal(
                 ctx.node,
                 *channel,
@@ -1156,10 +1150,6 @@ async fn route_prepared_request(
                     served_locally: true, // host-served: this node's own weights and hardware survey
                     request_digest: request_digest.as_deref(),
                     requested_by_node_id: ctx.requested_by_node_id.as_deref(),
-                    client_nonce: client_nonce
-                        .as_ref()
-                        .map(|(nonce, source)| (nonce.as_str(), *source)),
-                    selected_attempt: request.selected_attempt(),
                 },
             )
             .await;
@@ -1879,9 +1869,6 @@ mod audio_workloads;
 mod request_object_cleanup;
 
 #[cfg(test)]
-#[path = "ingress_tests/served_terminal_nonce.rs"]
-mod served_terminal_nonce;
-
 #[cfg(test)]
 #[path = "ingress_tests/missing_model.rs"]
 mod missing_model_tests;

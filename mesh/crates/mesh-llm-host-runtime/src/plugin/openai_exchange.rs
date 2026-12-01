@@ -50,20 +50,6 @@ pub enum OpenAiExchangePhase {
     Terminal,
 }
 
-/// Which side actually contributed a terminal event's `nonce` — the
-/// authoritative signal for the same tri-state `capsule-emit-mesh`'s own
-/// sidecar tracks as `client_nonce_source` (`client_supplied` /
-/// `sidecar_generated_fallback`; the implicit third state is "no marker was
-/// minted at all," carried by `nonce_source` itself being `None`). A
-/// downstream plugin (M3) must use this field rather than sniffing the
-/// `nonce`'s `fallback-` prefix, which stays only for human-readability.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ClientNonceSource {
-    ClientSupplied,
-    SidecarGeneratedFallback,
-}
-
 /// What the host actually knows, at serve time, about *what ran, at what
 /// fidelity, on whose hardware* for one exchange — the proof-of-inference
 /// provenance a downstream capsule attests over (advances #1233's digest
@@ -309,25 +295,6 @@ fn collect_response_reasoning(response: &serde_json::Value) -> Vec<serde_json::V
     }
     out
 }
-/// How a terminal envelope's `capsule_id` was obtained.
-///
-/// `SelfMinted` is the capsule_id this node minted for its own served
-/// response — the same value already written into the client's response as
-/// `X-Capsule-Id`. `PeerAsserted` (via
-/// [`OpenAiExchangeEnvelope::terminal_remote_mesh`]) is a value this node
-/// merely OBSERVED on a peer's raw response header while routing (not
-/// serving) the exchange. `X-Capsule-Id` is an unauthenticated,
-/// relay-injectable header — a `PeerAsserted` value is never elevated to
-/// verified here. It becomes verified only when a puller dereferences it via
-/// a later out-of-band fetch and the fetched capsule's digest matches; that check lives in
-/// the puller, not at this producer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CapsuleIdProvenance {
-    SelfMinted,
-    PeerAsserted,
-}
-
 /// The class of a terminal exchange that did not complete. A coarse reason a
 /// record can state without content; the host's finer causes stay in its own
 /// logs.
@@ -365,38 +332,6 @@ pub struct OpenAiExchangeEnvelope {
     pub model: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<u16>,
-    /// Present only on a `Terminal` envelope carrying a rung-ladder response
-    /// marker (see [`CapsuleMarker`]) — the `capsule_id` already written into
-    /// the client's response as `X-Capsule-Id`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub capsule_id: Option<String>,
-    /// How `capsule_id` was obtained — see [`CapsuleIdProvenance`]. `None`
-    /// exactly when `capsule_id` is `None`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub capsule_id_provenance: Option<CapsuleIdProvenance>,
-    /// The request's stabilized client nonce: what a minted marker is
-    /// correlated against, so a plugin observing this event knows what a
-    /// later client ack must sign over. A host-served `RawProxy` terminal
-    /// carries it with no marker (`capsule_id` absent).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub nonce: Option<String>,
-    /// Which side contributed `nonce` — see [`ClientNonceSource`]. `None`
-    /// exactly when `nonce` is `None` (no nonce to report).
-    ///
-    /// **Asymmetry across routing-node pairs:** when node A minted the
-    /// fallback nonce (the client sent none), A reads its own
-    /// `x-capsule-nonce-origin` header and reports
-    /// `SidecarGeneratedFallback`. Node B strips that header deliberately
-    /// (anti-smuggling, `finalize_forwarded_request` in `request_parse.rs`) so it sees a
-    /// well-formed nonce with no origin marker and reports `ClientSupplied`
-    /// for the same nonce. Both are locally correct: A reports what it
-    /// minted; B cannot trust the origin claim. A consumer joining both
-    /// halves on the same nonce will observe two different `nonce_source`
-    /// values — this is NOT a bug. Use the routing node's own envelope to
-    /// judge whether the nonce was client-supplied or sidecar-generated;
-    /// do not compare across nodes.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub nonce_source: Option<ClientNonceSource>,
     /// What ran, at what fidelity, on whose hardware — see [`ServingProvenance`].
     /// Present on a `Terminal` envelope only when the exchange was served
     /// locally (this node's own weights, not a plugin endpoint) AND the
@@ -453,13 +388,6 @@ pub struct OpenAiExchangeEnvelope {
     /// model — never fabricated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reasoning_digest: Option<String>,
-    /// A client-chosen id marking this exchange as one of a pair (or set) the
-    /// client sent to different nodes on purpose, copied unread from the
-    /// request's `x-mesh-twin-bracket` header. The host never sends a second
-    /// request, picks a second node or compares answers: pairing is the
-    /// client's choice. `None` when the header is absent.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub twin_bracket_id: Option<String>,
     /// Why this exchange did not complete, on a `Terminal` envelope the
     /// raw-proxy and remote-mesh paths publish — see [`ExchangeFailureClass`].
     /// Absent there when the exchange completed. The typed-frontend path does
@@ -477,14 +405,6 @@ pub struct OpenAiExchangeEnvelope {
     /// other envelope.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requested_by_node_id: Option<String>,
-    /// The `attempt` number of the `backend_selected` dispatch that served
-    /// this exchange, on a served raw-proxy or remote-mesh `Terminal`. A
-    /// same-model peer failover shares one `exchange_id` across its attempts,
-    /// so this (with the `target_peer_id` that attempt's `backend_selected`
-    /// carried) tells which attempt the terminal belongs to. Absent when
-    /// nothing was served or no attempt was recorded.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub served_attempt: Option<u32>,
 }
 
 impl OpenAiExchangeEnvelope {
@@ -499,20 +419,14 @@ impl OpenAiExchangeEnvelope {
             phase: OpenAiExchangePhase::EffectiveRequest,
             model: model.into(),
             status: None,
-            capsule_id: None,
-            capsule_id_provenance: None,
-            nonce: None,
-            nonce_source: None,
             serving_provenance: None,
             usage: None,
             request_digest: None,
             response_digest: None,
             tool_calls_digest: None,
             reasoning_digest: None,
-            twin_bracket_id: None,
             failure_class: None,
             requested_by_node_id: None,
-            served_attempt: None,
         }
     }
 
@@ -521,8 +435,6 @@ impl OpenAiExchangeEnvelope {
         dispatch_path: OpenAiExchangeDispatchPath,
         model: impl Into<String>,
         status: Option<u16>,
-        marker: Option<CapsuleMarker>,
-        nonce_source: Option<ClientNonceSource>,
     ) -> Self {
         Self {
             exchange_id: exchange_id.into(),
@@ -530,20 +442,14 @@ impl OpenAiExchangeEnvelope {
             phase: OpenAiExchangePhase::Terminal,
             model: model.into(),
             status,
-            capsule_id: marker.as_ref().map(|marker| marker.capsule_id.clone()),
-            capsule_id_provenance: marker.as_ref().map(|_| CapsuleIdProvenance::SelfMinted),
-            nonce: marker.as_ref().map(|marker| marker.nonce.clone()),
-            nonce_source,
             serving_provenance: None,
             usage: None,
             request_digest: None,
             response_digest: None,
             tool_calls_digest: None,
             reasoning_digest: None,
-            twin_bracket_id: None,
             failure_class: None,
             requested_by_node_id: None,
-            served_attempt: None,
         }
     }
 
@@ -600,22 +506,6 @@ impl OpenAiExchangeEnvelope {
         self
     }
 
-    /// Attach the attempt that served (see [`served_attempt`](Self::served_attempt));
-    /// `None` leaves it absent.
-    #[must_use]
-    pub fn with_served_attempt(mut self, served_attempt: Option<u32>) -> Self {
-        self.served_attempt = served_attempt;
-        self
-    }
-
-    /// Attach the client's twin bracket id (see
-    /// [`twin_bracket_id`](Self::twin_bracket_id)); `None` leaves it absent.
-    #[must_use]
-    pub fn with_twin_bracket_id(mut self, twin_bracket_id: Option<String>) -> Self {
-        self.twin_bracket_id = twin_bracket_id;
-        self
-    }
-
     /// Attach the response / tool_calls / reasoning digests computed over the
     /// REAL served response (see [`ExchangeOutputDigests`]). Hex-encodes each
     /// raw digest onto the wire. Only the digests the bundle actually carries
@@ -636,72 +526,13 @@ impl OpenAiExchangeEnvelope {
         self
     }
 
-    /// Effective-request envelope for the `RemoteMesh` dispatch path,
-    /// carrying the nonce this node is about to forward to the peer
-    /// unchanged — so a plugin observing only the effective event already
-    /// knows what a later client ack must sign over, rather than having to
-    /// wait for the terminal event. `capsule_id` stays absent: this node
-    /// mints nothing on this path.
-    ///
-    /// **`nonce_source` asymmetry:** when the routing node (node A) minted
-    /// the fallback nonce, it reports `SidecarGeneratedFallback` here.
-    /// The receiving peer (node B) strips the `x-capsule-nonce-origin`
-    /// header (anti-smuggling) and therefore reports `ClientSupplied` for
-    /// the same nonce on its own envelope. Both are locally correct; a
-    /// consumer joining both envelopes will see two different `nonce_source`
-    /// values for the same nonce — see the field-level doc on
-    /// [`OpenAiExchangeEnvelope::nonce_source`] for the full explanation.
-    pub fn effective_remote_mesh(
-        exchange_id: impl Into<String>,
-        model: impl Into<String>,
-        nonce: Option<String>,
-        nonce_source: Option<ClientNonceSource>,
-    ) -> Self {
-        Self {
-            exchange_id: exchange_id.into(),
-            dispatch_path: OpenAiExchangeDispatchPath::RemoteMesh,
-            phase: OpenAiExchangePhase::EffectiveRequest,
-            model: model.into(),
-            status: None,
-            capsule_id: None,
-            capsule_id_provenance: None,
-            nonce,
-            nonce_source,
-            serving_provenance: None,
-            usage: None,
-            request_digest: None,
-            response_digest: None,
-            tool_calls_digest: None,
-            reasoning_digest: None,
-            twin_bracket_id: None,
-            failure_class: None,
-            requested_by_node_id: None,
-            served_attempt: None,
-        }
+    /// Effective-request envelope for the `RemoteMesh` dispatch path.
+    pub fn effective_remote_mesh(exchange_id: impl Into<String>, model: impl Into<String>) -> Self {
+        Self::effective(exchange_id, OpenAiExchangeDispatchPath::RemoteMesh, model)
     }
 
-    /// Terminal envelope for the `RemoteMesh` dispatch path — a routing node
+    /// Terminal envelope for the `RemoteMesh` dispatch path: a routing node
     /// observing (not serving) an exchange it forwarded to a peer.
-    ///
-    /// Unlike [`Self::terminal`]'s `marker`, which bundles a capsule_id this
-    /// node minted together with the nonce that capsule is correlated
-    /// against, a routing node mints nothing here: `nonce` is the same
-    /// client-contributed value forwarded to the peer unchanged (present
-    /// only when the request already carries a stabilized nonce), and
-    /// `peer_capsule_id` is the peer's own `X-Capsule-Id` response header,
-    /// read back off the raw-proxy return. That value is always recorded as
-    /// [`CapsuleIdProvenance::PeerAsserted`] — see its doc for why it is
-    /// never elevated to verified here. `X-Capsule-Id` is an unauthenticated,
-    /// relay-injectable header, so this producer does not attempt to
-    /// distinguish a genuine peer value from an injected one; it can't, over
-    /// an unauthenticated header. It never invents a value: `None` when the
-    /// peer's response carried no such header.
-    ///
-    /// **`nonce_source` asymmetry:** same as [`Self::effective_remote_mesh`]
-    /// — node A reports `SidecarGeneratedFallback` when it minted the nonce;
-    /// node B strips the origin header (anti-smuggling) and reports
-    /// `ClientSupplied` for the identical nonce. See
-    /// [`OpenAiExchangeEnvelope::nonce_source`] for the full explanation.
     ///
     /// `serving_provenance`/`usage`/`request_digest`/the output digests are
     /// not set by this constructor. The routing node attaches, through the
@@ -715,34 +546,13 @@ impl OpenAiExchangeEnvelope {
         exchange_id: impl Into<String>,
         model: impl Into<String>,
         status: Option<u16>,
-        nonce: Option<String>,
-        nonce_source: Option<ClientNonceSource>,
-        peer_capsule_id: Option<String>,
     ) -> Self {
-        let capsule_id_provenance = peer_capsule_id
-            .as_ref()
-            .map(|_| CapsuleIdProvenance::PeerAsserted);
-        Self {
-            exchange_id: exchange_id.into(),
-            dispatch_path: OpenAiExchangeDispatchPath::RemoteMesh,
-            phase: OpenAiExchangePhase::Terminal,
-            model: model.into(),
+        Self::terminal(
+            exchange_id,
+            OpenAiExchangeDispatchPath::RemoteMesh,
+            model,
             status,
-            capsule_id: peer_capsule_id,
-            capsule_id_provenance,
-            nonce,
-            nonce_source,
-            serving_provenance: None,
-            usage: None,
-            request_digest: None,
-            response_digest: None,
-            tool_calls_digest: None,
-            reasoning_digest: None,
-            twin_bracket_id: None,
-            failure_class: None,
-            requested_by_node_id: None,
-            served_attempt: None,
-        }
+        )
     }
 }
 
@@ -837,80 +647,43 @@ impl InferenceHookPolicy for OpenAiExchangeHookBridge {
         exchange_id: &str,
         outcome: &ChatCompletionOutcome<'_>,
     ) {
-        let (status, marker): (Option<u16>, Option<CapsuleMarker>) = match outcome {
-            ChatCompletionOutcome::Success { response } => {
-                (Some(200), response.capsule_marker.clone())
-            }
-            ChatCompletionOutcome::Error { status, .. } => (Some(*status), None),
-            ChatCompletionOutcome::Denied { status, .. } => (Some(*status), None),
+        let status = match outcome {
+            ChatCompletionOutcome::Success { .. } => Some(200),
+            ChatCompletionOutcome::Error { status, .. }
+            | ChatCompletionOutcome::Denied { status, .. } => Some(*status),
             // `ChatCompletionOutcome::Cancelled` and any future variant:
             // no HTTP response was produced, so there's nothing to report
             // beyond a status-free terminal event.
-            _ => (None, None),
+            _ => None,
         };
-        // Recomputed from `request` rather than threaded through
-        // `CapsuleMarker` (an `skippy-inference-api` public type this crate
-        // doesn't own): both this and `capsule_marker_for_response` below
-        // read the same `client_nonce` field, so they always agree on which
-        // branch was taken.
-        let nonce_source = marker.as_ref().map(|_| client_nonce_source(request));
         self.channel
             .publish(&OpenAiExchangeEnvelope::terminal(
                 exchange_id,
                 OpenAiExchangeDispatchPath::TypedFrontend,
                 request.model.clone(),
                 status,
-                marker,
-                nonce_source,
             ))
             .await;
     }
 
     /// Reference nonce sourcing for the rung-ladder response leg: a
-    /// client-contributed `client_nonce` (landing in `request.extra` via
-    /// the wire adapter's preserved extension bag, the same mechanism
-    /// `mesh_hooks` already uses) wins; absent that, mint a fallback rather
-    /// than silently mislabeling it as client-supplied — mirroring
-    /// `capsule-emit-mesh`'s own `client_nonce_source` tri-state
-    /// (`client_supplied` / `sidecar_generated_fallback`). The `fallback-`
-    /// prefix stays for readability, but [`ClientNonceSource`] (see
-    /// `on_chat_completion_terminal`) is the authoritative signal — a plugin
-    /// must not infer sourcing by sniffing this string.
+    /// client-contributed `client_nonce` (landing in `request.extra` via the
+    /// wire adapter's preserved extension bag, the same mechanism `mesh_hooks`
+    /// already uses) wins; absent that, a `fallback-` nonce is minted.
     async fn capsule_marker_for_response(
         &self,
         request: &GenerationRequest,
         response: &GenerationResponse,
     ) -> Option<CapsuleMarker> {
-        let nonce = match client_nonce_source(request) {
-            ClientNonceSource::ClientSupplied => request
-                .extra
-                .get("client_nonce")
-                .and_then(|value| value.as_str())
-                .expect("client_nonce_source() confirmed a client_nonce string is present")
-                .to_string(),
-            ClientNonceSource::SidecarGeneratedFallback => format!("fallback-{}", response.id),
-        };
+        let nonce = request
+            .extra
+            .get("client_nonce")
+            .and_then(|value| value.as_str())
+            .map_or_else(|| format!("fallback-{}", response.id), str::to_string);
         Some(CapsuleMarker {
             capsule_id: format!("capsule-{}", response.id),
             nonce,
         })
-    }
-}
-
-/// The single place that decides client-supplied vs. sidecar-minted, used by
-/// both [`OpenAiExchangeHookBridge::capsule_marker_for_response`] (to choose
-/// the nonce value) and [`OpenAiExchangeHookBridge::on_chat_completion_terminal`]
-/// (to label it on the envelope) so the two can never disagree.
-fn client_nonce_source(request: &GenerationRequest) -> ClientNonceSource {
-    if request
-        .extra
-        .get("client_nonce")
-        .and_then(|value| value.as_str())
-        .is_some()
-    {
-        ClientNonceSource::ClientSupplied
-    } else {
-        ClientNonceSource::SidecarGeneratedFallback
     }
 }
 
@@ -999,12 +772,11 @@ mod tests {
 
     /// Reference: a full request through `HookedInferenceBackend` wired with
     /// this bridge publishes both the effective-request and terminal events
-    /// on the typed-frontend path, and the terminal event carries the same
-    /// capsule marker that (per the `skippy-inference-api` tests) also became
-    /// the client-visible `X-Capsule-Id` header — proving the plugin sees
-    /// exactly what the client's response leg exposed, not a divergent copy.
+    /// on the typed-frontend path, sharing one exchange id. The bridge still
+    /// mints the response's capsule marker for the router; the channel events
+    /// do not carry it.
     #[tokio::test]
-    async fn typed_frontend_path_publishes_effective_and_terminal_with_capsule_marker() {
+    async fn typed_frontend_path_publishes_effective_and_terminal_events() {
         let channel = Arc::new(RecordingChannel::default());
         let bridge = Arc::new(OpenAiExchangeHookBridge::new(channel.clone()));
         let hooked = HookedInferenceBackend::new(Arc::new(EchoBackend), bridge);
@@ -1028,77 +800,17 @@ mod tests {
         assert_eq!(events[1].status, Some(200));
         assert!(!events[0].exchange_id.is_empty());
         assert_eq!(events[0].exchange_id, events[1].exchange_id);
-        let capsule_id = events[1]
-            .capsule_id
-            .as_deref()
-            .expect("terminal event carries the capsule id");
-        assert_eq!(
-            capsule_id,
-            response
-                .capsule_marker
-                .as_ref()
-                .expect("router-visible marker")
-                .capsule_id
-        );
-    }
-
-    #[tokio::test]
-    async fn client_supplied_nonce_survives_into_the_terminal_event() {
-        let channel = Arc::new(RecordingChannel::default());
-        let bridge = Arc::new(OpenAiExchangeHookBridge::new(channel.clone()));
-        let hooked = HookedInferenceBackend::new(Arc::new(EchoBackend), bridge);
-
-        let mut request = chat_request("gpt-mesh");
-        request
-            .extra
-            .insert("client_nonce".to_string(), serde_json::json!("abc123"));
-
-        hooked
-            .chat_completion(request)
-            .await
-            .expect("backend call succeeds");
-
-        let events = channel.events();
-        assert_eq!(events[1].nonce.as_deref(), Some("abc123"));
-        assert_eq!(
-            events[1].nonce_source,
-            Some(ClientNonceSource::ClientSupplied),
-            "a plugin must be able to trust nonce_source over sniffing the nonce string"
-        );
-    }
-
-    /// When the client contributes no nonce, the mint still labels it
-    /// `sidecar_generated_fallback` via `nonce_source` — not just the
-    /// human-readable `fallback-` prefix on the nonce string itself.
-    #[tokio::test]
-    async fn absent_client_nonce_is_labeled_sidecar_generated_fallback() {
-        let channel = Arc::new(RecordingChannel::default());
-        let bridge = Arc::new(OpenAiExchangeHookBridge::new(channel.clone()));
-        let hooked = HookedInferenceBackend::new(Arc::new(EchoBackend), bridge);
-
-        hooked
-            .chat_completion(chat_request("gpt-mesh"))
-            .await
-            .expect("backend call succeeds");
-
-        let events = channel.events();
         assert!(
-            events[1]
-                .nonce
-                .as_deref()
-                .is_some_and(|n| n.starts_with("fallback-"))
-        );
-        assert_eq!(
-            events[1].nonce_source,
-            Some(ClientNonceSource::SidecarGeneratedFallback)
+            response.capsule_marker.is_some(),
+            "the router still gets its marker"
         );
     }
 
-    /// A denial never reaches the backend, so there is no response to mint a
-    /// marker from — the bridge's own terminal handling (not a stand-in) must
-    /// publish a status-only event with no capsule id.
+    /// A denial never reaches the backend, so there is no response — the
+    /// bridge's own terminal handling (not a stand-in) must still publish a
+    /// terminal event carrying the denial status.
     #[tokio::test]
-    async fn denied_outcome_publishes_terminal_without_a_capsule_marker() {
+    async fn denied_outcome_publishes_a_terminal_event() {
         let channel = Arc::new(RecordingChannel::default());
         let bridge = OpenAiExchangeHookBridge::new(channel.clone());
         let request = chat_request("gpt-mesh");
@@ -1115,16 +827,13 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].exchange_id, "exchange-1");
         assert_eq!(events[0].status, Some(400));
-        assert!(events[0].capsule_id.is_none());
-        assert!(events[0].nonce.is_none());
-        assert!(events[0].nonce_source.is_none());
     }
 
     /// The exact scenario `TerminalGuard` (in `skippy-inference-api`) exists to
     /// close: the backend future never returns, so `HookedInferenceBackend`
     /// reports `ChatCompletionOutcome::Cancelled` instead of nothing — this
-    /// bridge must still publish a terminal event for it, with no status,
-    /// capsule id, nonce, or nonce_source to report.
+    /// bridge must still publish a terminal event for it, with no status to
+    /// report.
     #[tokio::test]
     async fn cancelled_outcome_publishes_a_status_free_terminal_event() {
         let channel = Arc::new(RecordingChannel::default());
@@ -1139,9 +848,6 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].phase, OpenAiExchangePhase::Terminal);
         assert!(events[0].status.is_none());
-        assert!(events[0].capsule_id.is_none());
-        assert!(events[0].nonce.is_none());
-        assert!(events[0].nonce_source.is_none());
     }
 
     struct DelayedBackend {
@@ -1246,8 +952,6 @@ mod tests {
             OpenAiExchangeDispatchPath::RawProxy,
             "hermes-2-pro-mistral-7b",
             Some(200),
-            None,
-            None,
         )
         .with_serving_provenance(ServingProvenance {
             served_by_node_id: "node-abc".to_string(),
@@ -1294,8 +998,6 @@ mod tests {
             OpenAiExchangeDispatchPath::RawProxy,
             "hermes-2-pro-mistral-7b",
             Some(200),
-            None,
-            None,
         )
         .with_serving_provenance(ServingProvenance {
             served_by_node_id: "node-abc".to_string(),
@@ -1347,8 +1049,6 @@ mod tests {
             OpenAiExchangeDispatchPath::RawProxy,
             "llama-3.2-3b-instruct",
             Some(200),
-            None,
-            None,
         )
         .with_usage(ExchangeUsage {
             prompt_tokens: 42,
@@ -1374,8 +1074,6 @@ mod tests {
             OpenAiExchangeDispatchPath::RawProxy,
             "some-plugin-model",
             Some(200),
-            None,
-            None,
         );
         let value = serde_json::to_value(&envelope).expect("serialize");
         assert!(value.get("usage").is_none());
@@ -1391,8 +1089,6 @@ mod tests {
             OpenAiExchangeDispatchPath::RawProxy,
             "llama-3.2-3b-instruct",
             Some(200),
-            None,
-            None,
         )
         .with_request_digest("deadbeef".to_string());
         let value = serde_json::to_value(&envelope).expect("serialize");
@@ -1408,8 +1104,6 @@ mod tests {
             OpenAiExchangeDispatchPath::RawProxy,
             "m",
             Some(200),
-            None,
-            None,
         );
         let value = serde_json::to_value(&envelope).expect("serialize");
         assert!(value.get("request_digest").is_none());
@@ -1421,162 +1115,44 @@ mod tests {
     // on the fields they set. They do NOT invoke `route_missing_local_model`
     // or `try_route_plugin_model`, so they would still pass if the publish
     // calls inside those routing functions were deleted. Real end-to-end
-    // publish coverage (including both envelopes being emitted and their
-    // nonce_source values) lives in `ingress_tests::tests`.
+    // publish coverage (including both envelopes being emitted) lives in
+    // `ingress_tests::tests`.
 
-    /// Verifies the envelope constructor shape for the RemoteMesh effective +
-    /// terminal pair: both envelopes carry `RemoteMesh` dispatch path, the
-    /// nonce and nonce_source are threaded onto both, and `capsule_id` is
-    /// absent on both (this node mints nothing on the remote-mesh path).
-    ///
-    /// // Shape test only — does not invoke the routing function.
-    /// // Real publish coverage is in ingress_tests::tests.
-    #[tokio::test]
-    async fn envelope_shape_remote_mesh_effective_and_terminal_carry_nonce_fields() {
-        let channel = RecordingChannel::default();
-        let nonce = Some("6d7d8d2e-3f4a-4b5c-8d9e-0a1b2c3d4e5f".to_string());
-        let nonce_source = Some(ClientNonceSource::ClientSupplied);
-
-        channel
-            .publish(&OpenAiExchangeEnvelope::effective_remote_mesh(
-                "exch-rm-1",
-                "hermes-2-pro-mistral-7b",
-                nonce.clone(),
-                nonce_source,
-            ))
-            .await;
-        channel
-            .publish(&OpenAiExchangeEnvelope::terminal_remote_mesh(
-                "exch-rm-1",
-                "hermes-2-pro-mistral-7b",
+    /// The channel envelope carries no payload-specific fields: the ones it used
+    /// to (`capsule_id`, `capsule_id_provenance`, `nonce`, `nonce_source`,
+    /// `twin_bracket_id`) and `served_attempt`, which lives on the lifecycle
+    /// events, never serialize on any constructor's output.
+    #[test]
+    fn envelopes_carry_no_retired_fields() {
+        for envelope in [
+            OpenAiExchangeEnvelope::effective("e1", OpenAiExchangeDispatchPath::RawProxy, "model"),
+            OpenAiExchangeEnvelope::terminal(
+                "e2",
+                OpenAiExchangeDispatchPath::TypedFrontend,
+                "model",
                 Some(200),
-                nonce.clone(),
-                nonce_source,
-                None,
-            ))
-            .await;
-
-        let events = channel.events();
-        assert_eq!(events.len(), 2, "one effective-request, one terminal");
-
-        assert_eq!(
-            events[0].dispatch_path,
-            OpenAiExchangeDispatchPath::RemoteMesh
-        );
-        assert_eq!(events[0].phase, OpenAiExchangePhase::EffectiveRequest);
-        assert_eq!(events[0].nonce, nonce);
-        assert_eq!(events[0].nonce_source, nonce_source);
-        assert!(events[0].capsule_id.is_none());
-
-        assert_eq!(
-            events[1].dispatch_path,
-            OpenAiExchangeDispatchPath::RemoteMesh
-        );
-        assert_eq!(events[1].phase, OpenAiExchangePhase::Terminal);
-        assert_eq!(events[1].exchange_id, events[0].exchange_id);
-        assert_eq!(events[1].status, Some(200));
-        assert_eq!(events[1].nonce, nonce);
-        assert_eq!(events[1].nonce_source, nonce_source);
-        assert!(events[1].capsule_id.is_none());
-        assert!(events[1].capsule_id_provenance.is_none());
-    }
-
-    /// A `RemoteMesh` terminal envelope
-    /// carries the peer's `X-Capsule-Id` as `capsule_id`, always labeled
-    /// `PeerAsserted` — never `SelfMinted` (this node minted nothing), and
-    /// never silently upgraded to verified.
-    #[tokio::test]
-    async fn terminal_remote_mesh_labels_a_peer_capsule_id_as_peer_asserted() {
-        let envelope = OpenAiExchangeEnvelope::terminal_remote_mesh(
-            "exch-rm-cap",
-            "hermes-2-pro-mistral-7b",
-            Some(200),
-            Some("6d7d8d2e-3f4a-4b5c-8d9e-0a1b2c3d4e5f".to_string()),
-            Some(ClientNonceSource::ClientSupplied),
-            Some("capsule-peer-1".to_string()),
-        );
-        assert_eq!(
-            envelope.dispatch_path,
-            OpenAiExchangeDispatchPath::RemoteMesh
-        );
-        assert_eq!(envelope.capsule_id.as_deref(), Some("capsule-peer-1"));
-        assert_eq!(
-            envelope.capsule_id_provenance,
-            Some(CapsuleIdProvenance::PeerAsserted)
-        );
-        let value = serde_json::to_value(&envelope).expect("serialize");
-        assert_eq!(value["capsule_id_provenance"], "peer_asserted");
-    }
-
-    /// Mutant: the peer's response carried no `X-Capsule-Id` header —
-    /// `capsule_id` and its provenance both stay honestly absent, never
-    /// invented.
-    #[tokio::test]
-    async fn terminal_remote_mesh_without_a_peer_capsule_id_omits_both_fields() {
-        let envelope = OpenAiExchangeEnvelope::terminal_remote_mesh(
-            "exch-rm-cap-2",
-            "hermes-2-pro-mistral-7b",
-            Some(200),
-            None,
-            None,
-            None,
-        );
-        assert!(envelope.capsule_id.is_none());
-        assert!(envelope.capsule_id_provenance.is_none());
-        let value = serde_json::to_value(&envelope).expect("serialize");
-        assert!(value.get("capsule_id").is_none());
-        assert!(value.get("capsule_id_provenance").is_none());
-    }
-
-    /// Mutant: a substitute/injected `X-Capsule-Id` is still recorded — this
-    /// producer does not attempt to distinguish a genuine peer value from an
-    /// injected one (it cannot, over an unauthenticated header) — but it is
-    /// NEVER sealed as anything other than `PeerAsserted`. Would-be
-    /// verification is out of scope here by design (see the puller).
-    #[tokio::test]
-    async fn terminal_remote_mesh_records_an_injected_value_as_peer_asserted_never_verified() {
-        let envelope = OpenAiExchangeEnvelope::terminal_remote_mesh(
-            "exch-rm-cap-3",
-            "hermes-2-pro-mistral-7b",
-            Some(200),
-            None,
-            None,
-            Some("injected-not-really-the-peers".to_string()),
-        );
-        assert_eq!(
-            envelope.capsule_id.as_deref(),
-            Some("injected-not-really-the-peers")
-        );
-        assert_eq!(
-            envelope.capsule_id_provenance,
-            Some(CapsuleIdProvenance::PeerAsserted)
-        );
-    }
-
-    /// A `RemoteMesh` terminal envelope mints no marker of its own: a
-    /// self-minted capsule_id (`SelfMinted`) can never appear on this
-    /// dispatch path.
-    #[tokio::test]
-    async fn terminal_remote_mesh_never_produces_self_minted_provenance() {
-        let envelope = OpenAiExchangeEnvelope::terminal_remote_mesh(
-            "exch-rm-cap-4",
-            "m",
-            Some(200),
-            Some("nonce-1".to_string()),
-            Some(ClientNonceSource::ClientSupplied),
-            Some("capsule-peer-2".to_string()),
-        );
-        assert_ne!(
-            envelope.capsule_id_provenance,
-            Some(CapsuleIdProvenance::SelfMinted)
-        );
+            ),
+            OpenAiExchangeEnvelope::effective_remote_mesh("e3", "model"),
+            OpenAiExchangeEnvelope::terminal_remote_mesh("e4", "model", Some(200)),
+        ] {
+            let value = serde_json::to_value(&envelope).expect("serialize");
+            for retired in [
+                "capsule_id",
+                "capsule_id_provenance",
+                "nonce",
+                "nonce_source",
+                "twin_bracket_id",
+                "served_attempt",
+            ] {
+                assert!(value.get(retired).is_none(), "{retired}: {value}");
+            }
+        }
     }
 
     /// Verifies the envelope constructor shape for the RawProxy effective +
-    /// terminal pair: both envelopes carry `RawProxy` dispatch path, and
-    /// nonce/nonce_source/capsule_id are all absent (the raw-proxy path never
-    /// runs through `skippy-inference-api`'s `InferenceHookPolicy`, so no marker is
-    /// minted).
+    /// terminal pair: both envelopes carry `RawProxy` dispatch path (the
+    /// raw-proxy path never runs through `skippy-inference-api`'s
+    /// `InferenceHookPolicy`, so no marker is minted).
     ///
     /// // Shape test only — does not invoke the routing function.
     /// // Real publish coverage is in ingress_tests::tests.
@@ -1597,8 +1173,6 @@ mod tests {
                 OpenAiExchangeDispatchPath::RawProxy,
                 "acme/plugin-model",
                 Some(200),
-                None,
-                None,
             ))
             .await;
 
@@ -1610,8 +1184,6 @@ mod tests {
             OpenAiExchangeDispatchPath::RawProxy
         );
         assert_eq!(events[0].phase, OpenAiExchangePhase::EffectiveRequest);
-        assert!(events[0].nonce.is_none());
-        assert!(events[0].capsule_id.is_none());
 
         assert_eq!(
             events[1].dispatch_path,
@@ -1620,9 +1192,6 @@ mod tests {
         assert_eq!(events[1].phase, OpenAiExchangePhase::Terminal);
         assert_eq!(events[1].exchange_id, events[0].exchange_id);
         assert_eq!(events[1].status, Some(200));
-        assert!(events[1].nonce.is_none());
-        assert!(events[1].nonce_source.is_none());
-        assert!(events[1].capsule_id.is_none());
     }
 
     /// A response with plain assistant content and no tool_calls/reasoning
@@ -1902,8 +1471,6 @@ mod tests {
             OpenAiExchangeDispatchPath::RawProxy,
             "m",
             Some(200),
-            None,
-            None,
         )
         .with_output_digests(ExchangeOutputDigests::default());
         assert!(envelope.response_digest.is_none());
@@ -1929,8 +1496,6 @@ mod tests {
             OpenAiExchangeDispatchPath::RawProxy,
             "llama-3.2-3b-instruct",
             Some(200),
-            None,
-            None,
         )
         .with_output_digests(digests);
         let value = serde_json::to_value(&envelope).expect("serialize");
@@ -1951,8 +1516,6 @@ mod tests {
             OpenAiExchangeDispatchPath::RawProxy,
             "m",
             Some(200),
-            None,
-            None,
         );
         let value = serde_json::to_value(&envelope).expect("serialize");
         assert!(value.get("response_digest").is_none());

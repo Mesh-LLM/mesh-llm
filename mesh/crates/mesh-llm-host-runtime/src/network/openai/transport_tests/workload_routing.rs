@@ -368,7 +368,6 @@ fn request_with_model(path: &str, model: Option<&str>) -> BufferedHttpRequest {
         exchange_observation_id: None,
         exchange_seq: 0,
         automatic_repick: 0,
-        selected_attempt: Default::default(),
         automatic_route: false,
     }
 }
@@ -672,7 +671,7 @@ async fn host_dispatch_rejects_local_legacy_target_without_capable_replicas() {
                 affinity: &affinity,
                 served_by_header: None,
                 route_observer: OpenAiRouteObserver::default(),
-                peer_capsule_id: None,
+                peer_served_model_sink: None,
                 served_by_node_id: None,
             },
         ),

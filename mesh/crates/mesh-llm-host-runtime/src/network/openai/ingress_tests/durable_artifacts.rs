@@ -259,7 +259,6 @@ async fn publish_raw_proxy_terminal_states_the_failure_class() {
     let node = node_with_hardware_and_descriptor("test-model").await;
     let mut classes = Vec::new();
     let mut asked = Vec::new();
-    let mut served_attempts = Vec::new();
     for outcome in [
         proxy::RouteDispatchOutcome::PolicyDenied { status_code: 402 },
         proxy::RouteDispatchOutcome::FailedWithStatus {
@@ -279,8 +278,6 @@ async fn publish_raw_proxy_terminal_states_the_failure_class() {
                 served_locally: true,
                 request_digest: None,
                 requested_by_node_id: Some("abcd"),
-                client_nonce: None,
-                selected_attempt: Some(2),
             },
         )
         .await;
@@ -289,7 +286,6 @@ async fn publish_raw_proxy_terminal_states_the_failure_class() {
             event.serving_provenance.is_some(),
             matches!(outcome, proxy::RouteDispatchOutcome::Responded(200))
         );
-        served_attempts.push(event.served_attempt);
         asked.push(event.requested_by_node_id);
         classes.push(event.failure_class);
     }
@@ -306,7 +302,6 @@ async fn publish_raw_proxy_terminal_states_the_failure_class() {
         asked,
         [Some("abcd".to_string()), Some("abcd".to_string()), None]
     );
-    assert_eq!(served_attempts, [None, Some(2), Some(2)]);
 }
 
 /// A served 2xx outcome on the host-served path attaches the full serving
@@ -403,8 +398,6 @@ async fn publish_raw_proxy_terminal_names_the_tunnel_requester_on_a_host_served_
             served_locally: true,
             request_digest: None,
             requested_by_node_id: Some(&requester),
-            client_nonce: None,
-            selected_attempt: None,
         },
     )
     .await;
@@ -476,8 +469,6 @@ async fn publish_raw_proxy_terminal_on_the_plugin_served_path_never_carries_a_re
             served_locally: false,
             request_digest: None,
             requested_by_node_id: Some(&requester),
-            client_nonce: None,
-            selected_attempt: None,
         },
     )
     .await;

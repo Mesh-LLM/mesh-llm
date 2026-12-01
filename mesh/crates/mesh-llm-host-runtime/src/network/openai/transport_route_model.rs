@@ -20,11 +20,11 @@ pub(crate) struct RouteModelRequestContext<'a> {
     /// will serve the request; `None` everywhere else, including ordinary
     /// multi-candidate remote-mesh routing.
     pub(crate) served_by_header: Option<&'a str>,
-    /// Where to record a peer's `X-Capsule-Id` response header. Set only by
+    /// Where to record a peer's served-model response headers. Set only by
     /// the `RemoteMesh` dispatch path (`ingress::route_missing_local_model`),
     /// which reads it back out after this call to attach it to its own
     /// terminal plugin event; `None` for every other caller.
-    pub(crate) peer_capsule_id: Option<&'a PeerCapsuleIdSink>,
+    pub(crate) peer_served_model_sink: Option<&'a PeerServedModelSink>,
     /// Where to record which peer delivered a served attempt. Set by the
     /// ingress paths that publish a terminal exchange event, which read it
     /// back after this call to name the serving node even when the client
@@ -87,7 +87,7 @@ pub async fn route_model_request(
         affinity: context.affinity,
         route_observer: context.route_observer,
         served_by_header: context.served_by_header,
-        peer_capsule_id: context.peer_capsule_id,
+        peer_served_model_sink: context.peer_served_model_sink,
         served_by_node_id: context.served_by_node_id,
     };
     route_model_request_inner(args).await
@@ -105,7 +105,7 @@ struct RouteModelRequestArgs<'a> {
     affinity: &'a AffinityRouter,
     route_observer: OpenAiRouteObserver<'a>,
     served_by_header: Option<&'a str>,
-    peer_capsule_id: Option<&'a PeerCapsuleIdSink>,
+    peer_served_model_sink: Option<&'a PeerServedModelSink>,
     served_by_node_id: Option<&'a ServedByNodeIdSink>,
 }
 
@@ -222,7 +222,7 @@ async fn automatic_execution_candidates(
     .await
 }
 
-fn clear_peer_capsule(sink: Option<&PeerCapsuleIdSink>) {
+fn clear_peer_served_model(sink: Option<&PeerServedModelSink>) {
     if let Some(sink) = sink {
         sink.clear();
     }
@@ -300,7 +300,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
         affinity,
         route_observer,
         served_by_header,
-        peer_capsule_id,
+        peer_served_model_sink,
         served_by_node_id,
     } = args;
     let route_started = Instant::now();
@@ -374,12 +374,12 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
     let forwarding_raw = request.raw.as_slice();
     for (idx, target) in ordered.into_iter().enumerate() {
         // A prior attempt in this same loop may have probed a response,
-        // recorded ITS peer's `X-Capsule-Id` into the sink, and then still
+        // recorded ITS peer's served-model headers into the sink, and then still
         // been classified retryable (e.g. context overflow) -- drain that
         // stale value before moving on, or a retry that never sees (or
         // never sets) the header would silently inherit the PREVIOUS
-        // peer's capsule_id and misattribute it to this attempt.
-        clear_peer_capsule(peer_capsule_id);
+        // peer's served model and misattribute it to this attempt.
+        clear_peer_served_model(peer_served_model_sink);
         reservation.transfer_to(&target);
         let attempt_started = Instant::now();
         let mut retry_policy = ResponseRetryPolicy::next_target_available(
@@ -427,7 +427,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
                 response_adapter: request.response_adapter,
                 route_observer,
                 served_by: served_by_header,
-                peer_capsule_id,
+                peer_served_model_sink,
             },
         )
         .await;
