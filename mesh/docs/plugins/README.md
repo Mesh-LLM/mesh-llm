@@ -307,7 +307,8 @@ member names, and each member's catalog entry stays the authority for its
 release and checksums. `mesh-llm setup` installs `recommended` by default,
 once per plugin store (`MESH_LLM_PLUGIN_DIR`, by default `~/.mesh-llm/plugins`, so once per user) (`--skip-plugin-install` opts out). A set install only adds what is missing: it
 never updates, enables or re-enables a plugin that is already installed, and
-membership changes later install nothing on their own.
+membership changes later install nothing on their own. When a set installs
+capsules, it also writes `witness = "off"` for it (see Capsules below).
 
 Install multiple independent plugins in one command using catalog names,
 GitHub `owner/repo` references, or GitHub URLs:
@@ -573,7 +574,16 @@ the installed archive, extracted files, and local plugin metadata.
 `capsules` is a reviewed plugin that keeps a signed record of each request this
 node serves, on the node's own disk. By default it keeps SHA-256 digests of the
 request and response, never their text; it sees no OpenAI exchange text.
-It makes no network calls unless the operator configures a witness URL.
+A node that installed capsules by itself sends signed checkpoints (log size,
+root commitment, the previous one, a timestamp and the log's identity; never
+prompts, outputs or request contents) to Action State's hosted witness once it
+has activity, unless the `witness` setting is `off` or names other witnesses.
+Installing capsules through a plugin set (`mesh-llm setup`, or
+`mesh-llm plugins install --set`) writes `witness = "off"` into its
+`[plugin.settings]` in `config.toml`, so a node whose operator never chose it
+keeps its checkpoints local until the operator sets a witness (Configuration
+tab, or `witness` under `[plugin.settings]`). A `witness` the operator already
+set is left alone.
 Install it like any plugin:
 
 ```bash
