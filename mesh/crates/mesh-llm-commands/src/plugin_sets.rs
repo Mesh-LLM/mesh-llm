@@ -146,6 +146,13 @@ async fn install_set_for_setup(
         let set_members = set.plugins.clone();
         match install_set(&catalog, set_name, &offer, true, options, progress).await {
             Ok(result) => {
+                crate::capsules_witness::keep_installed_capsules_local(
+                    &result
+                        .installed
+                        .iter()
+                        .map(|outcome| outcome.metadata.name.clone())
+                        .collect::<Vec<_>>(),
+                );
                 let recorded = record_set_offer(
                     &options.store_root,
                     set_name,
