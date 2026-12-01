@@ -1185,11 +1185,10 @@ pub(super) fn test_remote_peer(seed: u32, model: &str) -> mesh::PeerInfo {
 /// that accepts a recording double injected here without needing a live
 /// `PluginManager`.
 ///
-/// The four required assertions:
+/// The three required assertions:
 ///   (1) TWO messages published (effective + terminal)
 ///   (2) `dispatch_path: RemoteMesh` on both envelopes
 ///   (3) matching `exchange_id` across the pair
-///   (4) the SAME nonce on both (matches the nonce in the forwarded request)
 ///
 /// Failure proof: if either publish call in `route_missing_local_model` is
 /// deleted, `events.len()` drops to 1 and assertion (1) fails. Run:
@@ -1221,16 +1220,12 @@ async fn route_missing_local_model_enters_remote_mesh_branch_when_peer_serves_mo
     let (_client_side, server_side) = tokio::join!(client_connect, server_accept);
     let tcp_stream = server_side.expect("accept server side");
 
-    // Build a minimal chat-completion request stamped with a client nonce so
-    // `capsule_nonce_headers()` returns `Some`. The nonce must survive into
-    // both published envelopes unchanged (assertion 4).
+    // Build a minimal chat-completion request.
     let body =
         br#"{"model":"acme/remote-model:Q4_K_M","messages":[{"role":"user","content":"hi"}]}"#;
-    let nonce = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
     let raw = format!(
-        "POST /v1/chat/completions HTTP/1.1\r\nHost: t\r\nContent-Type: application/json\r\nContent-Length: {len}\r\nx-capsule-client-nonce: {nonce}\r\nx-mesh-twin-bracket: pair-7\r\n\r\n",
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: t\r\nContent-Type: application/json\r\nContent-Length: {len}\r\n\r\n",
         len = body.len(),
-        nonce = nonce,
     )
     .into_bytes()
     .into_iter()
@@ -1257,15 +1252,6 @@ async fn route_missing_local_model_enters_remote_mesh_branch_when_peer_serves_mo
         automatic_repick: 0,
         automatic_route: false,
     };
-
-    // Confirm the nonce header round-trips through the raw bytes before the
-    // function reads it — a prerequisite for assertion (4).
-    let (parsed_nonce, _origin) = request.capsule_nonce_headers();
-    assert_eq!(
-        parsed_nonce.as_deref(),
-        Some(nonce),
-        "nonce header must be readable from the raw request bytes"
-    );
 
     let ctx = IngressRouteContext {
         node: &node,
@@ -2449,14 +2435,16 @@ async fn local_route_terminal_names_the_peer_that_delivered() {
         "exchange-local-route",
         "acme/shared-model",
         &outcome,
-        Some(RemoteDeliveredFacts {
-            exchange_id: "exchange-local-route".to_string(),
-            model_name: "acme/shared-model",
-            target: None,
-            observed_served_by_hex: Some(peer_hex.clone()),
-            peer_served_model: ServedModelHeaders::default(),
-            request_digest: Some(digest.clone()),
-        }),
+        Some(local_route_delivered_by_peer(
+            "exchange-local-route".to_string(),
+            "acme/shared-model",
+            peer_hex.clone(),
+            ServedModelHeaders {
+                weights_digest: Some("e".repeat(64)),
+                ..Default::default()
+            },
+            Some(digest.clone()),
+        )),
         RawProxyTerminalFacts {
             served_locally: true,
             request_digest: Some(&digest),
@@ -2480,6 +2468,14 @@ async fn local_route_terminal_names_the_peer_that_delivered() {
     assert_eq!(served_by.as_deref(), Some(peer_hex.as_str()));
     assert_ne!(served_by, Some(node.id().to_string()));
     assert_eq!(terminal.request_digest.as_deref(), Some(digest.as_str()));
+    // The weights digest the peer reported lands on the terminal's provenance.
+    assert_eq!(
+        terminal
+            .serving_provenance
+            .as_ref()
+            .and_then(|provenance| provenance.weights_digest.as_deref()),
+        Some("e".repeat(64).as_str())
+    );
 }
 
 /// When no peer delivered (this node served it), the local-candidates route

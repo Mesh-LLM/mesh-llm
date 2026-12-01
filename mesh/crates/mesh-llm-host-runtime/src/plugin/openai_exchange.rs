@@ -528,21 +528,7 @@ impl OpenAiExchangeEnvelope {
 
     /// Effective-request envelope for the `RemoteMesh` dispatch path.
     pub fn effective_remote_mesh(exchange_id: impl Into<String>, model: impl Into<String>) -> Self {
-        Self {
-            exchange_id: exchange_id.into(),
-            dispatch_path: OpenAiExchangeDispatchPath::RemoteMesh,
-            phase: OpenAiExchangePhase::EffectiveRequest,
-            model: model.into(),
-            status: None,
-            serving_provenance: None,
-            usage: None,
-            request_digest: None,
-            response_digest: None,
-            tool_calls_digest: None,
-            reasoning_digest: None,
-            failure_class: None,
-            requested_by_node_id: None,
-        }
+        Self::effective(exchange_id, OpenAiExchangeDispatchPath::RemoteMesh, model)
     }
 
     /// Terminal envelope for the `RemoteMesh` dispatch path: a routing node
@@ -561,21 +547,12 @@ impl OpenAiExchangeEnvelope {
         model: impl Into<String>,
         status: Option<u16>,
     ) -> Self {
-        Self {
-            exchange_id: exchange_id.into(),
-            dispatch_path: OpenAiExchangeDispatchPath::RemoteMesh,
-            phase: OpenAiExchangePhase::Terminal,
-            model: model.into(),
+        Self::terminal(
+            exchange_id,
+            OpenAiExchangeDispatchPath::RemoteMesh,
+            model,
             status,
-            serving_provenance: None,
-            usage: None,
-            request_digest: None,
-            response_digest: None,
-            tool_calls_digest: None,
-            reasoning_digest: None,
-            failure_class: None,
-            requested_by_node_id: None,
-        }
+        )
     }
 }
 
@@ -795,12 +772,11 @@ mod tests {
 
     /// Reference: a full request through `HookedInferenceBackend` wired with
     /// this bridge publishes both the effective-request and terminal events
-    /// on the typed-frontend path, and the terminal event carries the same
-    /// capsule marker that (per the `skippy-inference-api` tests) also became
-    /// the client-visible `X-Capsule-Id` header — proving the plugin sees
-    /// exactly what the client's response leg exposed, not a divergent copy.
+    /// on the typed-frontend path, sharing one exchange id. The bridge still
+    /// mints the response's capsule marker for the router; the channel events
+    /// do not carry it.
     #[tokio::test]
-    async fn typed_frontend_path_publishes_effective_and_terminal_with_capsule_marker() {
+    async fn typed_frontend_path_publishes_effective_and_terminal_events() {
         let channel = Arc::new(RecordingChannel::default());
         let bridge = Arc::new(OpenAiExchangeHookBridge::new(channel.clone()));
         let hooked = HookedInferenceBackend::new(Arc::new(EchoBackend), bridge);
@@ -830,11 +806,11 @@ mod tests {
         );
     }
 
-    /// A denial never reaches the backend, so there is no response to mint a
-    /// marker from — the bridge's own terminal handling (not a stand-in) must
-    /// publish a status-only event with no capsule id.
+    /// A denial never reaches the backend, so there is no response — the
+    /// bridge's own terminal handling (not a stand-in) must still publish a
+    /// terminal event carrying the denial status.
     #[tokio::test]
-    async fn denied_outcome_publishes_terminal_without_a_capsule_marker() {
+    async fn denied_outcome_publishes_a_terminal_event() {
         let channel = Arc::new(RecordingChannel::default());
         let bridge = OpenAiExchangeHookBridge::new(channel.clone());
         let request = chat_request("gpt-mesh");
