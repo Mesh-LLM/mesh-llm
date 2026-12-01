@@ -54,7 +54,8 @@ describe('MessageRow', () => {
     expect(stats).toHaveTextContent('TTFT 1116ms')
   })
 
-  it('omits the submitted model, timestamp and response stats from user headers', () => {
+  it('keeps model-only user metadata in Details instead of the header', async () => {
+    const user = userEvent.setup()
     render(
       <MessageRow
         messageRole="user"
@@ -69,6 +70,10 @@ describe('MessageRow', () => {
     expect(header).not.toHaveTextContent('GLM-4.7-Flash-Q4_K_M')
     expect(header).not.toHaveTextContent('2026-05-06T20:17:00.212Z')
     expect(screen.queryByText('0.0 tok/s')).not.toBeInTheDocument()
+    const details = screen.getByRole('button', { name: 'Details' })
+    expect(screen.getByText('Model: GLM-4.7-Flash-Q4_K_M')).not.toBeVisible()
+    await user.click(details)
+    expect(screen.getByText('Model: GLM-4.7-Flash-Q4_K_M')).toBeVisible()
   })
 
   it('renders inspectable messages as articles with an explicit inspect control', async () => {

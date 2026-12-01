@@ -344,7 +344,7 @@ export function MessageRow({
         </div>
       ) : null}
       {isStopped ? <span className="text-[length:var(--density-type-caption)] text-fg-muted">(stopped)</span> : null}
-      {!isError && (routeMetadata || canInspect || (isResponse && (tokens || tokPerSec || ttft || footer))) ? (
+      {!isError && (model || routeMetadata || canInspect || (isResponse && (tokens || tokPerSec || ttft || footer))) ? (
         <MessageDetails>
           {model ? <div className="font-mono">Model: {model}</div> : null}
           {routeMetadata ? (
