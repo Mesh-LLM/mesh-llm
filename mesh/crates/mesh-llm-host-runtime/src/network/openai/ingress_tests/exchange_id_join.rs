@@ -89,8 +89,9 @@ async fn chat_through_ingress(probe: &AttemptProbe, ports: &[u16]) -> String {
     let manager = probe.manager.clone();
     let handler = tokio::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();
-        let request = proxy::read_http_request(&mut stream).await.unwrap();
+        let mut request = proxy::read_http_request(&mut stream).await.unwrap();
         let affinity = affinity::AffinityRouter::new();
+        let trust_decided = trust_policy::decide(&node, &mut request, false).await;
         handle_buffered_api_request(
             stream.into(),
             request,
@@ -107,6 +108,7 @@ async fn chat_through_ingress(probe: &AttemptProbe, ports: &[u16]) -> String {
             },
             None,
             crate::runtime::IngressType::LocalOpenAi,
+            trust_decided,
         )
         .await;
     });

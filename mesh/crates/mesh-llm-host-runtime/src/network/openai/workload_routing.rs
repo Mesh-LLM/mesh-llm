@@ -48,6 +48,8 @@ pub(super) fn is_openai_ingress_backend_path(method: &str, path: &str) -> bool {
     request_workload_class(path_only).is_some()
         || is_system_one_path(path_only)
         || matches!(path_only, "/v1/messages/count_tokens" | "/v1/tokenize")
+        // A client opens the receipt of a turn it audits on the node that served it.
+        || crate::network::request_trust::RECEIPT_PATHS.contains(&path_only)
         || (matches!(method, "GET" | "HEAD")
             && matches!(path_only, "/health" | "/healthz" | "/readyz"))
 }
