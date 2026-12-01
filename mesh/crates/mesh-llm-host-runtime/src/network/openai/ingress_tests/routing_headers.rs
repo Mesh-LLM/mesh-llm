@@ -93,7 +93,6 @@ fn twin_bracket_header_values_keep_non_http_whitespace_for_the_parser() {
         automatic_route: false,
         exchange_seq: 0,
         automatic_repick: 0,
-        selected_attempt: Default::default(),
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
 

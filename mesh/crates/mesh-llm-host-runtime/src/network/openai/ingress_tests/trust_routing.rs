@@ -381,7 +381,7 @@ async fn the_attempt_loop_refuses_a_candidate_the_policy_does_not_permit() {
             affinity: &affinity,
             route_observer: OpenAiRouteObserver::default(),
             served_by_header: None,
-            peer_capsule_id: None,
+            peer_served_model_sink: None,
             served_by_node_id: None,
         },
     )
