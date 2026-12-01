@@ -439,6 +439,7 @@ impl StageControlState {
             l3_manager: crate::runtime::kv_disk_config::node_kv_disk_manager(),
             compute_meter: Some(compute_meter.clone()),
             split_dflash: effective_load.dflash.clone(),
+            receipts: None,
         });
         self.stages.insert(
             key.clone(),
