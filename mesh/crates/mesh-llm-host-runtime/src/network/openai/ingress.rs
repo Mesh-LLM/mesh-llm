@@ -1107,7 +1107,7 @@ async fn route_prepared_request(
             .map(|id| hex::encode(id.as_bytes()));
         // Election here chooses among this node AND every peer serving the
         // model, so a delivered attempt may come from a peer. These sinks
-        // record which peer delivered (and the response marker it returned),
+        // record which peer delivered (and the served-model headers it returned),
         // so the terminal names the real server instead of this node.
         let served_by_node_id_sink = proxy::ServedByNodeIdSink::new();
         let peer_served_model_sink = proxy::PeerServedModelSink::new();

@@ -53,12 +53,7 @@ pub(crate) struct RouteAttemptLoggingContext<'a> {
 /// It is cleared before each attempt, so a retry never inherits the previous
 /// peer's model. The headers are the peer's own unverified statement.
 #[derive(Default)]
-pub(crate) struct PeerServedModelSink(std::sync::Mutex<PeerResponseMarkers>);
-
-#[derive(Default)]
-struct PeerResponseMarkers {
-    served_model: super::ServedModelHeaders,
-}
+pub(crate) struct PeerServedModelSink(std::sync::Mutex<super::ServedModelHeaders>);
 
 impl PeerServedModelSink {
     pub(crate) fn new() -> Self {
@@ -66,16 +61,16 @@ impl PeerServedModelSink {
     }
 
     pub(in crate::network::openai) fn set_served_model(&self, value: super::ServedModelHeaders) {
-        self.0.lock().unwrap().served_model = value;
+        *self.0.lock().unwrap() = value;
     }
 
     pub(crate) fn take_served_model(&self) -> super::ServedModelHeaders {
-        std::mem::take(&mut self.0.lock().unwrap().served_model)
+        std::mem::take(&mut *self.0.lock().unwrap())
     }
 
-    /// Drop every value, before a new attempt records its own.
+    /// Drop the recorded headers, before a new attempt records its own.
     pub(in crate::network::openai) fn clear(&self) {
-        *self.0.lock().unwrap() = PeerResponseMarkers::default();
+        *self.0.lock().unwrap() = super::ServedModelHeaders::default();
     }
 }
 

@@ -136,7 +136,7 @@ pub(super) async fn route_local_attempt_after_forward<U: AsyncRead + Unpin + Can
                 .await
         }
         ProbeOutcome::Response(Ok(mut probe)) => {
-            record_peer_response_markers(peer_served_model_sink, &probe);
+            record_peer_served_model(peer_served_model_sink, &probe);
             // Recorded before the headers are set below, so this node never
             // records its own model as a peer's, and a paid seller's headers
             // read here never reach this node's client.
@@ -214,7 +214,7 @@ async fn route_remote_attempt_after_forward<R: AsyncRead + Unpin + CancelUpstrea
             .await
         }
         ProbeOutcome::Response(Ok(mut probe)) => {
-            record_peer_response_markers(peer_served_model_sink, &probe);
+            record_peer_served_model(peer_served_model_sink, &probe);
             // The peer's served-model headers are for this node's own exchange
             // events; they are never relayed on to this node's client.
             set_served_model_headers(&mut probe, None);
@@ -332,7 +332,7 @@ async fn forward_buffered_request<W: AsyncWrite + Unpin>(
 /// any relay/adapter rewrite runs. A no-op when `sink` is `None` (every attempt
 /// except the `RemoteMesh` dispatch path) or a header is absent — never
 /// invents a value.
-fn record_peer_response_markers(sink: Option<&PeerServedModelSink>, probe: &ResponseProbe) {
+fn record_peer_served_model(sink: Option<&PeerServedModelSink>, probe: &ResponseProbe) {
     let Some(sink) = sink else {
         return;
     };
