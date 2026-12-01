@@ -52,14 +52,14 @@ Read the repository, release notes and required permissions before installing. P
 Install a catalog entry's selected release for the current machine:
 
 ```bash
-mesh-llm plugins install openai-endpoint
+mesh-llm plugins install blackboard
 ```
 
 Install directly from GitHub when a plugin is not in the catalog, or pin a known release:
 
 ```bash
-mesh-llm plugins install Mesh-LLM/openai-endpoint-plugin
-mesh-llm plugins install Mesh-LLM/openai-endpoint-plugin@v0.2.0
+mesh-llm plugins install Mesh-LLM/blackboard-plugin
+mesh-llm plugins install Mesh-LLM/blackboard-plugin@v0.1.4
 ```
 
 Use the catalog name, such as `agents`, for catalog installs. Use the fully qualified `owner/repository` form, such as `Mesh-LLM/agents-plugin`, for GitHub installs. Check compatibility before updating an older host.
@@ -83,7 +83,7 @@ After installing, inspect the recorded source, version, target and path:
 
 ```bash
 mesh-llm plugins list
-mesh-llm plugins info openai-endpoint
+mesh-llm plugins info blackboard
 ```
 
 Installing an engine plugin does not select or download its models, and installing a wallet does not authorize spending. Follow the plugin's setup instructions before starting Mesh.
@@ -95,6 +95,8 @@ Installed, enabled plugins are discovered automatically when Mesh starts. Add a 
 ```toml
 [[plugin]]
 name = "openai-endpoint"
+
+[plugin.settings]
 url = "http://127.0.0.1:8000/v1"
 ```
 
@@ -107,7 +109,10 @@ Use `serve` on the provider machine and `client --join` on a consuming machine.
 See [Share Ollama, vLLM or LM Studio](/docs/plugins/external-model-endpoints/) for
 the short setup, provider-specific URLs, a completion check and troubleshooting.
 
-**Release compatibility:** adapter **0.2.0** uses plugin protocol 3, as does Mesh 0.79.0. Adapter 0.1.2 uses protocol 2 and cannot initialize on that host, despite installing successfully. Check the [adapter compatibility/build instructions](https://github.com/Mesh-LLM/openai-endpoint-plugin/blob/v0.2.0/README.md#compatibility) before installing; do not assume “latest” means compatible. Older protocol-2 hosts must retain a compatible adapter such as 0.1.2 rather than blindly updating.
+The `url` setting requires a protocol 3 adapter package with a
+`plugin-manifest.json` that declares it. The published v0.2.0 adapter above
+uses the older URL configuration. Follow the [adapter installation guide](/docs/plugins/external-model-endpoints/#2-install-the-compatible-adapter)
+to build and install a package for the current configuration.
 
 See [Runtime Lifecycle](/docs/configuration/runtime-lifecycle/) for zero-model and
 on-demand behavior, and [OpenAI-Compatible API](/docs/capabilities/)
@@ -143,7 +148,6 @@ For Flash-MoE, see the [Flash-MoE repository](https://github.com/Mesh-LLM/flash-
 | `allow_inference_observation` | Let the plugin follow what this node executes (requests, timing and token counts, never prompts or answers). Defaults to `false` when omitted, and its subscription is refused. Read when the plugin subscribes. |
 | `command` | Explicit executable path or command. Useful for locally built plugins. |
 | `args` | Arguments passed to the plugin process. |
-| `url` | Optional endpoint passed to the plugin as `MESH_LLM_PLUGIN_URL`. |
 | `models` | Model IDs this plugin's inference endpoints may share. Mesh does not advertise or route the other models the endpoint lists. Omit it to share every listed model. |
 | `settings` | Plugin-specific settings declared by the installed plugin. Use `[plugin.settings]` in TOML. |
 | `[plugin.startup]` | Startup and failure behavior. |
@@ -205,10 +209,10 @@ The supported agent launchers (`mesh-llm goose`, `mesh-llm pi`, `mesh-llm openco
 ## Manage installed plugins
 
 ```bash
-mesh-llm plugins update openai-endpoint
-mesh-llm plugins enable openai-endpoint
-mesh-llm plugins disable openai-endpoint
-mesh-llm plugins delete openai-endpoint
+mesh-llm plugins update blackboard
+mesh-llm plugins enable blackboard
+mesh-llm plugins disable blackboard
+mesh-llm plugins delete blackboard
 ```
 
 Disabling keeps the extracted files and metadata on disk but prevents startup. Deleting removes the extracted files and local metadata. Restart mesh-llm after changing a plugin's configuration unless the plugin's own documentation says that it can be reloaded dynamically.

@@ -625,7 +625,7 @@ mode = "mystery"
 unknown = true
 "#;
 
-            let config = base_parse_config_toml(raw).unwrap();
+            let config = mesh_llm_config::parse_config_toml_structural(raw).unwrap();
             let diagnostics =
                 plugin_config_diagnostics_with_plugin_store(&config, Some(raw), store_root);
 

@@ -74,8 +74,8 @@ fn incomplete_huggingface_metadata_does_not_discard_quantization_suffix() {
 /// let `/v1/models` re-derive a host-specific path-hash id from the file:
 /// an explicit `--model` alias, a configured alias and a runtime-minted
 /// content-addressed id all have to stay listed verbatim and keep routing
-/// (the renamed id broke the Laya smoke; PR #2651 review found the alias
-/// form of the same bug).
+/// (the renamed-id form of this bug broke the Laya smoke; the alias form
+/// has the same failure).
 #[test]
 fn served_refs_registered_against_a_real_gguf_keep_their_listed_id() {
     let temp = tempfile::tempdir().unwrap();
@@ -135,8 +135,8 @@ fn served_refs_registered_against_a_real_gguf_keep_their_listed_id() {
 
 /// A configured alias can be re-registered against a different GGUF (model
 /// swap under the same name, or a later startup registration picking the
-/// file actually loaded). The alias must then describe the file served
-/// now, not keep whichever path sorted first (CodeRabbit, PR #2651).
+/// file actually loaded). The alias must then describe the file
+/// served now, not keep whichever path sorted first.
 #[test]
 fn re_registering_a_served_alias_replaces_its_file() {
     let temp = tempfile::tempdir().unwrap();

@@ -638,7 +638,7 @@ fn carry_forward_weights_digest(
     }
 }
 
-/// TOCTOU narrowing for `weights_digest` (CodeRabbit, `runtime/local.rs:625`):
+/// TOCTOU narrowing for `weights_digest`:
 /// `before` is the file's (size, mtime) captured before the digest hash and
 /// before `start_local_openai_model` was called; `after` is the same
 /// fingerprint taken once that call has already returned `Ok` -- meaning
@@ -851,8 +851,8 @@ pub(super) async fn start_runtime_local_model(
                 );
                 None
             });
-            // TOCTOU narrowing (CodeRabbit, runtime/local.rs:625): the digest
-            // above was read via an independent `File::open`, entirely
+            // Weights-digest TOCTOU narrowing: the digest above was
+            // read via an independent `File::open`, entirely
             // separate from whatever read `StageModel::open` performed to
             // actually serve this file (verified: the native loader never
             // returns loaded bytes across the FFI boundary, so there is no
@@ -1796,8 +1796,8 @@ mod tests {
         );
     }
 
-    /// TOCTOU narrowing (CodeRabbit, `runtime/local.rs:625`): the file's
-    /// (size, mtime) is unchanged across the window from hashing to the
+    /// Weights-digest TOCTOU narrowing: the file's (size, mtime) is
+    /// unchanged across the window from hashing to the
     /// model finishing its load -- the digest is trustworthy.
     #[test]
     fn toctou_recheck_passes_when_file_state_is_unchanged() {

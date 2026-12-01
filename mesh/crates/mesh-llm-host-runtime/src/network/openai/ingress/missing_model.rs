@@ -19,10 +19,10 @@ pub(super) async fn route_missing_local_model(
 ) -> proxy::RouteDispatchOutcome {
     // An explicit self-target can never be found by `resolve_remote_mesh_route`
     // below -- it only searches OTHER peers' advertised hosts -- so it always
-    // failed closed with a spurious 409 even when this node serves the model
-    // itself via a plugin (ndizazzo P2a, PR #1671 round 2). The caller only
-    // reaches this function for a self-target once local HOST-served
-    // candidates already came up empty (see `route_request`), so what's left
+    // failed closed with a spurious 409 even when this node serves the
+    // model itself via a plugin. The caller only reaches this function
+    // for a self-target once local HOST-served candidates
+    // already came up empty (see `route_request`), so what's left
     // to check here is plugin-served availability.
     if target == Some(ctx.node.id()) {
         return route_self_targeted_model(
@@ -226,9 +226,9 @@ async fn route_without_a_mesh_host(
     // host-served candidates (via `mesh_headers_force_remote`, which is why
     // execution reached this function at all) but silently ignored the
     // moment the model turns out to be plugin-served instead, and the
-    // excluded node serves the request anyway (ndizazzo P2b, PR #1671
-    // round 2). Fail closed with 409, matching `x-mesh-target`'s contract,
-    // rather than the generic "not found anywhere" 404.
+    // excluded node serves the request anyway. Fail closed with 409,
+    // matching `x-mesh-target`'s contract, rather than the generic
+    // "not found anywhere" 404.
     if excluded.contains(&ctx.node.id()) {
         return response_outcome(
             409,
@@ -288,9 +288,9 @@ fn unavailable_target_message(target_hex: &str, model_name: &str, blocked: bool)
 /// Resolve an explicit `x-mesh-target` naming THIS node against local
 /// availability -- host-served or plugin-served -- instead of asking
 /// `resolve_remote_mesh_route` to find "self" among other peers, which it
-/// never will (ndizazzo P2a, PR #1671 round 2). The caller guarantees this
-/// node does not currently host-serve `model_name` (see
-/// `route_missing_local_model`), so only plugin-served availability remains
+/// never will. The caller guarantees this node does not currently
+/// host-serve `model_name` (see `route_missing_local_model`), so only
+/// plugin-served availability remains
 /// to check. Answers a retryable 503 while this node is still loading the
 /// model. Fails closed with 409 -- the same contract `x-mesh-target` uses
 /// for a peer that turns out not to serve the model -- when this node

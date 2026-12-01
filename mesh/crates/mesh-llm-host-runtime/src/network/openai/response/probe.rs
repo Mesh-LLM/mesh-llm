@@ -625,10 +625,10 @@ mod tests {
         assert_eq!(&buf[buf.len() - body.len()..], body);
     }
 
-    /// Regression (erlich review, 2026-09-07 round 2 / ndizazzo P2c): a
-    /// response that already carries the header (e.g. echoed back verbatim
-    /// from a peer) must end up with exactly one value, not two appended
-    /// copies that a client combining repeated fields would read as `id, id`.
+    /// Regression: a response that already carries the header (e.g.
+    /// echoed back verbatim from a peer) must end up with exactly one
+    /// value, not two appended copies that a client combining repeated
+    /// fields would read as `id, id`.
     #[test]
     fn insert_header_before_body_replaces_an_existing_value_instead_of_duplicating() {
         let body = b"{}";
@@ -653,12 +653,11 @@ mod tests {
         assert!(buf.ends_with(body), "body must survive the replace: {text}");
     }
 
-    /// Regression (CodeRabbit, PR #1671: "the header-removal loop stops
-    /// after the first case-insensitive match"): a response carrying TWO
-    /// pre-existing `x-mesh-served-by` occurrences (mixed case, as an
-    /// upstream that itself failed to canonicalize might produce) must end
-    /// up with exactly one value after the splice, not one stale duplicate
-    /// left behind by a loop that returns after its first removal.
+    /// Regression: a response carrying TWO pre-existing `x-mesh-served-by`
+    /// occurrences (mixed case, as an upstream that itself failed to
+    /// canonicalize might produce) must end up with exactly one value
+    /// after the splice, not one stale duplicate left behind by a loop
+    /// that stops after its first case-insensitive match.
     #[test]
     fn insert_header_before_body_removes_every_duplicate_not_just_the_first() {
         let body = b"{}";

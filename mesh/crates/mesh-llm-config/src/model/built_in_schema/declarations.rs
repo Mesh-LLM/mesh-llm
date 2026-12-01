@@ -385,7 +385,6 @@ fn plugin_entry_settings() -> Vec<ConfigSettingSchema> {
                 items: Box::new(ConfigValueSchema::String),
             },
         ),
-        plugin_setting(&format!("{plugin_prefix}.url"), ConfigValueSchema::Url),
         // Resolved into the plugin launch spec, so a change applies when the
         // node restarts.
         plugin_setting(

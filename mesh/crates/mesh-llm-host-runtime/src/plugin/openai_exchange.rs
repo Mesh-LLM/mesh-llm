@@ -1395,7 +1395,7 @@ mod tests {
         assert!(value.get("request_digest").is_none());
     }
 
-    // --- #1668 review round: RemoteMesh / RawProxy envelope shapes ---
+    // --- RemoteMesh / RawProxy envelope shapes ---
     //
     // Shape tests only — these call envelope constructors directly and assert
     // on the fields they set. They do NOT invoke `route_missing_local_model`

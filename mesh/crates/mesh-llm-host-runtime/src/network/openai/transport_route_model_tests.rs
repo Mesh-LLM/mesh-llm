@@ -446,7 +446,7 @@ async fn local_hit_records_measured_queue_restore_and_prefill_costs() {
     assert_eq!(entry.prefill_micros_per_token, 250);
 }
 
-/// Regression for the sink-drain gap `ndizazzo` flagged on PR #1944: the
+/// Regression for the sink-drain gap: the
 /// FIRST target's response carries an `X-Capsule-Id` header but is itself
 /// retryable (a context-overflow 400), so the loop moves on to a SECOND
 /// target that delivers successfully without ever asserting a

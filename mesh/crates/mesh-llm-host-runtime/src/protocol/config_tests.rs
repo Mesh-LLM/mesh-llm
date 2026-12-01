@@ -54,7 +54,6 @@ fn config_sync_full_config_roundtrip() {
             openai_exchange_grant: None,
             command: Some("mesh-llm".to_string()),
             args: vec!["--plugin".to_string()],
-            url: None,
             models: None,
             settings: Default::default(),
             startup: Default::default(),

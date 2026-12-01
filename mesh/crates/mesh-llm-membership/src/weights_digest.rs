@@ -460,7 +460,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&cache_dir);
     }
 
-    /// Item 1 (michaelneale): a persisted record surviving a process restart
+    /// A persisted record surviving a process restart
     /// must be used instead of re-hashing. Simulated here by writing the
     /// record directly (bypassing `weights_digest_for_file_in`'s own
     /// in-memory cache, which a real restart would not have either) with a

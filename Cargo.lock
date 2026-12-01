@@ -3963,6 +3963,7 @@ dependencies = [
  "crossterm",
  "libc",
  "ratatui",
+ "same-file",
  "serde",
  "serde_json",
  "skippy-events",
@@ -7431,9 +7432,9 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "skippy-api"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c69affec7e4c3a432c83126d3244b5331ae4c250dd64b2d6b853e5eacc05dfb7"
+checksum = "0ddf9d6a8b1518cf85c2c171f817fca2441137134a6451285a59603f74b1a307"
 dependencies = [
  "anyhow",
  "hex",
@@ -7464,14 +7465,13 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "skippy-cache"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dbce7acc118dddc78bb5ee413103da0d3c0a0e4721da86359a195170d396a18d"
+checksum = "7b37a78f855ac2ea12e04b4f455ddeb6ae2bf6a22c763261949be186e6871e7c"
 dependencies = [
  "anyhow",
  "blake3",
@@ -7485,9 +7485,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-commands"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f85bd3e9dfbc5ce82958e8c14d7a9387c6224823e498796deb81613e0675b1bf"
+checksum = "ed1eecce7875f3708f899419a62c45cc433394a0cd1edc69dcdf2e93afa10b91"
 dependencies = [
  "anyhow",
  "chrono",
@@ -7521,9 +7521,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-config"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c83a78dc538d650bcfd12d54321379ddb33bdcc801b046cac6fe818515b974b"
+checksum = "84534da357c94e4997c51b3420e322d708df441cd8c0f410b8c722c22643d6af"
 dependencies = [
  "anyhow",
  "serde",
@@ -7533,9 +7533,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-coordinator"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc4ba6468305b83540887288a6a048f351a77dcac1e3e8ae18ce93ca4a42c4a8"
+checksum = "a77a91befc0f15e69d0492eb8103cf52095eb967c08df51604463134d210e558"
 dependencies = [
  "skippy-model-artifact",
  "thiserror 2.0.21",
@@ -7543,9 +7543,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-events"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2501e5e9118449095a11c2289f0c7db2c83f9a253236072e5ac31b490753314b"
+checksum = "e05f6051973dcaa248e25af70d2a92b7c16408d34396941f6d37a27b7ffdda6d"
 dependencies = [
  "serde",
  "uuid",
@@ -7553,9 +7553,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-ffi"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "775bac92b7cc8bd1f8ff38f9e4d4fde741a55302a9cc511eb88b637ffaad687e"
+checksum = "9b8d0c64a8d9e5a50db7ecde057fd663a52abce7479a211f592b10b1206c1b1e"
 dependencies = [
  "bindgen",
  "libloading 0.9.0",
@@ -7563,9 +7563,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-gpu-bench"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba425a0981077b2f840ad3f61f68a739188ff21b8e94de1a974f2f692efbd39e"
+checksum = "f076ac99847b72204d23ede6ac47ceee0fc07b8ce40bf559865fb235bad3a13a"
 dependencies = [
  "serde",
  "serde_json",
@@ -7577,18 +7577,18 @@ dependencies = [
 
 [[package]]
 name = "skippy-guardrails"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a67bd11c6b8113e24cea3bb7523f32d2f35f1f820dd739dcdde0615d0c95de9b"
+checksum = "8af2f255c54fef82ffac38049cf5ae1891c15f0311156fa2fd90c3c672ac6899"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "skippy-hardware-profile"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "89ce010a6bd3b94f962b3ad247ec2fa827a98cb97671f35be06e0f24be348543"
+checksum = "0803093e5fcf62db0a9d124ec066574c66c571e355a123dd6fee9d69f4d116ab"
 dependencies = [
  "libc",
  "libloading 0.8.9",
@@ -7602,9 +7602,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-hf-hub"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fa1cc650f076b8bc0ca59e1382f9e9ea77e8e6f803b95105dbaaaa5e6be3bc3d"
+checksum = "9cc22b032376361f3def417c565bc11a4150640890311236d35216456b41a6ba"
 dependencies = [
  "base64 0.22.1",
  "bon",
@@ -7632,9 +7632,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-inference-api"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "486c0d4840d2cccc618de06e17c366515c269a638a6368c4a2dd3d1e463079f2"
+checksum = "bca16613ecd2ecbfdc85c6ad6a71df064e6cad334c2d4f035a84e79d122a32e3"
 dependencies = [
  "async-trait",
  "axum",
@@ -7654,15 +7654,15 @@ dependencies = [
 
 [[package]]
 name = "skippy-metrics"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2a456bb01698555e11d8763d582989ed14ec4b27aa69acdcf21620a7eb5b8655"
+checksum = "782c21c0e88c0991a2cb57ac01cafd735fd9a7a9d0629c6c78fcc8a20e76f64a"
 
 [[package]]
 name = "skippy-model"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "501dd3fe9d7e9b92b3b012c7fdb016cdfc7049bb6fc9a975daee78e68b7f55e6"
+checksum = "94f551587f112e88a5d98287ab0001074822e3b0429efd32d0ecd8244df2504c"
 dependencies = [
  "anyhow",
  "clap",
@@ -7677,9 +7677,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-model-artifact"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b31278a3f2f79420ce7a248dd313d94a0fa4a69b0c8b0e549c9196f46166136c"
+checksum = "db4695ba5c4be8801f44c164dd74a8bf876a6101ccaa58d1b7a13ca5f47a3465"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -7690,9 +7690,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-model-hf"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "182ad9a0c5f057f89ae658c479bed3a543e3c6efbcbf5ffe722a4f5149ec43c3"
+checksum = "a6d6122f9b23b1d99cb3b898624c21e54a7f1a67ceabf2344ff40c87a57fbda3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -7717,9 +7717,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-model-package"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9a8bf3b4f8bb415b0e24bd9bea74345ee3fed3eddd9b67c83761e5c9b5d79687"
+checksum = "8410ed656ea971078c560688b04184b189a7f67b3829af29c640a38ba08686d2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -7744,18 +7744,18 @@ dependencies = [
 
 [[package]]
 name = "skippy-model-ref"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7ad24b5b9e4a978c3b1458266609b1aaef2f54462d6fb07b48d3db78e05376ff"
+checksum = "5d5ec865bf866ca2405303db6a30c73a482ea1423e2e391adb5c6b61c2e30c19"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "skippy-model-resolver"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2875fe385cebb46ae3aec836a520258a03e89fcb3892b7c8e0a3b663252a701"
+checksum = "dfa5979fe8682b706237269d78005b45779c03f71bb2f7b85012f3e5a2ae6688"
 dependencies = [
  "anyhow",
  "serde",
@@ -7766,9 +7766,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-native-runtime"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3366f935847d6c7ac691a75d43eb1d37a104cb819ae250ad0fa0d47a7cee402e"
+checksum = "515fb0de8de602ee4a2dd41b97b70f3324a9208693849f45c97586e866690426"
 dependencies = [
  "anyhow",
  "hex",
@@ -7779,9 +7779,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-package-format"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bb434b5f3f09e8c3cc81a34192ad1c67db1f0c7e33f2f8303102a92436a799ca"
+checksum = "bf2bf39af40be8e3b4adf5bae2abbfb744c869a43cb473e507272a22766a0cd8"
 dependencies = [
  "serde",
  "serde_json",
@@ -7790,9 +7790,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-protocol"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6feed41812f456d0c446a88295ef1503545d3d9a7a847a26fa7d24599ac4da41"
+checksum = "629d8a58d661f97316a9e16bbcbcc2717ecb79dcbe70d640bfbdc5c96a97eea2"
 dependencies = [
  "prost",
  "prost-build",
@@ -7803,9 +7803,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-runtime"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be19b0f20d576a955836ea3c1c4fb0ba5d5a8d3c8cb56e29c3acdf734f2a2bc8"
+checksum = "7b227070abee09a626a05cac35401953f8e47408dc626d34aa67dab884cd6525"
 dependencies = [
  "anyhow",
  "crossbeam-queue",
@@ -7824,9 +7824,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-runtime-install"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "754633973d3e9606705cc18a02c9f04e32342945e20134ccbdd6330e8d9e1420"
+checksum = "85dec0cd9c23595715f3561ffbdf287777ae08178f81dd156708657435f5a63e"
 dependencies = [
  "anyhow",
  "dirs",
@@ -7849,9 +7849,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-scheduler"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33330658a6753e96f5d7f8168c1be1c34dc88b80c96ec2cf80184a95ee9e49b2"
+checksum = "9a0b74f07b9ffe8fd9f18e7a3df665a553f24b52f527a2b775b4b787d25c297c"
 dependencies = [
  "skippy-runtime",
  "thiserror 2.0.21",
@@ -7859,9 +7859,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-serving"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "742279e4cf3e42dc087fc936a24af326279d4f953d715b48ba0158694002418d"
+checksum = "a471ce47d2d34a1133ecc5599be9a410fb01e17c53ebbfad4effefa076f03e57"
 dependencies = [
  "ahash",
  "anyhow",
@@ -7892,13 +7892,14 @@ dependencies = [
  "tonic",
  "tracing",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "skippy-subprocess"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14442c62bcce3f5f975c4d0cc3879f35f210947842728b0abb31a0cfcdd4c116"
+checksum = "d86b9eb367468743e2ff5b6eee864161aded8078aa071839403162320a5d9247"
 dependencies = [
  "libc",
  "thiserror 2.0.21",
@@ -7907,18 +7908,18 @@ dependencies = [
 
 [[package]]
 name = "skippy-tokenizer"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d31f1372619f97ca696b3dab8bb2658eda10c22cb71b13d921be94d360439b63"
+checksum = "b5da8d54d9d455e3656b87e3bc0aaeb2972ab90221ceb2a349e31243adc3ad2c"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "skippy-topology"
-version = "0.80.4"
+version = "0.80.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4bafac9bdf2becbaf5b991d0cf4cdd4c687891144b2f523a4916cdbf2cbfae39"
+checksum = "5734743e840137db425742b4eeb0d00f79741a14b4407c5d4beb6e2d74e351f8"
 dependencies = [
  "serde",
  "serde_json",

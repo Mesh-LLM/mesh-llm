@@ -345,7 +345,6 @@ fn validate_setting_key(key: &str) -> Result<(), String> {
             | "allow_inference_observation"
             | "command"
             | "args"
-            | "url"
             | "models"
             | "startup"
     ) {

@@ -243,7 +243,7 @@ fn mesh_routing_unsupported_dispatch_kind_does_not_flag_virtual_dispatch() {
     );
 }
 
-/// Regression (CodeRabbit, PR #1671 round 1/2): the model-less fallback
+/// Regression: the model-less fallback
 /// (no `model` in the request at all) also bypasses `route_request`'s
 /// model-bearing branch and must not silently ignore a routing header.
 #[test]
@@ -281,7 +281,7 @@ fn mesh_routing_unsupported_dispatch_kind_is_none_for_ordinary_dispatch() {
     );
 }
 
-/// Regression (ndizazzo, PR #1671 -- "the model-less bypass remains"):
+/// Regression ("the model-less bypass remains"):
 /// `enforce_mesh_routing_headers_before_dispatch` calls
 /// `parse_mesh_routing_headers` unconditionally, before it ever asks whether
 /// this dispatch kind supports the headers -- so a malformed `x-mesh-target`
@@ -1079,7 +1079,7 @@ fn exchange_usage_from_outcome_extracts_real_counts_and_omits_otherwise() {
     assert!(exchange_usage_from_outcome(&empty).is_none());
 }
 
-// --- #1668 round-2: call-site test for route_missing_local_model ---
+// --- call-site test for route_missing_local_model ---
 // --- x-mesh-target / x-mesh-exclude header parsing and fail-closed routing ---
 
 fn test_endpoint_id(seed: u8) -> iroh::EndpointId {
@@ -1170,7 +1170,7 @@ pub(super) fn test_remote_peer(seed: u32, model: &str) -> mesh::PeerInfo {
 /// function publishes BOTH the effective-request and terminal envelopes on
 /// that branch via `IngressRouteContext::exchange_channel`.
 ///
-/// This test was previously defective (erlich review): it passed
+/// This test was previously defective: it passed
 /// `plugin_manager: None`, so the two publish calls — both guarded by
 /// `if let Some(plugin_manager) = ctx.plugin_manager` — were never executed,
 /// and the test could not observe the publish pair it claimed to prove. The
@@ -1178,7 +1178,7 @@ pub(super) fn test_remote_peer(seed: u32, model: &str) -> mesh::PeerInfo {
 /// that accepts a recording double injected here without needing a live
 /// `PluginManager`.
 ///
-/// erlich's four required assertions:
+/// The four required assertions:
 ///   (1) TWO messages published (effective + terminal)
 ///   (2) `dispatch_path: RemoteMesh` on both envelopes
 ///   (3) matching `exchange_id` across the pair
@@ -1955,10 +1955,10 @@ pub(super) fn empty_test_plugin_manager() -> crate::plugin::PluginManager {
     crate::plugin::PluginManager::for_test_summaries(Vec::new())
 }
 
-/// Regression (ndizazzo P2a, PR #1671 round 2): an explicit `x-mesh-target`
-/// naming THIS node must resolve against LOCAL PLUGIN availability instead
-/// of failing closed with a spurious 409 because `resolve_remote_mesh_route`
-/// only ever searches OTHER peers. Proven here by dialing a plugin endpoint
+/// Regression: an explicit `x-mesh-target` naming THIS node must resolve
+/// against LOCAL PLUGIN availability instead of failing closed with a
+/// spurious 409 because `resolve_remote_mesh_route` only ever searches
+/// OTHER peers. Proven here by dialing a plugin endpoint
 /// that refuses the connection (nothing bound to it): if the fix holds, the
 /// outcome is the plugin-dispatch-attempted 503 `try_route_plugin_model`
 /// itself produces on a failed endpoint -- never the fail-closed 409 that
@@ -2048,7 +2048,7 @@ async fn route_self_targeted_model_attempts_a_registered_plugin_instead_of_faili
     );
 }
 
-/// Regression (ndizazzo P2b, PR #1671 round 2): `x-mesh-exclude` naming this
+/// Regression: `x-mesh-exclude` naming this
 /// node must block LOCAL PLUGIN fallback too. Proven by registering a
 /// plugin endpoint at an address that would hang/fail if dialed, and
 /// asserting the exclude check still produces 409 -- i.e. the plugin is
@@ -2253,8 +2253,8 @@ fn exchange_output_digests_from_outcome_lifts_real_digests_and_omits_otherwise()
     );
 }
 
-/// Digests are independent of the backend reporting `usage` (PR #1946 review
-/// regression): a delivered attempt whose body was captured still reports its
+/// Digests are independent of the backend reporting `usage`: a delivered
+/// attempt whose body was captured still reports its
 /// digests when `usage` is absent — otherwise the digest is computed and then
 /// dropped one layer short of the envelope. Only an attempt that captured
 /// nothing at all stays a bare `Responded`.
@@ -3227,8 +3227,8 @@ async fn ingress_chat_request_excluding(model: &str, exclude: &str) -> proxy::Bu
 
 /// Peer inference executes on this node, so a remote advertisement it cannot
 /// forward is not a route for the request and must not suppress the local
-/// plugin that does serve it. ndizazzo [P2], PR #2560: the workload-eligible
-/// check fell back to `hosts_for_model`, which bypasses the remote-stripped
+/// plugin that does serve it: the workload-eligible check fell back to
+/// `hosts_for_model`, which bypasses the remote-stripped
 /// `ctx.targets` peer ingress routes with.
 #[tokio::test]
 async fn peer_ingress_ignores_a_remote_candidate_it_cannot_forward() {
@@ -3318,8 +3318,8 @@ async fn peer_ingress_ignores_a_remote_candidate_it_cannot_forward() {
 }
 
 /// An `x-mesh-exclude`d peer cannot serve the request, so it must not suppress
-/// the local plugin that can. ndizazzo [P2], PR #2560: only a self-exclusion
-/// forces this branch away, so an excluded *remote* peer reached it and won the
+/// the local plugin that can: only a self-exclusion forces this branch
+/// away, so an excluded *remote* peer reached it and won the
 /// suppression check without ever being routable.
 #[tokio::test]
 async fn excluded_peer_does_not_suppress_the_local_plugin() {
@@ -3406,9 +3406,8 @@ async fn excluded_peer_does_not_suppress_the_local_plugin() {
 }
 
 /// A native target still loading for the same id must not 503 a peer request a
-/// local plugin can serve. ndizazzo [P2], PR #2560: the plugin lookup was gated
-/// on "no candidate at all", so all-`None` (loading/draining) candidates
-/// skipped it entirely.
+/// local plugin can serve: the plugin lookup was gated on "no candidate at
+/// all", so all-`None` (loading/draining) candidates skipped it entirely.
 #[tokio::test]
 async fn native_cold_plugin_fallback_works_for_local_peer_and_failed_loads() {
     for mode in [0, 1, 2] {

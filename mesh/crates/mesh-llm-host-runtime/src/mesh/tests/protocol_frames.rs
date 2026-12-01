@@ -1144,7 +1144,7 @@ async fn clean_departure_blocks_stale_transitive_resurrection_after_tombstone_ex
 }
 
 /// GUARD test for issue #1756 Layer 1 (already passes on the unmodified
-/// tree: PR #1970's `departed_peers` gate in `update_transitive_peer` runs
+/// tree: the `departed_peers` gate in `update_transitive_peer` runs
 /// before the existing-vs-new-peer branch split, so it already covers both
 /// paths). An admitted peer whose direct AND transitive liveness have both
 /// gone stale (past the dual prune cutoff), and which is covered by an

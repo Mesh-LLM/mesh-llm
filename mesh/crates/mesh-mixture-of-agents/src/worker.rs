@@ -651,7 +651,7 @@ mod tests {
 
     #[test]
     fn strip_thinking_handles_multiple_blocks_in_linear_time() {
-        // Regression for PR #566 review item #5b: the previous shape
+        // Regression: the previous shape
         // rebuilt the whole string on every think block (`format!` /
         // `replace` in a loop), which is O(n*k). Verify the new linear
         // implementation produces the same output for many blocks.
