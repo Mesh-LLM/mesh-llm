@@ -39,7 +39,7 @@ pub(crate) const UNSATISFIED_CODE: &str = "trust_policy_unsatisfied";
 const CHAT_PATH: &str = "/v1/chat/completions";
 /// Where a client opens the receipt of a turn it audits. They reach only a
 /// runtime that issues receipts, so the policy lets them through.
-const RECEIPT_PATHS: [&str; 2] = ["/v1/receipts/open", "/v1/receipts/rows"];
+pub(crate) const RECEIPT_PATHS: [&str; 2] = ["/v1/receipts/open", "/v1/receipts/rows"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tier {
