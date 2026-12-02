@@ -1,8 +1,9 @@
 //! The plugin store the setup-installed service reads.
 //!
-//! systemd and launchd start the node with the service's own environment,
-//! not the shell that ran setup: `MESH_LLM_PLUGIN_DIR` comes from
-//! `service.env`, and without it the node uses the default store. Setup
+//! systemd, launchd and the Windows scheduled task start the node with the
+//! service's own environment, not the shell that ran setup:
+//! `MESH_LLM_PLUGIN_DIR` comes from `service.env` (the saved user and system
+//! variables on Windows), and without it the node uses the default store. Setup
 //! installs the default plugin set there when it also installs the service,
 //! so the node it starts finds them.
 use super::SetupPlatform;
@@ -12,29 +13,107 @@ use std::path::{Path, PathBuf};
 
 const PLUGIN_DIR_VAR: &str = "MESH_LLM_PLUGIN_DIR";
 
-/// The plugin store root of the service `context` describes. `None` on
-/// Windows, whose scheduled task starts with the user's own environment, as
-/// the shell that ran setup did.
-pub(crate) fn service_plugin_store(context: &ServiceInstallContext) -> Result<Option<PathBuf>> {
-    if context.platform == SetupPlatform::Windows {
-        return Ok(None);
-    }
-    let env_file = ServicePaths::from_context(context).service_env_file;
-    let configured = match std::fs::read_to_string(&env_file) {
-        Ok(contents) => plugin_dir_from_env_file(&contents, context.platform)
-            .with_context(|| format!("read {PLUGIN_DIR_VAR} from {}", env_file.display()))?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => {
-            return Err(error).with_context(|| format!("read {}", env_file.display()));
+/// The plugin store root of the service `context` describes.
+pub(crate) fn service_plugin_store(context: &ServiceInstallContext) -> Result<PathBuf> {
+    service_plugin_store_with(context, &registry_environment_value)
+}
+
+/// [`service_plugin_store`] with the registry lookup (the Windows source of
+/// the service's environment) supplied, so tests need no registry.
+fn service_plugin_store_with(
+    context: &ServiceInstallContext,
+    registry_value: &dyn Fn(&str) -> Result<Option<String>>,
+) -> Result<PathBuf> {
+    let configured = if context.platform == SetupPlatform::Windows {
+        windows_plugin_dir(registry_value)?
+    } else {
+        let env_file = ServicePaths::from_context(context).service_env_file;
+        match std::fs::read_to_string(&env_file) {
+            Ok(contents) => plugin_dir_from_env_file(&contents, context.platform)
+                .with_context(|| format!("read {PLUGIN_DIR_VAR} from {}", env_file.display()))?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                return Err(error).with_context(|| format!("read {}", env_file.display()));
+            }
         }
     };
-    // systemd (`WorkingDirectory=%h`) and launchd (`WorkingDirectory`) start
-    // the node in the home directory, so a relative value names a store there,
-    // wherever setup itself runs.
-    Ok(Some(match configured {
+    // systemd (`WorkingDirectory=%h`), launchd (`WorkingDirectory`) and the
+    // Windows task (started in the home directory) run the node in the home
+    // directory, so a relative value names a store there, wherever setup
+    // itself runs.
+    Ok(match configured {
         Some(path) => context.home_dir.join(path),
         None => default_plugin_store(&context.home_dir),
-    }))
+    })
+}
+
+/// Registry keys holding the environment the Windows scheduled task starts
+/// with, the user's before the system's: Task Scheduler gives the task the
+/// saved variables, not those of the shell that ran setup, and
+/// `service-host` reads no env file.
+const WINDOWS_ENVIRONMENT_KEYS: [&str; 2] = [
+    r"HKCU\Environment",
+    r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+];
+
+fn windows_plugin_dir(
+    registry_value: &dyn Fn(&str) -> Result<Option<String>>,
+) -> Result<Option<PathBuf>> {
+    for key in WINDOWS_ENVIRONMENT_KEYS {
+        // The first key that saves the variable decides; an empty value
+        // counts as unset, as it does for the node.
+        if let Some(value) = registry_value(key)? {
+            return Ok((!value.is_empty()).then(|| PathBuf::from(value)));
+        }
+    }
+    Ok(None)
+}
+
+/// `MESH_LLM_PLUGIN_DIR` as saved under `key`, read with `reg query`.
+fn registry_environment_value(key: &str) -> Result<Option<String>> {
+    let output = std::process::Command::new("reg")
+        .args(["query", key, "/v", PLUGIN_DIR_VAR])
+        .output()
+        .context("run `reg query` for the service's plugin store")?;
+    // `reg query` exits 1 when the value (or key) is absent.
+    if !output.status.success() {
+        return Ok(None);
+    }
+    parse_reg_query(&String::from_utf8_lossy(&output.stdout))
+        .with_context(|| format!("read {PLUGIN_DIR_VAR} from {key}"))
+}
+
+/// The value line of `reg query KEY /v NAME`:
+/// `    MESH_LLM_PLUGIN_DIR    REG_SZ    D:\plugins`. A `REG_EXPAND_SZ`
+/// value with `%VAR%` is an error rather than a guess at what the task
+/// expands it to.
+fn parse_reg_query(output: &str) -> Result<Option<String>> {
+    for line in output.lines() {
+        let rest = line.trim_start();
+        let Some(rest) = rest
+            .get(..PLUGIN_DIR_VAR.len())
+            .filter(|name| name.eq_ignore_ascii_case(PLUGIN_DIR_VAR))
+            .map(|_| &rest[PLUGIN_DIR_VAR.len()..])
+        else {
+            continue;
+        };
+        if !rest.starts_with([' ', '\t']) {
+            continue;
+        }
+        let rest = rest.trim_start();
+        let (kind, value) = rest.split_once([' ', '\t']).unwrap_or((rest, ""));
+        let value = value.trim();
+        if kind != "REG_SZ" && kind != "REG_EXPAND_SZ" {
+            bail!("{PLUGIN_DIR_VAR} is saved as {kind}, not text");
+        }
+        if value.contains('%') {
+            bail!(
+                "{PLUGIN_DIR_VAR} contains `%` ({value}); setup does not guess how the task expands it"
+            );
+        }
+        return Ok(Some(value.to_string()));
+    }
+    Ok(None)
 }
 
 /// What the node uses when nothing sets `MESH_LLM_PLUGIN_DIR`, as
@@ -173,7 +252,7 @@ mod tests {
                     store.display()
                 ),
             );
-            assert_eq!(service_plugin_store(&context).unwrap(), Some(store.clone()));
+            assert_eq!(service_plugin_store(&context).unwrap(), store.clone());
         }
     }
 
@@ -181,7 +260,7 @@ mod tests {
     fn without_a_setting_the_service_uses_the_default_store() {
         let temp = tempfile::tempdir().unwrap();
         let context = context(SetupPlatform::Linux, temp.path());
-        let default = Some(temp.path().join("home/.mesh-llm/plugins"));
+        let default = temp.path().join("home/.mesh-llm/plugins");
         // No service.env yet: setup writes the template later.
         assert_eq!(service_plugin_store(&context).unwrap(), default);
         // An empty value, as from a line that clears it, is unset.
@@ -199,7 +278,7 @@ mod tests {
             write_env(&context, "MESH_LLM_PLUGIN_DIR=plugins\n");
             assert_eq!(
                 service_plugin_store(&context).unwrap(),
-                Some(temp.path().join("home/plugins")),
+                temp.path().join("home/plugins"),
                 "{platform:?}"
             );
         }
@@ -214,20 +293,68 @@ mod tests {
         let line = format!("export\tMESH_LLM_PLUGIN_DIR='{}'\n", store.display());
         let mac = context(SetupPlatform::MacOs, temp.path());
         write_env(&mac, &line);
-        assert_eq!(service_plugin_store(&mac).unwrap(), Some(store));
+        assert_eq!(service_plugin_store(&mac).unwrap(), store);
         let linux = context(SetupPlatform::Linux, temp.path());
         write_env(&linux, &line);
         assert_eq!(
             service_plugin_store(&linux).unwrap(),
-            Some(temp.path().join("home/.mesh-llm/plugins"))
+            temp.path().join("home/.mesh-llm/plugins")
+        );
+    }
+
+    fn saved<'a>(
+        user: Option<&'a str>,
+        system: Option<&'a str>,
+    ) -> impl Fn(&str) -> Result<Option<String>> + 'a {
+        move |key| {
+            let value = if key.starts_with("HKCU") {
+                user
+            } else {
+                system
+            };
+            Ok(value.map(str::to_string))
+        }
+    }
+
+    #[test]
+    fn windows_reads_the_saved_environment_not_the_invoking_shell() {
+        let temp = tempfile::tempdir().unwrap();
+        let context = context(SetupPlatform::Windows, temp.path());
+        let default = context.home_dir.join(".mesh-llm/plugins");
+        // Host-absolute, so a non-Windows host also reads them as absolute.
+        let user = temp.path().join("user-plugins");
+        let system = temp.path().join("system-plugins");
+        let (user_s, system_s) = (user.to_str().unwrap(), system.to_str().unwrap());
+        let store =
+            |user, system| service_plugin_store_with(&context, &saved(user, system)).unwrap();
+        assert_eq!(store(None, None), default);
+        assert_eq!(store(Some(user_s), None), user);
+        assert_eq!(store(None, Some(system_s)), system);
+        // The user's variable shadows the system's, even when empty.
+        assert_eq!(store(Some(user_s), Some(system_s)), user);
+        assert_eq!(store(Some(""), Some(system_s)), default);
+        // A relative value names a store under the task's home directory.
+        assert_eq!(
+            store(Some("stores/p"), None),
+            context.home_dir.join("stores/p")
         );
     }
 
     #[test]
-    fn windows_uses_the_invoking_store() {
-        let temp = tempfile::tempdir().unwrap();
-        let context = context(SetupPlatform::Windows, temp.path());
-        assert_eq!(service_plugin_store(&context).unwrap(), None);
+    fn reg_query_output_is_read_as_the_task_sees_it() {
+        let out = "\r\nHKEY_CURRENT_USER\\Environment\r\n    MESH_LLM_PLUGIN_DIR    REG_SZ    D:\\my plugins\r\n\r\n";
+        assert_eq!(
+            parse_reg_query(out).unwrap().as_deref(),
+            Some("D:\\my plugins")
+        );
+        assert_eq!(
+            parse_reg_query("    Path    REG_SZ    C:\\x\r\n").unwrap(),
+            None
+        );
+        let expand = "    MESH_LLM_PLUGIN_DIR    REG_EXPAND_SZ    %USERPROFILE%\\p\r\n";
+        assert!(parse_reg_query(expand).is_err());
+        let dword = "    MESH_LLM_PLUGIN_DIR    REG_DWORD    0x1\r\n";
+        assert!(parse_reg_query(dword).is_err());
     }
 
     #[test]
