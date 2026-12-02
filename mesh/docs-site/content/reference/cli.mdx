@@ -1020,7 +1020,11 @@ Subcommands:
 - `plugins delete <name>`: remove the extracted files and local metadata.
 - `plugins info <name>`: show source, version, target, path, and latest known status.
 - `plugins search [query]`: search the plugin catalog.
-- `plugins list`: list installed, auto-registered, and configured plugins.
+- `plugins list`: list installed, auto-registered, and configured plugins. Each
+  row is one listing source: installed rows carry `version=`, `state=`, and
+  `source=`; `kind=runtime` rows are plugin host processes — the node spawns
+  their `command` with `args` as a supervised child of mesh-llm itself; inactive
+  plugins show `kind=`, `state=`, and `error=` instead.
 
 For plugins that declare a console projection, `web_ui_enabled` and the
 Configuration → Plugins toggle affect only that projection; they do not change

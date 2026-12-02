@@ -883,7 +883,11 @@ Subcommands:
 - `plugins info <NAME>`: show source, version, target, path, and latest known
   status for an installed or configured plugin.
 - `plugins search [QUERY]`: search the configured plugin catalog.
-- `plugins list`: list installed, auto-registered, and configured plugins.
+- `plugins list`: list installed, auto-registered, and configured plugins. Each
+  row is one listing source: installed rows carry `version=`, `state=`, and
+  `source=`; `kind=runtime` rows are plugin host processes — the node spawns
+  their `command` with `args` as a supervised child of mesh-llm itself; inactive
+  plugins show `kind=`, `state=`, and `error=` instead.
 
 Local archives are for authoring and validation. Rebuild and reinstall them;
 `plugins update` remains a GitHub release workflow.

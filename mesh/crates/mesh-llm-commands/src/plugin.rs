@@ -495,6 +495,7 @@ fn list(runtime_rows: &PluginListRows) -> Result<()> {
         writeln!(err, "⚠️  {warning}")?;
     }
 
+    let mut runtime_rows_printed = 0usize;
     for spec in &runtime_rows.externals {
         writeln!(
             out,
@@ -503,6 +504,7 @@ fn list(runtime_rows: &PluginListRows) -> Result<()> {
             spec.command,
             spec.args.join(" ")
         )?;
+        runtime_rows_printed += 1;
     }
     for summary in &runtime_rows.inactive {
         writeln!(
@@ -512,6 +514,14 @@ fn list(runtime_rows: &PluginListRows) -> Result<()> {
             summary.kind,
             summary.status,
             summary.error.clone().unwrap_or_default()
+        )?;
+        runtime_rows_printed += 1;
+    }
+    if runtime_rows_printed > 0 {
+        writeln!(err)?;
+        writeln!(
+            err,
+            "ℹ️  kind=runtime rows are plugin host processes: the node spawns command+args as a supervised child of mesh-llm itself; inactive plugins show kind/state/error instead"
         )?;
     }
     Ok(())
