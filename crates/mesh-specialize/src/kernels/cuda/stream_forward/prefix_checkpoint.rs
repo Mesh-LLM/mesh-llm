@@ -226,6 +226,7 @@ mod device {
             hidden: &Buffer<'_>,
             selection: &StreamOutput,
         ) -> Result<Self> {
+            session.state.require_canonical_gdn_bank()?;
             validate_capture(
                 &session.cursor,
                 tokens,

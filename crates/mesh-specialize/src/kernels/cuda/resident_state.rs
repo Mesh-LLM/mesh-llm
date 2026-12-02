@@ -116,6 +116,7 @@ impl<'ctx> ResidentState<'ctx> {
     }
 
     pub(super) fn fork<'a>(&self, context: &'a Context) -> Result<ResidentState<'a>> {
+        self.require_canonical_gdn_bank()?;
         ensure!(
             self.belongs_to(context),
             "resident state belongs to another CUDA context"
@@ -203,12 +204,9 @@ impl<'ctx> ResidentState<'ctx> {
 
     pub(super) fn copy_from(&mut self, name: &str, source: &Buffer<'_>) -> Result<()> {
         self.pointer(name, source.len())?;
-        self.arena.copy_from_buffer(
-            usize::try_from(self.layout.region(name)?.offset)?,
-            source,
-            0,
-            source.len(),
-        )
+        let start = usize::try_from(self.layout.region(name)?.offset)?;
+        self.require_canonical_gdn_range(start, source.len())?;
+        self.arena.copy_from_buffer(start, source, 0, source.len())
     }
 
     pub(super) fn copy_state_range(
@@ -221,6 +219,8 @@ impl<'ctx> ResidentState<'ctx> {
         ensure!(self.layout == source.layout, "state copy layouts differ");
         self.v_format.ensure_same_storage(&source.v_format)?;
         let start = self.region_range(name, offset, bytes)?;
+        self.require_canonical_gdn_range(start, bytes)?;
+        source.require_canonical_gdn_range(start, bytes)?;
         self.arena.copy_from_at(start, &source.arena, start, bytes)
     }
 
@@ -233,6 +233,7 @@ impl<'ctx> ResidentState<'ctx> {
         bytes: usize,
     ) -> Result<()> {
         let start = self.region_range(name, offset, bytes)?;
+        self.require_canonical_gdn_range(start, bytes)?;
         self.arena
             .copy_to_buffer(start, destination, destination_offset, bytes)
     }
@@ -264,6 +265,7 @@ impl<'ctx> ResidentState<'ctx> {
         bytes: usize,
     ) -> Result<()> {
         let start = self.region_range(name, offset, bytes)?;
+        self.require_canonical_gdn_range(start, bytes)?;
         self.arena
             .copy_from_buffer(start, source, source_offset, bytes)
     }
@@ -283,18 +285,19 @@ impl<'ctx> ResidentState<'ctx> {
 
     pub(super) fn read_region(&self, name: &str, bytes: &mut [u8]) -> Result<()> {
         self.pointer(name, bytes.len())?;
-        self.arena
-            .download_at(usize::try_from(self.layout.region(name)?.offset)?, bytes)
+        self.read_region_at(name, 0, bytes)
     }
 
     pub(super) fn read_region_at(&self, name: &str, offset: usize, bytes: &mut [u8]) -> Result<()> {
-        self.arena
-            .download_at(self.region_range(name, offset, bytes.len())?, bytes)
+        let start = self.region_range(name, offset, bytes.len())?;
+        self.require_canonical_gdn_range(start, bytes.len())?;
+        self.arena.download_at(start, bytes)
     }
 
     /// Whole-logical-arena qualification, not a defined-state comparator. Reject
     /// sparse backing before the first read; never materialize holes to verify.
     pub(super) fn verify_zero(&self) -> Result<Value> {
+        self.require_canonical_gdn_bank()?;
         let bytes_checked = usize::try_from(self.layout.bytes)
             .context("resident-state layout size does not fit usize")?;
         ensure!(

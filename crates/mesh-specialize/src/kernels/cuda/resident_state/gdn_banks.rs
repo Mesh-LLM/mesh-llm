@@ -1,7 +1,9 @@
 //! Session-owned second GDN recurrent bank for speculative target verification.
 
 use super::{Buffer, Context, Layout, ResidentState};
-use crate::kernels::gdn_state_banks::{bank_layout, recurrent};
+use crate::kernels::gdn_state_banks::{
+    bank_layout, recurrent, require_canonical_bank, require_canonical_range,
+};
 use anyhow::{Context as _, Result};
 
 pub(super) struct Banks<'ctx> {
@@ -26,6 +28,23 @@ impl Banks<'_> {
 }
 
 impl<'ctx> ResidentState<'ctx> {
+    pub(in crate::kernels::cuda) fn require_canonical_gdn_bank(&self) -> Result<()> {
+        require_canonical_bank(self.alternate_gdn_is_current())
+    }
+
+    pub(super) fn require_canonical_gdn_range(&self, start: usize, bytes: usize) -> Result<()> {
+        let start = u64::try_from(start)?;
+        require_canonical_range(
+            self.alternate_gdn_is_current(),
+            &self.layout,
+            start..start + u64::try_from(bytes)?,
+        )
+    }
+
+    fn alternate_gdn_is_current(&self) -> bool {
+        self.gdn_banks.as_ref().is_some_and(|bank| bank.alternate)
+    }
+
     pub(super) fn current_gdn_bank(&self, name: &str) -> Option<&Banks<'ctx>> {
         self.gdn_banks
             .as_ref()
