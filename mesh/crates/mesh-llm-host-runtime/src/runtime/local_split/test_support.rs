@@ -1321,7 +1321,7 @@ pub(super) fn test_stage_status_from_load(
         dflash_context_window: None,
         dflash_feature_encodings: Vec::new(),
         issues_receipts: false,
-        receipts_keep_recurrent_state: false,
+        receipts_keep_recurrent_state: None,
     }
 }
 
@@ -1381,7 +1381,7 @@ pub(super) fn test_stage_status_from_stop(
         dflash_context_window: None,
         dflash_feature_encodings: Vec::new(),
         issues_receipts: false,
-        receipts_keep_recurrent_state: false,
+        receipts_keep_recurrent_state: None,
     }
 }
 

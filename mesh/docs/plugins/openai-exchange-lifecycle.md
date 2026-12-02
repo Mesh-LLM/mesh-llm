@@ -146,7 +146,7 @@ attempt:
 | `passed` | The host audited the turn, and the audit passed |
 | `not_drawn` | The receipt is the peer's, bound to this request and names the model asked for. The draw did not pick the turn |
 | `not_audited` | The same receipt, and the draw picked the turn. The host did not complete the audit for a reason that is not in the receipt |
-| `unverified` | The receipt supports no audit of what was asked for, the response did not end whole, or no verdict arrived in time |
+| `unverified` | The receipt supports no audit of what was asked for, the response did not end whole, no verdict arrived in time, or the deferred-terminal queue reached `MAX_DEFERRED_AUDIT_TERMINALS` (256) |
 | `failed` | The audit failed, or the peer owed a receipt or an answer to a challenge and gave none |
 
 The host draws the turns it audits at the rate of `[receipts] audit_one_in`,
@@ -192,7 +192,10 @@ invoice, wallet, or payment-rail data.
 `exchange_finished` waits for the verdict of a drawn turn. Most audits end
 in seconds. A drawn turn can wait in the host's audit queue for up to 10
 minutes when the host audits many turns at once, and the event waits a
-little over 11 minutes before it reports `unverified`. A turn that was not drawn
+little over 11 minutes before it reports `unverified`. At most
+`MAX_DEFERRED_AUDIT_TERMINALS` (256) finished exchanges may wait for deferred
+verdicts at once; once that cap is reached, the host drops the verdict receiver
+and reports `unverified` even for an honest pass. A turn that was not drawn
 does not wait.
 
 Final client cancellation, timeout, or transport failure takes precedence over

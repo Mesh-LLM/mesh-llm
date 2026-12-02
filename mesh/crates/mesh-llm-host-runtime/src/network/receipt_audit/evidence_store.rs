@@ -218,6 +218,9 @@ fn create_private_dir(directory: &Path) -> Result<()> {
         std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700))
             .with_context(|| format!("make {} private", directory.display()))?;
     }
+    #[cfg(windows)]
+    mesh_llm_config::restrict_private_directory(directory)
+        .with_context(|| format!("make {} private", directory.display()))?;
     Ok(())
 }
 

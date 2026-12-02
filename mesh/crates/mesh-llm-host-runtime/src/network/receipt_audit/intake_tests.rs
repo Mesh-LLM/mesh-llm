@@ -208,6 +208,27 @@ fn a_receipt_that_names_another_model_is_a_strike() {
 }
 
 #[test]
+fn a_swapped_model_with_an_unsupported_backend_is_still_a_strike() {
+    let key = client_key();
+    let small = format!("toy/tiny@{COMMIT}/tiny.gguf");
+    let unsupported_backend = toy_turn_with(&key, |r| {
+        r.model = small.clone();
+        r.stages[0].backend = "Vulkan0".into();
+    });
+    let unsupported_cache = toy_turn_with(&key, |r| {
+        r.model = small.clone();
+        r.stages[0].cache_types = vec!["q4_0".into()];
+    });
+    for turn in [&unsupported_backend, &unsupported_cache] {
+        for rate in [ALWAYS, NEVER] {
+            let why = strike(sort(&asked(), &no_catalog, carried(turn), false, rate));
+            assert!(why.contains("toy/tiny@"), "{why}");
+            assert!(why.contains("the request asked for toy/model@"), "{why}");
+        }
+    }
+}
+
+#[test]
 fn a_model_this_node_cannot_identify_is_never_opened() {
     let key = client_key();
     // the request named a runtime's own name: only the peer says what
@@ -631,6 +652,37 @@ fn an_answer_of_a_shape_the_request_did_not_allow_contradicts_it() {
         assert_eq!(contradiction(&allowed, &shaped(Some(shape))), None);
     }
     assert_eq!(contradiction(&asked(), &shaped(None)), None);
+}
+
+#[test]
+fn tools_with_tool_choice_none_contradicts_a_tool_call_reply() {
+    use crate::network::receipt_audit::chat_request::ChatRequest;
+
+    let body = format!(
+        r#"{{"model":"{TOY_MODEL}","messages":[{{"role":"user","content":"hi"}}],"tools":[{{"type":"function","function":{{"name":"f"}}}}],"tool_choice":"none"}}"#
+    );
+    let raw = format!(
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: t\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let parsed = ChatRequest::read(raw.as_bytes())
+        .expect("valid chat request")
+        .expect("audited chat completion");
+    assert_eq!(parsed.shaped_answer, None);
+    assert_eq!(parsed.text_unavailable, None);
+
+    let asked = Asked {
+        shaped_answer: parsed.shaped_answer,
+        text_unavailable: parsed.text_unavailable,
+        ..asked()
+    };
+    let reply = Reply {
+        shape: Some("the answer called tools"),
+        ..Reply::default()
+    };
+    let why =
+        contradiction(&asked, &reply).expect("tool call reply must contradict tool_choice: none");
+    assert!(why.contains("called tools"), "{why}");
 }
 
 /// From the collector's hand-off: an unauditable receipt demotes the

@@ -918,7 +918,7 @@ fn status_from_running(stage: &RunningStage) -> StageStatusSnapshot {
         dflash_context_window: server.split_dflash_context_window,
         dflash_feature_encodings: server.split_dflash_feature_encodings.clone(),
         issues_receipts: local_stage_load_issues_receipts(&stage.load),
-        receipts_keep_recurrent_state: false,
+        receipts_keep_recurrent_state: None,
     }
 }
 
@@ -1005,7 +1005,7 @@ fn stopped_status(stop: &StageStopRequest) -> StageStatusSnapshot {
         dflash_context_window: None,
         dflash_feature_encodings: Vec::new(),
         issues_receipts: false,
-        receipts_keep_recurrent_state: false,
+        receipts_keep_recurrent_state: None,
     }
 }
 
@@ -1059,6 +1059,6 @@ fn failed_status_from_load(load: &StageLoadRequest, error: String) -> StageStatu
         dflash_context_window: None,
         dflash_feature_encodings: Vec::new(),
         issues_receipts: false,
-        receipts_keep_recurrent_state: false,
+        receipts_keep_recurrent_state: None,
     }
 }

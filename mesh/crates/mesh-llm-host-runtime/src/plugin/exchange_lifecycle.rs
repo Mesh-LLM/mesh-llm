@@ -977,6 +977,10 @@ impl ExchangeSession {
                 tracing::warn!(
                     "deferred receipt audit terminal limit ({MAX_DEFERRED_AUDIT_TERMINALS}) reached; reporting exchange as unverified"
                 );
+                // Once `MAX_DEFERRED_AUDIT_TERMINALS` (256) deferred terminals
+                // are already waiting, drop the verdict receiver so an honest
+                // pass degrades fail-closed to `unverified` rather than growing
+                // unbounded background tasks.
                 let _ = self.emission.lock().unwrap().receipt_audit.take();
                 exchange_terminal_completion::complete(owner.run_terminal(outcome)).await;
             }

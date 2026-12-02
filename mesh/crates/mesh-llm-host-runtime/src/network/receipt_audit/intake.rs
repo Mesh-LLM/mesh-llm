@@ -227,11 +227,20 @@ pub(super) fn sort(
         );
         return owed(asked, defect);
     }
+    // Check model identity before `stated_unauditable`: a seller serving a
+    // different model must not dodge a pinned-model strike by also reporting
+    // an unsupported backend or KV cache type.
+    let requested = RequestedModel::of(&asked.model, catalog);
+    if let Ok(requested) = &requested
+        && let Claim::Another(why) = requested.claimed(&receipt.model)
+    {
+        return Sorted::Settled(another_model(asked, requested, &receipt.model, why));
+    }
     if let Some(why) = stated_unauditable(&receipt) {
         return Sorted::Settled(Verdict::unauditable(why, &asked.model));
     }
     // what the request's model name stands for, by this node's own word
-    let requested = match RequestedModel::of(&asked.model, catalog) {
+    let requested = match requested {
         Ok(requested) => requested,
         Err(why) => return Sorted::Settled(Verdict::no_audit(why)),
     };

@@ -184,6 +184,13 @@ fn any_present(body: &Value, fields: &[&str]) -> bool {
     fields.iter().any(|field| present(body, field))
 }
 
+/// Whether the request forbids tool calls outright.
+fn tools_forbidden(body: &Value) -> bool {
+    let none =
+        |field| matches!(body.get(field), Some(Value::String(s)) if s.eq_ignore_ascii_case("none"));
+    none("tool_choice") || none("function_call")
+}
+
 /// Whether `tool_choice` enables tool calling (`"none"` explicitly forbids it).
 fn active_tool_choice(body: &Value) -> bool {
     match body.get("tool_choice") {
@@ -205,14 +212,17 @@ fn active_response_format(body: &Value) -> bool {
 }
 
 fn offers_tools(body: &Value) -> bool {
-    TOOL_FIELDS.iter().any(|&field| match field {
-        "tool_choice" => active_tool_choice(body),
-        _ => present(body, field),
-    })
+    !tools_forbidden(body)
+        && TOOL_FIELDS.iter().any(|&field| match field {
+            "tool_choice" => active_tool_choice(body),
+            _ => present(body, field),
+        })
 }
 
 fn shapes_output(body: &Value) -> bool {
+    let forbidden = tools_forbidden(body);
     SHAPING_FIELDS.iter().any(|&field| match field {
+        "tools" | "tool_choice" | "functions" | "function_call" if forbidden => false,
         "tool_choice" => active_tool_choice(body),
         "response_format" => active_response_format(body),
         _ => present(body, field),
@@ -747,5 +757,26 @@ mod tests {
         assert_eq!(neutral.sampling.grammar, Some(false));
         assert_eq!(neutral.sampling.penalties, Some(false));
         assert_eq!(neutral.sampling.logit_bias, Some(false));
+    }
+
+    #[test]
+    fn tools_forbidden_ignores_tool_fields_but_keeps_output_formats() {
+        for fields in [
+            r#","tools":[{"type":"function"}],"tool_choice":"none""#,
+            r#","tools":[{"type":"function"}],"tool_choice":"NONE""#,
+            r#","functions":[{"name":"f"}],"function_call":"none""#,
+        ] {
+            let parsed = parsed(&chat(fields));
+            assert_eq!(parsed.shaped_answer, None, "{fields}");
+            assert_eq!(parsed.text_unavailable, None, "{fields}");
+            assert_eq!(parsed.sampling.grammar, Some(false), "{fields}");
+        }
+        // Output formats remain active even when tools are forbidden.
+        let with_format = parsed(&chat(
+            r#","tools":[{"type":"function"}],"tool_choice":"none","response_format":{"type":"json_object"}"#,
+        ));
+        assert_eq!(with_format.shaped_answer, None);
+        assert!(with_format.text_unavailable.is_some());
+        assert_eq!(with_format.sampling.grammar, Some(true));
     }
 }

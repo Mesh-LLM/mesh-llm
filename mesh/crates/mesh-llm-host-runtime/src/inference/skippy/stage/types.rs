@@ -309,5 +309,7 @@ pub(crate) struct StageStatusSnapshot {
     pub(crate) issues_receipts: bool,
     /// Local-stage receipts attestation: whether this stage's receipts keep
     /// recurrent state (hybrid models, which omit receipts on cached prefixes).
-    pub(crate) receipts_keep_recurrent_state: bool,
+    /// `None` when the stage runtime does not report its recurrence state
+    /// directly (fail-closed: does not qualify for `EveryTurn`).
+    pub(crate) receipts_keep_recurrent_state: Option<bool>,
 }

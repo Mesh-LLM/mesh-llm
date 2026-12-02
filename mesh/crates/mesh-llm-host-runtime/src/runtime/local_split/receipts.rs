@@ -114,10 +114,13 @@ fn stage_status_receipts(
 ) -> RuntimeReceipts {
     match status {
         Some(status) if !status.issues_receipts => RuntimeReceipts::None,
-        Some(status) if status.receipts_keep_recurrent_state => {
-            RuntimeReceipts::NotForCachedPrefixes
+        // Fail closed when the downstream stage has no verified recurrence
+        // status (`None`), so a hybrid split with recurrent layers on a later
+        // stage cannot advertise `EveryTurn`.
+        Some(status) if status.receipts_keep_recurrent_state == Some(false) => {
+            RuntimeReceipts::EveryTurn
         }
-        Some(_) => RuntimeReceipts::EveryTurn,
+        Some(_) => RuntimeReceipts::NotForCachedPrefixes,
         None => RuntimeReceipts::None,
     }
 }
@@ -206,5 +209,41 @@ mod tests {
             RuntimeReceipts::NotForCachedPrefixes
         );
         assert_eq!(all_local_stages_receipts(EVERY, [EVERY]), EVERY);
+    }
+
+    #[test]
+    fn stage_status_without_verified_recurrence_never_counts_as_every_turn() {
+        use crate::inference::skippy::StageStopRequest;
+        let base = super::super::test_support::test_stage_status_from_stop(&StageStopRequest {
+            topology_id: "t".into(),
+            run_id: "r".into(),
+            stage_id: "s1".into(),
+            shutdown_generation: 0,
+            coordinator_term: 0,
+        });
+        assert_eq!(stage_status_receipts(None), RuntimeReceipts::None);
+        assert_eq!(stage_status_receipts(Some(&base)), RuntimeReceipts::None);
+
+        let mut unverified = base.clone();
+        unverified.issues_receipts = true;
+        unverified.receipts_keep_recurrent_state = None;
+        assert_eq!(
+            stage_status_receipts(Some(&unverified)),
+            RuntimeReceipts::NotForCachedPrefixes
+        );
+
+        let mut recurrent = unverified.clone();
+        recurrent.receipts_keep_recurrent_state = Some(true);
+        assert_eq!(
+            stage_status_receipts(Some(&recurrent)),
+            RuntimeReceipts::NotForCachedPrefixes
+        );
+
+        let mut verified_non_recurrent = unverified;
+        verified_non_recurrent.receipts_keep_recurrent_state = Some(false);
+        assert_eq!(
+            stage_status_receipts(Some(&verified_non_recurrent)),
+            RuntimeReceipts::EveryTurn
+        );
     }
 }
