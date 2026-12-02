@@ -91,15 +91,17 @@ pub(super) fn run(
         Mode::Mtp(depth).name(),
         config.capacity
     );
+    let timing_mode = super::raw_request::current()?;
+    let digest_gdn_state = timing_mode == crate::kernels::request_timing::BenchmarkTiming::RawIdsV2
+        && crate::kernels::bench_gdn_state_digest::enabled()?;
     let native = load_native(context, artifact)?;
     memory.record(context, "after_native_mtp_loaded", None, None)?;
     memory.reset_peak(context, "after_native_mtp_loaded");
     let draft = NativeModel::new(weights, &native, config)?;
     let stream = recorded_stream(weights, module, config, request.tokens.len())?;
-    let speculator = Speculator::new(&stream, &draft, config)?;
+    let speculator = Speculator::new(&stream, &draft, config, digest_gdn_state)?;
 
     let warmup_tokens = OutputTokens::try_from(request.output_tokens.min(depth.get() + 2))?;
-    let timing_mode = super::raw_request::current()?;
     let (warm, warm_timing) = match timing_mode {
         crate::kernels::request_timing::BenchmarkTiming::Legacy => (
             speculator.decode(request.tokens, depth, warmup_tokens, Stop::None)?,

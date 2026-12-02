@@ -84,10 +84,12 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
         stream: &'a StreamForward<'m, 'w, 'ctx>,
         draft: &'a NativeModel<'dw, 'ctx>,
         config: &'a DecoderConfig,
+        digest_gdn_state: bool,
     ) -> Result<Self> {
         let mut engines = Engines::for_stream(stream, Draft::Native(draft), config);
         engines.reuse_enabled = crate::kernels::mtp_session_reuse::current()?
             == crate::kernels::mtp_session_reuse::Mode::On;
+        engines.digest_gdn_state = digest_gdn_state;
         Ok(Self { engines })
     }
 
@@ -117,7 +119,8 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Speculator<'a, 'm, 'w, 'dw, 'ctx> {
             "speculative decode cursor ended at {}, expected {expected_past}",
             speculated.target_past
         );
-        let speculation = SpeculationSummary::from_run(&speculated, depth.get(), stop.name());
+        let mut speculation = SpeculationSummary::from_run(&speculated, depth.get(), stop.name());
+        speculation.gdn_state_digest = speculated.gdn_state_digest;
         Ok(SpeculativeDecode {
             committed_output_timing: speculated.committed_output_timing,
             tokens: speculated.tokens,

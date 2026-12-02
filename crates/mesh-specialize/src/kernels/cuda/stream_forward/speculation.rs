@@ -262,6 +262,8 @@ mod report_tests {
             past: 2,
         };
         let mut speculated = Speculated {
+            gdn_state_digest: None,
+            gdn_alternate_bank_bytes: None,
             committed_output_timing:
                 crate::kernels::committed_output_timing::CommittedOutputTiming::default().report(),
             tokens: vec![7, 9],

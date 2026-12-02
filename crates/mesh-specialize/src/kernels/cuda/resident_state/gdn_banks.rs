@@ -1,8 +1,10 @@
 //! Session-owned second GDN recurrent bank for speculative target verification.
 
 use super::{Buffer, Context, Layout, ResidentState};
+use crate::engine::context_budget::Lease;
+use crate::kernels::bench_gdn_state_digest::{StateDigest, digest_planes};
 use crate::kernels::gdn_state_banks::{
-    bank_layout, recurrent, require_canonical_bank, require_canonical_range,
+    admit_bank, bank_layout, recurrent, require_canonical_bank, require_canonical_range,
 };
 use anyhow::{Context as _, Result};
 
@@ -11,6 +13,8 @@ pub(super) struct Banks<'ctx> {
     layout: Layout,
     pub(super) alternate: bool,
     previous_is_snapshot: bool,
+    // The reservation lives with the bank, including while a session is parked for reuse.
+    _credit: Option<Lease>,
 }
 
 impl Banks<'_> {
@@ -51,21 +55,47 @@ impl<'ctx> ResidentState<'ctx> {
             .filter(|banks| banks.alternate && recurrent(name))
     }
 
+    /// Read only committed GDN planes, after the caller drains the request.
+    pub(in crate::kernels::cuda) fn gdn_state_digest(&self) -> Result<StateDigest> {
+        let regions = self.layout.regions.iter();
+        let recurrent = digest_planes(
+            regions.clone().filter(|r| recurrent(&r.name)),
+            |r, bytes| {
+                if let Some(bank) = self.current_gdn_bank(&r.name) {
+                    let offset = bank.layout.region(&r.name)?.offset;
+                    bank.buffer.download_at(usize::try_from(offset)?, bytes)
+                } else {
+                    self.arena.download_at(usize::try_from(r.offset)?, bytes)
+                }
+            },
+        )?;
+        let history = digest_planes(
+            regions.filter(|r| r.name.ends_with(".gdn.history")),
+            |r, bytes| self.arena.download_at(usize::try_from(r.offset)?, bytes),
+        )?;
+        Ok(StateDigest { recurrent, history })
+    }
+
     /// Allocate before speculative decode and outside any graph capture.
     /// The first admitted recurrence overwrites the entire alternate bank.
     pub(in crate::kernels::cuda) fn enable_gdn_banks(&mut self, ctx: &'ctx Context) -> Result<()> {
         if self.gdn_banks.is_none() {
             let layout = bank_layout(&self.layout)?;
-            let bytes = usize::try_from(layout.bytes)?;
+            let (bytes, credit) = admit_bank(&layout, ctx.target_vmm_budget())?;
             let buffer = Buffer::new(ctx, bytes)?;
             self.gdn_banks = Some(Banks {
                 buffer,
                 layout,
                 alternate: false,
                 previous_is_snapshot: false,
+                _credit: credit,
             });
         }
         Ok(())
+    }
+
+    pub(in crate::kernels::cuda) fn gdn_alternate_bank_bytes(&self) -> Option<usize> {
+        self.gdn_banks.as_ref().map(|bank| bank.buffer.len())
     }
 
     pub(in crate::kernels::cuda) fn gdn_binding(&self) -> Option<(u64, bool)> {

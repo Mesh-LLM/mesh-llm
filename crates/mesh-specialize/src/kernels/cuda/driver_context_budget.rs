@@ -37,6 +37,10 @@ pub(super) fn from_env() -> Result<Option<ContextBudget>> {
 }
 
 impl super::Context {
+    pub(in super::super) fn target_vmm_budget(&self) -> Option<&ContextBudget> {
+        self.target_vmm_budget.as_ref()
+    }
+
     /// Host-only snapshot of the owning ledger: (limit bytes, used bytes).
     /// None means no target VMM quota was installed, not zero usage.
     pub(in super::super) fn target_vmm_budget_usage(&self) -> Option<(usize, usize)> {

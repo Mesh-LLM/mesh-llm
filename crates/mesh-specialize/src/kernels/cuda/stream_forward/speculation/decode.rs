@@ -39,6 +39,7 @@ use super::accounting::{self, PhaseSeconds, Round, Totals};
 use crate::kernels::prefill_boundary_check::{CursorPhase, Path};
 use crate::kernels::{
     DecoderConfig,
+    bench_gdn_state_digest::StateDigest,
     committed_output_timing::{CommittedOutputTiming, CommittedOutputTimingReport},
     cuda::{
         driver::{Buffer, Context, Module, graph::ordering::LegacyOrdering},
@@ -68,6 +69,7 @@ pub(in crate::kernels::cuda) struct Engines<'a, 'm, 'w, 'dw, 'ctx> {
     pub(super) reuse: RefCell<Option<super::reuse::Storage<'ctx>>>,
     pub(super) reused_requests: Cell<usize>,
     pub(super) reuse_enabled: bool,
+    pub(super) digest_gdn_state: bool,
     pub(super) request_clock: RefCell<Option<super::request_clock::RequestClock>>,
     pub(in crate::kernels::cuda) boundary_path: Option<Path>,
     /// Draft-to-verify event ordering, created on the first device-proposal round.
@@ -94,6 +96,8 @@ pub(super) struct Decoded {
 }
 
 pub(super) struct Speculated {
+    pub(super) gdn_state_digest: Option<StateDigest>,
+    pub(super) gdn_alternate_bank_bytes: Option<usize>,
     pub(super) committed_output_timing: CommittedOutputTimingReport,
     pub(super) tokens: Vec<u32>,
     pub(super) rounds: Vec<Round>,
@@ -216,6 +220,7 @@ impl<'a, 'm, 'w, 'dw, 'ctx> Engines<'a, 'm, 'w, 'dw, 'ctx> {
             reuse: RefCell::new(None),
             reused_requests: Cell::new(0),
             reuse_enabled: false,
+            digest_gdn_state: false,
             request_clock: RefCell::new(None),
             boundary_path: None,
             proposal_ordering: OnceCell::new(),
@@ -446,8 +451,15 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
             None => host_state.take(),
         }
         .context("completed MTP state missing")?;
+        let gdn_alternate_bank_bytes = state.target.state.gdn_alternate_bank_bytes();
+        let gdn_state_digest = self
+            .digest_gdn_state
+            .then(|| state.target.state.gdn_state_digest())
+            .transpose()?;
         self.finish_request_owners(state, base.hidden)?;
         Ok(Speculated {
+            gdn_state_digest,
+            gdn_alternate_bank_bytes,
             committed_output_timing: committed_output_timing.report(),
             tokens,
             rounds,

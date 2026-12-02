@@ -1,6 +1,9 @@
 //! Physical layout and admission for the alternate GDN recurrent bank.
 
-use crate::engine::layout::Layout;
+use crate::engine::{
+    context_budget::{ContextBudget, Lease},
+    layout::Layout,
+};
 use anyhow::{Result, ensure};
 use std::ops::Range;
 
@@ -46,9 +49,20 @@ pub(super) fn bank_layout(layout: &Layout) -> Result<Layout> {
     )
 }
 
+pub(super) fn admit_bank(
+    layout: &Layout,
+    budget: Option<&ContextBudget>,
+) -> Result<(usize, Option<Lease>)> {
+    let bytes = usize::try_from(layout.bytes)?;
+    let lease = budget.map(|budget| budget.try_reserve(bytes)).transpose()?;
+    Ok((bytes, lease))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::context_budget::CapacityError;
+    use std::num::NonZeroUsize;
 
     #[test]
     fn raw_access_refuses_only_the_alternate_current_bank() {
@@ -93,5 +107,41 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn alternate_bank_packs_and_charges_only_the_48_recurrent_regions() {
+        let layer_bytes = 3 * 1024 * 1024;
+        let canonical = Layout::new((0..48).flat_map(|layer| {
+            [
+                (format!("layers.{layer:02}.gdn.history"), 61_440),
+                (format!("layers.{layer:02}.gdn.recurrent"), layer_bytes),
+            ]
+        }))
+        .unwrap();
+        let alternate = bank_layout(&canonical).unwrap();
+        let budget = ContextBudget::new(NonZeroUsize::new(150_994_944).unwrap());
+
+        assert_eq!(alternate.regions.len(), 48);
+        assert_eq!(admit_bank(&alternate, None).unwrap().0, 150_994_944);
+        for (index, region) in (0_u64..).zip(&alternate.regions) {
+            assert!(recurrent(&region.name));
+            assert_eq!(region.length, layer_bytes);
+            assert_eq!(region.offset, index * layer_bytes);
+            assert_eq!(region.offset % 256, 0);
+        }
+
+        let (bytes, lease) = admit_bank(&alternate, Some(&budget)).unwrap();
+        assert_eq!(budget.used_bytes(), bytes);
+        let error = admit_bank(&alternate, Some(&budget)).err().unwrap();
+        assert_eq!(
+            error.downcast_ref::<CapacityError>(),
+            Some(&CapacityError::Exhausted {
+                requested: 150_994_944,
+                available: 0,
+            })
+        );
+        drop(lease);
+        assert_eq!(budget.used_bytes(), 0);
     }
 }
