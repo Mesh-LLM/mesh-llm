@@ -172,7 +172,7 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
     // Only the candidate entries are gated; the existing decode entries are reported as found.
     let spill_free = resources[..2].iter().all(|r| r["local_bytes"] == 0);
     let mut cases = Vec::new();
-    for past in [0, 31, 2047, 8191, 32767] {
+    for past in [0, 31, 2047, 8191, 8192, 32767] {
         cases.push(case(&ctx, &module, past)?);
     }
     let all_passed = spill_free && cases.iter().all(|c| c["all_passed"] == true);

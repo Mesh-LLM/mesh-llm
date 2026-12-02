@@ -1,7 +1,7 @@
-//! Opt-in warp-query FP8 draft decode partial, arithmetic class EXACT.
+//! Warp-query FP8 draft decode partial, arithmetic class EXACT.
 //!
-//! `MESH_SPECIALIZE_MTP_FP8_WARP_QUERY=off|on`, default off. `on` replaces only the native MTP
-//! FP8 draft's single-row grouped partial (`fp8_kv_grouped_mma_decode[_position]`) with
+//! `MESH_SPECIALIZE_MTP_FP8_WARP_QUERY=off|on`, default on with an FP8 draft cache.
+//! `on` replaces only the draft's single-row grouped partial (`fp8_kv_grouped_mma_decode[_position]`) with
 //! `fp8_kv_grouped_mma_decode_warp[_position]`: one warp per packed query row instead of the
 //! 156-barrier CTA transform, and a rolled QK k-loop. Partition, tiles, softmax, P, PV, records,
 //! grid, shared bytes and the split reduce are unchanged, so the partial bytes must equal the
@@ -16,9 +16,9 @@ pub(crate) const KERNELS: [&str; 2] = [
     "fp8_kv_grouped_mma_decode_warp_position",
 ];
 
-fn parse(value: Option<&OsStr>) -> Result<bool> {
+fn parse(value: Option<&OsStr>, draft_fp8: bool) -> Result<bool> {
     match value {
-        None => Ok(false),
+        None => Ok(draft_fp8),
         Some(value) => match value.to_str() {
             Some("off") => Ok(false),
             Some("on") => Ok(true),
@@ -51,9 +51,10 @@ pub(crate) fn ensure_prerequisites(draft_fp8: bool) -> Result<()> {
 pub(crate) fn selected() -> Result<bool> {
     static SELECTED: OnceLock<Result<bool, String>> = OnceLock::new();
     fixed_selection(&SELECTED, || {
-        let on = parse(std::env::var_os(ENV).as_deref())?;
+        let draft_fp8 = crate::kernels::mtp_draft_fp8_kv::active()?;
+        let on = parse(std::env::var_os(ENV).as_deref(), draft_fp8)?;
         if on {
-            ensure_prerequisites(crate::kernels::mtp_draft_fp8_kv::active()?)?;
+            ensure_prerequisites(draft_fp8)?;
         }
         Ok(on)
     })
@@ -78,13 +79,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unset_is_off_and_only_off_or_on_parse() {
+    fn unset_follows_the_draft_cache_and_only_off_or_on_parse() {
         // Given an unset or explicit value, when parsed, then admit only off/on.
-        assert!(!parse(None).unwrap());
-        assert!(!parse(Some(OsStr::new("off"))).unwrap());
-        assert!(parse(Some(OsStr::new("on"))).unwrap());
+        assert!(!parse(None, false).unwrap());
+        assert!(parse(None, true).unwrap());
+        assert!(!parse(Some(OsStr::new("off")), true).unwrap());
+        assert!(parse(Some(OsStr::new("on")), true).unwrap());
         for value in ["", "ON", "on ", "auto", "true", "1"] {
-            assert!(parse(Some(OsStr::new(value))).is_err(), "{value:?}");
+            assert!(parse(Some(OsStr::new(value)), true).is_err(), "{value:?}");
         }
     }
 
@@ -92,18 +94,15 @@ mod tests {
     #[test]
     fn non_unicode_value_is_rejected_not_defaulted() {
         use std::os::unix::ffi::OsStrExt;
-        assert!(parse(Some(OsStr::from_bytes(&[0xff]))).is_err());
+        assert!(parse(Some(OsStr::from_bytes(&[0xff])), true).is_err());
     }
 
     #[test]
-    fn selection_is_process_fixed_and_unset_stays_off() {
+    fn selection_is_process_fixed() {
         // Given a fresh cell, when selected twice, then the first value is retained.
         let cell = OnceLock::new();
         assert!(fixed_selection(&cell, || Ok(true)).unwrap());
         assert!(fixed_selection(&cell, || panic!("reread")).unwrap());
-        if std::env::var_os(ENV).is_none() {
-            assert!(!selected().unwrap());
-        }
     }
 
     #[test]
