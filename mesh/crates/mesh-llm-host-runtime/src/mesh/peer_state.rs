@@ -201,11 +201,20 @@ pub(crate) fn routes_http_model(peer: &PeerInfo, model: &str) -> bool {
 }
 
 pub(crate) fn public_model_id_for_routable_model(peer: &PeerInfo, model: &str) -> String {
-    peer.served_model_descriptors
+    let (base, profile) = model.rsplit_once('#').unwrap_or((model, ""));
+    let descriptors = &peer.served_model_descriptors;
+    let descriptor = descriptors
         .iter()
         .find(|descriptor| descriptor.identity.model_name == model)
-        .and_then(|descriptor| public_model_id_from_identity(&descriptor.identity))
-        .unwrap_or_else(|| canonical_demand_model_ref(model))
+        .or_else(|| descriptors.iter().find(|d| d.identity.model_name == base));
+    let Some(id) = descriptor.and_then(|d| public_model_id_from_identity(&d.identity)) else {
+        return canonical_demand_model_ref(model);
+    };
+    if profile.is_empty() {
+        id
+    } else {
+        format!("{id}#{profile}")
+    }
 }
 
 pub(crate) fn advertised_context_length(peer: &PeerInfo, model: &str) -> Option<u32> {

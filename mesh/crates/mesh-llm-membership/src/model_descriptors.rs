@@ -199,7 +199,7 @@ pub const LEGACY_LIGHTNING_CHANNEL: &str = "mesh-llm.legacy-lightning";
 
 pub fn restore_legacy_gates(
     gates: &[Vec<u8>],
-    descriptors: &mut [ServedModelDescriptor],
+    descriptors: &mut Vec<ServedModelDescriptor>,
 ) -> Option<()> {
     use mesh::ChannelRequirement;
     use mesh::model_names::matches_advertised_identity;
@@ -217,6 +217,12 @@ pub fn restore_legacy_gates(
         if gate.model.is_empty() || gate.model.len() > 1024 || !models.insert(gate.model.clone()) {
             return None;
         }
+        if let Some((base, profile)) = gate.model.rsplit_once('#') {
+            if profile.is_empty() {
+                return None;
+            }
+            add_gated_profile_descriptors(descriptors, base, profile)?;
+        }
         for descriptor in descriptors.iter_mut() {
             if !matches_advertised_identity(&descriptor.identity, &gate.model) {
                 continue;
@@ -231,6 +237,36 @@ pub fn restore_legacy_gates(
                 descriptor.requires.push(requirement);
             }
         }
+    }
+    Some(())
+}
+
+/// A requirement belongs to a descriptor. Give a gated profile its own
+/// descriptor when an older provider announced metadata only for the base.
+fn add_gated_profile_descriptors(
+    descriptors: &mut Vec<ServedModelDescriptor>,
+    base: &str,
+    profile: &str,
+) -> Option<()> {
+    use mesh::model_names::matches_advertised_identity;
+    for index in 0..descriptors.len() {
+        let descriptor = &descriptors[index];
+        let name = &descriptor.identity.model_name;
+        if name.contains('#') || !matches_advertised_identity(&descriptor.identity, base) {
+            continue;
+        }
+        let scoped = format!("{name}#{profile}");
+        if descriptors.iter().any(|d| {
+            d.identity.model_name == scoped && matches_advertised_identity(&d.identity, base)
+        }) {
+            continue;
+        }
+        if descriptors.len() >= MAX_REMOTE_MODEL_LIST_LEN {
+            return None;
+        }
+        let mut descriptor = descriptor.clone();
+        descriptor.identity.model_name = scoped;
+        descriptors.push(descriptor);
     }
     Some(())
 }
@@ -271,18 +307,24 @@ mod tests {
             "org/model:Q4_K_M#small",
             "runtime#small",
         ] {
-            let mut descriptors = [
+            let mut descriptors = vec![
                 descriptor("runtime#small"),
                 descriptor("runtime#large"),
                 descriptor("runtime"),
             ];
             let encoded = node::LegacyModelGate { model: gate.into() }.encode_to_vec();
             restore_legacy_gates(std::slice::from_ref(&encoded), &mut descriptors).unwrap();
-            for desc in [&descriptors[0], &descriptors[2]] {
-                assert_eq!(desc.requires.len(), 1, "{gate}");
-                assert_eq!(desc.requires[0].terms, encoded);
-            }
+            assert_eq!(descriptors.len(), 3, "reuse the advertised profile");
+            assert_eq!(descriptors[0].requires.len(), 1, "{gate}");
+            assert_eq!(descriptors[0].requires[0].terms, encoded);
             assert!(descriptors[1].requires.is_empty(), "{gate}");
+            assert!(descriptors[2].requires.is_empty(), "{gate}");
+            let mut implicit = vec![descriptor("runtime")];
+            restore_legacy_gates(std::slice::from_ref(&encoded), &mut implicit).unwrap();
+            assert_eq!(implicit.len(), 2);
+            assert!(implicit[0].requires.is_empty());
+            assert_eq!(implicit[1].identity.model_name, "runtime#small");
+            assert_eq!(implicit[1].requires, descriptors[0].requires);
         }
     }
 }

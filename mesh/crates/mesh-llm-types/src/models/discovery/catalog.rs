@@ -39,11 +39,28 @@ pub fn insert_observations(
             thinking,
         );
     } else {
+        // A profile-specific descriptor overrides the base observation for
+        // the same artifact and workload, including its channel requirements.
+        let workload =
+            |d: &ServedModelDescriptor| d.metadata.as_ref().and_then(|m| m.workload_class);
+        let overrides: Vec<_> = matching
+            .iter()
+            .filter(|d| name.contains('#') && d.identity.model_name == name)
+            .map(|d| (public_id(name, Some(d)), workload(d)))
+            .collect();
         for descriptor in matching {
+            let id = public_id(name, Some(descriptor));
+            if descriptor.identity.model_name != name
+                && overrides
+                    .iter()
+                    .any(|(key, class)| *key == id && *class == workload(descriptor))
+            {
+                continue;
+            }
             insert_provider(
                 catalog,
                 name,
-                public_id(name, Some(descriptor)),
+                id,
                 Some(descriptor),
                 runtimes,
                 context,

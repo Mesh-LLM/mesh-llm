@@ -163,3 +163,47 @@ pub(super) fn wire_id(peer: &PeerAnnouncement, id: &str) -> String {
     }
     id.to_owned()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mesh_llm_protocol::proto::node::{LegacyModelGate, ModelSourceKind, ServedModelIdentity};
+    use prost::Message;
+
+    #[test]
+    fn gating_one_profile_leaves_the_other_profile_available() {
+        let mut ann = PeerAnnouncement {
+            role: NodeRole::Host.into(),
+            serving_models: vec!["runtime#small".into(), "runtime#large".into()],
+            served_model_identities: vec![ServedModelIdentity {
+                model_name: "runtime".into(),
+                source_kind: ModelSourceKind::HuggingFace.into(),
+                repository: Some("org/model".into()),
+                artifact: Some("model-Q4_K_M.gguf".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        for (gate, large_available) in [
+            ("org/model:Q4_K_M#small", true),
+            ("org/model:model-Q4_K_M.gguf#small", true),
+            ("runtime#small", true),
+            ("runtime", false),
+        ] {
+            ann.legacy_lightning_offers =
+                vec![LegacyModelGate { model: gate.into() }.encode_to_vec()];
+            let mut models = BTreeMap::new();
+            insert_peer(&mut models, &ann, "peer");
+            for (profile, expected) in [("small", false), ("large", large_available)] {
+                let id = format!("org/model:model-Q4_K_M.gguf#{profile}");
+                assert_eq!(models[&id].providers.len(), 1);
+                assert_eq!(models[&id].providers[0].requires.is_some(), !expected);
+                assert_eq!(
+                    models[&id].providers.iter().any(|p| p.available),
+                    expected,
+                    "{gate}: {profile}"
+                );
+            }
+        }
+    }
+}

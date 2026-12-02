@@ -367,3 +367,49 @@ async fn unmatched_requirement_warning_resets_after_match_or_withdrawal() {
     assert!(node.unmatched_model_requirements.lock().await.is_empty());
     node.close_endpoint().await;
 }
+
+#[tokio::test]
+async fn profiled_gate_preserves_the_other_hosted_route() {
+    use crate::proto::node::LegacyModelGate;
+    use mesh_llm_membership::model_descriptors::restore_legacy_gates;
+    use prost::Message;
+
+    let node = super::make_test_node(NodeRole::Worker).await.unwrap();
+    let mut peer = super::make_test_peer_info(node.id());
+    peer.hosted_models_known = true;
+    peer.hosted_models = vec!["runtime#small".into(), "runtime#large".into()];
+    peer.serving_models = peer.hosted_models.clone();
+    peer.served_model_descriptors = vec![ServedModelDescriptor {
+        identity: ServedModelIdentity {
+            model_name: "runtime".into(),
+            source_kind: ModelSourceKind::HuggingFace,
+            repository: Some("org/model".into()),
+            artifact: Some("model-Q4_K_M.gguf".into()),
+            ..Default::default()
+        },
+        ..Default::default()
+    }];
+    let gate = LegacyModelGate {
+        model: "org/model:Q4_K_M#small".into(),
+    }
+    .encode_to_vec();
+    restore_legacy_gates(&[gate], &mut peer.served_model_descriptors).unwrap();
+    for base in ["runtime", "org/model:model-Q4_K_M.gguf", "org/model:Q4_K_M"] {
+        assert!(!node.model_channels_unavailable(&peer, base).await);
+        assert!(
+            node.model_channels_unavailable(&peer, &format!("{base}#small"))
+                .await
+        );
+        assert!(
+            !node
+                .model_channels_unavailable(&peer, &format!("{base}#large"))
+                .await
+        );
+    }
+    node.filter_model_requirements(std::slice::from_mut(&mut peer))
+        .await;
+    assert_eq!(peer.hosted_models, ["runtime#large"]);
+    assert!(routes_model(&peer, "org/model:model-Q4_K_M.gguf#large"));
+    assert!(!routes_model(&peer, "org/model:model-Q4_K_M.gguf#small"));
+    node.close_endpoint().await;
+}
