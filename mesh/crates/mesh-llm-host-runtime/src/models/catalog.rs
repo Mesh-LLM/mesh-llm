@@ -950,9 +950,8 @@ pub async fn download_hf_repo_file_with_progress(
     .map(|download| download.path)
 }
 
-/// Every caller that fetches a model file goes through here, so the marker the
-/// usage classifier reads as a download failure is attached once, for the
-/// exact-ref paths and for `serve --model <catalog name>` alike.
+/// Every caller that fetches a model file goes through here, for the exact-ref
+/// paths and for `serve --model <catalog name>` alike.
 pub async fn download_hf_repo_file_with_progress_label(
     repo: &str,
     revision: Option<&str>,
@@ -960,9 +959,7 @@ pub async fn download_hf_repo_file_with_progress_label(
     label: &str,
     progress: bool,
 ) -> Result<HfDownload> {
-    fetch_hf_repo_file(repo, revision, file, label, progress)
-        .await
-        .context(skippy_model_hf::ModelDownloadError)
+    fetch_hf_repo_file(repo, revision, file, label, progress).await
 }
 
 async fn fetch_hf_repo_file(
@@ -980,10 +977,15 @@ async fn fetch_hf_repo_file(
     };
     let mut retried_dangling_symlink = false;
     let (path, paths, transfer_stats) = loop {
+        // Only the file request carries the marker the usage classifier reads
+        // as a download failure. A file the cache returned and that then
+        // cannot be resolved keeps its own cause, such as a refused permission.
         let HfAssetsDownload {
             mut paths,
             transfer_stats,
-        } = download_hf_assets(label, vec![asset.clone()], progress).await?;
+        } = download_hf_assets(label, vec![asset.clone()], progress)
+            .await
+            .context(skippy_model_hf::ModelDownloadError)?;
         paths.sort();
         let path = paths
             .iter()
@@ -1747,6 +1749,47 @@ mod tests {
             error
                 .downcast_ref::<skippy_model_hf::ModelDownloadError>()
                 .is_some(),
+            "{error:#}"
+        );
+    }
+
+    /// A file the cache returned that then cannot be resolved is not a failed
+    /// download: it keeps its io error, so a refused permission there is
+    /// reported as one.
+    #[tokio::test]
+    async fn a_returned_file_that_cannot_be_resolved_is_not_marked_as_a_download_failure() {
+        let cache = tempfile::tempdir().unwrap();
+        let missing = cache.path().join("model.gguf");
+        let label = format!("unresolved-returned-file-{}", cache.path().display());
+        let _guard = DownloadHfAssetsOverrideGuard::set(
+            label.clone(),
+            Arc::new({
+                let missing = missing.clone();
+                move |_, _| Ok(vec![missing.clone()])
+            }),
+        );
+
+        let error = download_hf_repo_file_with_progress_label(
+            "org/repo",
+            Some("main"),
+            "model.gguf",
+            &label,
+            false,
+        )
+        .await
+        .unwrap_err();
+
+        assert!(
+            error
+                .downcast_ref::<skippy_model_hf::ModelDownloadError>()
+                .is_none(),
+            "{error:#}"
+        );
+        assert!(
+            error
+                .chain()
+                .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+                .any(|io| io.kind() == std::io::ErrorKind::NotFound),
             "{error:#}"
         );
     }
