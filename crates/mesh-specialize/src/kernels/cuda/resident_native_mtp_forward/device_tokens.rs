@@ -204,14 +204,11 @@ pub(super) fn enqueue_token(
     slot: ChainSlot,
 ) -> Result<()> {
     ensure!(
-        module.belongs_to(context) && map.belongs_to(context),
+        module.belongs_to(context),
         "device proposal token kernel belongs to another context"
     );
-    ensure!(
-        map.len() == PROPOSAL_ROWS * 4,
-        "device proposal map extent mismatch"
-    );
-    let mut pointers = [slot.record, map.pointer(), slot.id, slot.flag];
+    let [map, id, flag] = proposal_outputs(context, map, slot)?;
+    let mut pointers = [slot.record, map, id, flag];
     let mut rows = u32::try_from(PROPOSAL_ROWS)?;
     let mut args: Vec<*mut c_void> = pointers
         .iter_mut()
@@ -235,6 +232,22 @@ pub(super) fn enqueue_token(
             "{TOKEN_KERNEL} launch failed; synchronized drain: {drain:?}"
         ))
     })
+}
+
+pub(super) fn proposal_outputs(
+    context: &Context,
+    map: &Buffer<'_>,
+    slot: ChainSlot,
+) -> Result<[u64; 3]> {
+    ensure!(
+        map.belongs_to(context),
+        "device proposal map belongs to another context"
+    );
+    ensure!(
+        map.len() == PROPOSAL_ROWS * 4,
+        "device proposal map extent mismatch"
+    );
+    Ok([map.pointer(), slot.id, slot.flag])
 }
 
 fn word(bytes: &[u8], offset: usize) -> Result<u32> {

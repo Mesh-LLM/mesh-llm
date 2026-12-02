@@ -124,6 +124,7 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) mlp_silu_product: Function<'m, 'ctx>,
     pub(super) greedy_tiles: Function<'m, 'ctx>,
     pub(super) greedy_finish: Function<'m, 'ctx>,
+    pub(super) greedy_rows: Option<[Function<'m, 'ctx>; 2]>,
 }
 
 pub(super) const KERNEL_NAMES: [&str; 26] = [
@@ -156,6 +157,16 @@ pub(super) const KERNEL_NAMES: [&str; 26] = [
 ];
 
 impl<'m, 'ctx> Functions<'m, 'ctx> {
+    fn batched_greedy(module: &'m Module<'ctx>) -> Result<Option<[Function<'m, 'ctx>; 2]>> {
+        if !crate::kernels::mtp_ops::decode_bookkeeping()? {
+            return Ok(None);
+        }
+        Ok(Some([
+            module.function("greedy_bf16_tiles_rows")?,
+            module.function("greedy_bf16_finish_rows")?,
+        ]))
+    }
+
     fn unrolled_attention(module: &'m Module<'ctx>) -> Result<Option<Function<'m, 'ctx>>> {
         (crate::kernels::attention_profile::current()?
             == crate::kernels::attention_profile::Profile::UnrolledFp64)
@@ -721,6 +732,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             mlp_silu_product: get("mlp_silu_product")?,
             greedy_tiles: get("greedy_bf16_tiles")?,
             greedy_finish: get("greedy_bf16_finish")?,
+            greedy_rows: Self::batched_greedy(module)?,
         })
     }
 }

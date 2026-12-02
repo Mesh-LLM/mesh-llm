@@ -111,6 +111,9 @@ Reference: [NVIDIA PDL](https://docs.nvidia.com/cuda/cuda-programming-guide/04-s
 | `greedy_bf16_tiles` | Before logits reads | After partial record stores |
 | `greedy_bf16_finish` | Before partial reads | After result record stores |
 | `native_mtp_proposal_token` | Before record reads | After ID/flag stores |
+| `greedy_bf16_tiles_rows` | Before the grid-y row's logits reads | After the row's partial record stores |
+| `greedy_bf16_finish_rows` | Before the grid-y row's partial reads | After the row's result record stores |
+| `native_mtp_greedy_finish` | Before partial reads | After the result record and mapped ID/flag stores |
 | `mtp_embedding_norm_wide` (default-on wide norm, rebase on 6aec9da837) | Before token and table reads | After residual/normalized/raw stores |
 | `mtp_residual_norm_wide` (default-on wide norm, rebase on 6aec9da837) | Before residual/branch reads | After sum/normalized/raw stores |
 

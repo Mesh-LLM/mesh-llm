@@ -55,6 +55,13 @@ pub unsafe extern "ptx-kernel" fn native_mtp_proposal_token(
     crate::grid_dependency::wait();
     // SAFETY: Launch contract: `record` holds four readable u32 words.
     let words = unsafe { [*record, *record.add(1), *record.add(2), *record.add(3)] };
+    // SAFETY: The launch contract gives a live map and independent id/flag outputs.
+    unsafe { publish(words, map, [id, flag], rows) };
+    crate::grid_dependency::launch_dependents();
+}
+
+#[inline(always)]
+unsafe fn publish(words: [u32; 4], map: *const u32, [id, flag]: [*mut u32; 2], rows: u32) {
     let (token, status) = match accepted_row(words, rows) {
         // SAFETY: `row < rows` and the launch contract gives `map` `rows` words.
         Some(row) => (unsafe { *map.add(row as usize) }, ACCEPTED),
@@ -65,5 +72,30 @@ pub unsafe extern "ptx-kernel" fn native_mtp_proposal_token(
         id.write(token);
         flag.write(status);
     }
-    crate::grid_dependency::launch_dependents();
+}
+
+/// Finish one proposal row and publish the mapped token before the next draft step.
+///
+/// # Safety
+/// Launch [1,1,1] x [128,1,1]. `partials` holds ceil(rows / 1024) initialized
+/// greedy tile records. The record, map, id, and flag obey
+/// `native_mtp_proposal_token`'s alignment, disjointness, and lifetime rules;
+/// the record is writable here and need not be initialized.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn native_mtp_greedy_finish(
+    partials: *const u32,
+    record: *mut u32,
+    map: *const u32,
+    id: *mut u32,
+    flag: *mut u32,
+    rows: u32,
+) {
+    // SAFETY: All input extents come from the validated proposal shape; only the
+    // CTA leader writes its own record and independently allocated chain outputs.
+    unsafe {
+        super::greedy_bf16::finish_selection(partials, rows.div_ceil(1024), |words| {
+            record.cast::<[u32; 4]>().write(words);
+            publish(words, map, [id, flag], rows);
+        });
+    }
 }

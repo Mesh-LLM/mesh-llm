@@ -150,6 +150,21 @@ fn proposal<'ctx>(
         vec![P(logits), P(partials), W(131072)],
     )?;
     let record = p.pointer("record")?;
+    if crate::kernels::mtp_ops::decode_bookkeeping()? {
+        return p.bind(
+            "native_mtp_greedy_finish",
+            [1, 1, 1],
+            128,
+            vec![
+                P(partials),
+                P(record),
+                P(b.map.pointer()),
+                P(p.pointer("result_id")?),
+                P(p.pointer("result_flag")?),
+                W(131072),
+            ],
+        );
+    }
     p.bind(
         "greedy_bf16_finish",
         [1, 1, 1],

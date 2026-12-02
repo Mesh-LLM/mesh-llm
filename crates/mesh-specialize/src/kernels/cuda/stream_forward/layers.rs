@@ -59,6 +59,11 @@ pub(super) fn entry(
             [256, 1, 1],
             args,
         )?;
+        // The first block reads hidden, which already contains the rounded BF16 rows.
+        // Neither of the entry norm's other two outputs is consumed.
+        if !e.prefill && rows <= VERIFY_ROWS && crate::kernels::mtp_ops::decode_bookkeeping()? {
+            return Ok(());
+        }
         // Identity IDs make table==residual safe: each thread rewrites its own
         // already-rounded BF16 source bits. No cross-row or normalized-output alias.
         // hidden/tokens/row_ids are whole-forward slots, so no planner reuse occurs.
@@ -701,8 +706,8 @@ pub(super) fn head(
 /// Verify head, record `r` at `result + 16 * r`. Under the `batched` head
 /// schedule every row is normed in one launch, projected by one
 /// `fp8_a16_head_mma_rows` launch into row `r` of `head.values`, then
-/// selected per row. Otherwise each row runs the decode head in turn. The
-/// per-row arithmetic is the same either way.
+/// selected with one tile grid and one finish grid for all rows. The opt-out
+/// selects each row separately; an unbatched head runs each decode head in turn.
 pub(super) fn head_rows(
     e: &Enqueue<'_, '_, '_, '_>,
     w: &ModelWeights,
@@ -724,10 +729,23 @@ pub(super) fn head_rows(
         shapes.hidden,
     )?;
     e.head_projection(&w.head, s.head_norm.out, &s.head, rows)?;
+    if rows > 1
+        && let Some(kernels) = &e.kernels.greedy_rows
+    {
+        return e.greedy(
+            [&kernels[0], &kernels[1]],
+            [s.head.values, s.partials, s.result],
+            [shapes.vocabulary, rows],
+        );
+    }
     (0..rows).try_for_each(|row| {
         let values = offset(s.head.values, row, shapes.vocabulary * 2)?;
         let result = offset(s.result, row, SELECTION_BYTES)?;
-        e.greedy(values, s.partials, result, shapes.vocabulary)
+        e.greedy(
+            [&e.kernels.greedy_tiles, &e.kernels.greedy_finish],
+            [values, s.partials, result],
+            [shapes.vocabulary, 1],
+        )
     })
 }
 
@@ -756,5 +774,9 @@ pub(super) fn head_row(
         shapes.hidden,
     )?;
     e.head_projection(&w.head, s.head_norm.out, &s.head, 1)?;
-    e.greedy(s.head.values, s.partials, result, shapes.vocabulary)
+    e.greedy(
+        [&e.kernels.greedy_tiles, &e.kernels.greedy_finish],
+        [s.head.values, s.partials, result],
+        [shapes.vocabulary, 1],
+    )
 }

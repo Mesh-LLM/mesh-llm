@@ -16,6 +16,8 @@ use std::{
 
 pub(crate) const NORMS_ENV: &str = "MESH_SPECIALIZE_MTP_OPS";
 pub(crate) const ATTENTION_ENV: &str = "MESH_SPECIALIZE_MTP_ATTENTION";
+#[cfg(target_os = "linux")]
+const DECODE_BOOKKEEPING_ENV: &str = "MESH_SPECIALIZE_MTP_DECODE_BOOKKEEPING";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Mode {
@@ -56,6 +58,13 @@ fn selected(cell: &OnceLock<Result<Mode, String>>, name: &str) -> Result<Mode> {
 pub(crate) fn norms() -> Result<bool> {
     static MODE: OnceLock<Result<Mode, String>> = OnceLock::new();
     Ok(selected(&MODE, NORMS_ENV)? != Mode::Off)
+}
+
+/// Default to fewer decode launches; `off` keeps the original sequences.
+#[cfg(target_os = "linux")]
+pub(crate) fn decode_bookkeeping() -> Result<bool> {
+    static MODE: OnceLock<Result<Mode, String>> = OnceLock::new();
+    Ok(selected(&MODE, DECODE_BOOKKEEPING_ENV)? != Mode::Off)
 }
 
 pub(crate) fn attention() -> Result<Mode> {

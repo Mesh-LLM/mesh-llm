@@ -78,8 +78,17 @@ fn enqueue_chained(
         .device_map
         .as_ref()
         .context("device token chain requires the device proposal map")?;
-    selector.borrow_mut().enqueue(module, logits, slot.record)?;
-    device_tokens::enqueue_token(context, module, map, slot)
+    if crate::kernels::mtp_ops::decode_bookkeeping()? {
+        let outputs = device_tokens::proposal_outputs(context, map, slot)?;
+        selector
+            .borrow_mut()
+            .enqueue(module, logits, slot.record, Some(outputs))
+    } else {
+        selector
+            .borrow_mut()
+            .enqueue(module, logits, slot.record, None)?;
+        device_tokens::enqueue_token(context, module, map, slot)
+    }
 }
 
 /// A copy of the last of `rows` rows, or `None` when `input` is that single row

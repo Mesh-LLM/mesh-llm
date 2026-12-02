@@ -219,6 +219,12 @@ pub unsafe extern "ptx-kernel" fn greedy_bf16_tiles(
     partials: *mut u32,
     vocabulary: u32,
 ) {
+    // SAFETY: This entry's launch contract covers one vocabulary row.
+    unsafe { greedy_tiles_row(logits, partials, vocabulary) };
+}
+
+#[inline(always)]
+unsafe fn greedy_tiles_row(logits: *const u16, partials: *mut u32, vocabulary: u32) {
     crate::grid_dependency::wait();
     let (thread, tile) = thread_and_tile();
     let mut best_key = 0_u64;
@@ -293,6 +299,27 @@ pub unsafe extern "ptx-kernel" fn greedy_bf16_finish(
     result: *mut u32,
     tile_count: u32,
 ) {
+    // SAFETY: This entry's launch contract covers one row of partials and results.
+    unsafe { greedy_finish_row(partials, result, tile_count) };
+}
+
+#[inline(always)]
+unsafe fn greedy_finish_row(partials: *const u32, result: *mut u32, tile_count: u32) {
+    // SAFETY: The launch contract covers the initialized partials and result record.
+    unsafe {
+        finish_selection(partials, tile_count, |words| {
+            result.cast::<[u32; 4]>().write(words)
+        });
+    }
+}
+
+/// Run `publish` in lane zero after the CTA reduces the initialized tile records.
+#[inline(always)]
+pub(super) unsafe fn finish_selection(
+    partials: *const u32,
+    tile_count: u32,
+    publish: impl FnOnce([u32; 4]),
+) {
     crate::grid_dependency::wait();
     let thread = thread_index();
     let mut best_key = 0_u64;
@@ -337,13 +364,15 @@ pub unsafe extern "ptx-kernel" fn greedy_bf16_finish(
 
         let winning_index = candidate_index(cta_best_key);
         let status = u32::from(cta_first_nonfinite != INVALID_INDEX);
-        // SAFETY: The single CTA exclusively writes the four-word result record.
-        unsafe {
-            result.add(0).write(winning_index);
-            result.add(1).write(status);
-            result.add(2).write(cta_first_nonfinite);
-            result.add(3).write(candidate_bits(cta_best_key));
-        }
+        publish([
+            winning_index,
+            status,
+            cta_first_nonfinite,
+            candidate_bits(cta_best_key),
+        ]);
     }
     crate::grid_dependency::launch_dependents();
 }
+
+#[path = "greedy_bf16_rows.rs"]
+mod rows;

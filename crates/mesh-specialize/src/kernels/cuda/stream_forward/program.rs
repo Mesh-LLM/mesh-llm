@@ -186,7 +186,7 @@ pub(super) fn forward_program_selected(
     )?;
     p.op(
         &["head.values"],
-        &[("greedy.partials", shapes.greedy_tiles() * 16)],
+        &[("greedy.partials", head_rows * shapes.greedy_tiles() * 16)],
     )?;
     p.op(
         &["greedy.partials"],

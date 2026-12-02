@@ -666,30 +666,20 @@ impl<'a, 's, 'm, 'ctx> Enqueue<'a, 's, 'm, 'ctx> {
         self.launch_shared(function, [grid, [threads, 1, 1]], shared_bytes, linear)
     }
 
-    /// `greedy_bf16_tiles` then `greedy_bf16_finish` into a 16-byte result.
+    /// Select each row into its own 16-byte record with a tile and finish launch.
     pub(super) fn greedy(
         &self,
-        logits: u64,
-        partials: u64,
-        result: u64,
-        vocabulary: usize,
+        [tile, finish]: [&Function<'_, '_>; 2],
+        [logits, partials, result]: [u64; 3],
+        [vocabulary, rows]: [usize; 2],
     ) -> Result<()> {
         let vocabulary = to_u32(vocabulary)?;
+        let rows = to_u32(rows)?;
         let tiles = vocabulary.div_ceil(1024);
         let tile_args = Args::new().ptrs(&[logits, partials]).u32(vocabulary);
-        self.launch(
-            &self.kernels.greedy_tiles,
-            [tiles, 1, 1],
-            [128, 1, 1],
-            tile_args,
-        )?;
+        self.launch(tile, [tiles, rows, 1], [128, 1, 1], tile_args)?;
         let finish_args = Args::new().ptrs(&[partials, result]).u32(tiles);
-        self.launch(
-            &self.kernels.greedy_finish,
-            [1, 1, 1],
-            [128, 1, 1],
-            finish_args,
-        )
+        self.launch(finish, [1, rows, 1], [128, 1, 1], finish_args)
     }
 }
 

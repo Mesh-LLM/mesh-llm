@@ -85,7 +85,12 @@ impl<'ctx> Selector<'ctx> {
         let step = self.workspace.begin_step()?;
         let partials = step.span(partials_span)?.pointer();
         let result = step.span(result_span)?.pointer();
-        launch_selection(module, logits.pointer(), partials, result, vocabulary)?;
+        launch_selection(
+            module,
+            [logits.pointer(), partials, result],
+            vocabulary,
+            None,
+        )?;
         if drain {
             step.complete()?;
         } else {
@@ -105,13 +110,19 @@ impl<'ctx> Selector<'ctx> {
         module: &Module<'_>,
         logits: &Buffer<'_>,
         result: u64,
+        proposal: Option<[u64; 3]>,
     ) -> Result<()> {
         self.validate(module, logits)?;
         let vocabulary = u32::try_from(self.vocabulary)?;
         let partials_span = self.partials;
         let step = self.workspace.begin_step()?;
         let partials = step.span(partials_span)?.pointer();
-        launch_selection(module, logits.pointer(), partials, result, vocabulary)?;
+        launch_selection(
+            module,
+            [logits.pointer(), partials, result],
+            vocabulary,
+            proposal,
+        )?;
         step.complete_unless_pooled()
     }
 
@@ -157,10 +168,9 @@ fn record_words(bytes: &[u8; RECORD_BYTES]) -> [u32; 4] {
 /// workspace lease that owns `partials` until both kernels have run.
 fn launch_selection(
     module: &Module<'_>,
-    mut source: u64,
-    mut partials: u64,
-    mut result: u64,
+    [mut source, mut partials, mut result]: [u64; 3],
     mut vocabulary: u32,
+    proposal: Option<[u64; 3]>,
 ) -> Result<()> {
     let mut tiles = vocabulary.div_ceil(1024);
     let mut tile_args = [
@@ -179,6 +189,26 @@ fn launch_selection(
             0,
             &mut tile_args,
         )?;
+    }
+    if let Some([mut map, mut id, mut flag]) = proposal {
+        let mut args = [
+            (&mut partials as *mut u64).cast::<c_void>(),
+            (&mut result as *mut u64).cast(),
+            (&mut map as *mut u64).cast(),
+            (&mut id as *mut u64).cast(),
+            (&mut flag as *mut u64).cast(),
+            (&mut vocabulary as *mut u32).cast(),
+        ];
+        // SAFETY: The same ordered tile records and result span are live. The
+        // caller supplies the validated vocabulary map and two disjoint chain words.
+        return unsafe {
+            module.function("native_mtp_greedy_finish")?.launch(
+                [1, 1, 1],
+                [128, 1, 1],
+                0,
+                &mut args,
+            )
+        };
     }
     let mut finish_args = [
         (&mut partials as *mut u64).cast::<c_void>(),
