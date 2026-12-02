@@ -1,7 +1,7 @@
-//! One table of the row thresholds that pick stream prefill kernels.
+//! One table of the thresholds that pick stream prefill kernels.
 //!
-//! `DEFAULT` lists the values the consumers hard-code today; the parity tests
-//! below fail if a consumer's admission drifts from its row here. The table is
+//! `DEFAULT` lists the dispatch values; parity tests cover the kernels that
+//! still use their own constants. The table is
 //! read once per process. `MESH_SPECIALIZE_PREFILL_DISPATCH` overrides it with
 //! either a `key=value` list (comma or newline separated) or a path to a file
 //! holding such a list (`#` starts a comment). A key listed in `CONSUMED` is
@@ -35,6 +35,8 @@ pub(super) struct PrefillDispatch {
     pub(super) nvfp4_tma_linear_add_min_rows: usize,
     /// NInfer chunked GDN replaces the recurrence from this many rows.
     pub(super) gdn_ninfer_min_rows: usize,
+    /// FP8 prompt attention uses the split producer from this many visible keys.
+    pub(super) fp8_prompt_split_loop_min_keys: usize,
 }
 
 pub(super) const DEFAULT: PrefillDispatch = PrefillDispatch {
@@ -46,13 +48,14 @@ pub(super) const DEFAULT: PrefillDispatch = PrefillDispatch {
     nvfp4_tma_swiglu_min_rows: 256,
     nvfp4_tma_linear_add_min_rows: 1024,
     gdn_ninfer_min_rows: crate::kernels::gdn_prefill_schedule::NINFER_MIN_ROWS,
+    fp8_prompt_split_loop_min_keys: 2048,
 };
 
 /// Keys whose kernels read `current()`; the rest still use their own constants.
-const CONSUMED: &[&str] = &[];
+const CONSUMED: &[&str] = &["fp8_prompt_split_loop_min_keys"];
 
 /// Every key, in table order; `slot` maps each to its field.
-const KEYS: [&str; 8] = [
+const KEYS: [&str; 9] = [
     "prefill_min_rows",
     "prefill_max_rows",
     "fp8_a8_attention_min_rows",
@@ -61,6 +64,7 @@ const KEYS: [&str; 8] = [
     "nvfp4_tma_swiglu_min_rows",
     "nvfp4_tma_linear_add_min_rows",
     "gdn_ninfer_min_rows",
+    "fp8_prompt_split_loop_min_keys",
 ];
 
 /// Keys that must lie within `prefill_min_rows..=prefill_max_rows`.
@@ -83,6 +87,7 @@ impl PrefillDispatch {
             "nvfp4_tma_swiglu_min_rows" => &mut self.nvfp4_tma_swiglu_min_rows,
             "nvfp4_tma_linear_add_min_rows" => &mut self.nvfp4_tma_linear_add_min_rows,
             "gdn_ninfer_min_rows" => &mut self.gdn_ninfer_min_rows,
+            "fp8_prompt_split_loop_min_keys" => &mut self.fp8_prompt_split_loop_min_keys,
             _ => return None,
         })
     }
@@ -118,6 +123,12 @@ impl PrefillDispatch {
             "{ENV}: gdn_ninfer_min_rows must be in 2..={} (one row is decode)",
             max_rows::LIMIT
         );
+        ensure!(
+            (1..=super::prompt_attention::MAX_CAPACITY)
+                .contains(&self.fp8_prompt_split_loop_min_keys),
+            "{ENV}: fp8_prompt_split_loop_min_keys must be in 1..={}",
+            super::prompt_attention::MAX_CAPACITY
+        );
         Ok(self)
     }
 
@@ -150,7 +161,7 @@ fn parse_list(text: &str) -> Result<PrefillDispatch> {
         seen.push(key);
         ensure!(
             !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()),
-            "{ENV}: {key} must be a decimal row count (found {value:?})"
+            "{ENV}: {key} must be a decimal count (found {value:?})"
         );
         let rows = value
             .parse()
@@ -300,6 +311,12 @@ mod tests {
     #[test]
     fn unconsumed_overrides_are_rejected_instead_of_silently_ignored() {
         assert!(parse(Some("nvfp4_tma_linear_add_min_rows=512")).is_err());
+        assert_eq!(
+            parse(Some("fp8_prompt_split_loop_min_keys=4096"))
+                .unwrap()
+                .fp8_prompt_split_loop_min_keys,
+            4096
+        );
     }
 
     #[test]
@@ -317,6 +334,8 @@ mod tests {
             "nvfp4_tma_swiglu_min_rows=2000",
             "fp8_a8_gdn_min_rows=4",
             "gdn_ninfer_min_rows=1",
+            "fp8_prompt_split_loop_min_keys=0",
+            "fp8_prompt_split_loop_min_keys=262145",
             "prefill_min_rows=99999999999999999999999",
         ] {
             assert!(parse_list(bad).is_err(), "{bad:?} must be rejected");

@@ -3,6 +3,7 @@
 use super::{
     layers::Step,
     ops::{Args, Enqueue, to_u32},
+    prefill_dispatch_table,
     program::Shapes,
     prompt_attention_schedule::{self as schedule, Schedule},
     prompt_attention_tiled_schedule as tiled_schedule,
@@ -26,7 +27,7 @@ pub(in crate::kernels::cuda) const SHARED_BYTES: u32 = 3 * 64 * 256 * 2;
 pub(in crate::kernels::cuda) const BLOCK: [u32; 3] = [128, 1, 1];
 const TILE_ROWS: usize = 64;
 const MAX_ROWS: usize = 2048;
-const MAX_CAPACITY: usize = 262_144;
+pub(super) const MAX_CAPACITY: usize = 262_144;
 
 /// Grid `[ceil(rows / 64), 24, 1]`.
 pub(in crate::kernels::cuda) fn grid(rows: usize) -> Result<[u32; 3]> {
@@ -104,7 +105,10 @@ pub(super) struct PromptAttention<'m, 'ctx> {
     mma_v3: bool,
     vio_mode: vio::Mode,
     vio: bool,
-    split_loop: bool,
+    mma_split: Option<Function<'m, 'ctx>>,
+    split_loop: split_loop::Mode,
+    split_loop_min_keys: usize,
+    mma_enqueues: Cell<[u64; 2]>,
     function: Function<'m, 'ctx>,
     scale: f32,
     raw: bool,
@@ -134,7 +138,7 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         }
         let vio_mode = vio::current()?;
         let vio = vio_mode.resolve(mma_v3)?;
-        let split_loop = split_loop::resolve(split_loop::current()?, vio)?;
+        let split_loop = split_loop::current()?.resolve(vio)?;
         // V3 supersedes V2 but shares its split count, grid, block and shared ABI.
         let mma_v2 = mma_v2 || mma_v3;
         if mma_v2 {
@@ -177,10 +181,8 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
                 (mma::KERNEL, mma::MERGE, mma::SHARED)
             };
             let partial = module.function(kernel)?;
-            let (kernel, merge, shared) = split_loop::entries(
-                split_loop,
-                vio::entries(vio, mma_v3::entries(mma_v3, (kernel, merge, shared))),
-            );
+            let (kernel, merge, shared) =
+                vio::entries(vio, mma_v3::entries(mma_v3, (kernel, merge, shared)));
             let partial = if mma_v3 {
                 module.function(kernel)?
             } else {
@@ -190,6 +192,18 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             Some([partial, module.function(merge)?])
         } else {
             None
+        };
+        let mma_split = if split_loop == split_loop::Mode::Off {
+            None
+        } else {
+            let function = module.function(split_loop::KERNEL)?;
+            function.set_max_dynamic_shared(mma_v3::SHARED)?;
+            Some(function)
+        };
+        let split_loop_min_keys = if split_loop == split_loop::Mode::Auto {
+            prefill_dispatch_table::current()?.fp8_prompt_split_loop_min_keys
+        } else {
+            0
         };
         let kernel = v_format.entry(CacheAccess::Read(reader(pipeline, tiled)?))?;
         let function = module.function(kernel)?;
@@ -208,7 +222,10 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             mma_v3,
             vio_mode,
             vio,
+            mma_split,
             split_loop,
+            split_loop_min_keys,
+            mma_enqueues: Cell::new([0, 0]),
             function,
             raw,
             pipeline,
@@ -256,10 +273,16 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
         if let Some([partial, merge]) = &self.mma {
             // Rotated K for this chunk was already written once by the grouped
             // (m3) scratch encoder in `kv_fp8_store`; prompt_direct skips its decode.
+            let visible_keys = step.past + step.rows;
+            let split = self.mma_split.as_ref().filter(|_| {
+                self.split_loop
+                    .uses_split(visible_keys, self.split_loop_min_keys)
+            });
+            let partial = split.unwrap_or(partial);
             let splits = if self.mma_v2 {
-                mma_v2::splits(step.rows, step.past + step.rows)
+                mma_v2::splits(step.rows, visible_keys)
             } else {
-                mma::splits(step.rows, step.past + step.rows)
+                mma::splits(step.rows, visible_keys)
             };
             let workspace = binding.mma_workspace()?;
             let args = Args::new()
@@ -284,6 +307,10 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
                 },
                 args,
             )?;
+            let mut counts = self.mma_enqueues.get();
+            let count = &mut counts[usize::from(split.is_some())];
+            *count = count.saturating_add(1);
+            self.mma_enqueues.set(counts);
             let args = Args::new()
                 .ptrs(&[workspace, output, if self.raw { raw } else { 0 }])
                 .u32(to_u32(step.rows)?)
@@ -373,7 +400,7 @@ impl<'m, 'ctx> PromptAttention<'m, 'ctx> {
             "status": "default; qualification evidence 15f65bfbe"}),
         );
         split_loop::report(
-            self.split_loop,
+            self.mma_enqueues.get(),
             vio::report(self.vio_mode, self.vio, report),
         )
     }

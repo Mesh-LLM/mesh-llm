@@ -1,7 +1,7 @@
-//! `MESH_SPECIALIZE_PREFILL_ATTN_SPLIT_LOOP=off|on`, default off, read once: the vio FP8 prompt
+//! `MESH_SPECIALIZE_PREFILL_ATTN_SPLIT_LOOP=off|on`, read once: the vio FP8 prompt
 //! producer with its uniform full/fringe tile predicate hoisted into two key loops (NInfer
 //! `causal/mxfp8_tiled_mma.cuh:440-444`). EXACT vs vio: same tiles, order and arithmetic.
-//! Same ABI, grid, shared bytes and merge. `on` requires the resolved vio producer.
+//! Unset dispatches by visible keys. `on` requires the resolved vio producer.
 use anyhow::{Result, bail, ensure};
 use std::{ffi::OsStr, sync::OnceLock};
 
@@ -12,58 +12,74 @@ pub(crate) use super::ptx_launch_bounds::prompt_v3::SPLIT_LOOP_KERNEL as KERNEL;
 #[path = "../../kernels/nvptx/attention_prompt_fp8_mma_split_bounds.rs"]
 mod bounds;
 
-fn parse(value: Option<&OsStr>) -> Result<bool> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Off,
+    On,
+    Auto,
+}
+
+fn parse(value: Option<&OsStr>) -> Result<Mode> {
     match value {
-        None => Ok(false),
-        Some(v) if v == "off" => Ok(false),
-        Some(v) if v == "on" => Ok(true),
+        None => Ok(Mode::Auto),
+        Some(v) if v == "off" => Ok(Mode::Off),
+        Some(v) if v == "on" => Ok(Mode::On),
         Some(v) => bail!("{ENV} must be off or on (found {v:?})"),
     }
 }
 
 fn fixed(
-    cell: &OnceLock<Result<bool, String>>,
-    read: impl FnOnce() -> Result<bool>,
-) -> Result<bool> {
+    cell: &OnceLock<Result<Mode, String>>,
+    read: impl FnOnce() -> Result<Mode>,
+) -> Result<Mode> {
     cell.get_or_init(|| read().map_err(|error| error.to_string()))
         .clone()
         .map_err(anyhow::Error::msg)
 }
 
-pub(crate) fn current() -> Result<bool> {
-    static VALUE: OnceLock<Result<bool, String>> = OnceLock::new();
+pub(crate) fn current() -> Result<Mode> {
+    static VALUE: OnceLock<Result<Mode, String>> = OnceLock::new();
     fixed(&VALUE, || parse(std::env::var_os(ENV).as_deref()))
 }
 
-/// Strict opt-in: `on` fails unless the vio producer was resolved.
-pub(crate) fn resolve(selected: bool, vio: bool) -> Result<bool> {
-    ensure!(
-        !selected || vio,
-        "{ENV}=on requires the {} producer (FP8 prompt MMA v3 path)",
-        super::prefill_attn_vector_io::KERNEL
-    );
-    Ok(selected)
-}
+impl Mode {
+    /// `on` fails outside the FP8 vio path; the automatic policy just uses the existing producer.
+    pub(crate) fn resolve(self, vio: bool) -> Result<Self> {
+        ensure!(
+            self != Self::On || vio,
+            "{ENV}=on requires the {} producer (FP8 prompt MMA v3 path)",
+            super::prefill_attn_vector_io::KERNEL
+        );
+        Ok(if vio { self } else { Self::Off })
+    }
 
-/// Swap the producer entry only; merge and shared bytes stay v3's.
-pub(crate) fn entries(
-    selected: bool,
-    previous: (&'static str, &'static str, u32),
-) -> (&'static str, &'static str, u32) {
-    if selected {
-        (KERNEL, previous.1, previous.2)
-    } else {
-        previous
+    pub(crate) fn uses_split(self, visible_keys: usize, auto_min_keys: usize) -> bool {
+        match self {
+            Self::Off => false,
+            Self::On => true,
+            Self::Auto => visible_keys >= auto_min_keys,
+        }
     }
 }
 
-pub(crate) fn report(applied: bool, mut report: serde_json::Value) -> serde_json::Value {
+pub(crate) fn report(
+    [unsplit, split]: [u64; 2],
+    mut report: serde_json::Value,
+) -> serde_json::Value {
     let mma = &mut report["kv_fp8_prompt_mma"];
     mma["split_loop_env"] = ENV.into();
-    mma["split_loop_applied"] = applied.into();
-    if applied {
-        mma["kernel"] = KERNEL.into();
+    mma["split_loop_applied"] = (split > 0).into();
+    mma["producer_dispatch_counts"] = serde_json::json!([
+        {"kernel": mma["kernel"], "launches": unsplit},
+        {"kernel": KERNEL, "launches": split},
+    ]);
+    mma["producer_dispatch_count_scope"] =
+        "host enqueues including capture, excluding graph replays".into();
+    if split > 0 {
         mma["split_loop_class"] = "EXACT vs vio".into();
+        if unsplit == 0 {
+            mma["kernel"] = KERNEL.into();
+        }
     }
     report
 }
@@ -73,44 +89,61 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_off_and_rejects_invalid_values() {
-        assert!(!parse(None).unwrap());
-        assert!(!parse(Some(OsStr::new("off"))).unwrap());
-        assert!(parse(Some(OsStr::new("on"))).unwrap());
+    fn defaults_auto_and_rejects_invalid_values() {
+        assert_eq!(parse(None).unwrap(), Mode::Auto);
+        assert_eq!(parse(Some(OsStr::new("off"))).unwrap(), Mode::Off);
+        assert_eq!(parse(Some(OsStr::new("on"))).unwrap(), Mode::On);
         for value in ["", "ON", "auto", "1", "on "] {
             assert!(parse(Some(OsStr::new(value))).is_err());
         }
         assert_eq!(current().unwrap(), current().unwrap());
         let cell = OnceLock::new();
-        assert!(fixed(&cell, || Ok(true)).unwrap());
-        assert!(fixed(&cell, || panic!("reread")).unwrap());
+        assert_eq!(fixed(&cell, || Ok(Mode::On)).unwrap(), Mode::On);
+        assert_eq!(fixed(&cell, || panic!("reread")).unwrap(), Mode::On);
     }
 
     #[test]
-    fn on_requires_vio_and_off_is_the_control() {
-        assert!(resolve(true, true).unwrap());
-        let error = resolve(true, false).unwrap_err().to_string();
+    fn split_requires_vio_and_respects_override_precedence() {
+        let error = Mode::On.resolve(false).unwrap_err().to_string();
         assert!(
             error.contains(ENV) && error.contains(super::super::prefill_attn_vector_io::KERNEL)
         );
-        assert!(!resolve(false, true).unwrap());
-        assert!(!resolve(false, false).unwrap());
+        let boundary = 2048;
+        for (mode, vio, keys, expected) in [
+            (Mode::Auto, true, boundary - 1, false),
+            (Mode::Auto, true, boundary, true),
+            (Mode::Auto, true, boundary + 1, true),
+            (Mode::Auto, false, boundary + 1, false),
+            (Mode::Off, true, boundary + 1, false),
+            (Mode::Off, false, boundary + 1, false),
+            (Mode::On, true, boundary - 1, true),
+        ] {
+            assert_eq!(
+                mode.resolve(vio).unwrap().uses_split(keys, boundary),
+                expected,
+                "{mode:?} at {keys} keys with vio={vio}"
+            );
+        }
     }
 
     #[test]
-    fn selection_swaps_only_the_producer() {
-        use super::super::{kv_fp8_prompt_mma_v3 as v3, prefill_attn_vector_io as vio};
-        let previous = (vio::KERNEL, v3::MERGE, v3::SHARED);
-        assert_eq!(entries(false, previous), previous);
-        assert_eq!(entries(true, previous), (KERNEL, v3::MERGE, v3::SHARED));
-        assert_ne!(KERNEL, vio::KERNEL);
+    fn receipt_identifies_each_producer_when_dispatch_is_mixed() {
+        use super::super::prefill_attn_vector_io as vio;
         let original = serde_json::json!({"kv_fp8_prompt_mma":{"kernel":vio::KERNEL}});
-        let off = report(false, original.clone());
+        let off = report([4, 0], original.clone());
         assert_eq!(off["kv_fp8_prompt_mma"]["kernel"], vio::KERNEL);
         assert_eq!(off["kv_fp8_prompt_mma"]["split_loop_applied"], false);
-        let on = report(true, original);
+        let on = report([0, 4], original.clone());
         assert_eq!(on["kv_fp8_prompt_mma"]["kernel"], KERNEL);
         assert_eq!(on["kv_fp8_prompt_mma"]["split_loop_class"], "EXACT vs vio");
+        let mixed = report([7, 13], original);
+        assert_eq!(
+            mixed["kv_fp8_prompt_mma"]["producer_dispatch_counts"],
+            serde_json::json!([
+                {"kernel": vio::KERNEL, "launches": 7},
+                {"kernel": KERNEL, "launches": 13},
+            ]),
+        );
     }
 
     #[test]

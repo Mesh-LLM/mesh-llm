@@ -1,7 +1,10 @@
 # FP8 prompt attention split loop (C2 gap #2), 2026-11-05
 
-Status: opt-in, default OFF. GPU byte-exact check PASS (28/28); all four compute-sanitizer tools clean (racecheck needed 7805 s).
-ncu and timing are PENDING; no speedup is claimed.
+Current default (2026-12-01): split on the FP8 vio path when `past + rows >= 2048`.
+The Carrack racecheck gate passed on generation-distinct cases and both controls.
+The split producer was faster in all eight measured chunks of a 16,384-token
+prompt. See `.omo/notes/ninfer-speed-20261130/PORTS-2-FP8-SPLITLOOP-PROMOTE.md`.
+The original opt-in qualification follows.
 Selector: `MESH_SPECIALIZE_PREFILL_ATTN_SPLIT_LOOP=off|on` (read once; other values rejected; `on` fails unless vio resolved).
 Entry: `attention_prompt_fp8_mma_v3_k_rotated_vio_split`. Review: `.omo/notes/fp8-prompt-attention-split-loop-review.md`; patch `.omo/notes/fp8-prompt-attention-split-loop.patch`.
 Base: HEAD 6549ee737a plus working-tree changes. Device for the GPU gates: Carrack RTX 5090 sm_120a.
