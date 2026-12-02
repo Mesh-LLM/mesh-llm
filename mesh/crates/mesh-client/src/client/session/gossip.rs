@@ -9,6 +9,7 @@ use mesh_llm_protocol::protocol::{
     NODE_PROTOCOL_GENERATION, STREAM_GOSSIP, ValidateControlFrame, read_len_prefixed,
     write_len_prefixed,
 };
+use mesh_llm_types::mesh::ServedModelDescriptor;
 use prost::Message;
 use std::{sync::Arc, time::Duration};
 
@@ -16,6 +17,7 @@ const PEER_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub(super) struct Observation {
     pub announcement: PeerAnnouncement,
+    pub descriptors: Vec<ServedModelDescriptor>,
     pub link: Arc<PeerLink>,
 }
 
@@ -55,8 +57,9 @@ pub(super) async fn observe(
         send.write_all(&[STREAM_GOSSIP]).await?;
         write_len_prefixed(&mut send, &self_frame(endpoint.secret_key(), scope)?).await?;
         send.finish()?;
-        let frame = GossipFrame::decode(read_len_prefixed(&mut recv).await?.as_slice())?;
-        let (announcement, hints) = decode(frame, connection.remote_id(), scope)?;
+        let mut frame = GossipFrame::decode(read_len_prefixed(&mut recv).await?.as_slice())?;
+        let (announcement, descriptors) = take_sender(&mut frame, connection.remote_id(), scope)?;
+        let hints = peer_hints(frame, scope);
         let link = previous.unwrap_or_else(|| {
             let mut scope = scope.clone();
             scope.mesh_id.clone_from(&announcement.mesh_id);
@@ -70,7 +73,14 @@ pub(super) async fn observe(
                 responder,
             })
         });
-        Ok((Observation { link, announcement }, hints))
+        Ok((
+            Observation {
+                link,
+                announcement,
+                descriptors,
+            },
+            hints,
+        ))
     })
     .await
     .context("timed out waiting for mesh gossip")?
@@ -91,7 +101,7 @@ fn take_sender(
     frame: &mut GossipFrame,
     remote: EndpointId,
     scope: &Scope,
-) -> Result<PeerAnnouncement> {
+) -> Result<(PeerAnnouncement, Vec<ServedModelDescriptor>)> {
     frame.validate_frame()?;
     ensure!(
         frame.sender_id == remote.as_bytes(),
@@ -128,16 +138,17 @@ fn take_sender(
     );
     entry.hosted_models = cap_remote_model_names(&entry.hosted_models);
     entry.serving_models = cap_remote_model_names(&entry.serving_models);
-    Ok(entry)
+    let descriptors = super::catalog::advertised_descriptors(&entry)
+        .context("invalid model descriptors or legacy gates in peer announcement")?;
+    // Catalog and routing retain the validated local descriptors for this observation.
+    entry.served_model_descriptors.clear();
+    entry.served_model_identities.clear();
+    entry.legacy_lightning_offers.clear();
+    Ok((entry, descriptors))
 }
 
-fn decode(
-    mut frame: GossipFrame,
-    remote: EndpointId,
-    scope: &Scope,
-) -> Result<(PeerAnnouncement, Vec<EndpointAddr>)> {
-    let announcement = take_sender(&mut frame, remote, scope)?;
-    let hints = if scope.requires_signed_gossip() {
+fn peer_hints(frame: GossipFrame, scope: &Scope) -> Vec<EndpointAddr> {
+    if scope.requires_signed_gossip() {
         let now = current_time_unix_ms();
         frame
             .signed_records
@@ -151,8 +162,7 @@ fn decode(
             .filter(|p| p.role() == node::NodeRole::Host)
             .filter_map(peer_address)
             .collect()
-    };
-    Ok((announcement, hints))
+    }
 }
 
 async fn respond(connection: Connection, key: SecretKey, scope: Scope) {
@@ -184,6 +194,36 @@ mod tests {
 
     fn frame(key: &SecretKey) -> GossipFrame {
         GossipFrame::decode(self_frame(key, &Scope::default()).unwrap().as_slice()).unwrap()
+    }
+
+    #[test]
+    fn admission_counts_scoped_legacy_descriptors_before_accepting_the_peer() {
+        use mesh_llm_membership::model_descriptors::MAX_REMOTE_MODEL_LIST_LEN;
+        let key = SecretKey::generate();
+        let announcement = |count| {
+            let mut message = frame(&key);
+            let entry = &mut message.peers[0];
+            entry.served_model_identities = (0..count)
+                .map(|i| node::ServedModelIdentity {
+                    model_name: format!("runtime-{i}"),
+                    ..Default::default()
+                })
+                .collect();
+            entry.legacy_lightning_offers = vec![
+                node::LegacyModelGate {
+                    model: "runtime-0#small".into(),
+                }
+                .encode_to_vec(),
+            ];
+            message
+        };
+        let mut at_limit = announcement(MAX_REMOTE_MODEL_LIST_LEN - 1);
+        let (_, descriptors) = take_sender(&mut at_limit, key.public(), &Scope::default()).unwrap();
+        assert_eq!(descriptors.len(), MAX_REMOTE_MODEL_LIST_LEN);
+        assert!(!descriptors.last().unwrap().requires.is_empty());
+
+        let mut too_many = announcement(MAX_REMOTE_MODEL_LIST_LEN);
+        assert!(take_sender(&mut too_many, key.public(), &Scope::default()).is_err());
     }
 
     #[test]

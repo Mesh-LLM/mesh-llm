@@ -19,6 +19,7 @@ pub(super) fn snapshot<'a>(
         insert_peer(
             &mut models,
             &peer.announcement,
+            &peer.descriptors,
             &peer.link.connection.remote_id().to_string(),
         );
     }
@@ -26,7 +27,7 @@ pub(super) fn snapshot<'a>(
     models.into_values().map(finish_model).collect()
 }
 
-fn insert_peer(models: &mut BTreeMap<String, MeshModel>, ann: &PeerAnnouncement, id: &str) {
+pub(super) fn advertised_descriptors(ann: &PeerAnnouncement) -> Option<Vec<ServedModelDescriptor>> {
     use mesh_llm_membership::model_descriptors::{
         legacy_descriptor_from_identity, restore_legacy_gates,
     };
@@ -39,8 +40,8 @@ fn insert_peer(models: &mut BTreeMap<String, MeshModel>, ann: &PeerAnnouncement,
     } else {
         ann.served_model_descriptors
             .iter()
-            .filter_map(proto_descriptor_to_local)
-            .collect()
+            .map(proto_descriptor_to_local)
+            .collect::<Option<_>>()?
     };
     if descriptors.is_empty() && ann.served_model_descriptors.is_empty() {
         descriptors = mesh_llm_types::mesh::infer_served_model_descriptors(
@@ -50,9 +51,16 @@ fn insert_peer(models: &mut BTreeMap<String, MeshModel>, ann: &PeerAnnouncement,
             None,
         );
     }
-    if restore_legacy_gates(&ann.legacy_lightning_offers, &mut descriptors).is_none() {
-        return;
-    }
+    restore_legacy_gates(&ann.legacy_lightning_offers, &mut descriptors)?;
+    Some(descriptors)
+}
+
+fn insert_peer(
+    models: &mut BTreeMap<String, MeshModel>,
+    ann: &PeerAnnouncement,
+    descriptors: &[ServedModelDescriptor],
+    id: &str,
+) {
     let runtimes: Vec<_> = ann
         .served_model_runtime
         .iter()
@@ -87,7 +95,7 @@ fn insert_peer(models: &mut BTreeMap<String, MeshModel>, ann: &PeerAnnouncement,
         insert_observations(
             models,
             name,
-            &descriptors,
+            descriptors,
             &runtimes,
             &ProviderContext {
                 provider_id: id,
@@ -124,24 +132,17 @@ fn public_name(name: &str, descriptor: Option<&ServedModelDescriptor>) -> String
 
 /// Older providers accept their advertised runtime name even when they cannot
 /// resolve the exact public artifact ID. Only translate within this provider.
-pub(super) fn wire_id(peer: &PeerAnnouncement, id: &str) -> String {
-    use mesh_llm_membership::model_descriptors::proto_identity_to_local;
+pub(super) fn wire_id(
+    peer: &PeerAnnouncement,
+    descriptors: &[ServedModelDescriptor],
+    id: &str,
+) -> String {
     use mesh_llm_types::mesh::model_names::public_model_id_from_identity;
     let (base, profile) = id.rsplit_once('#').unwrap_or((id, ""));
     // Requests for ordinary runtime names already round trip on every peer.
     if !base.ends_with(".gguf") {
         return id.to_owned();
     }
-    let identities = || {
-        peer.served_model_descriptors
-            .iter()
-            .filter_map(|d| d.identity.as_ref())
-            .chain(
-                peer.served_model_identities
-                    .iter()
-                    .filter(|_| peer.served_model_descriptors.is_empty()),
-            )
-    };
     for runtime in routable_models(peer) {
         let (name, runtime_profile) = runtime.rsplit_once('#').unwrap_or((runtime, ""));
         if runtime_profile != profile
@@ -152,9 +153,11 @@ pub(super) fn wire_id(peer: &PeerAnnouncement, id: &str) -> String {
         {
             continue;
         }
-        let mut matching = identities()
+        let mut matching = descriptors
+            .iter()
+            .map(|d| &d.identity)
             .filter(|identity| identity.model_name == *runtime || identity.model_name == name)
-            .map(|identity| public_model_id_from_identity(&proto_identity_to_local(identity)));
+            .map(public_model_id_from_identity);
         if matching.next().flatten().as_deref() == Some(base)
             && matching.all(|artifact| artifact.as_deref() == Some(base))
         {
@@ -193,7 +196,8 @@ mod tests {
             ann.legacy_lightning_offers =
                 vec![LegacyModelGate { model: gate.into() }.encode_to_vec()];
             let mut models = BTreeMap::new();
-            insert_peer(&mut models, &ann, "peer");
+            let descriptors = advertised_descriptors(&ann).unwrap();
+            insert_peer(&mut models, &ann, &descriptors, "peer");
             for (profile, expected) in [("small", false), ("large", large_available)] {
                 let id = format!("org/model:model-Q4_K_M.gguf#{profile}");
                 assert_eq!(models[&id].providers.len(), 1);

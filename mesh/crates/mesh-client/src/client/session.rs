@@ -167,7 +167,7 @@ impl ClientSession {
                         .get(&p.provider_id.parse::<EndpointId>().ok()?)
                 })?;
             Some((
-                catalog::wire_id(&peer.announcement, &model.id),
+                catalog::wire_id(&peer.announcement, &peer.descriptors, &model.id),
                 peer.link.connection.clone(),
             ))
         });

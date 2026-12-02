@@ -219,12 +219,19 @@ fn selected_artifact_routes_to_the_providers_own_runtime_name() {
         ..Default::default()
     };
     let requested = "org/model:instruct-Q4.gguf#small";
-    assert_eq!(catalog::wire_id(&announcement, requested), "instruct#small");
+    let wire_id = |ann: &PeerAnnouncement| {
+        catalog::wire_id(
+            ann,
+            &catalog::advertised_descriptors(ann).unwrap(),
+            requested,
+        )
+    };
+    assert_eq!(wire_id(&announcement), "instruct#small");
     announcement.served_model_identities[1].model_name = "instruct#small".into();
-    assert_eq!(catalog::wire_id(&announcement, requested), "instruct#small");
+    assert_eq!(wire_id(&announcement), "instruct#small");
     announcement.hosted_models_known = Some(true);
-    assert_eq!(catalog::wire_id(&announcement, requested), requested);
+    assert_eq!(wire_id(&announcement), requested);
     announcement.hosted_models = announcement.serving_models.clone();
     announcement.served_model_identities[0].model_name = "instruct".into();
-    assert_eq!(catalog::wire_id(&announcement, requested), requested);
+    assert_eq!(wire_id(&announcement), requested);
 }
