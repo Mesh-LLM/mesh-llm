@@ -28,6 +28,8 @@ use crate::kernels::ptx_launch_bounds::nvfp4_down_ws2 as ws2_bounds;
 use anyhow::{Result, bail, ensure};
 use std::sync::OnceLock;
 
+mod tiled_scales;
+
 pub(super) const ENV: &str = "MESH_SPECIALIZE_NVFP4_SWIGLU_TMA_SCHEDULE";
 pub(super) const KERNEL: &str = "nvfp4_a4_swiglu_prefill_tma";
 const LINEAR_ADD_ENV: &str = "MESH_SPECIALIZE_NVFP4_LINEAR_ADD_TMA_SCHEDULE";
@@ -254,6 +256,8 @@ pub(super) struct Tma<'m, 'ctx> {
     /// Down-only launch geometry can differ from SwiGLU with ws2 enabled.
     pub(super) linear_add_threads: u32,
     pub(super) linear_add_shared: u32,
+    pub(super) tiled_down: Option<tiled_scales::Tiled<'m, 'ctx>>,
+    pub(super) tiled_gate: Option<tiled_scales::Tiled<'m, 'ctx>>,
     maps: Buffer<'ctx>,
     /// Gate and down weight addresses of each mapped layer, in map order.
     layers: Vec<[u64; 2]>,
@@ -389,6 +393,18 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
         } else {
             (THREADS, swiglu_suffix)
         };
+        let tiled_gate = (swiglu && swiglu_suffix == "_ldm")
+            .then(|| {
+                tiled_scales::Tiled::resolve(
+                    context,
+                    module,
+                    &descriptors[1],
+                    max_rows,
+                    tiled_scales::Role::Gate,
+                )
+            })
+            .transpose()?
+            .flatten();
         let swiglu = resolve(swiglu, &format!("{KERNEL}{swiglu_suffix}"), SHARED_BYTES)?;
         let (linear_add_name, linear_add_threads, linear_add_shared) = if ws2 {
             (
@@ -410,6 +426,19 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
             )
         };
         let linear_add = resolve(linear_add, &linear_add_name, linear_add_shared)?;
+        let tiled_down = (linear_add_name == "nvfp4_a4_linear_add_prefill_tma_ldm"
+            && linear_add.is_some())
+        .then(|| {
+            tiled_scales::Tiled::resolve(
+                context,
+                module,
+                &descriptors[3],
+                max_rows,
+                tiled_scales::Role::Down,
+            )
+        })
+        .transpose()?
+        .flatten();
         if ws2 && let Some(function) = &linear_add {
             let resources = function.resources()?;
             ensure!(
@@ -448,6 +477,8 @@ impl<'m, 'ctx> Tma<'m, 'ctx> {
             threads,
             linear_add_threads,
             linear_add_shared,
+            tiled_down,
+            tiled_gate,
             maps,
             layers,
             max_rows,

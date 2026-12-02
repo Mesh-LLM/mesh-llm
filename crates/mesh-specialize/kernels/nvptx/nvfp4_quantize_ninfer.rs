@@ -12,6 +12,7 @@
 use core::arch::asm;
 
 mod e2m1;
+pub(super) mod tiled_scales;
 use e2m1::{encode_e2m1_magnitude, sign_byte};
 
 const GROUP_VALUES: usize = 16;
@@ -37,7 +38,7 @@ fn thread_index() -> usize {
 }
 
 #[inline(always)]
-fn load_v4(address: *const u16) -> [u32; 4] {
+pub(super) fn load_v4(address: *const u16) -> [u32; 4] {
     let (a, b, c, d): (u32, u32, u32, u32);
     // SAFETY: The caller guarantees a readable, 16-byte-aligned 16-byte span.
     unsafe {
@@ -88,7 +89,7 @@ fn multiply_rn(left: f32, right: f32) -> f32 {
 
 /// Nearest-even, saturating-finite E4M3FN code of a nonnegative finite value.
 #[inline(always)]
-fn encode_e4m3fn(value: f32) -> u8 {
+pub(super) fn encode_e4m3fn(value: f32) -> u8 {
     let pair: u32;
     // SAFETY: Register-only conversion; the low byte holds the second operand.
     unsafe {
@@ -108,7 +109,7 @@ fn encode_e4m3fn(value: f32) -> u8 {
 }
 
 #[inline(always)]
-fn decode_e4m3fn(code: u8) -> f32 {
+pub(super) fn decode_e4m3fn(code: u8) -> f32 {
     let exponent = (code >> 3) as u32;
     let mantissa = (code & 7) as u32;
     if exponent == 0 {
@@ -137,7 +138,7 @@ fn encode_value(bits: u32, effective: f32) -> u32 {
 /// `a` in the upper nibble, so the high value is `a`. On this domain `.rn` is the
 /// software encoder's nearest-even (see `prefill-fused-quant-packed-20261107.md`).
 #[inline(always)]
-fn e2m1x8_magnitudes(m: [f32; 8]) -> u32 {
+pub(super) fn e2m1x8_magnitudes(m: [f32; 8]) -> u32 {
     let codes: u32;
     // SAFETY: Register-only conversions; the scoped `.b8` registers do not escape.
     unsafe {
@@ -280,7 +281,10 @@ fn group_scale(
 
     let encoded = encode_e4m3fn(multiply_rn(divide_rn(amax, 6.0), global_scale));
     let scale_code = if encoded == 0 { 0x20 } else { encoded };
-    (scale_code, divide_rn(decode_e4m3fn(scale_code), global_scale))
+    (
+        scale_code,
+        divide_rn(decode_e4m3fn(scale_code), global_scale),
+    )
 }
 
 /// `quantize_group` with the E2M1 codes from paired hardware conversions

@@ -85,7 +85,7 @@ fn tile_at(base: u32, k_tile: u32) -> Tile {
 /// Thread 0 only, after barrier init, and (for `k_tile >= STAGES`) after the empty
 /// barrier of tile `k_tile - STAGES` completed; maps encoded per the entry contract.
 #[inline(always)]
-unsafe fn issue(maps: Maps, work: Work, k_tile: u32) {
+unsafe fn issue<const TILED_SCALES: bool>(maps: Maps, work: Work, k_tile: u32) {
     let [row, column] = [work.row as i32, work.column as i32];
     let barrier = full(work.base, k_tile % STAGES);
     let scales = k_tile & 1 == 0;
@@ -106,7 +106,12 @@ unsafe fn issue(maps: Maps, work: Work, k_tile: u32) {
         ptx::load_tile([tile.b, barrier], maps.w, [k, column]);
     }
     if scales {
-        let group = ((k_tile / 2) * 16) as i32;
+        let scale_coord = if TILED_SCALES {
+            // Each contiguous 4 KiB tile is sixteen 256-byte tensor-map rows.
+            [0, (((work.row / 256) * (work.k / 256) + k_tile / 2) * 16) as i32]
+        } else {
+            [((k_tile / 2) * 16) as i32, row]
+        };
         // Four consecutive 512-byte M128x4 tiles (groups `16*(k_tile/2)..+16`) of the
         // 128-row block at `column`, as 8 rows of 256 bytes in the
         // `[256, 2 * (n/128) * (k/64)]` map.
@@ -114,7 +119,7 @@ unsafe fn issue(maps: Maps, work: Work, k_tile: u32) {
         // SAFETY: The slot's previous pair of K tiles retired before this stage was
         // released (two slots, three stages); destinations are 128-byte aligned.
         unsafe {
-            ptx::load_tile([tile.sa, barrier], maps.sa, [group, row]);
+            ptx::load_tile([tile.sa, barrier], maps.sa, scale_coord);
             ptx::load_tile([tile.sb, barrier], maps.sw, [0, scale_row]);
         }
     }
@@ -177,7 +182,7 @@ unsafe fn consume(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thread: 
     if thread == 0 {
         for k_tile in 0..STAGES {
             // SAFETY: Fresh stages have no readers; thread 0 after the init barrier.
-            unsafe { issue(maps, work, k_tile) };
+            unsafe { issue::<false>(maps, work, k_tile) };
         }
     }
     ptx::sync_warp();
@@ -200,7 +205,7 @@ unsafe fn consume(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thread: 
         if thread == 0 && k_tile + STAGES < tiles {
             ptx::wait_barrier(empty(work.base, stage), (k_tile / STAGES) & 1);
             // SAFETY: The empty wait retired every reader of tile `k_tile`.
-            unsafe { issue(maps, work, k_tile + STAGES) };
+            unsafe { issue::<false>(maps, work, k_tile + STAGES) };
         }
         ptx::sync_warp();
     }
@@ -266,7 +271,7 @@ unsafe fn produce<const HINT: bool>(maps: Maps, work: Work) {
             ptx::wait::<HINT>(empty(work.base, k_tile % STAGES), (k_tile / STAGES + 1) & 1);
         }
         // SAFETY: The empty wait retired every reader of this stage.
-        unsafe { issue(maps, work, k_tile) };
+        unsafe { issue::<false>(maps, work, k_tile) };
     }
 }
 
@@ -432,7 +437,12 @@ macro_rules! ldm_half {
 /// Called uniformly by all 256 threads after barrier initialization; thread 0 also
 /// issues the tiles. The entry contract covers `maps`, `residual` and `out`.
 #[inline(always)]
-unsafe fn consume_ldm(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thread: u32) {
+unsafe fn consume_ldm<const TILED_SCALES: bool>(
+    maps: Maps,
+    work: Work,
+    epilogue: epilogue::Epilogue,
+    thread: u32,
+) {
     let lane = thread & 31;
     let warp = thread / 32;
     let who = Who {
@@ -451,7 +461,7 @@ unsafe fn consume_ldm(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thre
     if thread == 0 {
         for k_tile in 0..STAGES {
             // SAFETY: Fresh stages have no readers; thread 0 after the init barrier.
-            unsafe { issue(maps, work, k_tile) };
+            unsafe { issue::<TILED_SCALES>(maps, work, k_tile) };
         }
     }
     ptx::sync_warp();
@@ -470,7 +480,7 @@ unsafe fn consume_ldm(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thre
         if thread == 0 && k_tile + STAGES < tiles {
             ptx::wait_barrier(empty(work.base, stage), (k_tile / STAGES) & 1);
             // SAFETY: The empty wait retired every reader of tile `k_tile`.
-            unsafe { issue(maps, work, k_tile + STAGES) };
+            unsafe { issue::<TILED_SCALES>(maps, work, k_tile + STAGES) };
         }
         ptx::sync_warp();
     }
@@ -485,14 +495,17 @@ unsafe fn consume_ldm(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thre
     unsafe { epilogue.finish::<256>(thread) };
 }
 
+macro_rules! ldm_entry {
+    ($name:ident, $tiled:literal) => {
 /// `nvfp4_a4_linear_add_prefill_tma` with hoisted-offset `ldmatrix` operand loads: same
 /// operands, K order, MMAs and epilogue, hence bit-identical output.
 ///
 /// # Safety
 /// As `nvfp4_a4_linear_add_prefill_tma` (256-thread block, `SHARED_BYTES` = 87,104 with the
-/// limit raised, same maps and aliasing rule); there is no register cap.
+/// limit raised, same aliasing rule). The tiled entry takes a `[256, 16]` activation
+/// scale map with padded token rows; all other maps are unchanged.
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ldm(
+pub unsafe extern "ptx-kernel" fn $name(
     _a: *const u8,
     _w: *const u8,
     _sa: *const u8,
@@ -544,8 +557,13 @@ pub unsafe extern "ptx-kernel" fn nvfp4_a4_linear_add_prefill_tma_ldm(
         origin: [work.row, work.column],
     };
     // SAFETY: Uniform call by all 256 threads; the contract covers maps and outputs.
-    unsafe { consume_ldm(maps, work, epilogue, thread) };
+    unsafe { consume_ldm::<$tiled>(maps, work, epilogue, thread) };
 }
+    };
+}
+
+ldm_entry!(nvfp4_a4_linear_add_prefill_tma_ldm, false);
+ldm_entry!(nvfp4_a4_linear_add_prefill_tma_ldm_tiled_scales, true);
 
 /// Producer-warp form of `nvfp4_a4_linear_add_prefill_tma`: same operands, K order,
 /// MMAs and epilogue, so the output is bit-identical.

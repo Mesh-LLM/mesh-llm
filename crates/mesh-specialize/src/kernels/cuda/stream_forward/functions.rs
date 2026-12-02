@@ -531,6 +531,21 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             .transpose()
     }
 
+    fn resolve_a4_shared(
+        module: &'m Module<'ctx>,
+        enabled: bool,
+        name: &str,
+    ) -> Result<Option<Function<'m, 'ctx>>> {
+        let shared = super::nvfp4_prefill_schedule::SHARED_BYTES;
+        enabled
+            .then(|| {
+                let f = Self::resolve(module, name)?;
+                f.set_max_dynamic_shared(shared)?;
+                Ok(f)
+            })
+            .transpose()
+    }
+
     pub(super) fn new(module: &'m Module<'ctx>) -> Result<Self> {
         let get = |name: &str| Self::resolve(module, name);
         let decode = DecodeFunctions::resolve(get)?;
@@ -562,12 +577,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             "nvfp4_linear" => None,
             kernel => Some(get(kernel)?),
         };
-        let a4_shared = |enabled: bool, name: &str| -> Result<Option<Function<'m, 'ctx>>> {
-            let shared = super::nvfp4_prefill_schedule::SHARED_BYTES;
-            (enabled.then(|| get(name)).transpose()?)
-                .map(|f| f.set_max_dynamic_shared(shared).map(|()| f))
-                .transpose()
-        };
+        let a4_shared = |enabled, name| Self::resolve_a4_shared(module, enabled, name);
         let nvfp4_prefill_schedule = super::nvfp4_prefill_schedule::current()?;
         let nvfp4_a4_prefill = a4_shared(
             matches!(

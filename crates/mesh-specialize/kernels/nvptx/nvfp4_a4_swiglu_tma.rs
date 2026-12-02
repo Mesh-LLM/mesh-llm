@@ -118,7 +118,7 @@ fn tile_at(base: u32, k_tile: u32, channel: u32) -> Tile {
 /// and (for `k_tile >= STAGES`) after the empty barrier of tile `k_tile - STAGES`
 /// completed; the maps are live, encoded as in the entry contract; `work.k % 256 == 0`.
 #[inline(always)]
-unsafe fn issue(maps: Maps, work: Work, k_tile: u32) {
+unsafe fn issue<const TILED_SCALES: bool>(maps: Maps, work: Work, k_tile: u32) {
     let [row, channel] = [work.row as i32, work.channel as i32];
     {
         let stage = k_tile % STAGES;
@@ -135,7 +135,11 @@ unsafe fn issue(maps: Maps, work: Work, k_tile: u32) {
             ptx::load_tile([tile.b + 4096, barrier], maps.w[1], [column, channel]);
         }
         if scales {
-            let group = ((k_tile / 2) * 16) as i32;
+            let scale_coord = if TILED_SCALES {
+                [0, (((work.row / 256) * (work.k / 256) + k_tile / 2) * 16) as i32]
+            } else {
+                [((k_tile / 2) * 16) as i32, row]
+            };
             // Weight scales: four consecutive 512-byte M128x4 tiles (groups
             // `16*(k_tile/2)..+16`) of the 128-row block holding this CTA's 64 channels,
             // as 8 rows of 256 bytes in the `[256, 2 * (n/128) * (k/64)]` map.
@@ -143,7 +147,7 @@ unsafe fn issue(maps: Maps, work: Work, k_tile: u32) {
             // SAFETY: The slot's previous pair of K tiles retired before this stage
             // was released (two slots, three stages); destinations are 128-byte aligned.
             unsafe {
-                ptx::load_tile([tile.sa, barrier], maps.sa, [group, row]);
+                ptx::load_tile([tile.sa, barrier], maps.sa, scale_coord);
                 ptx::load_tile([tile.sb, barrier], maps.sw[0], [0, scale_row]);
                 ptx::load_tile([tile.sb + WEIGHT_REGION_BYTES, barrier], maps.sw[1], [0, scale_row]);
             }
@@ -212,7 +216,7 @@ unsafe fn consume(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thread: 
     if thread == 0 {
         for k_tile in 0..STAGES {
             // SAFETY: Fresh stages have no readers; thread 0 after the init barrier.
-            unsafe { issue(maps, work, k_tile) };
+            unsafe { issue::<false>(maps, work, k_tile) };
         }
     }
     ptx::sync_warp();
@@ -236,7 +240,7 @@ unsafe fn consume(maps: Maps, work: Work, epilogue: epilogue::Epilogue, thread: 
         if thread == 0 && k_tile + STAGES < tiles {
             ptx::wait_barrier(empty(work.base, stage), (k_tile / STAGES) & 1);
             // SAFETY: The empty wait retired every reader of tile `k_tile`.
-            unsafe { issue(maps, work, k_tile + STAGES) };
+            unsafe { issue::<false>(maps, work, k_tile + STAGES) };
         }
         ptx::sync_warp();
     }
@@ -296,7 +300,7 @@ unsafe fn produce<const HINT: bool>(maps: Maps, work: Work) {
             ptx::wait::<HINT>(empty(work.base, k_tile % STAGES), (k_tile / STAGES + 1) & 1);
         }
         // SAFETY: The empty wait retired every reader of this stage.
-        unsafe { issue(maps, work, k_tile) };
+        unsafe { issue::<false>(maps, work, k_tile) };
     }
 }
 
@@ -417,7 +421,7 @@ macro_rules! ldm_group {
 /// Called uniformly by all 256 threads after barrier initialization; thread 0 also
 /// issues the tiles. The entry contract covers `maps` and `epilogue.out`.
 #[inline(always)]
-unsafe fn consume_ldm<const SPLIT: bool>(
+unsafe fn consume_ldm<const SPLIT: bool, const TILED_SCALES: bool>(
     maps: Maps, work: Work, epilogue: epilogue::Epilogue, thread: u32,
 ) {
     let lane = thread & 31;
@@ -431,7 +435,7 @@ unsafe fn consume_ldm<const SPLIT: bool>(
     if thread == 0 {
         for k_tile in 0..STAGES {
             // SAFETY: Fresh stages have no readers; thread 0 after the init barrier.
-            unsafe { issue(maps, work, k_tile) };
+            unsafe { issue::<TILED_SCALES>(maps, work, k_tile) };
         }
     }
     ptx::sync_warp();
@@ -457,7 +461,7 @@ unsafe fn consume_ldm<const SPLIT: bool>(
         if thread == 0 && k_tile + STAGES < tiles {
             ptx::wait_barrier(empty(work.base, stage), (k_tile / STAGES) & 1);
             // SAFETY: The empty wait retired every reader of tile `k_tile`.
-            unsafe { issue(maps, work, k_tile + STAGES) };
+            unsafe { issue::<TILED_SCALES>(maps, work, k_tile + STAGES) };
         }
         ptx::sync_warp();
     }
@@ -473,7 +477,7 @@ unsafe fn consume_ldm<const SPLIT: bool>(
 }
 
 macro_rules! ldm_entry {
-    ($(#[$doc:meta])* $name:ident, $split:literal) => {
+    ($(#[$doc:meta])* $name:ident, $split:literal, $tiled:literal) => {
         $(#[$doc])*
         #[unsafe(no_mangle)]
         pub unsafe extern "ptx-kernel" fn $name(
@@ -505,7 +509,7 @@ macro_rules! ldm_entry {
             let epilogue = epilogue::Epilogue { shared: base, factor: global_factor, out,
                 shape: [m, n], origin: [work.row, work.channel] };
             // SAFETY: Uniform call by all 256 threads; the contract covers maps and `out`.
-            unsafe { consume_ldm::<$split>(maps, work, epilogue, thread) };
+            unsafe { consume_ldm::<$split, $tiled>(maps, work, epilogue, thread) };
         }
     };
 }
@@ -517,7 +521,7 @@ ldm_entry!(
     /// # Safety
     /// As `nvfp4_a4_swiglu_prefill_tma` (256-thread block, `SHARED_BYTES` = 91,200 with the
     /// limit raised, same maps); there is no register cap.
-    nvfp4_a4_swiglu_prefill_tma_ldm, false
+    nvfp4_a4_swiglu_prefill_tma_ldm, false, false
 );
 ldm_entry!(
     /// `nvfp4_a4_swiglu_prefill_tma_ldm` with the gate and up fragment groups run one after
@@ -526,7 +530,14 @@ ldm_entry!(
     ///
     /// # Safety
     /// As `nvfp4_a4_swiglu_prefill_tma_ldm`.
-    nvfp4_a4_swiglu_prefill_tma_ldm_split, true
+    nvfp4_a4_swiglu_prefill_tma_ldm_split, true, false
+);
+ldm_entry!(
+    /// `nvfp4_a4_swiglu_prefill_tma_ldm` with a contiguous activation scale tile.
+    ///
+    /// # Safety
+    /// Same contract, except the scale map is `[256, 16]` over padded token rows.
+    nvfp4_a4_swiglu_prefill_tma_ldm_tiled_scales, false, true
 );
 
 /// Warp-specialized TMA form of `nvfp4_a4_swiglu_prefill` (NInfer d44ab584

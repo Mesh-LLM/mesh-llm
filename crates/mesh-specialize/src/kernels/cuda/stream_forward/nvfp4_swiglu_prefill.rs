@@ -148,13 +148,28 @@ impl Enqueue<'_, '_, '_, '_> {
             return Ok(false);
         }
         let g = &s.gate;
-        if !self.fquant_ready.get() {
-            self.nvfp4_quantize_codes(
-                [input, g.codes, g.scales, g.effective],
-                rows,
-                w.gate.width,
-                input_scale,
-            )?;
+        let fused = self.fquant_ready.get();
+        let tiled = if fused || (input.is_multiple_of(16) && g.codes.is_multiple_of(8)) {
+            self.tiled_gate(w.gate.weight, rows)?
+        } else {
+            None
+        };
+        if !fused {
+            if let Some((tiled, _)) = tiled {
+                self.quantize_tiled_scales(
+                    tiled,
+                    [input, g.codes, g.scales],
+                    [rows, w.gate.width],
+                    input_scale,
+                )?;
+            } else {
+                self.nvfp4_quantize_codes(
+                    [input, g.codes, g.scales, g.effective],
+                    rows,
+                    w.gate.width,
+                    input_scale,
+                )?;
+            }
         }
         let args = Args::new()
             .ptrs(&[
@@ -172,7 +187,7 @@ impl Enqueue<'_, '_, '_, '_> {
             .f32(factor);
         if let Some(tma) = self.tma
             && let Some(function) = &tma.swiglu
-            && let Some(maps) = tma.swiglu_maps(w.gate.weight, rows)?
+            && let Some(mut maps) = tma.swiglu_maps(w.gate.weight, rows)?
         {
             use super::nvfp4_swiglu_tma::{SHARED_BYTES, TILE_TOKENS as TMA_TOKENS};
             let grid = [
@@ -180,6 +195,12 @@ impl Enqueue<'_, '_, '_, '_> {
                 to_u32(rows.div_ceil(TMA_TOKENS))?,
                 1,
             ];
+            let function = if let Some((tiled, map)) = tiled {
+                maps[1] = map;
+                &tiled.projection
+            } else {
+                function
+            };
             let args = args.ptrs(&maps);
             self.launch_shared(function, [grid, [tma.threads, 1, 1]], SHARED_BYTES, args)?;
             return Ok(true);

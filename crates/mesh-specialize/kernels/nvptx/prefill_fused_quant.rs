@@ -98,7 +98,7 @@ pub unsafe extern "ptx-kernel" fn prefill_fused_quant(
 ) {
     // SAFETY: Forwarded entry contract.
     unsafe {
-        fused::<false>(
+        fused::<false, false>(
             [input, ids, branch, weight],
             [sum, normalized],
             [codes, scales],
@@ -131,7 +131,7 @@ pub unsafe extern "ptx-kernel" fn prefill_fused_quant_packed(
 ) {
     // SAFETY: Forwarded entry contract.
     unsafe {
-        fused::<true>(
+        fused::<true, false>(
             [input, ids, branch, weight],
             [sum, normalized],
             [codes, scales],
@@ -142,9 +142,41 @@ pub unsafe extern "ptx-kernel" fn prefill_fused_quant_packed(
     };
 }
 
-/// The fused row body; `PACKED` selects only the NVFP4 group epilogue.
+/// `prefill_fused_quant_packed` with the scale bytes in 256-by-16 tiles.
+///
+/// # Safety
+/// Same as `prefill_fused_quant_packed`, with rows divisible by 256 and NVFP4
+/// selected. The code and scale extents are unchanged for full tiles.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn prefill_fused_quant_packed_tiled_scales(
+    input: *const u32,
+    ids: *const u32,
+    branch: *const u32,
+    weight: *const u32,
+    sum: *mut u32,
+    normalized: *mut u32,
+    codes: *mut u8,
+    scales: *mut u8,
+    effective: *mut f32,
+    global_scale: f32,
+    _nvfp4: u32,
+) {
+    // SAFETY: Forwarded entry contract; tiled scales are supported only for NVFP4.
+    unsafe {
+        fused::<true, true>(
+            [input, ids, branch, weight],
+            [sum, normalized],
+            [codes, scales],
+            effective,
+            global_scale,
+            1,
+        )
+    };
+}
+
+/// The fused row body; the selectors affect only the NVFP4 epilogue.
 #[inline(always)]
-unsafe fn fused<const PACKED: bool>(
+unsafe fn fused<const PACKED: bool, const TILED_SCALES: bool>(
     [input, ids, branch, weight]: [*const u32; 4],
     [sum, normalized]: [*mut u32; 2],
     [codes, scales]: [*mut u8; 2],
@@ -214,7 +246,7 @@ unsafe fn fused<const PACKED: bool>(
     if nvfp4 != 0 {
         // SAFETY: The entry contract supplies the NVFP4 output extents.
         unsafe {
-            quantize_nvfp4::<PACKED>(
+            quantize_nvfp4::<PACKED, TILED_SCALES>(
                 base + ROW_OFFSET,
                 thread,
                 row,
@@ -286,7 +318,7 @@ unsafe fn quantize_fp8(
 
 /// `nvfp4_quantize_ninfer` groups of this row from the staged rounded row.
 #[inline(always)]
-unsafe fn quantize_nvfp4<const PACKED: bool>(
+unsafe fn quantize_nvfp4<const PACKED: bool, const TILED_SCALES: bool>(
     row_words: u32,
     thread: u32,
     row: u32,
@@ -299,6 +331,15 @@ unsafe fn quantize_nvfp4<const PACKED: bool>(
         let p = group * 8;
         let output = row as usize * GROUPS + group;
         if PACKED {
+            let scale_offset = if TILED_SCALES {
+                super::nvfp4_quantize_ninfer::tiled_scales::scale_offset(
+                    row as usize,
+                    group,
+                    GROUPS,
+                )
+            } else {
+                output
+            };
             // Group `p` starts at a 32-byte offset of the 16-byte-aligned row.
             let (packed, scale, decoded) = super::nvfp4_quantize_ninfer::quantize_group_packed(
                 load_quad(row_words, p),
@@ -309,7 +350,7 @@ unsafe fn quantize_nvfp4<const PACKED: bool>(
             // packed entry alone accepts a null effective plane (E-1).
             unsafe {
                 codes.cast::<u64>().add(output).write(packed);
-                scales.add(output).write(scale);
+                scales.add(scale_offset).write(scale);
                 if !effective.is_null() {
                     effective.add(output).write(decoded);
                 }

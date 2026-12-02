@@ -139,12 +139,6 @@ impl Enqueue<'_, '_, '_, '_> {
         {
             return Ok(false);
         }
-        self.nvfp4_quantize_codes(
-            [input, s.codes, s.scales, s.effective],
-            rows,
-            w.width,
-            input_scale,
-        )?;
         let args = Args::new()
             .ptrs(&[s.codes, w.weight, s.scales, w.scale, residual, out])
             .u32(to_u32(rows)?)
@@ -153,7 +147,7 @@ impl Enqueue<'_, '_, '_, '_> {
             .f32(factor);
         if let Some(tma) = self.tma
             && let Some(function) = &tma.linear_add
-            && let Some(maps) = tma.linear_add_maps(w.weight, rows)?
+            && let Some(mut maps) = tma.linear_add_maps(w.weight, rows)?
         {
             use super::nvfp4_swiglu_tma::TILE_TOKENS as TMA_TOKENS;
             let grid = [
@@ -161,6 +155,29 @@ impl Enqueue<'_, '_, '_, '_> {
                 to_u32(rows.div_ceil(TMA_TOKENS))?,
                 1,
             ];
+            let function = if let Some(tiled) = &tma.tiled_down
+                && let Some(map) = tiled.scale_map(rows)
+                && self.packed_tiled_quantize()
+                && input.is_multiple_of(16)
+                && s.codes.is_multiple_of(8)
+            {
+                self.quantize_tiled_scales(
+                    tiled,
+                    [input, s.codes, s.scales],
+                    [rows, w.width],
+                    input_scale,
+                )?;
+                maps[1] = map;
+                &tiled.projection
+            } else {
+                self.nvfp4_quantize_codes(
+                    [input, s.codes, s.scales, s.effective],
+                    rows,
+                    w.width,
+                    input_scale,
+                )?;
+                function
+            };
             let args = args.ptrs(&maps);
             self.launch_shared(
                 function,
@@ -170,6 +187,12 @@ impl Enqueue<'_, '_, '_, '_> {
             )?;
             return Ok(true);
         }
+        self.nvfp4_quantize_codes(
+            [input, s.codes, s.scales, s.effective],
+            rows,
+            w.width,
+            input_scale,
+        )?;
         if let Some(tma) = self.tma
             && let Some(function) = &tma.linear_add_128
             && let Some(maps) = tma.linear_add_128_maps(w.weight, rows)?

@@ -201,6 +201,18 @@ impl Enqueue<'_, '_, '_, '_> {
         rows: usize,
         scale: Option<f32>,
     ) -> Result<()> {
+        self.fused_quant_layout(inputs, outputs, slots, rows, scale, None)
+    }
+
+    fn fused_quant_layout(
+        &self,
+        inputs: [u64; 4],
+        outputs: [u64; 2],
+        slots: &ProjectionSlots,
+        rows: usize,
+        scale: Option<f32>,
+        tiled: Option<&Function<'_, '_>>,
+    ) -> Result<()> {
         if let Some(k) = self
             .kernels
             .ninfer_quant
@@ -214,7 +226,8 @@ impl Enqueue<'_, '_, '_, '_> {
             .fused_quant
             .as_ref()
             .context("fused quant kernel not resolved")?;
-        let (function, packed) = k.function_for(scale.is_some(), rows);
+        let (function, packed) =
+            tiled.map_or_else(|| k.function_for(scale.is_some(), rows), |fun| (fun, true));
         // E-1: the fused SwiGLU reads only codes and scales; the packed entry skips a null plane.
         let effective = if packed && k.packed_all_rows {
             0
@@ -280,12 +293,19 @@ impl Enqueue<'_, '_, '_, '_> {
         if !aligned(&bf16, m.gate.codes, scale.is_some()) {
             return Ok(false);
         }
-        self.fused_quant_launch(
+        let tiled = if scale.is_some() {
+            self.tiled_gate(w.gate.weight, rows)?
+                .and_then(|(tiled, _)| tiled.fused_quantize.as_ref())
+        } else {
+            None
+        };
+        self.fused_quant_layout(
             [residual, 0, branch, weight],
             [outputs[0], normalized],
             &m.gate,
             rows,
             scale,
+            tiled,
         )?;
         self.fquant_ready.set(true);
         Ok(true)
