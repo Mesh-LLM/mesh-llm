@@ -3849,6 +3849,7 @@ dependencies = [
  "serde_json",
  "serial_test",
  "skippy-commands",
+ "strsim",
  "tempfile",
  "tokio",
  "urlencoding",
