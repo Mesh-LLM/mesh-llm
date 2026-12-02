@@ -2,6 +2,7 @@ mod archive;
 pub mod asset;
 pub mod catalog;
 mod catalog_pin;
+mod command_manifest;
 pub mod github;
 pub mod install;
 mod package_identity;
@@ -14,6 +15,7 @@ pub mod target;
 
 pub use asset::{AssetMatchKind, PluginAsset, infer_plugin_asset, select_plugin_asset};
 pub use catalog::{CatalogEntry, PinnedRelease, PluginCatalog};
+pub use command_manifest::load_package_manifest_from_command;
 pub use github::{GitHubRelease, GitHubReleaseAsset, GitHubReleaseClient};
 pub use install::{
     InstallOutcome, PluginInstallOptions, PluginProgressEvent, PluginProgressReporter,

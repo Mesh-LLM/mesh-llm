@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use crate::plugin::{
     ConfigStore, MeshConfig, config_to_toml, load_config,
-    validate_config_diagnostics_with_installed_plugin_schemas,
+    validate_config_diagnostics_with_plugin_command_manifests,
 };
 use crate::protocol::convert::{canonical_config_hash, mesh_config_to_proto};
 
@@ -624,7 +624,7 @@ impl ConfigState {
                 .and_then(|path| path.parent().map(Path::to_path_buf))
         });
         let raw_toml = config_to_toml(&new_config).ok();
-        let diagnostics = validate_config_diagnostics_with_installed_plugin_schemas(
+        let diagnostics = validate_config_diagnostics_with_plugin_command_manifests(
             &new_config,
             raw_toml.as_deref(),
         );

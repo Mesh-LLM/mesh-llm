@@ -1,21 +1,70 @@
 use mesh_llm_config::{
-    PluginConditionOperator, PluginConditionValue, PluginConditionalDisable, PluginConfigSchema,
-    PluginConflictRule, PluginControlAvailability, PluginControlAvailabilitySource,
-    PluginControlBehavior, PluginControlCondition, PluginDisabledWritePolicy, PluginNumericControl,
-    PluginObjectPropertySchema, PluginOptionsSource, PluginSchemaAvailability,
-    PluginSettingConstraint, PluginSettingSchema, PluginTextFormat, PluginValueKind,
-    PluginValueSchema,
+    MeshConfig, PluginConditionOperator, PluginConditionValue, PluginConditionalDisable,
+    PluginConfigSchema, PluginConflictRule, PluginControlAvailability,
+    PluginControlAvailabilitySource, PluginControlBehavior, PluginControlCondition,
+    PluginDisabledWritePolicy, PluginNumericControl, PluginObjectPropertySchema,
+    PluginOptionsSource, PluginSchemaAvailability, PluginSettingConstraint, PluginSettingSchema,
+    PluginTextFormat, PluginValueKind, PluginValueSchema,
 };
 use mesh_llm_plugin_manager::{
     InstalledPluginConditionOperator, InstalledPluginConditionValue,
     InstalledPluginConditionalDisable, InstalledPluginConfigSchema, InstalledPluginConflictRule,
     InstalledPluginConstraint, InstalledPluginControlAvailability,
     InstalledPluginControlAvailabilitySource, InstalledPluginControlBehavior,
-    InstalledPluginControlCondition, InstalledPluginDisabledWritePolicy, InstalledPluginMetadata,
-    InstalledPluginObjectProperty, InstalledPluginOptionsSource, InstalledPluginTextFormat,
-    InstalledPluginValueKind, InstalledPluginValueSchema, PluginStore, default_store_root,
+    InstalledPluginControlCondition, InstalledPluginDisabledWritePolicy,
+    InstalledPluginManifestMetadata, InstalledPluginMetadata, InstalledPluginObjectProperty,
+    InstalledPluginOptionsSource, InstalledPluginTextFormat, InstalledPluginValueKind,
+    InstalledPluginValueSchema, PluginStore, default_store_root,
+    load_package_manifest_from_command,
 };
 use std::path::Path;
+
+pub(crate) fn strict_plugin_schema_availability_for_config(
+    config: &MeshConfig,
+    plugin_name: &str,
+) -> PluginSchemaAvailability {
+    let store_root = default_store_root().ok();
+    strict_plugin_schema_availability_for_config_with_store_root(
+        store_root.as_deref(),
+        config,
+        plugin_name,
+    )
+}
+
+pub(crate) fn strict_plugin_schema_availability_for_config_with_store_root(
+    store_root: Option<&Path>,
+    config: &MeshConfig,
+    plugin_name: &str,
+) -> PluginSchemaAvailability {
+    let entry = config
+        .plugins
+        .iter()
+        .find(|entry| entry.name == plugin_name);
+    let command = entry
+        .and_then(|entry| entry.command.as_deref())
+        .map(str::trim)
+        .filter(|command| !command.is_empty());
+
+    // Mirror installed.rs: ignore PluginStore metadata when `command` selects a
+    // different executable path than the store's installed copy.
+    if let Some(root) = store_root
+        && let Ok(Some(metadata)) = PluginStore::new(root).load_optional(plugin_name)
+        && command.is_none_or(|command| Path::new(command) == metadata.executable_path())
+    {
+        return plugin_schema_from_metadata(&metadata);
+    }
+
+    let (Some(entry), Some(command)) = (entry, command) else {
+        return PluginSchemaAvailability::NotInstalled;
+    };
+    if entry.settings.is_empty() || !entry.args.is_empty() {
+        return PluginSchemaAvailability::NotInstalled;
+    }
+
+    load_package_manifest_from_command(command)
+        .map(|manifest| plugin_schema_from_manifest_for_plugin(&manifest, Some(plugin_name)))
+        .unwrap_or(PluginSchemaAvailability::NotInstalled)
+}
 
 pub(crate) fn strict_plugin_schema_availability(plugin_name: &str) -> PluginSchemaAvailability {
     let Ok(root) = default_store_root() else {
@@ -39,13 +88,23 @@ pub(crate) fn plugin_schema_availability_from_store_root(
 }
 
 fn plugin_schema_from_metadata(metadata: &InstalledPluginMetadata) -> PluginSchemaAvailability {
-    let Some(schema) = metadata
-        .manifest
-        .as_ref()
-        .and_then(|manifest| manifest.config_schema.as_ref())
-    else {
+    let Some(manifest) = metadata.manifest.as_ref() else {
         return PluginSchemaAvailability::MissingSchema;
     };
+    plugin_schema_from_manifest_for_plugin(manifest, None)
+}
+
+fn plugin_schema_from_manifest_for_plugin(
+    manifest: &InstalledPluginManifestMetadata,
+    expected_plugin_name: Option<&str>,
+) -> PluginSchemaAvailability {
+    let Some(schema) = manifest.config_schema.as_ref() else {
+        return PluginSchemaAvailability::MissingSchema;
+    };
+
+    if expected_plugin_name.is_some_and(|expected| schema.plugin_name != expected) {
+        return PluginSchemaAvailability::MissingSchema;
+    }
 
     if schema.schema_version != mesh_llm_config::SUPPORTED_PLUGIN_CONFIG_SCHEMA_VERSION {
         return PluginSchemaAvailability::UnsupportedVersion {
@@ -444,6 +503,309 @@ mod tests {
         assert_eq!(
             control_behavior.write_policy,
             Some(PluginDisabledWritePolicy::PreserveExisting)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn command_plugin_without_store_install_validates_settings_from_package_manifest() {
+        use mesh_llm_config::{ConfigDiagnosticCode, ConfigPath};
+        use std::os::unix::fs::PermissionsExt;
+
+        let manifest_json = serde_json::to_string(&InstalledPluginManifestMetadata {
+            openai_exchange_hook: None,
+            operation_bindings: Vec::new(),
+            peer_blocks: false,
+            config_schema: Some(InstalledPluginConfigSchema {
+                plugin_name: "command-only-test-plugin".to_string(),
+                schema_version: 1,
+                allow_unvalidated_config: false,
+                settings: vec![InstalledPluginSettingSchema {
+                    key: "url".to_string(),
+                    value_schema: InstalledPluginValueSchema {
+                        kind: InstalledPluginValueKind::Url,
+                        enum_values: Vec::new(),
+                        items: None,
+                        object_properties: Vec::new(),
+                        allow_additional_properties: false,
+                    },
+                    required: false,
+                    default_json: None,
+                    constraints: Vec::new(),
+                    apply_mode: InstalledPluginApplyMode::DynamicValidationOnly,
+                    restart_scope: InstalledPluginRestartScope::PluginProcess,
+                    visibility: InstalledPluginVisibility::User,
+                    description: None,
+                    presentation: None,
+                    control_behavior: None,
+                }],
+            }),
+            web_ui: None,
+        })
+        .expect("serialize manifest");
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store_root = dir.path().join("store");
+        std::fs::create_dir_all(&store_root).expect("create store root");
+
+        let script = dir.path().join("command-only-test-plugin.sh");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nif [ \"$1\" = \"--print-package-manifest\" ]; then\n  cat <<'EOF'\n{manifest_json}\nEOF\n  exit 0\nfi\nexit 1\n"
+            ),
+        )
+        .expect("write plugin script");
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod plugin script");
+
+        let raw = format!(
+            "[[plugin]]\nname = \"command-only-test-plugin\"\ncommand = {:?}\n\n[plugin.settings]\nurl = \"http://127.0.0.1:8000/v1\"\n",
+            script.display().to_string()
+        );
+        let config: MeshConfig = toml::from_str(&raw).expect("config should parse");
+        let availability = super::strict_plugin_schema_availability_for_config_with_store_root(
+            Some(&store_root),
+            &config,
+            "command-only-test-plugin",
+        );
+        let PluginSchemaAvailability::Available(schema) = availability else {
+            panic!("expected schema from command manifest, got {availability:?}");
+        };
+        assert_eq!(schema.plugin_name, "command-only-test-plugin");
+
+        let diagnostics = mesh_llm_config::validate_config_diagnostics_with_plugin_schemas(
+            &config,
+            Some(&raw),
+            |name| {
+                super::strict_plugin_schema_availability_for_config_with_store_root(
+                    Some(&store_root),
+                    &config,
+                    name,
+                )
+            },
+        );
+        assert!(
+            diagnostics.is_empty(),
+            "unexpected diagnostics: {diagnostics:?}"
+        );
+
+        let invalid_raw = format!(
+            "[[plugin]]\nname = \"command-only-test-plugin\"\ncommand = {:?}\n\n[plugin.settings]\nurl = \"not-a-url\"\n",
+            script.display().to_string()
+        );
+        let invalid_config: MeshConfig =
+            toml::from_str(&invalid_raw).expect("invalid config should parse");
+        let invalid_diagnostics = mesh_llm_config::validate_config_diagnostics_with_plugin_schemas(
+            &invalid_config,
+            Some(&invalid_raw),
+            |name| {
+                super::strict_plugin_schema_availability_for_config_with_store_root(
+                    Some(&store_root),
+                    &invalid_config,
+                    name,
+                )
+            },
+        );
+        assert!(
+            invalid_diagnostics.iter().any(|d| {
+                d.code == ConfigDiagnosticCode::InvalidValue
+                    && d.canonical_path.as_ref().map(ConfigPath::render).as_deref()
+                        == Some("plugin.command-only-test-plugin.settings.url")
+            }),
+            "expected url InvalidValue diagnostic, got {invalid_diagnostics:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn command_manifest_probe_respects_store_override_args_empty_settings_and_schema_checks() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store_root = dir.path().join("store");
+        let store = PluginStore::new(&store_root);
+
+        // Same-name store install with a different executable path is overridden by `command`.
+        let shadowed_install = dir.path().join("store-install");
+        std::fs::create_dir_all(&shadowed_install).expect("create store install dir");
+        store
+            .save(&InstalledPluginMetadata {
+                name: "command-only-test-plugin".to_string(),
+                source_repository: "https://github.com/mesh-llm/demo".to_string(),
+                installed_version: "0.1.0".to_string(),
+                target_triple: "x86_64-unknown-linux-gnu".to_string(),
+                downloaded_asset_name: "demo.tar.gz".to_string(),
+                install_path: shadowed_install,
+                enabled: true,
+                manifest: None,
+                last_protocol_version: None,
+                last_status: None,
+                last_error: None,
+                verified_sha256: None,
+            })
+            .expect("save shadowed store metadata");
+
+        let manifest_json = serde_json::to_string(&InstalledPluginManifestMetadata {
+            openai_exchange_hook: None,
+            operation_bindings: Vec::new(),
+            peer_blocks: false,
+            config_schema: Some(InstalledPluginConfigSchema {
+                plugin_name: "command-only-test-plugin".to_string(),
+                schema_version: 1,
+                allow_unvalidated_config: false,
+                settings: Vec::new(),
+            }),
+            web_ui: None,
+        })
+        .expect("serialize manifest");
+        let override_script = dir.path().join("override-command.sh");
+        std::fs::write(
+            &override_script,
+            format!("#!/bin/sh\ncat <<'EOF'\n{manifest_json}\nEOF\n"),
+        )
+        .expect("write override script");
+        std::fs::set_permissions(&override_script, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod override script");
+
+        let override_raw = format!(
+            "[[plugin]]\nname = \"command-only-test-plugin\"\ncommand = {:?}\n\n[plugin.settings]\nfoo = \"bar\"\n",
+            override_script.display().to_string()
+        );
+        let override_config: MeshConfig = toml::from_str(&override_raw).expect("parse override");
+        assert!(matches!(
+            super::strict_plugin_schema_availability_for_config_with_store_root(
+                Some(&store_root),
+                &override_config,
+                "command-only-test-plugin",
+            ),
+            PluginSchemaAvailability::Available(_)
+        ));
+
+        // Empty settings and non-empty args must not spawn the command.
+        let sentinel = dir.path().join("probe-ran");
+        let sentinel_script = dir.path().join("sentinel.sh");
+        std::fs::write(
+            &sentinel_script,
+            format!(
+                "#!/bin/sh\ntouch {:?}\nexit 0\n",
+                sentinel.display().to_string()
+            ),
+        )
+        .expect("write sentinel script");
+        std::fs::set_permissions(&sentinel_script, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod sentinel script");
+
+        let empty_settings_config: MeshConfig = toml::from_str(&format!(
+            "[[plugin]]\nname = \"sentinel-plugin\"\ncommand = {:?}\n",
+            sentinel_script.display().to_string()
+        ))
+        .expect("parse empty settings");
+        assert_eq!(
+            super::strict_plugin_schema_availability_for_config_with_store_root(
+                Some(&store_root),
+                &empty_settings_config,
+                "sentinel-plugin",
+            ),
+            PluginSchemaAvailability::NotInstalled
+        );
+        assert!(!sentinel.exists(), "empty settings must not spawn command");
+
+        let with_args_config: MeshConfig = toml::from_str(&format!(
+            "[[plugin]]\nname = \"sentinel-plugin\"\ncommand = {:?}\nargs = [\"--serve\"]\n\n[plugin.settings]\nurl = \"http://127.0.0.1:8000/v1\"\n",
+            sentinel_script.display().to_string()
+        ))
+        .expect("parse with args");
+        assert_eq!(
+            super::strict_plugin_schema_availability_for_config_with_store_root(
+                Some(&store_root),
+                &with_args_config,
+                "sentinel-plugin",
+            ),
+            PluginSchemaAvailability::NotInstalled
+        );
+        assert!(!sentinel.exists(), "non-empty args must not spawn command");
+
+        // Missing config_schema, mismatched plugin_name, and unsupported schema_version.
+        let no_schema_manifest = InstalledPluginManifestMetadata {
+            openai_exchange_hook: None,
+            operation_bindings: Vec::new(),
+            peer_blocks: false,
+            config_schema: None,
+            web_ui: None,
+        };
+        assert_eq!(
+            super::plugin_schema_from_manifest_for_plugin(&no_schema_manifest, Some("p")),
+            PluginSchemaAvailability::MissingSchema
+        );
+
+        let wrong_name_manifest = InstalledPluginManifestMetadata {
+            openai_exchange_hook: None,
+            operation_bindings: Vec::new(),
+            peer_blocks: false,
+            config_schema: Some(InstalledPluginConfigSchema {
+                plugin_name: "other-plugin".to_string(),
+                schema_version: 1,
+                allow_unvalidated_config: false,
+                settings: Vec::new(),
+            }),
+            web_ui: None,
+        };
+        assert_eq!(
+            super::plugin_schema_from_manifest_for_plugin(&wrong_name_manifest, Some("p")),
+            PluginSchemaAvailability::MissingSchema
+        );
+
+        let future_version_manifest = InstalledPluginManifestMetadata {
+            openai_exchange_hook: None,
+            operation_bindings: Vec::new(),
+            peer_blocks: false,
+            config_schema: Some(InstalledPluginConfigSchema {
+                plugin_name: "p".to_string(),
+                schema_version: 99,
+                allow_unvalidated_config: false,
+                settings: Vec::new(),
+            }),
+            web_ui: None,
+        };
+        assert_eq!(
+            super::plugin_schema_from_manifest_for_plugin(&future_version_manifest, Some("p")),
+            PluginSchemaAvailability::UnsupportedVersion { version: 99 }
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn store_only_validation_does_not_execute_command_plugin() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let sentinel = dir.path().join("store-only-probe-ran");
+        let script = dir.path().join("sentinel-plugin.sh");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\ntouch {:?}\nexit 0\n", sentinel.display()),
+        )
+        .expect("write sentinel script");
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod sentinel script");
+
+        let raw = format!(
+            "[[plugin]]\nname = \"store-only-sentinel-plugin\"\ncommand = {:?}\n\n[plugin.settings]\nurl = \"http://127.0.0.1:8000/v1\"\n",
+            script.display()
+        );
+        let config: MeshConfig = toml::from_str(&raw).expect("config should parse");
+        let diagnostics = crate::plugin::validate_config_diagnostics_with_installed_plugin_schemas(
+            &config,
+            Some(&raw),
+        );
+        assert!(
+            !sentinel.exists(),
+            "store-only validation must never execute [[plugin]].command"
+        );
+        assert!(
+            !diagnostics.is_empty(),
+            "uninstalled command plugin with settings must fail store-only validation"
         );
     }
 }

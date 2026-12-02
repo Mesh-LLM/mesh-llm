@@ -65,7 +65,9 @@ fn validate_config_file(override_path: Option<&Path>) -> Result<ConfigFileValida
         .with_context(|| format!("Invalid config {}", path.display()))?;
     apply_env_overrides(&mut config)?;
     let mut diagnostics =
-        validate_config_diagnostics_with_plugin_schemas(&config, Some(&raw), plugin_schema);
+        validate_config_diagnostics_with_plugin_schemas(&config, Some(&raw), |plugin_name| {
+            plugin_schema(&config, plugin_name)
+        });
     // `serve` reads these paths on this host before it starts; check them here too.
     diagnostics.extend(local_model_path_diagnostics(&config));
     diagnostics.extend(mesh_llm_config::managed_models::provider_diagnostics(
@@ -80,28 +82,64 @@ fn validate_config_file(override_path: Option<&Path>) -> Result<ConfigFileValida
     Ok(ConfigFileValidation { path, diagnostics })
 }
 
-fn plugin_schema(plugin_name: &str) -> PluginSchemaAvailability {
-    let Ok(root) = default_store_root() else {
+fn plugin_schema(config: &MeshConfig, plugin_name: &str) -> PluginSchemaAvailability {
+    let store_root = default_store_root().ok();
+    plugin_schema_with_store_root(store_root.as_deref(), config, plugin_name)
+}
+
+fn plugin_schema_with_store_root(
+    store_root: Option<&Path>,
+    config: &MeshConfig,
+    plugin_name: &str,
+) -> PluginSchemaAvailability {
+    let entry = config
+        .plugins
+        .iter()
+        .find(|entry| entry.name == plugin_name);
+    let command = entry
+        .and_then(|entry| entry.command.as_deref())
+        .map(str::trim)
+        .filter(|command| !command.is_empty());
+
+    // Mirror host-runtime's installed.rs: ignore PluginStore metadata when `command`
+    // selects a different executable path than the store's installed copy.
+    if let Some(root) = store_root
+        && let Ok(Some(metadata)) = PluginStore::new(root).load_optional(plugin_name)
+        && command.is_none_or(|command| Path::new(command) == metadata.executable_path())
+    {
+        return plugin_schema_from_metadata(&metadata);
+    }
+
+    let (Some(entry), Some(command)) = (entry, command) else {
         return PluginSchemaAvailability::NotInstalled;
     };
-    let store = PluginStore::new(root);
-    let Ok(metadata) = store.load_optional(plugin_name) else {
+    if entry.settings.is_empty() || !entry.args.is_empty() {
         return PluginSchemaAvailability::NotInstalled;
-    };
-    let Some(metadata) = metadata else {
-        return PluginSchemaAvailability::NotInstalled;
-    };
-    plugin_schema_from_metadata(&metadata)
+    }
+
+    mesh_llm_plugin_manager::load_package_manifest_from_command(command)
+        .map(|manifest| plugin_schema_from_manifest_for_plugin(&manifest, Some(plugin_name)))
+        .unwrap_or(PluginSchemaAvailability::NotInstalled)
 }
 
 fn plugin_schema_from_metadata(metadata: &InstalledPluginMetadata) -> PluginSchemaAvailability {
-    let Some(schema) = metadata
-        .manifest
-        .as_ref()
-        .and_then(|manifest| manifest.config_schema.as_ref())
-    else {
+    let Some(manifest) = metadata.manifest.as_ref() else {
         return PluginSchemaAvailability::MissingSchema;
     };
+    plugin_schema_from_manifest_for_plugin(manifest, None)
+}
+
+fn plugin_schema_from_manifest_for_plugin(
+    manifest: &mesh_llm_plugin_manager::InstalledPluginManifestMetadata,
+    expected_plugin_name: Option<&str>,
+) -> PluginSchemaAvailability {
+    let Some(schema) = manifest.config_schema.as_ref() else {
+        return PluginSchemaAvailability::MissingSchema;
+    };
+
+    if expected_plugin_name.is_some_and(|expected| schema.plugin_name != expected) {
+        return PluginSchemaAvailability::MissingSchema;
+    }
 
     if schema.schema_version != SUPPORTED_PLUGIN_CONFIG_SCHEMA_VERSION {
         return PluginSchemaAvailability::UnsupportedVersion {
@@ -800,6 +838,100 @@ mod tests {
         assert_eq!(
             report.diagnostics[0].severity,
             ConfigDiagnosticSeverity::Warning
+        );
+    }
+
+    #[cfg(unix)]
+    #[serial_test::serial]
+    #[test]
+    fn config_validate_file_validates_command_plugin_settings_from_package_manifest() {
+        use mesh_llm_plugin_manager::{
+            InstalledPluginApplyMode, InstalledPluginConfigSchema, InstalledPluginManifestMetadata,
+            InstalledPluginRestartScope, InstalledPluginSettingSchema, InstalledPluginValueKind,
+            InstalledPluginValueSchema, InstalledPluginVisibility,
+        };
+        use std::os::unix::fs::PermissionsExt;
+
+        let manifest_json = serde_json::to_string(&InstalledPluginManifestMetadata {
+            openai_exchange_hook: None,
+            operation_bindings: Vec::new(),
+            peer_blocks: false,
+            config_schema: Some(InstalledPluginConfigSchema {
+                plugin_name: "commands-validate-plugin".to_string(),
+                schema_version: 1,
+                allow_unvalidated_config: false,
+                settings: vec![InstalledPluginSettingSchema {
+                    key: "url".to_string(),
+                    value_schema: InstalledPluginValueSchema {
+                        kind: InstalledPluginValueKind::Url,
+                        enum_values: Vec::new(),
+                        items: None,
+                        object_properties: Vec::new(),
+                        allow_additional_properties: false,
+                    },
+                    required: false,
+                    default_json: None,
+                    constraints: Vec::new(),
+                    apply_mode: InstalledPluginApplyMode::DynamicValidationOnly,
+                    restart_scope: InstalledPluginRestartScope::PluginProcess,
+                    visibility: InstalledPluginVisibility::User,
+                    description: None,
+                    presentation: None,
+                    control_behavior: None,
+                }],
+            }),
+            web_ui: None,
+        })
+        .expect("serialize manifest");
+
+        let (dir, path) = write_fixture_file("");
+        let script = dir.path().join("commands-validate-plugin.sh");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nif [ \"$1\" = \"--print-package-manifest\" ]; then\n  cat <<'EOF'\n{manifest_json}\nEOF\n  exit 0\nfi\nexit 1\n"
+            ),
+        )
+        .expect("write plugin script");
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod plugin script");
+
+        let valid_raw = format!(
+            "[[plugin]]\nname = 'commands-validate-plugin'\ncommand = {:?}\n\n[plugin.settings]\nurl = 'http://127.0.0.1:8000/v1'\n",
+            script.display()
+        );
+        std::fs::write(&path, valid_raw).expect("write valid config");
+        let valid_report = ConfigValidateReport::from_diagnostics(
+            path.clone(),
+            validate_config_file(Some(path.as_path()))
+                .expect("valid config should validate")
+                .diagnostics,
+        );
+        assert!(
+            valid_report.ok,
+            "unexpected diagnostics: {:?}",
+            valid_report.diagnostics
+        );
+
+        let invalid_raw = format!(
+            "[[plugin]]\nname = 'commands-validate-plugin'\ncommand = {:?}\n\n[plugin.settings]\nurl = 'not-a-url'\n",
+            script.display()
+        );
+        std::fs::write(&path, invalid_raw).expect("write invalid config");
+        let invalid_report = ConfigValidateReport::from_diagnostics(
+            path.clone(),
+            validate_config_file(Some(path.as_path()))
+                .expect("invalid config should report diagnostics")
+                .diagnostics,
+        );
+        assert!(!invalid_report.ok);
+        assert!(
+            invalid_report.diagnostics.iter().any(|d| {
+                d.code == ConfigDiagnosticCode::InvalidValue
+                    && d.path.as_deref() == Some("plugin.commands-validate-plugin.settings.url")
+            }),
+            "expected url InvalidValue diagnostic, got {:?}",
+            invalid_report.diagnostics
         );
     }
 
