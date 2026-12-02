@@ -4,6 +4,30 @@ Replay the experiment as a standalone Rust inference engine first. Keep the mode
 
 This guide covers `bd5514dd8..4b7288a10`, 1,256 commits including merges. The replay target is the pinned `origin/main` commit `b7d27da91` (2026-12-01), 692 commits after the common base. All source observations refer to one of those pins. Measurements are historical receipts, not results rerun for this guide. [the speed campaign record](KNOWLEDGE/speed-campaign-20261130.md) records the speed campaign after the historical pin; the default at `4b7288a10` can differ from the campaign's final decision.
 
+## Replay targets
+
+As of 2026-12-02 the replay lands in two repositories:
+
+- **Engine:** `/Users/ndizazzo/dev/mesh/skippy` (`git@github.com:Mesh-LLM/skippy.git`, `main` at `87bee448`). The engine moved there, so `crates/mesh-specialize` and its `kernels/nvptx` device build replay into that workspace. The old in-tree runtime crates this branch edited (`mesh-llm-native-runtime`, `mesh-llm-hardware-profile`, `mesh-llm-runtime-install`) live there now as `skippy-native-runtime`, `skippy-hardware-profile` and related `skippy-*` crates. The drift table below was measured against `mesh-llm` only: re-check piece 02 and the workspace plumbing against `skippy` first.
+- **Mesh:** `/Users/ndizazzo/dev/mesh/mesh-llm` (`git@github.com:Mesh-LLM/mesh-llm.git`, `main` at `b7d27da912`, the same commit as the drift table's pin). Only the serving adapter lands here, through the plugin boundaries named below.
+
+## Keep until the replay is complete
+
+Nothing below is needed for the code itself. Each item proves that a replayed piece is complete or reproduces its measured gain. Remove it only after the last piece is replayed and checked.
+
+| Item | Where | Why it stays |
+| --- | --- | --- |
+| This branch, `ninfer/transfer` | worktree `/Users/ndizazzo/dev/worktrees/ninfer-speed-gap` (not pushed) | The source of every piece. |
+| Snapshot ref `refs/backup/ninfer-speed-gap-20261202` | same repository; commit `929063d3`, tree `6f11dc5b` | Proves the 13 speed commits add up to the campaign's final candidate. |
+| Campaign notes | `/Users/ndizazzo/dev/worktrees/ninfer-direct-runtime/.omo/notes/ninfer-speed-20261130/` | The original campaign record and `patches/`, including the FP16 V round-mode and scale-rounding patches that are not in these commits. |
+| Candidate build | Carrack `/home/ndizazzo/ninfer-speed-20261130/ports-10/followups2/frozen` and `frozen.sha256` (xtask `66ed6c2e`, PTX `2746d29d`) | Same-GPU reference for a replayed piece's timing and output. |
+| Benchmark suite | Carrack `.../suite/` | The 13-prompt suite, its run commands and baseline receipts. |
+| NInfer comparison builds | Carrack `.../ninfer-latest/` and the pin paths named in `suite/*/raw/*.command` | The baselines every speed number is measured against. |
+| Build tooling and drivers | Carrack `.../e2e-1/tooling` and `.../lead-drivers/` | The pinned toolchain wrappers and the benchmark driver scripts. |
+| Cross-prompt reuse check | Carrack `.../ports-9/gdn-state-writes/resume/` (`cross-reuse.sh` and its patch) | The one correctness check still owed for session reuse with the GDN state banks. |
+
+`carrack-llm.service` on Carrack stays stopped; restarting it is a separate decision. Carrack runs are coordinated through the board in `/home/ndizazzo/.local/state/carrack-coordination/`: post a request there before using the GPU.
+
 ## Where the code belongs
 
 Use a separate backend/plugin workspace with `crates/mesh-specialize` as the engine and its existing nested `kernels/nvptx` workspace as the device build. Put the necessary `xtask specialize` commands in a small companion tool there. Keep `.mspec`/native-v3 semantics and selected-device admission local to the engine. This preserves the useful source boundary and avoids a dependency from the Mesh host to the CUDA driver.
