@@ -126,6 +126,7 @@ fn setting_presentation_for_path(rendered: &str) -> Option<SettingPresentation> 
         .or_else(|| kv_disk_presentation(rendered))
         .or_else(|| gpu_setting_presentation(rendered))
         .or_else(|| process_setting_presentation(rendered))
+        .or_else(|| network_setting_presentation(rendered))
         .or_else(|| runtime_policy_presentation(rendered))
         .or_else(|| receipts_presentation(rendered))
         .or_else(|| native_runtime_presentation(rendered))
@@ -225,22 +226,8 @@ fn gpu_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
     }
 }
 
-fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
+fn network_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
     match rendered {
-        "analytics.enabled" => Some(sp(
-            "Anonymous usage reporting",
-            "Report anonymous usage (version, platform, command names, node and model counts) to the mesh-llm maintainers. Never includes prompts, completions, file paths, or peer addresses. Turning this setting off is equivalent to `mesh-llm analytics disable`.",
-            ANALYTICS_CATEGORY,
-            10,
-        )
-        .hint("toggle")),
-        "updates.check" => Some(sp(
-            "Check for updates",
-            "Look for a newer release at startup and show it in the console. Turn off when a package manager updates mesh-llm. `MESH_LLM_NO_UPDATE_CHECK` overrides it.",
-            MESHLLM_CATEGORY,
-            40,
-        )
-        .hint("toggle")),
         "network.dns_fallback" => Some(sp(
             "DNS fallback mode",
             "Control whether iroh falls back to public DNS resolvers (1.1.1.1, 8.8.8.8, 9.9.9.9) when the system resolver fails or has no nameservers. `MESH_LLM_DNS_FALLBACK` overrides it.",
@@ -259,6 +246,26 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
             MESHLLM_CATEGORY,
             52,
         )),
+        _ => None,
+    }
+}
+
+fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
+    match rendered {
+        "analytics.enabled" => Some(sp(
+            "Anonymous usage reporting",
+            "Report anonymous usage (version, platform, command names, node and model counts) to the mesh-llm maintainers. Never includes prompts, completions, file paths, or peer addresses. Turning this setting off is equivalent to `mesh-llm analytics disable`.",
+            ANALYTICS_CATEGORY,
+            10,
+        )
+        .hint("toggle")),
+        "updates.check" => Some(sp(
+            "Check for updates",
+            "Look for a newer release at startup and show it in the console. Turn off when a package manager updates mesh-llm. `MESH_LLM_NO_UPDATE_CHECK` overrides it.",
+            MESHLLM_CATEGORY,
+            40,
+        )
+        .hint("toggle")),
         "telemetry.enabled" => Some(sp(
             "Telemetry export",
             "Enable opt-in metrics export. Ambient OTel environment variables do not enable export by themselves.",
