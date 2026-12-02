@@ -17,11 +17,66 @@ case "$canonical" in
     off|on) ;;
     *) printf 'IDENTITY_CANONICAL must be off or on\n' >&2; exit 2 ;;
 esac
+identity_kv=${IDENTITY_KV:-bf16}
+case "$identity_kv" in
+    bf16|fp8) ;;
+    *) printf 'IDENTITY_KV must be bf16 or fp8\n' >&2; exit 2 ;;
+esac
+identity_graph=${IDENTITY_GRAPH:-off}
+case "$identity_graph" in
+    off|auto) ;;
+    *) printf 'IDENTITY_GRAPH must be off or auto\n' >&2; exit 2 ;;
+esac
 gdn_canonical_input=${IDENTITY_GDN_CANONICAL_INPUT:-off}
 case "$gdn_canonical_input" in
     off|on) ;;
     *) printf 'IDENTITY_GDN_CANONICAL_INPUT must be off or on\n' >&2; exit 2 ;;
 esac
+gdn_canonical_output=${IDENTITY_GDN_CANONICAL_OUTPUT:-off}
+case "$gdn_canonical_output" in
+    off|on) ;;
+    *) printf 'IDENTITY_GDN_CANONICAL_OUTPUT must be off or on\n' >&2; exit 2 ;;
+esac
+[[ $gdn_canonical_output != on || $gdn_canonical_input == on ]] || {
+    printf 'IDENTITY_GDN_CANONICAL_OUTPUT=on requires IDENTITY_GDN_CANONICAL_INPUT=on\n' >&2
+    exit 2
+}
+gdn_layer0_mlp=${IDENTITY_GDN_LAYER0_MLP:-off}
+case "$gdn_layer0_mlp" in
+    off|on) ;;
+    *) printf 'IDENTITY_GDN_LAYER0_MLP must be off or on\n' >&2; exit 2 ;;
+esac
+[[ $gdn_layer0_mlp != on || $gdn_canonical_input == on ]] || {
+    printf 'IDENTITY_GDN_LAYER0_MLP=on requires IDENTITY_GDN_CANONICAL_INPUT=on\n' >&2
+    exit 2
+}
+gdn_verify_mlp=${IDENTITY_GDN_VERIFY_MLP:-off}
+case "$gdn_verify_mlp" in
+    off|on) ;;
+    *) printf 'IDENTITY_GDN_VERIFY_MLP must be off or on\n' >&2; exit 2 ;;
+esac
+[[ $gdn_verify_mlp != on || ( $gdn_canonical_input == on && $gdn_canonical_output == on ) ]] || {
+    printf 'IDENTITY_GDN_VERIFY_MLP=on requires canonical input and output on\n' >&2
+    exit 2
+}
+shared_swiglu=${IDENTITY_SHARED_SWIGLU:-off}
+case "$shared_swiglu" in
+    off|on) ;;
+    *) printf 'IDENTITY_SHARED_SWIGLU must be off or on\n' >&2; exit 2 ;;
+esac
+[[ $shared_swiglu != on || ( $gdn_canonical_input == on && $gdn_canonical_output == on && $gdn_verify_mlp == on && $canonical == off ) ]] || {
+    printf 'IDENTITY_SHARED_SWIGLU=on requires canonical input, output, and verify MLP on, with global canonical off\n' >&2
+    exit 2
+}
+gdn_verify_attention=${IDENTITY_GDN_VERIFY_ATTENTION:-off}
+case "$gdn_verify_attention" in
+    off|on) ;;
+    *) printf 'IDENTITY_GDN_VERIFY_ATTENTION must be off or on\n' >&2; exit 2 ;;
+esac
+[[ $gdn_verify_attention != on || ( $gdn_canonical_input == on && $gdn_canonical_output == on && $gdn_verify_mlp == on ) ]] || {
+    printf 'IDENTITY_GDN_VERIFY_ATTENTION=on requires canonical input, output, and verify MLP on\n' >&2
+    exit 2
+}
 
 RT=$(realpath -e "$1")
 X=$(realpath -e "$2")
@@ -72,12 +127,12 @@ inputs_ready=0
 unset COMMAND_RC
 finish() {
     local rc=$? post=0 item
-    trap - EXIT
+    trap - EXIT INT TERM HUP
     # The reviewed helper sets COMMAND_RC to the timeout-wrapped command status.
     # Save it even if the helper subsequently fails while writing its hashes.
     if [[ ${COMMAND_RC+x} ]]; then
         printf '%s\n' "$COMMAND_RC" > "$OUT/exit-code.txt" || rc=2
-        if (( COMMAND_RC != 0 )); then rc=$COMMAND_RC; fi
+        if (( COMMAND_RC != 0 && rc == 0 )); then rc=$COMMAND_RC; fi
     fi
     if [[ $observed == 1 ]]; then
         snapshot_environment after > "$OUT/snapshot-after.log" 2>&1 || post=1
@@ -94,17 +149,26 @@ finish() {
     exit "$rc"
 }
 trap finish EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+trap 'exit 129' HUP
 
-jq -n '[{prompt_tokens:2047,chunk_rows:2048,capacity:40960,output_tokens:16,
-    path:"fresh",depth:4,graph:"off",kv:"bf16",stop_tokens:[],failure:"none"}]' > "$OUT/case.json"
+jq -n --arg kv "$identity_kv" --arg graph "$identity_graph" \
+    '[{prompt_tokens:2047,chunk_rows:2048,capacity:40960,output_tokens:16,
+    path:"fresh",depth:4,graph:$graph,kv:$kv,stop_tokens:[],failure:"none"}]' > "$OUT/case.json"
 sha256sum "$X" "$P" "$ARTIFACT" "$PROMPT" "$RUNNER" "$SCRIPT" "$OUT/case.json" \
     > "$OUT/inputs.sha256"
 inputs_ready=1
 clear_specialize_environment
 export CUDA_VISIBLE_DEVICES=0 MESH_SPECIALIZE_EXECUTION=stream MESH_SPECIALIZE_STREAM_MAX_ROWS=2048
-export MESH_SPECIALIZE_KV_DTYPE=bf16 MESH_SPECIALIZE_DECODE_GRAPH=off MESH_SPECIALIZE_VERIFY_GRAPH=off
+export MESH_SPECIALIZE_KV_DTYPE="$identity_kv" MESH_SPECIALIZE_DECODE_GRAPH="$identity_graph" MESH_SPECIALIZE_VERIFY_GRAPH="$identity_graph"
 export MESH_SPECIALIZE_CANONICAL_TARGET="$canonical" MESH_SPECIALIZE_BOUNDARY_VERIFY_DIAGNOSTIC=on
 export MESH_SPECIALIZE_GDN_CANONICAL_INPUT="$gdn_canonical_input"
+export MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT="$gdn_canonical_output"
+export MESH_SPECIALIZE_GDN_LAYER0_MLP="$gdn_layer0_mlp"
+export MESH_SPECIALIZE_GDN_VERIFY_MLP="$gdn_verify_mlp"
+export MESH_SPECIALIZE_VERIFY_SHARED_SWIGLU="$shared_swiglu"
+export MESH_SPECIALIZE_GDN_VERIFY_ATTENTION="$gdn_verify_attention"
 export TMPDIR="$OUT/tmp" CUDA_CACHE_PATH="$OUT/cuda" XDG_CACHE_HOME="$OUT/cache"
 export TMP="$TMPDIR" TEMP="$TMPDIR"
 export NODE_COMPILE_CACHE="$OUT/cache/node" BUN_RUNTIME_TRANSPILER_CACHE_PATH="$OUT/cache/bun"

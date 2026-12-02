@@ -164,6 +164,24 @@ class Export(unittest.TestCase):
                 if kind == 'divergence':
                     self.assertEqual(diagnostic['records']['bf16']['per_prompt']['106']['first_divergence_index'], 0)
 
+    def raw_input(self, section, value=None, drop=False):
+        directory = Path(next(j for j in self.jobs if j['side']=='ours' and j['cell']==dict(profile='bf16-mtp4', input_tokens=106))['receipt_directory'])
+        raw = json.loads((directory / 'raw.json').read_text())
+        native = raw['warmup'] if section == 'warmup' else raw['repetitions'][0]
+        if drop: native.pop('input_token_ids')
+        else: native['input_token_ids'] = value
+        js(directory / 'raw.json', raw)
+        launch = json.loads((directory / 'launch.json').read_text()); launch['raw_sha256'] = g.digest(directory / 'raw.json'); js(directory / 'launch.json', launch)
+
+    def test_raw_input_token_ids_contract(self):
+        self.raw_input('measured', drop=True)
+        self.assertEqual(len(self.run_export()), 2)
+        for section, drop, value in (('measured', False, [1, 2, 3]), ('warmup', True, None), ('warmup', False, [1, 2, 3])):
+            with self.subTest(section=section, drop=drop):
+                self.doCleanups(); self.setUp()
+                self.raw_input(section, value, drop)
+                with self.assertRaises(ValueError): self.run_export()
+
     def test_boundaries_and_predicates(self):
         self.assertEqual(g.first_difference(list(range(256)), list(range(255))), 255)
         self.assertEqual(g.first_difference([1,2], [1,3]), 1)

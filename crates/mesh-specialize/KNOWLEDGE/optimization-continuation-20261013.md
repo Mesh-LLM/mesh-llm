@@ -1,5 +1,9 @@
 # Optimization continuation, 2026-10-13
 
+Historical checkpoint. Use the [current TODO](../TODO.md) and
+[qualification queue](../PLAN.md#active-ninfer-qualification-queue-2026-11-26)
+to choose work. The original 27 items and outcomes stay here for provenance.
+
 ## Scope and checkpoint
 
 This turn only prepares documentation. It runs no builds, GPUs, or services and

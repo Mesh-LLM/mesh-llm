@@ -28,6 +28,8 @@ use std::ffi::c_void;
 mod chain;
 #[path = "kv_v_fp16_trial/data.rs"]
 mod data;
+#[path = "kv_v_fp16_trial/round.rs"]
+mod round;
 
 const ROW: usize = 4 * 256;
 const QUERY_ROW: usize = 24 * 256;
@@ -138,9 +140,11 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
         cases.push(context_case(&ctx, &module, context, false)?);
         cases.push(context_case(&ctx, &module, context, true)?);
     }
+    let round = round::run(&ctx, &module)?;
     Ok(
         json!({"kind":"kv-v-fp16-exact-check","arithmetic_class":"EXACT","env":stream_fp16::ENV,
-        "all_passed":cases.iter().all(|c| c["all_passed"] == true),"cases":cases,"gpu":ctx.info(),
+        "all_passed":cases.iter().all(|c| c["all_passed"] == true) && round["all_passed"] == true,
+        "cases":cases,"round":round,"gpu":ctx.info(),
         "entries":{"append":stream_fp16::APPEND,"prompt":stream_fp16::PROMPT,
             "split":stream_fp16::SPLIT,"mma":stream_fp16::MMA},
         "tolerance":"zero: every BF16/FP32 output word and K cache byte equal; V cache = RNE FP16 image",

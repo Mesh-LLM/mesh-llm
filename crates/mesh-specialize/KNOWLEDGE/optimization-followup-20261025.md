@@ -1,5 +1,9 @@
 # Focused NInfer follow-up, 2026-10-25
 
+Historical checkpoint. The [current TODO](../TODO.md) and
+[qualification queue](../PLAN.md#active-ninfer-qualification-queue-2026-11-26)
+supersede the open boxes below. Their outcomes and limits remain as evidence.
+
 Baseline: ours `621842d01c`, NInfer `2c94555b` on Carrack GPU0. The ten stage-3
 lanes are qualified and promoted. This follow-up keeps new arithmetic and schedule
 experiments default off and stops at a focused validation checkpoint before a full sweep.

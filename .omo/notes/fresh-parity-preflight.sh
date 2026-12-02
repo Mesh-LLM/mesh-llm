@@ -60,9 +60,16 @@ fi
 ROOT=$(cd "$1" && pwd -P)
 COLLECTION_ONLY=${PARITY_COLLECTION_ONLY:-0}
 [[ $COLLECTION_ONLY == 0 || $COLLECTION_ONLY == 1 ]] || fail 'PARITY_COLLECTION_ONLY must be 0 or 1'
-readonly REV=d7129544895bf001b2882e4f929a379fc3e58433
+SPECULATIVE_IDENTITY=${SPECULATIVE_IDENTITY-quality}
+[[ $SPECULATIVE_IDENTITY == exact || $SPECULATIVE_IDENTITY == quality ]] || fail 'SPECULATIVE_IDENTITY must be exact or quality'
+readonly LEGACY_REV=d7129544895bf001b2882e4f929a379fc3e58433
+CURRENT_INPUTS=0
+if [[ ${CURRENT_POLICY_ATTESTATION+x} || ${CURRENT_POLICY_ATTESTATION_SHA256+x} ]]; then
+    [[ -n ${CURRENT_POLICY_ATTESTATION:-} && ${CURRENT_POLICY_ATTESTATION_SHA256:-} =~ ^[0-9a-f]{64}$ ]] || fail 'current attestation path and SHA256 must be supplied together'
+    CURRENT_INPUTS=1
+fi
 readonly PIN=2c94555b8a74c3feff25df8a50b767c22961e559
-for tool in jq sha256sum git find sort xargs cut cmp bash; do
+for tool in jq sha256sum git find sort xargs cut cmp bash realpath; do
     command -v "$tool" >/dev/null || fail "missing command: $tool"
 done
 for key in BUNDLE TREE ADAPTER_DIR NINFER_SOURCE_ROOT NINFER_ENGINE_LIB \
@@ -72,6 +79,9 @@ done
 for key in BUNDLE TREE ADAPTER_DIR NINFER_SOURCE_ROOT; do
     [[ ${!key} == /* && -d ${!key} ]] || fail "invalid absolute directory: $key"
 done
+NINFER_XTASK=${NINFER_XTASK-$BUNDLE/xtask}
+[[ $NINFER_XTASK == /* && -f $NINFER_XTASK && -x $NINFER_XTASK && ! -L $NINFER_XTASK ]] || fail 'NINFER_XTASK must be an absolute executable file'
+[[ $(realpath -- "$NINFER_XTASK") == "$NINFER_XTASK" ]] || fail 'NINFER_XTASK must be canonical'
 for key in NINFER_ENGINE_LIB MANIFEST_SRC QUALITY_SRC PLAN RUN_PARITY ARTIFACT; do
     [[ ${!key} == /* && -s ${!key} && -f ${!key} ]] || fail "missing absolute nonempty file: $key"
 done
@@ -87,9 +97,23 @@ for directory in "$BUNDLE" "$ADAPTER_DIR"; do
     [[ -s $directory/SHA256SUMS ]] || fail "missing build receipt: $directory/SHA256SUMS"
     (cd "$directory" && sha256sum -c SHA256SUMS) || fail "build checksum failure: $directory"
 done
-[[ -x $BUNDLE/xtask && -s $BUNDLE/probes.ptx && -x $ADAPTER_DIR/ninfer_parity_adapter ]] || fail 'missing runtime executable/PTX/adapter'
-IFS= read -r source_revision < "$BUNDLE/SOURCE_REVISION"
-[[ $source_revision == "$REV" ]] || fail "bundle SOURCE_REVISION must equal $REV"
+current_binding=
+if [[ $CURRENT_INPUTS == 1 ]]; then
+    command -v python3 >/dev/null || fail 'current attestation requires python3'
+    [[ ${PTX:-} == /* && -f $PTX && -s $PTX ]] || fail 'current attestation requires explicit absolute PTX'
+    notes=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+    current_check() {
+        python3 -B "$notes/current-parity-attestation-check.py" \
+            "$CURRENT_POLICY_ATTESTATION" "$CURRENT_POLICY_ATTESTATION_SHA256" "$BUNDLE" "$TREE" "$PTX"
+    }
+    current_binding=$(current_check) || fail 'current input attestation rejected'
+    source_revision=$(jq -er .source_revision <<< "$current_binding")
+else
+    PTX="$BUNDLE/probes.ptx"
+    IFS= read -r source_revision < "$BUNDLE/SOURCE_REVISION"
+    [[ $source_revision == "$LEGACY_REV" ]] || fail "bundle SOURCE_REVISION must equal $LEGACY_REV"
+fi
+[[ -x $BUNDLE/xtask && -s $PTX && -x $ADAPTER_DIR/ninfer_parity_adapter ]] || fail 'missing runtime executable/PTX/adapter'
 [[ $(GIT_MASTER=1 git -C "$NINFER_SOURCE_ROOT" rev-parse HEAD) == "$PIN" ]] || fail 'wrong NInfer revision'
 [[ -z $(GIT_MASTER=1 git -C "$NINFER_SOURCE_ROOT" status --porcelain) ]] || fail 'NInfer checkout is dirty'
 # Existing final-parity-gen.sh source-tree hash convention, without old quality relabeling.
@@ -97,17 +121,21 @@ hash() { sha256sum "$1" | cut -d' ' -f1; }
 ours_tree=$(cd "$TREE" && find crates/mesh-specialize/src crates/mesh-specialize/reference tools/xtask/src \
     -type f -name '*.rs' -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
 ninfer_tree=$(GIT_MASTER=1 git -C "$NINFER_SOURCE_ROOT" archive HEAD | sha256sum | cut -d' ' -f1)
-jq -e --arg rev "$REV" --arg pin "$PIN" --arg ot "$ours_tree" --arg nt "$ninfer_tree" \
-    --arg exe "$(hash "$BUNDLE/xtask")" --arg ptx "$(hash "$BUNDLE/probes.ptx")" \
+if [[ $CURRENT_INPUTS == 1 ]]; then
+    [[ $ours_tree == "$(jq -er .source_tree_sha256 <<< "$current_binding")" ]] || fail 'attested source-tree digest differs'
+fi
+jq -e --arg rev "$source_revision" --arg pin "$PIN" --arg ot "$ours_tree" --arg nt "$ninfer_tree" \
+    --arg exe "$(hash "$BUNDLE/xtask")" --arg ptx "$(hash "$PTX")" \
+    --arg ninfer_exe "$(hash "$NINFER_XTASK")" --arg identity "$SPECULATIVE_IDENTITY" \
     --arg receipt "$(hash "$BUNDLE/SHA256SUMS")" --arg ar "$(hash "$ADAPTER_DIR/SHA256SUMS")" \
     --arg lib "$(hash "$NINFER_ENGINE_LIB")" --arg model "$(hash "$ARTIFACT")" '
     .schema=="ninfer-parity-v2" and .claim=="final-engine-parity" and
-    .speculative_identity=="quality" and .pairs==7 and
+    .speculative_identity==$identity and .pairs==7 and
     .builds.ours.source_revision==$rev and .builds.ours.source_tree_sha256==$ot and
     .builds.ours.executable_sha256==$exe and .builds.ours.ptx_sha256==$ptx and
     .builds.ours.build_receipt_sha256==$receipt and
     .builds.ninfer.source_revision==$pin and .builds.ninfer.source_tree_sha256==$nt and
-    .builds.ninfer.executable_sha256==$exe and .builds.ninfer.ptx_sha256==$lib and
+    .builds.ninfer.executable_sha256==$ninfer_exe and .builds.ninfer.ptx_sha256==$lib and
     .builds.ninfer.build_receipt_sha256==$ar and
     all(.builds[]; .model_sha256==$model) and
     ([.cells[].key.profile]|unique)==["bf16-mtp1","bf16-mtp4","bf16-off","fastest","fp8-mtp1","fp8-mtp4","fp8-off"] and
@@ -126,12 +154,17 @@ listed=$(jq -Rn --arg name ninfer_parity_adapter '
 [[ $listed == "\"$(hash "$ADAPTER_DIR/ninfer_parity_adapter")\"" ]] || fail 'adapter receipt does not bind its binary'
 check_quality "$COLLECTION_ONLY" "$QUALITY_SRC" "$MANIFEST_SRC" || fail 'quality admission failed'
 # All planner defaults that choose runtime files are explicitly overridden.
-export OURS_XTASK="$BUNDLE/xtask" NINFER_XTASK="$BUNDLE/xtask" PTX="$BUNDLE/probes.ptx"
+export OURS_XTASK="$BUNDLE/xtask" NINFER_XTASK PTX
 export ADAPTER="$ADAPTER_DIR/ninfer_parity_adapter" MANIFEST_SRC ARTIFACT JOB_TMP NINFER_LIB
 bash "$PLAN" gen "$ROOT"
 cmp "$MANIFEST_SRC" "$ROOT/manifest.json" || fail 'planner changed the supplied manifest'
 archive_quality "$COLLECTION_ONLY" "$QUALITY_SRC" "$ROOT"
 bash "$PLAN" check "$ROOT"
+if [[ $CURRENT_INPUTS == 1 ]]; then
+    final_binding=$(current_check) || fail 'current input attestation changed during preparation'
+    [[ $final_binding == "$current_binding" ]] || fail 'current input binding changed during preparation'
+    (set -o noclobber; printf '%s\n' "$current_binding" > "$ROOT/current-input-attestation-binding.json")
+fi
 (
     cd "$ROOT"
     if [[ $COLLECTION_ONLY == 1 ]]; then
@@ -139,8 +172,11 @@ bash "$PLAN" check "$ROOT"
     else
         sha256sum manifest.json commands.json quality.json > INPUTS.sha256
     fi
+    if [[ $CURRENT_INPUTS == 1 ]]; then
+        sha256sum current-input-attestation-binding.json >> INPUTS.sha256
+    fi
 )
-printf 'PREPARATION_ONLY root=%s revision=%s\n' "$ROOT" "$REV"
+printf 'PREPARATION_ONLY root=%s revision=%s\n' "$ROOT" "$source_revision"
 if [[ $COLLECTION_ONLY == 1 ]]; then
     printf 'COLLECTION_ONLY quality=pending receipt=%s/quality-pending.json\n' "$ROOT"
     printf 'With all receipts valid and other gates passing, final nonzero exit INCOMPLETE is expected: quality is missing.\n'

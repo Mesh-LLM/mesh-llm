@@ -43,7 +43,7 @@ impl fmt::Display for FormatError {
             }
             Self::InvalidStreamSelector(value) => write!(
                 formatter,
-                "{} must be off or on, found {value:?}",
+                "{} must be off, on or round, found {value:?}",
                 super::stream_fp16::ENV
             ),
             Self::Fp8Conflict => write!(

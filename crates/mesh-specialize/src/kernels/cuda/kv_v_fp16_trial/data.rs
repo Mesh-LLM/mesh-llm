@@ -22,11 +22,13 @@ fn real(index: usize, seed: u32) -> u16 {
 /// Adversarial V: every 97th word is out of FP16's exact range (alternating 65536-scale
 /// magnitudes and BF16 subnormal-range values finer than 2^-24), the rest real-shaped.
 fn adversarial(index: usize, seed: u32) -> u16 {
-    match (index % 97, index / 97 % 4) {
+    match (index % 97, index / 97 % 6) {
         (0, 0) => 0x4780, // 65536.0 -> FP16 infinity
         (0, 1) => 0xc7c0, // -98304.0
         (0, 2) => 0x3381, // ~6.0e-8 with bits below 2^-24
-        (0, _) => 0x8001, // negative BF16 subnormal
+        (0, 3) => 0x8001, // negative BF16 subnormal
+        (0, 4) => 0x7fc0, // canonical quiet NaN
+        (0, _) => 0x7f80, // infinity is counted as overflow
         _ => real(index, seed),
     }
 }
@@ -71,7 +73,7 @@ impl Inputs {
             .iter()
             .filter(|&&w| {
                 let value = f32::from_bits(u32::from(w) << 16);
-                value.is_nan() || fp16_value(bf16_to_fp16(w)) != f64::from(value)
+                !value.is_finite() || fp16_value(bf16_to_fp16(w)) != f64::from(value)
             })
             .count()
     }

@@ -1728,3 +1728,15 @@ selected only by `MESH_SPECIALIZE_KV_V_FP16=on` (default off).
 | `attention_v_fp16.rs::append_guarded` | New: `red.relaxed.gpu.global.add.u32 [counter], 1` per inexact element; reuses `pack_f16x2` (`cvt.rn.f16x2.f32`, the prompt kernel's `convert_v` instruction) and `grid_dependency` wait/trigger | `kv-v-fp16-exact-check`: V cache = host RNE FP16 image; guard count = host count on adversarial V | `attention_kv_append_v_fp16_guarded[_position]`, block 256, shared 0; counter one aligned global u32 per forward object; host fails the forward before commit if nonzero |
 | `attention_split_v2/vf16.rs::halves` | New: `mov.b32 {l, h}` + two `cvt.f32.f16` (exact) | Same check: bitwise vs `attention_split_fine_bf16_v2` (decode and verify, value and position), FP64 third way | `attention_split_fine_vf16_v2[_position]`; grid/block/static shared as the BF16 entry; BF16 entries' PTX unchanged |
 | `attention_split_mma/vf16.rs::to_bf16x2`, `convert_own_chunks` | New: `ld.shared.v4.b32`, per word `mov.b32 {l, h}` + two `cvt.f32.f16` + `cvt.rn.bf16x2.f32` (existing `pack_bf16x2`), `st.shared.v4.b32`; own `stage_tile` chunks only, after `cp.async.wait_group 0`, before the publishing `bar.sync` | Same check: bitwise vs `attention_split_fine_bf16_mma` rows 2..=5, value and position, with `fp8_kv_verify_v2_merge` | `attention_split_fine_vf16_mma[_position]`; 128 threads, 49,152 B static shared; PDL lists include both |
+
+## Prefill wave 4 classified FP16 V append
+
+`attention_v_fp16.rs::append_classified` owns
+`attention_kv_append_v_fp16_classified[_position]`. Uses existing
+`cvt.rn.f16x2.f32` / `cvt.f32.f16` and one
+`red.relaxed.gpu.global.add.u32` to one of three aligned counters per classified
+element. Counter slots are overflow including infinity, subnormal loss, NaN.
+PDL wait precedes the position read; dependent launch trigger follows append.
+Reference: `reference/attention_v_fp16/tests.rs::all_bf16_words_match_the_device_conversion_classes`,
+the independent half-lattice oracle and `kv-v-fp16-exact-check` round section.
+Finding: `findings/prefill-wave3-vf16-20261114.md`, wave 4. No GPU validation.

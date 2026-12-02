@@ -1,11 +1,9 @@
-//! `MESH_SPECIALIZE_KV_V_FP16=on` (default `off`): FP16 V cache for the BF16-KV stream
+//! `MESH_SPECIALIZE_KV_V_FP16=on|round` (default `off`): FP16 V cache for the BF16-KV stream
 //! forward, bit-identical to the BF16 cache for every reader the stream can launch
 //! (`kv_v_format::stream_fp16`, finding `prefill-wave3-vf16-20261114`).
 //!
-//! This owns the guarded append handles and the device counter of V elements whose FP16 word
-//! does not read back as their BF16 value. The counter is never reset: once nonzero, every
-//! later forward of the forward object fails before its cursor commits, because the BF16
-//! source of a rounded V element no longer exists and no reader may silently consume it.
+//! Owns classified append handles and cumulative overflow, subnormal-loss, and NaN counters.
+//! `on` rejects all counts; `round` accepts subnormal loss. Rejection precedes cursor commit.
 use super::{
     graph_position::past_argument,
     ops::{Args, to_u32},
@@ -35,8 +33,9 @@ pub(super) struct Selection<'a, 'm, 'ctx> {
 pub(super) struct Vf16<'m, 'ctx> {
     /// Guarded append, `[by value, device position]`.
     append: [Function<'m, 'ctx>; 2],
-    /// One u32: V elements appended so far whose FP16 readback differs from BF16.
+    /// Three cumulative u32 counters: overflow (including infinity), subnormal loss, NaN.
     inexact: Buffer<'ctx>,
+    policy: stream_fp16::Policy,
 }
 
 impl<'m, 'ctx> Vf16<'m, 'ctx> {
@@ -68,9 +67,13 @@ impl<'m, 'ctx> Vf16<'m, 'ctx> {
             module
                 .function(v_format.entry(CacheAccess::Write(Writer::AppendFp16GuardedPosition))?)?,
         ];
-        let inexact = Buffer::new(context, 4)?;
-        inexact.upload(&[0; 4])?;
-        Ok(Some(Self { append, inexact }))
+        let inexact = Buffer::new(context, 12)?;
+        inexact.upload(&[0; 12])?;
+        Ok(Some(Self {
+            append,
+            inexact,
+            policy: stream_fp16::policy()?,
+        }))
     }
 
     /// The append launch: `attention_kv_append[_position]`'s ABI plus the counter.
@@ -99,29 +102,45 @@ impl<'m, 'ctx> Vf16<'m, 'ctx> {
 
     /// After a forward completed and before its cursor commits.
     pub(super) fn check(&self) -> Result<()> {
-        let count = self.count()?;
+        let counts = self.counts()?;
         ensure!(
-            count == 0,
-            "{}=on: {count} appended V value(s) are not exact in FP16 (|v| >= 65536, \
-             BF16 subnormal-range bits FP16 cannot hold, or NaN); FP16-V readers would \
-             differ from BF16, so this forward is not committed",
-            stream_fp16::ENV
+            !self.policy.rejects(counts),
+            "{}={:?}: appended FP16 V counts: overflow={}, subnormal_loss={}, nan={}; \
+             this forward is not committed",
+            stream_fp16::ENV,
+            self.policy,
+            counts[0],
+            counts[1],
+            counts[2]
         );
         Ok(())
     }
 
-    fn count(&self) -> Result<u32> {
-        let mut bytes = [0; 4];
+    fn counts(&self) -> Result<[u32; 3]> {
+        let mut bytes = [0; 12];
         self.inexact.download(&mut bytes)?;
-        Ok(u32::from_le_bytes(bytes))
+        Ok(std::array::from_fn(|i| {
+            let start = i * 4;
+            u32::from_le_bytes([
+                bytes[start],
+                bytes[start + 1],
+                bytes[start + 2],
+                bytes[start + 3],
+            ])
+        }))
     }
 
     pub(super) fn report(this: Option<&Self>) -> Value {
+        let counts = this.map(|v| v.counts()).transpose();
         json!({"env": stream_fp16::ENV, "selected": this.is_some(),
+            "policy": this.map(|v| format!("{:?}", v.policy).to_lowercase()),
             "append": stream_fp16::APPEND, "prompt": stream_fp16::PROMPT,
             "split": stream_fp16::SPLIT, "mma": stream_fp16::MMA,
-            "inexact_values": this.map(|v| v.count().ok()),
-            "class": "EXACT while inexact_values == 0; a nonzero count fails the forward before commit",
+            "overflow_values": counts.as_ref().ok().and_then(|c| c.map(|c| c[0])),
+            "subnormal_loss_values": counts.as_ref().ok().and_then(|c| c.map(|c| c[1])),
+            "nan_values": counts.as_ref().ok().and_then(|c| c.map(|c| c[2])),
+            "counter_error": counts.err().map(|e| e.to_string()),
+            "class": "on rejects every counted value; round accepts subnormal loss and rejects overflow or NaN before commit",
             "kv_bytes": "unchanged: FP16 and BF16 are both two bytes"})
     }
 }

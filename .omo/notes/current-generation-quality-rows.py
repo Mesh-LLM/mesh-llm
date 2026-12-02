@@ -74,7 +74,8 @@ def request(raw, receipt, cell, status, role):
          and timing['request_wall_ns'] == end-enter and timing['accepted_output_wall_ns'] == last-first,
          'raw timing mismatch')
     need(raw['final_cursor_past'] == cell['key']['input_tokens'] + len(tokens)-1, 'cursor mismatch')
-    need(raw['input_token_ids'] == cell['prompt_token_ids'], 'raw input mismatch')
+    need(('input_token_ids' in raw if role == 'warmup' else True)
+         and raw.get('input_token_ids', cell['prompt_token_ids']) == cell['prompt_token_ids'], 'raw input mismatch')
     spec = raw.get('speculation')
     depth = cell['resolved']['mtp_depth']
     need((spec is not None) == (depth > 0), 'missing/unexpected speculation')

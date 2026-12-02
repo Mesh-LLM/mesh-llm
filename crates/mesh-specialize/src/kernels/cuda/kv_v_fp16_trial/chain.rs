@@ -83,7 +83,7 @@ impl<'m, 'c> Arm<'m, 'c> {
                 allocate(ctx, &vec![POISON; bytes])?,
                 allocate(ctx, &vec![POISON; bytes])?,
             ],
-            inexact: allocate(ctx, &[0; 4])?,
+            inexact: allocate(ctx, &[0; 12])?,
             append: [
                 pick("attention_kv_append", stream_fp16::APPEND[0])?,
                 pick("attention_kv_append_position", stream_fp16::APPEND[1])?,
@@ -108,12 +108,24 @@ impl<'m, 'c> Arm<'m, 'c> {
     }
 
     pub(super) fn inexact(&self) -> Result<u32> {
+        Ok(self.counts()?.into_iter().sum())
+    }
+
+    pub(super) fn counts(&self) -> Result<[u32; 3]> {
         let bytes = download(&self.inexact)?;
-        Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+        Ok(std::array::from_fn(|i| {
+            let start = i * 4;
+            u32::from_le_bytes([
+                bytes[start],
+                bytes[start + 1],
+                bytes[start + 2],
+                bytes[start + 3],
+            ])
+        }))
     }
 
     /// `attention_kv_append[_position]` ABI; the `on` entries add the counter pointer.
-    fn append(
+    pub(super) fn append(
         &self,
         source: &Source<'_>,
         [start, rows]: [usize; 2],
@@ -184,7 +196,18 @@ impl<'m, 'c> Arm<'m, 'c> {
         let (k_off, k_on) = (download(&self.cache[0])?, download(&on.cache[0])?);
         let (v_off, v_on) = (download(&self.cache[1])?, download(&on.cache[1])?);
         let k = mismatches(&k_off[..live], &k_on[..live], 2);
-        let v = mismatches(&fp16_image(&v_off[..live]), &v_on[..live], 2);
+        let expected = fp16_image(&v_off[..live]);
+        let v = expected
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(v_on[..live].as_chunks::<2>().0)
+            .filter(|(a, b)| {
+                let (a, b) = (u16::from_le_bytes(**a), u16::from_le_bytes(**b));
+                let nan = |w: u16| w & 0x7c00 == 0x7c00 && w & 0x03ff != 0;
+                a != b && !(nan(a) && nan(b))
+            })
+            .count();
         let unwritten = v_off[..live]
             .as_chunks::<2>()
             .0

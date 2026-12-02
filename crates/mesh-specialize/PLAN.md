@@ -1,27 +1,50 @@
 # Specialized Qwen runtime implementation plan
 
-## Current resume point, 2026-11-06
+## Active NInfer qualification queue, 2026-11-26
 
-The active NInfer parity work (C1-C4) is paused. To pick it up, read
-[the resume section of the parity handoff](../../.omo/RESUMED-HANDOFF-20261102.md#how-to-resume-written-2026-11-06-work-paused-by-the-user).
-The sections below predate it.
+Carrack's first live 406 attempt exited 2 before GPU work: the FP8/auto
+CPU validator segfaulted. The gate is still open on MeshLLM `4b7288a10`
+against reference NInfer `2c94555b`. Keep a single GPU job at a time.
+No new Vast rentals or spend. The later exploratory NInfer build is
+a comparison only.
 
-## Current follow-up, 2026-10-25
+| Open job | What closes it |
+| --- | --- |
+| Live 406 qualification | Audit the actual unit exit, all 406 rows and their digests, the four signed runner admissions, and the orchestration receipts. |
+| Two generation quality rows | After 406 passes, seal the eight replay jobs, review the native receipts, and authenticate the two exported rows. |
+| Flagged opt-in trace and subset | Stage the verified package after authorization for its destination. Review the trace, family collection and admission request, then verify the 31 selected rows. |
+| Six opt-in quality rows | Capture and review the 15 extra native processes, attest the current inputs, and verify the v6 export. |
+| 68-row quality merge | Join the two generation and six opt-in rows to the sealed 60 NLL rows. Check the exact keys, source identity, and unique receipts. Keep the NLL shards' driver provenance. |
+| Paired NInfer parity | Freeze the merged inputs, run seven alternating pairs in each of 35 cells, and independently reduce the receipts. |
+| Technique reports and gap profiles | Verify 15 reports against their native measurements. Keep unmeasured cases and measured shortfalls explicit. |
+| Trimmed C4 | Validate the live dump grammar and run or admit the reviewed memcheck/synccheck evidence for the distinct shapes. |
+| Cleanup and Vast closeout | Finish authorized cleanup and verify zero remaining campaign rentals. |
+| Carrack restoration | Restore the user service, verify `/health`, and remove only the temporary package holds without installing upgrades. |
+| Final report | Record qualification results, remaining gaps, and observed spend. |
 
-The ten stage-3 lanes are qualified and promoted. Continue with the
-[focused follow-up backlog](KNOWLEDGE/optimization-followup-20261025.md) for serial
-default-off experiments and batched early validation. The October 13 checkpoint
-below is historical; it does not describe today's dispatch or qualification status.
+Anchors for the active commands and evidence are in the worktree's
+`.omo/notes/ninfer-406-prep-20261125/LEAD-BINDINGS.md`,
+`ninfer-c2-quality-prep-20261125/GENERATION.md`,
+`c2-gen-unbound-20261124/QUEUE.md`, `parity-carrack-20261123/QUEUE.md`,
+and `ninfer-c4-sampling-20261125/PLAN.md` under that same notes directory.
 
-## Current optimization checkpoint, 2026-10-13
+The four C1 racecheck admissions, 60 NLL rows, launcher binding and dry run,
+dispatch smoke, process lifetime checks, and the 687-representative C4
+sample review are completed inputs. The C1 admissions don't certify every
+sanitizer, the NLL rows don't close the 68-row merge, and the C4 sample
+review doesn't close the sanitizer run.
 
-Section-9 parity is **NOT reached**. The current program is the original 27-item
-optimization and validation backlog, not just w77 or teacher-chain qualification.
-Use the [audited continuation ledger](KNOWLEDGE/optimization-continuation-20261013.md)
-for every item's status, source owners, flags, dependencies and exit evidence.
-Use the [new-session handoff](KNOWLEDGE/optimization-handoff-20261013.md) to resume.
-The dated sections below remain historical evidence, not current priorities or
-authorization.
+See [the open engineering TODO](TODO.md) for work outside this run queue.
+The [October follow-up](KNOWLEDGE/optimization-followup-20261025.md),
+[original 27-item ledger](KNOWLEDGE/optimization-continuation-20261013.md),
+and [November 6 handoff](../../.omo/RESUMED-HANDOFF-20261102.md) are dated
+records. The sections below also describe historical checkpoints.
+
+## Historical optimization checkpoint, 2026-10-13
+
+Section-9 parity had not been reached. The 27-item ledger and its
+[handoff](KNOWLEDGE/optimization-handoff-20261013.md) record the unresolved
+work, source owners, and exit evidence as of that checkpoint.
 
 State at this checkpoint: branch `codex/issue-1393-feasibility`, HEAD
 `20315d79ba8bc74f1f7d35049638247335ff9e03`.
@@ -246,7 +269,7 @@ with prefix reuse disabled and explicit memory/context allocation when the first
 model is ready. Keep control profile changes reversible and labeled. Never compare
 that control's rates directly to MTP4 as an isolated speedup across different input.
 
-## Work ledger
+## Historical work ledger, September 2026
 
 | Requirement | State | Evidence |
 | --- | --- | --- |
@@ -289,9 +312,8 @@ that control's rates directly to MTP4 as an isolated speedup across different in
 | FP8 quantize reuse, NVFP4 A16 SwiGLU | Opt-in reuse passes operator checks/three sanitizers and short combined model checks; A16 SwiGLU remains unqualified | [Combined short qualification](KNOWLEDGE/findings/exact-candidates-model-qualification.md), [long-context token-only evidence](KNOWLEDGE/findings/combined-long-context-qualification.md), `findings/nvfp4-a16-swiglu.md` |
 | Native MTP admission | Closed: whole native MTP forward, acceptance and quality not qualified | `findings/ninfer-source-faithful-port.md` |
 
-Validation belongs to the parent: serial focused Rust tests/check/Clippy, formatting,
-repository no-console and crate-coverage checks where affected, and explicit
-remote evidence. Update this ledger after each measured gate. Keep failed attempts.
+The active queue is at the top of this plan. Keep the old results and failed
+attempts as evidence.
 
 ## First full-model profile
 

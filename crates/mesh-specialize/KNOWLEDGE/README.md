@@ -1,18 +1,24 @@
 # Specialized runtime knowledge
 
-Current follow-up: [focused serial implementation and early validation backlog](optimization-followup-20261025.md).
+Wave 4 extends [FP16 V storage](findings/prefill-wave3-vf16-20261114.md) with
+default-off `KV_V_FP16=round`, classified counters, exhaustive host classification,
+and a GPU round-reader check. The finding also records the pinned FP8 verify
+arithmetic comparison and BF16 round NLL plan. GPU validation is unrun.
+
+Current work: [qualification job queue](../PLAN.md#active-ninfer-qualification-queue-2026-11-26)
+and [open engineering TODO](../TODO.md).
 The stage-3 promotion below supersedes old default-off/GPU-NOT-RUN descriptions of
 the ten lanes; dated entries retain their original measurement scope.
 
 Start with [the implementation plan](../PLAN.md) and the
 [feasibility assessment](../../../docs/design/assessments/issue-1393/README.md).
 
-For the current 27-item optimization program, use the
-[audited continuation ledger](optimization-continuation-20261013.md) and
-[copy-paste new-session handoff](optimization-handoff-20261013.md). They distinguish
-implemented controls from proposed opt-in candidates and preserve the unfinished
-teacher, long-quality, peak-memory and matched-performance gates. Dated findings
-below retain their original scope; they do not qualify later changes.
+The [October continuation ledger](optimization-continuation-20261013.md),
+[handoff](optimization-handoff-20261013.md), and
+[focused follow-up](optimization-followup-20261025.md) retain the experiments
+and decisions at those checkpoints. Use the active queue and TODO for current
+status. Qualification only applies to the revisions and workloads named by
+each receipt.
 
 | Entry | Status |
 | --- | --- |

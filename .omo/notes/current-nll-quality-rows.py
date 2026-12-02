@@ -13,6 +13,21 @@ build-inputs.sha256 (original tar/build script), source-inputs.sha256, xtask,
 probes.ptx and compare_scores.py. Frozen source is compared to the original tar.
 Hashes do not authenticate the build or prove authorship.
 
+Alternatively keep CURRENT_BUNDLE as the actual host product directory and pass
+--current-attestation AUTH --current-attestation-sha256 SHA --current-ptx PTX.
+AUTH is an externally authenticated current-nll-inputs-v1 object with exact
+fields schema, manifest, host_attestation, host_checker, host_producer,
+ptx_builder, ptx_closure, ptx_inventory, external_review, quality_rows,
+quality_summary, quality_inputs. Every field except schema is {path:absolute,
+sha256:hex}. Checker/builder refs name the unchanged reviewed sibling scripts.
+The host sidecar must be current-policy-input-attestation-v2 with all eleven
+original gates; its checker returns current-parity-attestation-binding-v2.
+The independent PTX build retains its closed compiler receipt, commands/statuses
+and source/external BEFORE/AFTER inventories. AUTH/review authenticate these
+links and original quality receipts, not native quality outcomes. No legacy
+metadata is synthesized. Current scoring requires the runner's frozen ordinary
+default expectation and exact four-OFF controls; selectors remain empty.
+
 REFERENCE_PROVENANCE retains existing ninfer-parity-reference-contract-v2
 fields: reference_head, model_sha256, source_hashes, observed_binary_hashes
 (objects), observed_environment. Its original INCOMPLETE status is not changed.
@@ -44,6 +59,7 @@ fixtures, never eligible as real quality evidence.
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import math
 from pathlib import Path
@@ -53,6 +69,8 @@ import subprocess
 import sys
 import tarfile
 
+sys.dont_write_bytecode = True
+
 ROOT = Path(__file__).resolve().parents[2]
 EVIDENCE = ROOT / 'crates/mesh-specialize/KNOWLEDGE/evidence/parity4-20261025'
 COMPARATOR = ROOT / 'crates/mesh-specialize/validation/scripts/compare_scores.py'
@@ -61,6 +79,8 @@ ARMS = ('off', 'on', 'repeat', 'on-decode', 'repeat-decode', 'compare', 'compare
 DOMAINS = dict(zip(('wikitext-00', 'pg19-00', 'zhwiki-00', 'ninfer-00'),
                    ('english_reference', 'english_long_form', 'chinese_reference', 'ninfer_code')))
 RUST_ROOTS = ('crates/mesh-specialize/src', 'crates/mesh-specialize/reference', 'tools/xtask/src')
+POLICY_KEYS = ('MESH_SPECIALIZE_GDN_CANONICAL_INPUT', 'MESH_SPECIALIZE_GDN_CANONICAL_OUTPUT',
+               'MESH_SPECIALIZE_GDN_VERIFY_MLP', 'MESH_SPECIALIZE_GDN_VERIFY_ATTENTION')
 
 
 def need(ok, message):
@@ -255,6 +275,143 @@ def bind_bundle(inputs, bundle, tree, ours):
     return comparator
 
 
+def current_helpers(inputs, auth):
+    here = Path(__file__).resolve().parent
+    for key, name in (('host_checker', 'current-parity-attestation-check.py'),
+                      ('host_producer', 'policy-current-input-attestation.py'),
+                      ('ptx_builder', 'build-attention-coefficient-ptx.sh')):
+        need(inputs.ref(auth[key]) == here / name, 'wrong current checker path')
+    spec = importlib.util.spec_from_file_location('nll_current_host', here / 'current-parity-attestation-check.py')
+    checker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(checker)
+    script = here / 'build-attention-coefficient-ptx.sh'
+    text = inputs.file(script).read_text()
+    marker = "<<'PYBUILD'\n"
+    need(text.count(marker) == 1, 'PTX checker boundary')
+    code, end, _ = text.split(marker, 1)[1].partition('\nPYBUILD\n')
+    need(end, 'PTX checker end')
+    builder = {'__name__': 'nll_current_ptx_checker'}
+    exec(compile(code, str(script), 'exec'), builder)
+    return checker, builder
+
+
+def bind_current_ptx(inputs, auth, ptx, tree, host, ours, builder):
+    closure_path = inputs.ref(auth['ptx_closure'])
+    root = closure_path.parent
+    need(closure_path == root / 'compiler-input-closure.json' and ptx == root / 'probes.ptx',
+         'actual PTX build paths')
+    index = inputs.ref(auth['ptx_inventory'])
+    need(index == root / 'SHA256SUMS', 'PTX inventory path')
+    inventory = inputs.sums(index, root)
+    actual = {p for p in root.rglob('*') if p.is_file() and p != index
+              and p.relative_to(root).parts[0] not in builder['OWNED_CACHES'] | {'src'}}
+    need(set(inventory) == actual, 'complete PTX receipt inventory')
+    def read(name):
+        return inputs.json(inputs.covered(inventory, root / name))
+    closure, build = read('compiler-input-closure.json'), read('manifest.json')
+    need(closure['schema'] == 'coherent-coefficient-resolved-inputs-v1'
+         and closure['closed'] is True and closure['historical_claim'] is False
+         and closure['qualified'] is False, 'closed current PTX scope')
+    need(build['schema'] == 'attention-coefficient-ptx-build-v2'
+         and build['qualified'] is False and build['historical_exit_claim'] is False
+         and build['candidate_only'] is True and build['failure'] is None
+         and build['resolved_input_closure_complete'] is True
+         and build['resolved_input_closure_sha256'] == digest(closure_path)
+         and all(type(build[k]) is int and build[k] == 0
+                 for k in ('original_exit', 'postcheck_exit', 'final_exit')), 'original PTX build')
+    need(build['source_archive'] == host['archive']
+         and closure['source_archive_sha256'] == host['archive']['sha256'], 'same actual source archive')
+    for phase in ('wrapper-original', 'postcheck', 'wrapper'):
+        need(inputs.covered(inventory, root / (phase + '.exit')).read_bytes() == b'0\n', 'PTX original status')
+    signal = root / 'wrapper.signal'
+    need(not signal.exists() and not signal.is_symlink(), 'PTX wrapper signal')
+    commands = read('commands.json')
+    need(type(commands) is list and commands, 'original PTX commands')
+    seen = set()
+    for row in commands:
+        phase = row['phase']
+        need(type(phase) is str and re.fullmatch('[A-Za-z0-9_-]+', phase)
+             and phase not in seen and type(row['original_exit']) is int
+             and row['original_exit'] == 0, 'original PTX command status')
+        seen.add(phase)
+        need(read(phase + '.argv.json') == row['argv'], 'original PTX argv')
+        inputs.covered(inventory, root / (phase + '.log'))
+        need(inputs.covered(inventory, root / (phase + '.exit')).read_bytes() == b'0\n', 'PTX command exit')
+    sources = read('source-members.before.json')
+    external = read('external-inputs.before.json')
+    need(sources == read('source-members.after.json')
+         and external == read('external-inputs.after.json'), 'PTX before/after drift')
+    need(sources == builder['source_inventory'](root / 'src')
+         and sources == builder['source_inventory'](tree), 'complete host/PTX source binding')
+    for row in sources:
+        if row['kind'] == 'file':
+            inputs.file(root / 'src' / row['path'], row['sha256'])
+    for row in external:
+        need(builder['file_record'](Path(row['path'])) == row, 'PTX external input changed')
+        inputs.file(row['path'], row['sha256'])
+    raw = inputs.covered(inventory, root / 'raw-compiler.ptx')
+    need(digest(raw) == build['raw_ptx_sha256'] == build['expected_raw_sha256']
+         == closure['raw_ptx_sha256'] == closure['expected_raw_sha256'], 'raw PTX identity')
+    need(digest(ptx) == ours['ptx_sha256'] == build['transformed_ptx_sha256']
+         == build['expected_ptx_sha256'] == closure['transformed_ptx_sha256']
+         == closure['expected_ptx_sha256'], 'transformed PTX identity')
+    # Reuse the reviewed depfile/admitted-before algorithm with independently
+    # authenticated identities; none of the builder's tool execution runs.
+    builder.update(SOURCE_SHA=host['archive']['sha256'], RAW_SHA=digest(raw),
+                   PTX_SHA=ours['ptx_sha256'], TC=Path(closure['toolchain']))
+    need(builder['compiler_input_closure'](root, sources, external) == closure, 'actual compiler closure')
+    for row in closure['depfiles']:
+        inputs.file(row['path'], row['sha256'])
+
+
+def bind_current(inputs, auth_path, expected, bundle, tree, ptx, manifest_path, ours):
+    need(type(expected) is str and re.fullmatch('[0-9a-f]{64}', expected), 'current admission SHA256 required')
+    auth = inputs.json(inputs.file(auth_path, expected))
+    fields(auth, ('schema', 'manifest', 'host_attestation', 'host_checker', 'host_producer',
+                  'ptx_builder', 'ptx_closure', 'ptx_inventory', 'external_review',
+                  'quality_rows', 'quality_summary', 'quality_inputs'))
+    need(auth['schema'] == 'current-nll-inputs-v1', 'current NLL admission version')
+    need(inputs.ref(auth['manifest']) == manifest_path.resolve(strict=True), 'current manifest path')
+    need(inputs.ref(auth['external_review']).read_text().strip(), 'empty current external review')
+    checker, builder = current_helpers(inputs, auth)
+    sidecar = inputs.ref(auth['host_attestation'])
+    binding = checker.check(sidecar, auth['host_attestation']['sha256'], bundle, tree, ptx)
+    need(binding['schema'] == 'current-parity-attestation-binding-v2', 'current host binding version')
+    for key, value in (('source_revision', binding['source_revision']),
+                       ('source_tree_sha256', binding['source_tree_sha256']),
+                       ('executable_sha256', binding['host']['sha256']),
+                       ('ptx_sha256', binding['ptx']['sha256']),
+                       ('build_receipt_sha256', binding['product_manifest']['sha256'])):
+        need(ours[key] == value, 'current build mismatch: ' + key)
+    host = inputs.json(sidecar)
+    for row in host['inputs']:
+        inputs.file(row['path'], row['sha256'])
+    names = {row['path'] for row in host['source_members']}
+    need(source_digest(tree, names) == ours['source_tree_sha256'], 'current Rust listing digest')
+    bind_current_ptx(inputs, auth, ptx, tree, host, ours, builder)
+    comparator = inputs.file(COMPARATOR)
+    inputs.file(tree / COMPARATOR.relative_to(ROOT), digest(comparator))
+    return comparator, dict(host=binding, closure=auth['ptx_closure'], inventory=auth['ptx_inventory'])
+
+
+def admit_current_run(inputs, auth_path, q):
+    auth = inputs.json(auth_path)
+    for key, name in (('quality_rows', 'rows.jsonl'), ('quality_summary', 'qualification.json'),
+                      ('quality_inputs', 'inputs.sha256')):
+        need(inputs.ref(auth[key]) == q / name, 'current quality receipt path')
+    summary = inputs.json(q / 'qualification.json')
+    need(summary['schema'] == 'parity4-qualification-v1'
+         and type(summary['runner_exit_code']) is int and summary['runner_exit_code'] == 0
+         and summary['evidence_and_inventory_valid'] is True, 'original qualification batch status')
+    wanted = {f'quality/{kv}/{c}/{a}' for kv in ('bf16', 'fp8') for c, _ in WINDOWS for a in ARMS}
+    original = [parse(line) for line in inputs.file(q / 'rows.jsonl').read_text().splitlines()]
+    recorded = [row for row in summary['rows'] if row['id'] in wanted]
+    contributing = [row for row in original if row['id'] in wanted]
+    need(len(recorded) == len(contributing) == len(wanted)
+         and sorted(recorded, key=lambda r: r['id']) == sorted(contributing, key=lambda r: r['id']),
+         'original qualification quality row join')
+
+
 def bind_reference(inputs, document, manifest):
     value = inputs.json(document)
     need(value['schema'] == 'ninfer-parity-reference-contract-v2', 'reference schema')
@@ -370,16 +527,26 @@ def compare_command(inputs, archived, inventory, bundled, directories, ref, mode
 
 
 def check_score(inputs, report, kv, context, stride, arm, control, corpus,
-                ours, inventory, dispatch_script, control_path, corpus_path):
+                ours, inventory, dispatch_script, control_path, corpus_path,
+                current=None):
     argv = command(Path(str(report.parent) + '.command'))
-    need(argv and argv.pop(0) == 'env', 'original env scorer command')
     environment = {}
+    if current and arm == 'off':
+        prefix = ['env', *(key + '=off' for key in POLICY_KEYS), 'env']
+        need(argv[:len(prefix)] == prefix, 'original four-OFF control wrapper')
+        argv = argv[len(prefix):]
+        environment.update(dict.fromkeys(POLICY_KEYS, 'off'))
+    else:
+        need(argv and argv.pop(0) == 'env', 'original env scorer command')
     while argv and '=' in argv[0]:
         name, value = argv.pop(0).split('=', 1)
         need(name not in environment or environment[name] == value, 'conflicting command environment')
         environment[name] = value
     mode = 'decode' if arm == 'off' or arm.endswith('-decode') else 'verify'
     expected = dict(control[kv]) if arm == 'off' else {}
+    if current and arm == 'off':
+        need(all(key not in control[kv] for key in POLICY_KEYS), 'control selector mix')
+        expected.update(dict.fromkeys(POLICY_KEYS, 'off'))
     expected.update(MESH_SPECIALIZE_SPECULATION='off', MESH_SPECIALIZE_SCORE_MODE=mode,
                     MESH_SPECIALIZE_SCORE_LOGITS_HASH='on')
     need(environment == expected, 'command target/control selectors')
@@ -388,6 +555,9 @@ def check_score(inputs, report, kv, context, stride, arm, control, corpus,
     flags = ('--artifact', '--streams', '--context', '--stride', '--ptx', '--device', '--output')
     need(tuple(argv[3::2]) == flags, 'score flags')
     args = dict(zip(flags, argv[4::2]))
+    if current:
+        need(argv[0] == current['host']['host']['path']
+             and args['--ptx'] == current['host']['ptx']['path'], 'actual current scoring paths')
     need(args['--context'] == str(context) and args['--stride'] == str(stride)
          and args['--device'] == '0' and args['--output'] == str(report.parent), 'score command case')
     inputs.file(inputs.covered(inventory, args['--ptx']), ours['ptx_sha256'])
@@ -403,6 +573,15 @@ def check_score(inputs, report, kv, context, stride, arm, control, corpus,
     need(sorted(actual, key=lambda v: v['id']) == sorted(corpus['streams'], key=lambda v: v['id']),
          'input corpus hash')
     value = inputs.json(report)
+    if current:
+        source = value['model_source']
+        need(source['source_sha256'] == ours['model_sha256'] and source['source_dirty'] is False,
+             'actual scorer model source')
+        if arm == 'off':
+            need(value['stream_forward']['gdn_fusion_schedule']['canonical_input']['ordinary_verify_policy']
+                 == dict(schema='ordinary-verify-policy-v1', selection='diagnostic',
+                         source='explicit-selectors', effective=dict.fromkeys(('input', 'output', 'mlp', 'attention'), False)),
+                 'four-OFF control policy')
     need(value['artifact_sha256'] == ours['model_sha256'] and value['ptx_sha256'] == ours['ptx_sha256'],
          'score identity')
     base = dict(MESH_SPECIALIZE_EXECUTION='stream', MESH_SPECIALIZE_STREAM_MAX_ROWS='2048',
@@ -415,7 +594,9 @@ def check_score(inputs, report, kv, context, stride, arm, control, corpus,
         record = Path(stream['records'])
         need(record.name == str(record) and record.suffix == '.bin', 'unsafe score record')
         inputs.file(report.parent / record)
-    result = subprocess.run(['jq', '-e', '--arg', 'arm', arm, '--arg', 'kv', kv,
+    policy_args = (['--arg', 'ordinary_verify_policy_expectation', 'ordinary-exact-default-v1']
+                   if current and arm != 'off' else [])
+    result = subprocess.run(['jq', '-e', *policy_args, '--arg', 'arm', arm, '--arg', 'kv', kv,
         '--arg', 'mode', mode, '--argjson', 'context', str(context),
         '--slurpfile', 'control', str(control_path), '--slurpfile', 'corpus', str(corpus_path),
         '-f', str(dispatch_script), str(report)], capture_output=True, text=True, timeout=60)
@@ -473,17 +654,31 @@ def write_json(path, value):
         output.write('\n')
 
 
-def export(manifest_path, q, bundle, tree, reference, out):
+def export(manifest_path, q, bundle, tree, reference, out, current_attestation=None,
+           current_attestation_sha256=None, current_ptx=None):
     need(not out.exists() and not out.is_symlink(), 'NEWOUT already exists')
     inputs = Inputs()
     inputs.file(Path(__file__).resolve())
     manifest = inputs.json(manifest_path)
     keys, remaining = admit_keys(manifest)
     ours = manifest['builds']['ours']
-    bundled = bind_bundle(inputs, bundle, tree, ours)
+    options = (current_attestation, current_attestation_sha256, current_ptx)
+    need(all(v is None for v in options) or all(v is not None for v in options),
+         'current admission requires attestation, SHA256 and PTX together')
+    current = None
+    if current_attestation is not None:
+        bundled, current = bind_current(inputs, current_attestation, current_attestation_sha256,
+                                        bundle, tree, current_ptx, manifest_path, ours)
+    else:
+        bundled = bind_bundle(inputs, bundle, tree, ours)
     refs, references = bind_reference(inputs, reference, manifest)
     inventory = inputs.sums(q / 'inputs.sha256', q)
     admit_selectors(inputs, q, inventory)
+    if current:
+        admit_current_run(inputs, current_attestation, q)
+        policy = inputs.covered(inventory, q / 'ordinary-verify-policy-expectation.json')
+        need(inputs.json(policy) == dict(schema='ordinary-verify-policy-expectation-v1',
+             expectation='ordinary-exact-default-v1'), 'frozen ordinary-default expectation')
     environment = {}
     for line in inputs.file(q / 'environment.txt').read_text().splitlines():
         name, value = line.split('=', 1)
@@ -509,7 +704,7 @@ def export(manifest_path, q, bundle, tree, reference, out):
     for kv in ('bf16', 'fp8'):
         for context, stride in WINDOWS:
             reports = {a: check_score(inputs, rows[f'quality/{kv}/{context}/{a}'], kv, context,
-                       stride, a, control, corpus, ours, inventory, dispatch_script, controls[0], corpus_path)
+                       stride, a, control, corpus, ours, inventory, dispatch_script, controls[0], corpus_path, current)
                        for a in ARMS[:5]}
             for mode in ('verify', 'decode'):
                 candidate, repeat, compare = (('on', 'repeat', 'compare') if mode == 'verify'
@@ -544,6 +739,11 @@ def export(manifest_path, q, bundle, tree, reference, out):
                         source_sha256=ours['source_tree_sha256'], raw_output_sha256=digest(record),
                         exit_code=0, completed=True, dispatch_count=dispatch, evidence=evidence))
     need(len(produced) == 60 and len({r['receipt_id'] for r in produced}) == 60, 'NLL coverage')
+    if current:
+        _, after = bind_current(inputs, current_attestation, current_attestation_sha256,
+                                bundle, tree, current_ptx, manifest_path, ours)
+        need(after == current, 'current admission changed during export')
+        write_json(out / 'current-input-binding.json', current)
     inputs.recheck()
     write_json(out / 'quality-nll.json', produced)
     write_json(out / 'quality-provenance.json', dict(schema='current-nll-quality-provenance-v1',
@@ -556,13 +756,26 @@ def export(manifest_path, q, bundle, tree, reference, out):
     print('NLL_ROWS_EXPORTED=60 coverage=partial60of68 C2=INCOMPLETE')
 
 
-def main():
+def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('manifest', 'qualification_root', 'current_bundle', 'source_tree', 'reference_provenance', 'newout'):
         parser.add_argument(name, type=absolute)
-    a = parser.parse_args()
+    parser.add_argument('--current-attestation', type=absolute)
+    parser.add_argument('--current-attestation-sha256')
+    parser.add_argument('--current-ptx', type=absolute)
+    a = parser.parse_args(argv)
+    options = (a.current_attestation, a.current_attestation_sha256, a.current_ptx)
+    if any(v is not None for v in options):
+        if not all(v is not None for v in options) or not re.fullmatch('[0-9a-f]{64}', a.current_attestation_sha256):
+            parser.error('current admission requires an absolute attestation, lowercase SHA256 and absolute PTX')
+    return parser, a
+
+
+def main():
+    parser, a = arguments()
     try:
-        export(a.manifest, a.qualification_root, a.current_bundle, a.source_tree, a.reference_provenance, a.newout)
+        export(a.manifest, a.qualification_root, a.current_bundle, a.source_tree, a.reference_provenance, a.newout,
+               a.current_attestation, a.current_attestation_sha256, a.current_ptx)
     except (ValueError, KeyError, TypeError, IndexError, OSError, tarfile.TarError, subprocess.SubprocessError) as error:
         parser.exit(1, f'NLL_EXPORT_REJECTED: {error}\n')
 

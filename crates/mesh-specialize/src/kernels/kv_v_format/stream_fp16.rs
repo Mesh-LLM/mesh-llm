@@ -1,4 +1,4 @@
-//! `MESH_SPECIALIZE_KV_V_FP16=off|on` (default `off`): FP16 V cache for the BF16-KV stream
+//! `MESH_SPECIALIZE_KV_V_FP16=off|on|round` (default `off`): FP16 V cache for the BF16-KV stream
 //! forward (NInfer's layout, `prefill-wave3-vf16-20261114`).
 //!
 //! `on` stores V as FP16 at append with the prompt kernel's own conversion
@@ -15,8 +15,9 @@
 //! FP16 has 10 fraction bits, BF16 7, so BF16 -> FP16 is exact for |v| in [2^-14, 65504],
 //! for subnormal-range values that are multiples of 2^-24 (always true at |v| >= 2^-17), for
 //! zeros and infinities. Every other value (|v| >= 65536 becomes infinity, finer subnormals
-//! round, NaN payloads) is counted per element by the guarded append; a nonzero count fails
-//! the forward before its cursor commits (no silent fallback: the BF16 source is gone).
+//! round, NaN payloads) is counted per element by the classified append. `on` rejects
+//! all counted values; `round` accepts subnormal loss but rejects overflow and NaN.
+//! Infinite inputs count as overflow under both policies. Failure precedes cursor commit.
 //! Every other reader (qcache/MMA/canonical verify, v1 decode, staged/warp/unrolled/causal
 //! profiles, FP8 KV, the legacy resident forward) is rejected at construction.
 use super::{CacheAccess, FormatError, Reader, Writer};
@@ -24,8 +25,8 @@ use super::{CacheAccess, FormatError, Reader, Writer};
 pub(crate) const ENV: &str = "MESH_SPECIALIZE_KV_V_FP16";
 /// Guarded append, by value and device position.
 pub(crate) const APPEND: [&str; 2] = [
-    "attention_kv_append_v_fp16_guarded",
-    "attention_kv_append_v_fp16_guarded_position",
+    "attention_kv_append_v_fp16_classified",
+    "attention_kv_append_v_fp16_classified_position",
 ];
 /// Lane-parallel split partial (decode M=1 and fine verify), by value and device position.
 pub(crate) const SPLIT: [&str; 2] = [
@@ -62,10 +63,28 @@ pub(crate) fn split_entry(bf16: &str) -> anyhow::Result<&'static str> {
     })
 }
 
-pub(crate) fn parse(value: Option<&str>) -> Result<bool, FormatError> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Policy {
+    Off,
+    On,
+    Round,
+}
+
+impl Policy {
+    pub(crate) fn rejects(self, [overflow, subnormal, nan]: [u32; 3]) -> bool {
+        match self {
+            Self::Off => false,
+            Self::On => overflow != 0 || subnormal != 0 || nan != 0,
+            Self::Round => overflow != 0 || nan != 0,
+        }
+    }
+}
+
+pub(crate) fn parse(value: Option<&str>) -> Result<Policy, FormatError> {
     match value {
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
+        None | Some("off") => Ok(Policy::Off),
+        Some("on") => Ok(Policy::On),
+        Some("round") => Ok(Policy::Round),
         Some(other) => Err(FormatError::InvalidStreamSelector(other.into())),
     }
 }
@@ -73,7 +92,12 @@ pub(crate) fn parse(value: Option<&str>) -> Result<bool, FormatError> {
 /// Process-fixed, including malformed input.
 #[cfg(target_os = "linux")]
 pub(crate) fn selected() -> Result<bool, FormatError> {
-    static VALUE: std::sync::OnceLock<Result<bool, FormatError>> = std::sync::OnceLock::new();
+    Ok(policy()? != Policy::Off)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn policy() -> Result<Policy, FormatError> {
+    static VALUE: std::sync::OnceLock<Result<Policy, FormatError>> = std::sync::OnceLock::new();
     VALUE
         .get_or_init(|| match std::env::var(ENV) {
             Ok(value) => parse(Some(&value)),
@@ -142,11 +166,29 @@ mod tests {
 
     #[test]
     fn selector_defaults_off_and_rejects_junk() {
-        assert!(!parse(None).unwrap());
-        assert!(!parse(Some("off")).unwrap());
-        assert!(parse(Some("on")).unwrap());
+        assert_eq!(parse(None).unwrap(), Policy::Off);
+        assert_eq!(parse(Some("off")).unwrap(), Policy::Off);
+        assert_eq!(parse(Some("on")).unwrap(), Policy::On);
+        assert_eq!(parse(Some("round")).unwrap(), Policy::Round);
         for junk in ["", "ON", "fp16", "1", "on "] {
             assert!(parse(Some(junk)).is_err());
+        }
+    }
+
+    #[test]
+    fn policies_reject_only_their_disallowed_conversion_classes() {
+        for (value, expected) in [
+            ([0, 0, 0], [false, false, false]),
+            ([1, 0, 0], [false, true, true]),
+            ([0, 1, 0], [false, true, false]),
+            ([0, 0, 1], [false, true, true]),
+        ] {
+            for (policy, reject) in [Policy::Off, Policy::On, Policy::Round]
+                .into_iter()
+                .zip(expected)
+            {
+                assert_eq!(policy.rejects(value), reject, "{policy:?} {value:?}");
+            }
         }
     }
 

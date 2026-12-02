@@ -1,5 +1,90 @@
 # Prefill wave 3: FP16 V cache (bit-identical), wave-2 harness fixes (2026-11-14)
 
+## Wave 4: classified append and round policy
+
+Wave-3 scratch e6dbb5362 is the comparison base. A real 106-token request under
+`KV_V_FP16=on` failed on 11 non-exact V values. Wave 4 adds
+`MESH_SPECIALIZE_KV_V_FP16=round`, default remains `off`. The classified append
+entries `attention_kv_append_v_fp16_classified[_position]` store the same RNE
+FP16 words and update three cumulative u32 counters: overflow including infinity,
+subnormal loss, and NaN. `on` rejects every counted value; `round` permits only
+subnormal loss. All forward completion paths check before committing the cursor.
+No reader changes. Infinity is rejected even though the old strict readback guard
+accepted it: non-finite V corrupts attention. Counters are never reset on rollback.
+Execution reports name the policy and each count, including download errors.
+
+Host evidence: macOS library 1331 passed and Linux container library 2163 passed;
+the exhaustive classifier and off/on/round policy tests pass. PTX comparison against
+the retained pre-wave-4 build, SHA256
+`9bba8921e270953e440692c945932b87ab9226bc398950984558e455dd2b9634`,
+shows exactly the two classified append entries added, zero removed, zero existing
+entry bodies changed. Evidence: `.omo/evidence/wave4/ptx-entry-diff.txt`.
+The retained baseline is byte-identical to wave 3's `probes-new.ptx`; wave 3b's
+startup repair changed host code only. GPU output/ptxas/sanitizer/NLL checks are
+unrun under the no-GPU constraint. Miri cannot execute the NVPTX inline assembly.
+
+The non-NaN conversion matches NInfer's `cvt.rn.f16.bf16`: exact BF16 widening,
+then `cvt.rn.f16x2.f32`, RNE without clamp or flush. The shared device classifier
+is tested against the independent FP64 half-lattice oracle for all 65,536 words.
+The `round` exact-check section compares all supported readers against BF16
+readers supplied host-rounded V, with zero BF16/FP32-word tolerance. The rounded
+BF16 source is exact because only tiny BF16 values lose precision on finite
+FP16 conversion. Separate hostile data checks all counters and rejection, including
+NaN and infinity, through value and position appends. GPU checks remain unrun.
+
+## FP8 KV acceptance arithmetic comparison
+
+Read-only source inspection on Carrack, pinned directory
+`ninfer-pin-2c94555b-galaxy-20261108-v1` under the supplied parity4 resume root.
+Reference paths below are relative to that source. Draft FP8 KV is already ruled
+out by the lead. Observed acceptance remains ours 2.84 versus NInfer about 3.22;
+this inspection identifies arithmetic differences, not a measured cause.
+
+| Arithmetic | Pinned NInfer | Ours |
+| --- | --- | --- |
+| Scale granularity | `ops/common/quant/fp8.cuh`, grouped verify: one FP16 scale per token/head D256 K or V; one FP32 query scale per D256 query after normalized Hadamard | Same granularity (`kv_fp8_hadamard.rs`, `kv_fp8_verify_v2/query.rs`) |
+| Cache code formation | FP16-RNE of clamped absmax/448, then reciprocal of represented scale, multiply each value, saturated E4M3 RNE; zero row scale 0 | Half scale rounded upward whenever represented scale * 448 < absmax; zero row scale 1; divide each value by represented scale. Thus cache codes and scales can differ before attention |
+| Query code formation | `kernels/causal/fp8/grouped_mma.cuh:189-210`: reciprocal of FP32 scale, then multiply | `query.rs`: FP32 divide per value; zero query scale 1 versus 0 |
+| K dequant order | FP8 QK MMA with FP32 accumulators, then multiply score by Q-scale * K-scale, then attention scale (`grouped_mma.cuh:330-368`) | Same order (`tile.rs::scores`, `State::update`) |
+| V dequant order | E4M3 -> FP16 pair, multiply FP16 pair by represented FP16 V scale before PV | Same in v2 (`tile.rs::dequant_half`); legacy grouped path used FP32 V-scale multiplication |
+| PV accumulation | One RNE FP16 P plane, FP16 V, FP32 MMA accumulation; accumulator rescaled per tile | Same in v2 |
+| Softmax denominator | Quad-reduce tile sum first, then explicit FP32 FMA `l = fma(l, alpha, tile_sum)` (`grouped_mma.cuh:403-406`) | Accumulates lane-local sums over tiles with multiply/add, then quad-reduces once at store. Different reduction and rounding order |
+| exp | `softmax.cuh::causal_exp_difference`: exp2 approximation of `(score - maximum) * log2(e)` | Same expression and `ex2.approx.f32` in v2; natural merge uses the same exp-difference form |
+
+Best single experiment: match represented cache-scale selection and code formation
+to the reference, removing upward scale bias and using reciprocal multiplication.
+It changes every cached target K/V row and therefore can explain persistent drift
+more directly than the denominator's last-bit reduction differences. This is a
+hypothesis; only matched acceptance and NLL runs can rank it empirically.
+No selector implemented: making this a coherent cache format requires all target
+append, fused attention-preparation, direct/decode and prompt paths to agree, with
+new independent codec cases and continuation contracts. A verify-only switch
+cannot repair already-quantized cache codes. That exceeds a small bounded change.
+
+## NLL gate plan
+
+Use `.omo/notes/fast-default-revert/c2/c2-nll-rescore-fast-v1f.sh` as the scoring
+template, in a new candidate runner and evidence directory. Do not change or reuse
+its retained evidence. Build one fresh product/PTX pair and bind PRODUCT, TREE,
+PTX, XTASK_SHA256 and PTX_SHA256 to that pair. Add
+`MESH_SPECIALIZE_KV_V_FP16=round` to both candidate `OPT_ENV` and recorded `OPT_IN`,
+alongside the two existing FP8-prefill opt-ins. Restrict this candidate to BF16 KV:
+round conflicts with FP8 KV, so KVS=(bf16), the manifest/export subset must declare
+the corresponding 30 NLL rows instead of requiring the original 60. An FP8 control
+run remains a separate unchanged arm, never a round result.
+
+Keep the off arm explicitly KV_V_FP16=off and prevent candidate environment leakage.
+For each window 512/4096/8192 and all four frozen 12,288-token streams, retain
+off/on/repeat/on-decode/repeat-decode and both comparisons. Preserve the four GDN
+off keys on the exact control, fast-default candidate dispatch, stride window/2,
+full-logit hashes, reference/corpus hashes, repeatability, 2-nat tail and every
+existing comparison gate, including NLL relative increase <= 0.001 and the pinned
+NInfer same-dtype comparison. Record round policy and three counters in execution
+receipts, require overflow=nan=0, allow counted subnormal loss. Also compare round
+against the same fresh fast-default KV_V_FP16=off product to isolate this selector
+from the exact-control schedule difference. A strict `on` arm that refuses values
+is a retained refusal, not a quality score. No GPU scoring was run in wave 4.
+
 Design: `.omo/notes/prefill-mtp0-gap/DESIGN.md` section A; progress
 `.omo/notes/prefill-mtp0-gap/WAVE3-PROGRESS.md`. Base 7a1fcb4af plus the uncommitted
 fast-default and wave-1/2 tree (content of candidate 6215e12ea). Host only: macOS arm64 and the

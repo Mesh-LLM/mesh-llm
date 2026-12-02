@@ -1,5 +1,33 @@
 use super::{bf16_to_fp16, cache, fixtures, fp16_value, prompt};
 
+#[path = "../../kernels/nvptx/attention_v_fp16_class.rs"]
+mod device_class;
+
+#[test]
+fn all_bf16_words_match_the_device_conversion_classes() {
+    let mut counts = [0_u32; 4];
+    for bits in 0..=u16::MAX {
+        let value = f32::from_bits(u32::from(bits) << 16);
+        let rounded = fp16_value(bf16_to_fp16(bits));
+        let expected = if value.is_nan() {
+            Some(device_class::NAN)
+        } else if rounded.is_infinite() {
+            Some(device_class::OVERFLOW)
+        } else if rounded.to_bits() != f64::from(value).to_bits() {
+            assert!(value.abs() < 2.0_f32.powi(-14));
+            Some(device_class::SUBNORMAL)
+        } else {
+            None
+        };
+        let actual = device_class::classify(bits, (rounded as f32).to_bits());
+        assert_eq!(actual, expected, "{bits:#06x}");
+        counts[actual.unwrap_or(3)] += 1;
+    }
+    assert_eq!(counts.iter().sum::<u32>(), 65_536);
+    assert_eq!(counts[device_class::NAN], 254);
+    assert_eq!(counts[3], 8704);
+}
+
 #[test]
 fn conversion_matches_literal_expectations_when_signed_and_at_rounding_boundaries() {
     for case in fixtures::CONVERSIONS {
