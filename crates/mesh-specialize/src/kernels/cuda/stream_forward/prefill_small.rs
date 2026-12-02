@@ -93,7 +93,11 @@ impl StreamForward<'_, '_, '_> {
         return_logits: bool,
     ) -> Result<StreamOutput> {
         let k = &self.kernels;
-        if k.small.is_none() && k.attn_prep.is_none() && k.prefill_norm.is_none() {
+        if k.small.is_none()
+            && k.attn_prep.is_none()
+            && k.prefill_norm.is_none()
+            && !k.ninfer_quant.as_ref().is_some_and(|k| k.full.is_some())
+        {
             return self.forward(tokens, session, return_logits);
         }
         let ((token, logits), past) = self.execute(tokens, session, Head::Prefill, |forward| {
@@ -149,6 +153,9 @@ impl Enqueue<'_, '_, '_, '_> {
             .filter(|k| k.small_enabled)
     }
     pub(super) fn fp8_quantizer(&self, width: usize) -> &Function<'_, '_> {
+        if let Some(kernel) = self.ninfer_fp8_quantizer(width) {
+            return kernel;
+        }
         match self
             .kernels
             .small

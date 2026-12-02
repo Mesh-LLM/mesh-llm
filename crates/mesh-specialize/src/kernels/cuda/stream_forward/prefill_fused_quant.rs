@@ -201,6 +201,14 @@ impl Enqueue<'_, '_, '_, '_> {
         rows: usize,
         scale: Option<f32>,
     ) -> Result<()> {
+        if let Some(k) = self
+            .kernels
+            .ninfer_quant
+            .as_ref()
+            .and_then(|k| k.full.as_ref())
+        {
+            return self.ninfer_norm_quantize(k, inputs, outputs, slots, rows, scale);
+        }
         let k = self
             .kernels
             .fused_quant
@@ -238,7 +246,7 @@ impl Enqueue<'_, '_, '_, '_> {
         slots: &ProjectionSlots,
         keep: bool,
     ) -> Result<bool> {
-        let normalized = if keep { out.out } else { 0 };
+        let normalized = self.fused_normalized_output(out.out, keep);
         if !self.fused_quant_admits(rows, width)?
             || !aligned(&[table, weight, normalized], slots.codes, false)
         {
@@ -267,13 +275,14 @@ impl Enqueue<'_, '_, '_, '_> {
             Arithmetic::Fp8 => (&s.mlp_fp8, None),
             Arithmetic::Nvfp4 { input_scale, .. } => (&s.mlp_nvfp4, Some(input_scale)),
         };
-        let bf16 = [residual, branch, weight, outputs[0]];
+        let normalized = self.fused_normalized_output(outputs[1], false);
+        let bf16 = [residual, branch, weight, outputs[0], normalized];
         if !aligned(&bf16, m.gate.codes, scale.is_some()) {
             return Ok(false);
         }
         self.fused_quant_launch(
             [residual, 0, branch, weight],
-            [outputs[0], 0],
+            [outputs[0], normalized],
             &m.gate,
             rows,
             scale,

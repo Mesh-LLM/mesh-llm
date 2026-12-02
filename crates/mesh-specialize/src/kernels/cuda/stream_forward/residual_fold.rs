@@ -130,7 +130,7 @@ impl Enqueue<'_, '_, '_, '_> {
         let Some(p) = self.pending_add.get() else {
             return Ok(None);
         };
-        let normalized = if keep { out.out } else { 0 };
+        let normalized = self.fused_normalized_output(out.out, keep);
         let folds = table == p.out
             && ids == p.ids
             && [rows, width] == [p.rows, p.width]

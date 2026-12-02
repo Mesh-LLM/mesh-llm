@@ -113,6 +113,24 @@ impl Enqueue<'_, '_, '_, '_> {
         width: usize,
         input_scale: f32,
     ) -> Result<()> {
+        if self.prefill
+            && !self.canonical
+            && matches!(width, 5120 | 6144 | 17408)
+            && input.is_multiple_of(16)
+            && codes.is_multiple_of(8)
+            && let Some(k) = self
+                .kernels
+                .ninfer_quant
+                .as_ref()
+                .and_then(|k| k.full.as_ref())
+        {
+            return self.ninfer_nvfp4_quantize(
+                k,
+                [input, codes, scales, effective],
+                rows * width / 16,
+                input_scale,
+            );
+        }
         let groups = rows * width / 16;
         let args = Args::new()
             .ptrs(&[input, codes, scales, effective])

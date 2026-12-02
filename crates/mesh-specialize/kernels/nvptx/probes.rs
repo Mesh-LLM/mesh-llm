@@ -174,6 +174,9 @@ pub unsafe extern "ptx-kernel" fn probe_nvfp4_mma(
 
 mod nvfp4_quantize;
 mod nvfp4_quantize_ninfer;
+mod prefill_ninfer_fp8;
+mod prefill_ninfer_nvfp4;
+mod prefill_ninfer_rms;
 
 mod mtp_source_ops;
 mod native_mtp_proposal_token;

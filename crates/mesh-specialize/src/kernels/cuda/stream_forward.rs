@@ -75,6 +75,7 @@ mod plan;
 pub(in crate::kernels) mod prefill_boundary_check;
 mod prefill_dispatch_table;
 mod prefill_fused_quant;
+mod prefill_ninfer_quant;
 mod prefill_residual_norm;
 mod prefill_small;
 pub(in crate::kernels::cuda) mod prefix_checkpoint;

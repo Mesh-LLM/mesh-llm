@@ -104,6 +104,8 @@ impl StreamForward<'_, '_, '_> {
             prefill_residual_norm::report(self.kernels.prefill_norm.is_some());
         report["prefill_fused_quant"] =
             prefill_fused_quant::report(self.kernels.fused_quant.as_ref());
+        report["prefill_ninfer_quant"] =
+            super::prefill_ninfer_quant::report(self.kernels.ninfer_quant.as_ref());
         report["prefill_residual_fold"] = super::residual_fold::report();
         report["fp8_prefill_tma_resources"] = json!(self.fp8_tma.as_ref().map(|tma| {
             [Some(&tma.function), tma.pair.as_ref()]
