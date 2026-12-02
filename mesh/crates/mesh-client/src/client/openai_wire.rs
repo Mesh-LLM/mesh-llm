@@ -43,10 +43,37 @@ pub(super) fn parse_openai_response(response: &[u8]) -> Result<OpenAiResponse, S
         .windows(4)
         .position(|window| window == b"\r\n\r\n")
         .ok_or_else(|| "malformed HTTP response".to_string())?;
+    let head = parse_response_head(&response[..header_end + 4])?;
+    let mut decoder = BodyDecoder::new(head.chunked, head.content_length);
+    let mut body_bytes = Vec::new();
+    for chunk in response[header_end + 4..].chunks(16 * 1024) {
+        body_bytes.extend(decoder.push(chunk)?);
+    }
+    decoder.finish()?;
+    let body = String::from_utf8(body_bytes)
+        .map_err(|error| format!("OpenAI response body is not UTF-8: {error}"))?;
+    Ok(OpenAiResponse {
+        status_code: head.status_code,
+        content_type: head.content_type,
+        body,
+    })
+}
+
+pub(super) const MAX_RESPONSE_HEADER_BYTES: usize = 64 * 1024;
+pub(super) const MAX_CHUNK_LINE_BYTES: usize = 4 * 1024;
+
+pub(super) struct ResponseHead {
+    pub(super) status_code: u16,
+    pub(super) content_type: Option<String>,
+    pub(super) chunked: bool,
+    pub(super) content_length: Option<usize>,
+}
+
+pub(super) fn parse_response_head(bytes: &[u8]) -> Result<ResponseHead, String> {
     let mut headers = [httparse::EMPTY_HEADER; 64];
     let mut parsed = httparse::Response::new(&mut headers);
     let status = parsed
-        .parse(&response[..header_end + 4])
+        .parse(bytes)
         .map_err(|error| format!("parse HTTP response: {error}"))?;
     if !status.is_complete() {
         return Err("incomplete HTTP response headers".to_string());
@@ -54,65 +81,181 @@ pub(super) fn parse_openai_response(response: &[u8]) -> Result<OpenAiResponse, S
     let status_code = parsed
         .code
         .ok_or_else(|| "HTTP response is missing a status code".to_string())?;
-    let content_type = parsed
+    let content_type = header(&parsed, "content-type")
+        .map(|value| String::from_utf8_lossy(value).trim().to_string());
+    let chunked = parsed
         .headers
         .iter()
-        .find(|header| header.name.eq_ignore_ascii_case("content-type"))
-        .map(|header| String::from_utf8_lossy(header.value).trim().to_string());
-    let is_chunked = parsed.headers.iter().any(|header| {
-        header.name.eq_ignore_ascii_case("transfer-encoding")
-            && String::from_utf8_lossy(header.value)
+        .filter(|h| h.name.eq_ignore_ascii_case("transfer-encoding"))
+        .any(|header| {
+            String::from_utf8_lossy(header.value)
                 .split(',')
-                .any(|value| value.trim().eq_ignore_ascii_case("chunked"))
-    });
-    let body_bytes = &response[header_end + 4..];
-    let body_bytes = if is_chunked {
-        decode_chunked_body(body_bytes)?
-    } else {
-        body_bytes.to_vec()
-    };
-    let body = String::from_utf8(body_bytes)
-        .map_err(|error| format!("OpenAI response body is not UTF-8: {error}"))?;
-    Ok(OpenAiResponse {
+                .any(|part| part.trim().eq_ignore_ascii_case("chunked"))
+        });
+    let content_length = header(&parsed, "content-length")
+        .map(|value| String::from_utf8_lossy(value).trim().parse::<usize>())
+        .transpose()
+        .map_err(|error| format!("invalid Content-Length: {error}"))?;
+    Ok(ResponseHead {
         status_code,
         content_type,
-        body,
+        chunked,
+        content_length,
     })
 }
 
-fn decode_chunked_body(mut input: &[u8]) -> Result<Vec<u8>, String> {
-    let mut output = Vec::new();
-    loop {
-        let line_end = input
-            .windows(2)
-            .position(|window| window == b"\r\n")
-            .ok_or_else(|| "malformed chunked response: missing size terminator".to_string())?;
-        let size_text = std::str::from_utf8(&input[..line_end])
-            .map_err(|error| format!("invalid chunk size: {error}"))?;
-        let size_text = size_text.split(';').next().unwrap_or(size_text).trim();
-        let size = usize::from_str_radix(size_text, 16)
-            .map_err(|error| format!("invalid chunk size '{size_text}': {error}"))?;
-        input = &input[line_end + 2..];
-        if size == 0 {
-            break;
+fn header<'a>(response: &'a httparse::Response<'a, 'a>, name: &str) -> Option<&'a [u8]> {
+    response
+        .headers
+        .iter()
+        .find(|header| header.name.eq_ignore_ascii_case(name))
+        .map(|header| header.value)
+}
+
+pub(super) enum BodyDecoder {
+    Identity { remaining: Option<usize> },
+    Chunked(ChunkedDecoder),
+}
+
+impl BodyDecoder {
+    pub(super) fn new(chunked: bool, content_length: Option<usize>) -> Self {
+        if chunked {
+            Self::Chunked(ChunkedDecoder::default())
+        } else {
+            Self::Identity {
+                remaining: content_length,
+            }
         }
-        let chunk_end = size
-            .checked_add(2)
-            .ok_or_else(|| "malformed chunked response: chunk size overflows usize".to_string())?;
-        if input.len() < chunk_end || &input[size..chunk_end] != b"\r\n" {
-            return Err("malformed chunked response: incomplete chunk".to_string());
-        }
-        output.extend_from_slice(&input[..size]);
-        input = &input[chunk_end..];
     }
-    Ok(output)
+
+    pub(super) fn push(&mut self, input: &[u8]) -> Result<Vec<u8>, String> {
+        match self {
+            Self::Identity { remaining } => {
+                let count = remaining.map_or(input.len(), |value| value.min(input.len()));
+                if let Some(value) = remaining {
+                    *value -= count;
+                }
+                Ok(input[..count].to_vec())
+            }
+            Self::Chunked(decoder) => decoder.push(input),
+        }
+    }
+
+    pub(super) fn is_done(&self) -> bool {
+        match self {
+            Self::Identity { remaining } => remaining.is_some_and(|value| value == 0),
+            Self::Chunked(decoder) => decoder.finished,
+        }
+    }
+
+    pub(super) fn finish(&self) -> Result<(), String> {
+        match self {
+            Self::Identity {
+                remaining: Some(remaining),
+            } if *remaining != 0 => Err(format!(
+                "OpenAI response ended with {remaining} body bytes missing"
+            )),
+            Self::Chunked(decoder) if !decoder.finished => {
+                Err("OpenAI chunked response ended before the terminating chunk".to_string())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct ChunkedDecoder {
+    buffer: Vec<u8>,
+    remaining: Option<usize>,
+    reading_trailers: bool,
+    finished: bool,
+}
+
+impl ChunkedDecoder {
+    fn push(&mut self, input: &[u8]) -> Result<Vec<u8>, String> {
+        if self.finished {
+            return Ok(Vec::new());
+        }
+        self.buffer.extend_from_slice(input);
+        let mut output = Vec::new();
+        loop {
+            if self.reading_trailers {
+                if self.buffer.starts_with(b"\r\n") {
+                    self.buffer.drain(..2);
+                    self.finished = true;
+                    break;
+                }
+                if let Some(trailer_end) = self
+                    .buffer
+                    .windows(4)
+                    .position(|window| window == b"\r\n\r\n")
+                {
+                    if trailer_end + 4 > MAX_RESPONSE_HEADER_BYTES {
+                        return Err(
+                            "malformed chunked response: trailers exceed 64 KiB".to_string()
+                        );
+                    }
+                    self.buffer.drain(..trailer_end + 4);
+                    self.finished = true;
+                }
+                if !self.finished && self.buffer.len() > MAX_RESPONSE_HEADER_BYTES {
+                    return Err("malformed chunked response: trailers exceed 64 KiB".to_string());
+                }
+                break;
+            }
+
+            if let Some(remaining) = self.remaining {
+                if remaining > 0 {
+                    let count = remaining.min(self.buffer.len());
+                    output.extend_from_slice(&self.buffer[..count]);
+                    self.buffer.drain(..count);
+                    self.remaining = Some(remaining - count);
+                    if count == 0 || count < remaining {
+                        break;
+                    }
+                    continue;
+                }
+                if self.buffer.len() < 2 {
+                    break;
+                }
+                if !self.buffer.starts_with(b"\r\n") {
+                    return Err("malformed chunked response: missing chunk terminator".to_string());
+                }
+                self.buffer.drain(..2);
+                self.remaining = None;
+                continue;
+            }
+
+            let Some(line_end) = self.buffer.windows(2).position(|window| window == b"\r\n") else {
+                if self.buffer.len() > MAX_CHUNK_LINE_BYTES {
+                    return Err(
+                        "malformed chunked response: chunk size line exceeds 4 KiB".to_string()
+                    );
+                }
+                break;
+            };
+            if line_end > MAX_CHUNK_LINE_BYTES {
+                return Err("malformed chunked response: chunk size line exceeds 4 KiB".to_string());
+            }
+            let size_text = std::str::from_utf8(&self.buffer[..line_end])
+                .map_err(|error| format!("invalid chunk size: {error}"))?;
+            let size_text = size_text.split(';').next().unwrap_or(size_text).trim();
+            let size = usize::from_str_radix(size_text, 16)
+                .map_err(|error| format!("invalid chunk size: {error}"))?;
+            self.buffer.drain(..line_end + 2);
+            if size == 0 {
+                self.reading_trailers = true;
+                continue;
+            }
+            self.remaining = Some(size);
+        }
+        Ok(output)
+    }
 }
 
 #[cfg(test)]
 mod openai_response_tests {
-    use super::{
-        decode_chunked_body, parse_openai_response, prepare_openai_request, validate_openai_path,
-    };
+    use super::{parse_openai_response, prepare_openai_request, validate_openai_path};
 
     #[test]
     fn parses_json_response_without_projecting_agent_fields() {
@@ -137,16 +280,41 @@ mod openai_response_tests {
         encoded.extend_from_slice(chunk);
         encoded.extend_from_slice(b"\r\n0\r\n\r\n");
 
-        assert_eq!(decode_chunked_body(&encoded).expect("chunks decode"), chunk);
+        let mut wire = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+        wire.extend_from_slice(&encoded);
+        assert_eq!(parse_openai_response(&wire).unwrap().body.as_bytes(), chunk);
     }
 
     #[test]
-    fn rejects_chunk_size_that_overflows_platform_usize() {
-        let encoded = format!("{:X}\r\n", usize::MAX);
-
-        let error = decode_chunked_body(encoded.as_bytes()).expect_err("oversized chunk fails");
-
-        assert!(error.contains("overflows usize"));
+    fn validates_buffered_response_framing() {
+        fn parse(headers: &str, body: &str) -> Result<String, String> {
+            parse_openai_response(format!("HTTP/1.1 200 OK\r\n{headers}\r\n{body}").as_bytes())
+                .map(|r| r.body)
+        }
+        assert_eq!(
+            parse(
+                "Transfer-Encoding: identity\r\nTransfer-Encoding: chunked\r\n",
+                "2\r\nok\r\n0\r\n\r\n"
+            )
+            .unwrap(),
+            "ok"
+        );
+        assert_eq!(parse("", "{}").unwrap(), "{}");
+        assert!(parse("Content-Length: 10\r\n", "{}").is_err());
+        let chunked = "Transfer-Encoding: chunked\r\n";
+        assert!(parse(chunked, "2\r\n{}\r\n0\r\n").is_err());
+        assert_eq!(
+            parse(chunked, "2\r\n{}\r\n0\r\nX-Test: ok\r\n\r\n").unwrap(),
+            "{}"
+        );
+        for size in [
+            "bogus".to_owned(),
+            "g".repeat(super::MAX_CHUNK_LINE_BYTES + 1),
+        ] {
+            let error = parse(chunked, &format!("{size}\r\n")).unwrap_err();
+            assert!(!error.contains(&size));
+            assert!(error.len() < 100);
+        }
     }
 
     #[test]

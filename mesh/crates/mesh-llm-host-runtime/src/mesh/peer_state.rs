@@ -179,9 +179,13 @@ pub(crate) fn routes_model(peer: &PeerInfo, model: &str) -> bool {
     } else {
         &peer.serving_models
     };
-    raw.iter().any(|candidate| {
-        candidate == model || public_model_id_for_routable_model(peer, candidate) == model
-    })
+    raw.iter().any(|candidate| candidate == model)
+        || mesh_llm_types::mesh::model_names::resolve_public_id(
+            model,
+            raw.iter()
+                .map(|name| ((), public_model_id_for_routable_model(peer, name))),
+        )
+        .is_some()
 }
 
 pub(crate) fn http_routable_models(peer: &PeerInfo) -> Vec<String> {
@@ -206,12 +210,15 @@ pub(crate) fn public_model_id_for_routable_model(peer: &PeerInfo, model: &str) -
 
 pub(crate) fn advertised_context_length(peer: &PeerInfo, model: &str) -> Option<u32> {
     advertised_context_length_for_runtime_model(peer, model).or_else(|| {
+        let descriptor = super::model_identity::routable_descriptor_for_name(
+            &peer.served_model_descriptors,
+            model,
+        )?;
+        let public_id = public_model_id_for_routable_model(peer, &descriptor.identity.model_name);
         peer.served_model_descriptors
             .iter()
-            .filter(|descriptor| {
-                let runtime_name = descriptor.identity.model_name.as_str();
-                runtime_name != model
-                    && public_model_id_for_routable_model(peer, runtime_name) == model
+            .filter(|d| {
+                public_model_id_for_routable_model(peer, &d.identity.model_name) == public_id
             })
             .find_map(|descriptor| {
                 advertised_context_length_for_runtime_model(peer, &descriptor.identity.model_name)

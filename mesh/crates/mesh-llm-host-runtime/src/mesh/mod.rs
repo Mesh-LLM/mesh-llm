@@ -126,6 +126,7 @@ use model_identity::*;
 pub(crate) use private_scope::{PrivateScope, current_private_scope, with_private_scope};
 // Main's openai::model_names calls this through the mesh:: path; keep the
 // pub(crate) surface stable across the model_identity move.
+#[cfg(test)]
 pub(crate) use model_identity::public_model_id_from_identity;
 pub(crate) use model_requirements::model_requires_unsupported_channel;
 use node_identity::*;

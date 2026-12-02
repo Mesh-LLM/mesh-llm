@@ -94,10 +94,10 @@ impl Node {
         for descriptor in &mut descriptors {
             for owned in requirements.values() {
                 for (model, channels) in owned {
-                    if model != &descriptor.identity.model_name
-                        && super::public_model_id_from_identity(&descriptor.identity).as_ref()
-                            != Some(model)
-                    {
+                    if !mesh_llm_types::mesh::model_names::matches_advertised_identity(
+                        &descriptor.identity,
+                        model,
+                    ) {
                         continue;
                     }
                     descriptor.requires.extend(channels.iter().cloned());
@@ -126,8 +126,10 @@ impl Node {
         for (plugin, owned) in requirements.iter() {
             for model in owned.keys() {
                 if !descriptors.iter().any(|d| {
-                    &d.identity.model_name == model
-                        || super::public_model_id_from_identity(&d.identity).as_ref() == Some(model)
+                    mesh_llm_types::mesh::model_names::matches_advertised_identity(
+                        &d.identity,
+                        model,
+                    )
                 }) {
                     let key = (plugin.clone(), model.clone());
                     unmatched.insert(key.clone());
@@ -237,9 +239,8 @@ pub(crate) fn model_requires_unsupported_channel(
     // suffixed provider escapes it.
     let base = model.rsplit_once('#').map_or(model, |(base, _)| base);
     peer.served_model_descriptors.iter().any(|d| {
-        (d.identity.model_name == model
-            || d.identity.model_name == base
-            || super::public_model_id_for_routable_model(peer, &d.identity.model_name) == model)
+        (super::model_identity::descriptor_matches_routable_name(d, model)
+            || super::model_identity::descriptor_matches_routable_name(d, base))
             && d.requires.iter().any(|ch| !supported.contains(&ch.channel))
     })
 }

@@ -306,8 +306,9 @@ async fn requirement_attaches_by_public_model_id() {
     node.set_hosted_models(vec!["local-gguf/sha256-adc287a9".into()])
         .await;
     let mut requirement = request(vec![42]);
-    assert_eq!(public_id, "unsloth/Qwen3-0.6B-GGUF:Q4_K_M");
-    requirement.model = public_id.clone();
+    assert_eq!(public_id, "unsloth/Qwen3-0.6B-GGUF:Qwen3-0.6B-Q4_K_M.gguf");
+    let quant_alias = "unsloth/Qwen3-0.6B-GGUF:Q4_K_M";
+    requirement.model = quant_alias.into();
     node.apply_model_requirement("gate", requirement)
         .await
         .unwrap();
@@ -323,6 +324,7 @@ async fn requirement_attaches_by_public_model_id() {
     let mut projected = vec![peer.clone()];
     *node.plugin_manager.lock().await = None;
     assert!(node.model_channels_unavailable(&peer, &public_id).await);
+    assert!(node.model_channels_unavailable(&peer, quant_alias).await);
     node.filter_model_requirements(&mut projected).await;
     assert!(projected[0].served_model_descriptors.is_empty());
     assert!(projected[0].hosted_models.is_empty());

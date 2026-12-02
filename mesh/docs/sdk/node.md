@@ -30,7 +30,7 @@ try {
 }
 ```
 
-The client reads model advertisements over native mesh gossip and opens inference streams directly to an available provider. For automatic chat requests, it selects an available advertised LLM and sends its concrete model ID. An invitation may point to a node that does not serve the model. Use `joinToken(token)` on a running client to add an invitation for the same mesh. Signed invitations enforce the mesh's admission policy. Meshes requiring owner credentials or a certified release build need the embedded SDK.
+The client reads model advertisements over native mesh gossip and opens inference streams directly to an available provider. Hugging Face model IDs include the exact GGUF filename when the provider advertises it. A quant-only ID such as `org/model:Q4_K_M` also works when it identifies a single artifact. For automatic chat requests, it selects an available advertised LLM and sends its concrete model ID. An invitation may point to a node that does not serve the model. Use `joinToken(token)` on a running client to add an invitation for the same mesh. Signed invitations enforce the mesh's admission policy. Meshes requiring owner credentials or a certified release build need the embedded SDK.
 
 The client supports model queries, JSON inference, streaming and cancellation. It rejects serving and console configuration. Use the embedded `@mesh-llm/sdk` for local serving, private routing, automatic discovery, membership management, native runtime management, document uploads and live transcription. Its API and build command remain available.
 

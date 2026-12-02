@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../../../..', import.meta.url))
-const tree = execFileSync('cargo', [
+const tree = execFileSync(process.env.CARGO || 'cargo', [
   'tree', '--locked', '-p', 'mesh-llm-nodejs', '--no-default-features', '--features', 'client-only',
   '--edges', 'normal,build', '--prefix', 'none', '--format', '{p}'
 ], { cwd: root, encoding: 'utf8' })

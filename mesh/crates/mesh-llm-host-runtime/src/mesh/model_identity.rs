@@ -160,10 +160,9 @@ pub(crate) fn descriptor_matches_routable_name(
     name: &str,
 ) -> bool {
     let identity = &descriptor.identity;
-    identity.model_name == name
-        || public_model_id_from_identity(identity)
-            .unwrap_or_else(|| canonical_demand_model_ref(&identity.model_name))
-            == name
+    mesh_llm_types::mesh::model_names::matches_advertised_identity(identity, name)
+        || (public_model_id_from_identity(identity).is_none()
+            && canonical_demand_model_ref(&identity.model_name) == name)
 }
 
 /// The descriptor that serves `name` under the names routing accepts: an
@@ -178,9 +177,12 @@ pub(crate) fn routable_descriptor_for_name<'a>(
         .iter()
         .find(|descriptor| descriptor.identity.model_name == name)
         .or_else(|| {
-            descriptors
-                .iter()
-                .find(|descriptor| descriptor_matches_routable_name(descriptor, name))
+            let candidates = descriptors.iter().map(|descriptor| {
+                let id = public_model_id_from_identity(&descriptor.identity)
+                    .unwrap_or_else(|| canonical_demand_model_ref(&descriptor.identity.model_name));
+                (descriptor, id)
+            });
+            mesh_llm_types::mesh::model_names::resolve_public_id(name, candidates)
         })
 }
 

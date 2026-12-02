@@ -62,6 +62,9 @@ fn insert_provider(
     context: &ProviderContext<'_>,
     thinking: Option<serde_json::Value>,
 ) {
+    if super::query::validate_id(&id).is_err() {
+        return;
+    }
     let ProviderContext {
         provider_id,
         local,
@@ -306,6 +309,89 @@ pub fn insert_automatic_directive(catalog: &mut BTreeMap<String, MeshModel>, nod
 #[cfg(test)]
 mod tests {
     use super::{ModelWorkloadClass, ServedModelDescriptor, descriptor_operations};
+
+    #[test]
+    fn artifact_catalog_round_trips_exact_files_and_only_unique_quant_aliases() {
+        use super::*;
+        use crate::mesh::{ModelSourceKind, ServedModelIdentity, model_names::advertised_id};
+        use crate::models::discovery::query::lookup;
+        let mut catalog = BTreeMap::new();
+        let mut insert = |name: &str, file: Option<&str>, provider_id: &str| {
+            let descriptor = ServedModelDescriptor {
+                identity: ServedModelIdentity {
+                    model_name: name.into(),
+                    source_kind: ModelSourceKind::HuggingFace,
+                    repository: Some("org/model".into()),
+                    revision: Some("v1".into()),
+                    artifact: file.map(String::from),
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            insert_observations(
+                &mut catalog,
+                name,
+                &[descriptor],
+                &[],
+                &ProviderContext {
+                    provider_id,
+                    local: false,
+                    available: true,
+                    endpoint: None,
+                },
+                |name, descriptor| advertised_id(descriptor).unwrap_or_else(|| name.into()),
+                None,
+            );
+        };
+        insert("   ", None, "ignored");
+        insert("base", Some("base-Q4_K_M.gguf"), "p1");
+        insert("base", Some("base-Q4_K_M.gguf"), "p2");
+        insert("instruct", Some("instruct-Q4_K_M.gguf"), "p3");
+        let models: Vec<_> = catalog.into_values().map(finish_model).collect();
+        assert_eq!(models.len(), 2);
+        let base = lookup(models.clone(), "org/model@v1:base-Q4_K_M.gguf").unwrap();
+        assert_eq!(base.providers.len(), 2);
+        assert_eq!(
+            lookup(models.clone(), "org/model@v1:instruct-Q4_K_M.gguf")
+                .unwrap()
+                .providers[0]
+                .provider_id,
+            "p3"
+        );
+        assert!(lookup(models, "org/model@v1:Q4_K_M").is_err());
+        assert_eq!(
+            lookup(vec![base.clone()], "org/model@v1:Q4_K_M").unwrap(),
+            base
+        );
+    }
+
+    #[test]
+    fn llm_context_length_only_counts_available_generation_providers() {
+        use super::*;
+        let mut catalog = BTreeMap::new();
+        insert_automatic_directive(&mut catalog, "node");
+        let mut model = catalog.into_values().next().unwrap();
+        let provider = model.providers[0].clone();
+        model.providers.clear();
+        for (class, available, length) in [
+            (ModelWorkloadClass::CausalGeneration, true, 4096),
+            (ModelWorkloadClass::Embedding, true, 512),
+            (ModelWorkloadClass::CausalGeneration, false, 128),
+        ] {
+            model.providers.push(MeshModelProvider {
+                workload_class: Some(class),
+                available,
+                runtime: Some(ModelRuntimeDescriptor {
+                    model_name: "test".into(),
+                    identity_hash: None,
+                    context_length: Some(length),
+                    ready: true,
+                }),
+                ..provider.clone()
+            });
+        }
+        assert_eq!(model.llm_context_length(), Some(4096));
+    }
 
     #[test]
     fn advertised_operations_use_the_same_runtime_evidence_as_endpoint_admission() {

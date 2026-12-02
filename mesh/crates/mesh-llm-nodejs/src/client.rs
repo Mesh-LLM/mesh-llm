@@ -106,13 +106,7 @@ impl ClientNode {
             .filter(|m| m.is_available_llm())
             .map(|m| {
                 let mut metadata = json!(m.metadata);
-                if let Some(length) = m
-                    .providers
-                    .iter()
-                    .filter(|p| p.available)
-                    .filter_map(|p| p.runtime.as_ref()?.context_length)
-                    .min()
-                {
+                if let Some(length) = m.llm_context_length() {
                     metadata["context_length"] = json!(length);
                 }
                 json!({"id": m.id, "name": m.display_name, "object":"model", "metadata": metadata})

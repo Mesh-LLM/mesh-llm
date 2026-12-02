@@ -58,14 +58,7 @@ fn insert_peer(models: &mut BTreeMap<String, MeshModel>, ann: &PeerAnnouncement,
         .iter()
         .map(proto_runtime_descriptor_to_local)
         .collect();
-    let routable = if ann
-        .hosted_models_known
-        .unwrap_or(!ann.hosted_models.is_empty())
-    {
-        &ann.hosted_models
-    } else {
-        &ann.serving_models
-    };
+    let routable = routable_models(ann);
     let hosting = ann.role() == NodeRole::Host
         && !matches!(
             ann.inference_admission_state(),
@@ -108,6 +101,17 @@ fn insert_peer(models: &mut BTreeMap<String, MeshModel>, ann: &PeerAnnouncement,
     }
 }
 
+fn routable_models(ann: &PeerAnnouncement) -> &[String] {
+    if ann
+        .hosted_models_known
+        .unwrap_or(!ann.hosted_models.is_empty())
+    {
+        &ann.hosted_models
+    } else {
+        &ann.serving_models
+    }
+}
+
 fn public_name(name: &str, descriptor: Option<&ServedModelDescriptor>) -> String {
     let (base, profile) = name.rsplit_once('#').unwrap_or((name, ""));
     let id = advertised_id(descriptor).unwrap_or_else(|| base.to_owned());
@@ -116,4 +120,46 @@ fn public_name(name: &str, descriptor: Option<&ServedModelDescriptor>) -> String
     } else {
         format!("{id}#{profile}")
     }
+}
+
+/// Older providers accept their advertised runtime name even when they cannot
+/// resolve the exact public artifact ID. Only translate within this provider.
+pub(super) fn wire_id(peer: &PeerAnnouncement, id: &str) -> String {
+    use mesh_llm_membership::model_descriptors::proto_identity_to_local;
+    use mesh_llm_types::mesh::model_names::public_model_id_from_identity;
+    let (base, profile) = id.rsplit_once('#').unwrap_or((id, ""));
+    // Requests for ordinary runtime names already round trip on every peer.
+    if !base.ends_with(".gguf") {
+        return id.to_owned();
+    }
+    let identities = || {
+        peer.served_model_descriptors
+            .iter()
+            .filter_map(|d| d.identity.as_ref())
+            .chain(
+                peer.served_model_identities
+                    .iter()
+                    .filter(|_| peer.served_model_descriptors.is_empty()),
+            )
+    };
+    for runtime in routable_models(peer) {
+        let (name, runtime_profile) = runtime.rsplit_once('#').unwrap_or((runtime, ""));
+        if runtime_profile != profile
+            || matches!(name, "auto" | "mesh")
+            || name.ends_with("@private")
+            || name.ends_with("@incognito")
+            || mesh_llm_types::models::discovery::query::validate_id(runtime).is_err()
+        {
+            continue;
+        }
+        let mut matching = identities()
+            .filter(|identity| identity.model_name == *runtime || identity.model_name == name)
+            .map(|identity| public_model_id_from_identity(&proto_identity_to_local(identity)));
+        if matching.next().flatten().as_deref() == Some(base)
+            && matching.all(|artifact| artifact.as_deref() == Some(base))
+        {
+            return runtime.clone();
+        }
+    }
+    id.to_owned()
 }

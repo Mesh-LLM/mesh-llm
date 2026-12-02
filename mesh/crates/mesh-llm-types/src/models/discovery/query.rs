@@ -75,12 +75,18 @@ fn cursor_offset(cursor: &str, fingerprint: &str, length: usize) -> Result<usize
     Ok(offset)
 }
 
-/// Resolve an exact public serving ID without interpreting it as a path or ref.
+/// Resolve an exact serving ID or the unambiguous quant alias of one artifact.
+pub fn resolve_model<'a>(models: &'a [MeshModel], id: &str) -> Option<&'a MeshModel> {
+    crate::mesh::model_names::resolve_public_id(
+        id,
+        models.iter().map(|model| (model, model.id.as_str())),
+    )
+}
+
 pub fn lookup(models: Vec<MeshModel>, id: &str) -> Result<MeshModel> {
     validate_id(id)?;
-    models
-        .into_iter()
-        .find(|model| model.id == id)
+    resolve_model(&models, id)
+        .cloned()
         .context("model not found")
 }
 

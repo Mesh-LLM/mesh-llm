@@ -202,7 +202,7 @@ pub fn restore_legacy_gates(
     descriptors: &mut [ServedModelDescriptor],
 ) -> Option<()> {
     use mesh::ChannelRequirement;
-    use mesh::model_names::public_model_id_from_identity;
+    use mesh::model_names::matches_advertised_identity;
     use node::LegacyModelGate;
     use prost::Message;
     use std::collections::HashSet;
@@ -218,10 +218,7 @@ pub fn restore_legacy_gates(
             return None;
         }
         for descriptor in descriptors.iter_mut() {
-            let public_id = public_model_id_from_identity(&descriptor.identity);
-            if descriptor.identity.model_name != gate.model
-                && public_id.as_deref() != Some(gate.model.as_str())
-            {
+            if !matches_advertised_identity(&descriptor.identity, &gate.model) {
                 continue;
             }
             let requirement = ChannelRequirement {

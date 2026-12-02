@@ -15,7 +15,7 @@ use iroh::{
     Endpoint, EndpointAddr, EndpointId,
     endpoint::{Connection, RecvStream},
 };
-use mesh_llm_types::models::discovery::query::{lookup, query_models};
+use mesh_llm_types::models::discovery::query::{lookup, query_models, resolve_model};
 pub use mesh_llm_types::models::discovery::{MeshModel, MeshModelPage, MeshModelQuery};
 use serde_json::{Value, json};
 use std::{
@@ -79,12 +79,7 @@ impl ClientSession {
         let mut directory = self.directory.lock().await;
         let mut scope = directory.scope.for_join(&invite.scope)?;
         let mut failure = None;
-        for addr in invite.addresses {
-            for url in addr.relay_urls() {
-                self.endpoint
-                    .insert_relay(url.clone(), std::sync::Arc::new(url.clone().into()))
-                    .await;
-            }
+        for addr in &invite.addresses {
             match observe(
                 &self.endpoint,
                 addr.clone(),
@@ -99,7 +94,14 @@ impl ClientSession {
                     }
                     directory.scope = scope;
                     directory.peers.insert(addr.id, peer);
-                    directory.seeds.insert(addr.id, addr);
+                    for seed in invite.addresses {
+                        directory
+                            .seeds
+                            .entry(seed.id)
+                            .or_insert_with(|| EndpointAddr::new(seed.id))
+                            .addrs
+                            .extend(seed.addrs);
+                    }
                     directory.refreshed = None;
                     return Ok(());
                 }
@@ -119,7 +121,7 @@ impl ClientSession {
 
     pub async fn models(&self) -> Result<Vec<MeshModel>> {
         let mut directory = self.directory.lock().await;
-        directory.refresh(&self.endpoint).await?;
+        directory.refresh(&self.endpoint, DISCOVERY_TIMEOUT).await?;
         Ok(catalog::snapshot(
             &self.endpoint.id().to_string(),
             directory.peers.values(),
@@ -144,36 +146,37 @@ impl ClientSession {
         }
         let automatic = matches!(name, "auto" | "mesh");
         let mut directory = self.directory.lock().await;
-        directory.refresh(&self.endpoint).await?;
+        directory.refresh(&self.endpoint, DISCOVERY_TIMEOUT).await?;
         let models = catalog::snapshot(&self.endpoint.id().to_string(), directory.peers.values());
+        let requested = resolve_model(&models, name);
         let mut candidates = models.iter().filter(|m| {
             if automatic {
                 m.is_available_llm()
             } else {
-                m.id == name
+                requested.is_some_and(|r| r.id == m.id)
             }
         });
         let selected = candidates.find_map(|model| {
-            let connection = model
+            let peer = model
                 .providers
                 .iter()
-                .filter(|provider| {
-                    provider.available && !provider.local && supports_path(provider, path)
-                })
-                .find_map(|provider| {
+                .filter(|p| p.available && !p.local && supports_path(p, path))
+                .find_map(|p| {
                     directory
-                        .connection(provider.provider_id.parse().ok()?)
-                        .cloned()
+                        .peers
+                        .get(&p.provider_id.parse::<EndpointId>().ok()?)
                 })?;
-            Some((model, connection))
+            Some((
+                catalog::wire_id(&peer.announcement, &model.id),
+                peer.link.connection.clone(),
+            ))
         });
         drop(directory);
-        let Some((model, connection)) = selected else {
+        let Some((target, connection)) = selected else {
             return Ok(None);
         };
-        // Peer inference accepts only a concrete local model, including for an automatic request.
-        let request = if automatic {
-            body["model"] = Value::String(model.id.clone());
+        let request = if name != target {
+            body["model"] = Value::String(target);
             serde_json::to_string(&body)?
         } else {
             wire
@@ -207,7 +210,7 @@ impl ClientSession {
             });
             return Ok(());
         };
-        let event = match openai_stream::read_events(&mut recv, id, listener).await {
+        let event = match openai_stream::read_events(&mut recv, id, listener, || false).await {
             Ok(()) => OpenAiStreamEvent::Completed {
                 request_id: id.into(),
             },
@@ -227,7 +230,7 @@ fn supports_path(
     provider: &mesh_llm_types::models::discovery::MeshModelProvider,
     path: &str,
 ) -> bool {
-    let operation = match path {
+    let operation = match path.split_once('?').map_or(path, |(path, _)| path) {
         "/v1/chat/completions" => "chat",
         "/v1/completions" => "completions",
         "/v1/responses" => "responses",
@@ -257,11 +260,7 @@ impl Directory {
         self.peers.get(&id).map(|peer| peer.link.clone())
     }
 
-    fn connection(&self, id: EndpointId) -> Option<&Connection> {
-        self.peers.get(&id).map(|peer| &peer.link.connection)
-    }
-
-    async fn refresh(&mut self, endpoint: &Endpoint) -> Result<()> {
+    async fn refresh(&mut self, endpoint: &Endpoint, budget: Duration) -> Result<()> {
         ensure!(!endpoint.is_closed(), "node is not running");
         if self
             .refreshed
@@ -269,56 +268,92 @@ impl Directory {
         {
             return Ok(());
         }
-        let mut peers = BTreeMap::new();
-        let mut candidates = BTreeMap::new();
-        let mut last_error = None;
-        for (id, addr) in &self.seeds {
-            match observe(endpoint, addr.clone(), self.link(*id), &self.scope).await {
-                Ok((peer, hints)) => {
-                    peers.insert(*id, peer);
-                    if self.scope.mesh_id.is_some() {
-                        for hint in hints {
-                            candidates.insert(hint.id, hint);
-                        }
-                    }
-                }
-                Err(error) => last_error = Some(error),
-            }
+        let deadline = tokio::time::Instant::now() + budget;
+        let mut found = Discovery::default();
+        let live: Vec<_> = self
+            .peers
+            .iter()
+            .filter(|(_, peer)| peer.link.connection.close_reason().is_none())
+            .map(|(id, _)| EndpointAddr::new(*id))
+            .collect();
+        self.probe(endpoint, live, &mut found, deadline).await;
+        if found.peers.is_empty() {
+            self.probe(endpoint, self.seeds.values().cloned(), &mut found, deadline)
+                .await;
         }
-        if peers.is_empty()
-            && let Some(error) = last_error
-        {
-            return Err(error);
+        let hints = std::mem::take(&mut found.hints);
+        self.probe(endpoint, hints.into_values(), &mut found, deadline)
+            .await;
+        if found.peers.is_empty() && !self.seeds.is_empty() {
+            return Err(found
+                .failure
+                .unwrap_or_else(|| anyhow!("no mesh peer answered discovery")));
         }
-        candidates.retain(|id, _| !self.seeds.contains_key(id) && *id != endpoint.id());
-        tokio::time::timeout(DISCOVERY_TIMEOUT, async {
-            let mut probes = tokio::task::JoinSet::new();
-            for (id, addr) in candidates {
-                let endpoint = endpoint.clone();
-                let previous = self.link(id);
-                let scope = self.scope.clone();
-                probes.spawn(async move { observe(&endpoint, addr, previous, &scope).await });
-                if probes.len() >= MAX_CONCURRENT_PROBES {
-                    collect_probe(&mut probes, &mut peers).await;
-                }
-            }
-            while !probes.is_empty() {
-                collect_probe(&mut probes, &mut peers).await;
-            }
-        })
-        .await
-        .context("timed out discovering mesh providers")?;
-        self.peers = peers;
+        self.peers = found.peers;
         self.refreshed = Some(Instant::now());
         Ok(())
     }
-}
 
-async fn collect_probe(
-    probes: &mut tokio::task::JoinSet<Result<(Observation, Vec<EndpointAddr>)>>,
-    peers: &mut BTreeMap<EndpointId, Observation>,
-) {
-    if let Some(Ok(Ok((peer, _)))) = probes.join_next().await {
-        peers.insert(peer.link.connection.remote_id(), peer);
+    async fn probe(
+        &self,
+        endpoint: &Endpoint,
+        addresses: impl IntoIterator<Item = EndpointAddr>,
+        found: &mut Discovery,
+        deadline: tokio::time::Instant,
+    ) {
+        let pending = addresses
+            .into_iter()
+            .filter(|addr| addr.id != endpoint.id() && !found.peers.contains_key(&addr.id))
+            .collect::<Vec<_>>();
+        let batch = async {
+            let mut probes = tokio::task::JoinSet::new();
+            for addr in pending {
+                let endpoint = endpoint.clone();
+                let previous = self.link(addr.id);
+                let scope = self.scope.clone();
+                probes.spawn(async move { observe(&endpoint, addr, previous, &scope).await });
+                if probes.len() >= MAX_CONCURRENT_PROBES {
+                    found.collect(&mut probes, &self.scope).await;
+                }
+            }
+            while !probes.is_empty() {
+                found.collect(&mut probes, &self.scope).await;
+            }
+        };
+        if tokio::time::timeout_at(deadline, batch).await.is_err() {
+            found.failure = Some(anyhow!("timed out discovering mesh providers"));
+        }
     }
 }
+
+/// Keep completed observations even if another probe fails or exceeds its deadline.
+#[derive(Default)]
+struct Discovery {
+    peers: BTreeMap<EndpointId, Observation>,
+    hints: BTreeMap<EndpointId, EndpointAddr>,
+    failure: Option<anyhow::Error>,
+}
+
+impl Discovery {
+    async fn collect(
+        &mut self,
+        probes: &mut tokio::task::JoinSet<Result<(Observation, Vec<EndpointAddr>)>>,
+        scope: &Scope,
+    ) {
+        match probes.join_next().await {
+            Some(Ok(Ok((peer, hints)))) => {
+                self.peers.insert(peer.link.connection.remote_id(), peer);
+                if scope.mesh_id.is_some() {
+                    self.hints
+                        .extend(hints.into_iter().map(|addr| (addr.id, addr)));
+                }
+            }
+            Some(Ok(Err(error))) => self.failure = Some(error),
+            Some(Err(error)) => self.failure = Some(error.into()),
+            None => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

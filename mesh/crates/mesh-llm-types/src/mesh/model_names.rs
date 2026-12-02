@@ -9,15 +9,10 @@ pub fn public_model_id_from_identity(identity: &ServedModelIdentity) -> Option<S
             .repository
             .as_deref()
             .map(|repo| {
-                let selector = identity
-                    .artifact
-                    .as_deref()
-                    .and_then(skippy_model_ref::quant_selector_from_gguf_file)
-                    .or_else(|| identity.artifact.clone());
                 skippy_model_ref::format_model_ref(
                     repo,
                     identity.revision.as_deref(),
-                    selector.as_deref(),
+                    identity.artifact.as_deref(),
                 )
             })
             .or_else(|| {
@@ -39,8 +34,8 @@ pub fn public_model_id_from_identity(identity: &ServedModelIdentity) -> Option<S
 /// A descriptor identity carries enough information for
 /// `public_model_id_from_identity` to produce an ID that round-trips
 /// to the same model. For HuggingFace that means the `artifact` field
-/// (the GGUF file name) is present so the quant selector can be
-/// derived. Catalog identities always carry a `canonical_ref` with the
+/// (the GGUF file name) is present so the exact artifact can be
+/// selected. Catalog identities always carry a `canonical_ref` with the
 /// selector baked in.
 fn descriptor_can_produce_lossless_id(identity: &ServedModelIdentity) -> bool {
     match identity.source_kind {
@@ -55,4 +50,51 @@ pub fn advertised_id(descriptor: Option<&ServedModelDescriptor>) -> Option<Strin
     descriptor_can_produce_lossless_id(identity)
         .then(|| public_model_id_from_identity(identity))
         .flatten()
+}
+
+/// Previous clients used a quant-only selector. The caller must check that
+/// exactly one advertised artifact matches before routing an inference request.
+pub fn quant_alias(id: &str) -> Option<String> {
+    let (base, profile) = id.rsplit_once('#').unwrap_or((id, ""));
+    let (repo, file) = base.split_once(':')?;
+    let quant = skippy_model_ref::quant_selector_from_gguf_file(file)?;
+    let mut alias = format!("{repo}:{quant}");
+    if !profile.is_empty() {
+        alias.push('#');
+        alias.push_str(profile);
+    }
+    Some(alias)
+}
+
+pub fn matches_advertised_identity(identity: &ServedModelIdentity, name: &str) -> bool {
+    identity.model_name == name
+        || public_model_id_from_identity(identity)
+            .is_some_and(|id| id == name || quant_alias(&id).as_deref() == Some(name))
+}
+
+/// An exact name takes precedence. A short quant alias can identify several
+/// replicas of the same artifact, but never two different artifacts.
+pub fn resolve_public_id<T, S: AsRef<str>>(
+    requested: &str,
+    candidates: impl IntoIterator<Item = (T, S)>,
+) -> Option<T> {
+    let mut matched = None;
+    let mut ambiguous = false;
+    for (item, id) in candidates {
+        if id.as_ref() == requested {
+            return Some(item);
+        }
+        if quant_alias(id.as_ref()).as_deref() == Some(requested) {
+            if let Some((previous, _)) = &matched {
+                ambiguous |= previous != id.as_ref();
+            } else {
+                matched = Some((id.as_ref().to_owned(), item));
+            }
+        }
+    }
+    if ambiguous {
+        None
+    } else {
+        matched.map(|(_, item)| item)
+    }
 }

@@ -42,7 +42,14 @@ pub(super) async fn observe(
         let previous = previous.filter(|p| p.connection.close_reason().is_none());
         let connection = match &previous {
             Some(peer) => peer.connection.clone(),
-            None => endpoint.connect(addr, crate::protocol::ALPN_V1).await?,
+            None => {
+                for url in addr.relay_urls() {
+                    endpoint
+                        .insert_relay(url.clone(), Arc::new(url.clone().into()))
+                        .await;
+                }
+                endpoint.connect(addr, crate::protocol::ALPN_V1).await?
+            }
         };
         let (mut send, mut recv) = connection.open_bi().await?;
         send.write_all(&[STREAM_GOSSIP]).await?;
