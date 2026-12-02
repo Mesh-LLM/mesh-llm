@@ -247,6 +247,18 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
             MESHLLM_CATEGORY,
             50,
         )),
+        "network.relays" => Some(sp(
+            "iroh relays",
+            "iroh relay URLs this node uses to reach peers behind NAT. Empty keeps the built-in relays. `--relay` replaces the list for one run.",
+            MESHLLM_CATEGORY,
+            51,
+        )),
+        "network.nostr_relays" => Some(sp(
+            "Nostr relays",
+            "Nostr relay URLs used to discover and publish meshes. Empty keeps the built-in relays. `--nostr-relay` replaces the list for one run.",
+            MESHLLM_CATEGORY,
+            52,
+        )),
         "telemetry.enabled" => Some(sp(
             "Telemetry export",
             "Enable opt-in metrics export. Ambient OTel environment variables do not enable export by themselves.",
