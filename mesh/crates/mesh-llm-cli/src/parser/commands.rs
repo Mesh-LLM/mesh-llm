@@ -795,6 +795,13 @@ pub enum Command {
     /// Run a CLI command contributed by a configured plugin.
     #[command(external_subcommand)]
     ExternalPlugin(Vec<OsString>),
+    /// Print a shell completion script for this CLI to stdout.
+    #[command(hide = true)]
+    Completions {
+        /// Shell to generate the completion script for.
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
 }
 
 /// Anonymous usage reporting controls.
@@ -1051,6 +1058,24 @@ mod tests {
                 .expect("model preparation spelling should parse");
             assert!(matches!(cli.command, Some(Command::ModelPrepare(_))));
         }
+    }
+
+    #[test]
+    fn completions_subcommand_parses_shell_values() {
+        for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
+            let cli = Cli::parse_from(["mesh-llm", "completions", shell]);
+            match cli.command {
+                Some(Command::Completions { shell: parsed }) => {
+                    assert_eq!(parsed.to_string(), shell.to_string());
+                }
+                other => panic!("unexpected command for {shell}: {other:?}"),
+            }
+        }
+        let error = Cli::try_parse_from(["mesh-llm", "completions", "sh"]);
+        assert!(
+            error.is_err(),
+            "unknown shells must be rejected by the value enum"
+        );
     }
 
     /// `--parallel` mirrors `--ctx-size`: a runtime-surface flag that must survive the

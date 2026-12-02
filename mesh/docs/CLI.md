@@ -883,6 +883,9 @@ Subcommands:
 - `plugins info <NAME>`: show source, version, target, path, and latest known
   status for an installed or configured plugin.
 - `plugins search [QUERY]`: search the configured plugin catalog.
+- `completions <SHELL>`: print a shell completion script (`bash`, `zsh`, `fish`,
+  `powershell`, `elvish`) to stdout — `source <(mesh-llm completions bash)` in
+  your shell profile.
 - `plugins list`: list installed, auto-registered, and configured plugins.
 
 Local archives are for authoring and validation. Rebuild and reinstall them;

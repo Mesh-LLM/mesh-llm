@@ -282,6 +282,20 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
         | Command::Hermes(_)
         | Command::Openclaw(_) => unreachable!("handled by dispatch_command"),
         Command::ExternalPlugin(args) => run_external_plugin_command(cli, args).await,
+        Command::Completions { shell } => print_shell_completions(*shell),
+    }
+}
+
+/// Completion scripts are piped into pagers and `head` constantly; a consumer
+/// that closes the pipe early is not an error.
+fn print_shell_completions(shell: clap_complete::Shell) -> Result<()> {
+    let script = mesh_llm_cli::shell_completions(shell);
+    let mut out = mesh_llm_events::console_out();
+    use std::io::Write as _;
+    match out.write_all(script.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(error) => Err(error.into()),
     }
 }
 

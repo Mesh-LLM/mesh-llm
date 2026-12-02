@@ -154,6 +154,8 @@ pub fn command_family(command: &Command) -> CliCommandFamily {
         | Command::Status { .. }
         | Command::Stop
         | Command::ServiceHost => CliCommandFamily::Runtime,
+        // CLI meta-surface: no product subsystem owns completion generation.
+        Command::Completions { .. } => CliCommandFamily::Unknown,
         Command::Config { .. } | Command::Analytics { .. } | Command::Private { .. } => {
             CliCommandFamily::Configuration
         }

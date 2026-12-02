@@ -2,6 +2,12 @@ pub(super) fn is_static_summary_token(token: &str) -> bool {
     matches!(
         token,
         "mesh-llm"
+            | "completions"
+            | "bash"
+            | "zsh"
+            | "fish"
+            | "powershell"
+            | "elvish"
             | "load"
             | "unload"
             | "status"

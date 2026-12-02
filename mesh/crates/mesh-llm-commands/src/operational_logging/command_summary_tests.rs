@@ -14,6 +14,15 @@ fn parsed_summary(args: &[&str]) -> String {
 }
 
 #[test]
+fn command_summary_covers_the_completions_command() {
+    let summary = parsed_summary(&["mesh-llm", "completions", "bash"]);
+    assert!(
+        summary.starts_with("mesh-llm completions"),
+        "summary should name the command, got: {summary:?}"
+    );
+}
+
+#[test]
 fn representative_command_summaries_survive_strict_sanitization() {
     let commands: &[&[&str]] = &[
         &["mesh-llm", "setup"],

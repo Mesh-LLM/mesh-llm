@@ -1020,6 +1020,9 @@ Subcommands:
 - `plugins delete <name>`: remove the extracted files and local metadata.
 - `plugins info <name>`: show source, version, target, path, and latest known status.
 - `plugins search [query]`: search the plugin catalog.
+- `completions <SHELL>`: print a shell completion script (`bash`, `zsh`, `fish`,
+  `powershell`, `elvish`) to stdout — `source <(mesh-llm completions bash)` in
+  your shell profile.
 - `plugins list`: list installed, auto-registered, and configured plugins.
 
 For plugins that declare a console projection, `web_ui_enabled` and the
