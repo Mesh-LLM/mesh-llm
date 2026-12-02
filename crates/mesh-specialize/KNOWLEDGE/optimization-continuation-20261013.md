@@ -288,6 +288,7 @@ New unknown enum values must fail at the request/process boundary, never silentl
 | `MESH_SPECIALIZE_NORM_KERNEL` / `MESH_SPECIALIZE_FP8_ADD_DECODE` | v2 target / static6144+17408 |
 | `MESH_SPECIALIZE_MTP_DEVICE_TOKENS` / `MESH_SPECIALIZE_MTP_TEACHER_ROWS` | on recursive chain / batched teacher; neither isolates new seed |
 | `MESH_SPECIALIZE_MTP_DRAFT_PREFILL` / `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_KV` | batched / on; not target-loop scheduling |
+| `MESH_SPECIALIZE_MTP_Q8_KV_PREFILL` | `mma` by default (86 through 2,048 rows); `window` and `c128-pair` are explicit alternatives |
 | `MESH_SPECIALIZE_VERIFY_ATTENTION_KERNEL` / `MESH_SPECIALIZE_VERIFY_ATTENTION_MAX_SPLITS` | BF16v2 /85; not FP8v2 or M1 tuning |
 | `MESH_SPECIALIZE_DECODE_GRAPH` / `MESH_SPECIALIZE_VERIFY_GRAPH` | auto; target-only, use off for eager attribution |
 | `MESH_SPECIALIZE_STREAM_PROFILE` / `MESH_SPECIALIZE_SPECULATION` | off/prefill/decode/verify / off/mtp1/mtp4; mtp0 invalid |
@@ -300,7 +301,6 @@ New unknown enum values must fail at the request/process boundary, never silentl
 | `MESH_SPECIALIZE_PROMPT_PV` | fp16\|bf16, fp16 | Separate PV arithmetic |
 | `MESH_SPECIALIZE_FP8_PREFILL_TAIL_SPLITK` | off\|tail-wave, off | Not old all-CTA split-K |
 | `MESH_SPECIALIZE_MTP_Q8_FC_PREFILL` | window\|r64t128, window | Wide FC |
-| `MESH_SPECIALIZE_MTP_Q8_KV_PREFILL` | window\|c128-pair, window | Wide paired K/V |
 | `MESH_SPECIALIZE_MTP_NORM_INPUT` | copy\|row-view, copy | Borrowed checked input |
 | `MESH_SPECIALIZE_MTP_NORM_KERNEL` | legacy\|v2, legacy | Draft norm routing |
 | `MESH_SPECIALIZE_MTP_DRAFT_PREFILL_SCHEDULE` | deferred; see item 8 | Target-loop interleave |

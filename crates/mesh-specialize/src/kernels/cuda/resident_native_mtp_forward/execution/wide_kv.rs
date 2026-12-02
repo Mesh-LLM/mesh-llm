@@ -19,6 +19,8 @@
 //! That identity holds under the process Q8 selectors. Draft prefill may instead pass
 //! `Choices::WIDE` (`MESH_SPECIALIZE_MTP_DRAFT_PREFILL_WIDE_Q8=on`), which runs the FC
 //! and K/V as whole-chunk GEMMs and rounds differently (class CHANGED).
+//! `MESH_SPECIALIZE_MTP_Q8_KV_PREFILL=mma` also changes draft rounding: it
+//! rounds scaled K/V weights to BF16 before the dot on rows 86 and up.
 use super::super::{
     HEAD_WIDTH, HIDDEN, KV_HEADS, Model, QUERY_HEADS, Session, attention_ops, checks,
 };

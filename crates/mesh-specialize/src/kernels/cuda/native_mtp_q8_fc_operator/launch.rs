@@ -246,9 +246,29 @@ pub(in crate::kernels::cuda) fn run_device_input_scheduled<'request, 'ctx, 'owne
     request: DeviceInputRequest<'request, 'ctx, 'owner>,
     schedule: crate::kernels::mtp_q8_prefill_schedule::Choices,
 ) -> Result<Buffer<'ctx>> {
+    run_device_input_planes(request, schedule, None)
+}
+
+pub(in crate::kernels::cuda) fn run_device_input_planes<'request, 'ctx, 'owner>(
+    request: DeviceInputRequest<'request, 'ctx, 'owner>,
+    schedule: crate::kernels::mtp_q8_prefill_schedule::Choices,
+    right: Option<&Buffer<'_>>,
+) -> Result<Buffer<'ctx>> {
     let selected = schedule.fc_launch(request.tokens)?;
+    let (entry, input_width) = if let Some(right) = right {
+        ensure!(
+            selected.entry == crate::kernels::mtp_q8_prefill_schedule::FC_MMA
+                && right.belongs_to(request.context)
+                && right.len() == request.tokens * K
+                && right.pointer().is_multiple_of(16),
+            "split FC input requires MMA and aligned equal-width planes"
+        );
+        ("native_mtp_q8_fc_mma_split_input", K / 2)
+    } else {
+        (selected.entry, K)
+    };
     tracing::debug!(
-        entry = selected.entry,
+        entry,
         grid = ?selected.grid,
         tokens = request.tokens,
         "native MTP Q8 FC prefill selection"
@@ -258,7 +278,12 @@ pub(in crate::kernels::cuda) fn run_device_input_scheduled<'request, 'ctx, 'owne
         "resident FC owners belong to a different CUDA context"
     );
     let binding = request.resident.q8(request.view)?;
-    validate_device_input(&binding, request.input, request.context, request.tokens)?;
+    validate_device_input(
+        &binding,
+        request.input,
+        request.context,
+        request.tokens * input_width * 2,
+    )?;
     let output_bytes = request
         .tokens
         .checked_mul(ROWS)
@@ -273,24 +298,26 @@ pub(in crate::kernels::cuda) fn run_device_input_scheduled<'request, 'ctx, 'owne
             .all(|pointer| pointer % 16 == 0),
         "resident FC operand is not 16-byte aligned"
     );
-    let function = request.module.function(selected.entry)?;
+    let function = request.module.function(entry)?;
     ensure!(
         function.max_threads_per_block()? >= 256,
         "Q8 FC block exceeds function limit"
     );
     let mut pointers = [codes, scales, request.input.pointer(), output.pointer()];
     let mut tokens = u32::try_from(request.tokens)?;
-    let mut arguments = [std::ptr::null_mut(); 5];
-    for (argument, pointer) in arguments[..4].iter_mut().zip(&mut pointers) {
-        *argument = std::ptr::from_mut(pointer).cast::<c_void>();
+    let [codes, scales, input, output_arg] = pointers
+        .each_mut()
+        .map(|pointer| std::ptr::from_mut(pointer).cast());
+    let rows = std::ptr::from_mut(&mut tokens).cast();
+    let mut right_arg = right.map(Buffer::pointer);
+    let mut args = [codes, scales, input, output_arg, rows, rows];
+    if let Some(pointer) = right_arg.as_mut() {
+        args[4] = std::ptr::from_mut(pointer).cast();
     }
-    arguments[4] = std::ptr::from_mut(&mut tokens).cast::<c_void>();
-    // SAFETY: The verified complete FC planes, exact device input/output extents,
-    // and scalar token count match the C4/C8 ABI and remain live through drain.
-    // The selected baseline C4/C8 or opt-in wide entry receives complete token
-    // extents. Each masks its partial token tile; MMA is selected at 49..=2048.
-    // Device and quality qualification remain separate gates.
-    let launch = unsafe { function.launch(selected.grid, [256, 1, 1], 0, &mut arguments) };
+    let args = &mut args[..5 + usize::from(right.is_some())];
+    // SAFETY: Complete weights, validated input/output extents and live token
+    // storage match the selected ABI, which only adds a pointer for split input.
+    let launch = unsafe { function.launch(selected.grid, [256, 1, 1], 0, args) };
     let drain = if launch.is_ok() {
         request.context.synchronize_unless_pooled()
     } else {
@@ -309,7 +336,7 @@ fn validate_device_input(
     binding: &NativeMtpQ8Binding<'_, '_>,
     input: &Buffer<'_>,
     context: &Context,
-    tokens: usize,
+    expected_input_bytes: usize,
 ) -> Result<()> {
     let view = binding.view();
     ensure!(
@@ -341,10 +368,6 @@ fn validate_device_input(
             && binding.parent().bytes() == u64::try_from(parent_bytes)?,
         "resident FC saved view does not cover the complete physical parent"
     );
-    let expected_input_bytes = tokens
-        .checked_mul(K)
-        .and_then(|count| count.checked_mul(2))
-        .context("resident FC input extent overflow")?;
     ensure!(
         input.belongs_to(context) && input.len() == expected_input_bytes,
         "resident FC device input context or extent mismatch"

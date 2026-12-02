@@ -180,15 +180,37 @@ pub(super) fn stem<'a>(
     let hidden = model
         .hidden_norm
         .run(context, module, target_hidden, rows)?;
-    let fc_input = activation::concat_rows(
-        context,
-        module,
-        &embedding.normalized,
-        &hidden,
-        rows,
-        HIDDEN,
-    )?;
-    let fc = project_fc(model, context, module, &fc_input, rows, schedule)?;
+    use crate::kernels::mtp_q8_prefill_schedule::{FC_MMA, KV_MMA};
+    let fc = if schedule
+        .kv_launch(rows)?
+        .is_some_and(|plan| plan.entry == KV_MMA)
+        && schedule.fc_launch(rows)?.entry == FC_MMA
+    {
+        let output = fc_launch::run_device_input_planes(
+            FcDeviceInput {
+                context,
+                module,
+                resident: model.native,
+                view: &model.native.views().fc,
+                input: &embedding.normalized,
+                tokens: rows,
+            },
+            schedule,
+            Some(&hidden),
+        )?;
+        model.mma_fc_enqueues.set(model.mma_fc_enqueues.get() + 1);
+        output
+    } else {
+        let fc_input = activation::concat_rows(
+            context,
+            module,
+            &embedding.normalized,
+            &hidden,
+            rows,
+            HIDDEN,
+        )?;
+        project_fc(model, context, module, &fc_input, rows, schedule)?
+    };
     let input_normalized = model.input_norm.run(context, module, &fc, rows)?;
     Ok(Stem {
         fc,

@@ -135,6 +135,8 @@ No execution test or speedup is claimed here.
 | Entry | Sites and arithmetic ownership | Independent evidence |
 | --- | --- | --- |
 | `native_mtp_q8_fc_r64t128/mma.rs::native_mtp_q8_fc_mma` | 64 channels x 128 tokens x K64, eight warps; reuses `instructions.rs` coordinates, barrier, BF16 MMA and output RNE. `mma_instructions.rs` owns 46080-byte static shared allocation, zero-fill cg cp.async, commit/wait, FP16 scale decode, signed-code FP32 multiply then BF16 RNE, shared pair stores, x4/x2 ldmatrix. | Existing independent logical FC FP64 reference, exact-dyadic checks at T2048/T1/T2047, guards, output poison/repeat, immutable planes. CHANGED; [contract and gate scope](findings/mtp-fc-mma-20261030.md). |
+| `native_mtp_q8_kv_mma.rs::native_mtp_q8_kv_mma` | Uses the same FC MMA instructions and activation tile for 32 K and 32 V channels. The two panels read their distinct parent rows, accumulate in ascending K order, and write separate compact BF16 planes. | CHANGED relative to C8. The arithmetic contract is the pin's wide K/V dequantization and the exact scale-rounding counterexample in the draft K/V port report. Decode SIMT has a different contract. |
+| `native_mtp_q8_fc_split_input.rs::native_mtp_q8_fc_mma_split_input` | Reuses the FC MMA. Selects the corresponding BF16 input plane at the K64 boundary between embedding and conditioning, avoiding the physical concat. | Same arithmetic as the contiguous FC entry. Compare split inputs against the logical concatenation. |
 
 ## Opt-in W4 attention input, 2026-10-29
 

@@ -3,7 +3,7 @@ use std::ffi::OsStr;
 
 #[test]
 fn explicit_window_keeps_window_schedules() {
-    let choices = Choices::parse(Some(OsStr::new("window")), None).unwrap();
+    let choices = Choices::parse(Some(OsStr::new("window")), Some(OsStr::new("window"))).unwrap();
     assert_eq!(
         choices,
         Choices {
@@ -31,7 +31,7 @@ fn explicit_window_keeps_window_schedules() {
 
 #[test]
 fn opt_in_entries_preserve_final_one_to_five_rows() {
-    let baseline = Choices::parse(Some(OsStr::new("window")), None).unwrap();
+    let baseline = Choices::WINDOW;
     let enabled =
         Choices::parse(Some(OsStr::new("r64t128")), Some(OsStr::new("c128-pair"))).unwrap();
     for tokens in 1..=5 {
@@ -45,7 +45,7 @@ fn opt_in_entries_preserve_final_one_to_five_rows() {
 
 #[test]
 fn independent_options_change_only_their_projection() {
-    let fc = Choices::parse(Some(OsStr::new("r64t128")), None).unwrap();
+    let fc = Choices::parse(Some(OsStr::new("r64t128")), Some(OsStr::new("window"))).unwrap();
     let kv = Choices::parse(None, Some(OsStr::new("c128-pair"))).unwrap();
     for tokens in [6, 127, 128, 129, 255, 256, 257, 2047, 2048] {
         assert_eq!(fc.fc_launch(tokens).unwrap().entry, FC_WIDE);
@@ -67,7 +67,7 @@ fn independent_options_change_only_their_projection() {
 #[test]
 fn named_schedules_match_their_selector_values() {
     assert_eq!(
-        Choices::parse(Some(OsStr::new("window")), None).unwrap(),
+        Choices::parse(Some(OsStr::new("window")), Some(OsStr::new("window"))).unwrap(),
         Choices::WINDOW
     );
     assert_eq!(
@@ -78,9 +78,9 @@ fn named_schedules_match_their_selector_values() {
 
 #[test]
 fn k64_fc_selection_preserves_window_kv_and_small_rows() {
-    // Given an independent FC opt-in with the default KV selector.
-    let baseline = Choices::parse(Some(OsStr::new("window")), None).unwrap();
-    let candidate = Choices::parse(Some(OsStr::new("r64t128-k64")), None).unwrap();
+    let baseline = Choices::WINDOW;
+    let candidate =
+        Choices::parse(Some(OsStr::new("r64t128-k64")), Some(OsStr::new("window"))).unwrap();
     assert_eq!(candidate.fc, Fc::R64T128K64);
     for tokens in 1..=2048 {
         // When resolving every admitted token extent.
@@ -169,26 +169,46 @@ fn empty_and_oversized_row_counts_fail() {
 }
 
 #[test]
-fn absent_fc_selector_defaults_to_mma_with_window_kv() {
+fn absent_selectors_default_to_mma_for_both_projections() {
     let choices = Choices::parse(None, None).unwrap();
     assert_eq!(
         choices,
         Choices {
             fc: Fc::Mma,
-            kv: Kv::Window
+            kv: Kv::Mma
         }
     );
     assert_eq!(
         choices,
-        Choices::parse(Some(OsStr::new("mma")), None).unwrap()
+        Choices::parse(Some(OsStr::new("mma")), Some(OsStr::new("mma"))).unwrap()
     );
+}
+
+#[test]
+fn paired_kv_mma_selects_only_prefill_mma_shapes() {
+    let choice = Choices::parse(None, None).unwrap();
+    for (tokens, expected) in [
+        (4, None),
+        (85, None),
+        (86, Some(1)),
+        (129, Some(2)),
+        (2048, Some(16)),
+    ] {
+        assert_eq!(
+            choice
+                .kv_launch(tokens)
+                .unwrap()
+                .map(|launch| (launch.entry, launch.grid)),
+            expected.map(|tiles| ("native_mtp_q8_kv_mma", [32, tiles, 1]))
+        );
+    }
 }
 
 #[test]
 fn mma_selection_covers_whole_chunks_without_changing_small_rows_or_kv() {
     // Given the default FC selector against the explicit window control.
-    let baseline = Choices::parse(Some(OsStr::new("window")), None).unwrap();
-    let candidate = Choices::parse(Some(OsStr::new("mma")), None).unwrap();
+    let baseline = Choices::WINDOW;
+    let candidate = Choices::parse(Some(OsStr::new("mma")), Some(OsStr::new("window"))).unwrap();
     // When resolving all admitted token counts.
     for tokens in 1..=2048 {
         let launch = candidate.fc_launch(tokens).unwrap();

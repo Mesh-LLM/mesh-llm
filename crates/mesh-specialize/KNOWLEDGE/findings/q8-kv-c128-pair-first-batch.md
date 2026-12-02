@@ -106,10 +106,20 @@ build/test authority is required to resolve those remaining verification gates.
 ## Qualification 2026-10-14
 
 Qualified jointly with FC R64T128; receipts and full result are in
-[the Q8 prefill archive](../evidence/q8-prefill-20261014/). The selector is
-`MESH_SPECIALIZE_MTP_Q8_KV_PREFILL=window|c128-pair`, default `window`.
+[the Q8 prefill archive](../evidence/q8-prefill-20261014/). At that checkpoint,
+`MESH_SPECIALIZE_MTP_Q8_KV_PREFILL` accepted `window` (then the default)
+or `c128-pair`.
 Identity was 24/24 identical versus OFF across FC-only, KV-only, and ON arms,
 MTP1/MTP4, BF16/FP8, and input 512/2048, at 256 tokens each. Timing and
 sanitizer scope, failures, and the NOT VERIFIED capacity/provenance gate are
 reported in the linked README. Decision: reject as default; retain both Q8
 selectors opt-in with default `window`, and claim no gain.
+
+## Default since the 2026-11-30 paired MMA campaign
+
+Unset or `mma` selects paired MMA at 86 through 2,048 draft history rows.
+Use `window` to restore the separate K/V projections. `c128-pair` still
+selects the existing alternative. The 8K MTP4 Carrack suite improved TTFT
+on 12/13 BF16 and 13/13 FP8 prompts and reduced mean request time by
+1.851 ms and 4.443 ms respectively. Mean acceptance changed by +0.001
+and -0.057 percentage points, with identical output IDs in all 26 pairs.

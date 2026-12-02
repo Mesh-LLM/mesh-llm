@@ -8,9 +8,9 @@ output and the qualification command.
 
 ## Result and decision
 
-- Selectors: `MESH_SPECIALIZE_MTP_Q8_FC_PREFILL=window|r64t128` and
-  `MESH_SPECIALIZE_MTP_Q8_KV_PREFILL=window|c128-pair`; both default to
-  `window`.
+- Selectors in the tested build: `MESH_SPECIALIZE_MTP_Q8_FC_PREFILL=window|r64t128`
+  and `MESH_SPECIALIZE_MTP_Q8_KV_PREFILL=window|c128-pair`; both then
+  defaulted to `window`.
 - Built xtask `acab92e5…`, PTX `f1b02ffb…`, from staged tree
   `18d16bf4`.
 - Run: 2026-10-14 10:18–13:02 EDT; arms OFF, FC-only, KV-only, and ON.

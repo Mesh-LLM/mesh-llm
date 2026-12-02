@@ -2,6 +2,10 @@
 //! CHANGED versus C8: BF16 scaled weights, ascending K, no split reduction.
 #[path = "mma_instructions.rs"]
 mod instructions;
+#[path = "../native_mtp_q8_kv_mma.rs"]
+mod kv;
+#[path = "../native_mtp_q8_fc_split_input.rs"]
+mod split_input;
 
 use super::instructions as ptx;
 use instructions as pipe;
@@ -24,7 +28,19 @@ fn swizzle(row: usize, column: usize) -> usize {
 }
 
 #[inline(always)]
-unsafe fn stage(tile: &Tile, operands: &super::Operands, iteration: usize) {
+unsafe fn stage<const INPUT_WIDTH: usize, const K_OFFSET: usize, const V_OFFSET: usize>(
+    tile: &Tile,
+    operands: &super::Operands,
+    iteration: usize,
+    right: Option<*const u16>,
+) {
+    let (source, input_stride, input_col) = match right {
+        Some(pointer) if iteration >= INPUT_WIDTH / 128 => {
+            (pointer, INPUT_WIDTH / 2, iteration * 64 - INPUT_WIDTH / 2)
+        }
+        Some(_) => (operands.input, INPUT_WIDTH / 2, iteration * 64),
+        None => (operands.input, INPUT_WIDTH, iteration * 64),
+    };
     for item in 0..4 {
         let index = tile.thread + item * 256;
         let token = tile.token0 + index / 8;
@@ -37,10 +53,9 @@ unsafe fn stage(tile: &Tile, operands: &super::Operands, iteration: usize) {
         unsafe {
             pipe::copy(
                 destination,
-                operands
-                    .input
+                source
                     .add(if token < operands.tokens {
-                        token * 10240 + iteration * 64 + column
+                        token * input_stride + input_col + column
                     } else {
                         0
                     })
@@ -51,25 +66,35 @@ unsafe fn stage(tile: &Tile, operands: &super::Operands, iteration: usize) {
     }
     let row = tile.thread / 4;
     let column = tile.thread % 4 * 16;
+    let parent_row = if K_OFFSET == V_OFFSET {
+        tile.row0 + row
+    } else {
+        tile.row0 + row % 32 + if row < 32 { K_OFFSET } else { V_OFFSET }
+    };
     // SAFETY: 256 disjoint aligned copies exactly cover the 64x64 code tile.
     unsafe {
         pipe::copy(
             tile.shared + CODES + row * 64 + column,
             operands
                 .codes
-                .add((tile.row0 + row) * 10240 + iteration * 64 + column),
+                .add(parent_row * INPUT_WIDTH + iteration * 64 + column),
             16,
         )
     };
     if iteration % 4 == 0 && tile.thread < 64 {
-        // SAFETY: K has 320 groups, divisible by eight; each cache refresh reads
-        // eight complete scales, including the last refresh at group 312.
+        let row = if K_OFFSET == V_OFFSET {
+            tile.row0 + tile.thread
+        } else {
+            tile.row0 + tile.thread % 32 + if tile.thread < 32 { K_OFFSET } else { V_OFFSET }
+        };
+        // SAFETY: Both input widths are divisible by 256, so every scale
+        // refresh reads eight complete groups inside the selected parent row.
         unsafe {
             pipe::copy(
                 tile.shared + SCALES + tile.thread * 16,
                 operands
                     .scales
-                    .add((tile.row0 + tile.thread) * 320 + iteration * 2)
+                    .add(row * (INPUT_WIDTH / 32) + iteration * 2)
                     .cast(),
                 16,
             )
@@ -191,6 +216,12 @@ pub unsafe extern "ptx-kernel" fn native_mtp_q8_fc_mma(
         output,
         tokens: ptx::widen(tokens),
     };
+    // SAFETY: The entry contract supplies the complete, contiguous activation plane.
+    unsafe { run_fc(&operands, None) };
+}
+
+#[inline(always)]
+unsafe fn run_fc(operands: &super::Operands, right: Option<*const u16>) {
     let (thread, block, window) = ptx::coordinates();
     let tile = Tile {
         shared: pipe::base(),
@@ -200,7 +231,7 @@ pub unsafe extern "ptx-kernel" fn native_mtp_q8_fc_mma(
     };
     let mut accumulators = [[[0.0; 4]; 2]; 4];
     // SAFETY: Launch contract covers the complete first code/input/scale tile.
-    unsafe { stage(&tile, &operands, 0) };
+    unsafe { stage::<10240, 0, 0>(&tile, operands, 0, right) };
     for iteration in 0..160 {
         pipe::wait();
         ptx::barrier();
@@ -209,10 +240,10 @@ pub unsafe extern "ptx-kernel" fn native_mtp_q8_fc_mma(
         if iteration + 1 < 160 {
             // SAFETY: Raw codes/scales were consumed by every thread before this
             // barrier. The next activation slot is disjoint from the current one.
-            unsafe { stage(&tile, &operands, iteration + 1) };
+            unsafe { stage::<10240, 0, 0>(&tile, operands, iteration + 1, right) };
         }
         consume(&tile, iteration, &mut accumulators);
     }
     // SAFETY: Unique output map masks the last partial token tile.
-    unsafe { store(&tile, &operands, accumulators) };
+    unsafe { store(&tile, operands, accumulators) };
 }

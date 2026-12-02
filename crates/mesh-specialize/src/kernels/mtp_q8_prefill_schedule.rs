@@ -8,6 +8,7 @@ pub(crate) const FC_K64: &str = "native_mtp_q8_fc_r64t128_k64";
 pub(crate) const FC_VECTOR: &str = "native_mtp_q8_fc_vector_k64";
 pub(crate) const FC_MMA: &str = "native_mtp_q8_fc_mma";
 pub(crate) const KV_PAIR: &str = "native_mtp_q8_kv_c128_pair";
+pub(crate) const KV_MMA: &str = "native_mtp_q8_kv_mma";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Fc {
@@ -22,6 +23,7 @@ pub(crate) enum Fc {
 pub(crate) enum Kv {
     Window,
     C128Pair,
+    Mma,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -46,8 +48,7 @@ fn value<'a>(input: Option<&'a OsStr>, env: &str) -> Result<Option<&'a str>> {
 }
 
 impl Choices {
-    /// Both projections on the 5-row window entries (the explicit `window` control; the
-    /// unset FC selector defaults to the tiled `mma` entry since 2026-10-30).
+    /// Both projections on the explicit `window` control instead of the default MMA schedules.
     pub(crate) const WINDOW: Self = Self {
         fc: Fc::Window,
         kv: Kv::Window,
@@ -74,9 +75,10 @@ impl Choices {
             }
         };
         let kv = match value(kv, KV_ENV)? {
-            None | Some("window") => Kv::Window,
+            Some("window") => Kv::Window,
             Some("c128-pair") => Kv::C128Pair,
-            Some(other) => bail!("{KV_ENV} must be window or c128-pair (found {other:?})"),
+            None | Some("mma") => Kv::Mma,
+            Some(other) => bail!("{KV_ENV} must be window, c128-pair or mma (found {other:?})"),
         };
         Ok(Self { fc, kv })
     }
@@ -106,6 +108,10 @@ impl Choices {
             "Q8 KV prefill requires 1..=2048 rows"
         );
         Ok(match (self.kv, tokens) {
+            (Kv::Mma, 86..=2048) => Some(Launch {
+                entry: KV_MMA,
+                grid: [32, u32::try_from(tokens.div_ceil(128))?, 1],
+            }),
             (Kv::C128Pair, 6..=2048) => Some(Launch {
                 entry: KV_PAIR,
                 grid: [64, u32::try_from(tokens.div_ceil(128))?, 1],
