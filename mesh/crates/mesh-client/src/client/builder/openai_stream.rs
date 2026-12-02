@@ -17,10 +17,10 @@ const MAX_SSE_EVENT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_CHUNK_LINE_BYTES: usize = 4 * 1024;
 
 #[derive(Debug)]
-pub(super) struct StreamFailure {
-    pub(super) status_code: Option<u16>,
-    pub(super) message: String,
-    pub(super) body: Option<String>,
+pub struct StreamFailure {
+    pub status_code: Option<u16>,
+    pub message: String,
+    pub body: Option<String>,
     pub(super) cancelled: bool,
 }
 
@@ -263,12 +263,24 @@ async fn consume_response<R: AsyncRead + Unpin>(
     cancel_notify: Arc<Notify>,
     listener: Arc<dyn OpenAiStreamListener>,
 ) -> Result<(), StreamFailure> {
-    let (head, body_prefix) = read_response_head(reader, &cancelled, &cancel_notify).await?;
+    race_cancel(
+        read_events(reader, request_id, listener.as_ref()),
+        &cancelled,
+        &cancel_notify,
+    )
+    .await?
+}
+
+pub(in crate::client) async fn read_events<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    request_id: &str,
+    listener: &dyn OpenAiStreamListener,
+) -> Result<(), StreamFailure> {
+    let (head, body_prefix) = read_response_head(reader).await?;
     let mut body = BodyDecoder::new(head.chunked, head.content_length);
 
     if !(200..300).contains(&head.status_code) {
-        let bytes =
-            read_body_to_end(reader, &mut body, body_prefix, &cancelled, &cancel_notify).await?;
+        let bytes = read_body_to_end(reader, &mut body, body_prefix).await?;
         let body = String::from_utf8_lossy(&bytes).into_owned();
         return Err(StreamFailure::http(head.status_code, body));
     }
@@ -284,8 +296,7 @@ async fn consume_response<R: AsyncRead + Unpin>(
         .as_deref()
         .is_some_and(|value| value.to_ascii_lowercase().starts_with("text/event-stream"))
     {
-        let bytes =
-            read_body_to_end(reader, &mut body, body_prefix, &cancelled, &cancel_notify).await?;
+        let bytes = read_body_to_end(reader, &mut body, body_prefix).await?;
         let received = String::from_utf8_lossy(&bytes).into_owned();
         return Err(StreamFailure {
             status_code: Some(head.status_code),
@@ -296,22 +307,13 @@ async fn consume_response<R: AsyncRead + Unpin>(
     }
 
     let mut sse = SseDecoder::default();
-    emit_decoded(
-        &mut body,
-        &mut sse,
-        &body_prefix,
-        request_id,
-        listener.as_ref(),
-    )?;
+    emit_decoded(&mut body, &mut sse, &body_prefix, request_id, listener)?;
     let mut read_buffer = [0_u8; 16 * 1024];
     while !body.is_done() {
-        let count = read_with_cancel(
-            reader,
-            &mut read_buffer,
-            cancelled.as_ref(),
-            cancel_notify.as_ref(),
-        )
-        .await?;
+        let count = reader
+            .read(&mut read_buffer)
+            .await
+            .map_err(|error| StreamFailure::transport(error.to_string()))?;
         if count == 0 {
             break;
         }
@@ -320,20 +322,18 @@ async fn consume_response<R: AsyncRead + Unpin>(
             &mut sse,
             &read_buffer[..count],
             request_id,
-            listener.as_ref(),
+            listener,
         )?;
     }
     body.finish()?;
     for event in sse.finish()? {
-        emit_sse(listener.as_ref(), request_id, event);
+        emit_sse(listener, request_id, event);
     }
     Ok(())
 }
 
 async fn read_response_head<R: AsyncRead + Unpin>(
     reader: &mut R,
-    cancelled: &AtomicBool,
-    cancel_notify: &Notify,
 ) -> Result<(ResponseHead, Vec<u8>), StreamFailure> {
     let mut received = Vec::new();
     let mut read_buffer = [0_u8; 4096];
@@ -348,7 +348,10 @@ async fn read_response_head<R: AsyncRead + Unpin>(
                 "OpenAI response headers exceed 64 KiB",
             ));
         }
-        let count = read_with_cancel(reader, &mut read_buffer, cancelled, cancel_notify).await?;
+        let count = reader
+            .read(&mut read_buffer)
+            .await
+            .map_err(|error| StreamFailure::transport(error.to_string()))?;
         if count == 0 {
             return Err(StreamFailure::transport(
                 "connection closed before OpenAI response headers completed",
@@ -401,13 +404,14 @@ async fn read_body_to_end<R: AsyncRead + Unpin>(
     reader: &mut R,
     body: &mut BodyDecoder,
     prefix: Vec<u8>,
-    cancelled: &AtomicBool,
-    cancel_notify: &Notify,
 ) -> Result<Vec<u8>, StreamFailure> {
     let mut output = body.push(&prefix)?;
     let mut read_buffer = [0_u8; 16 * 1024];
     while !body.is_done() {
-        let count = read_with_cancel(reader, &mut read_buffer, cancelled, cancel_notify).await?;
+        let count = reader
+            .read(&mut read_buffer)
+            .await
+            .map_err(|error| StreamFailure::transport(error.to_string()))?;
         if count == 0 {
             break;
         }
@@ -420,23 +424,6 @@ async fn read_body_to_end<R: AsyncRead + Unpin>(
     }
     body.finish()?;
     Ok(output)
-}
-
-async fn read_with_cancel<R: AsyncRead + Unpin>(
-    reader: &mut R,
-    buffer: &mut [u8],
-    cancelled: &AtomicBool,
-    cancel_notify: &Notify,
-) -> Result<usize, StreamFailure> {
-    if cancelled.load(Ordering::Acquire) {
-        return Err(StreamFailure::cancelled());
-    }
-    tokio::select! {
-        biased;
-        _ = cancel_notify.notified() => Err(StreamFailure::cancelled()),
-        result = reader.read(buffer) => result
-            .map_err(|error| StreamFailure::transport(format!("read OpenAI response: {error}"))),
-    }
 }
 
 async fn race_cancel<F: Future>(

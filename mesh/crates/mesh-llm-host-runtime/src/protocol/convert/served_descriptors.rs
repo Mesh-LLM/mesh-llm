@@ -1,10 +1,10 @@
 //! Restore authoritative model descriptors without reviving rejected legacy routes.
 
-use super::{
-    proto_capability_level_to_local, proto_identity_to_local, proto_model_metadata_to_local,
-};
-use crate::mesh::{PeerAnnouncement, ServedModelDescriptor};
+use crate::mesh::PeerAnnouncement;
 use crate::proto::node;
+use mesh_llm_membership::model_descriptors::{
+    legacy_descriptor_from_identity, proto_descriptor_to_local,
+};
 
 mod legacy_model_gates;
 pub(super) use legacy_model_gates::relay as relay_legacy_model_gates;
@@ -30,82 +30,6 @@ pub(super) fn restore_served_descriptors(
             .collect();
     }
     legacy_model_gates::restore(&source.legacy_lightning_offers, ann)
-}
-
-/// Convert a legacy identity without inventing capability or workload metadata.
-fn legacy_descriptor_from_identity(
-    identity: &crate::proto::node::ServedModelIdentity,
-) -> crate::mesh::ServedModelDescriptor {
-    crate::mesh::ServedModelDescriptor {
-        identity: proto_identity_to_local(identity),
-        requires: Vec::new(),
-        capabilities_known: false,
-        capabilities: crate::models::ModelCapabilities::default(),
-        topology: None,
-        metadata: None,
-    }
-}
-
-/// Retain complete metadata for valid descriptors and discard missing/empty identities.
-fn proto_descriptor_to_local(
-    descriptor: &node::ServedModelDescriptor,
-) -> Option<ServedModelDescriptor> {
-    let identity = descriptor
-        .identity
-        .as_ref()
-        .filter(|id| !id.model_name.is_empty())?;
-    let capabilities = descriptor
-        .capabilities
-        .as_ref()
-        .map(|caps| crate::models::ModelCapabilities {
-            multimodal: caps.multimodal,
-            vision: proto_capability_level_to_local(caps.vision),
-            audio: proto_capability_level_to_local(caps.audio),
-            reasoning: proto_capability_level_to_local(caps.reasoning),
-            tool_use: proto_capability_level_to_local(caps.tool_use),
-            moe: caps.moe,
-            system_one: proto_capability_level_to_local(caps.system_one),
-        })
-        .unwrap_or_default();
-    Some(ServedModelDescriptor {
-        requires: descriptor
-            .requires
-            .iter()
-            .map(|r| mesh_llm_types::mesh::ChannelRequirement {
-                channel: r.channel.clone(),
-                terms: r.terms.clone(),
-            })
-            .collect(),
-        identity: proto_identity_to_local(identity),
-        capabilities_known: descriptor
-            .capabilities_known
-            .unwrap_or(capabilities != crate::models::ModelCapabilities::default()),
-        capabilities,
-        topology: descriptor
-            .topology
-            .as_ref()
-            .map(|topology| crate::models::ModelTopology {
-                moe: topology
-                    .moe
-                    .as_ref()
-                    .map(|moe| crate::models::ModelMoeInfo {
-                        expert_count: moe.expert_count,
-                        used_expert_count: moe.used_expert_count,
-                        min_experts_per_node: moe.min_experts_per_node,
-                        source: moe.source.clone(),
-                        ranking_source: moe.ranking_source.clone(),
-                        ranking_origin: moe.ranking_origin.clone(),
-                        ranking: moe.ranking.clone(),
-                        ranking_prompt_count: moe.ranking_prompt_count,
-                        ranking_tokens: moe.ranking_tokens,
-                        ranking_layer_scope: moe.ranking_layer_scope.clone(),
-                    }),
-            }),
-        metadata: descriptor
-            .metadata
-            .as_ref()
-            .map(proto_model_metadata_to_local),
-    })
 }
 
 #[cfg(test)]

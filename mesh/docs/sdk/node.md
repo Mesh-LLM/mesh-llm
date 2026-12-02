@@ -1,5 +1,43 @@
 # Node.js SDK
 
+## Join a mesh with the lightweight addon
+
+Applications that only call remote models can build a separate native package, `@mesh-llm/sdk-client`. Build and pack it from this checkout with Node.js 24 or later and the repository Rust toolchain.
+
+```sh
+cd mesh/sdk/node
+npm run build:client
+npm run check:client-deps
+npm run pack:client
+```
+
+Install the resulting tarball in your application with `npm install /path/to/mesh-llm-sdk-client-<version>.tgz`. A native build contains the binary for its target. The supported release targets are macOS arm64, Linux x64 and arm64 (glibc), and Windows x64 (MSVC). For a configured cross toolchain, set `CARGO_BUILD_TARGET` to its Rust target triple before the build.
+
+```js
+const { Node } = require('@mesh-llm/sdk-client')
+const node = Node.create({ joinTokens: [process.env.MESH_INVITE] })
+await node.start()
+try {
+  const { data } = await node.models.list({ kind: 'llm', available: true })
+  if (!data.length) throw new Error('No model is available')
+  const result = await node.inference.chatCompletions({
+    model: data[0].id,
+    messages: [{ role: 'user', content: 'Hello' }]
+  })
+  console.log(result.choices[0].message.content)
+} finally {
+  await node.stop()
+}
+```
+
+The client reads model advertisements over native mesh gossip and opens inference streams directly to an available provider. For automatic chat requests, it selects an available advertised LLM and sends its concrete model ID. An invitation may point to a node that does not serve the model. Use `joinToken(token)` on a running client to add an invitation for the same mesh. Signed invitations enforce the mesh's admission policy. Meshes requiring owner credentials or a certified release build need the embedded SDK.
+
+The client supports model queries, JSON inference, streaming and cancellation. It rejects serving and console configuration. Use the embedded `@mesh-llm/sdk` for local serving, private routing, automatic discovery, membership management, native runtime management, document uploads and live transcription. Its API and build command remain available.
+
+To run the real-peer compatibility test, start a separate mesh node serving a model, then set `MESH_NODE_CLIENT_PACKAGE` to the installed client package directory, `MESH_NODE_CLIENT_INVITE_FILE` to a file containing its invitation, and `MESH_NODE_CLIENT_MODEL` to the exact advertised ID. Run `npm run test:client` from `mesh/sdk/node`. The test issues real inference requests.
+
+To compare build cost, run `build:client` and `build:native` with separate empty `CARGO_TARGET_DIR` directories, the same release toolchain and job count, `RUSTC_WRAPPER=""` and `CARGO_INCREMENTAL=0`. Compare the resulting `.node` binaries for the same target. Use `cargo tree --locked -p mesh-llm-nodejs --no-default-features --features <profile> --edges normal,build` with `client-only` and `embedded-runtime` to inspect their dependency graphs.
+
 ## Read local runtime capacity
 
 For a started serving node and an exact local serving ID:

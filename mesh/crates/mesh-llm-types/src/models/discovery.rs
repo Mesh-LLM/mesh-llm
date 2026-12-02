@@ -1,5 +1,8 @@
 //! Mesh-scoped model discovery, independent of compatibility API projections.
 
+pub mod catalog;
+pub mod query;
+
 use crate::mesh::{ModelRuntimeDescriptor, ModelWorkloadClass, ServedModelMetadata};
 use crate::models::ModelCapabilities;
 use serde::{Deserialize, Serialize};

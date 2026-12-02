@@ -141,39 +141,7 @@ pub(crate) fn identity_from_model_source(source: &str) -> Option<ServedModelIden
     })
 }
 
-/// Expose only remotely resolvable model identities as public catalog IDs.
-pub(crate) fn public_model_id_from_identity(identity: &ServedModelIdentity) -> Option<String> {
-    match identity.source_kind {
-        ModelSourceKind::HuggingFace => identity
-            .repository
-            .as_deref()
-            .map(|repo| {
-                let selector = identity
-                    .artifact
-                    .as_deref()
-                    .and_then(skippy_model_ref::quant_selector_from_gguf_file)
-                    .or_else(|| identity.artifact.clone());
-                skippy_model_ref::format_model_ref(
-                    repo,
-                    identity.revision.as_deref(),
-                    selector.as_deref(),
-                )
-            })
-            .or_else(|| {
-                identity
-                    .canonical_ref
-                    .as_deref()
-                    .and_then(|model_ref| skippy_model_ref::ModelRef::parse(model_ref).ok())
-                    .map(|model_ref| model_ref.display_id())
-            }),
-        ModelSourceKind::Catalog => identity
-            .canonical_ref
-            .as_deref()
-            .and_then(|model_ref| skippy_model_ref::ModelRef::parse(model_ref).ok())
-            .map(|model_ref| model_ref.display_id()),
-        ModelSourceKind::LocalGguf | ModelSourceKind::DirectUrl | ModelSourceKind::Unknown => None,
-    }
-}
+pub(crate) use mesh_llm_types::mesh::model_names::public_model_id_from_identity;
 
 /// Normalize demand references without converting local paths into remote model identities.
 pub(crate) fn canonical_demand_model_ref(model: &str) -> String {
