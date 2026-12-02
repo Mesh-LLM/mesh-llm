@@ -70,7 +70,7 @@ pub(in super::super) struct Direct<'m, 'ctx> {
     /// Verify v2 partial pair and its natural merge; present only under `KV_FP8_VERIFY_V2=on`.
     verify_v2: Option<([Function<'m, 'ctx>; 2], Function<'m, 'ctx>)>,
     verify_v2_enqueues: Cell<u64>,
-    verify_vector: bool,
+    verify_vector: Option<&'static [&'static str; 2]>,
     canonical: Option<[Function<'m, 'ctx>; 2]>,
     canonical_enqueues: Cell<usize>,
 }
@@ -122,19 +122,14 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
                 Ok::<_, anyhow::Error>(functions)
             })
             .transpose()?;
-        let vector = v2::vector_from_env()?;
+        let vector = v2::vector_from_env()?
+            .then(v2::vector_kernels)
+            .transpose()?;
         let reduce_kernel = crate::kernels::candidate_checks::attention_split_reduce::kernel()?;
         let verify_v2 = (v2::from_env()? == v2::Mode::On)
             .then(|| {
                 v2::ensure_prerequisites(grouped.is_some(), mma::from_env()? == mma::Mode::On)?;
-                let partial = resolve(
-                    module,
-                    if vector {
-                        &v2::VECTOR_KERNELS
-                    } else {
-                        &v2::KERNELS
-                    },
-                )?;
+                let partial = resolve(module, vector.unwrap_or(&v2::KERNELS))?;
                 for function in &partial {
                     function.set_max_dynamic_shared(v2::shared_bytes())?;
                 }
@@ -496,9 +491,10 @@ impl<'m, 'ctx> Direct<'m, 'ctx> {
             },
             "kv_fp8_verify_vector": {
                 "env": v2::VECTOR_ENV,
-                "selected": self.verify_vector,
-                "kernels": v2::VECTOR_KERNELS, "merge": v2::MERGE,
-                "class": "EXACT", "default": "off"
+                "selected": self.verify_vector.is_some(),
+                "kernels": self.verify_vector.unwrap_or(&v2::VECTOR_KERNELS), "merge": v2::MERGE,
+                "hoist_env": v2::HOIST_ENV,
+                "class": "EXACT", "default": "on when verify v2 is enabled"
             },
             "kv_fp8_verify_mma": {
                 "env": mma::ENV, "selected": self.mma.is_some(),

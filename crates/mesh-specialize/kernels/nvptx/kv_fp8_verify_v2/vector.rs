@@ -38,17 +38,19 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_vector_kernel(
         scale,
     };
     // SAFETY: The caller supplies the unchanged v2 allocation and launch contract.
-    unsafe { dispatch::<true>(input, query_heads, kv_heads, width) };
+    unsafe { dispatch::<true, false>(input, query_heads, kv_heads, width) };
     crate::grid_dependency::launch_dependents();
 }
 
+macro_rules! vector_position {
+($entry:ident, $hoist:literal) => {
 /// Device-position vector-staged verify partial.
 ///
 /// # Safety
 /// Identical to `fp8_kv_verify_v2_kernel_position`, including an initialized,
 /// aligned, stream-ordered position scalar and workspace covering every replay.
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn fp8_kv_verify_vector_kernel_position(
+pub unsafe extern "ptx-kernel" fn $entry(
     q: *const u16,
     k: *const u8,
     v: *const u8,
@@ -81,6 +83,11 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_vector_kernel_position(
         scale,
     };
     // SAFETY: The caller supplies the unchanged v2 allocation and launch contract.
-    unsafe { dispatch::<true>(input, query_heads, kv_heads, width) };
+    unsafe { dispatch::<true, $hoist>(input, query_heads, kv_heads, width) };
     crate::grid_dependency::launch_dependents();
 }
+};
+}
+
+vector_position!(fp8_kv_verify_vector_kernel_position, false);
+vector_position!(fp8_kv_verify_vector_hoist_position, true);

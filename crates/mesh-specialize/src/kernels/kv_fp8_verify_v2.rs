@@ -10,6 +10,7 @@ use std::{ffi::OsStr, sync::OnceLock};
 
 pub(crate) const ENV: &str = "MESH_SPECIALIZE_KV_FP8_VERIFY_V2";
 pub(crate) const VECTOR_ENV: &str = "MESH_SPECIALIZE_KV_FP8_VERIFY_VECTOR";
+pub(crate) const HOIST_ENV: &str = "MESH_SPECIALIZE_KV_FP8_VERIFY_HOIST_SCALES";
 #[cfg(target_os = "linux")]
 pub(crate) const VECTOR_KERNELS: [&str; 2] = [
     "fp8_kv_verify_vector_kernel",
@@ -133,9 +134,35 @@ fn vector_selection(value: Option<&OsStr>, parent: Mode) -> Result<bool> {
 #[cfg(target_os = "linux")]
 pub(crate) fn selected_kernels() -> Result<&'static [&'static str; 2]> {
     Ok(if vector_from_env()? {
-        &VECTOR_KERNELS
+        vector_kernels()?
     } else {
         &KERNELS
+    })
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn hoist_from_env() -> Result<Mode> {
+    static SELECTED: OnceLock<Result<Mode, String>> = OnceLock::new();
+    fixed_selection(&SELECTED, || {
+        hoist_selection(std::env::var_os(HOIST_ENV).as_deref())
+    })
+}
+
+fn hoist_selection(value: Option<&OsStr>) -> Result<Mode> {
+    match value.map(OsStr::to_str) {
+        None | Some(Some("on")) => Ok(Mode::On),
+        Some(Some("off")) => Ok(Mode::Off),
+        Some(Some(other)) => bail!("{HOIST_ENV} must be off or on (found {other:?})"),
+        Some(None) => bail!("{HOIST_ENV} must be Unicode off or on"),
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn vector_kernels() -> Result<&'static [&'static str; 2]> {
+    const HOISTED: [&str; 2] = [VECTOR_KERNELS[0], "fp8_kv_verify_vector_hoist_position"];
+    Ok(match hoist_from_env()? {
+        Mode::On => &HOISTED,
+        Mode::Off => &VECTOR_KERNELS,
     })
 }
 
@@ -186,6 +213,24 @@ pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hoist_selection_defaults_on_and_rejects_invalid_values() {
+        assert_eq!(hoist_selection(None).unwrap(), Mode::On);
+        assert_eq!(hoist_selection(Some(OsStr::new("on"))).unwrap(), Mode::On);
+        assert_eq!(hoist_selection(Some(OsStr::new("off"))).unwrap(), Mode::Off);
+        for value in ["of", "", "ON", "on ", "true"] {
+            let selection = hoist_selection(Some(OsStr::new(value)));
+            assert!(selection.is_err(), "{value:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hoist_selection_rejects_non_unicode() {
+        use std::os::unix::ffi::OsStrExt;
+        assert!(hoist_selection(Some(OsStr::from_bytes(&[0xff]))).is_err());
+    }
 
     #[test]
     fn vector_selection_follows_v2_when_unset_and_explicit_on_requires_v2() {

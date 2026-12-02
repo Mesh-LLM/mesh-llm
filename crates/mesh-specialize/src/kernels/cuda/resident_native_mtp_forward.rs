@@ -150,6 +150,7 @@ impl<'w, 'ctx> Model<'w, 'ctx> {
         crate::kernels::mtp_ops::norms()?;
         crate::kernels::mtp_ops::attention()?;
         crate::kernels::kv_dtype::grouped_warp::selected()?;
+        crate::kernels::kv_fp8_verify_v2::hoist_from_env()?;
         crate::kernels::mtp_q8_prefill_schedule::current()?;
         crate::kernels::kv_v_format::SessionVFormat::continuation(
             crate::kernels::kv_v_format::SessionScope::NativeDraft,

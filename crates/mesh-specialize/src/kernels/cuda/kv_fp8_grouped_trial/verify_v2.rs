@@ -1,5 +1,5 @@
 //! Verify v2 operator check: v2 partial + natural merge against the F1b grouped partial +
-//! BF16 split-reduce and against host FP64 attention on the dequantized cache. Rows 2 and 5 run
+//! BF16 split-reduce and against host FP64 attention on the dequantized cache. Rows 2 through 5 run
 //! v2; rows 1 only prove the F1b decode path is unchanged (the flag never selects it).
 use super::{
     Cache, allocate, append_prefix, bytes, download, fixture, launch_shared, partial_reduce,
@@ -15,8 +15,9 @@ const POISON: u8 = 0xa5;
 const MAX_ABS: f64 = 2e-2;
 const MEAN_ABS: f64 = 2e-3;
 
-/// Outputs of one v2 launch: BF16 words, FP32 values and whether both guard tails survived.
+/// Outputs of one v2 launch and the integrity of their guard tails.
 struct Outcome {
+    partial: Vec<u8>,
     bf16: Vec<u16>,
     unrounded: Vec<f32>,
     guards_intact: bool,
@@ -68,7 +69,7 @@ fn run_v2(
         u64::from(0.0625_f32.to_bits()),
     ]);
     let kernels = if vector {
-        v2::VECTOR_KERNELS
+        *v2::vector_kernels()?
     } else {
         v2::KERNELS
     };
@@ -98,8 +99,9 @@ fn run_v2(
     ctx.synchronize()?;
     let (bf16, bf16_guard) = split_guard(&output, rows * 24 * 256 * 2)?;
     let (f32_bytes, f32_guard) = split_guard(&raw, rows * 24 * 256 * 4)?;
-    let (_, workspace_guard) = split_guard(&workspace, workspace_bytes)?;
+    let (partial, workspace_guard) = split_guard(&workspace, workspace_bytes)?;
     Ok(Outcome {
+        partial,
         bf16: words(&bf16),
         unrounded: f32_bytes
             .as_chunks::<4>()
@@ -185,7 +187,13 @@ fn case(ctx: &Context, module: &Module<'_>, rows: usize, past: usize) -> Result<
                 "finite":finite,"guards_intact":out.guards_intact,"passed":ok}),
             );
         }
-        let identical = eager.bf16 == graph.bf16;
+        let identical = eager.partial == graph.partial
+            && eager.bf16 == graph.bf16
+            && eager
+                .unrounded
+                .iter()
+                .zip(&graph.unrounded)
+                .all(|(a, b)| a.to_bits() == b.to_bits());
         passed &= identical;
         variants.push(json!({"eager_equals_position_bits":identical}));
     }
@@ -218,7 +226,7 @@ pub(crate) fn run(ptx: &str, device: i32) -> Result<Value> {
     });
     let mut cases = Vec::new();
     for past in [0, 2047, 8191, 32766] {
-        for rows in [1, 2, 5] {
+        for rows in 1..=v2::MAX_ROWS {
             cases.push(case(&ctx, &module, rows, past)?);
         }
     }

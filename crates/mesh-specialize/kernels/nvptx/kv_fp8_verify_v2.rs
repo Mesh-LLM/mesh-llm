@@ -71,7 +71,7 @@ unsafe fn write_neutral(input: Inputs, head: usize, split: usize, thread: usize)
 }
 
 #[inline(always)]
-unsafe fn dispatch<const VECTOR: bool>(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
+unsafe fn dispatch<const VECTOR: bool, const HOIST: bool>(input: Inputs, qheads: u32, kvheads: u32, width: u32) {
     if !(2..=MAX_ROWS).contains(&input.rows)
         || qheads != 24
         || kvheads != 4
@@ -99,7 +99,7 @@ unsafe fn dispatch<const VECTOR: bool>(input: Inputs, qheads: u32, kvheads: u32,
         if split >= active {
             write_neutral(input, head, split, thread);
         } else {
-            tile::compute::<VECTOR>(input, head, split, thread, active, shared_base());
+            tile::compute::<VECTOR, HOIST>(input, head, split, thread, active, shared_base());
         }
     }
 }
@@ -144,7 +144,7 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_v2_kernel(
         scale,
     };
     // SAFETY: Caller upholds the allocation, launch, and finite-input contracts above.
-    unsafe { dispatch::<false>(input, query_heads, kv_heads, width) };
+    unsafe { dispatch::<false, false>(input, query_heads, kv_heads, width) };
     crate::grid_dependency::launch_dependents();
 }
 
@@ -187,6 +187,6 @@ pub unsafe extern "ptx-kernel" fn fp8_kv_verify_v2_kernel_position(
         scale,
     };
     // SAFETY: Caller upholds the same data/launch contract as the by-value variant.
-    unsafe { dispatch::<false>(input, query_heads, kv_heads, width) };
+    unsafe { dispatch::<false, false>(input, query_heads, kv_heads, width) };
     crate::grid_dependency::launch_dependents();
 }

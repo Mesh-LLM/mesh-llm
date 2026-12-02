@@ -180,6 +180,7 @@ pub(crate) const VERIFY_ENTRIES: &[&str] = &[
     "fp8_kv_verify_v2_kernel_position",
     "fp8_kv_verify_vector_kernel",
     "fp8_kv_verify_vector_kernel_position",
+    "fp8_kv_verify_vector_hoist_position",
     "fp8_kv_verify_v2_merge",
     "attention_gate_bf16",
     "fp8_a16_head_mma_rows",

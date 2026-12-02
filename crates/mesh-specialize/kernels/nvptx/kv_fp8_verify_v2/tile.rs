@@ -197,7 +197,7 @@ fn opaque(value: usize) -> usize {
 }
 
 #[inline(always)]
-fn scores(
+fn scores<const HOIST: bool>(
     input: Inputs,
     base: u32,
     start: usize,
@@ -222,18 +222,39 @@ fn scores(
            s[nt] = mma_mxf8(a, b, s[nt]);
         } });
     }
+    if !HOIST {
+        unroll!(nt in [0,1,2,3,4,5,6,7] { if nt < KEY_TILES {
+            unroll!(c in [0,1,2,3] {
+                let m = g.packed_row((c >> 1) as u32);
+                let key = start + nt * 8 + 2 * g.tid4 as usize + (c & 1);
+                if m < input.rows * GROUP && key < total {
+                    let qs = f32::from_bits(rotation::load(base + Q_SCALE + m as u32 * 4));
+                    let scale =
+                        f32::from_bits(rotation::load(base + K_SCALES + (key - start) as u32 * 4));
+                    s[nt][c] *= qs * scale;
+                }
+            });
+        } });
+        return s;
+    }
+    let query_scales = [0, 1].map(|r| {
+        let m = g.packed_row(r);
+        (m < input.rows * GROUP)
+            .then(|| f32::from_bits(rotation::load(base + Q_SCALE + m as u32 * 4)))
+    });
     unroll!(nt in [0,1,2,3,4,5,6,7] { if nt < KEY_TILES {
-        unroll!(c in [0,1,2,3] {
-            let m = g.packed_row((c >> 1) as u32);
-            let key = start + nt * 8 + 2 * g.tid4 as usize + (c & 1);
-            if m < input.rows * GROUP && key < total {
-                let qs = f32::from_bits(rotation::load(base + Q_SCALE + m as u32 * 4));
-                let scale =
-                    f32::from_bits(rotation::load(base + K_SCALES + (key - start) as u32 * 4));
-                s[nt][c] *= qs * scale;
+        unroll!(k in [0,1] {
+            let offset = nt * 8 + 2 * g.tid4 as usize + k;
+            if start + offset < total {
+                let scale = f32::from_bits(rotation::load(base + K_SCALES + offset as u32 * 4));
+                unroll!(r in [0,1] {
+                    if let Some(qs) = query_scales[r] {
+                        s[nt][2 * r + k] *= qs * scale;
+                    }
+                });
             }
-         });
-     } });
+        });
+    } });
     s
 }
 
@@ -394,7 +415,7 @@ impl State {
 }
 
 #[inline(always)]
-pub(super) unsafe fn compute<const VECTOR: bool>(
+pub(super) unsafe fn compute<const VECTOR: bool, const HOIST: bool>(
     input: Inputs,
     head: usize,
     split: usize,
@@ -427,7 +448,7 @@ pub(super) unsafe fn compute<const VECTOR: bool>(
     ops::barrier();
     for start in (begin..end).step_by(KEYS) {
         if thread < PRODUCERS {
-            let mut s = scores(input, base, start, total, g);
+            let mut s = scores::<HOIST>(input, base, start, total, g);
             state.update(bound, input.scale, start, g, &mut s, base);
         } else if VECTOR {
             stage_values_vector(base, thread - PRODUCERS);

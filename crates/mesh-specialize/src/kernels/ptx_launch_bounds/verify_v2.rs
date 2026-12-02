@@ -13,6 +13,7 @@ pub(crate) fn launch_bounds(ptx: &str) -> Result<std::borrow::Cow<'_, str>> {
         "fp8_kv_verify_v2_kernel_position",
         "fp8_kv_verify_vector_kernel",
         "fp8_kv_verify_vector_kernel_position",
+        "fp8_kv_verify_vector_hoist_position",
     ] {
         let Some(start) = result.find(&format!(".entry {name}(")) else {
             continue;
