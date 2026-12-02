@@ -18,6 +18,14 @@ pub struct NetworkConfig {
     /// so an applied config cannot write the variable into `config.toml`.
     #[serde(skip)]
     pub dns_fallback_override: Option<DnsFallbackMode>,
+    /// iroh relay URLs. `--relay` replaces this list for one run; empty keeps
+    /// the built-in relays.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub relays: Vec<String>,
+    /// Nostr relay URLs for mesh discovery and publishing. `--nostr-relay`
+    /// replaces this list for one run; empty keeps the built-in relays.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nostr_relays: Vec<String>,
 }
 
 impl NetworkConfig {
@@ -53,6 +61,27 @@ mod tests {
                 .effective_dns_fallback(),
             Some(DnsFallbackMode::Deferred)
         );
+    }
+
+    #[test]
+    fn relay_lists_parse_survive_a_reload_and_stay_out_of_a_config_without_them() {
+        let toml = "[network]
+relays = [\"https://relay.example/\"]
+nostr_relays = [\"wss://nostr.example\"]
+";
+        let config = parse_config_toml(toml).unwrap();
+        assert_eq!(
+            config.network.relays,
+            vec!["https://relay.example/".to_string()]
+        );
+        assert_eq!(
+            config.network.nostr_relays,
+            vec!["wss://nostr.example".to_string()]
+        );
+        let reloaded = parse_config_toml(&config_to_toml(&config).unwrap()).unwrap();
+        assert_eq!(reloaded.network, config.network);
+        let empty = config_to_toml(&parse_config_toml("").unwrap()).unwrap();
+        assert!(!empty.contains("relays"), "{empty}");
     }
 
     #[test]
