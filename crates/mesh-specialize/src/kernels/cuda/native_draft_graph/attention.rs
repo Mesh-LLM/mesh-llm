@@ -39,6 +39,30 @@ pub(super) fn build<'ctx>(
         ],
     )?;
     let query_gate = p.allocate(ctx, "query_gate", 12_288 * 2)?;
+    let key = p.allocate(ctx, "key", 1024 * 2)?;
+    let value = p.allocate(ctx, "value", 1024 * 2)?;
+    if super::packed_small_ops() {
+        p.bind(
+            "mtp_small_split",
+            [7, 1, 1],
+            256,
+            vec![P(qkv), P(query_gate), P(key), P(value)],
+        )?;
+    } else {
+        split_scalar(p, qkv, query_gate, key, value)?;
+    }
+    prepare(p, ctx, b, query_gate, true)?;
+    prepare(p, ctx, b, key, false)?;
+    core(p, ctx, b.capacity, state)
+}
+
+fn split_scalar(
+    p: &mut Program<'_, '_>,
+    qkv: u64,
+    query_gate: u64,
+    key: u64,
+    value: u64,
+) -> Result<()> {
     p.bind(
         "native_mtp_gather_columns",
         [48, 1, 1],
@@ -54,8 +78,6 @@ pub(super) fn build<'ctx>(
             W(6144),
         ],
     )?;
-    let key = p.allocate(ctx, "key", 1024 * 2)?;
-    let value = p.allocate(ctx, "value", 1024 * 2)?;
     for (output, first) in [(key, 6144), (value, 13312)] {
         p.bind(
             "native_mtp_gather_columns",
@@ -73,9 +95,7 @@ pub(super) fn build<'ctx>(
             ],
         )?;
     }
-    prepare(p, ctx, b, query_gate, true)?;
-    prepare(p, ctx, b, key, false)?;
-    core(p, ctx, b.capacity, state)
+    Ok(())
 }
 
 fn prepare<'ctx>(

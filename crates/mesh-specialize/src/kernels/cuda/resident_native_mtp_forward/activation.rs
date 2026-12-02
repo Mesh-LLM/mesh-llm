@@ -99,16 +99,21 @@ pub(super) fn silu_mul_paired<'a>(
     let mut count_arg = u32::try_from(count).context("native MTP activation count exceeds u32")?;
     let mut width_arg = u32::try_from(width).context("native MTP activation width exceeds u32")?;
     let mut arguments = launch_args::paired(&mut pointers, &mut count_arg, &mut width_arg);
+    let (entry, grid, block) = if rows == 1
+        && width == 17408
+        && crate::kernels::cuda::native_draft_graph::packed_small_ops()
+    {
+        ("mtp_small_swiglu", 17, 128)
+    } else {
+        ("native_mtp_silu_mul_paired", count_arg.div_ceil(256), 256)
+    };
     // SAFETY: `native_mtp_silu_mul_paired` takes one fused BF16 input of
     // `rows * 2 * width`, one BF16 output of `rows * width`, count and width;
     // both buffers stay live through the stream-ordered launch and drain.
     let launch = unsafe {
-        module.function("native_mtp_silu_mul_paired")?.launch(
-            [count_arg.div_ceil(256), 1, 1],
-            [256, 1, 1],
-            0,
-            &mut arguments,
-        )
+        module
+            .function(entry)?
+            .launch([grid, 1, 1], [block, 1, 1], 0, &mut arguments)
     };
     let drain = if launch.is_ok() {
         context.synchronize_unless_pooled()
@@ -233,16 +238,21 @@ pub(super) fn concat_rows<'a>(
         u32::try_from(width).context("native MTP concat width exceeds u32")?,
     ];
     let mut arguments = launch_args::concat(&mut pointers, &mut words);
+    let (entry, grid) = if rows == 1
+        && width == 5120
+        && crate::kernels::cuda::native_draft_graph::packed_small_ops()
+    {
+        ("mtp_small_concat", 5)
+    } else {
+        ("native_mtp_concat_rows", words[0].div_ceil(256))
+    };
     // SAFETY: `native_mtp_concat_rows` takes two BF16 inputs of `rows * width`,
     // a BF16 output of `2 * rows * width` and two u32 words; extents were
     // checked above and all buffers outlive the drain.
     let launch = unsafe {
-        module.function("native_mtp_concat_rows")?.launch(
-            [words[0].div_ceil(256), 1, 1],
-            [256, 1, 1],
-            0,
-            &mut arguments,
-        )
+        module
+            .function(entry)?
+            .launch([grid, 1, 1], [256, 1, 1], 0, &mut arguments)
     };
     let drain = if launch.is_ok() {
         context.synchronize_unless_pooled()

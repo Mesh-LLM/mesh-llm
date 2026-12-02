@@ -149,7 +149,15 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
         };
         let residual = Buffer::new(context, bf16_bytes)?;
         let normalized = Buffer::new(context, bf16_bytes)?;
-        let unrounded = Buffer::new(context, fp32_bytes)?;
+        let control = self.norm.entry(tokens.len(), false)?;
+        let compact = tokens.len() == 1
+            && control == "mtp_embedding_norm_wide"
+            && super::native_draft_graph::packed_small_ops();
+        let (entry, unrounded) = if compact {
+            ("mtp_small_embedding_norm", None)
+        } else {
+            (control, Some(Buffer::new(context, fp32_bytes)?))
+        };
 
         let gathered = self.gather(context, module, ids.pointer(), tokens.len(), bf16_bytes)?;
         let (table, row_ids) = gathered
@@ -163,7 +171,7 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
             self.norm.weight_pointer(),
             residual.pointer(),
             normalized.pointer(),
-            unrounded.pointer(),
+            unrounded.as_ref().map_or(0, Buffer::pointer),
         ];
         let mut width = u32::try_from(self.width).context("embedding width does not fit u32")?;
         let mut epsilon = self.epsilon;
@@ -187,14 +195,12 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
         // through sync (or stay parked in the pool, reused in legacy-stream order;
         // the persistent host ids are rewritten only by a legacy-ordered upload).
         unsafe {
-            module
-                .function(self.norm.entry(tokens.len(), false)?)?
-                .launch(
-                    [u32::try_from(tokens.len())?, 1, 1],
-                    [256, 1, 1],
-                    0,
-                    &mut args,
-                )?;
+            module.function(entry)?.launch(
+                [u32::try_from(tokens.len())?, 1, 1],
+                [256, 1, 1],
+                0,
+                &mut args,
+            )?;
         }
         context.synchronize_unless_pooled()?;
         drop(ids);
@@ -248,16 +254,22 @@ impl<'w, 'ctx> Embedding<'w, 'ctx> {
             (p3 as *mut u64).cast(),
             (&mut width as *mut u32).cast(),
         ];
+        let (entry, grid, block) = if self.identity.is_some()
+            && rows == 1
+            && width == 5120
+            && super::native_draft_graph::packed_small_ops()
+        {
+            ("mtp_small_embedding", 10, 128)
+        } else {
+            ("fp8_embedding_gather", u32::try_from(rows)?, 256)
+        };
         // SAFETY: Constructor verified the encoded table/scale extents; run checked
         // host token IDs and contexts, and device ids are validated proposal-map
         // entries or placeholder 0. Output is rows*width BF16, not a vocabulary table.
         unsafe {
-            module.function("fp8_embedding_gather")?.launch(
-                [u32::try_from(rows)?, 1, 1],
-                [256, 1, 1],
-                0,
-                &mut args,
-            )?;
+            module
+                .function(entry)?
+                .launch([grid, 1, 1], [block, 1, 1], 0, &mut args)?;
         }
         context.synchronize_unless_pooled()?;
         Ok(Some((output, ids)))

@@ -31,8 +31,14 @@ pub(super) fn build<'ctx>(
     )?;
     let residual = p.allocate(ctx, "post_residual", 5120 * 2)?;
     let normalized = p.allocate(ctx, "post_norm", 5120 * 2)?;
+    let control = crate::kernels::mtp_ops::norm_entry(true, 1, 5120, true)?;
+    let (norm_entry, raw) = if super::packed_small_ops() && control == "mtp_residual_norm_wide" {
+        ("mtp_small_residual_norm", 0)
+    } else {
+        (control, p.pointer("norm_raw")?)
+    };
     p.bind(
-        crate::kernels::mtp_ops::norm_entry(true, 1, 5120, true)?,
+        norm_entry,
         [1, 1, 1],
         256,
         vec![
@@ -41,7 +47,7 @@ pub(super) fn build<'ctx>(
             P(b.native.norm(&views.norms.post_attention)?.pointer()?),
             P(residual),
             P(normalized),
-            P(p.pointer("norm_raw")?),
+            P(raw),
             W(5120),
             F(1e-6),
         ],
@@ -61,10 +67,15 @@ pub(super) fn build<'ctx>(
         ],
     )?;
     let activated = p.allocate(ctx, "activated", 17408 * 2)?;
+    let (kernel, grid, block) = if super::packed_small_ops() {
+        ("mtp_small_swiglu", 17, 128)
+    } else {
+        ("native_mtp_silu_mul_paired", 68, 256)
+    };
     p.bind(
-        "native_mtp_silu_mul_paired",
-        [68, 1, 1],
-        256,
+        kernel,
+        [grid, 1, 1],
+        block,
         vec![P(gate_up), P(activated), W(17408), W(17408)],
     )?;
     let down = p.allocate(ctx, "down", 5120 * 2)?;
@@ -82,9 +93,14 @@ pub(super) fn build<'ctx>(
         ],
     )?;
     let sum = p.allocate(ctx, "sum", 5120 * 2)?;
+    let (kernel, grid) = if super::packed_small_ops() {
+        ("mtp_small_residual", 3)
+    } else {
+        ("residual_add_bf16", 20)
+    };
     p.bind(
-        "residual_add_bf16",
-        [20, 1, 1],
+        kernel,
+        [grid, 1, 1],
         256,
         vec![P(residual), P(down), P(sum), W(5120)],
     )?;

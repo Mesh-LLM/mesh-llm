@@ -18,17 +18,24 @@ pub(super) fn norm(
     gamma: u64,
     output: [u64; 3],
 ) -> Result<()> {
+    let control = crate::kernels::mtp_ops::norm_entry(true, 1, 5120, false)?;
+    let (entry, residual, raw) =
+        if super::packed_small_ops() && control == "mtp_embedding_norm_wide" {
+            ("mtp_small_embedding_norm", 0, 0)
+        } else {
+            (control, output[0], output[2])
+        };
     program.bind(
-        crate::kernels::mtp_ops::norm_entry(true, 1, 5120, false)?,
+        entry,
         [1, 1, 1],
         256,
         vec![
             P(input),
             P(ids),
             P(gamma),
-            P(output[0]),
+            P(residual),
             P(output[1]),
-            P(output[2]),
+            P(raw),
             W(5120),
             F(1e-6),
         ],
@@ -49,10 +56,15 @@ pub(super) fn build<'ctx>(
     let (table, row) = match scale {
         Some(scale) => {
             let gathered = program.allocate(ctx, "gathered", HIDDEN * 2)?;
+            let (kernel, grid, block) = if super::packed_small_ops() {
+                ("mtp_small_embedding", 10, 128)
+            } else {
+                ("fp8_embedding_gather", 1, 256)
+            };
             program.bind(
-                "fp8_embedding_gather",
-                [1, 1, 1],
-                256,
+                kernel,
+                [grid, 1, 1],
+                block,
                 vec![P(table), P(scale), P(token), P(gathered), W(5120)],
             )?;
             (gathered, ids)
@@ -78,9 +90,14 @@ pub(super) fn build<'ctx>(
         [scratch, hidden, raw],
     )?;
     let concat = program.allocate(ctx, "concat", HIDDEN * 4)?;
+    let (kernel, grid) = if super::packed_small_ops() {
+        ("mtp_small_concat", 5)
+    } else {
+        ("native_mtp_concat_rows", 40)
+    };
     program.bind(
-        "native_mtp_concat_rows",
-        [40, 1, 1],
+        kernel,
+        [grid, 1, 1],
         256,
         vec![P(embedding), P(hidden), P(concat), W(10240), W(5120)],
     )?;

@@ -4,6 +4,7 @@ use super::extents::{row_ids, validate_add_extents, validate_matrix_buffer, vali
 use crate::artifact::schema::DType;
 use crate::kernels::cuda::{
     driver::{Buffer, Context, Module},
+    native_draft_graph::packed_small_ops,
     resident_native_mtp::NativeMtpNormBinding,
     resident_weights::ResidentWeights,
 };
@@ -120,17 +121,31 @@ impl<'w, 'ctx> Norm<'w, 'ctx> {
                 (Some(ids), pointer)
             }
         };
-        let residual = Buffer::new(context, bf16_bytes)?;
         let normalized = Buffer::new(context, bf16_bytes)?;
-        let unrounded = Buffer::new(context, fp32_bytes)?;
+        let control = self.entry(rows, false)?;
+        let (entry, scratch) =
+            if rows == 1 && control == "mtp_embedding_norm_wide" && packed_small_ops() {
+                ("mtp_small_embedding_norm", None)
+            } else {
+                (
+                    control,
+                    Some((
+                        Buffer::new(context, bf16_bytes)?,
+                        Buffer::new(context, fp32_bytes)?,
+                    )),
+                )
+            };
+        let (residual, unrounded) = scratch
+            .as_ref()
+            .map_or((0, 0), |(bf16, fp32)| (bf16.pointer(), fp32.pointer()));
 
         let mut pointers = [
             input.pointer(),
             ids_pointer,
             self.weight,
-            residual.pointer(),
+            residual,
             normalized.pointer(),
-            unrounded.pointer(),
+            unrounded,
         ];
         let mut width =
             u32::try_from(self.width).context("resident norm width does not fit u32")?;
@@ -145,7 +160,7 @@ impl<'w, 'ctx> Norm<'w, 'ctx> {
         // All rows have exact BF16/FP32 extents, row IDs select each input row,
         // and the owner, module, and buffers were checked against this context.
         unsafe {
-            module.function(self.entry(rows, false)?)?.launch(
+            module.function(entry)?.launch(
                 [u32::try_from(rows)?, 1, 1],
                 [256, 1, 1],
                 0,
@@ -154,8 +169,7 @@ impl<'w, 'ctx> Norm<'w, 'ctx> {
         }
         context.synchronize_unless_pooled()?;
         drop(ids);
-        drop(residual);
-        drop(unrounded);
+        drop(scratch);
         Ok(normalized)
     }
 
@@ -177,7 +191,13 @@ impl<'w, 'ctx> Norm<'w, 'ctx> {
             validate_matrix_pair(residual.len(), branch.len(), rows, self.width)?;
         let sum = Buffer::new(context, bf16_bytes)?;
         let normalized = Buffer::new(context, bf16_bytes)?;
-        let unrounded = Buffer::new(context, fp32_bytes)?;
+        let control = self.entry(rows, true)?;
+        let (entry, unrounded) =
+            if rows == 1 && control == "mtp_residual_norm_wide" && packed_small_ops() {
+                ("mtp_small_residual_norm", None)
+            } else {
+                (control, Some(Buffer::new(context, fp32_bytes)?))
+            };
 
         let mut pointers = [
             residual.pointer(),
@@ -185,7 +205,7 @@ impl<'w, 'ctx> Norm<'w, 'ctx> {
             self.weight,
             sum.pointer(),
             normalized.pointer(),
-            unrounded.pointer(),
+            unrounded.as_ref().map_or(0, Buffer::pointer),
         ];
         let mut width =
             u32::try_from(self.width).context("resident norm width does not fit u32")?;
@@ -200,7 +220,7 @@ impl<'w, 'ctx> Norm<'w, 'ctx> {
         // Exact extents and shared context ownership were checked before launch;
         // fresh output allocations remain live until synchronization completes.
         unsafe {
-            module.function(self.entry(rows, true)?)?.launch(
+            module.function(entry)?.launch(
                 [u32::try_from(rows)?, 1, 1],
                 [256, 1, 1],
                 0,
@@ -267,15 +287,17 @@ pub(in crate::kernels::cuda) fn residual_add<'a>(
         .map(|pointer| (pointer as *mut u64).cast())
         .collect();
     args.push((&mut count_arg as *mut u32).cast());
+    let (entry, grid) = if count == 5120 && packed_small_ops() {
+        ("mtp_small_residual", 3)
+    } else {
+        ("residual_add_bf16", count_arg.div_ceil(256))
+    };
     // SAFETY: Three exact-sized BF16 allocations match residual_add_bf16's ABI.
     // Inputs and new output belong to `context`, and padded lanes are guarded.
     unsafe {
-        module.function("residual_add_bf16")?.launch(
-            [count_arg.div_ceil(256), 1, 1],
-            [256, 1, 1],
-            0,
-            &mut args,
-        )?;
+        module
+            .function(entry)?
+            .launch([grid, 1, 1], [256, 1, 1], 0, &mut args)?;
     }
     context.synchronize_unless_pooled()?;
     Ok(output)

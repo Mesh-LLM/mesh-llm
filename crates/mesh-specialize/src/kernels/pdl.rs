@@ -128,6 +128,13 @@ pub(crate) const ENTRIES: &[&str] = &[
     // Default-on wide draft norms (`MESH_SPECIALIZE_MTP_OPS`, 6aec9da837).
     "mtp_embedding_norm_wide",
     "mtp_residual_norm_wide",
+    "mtp_small_embedding",
+    "mtp_small_concat",
+    "mtp_small_split",
+    "mtp_small_swiglu",
+    "mtp_small_residual",
+    "mtp_small_embedding_norm",
+    "mtp_small_residual_norm",
 ];
 
 /// Target verify-forward entries (eager and graph forms) whose first statement is the

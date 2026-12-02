@@ -24,6 +24,45 @@ pub unsafe extern "ptx-kernel" fn mtp_residual_norm_wide(
     width: u32,
     epsilon: f32,
 ) {
+    // SAFETY: This entry always requires full output planes.
+    unsafe {
+        residual_norm::<false>(
+            residual, branch, weight, sum, normalized, unrounded, width, epsilon,
+        )
+    };
+}
+
+/// Same launch as `mtp_residual_norm_wide`; the unrounded plane may be null.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn mtp_small_residual_norm(
+    residual: *const u16,
+    branch: *const u16,
+    weight: *const u16,
+    sum: *mut u16,
+    normalized: *mut u16,
+    unrounded: *mut f32,
+    width: u32,
+    epsilon: f32,
+) {
+    // SAFETY: The shared implementation guards its optional store.
+    unsafe {
+        residual_norm::<true>(
+            residual, branch, weight, sum, normalized, unrounded, width, epsilon,
+        )
+    };
+}
+
+#[inline(always)]
+unsafe fn residual_norm<const OPTIONAL: bool>(
+    residual: *const u16,
+    branch: *const u16,
+    weight: *const u16,
+    sum: *mut u16,
+    normalized: *mut u16,
+    unrounded: *mut f32,
+    width: u32,
+    epsilon: f32,
+) {
     crate::grid_dependency::wait();
     if width != 5120 {
         return;
@@ -90,7 +129,9 @@ pub unsafe extern "ptx-kernel" fn mtp_residual_norm_wide(
         unsafe {
             sum.add(index).write(values[slot]);
             normalized.add(index).write(encode_bf16_rne(output));
-            unrounded.add(index).write(output);
+            if !OPTIONAL || !unrounded.is_null() {
+                unrounded.add(index).write(output);
+            }
         }
     });
     crate::grid_dependency::launch_dependents();
@@ -115,6 +156,45 @@ fn mtp_partials_base() -> u32 {
 /// elements before it writes any residual element, and it writes back the same bits.
 #[unsafe(no_mangle)]
 pub unsafe extern "ptx-kernel" fn mtp_embedding_norm_wide(
+    table: *const u16,
+    tokens: *const u32,
+    weight: *const u16,
+    residual: *mut u16,
+    normalized: *mut u16,
+    unrounded: *mut f32,
+    width: u32,
+    epsilon: f32,
+) {
+    // SAFETY: This entry always requires full output planes.
+    unsafe {
+        embedding_norm::<false>(
+            table, tokens, weight, residual, normalized, unrounded, width, epsilon,
+        )
+    };
+}
+
+/// Same launch as `mtp_embedding_norm_wide`; residual and unrounded may be null.
+#[unsafe(no_mangle)]
+pub unsafe extern "ptx-kernel" fn mtp_small_embedding_norm(
+    table: *const u16,
+    tokens: *const u32,
+    weight: *const u16,
+    residual: *mut u16,
+    normalized: *mut u16,
+    unrounded: *mut f32,
+    width: u32,
+    epsilon: f32,
+) {
+    // SAFETY: The shared implementation guards both optional stores.
+    unsafe {
+        embedding_norm::<true>(
+            table, tokens, weight, residual, normalized, unrounded, width, epsilon,
+        )
+    };
+}
+
+#[inline(always)]
+unsafe fn embedding_norm<const OPTIONAL: bool>(
     table: *const u16,
     tokens: *const u32,
     weight: *const u16,
@@ -156,11 +236,9 @@ pub unsafe extern "ptx-kernel" fn mtp_embedding_norm_wide(
         let column = thread + 256 * slot as u32;
         if column < width {
             // SAFETY: Each CTA owns its row, and threads write distinct residual columns.
-            unsafe {
-                residual
-                    .add(output_row_start + column as usize)
-                    .write(embedding[slot])
-            };
+            if !OPTIONAL || !residual.is_null() {
+                unsafe { residual.add(output_row_start + column as usize).write(embedding[slot]) };
+            }
             let decoded = decode_bf16(embedding[slot]);
             partial = fp32_add_rn(partial, fp32_multiply_rn(decoded, decoded));
         }
@@ -197,7 +275,9 @@ pub unsafe extern "ptx-kernel" fn mtp_embedding_norm_wide(
             let output_value = fp32_multiply_rn(normalized_value, centered_weight);
             // SAFETY: Each CTA owns its output row and each thread writes distinct columns.
             unsafe {
-                unrounded.add(output_index).write(output_value);
+                if !OPTIONAL || !unrounded.is_null() {
+                    unrounded.add(output_index).write(output_value);
+                }
                 normalized
                     .add(output_index)
                     .write(encode_bf16_rne(output_value));

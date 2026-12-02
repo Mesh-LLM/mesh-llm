@@ -1,4 +1,4 @@
-//! Request-scoped, rows-one native draft graph. Eager seed and teacher stay unchanged.
+//! Request-scoped, rows-one native draft graph.
 mod attention;
 mod capture;
 pub(in crate::kernels) mod check;
@@ -23,6 +23,16 @@ use anyhow::{Result, ensure};
 use program::Program;
 
 const HIDDEN: usize = 5120;
+
+pub(super) fn packed_small_ops() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        !matches!(
+            std::env::var("MESH_SPECIALIZE_MTP_SMALL").as_deref(),
+            Ok("off")
+        )
+    })
+}
 
 /// The caller retains the session and token chain until this owner is destroyed.
 /// Executables drop before intermediate buffers; Drop drains both streams on error.

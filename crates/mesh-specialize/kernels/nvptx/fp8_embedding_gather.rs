@@ -4,7 +4,7 @@ use crate::embedding_norm::{encode_bf16_rne, fp32_multiply_rn, thread_and_row};
 
 /// Logical E4M3FN decoding, including signed zero, subnormals and finite exponent 15.
 #[inline(always)]
-fn decode_e4m3(code: u8) -> f32 {
+pub(super) fn decode_e4m3(code: u8) -> f32 {
     let sign = u32::from(code & 0x80) << 24;
     let exponent = u32::from((code >> 3) & 0x0f);
     let fraction = u32::from(code & 7);

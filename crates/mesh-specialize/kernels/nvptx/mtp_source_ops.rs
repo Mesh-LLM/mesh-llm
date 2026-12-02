@@ -1,5 +1,8 @@
 use core::arch::asm;
 
+#[path = "mtp_small.rs"]
+mod small;
+
 const BLOCK_THREADS: u32 = 256;
 const LOG2_E: f32 = core::f32::consts::LOG2_E;
 
