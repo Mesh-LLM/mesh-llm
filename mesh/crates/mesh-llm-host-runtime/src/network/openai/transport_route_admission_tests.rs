@@ -123,6 +123,7 @@ async fn route_observed(
         exchange_seq: 0,
         automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
     request.exchange_observation_id = observation_id;
     route_model_request(
