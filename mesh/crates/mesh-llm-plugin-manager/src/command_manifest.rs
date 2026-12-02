@@ -189,7 +189,8 @@ mod tests {
         std::fs::write(
             &valid_script,
             format!(
-                "#!/bin/sh\nif [ \"$1\" = \"--print-package-manifest\" ]; then\n  cat <<'EOF'\n{manifest_json}\nEOF\n  exit 0\nfi\nexit 1\n"
+                "#!/bin/sh\nif [ \"$1\" = \"--print-package-manifest\" ]; then\n  printf '%s' '{}'\n  exit 0\nfi\nexit 1\n",
+                manifest_json.replace('\'', "'\\''")
             ),
         )
         .expect("write valid script");
@@ -216,12 +217,23 @@ mod tests {
             .expect("chmod failing script");
         assert!(load_package_manifest_from_command(failing_script.to_str().unwrap()).is_none());
 
-        let oversized_payload = dir.path().join("oversized.txt");
+        let exact_limit_payload = dir.path().join("exact-limit.json");
+        let mut exact_bytes = manifest_json.as_bytes().to_vec();
+        exact_bytes.resize(PACKAGE_MANIFEST_MAX_BYTES, b' ');
+        std::fs::write(&exact_limit_payload, &exact_bytes).expect("write exact-limit payload");
+        let exact_limit_script = dir.path().join("exact-limit-plugin.sh");
         std::fs::write(
-            &oversized_payload,
-            vec![b' '; PACKAGE_MANIFEST_MAX_BYTES + 64],
+            &exact_limit_script,
+            format!("#!/bin/sh\ncat {:?}\n", exact_limit_payload.display()),
         )
-        .expect("write oversized payload");
+        .expect("write exact-limit script");
+        std::fs::set_permissions(&exact_limit_script, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod exact-limit script");
+        assert!(load_package_manifest_from_command(exact_limit_script.to_str().unwrap()).is_some());
+
+        let oversized_payload = dir.path().join("oversized.json");
+        exact_bytes.push(b' ');
+        std::fs::write(&oversized_payload, &exact_bytes).expect("write oversized payload");
         let oversized_script = dir.path().join("oversized-plugin.sh");
         std::fs::write(
             &oversized_script,
@@ -231,6 +243,22 @@ mod tests {
         std::fs::set_permissions(&oversized_script, std::fs::Permissions::from_mode(0o755))
             .expect("chmod oversized script");
         assert!(load_package_manifest_from_command(oversized_script.to_str().unwrap()).is_none());
+    }
+
+    #[cfg(unix)]
+    fn is_process_running(pid: libc::pid_t) -> bool {
+        // SAFETY: `kill(pid, 0)` only probes process existence without sending a signal.
+        if unsafe { libc::kill(pid, 0) } != 0 {
+            return false;
+        }
+        #[cfg(target_os = "linux")]
+        if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            && let Some((_, rest)) = stat.rsplit_once(") ")
+            && rest.starts_with('Z')
+        {
+            return false;
+        }
+        true
     }
 
     #[cfg(unix)]
@@ -268,11 +296,11 @@ mod tests {
         if let Ok(pid_str) = std::fs::read_to_string(&hanging_pid_file)
             && let Ok(pid) = pid_str.trim().parse::<libc::pid_t>()
         {
-            // Give the kernel a brief moment to reap the killed grandchild.
             std::thread::sleep(Duration::from_millis(20));
-            // SAFETY: `kill(pid, 0)` only probes process existence without sending a signal.
-            let alive = unsafe { libc::kill(pid, 0) } == 0;
-            assert!(!alive, "hanging grandchild {pid} was not killed");
+            assert!(
+                !is_process_running(pid),
+                "hanging grandchild {pid} was not killed"
+            );
         }
 
         let detached_pid_file = dir.path().join("detached-grandchild.pid");
@@ -306,9 +334,10 @@ mod tests {
             && let Ok(pid) = pid_str.trim().parse::<libc::pid_t>()
         {
             std::thread::sleep(Duration::from_millis(20));
-            // SAFETY: `kill(pid, 0)` only probes process existence without sending a signal.
-            let alive = unsafe { libc::kill(pid, 0) } == 0;
-            assert!(!alive, "detached grandchild {pid} was leaked");
+            assert!(
+                !is_process_running(pid),
+                "detached grandchild {pid} was leaked"
+            );
         }
     }
 

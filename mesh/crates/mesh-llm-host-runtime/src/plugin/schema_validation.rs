@@ -57,7 +57,7 @@ pub(crate) fn strict_plugin_schema_availability_for_config_with_store_root(
     let (Some(entry), Some(command)) = (entry, command) else {
         return PluginSchemaAvailability::NotInstalled;
     };
-    if entry.settings.is_empty() || !entry.args.is_empty() {
+    if entry.enabled == Some(false) || entry.settings.is_empty() || !entry.args.is_empty() {
         return PluginSchemaAvailability::NotInstalled;
     }
 
@@ -552,7 +552,8 @@ mod tests {
         std::fs::write(
             &script,
             format!(
-                "#!/bin/sh\nif [ \"$1\" = \"--print-package-manifest\" ]; then\n  cat <<'EOF'\n{manifest_json}\nEOF\n  exit 0\nfi\nexit 1\n"
+                "#!/bin/sh\nif [ \"$1\" = \"--print-package-manifest\" ]; then\n  printf '%s' '{}'\n  exit 0\nfi\nexit 1\n",
+                manifest_json.replace('\'', "'\\''")
             ),
         )
         .expect("write plugin script");
@@ -682,13 +683,13 @@ mod tests {
             PluginSchemaAvailability::Available(_)
         ));
 
-        // Empty settings and non-empty args must not spawn the command.
+        // Empty settings, disabled plugins, and non-empty args must not spawn the command.
         let sentinel = dir.path().join("probe-ran");
         let sentinel_script = dir.path().join("sentinel.sh");
         std::fs::write(
             &sentinel_script,
             format!(
-                "#!/bin/sh\ntouch {:?}\nexit 0\n",
+                "#!/bin/sh\n: > {:?}\nexit 0\n",
                 sentinel.display().to_string()
             ),
         )
@@ -725,6 +726,21 @@ mod tests {
             PluginSchemaAvailability::NotInstalled
         );
         assert!(!sentinel.exists(), "non-empty args must not spawn command");
+
+        let disabled_config: MeshConfig = toml::from_str(&format!(
+            "[[plugin]]\nname = \"sentinel-plugin\"\nenabled = false\ncommand = {:?}\n\n[plugin.settings]\nurl = \"http://127.0.0.1:8000/v1\"\n",
+            sentinel_script.display().to_string()
+        ))
+        .expect("parse disabled plugin");
+        assert_eq!(
+            super::strict_plugin_schema_availability_for_config_with_store_root(
+                Some(&store_root),
+                &disabled_config,
+                "sentinel-plugin",
+            ),
+            PluginSchemaAvailability::NotInstalled
+        );
+        assert!(!sentinel.exists(), "disabled plugin must not spawn command");
 
         // Missing config_schema, mismatched plugin_name, and unsupported schema_version.
         let no_schema_manifest = InstalledPluginManifestMetadata {

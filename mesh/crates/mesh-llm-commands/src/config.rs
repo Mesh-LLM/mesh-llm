@@ -113,7 +113,7 @@ fn plugin_schema_with_store_root(
     let (Some(entry), Some(command)) = (entry, command) else {
         return PluginSchemaAvailability::NotInstalled;
     };
-    if entry.settings.is_empty() || !entry.args.is_empty() {
+    if entry.enabled == Some(false) || entry.settings.is_empty() || !entry.args.is_empty() {
         return PluginSchemaAvailability::NotInstalled;
     }
 
@@ -889,7 +889,8 @@ mod tests {
         std::fs::write(
             &script,
             format!(
-                "#!/bin/sh\nif [ \"$1\" = \"--print-package-manifest\" ]; then\n  cat <<'EOF'\n{manifest_json}\nEOF\n  exit 0\nfi\nexit 1\n"
+                "#!/bin/sh\nif [ \"$1\" = \"--print-package-manifest\" ]; then\n  printf '%s' '{}'\n  exit 0\nfi\nexit 1\n",
+                manifest_json.replace('\'', "'\\''")
             ),
         )
         .expect("write plugin script");
