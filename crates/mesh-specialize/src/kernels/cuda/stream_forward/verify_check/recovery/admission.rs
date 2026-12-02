@@ -1,4 +1,8 @@
-use super::super::super::{StreamForward, weights::Block};
+use super::super::super::{
+    StreamForward,
+    gdn_record::{GdnRecord, SPLIT_STATE_ENV},
+    weights::Block,
+};
 use crate::kernels::stream_verify_check::recovery_capture_contract::Width;
 use crate::kernels::{cuda::resident_model::Session, kv_dtype::KvDtype};
 use anyhow::{Result, ensure};
@@ -47,6 +51,13 @@ pub(super) fn admit(
     );
     let kernels = &stream.kernels;
     if width == Width::Five {
+        ensure!(
+            !stream
+                .record
+                .as_ref()
+                .is_some_and(GdnRecord::has_split_record),
+            "N5 requires {SPLIT_STATE_ENV}=off to preserve its frozen production record allocation"
+        );
         ensure!(
             kernels.norm_kernel_schedule == super::super::super::norm_kernel::Schedule::V2
                 && kernels.verify.schedule().is_ninfer()

@@ -31,7 +31,7 @@ pub(super) const ENV: &str = "MESH_SPECIALIZE_VERIFY_GRAPH";
 
 /// Verify row counts with an executable: `MIN_VERIFY_ROWS..=VERIFY_ROWS`.
 pub(super) const ROW_COUNTS: usize = VERIFY_ROWS - MIN_VERIFY_ROWS + 1;
-/// Executables: one per row count, recorded and unrecorded.
+/// Executables per bank: one per row count and recording mode.
 pub(super) const KEYS: usize = ROW_COUNTS * 2;
 /// `[token u32; VERIFY_ROWS] | past u32`; unused token words are zero.
 pub(super) const INGRESS_BYTES: usize = (VERIFY_ROWS + 1) * 4;
@@ -75,6 +75,7 @@ pub(super) fn admit(attention: Profile, kv: KvDtype) -> Result<()> {
 pub(super) struct Key {
     rows: usize,
     recording: bool,
+    alternate: bool,
 }
 
 impl Key {
@@ -83,16 +84,29 @@ impl Key {
             (MIN_VERIFY_ROWS..=VERIFY_ROWS).contains(&rows),
             "verify graph rows must be in {MIN_VERIFY_ROWS}..={VERIFY_ROWS}"
         );
-        Ok(Self { rows, recording })
+        Ok(Self {
+            rows,
+            recording,
+            alternate: false,
+        })
+    }
+
+    pub(super) fn with_alternate(mut self, alternate: bool) -> Self {
+        self.alternate = alternate;
+        self
     }
 
     pub(super) fn rows(self) -> usize {
         self.rows
     }
 
+    pub(super) fn alternate(self) -> bool {
+        self.alternate
+    }
+
     /// Dense index in `0..KEYS`.
     pub(super) fn index(self) -> usize {
-        (self.rows - MIN_VERIFY_ROWS) * 2 + usize::from(self.recording)
+        self.row_index() * 2 + usize::from(self.recording)
     }
 
     /// Dense row-count index in `0..ROW_COUNTS`.
@@ -116,7 +130,11 @@ pub(super) fn ingress_bytes(tokens: &[u32], past: usize) -> Result<[u8; INGRESS_
 }
 
 /// `verify_graph` report field when the graph is constructed.
-pub(super) fn report(counters: &Counters, launches_by_rows: &[usize; ROW_COUNTS]) -> Value {
+pub(super) fn report(
+    counters: &Counters,
+    launches_by_rows: &[usize; ROW_COUNTS],
+    split: bool,
+) -> Value {
     let by_rows: serde_json::Map<String, Value> = launches_by_rows
         .iter()
         .enumerate()
@@ -131,7 +149,11 @@ pub(super) fn report(counters: &Counters, launches_by_rows: &[usize; ROW_COUNTS]
         "instantiations": counters.instantiations,
         "launches": counters.launches,
         "launches_by_rows": by_rows,
-        "keys": "one executable per verify row count (2..=5) and recording flag",
+        "keys": if split {
+            "one executable per verify row count (2..=5), recording flag, and current GDN bank"
+        } else {
+            "one executable per verify row count (2..=5) and recording flag"
+        },
         "scope": "verify only: ingress DtoD token copy, embedding, all layers (GDN record when recording), per-row head and GPU greedy, recorded per-prefix hidden export",
         "per_forward": "one 24-byte HtoD ingress upload, one cuGraphLaunch, one stream synchronize, rows*16-byte selection readback",
         "replays_are": "launches that reused the executable without capture",
@@ -171,17 +193,22 @@ mod tests {
 
     #[test]
     fn keys_cover_verify_rows_with_distinct_dense_indices() {
-        let mut seen = [false; KEYS];
+        let mut seen = [[false; 8]; 2];
         for rows in MIN_VERIFY_ROWS..=VERIFY_ROWS {
             for recording in [false, true] {
-                let key = Key::new(rows, recording).unwrap();
-                assert_eq!(key.rows(), rows);
-                assert!(key.row_index() < ROW_COUNTS);
-                assert!(!seen[key.index()], "{key:?}");
-                seen[key.index()] = true;
+                for alternate in [false, true] {
+                    let key = Key::new(rows, recording).unwrap().with_alternate(alternate);
+                    assert_eq!(key.rows(), rows);
+                    assert!(key.row_index() < ROW_COUNTS);
+                    assert_eq!(key.alternate(), alternate);
+                    let bank = &mut seen[usize::from(alternate)];
+                    assert!(!bank[key.index()], "{key:?}");
+                    bank[key.index()] = true;
+                }
             }
         }
-        assert!(seen.iter().all(|&used| used));
+        assert_eq!(KEYS, 8);
+        assert!(seen.into_iter().flatten().all(|used| used));
         assert!(Key::new(1, true).is_err());
         assert!(Key::new(VERIFY_ROWS + 1, false).is_err());
     }
@@ -204,7 +231,7 @@ mod tests {
             launches: 9,
             ..Counters::default()
         };
-        let value = report(&counters, &[1, 2, 3, 3]);
+        let value = report(&counters, &[1, 2, 3, 3], false);
         assert_eq!(value["launches_by_rows"]["2"], 1);
         assert_eq!(value["launches_by_rows"]["5"], 3);
         assert_eq!(value["captures"], 4);

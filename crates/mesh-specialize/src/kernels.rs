@@ -27,6 +27,8 @@ pub mod decode_load_schedule;
 mod device_probes;
 #[path = "kernels/cuda/driver_lifecycle.rs"]
 pub mod driver_lifecycle;
+#[cfg(any(test, target_os = "linux"))]
+mod gdn_state_banks;
 pub mod gdn_t5_projection_check;
 pub mod gdn_verify_fp32_window_check;
 pub mod verify_down_v2;

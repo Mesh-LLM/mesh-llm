@@ -88,6 +88,7 @@ pub(super) struct Binding {
     pub(super) state: u64,
     pub(super) state_bytes: usize,
     pub(super) capacity: usize,
+    pub(super) gdn: Option<(u64, bool)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,6 +190,7 @@ mod tests {
     #[test]
     fn same_session_replays_and_another_session_updates() {
         let first = Binding {
+            gdn: None,
             state: 0x7000_0000,
             state_bytes: 4096,
             capacity: 8192,

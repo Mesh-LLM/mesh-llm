@@ -28,12 +28,34 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 
 pub(super) struct VerifyGraph<'m, 'ctx> {
-    executables: [Option<GraphExec<'ctx>>; KEYS],
-    bindings: [Option<Binding>; KEYS],
+    slots: Slots<'ctx>,
     position: Position<'m, 'ctx>,
     ingress: Buffer<'ctx>,
     counters: Counters,
     launches_by_rows: [usize; ROW_COUNTS],
+}
+
+#[derive(Default)]
+struct Slot<'ctx> {
+    executable: Option<GraphExec<'ctx>>,
+    binding: Option<Binding>,
+}
+
+#[derive(Default)]
+struct Slots<'ctx> {
+    canonical: [Slot<'ctx>; KEYS],
+    alternate: Option<Box<[Slot<'ctx>; KEYS]>>,
+}
+
+impl<'ctx> Slots<'ctx> {
+    fn get(&mut self, key: Key) -> &mut Slot<'ctx> {
+        let bank: &mut [Slot<'ctx>; KEYS] = if key.alternate() {
+            self.alternate.get_or_insert_with(Box::default)
+        } else {
+            &mut self.canonical
+        };
+        &mut bank[key.index()]
+    }
 }
 
 impl<'m, 'ctx> VerifyGraph<'m, 'ctx> {
@@ -45,8 +67,7 @@ impl<'m, 'ctx> VerifyGraph<'m, 'ctx> {
             .checked_add(PAST_OFFSET)
             .context("verify graph position address overflow")?;
         Ok(Self {
-            executables: std::array::from_fn(|_| None),
-            bindings: [None; KEYS],
+            slots: Slots::default(),
             position: Position::new(module, past)?,
             ingress,
             counters: Counters::default(),
@@ -57,35 +78,40 @@ impl<'m, 'ctx> VerifyGraph<'m, 'ctx> {
     /// Destroy every executable before a captured resource (GDN record or verify
     /// export) is replaced. The caller drained the stream, so none is in flight.
     pub(super) fn invalidate(&mut self) {
-        self.bindings = [None; KEYS];
-        self.executables = std::array::from_fn(|_| None);
+        self.slots = Slots::default();
     }
 
     pub(super) fn reader_count(&self) -> usize {
-        self.executables
+        self.slots
+            .canonical
             .iter()
-            .filter(|owner| owner.is_some())
+            .chain(self.slots.alternate.iter().flat_map(|slots| slots.iter()))
+            .filter(|slot| slot.executable.is_some())
             .count()
     }
 
     fn launch(
-        &self,
+        &mut self,
         active: &ActiveStream<'_, 'ctx>,
         stream: &Stream<'ctx>,
         key: Key,
         ingress: &[u8; INGRESS_BYTES],
         device: impl FnOnce(u64) -> Result<()>,
     ) -> Result<()> {
-        let executable = self.executables[key.index()]
+        let destination = self.ingress.pointer();
+        let executable = self
+            .slots
+            .get(key)
+            .executable
             .as_ref()
             .context("verify graph executable missing")?;
         // SAFETY: `ingress` lives in the caller's frame through the stream synchronize;
         // the destination is this graph's own buffer, used by no other stream. The
         // executable's captured resources are retained as described in `install_executable`.
-        unsafe { active.copy_from_host(self.ingress.pointer(), ingress)? };
+        unsafe { active.copy_from_host(destination, ingress)? };
         // Device-produced rows overwrite their ingress words, stream-ordered after the
         // upload and before the captured ingress copy.
-        device(self.ingress.pointer())?;
+        device(destination)?;
         // SAFETY: As above.
         unsafe { executable.launch(stream) }
     }
@@ -100,7 +126,11 @@ impl<'m, 'ctx> VerifyGraph<'m, 'ctx> {
 pub(super) fn report(graph: Option<&RefCell<VerifyGraph<'_, '_>>>) -> Value {
     match graph.map(RefCell::try_borrow) {
         None => json!({"mode": decode_graph::Mode::Off.name()}),
-        Some(Ok(graph)) => verify_graph::report(&graph.counters, &graph.launches_by_rows),
+        Some(Ok(graph)) => verify_graph::report(
+            &graph.counters,
+            &graph.launches_by_rows,
+            graph.slots.alternate.is_some(),
+        ),
         Some(Err(_)) => {
             json!({"mode": decode_graph::Mode::On.name(), "error": "verify graph in use"})
         }
@@ -122,14 +152,17 @@ impl<'m, 'ctx> StreamForward<'m, '_, 'ctx> {
         let mut graph = cell
             .try_borrow_mut()
             .map_err(|_| anyhow!("verify graph is already in use"))?;
-        let key = Key::new(step.rows, self.recording.get() && self.record.is_some())?;
+        let gdn = state.gdn_binding();
+        let key = Key::new(step.rows, self.recording.get() && self.record.is_some())?
+            .with_alternate(gdn.is_some_and(|(_, alternate)| alternate));
         let (address, bytes) = state.extent();
         let binding = Binding {
             state: address,
             state_bytes: bytes,
             capacity: step.capacity,
+            gdn,
         };
-        let action = decode_graph::action(graph.bindings[key.index()], binding);
+        let action = decode_graph::action(graph.slots.get(key).binding, binding);
         if action != Action::Replay {
             self.capture_verify_graph(&mut graph, key, state, (binding, step.past))?;
         }
@@ -161,7 +194,7 @@ impl<'m, 'ctx> StreamForward<'m, '_, 'ctx> {
         (binding, actual_past): (Binding, usize),
     ) -> Result<()> {
         self.stream.synchronize()?;
-        graph.bindings[key.index()] = None;
+        graph.slots.get(key).binding = None;
         let step = Step {
             rows: key.rows(),
             past: self
@@ -191,12 +224,9 @@ impl<'m, 'ctx> StreamForward<'m, '_, 'ctx> {
         // key's binding before every launch. Nothing is allocated, uploaded or
         // synchronized between begin and end capture.
         let captured = unsafe { capture.finish()? };
-        install_executable(
-            &mut graph.executables[key.index()],
-            captured,
-            &mut graph.counters,
-        )?;
-        graph.bindings[key.index()] = Some(binding);
+        let slot = graph.slots.get(key);
+        install_executable(&mut slot.executable, captured, &mut graph.counters)?;
+        slot.binding = Some(binding);
         Ok(())
     }
 }

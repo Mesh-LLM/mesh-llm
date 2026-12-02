@@ -1,0 +1,87 @@
+//! Session-owned second GDN recurrent bank for speculative target verification.
+
+use super::{Buffer, Context, Layout, ResidentState};
+use crate::kernels::gdn_state_banks::{bank_layout, recurrent};
+use anyhow::{Context as _, Result};
+
+pub(super) struct Banks<'ctx> {
+    buffer: Buffer<'ctx>,
+    layout: Layout,
+    pub(super) alternate: bool,
+    previous_is_snapshot: bool,
+}
+
+impl Banks<'_> {
+    pub(super) fn pointer(&self, name: &str) -> Result<u64> {
+        self.buffer
+            .pointer()
+            .checked_add(self.layout.region(name)?.offset)
+            .context("alternate GDN state pointer overflow")
+    }
+
+    pub(super) fn reset(&mut self) {
+        self.alternate = false;
+        self.previous_is_snapshot = false;
+    }
+}
+
+impl<'ctx> ResidentState<'ctx> {
+    pub(super) fn current_gdn_bank(&self, name: &str) -> Option<&Banks<'ctx>> {
+        self.gdn_banks
+            .as_ref()
+            .filter(|banks| banks.alternate && recurrent(name))
+    }
+
+    /// Allocate before speculative decode and outside any graph capture.
+    /// The first admitted recurrence overwrites the entire alternate bank.
+    pub(in crate::kernels::cuda) fn enable_gdn_banks(&mut self, ctx: &'ctx Context) -> Result<()> {
+        if self.gdn_banks.is_none() {
+            let layout = bank_layout(&self.layout)?;
+            let bytes = usize::try_from(layout.bytes)?;
+            let buffer = Buffer::new(ctx, bytes)?;
+            self.gdn_banks = Some(Banks {
+                buffer,
+                layout,
+                alternate: false,
+                previous_is_snapshot: false,
+            });
+        }
+        Ok(())
+    }
+
+    pub(in crate::kernels::cuda) fn gdn_binding(&self) -> Option<(u64, bool)> {
+        self.gdn_banks
+            .as_ref()
+            .map(|b| (b.buffer.pointer(), b.alternate))
+    }
+
+    /// Commit only after the recorded verify launch and its readback completed.
+    pub(in crate::kernels::cuda) fn commit_gdn_forward(&mut self, split: bool) {
+        if let Some(banks) = &mut self.gdn_banks {
+            banks.alternate ^= split;
+            banks.previous_is_snapshot = split;
+        }
+    }
+
+    /// The noncurrent bank: final destination before verify, snapshot after it.
+    pub(in crate::kernels::cuda) fn other_gdn_state(&self, name: &str) -> Result<u64> {
+        let banks = self
+            .gdn_banks
+            .as_ref()
+            .context("missing alternate GDN state")?;
+        if banks.alternate {
+            self.arena
+                .pointer()
+                .checked_add(self.layout.region(name)?.offset)
+                .context("canonical GDN state pointer overflow")
+        } else {
+            banks.pointer(name)
+        }
+    }
+
+    pub(in crate::kernels::cuda) fn gdn_split_snapshot(&self) -> bool {
+        self.gdn_banks
+            .as_ref()
+            .is_some_and(|b| b.previous_is_snapshot)
+    }
+}

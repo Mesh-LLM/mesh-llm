@@ -533,6 +533,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "FP8 attention v2 requires nonzero past for forced verify graph replay"
         );
         let _pdl_verify = (head == Head::EveryRow).then(|| self.stream.pdl_verify_scope());
+        let publish_split = self.recording.get()
+            && session.state.gdn_binding().is_some()
+            && self.gdn_split_applies(rows);
         if let Some(graph) = self
             .decode_graph
             .as_ref()
@@ -559,11 +562,25 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         }
         self.check_vf16()?;
         let value = read(self)?;
+        session.state.commit_gdn_forward(publish_split);
         self.completed_rows.set(rows);
         if self.exports_verify(head) {
             self.verify_exported.set(rows);
         }
         Ok((value, transaction.commit()))
+    }
+
+    fn gdn_split_applies(&self, rows: usize) -> bool {
+        let prefill = self.kernels.gdn_prefill_schedule.select(rows);
+        let live_ninfer = !prefill.is_chunked()
+            && !prefill.is_ninfer()
+            && self
+                .kernels
+                .gdn_decode_schedule
+                .uses_ninfer(rows, self.shapes.gdn_head_width);
+        self.record
+            .as_ref()
+            .is_some_and(|record| record.split_applies(live_ninfer, rows))
     }
 
     fn enqueue(

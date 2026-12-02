@@ -295,7 +295,8 @@ pub(super) fn gdn(
             let shape = [[to_u32(vh)?, 1, tiles], gdn_decode_schedule::NINFER_BLOCK];
             match record {
                 Some((record, ordinal, gdn_record::Mode::Fused)) if v2.is_some() => {
-                    record.launch_fused_v2(e, ordinal, dims(recurrence)?, shape)?;
+                    let target = (shape, state, w.recurrent.as_str());
+                    record.launch_fused_v2(e, ordinal, dims(recurrence)?, target)?;
                 }
                 Some((record, ordinal, gdn_record::Mode::Fused)) => {
                     record.launch_fused(e, ordinal, dims(recurrence)?, shape)?;

@@ -28,6 +28,8 @@ mod fold;
 pub(super) mod recovery_capture;
 mod verify_v2;
 
+pub(super) use verify_v2::SPLIT_STATE_ENV;
+
 use super::{
     ActiveStream, ResidentState, StreamForward, complete,
     ops::{Args, Enqueue, to_u32},
@@ -284,9 +286,15 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
         } else {
             None
         };
+        let v2 = verify_v2::V2::resolve(module)?;
         let batched = match fold::strategy_requested()? {
             fold::Strategy::PerLayer => None,
-            fold::Strategy::Batched => Some(fold::Batched::new(context, module, layers)?),
+            fold::Strategy::Batched => Some(fold::Batched::new(
+                context,
+                module,
+                layers,
+                v2.as_ref().is_some_and(verify_v2::V2::has_split_record),
+            )?),
         };
         Ok(Self {
             capture: std::cell::RefCell::new(None),
@@ -295,7 +303,7 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
             replay: module.function(REPLAY_KERNEL)?,
             fused,
             batched,
-            v2: verify_v2::V2::resolve(module)?,
+            v2,
             mode: Cell::new(Mode::Scratch),
             dims,
             layout,
@@ -462,12 +470,12 @@ impl<'m, 'ctx> GdnRecord<'m, 'ctx> {
         &self,
         e: &Enqueue<'_, '_, '_, '_>,
         ordinal: usize,
-        [history, recurrent]: [u64; 2],
+        ([history, recurrent], snapshot): ([u64; 2], Option<u64>),
         rows: usize,
     ) -> Result<()> {
         let a = self.addrs(ordinal)?;
         let d = &self.dims;
-        e.copy(recurrent, a.pre_state, d.state_bytes())?;
+        e.copy(recurrent, snapshot.unwrap_or(a.pre_state), d.state_bytes())?;
         let args = Args::new()
             .ptrs(&[a.k, a.decay, a.delta, recurrent])
             .u32(to_u32(rows)?)
@@ -613,7 +621,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             if let Block::Gdn(weights) = &layer.block {
                 let history = state.pointer(&weights.history, history_bytes)?;
                 let recurrent = state.pointer(&weights.recurrent, recurrent_bytes)?;
-                record.fold_layer(&e, ordinal, [history, recurrent], rows)?;
+                let snapshot = state
+                    .gdn_split_snapshot()
+                    .then(|| state.other_gdn_state(&weights.recurrent))
+                    .transpose()?;
+                record.fold_layer(&e, ordinal, ([history, recurrent], snapshot), rows)?;
                 ordinal += 1;
             }
         }

@@ -2,6 +2,7 @@
 
 mod backing;
 mod diagnostic_rewind;
+mod gdn_banks;
 
 pub(super) use diagnostic_rewind::DiagnosticRewind;
 
@@ -22,6 +23,7 @@ pub(super) struct ResidentState<'ctx> {
     arena: Backing<'ctx>,
     layout: Layout,
     v_format: SessionVFormat,
+    gdn_banks: Option<gdn_banks::Banks<'ctx>>,
     // Diagnostic owner witness: weak references observe that this state was dropped.
     lifetime: std::rc::Rc<()>,
 }
@@ -44,6 +46,7 @@ impl<'ctx> ResidentState<'ctx> {
             arena,
             layout: canonical,
             v_format,
+            gdn_banks: None,
             lifetime: std::rc::Rc::new(()),
         })
     }
@@ -59,6 +62,7 @@ impl<'ctx> ResidentState<'ctx> {
             arena,
             layout: canonical,
             v_format,
+            gdn_banks: None,
             lifetime: std::rc::Rc::new(()),
         })
     }
@@ -81,6 +85,7 @@ impl<'ctx> ResidentState<'ctx> {
             arena,
             layout: canonical,
             v_format,
+            gdn_banks: None,
             lifetime: std::rc::Rc::new(()),
         })
     }
@@ -127,6 +132,7 @@ impl<'ctx> ResidentState<'ctx> {
             arena,
             layout,
             v_format: self.v_format.clone(),
+            gdn_banks: None,
             lifetime: std::rc::Rc::new(()),
         })
     }
@@ -173,7 +179,11 @@ impl<'ctx> ResidentState<'ctx> {
                 ))
             })
             .collect::<Result<Vec<_>>>()?;
-        self.arena.zero_ranges(ranges, session_zero::from_env()?)
+        self.arena.zero_ranges(ranges, session_zero::from_env()?)?;
+        if let Some(banks) = &mut self.gdn_banks {
+            banks.reset();
+        }
+        Ok(())
     }
 
     pub(super) fn pointer(&self, name: &str, bytes: usize) -> Result<u64> {
@@ -182,6 +192,9 @@ impl<'ctx> ResidentState<'ctx> {
             region.length == u64::try_from(bytes)?,
             "state region extent mismatch: {name}"
         );
+        if let Some(banks) = self.current_gdn_bank(name) {
+            return banks.pointer(name);
+        }
         self.arena
             .pointer()
             .checked_add(region.offset)

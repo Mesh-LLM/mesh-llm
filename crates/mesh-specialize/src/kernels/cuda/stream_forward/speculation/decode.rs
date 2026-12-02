@@ -292,6 +292,12 @@ impl<'a, 'm, 'ctx> Engines<'a, 'm, '_, '_, 'ctx> {
             (draft, cache)
         };
         let device_tokens = token_mode.uses_chain();
+        if check.is_none()
+            && (super::super::verify::MIN_VERIFY_ROWS..=super::super::program::VERIFY_ROWS)
+                .any(|rows| self.stream.gdn_split_applies(rows))
+        {
+            base.target.state.enable_gdn_banks(self.context)?;
+        }
         let state = State {
             target: base.target,
             draft,

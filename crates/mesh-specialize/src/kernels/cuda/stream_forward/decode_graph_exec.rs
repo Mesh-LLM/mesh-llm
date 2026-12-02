@@ -148,6 +148,7 @@ impl<'m, 'ctx> StreamForward<'m, '_, 'ctx> {
             state: address,
             state_bytes: bytes,
             capacity: step.capacity,
+            gdn: state.gdn_binding(),
         };
         let action = decode_graph::action(graph.binding, binding);
         if action != Action::Replay {

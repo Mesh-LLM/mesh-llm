@@ -21,7 +21,7 @@ use super::{
     Dims, GdnRecord, HISTORY_ROWS, Mode,
 };
 use crate::kernels::cuda::driver::{Buffer, Context, Function, Module};
-use anyhow::{Result, anyhow, bail, ensure};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use std::{cell::Cell, sync::OnceLock};
 
 const FOLD_ENV: &str = "MESH_SPECIALIZE_GDN_FOLD";
@@ -31,6 +31,7 @@ const BATCHED_FMA_KERNEL: &str = "gdn_fold_batched_fma";
 const TABLE_FIELDS: usize = 8;
 /// Largest row count the batched kernel replays; mirrors its `FOLD_MAX_ROWS`.
 const MAX_ROWS: usize = 5;
+const SPLIT_VARIANTS: usize = 4;
 /// CUDA's grid.y limit, which bounds the layer count.
 const MAX_GRID_Y: usize = 65_535;
 
@@ -100,6 +101,26 @@ fn table_bytes(entries: &[Entry]) -> Vec<u8> {
         .collect()
 }
 
+const fn variant_count(split: bool) -> usize {
+    if split { SPLIT_VARIANTS } else { 1 }
+}
+
+fn variant_bytes(layers: usize) -> Result<usize> {
+    layers
+        .checked_mul(TABLE_FIELDS * size_of::<u64>())
+        .context("batched GDN fold table overflows usize")
+}
+
+fn allocation_bytes(bytes: usize, split: bool) -> Result<usize> {
+    bytes
+        .checked_mul(variant_count(split))
+        .context("batched GDN fold table variants overflow usize")
+}
+
+fn table_slot(split_snapshot: bool, alternate: bool) -> usize {
+    usize::from(split_snapshot) * 2 + usize::from(alternate)
+}
+
 /// Launch shape of the batched fold: `grid = [value_heads, layers, 1]`, `block = [width, 1, 1]`.
 fn geometry(dims: &Dims, layers: usize) -> Result<[[u32; 3]; 2]> {
     ensure!(
@@ -117,8 +138,16 @@ pub(super) struct Batched<'m, 'ctx> {
     separate: Function<'m, 'ctx>,
     fma: Function<'m, 'ctx>,
     table: Buffer<'ctx>,
-    /// Session state `(base, extent)` the uploaded table was built for.
-    key: Cell<Option<(u64, usize)>>,
+    table_bytes: usize,
+    /// Session identity (canonical base/extent and alternate base) by fold mode and bank.
+    key: Cell<Option<FoldBinding>>,
+    split_keys: Option<Box<[Cell<Option<FoldBinding>>; SPLIT_VARIANTS - 1]>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FoldBinding {
+    state: (u64, usize),
+    alternate: Option<u64>,
 }
 
 impl<'m, 'ctx> Batched<'m, 'ctx> {
@@ -126,15 +155,16 @@ impl<'m, 'ctx> Batched<'m, 'ctx> {
         context: &'ctx Context,
         module: &'m Module<'ctx>,
         layers: usize,
+        split: bool,
     ) -> Result<Self> {
-        let bytes = layers
-            .checked_mul(TABLE_FIELDS * 8)
-            .ok_or_else(|| anyhow!("batched GDN fold table overflows usize"))?;
+        let bytes = variant_bytes(layers)?;
         Ok(Self {
             separate: module.function(BATCHED_KERNEL)?,
             fma: module.function(BATCHED_FMA_KERNEL)?,
-            table: Buffer::new(context, bytes)?,
+            table: Buffer::new(context, allocation_bytes(bytes, split)?)?,
+            table_bytes: bytes,
             key: Cell::new(None),
+            split_keys: split.then(|| Box::new(std::array::from_fn(|_| Cell::new(None)))),
         })
     }
 
@@ -160,7 +190,11 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
                     k: a.k,
                     decay: a.decay,
                     delta: a.delta,
-                    pre_state: a.pre_state,
+                    pre_state: if state.gdn_split_snapshot() {
+                        state.other_gdn_state(&weights.recurrent)?
+                    } else {
+                        a.pre_state
+                    },
                     recurrent: state.pointer(&weights.recurrent, recurrent_bytes)?,
                     pre_history: a.pre_history,
                     qkv: a.qkv,
@@ -191,22 +225,38 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
             "batched GDN fold rows {rows} must be in 1..={}",
             VERIFY_ROWS.min(MAX_ROWS)
         );
-        let key = state.extent();
-        if batched.key.get() != Some(key) {
+        let gdn = state.gdn_binding();
+        let slot = table_slot(
+            state.gdn_split_snapshot(),
+            gdn.is_some_and(|(_, alternate)| alternate),
+        );
+        let key = FoldBinding {
+            state: state.extent(),
+            alternate: gdn.map(|(address, _)| address),
+        };
+        let cached = match slot {
+            0 => &batched.key,
+            _ => &batched
+                .split_keys
+                .as_ref()
+                .context("batched GDN fold is missing split-state table variants")?[slot - 1],
+        };
+        let table = batched.table.pointer() + u64::try_from(slot * batched.table_bytes)?;
+        if cached.get() != Some(key) {
             let bytes = table_bytes(&self.fold_entries(record, state)?);
             ensure!(
-                bytes.len() == batched.table.len(),
+                bytes.len() == batched.table_bytes,
                 "batched GDN fold table size differs from its allocation"
             );
-            batched.key.set(None);
+            cached.set(None);
             // No earlier fold may still read the table, and the pageable source must
             // stay live until the copy completes; both synchronizes are once per session.
             active.synchronize()?;
             // SAFETY: The table allocation covers `bytes`, belongs to this context and
             // lives with the record; `bytes` outlives the synchronize below.
-            unsafe { active.copy_from_host(batched.table.pointer(), &bytes)? };
+            unsafe { active.copy_from_host(table, &bytes)? };
             active.synchronize()?;
-            batched.key.set(Some(key));
+            cached.set(Some(key));
         }
         let function = match (record.mode.get(), &record.fused) {
             (Mode::Scratch, _) => &batched.separate,
@@ -216,7 +266,7 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
         let d = &record.dims;
         let [grid, block] = geometry(d, record.layers)?;
         let args = Args::new()
-            .ptr(batched.table.pointer())
+            .ptr(table)
             .u32(to_u32(record.layers)?)
             .u32(to_u32(rows)?)
             .u32(to_u32(d.key_heads)?)
@@ -234,8 +284,9 @@ impl<'m, 'w, 'ctx> StreamForward<'m, 'w, 'ctx> {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::{Dims, HISTORY_ROWS, Source, VERIFY_ROWS, history_copies},
-        Entry, MAX_ROWS, Strategy, TABLE_FIELDS, geometry, parse_strategy, table_bytes,
+        super::{Dims, HISTORY_ROWS, Layout, Source, VERIFY_ROWS, history_copies},
+        Entry, MAX_ROWS, Strategy, TABLE_FIELDS, allocation_bytes, geometry, parse_strategy,
+        table_bytes, table_slot, variant_bytes, variant_count,
     };
 
     /// The batched kernel's history mapping (`fold_batched` in
@@ -301,6 +352,33 @@ mod tests {
         // Word 4 is the persistent recurrent state, word 7 the persistent history.
         assert_eq!(words[TABLE_FIELDS + 4], entry(0x2000).recurrent);
         assert_eq!(words[TABLE_FIELDS + 7], entry(0x2000).history);
+    }
+
+    #[test]
+    fn resolved_split_entry_controls_fold_allocation() {
+        let bytes = variant_bytes(48).unwrap();
+        for (split, variants, total) in [(false, 1, 3_072), (true, 4, 12_288)] {
+            assert_eq!(variant_count(split), variants);
+            assert_eq!(allocation_bytes(bytes, split).unwrap(), total);
+        }
+        let record = Layout::new(&qwen(), 48).unwrap();
+        assert_eq!(VERIFY_ROWS, 5);
+        assert_eq!(
+            record.total() + allocation_bytes(bytes, false).unwrap(),
+            170_105_856
+        );
+    }
+
+    #[test]
+    fn fold_table_keys_distinguish_snapshot_source_and_bank() {
+        for (snapshot, alternate, slot) in [
+            (false, false, 0),
+            (false, true, 1),
+            (true, false, 2),
+            (true, true, 3),
+        ] {
+            assert_eq!(table_slot(snapshot, alternate), slot);
+        }
     }
 
     #[test]

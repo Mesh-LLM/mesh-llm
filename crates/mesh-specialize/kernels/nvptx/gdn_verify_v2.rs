@@ -9,8 +9,8 @@
 // copies with five device-to-device copies per GDN layer.
 use super::gdn_recurrent_ninfer::{
     BLOCK_DV, Coordinates, DV_PER_WARP, MAX_ROWS as RECORD_MAX_ROWS, QK_PER_LANE, STATE_DIM,
-    add_rn, apply_gdn_transition, coordinates, decode_bf16, encode_bf16_rne, lane_value, load4,
-    load_state_tile, multiply_rn, readout, store4, store_state_tile,
+    add_rn, apply_gdn_transition, coordinates, decode_bf16, encode_bf16_rne, lane_value,
+    load_state_tile, load4, multiply_rn, readout, store_state_tile, store4,
 };
 use core::arch::asm;
 
@@ -152,22 +152,65 @@ pub unsafe extern "ptx-kernel" fn gdn_verify_conv_v2(
     crate::grid_dependency::launch_dependents();
 }
 
-/// `gdn_recurrent_ninfer_record` that also stores the fold's `k` and `decay` records.
-///
-/// The first fourteen arguments, launch shape and arithmetic are exactly those of
-/// `gdn_recurrent_ninfer_record`, so `state`, `out`, `unrounded`, `pre_state` and
-/// `delta` are bit-identical to it. In addition the CTAs with `state_tile == 0`,
-/// `warp == 0` store the loaded `k` lane slices (one CTA per key head, the first
-/// value head of its group) to `k_record` with `k`'s `[rows, key_heads, width]`
-/// layout, and lane zero stores `decay` to `decay_record` (`[rows, value_heads]`).
-///
-/// # Safety
-/// Every `gdn_record` requirement holds. `k_record` must cover
-/// `rows * key_heads * width` writable 16-byte-aligned `f32` values and
-/// `decay_record` `rows * value_heads` writable `f32` values, both disjoint from every
-/// other argument and live until completion.
-#[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn gdn_recurrent_ninfer_record_v2(
+macro_rules! record_entry {
+    ($name:ident, $bank:ident, $split:expr) => {
+        /// Recorded verify recurrence with normalized K, decay, and delta records.
+        ///
+        /// # Safety
+        /// The arguments obey `gdn_recurrent_ninfer_record`'s extents and alignment.
+        /// The second state plane is disjoint from the first; it holds the snapshot
+        /// for v2 or receives the final state for v2_split. The latter leaves the
+        /// input state untouched. K and decay records are disjoint writable planes
+        /// of `rows * key_heads * width` and `rows * value_heads` FP32 elements.
+        #[unsafe(no_mangle)]
+        pub unsafe extern "ptx-kernel" fn $name(
+            q: *const f32,
+            k: *const f32,
+            qkv: *const u16,
+            beta: *const u16,
+            decay: *const f32,
+            state: *mut f32,
+            out: *mut u16,
+            unrounded: *mut f32,
+            rows: u32,
+            key_heads: u32,
+            value_heads: u32,
+            width: u32,
+            $bank: *mut f32,
+            delta: *mut f32,
+            k_record: *mut f32,
+            decay_record: *mut f32,
+        ) {
+            // SAFETY: Both entries require identical extents, alignment and lifetime.
+            unsafe {
+                record::<$split>(
+                    q,
+                    k,
+                    qkv,
+                    beta,
+                    decay,
+                    state,
+                    out,
+                    unrounded,
+                    rows,
+                    key_heads,
+                    value_heads,
+                    width,
+                    $bank,
+                    delta,
+                    k_record,
+                    decay_record,
+                );
+            }
+        }
+    };
+}
+
+record_entry!(gdn_recurrent_ninfer_record_v2, pre_state, false);
+record_entry!(gdn_recurrent_ninfer_record_v2_split, final_state, true);
+
+#[inline(always)]
+unsafe fn record<const SPLIT: bool>(
     q: *const f32,
     k: *const f32,
     qkv: *const u16,
@@ -180,7 +223,7 @@ pub unsafe extern "ptx-kernel" fn gdn_recurrent_ninfer_record_v2(
     key_heads: u32,
     value_heads: u32,
     width: u32,
-    pre_state: *mut f32,
+    bank: *mut f32,
     delta: *mut f32,
     k_record: *mut f32,
     decay_record: *mut f32,
@@ -215,12 +258,14 @@ pub unsafe extern "ptx-kernel" fn gdn_recurrent_ninfer_record_v2(
     let owns_key = state_tile == 0 && warp == 0 && at.value_head % group == 0;
     let owns_decay = state_tile == 0 && warp == 0 && lane == 0;
 
-    // SAFETY: `state` and `pre_state` each cover `value_heads` heads of state.
-    let (head, pre_head) = unsafe { (state.add(head_offset), pre_state.add(head_offset)) };
+    // SAFETY: Both state buffers cover `value_heads` heads of state.
+    let (head, other_head) = unsafe { (state.add(head_offset), bank.add(head_offset)) };
     // SAFETY: `head` covers this value head's `STATE_DIM * STATE_DIM` state.
     let mut tile = unsafe { load_state_tile(head, &at) };
-    // SAFETY: This lane exclusively owns these pre-state keys and value columns.
-    unsafe { store_state_tile(pre_head, &at, &tile) };
+    if !SPLIT {
+        // SAFETY: This lane exclusively owns these pre-state keys and value columns.
+        unsafe { store_state_tile(other_head, &at, &tile) };
+    }
     let mut row = 0;
     while row < rows {
         let gate_index = row * value_heads + at.value_head;
@@ -261,6 +306,6 @@ pub unsafe extern "ptx-kernel" fn gdn_recurrent_ninfer_record_v2(
         row += 1;
     }
     // SAFETY: This lane exclusively owns its keys for this warp's value columns.
-    unsafe { store_state_tile(head, &at, &tile) };
+    unsafe { store_state_tile(if SPLIT { other_head } else { head }, &at, &tile) };
     crate::grid_dependency::launch_dependents();
 }

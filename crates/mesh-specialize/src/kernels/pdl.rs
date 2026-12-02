@@ -161,6 +161,7 @@ pub(crate) const VERIFY_ENTRIES: &[&str] = &[
     "gdn_qk_norm",
     "gdn_verify_conv_v2",
     "gdn_recurrent_ninfer_record_v2",
+    "gdn_recurrent_ninfer_record_v2_split",
     "gdn_norm_gating_ninfer",
     "gdn_gated_rms_norm_ninfer",
     "attention_qk_prepare",
