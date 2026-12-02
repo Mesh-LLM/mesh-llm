@@ -11,6 +11,7 @@ homepage = "https://github.com/Mesh-LLM/mesh-llm"
 workspace = true
 
 [dependencies]
+mesh-llm-plugin-config = { path = "../mesh-llm-plugin-config", version = "0.80.0" }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
 skippy-native-runtime = { workspace = true }

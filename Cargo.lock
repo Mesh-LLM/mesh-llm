@@ -3960,6 +3960,7 @@ dependencies = [
  "anyhow",
  "dirs",
  "libc",
+ "mesh-llm-plugin-config",
  "mesh-llm-types",
  "semver",
  "serde",
@@ -4252,8 +4253,8 @@ dependencies = [
  "anyhow",
  "async-trait",
  "hex",
- "mesh-llm-config",
  "mesh-llm-identity",
+ "mesh-llm-plugin-config",
  "prost",
  "prost-build",
  "protoc-bin-vendored",
@@ -4264,6 +4265,15 @@ dependencies = [
  "sha2 0.11.0",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "mesh-llm-plugin-config"
+version = "0.80.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "toml 1.1.6+spec-1.1.0",
 ]
 
 [[package]]

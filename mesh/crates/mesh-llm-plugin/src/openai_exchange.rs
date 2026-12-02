@@ -1,7 +1,9 @@
 //! Generation-3 lifecycle service contract. Transport remains InvokeService.
 use crate::{ManifestEntry, proto};
 use anyhow::{Result, bail};
-use mesh_llm_config::{OpenAiExchangeFailurePolicy, OpenAiExchangeGrant};
+pub use mesh_llm_plugin_config::openai_exchange::{
+    OpenAiExchangeFailurePolicy, OpenAiExchangeGrant,
+};
 use serde::{Deserialize, Serialize};
 
 pub const OPENAI_EXCHANGE_CONTRACT_VERSION: u32 = 1;
@@ -173,6 +175,31 @@ pub struct OpenAiExchangeDecision {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn legacy_grant_defaults_to_best_effort_and_preserves_required_policy() {
+        let mut wire = serde_json::json!({
+            "endpoints": ["responses"], "phases": ["exchange_finished"],
+            "deadline_ms": 100, "max_body_bytes": 4096,
+            "max_queue_bytes": 8192, "max_in_flight": 2
+        });
+        let grant: OpenAiExchangeGrant = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(
+            grant.failure_policy,
+            OpenAiExchangeFailurePolicy::BestEffort
+        );
+        assert!(grant.validate().is_ok());
+
+        wire["failure_policy"] = serde_json::json!("required");
+        let grant: OpenAiExchangeGrant = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(grant.failure_policy, OpenAiExchangeFailurePolicy::Required);
+        assert_eq!(
+            serde_json::to_value(grant).unwrap()["failure_policy"],
+            "required"
+        );
+        wire["read_credentials"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<OpenAiExchangeGrant>(wire).is_err());
+    }
+
     fn grant() -> OpenAiExchangeGrant {
         let r = openai_exchange_hook("observe");
         OpenAiExchangeGrant {
