@@ -57,8 +57,7 @@ pub(super) fn admit(
             && k.gdn_gating_ninfer.is_some()
             && stream.slots.gdn_gating.is_some(),
         projection: k.verify.schedule().is_ninfer() && !k.fp8_quantize_schedule.reuses_inputs(),
-        gated_norm: k.gated_norm_prefill_schedule.admits(rows, 128)
-            && k.gated_norm_prefill.is_some(),
+        gated_norm: k.gated_norm_prefill_schedule.admits(rows, 128),
         weights: w.f32_params
             && [
                 projection_dims(&w.qkv),

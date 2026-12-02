@@ -84,7 +84,8 @@ pub(super) struct Functions<'m, 'ctx> {
     pub(super) nvfp4_linear_add_prefill_schedule: super::nvfp4_linear_add_prefill::Schedule,
     pub(super) conv_prefill: Option<Function<'m, 'ctx>>,
     pub(super) conv_prefill_schedule: super::conv_prefill::Schedule,
-    pub(super) gated_norm_prefill: Option<Function<'m, 'ctx>>,
+    pub(super) gated_norm_four_warps: Option<Function<'m, 'ctx>>,
+    pub(super) gated_norm_eight_warps: Option<Function<'m, 'ctx>>,
     pub(super) gated_norm_prefill_schedule: super::gated_norm_prefill::Schedule,
     pub(super) fp8_prefill_native: Option<Function<'m, 'ctx>>,
     fp8_a8_prefill: Option<Function<'m, 'ctx>>,
@@ -583,7 +584,7 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
         let (fp8_swiglu_prefill_schedule, fp8_swiglu_prefill) =
             super::fp8_swiglu_prefill::resolve(get)?;
         let (conv_prefill_schedule, conv_prefill) = super::conv_prefill::resolve(get)?;
-        let (gated_norm_prefill_schedule, gated_norm_prefill) =
+        let (gated_norm_prefill_schedule, [gated_norm_four_warps, gated_norm_eight_warps]) =
             super::gated_norm_prefill::resolve(get)?;
         let (decode_norm_schedule, embedding_norm_wide) = super::decode_norm::resolve(get)?;
         let (norm_kernel_schedule, norm_v2) = super::norm_kernel::resolve(get)?;
@@ -684,7 +685,8 @@ impl<'m, 'ctx> Functions<'m, 'ctx> {
             fp8_swiglu_prefill_schedule,
             conv_prefill,
             conv_prefill_schedule,
-            gated_norm_prefill,
+            gated_norm_four_warps,
+            gated_norm_eight_warps,
             gated_norm_prefill_schedule,
             fp8_prefill_native,
             fp8_a8_prefill,

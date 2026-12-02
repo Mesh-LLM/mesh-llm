@@ -167,7 +167,7 @@ impl StreamForward<'_, '_, '_> {
             "decode_gated_rmsnorm": self.kernels.gated_norm_prefill_schedule.decode_enabled(),
             "decode_env": gated_norm_prefill::DECODE_ENV,
             "env": gated_norm_prefill::ENV,
-            "kernel": self.kernels.gated_norm_prefill.as_ref().map(|_| gated_norm_prefill::KERNEL),
+            "kernel": self.kernels.gated_norm_prefill_schedule.prefill_kernel(),
         });
         report["gdn_conv_prefill"] = json!({
             "schedule": self.kernels.conv_prefill_schedule.name(),
