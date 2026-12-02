@@ -18,6 +18,14 @@ async fn endpoint() -> Endpoint {
 }
 
 async fn peer(hints: &[EndpointAddr]) -> Endpoint {
+    gossip_peer(hints, &[], None).await
+}
+
+async fn gossip_peer(
+    hints: &[EndpointAddr],
+    models: &[&str],
+    reply_limit: Option<usize>,
+) -> Endpoint {
     let ep = endpoint().await;
     let entry = |addr: EndpointAddr| PeerAnnouncement {
         endpoint_id: addr.id.as_bytes().to_vec(),
@@ -25,6 +33,7 @@ async fn peer(hints: &[EndpointAddr]) -> Endpoint {
         mesh_id: Some("test-mesh".into()),
         role: NodeRole::Host.into(),
         http_port: Some(9337),
+        serving_models: models.iter().map(|s| (*s).to_owned()).collect(),
         ..Default::default()
     };
     let frame = GossipFrame {
@@ -43,11 +52,19 @@ async fn peer(hints: &[EndpointAddr]) -> Endpoint {
             let frame = frame.clone();
             tokio::spawn(async move {
                 let conn = incoming.await?;
+                let mut remaining = reply_limit;
                 while let Ok((mut send, mut recv)) = conn.accept_bi().await {
                     let mut kind = [0];
                     recv.read_exact(&mut kind).await?;
                     ensure!(kind == [STREAM_GOSSIP]);
                     read_len_prefixed(&mut recv).await?;
+                    if let Some(replies) = &mut remaining {
+                        if *replies == 0 {
+                            conn.closed().await;
+                            break;
+                        }
+                        *replies -= 1;
+                    }
                     write_len_prefixed(&mut send, &frame).await?;
                     send.finish()?;
                 }
@@ -91,30 +108,84 @@ async fn alternate_seed_is_retained_after_the_first_seed_accepts() {
 
 #[tokio::test]
 async fn validated_provider_survives_bootstrap_loss_and_an_optional_probe_deadline() {
-    let silent = endpoint().await;
+    let silent = gossip_peer(&[], &[], Some(0)).await;
     let provider = peer(&[silent.addr()]).await;
     let seed = peer(&[provider.addr(), silent.addr()]).await;
     let client = join(vec![seed.addr()]).await;
     let mut directory = client.directory.lock().await;
-    directory
-        .refresh(&client.endpoint, Duration::from_secs(2))
-        .await
-        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        directory.refresh(&client.endpoint, Duration::from_secs(2)),
+    )
+    .await
+    .expect("optional gossip cannot hold refresh until its 15-second peer timeout")
+    .unwrap();
     assert!(directory.peers.contains_key(&seed.id()));
     assert!(directory.peers.contains_key(&provider.id()));
     assert!(directory.refreshed.is_some());
     seed.close().await;
     directory.refreshed = None;
-    directory
-        .refresh(&client.endpoint, Duration::from_secs(2))
-        .await
-        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        directory.refresh(&client.endpoint, Duration::from_secs(2)),
+    )
+    .await
+    .expect("optional gossip cannot hold refresh until its 15-second peer timeout")
+    .unwrap();
     assert!(directory.peers.contains_key(&provider.id()));
     assert!(!directory.peers.contains_key(&seed.id()));
     drop(directory);
     client.close().await;
     provider.close().await;
     silent.close().await;
+}
+
+#[tokio::test]
+async fn silent_established_link_leaves_time_to_dial_an_alternate_seed() {
+    let silent = gossip_peer(&[], &[], Some(1)).await;
+    let alternate = peer(&[]).await;
+    let client = join(vec![silent.addr(), alternate.addr()]).await;
+    let mut directory = client.directory.lock().await;
+    directory
+        .refresh(&client.endpoint, Duration::from_secs(3))
+        .await
+        .unwrap();
+    assert!(directory.peers.contains_key(&alternate.id()));
+    drop(directory);
+    client.close().await;
+    silent.close().await;
+    alternate.close().await;
+}
+
+#[tokio::test]
+async fn reachable_nonserving_peer_does_not_hide_an_alternate_seed() {
+    let observer = peer(&[]).await;
+    let seed = peer(&[observer.addr()]).await;
+    let alternate = gossip_peer(&[], &["alternate-model"], None).await;
+    let client = join(vec![seed.addr(), alternate.addr()]).await;
+    let mut directory = client.directory.lock().await;
+    directory
+        .refresh(&client.endpoint, Duration::from_secs(3))
+        .await
+        .unwrap();
+    assert!(directory.peers.contains_key(&observer.id()));
+    seed.close().await;
+    directory.refreshed = None;
+    directory
+        .refresh(&client.endpoint, Duration::from_secs(3))
+        .await
+        .unwrap();
+    assert!(directory.peers.contains_key(&observer.id()));
+    let models = catalog::snapshot("client", directory.peers.values());
+    assert!(
+        models
+            .iter()
+            .any(|m| m.id == "alternate-model" && m.providers.iter().any(|p| p.available))
+    );
+    drop(directory);
+    client.close().await;
+    observer.close().await;
+    alternate.close().await;
 }
 
 #[test]

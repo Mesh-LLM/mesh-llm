@@ -268,7 +268,8 @@ impl Directory {
         {
             return Ok(());
         }
-        let deadline = tokio::time::Instant::now() + budget;
+        let start = tokio::time::Instant::now();
+        let deadline = start + budget;
         let mut found = Discovery::default();
         let live: Vec<_> = self
             .peers
@@ -276,8 +277,10 @@ impl Directory {
             .filter(|(_, peer)| peer.link.connection.close_reason().is_none())
             .map(|(id, _)| EndpointAddr::new(*id))
             .collect();
-        self.probe(endpoint, live, &mut found, deadline).await;
-        if found.peers.is_empty() {
+        // Reserve time to dial the invitation seeds if established links stop answering.
+        self.probe(endpoint, live, &mut found, start + budget / 2)
+            .await;
+        if !self.seeds.keys().any(|id| found.peers.contains_key(id)) {
             self.probe(endpoint, self.seeds.values().cloned(), &mut found, deadline)
                 .await;
         }

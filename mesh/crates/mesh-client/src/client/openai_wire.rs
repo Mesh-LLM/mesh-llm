@@ -70,6 +70,9 @@ pub(super) struct ResponseHead {
 }
 
 pub(super) fn parse_response_head(bytes: &[u8]) -> Result<ResponseHead, String> {
+    if bytes.len() > MAX_RESPONSE_HEADER_BYTES {
+        return Err("OpenAI response headers exceed 64 KiB".into());
+    }
     let mut headers = [httparse::EMPTY_HEADER; 64];
     let mut parsed = httparse::Response::new(&mut headers);
     let status = parsed
@@ -92,16 +95,39 @@ pub(super) fn parse_response_head(bytes: &[u8]) -> Result<ResponseHead, String> 
                 .split(',')
                 .any(|part| part.trim().eq_ignore_ascii_case("chunked"))
         });
-    let content_length = header(&parsed, "content-length")
-        .map(|value| String::from_utf8_lossy(value).trim().parse::<usize>())
-        .transpose()
-        .map_err(|error| format!("invalid Content-Length: {error}"))?;
+    let content_length = response_content_length(parsed.headers)?;
     Ok(ResponseHead {
         status_code,
         content_type,
         chunked,
         content_length,
     })
+}
+
+fn response_content_length(headers: &[httparse::Header<'_>]) -> Result<Option<usize>, String> {
+    let mut length = None;
+    for header in headers
+        .iter()
+        .filter(|h| h.name.eq_ignore_ascii_case("content-length"))
+    {
+        let value = std::str::from_utf8(header.value).map_err(|_| "invalid Content-Length")?;
+        for field in value
+            .split(',')
+            .map(|field| field.trim_matches([' ', '\t']))
+        {
+            if field.is_empty() || !field.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err("invalid Content-Length".into());
+            }
+            let value = field
+                .parse::<usize>()
+                .map_err(|_| "invalid Content-Length")?;
+            if length.is_some_and(|previous| previous != value) {
+                return Err("conflicting Content-Length values".into());
+            }
+            length = Some(value);
+        }
+    }
+    Ok(length)
 }
 
 fn header<'a>(response: &'a httparse::Response<'a, 'a>, name: &str) -> Option<&'a [u8]> {
@@ -227,7 +253,13 @@ impl ChunkedDecoder {
             }
 
             let Some(line_end) = self.buffer.windows(2).position(|window| window == b"\r\n") else {
-                if self.buffer.len() > MAX_CHUNK_LINE_BYTES {
+                if self
+                    .buffer
+                    .strip_suffix(b"\r")
+                    .unwrap_or(&self.buffer)
+                    .len()
+                    > MAX_CHUNK_LINE_BYTES
+                {
                     return Err(
                         "malformed chunked response: chunk size line exceeds 4 KiB".to_string()
                     );
@@ -283,6 +315,51 @@ mod openai_response_tests {
         let mut wire = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
         wire.extend_from_slice(&encoded);
         assert_eq!(parse_openai_response(&wire).unwrap().body.as_bytes(), chunk);
+    }
+
+    #[test]
+    fn header_limit_counts_the_header_and_its_delimiter_only() {
+        let prefix = "HTTP/1.1 200 OK\r\nX-Pad: ";
+        let pad = "a".repeat(super::MAX_RESPONSE_HEADER_BYTES - prefix.len() - 4);
+        let wire = format!("{prefix}{pad}\r\n\r\nbody");
+        assert_eq!(parse_openai_response(wire.as_bytes()).unwrap().body, "body");
+        let oversized = format!("{prefix}{pad}a\r\n\r\n");
+        assert!(parse_openai_response(oversized.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn repeated_content_lengths_must_all_be_valid_and_equal() {
+        for (lengths, valid) in [
+            ("2\r\nContent-Length: 02", true),
+            ("2, 2", true),
+            ("2\r\nContent-Length: 3", false),
+            ("2, 3", false),
+            ("2,", false),
+            ("+2", false),
+            ("2, x", false),
+        ] {
+            let response = format!("HTTP/1.1 200 OK\r\nContent-Length: {lengths}\r\n\r\nOK");
+            assert_eq!(
+                parse_openai_response(response.as_bytes()).is_ok(),
+                valid,
+                "{lengths}"
+            );
+        }
+    }
+
+    #[test]
+    fn chunk_size_line_at_limit_can_end_between_reads() {
+        let mut body = super::BodyDecoder::new(true, None);
+        let extension = "x".repeat(super::MAX_CHUNK_LINE_BYTES - 2);
+        assert!(
+            body.push(format!("1;{extension}\r").as_bytes())
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(body.push(b"\nx\r\n0\r\n\r\n").unwrap(), b"x");
+        body.finish().unwrap();
+        let mut body = super::BodyDecoder::new(true, None);
+        assert!(body.push(format!("1;{extension}x\r").as_bytes()).is_err());
     }
 
     #[test]

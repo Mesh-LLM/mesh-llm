@@ -248,3 +248,41 @@ pub fn legacy_descriptor_from_identity(
         metadata: None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prost::Message;
+
+    #[test]
+    fn restores_gates_for_exact_and_short_profiled_public_ids() {
+        let descriptor = |name: &str| ServedModelDescriptor {
+            identity: mesh::ServedModelIdentity {
+                model_name: name.into(),
+                source_kind: mesh::ModelSourceKind::HuggingFace,
+                repository: Some("org/model".into()),
+                artifact: Some("instruct-Q4_K_M.gguf".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        for gate in [
+            "org/model:instruct-Q4_K_M.gguf#small",
+            "org/model:Q4_K_M#small",
+            "runtime#small",
+        ] {
+            let mut descriptors = [
+                descriptor("runtime#small"),
+                descriptor("runtime#large"),
+                descriptor("runtime"),
+            ];
+            let encoded = node::LegacyModelGate { model: gate.into() }.encode_to_vec();
+            restore_legacy_gates(std::slice::from_ref(&encoded), &mut descriptors).unwrap();
+            for desc in [&descriptors[0], &descriptors[2]] {
+                assert_eq!(desc.requires.len(), 1, "{gate}");
+                assert_eq!(desc.requires[0].terms, encoded);
+            }
+            assert!(descriptors[1].requires.is_empty(), "{gate}");
+        }
+    }
+}

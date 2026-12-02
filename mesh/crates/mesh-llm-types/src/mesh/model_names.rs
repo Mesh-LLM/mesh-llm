@@ -67,9 +67,22 @@ pub fn quant_alias(id: &str) -> Option<String> {
 }
 
 pub fn matches_advertised_identity(identity: &ServedModelIdentity, name: &str) -> bool {
-    identity.model_name == name
+    let (runtime, runtime_profile) = identity
+        .model_name
+        .rsplit_once('#')
+        .unwrap_or((&identity.model_name, ""));
+    let (requested, requested_profile) = name.rsplit_once('#').unwrap_or((name, ""));
+    if !runtime_profile.is_empty()
+        && !requested_profile.is_empty()
+        && runtime_profile != requested_profile
+    {
+        return false;
+    }
+    // A base descriptor can supply multiple profiles. Keep their requirements
+    // attached when the provider did not advertise a profile-specific descriptor.
+    runtime == requested
         || public_model_id_from_identity(identity)
-            .is_some_and(|id| id == name || quant_alias(&id).as_deref() == Some(name))
+            .is_some_and(|id| id == requested || quant_alias(&id).as_deref() == Some(requested))
 }
 
 /// An exact name takes precedence. A short quant alias can identify several
