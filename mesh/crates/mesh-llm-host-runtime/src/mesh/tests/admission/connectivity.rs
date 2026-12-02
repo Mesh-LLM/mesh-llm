@@ -594,6 +594,35 @@ async fn recovered_connection_gossip_failure_does_not_publish_unadmitted_connect
     Ok(())
 }
 
+/// A peer removed because it could not be reached again is recorded in
+/// `dead_peers`, as a heartbeat death or a confirmed PEER_DOWN is, so gossip
+/// that still lists it does not queue a new dial before `DEAD_PEER_TTL`.
+#[tokio::test]
+async fn a_peer_removed_after_a_failed_redial_is_recorded_as_dead() -> Result<()> {
+    let node = make_test_node(super::super::NodeRole::Worker).await?;
+    for reason in [
+        super::super::MeshPeerRemovalReason::ReconnectFailed,
+        super::super::MeshPeerRemovalReason::RecoveredGossipFailed,
+    ] {
+        let peer_id = EndpointId::from(SecretKey::generate().public());
+        node.state
+            .lock()
+            .await
+            .peers
+            .insert(peer_id, make_test_peer(peer_id, Some(20), 8));
+
+        node.remove_peer(peer_id, reason).await;
+
+        let state = node.state.lock().await;
+        assert!(!state.peers.contains_key(&peer_id), "{reason:?} must remove the peer");
+        assert!(
+            state.dead_peers.contains_key(&peer_id),
+            "{reason:?} must record the removed peer as dead"
+        );
+    }
+    Ok(())
+}
+
 /// #3095 follow-up: a redial can fail while the peer reconnects on its own.
 /// The connection the peer opened keeps it in routing; any other removal
 /// reason still removes it.
@@ -627,6 +656,10 @@ async fn failed_redial_keeps_a_peer_that_reconnected_meanwhile() -> Result<()> {
         assert!(
             requester.state.lock().await.peers.contains_key(&remote.id()),
             "{reason:?} must keep a peer with a live connection"
+        );
+        assert!(
+            !requester.state.lock().await.dead_peers.contains_key(&remote.id()),
+            "{reason:?} must not record a peer it keeps as dead"
         );
     }
 
