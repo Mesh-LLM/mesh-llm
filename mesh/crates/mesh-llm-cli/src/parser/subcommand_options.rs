@@ -41,7 +41,7 @@ pub struct ModelPrepareArgs {
     pub skippy_ref: String,
 
     /// Explicitly keep this as a dry run. This is the default unless --confirm is set.
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["confirm", "follow"])]
     pub dry_run: bool,
 
     /// Actually submit the HF Job. Without this, the command only prints plan, spec, and max cost.
@@ -57,23 +57,23 @@ pub struct ModelPrepareArgs {
     pub json: bool,
 
     /// Check status of a previously submitted job.
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["logs", "cancel", "list", "update_script", "confirm", "follow", "dry_run"])]
     pub status: Option<String>,
 
     /// Fetch logs for a previously submitted job.
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["cancel", "list", "update_script", "confirm", "follow", "dry_run"])]
     pub logs: Option<String>,
 
     /// Cancel a running job.
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["list", "update_script", "confirm", "follow", "dry_run"])]
     pub cancel: Option<String>,
 
     /// List recent skippy-model-package jobs.
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["update_script", "confirm", "follow", "dry_run"])]
     pub list: bool,
 
     /// Upload the latest job script to the meshllm bucket (requires org access).
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["confirm", "follow", "dry_run"])]
     pub update_script: bool,
 }
 

@@ -1053,6 +1053,33 @@ mod tests {
         }
     }
 
+    /// The job-inspection modes are mutually exclusive and exclude the submit
+    /// path: `--list --confirm --status X` used to parse and run an arbitrary
+    /// subset.
+    #[test]
+    fn model_prepare_modes_conflict_with_each_other_and_the_submit_path() {
+        use clap::error::ErrorKind;
+        for args in [
+            vec!["mesh-llm", "model-prepare", "--status", "job-1", "--list"],
+            vec![
+                "mesh-llm",
+                "model-prepare",
+                "--status",
+                "job-1",
+                "--confirm",
+            ],
+            vec!["mesh-llm", "model-prepare", "--cancel", "job-1", "--follow"],
+            vec!["mesh-llm", "model-prepare", "--list", "--dry-run"],
+            vec!["mesh-llm", "model-prepare", "--confirm", "--dry-run"],
+        ] {
+            let error = Cli::try_parse_from(&args)
+                .expect_err(&format!("{args:?} combines exclusive modes"));
+            assert_eq!(error.kind(), ErrorKind::ArgumentConflict, "{args:?}");
+        }
+        Cli::parse_from(["mesh-llm", "model-prepare", "--status", "job-1"]);
+        Cli::parse_from(["mesh-llm", "model-prepare", "--confirm", "--follow"]);
+    }
+
     /// `--parallel` mirrors `--ctx-size`: a runtime-surface flag that must survive the
     /// serve normalisation and refuse a value the planner could not use.
     #[test]
