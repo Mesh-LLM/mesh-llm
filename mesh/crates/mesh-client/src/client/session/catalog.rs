@@ -82,16 +82,7 @@ fn insert_peer(
         if name.is_empty() || name.ends_with("@private") || name.ends_with("@incognito") {
             continue;
         }
-        // An addon with no plugin host cannot fulfill a provider's channel requirements.
-        let available = hosting
-            && routable.contains(name)
-            && !descriptors.iter().any(|d| {
-                (d.identity.model_name == *name
-                    || name
-                        .split_once('#')
-                        .is_some_and(|(base, _)| base == d.identity.model_name))
-                    && !d.requires.is_empty()
-            });
+        let available = hosting && routable.contains(name) && !requires_channel(name, descriptors);
         insert_observations(
             models,
             name,
@@ -107,6 +98,15 @@ fn insert_peer(
             None,
         );
     }
+}
+
+/// An addon with no plugin host cannot fulfill a runtime's channel requirements.
+fn requires_channel(runtime: &str, descriptors: &[ServedModelDescriptor]) -> bool {
+    let base = runtime.rsplit_once('#').map_or(runtime, |(name, _)| name);
+    descriptors.iter().any(|descriptor| {
+        (descriptor.identity.model_name == runtime || descriptor.identity.model_name == base)
+            && !descriptor.requires.is_empty()
+    })
 }
 
 fn routable_models(ann: &PeerAnnouncement) -> &[String] {
@@ -146,6 +146,7 @@ pub(super) fn wire_id(
     for runtime in routable_models(peer) {
         let (name, runtime_profile) = runtime.rsplit_once('#').unwrap_or((runtime, ""));
         if runtime_profile != profile
+            || requires_channel(runtime, descriptors)
             || matches!(name, "auto" | "mesh")
             || name.ends_with("@private")
             || name.ends_with("@incognito")
@@ -172,6 +173,46 @@ mod tests {
     use super::*;
     use mesh_llm_protocol::proto::node::{LegacyModelGate, ModelSourceKind, ServedModelIdentity};
     use prost::Message;
+
+    #[test]
+    fn an_artifact_routes_through_its_available_runtime() {
+        let artifact = "org/model:model-Q4_K_M.gguf";
+        let mut ann = PeerAnnouncement {
+            role: NodeRole::Host.into(),
+            serving_models: vec!["restricted".into(), "open".into()],
+            legacy_lightning_offers: vec![
+                LegacyModelGate {
+                    model: "restricted".into(),
+                }
+                .encode_to_vec(),
+            ],
+            ..Default::default()
+        };
+        ann.served_model_identities = ann
+            .serving_models
+            .iter()
+            .map(|name| ServedModelIdentity {
+                model_name: name.clone(),
+                source_kind: ModelSourceKind::HuggingFace.into(),
+                repository: Some("org/model".into()),
+                artifact: Some("model-Q4_K_M.gguf".into()),
+                ..Default::default()
+            })
+            .collect();
+        let descriptors = advertised_descriptors(&ann).unwrap();
+        for _ in 0..2 {
+            let mut models = BTreeMap::new();
+            insert_peer(&mut models, &ann, &descriptors, "peer");
+            assert!(models[artifact].providers.iter().any(|p| p.available));
+            assert_eq!(wire_id(&ann, &descriptors, artifact), "open");
+            ann.serving_models.reverse();
+        }
+        ann.serving_models.retain(|name| name == "restricted");
+        let mut models = BTreeMap::new();
+        insert_peer(&mut models, &ann, &descriptors, "peer");
+        assert!(models[artifact].providers.iter().all(|p| !p.available));
+        assert_eq!(wire_id(&ann, &descriptors, artifact), artifact);
+    }
 
     #[test]
     fn gating_one_profile_leaves_the_other_profile_available() {
