@@ -38,44 +38,16 @@ env:
   MESH_LLM_POSTHOG_KEY: ${{ secrets.MESH_LLM_POSTHOG_KEY }}
 
 jobs:
-  # Checks this release still needs. A real release stops here, before
-  # anything is pushed. A canary only prints the list. A
-  # representative MeshLLM GPU smoke is enough; Skippy qualifies its own
-  # runtimes and MeshLLM does not repeat inference tests on every platform.
+  # Stable releases stop here while checks are open. Prereleases and canaries
+  # report the missing checks as warnings. Skippy qualifies its own runtimes.
   release_readiness:
-    name: Refuse a release with known missing checks
+    name: Check release readiness
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    env:
-      CANARY: ${{ inputs.canary }}
-    steps:
-      - name: List the missing checks
-        run: |
-          set -euo pipefail
-          missing=(
-            "Host import check and report: on Linux only stubbed tools have run."
-            "Docker images and npm: the mesh-packaging handoff is off. Its new contract is only a draft that mesh-packaging has not adopted, and the dispatch is not wired."
-            "GPU smoke: a MeshLLM host has not yet downloaded and loaded the pinned Skippy release's ROCm runtime on a representative AMD machine. CUDA is done on NVIDIA."
-            "Updating from 0.80.0 on Windows: the step that swaps in the new runtime and manifest is a PowerShell script that no automated test runs; it has run by hand. The Unix path is covered."
-          )
-          for item in "${missing[@]}"; do
-            if [[ "$CANARY" == "true" ]]; then echo "::warning::Not release-ready: $item"; else echo "::error::Not release-ready: $item"; fi
-          done
-          [[ "$CANARY" == "true" || ${#missing[@]} -eq 0 ]]
-
-  metadata:
-    name: Prepare the release source
-    needs: release_readiness
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: write
     outputs:
-      tag: ${{ steps.meta.outputs.tag }}
-      version: ${{ steps.meta.outputs.version }}
-      prerelease: ${{ steps.meta.outputs.prerelease }}
-      source_sha: ${{ steps.source.outputs.sha }}
-      release_notes_base: ${{ steps.source.outputs.release_notes_base }}
+      tag: ${{ steps.check.outputs.tag }}
+      version: ${{ steps.check.outputs.version }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
     steps:
       - name: Require the trusted release ref
         run: |
@@ -86,28 +58,35 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - id: meta
+      - name: Validate the version and report missing checks
+        id: check
         env:
           INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          version="${INPUT_VERSION#v}"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "Invalid release version: $INPUT_VERSION" >&2
-            exit 1
-          fi
-          prerelease=false
-          [[ "$version" != *-* ]] || prerelease=true
-          {
-            echo "tag=v$version"
-            echo "version=$version"
-            echo "prerelease=$prerelease"
-          } >> "$GITHUB_OUTPUT"
+          CANARY: ${{ inputs.canary }}
+        run: scripts/check-release-readiness.sh "$INPUT_VERSION" "$CANARY"
+
+  metadata:
+    name: Prepare the release source
+    needs: release_readiness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ needs.release_readiness.outputs.tag }}
+      version: ${{ needs.release_readiness.outputs.version }}
+      prerelease: ${{ needs.release_readiness.outputs.prerelease }}
+      source_sha: ${{ steps.source.outputs.sha }}
+      release_notes_base: ${{ steps.source.outputs.release_notes_base }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - name: Reject an existing release tag
         if: ${{ !inputs.canary }}
         env:
-          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_TAG: ${{ needs.release_readiness.outputs.tag }}
         run: |
           set -euo pipefail
           existing="$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG")"
@@ -123,7 +102,7 @@ jobs:
         id: source
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_TAG: ${{ needs.release_readiness.outputs.tag }}
           CANARY: ${{ inputs.canary }}
         run: |
           set -euo pipefail
@@ -146,9 +125,9 @@ jobs:
               git config user.name "github-actions[bot]"
               git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
               git commit -m "$RELEASE_TAG: prepare release source"
+              source_sha="$(git rev-parse HEAD)"
+              git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$source_sha:refs/heads/main"
             fi
-            source_sha="$(git rev-parse HEAD)"
-            git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$source_sha:refs/heads/main"
           fi
           # Release notes compare against the newest stable tag below this version.
           release_notes_base="$(

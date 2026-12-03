@@ -17,6 +17,7 @@ lint *ARGS:
     python3 scripts/tests/ci-cpu-host-smoke-test.py
     scripts/tests/install-asset-test.sh
     scripts/tests/check-host-imports-test.sh
+    scripts/tests/check-release-readiness-test.sh
     scripts/tests/wait-packaging-receipt-test.sh
     scripts/tests/package-runtime-platform-test.sh
     scripts/tests/native-sdk-package-test.sh
