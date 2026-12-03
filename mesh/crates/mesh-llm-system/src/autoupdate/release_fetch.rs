@@ -491,8 +491,9 @@ fn parse_update_workspace_name(name: &str) -> Option<(u32, u64)> {
 /// Whether the updater named in the workspace, or the update script that
 /// recorded its PID there, may still be running.
 fn update_workspace_in_use(workspace: &Path, updater_pid: u32) -> bool {
-    let running =
-        |pid: u32| crate::process::process_liveness(pid) != crate::process::Liveness::Dead;
+    let running = |pid: u32| {
+        crate::process::process_liveness_for_cleanup(pid) != crate::process::Liveness::Dead
+    };
     if running(updater_pid) {
         return true;
     }
