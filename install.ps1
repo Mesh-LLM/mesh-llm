@@ -200,13 +200,14 @@ function Assert-DownloadedFileChecksum {
     param(
         [string]$Path,
         [string]$Url,
-        [bool]$RequireSidecar = $RequireChecksum
+        [bool]$RequireSidecar = $RequireChecksum,
+        [int]$TimeoutSec = 0
     )
 
     $checksumPath = "$Path.sha256"
     $checksumUrl = Get-ChecksumUrl $Url
     try {
-        Invoke-WebRequest -Uri $checksumUrl -OutFile $checksumPath
+        Invoke-WebRequest -Uri $checksumUrl -OutFile $checksumPath -TimeoutSec $TimeoutSec
     } catch {
         if (Test-Path $checksumPath) {
             Remove-Item $checksumPath -Force
@@ -821,6 +822,46 @@ function Get-TrayDir {
     return Join-Path $localAppData "Programs\MeshLLM Tray"
 }
 
+# The first stable host release with tray uninstall support is 0.81.0.
+# Earlier 0.81.0 prerelease builds can still lack the cleanup.
+function Test-TrayUninstallSupported {
+    param([string]$VersionText)
+
+    $version = Get-MeshVersion -VersionText $VersionText
+    return $version -and $version -ge [version]"0.81.0" -and $VersionText -notmatch '\b0\.81\.0-'
+}
+
+function Remove-RecordedTray {
+    $record = Join-Path $InstallDir $TrayRecordName
+    if (-not (Test-Path -LiteralPath $record -PathType Leaf)) {
+        return
+    }
+    $target = [System.IO.Path]::GetFullPath((Join-Path (Get-TrayDir) $TrayExeName))
+    if ([System.IO.File]::ReadAllText($record).Trim() -ine $target) {
+        return
+    }
+
+    Get-Process -Name ([System.IO.Path]::GetFileNameWithoutExtension($TrayExeName)) -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -and ($_.Path -ieq $target) } |
+        ForEach-Object {
+            Stop-Process -InputObject $_ -Force
+            if (-not $_.WaitForExit(5000)) {
+                throw "Timed out stopping the MeshLLM icon at $target"
+            }
+        }
+
+    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    $runName = 'MeshLLM tray'
+    $runValue = Get-ItemPropertyValue -LiteralPath $runKey -Name $runName -ErrorAction SilentlyContinue
+    if ($runValue -and $runValue.Trim().Trim('"') -ieq $target) {
+        Remove-ItemProperty -LiteralPath $runKey -Name $runName
+    }
+    if (Test-Path -LiteralPath $target -PathType Leaf) {
+        Remove-Item -LiteralPath $target -Force
+    }
+    Remove-Item -LiteralPath $record -Force
+}
+
 # The MeshLLM notification-area icon from the latest Mesh-LLM/mesh-llm-tray
 # release: the node's state, and opening the console, starting and stopping
 # the node without a terminal. Returns the installed path, or $null when
@@ -828,23 +869,23 @@ function Get-TrayDir {
 function Install-Tray {
     param([string]$DownloadDir, [string]$VersionText)
 
-    if ($NoTray) {
-        return $null
-    }
     # `mesh-llm uninstall` removes the icon from the same release on, as it
     # does the Start menu shortcut.
-    $version = Get-MeshVersion -VersionText $VersionText
-    if (-not $version -or $version -lt $StartMenuMinimumVersion) {
-        Write-Host "Skipping the MeshLLM icon: this mesh-llm cannot remove it on uninstall (it can from $StartMenuMinimumVersion)."
+    if (-not (Test-TrayUninstallSupported -VersionText $VersionText)) {
+        Remove-RecordedTray
+        Write-Host "Skipping the MeshLLM icon: tray uninstall requires a host release with tray cleanup."
+        return $null
+    }
+    if ($NoTray) {
         return $null
     }
     $url = "https://github.com/$TrayRepo/releases/latest/download/$TrayExeName"
     $download = Join-Path $DownloadDir $TrayExeName
     Write-Host "Downloading $url"
-    Invoke-WebRequest -Uri $url -OutFile $download
+    Invoke-WebRequest -Uri $url -OutFile $download -TimeoutSec 30
     # The icon is started, so it is never run unverified: its release
     # publishes the sidecar, and without one the icon is skipped.
-    Assert-DownloadedFileChecksum -Path $download -Url $url -RequireSidecar $true
+    Assert-DownloadedFileChecksum -Path $download -Url $url -RequireSidecar $true -TimeoutSec 30
 
     $trayDir = Get-TrayDir
     New-Item -ItemType Directory -Path $trayDir -Force | Out-Null
@@ -858,13 +899,36 @@ function Install-Tray {
         Write-TrayRecord -TrayPath $target
         return $target
     }
-    # Written beside it, then moved over it, so a failed copy leaves an
-    # earlier icon whole.
-    $pending = "$target.tmp"
-    Copy-Item -LiteralPath $download -Destination $pending -Force
-    Move-Item -LiteralPath $pending -Destination $target -Force
-    Write-TrayRecord -TrayPath $target
+    $record = Join-Path (Resolve-Path -LiteralPath $InstallDir).ProviderPath $TrayRecordName
+    $recordExisted = Test-Path -LiteralPath $record -PathType Leaf
+    $recordWritten = $false
+    $pending = "$target.$([System.Guid]::NewGuid().ToString('N')).tmp"
+    try {
+        Copy-Item -LiteralPath $download -Destination $pending
+        # Publish ownership first so a record failure cannot leave an untracked
+        # executable. The executable replacement itself is atomic.
+        Write-TrayRecord -TrayPath $target
+        $recordWritten = $true
+        Set-TrayFileAtomically -Pending $pending -Destination $target
+    } catch {
+        if ($recordWritten -and -not $recordExisted -and -not (Test-Path -LiteralPath $target -PathType Leaf)) {
+            Remove-Item -LiteralPath $record -Force -ErrorAction SilentlyContinue
+        }
+        throw
+    } finally {
+        Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue
+    }
     return $target
+}
+
+function Set-TrayFileAtomically {
+    param([string]$Pending, [string]$Destination)
+
+    if ([System.IO.File]::Exists($Destination)) {
+        [System.IO.File]::Replace($Pending, $Destination, [System.Management.Automation.Language.NullString]::Value)
+    } else {
+        [System.IO.File]::Move($Pending, $Destination)
+    }
 }
 
 # Beside the binary, the path of the icon this installer put in place, so
@@ -875,9 +939,13 @@ function Write-TrayRecord {
     $record = Join-Path (Resolve-Path -LiteralPath $InstallDir).ProviderPath $TrayRecordName
     # Written beside it, then moved over it, so a failed write keeps the
     # earlier record whole.
-    $pending = "$record.tmp"
-    [System.IO.File]::WriteAllText($pending, $TrayPath)
-    Move-Item -LiteralPath $pending -Destination $record -Force
+    $pending = "$record.$([System.Guid]::NewGuid().ToString('N')).tmp"
+    try {
+        [System.IO.File]::WriteAllText($pending, $TrayPath)
+        Set-TrayFileAtomically -Pending $pending -Destination $record
+    } finally {
+        Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue
+    }
 }
 
 function Start-Tray {
