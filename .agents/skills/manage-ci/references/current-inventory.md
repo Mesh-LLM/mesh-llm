@@ -58,7 +58,7 @@ website job, to pass in the fresh pinned run before merging.
 
 | Job | Runner | What it does |
 |---|---|---|
-| `release_readiness` | `ubuntu-24.04` | Lists the missing checks; fails a real release, lets a canary continue |
+| `release_readiness` | `ubuntu-24.04` | Validates the dispatch ref and version, blocks stable releases with missing checks, and warns for prereleases and canaries |
 | `metadata` | `ubuntu-24.04` | Prepares the release source and tag (`contents: write`) |
 | `runtime_download_gate` | `ubuntu-24.04` | Refuses runtimes that differ from their catalog entry |
 | `build` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm` | Builds, stamps, packages and checks one host archive per platform |
