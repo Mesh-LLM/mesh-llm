@@ -120,7 +120,10 @@ async fn route_observed(
         response_adapter: ResponseAdapter::None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
     request.exchange_observation_id = observation_id;
     route_model_request(
@@ -136,7 +139,7 @@ async fn route_observed(
             affinity: &affinity,
             route_observer: OpenAiRouteObserver::default(),
             served_by_header: None,
-            peer_capsule_id: None,
+            peer_served_model_sink: None,
             served_by_node_id: None,
         },
     )

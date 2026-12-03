@@ -18,6 +18,10 @@ pub(in crate::network::openai::response) fn sse_data_frame_is_openai_error(data:
     let Ok(value) = serde_json::from_str::<serde_json::Value>(data) else {
         return false;
     };
+    sse_data_json_is_openai_error(&value)
+}
+
+pub(super) fn sse_data_json_is_openai_error(value: &serde_json::Value) -> bool {
     value
         .get("error")
         .is_some_and(|error| error.is_object() || error.is_string())
@@ -32,14 +36,25 @@ pub(crate) struct RouteAttemptLoggingContext<'a> {
     /// Hex-encoded `EndpointId` to echo back as `x-mesh-served-by` on
     /// delivery. See `RouteModelRequestContext::served_by_header`.
     pub(in crate::network::openai) served_by: Option<&'a str>,
-    /// Where to record a peer's `X-Capsule-Id` response header, when this
+    /// Where to record a peer's served-model response headers, when this
     /// attempt targets a remote peer this node is routing to (not serving).
     /// `None` on every attempt that isn't the `RemoteMesh` dispatch path.
-    pub(in crate::network::openai) peer_capsule_id: Option<&'a PeerCapsuleIdSink>,
+    pub(in crate::network::openai) peer_served_model_sink: Option<&'a PeerServedModelSink>,
+    /// The trust policy of the request this attempt serves, decided once at
+    /// ingress: whether a turn a peer serves for it is audited.
+    pub(in crate::network::openai) trust: crate::network::request_trust::RequestTrust,
+    /// Local lifecycle observation and selected attempt requiring an audit.
+    pub(in crate::network::openai) receipt_audit: Option<ReceiptAuditAttempt<'a>>,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::network::openai) struct ReceiptAuditAttempt<'a> {
+    pub(in crate::network::openai) observation_id: &'a str,
+    pub(in crate::network::openai) attempt_id: uuid::Uuid,
 }
 
 /// A single-slot, write-once-per-attempt side channel for the peer's
-/// `X-Capsule-Id` response header, threaded through
+/// served-model response headers, threaded through
 /// [`RouteAttemptLoggingContext`] rather than added to [`RouteAttemptResult`]
 /// — the latter is constructed at call sites across local, remote, and
 /// adapted-response paths that have nothing to do with the `RemoteMesh`
@@ -50,49 +65,33 @@ pub(crate) struct RouteAttemptLoggingContext<'a> {
 /// must stay `Send`, which `RefCell` is not. The lock is never held across
 /// an `.await`.
 ///
-/// It also keeps the peer's served-model response headers
-/// (`served_model_headers`), read at the same point and cleared with it
-/// before each attempt, so a retry never inherits the previous peer's model.
-/// All of these are the peer's own unverified statements.
+/// It is cleared before each attempt, so a retry never inherits the previous
+/// peer's model. The headers are the peer's own unverified statement.
 #[derive(Default)]
-pub(crate) struct PeerCapsuleIdSink(std::sync::Mutex<PeerResponseMarkers>);
+pub(crate) struct PeerServedModelSink(std::sync::Mutex<super::ServedModelHeaders>);
 
-#[derive(Default)]
-struct PeerResponseMarkers {
-    capsule_id: Option<String>,
-    served_model: super::ServedModelHeaders,
-}
-
-impl PeerCapsuleIdSink {
+impl PeerServedModelSink {
     pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    pub(in crate::network::openai) fn set(&self, value: String) {
-        self.0.lock().unwrap().capsule_id = Some(value);
-    }
-
-    pub(crate) fn take(&self) -> Option<String> {
-        self.0.lock().unwrap().capsule_id.take()
-    }
-
     pub(in crate::network::openai) fn set_served_model(&self, value: super::ServedModelHeaders) {
-        self.0.lock().unwrap().served_model = value;
+        *self.0.lock().unwrap() = value;
     }
 
     pub(crate) fn take_served_model(&self) -> super::ServedModelHeaders {
-        std::mem::take(&mut self.0.lock().unwrap().served_model)
+        std::mem::take(&mut *self.0.lock().unwrap())
     }
 
-    /// Drop every value, before a new attempt records its own.
+    /// Drop the recorded headers, before a new attempt records its own.
     pub(in crate::network::openai) fn clear(&self) {
-        *self.0.lock().unwrap() = PeerResponseMarkers::default();
+        *self.0.lock().unwrap() = super::ServedModelHeaders::default();
     }
 }
 
 /// A single-slot side channel for the hex-encoded `EndpointId` of the peer that
 /// actually delivered a routed attempt. Same threading rationale as
-/// [`PeerCapsuleIdSink`]: `RouteDispatchOutcome` is `Copy` and built on paths
+/// [`PeerServedModelSink`]: `RouteDispatchOutcome` is `Copy` and built on paths
 /// that have nothing to do with which peer served, so the served peer id rides
 /// this sink rather than being folded into the outcome.
 ///
@@ -319,9 +318,43 @@ fn is_disconnect_kind(kind: std::io::ErrorKind) -> bool {
     )
 }
 
+/// Tags I/O errors during response relay with their socket direction so an
+/// upstream backend reset (`ConnectionReset`, `BrokenPipe`, `UnexpectedEof`)
+/// is never misclassified as a downstream client disconnect.
+#[derive(Debug)]
+pub(in crate::network::openai::response) enum RelayIoError {
+    UpstreamRead(std::io::Error),
+    DownstreamWrite(std::io::Error),
+}
+
+impl std::fmt::Display for RelayIoError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UpstreamRead(err) => write!(f, "upstream read error: {err}"),
+            Self::DownstreamWrite(err) => write!(f, "downstream write error: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for RelayIoError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::UpstreamRead(err) | Self::DownstreamWrite(err) => Some(err),
+        }
+    }
+}
+
 pub(in crate::network::openai::response) fn is_client_disconnect_error(
     err: &anyhow::Error,
 ) -> bool {
+    for cause in err.chain() {
+        if let Some(relay_err) = cause.downcast_ref::<RelayIoError>() {
+            return match relay_err {
+                RelayIoError::UpstreamRead(_) => false,
+                RelayIoError::DownstreamWrite(io_err) => is_disconnect_kind(io_err.kind()),
+            };
+        }
+    }
     err.chain().any(|cause| {
         cause
             .downcast_ref::<std::io::Error>()
@@ -392,6 +425,10 @@ pub(in crate::network::openai) fn parse_token_usage_from_json_body(
     body: &[u8],
 ) -> Option<TokenUsage> {
     let json = serde_json::from_slice::<serde_json::Value>(body).ok()?;
+    parse_token_usage_from_json(&json)
+}
+
+pub(super) fn parse_token_usage_from_json(json: &serde_json::Value) -> Option<TokenUsage> {
     let usage = json.get("usage")?;
     let cached_prompt_tokens = usage
         .get("prompt_tokens_details")

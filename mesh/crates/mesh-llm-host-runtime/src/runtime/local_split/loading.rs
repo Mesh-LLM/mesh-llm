@@ -520,6 +520,7 @@ pub(super) async fn load_split_runtime_generation_inner(
             capabilities,
             workload_class: mesh::ModelWorkloadClass::CausalGeneration,
             thinking: handle.thinking().cloned(),
+            receipts: super::receipts::advertised(spec, &handle, &ready_by_stage),
             inner: LocalRuntimeBackendHandle::Skippy {
                 model: Box::new(handle),
                 http,
@@ -668,6 +669,7 @@ pub(super) async fn stage0_runtime_options(
         stage_index: downstream.stage_index,
         endpoint: downstream_endpoint.to_string(),
     });
+    runtime_options.receipts = super::receipts::stage0_receipts(spec);
     Ok(runtime_options)
 }
 
@@ -976,6 +978,7 @@ pub(super) fn split_runtime_stage_load_request(
             }
             plan
         }),
+        issue_receipts: super::receipts::split_issues_receipts(spec),
         shutdown_generation: spec.generation.generation,
         coordinator_term: spec.generation.coordinator_term,
         coordinator_id: Some(spec.node.id()),
@@ -1047,17 +1050,7 @@ pub(super) async fn split_generation_load_settings_with<'a>(
         spec.package.publisher_defaults.as_ref(),
     )?;
     crate::inference::skippy::materialize_projector_url(&mut resolved).await?;
-    // Checks this node's copy of a default draft when it has one. Cached here
-    // or not, the final stage fetches and checks its own copy.
-    match default_draft {
-        SplitDefaultDraft::FromCache => materialize_split_default_dflash(&mut resolved).await,
-        #[cfg(test)]
-        SplitDefaultDraft::Checked(path) => resolved.speculative.set_default_dflash_draft(&path),
-        #[cfg(test)]
-        SplitDefaultDraft::Uncached => resolved
-            .speculative
-            .set_default_dflash_draft(Path::new("/nonexistent/split-dflash-draft.gguf")),
-    }
+    materialize_split_default_dflash(&mut resolved, default_draft).await;
     resolved.model_fit.ctx_size = spec.ctx_size;
     resolved.throughput.parallel = spec.slots;
     if let Some(cache_type_k) = spec.cache_type_k_override {
@@ -1094,7 +1087,12 @@ pub(super) async fn split_generation_load_settings_with<'a>(
         spec.config_model_id,
         spec.package.generation.as_ref(),
     );
-    let split_dflash = split_dflash_plan(&resolved, &mut embedded_openai);
+    let remote_final_stage = spec
+        .generation
+        .stages
+        .last()
+        .is_some_and(|stage| stage.node_id != spec.node.id());
+    let split_dflash = split_dflash_plan(&resolved, &mut embedded_openai, remote_final_stage).await;
     let lifecycle = configured_stage_lifecycle_intervals(spec.mesh_config, spec.config_model_id);
     let mut runtime_options = resolved.to_embedded_runtime_options(
         &spec.skippy_telemetry,
@@ -1172,12 +1170,24 @@ fn split_dflash_fallback(
 /// default: the final stage, often another node, fetches its own copy, and
 /// [`SplitGenerationLoadSettings::settle_split_dflash`] learns whether it has
 /// one. A copy here that fails its checks is removed and drops the default.
-async fn materialize_split_default_dflash(resolved: &mut skippy::ResolvedSkippyConfig) {
-    let Some(chosen) = resolved.speculative.default_dflash.as_ref() else {
-        return;
-    };
-    if crate::inference::skippy::default_dflash_draft_cached(chosen) {
-        crate::inference::skippy::materialize_default_dflash_draft(resolved).await;
+async fn materialize_split_default_dflash(
+    resolved: &mut skippy::ResolvedSkippyConfig,
+    default_draft: SplitDefaultDraft,
+) {
+    match default_draft {
+        SplitDefaultDraft::FromCache => {
+            if let Some(chosen) = resolved.speculative.default_dflash.as_ref()
+                && skippy::default_dflash_draft_cached(chosen)
+            {
+                skippy::materialize_default_dflash_draft(resolved).await;
+            }
+        }
+        #[cfg(test)]
+        SplitDefaultDraft::Checked(path) => resolved.speculative.set_default_dflash_draft(&path),
+        #[cfg(test)]
+        SplitDefaultDraft::Uncached => resolved
+            .speculative
+            .set_default_dflash_draft(Path::new("/nonexistent/split-dflash-draft.gguf")),
     }
 }
 
@@ -1263,14 +1273,12 @@ pub(super) fn split_dflash_max_draft_tokens(cap: Option<usize>, configured: bool
 /// it has none, and stage 0's DFlash decode plan in `embedded_openai`.
 /// Without a configured cap the split drafts short blocks. A default draft
 /// (from the package, the pairing index or the bootstrap table) travels with
-/// its pinned source so the final stage fetches and checks its own copy
-/// rather than looking for this node's cache path; its target layers come
-/// from the final stage when this node has no copy. A configured draft is a
-/// path, read here; one whose target layers cannot be read leaves the split
-/// serving without speculation.
-fn split_dflash_plan(
+/// its pinned source so the final stage fetches and checks its own copy. An
+/// explicit draft on a remote final stage needs a pinned Hugging Face source.
+async fn split_dflash_plan(
     resolved: &skippy::ResolvedSkippyConfig,
     embedded_openai: &mut skippy::ResolvedEmbeddedOpenAiArgs,
+    remote_final_stage: bool,
 ) -> Option<skippy_serving::split_dflash::SplitDFlashStage> {
     let speculative = &resolved.speculative;
     let mut decode = speculative.decode.clone();
@@ -1279,23 +1287,15 @@ fn split_dflash_plan(
         dflash.max_draft_tokens,
         speculative.draft_max_tokens_configured,
     );
-    let chosen = speculative.default_dflash.as_ref();
-    let local = dflash.draft_model_path.is_file();
-    let plan = match (local, chosen) {
-        (false, Some(_)) => Ok(skippy_serving::split_dflash::SplitDFlashStage {
-            max_draft_tokens: dflash.max_draft_tokens,
-            draft_n_gpu_layers: speculative.draft_n_gpu_layers,
-            ..Default::default()
-        }),
-        _ => skippy_serving::split_dflash::SplitDFlashStage::from_draft(
-            dflash,
-            true,
-            speculative.draft_n_gpu_layers,
-        ),
-    };
+    let plan = skippy::plan_split_dflash_draft(
+        dflash,
+        speculative.default_dflash.as_ref(),
+        speculative.draft_n_gpu_layers,
+        remote_final_stage,
+    )
+    .await;
     match plan {
         Ok(mut plan) => {
-            plan.draft_source = chosen.map(crate::inference::skippy::split_dflash_draft_source);
             plan.draft_device = decode.draft_device.clone();
             dflash.target_layers = plan.target_layers.clone();
             tracing::info!(

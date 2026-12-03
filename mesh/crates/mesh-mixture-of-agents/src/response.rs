@@ -208,7 +208,7 @@ mod response_builder_tests {
 
     #[test]
     fn best_answer_does_not_panic_on_nan_confidence() {
-        // Regression for PR #566 review: `partial_cmp(...).unwrap()` could
+        // Regression: `partial_cmp(...).unwrap()` could
         // panic if any confidence reached this site as NaN. After switching
         // to `total_cmp`, this is safe even if normalize is bypassed.
         let outputs = vec![

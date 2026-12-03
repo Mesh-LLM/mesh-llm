@@ -333,7 +333,7 @@ mod tests {
 
     #[test]
     fn is_valid_header_name_rejects_injection_attempts() {
-        // Regression for PR #566 review item #5c: header NAMES were not
+        // Regression: header NAMES were not
         // sanitized, only values. A name carrying CR/LF or a colon would
         // smuggle extra headers / split the response.
         assert!(!is_valid_header_name("x-evil\r\nSet-Cookie"));

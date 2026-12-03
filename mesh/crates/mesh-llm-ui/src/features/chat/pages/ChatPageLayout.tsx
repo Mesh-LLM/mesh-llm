@@ -1,5 +1,4 @@
 import type { RefObject } from 'react'
-import { Cpu, HardDrive } from 'lucide-react'
 import { LiveDataUnavailableOverlay } from '@/components/ui/LiveDataUnavailableOverlay'
 import { DestructiveActionDialog } from '@/components/ui/DestructiveActionDialog'
 import { TextInputDialog } from '@/components/ui/TextInputDialog'
@@ -12,7 +11,6 @@ import { ChatTargetNotice } from '@/features/chat/components/ChatTargetNotice'
 import { ModelSelect } from '@/features/chat/components/ModelSelect'
 import { TransparencyPane } from '@/features/chat/components/transparency/TransparencyPane'
 import type {
-  ChatActionMetric,
   ChatHarnessData,
   Conversation,
   ConversationGroup,
@@ -65,7 +63,6 @@ type ChatPageLayoutProps = {
   systemPromptButtonRef: RefObject<HTMLButtonElement | null>
   selectedAttachmentPreview: SubmittedAttachmentPreview | null
   onAttachmentPreviewOpenChange: (open: boolean) => void
-  actionMetrics: ChatActionMetric[]
   modelLabel: string
   modelOptions: ModelSelectOption[]
   selectedModelValue: string
@@ -117,16 +114,6 @@ type ChatPageLayoutProps = {
   onRemoveQueuedSubmission: (submissionId: string) => void
 }
 
-function ChatMetricBadge({ metric }: { metric: ChatActionMetric }) {
-  const Icon = metric.icon === 'cpu' ? Cpu : HardDrive
-
-  return (
-    <span className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border px-2.5 py-0.5 text-[length:var(--density-type-caption)] font-medium text-fg-faint md:inline-flex">
-      <Icon className="size-3" /> {metric.label}
-    </span>
-  )
-}
-
 export function ChatPageLayout({
   data,
   showLiveError,
@@ -158,7 +145,6 @@ export function ChatPageLayout({
   systemPromptButtonRef,
   selectedAttachmentPreview,
   onAttachmentPreviewOpenChange,
-  actionMetrics,
   modelLabel,
   modelOptions,
   selectedModelValue,
@@ -228,9 +214,6 @@ export function ChatPageLayout({
 
   const actions = (
     <>
-      {actionMetrics.map((metric) => (
-        <ChatMetricBadge key={metric.id} metric={metric} />
-      ))}
       <div className="flex min-w-0 flex-1 basis-full items-center gap-2 sm:basis-auto md:flex-none">
         <span className="hidden shrink-0 whitespace-nowrap text-[length:var(--density-type-caption)] text-fg-faint md:inline">
           {modelLabel}

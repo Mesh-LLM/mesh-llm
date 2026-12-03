@@ -430,7 +430,10 @@ fn public_model_alias_rewrites_request_to_internal_model_name() {
         response_adapter: ResponseAdapter::None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
 
     rewrite_public_model_alias(&mut request, &models, &descriptors);
@@ -935,7 +938,10 @@ fn test_rewrite_model_field_updates_body_and_content_length() {
             response_adapter: ResponseAdapter::None,
             correlation_id: None,
             exchange_observation_id: None,
+            exchange_seq: 0,
+            automatic_repick: 0,
             automatic_route: false,
+            trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
         };
 
     rewrite_model_field(&mut request, "SmolLM2-135M-Instruct-Q8_0");
@@ -983,7 +989,10 @@ fn artifact_media_kind_is_closed_to_parsed_openai_json_routes() {
         response_adapter: ResponseAdapter::None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
 
     assert_eq!(
@@ -1024,7 +1033,7 @@ fn public_model_id_with_huggingface_ref_and_profile() {
     assert_eq!(result, "org/repo:Q4_K_M#high-ctx");
 }
 
-// ── Capsule client-nonce ingress normalization (PR #1397) ──
+// ── Capsule client-nonce ingress normalization ──
 
 fn client_nonce_header_values(raw: &[u8]) -> Vec<String> {
     let nonce_header = skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str();
@@ -1179,43 +1188,6 @@ async fn ingress_rejects_duplicate_nonce_headers_and_mints_a_single_one() {
     );
 }
 
-#[test]
-fn capsule_nonce_headers_from_raw_reads_back_stabilized_headers() {
-    // The request-rebuilding proxy paths (pipeline / MoA) reconstruct the
-    // outbound request from a parsed body and would otherwise drop the nonce
-    // stabilized at ingress. They read it back off `raw` via this helper, so it
-    // must surface both the minted nonce and the trusted origin marker.
-    let raw = concat!(
-        "POST /v1/chat/completions HTTP/1.1\r\n",
-        "host: 127.0.0.1\r\n",
-        "x-capsule-client-nonce: 11111111-2222-4333-8444-555555555555\r\n",
-        "x-capsule-nonce-origin: frontend\r\n",
-        "\r\n",
-        "{}",
-    )
-    .as_bytes();
-    let (nonce, origin) = capsule_nonce_headers_from_raw(raw);
-    assert_eq!(
-        nonce.as_deref(),
-        Some("11111111-2222-4333-8444-555555555555")
-    );
-    assert_eq!(origin.as_deref(), Some("frontend"));
-}
-
-#[test]
-fn capsule_nonce_headers_from_raw_returns_none_without_headers() {
-    let raw = concat!(
-        "POST /v1/chat/completions HTTP/1.1\r\n",
-        "host: 127.0.0.1\r\n",
-        "\r\n",
-        "{}",
-    )
-    .as_bytes();
-    let (nonce, origin) = capsule_nonce_headers_from_raw(raw);
-    assert_eq!(nonce, None);
-    assert_eq!(origin, None);
-}
-
 fn request_with_raw(raw: &[u8]) -> BufferedHttpRequest {
     BufferedHttpRequest {
         raw: raw.to_vec(),
@@ -1234,7 +1206,10 @@ fn request_with_raw(raw: &[u8]) -> BufferedHttpRequest {
         response_adapter: ResponseAdapter::None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 

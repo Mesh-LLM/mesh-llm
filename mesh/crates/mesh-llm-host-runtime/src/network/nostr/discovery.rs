@@ -404,6 +404,26 @@ fn latest_events_by_pubkey<'a>(
     latest
 }
 
+/// Check a listing's invite token and, for a signed bootstrap token, that the
+/// listing's self-reported `mesh_id` is the one the token's origin signed.
+/// Without this binding, a publisher could sign a token for its own mesh and
+/// advertise it under another mesh's id, and the publish watchdog would treat
+/// it as that mesh's larger split half and rejoin into it (#669). Legacy
+/// tokens carry no mesh id, so their listings stay unauthenticated.
+pub(super) fn validate_listing_invite(listing: &MeshListing) -> Result<Option<&str>> {
+    crate::mesh::Node::decode_invite_token(&listing.invite_token)?;
+    let (Ok(crate::mesh::InviteTokenMaterial::Signed(token)), Some(listed)) = (
+        crate::mesh::parse_invite_token(&listing.invite_token),
+        listing.mesh_id.as_deref(),
+    ) else {
+        return Ok(None);
+    };
+    if listed != token.mesh_id {
+        anyhow::bail!("listing mesh id does not match its signed invite token");
+    }
+    Ok(Some(listed))
+}
+
 fn parse_discovered_mesh(event: &Event, now: u64) -> Option<DiscoveredMesh> {
     let expires_at = event
         .tags
@@ -425,7 +445,7 @@ fn parse_discovered_mesh(event: &Event, now: u64) -> Option<DiscoveredMesh> {
             return None;
         }
     };
-    if let Err(err) = crate::mesh::Node::decode_invite_token(&listing.invite_token) {
+    if let Err(err) = validate_listing_invite(&listing) {
         tracing::warn!(
             "Skipping Nostr listing from {}: {err}",
             event.pubkey.to_bech32().unwrap_or_default()
@@ -439,6 +459,88 @@ fn parse_discovered_mesh(event: &Event, now: u64) -> Option<DiscoveredMesh> {
         published_at: event.created_at.as_secs(),
         expires_at,
     })
+}
+
+#[cfg(test)]
+mod listing_identity_tests {
+    use super::*;
+    use base64::Engine;
+
+    fn signed_listing(listed_mesh_id: Option<&str>) -> (MeshListing, String) {
+        let owner = crate::crypto::OwnerKeypair::generate();
+        let policy = crate::MeshGenesisPolicy::new(
+            owner.owner_id(),
+            1_717_171_717_000,
+            crate::MeshRequirements {
+                protocol_generation: crate::ProtocolGenerationBounds {
+                    min: Some(1),
+                    max: Some(1),
+                },
+                ..Default::default()
+            },
+        )
+        .expect("valid policy");
+        let signed_policy =
+            crate::SignedMeshGenesisPolicy::sign(policy, &owner).expect("signed policy");
+        let key = iroh::SecretKey::from_bytes(&[7u8; 32]);
+        let addr = iroh::EndpointAddr {
+            id: iroh::EndpointId::from(key.public()),
+            addrs: Default::default(),
+        };
+        let token = crate::SignedBootstrapToken::sign(
+            vec![serde_json::to_vec(&addr).expect("serialize endpoint")],
+            &signed_policy,
+            Some(u64::MAX),
+            &owner,
+        )
+        .expect("signed token");
+        let token_mesh_id = token.mesh_id.clone();
+        let invite_token = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(serde_json::to_vec(&token).expect("serialize token"));
+        let listing = MeshListing {
+            invite_token,
+            serving: vec![],
+            wanted: vec![],
+            on_disk: vec![],
+            total_vram_bytes: 1,
+            node_count: 999,
+            client_count: 0,
+            max_clients: 0,
+            name: None,
+            region: None,
+            mesh_id: Some(listed_mesh_id.unwrap_or(&token_mesh_id).to_string()),
+            publisher_serves: None,
+        };
+        (listing, token_mesh_id)
+    }
+
+    #[test]
+    fn listing_claiming_another_mesh_id_for_a_signed_token_is_rejected() {
+        let (listing, token_mesh_id) = signed_listing(Some("victim-mesh-id"));
+        assert_ne!(token_mesh_id, "victim-mesh-id");
+        let error = validate_listing_invite(&listing)
+            .expect_err("a signed token must not be advertised under another mesh id");
+        assert!(error.to_string().contains("does not match"), "{error}");
+    }
+
+    #[test]
+    fn listing_with_its_signed_token_mesh_id_is_accepted() {
+        let (listing, mesh_id) = signed_listing(None);
+        assert_eq!(
+            validate_listing_invite(&listing).expect("matching mesh id is accepted"),
+            Some(mesh_id.as_str())
+        );
+    }
+
+    #[test]
+    fn legacy_token_listing_keeps_its_self_reported_mesh_id() {
+        let mut listing = signed_listing(Some("any-mesh")).0;
+        listing.invite_token = integration_tests::fake_invite_token();
+        assert_eq!(
+            validate_listing_invite(&listing).expect("legacy listings remain discoverable"),
+            None
+        );
+    }
 }
 
 #[cfg(test)]

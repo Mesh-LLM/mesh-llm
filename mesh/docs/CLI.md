@@ -114,7 +114,7 @@ Switches:
 - `--verbose`: print detailed service paths, commands, log locations, and setup status.
 
 On Windows, the background service is a per-user scheduled task that starts at
-logon without elevation; see [Installing on Windows](../website/src/docs/pages/installing-windows.md).
+logon without elevation; see [Installing on Windows](../docs-site/content/getting-started/installing-windows.mdx).
 
 ### `uninstall`
 
@@ -598,6 +598,7 @@ Use this to inspect model status from a running local runtime.
 Switches:
 
 - `--port <PORT>`: target management/API port (default `3131`).
+- `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`.
 
 ### `private`
 

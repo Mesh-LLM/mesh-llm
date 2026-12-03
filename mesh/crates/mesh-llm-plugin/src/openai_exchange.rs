@@ -1,7 +1,9 @@
 //! Generation-3 lifecycle service contract. Transport remains InvokeService.
 use crate::{ManifestEntry, proto};
 use anyhow::{Result, bail};
-use mesh_llm_config::{OpenAiExchangeFailurePolicy, OpenAiExchangeGrant};
+pub use mesh_llm_plugin_config::openai_exchange::{
+    OpenAiExchangeFailurePolicy, OpenAiExchangeGrant,
+};
 use serde::{Deserialize, Serialize};
 
 pub const OPENAI_EXCHANGE_CONTRACT_VERSION: u32 = 1;
@@ -173,6 +175,31 @@ pub struct OpenAiExchangeDecision {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn legacy_grant_defaults_to_best_effort_and_preserves_required_policy() {
+        let mut wire = serde_json::json!({
+            "endpoints": ["responses"], "phases": ["exchange_finished"],
+            "deadline_ms": 100, "max_body_bytes": 4096,
+            "max_queue_bytes": 8192, "max_in_flight": 2
+        });
+        let grant: OpenAiExchangeGrant = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(
+            grant.failure_policy,
+            OpenAiExchangeFailurePolicy::BestEffort
+        );
+        assert!(grant.validate().is_ok());
+
+        wire["failure_policy"] = serde_json::json!("required");
+        let grant: OpenAiExchangeGrant = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(grant.failure_policy, OpenAiExchangeFailurePolicy::Required);
+        assert_eq!(
+            serde_json::to_value(grant).unwrap()["failure_policy"],
+            "required"
+        );
+        wire["read_credentials"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<OpenAiExchangeGrant>(wire).is_err());
+    }
+
     fn grant() -> OpenAiExchangeGrant {
         let r = openai_exchange_hook("observe");
         OpenAiExchangeGrant {
@@ -261,11 +288,48 @@ pub type OpenAiExchangeHandler = std::sync::Arc<
         + Sync,
 >;
 
+/// The host's receipt audit status for an authenticated remote inference attempt.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReceiptAuditStatus {
+    Pending,
+    Passed,
+    Failed,
+    /// The receipt is the peer's and bound to this request, and the host's
+    /// draw did not pick the turn for an audit. The peer cannot predict or
+    /// influence the draw.
+    NotDrawn,
+    /// The receipt is the peer's, bound to this request and names the model
+    /// asked for; the draw picked the turn, and the host could not complete
+    /// its audit for a reason that is not in the receipt.
+    NotAudited,
+    #[serde(other)]
+    Unverified,
+}
+
 /// Evidence publication is independent from inference success. Wire commitments
 /// cover HTTP entity bytes, including emitted SSE framing, before final emission.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct OpenAiExchangeEvent {
     pub exchange_id: String,
+    /// The client-facing request id, kept separate from the node-internal
+    /// `exchange_id`. Absent from hosts that do not send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+    /// On `exchange_finished`: the `exchange_id` of the dispatch that served,
+    /// which differs from `exchange_id` after a model re-pick. The host sends
+    /// `null` when no dispatch served the exchange (it neither completed nor
+    /// began a 2xx response); this view reads that as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub served_exchange_id: Option<String>,
+    /// On `exchange_finished`: the `attempt` of the `backend_selected` dispatch
+    /// that served (`null`/`None` when none did).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub served_attempt: Option<u64>,
+    /// On `exchange_finished`: the `target_peer_id` of the dispatch that served
+    /// (`None` for a local or URL backend, or when none served).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub served_target_peer_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observation_id: Option<String>,
     pub phase: String,
@@ -290,6 +354,31 @@ pub struct OpenAiExchangeEvent {
     pub response_wire_commitment: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution_outcome: Option<String>,
+    /// `pending` on a selected attempt requiring an audit, followed by the
+    /// local verdict on `exchange_finished`. Only `passed` confirms an audit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt_audit: Option<ReceiptAuditStatus>,
+    /// Host-minted id shared only by this selected attempt and its verdict.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt_audit_attempt_id: Option<String>,
+    /// Lowercase hex SHA-256 of the signed receipt JSON bytes as received from
+    /// the peer, when a receipt was carried on the judged attempt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt_digest: Option<String>,
+    /// Wire version stated by the receipt the host judged (e.g. `7`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt_version: Option<u32>,
+    /// On `failed`, lowercase hex SHA-256 of the evidence JSON file kept beside
+    /// `peer_blocks_receipts.json`, when the host kept evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt_evidence_digest: Option<String>,
+    /// Authenticated remote endpoint for the selected inference attempt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_peer_id: Option<String>,
+    /// Opaque channel names declared for the selected remote model. Absent
+    /// when the host cannot unambiguously resolve the routed descriptor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_model_channels: Option<Vec<String>>,
     /// Admission provenance remains available when client delivery fails.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admission_denied: Option<bool>,
@@ -314,13 +403,53 @@ impl OpenAiExchangeEvent {
 
 #[cfg(test)]
 mod event_tests {
-    use super::OpenAiExchangeEvent;
+    use super::{OpenAiExchangeEvent, ReceiptAuditStatus};
     use serde_json::json;
+
+    #[test]
+    fn receipt_audit_is_additive_and_unknown_status_is_never_a_pass() {
+        let mut payload = json!({"exchange_id":"x", "phase":"exchange_finished",
+            "endpoint":"chat_completions", "observation_point":"client_egress",
+            "method":"POST", "path":"/v1/chat/completions"});
+        assert_eq!(
+            OpenAiExchangeEvent::parse(&payload).unwrap().receipt_audit,
+            None
+        );
+        for (status, expected) in [
+            ("pending", ReceiptAuditStatus::Pending),
+            ("passed", ReceiptAuditStatus::Passed),
+            ("failed", ReceiptAuditStatus::Failed),
+            ("not_drawn", ReceiptAuditStatus::NotDrawn),
+            ("not_audited", ReceiptAuditStatus::NotAudited),
+            ("unverified", ReceiptAuditStatus::Unverified),
+            ("future_status", ReceiptAuditStatus::Unverified),
+        ] {
+            payload["receipt_audit"] = json!(status);
+            assert_eq!(
+                OpenAiExchangeEvent::parse(&payload).unwrap().receipt_audit,
+                Some(expected)
+            );
+        }
+        payload["receipt_audit"] = json!("failed");
+        payload["receipt_digest"] = json!("aa".repeat(32));
+        payload["receipt_version"] = json!(7);
+        payload["receipt_evidence_digest"] = json!("bb".repeat(32));
+        let parsed = OpenAiExchangeEvent::parse(&payload).unwrap();
+        assert_eq!(
+            parsed.receipt_digest.as_deref(),
+            Some("aa".repeat(32).as_str())
+        );
+        assert_eq!(parsed.receipt_version, Some(7));
+        assert_eq!(
+            parsed.receipt_evidence_digest.as_deref(),
+            Some("bb".repeat(32).as_str())
+        );
+    }
 
     #[test]
     fn parses_host_phases_and_terminal_evidence_without_losing_false() {
         for phase in ["request_received", "backend_selected", "exchange_finished"] {
-            let mut payload = json!({"exchange_id":"exchange", "observation_id":"local-observation",
+            let mut payload = json!({"exchange_id":"exchange", "request_id":"request", "observation_id":"local-observation",
                 "phase":phase, "endpoint":"chat_completions", "observation_point":"gateway_ingress",
                 "method":"POST", "path":"/v1/chat/completions", "headers":{},
                 "request_wire_digest":{"sha256":"original","byte_count":10}});
@@ -337,6 +466,9 @@ mod event_tests {
             }
             let event = OpenAiExchangeEvent::parse(&payload).unwrap();
             assert_eq!(event.observation_id.as_deref(), Some("local-observation"));
+            assert_eq!(event.request_id.as_deref(), Some("request"));
+            assert!(event.served_exchange_id.is_none());
+            assert!(event.served_attempt.is_none());
             assert_eq!(
                 event.evidence_complete,
                 (phase == "exchange_finished").then_some(false)

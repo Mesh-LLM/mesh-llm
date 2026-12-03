@@ -89,6 +89,7 @@ pub(super) fn stage_load_request(load_mode: LoadMode) -> skippy::StageLoadReques
         runtime_settings: Default::default(),
         native_mtp_enabled: true,
         dflash: None,
+        issue_receipts: false,
         shutdown_generation: 1,
         coordinator_term: 1,
         coordinator_id: None,
@@ -179,6 +180,7 @@ pub(super) fn split_test_peer(
         release_attestation_summary: crate::ReleaseAttestationSummary::default(),
         artifact_transfer_supported: false,
         stage_protocol_generation_supported,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: stage_protocol_generation_supported,
         decode_batch_policy_supported: stage_protocol_generation_supported,
@@ -1073,6 +1075,7 @@ max_tokens = 222
     .expect("test mesh config should parse");
     let model_bytes = fs::metadata(&model_path).unwrap().len();
     let spec = LocalOpenAiModelStartSpec {
+        receipts_signing_key: None,
         live_request_defaults: std::sync::Arc::new(
             crate::runtime::live_request_defaults::LiveRequestDefaults::new(),
         ),
@@ -1127,6 +1130,7 @@ max_tokens = 222
     write_fake_gguf_model(&cli_model_path);
     let cli_model_bytes = fs::metadata(&cli_model_path).unwrap().len();
     let cli_spec = LocalOpenAiModelStartSpec {
+        receipts_signing_key: None,
         live_request_defaults: std::sync::Arc::new(
             crate::runtime::live_request_defaults::LiveRequestDefaults::new(),
         ),
@@ -1176,6 +1180,7 @@ max_tokens = 222
 fn runtime_verified_served_model_descriptor_preserves_identity_and_updates_capabilities() {
     let existing = mesh::ServedModelDescriptor {
         requires: Vec::new(),
+        receipts: false,
         identity: mesh::ServedModelIdentity {
             model_name: "Qwen3VL-2B-Instruct-Q4_K_M".into(),
             is_primary: false,
@@ -1315,6 +1320,8 @@ pub(super) fn test_stage_status_from_load(
         dflash_target_layers: None,
         dflash_context_window: None,
         dflash_feature_encodings: Vec::new(),
+        issues_receipts: false,
+        receipts_keep_recurrent_state: None,
     }
 }
 
@@ -1373,6 +1380,8 @@ pub(super) fn test_stage_status_from_stop(
         dflash_target_layers: None,
         dflash_context_window: None,
         dflash_feature_encodings: Vec::new(),
+        issues_receipts: false,
+        receipts_keep_recurrent_state: None,
     }
 }
 

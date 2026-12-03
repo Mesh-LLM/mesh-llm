@@ -122,6 +122,7 @@ impl ReleaseTarget {
             | (CanonicalOs::Linux, CanonicalArch::X86_64, BinaryFlavor::Vulkan)
             | (CanonicalOs::Linux, CanonicalArch::Aarch64, BinaryFlavor::Cpu)
             | (CanonicalOs::Linux, CanonicalArch::Aarch64, BinaryFlavor::Cuda)
+            | (CanonicalOs::Windows, CanonicalArch::Aarch64, BinaryFlavor::Cpu)
             | (CanonicalOs::Windows, CanonicalArch::X86_64, BinaryFlavor::Cpu)
             | (CanonicalOs::Windows, CanonicalArch::X86_64, BinaryFlavor::Cuda)
             | (CanonicalOs::Windows, CanonicalArch::X86_64, BinaryFlavor::Rocm)
@@ -147,6 +148,7 @@ impl ReleaseTarget {
             (CanonicalOs::Linux, CanonicalArch::Aarch64) => Some("aarch64-unknown-linux-gnu"),
             (CanonicalOs::Linux, CanonicalArch::Arm) => Some("arm-unknown-linux-gnueabihf"),
             (CanonicalOs::Windows, CanonicalArch::X86_64) => Some("x86_64-pc-windows-msvc"),
+            (CanonicalOs::Windows, CanonicalArch::Aarch64) => Some("aarch64-pc-windows-msvc"),
             _ => None,
         }
     }

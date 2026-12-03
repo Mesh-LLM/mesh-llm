@@ -19,6 +19,7 @@ pub const SUPPORTED_PLUGIN_CONFIG_SCHEMA_VERSION: u32 = 1;
 pub enum PluginSchemaAvailability {
     Available(PluginConfigSchema),
     NotInstalled,
+    CommandProbeFailed,
     MissingSchema,
     UnsupportedVersion { version: u32 },
 }
@@ -172,6 +173,19 @@ where
                         settings_path,
                         format!(
                             "plugin '{}' is not installed, so custom settings cannot be validated in strict mode",
+                            entry.name
+                        ),
+                    ));
+                }
+            }
+            PluginSchemaAvailability::CommandProbeFailed => {
+                if has_custom_settings {
+                    diagnostics.push(plugin_diagnostic(
+                        ConfigDiagnosticCode::SchemaUnavailable,
+                        ConfigDiagnosticSeverity::Error,
+                        settings_path,
+                        format!(
+                            "plugin '{}' did not return a valid manifest from its configured command with --print-package-manifest, so custom settings cannot be validated in strict mode",
                             entry.name
                         ),
                     ));

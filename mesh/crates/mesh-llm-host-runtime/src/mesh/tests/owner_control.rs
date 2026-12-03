@@ -47,6 +47,7 @@ fn make_test_peer_info(peer_id: EndpointId) -> PeerInfo {
         release_attestation_summary: crate::ReleaseAttestationSummary::default(),
         artifact_transfer_supported: false,
         stage_protocol_generation_supported: false,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: false,
         decode_batch_policy_supported: false,
@@ -242,6 +243,7 @@ async fn external_inference_endpoint_models_are_advertised_in_gossip() -> anyhow
             protocol: None,
             address: "http://127.0.0.1:8000/v1".into(),
             models: vec!["lemonade-small".into()],
+            observe_local_inference: false,
         }])
         .await;
     node.set_plugin_manager(plugin_manager).await;

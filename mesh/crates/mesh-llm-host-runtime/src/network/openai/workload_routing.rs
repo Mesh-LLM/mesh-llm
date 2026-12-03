@@ -8,6 +8,7 @@
 use crate::inference::election::InferenceTarget;
 use crate::mesh::model_identity::descriptor_matches_routable_name;
 use crate::mesh::{self, ModelWorkloadClass, ServedModelDescriptor};
+use crate::network::request_trust::{self, RequestTrust};
 
 #[cfg(test)]
 mod tests;
@@ -28,7 +29,7 @@ pub(super) fn is_document_ocr_path(path: &str) -> bool {
 /// Recognize the typed System One endpoints independently of query parameters.
 /// `/v1/systemone` is the canonical Jev interface path; `/systemone` is the
 /// legacy Skippy mount kept for compatibility.
-pub(super) fn is_system_one_path(path: &str) -> bool {
+pub(crate) fn is_system_one_path(path: &str) -> bool {
     matches!(
         path.split('?').next().unwrap_or(path),
         "/v1/systemone" | "/systemone" | "/v1/decisions"
@@ -47,6 +48,8 @@ pub(super) fn is_openai_ingress_backend_path(method: &str, path: &str) -> bool {
     request_workload_class(path_only).is_some()
         || is_system_one_path(path_only)
         || matches!(path_only, "/v1/messages/count_tokens" | "/v1/tokenize")
+        // A client opens the receipt of a turn it audits on the node that served it.
+        || crate::network::request_trust::RECEIPT_PATHS.contains(&path_only)
         || (matches!(method, "GET" | "HEAD")
             && matches!(path_only, "/health" | "/healthz" | "/readyz"))
 }
@@ -110,13 +113,20 @@ pub(super) fn affinity_body(
 
 /// Prefer the elected targets only when at least one supports this request.
 /// A stale/local incompatible copy must not shadow capable remote replicas.
+///
+/// Both pools, the elected one and the fallback read from mesh state, hold
+/// only candidates the request's trust policy permits: the fallback is no
+/// way around the policy to a peer that serves the same name without
+/// qualifying.
 pub(super) async fn ingress_candidates(
     node: &mesh::Node,
     model: &str,
     path: &str,
     targets: &crate::inference::election::ModelTargets,
+    trust: RequestTrust,
 ) -> Vec<InferenceTarget> {
     let local = eligible_targets(node, model, path, &targets.candidates(model)).await;
+    let local = request_trust::permitted(node, trust, model, path, local).await;
     if local
         .iter()
         .any(|target| !matches!(target, InferenceTarget::None))
@@ -129,7 +139,19 @@ pub(super) async fn ingress_candidates(
         .into_iter()
         .map(InferenceTarget::Remote)
         .collect::<Vec<_>>();
-    eligible_targets(node, model, path, &remote).await
+    let remote = eligible_targets(node, model, path, &remote).await;
+    request_trust::permitted(node, trust, model, path, remote).await
+}
+
+/// Whether this one descriptor serves `model` on the endpoint at `path`:
+/// its name routes to the model and its own workload admits the endpoint.
+pub(crate) fn descriptor_serves_request(
+    descriptor: &ServedModelDescriptor,
+    model: &str,
+    path: &str,
+) -> bool {
+    descriptor_matches_routable_name(descriptor, model)
+        && model_satisfies_request(model, path, std::slice::from_ref(descriptor))
 }
 
 /// Every placement of `model` this node may dispatch to: its own eligible

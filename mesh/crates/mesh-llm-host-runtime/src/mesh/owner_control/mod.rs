@@ -131,9 +131,31 @@ where
     })?
 }
 
+#[cfg(test)]
 fn apply_owner_control_config_with_persistence<F>(
     config_state: Arc<tokio::sync::Mutex<crate::runtime::config_state::ConfigState>>,
     mesh_config: crate::plugin::MeshConfig,
+    expected_revision: u64,
+    persist: F,
+) -> (crate::runtime::config_state::ApplyResult, u64, [u8; 32])
+where
+    F: FnOnce(
+        &crate::runtime::config_state::PendingConfigApply,
+    ) -> crate::runtime::config_state::ConfigPersistence,
+{
+    apply_owner_control_config_with_persistence_and_raw_toml(
+        config_state,
+        mesh_config,
+        None,
+        expected_revision,
+        persist,
+    )
+}
+
+fn apply_owner_control_config_with_persistence_and_raw_toml<F>(
+    config_state: Arc<tokio::sync::Mutex<crate::runtime::config_state::ConfigState>>,
+    mesh_config: crate::plugin::MeshConfig,
+    raw_toml: Option<&str>,
     expected_revision: u64,
     persist: F,
 ) -> (crate::runtime::config_state::ApplyResult, u64, [u8; 32])
@@ -158,7 +180,7 @@ where
 
     let preparation = {
         let state = config_state.blocking_lock();
-        state.prepare_apply(mesh_config, expected_revision)
+        state.prepare_apply_with_raw_toml(mesh_config, raw_toml, expected_revision)
     };
     let result =
         apply_prepared_config_with_live_logging(preparation, persist, |pending, persistence| {
@@ -173,8 +195,8 @@ where
 
 impl Node {
     /// Put back what an applied snapshot does not carry: redacted telemetry
-    /// headers, and the `[private]`, `[request_tiers]`, and `[network]`
-    /// settings a legacy snapshot has no field for.
+    /// headers, and the `[private]`, `[request_tiers]`, `[network]`, and
+    /// `[receipts]` settings a legacy snapshot has no field for.
     pub(super) async fn restore_unsent_settings(
         &self,
         mesh_config: &mut crate::plugin::MeshConfig,
@@ -189,6 +211,7 @@ impl Node {
             mesh_config.private = state.config().private.clone();
             mesh_config.request_tiers = state.config().request_tiers.clone();
             mesh_config.network = state.config().network.clone();
+            mesh_config.receipts = state.config().receipts.clone();
         }
     }
 }
@@ -851,11 +874,13 @@ impl Node {
         let node = self.clone();
         let runtime = tokio::runtime::Handle::current();
         let expected_revision = apply.expected_revision;
+        let raw_toml = config_snapshot.config_toml;
         let apply_result = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
             preflight_pushed_config_for_current_node(&mesh_config)?;
-            let applied = exchange_grants::apply_with_exchange_grants(
+            let applied = exchange_grants::apply_with_exchange_grants_and_raw_toml(
                 config_state,
                 mesh_config,
+                raw_toml.as_deref(),
                 expected_revision,
                 crate::runtime::config_state::PendingConfigApply::persist,
                 || runtime.block_on(node.plugin_manager()),

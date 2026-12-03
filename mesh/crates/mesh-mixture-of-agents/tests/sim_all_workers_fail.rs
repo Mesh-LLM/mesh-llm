@@ -5,7 +5,7 @@
 //! can _distinguish_ from a successful chat completion without parsing
 //! the model's free-form output.
 //!
-//! Background — PR #566 review feedback (Apr 2026):
+//! Background:
 //!
 //! > One concurrency request returned HTTP 200 even though the response
 //! > body said all MoA workers failed. That's a bad client contract.

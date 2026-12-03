@@ -29,10 +29,13 @@ mod projector;
 mod resolver_host_tests;
 pub(crate) use dflash_draft::{
     default_dflash_draft_cached, materialize_default_dflash_draft, materialize_split_dflash_draft,
-    refresh_dflash_pairing_index, split_dflash_draft_source,
+    plan_split_dflash_draft, refresh_dflash_pairing_index,
 };
+#[cfg(test)]
+pub(crate) use dflash_draft::{resolve_split_dflash_from_test_cache, write_split_test_draft};
 use mesh_llm_skippy_adapter::config as resolver;
 pub(crate) use projector::materialize_projector_url;
+mod receipts;
 pub(crate) mod runtime_events;
 mod source_fetch;
 mod stage;
@@ -353,11 +356,12 @@ impl SkippyModelHandle {
             ),
             &self.config.model_id,
         );
-        let server = skippy_serving::start_openai_backend_with_tokenizer_and_lifecycle_observer(
+        let server = skippy_serving::start_openai_backend_with_routes(
             bind_addr,
             self.backend(),
             tokenizer,
             lifecycle_observer,
+            self.runtime.receipts_router().unwrap_or_default(),
         );
         Ok(SkippyHttpHandle {
             port,

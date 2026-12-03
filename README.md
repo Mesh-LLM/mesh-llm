@@ -22,8 +22,9 @@ adds peer discovery, transport, routing, plugins and the console around the
 same Skippy serving implementation.
 
 This repository holds Mesh only: the host, console, website and SDKs. It uses
-the Skippy crates as Git dependencies pinned in the root `Cargo.toml`, and loads
-Skippy's native runtime at run time instead of linking it.
+the Skippy crates from crates.io at the exact version pinned in the root
+`Cargo.toml`, and loads Skippy's native runtime at run time instead of linking
+it.
 
 Bare `just` (or `just build`) builds everything needed to run a model: it
 downloads the native runtime the pinned Skippy release published for this
@@ -51,7 +52,7 @@ Install the Apple Silicon Homebrew formula with
 `brew install Mesh-LLM/tap/mesh-llm`. Versioned formulas, Ubuntu and Arch
 packages, checksums, SBOMs, and OCI images are produced by the public
 [`Mesh-LLM/mesh-packaging`](https://github.com/Mesh-LLM/mesh-packaging)
-repository. See the [platform install guides](https://meshllm.cloud/docs/pages/installing-mesh/)
+repository. See the [platform install guides](https://meshllm.cloud/docs/getting-started/installing-mesh/)
 for the supported package matrix and install commands.
 
 Finish setup:
@@ -216,13 +217,14 @@ queue.
 
 ## Install and build notes
 
-Tagged releases package a MeshLLM host for Apple Silicon, Linux x86_64 and
-ARM64, and Windows x86_64. The macOS archive includes Metal. The
+Tagged releases package one MeshLLM host payload per platform for Apple Silicon,
+Linux x86_64 and ARM64, and Windows x86_64 and ARM64. The macOS archive includes Metal. The
 Linux and Windows archives include a CPU runtime. The host can also download
 compatible runtimes from the pinned Skippy release. CUDA is available for
 Linux x86_64 and ARM64 and Windows x86_64. ROCm and Vulkan are available for
 Linux and Windows x86_64.
 
+The Windows ARM64 archive is `mesh-llm-aarch64-pc-windows-msvc.zip`.
 The Linux ARM64 archive is `mesh-llm-aarch64-unknown-linux-gnu.tar.gz`.
 Portable archives work offline with their bundled runtime in
 `native-runtimes/<runtime-id>`.

@@ -231,6 +231,9 @@ pub(crate) async fn route_virtual_model_or_passthrough(
     {
         return Ok(tcp_stream);
     }
+    if let Some(rejection) = super::trust_policy::unprovable(request, "a virtual model") {
+        return Err(super::trust_policy::answer(tcp_stream, rejection, route_observer).await);
+    }
     if super::ingress::mesh_routing_headers_requested(request) {
         let write = proxy::send_error_observed(
             tcp_stream,
@@ -283,6 +286,7 @@ pub(crate) async fn route_virtual_model_or_passthrough(
         request.response_adapter,
         route_observer,
         request.exchange_observation_id.as_deref(),
+        request.exchange_id(),
         request.request_id.as_uuid().to_string(),
     )
     .await
@@ -392,6 +396,7 @@ pub(crate) async fn try_handle_virtual_model(
     route_observer: OpenAiRouteObserver<'_>,
     observation_id: Option<&str>,
     exchange_id: String,
+    request_id: String,
 ) -> VirtualModelDispatchResult {
     let route = match plugins.virtual_model_for_model(model_id).await {
         Ok(Some(route)) => route,
@@ -441,6 +446,7 @@ pub(crate) async fn try_handle_virtual_model(
         super::response::prepared_dispatch::PreparedSubdispatch {
             observation_id,
             exchange_id,
+            request_id,
             bytes: input_json.as_bytes(),
             client_path,
             encoding: "plugin_invocation_json",
@@ -710,7 +716,7 @@ pub(super) async fn virtual_model_candidates(
         //
         // The exception is a host filtered out on *workload class*: it cannot
         // serve this request at all, so it must not hide the local plugin that
-        // serves the requested class (ndizazzo [P2], PR #2560). Requiring a
+        // serves the requested class. Requiring a
         // matching plugin descriptor -- rather than model-level admission,
         // which treats an absent descriptor as a legacy name-only chat
         // advertisement -- keeps a name no plugin serves, such as a paid-only

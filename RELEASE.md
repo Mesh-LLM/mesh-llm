@@ -12,14 +12,16 @@ machine needs one.
 | Linux x86_64 | `mesh-llm-x86_64-unknown-linux-gnu.tar.gz` | CPU |
 | Linux arm64 | `mesh-llm-aarch64-unknown-linux-gnu.tar.gz` | CPU |
 | Windows x86_64 | `mesh-llm-x86_64-pc-windows-msvc.zip` | CPU |
+| Windows ARM64 | `mesh-llm-aarch64-pc-windows-msvc.zip` | CPU |
 
 Every archive is also published under a versioned name
 (`mesh-llm-<tag>-<target>`), and each has a `.sha256` file.
 
-## Not ready to release
+## Stable release readiness
 
-`release.yml` refuses a real release in its first job, `release_readiness`,
-while any of the following is open. A canary prints the list and continues.
+`release.yml` stops stable releases in its first job, `release_readiness`,
+while any of the following is open. Prereleases and canaries report these
+items as warnings and continue through the build and verification jobs.
 An entry is removed in the same change that closes it.
 
 - **Host import check.** `scripts/check-host-imports.sh` refuses a host that
@@ -71,6 +73,7 @@ With the version already on `main` it has nothing to commit and carries on.
 
 ```bash
 just release v0.81.0            # real release, from main
+just release v0.81.0-rc.1       # publishes as a GitHub prerelease
 just release v0.81.0 --canary   # rehearsal: builds, packages and runs CPU host smokes; publishes nothing
 ```
 
@@ -79,8 +82,9 @@ just release v0.81.0 --canary   # rehearsal: builds, packages and runs CPU host 
 
 1. **Prepares the source.** It sets the version with
    `scripts/release-version.sh`, commits `<tag>: prepare release source`, and
-   pushes it to `main`. After the version pull request above there is nothing
-   to commit. A canary leaves `main` alone.
+   pushes it to `main` if the version update changes tracked files. The
+   version pull request prepares those files before dispatch. A canary leaves
+   `main` alone.
 2. **Builds each platform.** It downloads that platform's default runtime with
    MeshLLM's own installer, builds the host with `just release-build`, signs
    and packages it with `just release-bundle`, then unpacks the archive it will
@@ -119,6 +123,10 @@ update, the host downloads the recommended GPU runtime from Skippy when it is
 online. A machine that runs offline or with downloads turned off needs a
 matching GPU runtime installed first (`mesh-llm runtime install`), otherwise it
 runs on CPU. The update does not keep the old GPU runtime.
+
+If your 0.80.0 installation sets `MESH_LLM_VULKAN_AVAILABLE=1` because
+`vulkaninfo` is unavailable, rename the variable to `SKIPPY_VULKAN_AVAILABLE=1`
+in your shell or service environment before restarting the upgraded host.
 
 Remove the step `Offer supported 0.80.0 GPU archive names`
 from `release.yml` after that release.
@@ -220,5 +228,5 @@ from the `SKIPPY_POSTHOG_KEY` repository secret. They are sent only when
 mesh-llm's own reporting is on, under its consent and install identifier.
 
 Forks build without the secret and therefore never report. See
-`website/src/docs/pages/analytics.md` for the collected surface and the
+`mesh/docs-site/content/reference/analytics.mdx` for the collected surface and the
 opt-out, and `crates/mesh-llm-analytics/README.md` for the design.

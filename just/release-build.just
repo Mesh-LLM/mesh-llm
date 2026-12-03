@@ -11,7 +11,11 @@ release-host-build:
     @scripts/build-release.sh
 
 [windows]
-release-host-build:
-    @powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -BuildProfile release
+release-host-build target_arch="":
+    @powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -BuildProfile release -TargetArch "{{ target_arch }}"
 
+[unix]
 release-build: release-host-build
+
+[windows]
+release-build target_arch="": (release-host-build target_arch)

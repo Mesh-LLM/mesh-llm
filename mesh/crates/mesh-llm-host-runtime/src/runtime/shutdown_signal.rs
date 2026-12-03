@@ -782,7 +782,7 @@ mod tests {
 
     /// A fallback registration error must not be reported as a shutdown
     /// request: returning the fallback name there starts a shutdown nobody
-    /// asked for, and every waiter acts on it (#1969 review).
+    /// asked for, and every waiter acts on it (issue #1969).
     #[tokio::test]
     async fn a_fallback_registration_error_never_reports_a_signal() {
         let registration_error = io::Error::from(io::ErrorKind::PermissionDenied);

@@ -210,7 +210,7 @@ capability must have equivalent, current examples for Rust, Node.js, Python,
 Swift, and Kotlin. Keep constructors, option defaults, request/response shapes,
 pagination, streaming/error handling, and resource cleanup consistent with the
 shipped APIs. An implementation change is not complete with source code alone;
-update and validate the corresponding examples under `mesh/website/src/docs/`
+update and validate the corresponding examples under `mesh/docs-site/content/`
 and the owning SDK guides in the same repository change.
 
 The invariant has a completion condition: a public SDK API change is complete

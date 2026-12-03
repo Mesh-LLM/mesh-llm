@@ -60,5 +60,5 @@ MESH_LLM_ANALYTICS=1 \
   mesh-llm gpus
 ```
 
-User-facing documentation lives in `website/src/docs/pages/analytics.md` and
+User-facing documentation lives in `mesh/docs-site/content/reference/analytics.mdx` and
 must stay in step with the `Event` enum.

@@ -281,7 +281,7 @@ Mesh LLM's API supports:
 | MCP tools | None | Blackboard post/search/feed, plugin tools |
 | CI/CD | GitHub Actions | GitHub Actions, release automation, xtask |
 | Deployment | Nix flake, source, macOS app, uv | Release bundles per platform, just, Homebrew |
-| Documentation | README + docs/ + DeepWiki | README + docs/ + mesh/website/ |
+| Documentation | README + docs/ + DeepWiki | README + docs/ + mesh/docs-site/ |
 
 ## Exo sources
 
