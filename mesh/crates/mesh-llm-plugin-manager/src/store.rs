@@ -355,6 +355,10 @@ impl PluginStore {
         StoreWriteLock::acquire(&self.root)
     }
 
+    pub(crate) fn try_lock_writes(&self) -> Result<StoreWriteLock> {
+        StoreWriteLock::acquire_within(&self.root, std::time::Duration::ZERO)
+    }
+
     pub fn save(&self, metadata: &InstalledPluginMetadata) -> Result<()> {
         validate_plugin_name(&metadata.name)?;
         let plugin_dir = self.plugin_dir(&metadata.name);

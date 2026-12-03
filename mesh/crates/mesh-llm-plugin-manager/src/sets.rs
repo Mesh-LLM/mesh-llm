@@ -153,7 +153,31 @@ pub fn record_set_offer(
     set_name: &str,
     offer: SetOffer,
 ) -> Result<()> {
-    let _lock = PluginStore::new(store_root).lock_writes()?;
+    let _lock = PluginStore::new(store_root).try_lock_writes()?;
+    record_set_offer_under_lock(store_root, set_name, offer)
+}
+
+/// Record one successfully committed member before another writer can remove it.
+pub(crate) fn record_offered_member_under_lock(
+    store_root: &std::path::Path,
+    set_name: &str,
+    member: &str,
+) -> Result<()> {
+    record_set_offer_under_lock(
+        store_root,
+        set_name,
+        SetOffer {
+            members: vec![member.to_string()],
+            ..SetOffer::default()
+        },
+    )
+}
+
+fn record_set_offer_under_lock(
+    store_root: &std::path::Path,
+    set_name: &str,
+    offer: SetOffer,
+) -> Result<()> {
     let mut offers = read_offers(store_root)?;
     let merged = match offers.remove(set_name) {
         Some(latest) => latest.merged_with(offer),
