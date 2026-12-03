@@ -76,6 +76,7 @@ async fn missing_local_model_response_with_targets(
         exchange_seq: 0,
         automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
     let ctx = IngressRouteContext {
         node,

@@ -4,6 +4,9 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
+mod windows;
+
 const PACKAGE_MANIFEST_TIMEOUT: Duration = Duration::from_secs(5);
 const PACKAGE_MANIFEST_MAX_BYTES: usize = 1024 * 1024;
 const PACKAGE_MANIFEST_POLL_INTERVAL: Duration = Duration::from_millis(10);
@@ -30,7 +33,8 @@ fn load_package_manifest_from_command_with_timeout(
     }
 
     let deadline = Instant::now() + timeout;
-    let mut child = spawn_manifest_command(command, deadline)?;
+    let mut probe = spawn_manifest_command(command, deadline)?;
+    let child = &mut probe.child;
     let stdout = child.stdout.take()?;
 
     let (tx, rx) = mpsc::sync_channel(1);
@@ -52,7 +56,7 @@ fn load_package_manifest_from_command_with_timeout(
     // signal the entire process group without PID/PGID reuse.
     let remaining = deadline.saturating_duration_since(Instant::now());
     let Some(bytes) = rx.recv_timeout(remaining).ok().flatten() else {
-        kill_manifest_process(&mut child);
+        kill_manifest_process(child);
         return None;
     };
 
@@ -61,13 +65,13 @@ fn load_package_manifest_from_command_with_timeout(
             Ok(Some(status)) => break Some(status),
             Ok(None) => {
                 if Instant::now() >= deadline {
-                    kill_manifest_process(&mut child);
+                    kill_manifest_process(child);
                     break None;
                 }
                 std::thread::sleep(PACKAGE_MANIFEST_POLL_INTERVAL);
             }
             Err(_) => {
-                kill_manifest_process(&mut child);
+                kill_manifest_process(child);
                 break None;
             }
         }
@@ -80,7 +84,27 @@ fn load_package_manifest_from_command_with_timeout(
     serde_json::from_slice(&bytes).ok()
 }
 
-fn spawn_manifest_command(command: &str, deadline: Instant) -> Option<Child> {
+struct ManifestProcess {
+    child: Child,
+    #[cfg(windows)]
+    _job: windows::ManifestJob,
+}
+
+impl ManifestProcess {
+    fn spawn(command: &mut Command) -> std::io::Result<Self> {
+        #[cfg(windows)]
+        {
+            let (child, job) = windows::ManifestJob::spawn(command)?;
+            Ok(Self { child, _job: job })
+        }
+        #[cfg(not(windows))]
+        {
+            command.spawn().map(|child| Self { child })
+        }
+    }
+}
+
+fn spawn_manifest_command(command: &str, deadline: Instant) -> Option<ManifestProcess> {
     loop {
         let mut cmd = Command::new(command);
         cmd.arg("--print-package-manifest")
@@ -93,7 +117,7 @@ fn spawn_manifest_command(command: &str, deadline: Instant) -> Option<Child> {
             cmd.process_group(0);
         }
 
-        match cmd.spawn() {
+        match ManifestProcess::spawn(&mut cmd) {
             Ok(child) => return Some(child),
             Err(err) if err.kind() == ErrorKind::ExecutableFileBusy => {
                 if Instant::now() >= deadline {
@@ -224,7 +248,7 @@ mod tests {
         let exact_limit_script = dir.path().join("exact-limit-plugin.sh");
         std::fs::write(
             &exact_limit_script,
-            format!("#!/bin/sh\ncat {:?}\n", exact_limit_payload.display()),
+            format!("#!/bin/sh\n/bin/cat {:?}\n", exact_limit_payload.display()),
         )
         .expect("write exact-limit script");
         std::fs::set_permissions(&exact_limit_script, std::fs::Permissions::from_mode(0o755))
@@ -237,7 +261,7 @@ mod tests {
         let oversized_script = dir.path().join("oversized-plugin.sh");
         std::fs::write(
             &oversized_script,
-            format!("#!/bin/sh\ncat {:?}\n", oversized_payload.display()),
+            format!("#!/bin/sh\n/bin/cat {:?}\n", oversized_payload.display()),
         )
         .expect("write oversized script");
         std::fs::set_permissions(&oversized_script, std::fs::Permissions::from_mode(0o755))
@@ -274,7 +298,7 @@ mod tests {
         std::fs::write(
             &hanging_script,
             format!(
-                "#!/bin/sh\nsleep 20 &\necho $! > {:?}\nwait\n",
+                "#!/bin/sh\n/bin/sleep 20 &\necho $! > {:?}\nwait\n",
                 hanging_pid_file.display()
             ),
         )
@@ -285,30 +309,22 @@ mod tests {
         let start = Instant::now();
         let result = load_package_manifest_from_command_with_timeout(
             hanging_script.to_str().unwrap(),
-            Duration::from_millis(200),
+            Duration::from_secs(2),
         );
         let elapsed = start.elapsed();
         assert!(result.is_none());
         assert!(
-            elapsed < Duration::from_secs(2),
+            elapsed < Duration::from_secs(6),
             "timeout took too long: {elapsed:?}"
         );
-        if let Ok(pid_str) = std::fs::read_to_string(&hanging_pid_file)
-            && let Ok(pid) = pid_str.trim().parse::<libc::pid_t>()
-        {
-            std::thread::sleep(Duration::from_millis(20));
-            assert!(
-                !is_process_running(pid),
-                "hanging grandchild {pid} was not killed"
-            );
-        }
+        assert_fixture_child_exited(&hanging_pid_file);
 
         let detached_pid_file = dir.path().join("detached-grandchild.pid");
         let detached_child_script = dir.path().join("detached-child.sh");
         std::fs::write(
             &detached_child_script,
             format!(
-                "#!/bin/sh\nsleep 20 &\necho $! > {:?}\nprintf '{{}}'\n",
+                "#!/bin/sh\n/bin/sleep 20 &\necho $! > {:?}\nprintf '{{}}'\n",
                 detached_pid_file.display()
             ),
         )
@@ -322,23 +338,32 @@ mod tests {
         let start = Instant::now();
         let result = load_package_manifest_from_command_with_timeout(
             detached_child_script.to_str().unwrap(),
-            Duration::from_millis(200),
+            Duration::from_secs(2),
         );
         let elapsed = start.elapsed();
         assert!(result.is_none());
         assert!(
-            elapsed < Duration::from_secs(2),
+            elapsed < Duration::from_secs(6),
             "detached grandchild delayed return: {elapsed:?}"
         );
-        if let Ok(pid_str) = std::fs::read_to_string(&detached_pid_file)
-            && let Ok(pid) = pid_str.trim().parse::<libc::pid_t>()
-        {
-            std::thread::sleep(Duration::from_millis(20));
-            assert!(
-                !is_process_running(pid),
-                "detached grandchild {pid} was leaked"
-            );
+        assert_fixture_child_exited(&detached_pid_file);
+    }
+
+    #[cfg(unix)]
+    fn assert_fixture_child_exited(path: &std::path::Path) {
+        let pid = std::fs::read_to_string(path)
+            .expect("fixture recorded its child's PID")
+            .trim()
+            .parse()
+            .expect("fixture recorded a valid PID");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while is_process_running(pid) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
         }
+        assert!(
+            !is_process_running(pid),
+            "fixture grandchild {pid} survived timeout"
+        );
     }
 
     #[cfg(windows)]
@@ -358,5 +383,57 @@ mod tests {
         let manifest = load_package_manifest_from_command(script.to_str().unwrap())
             .expect("manifest should load on windows");
         assert_eq!(manifest.config_schema.expect("schema").plugin_name, "demo");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_timeout_terminates_a_helper_holding_stdout() {
+        use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+        };
+
+        let dir = tempfile::tempdir().expect("fixture directory");
+        let script = dir.path().join("manifest.cmd");
+        std::fs::write(
+            &script,
+            "@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0start-helper.ps1\"\r\n",
+        )
+        .expect("write manifest fixture");
+        std::fs::write(
+            dir.path().join("start-helper.ps1"),
+            r#"$ErrorActionPreference = 'Stop'
+$helper = Start-Process powershell -ArgumentList '-NoProfile -Command Start-Sleep -Seconds 30' -NoNewWindow -PassThru
+[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'helper.pid'), [string]$helper.Id)
+"#,
+        )
+        .expect("write helper fixture");
+
+        let result = super::load_package_manifest_from_command_with_timeout(
+            script.to_str().unwrap(),
+            std::time::Duration::from_secs(5),
+        );
+        assert!(result.is_none());
+        let pid: u32 = std::fs::read_to_string(dir.path().join("helper.pid"))
+            .expect("probe started the helper")
+            .parse()
+            .expect("valid helper PID");
+        // SAFETY: the fixture produced this PID. Only process wait access is requested.
+        let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+        if handle.is_null() {
+            assert_eq!(
+                std::io::Error::last_os_error().raw_os_error(),
+                Some(ERROR_INVALID_PARAMETER as i32),
+                "the helper must have exited"
+            );
+        } else {
+            // SAFETY: the non-null process handle is owned and closed after waiting.
+            let status = unsafe {
+                let status = WaitForSingleObject(handle, 2000);
+                CloseHandle(handle);
+                status
+            };
+            assert_eq!(status, WAIT_OBJECT_0, "the helper must have exited");
+        }
     }
 }

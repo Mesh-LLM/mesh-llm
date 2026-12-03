@@ -103,6 +103,19 @@ fn command_summary_retains_static_prefix_nested_names_and_redacts_plugin_values(
 }
 
 #[test]
+fn command_summary_records_the_status_json_flag() {
+    assert_eq!(parsed_summary(&["mesh-llm", "status"]), "mesh-llm status");
+    assert_eq!(
+        parsed_summary(&["mesh-llm", "status", "--json"]),
+        "mesh-llm status --json"
+    );
+    assert_eq!(
+        parsed_summary(&["mesh-llm", "status", "--json", "--port", "41731"]),
+        "mesh-llm status --json --port 41731"
+    );
+}
+
+#[test]
 fn command_summary_covers_plugin_config_and_doctor_values_without_defaults() {
     assert_eq!(
         parsed_summary(&["mesh-llm", "plugins", "update", "private-plugin"]),

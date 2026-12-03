@@ -63,7 +63,7 @@ pub(crate) fn strict_plugin_schema_availability_for_config_with_store_root(
 
     load_package_manifest_from_command(command)
         .map(|manifest| plugin_schema_from_manifest_for_plugin(&manifest, Some(plugin_name)))
-        .unwrap_or(PluginSchemaAvailability::NotInstalled)
+        .unwrap_or(PluginSchemaAvailability::CommandProbeFailed)
 }
 
 pub(crate) fn strict_plugin_schema_availability(plugin_name: &str) -> PluginSchemaAvailability {
@@ -663,7 +663,10 @@ mod tests {
         let override_script = dir.path().join("override-command.sh");
         std::fs::write(
             &override_script,
-            format!("#!/bin/sh\ncat <<'EOF'\n{manifest_json}\nEOF\n"),
+            format!(
+                "#!/bin/sh\nprintf '%s' '{}'\n",
+                manifest_json.replace('\'', "'\\''")
+            ),
         )
         .expect("write override script");
         std::fs::set_permissions(&override_script, std::fs::Permissions::from_mode(0o755))
@@ -800,7 +803,7 @@ mod tests {
         let script = dir.path().join("sentinel-plugin.sh");
         std::fs::write(
             &script,
-            format!("#!/bin/sh\ntouch {:?}\nexit 0\n", sentinel.display()),
+            format!("#!/bin/sh\n: > {:?}\nexit 0\n", sentinel.display()),
         )
         .expect("write sentinel script");
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))

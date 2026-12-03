@@ -33,7 +33,7 @@ fn skippy_stage_subprotocol(ann: &PeerAnnouncement) -> crate::proto::node::MeshS
     }
     if ann.stage_protocol_generation_supported {
         features.push(
-            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V18.to_string(),
+            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V19.to_string(),
         );
     }
     if ann.stage_protocol_v17_supported {
@@ -891,6 +891,7 @@ pub(crate) fn local_ann_to_proto_ann(
                     terms: r.terms.clone(),
                 })
                 .collect(),
+            receipts: descriptor.receipts.then_some(true),
             capabilities: Some(crate::proto::node::ModelCapabilities {
                 vision: local_capability_level_to_proto(descriptor.capabilities.vision),
                 reasoning: local_capability_level_to_proto(descriptor.capabilities.reasoning),
@@ -1274,7 +1275,7 @@ pub(crate) fn proto_ann_to_local(
         artifact_transfer_supported: supports_skippy_artifact_transfer(&pa.subprotocols),
         stage_protocol_generation_supported: supports_skippy_stage_generation(
             &pa.subprotocols,
-            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V18,
+            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V19,
         ),
         stage_protocol_v17_supported: supports_skippy_stage_generation(
             &pa.subprotocols,
@@ -1529,6 +1530,7 @@ fn legacy_proto_config_to_mesh(
         models,
         plugins,
         logging: Default::default(),
+        receipts: Default::default(),
         extra: Default::default(),
     };
     if let Some(mode) = snapshot

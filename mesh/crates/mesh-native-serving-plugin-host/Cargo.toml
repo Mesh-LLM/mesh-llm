@@ -11,7 +11,7 @@ readme = "README.md"
 [dependencies]
 anyhow.workspace = true
 libloading = "0.9"
-mesh-native-serving-plugin-api = { path = "../mesh-native-serving-plugin-api", version = "0.80.0" }
+mesh-native-serving-plugin-api = { path = "../mesh-native-serving-plugin-api", version = "0.81.0-rc.1" }
 skippy-serving = { workspace = true }
 skippy-tokenizer = { workspace = true }
 tracing = "0.1"

@@ -845,6 +845,16 @@ mod tests {
     #[serial_test::serial]
     #[test]
     fn config_validate_file_validates_command_plugin_settings_from_package_manifest() {
+        if !mesh_llm_config::env_override_in_child_for_test(
+            concat!(
+                module_path!(),
+                "::config_validate_file_validates_command_plugin_settings_from_package_manifest"
+            ),
+            "MESH_LLM_LIFECYCLE_LOG_PARSER",
+            "auto",
+        ) {
+            return;
+        }
         use mesh_llm_plugin_manager::{
             InstalledPluginApplyMode, InstalledPluginConfigSchema, InstalledPluginManifestMetadata,
             InstalledPluginRestartScope, InstalledPluginSettingSchema, InstalledPluginValueKind,

@@ -97,6 +97,10 @@ pub(crate) struct PendingConfigApply {
     /// This apply changes `[private] nodes`, which the running node rereads
     /// from the written file, so it always takes effect live.
     private_nodes_changed: bool,
+    /// This apply changes dynamic `[receipts]` settings (`audit`, `require`,
+    /// `offline`, `audit_one_in`, `audit_threads`), which take effect live
+    /// once `self.config` is swapped in `finish_apply`.
+    dynamic_receipts_changed: bool,
     /// Something outside the settings this apply can take live changed, so the
     /// saved config stays staged even when every live part took effect.
     changes_staged_settings: bool,
@@ -221,7 +225,8 @@ impl PendingConfigApply {
         let attempted = self.dynamic_logging_only
             || self.dynamic_kv_disk_changed
             || self.request_defaults_changed
-            || self.private_nodes_changed;
+            || self.private_nodes_changed
+            || self.dynamic_receipts_changed;
         attempted
             && (!self.dynamic_logging_only || logging_applied)
             && (!self.dynamic_kv_disk_changed || kv_disk_applied)
@@ -416,6 +421,17 @@ fn logging_dynamic_limits_changed(old: &LoggingConfig, new: &LoggingConfig) -> b
     old.retention_ttl_secs != new.retention_ttl_secs || old.replay_capacity != new.replay_capacity
 }
 
+fn receipts_dynamic_settings_changed(
+    old: &mesh_llm_config::ReceiptsConfig,
+    new: &mesh_llm_config::ReceiptsConfig,
+) -> bool {
+    old.audit != new.audit
+        || old.require != new.require
+        || old.offline != new.offline
+        || old.audit_one_in != new.audit_one_in
+        || old.audit_threads != new.audit_threads
+}
+
 /// Whether the two configs differ in anything beyond the settings an apply can
 /// take live (`attempted_*`): those compare equal here because their outcome is
 /// judged separately, so what is left over takes effect only after a restart or
@@ -426,6 +442,7 @@ fn changes_outside_live_settings(
     logging_limits: bool,
     kv_disk_limits: bool,
     request_defaults: bool,
+    dynamic_receipts: bool,
 ) -> bool {
     let without_live_settings = |config: &MeshConfig| {
         let mut value = serde_json::to_value(config).unwrap_or_default();
@@ -457,6 +474,27 @@ fn changes_outside_live_settings(
                 &["runtime", "kv_cache", "disk"],
                 &["budget_mib", "minimum_free_mib"],
             );
+        }
+        if dynamic_receipts {
+            remove_keys(
+                &mut value,
+                &["receipts"],
+                &[
+                    "audit",
+                    "require",
+                    "offline",
+                    "audit_one_in",
+                    "audit_threads",
+                ],
+            );
+            // `MeshConfig::receipts` uses `skip_serializing_if = "is_default"`,
+            // so when `enabled` is unchanged (e.g., `false` on both sides) a
+            // default `old.receipts` omits `"receipts"` while a non-default
+            // `new.receipts` still serializes `"enabled": false`. Drop
+            // `"enabled"` too when it did not change so both normalize equal.
+            if old.receipts.enabled == new.receipts.enabled {
+                remove_keys(&mut value, &["receipts"], &["enabled"]);
+            }
         }
         // A section that only holds unset values is the same as an absent one,
         // and the file-format `version` marker configures nothing at runtime.
@@ -584,7 +622,16 @@ impl ConfigState {
 
     pub(crate) fn prepare_apply(
         &self,
+        new_config: MeshConfig,
+        expected_revision: u64,
+    ) -> ConfigApplyPreparation {
+        self.prepare_apply_with_raw_toml(new_config, None, expected_revision)
+    }
+
+    pub(crate) fn prepare_apply_with_raw_toml(
+        &self,
         mut new_config: MeshConfig,
+        raw_toml_override: Option<&str>,
         expected_revision: u64,
     ) -> ConfigApplyPreparation {
         record_config_operational_event(ConfigOperationalEvent::ApplyStarted);
@@ -638,11 +685,13 @@ impl ConfigState {
                 .ok()
                 .and_then(|path| path.parent().map(Path::to_path_buf))
         });
-        let raw_toml = config_to_toml(&new_config).ok();
-        let diagnostics = validate_config_diagnostics_with_plugin_command_manifests(
-            &new_config,
-            raw_toml.as_deref(),
-        );
+        let serialized_toml = raw_toml_override
+            .is_none()
+            .then(|| config_to_toml(&new_config).ok())
+            .flatten();
+        let raw_toml = raw_toml_override.or(serialized_toml.as_deref());
+        let diagnostics =
+            validate_config_diagnostics_with_plugin_command_manifests(&new_config, raw_toml);
         record_config_operational_event(ConfigOperationalEvent::Diagnostics(
             ConfigDiagnosticsOutcome::from_diagnostics(&diagnostics),
         ));
@@ -684,12 +733,15 @@ impl ConfigState {
 
         let request_defaults_changed =
             live_request_defaults::request_defaults_changed(&self.config, &new_config);
+        let dynamic_receipts_changed =
+            receipts_dynamic_settings_changed(&self.config.receipts, &new_config.receipts);
         let changes_staged_settings = changes_outside_live_settings(
             &self.config,
             &new_config,
             dynamic_logging_only,
             dynamic_kv_disk_changed,
             request_defaults_changed,
+            dynamic_receipts_changed,
         );
 
         let private_nodes_changed = self.config.private != new_config.private;
@@ -708,6 +760,7 @@ impl ConfigState {
             dynamic_kv_disk_changed,
             request_defaults_changed,
             private_nodes_changed,
+            dynamic_receipts_changed,
             changes_staged_settings,
             live_request_defaults: std::sync::Arc::clone(&self.live_request_defaults),
             request_defaults_undo: std::sync::Mutex::new(None),
