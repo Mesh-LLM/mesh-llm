@@ -602,6 +602,7 @@ fn pick_larger_mesh_target<'a>(
                 mesh.publisher_npub != my_npub
                     && mesh.listing.name.is_none()
                     && mesh.listing.node_count > my_node_count
+                    && !my_mesh_id.is_some_and(|id| mesh.listing.mesh_id.as_deref() == Some(id))
             })
         })?
     })
@@ -779,21 +780,19 @@ mod listing_presence_tests {
         use base64::Engine;
 
         let mut listing = mesh_with_id(Some("mesh-id"), &[]);
-        listing.listing.name = Some("named-mesh".into());
         listing.listing.node_count = 2;
         let addr = iroh::EndpointAddr::new(iroh::SecretKey::from_bytes(&[7; 32]).public());
         listing.listing.invite_token = base64::engine::general_purpose::URL_SAFE_NO_PAD
             .encode(serde_json::to_vec(&addr).unwrap());
         assert_eq!(validate_listing_invite(&listing.listing).unwrap(), None);
+        let listings = [listing];
+        for name in [None, Some("named-mesh")] {
+            assert!(
+                pick_larger_mesh_target(&listings, "our-npub", Some("mesh-id"), name, 1).is_none()
+            );
+        }
         assert!(
-            pick_larger_mesh_target(
-                &[listing],
-                "our-npub",
-                Some("mesh-id"),
-                Some("named-mesh"),
-                1
-            )
-            .is_none()
+            pick_larger_mesh_target(&listings, "our-npub", Some("other-id"), None, 1).is_some()
         );
     }
 
