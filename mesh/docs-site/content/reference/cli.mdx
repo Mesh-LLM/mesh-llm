@@ -729,6 +729,10 @@ Fleet mode uses `POST /api/runtime/control/fleet` on the local management API.
 The CLI prints a result for each peer and exits with an error if any target
 failed.
 
+`mesh-llm runtime policy set` signs for the local node's current mesh ID.
+The node needs a known mesh ID before you can set policy. Pre-signed policy
+payloads must carry the target mesh ID as well.
+
 If the local host uses a custom owner keystore, set
 `MESH_LLM_OWNER_CONTROL_TOKEN_FILE` to its owner-only
 `owner-control-token-v2` file before running the CLI.

@@ -134,6 +134,7 @@ async fn unknown_api_post_returns_404_instead_of_auto_routing_to_plugin() {
             protocol: Some("openai_compatible".into()),
             address: format!("http://{plugin_addr}"),
             models: vec!["dev/mem-probe".into()],
+            observe_local_inference: false,
         }])
         .await;
 

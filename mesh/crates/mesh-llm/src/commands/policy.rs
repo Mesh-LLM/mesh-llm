@@ -69,7 +69,10 @@ async fn run_policy_set(
             .error_for_status()?
             .json::<serde_json::Value>()
             .await?;
-        let mesh_id = status["mesh_id"].as_str().unwrap_or_default();
+        let mesh_id = status["mesh_id"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .context("The local node must join a mesh with a known ID before setting policy")?;
         // Auto-sign mode: build the payload from the model lists, load the
         // owner keypair, sign, and base64-encode.
         build_and_sign_policy(

@@ -32,6 +32,11 @@ lint *ARGS:
     scripts/tests/ci-website-test.sh
     scripts/tests/create-compatibility-aliases-test.sh
 
+# Dependencies against the RustSec advisory database; policy in deny.toml.
+deny:
+    cargo deny --all-features check advisories
+    scripts/check-dalek-exception.sh
+
 # Rust tests for the whole workspace.
 test-rust *ARGS:
     cargo test --workspace {{ ARGS }}

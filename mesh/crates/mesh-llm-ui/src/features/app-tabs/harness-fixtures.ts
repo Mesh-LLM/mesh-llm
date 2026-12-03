@@ -91,10 +91,6 @@ export const CHAT_HARNESS: ChatHarnessData = {
   transparencyNodes: TRANSPARENCY_NODES,
   threads: CHAT_THREADS,
   models: MODELS,
-  actionMetrics: [
-    { id: 'nodes', icon: 'cpu', label: '1 node' },
-    { id: 'vram', icon: 'hard-drive', label: '61.7 GB' }
-  ],
   modelLabel: 'Model'
 }
 

@@ -85,7 +85,7 @@ impl PolicyStore {
     /// (and any additionally trusted owners).  An empty slice rejects every
     /// policy because no owner is authorised.
     ///
-    /// A policy with a non-empty mesh ID requires the same known local mesh ID.
+    /// A policy requires the same known mesh ID as the local node.
     pub async fn update(
         &self,
         incoming: SignedMeshPolicy,
@@ -340,7 +340,7 @@ fn policy_expired(payload: &MeshPolicyPayload) -> bool {
 }
 
 pub(crate) fn matches_mesh_scope(payload: &MeshPolicyPayload, node_mesh_id: Option<&str>) -> bool {
-    payload.mesh_id.is_empty() || node_mesh_id == Some(payload.mesh_id.as_str())
+    !payload.mesh_id.is_empty() && node_mesh_id == Some(payload.mesh_id.as_str())
 }
 
 #[cfg(test)]
@@ -413,6 +413,39 @@ mod model_intent_tests {
                 signature,
             },
         )
+    }
+
+    #[tokio::test]
+    async fn unscoped_policy_is_rejected_and_another_mesh_cannot_restore_a_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let (owner, unscoped) = sign_test_policy("", 1);
+        let (_, scoped) = sign_test_policy("mesh-a", 1);
+        let authorized = [owner];
+        let store = PolicyStore::default();
+
+        for mesh_id in [None, Some("mesh-a")] {
+            assert!(matches!(
+                store
+                    .update(unscoped.clone(), &authorized, mesh_id, dir.path())
+                    .await,
+                PolicyUpdateResult::Invalid(_)
+            ));
+        }
+        assert!(matches!(
+            store
+                .update(scoped, &authorized, Some("mesh-a"), dir.path())
+                .await,
+            PolicyUpdateResult::Accepted { .. }
+        ));
+
+        let restarted = PolicyStore::default();
+        assert!(
+            restarted
+                .restore_from_disk(dir.path(), &authorized, Some("mesh-b"))
+                .await
+                .is_err()
+        );
+        assert!(restarted.current().await.is_none());
     }
 
     #[tokio::test]

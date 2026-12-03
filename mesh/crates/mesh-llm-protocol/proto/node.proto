@@ -1085,7 +1085,7 @@ message MeshPolicyPayload {
   // gen <= their current accepted gen for this owner_id.
   uint32 policy_gen = 5;
   repeated MeshModelIntent model_intents = 6;
-  // Optional mesh ID. A non-empty value scopes the policy to that mesh.
+  // Required mesh ID. The receiver must know the same mesh ID.
   string mesh_id = 7;
 }
 

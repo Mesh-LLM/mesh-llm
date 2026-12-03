@@ -118,7 +118,7 @@ mod stun;
 mod weights_digest;
 
 use connections::*;
-pub(crate) use connections::{encode_endpoint_addr_token, parse_invite_token};
+pub(crate) use connections::{InviteTokenMaterial, encode_endpoint_addr_token, parse_invite_token};
 pub(crate) use host_role_claims::{HostRoleClaim, HostRoleClaims};
 use mesh_llm_membership::connection_reservation::*;
 use mesh_llm_membership::state::MembershipState;

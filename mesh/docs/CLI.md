@@ -742,6 +742,10 @@ If the local host uses a custom owner keystore, set
 mesh-llm runtime ensure-model --fleet --role Host --model Qwen3-8B-Q4_K_M --dry-run
 ```
 
+`mesh-llm runtime policy set` signs for the local node's current mesh ID.
+The node needs a known mesh ID before you can set policy. Pre-signed policy
+payloads must carry the target mesh ID as well.
+
 All four owner lifecycle commands share these properties:
 
 - **Session-only**: intents disappear when the target node restarts. They never
