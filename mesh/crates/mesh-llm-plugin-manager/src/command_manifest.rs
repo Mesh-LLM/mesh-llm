@@ -388,16 +388,32 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_timeout_terminates_a_helper_holding_stdout() {
+        use std::os::windows::ffi::OsStringExt;
         use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0};
+        use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
         use windows_sys::Win32::System::Threading::{
             OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
         };
+
+        let mut directory = vec![0u16; 32_768];
+        // SAFETY: the writable buffer contains the specified number of UTF-16 code units.
+        let length = unsafe { GetSystemDirectoryW(directory.as_mut_ptr(), directory.len() as u32) };
+        assert!(length > 0 && (length as usize) < directory.len());
+        let directory = std::ffi::OsString::from_wide(&directory[..length as usize]);
+        let powershell = std::path::PathBuf::from(directory)
+            .join("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe");
+        assert!(powershell.is_file(), "Windows PowerShell must be available");
 
         let dir = tempfile::tempdir().expect("fixture directory");
         let script = dir.path().join("manifest.cmd");
         std::fs::write(
             &script,
-            "@echo off\r\n\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File \"%~dp0start-helper.ps1\"\r\n",
+            format!(
+                "@echo off\r\n\"{}\" -NoProfile -ExecutionPolicy Bypass -File \"%~dp0start-helper.ps1\"\r\n",
+                powershell.display()
+            ),
         )
         .expect("write manifest fixture");
         std::fs::write(
