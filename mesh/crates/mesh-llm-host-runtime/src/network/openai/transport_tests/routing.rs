@@ -185,6 +185,7 @@ fn text_auto_request() -> BufferedHttpRequest {
         exchange_seq: 0,
         automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 fn unparsed_chat_request(model: &str) -> BufferedHttpRequest {
@@ -216,6 +217,7 @@ fn unparsed_chat_request(model: &str) -> BufferedHttpRequest {
         exchange_seq: 0,
         automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 fn large_tokenize_request(model: &str) -> BufferedHttpRequest {
@@ -239,6 +241,7 @@ fn large_tokenize_request(model: &str) -> BufferedHttpRequest {
         exchange_seq: 0,
         automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 fn local_gguf_descriptor(model_name: &str) -> mesh::ServedModelDescriptor {
@@ -762,6 +765,7 @@ fn test_capture_path_for_request_uses_client_path() {
         exchange_seq: 0,
         automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
 
     assert_eq!(capture_path_for_request(&request), "/v1/responses?foo=1");
@@ -846,6 +850,7 @@ async fn routed_completion_http_boundary_preserves_configured_served_alias() -> 
             request_id: mesh_llm_events::logging::identifiers::RequestId::default(),
             response_adapter: ResponseAdapter::None,
             route_observer: OpenAiRouteObserver::default(),
+            trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
         },
     )
     .await;

@@ -5,9 +5,12 @@ use std::time::Duration;
 
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use mesh_llm_config::{OpenAiExchangeFailurePolicy, OpenAiExchangeGrant};
-use mesh_llm_plugin::openai_exchange::{OpenAiAdmissionDecision, OpenAiExchangeDecision};
+use mesh_llm_plugin::openai_exchange::{
+    OpenAiAdmissionDecision, OpenAiExchangeDecision, ReceiptAuditStatus,
+};
 use serde_json::{Value, json};
 use skippy_inference_api::wire_bytes::{WireBytesCommitment, WireBytesObserver, commit_wire_bytes};
+use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 use super::{PluginManager, proto};
@@ -17,6 +20,10 @@ mod exchange_metadata;
 mod exchange_terminal_completion;
 #[path = "exchange_terminal_outcome.rs"]
 mod exchange_terminal_outcome;
+
+// The audit performs its own challenge timing. A slow local model open or a
+// stopped worker must never keep a settlement callback pending indefinitely.
+const RECEIPT_AUDIT_TIMEOUT: Duration = crate::network::receipt_audit::VERDICT_WAIT;
 
 #[derive(Default)]
 pub(super) struct ExchangeHealth {
@@ -140,6 +147,38 @@ fn project_event(mut event: Value, grant: &OpenAiExchangeGrant, name: &str) -> V
 }
 
 impl PluginManager {
+    /// Attach the verifier of the attempt that delivered the selected peer's
+    /// response. Routing passes a host-owned observation id, never HTTP metadata.
+    pub(crate) fn record_receipt_audit(
+        &self,
+        observation_id: &str,
+        attempt_id: uuid::Uuid,
+        peer: iroh::EndpointId,
+        verdict: oneshot::Receiver<crate::network::receipt_audit::ReceiptAuditOutcome>,
+    ) {
+        let state = self
+            .inner
+            .exchange_observations
+            .0
+            .lock()
+            .unwrap()
+            .get(observation_id)
+            .and_then(Weak::upgrade);
+        if let Some(state) = state {
+            let mut state = state.lock().unwrap();
+            if state.selected.as_ref().is_some_and(|selected| {
+                selected["receipt_audit"] == "pending"
+                    && selected["receipt_audit_attempt_id"] == attempt_id.to_string()
+                    && selected["target_peer_id"] == hex::encode(peer.as_bytes())
+            }) {
+                state.receipt_audit = Some(ReceiptAuditCompletion {
+                    verdict,
+                    deadline: Instant::now() + RECEIPT_AUDIT_TIMEOUT,
+                });
+            }
+        }
+    }
+
     pub(crate) fn record_typed_execution_outcome(&self, backend_exchange_id: &str, outcome: &str) {
         let state = self
             .inner
@@ -315,7 +354,13 @@ impl PluginManager {
                 target_peer_id: event["target_peer_id"].clone(),
             });
         }
-        state.selected = Some(event);
+        if !skipped {
+            state.selected = Some(event);
+            state.receipt_audit = None;
+        } else {
+            state.selected = None;
+            state.receipt_audit = None;
+        }
         result
     }
     pub(crate) async fn plugin_exchange_callback_active(&self, name: &str) -> bool {
@@ -694,6 +739,7 @@ struct EmissionState {
     required_failure: bool,
     denied: bool,
     selected: Option<Value>,
+    receipt_audit: Option<ReceiptAuditCompletion>,
     evidence_unavailable: bool,
     internal_hook_failure: bool,
     /// The exchange's request tier: a phase reached from the backend runs on
@@ -701,11 +747,47 @@ struct EmissionState {
     tier: crate::mesh::request_tier::InferenceRequestTier,
 }
 
-#[derive(Default)]
+const MAX_DEFERRED_AUDIT_TERMINALS: usize = 256;
+
+struct ReceiptAuditCompletion {
+    verdict: oneshot::Receiver<crate::network::receipt_audit::ReceiptAuditOutcome>,
+    deadline: Instant,
+}
+
+impl ReceiptAuditCompletion {
+    async fn outcome(self) -> crate::network::receipt_audit::ReceiptAuditOutcome {
+        use crate::network::receipt_audit::ReceiptAuditOutcome;
+        match tokio::time::timeout_at(self.deadline, self.verdict).await {
+            Ok(Ok(mut outcome)) => {
+                outcome.status = match outcome.status {
+                    ReceiptAuditStatus::Passed => ReceiptAuditStatus::Passed,
+                    ReceiptAuditStatus::Failed => ReceiptAuditStatus::Failed,
+                    ReceiptAuditStatus::NotDrawn => ReceiptAuditStatus::NotDrawn,
+                    ReceiptAuditStatus::NotAudited => ReceiptAuditStatus::NotAudited,
+                    _ => ReceiptAuditStatus::Unverified,
+                };
+                outcome
+            }
+            _ => ReceiptAuditOutcome::status_only(ReceiptAuditStatus::Unverified),
+        }
+    }
+}
+
 pub(super) struct ObservationRegistry(
     Mutex<BTreeMap<String, Weak<Mutex<EmissionState>>>>,
     Mutex<BTreeMap<String, Weak<Mutex<EmissionState>>>>,
+    Arc<tokio::sync::Semaphore>,
 );
+
+impl Default for ObservationRegistry {
+    fn default() -> Self {
+        Self(
+            Mutex::default(),
+            Mutex::default(),
+            Arc::new(tokio::sync::Semaphore::new(MAX_DEFERRED_AUDIT_TERMINALS)),
+        )
+    }
+}
 
 struct EmissionObserver(Arc<Mutex<EmissionState>>);
 impl WireBytesObserver for EmissionObserver {
@@ -872,9 +954,39 @@ impl ExchangeSession {
             .lock()
             .unwrap()
             .remove(self.observation_id());
+        let wait_for_audit = self.emission.lock().unwrap().receipt_audit.is_some();
         let owner = self.terminal_owner();
         let outcome = outcome.to_owned();
-        exchange_terminal_completion::complete(owner.run_terminal(outcome)).await;
+        if wait_for_audit {
+            let permit = self
+                .manager
+                .inner
+                .exchange_observations
+                .2
+                .clone()
+                .try_acquire_owned();
+            if let Ok(permit) = permit {
+                // The caller has its response. Let the terminal owner wait for
+                // this proof independently of the client connection, bounded by
+                // `MAX_DEFERRED_AUDIT_TERMINALS`.
+                tokio::spawn(async move {
+                    let _permit = permit;
+                    owner.run_terminal(outcome).await;
+                });
+            } else {
+                tracing::warn!(
+                    "deferred receipt audit terminal limit ({MAX_DEFERRED_AUDIT_TERMINALS}) reached; reporting exchange as unverified"
+                );
+                // Once `MAX_DEFERRED_AUDIT_TERMINALS` (256) deferred terminals
+                // are already waiting, drop the verdict receiver so an honest
+                // pass degrades fail-closed to `unverified` rather than growing
+                // unbounded background tasks.
+                let _ = self.emission.lock().unwrap().receipt_audit.take();
+                exchange_terminal_completion::complete(owner.run_terminal(outcome)).await;
+            }
+        } else {
+            exchange_terminal_completion::complete(owner.run_terminal(outcome)).await;
+        }
     }
     fn terminal_owner(&mut self) -> Self {
         Self {
@@ -909,7 +1021,32 @@ impl ExchangeSession {
     async fn final_terminal_event(&mut self, outcome: &str) -> Value {
         let mut copies = std::mem::take(&mut self.emission.lock().unwrap().copies);
         self.response_delivery = copies.close_with_receipts().await;
-        self.terminal_event(outcome)
+        let mut event = self.terminal_event(outcome);
+        if event.get("receipt_audit_attempt_id").is_some() {
+            let audit = self.emission.lock().unwrap().receipt_audit.take();
+            let outcome = match audit {
+                Some(audit)
+                    if event["execution_outcome"] == "completed"
+                        && matches!(event["status"].as_u64(), Some(200..=299)) =>
+                {
+                    audit.outcome().await
+                }
+                _ => crate::network::receipt_audit::ReceiptAuditOutcome::status_only(
+                    ReceiptAuditStatus::Unverified,
+                ),
+            };
+            event["receipt_audit"] = json!(outcome.status);
+            if let Some(digest) = outcome.receipt_digest {
+                event["receipt_digest"] = json!(digest);
+            }
+            if let Some(version) = outcome.receipt_version {
+                event["receipt_version"] = json!(version);
+            }
+            if let Some(evidence_digest) = outcome.receipt_evidence_digest {
+                event["receipt_evidence_digest"] = json!(evidence_digest);
+            }
+        }
+        event
     }
     fn terminal_event(&self, outcome: &str) -> Value {
         let emission = self.emission.lock().unwrap();
@@ -969,7 +1106,9 @@ impl ExchangeSession {
                 "model",
                 "provider",
                 "target",
+                "target_peer_id",
                 "attempt",
+                "receipt_audit_attempt_id",
             ] {
                 if let Some(value) = selected.get(key) {
                     event[key] = value.clone();

@@ -71,6 +71,8 @@ skippy-model = { workspace = true }
 skippy-serving = { workspace = true }
 skippy-topology = { workspace = true }
 skippy-package-format = { workspace = true }
+skippy-receipts = { workspace = true }
+skippy-receipt-audit = { workspace = true }
 iroh = { version = "1.4.1", default-features = false, features = ["metrics", "fast-apple-datapath", "portmapper", "tls-aws-lc-rs", "unstable-net-report"] }
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
@@ -157,3 +159,5 @@ mesh-llm-membership = { path = "../mesh-llm-membership", version = "0.80.0", fea
 # on the WebSocket upgrade (and that the wrong token is rejected).
 iroh = { version = "1.4.1", features = ["test-utils"] }
 iroh-relay = { version = "1.4.1", features = ["server", "test-utils"] }
+# The toy model and its honest turn, for the receipt audit's policy tests.
+skippy-receipts = { workspace = true, features = ["test-support"] }
