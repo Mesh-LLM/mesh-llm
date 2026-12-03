@@ -14,7 +14,7 @@ workspace = true
 serde_json = { workspace = true }
 anyhow = { workspace = true }
 skippy-native-runtime = { workspace = true }
-mesh-llm-types = { path = "../mesh-llm-types", version = "0.80.0"  }
+mesh-llm-types = { path = "../mesh-llm-types", version = "0.81.0-rc.1"  }
 semver = "1"
 serde = { workspace = true }
 skippy-protocol = { workspace = true }
