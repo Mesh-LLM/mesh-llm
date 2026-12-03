@@ -192,10 +192,15 @@ async fn inline_responses_input(
     // Plain loops: an iterator adaptor's closure held across the `.await`
     // below makes the future fail the `Send` bound the ingress needs.
     for item in items.iter_mut() {
-        let Some(content) = item
-            .get_mut("content")
-            .and_then(|value| value.as_array_mut())
-        else {
+        // Message parts live in `content`; a tool result's parts live in a
+        // `function_call_output`'s `output` array.
+        let field =
+            if item.get("type").and_then(|value| value.as_str()) == Some("function_call_output") {
+                "output"
+            } else {
+                "content"
+            };
+        let Some(content) = item.get_mut(field).and_then(|value| value.as_array_mut()) else {
             continue;
         };
         for block in content.iter_mut() {

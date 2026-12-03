@@ -666,6 +666,34 @@ async fn test_api_proxy_translates_responses_image_request() {
 
 #[tokio::test]
 async fn responses_continuation_keeps_an_attachment_after_its_blob_is_released() {
+    assert_continuation_keeps_released_blob(|url| {
+        json!([{"role": "user", "content": [
+            {"type": "input_text", "text": "describe this"},
+            {"type": "input_image", "image_url": url}
+        ]}])
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn responses_continuation_keeps_a_tool_output_image_after_its_blob_is_released() {
+    assert_continuation_keeps_released_blob(|url| {
+        json!([
+            {"role": "user", "content": "take a screenshot"},
+            {"type": "function_call", "call_id": "call_1", "name": "screenshot", "arguments": "{}"},
+            {"type": "function_call_output", "call_id": "call_1", "output": [
+                {"type": "input_image", "image_url": url}
+            ]}
+        ])
+    })
+    .await;
+}
+
+/// Send `input(blob_url)` as a first turn, check its blob is released, then
+/// continue it: the continuation must carry the inlined data, not the URL.
+async fn assert_continuation_keeps_released_blob(
+    input: impl Fn(String) -> serde_json::Value,
+) {
     let (plugin_manager, blobstore_root) = start_blobstore_plugin_manager().await;
     let put = crate::plugins::blobstore::put_request_object(
         &plugin_manager,
@@ -728,10 +756,7 @@ async fn responses_continuation_keeps_an_attachment_after_its_blob_is_released()
         vec![post(json!({
             "model": "test",
             "request_id": "req-responses-chain",
-            "input": [{"role": "user", "content": [
-                {"type": "input_text", "text": "describe this"},
-                {"type": "input_image", "image_url": format!("mesh://blob/client-smoke/{}", put.token)}
-            ]}]
+            "input": input(format!("mesh://blob/client-smoke/{}", put.token))
         }))],
     )
     .await;
