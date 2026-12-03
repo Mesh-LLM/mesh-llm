@@ -332,6 +332,26 @@ Validation:
 nodes are the sender's claims, not the described node's. Signed node records
 close that gap.
 
+### Peer model download refusal
+
+`PeerAnnouncement.refuses_peer_model_downloads` (55) and
+`NodeRecord.refuses_peer_model_downloads` (26) are set when a node runs with
+`runtime.peer_model_downloads = false`. Such a node accepts a peer's
+split-stage load only when the model files are already on its disk. A split
+coordinator still queries its stage inventory, which never downloads, and
+leaves it out of the split with `peer_model_downloads_refused` when the
+inventory shows it would have to fetch. The split readiness API reports the
+same reason from gossip alone.
+
+Both fields are optional and additive:
+
+- A node that does not refuse leaves them unset, so its bytes do not change.
+- An older node ignores them. A field that is not there means the node
+  accepts peer model downloads, which is the behavior before the field
+  existed.
+- A transitive relay cannot clear a refusal that the peer announced
+  directly, because an older relay drops the field.
+
 ### Signed records
 
 Node descriptions and cache-affinity records are signed by the node they
@@ -359,8 +379,8 @@ kind never verifies as another.
 
 `NodeRecord` holds only what a node asserts about itself: role, version,
 addresses, hardware, mesh and policy ids, served and requested models,
-subprotocols, admission state, throughput, payment offers, and the owner,
-genesis-policy and release attestations. It leaves out:
+subprotocols, admission state, throughput, payment offers, peer model download
+refusal, and the owner, genesis-policy and release attestations. It leaves out:
 
 - hop measurements (`rtt_ms`, `latency_*`), which each relay sends unsigned in
   `SignedNodeRecord.hop`;
@@ -370,6 +390,8 @@ genesis-policy and release attestations. It leaves out:
   record kind so the node record is not re-signed for it;
 - data that only goes to direct peers (`demand`, `claimed_log_head`,
   `direct_admission_proof`), which stays on the sender's own unsigned entry.
+
+`NodeRecord.peer_evidence` (protobuf field 27) carries up to eight opaque evidence references, each with a nonempty namespace of at most 64 bytes and a value of at most 1,024 bytes. The origin signature covers these references together with provider claims; local verifier plugins decide eligibility.
 
 Receivers apply these rules to every kind:
 
@@ -412,6 +434,8 @@ entry for connection-authenticated state, merged demand, admission proof,
 claimed log head, and plugin keys. Merged demand continues to propagate
 through that entry; it is not origin-signed per-node demand. Hop measurements
 remain the relay's observations, not assertions authenticated by the origin.
+
+A host with a [peer evidence verifier](../../crates/mesh-llm-host-runtime/README.md#provider-evidence) receives gossip this way in either mode, but still sends third-party copies when the mesh does not require signed gossip. It relays neither copies nor signed records of a provider whose evidence it has not accepted.
 
 The cutover is explicit mesh creation, after all intended participants support
 this requirement. Set `[mesh_requirements] require_signed_gossip = true`,
@@ -521,7 +545,7 @@ Advertisement modes (configured via `[runtime.activity].advertisement`):
   explicitly-known-and-empty while non-admitting. Does not emit the enum.
 - `coarse_state` (default): emit the admission enum and also publish
   known-empty availability for old peers that do not recognize tag 49.
-- `private_coarse_state`: emit the enum only on private meshes; use
+- `private_coarse_state`: emit the enum only when public-discovery mode is off; use
   known-empty availability publicly.
 
 **Privacy**: the admission field encodes only the coarse state above. No raw

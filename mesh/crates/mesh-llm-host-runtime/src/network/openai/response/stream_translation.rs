@@ -1,5 +1,8 @@
 use super::cache_cost::{CacheCostObservation, parse_cache_cost_from_json_body};
-use super::common::{ResponseRetryPolicy, RouteAttemptResult, parse_token_usage_from_json_body};
+use super::common::{
+    CommittedStreamFailureCause, ResponseRetryPolicy, RouteAttemptResult,
+    parse_token_usage_from_json_body,
+};
 use super::probe::{
     ResponseProbe, append_capsule_nonce_headers, append_mesh_request_id_header,
     append_mesh_served_by_header, response_is_event_stream, try_parse_response_headers,
@@ -9,11 +12,11 @@ use crate::logging::{OpenAiRouteObserver, OpenAiStreamArtifactCapture};
 use crate::network::openai::client_stream::ClientStream;
 use crate::network::openai::response::common::sse_data_frame_is_openai_error;
 use crate::network::openai::response_adapter;
-use crate::network::openai::tool_call_ids::ChatStreamNormalizationState;
 use crate::plugin::openai_exchange::ExchangeOutputDigests;
 use anyhow::{Context, Result, anyhow};
 use mesh_llm_events::logging::events::TokenUsage;
 use mesh_llm_events::logging::identifiers::RequestId;
+use skippy_inference_api::chat::identifiers::ChatStreamNormalizationState;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 #[path = "normalized_chat_stream.rs"]
 mod normalized_chat_stream;
@@ -180,11 +183,13 @@ pub(super) async fn write_captured_sse_event(
     capture: &mut Option<OpenAiStreamArtifactCapture>,
     event: Option<&str>,
     data: &str,
-) -> std::io::Result<()> {
+) -> Result<()> {
     if let Some(capture) = capture {
         capture.push(&response_adapter::sse_frame(event, data));
     }
-    response_adapter::write_chunked_sse_event(tcp_stream, event, data).await
+    response_adapter::write_chunked_sse_event(tcp_stream, event, data)
+        .await
+        .map_err(|err| anyhow::Error::new(super::common::RelayIoError::DownstreamWrite(err)))
 }
 
 struct ResponsesStreamRelayState {
@@ -367,7 +372,10 @@ pub(in crate::network::openai::response) async fn relay_translated_responses_str
     append_mesh_served_by_header(&mut header, served_by);
     append_mesh_request_id_header(&mut header, request_id);
     header.push_str("Connection: close\r\n\r\n");
-    tcp_stream.write_all(header.as_bytes()).await?;
+    tcp_stream
+        .write_all(header.as_bytes())
+        .await
+        .map_err(super::common::RelayIoError::DownstreamWrite)?;
     let mut response_capture = route_observer.begin_stream_response_capture();
     route_observer.stream_started(None);
 
@@ -411,7 +419,10 @@ pub(in crate::network::openai::response) async fn relay_translated_responses_str
         }
 
         let mut chunk = [0u8; 8192];
-        let n = reader.read(&mut chunk).await?;
+        let n = reader
+            .read(&mut chunk)
+            .await
+            .map_err(super::common::RelayIoError::UpstreamRead)?;
         if n == 0 {
             break;
         }
@@ -429,11 +440,9 @@ pub(in crate::network::openai::response) async fn relay_translated_responses_str
         let _ = tcp_stream.write_all(b"0\r\n\r\n").await;
         let _ = tcp_stream.shutdown().await;
         route_observer.stream_error("upstream_stream_error");
-        return Ok(RouteAttemptResult::Delivered {
+        return Ok(RouteAttemptResult::CommittedStreamFailure {
             status_code: 200,
-            usage: None,
-            cache_cost: None,
-            output_digests: Default::default(),
+            cause: CommittedStreamFailureCause::BackendError,
         });
     }
     if !progress.done_seen {
@@ -959,7 +968,7 @@ mod tests {
             .expect("relay")
         });
 
-        let usage_chunk = r#"{"id":"chatcmpl-y","object":"chat.completion.chunk","created":1,"model":"qwen","choices":[{"index":0,"delta":{"content":"hello"},"finish_reason":null}],"usage":{"prompt_tokens":2,"completion_tokens":7,"total_tokens":9},"timings":{"prompt_ms":6.0,"queue_wait_ms":1.0,"cache_restore_ms":2.0,"suffix_prefill_n":2}}"#;
+        let usage_chunk = r#"{"id":"chatcmpl-y","object":"chat.completion.chunk","created":1,"model":"qwen","choices":[{"index":0,"delta":{"content":"hello"},"finish_reason":null}],"usage":{"prompt_tokens":2,"completion_tokens":7,"total_tokens":9},"timings":{"prompt_ms":514.0,"queue_wait_ms":1.0,"cache_restore_ms":2.0,"suffix_prefill_n":256}}"#;
         upstream_writer
             .write_all(format!("data: {usage_chunk}\n\n").as_bytes())
             .await
@@ -1114,6 +1123,7 @@ mod tests {
                     commit_message: "test stream relay failed",
                     served_by: None,
                     route_observer: OpenAiRouteObserver::default(),
+                    require_sse_done: false,
                 },
                 ResponseRetryPolicy::next_target_available(false),
                 crate::network::openai::request_normalize::ResponseAdapter::OpenAiChatCompletionsStream,
@@ -1135,7 +1145,10 @@ mod tests {
 
         assert_eq!(
             route_result,
-            RouteAttemptResult::CommittedStreamFailure { status_code: 200 }
+            RouteAttemptResult::CommittedStreamFailure {
+                status_code: 200,
+                cause: CommittedStreamFailureCause::Truncated,
+            }
         );
         assert!(!body.contains("data: [DONE]"));
     }
@@ -1220,12 +1233,17 @@ data: {\"error\":{\"message\":\"deadline\",\"type\":\"server_error\",\"param\":n
 data: [DONE]\n\n",
         )
         .await;
-        let Ok(RouteAttemptResult::Delivered { output_digests, .. }) = result else {
-            panic!("expected Delivered, got {result:?}");
-        };
+        // A failed stream is reported as a committed failure, which carries
+        // no digest at all.
         assert!(
-            !output_digests.has_any(),
-            "a failed stream never carries a digest"
+            matches!(
+                result,
+                Ok(RouteAttemptResult::CommittedStreamFailure {
+                    status_code: 200,
+                    cause: CommittedStreamFailureCause::BackendError,
+                })
+            ),
+            "expected a committed backend failure, got {result:?}"
         );
     }
 
@@ -1326,14 +1344,12 @@ data: [DONE]\n\n",
         assert!(body.contains("exceeded its deadline"));
         assert!(body.contains("data: [DONE]"));
 
-        // ...but the attempt no longer reports usage-backed success.
+        // ...but the attempt is a failed inference, not a success.
         assert_eq!(
             route_result,
-            RouteAttemptResult::Delivered {
+            RouteAttemptResult::CommittedStreamFailure {
                 status_code: 200,
-                usage: None,
-                cache_cost: None,
-                output_digests: Default::default(),
+                cause: CommittedStreamFailureCause::BackendError,
             }
         );
     }
@@ -1383,16 +1399,13 @@ data: [DONE]\n\n",
 
         // The error frame still reaches the client...
         assert!(body.contains("exceeded its deadline"));
-        // ...and the embedded error is terminal: the attempt is delivered
-        // (client saw the failure) rather than misreported as an
-        // incomplete-stream truncation error.
+        // ...and the embedded error is terminal: a backend failure, not
+        // misreported as an incomplete-stream truncation.
         assert_eq!(
             route_result,
-            RouteAttemptResult::Delivered {
+            RouteAttemptResult::CommittedStreamFailure {
                 status_code: 200,
-                usage: None,
-                cache_cost: None,
-                output_digests: Default::default(),
+                cause: CommittedStreamFailureCause::BackendError,
             }
         );
     }
@@ -1444,11 +1457,9 @@ data: [DONE]\n\n",
         assert!(body.contains("exceeded its deadline"));
         assert_eq!(
             route_result,
-            RouteAttemptResult::Delivered {
+            RouteAttemptResult::CommittedStreamFailure {
                 status_code: 200,
-                usage: None,
-                cache_cost: None,
-                output_digests: Default::default(),
+                cause: CommittedStreamFailureCause::BackendError,
             }
         );
     }

@@ -3,11 +3,12 @@
 use std::io::Write;
 use std::sync::Arc;
 use std::time::Duration;
-use std::{ffi::OsString, fmt, path::PathBuf};
+use std::{ffi::OsString, path::PathBuf};
 
 use clap::{CommandFactory, Parser};
 
 mod commands;
+mod runtime_session;
 
 pub use mesh_llm_host_runtime::*;
 
@@ -50,7 +51,7 @@ pub async fn run_main() -> i32 {
     match run_cli_entrypoint().await {
         Ok(()) => 0,
         Err(err) => {
-            if let Some(exit) = err.downcast_ref::<CliParseExit>() {
+            if let Some(exit) = err.downcast_ref::<mesh_llm_events::ReportedExit>() {
                 return exit.0;
             }
             let _ = mesh_llm_tui::emit_fatal_error(&err);
@@ -93,7 +94,7 @@ async fn run_cli_entrypoint() -> anyhow::Result<()> {
             emit_early_cli_process_event(&normalized_args.normalized, family, outcome).await;
             let exit_code = error.exit_code();
             let _ = error.print();
-            return Err(anyhow::Error::new(CliParseExit(exit_code)));
+            return Err(anyhow::Error::new(mesh_llm_events::ReportedExit(exit_code)));
         }
     };
     if cli.print_build_contract {
@@ -157,6 +158,7 @@ async fn run_cli_entrypoint() -> anyhow::Result<()> {
                 Ok(_) => mesh_llm_events::CliCommandOutcome::Completed,
                 Err(_) => mesh_llm_events::CliCommandOutcome::Failed,
             },
+            command_dispatch.as_ref().err(),
         );
         if logging_initialized {
             let _ = mesh_llm_host_runtime::shutdown_logging_for_one_shot_cli().await;
@@ -169,29 +171,9 @@ async fn run_cli_entrypoint() -> anyhow::Result<()> {
             return Ok(());
         }
     }
-
     let session = mesh_llm_commands::usage_reporting::ServeSession::start(&cli);
     let options = runtime_options_from_cli(cli);
-    // Report a failed startup rather than returning through `?`, which would
-    // leave `serve_started` queued and undelivered and hide exactly the
-    // failures worth seeing.
-    if let Err(error) = mesh_llm_host_runtime::initialize_host_runtime_for_options(&options).await {
-        session.finish(false);
-        mesh_llm_commands::usage_reporting::shutdown().await;
-        return Err(error);
-    }
-    install_cli_operational_audit_bridge();
-    mesh_llm_tui::output::OutputManager::init_global(
-        options.log_format,
-        mesh_llm_host_runtime::console_session_mode_for_runtime_surface(explicit_surface),
-    );
-    mesh_llm_tui::install_terminal_panic_hook();
-
-    let outcome =
-        mesh_llm_host_runtime::run_runtime_initialized(options, explicit_surface, warning).await;
-    session.finish(outcome.is_ok());
-    mesh_llm_commands::usage_reporting::shutdown().await;
-    outcome
+    runtime_session::run(options, explicit_surface, warning, session).await
 }
 
 async fn emit_early_cli_process_event(
@@ -212,7 +194,8 @@ async fn emit_early_cli_process_event(
         install_cli_operational_audit_bridge();
     }
     mesh_llm_commands::operational_logging::emit_cli_process_event(family, outcome);
-    mesh_llm_commands::usage_reporting::record_cli_command(family, outcome);
+    // A parse failure carries no error chain to classify.
+    mesh_llm_commands::usage_reporting::record_cli_command(family, outcome, None);
     if logging_initialized {
         let _ = mesh_llm_host_runtime::shutdown_logging_for_one_shot_cli().await;
     }
@@ -270,17 +253,6 @@ fn install_cli_operational_audit_bridge() {
     );
     mesh_llm_commands::operational_logging::install_cli_operational_audit_bridge(bridge);
 }
-
-#[derive(Debug)]
-struct CliParseExit(i32);
-
-impl fmt::Display for CliParseExit {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("command-line parsing failed")
-    }
-}
-
-impl std::error::Error for CliParseExit {}
 
 fn config_path_from_args(args: &[OsString]) -> Option<PathBuf> {
     for (index, argument) in args.iter().enumerate().skip(1) {
@@ -486,8 +458,6 @@ fn runtime_options_from_cli(cli: mesh_llm_cli::Cli) -> mesh_llm_host_runtime::Ru
         gguf: cli.serving.gguf,
         memberships_config: cli.serving.memberships_config,
         mmproj: cli.serving.mmproj,
-        checkpoint_quantization: cli.serving.checkpoint_quantization,
-        checkpoint_imatrix: cli.serving.checkpoint_imatrix,
         port: cli.serving.port,
         local_model_only: cli.serving.local_model_only,
         native_serving_plugin: cli.serving.native_serving_plugin,
@@ -515,12 +485,10 @@ fn runtime_options_from_cli(cli: mesh_llm_cli::Cli) -> mesh_llm_host_runtime::Ru
         command_is_update: matches!(cli.command, Some(mesh_llm_cli::Command::Update { .. })),
         command_uses_machine_output: command_uses_machine_output(cli.command.as_ref()),
         draft: cli.speculative.draft,
-        draft_max: cli.speculative.draft_max,
         no_draft: cli.speculative.no_draft,
         speculative_overrides,
         strategy: cli.placement.strategy.map(map_serving_strategy),
         split: cli.placement.split,
-        allow_uncertified_split: cli.placement.allow_uncertified_split,
         split_topology_lock: cli.placement.split_topology_lock,
         auto_balance: cli.placement.auto_balance,
         ctx_size: cli.placement.ctx_size,
@@ -544,6 +512,7 @@ fn runtime_options_from_cli(cli: mesh_llm_cli::Cli) -> mesh_llm_host_runtime::Ru
         kv_cache_disk: cli.kv_cache.kv_cache_disk,
         kv_cache_disk_dir: cli.kv_cache.kv_cache_disk_dir,
         kv_cache_min_free: cli.kv_cache.kv_cache_min_free,
+        no_peer_model_downloads: cli.no_peer_model_downloads,
         owner_key: cli.owner.owner_key,
         control_bind: cli.owner.control_bind,
         control_advertise_addr: cli.owner.control_advertise_addr,
@@ -552,7 +521,6 @@ fn runtime_options_from_cli(cli: mesh_llm_cli::Cli) -> mesh_llm_host_runtime::Ru
         trust_policy: cli.owner.trust_policy.map(map_trust_policy),
         trust_owner: cli.owner.trust_owner,
         nostr_discovery: cli.nostr_discovery,
-        no_default_plugins: cli.no_default_plugins,
         audit_log_path: cli.logging.audit_log_path,
         audit_log_format: cli.logging.audit_log_format,
         audit_log_level: cli.logging.audit_log_level,
@@ -606,6 +574,23 @@ fn speculative_overrides_from_cli(
         .speculative
         .speculative_ngram_fallback
         .map(|fallback| fallback.as_str().to_string());
+    // `--draft` and `--draft-max` set `draft_model` and `draft_max_tokens`,
+    // as the config file would. A relative draft path is anchored to the
+    // directory the command ran from.
+    overrides.draft_model = cli.speculative.draft.as_deref().map(|path| {
+        std::path::absolute(path)
+            .unwrap_or_else(|_| path.to_path_buf())
+            .display()
+            .to_string()
+    });
+    overrides.draft_max_tokens = cli.speculative.draft_max.map(u32::from);
+    // `--no-draft` turns the automatic defaults off as `spec_default = false`
+    // does: no sibling draft, catalog DFlash pairing or native MTP unless a
+    // strategy or draft is configured.
+    overrides.spec_default = cli
+        .speculative
+        .no_draft
+        .then_some(mesh_llm_host_runtime::sdk::config::BoolOrAuto::Bool(false));
     (overrides != Default::default()).then_some(overrides)
 }
 
@@ -760,18 +745,6 @@ mod cli_entrypoint_tests {
     }
 
     #[test]
-    fn advanced_help_lists_the_complete_checkpoint_quantization_surface() {
-        let help = super::advanced_help_text();
-
-        assert!(help.contains("--quant <CHECKPOINT_QUANTIZATION>"));
-        assert!(help.contains("Valid recipes: preserve, F32, F16, BF16, Q1_0, Q2_0"));
-        assert!(help.contains("IQ2_XXS"));
-        assert!(help.contains("IQ1_M"));
-        assert!(help.contains("MXFP4_MOE"));
-        assert!(help.contains("--checkpoint-imatrix"));
-    }
-
-    #[test]
     fn parse_failure_family_uses_runtime_surface_and_unknown_fallback() {
         use mesh_llm_events::CliCommandFamily;
 
@@ -888,6 +861,52 @@ mod cli_entrypoint_tests {
         assert_eq!(config.ngram_min, Some(2));
         assert_eq!(config.ngram_max, Some(6));
         assert_eq!(config.ngram_max_proposal_tokens, Some(5));
+    }
+
+    #[test]
+    fn cli_no_draft_turns_the_automatic_speculative_defaults_off() {
+        let parse = |args: &[&str]| {
+            let normalized = mesh_llm_cli::normalize_runtime_surface_args(
+                ["mesh-llm", "serve"].iter().chain(args).copied(),
+            );
+            mesh_llm_cli::Cli::try_parse_from(normalized.normalized).expect("CLI parses")
+        };
+
+        let config = super::speculative_overrides_from_cli(&parse(&["--no-draft"]))
+            .expect("--no-draft produces an override");
+        assert_eq!(
+            config.spec_default,
+            Some(mesh_llm_config::BoolOrAuto::Bool(false))
+        );
+        assert!(super::speculative_overrides_from_cli(&parse(&[])).is_none());
+    }
+
+    #[test]
+    fn cli_draft_flags_set_the_draft_model_and_its_token_cap() {
+        let parse = |args: &[&str]| {
+            let normalized = mesh_llm_cli::normalize_runtime_surface_args(
+                ["mesh-llm", "serve"].iter().chain(args).copied(),
+            );
+            mesh_llm_cli::Cli::try_parse_from(normalized.normalized).expect("CLI parses")
+        };
+
+        let config = super::speculative_overrides_from_cli(&parse(&[
+            "--draft",
+            "drafts/small.gguf",
+            "--draft-max",
+            "5",
+        ]))
+        .expect("draft flags produce an override");
+        let draft = std::path::PathBuf::from(config.draft_model.expect("draft model"));
+        assert!(draft.is_absolute(), "{}", draft.display());
+        assert!(draft.ends_with("drafts/small.gguf"));
+        assert_eq!(config.draft_max_tokens, Some(5));
+
+        // Without the flag the cap stays unset, so the config file or the
+        // runtime default decides it.
+        let cli = parse(&["--draft", "drafts/small.gguf"]);
+        let config = super::speculative_overrides_from_cli(&cli).expect("override");
+        assert_eq!(config.draft_max_tokens, None);
     }
 
     #[test]

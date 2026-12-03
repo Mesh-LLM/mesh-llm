@@ -267,9 +267,12 @@ fn config_sync_state_revision_monotonic() {
         },
         mesh_requirements: Default::default(),
         owner_control: Default::default(),
+        private: Default::default(),
+        request_tiers: Default::default(),
         telemetry: Default::default(),
         analytics: Default::default(),
         updates: Default::default(),
+        network: Default::default(),
         defaults: None,
         runtime: Default::default(),
         models: vec![crate::plugin::ModelConfigEntry {
@@ -287,6 +290,7 @@ fn config_sync_state_revision_monotonic() {
         }],
         plugins: vec![],
         logging: Default::default(),
+        receipts: Default::default(),
         extra: Default::default(),
     };
 
@@ -318,9 +322,12 @@ fn config_sync_state_hash_changes_on_different_config() {
         },
         mesh_requirements: Default::default(),
         owner_control: Default::default(),
+        private: Default::default(),
+        request_tiers: Default::default(),
         telemetry: Default::default(),
         analytics: Default::default(),
         updates: Default::default(),
+        network: Default::default(),
         defaults: None,
         runtime: Default::default(),
         models: vec![crate::plugin::ModelConfigEntry {
@@ -338,6 +345,7 @@ fn config_sync_state_hash_changes_on_different_config() {
         }],
         plugins: vec![],
         logging: Default::default(),
+        receipts: Default::default(),
         extra: Default::default(),
     };
     state.apply(config_with_model, 0);
@@ -442,6 +450,39 @@ reasoning_format = "mystery"
             "models[0].request_defaults.reasoning_format must be one of: auto, none, deepseek, deepseek-legacy, hidden"
         ),
         "unexpected error: {message}"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn config_sync_apply_preserves_dns_fallback_override() {
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::config_sync_apply_preserves_dns_fallback_override"
+        ),
+        mesh_llm_config::MESH_LLM_DNS_FALLBACK_ENV,
+        "never",
+    ) {
+        return;
+    }
+    let dir = test_dir();
+    let config_path = dir.join("config.toml");
+    let mut state = ConfigState::load(&config_path).expect("load");
+    assert_eq!(
+        state.config().network.effective_dns_fallback(),
+        Some(mesh_llm_config::DnsFallbackMode::Never)
+    );
+
+    let mut updated = minimal_valid_config();
+    updated.network.dns_fallback = Some(mesh_llm_config::DnsFallbackMode::Deferred);
+    state.apply(updated, 0);
+    assert_eq!(state.revision(), 1);
+    assert_eq!(
+        state.config().network.effective_dns_fallback(),
+        Some(mesh_llm_config::DnsFallbackMode::Never),
+        "an unrelated config apply must preserve the process MESH_LLM_DNS_FALLBACK override"
     );
 
     std::fs::remove_dir_all(&dir).ok();

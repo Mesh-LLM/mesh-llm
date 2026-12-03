@@ -9,13 +9,12 @@ pub(crate) fn public_model_id(
     // A descriptor with an `artifact` field has enough information to
     // produce a public ID that round-trips to the same model. Without
     // it, the HuggingFace path collapses to just the repo name and
-    // silently drops the quant-tag suffix the resolver needs (PR #566
-    // review feedback — "some IDs in /v1/models dropped quant
-    // suffixes"). Only use the descriptor-derived id when it can be
-    // lossless; otherwise prefer the on-disk file (authoritative for
-    // local models), and finally the internal model_name (which
-    // always carries the quant suffix our resolver knows how to
-    // route).
+    // silently drops the quant-tag suffix the resolver needs, so the
+    // `/v1/models` id stops round-tripping. Only use the
+    // descriptor-derived id when it can be lossless; otherwise prefer
+    // the on-disk file (authoritative for local models), and finally the
+    // internal model_name (which always carries the quant suffix our
+    // resolver knows how to route).
     let base_id = if let Some(descriptor) = descriptor
         && descriptor_can_produce_lossless_id(&descriptor.identity)
         && let Some(id) = mesh::public_model_id_from_identity(&descriptor.identity)
@@ -52,6 +51,15 @@ fn descriptor_can_produce_lossless_id(identity: &mesh::ServedModelIdentity) -> b
 }
 
 fn public_model_id_from_local_path(model_name: &str) -> Option<String> {
+    // A ref the runtime registered at startup — a runtime-minted
+    // `local-gguf/sha256-<digest>` id, a `--model` alias, a configured alias —
+    // is already the public id the request resolver routes on. Since
+    // `find_model_path` maps it back to its file, re-deriving a ref from that
+    // path would rename the model in `/v1/models` (to a host-specific
+    // path-hash form, or an HF ref) and break the round trip.
+    if crate::models::is_served_model_ref(model_name) {
+        return None;
+    }
     let path = crate::models::find_model_path(model_name);
     if !path.is_file() {
         return None;

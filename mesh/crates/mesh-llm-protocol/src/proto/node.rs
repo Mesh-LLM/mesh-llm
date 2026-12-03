@@ -126,12 +126,33 @@ pub struct NodeRecord {
     pub admission_state: i32,
     #[prost(message, repeated, tag = "21")]
     pub throughput: ::prost::alloc::vec::Vec<AdvertisedModelThroughput>,
+    /// Original pre-plugin gate messages, retained opaquely for old readers.
+    /// Message and bytes fields have the same length-delimited wire encoding.
+    #[prost(bytes = "vec", repeated, tag = "22")]
+    pub legacy_lightning_offers: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
     #[prost(message, optional, tag = "23")]
     pub owner_attestation: ::core::option::Option<SignedNodeOwnership>,
     #[prost(message, optional, tag = "24")]
     pub genesis_policy: ::core::option::Option<SignedMeshGenesisPolicy>,
     #[prost(message, optional, tag = "25")]
     pub release_attestation: ::core::option::Option<ReleaseBuildAttestation>,
+    /// Mirrors PeerAnnouncement.refuses_peer_model_downloads. Absent means the
+    /// node accepts peer model downloads.
+    #[prost(bool, optional, tag = "26")]
+    pub refuses_peer_model_downloads: ::core::option::Option<bool>,
+    /// Namespaced opaque references, authenticated by the origin's record signature.
+    #[prost(btree_map = "string, bytes", tag = "27")]
+    pub peer_evidence: ::prost::alloc::collections::BTreeMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::vec::Vec<u8>,
+    >,
+}
+/// Decode-only projection of the old LightningOffer wire message. Prices,
+/// invoice settings and payment protocol details are intentionally not read.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LegacyModelGate {
+    #[prost(string, tag = "1")]
+    pub model: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TransportAddr {
@@ -285,6 +306,10 @@ pub struct PeerAnnouncement {
     /// verify independently.
     #[prost(message, optional, tag = "51")]
     pub claimed_log_head: ::core::option::Option<ClaimedLogHead>,
+    /// Original pre-plugin gate messages. Read only the LegacyModelGate projection
+    /// for admission; relay every other byte unchanged so old readers keep the gate.
+    #[prost(bytes = "vec", repeated, tag = "52")]
+    pub legacy_lightning_offers: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
     /// Public keys plugins on this node sign with, each bound to this node's key;
     /// see `PluginKey`. At most 16, one per plugin.
     #[prost(message, repeated, tag = "53")]
@@ -293,6 +318,12 @@ pub struct PeerAnnouncement {
     /// one per plugin.
     #[prost(message, repeated, tag = "54")]
     pub plugin_key_withdrawals: ::prost::alloc::vec::Vec<PluginKeyWithdrawal>,
+    /// Set when this node refuses split-stage requests that would make it fetch
+    /// model files it does not already have (`runtime.peer_model_downloads =
+    /// false`). Additive; older nodes ignore it. Absent means the node accepts
+    /// peer model downloads, which is the legacy behavior.
+    #[prost(bool, optional, tag = "55")]
+    pub refuses_peer_model_downloads: ::core::option::Option<bool>,
 }
 /// A public key a plugin on this node signs with, bound to this node by the
 /// node's own key, so a peer's plugin can check what that plugin signed without
@@ -578,6 +609,13 @@ pub struct AdvertisedModelThroughput {
     /// What the average measures.
     #[prost(enumeration = "ThroughputMeasurementKind", optional, tag = "6")]
     pub kind: ::core::option::Option<i32>,
+    /// The node's prompt-processing cost for this model in microseconds per
+    /// token, measured on its own requests with or without a cache hit, and the
+    /// wall-clock time of its newest sample. Both or neither.
+    #[prost(uint64, optional, tag = "7")]
+    pub prefill_micros_per_token: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "8")]
+    pub prefill_observed_at_unix_ms: ::core::option::Option<u64>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CacheAffinityAdvertisement {
@@ -602,12 +640,17 @@ pub struct CacheAffinityEntry {
     pub prefix_digest: ::prost::alloc::vec::Vec<u8>,
     #[prost(uint32, tag = "3")]
     pub matched_tokens: u32,
+    /// Still populated for v0.79 and earlier peers; current routing does not
+    /// read it. Retire once v0.79 no longer needs to interoperate.
     #[prost(uint32, tag = "4")]
     pub suffix_prefill_tokens: u32,
     #[prost(enumeration = "CacheTier", tag = "5")]
     pub tier: i32,
     #[prost(uint64, tag = "6")]
     pub restore_micros: u64,
+    /// Still populated for v0.79 and earlier peers, which add it to a hit's
+    /// cost; current routing does not read it. Retire once v0.79 no longer
+    /// needs to interoperate.
     #[prost(uint64, tag = "7")]
     pub queue_delay_micros: u64,
     /// measured; zero means unavailable
@@ -736,6 +779,11 @@ pub struct ServedModelDescriptor {
     pub metadata: ::core::option::Option<ServedModelMetadata>,
     #[prost(message, repeated, tag = "6")]
     pub requires: ::prost::alloc::vec::Vec<ChannelRequirement>,
+    /// This node issues inference receipts for the model, so a client can
+    /// audit the turns it serves (RECEIPTS.md). Absent from older nodes: no
+    /// receipts.
+    #[prost(bool, optional, tag = "7")]
+    pub receipts: ::core::option::Option<bool>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ChannelRequirement {
@@ -819,7 +867,7 @@ pub struct ModelCapabilities {
     pub multimodal: bool,
     #[prost(enumeration = "CapabilityLevel", tag = "6")]
     pub audio: i32,
-    /// Loaded backend support for the typed POST /systemone contract.
+    /// Loaded backend support for the typed POST /v1/systemone contract.
     #[prost(enumeration = "CapabilityLevel", tag = "7")]
     pub system_one: i32,
 }

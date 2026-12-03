@@ -319,6 +319,9 @@ impl Node {
         match displaced {
             Ok(displaced) => {
                 state.connections.insert(peer_id, new_conn.clone());
+                state
+                    .redial_backoff
+                    .connected(peer_id, std::time::Instant::now());
                 Ok(displaced)
             }
             Err((endpoint,)) => {
@@ -482,13 +485,15 @@ impl Node {
     pub fn start_heartbeat(&self) {
         let node = self.clone();
         tokio::spawn(async move {
-            let mut fail_counts: std::collections::HashMap<EndpointId, u32> =
-                std::collections::HashMap::new();
-
-            loop {
-                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-                node.run_heartbeat_cycle(&mut fail_counts).await;
-            }
+            let heartbeats = async {
+                let mut fail_counts: std::collections::HashMap<EndpointId, u32> =
+                    std::collections::HashMap::new();
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    node.run_heartbeat_cycle(&mut fail_counts).await;
+                }
+            };
+            tokio::join!(heartbeats, node.maintain_peer_evidence());
         });
     }
 
@@ -505,6 +510,7 @@ impl Node {
                 .await;
         }
 
+        self.request_peer_evidence_refresh().await;
         self.prune_stale_heartbeat_peers().await;
         self.gc_heartbeat_state().await;
         self.gc_demand().await;
@@ -599,11 +605,13 @@ impl Node {
         ));
         self.capture_selected_connection_path(peer_id, &new_conn, "heartbeat_reconnect_path");
         self.capture_heartbeat_reconnect_opened(peer_id, &new_conn);
-        self.state
-            .lock()
-            .await
-            .connections
-            .insert(peer_id, new_conn.clone());
+        {
+            let mut state = self.state.lock().await;
+            state.connections.insert(peer_id, new_conn.clone());
+            state
+                .redial_backoff
+                .connected(peer_id, std::time::Instant::now());
+        }
         self.spawn_heartbeat_reconnect_dispatch(peer_id, new_conn.clone());
         self.gossip_heartbeat_reconnect(peer_id, new_conn).await
     }

@@ -3,6 +3,7 @@ use super::workload_routing::unambiguous_descriptor_for_request;
 use super::{client_stream::ClientStream, transport};
 use crate::inference::election::InferenceTarget;
 use crate::mesh;
+use mesh_llm_plugin::openai_exchange::ReceiptAuditStatus;
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
 
@@ -15,6 +16,19 @@ pub(super) enum SelectedRouteTarget<'a> {
     Mesh(&'a InferenceTarget),
 }
 
+/// What the `backend_selected` admission hook decided for one candidate.
+pub(super) enum SelectedRouteAdmission {
+    Proceed {
+        receipt_audit_attempt_id: Option<uuid::Uuid>,
+    },
+    /// A plugin denied this candidate and the caller has another to try. Nothing
+    /// was written to the client and the denial's headers were not attached.
+    NextCandidate,
+    /// The client was already sent the rejection.
+    Rejected(transport::RouteDispatchOutcome),
+}
+
+/// Admission for a route with no further candidate: any deny is final.
 pub(super) async fn admit_selected_route(
     node: &mesh::Node,
     stream: &mut ClientStream,
@@ -24,32 +38,74 @@ pub(super) async fn admit_selected_route(
     target: SelectedRouteTarget<'_>,
     attempt: usize,
 ) -> Option<transport::RouteDispatchOutcome> {
-    let manager = node.plugin_manager().await?;
-    if !manager.has_exchange_hooks().await {
-        return None;
+    match admit_selected_candidate(
+        node, stream, request, model, provider, target, attempt, false,
+    )
+    .await
+    {
+        SelectedRouteAdmission::Rejected(outcome) => Some(outcome),
+        SelectedRouteAdmission::Proceed { .. } | SelectedRouteAdmission::NextCandidate => None,
     }
-    let model_identity = match (&target, model) {
+}
+
+/// Admission for one candidate of several. A plain plugin deny (not combined
+/// with a required-hook failure) yields [`SelectedRouteAdmission::NextCandidate`]
+/// when `more_candidates` is set; the final candidate's deny is sent as usual.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn admit_selected_candidate(
+    node: &mesh::Node,
+    stream: &mut ClientStream,
+    request: &transport::BufferedHttpRequest,
+    model: Option<&str>,
+    provider: &str,
+    target: SelectedRouteTarget<'_>,
+    attempt: usize,
+    more_candidates: bool,
+) -> SelectedRouteAdmission {
+    let proceed = SelectedRouteAdmission::Proceed {
+        receipt_audit_attempt_id: None,
+    };
+    let Some(manager) = node.plugin_manager().await else {
+        return proceed;
+    };
+    if !manager.has_exchange_hooks().await {
+        return proceed;
+    }
+    let model_descriptor = match (&target, model) {
         (SelectedRouteTarget::Mesh(target), Some(model)) => {
-            selected_model_identity(node, target, model, &request.client_path).await
+            selected_model_descriptor(node, target, model, &request.client_path).await
         }
         _ => None,
     };
-    let event = match selected_route_event(
+    let mut event = match selected_route_event(
         request,
         model,
         provider,
         target,
-        model_identity.as_ref(),
+        model_descriptor
+            .as_ref()
+            .map(|descriptor| &descriptor.identity),
         attempt,
     ) {
-        Ok(event) => event?,
+        Ok(Some(event)) => event,
+        Ok(None) => return proceed,
         Err(error) => {
             tracing::warn!(%error, "cannot observe effective OpenAI request entity");
             stream.record_exchange_outcome("internal_hook_failure");
-            return Some(send_selected_route_denial(stream, 503).await);
+            return SelectedRouteAdmission::Rejected(send_selected_route_denial(stream, 503).await);
         }
     };
-    apply_selected_route_policy(&manager, request, stream, event).await
+    if event.get("target_peer_id").is_some()
+        && let Some(descriptor) = &model_descriptor
+    {
+        let channels: std::collections::BTreeSet<_> = descriptor
+            .requires
+            .iter()
+            .map(|requirement| requirement.channel.as_str())
+            .collect();
+        event["required_model_channels"] = json!(channels);
+    }
+    apply_selected_route_policy(&manager, request, stream, event, more_candidates).await
 }
 
 /// The identity of `model` on the selected target, as this node knows it: its
@@ -61,12 +117,12 @@ pub(super) async fn admit_selected_route(
 /// descriptor that serves the endpoint at `path`; with none or several
 /// candidates it reports nothing. For a local target the weights digest is
 /// kept only if it belongs to the selected runtime instance.
-pub(super) async fn selected_model_identity(
+async fn selected_model_descriptor(
     node: &mesh::Node,
     target: &InferenceTarget,
     model: &str,
     path: &str,
-) -> Option<mesh::ServedModelIdentity> {
+) -> Option<mesh::ServedModelDescriptor> {
     let descriptors = match target {
         InferenceTarget::Local(_) => node.served_model_descriptors().await,
         InferenceTarget::Remote(peer_id) => {
@@ -78,14 +134,24 @@ pub(super) async fn selected_model_identity(
         }
         InferenceTarget::None => return None,
     };
-    let mut identity = unambiguous_descriptor_for_request(model, path, &descriptors)?
-        .identity
-        .clone();
+    let mut descriptor = unambiguous_descriptor_for_request(model, path, &descriptors)?.clone();
     if let InferenceTarget::Local(port) = target {
-        node.scope_weights_digest_to_port(&mut identity, *port)
+        node.scope_weights_digest_to_port(&mut descriptor.identity, *port)
             .await;
     }
-    Some(identity)
+    Some(descriptor)
+}
+
+#[cfg(test)]
+pub(super) async fn selected_model_identity(
+    node: &mesh::Node,
+    target: &InferenceTarget,
+    model: &str,
+    path: &str,
+) -> Option<mesh::ServedModelIdentity> {
+    selected_model_descriptor(node, target, model, path)
+        .await
+        .map(|descriptor| descriptor.identity)
 }
 
 async fn apply_selected_route_policy(
@@ -93,16 +159,33 @@ async fn apply_selected_route_policy(
     request: &transport::BufferedHttpRequest,
     stream: &mut ClientStream,
     event: serde_json::Value,
-) -> Option<transport::RouteDispatchOutcome> {
+    more_candidates: bool,
+) -> SelectedRouteAdmission {
+    let receipt_audit_attempt_id = event["receipt_audit_attempt_id"]
+        .as_str()
+        .and_then(|id| uuid::Uuid::parse_str(id).ok());
     let result = match &request.exchange_observation_id {
-        Some(id) => manager.selected_exchange_phase(id, event).await,
+        Some(id) => {
+            manager
+                .selected_exchange_phase_for_candidate(id, event, more_candidates)
+                .await
+        }
         None => manager.exchange_phase(event).await,
     };
+    if more_candidates && result.is_candidate_deny() {
+        return SelectedRouteAdmission::NextCandidate;
+    }
     if let Err(error) = stream.add_response_metadata(result.headers.clone()) {
         tracing::warn!(%error, "plugin response metadata arrived after headers committed");
     }
-    let status = result.error_status()?;
-    Some(send_selected_route_denial(stream, status).await)
+    match result.error_status() {
+        Some(status) => {
+            SelectedRouteAdmission::Rejected(send_selected_route_denial(stream, status).await)
+        }
+        None => SelectedRouteAdmission::Proceed {
+            receipt_audit_attempt_id,
+        },
+    }
 }
 
 fn selected_route_event(
@@ -118,7 +201,7 @@ fn selected_route_event(
     };
     let body = request.effective_http_entity()?;
     let mut event = crate::plugin::request_event(
-        request.request_id.as_uuid().to_string(),
+        request.exchange_id(),
         endpoint,
         &request.method,
         &request.client_path,
@@ -126,6 +209,7 @@ fn selected_route_event(
         Default::default(),
         false,
     );
+    event["request_id"] = json!(request.request_id.as_uuid().to_string());
     event["phase"] = json!("backend_selected");
     event["observation_point"] = json!("backend_dispatch");
     event["model"] = json!(model);
@@ -133,6 +217,20 @@ fn selected_route_event(
     event["target"] = json!(public_target(&target));
     if let Some(peer) = target_peer_id(&target) {
         event["target_peer_id"] = json!(peer);
+        if request.exchange_observation_id.is_some()
+            && request.trust.requires_receipts()
+            && request.trust.audits_peers()
+        {
+            if crate::network::receipt_audit::can_watch_with_host_key(&request.raw) {
+                event["receipt_audit"] = json!(ReceiptAuditStatus::Pending);
+                event["receipt_audit_attempt_id"] = json!(uuid::Uuid::new_v4().to_string());
+            } else {
+                // Client supplied its own receipt key (or request is not host-watchable):
+                // surface explicit `unverified` so plugins never mistake it for an
+                // audited or exempted turn.
+                event["receipt_audit"] = json!(ReceiptAuditStatus::Unverified);
+            }
+        }
     }
     if let Some(identity) = model_identity {
         if let Some(canonical_ref) = &identity.canonical_ref {
@@ -207,6 +305,41 @@ fn exchange_endpoint(path: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn receipt_audit_selection_needs_a_host_owned_watch() {
+        use crate::network::request_trust::RequestTrust;
+
+        let peer = InferenceTarget::Remote(iroh::SecretKey::from_bytes(&[7; 32]).public());
+        for (header, expect_pending) in [("", true), ("x-receipt-client-key: external\r\n", false)]
+        {
+            let (mut reader, mut writer) = tokio::io::duplex(1024);
+            let body = r#"{"model":"toy/model"}"#;
+            let wire = format!(
+                "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\n{header}Content-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            writer.write_all(wire.as_bytes()).await.unwrap();
+            let mut request = transport::read_http_request(&mut reader).await.unwrap();
+            request.exchange_observation_id = Some("local-observation".into());
+            request.trust = RequestTrust::Receipts { audit: true };
+            let event = selected_route_event(
+                &request,
+                Some("toy/model"),
+                "mesh",
+                SelectedRouteTarget::Mesh(&peer),
+                None,
+                1,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(event["receipt_audit"] == "pending", expect_pending);
+            assert_eq!(
+                event.get("receipt_audit_attempt_id").is_some(),
+                expect_pending
+            );
+        }
+    }
+
     #[test]
     fn route_metadata_never_exposes_url_credentials() {
         assert_eq!(
@@ -219,6 +352,49 @@ mod tests {
             public_target(&SelectedRouteTarget::Mesh(&InferenceTarget::Local(3131))),
             "Local(3131)"
         );
+    }
+
+    /// The `backend_selected` event carries the same exchange id as the
+    /// `openai.exchange.v1` events of its dispatch: a node-internal id that no
+    /// client header chooses, distinct on each automatic re-pick.
+    #[tokio::test]
+    async fn selected_event_exchange_id_follows_the_dispatch() {
+        let (mut reader, mut writer) = tokio::io::duplex(1024);
+        writer.write_all(b"POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\n{}").await.unwrap();
+        let mut request = transport::read_http_request(&mut reader).await.unwrap();
+        let id_of = |request: &transport::BufferedHttpRequest| {
+            let event = selected_route_event(
+                request,
+                Some("model"),
+                "mesh",
+                SelectedRouteTarget::Mesh(&InferenceTarget::Local(1)),
+                None,
+                1,
+            )
+            .unwrap()
+            .unwrap();
+            event["exchange_id"].as_str().unwrap().to_owned()
+        };
+        let first = id_of(&request);
+        // Same request, same dispatch: every event computes the same id, and
+        // it is not the ingress request id.
+        assert_eq!(first, id_of(&request));
+        assert_eq!(first, request.exchange_id());
+        assert_ne!(first, request.request_id.as_uuid().to_string());
+        // A re-pick is a new dispatch with its own id.
+        request.automatic_repick = 1;
+        let second = id_of(&request);
+        assert_ne!(second, first);
+        assert_eq!(second, request.exchange_id());
+        request.automatic_repick = 2;
+        assert_ne!(id_of(&request), second);
+        // Another request gets another id, and a client-supplied request id
+        // does not choose it.
+        let (mut reader, mut writer) = tokio::io::duplex(1024);
+        writer.write_all(b"POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nx-request-id: 00000000-0000-4000-8000-000000000001\r\nContent-Length: 2\r\n\r\n{}").await.unwrap();
+        let other = transport::read_http_request(&mut reader).await.unwrap();
+        assert_ne!(other.exchange_id(), first);
+        assert_ne!(other.exchange_id(), "00000000-0000-4000-8000-000000000001");
     }
 
     #[tokio::test]

@@ -3,9 +3,8 @@
 > macOS-only. Code signing does not apply to Linux or Windows builds.
 
 The unified source build produces a backend-neutral dynamic host plus an
-adjacent native runtime. `scripts/build-mac.sh` is only a compatibility wrapper
-for that product build; it does not select a keychain identity, generate a
-certificate, or sign the host.
+adjacent native runtime. That build does not select a keychain identity,
+generate a certificate, or sign the host.
 
 Release signing and notarization are distribution responsibilities. Keep them
 in the release/publishing pipeline so a locally rebuilt host cannot silently

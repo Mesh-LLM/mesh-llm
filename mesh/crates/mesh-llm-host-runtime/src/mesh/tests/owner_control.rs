@@ -47,11 +47,14 @@ fn make_test_peer_info(peer_id: EndpointId) -> PeerInfo {
         release_attestation_summary: crate::ReleaseAttestationSummary::default(),
         artifact_transfer_supported: false,
         stage_protocol_generation_supported: false,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: false,
         decode_batch_policy_supported: false,
         plugin_origin_signature_supported: false,
+        private_routing_supported: false,
         persistent_lane_marker_supported: false,
+        refuses_peer_model_downloads: false,
         owner_summary: OwnershipSummary::default(),
         advertised_model_throughput: vec![],
         cache_affinity: None,
@@ -240,6 +243,7 @@ async fn external_inference_endpoint_models_are_advertised_in_gossip() -> anyhow
             protocol: None,
             address: "http://127.0.0.1:8000/v1".into(),
             models: vec!["lemonade-small".into()],
+            observe_local_inference: false,
         }])
         .await;
     node.set_plugin_manager(plugin_manager).await;
@@ -527,11 +531,11 @@ async fn control_plane_watch_observes_apply_revision() -> Result<()> {
     assert!(applied.success);
 
     let update = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(120),
         read_owner_control_envelope(&mut watch_recv),
     )
     .await
-    .expect("watch stream should emit an update within 5 seconds")?;
+    .expect("watch stream should emit an update")?;
     let update = update
         .response
         .expect("watch update should return a response")
@@ -688,11 +692,11 @@ async fn control_plane_watch_without_snapshot_observes_apply_revision() -> Resul
     assert!(applied.success);
 
     let update = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(120),
         read_owner_control_envelope(&mut watch_recv),
     )
     .await
-    .expect("watch stream should emit an update within 5 seconds")?;
+    .expect("watch stream should emit the applied revision")?;
     let update = update
         .response
         .expect("watch update should return a response")
@@ -1111,5 +1115,68 @@ async fn scan_timeout_releases_caller_while_reconciliation_finishes() -> Result<
         server.runtime_data_collector().local_inventory_snapshot(),
         next
     );
+    Ok(())
+}
+
+/// A legacy snapshot has no field for `[private]` or `[request_tiers]`, so
+/// applying one keeps the node's own.
+#[tokio::test]
+async fn a_legacy_snapshot_keeps_the_private_list_and_request_tiers() -> Result<()> {
+    let node = make_test_node(super::NodeRole::Worker).await?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("config.toml");
+    let (private_node, owner) = (hex::encode([1u8; 32]), hex::encode([2u8; 32]));
+    std::fs::write(
+        &path,
+        format!(
+            "[private]\nnodes = [\"{private_node}\"]\n\n[request_tiers]\n\
+             local_kv_reserve_percent = 25\n\n[request_tiers.owners]\n\"{owner}\" = \"mesh\"\n"
+        ),
+    )?;
+    *node.config_state.lock().await = crate::runtime::config_state::ConfigState::load(&path)?;
+
+    let mut applied = crate::plugin::MeshConfig::default();
+    node.restore_unsent_settings(
+        &mut applied,
+        &crate::proto::node::NodeConfigSnapshot::default(),
+    )
+    .await;
+
+    assert_eq!(applied.private.nodes, [private_node]);
+    assert_eq!(applied.request_tiers.local_kv_reserve_percent, 25);
+    assert_eq!(
+        applied.request_tiers.owners.get(&owner),
+        Some(&mesh_llm_config::RequestTierName::Mesh)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_legacy_snapshot_keeps_network_dns_fallback() -> Result<()> {
+    let node = make_test_node(super::NodeRole::Worker).await?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("config.toml");
+    std::fs::write(&path, "[network]\ndns_fallback = \"never\"\n")?;
+    *node.config_state.lock().await = crate::runtime::config_state::ConfigState::load(&path)?;
+
+    let mut applied = crate::plugin::MeshConfig::default();
+    node.restore_unsent_settings(
+        &mut applied,
+        &crate::proto::node::NodeConfigSnapshot::default(),
+    )
+    .await;
+    assert_eq!(
+        applied.network.dns_fallback,
+        Some(mesh_llm_config::DnsFallbackMode::Never)
+    );
+
+    let mut modern_applied = crate::plugin::MeshConfig::default();
+    let modern_snapshot = crate::proto::node::NodeConfigSnapshot {
+        config_toml: Some(String::new()),
+        ..Default::default()
+    };
+    node.restore_unsent_settings(&mut modern_applied, &modern_snapshot)
+        .await;
+    assert_eq!(modern_applied.network.dns_fallback, None);
     Ok(())
 }

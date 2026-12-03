@@ -147,9 +147,13 @@ async fn parse_failures_expose_lifecycle_context_only_after_complete_headers() {
     let request_id = RequestId::new();
     let server = tokio::spawn(async move {
         let (stream, _) = listener.accept().await.unwrap();
-        read_http_request_with_plugin_manager_with_context(&mut stream.into(), None)
-            .await
-            .unwrap_err()
+        read_http_request_with_plugin_manager_with_context(
+            &mut stream.into(),
+            None,
+            RequestTransforms::Apply,
+        )
+        .await
+        .unwrap_err()
     });
     let mut client = TcpStream::connect(address).await.unwrap();
     let request = format!(
@@ -166,9 +170,13 @@ async fn parse_failures_expose_lifecycle_context_only_after_complete_headers() {
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
         let (stream, _) = listener.accept().await.unwrap();
-        read_http_request_with_plugin_manager_with_context(&mut stream.into(), None)
-            .await
-            .unwrap_err()
+        read_http_request_with_plugin_manager_with_context(
+            &mut stream.into(),
+            None,
+            RequestTransforms::Apply,
+        )
+        .await
+        .unwrap_err()
     });
     let mut client = TcpStream::connect(address).await.unwrap();
     client
@@ -422,6 +430,10 @@ fn public_model_alias_rewrites_request_to_internal_model_name() {
         response_adapter: ResponseAdapter::None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
+        automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
 
     rewrite_public_model_alias(&mut request, &models, &descriptors);
@@ -494,25 +506,6 @@ async fn tokenizer_identity_is_not_alias_rewritten() {
     assert_eq!(request.model_name.as_deref(), Some(public));
     assert!(request.body_json.is_none());
     assert!(!request.body_json_attempted);
-}
-#[test]
-fn test_pipeline_request_supported_chat_completions() {
-    let body = serde_json::json!({"messages":[{"role":"user","content":"hi"}]});
-    assert!(pipeline_request_supported(
-        "/v1/chat/completions?stream=1",
-        &body
-    ));
-}
-
-#[test]
-fn test_pipeline_request_supported_rejects_other_endpoint() {
-    let body = serde_json::json!({"messages":[{"role":"user","content":"hi"}]});
-    assert!(!pipeline_request_supported("/v1/responses", &body));
-}
-#[test]
-fn test_pipeline_request_supported_rejects_missing_messages() {
-    let body = serde_json::json!({"input":"hi"});
-    assert!(!pipeline_request_supported("/v1/chat/completions", &body));
 }
 
 #[test]
@@ -651,6 +644,52 @@ async fn test_read_http_request_preserves_client_path_for_responses_capture() {
     assert_eq!(request.path, "/v1/chat/completions?foo=1");
     assert_eq!(request.client_path, "/v1/responses?foo=1");
 }
+#[tokio::test]
+/// The canonical System One mount is forwarded on the legacy mount, which
+/// every System One-capable peer serves; the client path is preserved.
+async fn test_read_http_request_forwards_v1_systemone_on_legacy_mount() {
+    let body = br#"{"model":"openjev-latest","state":"s","questions":{}}"#;
+    for (client_path, forwarded_path) in [
+        ("/v1/systemone", "/systemone"),
+        ("/v1/systemone?trace=1", "/systemone?trace=1"),
+        ("/systemone", "/systemone"),
+    ] {
+        let request = format!(
+            "POST {} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            client_path,
+            body.len(),
+            std::str::from_utf8(body).unwrap()
+        );
+
+        let request = read_request_from_parts(vec![request.into_bytes()]).await;
+
+        assert_eq!(
+            request.path, forwarded_path,
+            "forwarded path for {client_path}"
+        );
+        assert_eq!(request.client_path, client_path);
+    }
+}
+
+#[tokio::test]
+/// Canonical `/v1/systemone` is normalized to the legacy `/systemone` mount
+/// for forwarding so older System One peers stay reachable, while the
+/// client path is preserved for routing, capability checks, and telemetry.
+async fn test_read_http_request_forwards_canonical_systemone_on_legacy_mount() {
+    let body = br#"{"model":"openjev-latest","state":"s","questions":{}}"#;
+    let request = format!(
+        "POST /v1/systemone?foo=1 HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        std::str::from_utf8(body).unwrap()
+    );
+
+    let request = read_request_from_parts(vec![request.into_bytes()]).await;
+
+    assert_eq!(request.path, "/systemone?foo=1");
+    assert_eq!(request.client_path, "/v1/systemone?foo=1");
+    assert!(request.is_system_one_request());
+}
+
 #[tokio::test]
 async fn test_read_http_request_large_body_over_32k() {
     let large = "x".repeat(40_000);
@@ -899,6 +938,10 @@ fn test_rewrite_model_field_updates_body_and_content_length() {
             response_adapter: ResponseAdapter::None,
             correlation_id: None,
             exchange_observation_id: None,
+            exchange_seq: 0,
+            automatic_repick: 0,
+            automatic_route: false,
+            trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
         };
 
     rewrite_model_field(&mut request, "SmolLM2-135M-Instruct-Q8_0");
@@ -946,6 +989,10 @@ fn artifact_media_kind_is_closed_to_parsed_openai_json_routes() {
         response_adapter: ResponseAdapter::None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
+        automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
 
     assert_eq!(
@@ -986,7 +1033,7 @@ fn public_model_id_with_huggingface_ref_and_profile() {
     assert_eq!(result, "org/repo:Q4_K_M#high-ctx");
 }
 
-// ── Capsule client-nonce ingress normalization (PR #1397) ──
+// ── Capsule client-nonce ingress normalization ──
 
 fn client_nonce_header_values(raw: &[u8]) -> Vec<String> {
     let nonce_header = skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str();
@@ -1141,43 +1188,6 @@ async fn ingress_rejects_duplicate_nonce_headers_and_mints_a_single_one() {
     );
 }
 
-#[test]
-fn capsule_nonce_headers_from_raw_reads_back_stabilized_headers() {
-    // The request-rebuilding proxy paths (pipeline / MoA) reconstruct the
-    // outbound request from a parsed body and would otherwise drop the nonce
-    // stabilized at ingress. They read it back off `raw` via this helper, so it
-    // must surface both the minted nonce and the trusted origin marker.
-    let raw = concat!(
-        "POST /v1/chat/completions HTTP/1.1\r\n",
-        "host: 127.0.0.1\r\n",
-        "x-capsule-client-nonce: 11111111-2222-4333-8444-555555555555\r\n",
-        "x-capsule-nonce-origin: frontend\r\n",
-        "\r\n",
-        "{}",
-    )
-    .as_bytes();
-    let (nonce, origin) = capsule_nonce_headers_from_raw(raw);
-    assert_eq!(
-        nonce.as_deref(),
-        Some("11111111-2222-4333-8444-555555555555")
-    );
-    assert_eq!(origin.as_deref(), Some("frontend"));
-}
-
-#[test]
-fn capsule_nonce_headers_from_raw_returns_none_without_headers() {
-    let raw = concat!(
-        "POST /v1/chat/completions HTTP/1.1\r\n",
-        "host: 127.0.0.1\r\n",
-        "\r\n",
-        "{}",
-    )
-    .as_bytes();
-    let (nonce, origin) = capsule_nonce_headers_from_raw(raw);
-    assert_eq!(nonce, None);
-    assert_eq!(origin, None);
-}
-
 fn request_with_raw(raw: &[u8]) -> BufferedHttpRequest {
     BufferedHttpRequest {
         raw: raw.to_vec(),
@@ -1196,6 +1206,10 @@ fn request_with_raw(raw: &[u8]) -> BufferedHttpRequest {
         response_adapter: ResponseAdapter::None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
+        automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 

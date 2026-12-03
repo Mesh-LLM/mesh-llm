@@ -11,6 +11,9 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::time::Instant;
 
+mod hardware_probe;
+pub use hardware_probe::HardwareReport;
+
 /// Whether this process is an internal plugin service rather than something a
 /// person started.
 ///
@@ -75,17 +78,118 @@ pub fn init_for_unparsed(raw_args: &[OsString], config_path: Option<&Path>) {
     mesh_llm_analytics::init(crate::analytics::config_preference(config_path));
 }
 
+/// Why a `serve` session or a one-shot command failed, from a fixed list.
+///
+/// Classified from typed errors, never from text, so no path, model name, or
+/// message rides along. The typed contexts the runtime installer and the model
+/// downloaders attach come first: a model download that failed on a permission
+/// error is `model_download`. Then the io kinds and the config parser anywhere
+/// in the chain. A failure with no recognised cause is `other`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailureKind {
+    /// The port `serve` binds is already held, typically by another node.
+    PortInUse,
+    PermissionDenied,
+    /// No compatible native runtime could be resolved, or it would not load.
+    RuntimeUnavailable,
+    ModelDownload,
+    /// The config file is not valid TOML for the config schema.
+    ConfigInvalid,
+    Other,
+}
+
+impl FailureKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PortInUse => "port_in_use",
+            Self::PermissionDenied => "permission_denied",
+            Self::RuntimeUnavailable => "runtime_unavailable",
+            Self::ModelDownload => "model_download",
+            Self::ConfigInvalid => "config_invalid",
+            Self::Other => "other",
+        }
+    }
+
+    pub fn classify(error: &anyhow::Error) -> Self {
+        // A resolution that could not enumerate its candidates (an unreadable
+        // cache, say) carries the real cause below it, so that cause decides.
+        let resolution = find::<skippy_runtime_install::NativeRuntimeResolutionError>(error);
+        if let Some(resolution) = resolution
+            && resolution.enumeration_failed
+            && let Some(kind) = Self::from_io_and_config(error)
+        {
+            return kind;
+        }
+        if carries::<skippy_ffi::NativeRuntimeLoadError>(error)
+            || resolution.is_some()
+            || carries::<skippy_runtime_install::NativeRuntimeFetchError>(error)
+        {
+            return Self::RuntimeUnavailable;
+        }
+        // Only a failure where model files are downloaded: a Hub error from a
+        // metadata lookup (`models show`) is not a download failure.
+        if carries::<skippy_model_hf::ModelDownloadError>(error) {
+            return Self::ModelDownload;
+        }
+        Self::from_io_and_config(error).unwrap_or(Self::Other)
+    }
+
+    /// The io kinds and the config parser anywhere in the chain.
+    fn from_io_and_config(error: &anyhow::Error) -> Option<Self> {
+        for cause in error.chain() {
+            if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+                match io.kind() {
+                    std::io::ErrorKind::AddrInUse => return Some(Self::PortInUse),
+                    std::io::ErrorKind::PermissionDenied => return Some(Self::PermissionDenied),
+                    _ => {}
+                }
+            }
+            if cause.is::<toml::de::Error>() {
+                return Some(Self::ConfigInvalid);
+            }
+        }
+        None
+    }
+}
+
+/// Whether `error` carries a `T`, as its root, as a source in its chain, or as
+/// context attached with `anyhow::Context`, which only `downcast_ref` finds.
+fn carries<T>(error: &anyhow::Error) -> bool
+where
+    T: std::error::Error + Send + Sync + 'static,
+{
+    find::<T>(error).is_some()
+}
+
+/// The `T` that `error` carries, wherever [`carries`] would find it.
+fn find<T>(error: &anyhow::Error) -> Option<&T>
+where
+    T: std::error::Error + Send + Sync + 'static,
+{
+    error
+        .downcast_ref::<T>()
+        .or_else(|| error.chain().find_map(|cause| cause.downcast_ref::<T>()))
+}
+
 /// Record the outcome of a one-shot command.
 ///
-/// Only the family and the outcome are reported. Both are closed enums, so no
-/// argument, path, model name, or error text can ride along.
-pub fn record_cli_command(family: CliCommandFamily, outcome: CliCommandOutcome) {
-    mesh_llm_analytics::capture(
-        Event::CliCommand,
-        Properties::new()
-            .with("family", family.as_str())
-            .with("outcome", outcome.as_str()),
-    );
+/// The family, the outcome and, for a failed command, its [`FailureKind`] are
+/// reported. All three are closed enums, so no argument, path, model name, or
+/// error text can ride along.
+pub fn record_cli_command(
+    family: CliCommandFamily,
+    outcome: CliCommandOutcome,
+    error: Option<&anyhow::Error>,
+) {
+    let mut properties = Properties::new()
+        .with("family", family.as_str())
+        .with("outcome", outcome.as_str());
+    if outcome == CliCommandOutcome::Failed
+        && let Some(error) = error
+    {
+        properties = properties.with("failure", FailureKind::classify(error).as_str());
+    }
+    mesh_llm_analytics::capture(Event::CliCommand, properties);
 }
 
 /// A `serve` session being measured from start to shutdown.
@@ -95,28 +199,34 @@ pub struct ServeSession {
 
 impl ServeSession {
     /// Record that a runtime surface started, and begin timing it.
+    ///
+    /// The hardware profile is not reported here: with a dynamic native
+    /// runtime the survey reads devices from the loaded runtime, which is not
+    /// loaded yet at this point. The caller reports it once runtime
+    /// initialization has finished, see [`report_hardware_profile`].
     pub fn start(cli: &Cli) -> Self {
         mesh_llm_analytics::capture(Event::ServeStarted, serve_properties(cli));
-        report_hardware_profile();
         Self {
             started: Instant::now(),
         }
     }
 
-    /// Record the session ending, bucketing how long it lasted.
+    /// Record the session ending, bucketing how long it lasted, and for a
+    /// failed session its [`FailureKind`].
     ///
     /// Session length is the signal that separates a node someone actually
     /// runs from one that crashed or was tried once.
-    pub fn finish(self, succeeded: bool) {
-        mesh_llm_analytics::capture(
-            Event::ServeStopped,
-            Properties::new()
-                .with(
-                    "session_length",
-                    mesh_llm_analytics::bucket_duration_secs(self.started.elapsed().as_secs()),
-                )
-                .with("succeeded", succeeded),
-        );
+    pub fn finish(self, outcome: Result<(), &anyhow::Error>) {
+        let mut properties = Properties::new()
+            .with(
+                "session_length",
+                mesh_llm_analytics::bucket_duration_secs(self.started.elapsed().as_secs()),
+            )
+            .with("succeeded", outcome.is_ok());
+        if let Err(error) = outcome {
+            properties = properties.with("failure", FailureKind::classify(error).as_str());
+        }
+        mesh_llm_analytics::capture(Event::ServeStopped, properties);
     }
 }
 
@@ -157,10 +267,18 @@ fn is_post_update_restart() -> bool {
 
 /// Report the shape of this machine, once per serving process.
 ///
+/// Call it after native runtime initialization: with a dynamic runtime
+/// (every Windows host, and release builds elsewhere) the survey takes devices
+/// and memory from the loaded runtime, and before the load it falls back to
+/// what the OS reports. On Windows that fallback counts display adapters the
+/// runtime cannot use and misses an integrated GPU's shared memory, so a
+/// report sent earlier describes a different machine than the node advertises.
+///
 /// Hardware probes shell out to platform tools, so this runs on a blocking
-/// thread and reports whenever it finishes. Startup never waits for it.
-pub fn report_hardware_profile() {
-    tokio::task::spawn_blocking(|| {
+/// thread and reports whenever it finishes. Startup never waits for it. The
+/// returned owner cancels and joins probes before runtime teardown.
+pub fn report_hardware_profile() -> HardwareReport {
+    HardwareReport::start(|| {
         use mesh_llm_system::hardware::Metric;
 
         // Note the metric *not* requested: `Metric::Hostname` would name the
@@ -173,16 +291,21 @@ pub fn report_hardware_profile() {
             Metric::IsSoc,
         ]);
         let flavors = skippy_hardware_profile::host_runtime_profile().available_flavors;
+        if skippy_hardware_profile::probe::is_cancelled() {
+            return;
+        }
+        mesh_llm_analytics::set_serving_hardware(serving_hardware(&survey, &flavors));
         mesh_llm_analytics::capture(
             Event::HardwareProfile,
             hardware_properties(&survey, &flavors),
         );
-    });
+    })
 }
 
 /// Build hardware properties from a survey and the detected backends.
 ///
-/// Device names are slugged, counts and sizes are bucketed, and the available
+/// Device names are slugged, the GPU count is bucketed, memory is whole GiB,
+/// and the available
 /// backends become one boolean each so they stay queryable without needing an
 /// array property.
 ///
@@ -207,17 +330,16 @@ fn hardware_properties(
         .with("backend_rocm", flavors.contains(&Backend::Rocm))
         .with("backend_vulkan", flavors.contains(&Backend::Vulkan));
 
+    // Whole GiB rather than ranges. The ranges shared their edges, and the
+    // VRAM budget moves a little between runs, so one install could land in
+    // `8-16` on one start and `16-32` on the next and be counted in both.
+    // New property names, because PostHog fixes a property's type on first
+    // sight and the old ones are strings.
     if survey.vram_bytes > 0 {
-        properties = properties.with(
-            "vram_total",
-            mesh_llm_analytics::bucket_gigabytes(survey.vram_bytes),
-        );
+        properties = properties.with("vram_gb", mesh_llm_analytics::gigabytes(survey.vram_bytes));
     }
     if let Some(system_ram) = survey.system_ram_bytes.filter(|bytes| *bytes > 0) {
-        properties = properties.with(
-            "system_ram",
-            mesh_llm_analytics::bucket_gigabytes(system_ram),
-        );
+        properties = properties.with("system_ram_gb", mesh_llm_analytics::gigabytes(system_ram));
     }
     // Always set. Leaving the property absent when the probe returns no name
     // collapses every such install into one unlabelled bucket, which reads as
@@ -267,6 +389,109 @@ fn gpu_model(survey: &mesh_llm_system::hardware::HardwareSurvey) -> mesh_llm_ana
     }
 }
 
+/// The machine class `inference_request` carries: backend, GPU family, and
+/// VRAM, from the same survey `hardware_profile` reports.
+fn serving_hardware(
+    survey: &mesh_llm_system::hardware::HardwareSurvey,
+    flavors: &std::collections::BTreeSet<skippy_native_runtime::NativeRuntimeBackendKind>,
+) -> mesh_llm_analytics::ServingHardware {
+    let gpu_family = match gpu_model(survey) {
+        mesh_llm_analytics::Value::Text(label) => gpu_family(label.as_str())
+            .map_or_else(|| mesh_llm_analytics::Value::from("unreported"), Into::into),
+        other => other,
+    };
+    mesh_llm_analytics::ServingHardware {
+        backend: serving_backend(survey, flavors),
+        gpu_family,
+        vram_gb: accelerator_memory_gb(survey),
+    }
+}
+
+/// GPU memory in whole GiB, without the RAM-offload credit that
+/// `vram_bytes` carries on discrete-GPU and CPU-only hosts. `None` when no
+/// accelerator memory is left, so a GPU-less host reports no `vram_gb`.
+fn accelerator_memory_gb(survey: &mesh_llm_system::hardware::HardwareSurvey) -> Option<u64> {
+    let bytes = survey.vram_bytes.saturating_sub(survey.ram_offload_bytes);
+    (bytes > 0).then(|| mesh_llm_analytics::gigabytes(bytes))
+}
+
+/// The backend this machine serves on, as known when the survey ran.
+///
+/// The loaded runtime names its devices (`CUDA0`, `MTL0`, `Vulkan0`,
+/// `ROCm0`). When the survey ran before a runtime loaded, the best backend
+/// this machine can run stands in. `inference_request` replaces this with the
+/// loaded runtime's own devices once it is serving, so a configured selection
+/// such as Vulkan on a CUDA host is reported as what ran.
+fn serving_backend(
+    survey: &mesh_llm_system::hardware::HardwareSurvey,
+    flavors: &std::collections::BTreeSet<skippy_native_runtime::NativeRuntimeBackendKind>,
+) -> &'static str {
+    use skippy_native_runtime::NativeRuntimeBackendKind as Backend;
+
+    let device_backend = survey
+        .gpus
+        .iter()
+        .filter_map(|gpu| gpu.backend_device.as_deref())
+        .find_map(mesh_llm_analytics::backend_of_device);
+    if let Some(backend) = device_backend {
+        return backend;
+    }
+    [
+        (Backend::Cuda, "cuda"),
+        (Backend::Rocm, "rocm"),
+        (Backend::Metal, "metal"),
+        (Backend::Vulkan, "vulkan"),
+    ]
+    .into_iter()
+    .find(|(kind, _)| flavors.contains(kind))
+    .map_or("cpu", |(_, name)| name)
+}
+
+/// Words in a device slug that name a vendor or a form factor, not a part.
+const GPU_FAMILY_NOISE: &[&str] = &[
+    "nvidia",
+    "geforce",
+    "amd",
+    "intel",
+    "r",
+    "tm",
+    "gpu",
+    "graphics",
+    "laptop",
+    "generation",
+];
+
+/// Reduce a `gpu_model` slug to its family: `apple-m4-max` and `apple-m4-pro`
+/// are `apple-m4`, `nvidia-geforce-rtx-4090-laptop-gpu` is `rtx-4090`,
+/// `nvidia-gb10` is `gb10`.
+///
+/// A leading device count (`2-nvidia-…`) is dropped, a second device in a
+/// mixed-GPU name is cut off, and the result is at most three segments, so
+/// the family has fewer values than `gpu_model` and never more.
+fn gpu_family(slug: &str) -> Option<mesh_llm_analytics::Label> {
+    let mut segments = slug
+        .split('-')
+        .skip_while(|segment| segment.chars().all(|c| c.is_ascii_digit()))
+        .peekable();
+    let first = *segments.peek()?;
+    if first == "apple" {
+        let family = segments.take(2).collect::<Vec<_>>().join("-");
+        return mesh_llm_analytics::Label::sanitize(&family);
+    }
+    let mut kept = Vec::new();
+    for (index, segment) in segments.enumerate() {
+        if index > 0 && segment == first {
+            // A second device's vendor prefix: `rtx-5090-nvidia-geforce-…`.
+            break;
+        }
+        if !GPU_FAMILY_NOISE.contains(&segment) {
+            kept.push(segment);
+        }
+    }
+    kept.truncate(3);
+    mesh_llm_analytics::Label::sanitize(&kept.join("-"))
+}
+
 /// Record a model download attempt, which is the clearest signal of what
 /// people are *trying* — a failed download still answers the question.
 pub fn record_model_download(model_ref: &str, succeeded: bool) {
@@ -290,6 +515,130 @@ pub async fn shutdown() {
 mod tests {
     use super::*;
     use clap::Parser;
+
+    fn classify(error: anyhow::Error) -> &'static str {
+        FailureKind::classify(&error).as_str()
+    }
+
+    #[test]
+    fn failure_kind_reads_io_kinds_under_context() {
+        let held = std::io::Error::from(std::io::ErrorKind::AddrInUse);
+        assert_eq!(
+            classify(anyhow::Error::new(held).context("bind API port 9337")),
+            "port_in_use"
+        );
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            classify(anyhow::Error::new(denied).context("write config")),
+            "permission_denied"
+        );
+        let other = std::io::Error::from(std::io::ErrorKind::NotFound);
+        assert_eq!(classify(anyhow::Error::new(other)), "other");
+    }
+
+    #[test]
+    fn failure_kind_recognises_runtime_download_and_config_errors() {
+        let runtime = skippy_ffi::NativeRuntimeLoadError::Load("missing symbol".into());
+        assert_eq!(
+            classify(anyhow::Error::from(runtime).context("load native runtime")),
+            "runtime_unavailable"
+        );
+        assert_eq!(
+            classify(
+                anyhow::Error::from(hf_hub::HFError::CacheNotEnabled)
+                    .context(skippy_model_hf::ModelDownloadError)
+            ),
+            "model_download"
+        );
+        let toml = toml::from_str::<toml::Value>("not = = toml").unwrap_err();
+        assert_eq!(
+            classify(anyhow::Error::from(toml).context("Invalid config")),
+            "config_invalid"
+        );
+    }
+
+    #[test]
+    fn failure_kind_ignores_error_text() {
+        // Only types count: a message that names a port or a runtime is other.
+        assert_eq!(
+            classify(anyhow::anyhow!(
+                "address already in use: native runtime load failed"
+            )),
+            "other"
+        );
+    }
+
+    #[test]
+    fn failure_kind_keeps_a_download_that_failed_on_io_a_download_failure() {
+        // HFError::Io wraps the io error transparently, so the chain shows the
+        // Hugging Face error, not a permission error.
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let error = anyhow::Error::from(hf_hub::HFError::from(denied))
+            .context(skippy_model_hf::ModelDownloadError);
+        assert_eq!(classify(error), "model_download");
+    }
+
+    #[test]
+    fn failure_kind_reads_the_resolution_error_the_installer_attaches_as_context() {
+        // install_native_runtime returns the resolver's error with the
+        // explanation as its outermost context, which the source chain does
+        // not show as a NativeRuntimeResolutionError.
+        let explanation = skippy_runtime_install::NativeRuntimeResolutionError {
+            summary: "no native runtime candidate qualifies".into(),
+            selection: skippy_runtime_install::RuntimeSelection::Recommended,
+            catalogs: Default::default(),
+            candidates: Vec::new(),
+            set_aside: 0,
+            enumeration_failed: false,
+        };
+        let error = anyhow::anyhow!("no compatible native runtime").context(explanation);
+        assert_eq!(classify(error.context("setup")), "runtime_unavailable");
+    }
+
+    #[test]
+    fn failure_kind_reads_the_cause_of_a_resolution_that_could_not_enumerate() {
+        // An unreadable runtime cache: the resolver keeps the io error below
+        // its explanation and marks the enumeration as failed.
+        let explanation = || skippy_runtime_install::NativeRuntimeResolutionError {
+            summary: "native runtime candidates could not be enumerated".into(),
+            selection: skippy_runtime_install::RuntimeSelection::Recommended,
+            catalogs: Default::default(),
+            candidates: Vec::new(),
+            set_aside: 0,
+            enumeration_failed: true,
+        };
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let error = anyhow::Error::new(denied)
+            .context("read native runtime cache")
+            .context(explanation());
+        assert_eq!(classify(error), "permission_denied");
+        // With no io cause it is still a runtime the node could not get.
+        let error = anyhow::anyhow!("cache index is corrupt").context(explanation());
+        assert_eq!(classify(error), "runtime_unavailable");
+    }
+
+    #[test]
+    fn failure_kind_reads_a_runtime_archive_that_could_not_be_fetched() {
+        // download_runtime_archive attaches NativeRuntimeFetchError to the
+        // HTTP failure, a 404 for a selected runtime's archive included.
+        let error = anyhow::anyhow!("HTTP status client error (404 Not Found)").context(
+            skippy_runtime_install::NativeRuntimeFetchError(
+                "native runtime request failed for https://example.invalid/runtime.tar.gz".into(),
+            ),
+        );
+        assert_eq!(
+            classify(error.context("install runtime")),
+            "runtime_unavailable"
+        );
+    }
+
+    #[test]
+    fn failure_kind_leaves_a_hub_metadata_lookup_out_of_model_downloads() {
+        // `models show` gets a Hub error for repository metadata without
+        // reaching a file download.
+        let lookup = anyhow::Error::from(hf_hub::HFError::CacheNotEnabled).context("show model");
+        assert_eq!(classify(lookup), "other");
+    }
 
     #[test]
     fn serve_properties_describe_shape_without_naming_anything() {
@@ -372,24 +721,95 @@ mod tests {
     }
 
     #[test]
-    fn hardware_properties_slug_the_device_and_bucket_its_memory() {
+    fn hardware_properties_slug_the_device_and_report_whole_gib() {
         const GB: u64 = 1024 * 1024 * 1024;
-        let rendered = format!(
-            "{:?}",
-            hardware_properties(
-                &survey(Some("Apple M1 Pro"), 1, 36 * GB, true),
-                &metal_only()
-            )
+        let properties = hardware_properties(
+            &survey(Some("Apple M1 Pro"), 1, 36 * GB + GB / 10, true),
+            &metal_only(),
         );
+        let rendered = format!("{properties:?}");
 
         assert!(rendered.contains("apple-m1-pro"), "{rendered}");
-        assert!(rendered.contains("32-64"), "vram not bucketed: {rendered}");
         assert!(rendered.contains("backend_metal"), "{rendered}");
-        // Exact VRAM is a fingerprint; only the bucket should survive.
-        assert!(
-            !rendered.contains("38654705664"),
-            "exact vram leaked: {rendered}"
+        assert_eq!(
+            properties.get("vram_gb"),
+            Some(&mesh_llm_analytics::Value::Int(36))
         );
+        // The byte count itself never goes out, only the rounded GiB.
+        assert!(
+            !rendered.contains(&(36 * GB + GB / 10).to_string()),
+            "exact byte count leaked: {rendered}"
+        );
+    }
+
+    #[test]
+    fn gpu_families_collapse_variants_and_vendor_words() {
+        for (slug, family) in [
+            ("apple-m4-max", "apple-m4"),
+            ("apple-m5-pro", "apple-m5"),
+            ("apple-m4", "apple-m4"),
+            ("nvidia-gb10", "gb10"),
+            ("nvidia-geforce-rtx-4090", "rtx-4090"),
+            ("nvidia-geforce-rtx-4090-laptop-gpu", "rtx-4090"),
+            ("nvidia-geforce-rtx-3060-ti", "rtx-3060-ti"),
+            ("2-nvidia-geforce-rtx-4090", "rtx-4090"),
+            (
+                "nvidia-geforce-rtx-5090-nvidia-geforce-rtx-3080",
+                "rtx-5090",
+            ),
+            ("nvidia-rtx-2000-ada-generation-laptop-gpu", "rtx-2000-ada"),
+            ("intel-r-iris-r-xe-graphics", "iris-xe"),
+            ("tesla-t4", "tesla-t4"),
+        ] {
+            assert_eq!(
+                gpu_family(slug).map(|label| label.as_str().to_owned()),
+                Some(family.to_owned()),
+                "{slug}"
+            );
+        }
+    }
+
+    #[test]
+    fn serving_hardware_names_the_backend_in_use() {
+        let mut survey = survey(Some("NVIDIA GB10"), 1, 120 << 30, true);
+        survey.gpus = vec![mesh_llm_system::hardware::GpuFacts {
+            backend_device: Some("CUDA0".to_string()),
+            ..Default::default()
+        }];
+        let hardware = serving_hardware(&survey, &metal_only());
+
+        assert_eq!(hardware.backend, "cuda");
+        assert_eq!(
+            hardware.gpu_family,
+            mesh_llm_analytics::Value::from(mesh_llm_analytics::Label::sanitize("gb10").unwrap())
+        );
+        assert_eq!(hardware.vram_gb, Some(120));
+    }
+
+    #[test]
+    fn serving_hardware_falls_back_to_the_best_available_backend() {
+        let survey = survey(None, 0, 0, false);
+        assert_eq!(serving_hardware(&survey, &metal_only()).backend, "metal");
+        assert_eq!(
+            serving_hardware(&survey, &std::collections::BTreeSet::new()).backend,
+            "cpu"
+        );
+        let none = serving_hardware(&survey, &metal_only());
+        assert_eq!(none.gpu_family, mesh_llm_analytics::Value::from("none"));
+        assert_eq!(none.vram_gb, None);
+    }
+
+    #[test]
+    fn serving_hardware_vram_leaves_out_the_ram_offload_credit() {
+        // A GPU-less host's whole budget is RAM credit: no GPU memory at all.
+        let mut cpu_only = survey(None, 0, 12 << 30, false);
+        cpu_only.ram_offload_bytes = 12 << 30;
+        assert_eq!(serving_hardware(&cpu_only, &metal_only()).vram_gb, None);
+
+        // A discrete GPU reports its own memory, not the budget RAM extends.
+        let mut discrete = survey(Some("NVIDIA GeForce RTX 4090"), 1, 40 << 30, false);
+        discrete.ram_offload_bytes = 16 << 30;
+        assert_eq!(serving_hardware(&discrete, &metal_only()).vram_gb, Some(24));
     }
 
     #[test]
@@ -435,7 +855,7 @@ mod tests {
             rendered.contains("none"),
             "no explicit no-GPU value: {rendered}"
         );
-        assert!(!rendered.contains("vram_total"), "{rendered}");
+        assert!(!rendered.contains("vram_gb"), "{rendered}");
     }
 
     /// A GPU that exists but was not named is a probe gap, not an absence of

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 const CONFIG_REFERENCE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../website/src/docs/pages/config-reference.md"
+    "/../../docs-site/content/configuration/config-reference.mdx"
 ));
 
 #[derive(Debug)]
@@ -29,17 +29,20 @@ fn normalize_schema_path(rendered: &str) -> String {
         .to_string()
 }
 
-fn row_paths(cell: &str) -> Vec<&str> {
-    cell.split("<br>")
+fn row_paths(cell: &str) -> Vec<String> {
+    // MDX renders table-cell line breaks as `<br />`; the legacy Eleventy
+    // pages used `<br>`. Accept both.
+    cell.replace("<br />", "<br>")
+        .split("<br>")
         .filter_map(|part| {
             let start = part.find('`')? + 1;
             let end = part[start..].find('`')? + start;
-            Some(&part[start..end])
+            Some(part[start..end].to_string())
         })
         .collect()
 }
 
-fn documented_metadata() -> BTreeMap<&'static str, DocumentedMetadata<'static>> {
+fn documented_metadata() -> BTreeMap<String, DocumentedMetadata<'static>> {
     let mut rows = BTreeMap::new();
     let mut headers: Vec<&str> = Vec::new();
     for line in CONFIG_REFERENCE

@@ -177,16 +177,71 @@ impl Node {
         }
     }
 
+    /// A hard exclusion for automatic selection, independent of transient readiness.
+    /// Local execution and an ungated replica remain usable even when another
+    /// provider requires a channel this client cannot consume.
+    pub(crate) async fn model_unavailable_due_to_channels(&self, model: &str) -> bool {
+        let peers = self.peers().await;
+        let supported = self.supported_model_channels(&peers).await;
+        let mut blocked = false;
+        for peer in &peers {
+            if model_requires_unsupported_channel(peer, model, &supported) {
+                blocked = true;
+            } else if super::routes_http_model(peer, model) {
+                return false;
+            }
+        }
+        if !blocked {
+            return false;
+        }
+        if self
+            .hosted_models()
+            .await
+            .iter()
+            .any(|local| local == model)
+            || self
+                .serving_models()
+                .await
+                .iter()
+                .any(|local| local == model)
+        {
+            return false;
+        }
+        !self
+            .local_descriptors_with_plugins()
+            .await
+            .iter()
+            .any(|descriptor| {
+                super::model_identity::descriptor_matches_routable_name(descriptor, model)
+            })
+    }
+
     pub(crate) async fn model_channels_unavailable(&self, peer: &PeerInfo, model: &str) -> bool {
         let supported = self
             .supported_model_channels(std::slice::from_ref(peer))
             .await;
-        peer.served_model_descriptors.iter().any(|d| {
-            (d.identity.model_name == model
-                || super::public_model_id_for_routable_model(peer, &d.identity.model_name) == model)
-                && d.requires.iter().any(|ch| !supported.contains(&ch.channel))
-        })
+        model_requires_unsupported_channel(peer, model, &supported)
     }
+}
+
+/// Whether `peer` advertises `model` (by served name or public ID) with a
+/// required channel outside `supported`, the set a local plugin declares.
+pub(crate) fn model_requires_unsupported_channel(
+    peer: &PeerInfo,
+    model: &str,
+    supported: &HashSet<String>,
+) -> bool {
+    // A profile-suffixed served name (`gated#alternate`) rides its base
+    // descriptor (`gated`) the same way `insert_observations` maps it for the
+    // catalog, so the channel gate must match the base name too or the
+    // suffixed provider escapes it.
+    let base = model.rsplit_once('#').map_or(model, |(base, _)| base);
+    peer.served_model_descriptors.iter().any(|d| {
+        (d.identity.model_name == model
+            || d.identity.model_name == base
+            || super::public_model_id_for_routable_model(peer, &d.identity.model_name) == model)
+            && d.requires.iter().any(|ch| !supported.contains(&ch.channel))
+    })
 }
 
 fn filter_peer_models(peer: &mut PeerInfo, supported: &HashSet<String>) {

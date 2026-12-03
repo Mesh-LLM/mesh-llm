@@ -97,14 +97,18 @@ pub(super) fn minimal_valid_config() -> MeshConfig {
         },
         mesh_requirements: Default::default(),
         owner_control: Default::default(),
+        private: Default::default(),
+        request_tiers: Default::default(),
         telemetry: Default::default(),
         analytics: Default::default(),
         updates: Default::default(),
+        network: Default::default(),
         defaults: None,
         runtime: Default::default(),
         models: vec![],
         plugins: vec![],
         logging: Default::default(),
+        receipts: Default::default(),
         extra: Default::default(),
     }
 }
@@ -121,7 +125,6 @@ pub(super) fn installed_plugin_metadata(
         downloaded_asset_name: format!("{name}.tar.gz"),
         install_path: std::env::temp_dir().join(format!("mesh-llm-plugin-{name}")),
         enabled: true,
-        default_managed: false,
         manifest: Some(InstalledPluginManifestMetadata {
             openai_exchange_hook: None,
             config_schema: schema,

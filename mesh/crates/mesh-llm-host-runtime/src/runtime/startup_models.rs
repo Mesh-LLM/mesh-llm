@@ -59,6 +59,7 @@ pub(super) struct StartupModelSpec {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct StartupPinnedGpuTarget {
+    pub(crate) unified_memory: bool,
     pub(crate) index: usize,
     pub(crate) stable_id: String,
     pub(crate) backend_device: String,
@@ -183,6 +184,17 @@ pub(super) fn owner_runtime_config(
         None => None,
     };
 
+    let peer_model_downloads =
+        config.runtime.peer_model_downloads_enabled() && !options.no_peer_model_downloads;
+    if !peer_model_downloads {
+        let _ = emit_event(OutputEvent::Info {
+            message:
+                "Peer model downloads are off: peers may only use model files already on this node"
+                    .to_string(),
+            context: None,
+        });
+    }
+
     Ok(mesh::OwnerRuntimeConfig {
         keypair,
         control_bind: options.control_bind.or(config.owner_control.bind),
@@ -196,6 +208,7 @@ pub(super) fn owner_runtime_config(
         drain_timeout_secs: config.runtime.drain_timeout_secs,
         drain_timeout_max_secs: config.runtime.drain_timeout_max_secs,
         public_mesh: options.publish || options.nostr_discovery,
+        peer_model_downloads,
     })
 }
 
@@ -1052,6 +1065,7 @@ pub(super) async fn resolve_local_model_only_startup_models(
             .declared_ref
             .clone()
             .unwrap_or_else(|| models::model_ref_for_path(&resolved_path));
+        remember_served_gguf_path(&declared_ref, &resolved_path);
         plans.push(StartupModelPlan {
             model_source: crate::runtime::model_presentation::launch_source(&spec.model_ref),
             declared_ref,
@@ -1114,6 +1128,7 @@ async fn resolve_startup_models_with_package_discovery(
             if spec.config_model_id.is_none() && spec.declared_ref.is_none() {
                 plan.declared_ref = direct_gguf_model_id(&identity);
             }
+            remember_served_gguf_path(&plan.declared_ref, &plan.resolved_path);
             plan.preindexed_split_package = Some(identity);
             plans.push(plan);
             continue;
@@ -1181,8 +1196,14 @@ async fn resolve_startup_models_with_package_discovery(
         let declared_ref = if let Some(declared_ref) = &spec.declared_ref {
             declared_ref.clone()
         } else if spec.config_model_id.is_none()
+            && direct_local_gguf
             && let Some(identity) = preindexed_split_package.as_ref()
         {
+            // Only a bare local GGUF path is content-addressed: it has no
+            // resolvable identity of its own. A remote ref that resolved to a
+            // GGUF in the cache keeps the requested identity, so the model is
+            // known by the same name on every surface (catalog, gossip,
+            // runtime registry, embedded server).
             direct_gguf_model_id(identity)
         } else {
             find_remote_catalog_model_exact_blocking(requested_ref.clone())
@@ -1204,6 +1225,7 @@ async fn resolve_startup_models_with_package_discovery(
                     }
                 })
         };
+        remember_served_gguf_path(&declared_ref, &resolved_path);
         plans.push(StartupModelPlan {
             model_source: crate::runtime::model_presentation::launch_source(&spec.model_ref),
             declared_ref,
@@ -1257,6 +1279,29 @@ fn is_gguf_file(path: &Path) -> Result<bool> {
 
 fn direct_gguf_model_id(identity: &skippy::SkippyPackageIdentity) -> String {
     format!("local-gguf/sha256-{}", identity.source_model_sha256)
+}
+
+/// Teach `find_model_path` which file a served GGUF ref was loaded from.
+///
+/// The served ref is often not recoverable from the HF cache: the
+/// content-addressed `local-gguf/sha256-…` id above is derived from the weights
+/// digest, and a `--model` alias is an arbitrary label. Without this
+/// registration every later by-name lookup — `served_model_metadata_for_model`
+/// in particular — fell through to a non-existent path, so the node advertised
+/// its GGUF with no architecture, quant, or `parameter_count_b`, leaving
+/// size-based routing and the MoA small/big split blind to every such host.
+///
+/// The registration also marks the ref as served, so `/v1/models` keeps
+/// listing it verbatim instead of re-deriving a path-hash id from the file it
+/// now resolves to.
+///
+/// HF-cache files resolve to extensionless `blobs/<sha>` paths, so this keys
+/// on "is a file", not on a `.gguf` suffix; layer-package directories are
+/// skipped because the GGUF scanner needs a single file.
+fn remember_served_gguf_path(model_ref: &str, resolved_path: &Path) {
+    if resolved_path.is_file() {
+        models::remember_served_model_ref(model_ref, resolved_path);
+    }
 }
 
 /// Read the `model_id` field from a layer package's `model-package.json`.
@@ -1440,6 +1485,7 @@ pub(super) fn preflight_pinned_startup_models_with_gpus(
         };
 
         plan.pinned_gpu = Some(StartupPinnedGpuTarget {
+            unified_memory: resolved_gpu.unified_memory,
             index: resolved_gpu.index,
             stable_id,
             backend_device,

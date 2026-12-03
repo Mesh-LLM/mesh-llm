@@ -3,10 +3,10 @@ use crate::runtime::{InstanceLifecycleRecord, InstanceLifecycleState};
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use skippy_inference_api::common::ReasoningEffort;
-use skippy_inference_api::{
-    ChatCompletionRequest, ChatCompletionResponse, ChatCompletionStream, InferenceResult,
-    ModelObject, Usage,
+use skippy_inference_api::generation::{
+    GenerationEvent, GenerationEventStream, GenerationRequest, GenerationResponse,
 };
+use skippy_inference_api::{ChatCompletionRequest, InferenceResult, ModelObject, Usage};
 use std::sync::{
     Mutex,
     atomic::{AtomicUsize, Ordering},
@@ -27,11 +27,13 @@ fn native_chat_requires_peer_admission_under_every_trust_policy() {
 
 #[derive(Default)]
 struct RecordingBackend {
-    requests: Mutex<Vec<ChatCompletionRequest>>,
+    failure: Option<skippy_inference_api::errors::InferenceError>,
+    requests: Mutex<Vec<GenerationRequest>>,
     stream_tokens: Mutex<Vec<skippy_inference_api::CancellationToken>>,
     generated_chunks: Arc<AtomicUsize>,
     stream_forever: bool,
     pacing: Option<Pacing>,
+    stream_events: Option<Vec<GenerationEvent>>,
 }
 
 /// Shapes a test stream: either slow enough that the whole generation outlives
@@ -50,33 +52,38 @@ impl InferenceBackend for RecordingBackend {
 
     async fn chat_completion(
         &self,
-        request: ChatCompletionRequest,
-    ) -> InferenceResult<ChatCompletionResponse> {
+        request: GenerationRequest,
+    ) -> InferenceResult<GenerationResponse> {
         let answer = format!("effort={:?}", request.reasoning_effort);
         let model = request.model.clone();
         self.requests.lock().unwrap().push(request);
-        Ok(ChatCompletionResponse::new(model, answer, Usage::new(2, 1)))
+        Ok(GenerationResponse::new(model, answer, Usage::new(2, 1)))
     }
 
     async fn chat_completion_stream(
         &self,
-        request: ChatCompletionRequest,
+        request: GenerationRequest,
         context: InferenceRequestContext,
-    ) -> InferenceResult<ChatCompletionStream> {
+    ) -> InferenceResult<GenerationEventStream> {
+        if let Some(error) = &self.failure {
+            return Err(error.clone());
+        }
         self.stream_tokens
             .lock()
             .unwrap()
             .push(context.cancellation_token());
         let model = request.model.clone();
         self.requests.lock().unwrap().push(request);
+        if let Some(events) = &self.stream_events {
+            return Ok(Box::pin(futures_util::stream::iter(
+                events.clone().into_iter().map(Ok),
+            )));
+        }
         if self.stream_forever {
             let generated = self.generated_chunks.clone();
             return Ok(Box::pin(futures_util::stream::repeat_with(move || {
                 generated.fetch_add(1, Ordering::Relaxed);
-                Ok(skippy_inference_api::ChatCompletionChunk::delta(
-                    model.clone(),
-                    "x".repeat(64 * 1024),
-                ))
+                Ok(GenerationEvent::delta(model.clone(), "x".repeat(64 * 1024)))
             })));
         }
         if let Some(pacing) = self.pacing {
@@ -89,33 +96,20 @@ impl InferenceBackend for RecordingBackend {
                                 return None;
                             }
                             tokio::time::sleep(every).await;
-                            Some((
-                                Ok(skippy_inference_api::ChatCompletionChunk::delta(
-                                    model, "tok",
-                                )),
-                                index + 1,
-                            ))
+                            Some((Ok(GenerationEvent::delta(model, "tok")), index + 1))
                         }
                     }))
                 }
                 Pacing::Stalled => Box::pin(
-                    futures_util::stream::iter(vec![Ok(
-                        skippy_inference_api::ChatCompletionChunk::delta(model, "tok"),
-                    )])
-                    .chain(futures_util::stream::pending()),
+                    futures_util::stream::iter(vec![Ok(GenerationEvent::delta(model, "tok"))])
+                        .chain(futures_util::stream::pending()),
                 ),
             });
         }
         Ok(Box::pin(futures_util::stream::iter(vec![
-            Ok(skippy_inference_api::ChatCompletionChunk::delta(
-                model.clone(),
-                "first",
-            )),
-            Ok(skippy_inference_api::ChatCompletionChunk::delta(
-                model.clone(),
-                "second",
-            )),
-            Ok(skippy_inference_api::ChatCompletionChunk::done(model)),
+            Ok(GenerationEvent::delta(model.clone(), "first")),
+            Ok(GenerationEvent::delta(model.clone(), "second")),
+            Ok(GenerationEvent::done(model)),
         ])))
     }
 }
@@ -199,6 +193,8 @@ async fn local_native_inference_preserves_effort_and_rejects_stale_or_draining_t
         .native_chat_completion(call(&node, Some(ReasoningEffort::High)))
         .await
         .unwrap();
+    assert_eq!(response["object"], "chat.completion");
+    assert_eq!(response["usage"]["total_tokens"], 3);
     assert_eq!(
         response["choices"][0]["message"]["content"],
         "effort=Some(High)"
@@ -319,6 +315,8 @@ async fn real_mesh_discovery_keeps_provider_controls_and_executes_selected_remot
         .native_chat_completion(call(&provider, Some(ReasoningEffort::High)))
         .await
         .unwrap();
+    assert_eq!(response["object"], "chat.completion");
+    assert_eq!(response["usage"]["total_tokens"], 3);
     assert_eq!(
         response["choices"][0]["message"]["content"],
         "effort=Some(High)"
@@ -471,32 +469,192 @@ async fn remote_native_stream_times_out_when_provider_withholds_stream_credit() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn real_mesh_stream_delivers_deltas_and_preserves_effort() {
+async fn native_stream_keeps_one_response_identity_locally_and_over_real_mesh() {
+    let model = "native-test";
+    let mut reasoning = GenerationEvent::delta(model, "");
+    reasoning.choices[0].delta.content = None;
+    reasoning.choices[0].delta.reasoning_content = Some("Let me check.".into());
+    let mut tool = GenerationEvent::delta(model, "");
+    tool.choices[0].delta.content = None;
+    tool.choices[0].delta.tool_calls = Some(serde_json::json!([
+        {"index":0,"id":"call-1","type":"function","function":{"name":"read","arguments":"{}"}}
+    ]));
+    let events = [
+        GenerationEvent::role(model),
+        reasoning,
+        GenerationEvent::delta(model, "Hello"),
+        GenerationEvent::delta(model, " world!"),
+        tool,
+        GenerationEvent::done_with_reason(model, skippy_inference_api::FinishReason::ToolCalls),
+        GenerationEvent::usage(model, Usage::new(10, 5)),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, mut event)| {
+        event.id = format!("backend-chunk-{index}");
+        event.created = 100 + index as u64;
+        event
+    })
+    .collect::<Vec<_>>();
+    let expected = events
+        .iter()
+        .cloned()
+        .map(|mut event| {
+            event.id.clone_from(&events[0].id);
+            event.created = events[0].created;
+            serde_json::to_value(ChatCompletionChunk::from(event)).unwrap()
+        })
+        .collect::<Vec<_>>();
+    let (provider, _, _) = serving_node(None).await;
+    provider
+        .register_native_backend(
+            model,
+            "instance-1",
+            31337,
+            Some(Arc::new(RecordingBackend {
+                stream_events: Some(events),
+                ..Default::default()
+            })),
+            None,
+        )
+        .await;
+    let client = Node::new_for_tests(NodeRole::Client).await.unwrap();
+    connect(&client, &provider).await;
+    for caller in [&provider, &client] {
+        let mut stream = caller
+            .native_chat_completion_stream(call(&provider, None))
+            .await
+            .unwrap();
+        let mut actual = Vec::new();
+        while let Some(chunk) = tokio::time::timeout(Duration::from_secs(5), stream.next_chunk())
+            .await
+            .unwrap()
+        {
+            actual.push(chunk.unwrap());
+        }
+        assert_eq!(actual, expected);
+    }
+    client.endpoint.close().await;
+    provider.endpoint.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_stream_preserves_wire_chunks_and_effort_locally_and_over_real_mesh() {
     let (provider, backend, _) = serving_node(Some(vec!["high".into()])).await;
     let client = Node::new_for_tests(NodeRole::Client).await.unwrap();
     connect(&client, &provider).await;
-    let mut stream = client
-        .native_chat_completion_stream(call(&provider, Some(ReasoningEffort::High)))
-        .await
-        .unwrap();
-    let mut text = String::new();
-    while let Some(chunk) = tokio::time::timeout(Duration::from_secs(5), stream.next_chunk())
-        .await
-        .unwrap()
-    {
-        let chunk = chunk.unwrap();
-        if let Some(delta) = chunk["choices"][0]["delta"]["content"].as_str() {
-            text.push_str(delta);
+    for caller in [&provider, &client] {
+        let mut request = call(&provider, Some(ReasoningEffort::High));
+        request.request.extra.insert(
+            "native_extension".into(),
+            serde_json::json!({"nested": ["preserved", 42]}),
+        );
+        request.request.extra.extend([
+            ("id_slot".into(), serde_json::json!(2)),
+            ("cache_prompt".into(), serde_json::json!(true)),
+            (
+                "chat_template_kwargs".into(),
+                serde_json::json!({
+                    "enable_thinking": true, "preserve_thinking": true,
+                }),
+            ),
+        ]);
+        request.request.messages = serde_json::from_value(serde_json::json!([
+            {"role":"user", "content":[{"type":"image_url", "image_url":{"url":"data:image/png;base64,aW1hZ2U="}}]},
+            {"role":"assistant", "tool_calls":[{"id":"call", "type":"function", "function":{"name":"read", "arguments":"{}"}}]},
+            {"role":"tool", "tool_call_id":"call", "content":"result"},
+        ])).unwrap();
+        request.request.tools = Some(serde_json::json!([
+            {"type":"function", "function":{"name":"read", "parameters":{"type":"object"}}},
+        ]));
+        request.request.stream_options =
+            Some(serde_json::from_value(serde_json::json!({"include_usage":true})).unwrap());
+        let mut stream = caller.native_chat_completion_stream(request).await.unwrap();
+        let mut text = String::new();
+        let mut finished = false;
+        while let Some(chunk) = tokio::time::timeout(Duration::from_secs(5), stream.next_chunk())
+            .await
+            .unwrap()
+        {
+            let chunk = chunk.unwrap();
+            assert_eq!(chunk["object"], "chat.completion.chunk");
+            assert_eq!(chunk["model"], "native-test");
+            if let Some(delta) = chunk["choices"][0]["delta"]["content"].as_str() {
+                text.push_str(delta);
+            }
+            finished |= chunk["choices"][0]["finish_reason"] == "stop";
         }
+        assert_eq!(text, "firstsecond");
+        assert!(
+            finished,
+            "the native stream must retain its terminal reason"
+        );
     }
-    assert_eq!(text, "firstsecond");
     {
         let requests = backend.requests.lock().unwrap();
-        assert_eq!(requests.len(), 1);
-        assert!(requests[0].stream);
-        assert_eq!(requests[0].reasoning_effort, Some(ReasoningEffort::High));
+        assert_eq!(requests.len(), 2);
+        for request in requests.iter() {
+            assert!(request.stream);
+            assert_eq!(request.reasoning_effort, Some(ReasoningEffort::High));
+            assert_eq!(request.extra["id_slot"], 2);
+            assert_eq!(request.extra["cache_prompt"], true);
+            assert_eq!(
+                request.extra["chat_template_kwargs"]["preserve_thinking"],
+                true
+            );
+            assert!(request.include_usage());
+            assert_eq!(
+                request.tools.as_ref().unwrap()[0]["function"]["name"],
+                "read"
+            );
+            let messages = serde_json::to_value(&request.messages).unwrap();
+            assert_eq!(
+                messages[0]["content"][0]["image_url"]["url"],
+                "data:image/png;base64,aW1hZ2U="
+            );
+            assert_eq!(messages[2]["tool_call_id"], "call");
+            assert_eq!(
+                request.extra["native_extension"],
+                serde_json::json!({"nested": ["preserved", 42]}),
+            );
+        }
     }
     client.endpoint.close().await;
+    provider.endpoint.close().await;
+}
+
+#[tokio::test]
+async fn local_native_stream_retains_typed_backend_errors() {
+    use crate::sdk::native::InferenceError;
+
+    let (provider, _, _) = serving_node(None).await;
+    let backend = Arc::new(RecordingBackend {
+        failure: Some(InferenceError::context_length_exceeded(
+            "request exceeds context",
+        )),
+        ..Default::default()
+    });
+    provider
+        .register_native_backend("native-test", "instance-1", 31337, Some(backend), None)
+        .await;
+    let mut stream = provider
+        .native_chat_completion_stream(call(&provider, None))
+        .await
+        .unwrap();
+    let error = tokio::time::timeout(Duration::from_secs(5), stream.next_chunk())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    let typed = error
+        .downcast_ref::<InferenceError>()
+        .expect("preserve native error type");
+    assert_eq!(
+        typed.body().error.code.as_deref(),
+        Some("context_length_exceeded")
+    );
+    assert_eq!(typed.message(), "request exceeds context");
+    assert!(stream.next_chunk().await.is_none());
     provider.endpoint.close().await;
 }
 
@@ -562,13 +720,15 @@ async fn dropped_native_stream_cancels_local_and_remote_generation_under_backpre
 /// Both the consumer and the provider must keep it alive: the window is per
 /// chunk, not per request, wherever the chunk is produced.
 async fn slow_generation_survives_the_window(remote: bool) {
-    let window = Duration::from_millis(150);
-    let chunks = 15usize;
+    // Allow for scheduling and QUIC setup on shared CI runners. The paced
+    // fixture still takes at least 1.5 inactivity windows to deliver all chunks.
+    let window = Duration::from_secs(2);
+    let chunks = 12;
     let (provider, _, _) = serving_node(Some(vec!["high".into()])).await;
     provider.set_native_stream_idle(window);
     let backend = Arc::new(RecordingBackend {
         pacing: Some(Pacing::Slow {
-            every: Duration::from_millis(20),
+            every: window / 8,
             chunks,
         }),
         ..Default::default()
@@ -594,11 +754,11 @@ async fn slow_generation_survives_the_window(remote: bool) {
         .await
         .unwrap();
     let mut seen = 0usize;
-    while let Some(chunk) = tokio::time::timeout(Duration::from_secs(5), stream.next_chunk())
+    while let Some(chunk) = tokio::time::timeout(Duration::from_secs(30), stream.next_chunk())
         .await
         .unwrap_or_else(|error| panic!("slow stream stalled (remote={remote}): {error}"))
     {
-        chunk.unwrap();
+        chunk.unwrap_or_else(|error| panic!("slow stream failed (remote={remote}): {error:#}"));
         seen += 1;
     }
     let elapsed = started.elapsed();

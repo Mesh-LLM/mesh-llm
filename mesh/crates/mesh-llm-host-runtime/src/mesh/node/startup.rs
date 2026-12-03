@@ -70,10 +70,21 @@ fn relay_mode_for_startup(relay: RelayConfig<'_>) -> Result<iroh::endpoint::Rela
     }
 }
 
+pub(super) fn iroh_dns_fallback_mode(
+    mode: mesh_llm_config::DnsFallbackMode,
+) -> iroh::dns::FallbackMode {
+    match mode {
+        mesh_llm_config::DnsFallbackMode::Never => iroh::dns::FallbackMode::Never,
+        mesh_llm_config::DnsFallbackMode::IfSystemEmpty => iroh::dns::FallbackMode::IfSystemEmpty,
+        mesh_llm_config::DnsFallbackMode::Deferred => iroh::dns::FallbackMode::Deferred,
+    }
+}
+
 pub(super) async fn bind_mesh_endpoint(
     secret_key: SecretKey,
     relay: RelayConfig<'_>,
     quic_bind: QuicBindSelection,
+    dns_fallback: Option<mesh_llm_config::DnsFallbackMode>,
 ) -> Result<Endpoint> {
     let mut builder = Endpoint::builder(iroh::endpoint::presets::Minimal)
         .secret_key(secret_key)
@@ -83,6 +94,14 @@ pub(super) async fn bind_mesh_endpoint(
         ])
         .transport_config(startup_transport_config())
         .relay_mode(relay_mode_for_startup(relay)?);
+
+    if let Some(mode) = dns_fallback {
+        let resolver = iroh::dns::DnsResolver::builder()
+            .with_system_defaults()
+            .with_fallback_mode(iroh_dns_fallback_mode(mode))
+            .build();
+        builder = builder.dns_resolver(resolver);
+    }
 
     if let Some(addr) = quic_bind_addr(quic_bind) {
         tracing::info!("Binding QUIC to {addr}");
@@ -105,14 +124,32 @@ pub(super) async fn bind_mesh_endpoint(
     builder.bind().await.map_err(Into::into)
 }
 
+/// Ends startup once the embedded node is being stopped, before the hardware
+/// survey a stop can't interrupt. The endpoint is closed first: dropping it
+/// unclosed makes iroh abort it and log an error.
+pub(super) async fn end_if_stopping(endpoint: &Endpoint) -> Result<()> {
+    if let Err(stopped) = crate::sdk::embedded_shutdown::ensure_running() {
+        close_endpoint_gracefully(endpoint, "mesh").await;
+        return Err(stopped);
+    }
+    Ok(())
+}
+
 pub(super) async fn wait_for_endpoint_online(
     endpoint: &Endpoint,
     connected_log: &str,
     timeout_log: &str,
 ) {
-    match tokio::time::timeout(std::time::Duration::from_secs(5), endpoint.online()).await {
-        Ok(()) => tracing::info!("{connected_log}"),
-        Err(_) => tracing::warn!("{timeout_log}"),
+    let online = tokio::time::timeout(std::time::Duration::from_secs(5), endpoint.online());
+    tokio::select! {
+        biased;
+        // An embedded node being stopped doesn't wait out the relay; outside
+        // the embedded SDK this never resolves.
+        _ = crate::sdk::embedded_shutdown::cancelled() => {}
+        result = online => match result {
+            Ok(()) => tracing::info!("{connected_log}"),
+            Err(_) => tracing::warn!("{timeout_log}"),
+        },
     }
 }
 
@@ -341,5 +378,49 @@ impl Node {
             StartupResolution::Names(names) => names.iter().any(|name| name == model_name),
             StartupResolution::AnyName => true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mesh_llm_config::DnsFallbackMode;
+
+    #[test]
+    fn dns_fallback_mode_maps_all_variants() {
+        assert_eq!(
+            iroh_dns_fallback_mode(DnsFallbackMode::Never),
+            iroh::dns::FallbackMode::Never
+        );
+        assert_eq!(
+            iroh_dns_fallback_mode(DnsFallbackMode::IfSystemEmpty),
+            iroh::dns::FallbackMode::IfSystemEmpty
+        );
+        assert_eq!(
+            iroh_dns_fallback_mode(DnsFallbackMode::Deferred),
+            iroh::dns::FallbackMode::Deferred
+        );
+    }
+
+    #[tokio::test]
+    async fn bind_mesh_endpoint_accepts_explicit_dns_fallback_mode() {
+        let auths = std::collections::HashMap::new();
+        let secret_key = SecretKey::generate();
+        let endpoint = bind_mesh_endpoint(
+            secret_key,
+            RelayConfig {
+                urls: &[],
+                auths: &auths,
+                policy: crate::mesh::connections::RelayPolicy::Disabled,
+            },
+            QuicBindSelection {
+                ip: Some(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
+                port: None,
+            },
+            Some(DnsFallbackMode::Never),
+        )
+        .await
+        .expect("endpoint should bind with DnsFallbackMode::Never");
+        endpoint.close().await;
     }
 }

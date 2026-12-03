@@ -320,6 +320,7 @@ impl Node {
             public_addr,
             quic_bind,
             relay_policy: config.relay.policy,
+            dns_fallback: self.dns_fallback,
             owner_keypair: Some(owner_keypair),
             local_mesh_requirements: crate::MeshRequirements::unrestricted(),
             local_endpoints: self.local_endpoints.clone(),
@@ -328,6 +329,8 @@ impl Node {
             state: Arc::new(Mutex::new(MembershipState::default())),
             gossip_verification: Arc::default(),
             gossip_encoder: Arc::default(),
+            gossip_reply_limiter: Arc::default(),
+            peer_discovery: Arc::default(),
             plugin_message_history: Default::default(),
             direct_rescue_endpoints: super::super::direct_rescue::DirectRescueEndpoints::default(),
             host_role_claims: Arc::new(Mutex::new(HostRoleClaims::default())),
@@ -342,6 +345,7 @@ impl Node {
             identity_state_dir: None,
             full_model_only: false,
             mesh_id: Arc::new(Mutex::new(None)),
+            mesh_id_changed: Arc::new(tokio::sync::watch::channel(()).0),
             mesh_policy_hash: Arc::new(Mutex::new(None)),
             signed_genesis_policy: Arc::new(Mutex::new(None)),
             bootstrap_token: Arc::new(Mutex::new(None)),
@@ -374,6 +378,8 @@ impl Node {
             unmatched_model_requirements: Default::default(),
             control_listener: Arc::new(Mutex::new(None)),
             owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
+            #[cfg(test)]
+            test_apply_config_deadline: Arc::default(),
             native_model_lifecycle: self.native_model_lifecycle.clone(),
             model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
             memberships: MeshMemberships::default(),
@@ -386,6 +392,8 @@ impl Node {
             owner_summary: Arc::new(Mutex::new(owner_summary)),
             trust_store: Arc::new(Mutex::new(trust_store)),
             trust_policy: TrustPolicy::Allowlist,
+            private_nodes: self.private_nodes.clone(),
+            request_tier_owners: self.request_tier_owners.clone(),
             enumerate_host: config.enumerate_host,
             public_mesh: false,
             // The serving state it shares with this node.
@@ -395,6 +403,11 @@ impl Node {
             serving_models: self.serving_models.clone(),
             startup_models_resolving: self.startup_models_resolving.clone(),
             served_model_descriptors: self.served_model_descriptors.clone(),
+            // Membership nodes have a distinct iroh keypair from the main node,
+            // while local Skippy runtimes sign receipts with the main node's key.
+            // Never advertise receipts on a membership node until per-membership
+            // signing keys exist.
+            receipt_models: Arc::default(),
             served_model_generations: self.served_model_generations.clone(),
             served_model_weights_ports: self.served_model_weights_ports.clone(),
             model_runtime_descriptors: self.model_runtime_descriptors.clone(),
@@ -425,11 +438,13 @@ impl Node {
             config_state: self.config_state.clone(),
             live_request_defaults: self.live_request_defaults.clone(),
             peer_blocks: self.peer_blocks.clone(),
+            receipt_audits: self.receipt_audits.clone(),
             route_target_health: self.route_target_health.clone(),
             config_revision_tx: self.config_revision_tx.clone(),
             activity_policy_guard: self.activity_policy_guard.clone(),
             drain_timeout_secs: self.drain_timeout_secs,
             drain_timeout_max_secs: self.drain_timeout_max_secs,
+            peer_stage_source_fetch: self.peer_stage_source_fetch,
             runtime_intents: self.runtime_intents.clone(),
             runtime_instance_lifecycles: self.runtime_instance_lifecycles.clone(),
         };
@@ -498,13 +513,19 @@ impl Node {
         &self,
         config: &MembershipNodeConfig<'_>,
     ) -> Result<(Endpoint, QuicBindSelection)> {
+        let dns_fallback = self.dns_fallback;
         let bind = |port| QuicBindSelection {
             ip: self.quic_bind.ip,
             port,
         };
         if let Some(port) = config.quic_port {
-            match bind_mesh_endpoint(config.secret_key.clone(), config.relay, bind(Some(port)))
-                .await
+            match bind_mesh_endpoint(
+                config.secret_key.clone(),
+                config.relay,
+                bind(Some(port)),
+                dns_fallback,
+            )
+            .await
             {
                 Ok(endpoint) => return Ok((endpoint, bind(Some(port)))),
                 Err(error) => tracing::info!(
@@ -513,8 +534,13 @@ impl Node {
                 ),
             }
         }
-        let endpoint =
-            bind_mesh_endpoint(config.secret_key.clone(), config.relay, bind(None)).await?;
+        let endpoint = bind_mesh_endpoint(
+            config.secret_key.clone(),
+            config.relay,
+            bind(None),
+            dns_fallback,
+        )
+        .await?;
         Ok((endpoint, bind(None)))
     }
 }

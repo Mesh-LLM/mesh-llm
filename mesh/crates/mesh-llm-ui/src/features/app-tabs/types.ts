@@ -209,7 +209,6 @@ export type DashboardHarnessData = {
   connect: DashboardConnectData
   wakeableNodes?: WakeableNode[]
 }
-export type ChatActionMetric = { id: string; icon: 'cpu' | 'hard-drive'; label: string }
 export type ConversationGroup = { title: string; conversationIds: string[] }
 export type ChatHarnessData = {
   title: string
@@ -218,7 +217,6 @@ export type ChatHarnessData = {
   transparencyNodes: TransparencyNode[]
   threads: Record<string, ThreadMessage[]>
   models: ModelSummary[]
-  actionMetrics: ChatActionMetric[]
   modelLabel: string
 }
 export type ConfigGpu = {

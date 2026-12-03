@@ -19,10 +19,14 @@ use release_integrity::{
 const DEFAULT_RELEASE_REPO: &str = "Mesh-LLM/mesh-llm";
 const PRODUCT_MANIFEST_NAME: &str = "product-manifest.json";
 const NATIVE_RUNTIMES_DIR_NAME: &str = "native-runtimes";
-/// The default plugins a release bundles beside the host, which a node
-/// installs from when it starts (`mesh_llm_plugin_manager::bundled`).
-const BUNDLED_PLUGINS_DIR_NAME: &str = "plugins";
 const PATH_WRITE_PROBE_PREFIX: &str = ".mesh-llm-write-probe";
+const UPDATE_WORKSPACE_PREFIX: &str = ".mesh-llm-update-";
+/// An update workspace younger than this is kept even when no process using
+/// it can be found.
+const STALE_UPDATE_WORKSPACE_SECS: u64 = 60 * 60;
+/// Where the Windows update script records its own PID, so cleanup can tell
+/// it still runs after the updater that started it has exited.
+const UPDATE_SCRIPT_PID_FILE: &str = "apply-update.pid";
 #[cfg(not(windows))]
 pub(super) const INSTALL_SCRIPT_URL: &str =
     "https://raw.githubusercontent.com/Mesh-LLM/mesh-llm/main/install.sh";
@@ -208,6 +212,23 @@ pub(super) fn release_asset_candidates(
             push_release_asset_candidate(&mut candidates, target.stable_asset_name());
         }
     }
+    // An install made from a per-GPU archive updates to the plain host archive
+    // once a release stops publishing per-GPU ones.
+    let host = target.plain_host();
+    let (first, second) = (
+        host.stable_asset_name(),
+        host.versioned_asset_name(release_tag),
+    );
+    match preference {
+        ReleaseAssetPreference::StableFirst => {
+            push_release_asset_candidate(&mut candidates, first);
+            push_release_asset_candidate(&mut candidates, second);
+        }
+        ReleaseAssetPreference::VersionedFirst => {
+            push_release_asset_candidate(&mut candidates, second);
+            push_release_asset_candidate(&mut candidates, first);
+        }
+    }
     candidates
 }
 
@@ -375,15 +396,13 @@ pub(super) async fn install_latest_bundle(
     expected_flavor: backend::BinaryFlavor,
     action: PostInstallAction,
 ) -> Result<InstallOutcome> {
-    let unique = format!(
-        "{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs()
-    );
-    let workspace = install_dir.join(format!(".mesh-llm-update-{unique}"));
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    remove_stale_update_workspaces(install_dir, now_secs);
+    let unique = format!("{}-{now_secs}", std::process::id());
+    let workspace = install_dir.join(format!("{UPDATE_WORKSPACE_PREFIX}{unique}"));
     let extracted = workspace.join("bundle");
     let archive = workspace.join(asset_name);
     let backup = workspace.join("backup");
@@ -423,38 +442,101 @@ pub(super) async fn install_latest_bundle(
     result
 }
 
+/// Remove the update workspaces earlier updates left in `install_dir`. On
+/// Windows the update script cannot delete the old host and runtime while a
+/// node still runs them, so their workspace stays behind.
+///
+/// A workspace is removed only when it is an hour old and nothing that may
+/// still use it runs: neither the updater whose PID is in its name nor the
+/// Windows update script, which records its PID inside. A PID that cannot be
+/// checked, or that a new process reused, keeps the workspace. A failure is
+/// ignored: whatever is still held open is tried again at the next update.
+fn remove_stale_update_workspaces(install_dir: &Path, now_secs: u64) {
+    let Ok(entries) = std::fs::read_dir(install_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some((updater_pid, created)) = name.to_str().and_then(parse_update_workspace_name)
+        else {
+            continue;
+        };
+        if now_secs.saturating_sub(created) < STALE_UPDATE_WORKSPACE_SECS {
+            continue;
+        }
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let workspace = entry.path();
+        if update_workspace_in_use(&workspace, updater_pid) {
+            continue;
+        }
+        let _ = std::fs::remove_dir_all(workspace);
+    }
+}
+
+/// The updater PID and creation time in a `.mesh-llm-update-<pid>-<secs>`
+/// name, as `install_latest_bundle` writes it: both parts digits only.
+fn parse_update_workspace_name(name: &str) -> Option<(u32, u64)> {
+    let (pid, secs) = name
+        .strip_prefix(UPDATE_WORKSPACE_PREFIX)?
+        .split_once('-')?;
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    if !digits(pid) || !digits(secs) {
+        return None;
+    }
+    Some((pid.parse().ok()?, secs.parse().ok()?))
+}
+
+/// Whether the updater named in the workspace, or the update script that
+/// recorded its PID there, may still be running.
+fn update_workspace_in_use(workspace: &Path, updater_pid: u32) -> bool {
+    let running = |pid: u32| {
+        crate::process::process_liveness_for_cleanup(pid) != crate::process::Liveness::Dead
+    };
+    if running(updater_pid) {
+        return true;
+    }
+    match std::fs::read_to_string(workspace.join(UPDATE_SCRIPT_PID_FILE)) {
+        Ok(text) => text.trim().parse::<u32>().map_or(true, running),
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 #[cfg(not(windows))]
 async fn install_native_runtime_after_update(
     install_dir: &Path,
     release: &ReleaseInfo,
     workspace: &Path,
 ) {
-    let Some(asset) = release_asset(release, "native-runtimes.json") else {
-        return;
-    };
-    let manifest_path = workspace.join("native-runtimes.json");
-    match download_optional_url(
-        &release_asset_url(&release.tag, "native-runtimes.json"),
-        &manifest_path,
-        &asset.sha256,
-    )
-    .await
-    {
-        Ok(true) => {}
-        Ok(false) => return,
-        Err(error) => {
-            tracing::warn!(%error, "Failed to download native runtime release manifest");
-            return;
+    // Older releases published their own runtime catalog. Without one, the
+    // updated host resolves against the Skippy release it was built for.
+    let mut manifest_path = None;
+    if let Some(asset) = release_asset(release, "native-runtimes.json") {
+        let path = workspace.join("native-runtimes.json");
+        match download_optional_url(
+            &release_asset_url(&release.tag, "native-runtimes.json"),
+            &path,
+            &asset.sha256,
+        )
+        .await
+        {
+            Ok(true) => manifest_path = Some(path),
+            Ok(false) => return,
+            Err(error) => {
+                tracing::warn!(%error, "Failed to download native runtime release manifest");
+                return;
+            }
         }
     }
 
     let binary = install_dir.join(mesh_binary_name());
-    let install_status = std::process::Command::new(&binary)
-        .arg("runtime")
-        .arg("install")
-        .arg("--manifest")
-        .arg(&manifest_path)
-        .status();
+    let mut install = std::process::Command::new(&binary);
+    install.arg("runtime").arg("install");
+    if let Some(manifest_path) = &manifest_path {
+        install.arg("--manifest").arg(manifest_path);
+    }
+    let install_status = install.status();
     match install_status {
         Ok(status) if status.success() => {
             let _ = std::process::Command::new(&binary)
@@ -598,6 +680,134 @@ fn extract_zip_archive(archive: &Path, extracted: &Path) -> Result<()> {
 }
 
 #[cfg(test)]
+mod stale_workspace_tests {
+    use super::*;
+
+    const NOW: u64 = 1_800_000_000;
+    const TWO_HOURS_AGO: u64 = NOW - 2 * 60 * 60;
+
+    /// The PID of a process that has exited.
+    fn exited_pid() -> u32 {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        pid
+    }
+
+    fn install_dir(name: &str) -> PathBuf {
+        let install = std::env::temp_dir().join(format!("mesh-llm-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&install);
+        std::fs::create_dir_all(&install).unwrap();
+        install
+    }
+
+    fn workspace(install: &Path, name: &str) -> PathBuf {
+        let dir = install.join(name);
+        std::fs::create_dir_all(dir.join("backup")).unwrap();
+        std::fs::write(dir.join("backup").join("mesh-llm.exe"), b"old host").unwrap();
+        dir
+    }
+
+    #[test]
+    fn only_an_old_workspace_nobody_uses_is_removed() {
+        let install = install_dir("stale-workspaces");
+        let dead = exited_pid();
+        let old = workspace(
+            &install,
+            &format!(".mesh-llm-update-{dead}-{TWO_HOURS_AGO}"),
+        );
+        let fresh = workspace(&install, &format!(".mesh-llm-update-{dead}-{}", NOW - 60));
+        let malformed_pid = workspace(
+            &install,
+            &format!(".mesh-llm-update-manual-{TWO_HOURS_AGO}"),
+        );
+        let malformed_secs = workspace(&install, &format!(".mesh-llm-update-{dead}-1x"));
+        let other = workspace(&install, "native-runtimes");
+        let file = install.join(format!(".mesh-llm-update-{dead}-{}", TWO_HOURS_AGO + 1));
+        std::fs::write(&file, b"not a workspace").unwrap();
+
+        remove_stale_update_workspaces(&install, NOW);
+
+        assert!(!old.exists());
+        for kept in [&fresh, &malformed_pid, &malformed_secs, &other, &file] {
+            assert!(kept.exists(), "{} was removed", kept.display());
+        }
+        std::fs::remove_dir_all(&install).unwrap();
+    }
+
+    /// An update still running, or the Windows script it handed over to, owns
+    /// its workspace however old it is.
+    #[test]
+    fn a_workspace_an_update_still_uses_is_kept() {
+        let install = install_dir("active-workspaces");
+        let running = std::process::id();
+        let dead = exited_pid();
+        let updater_running = workspace(
+            &install,
+            &format!(".mesh-llm-update-{running}-{TWO_HOURS_AGO}"),
+        );
+        let script_running = workspace(
+            &install,
+            &format!(".mesh-llm-update-{dead}-{}", TWO_HOURS_AGO + 1),
+        );
+        std::fs::write(
+            script_running.join(UPDATE_SCRIPT_PID_FILE),
+            format!("{running}\r\n"),
+        )
+        .unwrap();
+        let script_exited = workspace(
+            &install,
+            &format!(".mesh-llm-update-{dead}-{}", TWO_HOURS_AGO + 2),
+        );
+        std::fs::write(
+            script_exited.join(UPDATE_SCRIPT_PID_FILE),
+            format!("{dead}\r\n"),
+        )
+        .unwrap();
+        let handoff_pending = workspace(
+            &install,
+            &format!(".mesh-llm-update-{dead}-{}", TWO_HOURS_AGO + 3),
+        );
+        std::fs::File::create_new(handoff_pending.join(UPDATE_SCRIPT_PID_FILE)).unwrap();
+
+        remove_stale_update_workspaces(&install, NOW);
+
+        assert!(updater_running.exists());
+        assert!(script_running.exists());
+        assert!(!script_exited.exists());
+        assert!(handoff_pending.exists());
+        std::fs::remove_dir_all(&install).unwrap();
+    }
+
+    #[test]
+    fn only_the_name_the_updater_writes_parses() {
+        assert_eq!(
+            parse_update_workspace_name(".mesh-llm-update-42-1800000000"),
+            Some((42, 1_800_000_000))
+        );
+        for name in [
+            ".mesh-llm-update-manual-1",
+            ".mesh-llm-update-42-",
+            ".mesh-llm-update--1800000000",
+            ".mesh-llm-update-+42-1800000000",
+            ".mesh-llm-update-42-1800000000-x",
+            "mesh-llm-update-42-1800000000",
+        ] {
+            assert_eq!(parse_update_workspace_name(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_missing_install_directory_is_not_an_error() {
+        remove_stale_update_workspaces(Path::new("/nonexistent/mesh-llm-install"), 0);
+    }
+}
+
+#[cfg(test)]
 mod zip_tests {
     use super::*;
     use std::fs;
@@ -671,10 +881,7 @@ mod zip_tests {
 ///   mesh-llm binary.
 /// - composed product-v2 bundles (v0.75.0 and newer): the mesh-llm binary plus
 ///   product-manifest.json, host-imports.json, and a native-runtimes/ directory
-///   holding the packaged runtime tree. A macOS or Linux bundle may also carry
-///   a plugins/ directory with the default plugins that release bundles (the
-///   plugins' own release archives, at the versions it pins). It installs with
-///   the host, replacing the previous one, so the updated node installs them.
+///   holding the packaged runtime tree. It installs with the host.
 ///
 /// The returned paths are relative to the extracted bundle root, sorted so the
 /// mesh binary installs first.
@@ -727,9 +934,6 @@ fn collect_bundle_files(
     let mut staged = files;
     if dirs.contains(&NATIVE_RUNTIMES_DIR_NAME.to_string()) {
         staged.push(NATIVE_RUNTIMES_DIR_NAME.to_string());
-        if dirs.contains(&BUNDLED_PLUGINS_DIR_NAME.to_string()) {
-            staged.push(BUNDLED_PLUGINS_DIR_NAME.to_string());
-        }
     }
     // The mesh binary must install first so a mid-install failure can never
     // leave the new runtime tree beside an old host.
@@ -863,43 +1067,6 @@ mod composed_product_regression_tests {
             .unwrap(),
             b"runtime"
         );
-        let _ = std::fs::remove_dir_all(base);
-    }
-
-    /// A bundle's plugins/ installs with the host, replacing the previous
-    /// release's, so the updated node installs the defaults its own release
-    /// bundles.
-    #[test]
-    fn test_stage_composed_product_bundle_installs_its_plugins() {
-        let base = temp_dir("self-update-pv2-plugins");
-        let extracted = base.join("extracted");
-        std::fs::create_dir_all(extracted.join(NATIVE_RUNTIMES_DIR_NAME).join("runtime")).unwrap();
-        std::fs::create_dir_all(extracted.join(BUNDLED_PLUGINS_DIR_NAME)).unwrap();
-        std::fs::write(extracted.join(mesh_binary_name()), b"binary").unwrap();
-        std::fs::write(extracted.join(PRODUCT_MANIFEST_NAME), b"{}").unwrap();
-        std::fs::write(
-            extracted
-                .join(BUNDLED_PLUGINS_DIR_NAME)
-                .join("capsules-0.80.0-x.tar.gz"),
-            b"new",
-        )
-        .unwrap();
-
-        let staged = collect_bundle_files(&extracted, backend::BinaryFlavor::Cpu).unwrap();
-        assert!(staged.contains(&BUNDLED_PLUGINS_DIR_NAME.to_string()));
-
-        let install_dir = base.join("install");
-        let old_plugins = install_dir.join(BUNDLED_PLUGINS_DIR_NAME);
-        std::fs::create_dir_all(&old_plugins).unwrap();
-        std::fs::write(old_plugins.join("capsules-0.79.0-x.tar.gz"), b"old").unwrap();
-        replace_bundle_files(&install_dir, &extracted, &base.join("backup"), &staged).unwrap();
-
-        let mut installed: Vec<_> = std::fs::read_dir(&old_plugins)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
-        installed.sort();
-        assert_eq!(installed, ["capsules-0.80.0-x.tar.gz"]);
         let _ = std::fs::remove_dir_all(base);
     }
 
@@ -1104,7 +1271,12 @@ fn finish_bundle_install(
     std::fs::write(&script, script_body)
         .with_context(|| format!("Failed to write {}", script.display()))?;
 
-    Command::new("powershell")
+    let pid_file = workspace.join(UPDATE_SCRIPT_PID_FILE);
+    // An empty owner record protects the workspace across a failed PID write.
+    // Create it before spawning the script so a failed creation aborts safely.
+    std::fs::File::create_new(&pid_file)
+        .with_context(|| format!("Failed to reserve {}", pid_file.display()))?;
+    let child = Command::new("powershell")
         .arg("-NoProfile")
         .arg("-ExecutionPolicy")
         .arg("Bypass")
@@ -1112,6 +1284,12 @@ fn finish_bundle_install(
         .arg(&script)
         .spawn()
         .with_context(|| format!("Failed to launch Windows updater {}", script.display()))?;
+    // The child is the script itself. Recording it here, while this updater
+    // still runs, leaves no moment where a later update's cleanup sees the
+    // workspace unowned; the script writes the same id when it starts.
+    if let Err(error) = std::fs::write(&pid_file, child.id().to_string()) {
+        tracing::warn!(%error, "Failed to record the Windows updater's process id");
+    }
 
     Ok(())
 }
@@ -1157,6 +1335,10 @@ $restartAfterUpdate = {restart_after_update}
 $managedNames = @((ConvertFrom-Json '{managed_json_ps}'))
 $stagedNames = @((ConvertFrom-Json '{staged_json_ps}'))
 $args = @((ConvertFrom-Json '{args_json_ps}'))
+
+# The updater exits before this script finishes, so the script records its
+# own PID: a later update's cleanup leaves this workspace alone while it runs.
+Set-Content -LiteralPath (Join-Path $workspace '{script_pid_file}') -Value $PID -Encoding ascii
 
 function Ensure-Parent([string]$Path) {{
     $parent = Split-Path -Parent $Path
@@ -1250,7 +1432,8 @@ try {{
         },
         managed_json_ps = managed_json_ps,
         staged_json_ps = staged_json_ps,
-        args_json_ps = args_json_ps
+        args_json_ps = args_json_ps,
+        script_pid_file = UPDATE_SCRIPT_PID_FILE
     ))
 }
 
@@ -1302,3 +1485,8 @@ pub(super) fn exec_current_binary(_exe: &Path, _env_key: &str, _env_value: &str)
 
 #[cfg(test)]
 mod tests;
+
+// Replacement runs through `replace_bundle_files`, which is Unix-only; the
+// Windows updater applies the same staged list through a PowerShell handoff.
+#[cfg(all(test, not(windows)))]
+mod bridge_tests;

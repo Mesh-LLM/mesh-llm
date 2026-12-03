@@ -94,7 +94,8 @@ fn mesh_requirements_test_policy() -> crate::MeshGenesisPolicy {
     mesh_requirements_test_policy_for_owner("owner-123")
 }
 
-pub(crate) fn assert_mesh_requirements_status_excludes_rejected_peers_from_admitted_list() {
+#[test]
+fn mesh_requirements_status_excludes_rejected_peers_from_admitted_list() {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -124,7 +125,8 @@ pub(crate) fn assert_mesh_requirements_status_excludes_rejected_peers_from_admit
         });
 }
 
-pub(crate) fn assert_mesh_requirements_status_reports_policy_hash_read_only() {
+#[test]
+fn mesh_requirements_status_reports_policy_hash_read_only() {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -152,7 +154,8 @@ pub(crate) fn assert_mesh_requirements_status_reports_policy_hash_read_only() {
         });
 }
 
-pub(crate) fn assert_mesh_requirements_certified_binary_required_event_text() {
+#[test]
+fn mesh_requirements_certified_binary_required_event_text() {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -177,7 +180,8 @@ pub(crate) fn assert_mesh_requirements_certified_binary_required_event_text() {
         });
 }
 
-pub(crate) fn assert_mesh_requirements_rejection_events_do_not_expose_tokens() {
+#[test]
+fn mesh_requirements_rejection_events_do_not_expose_tokens() {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -274,6 +278,7 @@ async fn build_inference_endpoint_plugin_manager(models: &[&str]) -> plugin::Plu
             protocol: None,
             address: "http://127.0.0.1:8000/v1".into(),
             models: models.iter().map(|model| (*model).to_string()).collect(),
+            observe_local_inference: false,
         }])
         .await;
     plugin_manager
@@ -669,11 +674,14 @@ fn make_test_peer(
         release_attestation_summary: crate::ReleaseAttestationSummary::default(),
         artifact_transfer_supported: false,
         stage_protocol_generation_supported: false,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: false,
         decode_batch_policy_supported: false,
         plugin_origin_signature_supported: false,
+        private_routing_supported: false,
         persistent_lane_marker_supported: false,
+        refuses_peer_model_downloads: false,
         owner_summary: crate::crypto::OwnershipSummary::default(),
         advertised_model_throughput: vec![],
         cache_affinity: None,
@@ -1034,6 +1042,7 @@ async fn seed_runtime_data_api_state(state: &MeshApi) {
                 }],
             },
         );
+        inner.runtime_data_producer.publish_runtime_instance_registered("collector-model", "runtime-1");
         inner.runtime_data_producer.publish_llama_slots_snapshot(
             runtime_data::RuntimeLlamaSlotsSnapshot {
                 status: runtime_data::RuntimeLlamaEndpointStatus::Ready,
@@ -1067,7 +1076,6 @@ async fn seed_runtime_data_api_state(state: &MeshApi) {
             manifest_sha256: Some("manifest-sha".into()),
             source_model_path: Some("/models/test.gguf".into()),
             source_model_sha256: Some("source-sha".into()),
-            split_certification: Some("certified".into()),
             source_model_bytes: Some(1_234),
             materialized_path: Some("/tmp/mesh/stage-0.gguf".into()),
             materialized_pinned: true,
@@ -1101,7 +1109,13 @@ async fn seed_runtime_data_api_state(state: &MeshApi) {
             lease_until_unix_ms: 999_999,
             compute_busy_nanos: 0,
             compute_operations: 0,
+            compute_decode_tokens: 0,
+            compute_verify_tokens: 0,
             dflash_target_layers: None,
+            dflash_context_window: None,
+            dflash_feature_encodings: Vec::new(),
+            issues_receipts: false,
+            receipts_keep_recurrent_state: None,
         },
     )
     .await;
@@ -1160,10 +1174,6 @@ fn assert_runtime_status_payload(status_body: &serde_json::Value) {
     assert_eq!(
         status_body["runtime"]["stages"][0]["package_ref"],
         json!("hf://mesh/test-model")
-    );
-    assert_eq!(
-        status_body["runtime"]["stages"][0]["split_certification"],
-        json!("certified")
     );
     assert_eq!(
         status_body["runtime"]["stages"][0]["materialized_pinned"],

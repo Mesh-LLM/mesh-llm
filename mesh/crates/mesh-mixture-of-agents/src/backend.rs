@@ -613,7 +613,7 @@ mod tests {
 
     #[test]
     fn parse_retry_after_handles_non_ascii_prefix_without_panic() {
-        // Regression for PR #566 review: the prior shape used
+        // Regression: the prior shape used
         // `to_lowercase()` (Unicode-aware, can change byte length) and
         // sliced the original `err` with that offset. For inputs with
         // non-ASCII before the marker, the slice could land mid-codepoint
@@ -624,7 +624,7 @@ mod tests {
 
     #[test]
     fn extract_text_returns_err_on_missing_choices() {
-        // Regression for PR #566 review: direct-indexing
+        // Regression: direct-indexing
         // `resp["choices"][0]["message"]` returns `Value::Null` on
         // malformed responses; downstream `.unwrap()` chains then panicked.
         // Now a structured error surfaces instead.

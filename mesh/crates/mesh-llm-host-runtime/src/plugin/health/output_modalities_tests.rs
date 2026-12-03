@@ -20,6 +20,7 @@ async fn endpoint_outputs_reach_local_discovery_and_gossip_without_input_capabil
             protocol: Some("openai_compatible".into()),
             address: "http://127.0.0.1:1/v1".into(),
             models: models.clone(),
+            observe_local_inference: false,
         }])
         .await;
     manager.inner.endpoint_health.lock().await.insert(

@@ -165,6 +165,38 @@ fn mesh_config_proto_legacy_payload_preserves_disabled_parser_source() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn mesh_config_proto_full_toml_does_not_execute_command_plugin() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sentinel = dir.path().join("proto-probe-ran");
+    let script = dir.path().join("sentinel-plugin.sh");
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\ntouch {:?}\nexit 0\n", sentinel.display()),
+    )
+    .expect("write sentinel script");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+        .expect("chmod sentinel script");
+
+    let mut snapshot = make_config_snapshot();
+    snapshot.config_toml = Some(format!(
+        "[[plugin]]\nname = \"sentinel-proto-plugin\"\ncommand = {:?}\n\n[plugin.settings]\nurl = \"http://127.0.0.1:8000/v1\"\n",
+        script.display()
+    ));
+
+    let parsed = proto_config_to_mesh(&snapshot);
+    assert_eq!(parsed.plugins.len(), 1);
+    let parsed_strict = proto_config_to_mesh_strict(&snapshot).expect("strict parse");
+    assert_eq!(parsed_strict.plugins.len(), 1);
+    assert!(
+        !sentinel.exists(),
+        "proto_config_to_mesh* must never execute [[plugin]].command"
+    );
+}
+
 #[test]
 fn config_sync_prefers_structured_model_refs() {
     let snapshot = NodeConfigSnapshot {
@@ -270,7 +302,7 @@ fn canonical_config_hash_changes_when_structured_refs_change_encoding() {
     );
 }
 #[test]
-pub(crate) fn mesh_requirements_survive_owner_control_config_round_trip() {
+fn mesh_requirements_survive_owner_control_config_round_trip() {
     // Regression: NodeConfigSnapshot used to drop [mesh_requirements] on the
     // owner-control get/apply path, silently stripping admission requirements
     // from an immutable mesh. The proto NodeConfigSnapshot now carries an
@@ -296,14 +328,18 @@ pub(crate) fn mesh_requirements_survive_owner_control_config_round_trip() {
             ],
         },
         owner_control: OwnerControlConfig::default(),
+        private: Default::default(),
+        request_tiers: Default::default(),
         telemetry: Default::default(),
         analytics: Default::default(),
         updates: Default::default(),
+        network: Default::default(),
         defaults: None,
         runtime: Default::default(),
         models: vec![],
         plugins: vec![],
         logging: Default::default(),
+        receipts: Default::default(),
         extra: Default::default(),
     };
     let snapshot = mesh_config_to_proto(&original);
@@ -426,9 +462,12 @@ fn config_sync_config_hash_determinism() {
         },
         mesh_requirements: Default::default(),
         owner_control: Default::default(),
+        private: Default::default(),
+        request_tiers: Default::default(),
         telemetry: Default::default(),
         analytics: Default::default(),
         updates: Default::default(),
+        network: Default::default(),
         defaults: None,
         runtime: Default::default(),
         models: vec![ModelConfigEntry {
@@ -446,6 +485,7 @@ fn config_sync_config_hash_determinism() {
         }],
         plugins: vec![],
         logging: Default::default(),
+        receipts: Default::default(),
         extra: Default::default(),
     };
     let snap1 = mesh_config_to_proto(&config);
@@ -464,9 +504,12 @@ fn config_sync_config_hash_determinism() {
         },
         mesh_requirements: Default::default(),
         owner_control: Default::default(),
+        private: Default::default(),
+        request_tiers: Default::default(),
         telemetry: Default::default(),
         analytics: Default::default(),
         updates: Default::default(),
+        network: Default::default(),
         defaults: None,
         runtime: Default::default(),
         models: vec![ModelConfigEntry {
@@ -484,6 +527,7 @@ fn config_sync_config_hash_determinism() {
         }],
         plugins: vec![],
         logging: Default::default(),
+        receipts: Default::default(),
         extra: Default::default(),
     };
     let snap3 = mesh_config_to_proto(&config2);
@@ -536,9 +580,12 @@ fn pinned_gpu_proto_roundtrip() {
         },
         mesh_requirements: Default::default(),
         owner_control: Default::default(),
+        private: Default::default(),
+        request_tiers: Default::default(),
         telemetry: Default::default(),
         analytics: Default::default(),
         updates: Default::default(),
+        network: Default::default(),
         defaults: None,
         runtime: Default::default(),
         models: vec![ModelConfigEntry {
@@ -556,6 +603,7 @@ fn pinned_gpu_proto_roundtrip() {
         }],
         plugins: vec![],
         logging: Default::default(),
+        receipts: Default::default(),
         extra: Default::default(),
     };
 

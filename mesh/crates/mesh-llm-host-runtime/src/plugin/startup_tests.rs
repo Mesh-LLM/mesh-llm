@@ -22,7 +22,6 @@ fn external_plugin_startup_policy_is_resolved() {
             openai_exchange_grant: None,
             command: Some("mesh-llm-plugin-metrics".into()),
             args: Vec::new(),
-            url: None,
             models: None,
             settings: Default::default(),
             startup: PluginStartupConfig {
@@ -64,7 +63,6 @@ fn optional_missing_installed_plugin_becomes_inactive_summary() {
             openai_exchange_grant: None,
             command: None,
             args: Vec::new(),
-            url: None,
             models: None,
             settings: Default::default(),
             startup: PluginStartupConfig {
@@ -114,7 +112,8 @@ async fn required_plugin_load_failure_stops_manager_startup() {
             name: "broken".into(),
             command: "mesh-llm-definitely-missing-plugin-binary".into(),
             args: vec!["--stdio".into()],
-            url: None,
+            #[cfg(test)]
+            test_url: None,
             env: BTreeMap::new(),
             settings: Default::default(),
             startup: PluginStartupOptions::default(),
@@ -187,7 +186,8 @@ async fn required_plugin_failure_rolls_back_plugins_loaded_earlier() {
                 name: "first".into(),
                 command: String::new(),
                 args: Vec::new(),
-                url: Some(format!("test+tcp://{address}")),
+                #[cfg(test)]
+                test_url: Some(format!("test+tcp://{address}")),
                 env: BTreeMap::new(),
                 settings: Default::default(),
                 startup: PluginStartupOptions::default(),
@@ -202,7 +202,8 @@ async fn required_plugin_failure_rolls_back_plugins_loaded_earlier() {
                 name: "broken".into(),
                 command: "mesh-llm-definitely-missing-plugin-binary".into(),
                 args: Vec::new(),
-                url: None,
+                #[cfg(test)]
+                test_url: None,
                 env: BTreeMap::new(),
                 settings: Default::default(),
                 startup: PluginStartupOptions::default(),
@@ -238,7 +239,8 @@ async fn optional_plugin_load_failure_becomes_inactive_summary() {
             name: "optional-broken".into(),
             command: "mesh-llm-definitely-missing-plugin-binary".into(),
             args: Vec::new(),
-            url: None,
+            #[cfg(test)]
+            test_url: None,
             env: BTreeMap::new(),
             settings: Default::default(),
             startup: PluginStartupOptions {
@@ -284,7 +286,8 @@ async fn remote_connect_failures_honor_required_and_optional_policy() {
         name: name.into(),
         command: String::new(),
         args: Vec::new(),
-        url: Some(format!("tcp://{address}")),
+        #[cfg(test)]
+        test_url: Some(format!("tcp://{address}")),
         env: BTreeMap::new(),
         settings: Default::default(),
         startup: PluginStartupOptions {
@@ -335,7 +338,8 @@ async fn lazy_start_plugin_does_not_block_manager_startup() {
             name: "lazy".into(),
             command: "mesh-llm-definitely-missing-plugin-binary".into(),
             args: Vec::new(),
-            url: None,
+            #[cfg(test)]
+            test_url: None,
             env: BTreeMap::new(),
             settings: Default::default(),
             startup: PluginStartupOptions {
@@ -375,5 +379,107 @@ async fn lazy_start_plugin_does_not_block_manager_startup() {
             .as_deref()
             .unwrap_or_default()
             .contains("lazy")
+    );
+}
+
+fn builtin_toggle_entry(name: &str, enabled: Option<bool>) -> PluginConfigEntry {
+    PluginConfigEntry {
+        operation_bindings: Vec::new(),
+        name: name.into(),
+        enabled,
+        web_ui_enabled: None,
+        web_ui_primary_tab: None,
+        allow_peer_blocks: None,
+        allow_inference_observation: None,
+        openai_exchange_grant: None,
+        command: None,
+        args: Vec::new(),
+        models: None,
+        settings: Default::default(),
+        startup: PluginStartupConfig::default(),
+    }
+}
+
+fn resolves_moa(config: &MeshConfig) -> bool {
+    resolve_plugins(config, private_host_mode())
+        .unwrap()
+        .externals
+        .iter()
+        .any(|spec| spec.name == MOA_PLUGIN_ID)
+}
+
+#[test]
+#[serial_test::serial]
+fn builtin_moa_plugin_is_off_unless_configured() {
+    let default_config = MeshConfig::default();
+    assert!(
+        !resolves_moa(&default_config),
+        "mesh stays a single-model directive without a `mesh-moa` entry"
+    );
+
+    let listed = MeshConfig {
+        plugins: vec![builtin_toggle_entry(MOA_PLUGIN_ID, None)],
+        ..MeshConfig::default()
+    };
+    assert!(
+        resolves_moa(&listed),
+        "listing the entry enables the committee"
+    );
+    let resolved = resolve_plugins(&listed, private_host_mode()).unwrap();
+    let spec = resolved
+        .externals
+        .iter()
+        .find(|spec| spec.name == MOA_PLUGIN_ID)
+        .unwrap();
+    assert!(spec.command.is_empty(), "served in-process, not as a child");
+    assert!(!spec.startup.optional);
+
+    let disabled = MeshConfig {
+        plugins: vec![builtin_toggle_entry(MOA_PLUGIN_ID, Some(false))],
+        ..MeshConfig::default()
+    };
+    assert!(!resolves_moa(&disabled));
+
+    let mut misconfigured = builtin_toggle_entry(MOA_PLUGIN_ID, None);
+    misconfigured.command = Some("mesh-llm-plugin-moa".into());
+    let error = resolve_plugins(
+        &MeshConfig {
+            plugins: vec![misconfigured],
+            ..MeshConfig::default()
+        },
+        private_host_mode(),
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("only `enabled` may be set"),
+        "unexpected error: {error}"
+    );
+}
+
+#[test]
+#[serial_test::serial]
+fn builtin_moa_plugin_refuses_operation_bindings() {
+    let mut entry = builtin_toggle_entry(MOA_PLUGIN_ID, None);
+    entry.operation_bindings = vec![mesh_llm_config::PluginOperationBinding {
+        name: "storage".into(),
+        provider: "blobstore".into(),
+        capability: None,
+        setup_directory: false,
+        profile: String::new(),
+        setup_operation: String::new(),
+        setup_input_json: String::new(),
+        operations: vec!["get".into()],
+    }];
+    let error = resolve_plugins(
+        &MeshConfig {
+            plugins: vec![entry],
+            ..MeshConfig::default()
+        },
+        private_host_mode(),
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("only `enabled` may be set"),
+        "unexpected error: {error}"
     );
 }

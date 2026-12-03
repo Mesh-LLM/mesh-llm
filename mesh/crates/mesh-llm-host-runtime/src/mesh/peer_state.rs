@@ -9,6 +9,13 @@ pub use mesh_llm_membership::peer_state::{
     PeerAnnouncement, PeerInfo, PropagatedLatencyObservation,
 };
 
+/// Inside a private request, keep only the peers its scope admits.
+fn retain_private_scoped(peers: &mut Vec<PeerInfo>) {
+    if let Some(scope) = super::private_scope::current_private_scope() {
+        peers.retain(|peer| scope.admits_peer(peer));
+    }
+}
+
 pub(crate) fn peer_info_to_mesh_peer(peer: &PeerInfo) -> crate::plugin::proto::MeshPeer {
     crate::plugin::proto::MeshPeer {
         peer_id: endpoint_id_hex(peer.id),
@@ -121,6 +128,19 @@ pub struct OwnerRuntimeConfig {
     pub drain_timeout_secs: u64,
     pub drain_timeout_max_secs: u64,
     pub public_mesh: bool,
+    /// `runtime.peer_model_downloads`, off when `--no-peer-model-downloads` is set.
+    pub peer_model_downloads: bool,
+}
+
+impl OwnerRuntimeConfig {
+    /// Peers may fetch on a node started without runtime config.
+    pub(crate) fn peer_stage_source_fetch(
+        config: Option<&Self>,
+    ) -> crate::inference::skippy::StageSourceFetch {
+        crate::inference::skippy::StageSourceFetch::for_peers(
+            config.is_none_or(|config| config.peer_model_downloads),
+        )
+    }
 }
 
 pub(crate) struct ControlListenerLifecycle {
@@ -367,6 +387,23 @@ pub(crate) fn resolve_peer_leaving(
         })?;
     Ok(EndpointId::from(pk))
 }
+/// Hosts that can serve one model right now, as seen from this node.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModelPlacements {
+    /// This node serves the model and is accepting work.
+    pub local: bool,
+    /// Routable, unpaused, unblocked peers that advertise the model.
+    pub remote: Vec<EndpointId>,
+}
+
+impl ModelPlacements {
+    /// Number of hosts, never below one so a model without a visible placement
+    /// (fresh gossip, local target table not yet caught up) still gets a draw.
+    pub fn count(&self) -> usize {
+        (usize::from(self.local) + self.remote.len()).max(1)
+    }
+}
+
 impl Node {
     pub async fn mesh_catalog(&self) -> Vec<String> {
         // Snapshot each lock independently to avoid holding multiple locks.
@@ -459,6 +496,8 @@ impl Node {
             let state = self.state.lock().await;
             state.peers.values().cloned().collect()
         };
+        self.filter_current_peer_evidence(&mut peer_data).await;
+        retain_private_scoped(&mut peer_data);
         self.filter_model_requirements(&mut peer_data).await;
         let mut served = std::collections::HashSet::new();
         for s in &my_hosted_models {
@@ -472,6 +511,97 @@ impl Node {
         let mut result: Vec<String> = served.into_iter().collect();
         result.sort();
         result
+    }
+
+    /// Where each of `models` can be served right now: this node (when it is a
+    /// serving host whose local admission is not paused or withdrawn) plus the
+    /// routable, unpaused, unblocked peers that advertise the model. Automatic
+    /// routing weights a model's share by the capacity of these placements, so
+    /// a model on twenty hosts is drawn about twenty times as often as the
+    /// same-speed model on one host, instead of each *name* getting an equal
+    /// draw. Deprioritized peers stay placements: they still accept work.
+    pub async fn placements_for_models(
+        &self,
+        models: &[String],
+    ) -> std::collections::BTreeMap<String, ModelPlacements> {
+        use crate::proto::node::InferenceAdmissionState;
+        let local_serves = if matches!(*self.role.lock().await, NodeRole::Client) {
+            Vec::new()
+        } else {
+            let advertisement = self
+                .activity_policy_guard
+                .advertisement_decision(self.public_mesh);
+            if advertisement.withdraw_model_availability
+                || matches!(
+                    advertisement.admission_state,
+                    Some(
+                        InferenceAdmissionState::RemotePaused | InferenceAdmissionState::AllPaused
+                    )
+                )
+            {
+                Vec::new()
+            } else {
+                self.hosted_models.lock().await.clone()
+            }
+        };
+        let peers = self.routable_peers().await;
+        let state = self.state.lock().await;
+        let serving: Vec<&PeerInfo> = peers
+            .iter()
+            .filter(|p| is_routing_eligible(p, &state))
+            .filter(|p| {
+                !matches!(
+                    p.inference_admission_state,
+                    Some(
+                        InferenceAdmissionState::RemotePaused | InferenceAdmissionState::AllPaused
+                    )
+                )
+            })
+            .collect();
+        let now_ms = crate::network::peer_blocks::now_ms();
+        models
+            .iter()
+            .map(|model| {
+                let mut remote: Vec<EndpointId> = serving
+                    .iter()
+                    .filter(|p| routes_http_model(p, model))
+                    .map(|p| p.id)
+                    .collect();
+                self.peer_blocks.retain_unblocked(&mut remote, now_ms);
+                let placements = ModelPlacements {
+                    local: local_serves.iter().any(|m| m == model),
+                    remote,
+                };
+                (model.clone(), placements)
+            })
+            .collect()
+    }
+
+    /// Most recent direct RTT to `peer`, when this node has measured one.
+    pub async fn peer_rtt_ms(&self, peer: &EndpointId) -> Option<u32> {
+        self.state
+            .lock()
+            .await
+            .peers
+            .get(peer)
+            .and_then(|p| p.current_direct_rtt_ms())
+    }
+
+    /// Peers that accept inference only as spillover capacity.
+    pub(crate) async fn deprioritized_peer_ids(&self) -> std::collections::HashSet<EndpointId> {
+        use crate::proto::node::InferenceAdmissionState;
+        self.state
+            .lock()
+            .await
+            .peers
+            .values()
+            .filter(|peer| {
+                peer.is_admitted()
+                    && peer.inference_admission_state
+                        == Some(InferenceAdmissionState::AcceptingDeprioritized)
+            })
+            .map(|peer| peer.id)
+            .collect()
     }
 
     /// All host IDs serving a model, with a healthy hash-preferred host first.
@@ -551,6 +681,7 @@ impl Node {
                 .cloned()
                 .collect()
         };
+        self.filter_current_peer_evidence(&mut peer_data).await;
         self.filter_model_requirements(&mut peer_data).await;
         let mut hosts = Vec::new();
 
@@ -603,12 +734,15 @@ impl Node {
             .collect()
     }
 
-    /// Admitted peers minus the ones the operator stopped routing to. Every
-    /// path that picks a peer to send a request to reads this, not `peers()`.
+    /// Admitted peers with accepted peer evidence, minus the ones the operator
+    /// stopped routing to. Every path that picks a peer to send a request to
+    /// reads this, not `peers()`.
     pub(crate) async fn routable_peers(&self) -> Vec<PeerInfo> {
         let now_ms = crate::network::peer_blocks::now_ms();
         let mut peers = self.peers().await;
+        self.filter_current_peer_evidence(&mut peers).await;
         peers.retain(|peer| !self.peer_blocks.is_blocked(&peer.id, now_ms));
+        retain_private_scoped(&mut peers);
         self.filter_model_requirements(&mut peers).await;
         peers
     }
@@ -712,11 +846,13 @@ impl Node {
                         peer_id.fmt_short()
                     );
                 }
-                self.state
-                    .lock()
-                    .await
-                    .connections
-                    .insert(peer_id, conn.clone());
+                {
+                    let mut state = self.state.lock().await;
+                    state.connections.insert(peer_id, conn.clone());
+                    state
+                        .redial_backoff
+                        .connected(peer_id, std::time::Instant::now());
+                }
                 let node_for_dispatch = self.clone();
                 let conn_for_dispatch = conn.clone();
                 tokio::spawn(async move {
@@ -885,6 +1021,7 @@ impl Node {
         let state = self.state.lock().await;
         let conn_opt = state.connections.get(&dead_id).cloned();
         let peer = state.peers.get(&dead_id);
+        let known_target = peer.is_some() || conn_opt.is_some();
         let peer_addr = peer.map(|p| p.addr.clone());
         let recently_seen = peer
             .map(|p| p.last_seen.elapsed().as_secs() < PEER_STALE_SECS)
@@ -898,6 +1035,7 @@ impl Node {
             peer_addr,
             recently_seen,
             reporter_cooled,
+            known_target,
         }
     }
 
@@ -907,7 +1045,11 @@ impl Node {
         dead_id: EndpointId,
         report: PeerDownReport,
     ) {
-        match peer_down_report_disposition(report.reporter_cooled, report.recently_seen) {
+        match peer_down_report_disposition(
+            report.reporter_cooled,
+            report.recently_seen,
+            report.known_target,
+        ) {
             PeerDownReportDisposition::SuppressReporterCooldown => tracing::debug!(
                 "PeerDown: {} reported {} dead but reporter is in cooldown, ignoring",
                 remote.fmt_short(),
@@ -916,6 +1058,11 @@ impl Node {
             PeerDownReportDisposition::RejectRecentlySeen => {
                 self.reject_recent_peer_down_report(remote, dead_id).await;
             }
+            PeerDownReportDisposition::IgnoreUnknownTarget => tracing::debug!(
+                "PeerDown: {} reported {} dead, a peer this node does not know, ignoring",
+                remote.fmt_short(),
+                dead_id.fmt_short()
+            ),
             PeerDownReportDisposition::ProbeReachability => {
                 self.probe_and_apply_peer_down(remote, dead_id, report)
                     .await;
@@ -1001,6 +1148,9 @@ impl Node {
             return;
         }
         state.connections.insert(dead_id, new_conn.clone());
+        state
+            .redial_backoff
+            .connected(dead_id, std::time::Instant::now());
         drop(state);
         let node = self.clone();
         tokio::spawn(async move {

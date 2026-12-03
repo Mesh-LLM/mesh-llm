@@ -3,8 +3,11 @@
 /llama.cpp
 llama.cpp-rpc-b2b/
 .deps/
-# Immutable external SDK/research checkouts restored by CI and admitted separately.
+# Pinned external research checkout restored by CI and admitted separately.
 /.sdk-source/
+# The Llama workflow checks out the selected source separately; the frozen
+# controller's clean-source gate must not treat that nested checkout as edits.
+/canary-source/
 target/
 .build/
 llama.cpp.bak/
@@ -47,7 +50,10 @@ mesh/sdk/swift/Generated/FFI/
 mesh/sdk/swift/Generated/MeshLLMFFI.xcframework/
 .impeccable.md
 
-# Generated website output (source: mesh/website/src/)
+# Generated website output lives in mesh/docs-site/out (see
+# mesh/docs-site/.gitignore for the build-state entries).
+
+# Generated output from older Eleventy checkouts.
 /docs/funding.json
 /docs/.well-known/
 /docs/index.html
@@ -70,7 +76,10 @@ mesh/sdk/swift/Generated/MeshLLMFFI.xcframework/
 # Generated UI dependencies left at their pre-split location.
 /crates/mesh-llm-ui/node_modules/
 
-# C++ tooling scratch; skippy/skippy_api/.clang-tidy is checked in.
+# Local seL4 Microkit experiments (see #2866 review)
+microkit-work/
+# C++ tooling scratch.
 /.lsmcp/
 compile_commands.json
-skippy/skippy_api/.cache/
+.cargo/skippy-local.toml
+.cargo/skippy-pinned.lock

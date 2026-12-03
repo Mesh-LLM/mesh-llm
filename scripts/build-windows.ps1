@@ -1,11 +1,11 @@
 param(
+    [string]$BuildProfile = "",
+    [string]$TargetArch = "",
+    [switch]$BuildRuntime,
+    [switch]$RuntimeOnly,
     [string]$Backend = "",
     [string]$CudaArch = "",
-    [string]$RocmArch = "",
-    [string]$BuildProfile = "",
-    [switch]$DynamicHost,
-    [switch]$HostOnly,
-    [switch]$SkippyOnly
+    [string]$RocmArch = ""
 )
 
 # Stable workspace entrypoint; implementation belongs to Mesh.

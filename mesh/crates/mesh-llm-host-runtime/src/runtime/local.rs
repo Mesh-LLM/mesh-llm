@@ -5,8 +5,8 @@ use super::context_planning::{
 use super::live_request_defaults;
 use super::local_dflash_plan::{plan_with_default_dflash_draft, planned_default_dflash_draft};
 use super::local_memory_plan::{
-    MemoryPlanMeasurementKey, MemoryPlanStartPath, emit_measured_memory_reconciliation,
-    emit_memory_plan_resolved, measured_buffers_footprint,
+    MemoryPlanMeasurementKey, MemoryPlanStartPath, context_planning_budget_bytes,
+    emit_measured_memory_reconciliation, emit_memory_plan_resolved, measured_buffers_footprint,
 };
 use super::split_planning::format_gb;
 use crate::api;
@@ -33,7 +33,15 @@ use super::operational_logging::{
     LocalServingOperationalEvent, record_local_serving_operational_event,
 };
 
+mod lane_fallback;
+mod model_loaded_analytics;
 mod native_runtime_events;
+pub(super) mod receipts;
+
+pub(super) use model_loaded_analytics::{
+    LoadedModel, ModelLoadSource, report_loaded_model_analytics, report_model_loaded_analytics,
+    report_split_model_loaded_analytics,
+};
 
 pub(super) use super::local_package::{
     RuntimeModelSizing, SPLIT_DEFAULT_MIN_PARTICIPANTS, SplitParticipant,
@@ -120,6 +128,8 @@ pub(super) struct LocalRuntimeModelHandle {
     pub(super) workload_class: mesh::ModelWorkloadClass,
     /// Render-only reasoning-control observations Skippy produced for this model.
     pub(super) thinking: Option<skippy_inference_api::thinking::ThinkingControls>,
+    /// The runtime issues inference receipts, which the node advertises.
+    pub(super) receipts: bool,
     pub(super) inner: LocalRuntimeBackendHandle,
 }
 
@@ -129,7 +139,7 @@ impl LocalRuntimeModelHandle {
     ) -> Option<Arc<dyn skippy_inference_api::InferenceBackend>> {
         match &self.inner {
             LocalRuntimeBackendHandle::Skippy { model, .. } => Some(model.backend()),
-            LocalRuntimeBackendHandle::Dedicated { .. } => None,
+            LocalRuntimeBackendHandle::Dedicated { http, .. } => http.native_backend(),
         }
     }
 
@@ -287,7 +297,6 @@ pub(super) struct LocalRuntimeModelStartSpec<'a> {
     pub(super) flash_attention_override: FlashAttentionType,
     pub(super) parallel_override: Option<usize>,
     pub(super) local_source_required: bool,
-    pub(super) allow_uncertified_split: bool,
     pub(super) split_topology_lock: Option<&'a Path>,
     pub(super) placement: super::split_planning::SplitPlacementPolicy,
     pub(super) planning_profile: RuntimeResourcePlanningProfile,
@@ -306,6 +315,9 @@ pub(super) struct LocalOpenAiModelStartSpec<'a> {
     pub(super) pinned_gpu: Option<&'a crate::runtime::StartupPinnedGpuTarget>,
     pub(super) device_override: Option<String>,
     pub(super) capacity_budget_bytes: u64,
+    /// The node's GPU shares system RAM with the OS (an integrated GPU), so
+    /// the context plan leaves the safety margin free.
+    pub(super) unified_memory: bool,
     pub(super) cache_type_k_override: Option<&'a str>,
     pub(super) cache_type_v_override: Option<&'a str>,
     pub(super) n_batch_override: Option<u32>,
@@ -321,6 +333,9 @@ pub(super) struct LocalOpenAiModelStartSpec<'a> {
     pub(super) http_bind_addr: SocketAddr,
     /// The owner whose config applies swap this model's request defaults.
     pub(super) live_request_defaults: Arc<live_request_defaults::LiveRequestDefaults>,
+    /// Ed25519 seed of the node key, which signs the model's receipts when
+    /// `[receipts]` is on. `None` signs them with a key made at load.
+    pub(super) receipts_signing_key: Option<[u8; 32]>,
 }
 
 pub(super) fn resolved_model_name(path: &Path) -> String {
@@ -370,6 +385,19 @@ fn pinned_skippy_device(
         stable_id: Some(gpu.stable_id.clone()),
         index: Some(gpu.index),
         vram_bytes: Some(gpu.vram_bytes),
+    }
+}
+
+/// The device a load selects, in the order the load applies them: a pinned
+/// GPU unless a device override was given, else the configured device.
+fn selected_device<'a>(
+    pinned_gpu: Option<&'a crate::runtime::StartupPinnedGpuTarget>,
+    device_override: Option<&str>,
+    configured: Option<&'a str>,
+) -> Option<&'a str> {
+    match pinned_gpu {
+        Some(gpu) if device_override.is_none() => Some(gpu.backend_device.as_str()),
+        _ => configured,
     }
 }
 
@@ -487,94 +515,6 @@ pub(super) fn remove_runtime_local_target(
     target_tx.send_replace(targets);
     if target_was_removed {
         record_local_serving_operational_event(LocalServingOperationalEvent::TargetRemoved);
-    }
-}
-
-/// Where the model being reported came from.
-///
-/// This decides whether the name may be reported at all, so it is a type
-/// rather than a string: the privacy rule belongs to the source, not to a
-/// comparison at one call site.
-#[derive(Clone, Copy)]
-pub(super) enum ModelLoadSource {
-    /// A local file named on the command line with `--gguf`.
-    DirectGguf,
-    /// A catalog or repository model reference.
-    LayerPackage,
-    /// A whisper.cpp model file, by path or repository reference.
-    WhisperFile,
-}
-
-impl ModelLoadSource {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::DirectGguf => "direct_gguf",
-            Self::LayerPackage => "layer_package",
-            Self::WhisperFile => "whisper_file",
-        }
-    }
-
-    /// Whether the model name may go on the wire.
-    ///
-    /// `DirectGguf` names are derived from a path the user chose, so they are
-    /// never reported. The label grammar alone does not save us here: the name
-    /// handed to analytics is `resolved_model_name`, the file *stem*, and a
-    /// bare stem such as `private` passes the grammar cleanly. `acme-merger-
-    /// finetune.gguf` would go out verbatim. Redacting on the source is the
-    /// only place that holds, and it keeps the documented promise that a
-    /// filesystem path cannot reach the wire through this API even by mistake.
-    fn may_report_name(self) -> bool {
-        match self {
-            Self::DirectGguf => false,
-            Self::LayerPackage => true,
-            // The name may come from a local path, so it is never reported.
-            Self::WhisperFile => false,
-        }
-    }
-}
-
-/// Report an anonymous `model_loaded` alongside the local `ModelLoaded`
-/// presentation event.
-///
-/// A catalog or repository identifier is reported as-is when it satisfies the
-/// analytics label grammar; anything else, and every direct `--gguf` name, is
-/// `redacted`. The count and the source still land either way, which is what
-/// the question "which models actually get run" is asking.
-pub(super) fn report_model_loaded_analytics(
-    model: &str,
-    source: ModelLoadSource,
-    metadata: Option<&models::gguf::GgufCompactMeta>,
-) {
-    let mut properties = mesh_llm_analytics::Properties::new()
-        .with("model", model_loaded_label(model, source))
-        .with("source", source.as_str());
-    if let Some(backend) = system_one_backend(metadata) {
-        properties = properties.with("system_one_backend", backend);
-    }
-    mesh_llm_analytics::capture(mesh_llm_analytics::Event::ModelLoaded, properties);
-}
-
-/// Which System One (OpenJEV) backend a loaded model is, if any.
-///
-/// Read from the GGUF architecture, never from the model name, so it stays a
-/// closed vocabulary even for a direct `--gguf` load whose name is redacted.
-fn system_one_backend(metadata: Option<&models::gguf::GgufCompactMeta>) -> Option<&'static str> {
-    match metadata?.architecture.as_str() {
-        super::local_laya::LAYA_ARCHITECTURE => Some("laya"),
-        "diffusion-gemma" => Some("openjev"),
-        _ => None,
-    }
-}
-
-/// The `model` value `report_model_loaded_analytics` puts on the wire.
-///
-/// Separate from the capture so the privacy decision is testable without a
-/// reporter: the capture itself is a fire-and-forget into a global queue.
-fn model_loaded_label(model: &str, source: ModelLoadSource) -> mesh_llm_analytics::Label {
-    if source.may_report_name() {
-        mesh_llm_analytics::Label::sanitize_or_redact(model)
-    } else {
-        mesh_llm_analytics::Label::redacted()
     }
 }
 
@@ -704,7 +644,7 @@ fn carry_forward_weights_digest(
     }
 }
 
-/// TOCTOU narrowing for `weights_digest` (CodeRabbit, `runtime/local.rs:625`):
+/// TOCTOU narrowing for `weights_digest`:
 /// `before` is the file's (size, mtime) captured before the digest hash and
 /// before `start_local_openai_model` was called; `after` is the same
 /// fingerprint taken once that call has already returned `Ok` -- meaning
@@ -752,6 +692,7 @@ pub(super) fn runtime_verified_served_model_descriptor(
     workload_class: mesh::ModelWorkloadClass,
 ) -> mesh::ServedModelDescriptor {
     let mut descriptor = existing.unwrap_or_else(|| mesh::ServedModelDescriptor {
+        receipts: false,
         identity: mesh::ServedModelIdentity {
             model_name: model_name.to_string(),
             is_primary: model_name == primary_model_name,
@@ -869,6 +810,7 @@ pub(super) async fn start_runtime_local_model(
             pinned_gpu: spec.pinned_gpu,
             device_override: spec.device_override,
             capacity_budget_bytes: local_capacity_bytes,
+            unified_memory: spec.node.is_soc.unwrap_or(false),
             cache_type_k_override: spec.cache_type_k_override,
             cache_type_v_override: spec.cache_type_v_override,
             n_batch_override: spec.n_batch_override,
@@ -883,6 +825,7 @@ pub(super) async fn start_runtime_local_model(
             serving_hooks_factory: None,
             http_bind_addr,
             live_request_defaults: spec.node.live_request_defaults.clone(),
+            receipts_signing_key: Some(spec.node.endpoint_secret_key.to_bytes()),
         },
         runtime_model_name,
         progress_ingress,
@@ -916,8 +859,8 @@ pub(super) async fn start_runtime_local_model(
                 );
                 None
             });
-            // TOCTOU narrowing (CodeRabbit, runtime/local.rs:625): the digest
-            // above was read via an independent `File::open`, entirely
+            // Weights-digest TOCTOU narrowing: the digest above was
+            // read via an independent `File::open`, entirely
             // separate from whatever read `StageModel::open` performed to
             // actually serve this file (verified: the native loader never
             // returns loaded bytes across the FFI boundary, so there is no
@@ -1113,7 +1056,16 @@ pub(super) async fn start_local_openai_model(
         parallel_override: spec.parallel_override,
         model_bytes: local_model_bytes,
         projector_bytes: planned_projector_bytes(&spec, &model_name),
-        vram_bytes: my_vram,
+        vram_bytes: context_planning_budget_bytes(
+            my_vram,
+            super::local_memory_plan::selected_device_uses_unified_memory(
+                spec.device_override.as_deref(),
+                spec.pinned_gpu,
+                spec.unified_memory,
+            ),
+            skippy::effective_safety_margin_bytes(spec.mesh_config.defaults.as_ref()),
+            required_bytes,
+        ),
         metadata: compact_meta.as_ref(),
         kv_cache_quant,
         local_layer_fraction,
@@ -1129,6 +1081,12 @@ pub(super) async fn start_local_openai_model(
         .flatten();
     let (plan, default_dflash_planned) =
         plan_with_default_dflash_draft(plan_input, default_dflash_draft);
+    // A plan holding a draft keeps it: only a plan without one is redone.
+    let plan = if default_dflash_planned {
+        plan
+    } else {
+        lane_fallback::fewer_lanes_for_measured_fit(plan_input, plan)
+    };
     if default_dflash_draft.is_some() && !default_dflash_planned {
         tracing::warn!(
             model = model_name,
@@ -1172,7 +1130,7 @@ async fn start_local_skippy_model(
     spec: LocalOpenAiModelStartSpec<'_>,
     model_name: String,
     progress_ingress: Option<crate::runtime_events::engine::ScopedIngress>,
-    plan: RuntimeResourcePlan,
+    mut plan: RuntimeResourcePlan,
     measurement_key: MemoryPlanMeasurementKey,
     compact_meta: Option<&models::gguf::GgufCompactMeta>,
     default_dflash_planned: bool,
@@ -1230,9 +1188,10 @@ async fn start_local_skippy_model(
         model: model_name.clone(),
         source: None,
     });
-    let skippy_model = load_direct_skippy_model_with_dflash_fallback(
+    let skippy_model = lane_fallback::load_direct_skippy_model_with_lane_fallback(
         &spec,
         &mut resolved,
+        &mut plan,
         &model_name,
         progress_ingress,
     )
@@ -1260,10 +1219,28 @@ async fn start_local_skippy_model(
         model: model_name.clone(),
         bytes: None,
     });
-    report_model_loaded_analytics(&model_name, ModelLoadSource::DirectGguf, compact_meta);
+    report_loaded_model_analytics(LoadedModel {
+        served_name: &model_name,
+        source: ModelLoadSource::DirectGguf,
+        metadata: compact_meta,
+        path: Some(spec.model_path),
+        package_ref: None,
+        dflash: resolved.speculative.default_dflash.as_ref(),
+        device: selected_device(
+            spec.pinned_gpu,
+            spec.device_override.as_deref(),
+            resolved.hardware.device.as_deref(),
+        ),
+    });
     let http = skippy_model.start_http_on(spec.http_bind_addr)?;
     let (death_tx, death_rx) = tokio::sync::oneshot::channel();
-
+    let receipts = receipts::advertised(
+        &spec,
+        spec.model_path,
+        &model_name,
+        &skippy_model,
+        workload_class,
+    );
     Ok((
         model_name,
         LocalRuntimeModelHandle {
@@ -1274,6 +1251,7 @@ async fn start_local_skippy_model(
             capabilities,
             workload_class,
             thinking: skippy_model.thinking().cloned(),
+            receipts,
             inner: LocalRuntimeBackendHandle::Skippy {
                 model: Box::new(skippy_model),
                 http,
@@ -1333,6 +1311,11 @@ async fn load_direct_skippy_model(
         .with_serving_hooks_factory(spec.serving_hooks_factory.clone())
         .with_openai_guardrails(skippy::skippy_openai_guardrails_for_policy_handle(
             spec.openai_guardrail_policy.clone(),
+        ))
+        .with_receipts(receipts::receipts_options(
+            spec,
+            spec.model_path,
+            &model_name,
         ));
     if spec.device_override.is_none()
         && let Some(gpu) = spec.pinned_gpu
@@ -1481,6 +1464,10 @@ async fn start_local_package_v2_model(
     runtime_options.config.bind_addr = "127.0.0.1:0".to_string();
     runtime_options.config.upstream = None;
     runtime_options.config.downstream = None;
+    // the receipts name the package's source GGUF, as a split's do
+    let source_gguf = &package.source_model_path;
+    receipts::warn_if_package_quantizes_cache(&spec, &model_name, &package, compact_meta);
+    runtime_options.receipts = receipts::receipts_options(&spec, source_gguf, &model_name);
     let hook_policy = spec.hook_policy.clone();
     let model_ref = model_name.clone();
     let reporter_model_ref = model_ref.clone();
@@ -1488,6 +1475,7 @@ async fn start_local_package_v2_model(
     let guardrail_telemetry = spec.survey_telemetry.clone();
     let openai_guardrails =
         skippy::skippy_openai_guardrails_for_policy_handle(spec.openai_guardrail_policy.clone());
+    let serving_hooks_factory = spec.serving_hooks_factory.clone();
     let _ = emit_event(OutputEvent::ModelLoading {
         model: model_ref.clone(),
         source: None,
@@ -1503,7 +1491,7 @@ async fn start_local_package_v2_model(
                 progress_ingress,
             )),
             skippy::SkippyOpenAiGuardrailOptions::new(Some(openai_guardrails), guardrail_telemetry),
-            spec.serving_hooks_factory,
+            serving_hooks_factory,
         )
     })
     .await
@@ -1523,7 +1511,20 @@ async fn start_local_package_v2_model(
         capabilities.upgrade_system_one(models::CapabilityLevel::Supported);
     }
     let workload_class = handle.workload_class()?;
-    report_model_loaded_analytics(&model_ref, ModelLoadSource::LayerPackage, compact_meta);
+    let receipts = receipts::advertised(&spec, source_gguf, &model_name, &handle, workload_class);
+    report_loaded_model_analytics(LoadedModel {
+        served_name: &model_ref,
+        source: ModelLoadSource::LayerPackage,
+        metadata: compact_meta,
+        path: None,
+        package_ref: Some(&package.package_ref),
+        dflash: None,
+        device: selected_device(
+            spec.pinned_gpu,
+            spec.device_override.as_deref(),
+            resolved.hardware.device.as_deref(),
+        ),
+    });
     let _ = emit_event(OutputEvent::ModelLoaded {
         model: model_ref,
         bytes: None,
@@ -1541,6 +1542,7 @@ async fn start_local_package_v2_model(
             capabilities,
             workload_class,
             thinking: handle.thinking().cloned(),
+            receipts,
             inner: LocalRuntimeBackendHandle::Skippy {
                 model: Box::new(handle),
                 http,
@@ -1609,66 +1611,14 @@ mod descriptor_tests;
 #[cfg(test)]
 mod tests {
     use super::{
-        LocalRuntimeModelStartSpec, ModelLoadSource, RuntimeResourcePlanningProfile,
-        model_loaded_label, openai_guardrail_policy_handle, resolved_model_name,
-        system_one_backend, unix_nanos_to_unix_ms,
+        LocalRuntimeModelStartSpec, RuntimeResourcePlanningProfile, openai_guardrail_policy_handle,
+        unix_nanos_to_unix_ms,
     };
     use crate::inference::skippy;
     use crate::mesh;
     use crate::plugin;
     use crate::runtime::survey;
     use skippy_protocol::FlashAttentionType;
-
-    #[test]
-    fn direct_gguf_never_reports_the_file_name() {
-        // The label grammar does not save us here: `resolved_model_name`
-        // hands over the file *stem*, and a bare stem passes the grammar
-        // cleanly, so `--gguf /home/you/acme-merger-finetune.gguf` would go
-        // out verbatim. `analytics.md` promises a path cannot reach the wire;
-        // this is the only place that holds.
-        let path = std::path::Path::new("/home/you/acme-merger-finetune.gguf");
-        let name = resolved_model_name(path);
-        assert_eq!(name, "acme-merger-finetune", "stem is what gets reported");
-        assert_eq!(
-            mesh_llm_analytics::Label::sanitize_or_redact(&name).as_str(),
-            "acme-merger-finetune",
-            "and the grammar accepts it, which is exactly the hole"
-        );
-        assert_eq!(
-            model_loaded_label(&name, ModelLoadSource::DirectGguf).as_str(),
-            "redacted"
-        );
-    }
-
-    #[test]
-    fn model_loaded_names_the_system_one_backend_from_the_architecture() {
-        let meta = |architecture: &str| crate::models::gguf::GgufCompactMeta {
-            architecture: architecture.to_string(),
-            ..Default::default()
-        };
-        assert_eq!(system_one_backend(Some(&meta("laya"))), Some("laya"));
-        assert_eq!(
-            system_one_backend(Some(&meta("diffusion-gemma"))),
-            Some("openjev")
-        );
-        assert_eq!(system_one_backend(Some(&meta("qwen3"))), None);
-        assert_eq!(system_one_backend(None), None);
-    }
-
-    #[test]
-    fn layer_package_still_reports_a_catalog_name() {
-        // Redacting the direct-file case must not cost us the answer to
-        // "which models actually get run" for catalog models.
-        assert_eq!(
-            model_loaded_label("qwen3-8b", ModelLoadSource::LayerPackage).as_str(),
-            "qwen3-8b"
-        );
-        // A catalog ref that fails the grammar still redacts, as before.
-        assert_eq!(
-            model_loaded_label("/etc/passwd", ModelLoadSource::LayerPackage).as_str(),
-            "redacted"
-        );
-    }
 
     #[test]
     fn unix_nanos_to_unix_ms_converts_a_real_capture_time() {
@@ -1698,6 +1648,7 @@ mod tests {
         // Pre-seed a descriptor so the function takes the overwrite branch.
         node.upsert_served_model_descriptor(mesh::ServedModelDescriptor {
             requires: Vec::new(),
+            receipts: false,
             identity: mesh::ServedModelIdentity {
                 model_name: model_name.to_string(),
                 source_kind: mesh::ModelSourceKind::LocalGguf,
@@ -1873,8 +1824,8 @@ mod tests {
         );
     }
 
-    /// TOCTOU narrowing (CodeRabbit, `runtime/local.rs:625`): the file's
-    /// (size, mtime) is unchanged across the window from hashing to the
+    /// Weights-digest TOCTOU narrowing: the file's (size, mtime) is
+    /// unchanged across the window from hashing to the
     /// model finishing its load -- the digest is trustworthy.
     #[test]
     fn toctou_recheck_passes_when_file_state_is_unchanged() {
@@ -1955,7 +1906,6 @@ mod tests {
             flash_attention_override: FlashAttentionType::Auto,
             parallel_override: None,
             local_source_required: false,
-            allow_uncertified_split: false,
             split_topology_lock: None,
             placement: Default::default(),
             planning_profile: RuntimeResourcePlanningProfile::DedicatedLocal,

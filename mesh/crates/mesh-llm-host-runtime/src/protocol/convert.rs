@@ -11,44 +11,45 @@ use std::collections::{HashMap, HashSet};
 
 mod served_descriptors;
 
+const STAGE_GENERATION_V17: &str = "stage-generation-17";
+
 /// Build the stage advertisement from this node's supported capabilities.
-fn skippy_stage_subprotocols(
-    artifact_transfer_supported: bool,
-    stage_protocol_generation_supported: bool,
-    status_list_supported: bool,
-    local_gguf_content_id_supported: bool,
-    persistent_lane_marker_supported: bool,
-) -> Vec<crate::proto::node::MeshSubprotocol> {
+fn skippy_stage_subprotocol(ann: &PeerAnnouncement) -> crate::proto::node::MeshSubprotocol {
     let mut features = vec![
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_CONTROL.to_string(),
         // No build-time variability to gate on, unlike artifact transfer: any
         // node running this code honours `StageLoad.last_stage_decode_batch`.
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_DECODE_BATCH_POLICY_V1.to_string(),
     ];
-    if local_gguf_content_id_supported {
+    // Membership can clear capabilities on unsigned relays for local
+    // scheduling. A V17 bundle that we relay still needs all of its features.
+    if ann.local_gguf_content_id_supported || ann.stage_protocol_v17_supported {
         features
             .push(skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_LOCAL_GGUF_CONTENT_ID_V1.to_string());
     }
-    if persistent_lane_marker_supported {
+    if ann.persistent_lane_marker_supported {
         features
             .push(skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_PERSISTENT_LANE_MARKER.to_string());
     }
-    if stage_protocol_generation_supported {
+    if ann.stage_protocol_generation_supported {
         features.push(
-            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V13.to_string(),
+            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V19.to_string(),
         );
     }
-    if artifact_transfer_supported {
+    if ann.stage_protocol_v17_supported {
+        features.push(STAGE_GENERATION_V17.to_string());
+    }
+    if ann.artifact_transfer_supported {
         features.push(skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_ARTIFACT_TRANSFER.to_string());
     }
-    if status_list_supported {
+    if ann.stage_status_list_supported || ann.stage_protocol_v17_supported {
         features.push(skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STATUS_LIST.to_string());
     }
-    vec![crate::proto::node::MeshSubprotocol {
+    crate::proto::node::MeshSubprotocol {
         name: skippy_protocol::STAGE_SUBPROTOCOL_NAME.to_string(),
         major: skippy_protocol::STAGE_SUBPROTOCOL_MAJOR,
         features,
-    }]
+    }
 }
 
 fn supports_skippy_artifact_transfer(subprotocols: &[crate::proto::node::MeshSubprotocol]) -> bool {
@@ -87,9 +88,12 @@ fn supports_decode_batch_policy(subprotocols: &[crate::proto::node::MeshSubproto
 }
 
 /// Accept a stage generation only when one descriptor contains its entire bundle.
-fn supports_skippy_stage_generation(subprotocols: &[crate::proto::node::MeshSubprotocol]) -> bool {
+fn supports_skippy_stage_generation(
+    subprotocols: &[crate::proto::node::MeshSubprotocol],
+    generation: &str,
+) -> bool {
     let required_features = [
-        skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V13,
+        generation,
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_CONTROL,
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STATUS_LIST,
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_LOCAL_GGUF_CONTENT_ID_V1,
@@ -722,6 +726,8 @@ fn local_throughput_hint_to_proto(
             Kind::EndToEndAttempt => WireKind::EndToEndAttempt as i32,
             Kind::Unknown => WireKind::Unspecified as i32,
         }),
+        prefill_micros_per_token: hint.prefill.map(|prefill| prefill.micros_per_token),
+        prefill_observed_at_unix_ms: hint.prefill.map(|prefill| prefill.observed_at_unix_ms),
     }
 }
 
@@ -749,6 +755,17 @@ fn proto_throughput_hint_to_local(
         avg_tokens_per_second_milli: hint.avg_tokens_per_second_milli,
         throughput_samples: hint.throughput_samples,
         measurement,
+        // Only a dated, measured rate is kept; an older sender sends neither.
+        prefill: hint
+            .prefill_micros_per_token
+            .zip(hint.prefill_observed_at_unix_ms)
+            .filter(|(micros_per_token, _)| *micros_per_token > 0)
+            .map(|(micros_per_token, observed_at_unix_ms)| {
+                crate::network::metrics::PrefillMeasurement {
+                    micros_per_token,
+                    observed_at_unix_ms,
+                }
+            }),
     }
 }
 
@@ -876,6 +893,7 @@ pub(crate) fn local_ann_to_proto_ann(
                     terms: r.terms.clone(),
                 })
                 .collect(),
+            receipts: descriptor.receipts.then_some(true),
             capabilities: Some(crate::proto::node::ModelCapabilities {
                 vision: local_capability_level_to_proto(descriptor.capabilities.vision),
                 reasoning: local_capability_level_to_proto(descriptor.capabilities.reasoning),
@@ -943,6 +961,7 @@ pub(crate) fn local_ann_to_proto_ann(
         serialized_addr,
         hosted_models: ann.hosted_models.clone().unwrap_or_default(),
         hosted_models_known: Some(ann.hosted_models.is_some()),
+        legacy_lightning_offers: served_descriptors::relay_legacy_model_gates(&ann),
         served_model_identities,
         served_model_descriptors,
         served_model_runtime,
@@ -983,13 +1002,7 @@ pub(crate) fn local_ann_to_proto_ann(
             .map(local_throughput_hint_to_proto)
             .collect(),
         subprotocols: {
-            let mut subprotocols = skippy_stage_subprotocols(
-                ann.artifact_transfer_supported,
-                ann.stage_protocol_generation_supported,
-                ann.stage_status_list_supported,
-                ann.local_gguf_content_id_supported,
-                ann.persistent_lane_marker_supported,
-            );
+            let mut subprotocols = vec![skippy_stage_subprotocol(&ann)];
             if ann.plugin_origin_signature_supported {
                 subprotocols.push(crate::proto::node::MeshSubprotocol {
                     name: mesh_llm_protocol::PLUGIN_MESH_SUBPROTOCOL.into(),
@@ -997,9 +1010,18 @@ pub(crate) fn local_ann_to_proto_ann(
                     features: vec![mesh_llm_protocol::PLUGIN_ORIGIN_SIGNATURE_FEATURE.into()],
                 });
             }
+            if ann.private_routing_supported {
+                subprotocols.push(crate::proto::node::MeshSubprotocol {
+                    name: mesh_llm_protocol::PRIVATE_ROUTING_SUBPROTOCOL.into(),
+                    major: 1,
+                    features: Vec::new(),
+                });
+            }
             subprotocols
         },
         inference_admission_state: ann.inference_admission_state.map(|state| state as i32),
+        // Sent only when set, so the bytes of a default node do not change.
+        refuses_peer_model_downloads: ann.refuses_peer_model_downloads.then_some(true),
         cache_affinity: ann
             .cache_affinity
             .as_ref()
@@ -1253,7 +1275,14 @@ pub(crate) fn proto_ann_to_local(
             .as_ref()
             .and_then(|proof| crate::DirectNodeAdmissionProof::from_proto(proof).ok()),
         artifact_transfer_supported: supports_skippy_artifact_transfer(&pa.subprotocols),
-        stage_protocol_generation_supported: supports_skippy_stage_generation(&pa.subprotocols),
+        stage_protocol_generation_supported: supports_skippy_stage_generation(
+            &pa.subprotocols,
+            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V19,
+        ),
+        stage_protocol_v17_supported: supports_skippy_stage_generation(
+            &pa.subprotocols,
+            STAGE_GENERATION_V17,
+        ),
         stage_status_list_supported: supports_skippy_status_list(&pa.subprotocols),
         local_gguf_content_id_supported: supports_local_gguf_content_id(&pa.subprotocols),
         decode_batch_policy_supported: supports_decode_batch_policy(&pa.subprotocols),
@@ -1265,10 +1294,16 @@ pub(crate) fn proto_ann_to_local(
                     .iter()
                     .any(|feature| feature == mesh_llm_protocol::PLUGIN_ORIGIN_SIGNATURE_FEATURE)
         }),
+        private_routing_supported: pa.subprotocols.iter().any(|subprotocol| {
+            subprotocol.name == mesh_llm_protocol::PRIVATE_ROUTING_SUBPROTOCOL
+                && subprotocol.major == 1
+        }),
         persistent_lane_marker_supported: supports_skippy_stage_feature(
             &pa.subprotocols,
             skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_PERSISTENT_LANE_MARKER,
         ),
+        // Absent on older peers, which accept peer model downloads.
+        refuses_peer_model_downloads: pa.refuses_peer_model_downloads.unwrap_or(false),
         advertised_model_throughput: pa
             .advertised_model_throughput
             .iter()
@@ -1295,7 +1330,7 @@ pub(crate) fn proto_ann_to_local(
             .as_ref()
             .and_then(proto_claimed_log_head_to_local),
     };
-    served_descriptors::restore_served_descriptors(pa, &mut ann);
+    served_descriptors::restore_served_descriptors(pa, &mut ann)?;
     ann.advertised_model_throughput = sanitize_model_throughput_hints_for_ann(&ann);
     ann.cache_affinity = sanitize_cache_affinity_for_ann(&ann);
     Some((addr, ann))
@@ -1402,7 +1437,7 @@ fn full_config_toml_to_mesh(
         return Ok(None);
     };
 
-    let mut parsed = crate::plugin::parse_config_toml(config_toml)
+    let mut parsed = mesh_llm_config::parse_config_toml(config_toml)
         .context("invalid full config_toml payload")?;
     if parsed.version.is_none() {
         parsed.version = Some(snapshot.version);
@@ -1465,7 +1500,6 @@ fn legacy_proto_config_to_mesh(
             openai_exchange_grant: None,
             command: p.command.clone(),
             args: p.args.clone(),
-            url: None,
             models: None,
             settings: Default::default(),
             startup: Default::default(),
@@ -1487,14 +1521,18 @@ fn legacy_proto_config_to_mesh(
         },
         mesh_requirements,
         owner_control: Default::default(),
+        private: Default::default(),
+        request_tiers: Default::default(),
         telemetry: Default::default(),
         analytics: Default::default(),
+        network: Default::default(),
         updates: Default::default(),
         defaults: None,
         runtime: Default::default(),
         models,
         plugins,
         logging: Default::default(),
+        receipts: Default::default(),
         extra: Default::default(),
     };
     if let Some(mode) = snapshot
@@ -1580,6 +1618,38 @@ mod tests {
                 .expect("time and window make a measurement");
             assert_eq!(measurement.kind, expected, "wire kind {kind:?}");
         }
+    }
+
+    /// The prefill rate travels as two optional fields; it exists only when
+    /// both are present and the rate is measured.
+    #[test]
+    fn prefill_rate_needs_its_rate_and_time_from_the_wire() {
+        use crate::network::metrics::{ModelThroughputHint, PrefillMeasurement};
+        let prefill = PrefillMeasurement {
+            micros_per_token: 250,
+            observed_at_unix_ms: 1_800_000_000_000,
+        };
+        let local = ModelThroughputHint {
+            model_name: "qwen".to_string(),
+            avg_tokens_per_second_milli: 42_000,
+            throughput_samples: 7,
+            measurement: None,
+            prefill: Some(prefill),
+        };
+        let wire = local_throughput_hint_to_proto(&local);
+        assert_eq!(wire.prefill_micros_per_token, Some(250));
+        assert_eq!(proto_throughput_hint_to_local(&wire).prefill, Some(prefill));
+
+        let rate_only = crate::proto::node::AdvertisedModelThroughput {
+            prefill_observed_at_unix_ms: None,
+            ..wire.clone()
+        };
+        assert_eq!(proto_throughput_hint_to_local(&rate_only).prefill, None);
+        let unmeasured = crate::proto::node::AdvertisedModelThroughput {
+            prefill_micros_per_token: Some(0),
+            ..wire
+        };
+        assert_eq!(proto_throughput_hint_to_local(&unmeasured).prefill, None);
     }
 
     #[test]

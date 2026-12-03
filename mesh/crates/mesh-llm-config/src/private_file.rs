@@ -86,13 +86,6 @@ pub(crate) fn write_private_file(target: &Path, contents: &[u8]) -> io::Result<(
         let _ = fs::remove_file(&tmp);
         return Err(error);
     }
-    #[cfg(windows)]
-    if target.exists()
-        && let Err(error) = fs::remove_file(target)
-    {
-        let _ = fs::remove_file(&tmp);
-        return Err(error);
-    }
     if let Err(error) = fs::rename(&tmp, target) {
         let _ = fs::remove_file(&tmp);
         return Err(error);
@@ -102,7 +95,7 @@ pub(crate) fn write_private_file(target: &Path, contents: &[u8]) -> io::Result<(
 
 /// Replaces `target` with `contents` through a temporary file renamed over
 /// it, which gets the access the old file had before anything is written: its
-/// mode on Unix, its DACL on Windows, read back through the temporary file's
+/// mode and ACL on Unix, its DACL on Windows, read back through the temporary file's
 /// handle to confirm it. A new file gets what a file created there gets. On
 /// any failure the old file stays as it was. Crates that forbid `unsafe`
 /// call this rather than reach the Windows security API themselves.
@@ -156,20 +149,18 @@ fn reject_link_or_special(target: &Path) -> io::Result<()> {
 }
 
 fn is_link_or_reparse_point(metadata: &fs::Metadata) -> bool {
-    if metadata.file_type().is_symlink() {
-        return true;
-    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        metadata.file_type().is_symlink()
+            || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
     }
     #[cfg(not(windows))]
-    false
+    metadata.file_type().is_symlink()
 }
 
-fn create_private_dirs(dir: &Path) -> io::Result<()> {
+pub(crate) fn create_private_dirs(dir: &Path) -> io::Result<()> {
     let mut missing = Vec::new();
     let mut current = Some(dir);
     while let Some(path) = current {
@@ -256,6 +247,11 @@ fn create_temp(
 }
 
 #[cfg(unix)]
+mod acl;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod acl_tests;
+
+#[cfg(unix)]
 mod platform {
     use std::fs;
     use std::io;
@@ -276,15 +272,21 @@ mod platform {
         Ok(())
     }
 
-    /// A file's mode.
-    pub(super) struct FileAccess(fs::Permissions);
+    /// A file's mode and ACL.
+    pub(super) struct FileAccess(fs::Permissions, super::acl::Acl);
 
     impl FileAccess {
+        // The mode last, as apply sets it last: a chmod between the two
+        // reads then stays in the captured mode.
         pub(super) fn of(path: &Path) -> io::Result<Self> {
-            Ok(Self(fs::metadata(path)?.permissions()))
+            let acl = super::acl::Acl::of(path)?;
+            Ok(Self(fs::metadata(path)?.permissions(), acl))
         }
 
+        // The ACL first: setting the mode afterwards leaves its entries but
+        // sets the mask from the mode, as on the old file.
         pub(super) fn apply(&self, file: &fs::File) -> io::Result<()> {
+            self.1.apply(file)?;
             file.set_permissions(self.0.clone())
         }
     }
@@ -768,6 +770,62 @@ mod tests {
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .filter(|name| name.ends_with(".tmp"))
             .collect()
+    }
+
+    #[test]
+    fn replacing_a_private_file_never_leaves_it_missing_for_a_reader() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+        let temp = tempfile::TempDir::new().unwrap();
+        let path = Arc::new(temp.path().join("config.toml"));
+        write_private_file(&path, b"first").unwrap();
+        let done = Arc::new(AtomicBool::new(false));
+        // Set once the first replacement is done; only reads started after it
+        // count, so a counted read overlaps the replacements.
+        let replacing = Arc::new(AtomicBool::new(false));
+        let reads_during = Arc::new(AtomicU32::new(0));
+        let reader = {
+            let (path, done, replacing, reads_during) = (
+                Arc::clone(&path),
+                Arc::clone(&done),
+                Arc::clone(&replacing),
+                Arc::clone(&reads_during),
+            );
+            std::thread::spawn(move || {
+                let mut missing = 0u32;
+                while !done.load(Ordering::SeqCst) {
+                    let started_during = replacing.load(Ordering::SeqCst);
+                    if matches!(std::fs::read(&*path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+                    {
+                        missing += 1;
+                    }
+                    if started_during {
+                        reads_during.fetch_add(1, Ordering::SeqCst);
+                    }
+                }
+                missing
+            })
+        };
+        write_private_file(&path, b"replaced").unwrap();
+        replacing.store(true, Ordering::SeqCst);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while reads_during.load(Ordering::SeqCst) == 0 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the reader never read during the replacements"
+            );
+            std::thread::yield_now();
+        }
+        for _ in 1..200 {
+            write_private_file(&path, b"replaced").unwrap();
+        }
+        done.store(true, Ordering::SeqCst);
+        assert_eq!(
+            reader.join().unwrap(),
+            0,
+            "a reader found no file mid-replace"
+        );
     }
 
     #[test]

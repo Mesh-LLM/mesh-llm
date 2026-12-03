@@ -12,9 +12,9 @@ use super::relay::relay_error_response;
 use crate::logging::OpenAiRouteObserver;
 use crate::network::openai::client_stream::ClientStream;
 use crate::network::openai::response_adapter;
-use crate::network::openai::tool_call_ids::normalize_chat_completion_json_body;
 use anyhow::{Result, anyhow};
 use mesh_llm_events::logging::identifiers::RequestId;
+use skippy_inference_api::chat::identifiers::normalize_chat_completion_json_body;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWriteExt};
 
@@ -193,8 +193,14 @@ pub(in crate::network::openai::response) async fn relay_translated_json<R: Async
     append_mesh_served_by_header(&mut header, served_by);
     append_mesh_request_id_header(&mut header, request_id);
     header.push_str("Connection: close\r\n\r\n");
-    tcp_stream.write_all(header.as_bytes()).await?;
-    tcp_stream.write_all(&translated_body).await?;
+    tcp_stream
+        .write_all(header.as_bytes())
+        .await
+        .map_err(super::common::RelayIoError::DownstreamWrite)?;
+    tcp_stream
+        .write_all(&translated_body)
+        .await
+        .map_err(super::common::RelayIoError::DownstreamWrite)?;
     route_observer.capture_response_body(&translated_body, Some("application/json"));
     let _ = tcp_stream.shutdown().await;
     Ok(RouteAttemptResult::Delivered {
@@ -267,8 +273,14 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
     append_mesh_served_by_header(&mut header, served_by);
     append_mesh_request_id_header(&mut header, request_id);
     header.push_str("Connection: close\r\n\r\n");
-    tcp_stream.write_all(header.as_bytes()).await?;
-    tcp_stream.write_all(&normalized_body).await?;
+    tcp_stream
+        .write_all(header.as_bytes())
+        .await
+        .map_err(super::common::RelayIoError::DownstreamWrite)?;
+    tcp_stream
+        .write_all(&normalized_body)
+        .await
+        .map_err(super::common::RelayIoError::DownstreamWrite)?;
     route_observer.capture_response_body(&normalized_body, Some("application/json"));
     let _ = tcp_stream.shutdown().await;
     Ok(RouteAttemptResult::Delivered {

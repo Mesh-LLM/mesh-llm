@@ -59,15 +59,6 @@ fn disabled_entry_summary(
 pub(crate) fn configured_external_plugin_spec(
     entry: &PluginConfigEntry,
 ) -> Result<ConfiguredExternalPlugin> {
-    let url = entry.url.as_deref().map(str::trim);
-    if url == Some("") {
-        bail!("plugin URL must not be empty");
-    }
-    if url.is_some_and(|url| url::Url::parse(url).is_ok_and(|url| url.scheme() == "tcp")) {
-        anyhow::bail!(
-            "tcp:// plugin control is unsupported because it has no authenticated capability handshake"
-        );
-    }
     let command = entry
         .command
         .as_deref()
@@ -85,11 +76,11 @@ pub(crate) fn configured_external_plugin_spec(
                 .as_deref()
                 .is_none_or(|command| Path::new(command) == metadata.executable_path())
         });
-    if command.is_none()
-        && installed_metadata
-            .as_ref()
-            .is_some_and(|metadata| metadata.default_managed)
-    {
+    // A bare entry (no `command` of its own) runs the store's copy, which the
+    // operator did not choose by path; it starts optional so a broken plugin
+    // install never stops the node. The store's enabled flag
+    // (`mesh-llm plugins disable`) decides whether it starts at all.
+    if command.is_none() && installed_metadata.is_some() {
         startup.optional = true;
     }
 
@@ -137,7 +128,8 @@ pub(crate) fn configured_external_plugin_spec(
         name: entry.name.clone(),
         command,
         args: entry.args.clone(),
-        url: url.map(str::to_owned),
+        #[cfg(test)]
+        test_url: None,
         env: BTreeMap::new(),
         settings: plugin_settings(&entry.settings),
         startup,
@@ -306,11 +298,14 @@ fn installed_plugin_spec(metadata: &InstalledPluginMetadata) -> ExternalPluginSp
         name: metadata.name.clone(),
         command: installed_plugin_command(metadata).display().to_string(),
         args: Vec::new(),
-        url: None,
+        #[cfg(test)]
+        test_url: None,
         env: BTreeMap::new(),
         settings: Default::default(),
+        // An installed plugin a config entry does not name starts optional:
+        // the node must start with or without it.
         startup: PluginStartupOptions {
-            optional: metadata.default_managed,
+            optional: true,
             ..PluginStartupOptions::default()
         },
         web_ui_enabled: None,

@@ -11,7 +11,7 @@
 
 use anyhow::{Context, Result, bail};
 
-use super::request_parse::MAX_HEADERS;
+use super::request_parse::buffered_head_header_capacity;
 use super::response::is_valid_header_name;
 
 /// Parse every `Connection` header on the request and return its nominated
@@ -99,7 +99,12 @@ pub(super) fn finalize_forwarded_request(
     omitted_headers: &[&str],
 ) -> Result<Vec<u8>> {
     // Re-parse with httparse so we iterate over validated header structs.
-    let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
+    let head_len = raw
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .map_or(raw.len(), |pos| pos + 4);
+    let mut headers_buf =
+        vec![httparse::EMPTY_HEADER; buffered_head_header_capacity(&raw[..head_len])];
     let mut req = httparse::Request::new(&mut headers_buf);
     let header_end = match req.parse(raw).context("re-parse headers for forwarding")? {
         httparse::Status::Complete(header_end) => header_end,
@@ -174,7 +179,7 @@ pub(super) fn finalize_forwarded_request(
 /// Endpoint-side credentials are a separate concern and are never sourced from
 /// a caller header: the external-endpoint adapter is configured with a URL
 /// only, so there is nothing to inject here. See the upstream API-key FAQ in
-/// `mesh/website/src/docs/pages/external-model-endpoints.md`.
+/// `mesh/docs-site/content/plugins/external-model-endpoints.mdx`.
 pub(super) const INGRESS_CREDENTIAL_HEADERS: &[&str] = &[
     "authorization",
     "proxy-authorization",
@@ -202,20 +207,73 @@ pub(super) fn is_ingress_credential_header(name: &str) -> bool {
 /// still carrying the original target/exclude can re-route the request
 /// itself -- and since nothing here carries a hop count or visited-peer
 /// list, a stale advertisement can bounce a request between peers with no
-/// bound (CodeRabbit / erlich, PR #1671 round 2).
-pub(super) fn prepare_peer_forwarded_request(raw: &[u8]) -> Result<Vec<u8>> {
+/// bound.
+///
+/// The receipt id a peer issues its receipt under is this node's to choose
+/// for an attempt it audits (`network::receipt_audit`): the caller's own
+/// `x-receipt-id` is never forwarded, and `receipt_id`, when given, is sent
+/// in its place.
+pub(super) fn prepare_peer_forwarded_request(
+    raw: &[u8],
+    receipt_id: Option<&str>,
+) -> Result<Vec<u8>> {
+    let mut forwarded = finalize_peer_forwarded_request(raw)?;
+    if let Some(id) = receipt_id {
+        // the rebuilt head ends with the first empty line; the id goes before it
+        let head_end = forwarded
+            .windows(4)
+            .position(|bytes| bytes == b"\r\n\r\n")
+            .context("the rebuilt request has no end of head")?;
+        let header = format!("{}: {id}\r\n", skippy_inference_api::RECEIPT_ID_HEADER);
+        forwarded.splice(head_end + 2..head_end + 2, header.into_bytes());
+    }
+    Ok(forwarded)
+}
+
+fn finalize_peer_forwarded_request(raw: &[u8]) -> Result<Vec<u8>> {
     const OMITTED_ON_PEER_FORWARD: &[&str] = &[
+        // The receipt id is the auditing node's to choose.
+        "x-receipt-id",
         super::request_parse::MESH_TARGET_HEADER,
         super::request_parse::MESH_EXCLUDE_HEADER,
         // The pairing is the client's and the routing node's business: a peer
         // never learns that its answer is one half of a comparison.
         super::request_parse::MESH_TWIN_BRACKET_HEADER,
+        // A client's scope headers never pass through as is; see below.
+        super::routing_scope::MESH_SCOPE_HEADER,
+        super::routing_scope::MESH_SCOPE_NODES_HEADER,
+        // Restamped below with the tier this node serves the request at.
+        crate::mesh::request_tier::REQUEST_TIER_HEADER,
+        // The trust policy is the routing node's to apply.
+        crate::network::request_trust::MESH_TRUST_HEADER,
     ];
     let omitted = INGRESS_CREDENTIAL_HEADERS
         .iter()
         .copied()
         .chain(OMITTED_ON_PEER_FORWARD.iter().copied());
-    finalize_forwarded_request(raw, false, None, None, &omitted.collect::<Vec<_>>())
+    let mut forwarded =
+        finalize_forwarded_request(raw, false, None, None, &omitted.collect::<Vec<_>>())?;
+    // Name the tier of this node's client, so the peer serves the request no
+    // higher. The peer keeps the lower of this and its own view of this node.
+    crate::mesh::request_tier::insert_request_tier_header(
+        &mut forwarded,
+        crate::mesh::request_tier::current_request_tier(),
+    );
+    // A private request only reaches nodes in this node's private scope. Tell that node
+    // it is private, so it serves it only from what stays in scope (not from
+    // a split whose stages run on a stranger's node). The receiving node
+    // narrows the request to itself and this node, within
+    // the scope named here (which carries any narrowing the client asked for).
+    if let Some(scope) = crate::mesh::current_private_scope() {
+        let request_line_end = forwarded
+            .windows(2)
+            .position(|pair| pair == b"\r\n")
+            .map_or(0, |at| at + 2);
+        let marker = super::routing_scope::private_scope_header_line()
+            + &super::routing_scope::node_limit_header_line(&scope);
+        forwarded.splice(request_line_end..request_line_end, marker.into_bytes());
+    }
+    Ok(forwarded)
 }
 
 #[cfg(test)]
@@ -232,10 +290,10 @@ mod tests {
         .into_bytes();
         raw.extend_from_slice(body);
 
-        let forwarded = prepare_peer_forwarded_request(&raw).unwrap();
+        let forwarded = prepare_peer_forwarded_request(&raw, None).unwrap();
 
         let mut expected = format!(
-            "POST /v1/responses HTTP/1.1\r\nHost: localhost\r\nX-Trace-Id: trace-123\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            "POST /v1/responses HTTP/1.1\r\nx-mesh-request-tier: local\r\nHost: localhost\r\nX-Trace-Id: trace-123\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             body.len()
         )
         .into_bytes();
@@ -252,7 +310,7 @@ mod tests {
         let raw = format!(
             "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\n{header}: pair-7\r\nContent-Length: 2\r\n\r\n{{}}"
         );
-        let forwarded = prepare_peer_forwarded_request(raw.as_bytes()).unwrap();
+        let forwarded = prepare_peer_forwarded_request(raw.as_bytes(), None).unwrap();
         let forwarded = String::from_utf8_lossy(&forwarded).to_ascii_lowercase();
         assert!(!forwarded.contains(header), "{forwarded}");
         assert!(!forwarded.contains("pair-7"), "{forwarded}");
@@ -263,20 +321,79 @@ mod tests {
         assert!(forwarded.ends_with("\r\n\r\n{}"), "{forwarded}");
     }
 
-    /// Regression (CodeRabbit / erlich, PR #1671 round 2): routing headers
-    /// must never survive a peer-to-peer hop, or a peer that re-enters
-    /// `route_request` can re-route the request again with no hop bound.
+    /// The routing node consumes a private-routing selector; a peer only
+    /// executes, so the header never reaches it.
+    #[test]
+    fn the_scope_header_is_stripped_before_forwarding() {
+        let header = crate::network::openai::routing_scope::MESH_SCOPE_HEADER;
+        let raw = format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\n{header}: private\r\nContent-Length: 2\r\n\r\n{{}}"
+        );
+        let forwarded = prepare_peer_forwarded_request(raw.as_bytes(), None).unwrap();
+        let forwarded = String::from_utf8_lossy(&forwarded).to_ascii_lowercase();
+        assert!(!forwarded.contains(header), "{forwarded}");
+        assert!(forwarded.ends_with("\r\n\r\n{}"), "{forwarded}");
+    }
+
+    #[tokio::test]
+    async fn a_private_request_tells_the_owned_peer_it_is_private() {
+        let raw = b"POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nx-mesh-scope: bogus\r\nx-mesh-scope-nodes: other\r\nContent-Length: 2\r\n\r\n{}";
+        let scope = Some(crate::mesh::PrivateScope::of([
+            "me".to_string(),
+            "friend".to_string(),
+        ]));
+        let forwarded = crate::mesh::with_private_scope(scope, async {
+            prepare_peer_forwarded_request(raw, None)
+        })
+        .await
+        .unwrap();
+        let text = String::from_utf8_lossy(&forwarded).to_ascii_lowercase();
+        assert_eq!(text.matches("x-mesh-scope").count(), 2, "{text}");
+        assert!(
+            text.starts_with(
+                "post /v1/chat/completions http/1.1\r\nx-mesh-scope: private\r\n\
+                 x-mesh-scope-nodes: me,friend\r\n"
+            ),
+            "{text}"
+        );
+        assert!(text.ends_with("\r\n\r\n{}"), "{text}");
+    }
+
+    /// The peer is told the tier this node serves the request at, never the
+    /// tier the client named.
+    #[tokio::test]
+    async fn the_peer_is_told_this_nodes_tier_for_the_request() {
+        let raw = b"POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nX-Mesh-Request-Tier: local\r\nContent-Length: 2\r\n\r\n{}";
+        let forwarded = crate::mesh::request_tier::with_request_tier(
+            crate::mesh::request_tier::InferenceRequestTier::Trusted,
+            async { prepare_peer_forwarded_request(raw, None) },
+        )
+        .await
+        .unwrap();
+        let text = String::from_utf8_lossy(&forwarded).to_ascii_lowercase();
+        assert_eq!(text.matches("x-mesh-request-tier").count(), 1, "{text}");
+        assert!(
+            text.starts_with(
+                "post /v1/chat/completions http/1.1\r\nx-mesh-request-tier: trusted\r\n"
+            ),
+            "{text}"
+        );
+    }
+
+    /// Regression: routing headers must never survive a peer-to-peer
+    /// hop, or a peer that re-enters `route_request` can re-route the
+    /// request again with no hop bound.
     #[test]
     fn peer_forwarding_strips_mesh_routing_headers() {
         let body = b"{}";
         let raw = format!(
-            "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nx-mesh-target: aabbcc\r\nx-mesh-exclude: ddeeff,001122\r\nx-mesh-twin-bracket: pair-7\r\nX-Keep: yes\r\nContent-Length: {}\r\n\r\n",
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nx-mesh-target: aabbcc\r\nx-mesh-exclude: ddeeff,001122\r\nx-mesh-twin-bracket: pair-7\r\nx-mesh-trust: receipts\r\nX-Keep: yes\r\nContent-Length: {}\r\n\r\n",
             body.len()
         );
         let mut raw = raw.into_bytes();
         raw.extend_from_slice(body);
 
-        let forwarded = prepare_peer_forwarded_request(&raw).unwrap();
+        let forwarded = prepare_peer_forwarded_request(&raw, None).unwrap();
         let text = String::from_utf8_lossy(&forwarded);
 
         assert!(
@@ -292,16 +409,48 @@ mod tests {
             "a peer must not learn it is one half of a pair: {text}"
         );
         assert!(
+            !text.to_ascii_lowercase().contains("x-mesh-trust"),
+            "the trust policy is the routing node's to apply: {text}"
+        );
+        assert!(
             text.contains("X-Keep: yes"),
             "unrelated headers must survive: {text}"
         );
+    }
+
+    /// A caller's receipt id never reaches a peer; the auditing node's does.
+    #[test]
+    fn the_receipt_id_sent_to_a_peer_is_this_nodes_own() {
+        let body = "{}";
+        let raw = format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nX-Receipt-Id: 11111111-1111-4111-8111-111111111111\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let plain = prepare_peer_forwarded_request(raw.as_bytes(), None).unwrap();
+        let plain = String::from_utf8(plain).unwrap();
+        assert!(
+            !plain.to_ascii_lowercase().contains("x-receipt-id"),
+            "{plain}"
+        );
+        let ours = "22222222-2222-4222-8222-222222222222";
+        let watched = prepare_peer_forwarded_request(raw.as_bytes(), Some(ours)).unwrap();
+        let watched = String::from_utf8(watched).unwrap();
+        assert_eq!(watched.matches("x-receipt-id").count(), 1, "{watched}");
+        assert!(
+            watched.contains(&format!("x-receipt-id: {ours}\r\n")),
+            "{watched}"
+        );
+        assert!(watched.ends_with("\r\n\r\n{}"), "{watched}");
+        let mut headers = [httparse::EMPTY_HEADER; 16];
+        let mut parsed = httparse::Request::new(&mut headers);
+        assert!(parsed.parse(watched.as_bytes()).unwrap().is_complete());
     }
 
     #[test]
     fn peer_forwarding_rejects_incomplete_headers() {
         let raw = b"GET /v1/models HTTP/1.1\r\nAuthorization: Bearer caller-secret\r\n";
 
-        assert!(prepare_peer_forwarded_request(raw).is_err());
+        assert!(prepare_peer_forwarded_request(raw, None).is_err());
     }
 
     #[test]

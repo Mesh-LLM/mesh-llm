@@ -33,13 +33,13 @@ pub(crate) use external_inference::append_external_inference_models;
 pub use inventory::{LocalModelInventorySnapshot, scan_local_inventory_snapshot_with_progress};
 pub use local::{
     HuggingFaceModelIdentity, InstalledModelArtifact, find_mmproj_path, find_model_path,
-    huggingface_hub_cache_dir, huggingface_identity_for_path, layered_package_layer_count_for_path,
-    layered_package_total_bytes_for_path, mesh_llm_cache_dir, model_ref_for_path,
-    scan_installed_artifacts_in, scan_installed_models, scan_installed_models_in,
-    scan_local_models,
+    huggingface_hub_cache_dir, huggingface_identity_for_path, is_served_model_ref,
+    layered_package_layer_count_for_path, layered_package_total_bytes_for_path, mesh_llm_cache_dir,
+    model_ref_for_path, remember_served_model_ref, scan_installed_artifacts_in,
+    scan_installed_models, scan_installed_models_in, scan_local_models,
 };
 pub use maintenance::{run_update, warn_about_updates_for_paths};
-pub(crate) use profile::served_model_metadata_for_model;
+pub(crate) use profile::{served_model_metadata_for_model, served_model_metadata_for_path};
 pub use resolve::{
     ModelDetails, ShowVariantsProgress, canonicalize_interest_model_ref,
     download_model_ref_with_progress_details, download_model_ref_with_progress_details_direct,
@@ -50,9 +50,10 @@ pub use resolve::{
     show_model_variants_with_progress,
 };
 pub use search::{
-    SearchArtifactFilter, SearchHit, SearchProgress, SearchSort, search_catalog_json_payload,
-    search_catalog_models, search_huggingface, search_huggingface_json_payload,
+    search_catalog_json_payload, search_catalog_models, search_huggingface,
+    search_huggingface_json_payload,
 };
+pub use skippy_model_hf::search::{SearchArtifactFilter, SearchHit, SearchProgress, SearchSort};
 pub use topology::{ModelMoeInfo, ModelTopology, infer_local_model_topology};
 pub use usage::{
     ModelCleanupPlan, ModelCleanupResult, execute_model_cleanup, load_model_usage_record_for_path,
@@ -85,8 +86,12 @@ pub(crate) fn build_hf_api(_progress: bool) -> Result<HFClientSync> {
 pub(crate) use skippy_model_hf::blocking::run_hf_sync;
 
 pub(crate) fn build_hf_tokio_api(_progress: bool) -> Result<HFClient> {
+    build_hf_tokio_api_in(huggingface_hub_cache_dir())
+}
+
+pub(crate) fn build_hf_tokio_api_in(cache_dir: std::path::PathBuf) -> Result<HFClient> {
     let _ = skippy_model_hf::configure_hf_tls_provider();
-    let mut builder = HFClientBuilder::new().cache_dir(huggingface_hub_cache_dir());
+    let mut builder = HFClientBuilder::new().cache_dir(cache_dir);
     if let Ok(endpoint) = std::env::var("HF_ENDPOINT") {
         let endpoint = endpoint.trim();
         if !endpoint.is_empty() {

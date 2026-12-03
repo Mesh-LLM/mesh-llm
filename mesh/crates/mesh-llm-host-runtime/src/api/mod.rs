@@ -255,6 +255,7 @@ impl MeshApi {
                 openai_guardrails: None,
                 draft_name: None,
                 api_port,
+                api_listen_all: false,
                 model_size_bytes,
                 mesh_name: None,
                 mesh_region: None,
@@ -359,6 +360,10 @@ impl MeshApi {
         let node = { self.inner.lock().await.node.clone() };
         node.set_explicit_model_interests(model_refs).await;
         self.push_status().await;
+    }
+
+    pub(crate) async fn set_api_listen_all(&self, listen_all: bool) {
+        self.inner.lock().await.api_listen_all = listen_all;
     }
 
     pub async fn set_primary_backend(&self, backend: String) {
@@ -656,9 +661,14 @@ impl MeshApi {
             .await;
         let topologies = node.stage_topologies().await;
         let statuses = node.stage_runtime_statuses().await;
+        let local_node = node.id();
         let stage_statuses = statuses
             .iter()
             .map(|status| {
+                let meter = reported_stage_meter(status, local_node, |run_id| {
+                    crate::inference::skippy::stage0_compute_meter(run_id)
+                        .map(|meter| meter.snapshot())
+                });
                 serde_json::json!({
                     "topology_id": status.topology_id.clone(),
                     "run_id": status.run_id.clone(),
@@ -668,7 +678,6 @@ impl MeshApi {
                     "manifest_sha256": status.manifest_sha256.clone(),
                     "source_model_path": status.source_model_path.clone(),
                     "source_model_sha256": status.source_model_sha256.clone(),
-                    "split_certification": status.split_certification.clone(),
                     "source_model_bytes": status.source_model_bytes,
                     "materialized_path": status.materialized_path.clone(),
                     "materialized_bytes": status
@@ -701,6 +710,10 @@ impl MeshApi {
                     "lane_count": status.lane_count,
                     "error": status.error.clone(),
                     "shutdown_generation": status.shutdown_generation,
+                    "compute_busy_nanos": meter.busy_nanos,
+                    "compute_operations": meter.operations,
+                    "compute_decode_tokens": meter.decode_tokens,
+                    "compute_verify_tokens": meter.verify_tokens,
                 })
             })
             .collect::<Vec<_>>();
@@ -926,6 +939,7 @@ impl MeshApi {
             model_size_bytes,
             is_client,
             api_port,
+            api_listen_all,
             draft_name,
             mesh_name,
             latest_version,
@@ -948,6 +962,7 @@ impl MeshApi {
                 inner.model_size_bytes,
                 inner.is_client,
                 inner.api_port,
+                inner.api_listen_all,
                 inner.draft_name.clone(),
                 inner.mesh_name.clone(),
                 inner.latest_version.clone(),
@@ -1038,6 +1053,7 @@ impl MeshApi {
                 hardware,
             },
         ));
+        payload.api_listen_all = api_listen_all;
         payload.runtime = runtime;
         payload.wanted_model_refs = self.wanted_model_refs().await;
         payload.mesh_requirements = node.mesh_requirement_policy_summary().await;
@@ -1056,6 +1072,28 @@ impl MeshApi {
         inner.runtime_data_producer.mark_status_dirty();
         inner.sse_clients.retain(|tx| !tx.is_closed());
     }
+}
+
+/// The compute meter `/api/runtime/stages` reports for a stage. Stage 0 runs in
+/// the node's own runtime, whose meter its status does not carry, so this
+/// node's own stage 0 reads that runtime's meter (`stage0`, by run id). Every
+/// other status reports its own figures, including a peer's stage 0 whose run
+/// id matches a local one.
+pub(crate) fn reported_stage_meter(
+    status: &mesh::StageRuntimeStatus,
+    local_node: iroh::EndpointId,
+    stage0: impl FnOnce(&str) -> Option<skippy_serving::compute_meter::StageComputeSnapshot>,
+) -> skippy_serving::compute_meter::StageComputeSnapshot {
+    let own = skippy_serving::compute_meter::StageComputeSnapshot {
+        busy_nanos: status.compute_busy_nanos,
+        operations: status.compute_operations,
+        decode_tokens: status.compute_decode_tokens,
+        verify_tokens: status.compute_verify_tokens,
+    };
+    if status.stage_index != 0 || status.node_id != Some(local_node) {
+        return own;
+    }
+    stage0(&status.run_id).unwrap_or(own)
 }
 
 async fn peer_reporting_snapshot(

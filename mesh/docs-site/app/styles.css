@@ -1,0 +1,249 @@
+:root {
+  --mesh-blue: #3b82f6;
+  --mesh-blue-fg: #1d4ed8;
+  --mesh-muted-fg: #52525b;
+}
+
+html.dark {
+  --mesh-blue-fg: #60a5fa;
+  --mesh-muted-fg: #a1a1aa;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--mesh-blue) 24%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--mesh-blue);
+  outline-offset: 3px;
+}
+
+.mesh-nav-link {
+  color: var(--mesh-muted-fg);
+  font-size: 0.875rem;
+  text-decoration: none;
+  white-space: nowrap;
+  /* The theme renders navbar children after the search box and project
+     link; reorder the flex row so the site links follow the logo and the
+     Install CTA closes the right cluster like the marketing homepage. */
+  order: -1;
+}
+
+.mesh-nav-link:hover {
+  color: var(--mesh-blue-fg);
+}
+
+.mesh-nav-github {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mesh-nav-install {
+  border: 1px solid color-mix(in srgb, var(--mesh-blue) 55%, transparent);
+  border-radius: 0.5rem;
+  color: var(--mesh-blue-fg);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.3rem 0.75rem;
+  text-decoration: none;
+  white-space: nowrap;
+  /* Render after the GitHub badge, closing the right cluster like the
+     marketing homepage's Install button. */
+  order: 2;
+}
+
+.mesh-nav-install:hover {  background: color-mix(in srgb, var(--mesh-blue) 12%, transparent);
+  border-color: var(--mesh-blue);
+}
+
+/* Navbar brand lockup, matching the marketing homepage: colored jellyfish
+   mark plus the mesh-llm wordmark with the blue "llm". Text color inherits
+   from the theme so it adapts to light and dark modes. */
+.mesh-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mesh-brand-mark {
+  display: block;
+  width: auto;
+  height: 30px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
+.mesh-brand-name {
+  color: inherit;
+  font-size: 1.0625rem;
+  font-weight: 750;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+.mesh-brand-name > span {
+  color: var(--mesh-blue-fg);
+}
+
+.nextra-content {
+  font-size: 1rem;
+  line-height: 1.72;
+}
+
+.nextra-content p,
+.nextra-content li {
+  max-width: 72ch;
+}
+
+.nextra-content h2,
+.nextra-content h3 {
+  scroll-margin-top: 6rem;
+}
+
+.nextra-content a {
+  text-underline-offset: 0.18em;
+}
+
+.mesh-mermaid {
+  margin: 1.5rem 0;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.mesh-mermaid {
+  margin: 1.5rem 0;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.mesh-not-found {
+  margin: 8rem auto;
+  max-width: 36rem;
+  padding: 0 1.5rem;
+}
+
+.mesh-not-found__eyebrow {
+  color: var(--mesh-blue-fg);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+/* Skippy native API reference page (generated). */
+.skippy-api-quicknav {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.75rem;
+  margin: 1.5rem 0;
+}
+
+.skippy-api-quicknav__item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--nextra-border);
+  border-radius: 0.5rem;
+  text-decoration: none;
+  transition: border-color 150ms ease, transform 150ms ease;
+}
+
+.skippy-api-quicknav__item:hover {
+  border-color: var(--mesh-blue);
+  transform: translateY(-1px);
+}
+
+.skippy-api-quicknav__item small {
+  grid-column: 2;
+  color: var(--mesh-muted-fg);
+  font-size: 0.75rem;
+}
+
+.skippy-api-index__heading {
+  margin: 2rem 0 0.75rem;
+}
+
+.skippy-api-index__eyebrow {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--mesh-blue-fg);
+  text-transform: uppercase;
+}
+
+.skippy-api-index__hint {
+  margin: 0.25rem 0 0;
+  color: var(--mesh-muted-fg);
+  font-size: 0.85rem;
+}
+
+.skippy-api-index__group {
+  margin: 0.75rem 0 0;
+}
+
+.skippy-api-index__group-title {
+  display: inline-flex;
+  gap: 0.5rem;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.skippy-api-index__group-title span {
+  font-weight: 400;
+  color: var(--mesh-muted-fg);
+}
+
+.skippy-api-index__functions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0.35rem 1.25rem;
+  padding: 0.5rem 0 0.5rem 1rem;
+}
+
+.skippy-api-index__functions a {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.8rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .skippy-api-quicknav__item:hover {
+    transform: none;
+  }
+}
+
+/* The logo anchor is the navbar's first child; sort it ahead of the
+   reordered site links. */
+.nextra-navbar nav > a:first-child {
+  order: -2;
+}
+
+@media (max-width: 767px) {
+  .mesh-brand-mark {
+    height: 28px;
+  }
+  .mesh-brand-name {
+    font-size: 15.5px;
+  }
+  /* Mobile docs navigation lives in the Nextra sidebar; the site links stay
+     on the homepage navbar. */
+  .mesh-nav-link,
+  .mesh-nav-install {
+    display: none;
+  }
+}

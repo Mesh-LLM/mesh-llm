@@ -24,7 +24,8 @@ mod runtime_events;
 mod tests;
 mod types;
 
-use inventory::resolve_inventory_source;
+use super::StageSourceFetch;
+use inventory::{layer_ranges, local_only_package_layers, resolve_inventory_source};
 pub(crate) use types::*;
 
 struct RunningStage {
@@ -84,12 +85,13 @@ fn spawn_stage_control_loop_with_state(mut state: StageControlState) -> StageCon
                         StageControlCommand::Execute {
                             request,
                             requester,
+                            source_fetch,
                             resp,
                         } => {
                             tokio::select! {
                                 biased;
                                 _ = &mut shutdown_rx => break,
-                                result = state.handle(request, requester) => {
+                                result = state.handle(request, requester, source_fetch) => {
                                     let _ = resp.send(result);
                                 }
                             }
@@ -133,6 +135,7 @@ impl StageControlState {
         &mut self,
         request: StageControlRequest,
         requester: iroh::EndpointId,
+        source_fetch: StageSourceFetch,
     ) -> Result<StageControlResponse> {
         match request {
             StageControlRequest::Claim(claim) => self
@@ -140,12 +143,12 @@ impl StageControlState {
                 .await
                 .map(StageControlResponse::ClaimAccepted),
             StageControlRequest::Load(load) => self
-                .load(load, requester)
+                .load(load, requester, source_fetch)
                 .await
                 .map(StageControlResponse::Ready),
             StageControlRequest::LoadLocal(mut load) => {
                 load.local_source_required = true;
-                self.load(load, requester)
+                self.load(load, requester, source_fetch)
                     .await
                     .map(StageControlResponse::Ready)
             }
@@ -157,7 +160,7 @@ impl StageControlState {
                 Ok(StageControlResponse::Status(self.statuses(&filter)))
             }
             StageControlRequest::Inventory(request) => Ok(StageControlResponse::Inventory(
-                self.inventory(request).await,
+                self.inventory(request, source_fetch).await,
             )),
         }
     }
@@ -214,23 +217,32 @@ impl StageControlState {
         }
     }
 
-    async fn inventory(&self, request: StageInventoryRequest) -> StageLayerInventory {
+    async fn inventory(
+        &self,
+        request: StageInventoryRequest,
+        source_fetch: StageSourceFetch,
+    ) -> StageLayerInventory {
         let source_request = request.clone();
-        let source =
-            match tokio::task::spawn_blocking(move || resolve_inventory_source(&source_request))
-                .await
-            {
-                Ok(source) => source,
-                Err(error) => {
-                    tracing::warn!(
-                        model_id = request.model_id,
-                        package_ref = request.package_ref,
-                        error = %error,
-                        "GGUF inventory verification task failed"
-                    );
-                    None
-                }
-            };
+        let (source, local_layers) = match tokio::task::spawn_blocking(move || {
+            let source = resolve_inventory_source(&source_request, source_fetch);
+            let local_layers = source
+                .as_ref()
+                .and_then(|_| local_only_package_layers(&source_request, source_fetch));
+            (source, local_layers)
+        })
+        .await
+        {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                tracing::warn!(
+                    model_id = request.model_id,
+                    package_ref = request.package_ref,
+                    error = %error,
+                    "GGUF inventory verification task failed"
+                );
+                (None, None)
+            }
+        };
         let layer_count = source
             .as_ref()
             .map(|source| source.layer_count)
@@ -239,10 +251,13 @@ impl StageControlState {
             && layer_count > 0
             && crate::system::native_runtime_requirement::ensure_native_runtime_available().is_ok()
         {
-            vec![LayerRange {
-                layer_start: 0,
-                layer_end: layer_count,
-            }]
+            match &local_layers {
+                Some(layers) => layer_ranges(layers, true),
+                None => vec![LayerRange {
+                    layer_start: 0,
+                    layer_end: layer_count,
+                }],
+            }
         } else {
             Vec::new()
         };
@@ -264,6 +279,8 @@ impl StageControlState {
                 layer_start: 0,
                 layer_end: layer_count,
             }]
+        } else if let Some(layers) = &local_layers {
+            layer_ranges(layers, false)
         } else {
             Vec::new()
         };
@@ -305,6 +322,7 @@ impl StageControlState {
         &mut self,
         mut load: StageLoadRequest,
         requester: iroh::EndpointId,
+        source_fetch: StageSourceFetch,
     ) -> Result<StageReadyResponse> {
         let key = stage_key(&load.topology_id, &load.run_id, &load.stage_id);
         if let Some(existing) = self.stages.get(&key) {
@@ -373,22 +391,16 @@ impl StageControlState {
         .await
         .context("join verify local-required stage load source task")??;
         let key = stage_key(&load.topology_id, &load.run_id, &load.stage_id);
-        if let Some(existing) = self.stages.remove(&key) {
-            existing.server.shutdown().await?;
-        }
-
-        let bind_addr = materialize_stage_bind_addr(parse_bind_addr(&load.bind_addr)?)?;
         let mut effective_load = load;
-        effective_load.bind_addr = bind_addr.to_string();
         super::configure_materialized_stage_cache();
         if let Some(plan) = effective_load.dflash.as_mut() {
-            crate::inference::skippy::materialize_split_dflash_draft(plan).await;
+            crate::inference::skippy::materialize_split_dflash_draft(plan, source_fetch).await;
         }
         settle_final_stage_dflash(&mut effective_load);
         let package_request = effective_load.clone();
         let mut resolved_package = None;
         if let Some(package) = tokio::task::spawn_blocking(move || {
-            resolve_stage_load_package_with_borrowed_tensors(&package_request)
+            resolve_stage_load_package_with_borrowed_tensors(&package_request, source_fetch)
         })
         .await
         .context("join resolve stage load package task")??
@@ -397,6 +409,14 @@ impl StageControlState {
             effective_load.source_model_bytes = package.source_model_bytes;
             resolved_package = Some(package);
         }
+        // Stop a running stage only once its replacement's files are on disk,
+        // so a replacement that cannot resolve (a refused fetch, a network
+        // error) leaves the running stage serving.
+        if let Some(existing) = self.stages.remove(&key) {
+            existing.server.shutdown().await?;
+        }
+        let bind_addr = materialize_stage_bind_addr(parse_bind_addr(&effective_load.bind_addr)?)?;
+        effective_load.bind_addr = bind_addr.to_string();
         let config = stage_config(&effective_load, resolved_package.as_ref())?;
         let compute_meter = Arc::new(skippy_serving::compute_meter::StageComputeMeter::default());
         let server = skippy_serving::start_binary_stage(BinaryStageOptions {
@@ -417,6 +437,7 @@ impl StageControlState {
             last_stage_decode_batch: effective_load.last_stage_decode_batch,
             openai: None,
             l3_manager: crate::runtime::kv_disk_config::node_kv_disk_manager(),
+            receipts: super::receipts::later_stage_options(&effective_load),
             compute_meter: Some(compute_meter.clone()),
             split_dflash: effective_load.dflash.clone(),
         });
@@ -743,6 +764,7 @@ fn settle_final_stage_dflash(load: &mut StageLoadRequest) {
 /// serves without the draft.
 fn resolve_stage_load_package_with_borrowed_tensors(
     load: &StageLoadRequest,
+    fetch: StageSourceFetch,
 ) -> Result<Option<super::materialization::ResolvedStagePackage>> {
     let borrowed = load.dflash.as_ref().and_then(|plan| {
         skippy_serving::split_dflash::borrowed_resident_tensor_ids(
@@ -754,7 +776,7 @@ fn resolve_stage_load_package_with_borrowed_tensors(
     if let Some(resident_tensor_ids) = borrowed {
         let mut widened = load.clone();
         widened.admission.resident_tensor_ids = resident_tensor_ids;
-        match super::materialization::resolve_stage_load_package(&widened) {
+        match super::materialization::resolve_stage_load_package(&widened, fetch) {
             Ok(package) => return Ok(package),
             Err(error) => tracing::warn!(
                 stage = load.stage_id,
@@ -763,7 +785,7 @@ fn resolve_stage_load_package_with_borrowed_tensors(
             ),
         }
     }
-    super::materialization::resolve_stage_load_package(load)
+    super::materialization::resolve_stage_load_package(load, fetch)
 }
 
 pub(crate) fn admitted_resident_tensor_names(
@@ -856,7 +878,6 @@ fn status_from_running(stage: &RunningStage) -> StageStatusSnapshot {
             .as_ref()
             .map(|package| package.source_model_sha256.clone())
             .or_else(|| stage.load.source_model_sha256.clone()),
-        split_certification: stage.load.split_certification.clone(),
         source_model_bytes: stage
             .package
             .as_ref()
@@ -891,7 +912,52 @@ fn status_from_running(stage: &RunningStage) -> StageStatusSnapshot {
         lease_until_unix_ms: stage.load.lease_until_unix_ms,
         compute_busy_nanos: compute.busy_nanos,
         compute_operations: compute.operations,
+        compute_decode_tokens: compute.decode_tokens,
+        compute_verify_tokens: compute.verify_tokens,
         dflash_target_layers: server.split_dflash_target_layers.clone(),
+        dflash_context_window: server.split_dflash_context_window,
+        dflash_feature_encodings: server.split_dflash_feature_encodings.clone(),
+        issues_receipts: local_stage_load_issues_receipts(&stage.load),
+        receipts_keep_recurrent_state: None,
+    }
+}
+
+/// Whether a local downstream stage's load configuration satisfies the backend
+/// and KV-cache requirements for auditable receipts.
+fn local_stage_load_issues_receipts(load: &StageLoadRequest) -> bool {
+    if !load.issue_receipts {
+        return false;
+    }
+    let audited_cache = |name: &str| {
+        (0..64).any(|id| {
+            skippy_receipts::cache_types::audited(id).is_some()
+                && skippy_receipts::cache_types::name(id).eq_ignore_ascii_case(name)
+        })
+    };
+    if !audited_cache(&load.cache_type_k) || !audited_cache(&load.cache_type_v) {
+        return false;
+    }
+    match load.selected_device.as_ref() {
+        Some(device) => super::receipts::receipts_backend_is_audited(&device.backend_device),
+        None => skippy_runtime::backend_devices().is_ok_and(|devices| {
+            let gpus: Vec<&str> = devices
+                .iter()
+                .filter(|d| {
+                    matches!(
+                        d.device_type,
+                        skippy_runtime::BackendDeviceType::Gpu
+                            | skippy_runtime::BackendDeviceType::IntegratedGpu
+                    )
+                })
+                .map(|d| d.name.as_str())
+                .collect();
+            if gpus.is_empty() {
+                true
+            } else {
+                gpus.iter()
+                    .all(|name| super::receipts::receipts_backend_is_audited(name))
+            }
+        }),
     }
 }
 
@@ -905,7 +971,6 @@ fn stopped_status(stop: &StageStopRequest) -> StageStatusSnapshot {
         manifest_sha256: None,
         source_model_path: None,
         source_model_sha256: None,
-        split_certification: None,
         source_model_bytes: None,
         materialized_path: None,
         materialized_pinned: false,
@@ -934,7 +999,13 @@ fn stopped_status(stop: &StageStopRequest) -> StageStatusSnapshot {
         lease_until_unix_ms: 0,
         compute_busy_nanos: 0,
         compute_operations: 0,
+        compute_decode_tokens: 0,
+        compute_verify_tokens: 0,
         dflash_target_layers: None,
+        dflash_context_window: None,
+        dflash_feature_encodings: Vec::new(),
+        issues_receipts: false,
+        receipts_keep_recurrent_state: None,
     }
 }
 
@@ -952,7 +1023,6 @@ fn failed_status_from_load(load: &StageLoadRequest, error: String) -> StageStatu
             .then(|| load.model_path.clone())
             .flatten(),
         source_model_sha256: load.source_model_sha256.clone(),
-        split_certification: load.split_certification.clone(),
         source_model_bytes: load.source_model_bytes,
         materialized_path: None,
         materialized_pinned: false,
@@ -983,6 +1053,12 @@ fn failed_status_from_load(load: &StageLoadRequest, error: String) -> StageStatu
         lease_until_unix_ms: load.lease_until_unix_ms,
         compute_busy_nanos: 0,
         compute_operations: 0,
+        compute_decode_tokens: 0,
+        compute_verify_tokens: 0,
         dflash_target_layers: None,
+        dflash_context_window: None,
+        dflash_feature_encodings: Vec::new(),
+        issues_receipts: false,
+        receipts_keep_recurrent_state: None,
     }
 }

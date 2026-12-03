@@ -109,8 +109,7 @@ pub(crate) async fn gather_workers_incremental(
     // strong worker finishes OR the patience window expires. The window
     // is a hard bound — when it lapses the gate switches off entirely
     // and every decision rule reverts to pre-gate behavior, so a stuck
-    // strong worker can never hold the turn hostage (the failure mode
-    // that sank PR #820).
+    // strong worker can never hold the turn hostage.
     let mut strong_finished = false;
     let gate_enabled = !strong_patience.is_zero()
         && crate::worker::has_quality_gap(dispatched.iter().map(|d| (d.small_tier, d.role)));

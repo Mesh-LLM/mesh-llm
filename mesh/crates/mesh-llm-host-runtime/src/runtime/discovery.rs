@@ -419,11 +419,9 @@ pub(super) fn start_new_mesh(
     if !has_startup_models && options.model.is_empty() {
         options.model.push(primary.clone().into());
     }
-    let detail = if has_startup_models {
-        "using configured startup models".to_string()
-    } else {
-        format!("serving: {primary}")
-    };
+    let size = skippy_model_hf::remote_catalog::find_cached_model_exact(&primary)
+        .and_then(|entry| entry.size);
+    let detail = new_mesh_detail(&primary, size.as_deref(), has_startup_models);
     let discovery = if options.publish {
         "publishing for discovery"
     } else {
@@ -436,6 +434,21 @@ pub(super) fn start_new_mesh(
         ),
         context: None,
     });
+}
+
+/// What a new mesh serves. A model picked for the node's capacity shows its
+/// catalog size, so the operator sees how much it may download before the
+/// download starts.
+pub(super) fn new_mesh_detail(
+    primary: &str,
+    size: Option<&str>,
+    has_startup_models: bool,
+) -> String {
+    match (has_startup_models, size) {
+        (true, _) => "using configured startup models".to_string(),
+        (false, Some(size)) => format!("serving: {primary} ({size})"),
+        (false, None) => format!("serving: {primary}"),
+    }
 }
 
 pub fn nostr_relays(cli_relays: &[String]) -> Vec<String> {
@@ -471,6 +484,7 @@ mod tests {
                 name: Some("lab".to_string()),
                 region: Some("LAN".to_string()),
                 mesh_id: mesh_id.map(str::to_string),
+                publisher_serves: None,
             },
             publisher_npub: publisher.to_string(),
             published_at: current_unix_secs(),

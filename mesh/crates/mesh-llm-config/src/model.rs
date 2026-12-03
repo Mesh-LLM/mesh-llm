@@ -1,6 +1,10 @@
 mod built_in_schema;
 mod multimodal;
+mod network;
+mod private;
 mod profile;
+mod receipts;
+mod request_tiers;
 mod runtime;
 mod schema_types;
 mod updates;
@@ -12,6 +16,10 @@ pub use built_in_schema::{
 };
 pub use multimodal::MultimodalConfig;
 pub(crate) use multimodal::merge_multimodal;
+pub use network::{DnsFallbackMode, NetworkConfig};
+pub use private::{PrivateConfig, is_node_id};
+pub use receipts::{DEFAULT_AUDIT_THREADS, MAX_AUDIT_THREADS, ReceiptsConfig};
+pub use request_tiers::{RequestTierName, RequestTiersConfig};
 pub use runtime::{
     ActivityAdvertisement, ActivityResponse, DEFAULT_DRAIN_TIMEOUT_MAX_SECS,
     DEFAULT_DRAIN_TIMEOUT_SECS, RuntimeActivityConfig, RuntimeMode, StartupFailurePolicy,
@@ -41,12 +49,20 @@ pub struct MeshConfig {
     pub mesh_requirements: MeshRequirementsConfig,
     #[serde(default)]
     pub owner_control: OwnerControlConfig,
+    /// `[private]`: the other nodes this node's private requests may reach.
+    #[serde(default, skip_serializing_if = "PrivateConfig::is_empty")]
+    pub private: PrivateConfig,
+    /// `[request_tiers]`: whose requests this node serves first.
+    #[serde(default, skip_serializing_if = "RequestTiersConfig::is_empty")]
+    pub request_tiers: RequestTiersConfig,
     #[serde(default)]
     pub telemetry: TelemetryConfig,
     #[serde(default)]
     pub analytics: AnalyticsConfig,
     #[serde(default)]
     pub updates: UpdatesConfig,
+    #[serde(default)]
+    pub network: NetworkConfig,
     #[serde(default)]
     pub logging: LoggingConfig,
     #[serde(default)]
@@ -57,6 +73,8 @@ pub struct MeshConfig {
     pub models: Vec<ModelConfigEntry>,
     #[serde(rename = "plugin", default)]
     pub plugins: Vec<PluginConfigEntry>,
+    #[serde(default, skip_serializing_if = "ReceiptsConfig::is_default")]
+    pub receipts: ReceiptsConfig,
     #[serde(flatten, default)]
     pub extra: BTreeMap<String, toml::Value>,
 }
@@ -136,6 +154,11 @@ pub struct RuntimeConfig {
     pub reconcile_model_targets: bool,
     #[serde(default)]
     pub reconcile_model_target_demand_upgrades: bool,
+    /// Whether a peer's split-stage request may make this node fetch model
+    /// files it does not already have. Unset means yes; off, peers may only
+    /// use model files already on local disk. Local loads are unaffected.
+    #[serde(default)]
+    pub peer_model_downloads: Option<bool>,
     #[serde(default)]
     pub native_runtime: NativeRuntimeConfig,
     /// Node-wide resident and durable KV-cache policy.
@@ -145,6 +168,12 @@ pub struct RuntimeConfig {
     pub model_target_demand_upgrade_min_requests: u64,
     #[serde(default = "default_model_target_demand_upgrade_max_age_secs")]
     pub model_target_demand_upgrade_max_age_secs: u64,
+}
+
+impl RuntimeConfig {
+    pub fn peer_model_downloads_enabled(&self) -> bool {
+        self.peer_model_downloads != Some(false)
+    }
 }
 
 impl Default for RuntimeConfig {
@@ -162,6 +191,7 @@ impl Default for RuntimeConfig {
             activity: runtime::RuntimeActivityConfig::default(),
             reconcile_model_targets: false,
             reconcile_model_target_demand_upgrades: false,
+            peer_model_downloads: None,
             native_runtime: NativeRuntimeConfig::default(),
             kv_cache: RuntimeKvCacheConfig::default(),
             model_target_demand_upgrade_min_requests:
@@ -541,10 +571,10 @@ pub struct HardwareConfig {
     pub control_vectors: Vec<String>,
     #[serde(default)]
     pub check_tensors: Option<bool>,
-    /// Tensor type policy applied while opening a SafeTensors checkpoint.
+    /// Rejected by validation: Skippy serves GGUF only.
     #[serde(default)]
     pub checkpoint_quantization: Option<String>,
-    /// Importance matrix used by low-bit SafeTensors checkpoint quantization.
+    /// Rejected by validation: Skippy serves GGUF only.
     #[serde(default)]
     pub checkpoint_imatrix: Option<String>,
     #[serde(default)]
@@ -1212,11 +1242,17 @@ struct RawMeshConfig {
     #[serde(default)]
     owner_control: OwnerControlConfig,
     #[serde(default)]
+    private: PrivateConfig,
+    #[serde(default)]
+    request_tiers: RequestTiersConfig,
+    #[serde(default)]
     telemetry: TelemetryConfig,
     #[serde(default)]
     analytics: AnalyticsConfig,
     #[serde(default)]
     updates: UpdatesConfig,
+    #[serde(default)]
+    network: NetworkConfig,
     #[serde(default)]
     logging: LoggingConfig,
     #[serde(default)]
@@ -1227,6 +1263,8 @@ struct RawMeshConfig {
     models: Vec<ModelConfigEntry>,
     #[serde(rename = "plugin", default)]
     plugins: Vec<PluginConfigEntry>,
+    #[serde(default)]
+    receipts: ReceiptsConfig,
     #[serde(flatten, default)]
     extra: BTreeMap<String, toml::Value>,
 }
@@ -1339,14 +1377,18 @@ impl<'de> Deserialize<'de> for MeshConfig {
             gpu: raw.gpu,
             mesh_requirements: raw.mesh_requirements,
             owner_control: raw.owner_control,
+            private: raw.private,
+            request_tiers: raw.request_tiers,
             telemetry: raw.telemetry,
             analytics: raw.analytics,
             updates: raw.updates,
+            network: raw.network,
             logging: raw.logging,
             defaults: raw.defaults,
             runtime: raw.runtime,
             models: raw.models,
             plugins: raw.plugins,
+            receipts: raw.receipts,
             extra: raw.extra,
         })
     }
@@ -1842,9 +1884,6 @@ pub struct PluginConfigEntry {
     pub command: Option<String>,
     #[serde(default)]
     pub args: Vec<String>,
-    /// Optional URL passed to the plugin as `MESH_LLM_PLUGIN_URL`.
-    #[serde(default)]
-    pub url: Option<String>,
     /// Upstream models this plugin's inference endpoints may expose. Unset
     /// exposes every model the endpoint lists; models left out are neither
     /// advertised nor routed to the endpoint.

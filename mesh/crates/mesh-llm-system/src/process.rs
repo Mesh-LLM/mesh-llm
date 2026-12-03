@@ -487,6 +487,33 @@ pub fn process_liveness(pid: u32) -> Liveness {
     }
 }
 
+/// Liveness for deleting on-disk state. An inspection refusal must leave the
+/// state intact even on platforms whose command lookup reports it as absent.
+pub(crate) fn process_liveness_for_cleanup(pid: u32) -> Liveness {
+    let liveness = process_liveness(pid);
+    if liveness != Liveness::Dead {
+        return liveness;
+    }
+    if query_denied(pid) {
+        return Liveness::Unknown;
+    }
+    #[cfg(target_os = "linux")]
+    if let Ok(pid) = libc::pid_t::try_from(pid)
+        && pid > 0
+    {
+        // SAFETY: the positive PID selects one process. Signal 0 only checks
+        // its existence and permissions, without sending a signal.
+        let result = unsafe { libc::kill(pid, 0) };
+        if result == 0 {
+            return Liveness::Alive;
+        }
+        if std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH) {
+            return Liveness::Unknown;
+        }
+    }
+    liveness
+}
+
 /// Returns true iff the live process name matches the expected spawned binary.
 pub fn process_name_matches(pid: u32, expected_comm: &str) -> bool {
     process_executable_name(pid)
@@ -801,6 +828,7 @@ mod pid_identity_tests {
     #[test]
     fn sleeper() {
         if std::env::var_os(SLEEPER_ENV).is_some() {
+            println!("sleeper-ready");
             std::thread::sleep(std::time::Duration::from_secs(30));
         }
     }
@@ -822,7 +850,7 @@ mod pid_identity_tests {
                 "--nocapture",
             ])
             .env(SLEEPER_ENV, "1")
-            .stdout(std::process::Stdio::null());
+            .stdout(std::process::Stdio::piped());
         // A process another test forks while the copy is being written holds
         // its write descriptor until that process execs, and starting the
         // copy fails with "Text file busy" until then.
@@ -838,6 +866,13 @@ mod pid_identity_tests {
                 started => break started.expect("start the copy"),
             }
         };
+        // macOS kills a process whose executable is removed while it is still
+        // starting, so wait until the child says it is running.
+        let stdout = child.stdout.take().expect("child stdout");
+        let ready = std::io::BufRead::lines(std::io::BufReader::new(stdout))
+            .map_while(Result::ok)
+            .any(|line| line.contains("sleeper-ready"));
+        assert!(ready, "the child never started");
         let pid = child.id();
         let started = process_started_at_unix(pid)
             .expect("read the start time")

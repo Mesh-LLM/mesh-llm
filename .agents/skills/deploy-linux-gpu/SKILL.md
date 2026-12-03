@@ -23,7 +23,7 @@ Examples here are for solo serving — don't read this in isolation:
 - `connect-agents` — pointing Goose/Claude Code/OpenCode/Pi at a running mesh
 - `mesh/docs/USAGE.md` — install details, service mode, model storage
 - `mesh/docs/CLI.md` — full command and model-ref reference
-- `skippy/docs/SKIPPY_SPLITS.md` — splitting big models across nodes
+- `docs/SKIPPY_SPLITS.md` in the Skippy repository — splitting big models across nodes
 
 ## The one rule that matters most
 
@@ -39,7 +39,7 @@ version and pulls the matching CUDA build (e.g. `...-cuda-13.tar.gz`). RTX 50xx
 (Blackwell / sm_120) is detected and handled by the installer.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Mesh-LLM/mesh-llm/main/install.sh | sh
+curl -fsSL https://meshllm.cloud/install.sh | sh
 ```
 
 The binary lands at `~/.local/bin/mesh-llm` (not always on a non-interactive

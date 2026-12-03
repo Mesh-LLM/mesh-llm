@@ -209,6 +209,9 @@ impl LanMeshAdvertisement {
             name: self.mesh_name.clone(),
             region: self.region.clone(),
             mesh_id: self.mesh_id.clone(),
+            // LAN listings carry no publisher capability; only the thin
+            // public-mesh client reads it (#2765).
+            publisher_serves: None,
         }
     }
 }
@@ -722,7 +725,8 @@ pub(crate) async fn build_local_mesh_listing(
     region: Option<String>,
     max_clients: Option<usize>,
 ) -> nostr::MeshListing {
-    let peers = node.peers().await;
+    let mut peers = node.peers().await;
+    node.filter_current_peer_evidence(&mut peers).await;
     let client_count = lan_client_count(&peers);
     let actually_serving = lan_served_models(node, &peers).await;
     let served_set = actually_serving
@@ -746,6 +750,8 @@ pub(crate) async fn build_local_mesh_listing(
         name,
         region,
         mesh_id: node.mesh_id().await,
+        // Not part of the mDNS record (see sanitized_listing).
+        publisher_serves: None,
     }
 }
 
@@ -1134,6 +1140,7 @@ mod tests {
             name: Some("lab-cluster".to_string()),
             region: Some("LAN".to_string()),
             mesh_id: Some("mesh-lab-01".to_string()),
+            publisher_serves: None,
         }
     }
 

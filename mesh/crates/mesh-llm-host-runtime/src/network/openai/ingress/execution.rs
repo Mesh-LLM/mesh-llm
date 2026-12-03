@@ -35,6 +35,7 @@ pub(super) async fn execute_peer_request(
         affinity: ctx.affinity,
         plugin_manager: ctx.plugin_manager,
         requested_by_node_id: ctx.requested_by_node_id.clone(),
+        automatic_retry: None,
         #[cfg(test)]
         exchange_channel: ctx.exchange_channel,
     };
@@ -63,7 +64,7 @@ pub(super) async fn local_model_unavailable(
     // independent of native availability: an id whose native target is still
     // loading or draining (all-`None` candidates) can share that id with a
     // plugin that serves a different class, and a peer request assigned here
-    // must not 503 while the plugin could answer it. ndizazzo [P2], PR #2560.
+    // must not 503 while the plugin could answer it.
     let plugin_serves_request = match ctx.plugin_manager {
         Some(manager) => matches!(
             manager

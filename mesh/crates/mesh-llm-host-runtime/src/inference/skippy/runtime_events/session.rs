@@ -1,6 +1,6 @@
 //! Host-side [`skippy_serving::runtime_state::SessionLifecycleObserver`]
-//! implementation, translating real session-lifecycle decisions (plan
-//! task 12, §8.7) into `RuntimeFact::Session` facts.
+//! implementation, translating real session-lifecycle decisions
+//! into `RuntimeFact::Session` facts.
 //!
 //! Both kinds here (`SessionReset`, `SessionReclaimed`) are StateTransition-
 //! class (`delivery/lifecycle.rs`), so submission uses `unreserved_ingress`

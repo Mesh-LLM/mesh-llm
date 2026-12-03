@@ -1,7 +1,12 @@
 //! Nostr publishing loops and listing construction.
 
 use super::contracts::{DiscoveredMesh, MESH_SERVICE_KIND, MeshListing};
-use super::discovery::{DiscoveryClient, MeshFilter, discover};
+use super::discovery::{
+    DiscoveryClient, MeshFilter, RelayHealth, discover, discover_with_health,
+    validate_listing_invite,
+};
+#[cfg(test)]
+use super::discovery::{RelayFetchResult, merge_relay_fetch_results};
 use super::keys::load_or_create_keys;
 use anyhow::Result;
 use mesh_llm_events::{OutputEvent, emit_event};
@@ -222,54 +227,65 @@ pub async fn publish_watchdog(
 
     // Reusable client for repeated discovery checks.
     let disco = DiscoveryClient::new(&relays).await.ok();
-    let filter = MeshFilter::default();
-
     loop {
-        match discover(&relays, &filter, disco.as_ref()).await {
-            Ok(meshes) => {
-                if should_take_over_publish(&node, &meshes).await {
-                    if !confirm_missing_listing_after_backoff(
-                        &relays,
-                        &filter,
-                        disco.as_ref(),
-                        &node,
-                    )
-                    .await
-                    {
-                        tokio::time::sleep(Duration::from_secs(check_interval_secs)).await;
-                        continue;
-                    }
-
-                    let _ = emit_event(OutputEvent::NostrPublishing {
-                        message: "📡 Taking over Nostr publishing for the mesh".to_string(),
-                    });
-                    let Some(keys) = load_watchdog_publish_keys(check_interval_secs).await else {
-                        continue;
-                    };
-                    publish_loop(
-                        node,
-                        keys,
-                        watchdog_takeover_publish_config(
-                            relays,
-                            mesh_name,
-                            region,
-                            check_interval_secs,
-                            status_tx,
-                        ),
-                    )
-                    .await;
-                    return;
-                }
-            }
-            Err(e) => {
-                tracing::debug!("Publish watchdog: Nostr check failed: {e}");
-            }
+        if !watchdog_takeover_confirmed(&node, &relays, disco.as_ref(), check_interval_secs).await {
+            continue;
         }
-
-        // Check frequently so we catch gaps fast
-        let next_check = (rand::random::<u64>() % 15) + 20; // 20-35s
-        tokio::time::sleep(Duration::from_secs(next_check)).await;
+        let _ = emit_event(OutputEvent::NostrPublishing {
+            message: "📡 Taking over Nostr publishing for the mesh".to_string(),
+        });
+        let Some(keys) = load_watchdog_publish_keys(check_interval_secs).await else {
+            continue;
+        };
+        publish_loop(
+            node,
+            keys,
+            watchdog_takeover_publish_config(
+                relays,
+                mesh_name,
+                region,
+                check_interval_secs,
+                status_tx,
+            ),
+        )
+        .await;
+        return;
     }
+}
+
+async fn watchdog_takeover_confirmed(
+    node: &crate::mesh::Node,
+    relays: &[String],
+    disco: Option<&DiscoveryClient>,
+    check_interval_secs: u64,
+) -> bool {
+    let filter = MeshFilter::default();
+    let (meshes, health) = match discover_with_health(relays, &filter, disco).await {
+        Ok(round) => round,
+        Err(error) => {
+            tracing::debug!("Publish watchdog: Nostr check failed: {error}");
+            watchdog_next_check().await;
+            return false;
+        }
+    };
+    let mesh_id = node.mesh_id().await;
+    if !should_take_over_publish(node, &meshes, health, mesh_id.as_deref()).await {
+        watchdog_next_check().await;
+        return false;
+    }
+    if !confirm_missing_listing_after_backoff(relays, &filter, disco, node, mesh_id.as_deref())
+        .await
+    {
+        tokio::time::sleep(Duration::from_secs(check_interval_secs)).await;
+        return false;
+    }
+    true
+}
+
+async fn watchdog_next_check() {
+    // Check frequently so we catch gaps fast.
+    let next_check = (rand::random::<u64>() % 15) + 20; // 20-35s
+    tokio::time::sleep(Duration::from_secs(next_check)).await;
 }
 
 async fn wait_for_local_serving_ready(node: &crate::mesh::Node) {
@@ -388,11 +404,45 @@ async fn watchdog_initial_delay() {
     tokio::time::sleep(Duration::from_secs(jitter)).await;
 }
 
-async fn should_take_over_publish(node: &crate::mesh::Node, meshes: &[DiscoveredMesh]) -> bool {
+/// What a discovery round says about our own mesh's listing.
+///
+/// `Unknown` covers silent, interrupted and limit-truncated queries: the
+/// watchdog must not publish a mesh on the strength of unproven absence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ListingPresence {
+    /// A current listing for our mesh was seen.
+    Present,
+    /// At least one relay reached EOSE below the event limit and none
+    /// had our listing. Partial or truncated results cannot prove absence.
+    Missing,
+    /// No relay completed an untruncated query; absence is not evidence.
+    Unknown,
+}
+
+fn listing_presence(
+    meshes: &[DiscoveredMesh],
+    health: RelayHealth,
+    mesh_id: Option<&str>,
+    served: &[String],
+) -> ListingPresence {
+    if mesh_listing_present(meshes, mesh_id, served) {
+        ListingPresence::Present
+    } else if health.any_query_completed() {
+        ListingPresence::Missing
+    } else {
+        ListingPresence::Unknown
+    }
+}
+
+async fn should_take_over_publish(
+    node: &crate::mesh::Node,
+    meshes: &[DiscoveredMesh],
+    health: RelayHealth,
+    mesh_id: Option<&str>,
+) -> bool {
     let our_peers = node.peers().await;
     let served = node.models_being_served().await;
-    let our_mesh_id = node.mesh_id().await;
-    !mesh_listing_present(meshes, our_mesh_id.as_deref(), &served)
+    listing_presence(meshes, health, mesh_id, &served) == ListingPresence::Missing
         && (!our_peers.is_empty() || !served.is_empty())
 }
 
@@ -401,6 +451,7 @@ async fn confirm_missing_listing_after_backoff(
     filter: &MeshFilter,
     disco: Option<&DiscoveryClient>,
     node: &crate::mesh::Node,
+    checked_mesh_id: Option<&str>,
 ) -> bool {
     let backoff = (rand::random::<u64>() % 7) + 3;
     let _ = emit_event(OutputEvent::NostrPublishing {
@@ -410,18 +461,51 @@ async fn confirm_missing_listing_after_backoff(
     });
     tokio::time::sleep(Duration::from_secs(backoff)).await;
 
-    let Ok(recheck) = discover(relays, filter, disco).await else {
-        return true;
+    let recheck = match discover_with_health(relays, filter, disco).await {
+        Ok(round) => round,
+        // The recheck could not even build a client — the same
+        // cannot-tell state as zero relays answering: skip this
+        // takeover round rather than publish on an outage.
+        Err(_) => return false,
     };
     let served = node.models_being_served().await;
     let our_mesh_id = node.mesh_id().await;
-    let still_missing = !mesh_listing_present(&recheck, our_mesh_id.as_deref(), &served);
-    if !still_missing {
-        let _ = emit_event(OutputEvent::NostrPublishing {
-            message: "📡 Someone else took over publishing — standing down".to_string(),
-        });
+    match listing_presence_after_backoff(
+        &recheck.0,
+        recheck.1,
+        checked_mesh_id,
+        our_mesh_id.as_deref(),
+        &served,
+    ) {
+        ListingPresence::Missing => true,
+        ListingPresence::Present => {
+            let _ = emit_event(OutputEvent::NostrPublishing {
+                message: "📡 Someone else took over publishing — standing down".to_string(),
+            });
+            false
+        }
+        // An unfinished or limit-truncated query cannot establish absence.
+        ListingPresence::Unknown => {
+            tracing::debug!(
+                "Publish watchdog: absence remains unconfirmed after backoff — not taking over"
+            );
+            false
+        }
     }
-    still_missing
+}
+
+fn listing_presence_after_backoff(
+    meshes: &[DiscoveredMesh],
+    health: RelayHealth,
+    checked_mesh_id: Option<&str>,
+    current_mesh_id: Option<&str>,
+    served: &[String],
+) -> ListingPresence {
+    if current_mesh_id != checked_mesh_id {
+        tracing::debug!("Publish watchdog: mesh ID changed during backoff — retrying next round");
+        return ListingPresence::Unknown;
+    }
+    listing_presence(meshes, health, current_mesh_id, served)
 }
 
 async fn load_watchdog_publish_keys(check_interval_secs: u64) -> Option<Keys> {
@@ -509,6 +593,7 @@ fn pick_larger_mesh_target<'a>(
             mesh.listing.mesh_id.as_deref() == Some(mesh_id)
                 && mesh.publisher_npub != my_npub
                 && mesh.listing.node_count > my_node_count
+                && validate_listing_invite(&mesh.listing).is_ok_and(|id| id == Some(mesh_id))
         })
     });
     split_target.or_else(|| {
@@ -517,6 +602,7 @@ fn pick_larger_mesh_target<'a>(
                 mesh.publisher_npub != my_npub
                     && mesh.listing.name.is_none()
                     && mesh.listing.node_count > my_node_count
+                    && !my_mesh_id.is_some_and(|id| mesh.listing.mesh_id.as_deref() == Some(id))
             })
         })?
     })
@@ -531,6 +617,12 @@ async fn build_publish_listing(
     name: Option<String>,
     region: Option<String>,
 ) -> MeshListing {
+    // Providers without accepted evidence count as members but are not
+    // advertised.
+    let node_count = non_client_peer_count(peers) + 1;
+    let mut listed = peers.to_vec();
+    node.filter_current_peer_evidence(&mut listed).await;
+    let peers = listed.as_slice();
     let serving = collect_actually_serving_models(node, peers).await;
     let served_set: std::collections::HashSet<&str> = serving.iter().map(String::as_str).collect();
     let wanted = collect_wanted_models(node, &served_set).await;
@@ -541,7 +633,11 @@ async fn build_publish_listing(
         .map(|peer| peer.vram_bytes)
         .sum::<u64>()
         + node.vram_bytes();
-    let node_count = non_client_peer_count(peers) + 1;
+    // A thin client tunnels HTTP to the invite endpoint, which answers only
+    // when this node itself serves a model; a client or an idle worker
+    // replies 503 (#2765).
+    let publisher_serves = matches!(node.role().await, crate::mesh::NodeRole::Host { .. })
+        && !node.hosted_models().await.is_empty();
     MeshListing {
         invite_token,
         serving,
@@ -554,6 +650,7 @@ async fn build_publish_listing(
         name,
         region,
         mesh_id: node.mesh_id().await,
+        publisher_serves: Some(publisher_serves),
     }
 }
 
@@ -674,6 +771,159 @@ async fn update_delisted_state(
 }
 
 #[cfg(test)]
+mod listing_presence_tests {
+    use super::*;
+    use crate::network::nostr::MeshListing;
+
+    #[test]
+    fn legacy_invite_does_not_qualify_as_a_matching_split_half() {
+        use base64::Engine;
+
+        let mut listing = mesh_with_id(Some("mesh-id"), &[]);
+        listing.listing.node_count = 2;
+        let addr = iroh::EndpointAddr::new(iroh::SecretKey::from_bytes(&[7; 32]).public());
+        listing.listing.invite_token = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(serde_json::to_vec(&addr).unwrap());
+        assert_eq!(validate_listing_invite(&listing.listing).unwrap(), None);
+        let listings = [listing];
+        for name in [None, Some("named-mesh")] {
+            assert!(
+                pick_larger_mesh_target(&listings, "our-npub", Some("mesh-id"), name, 1).is_none()
+            );
+        }
+        assert!(
+            pick_larger_mesh_target(&listings, "our-npub", Some("other-id"), None, 1).is_some()
+        );
+    }
+
+    fn mesh_with_id(mesh_id: Option<&str>, serving: &[&str]) -> DiscoveredMesh {
+        DiscoveredMesh {
+            listing: MeshListing {
+                invite_token: "t".to_string(),
+                serving: serving.iter().map(|s| s.to_string()).collect(),
+                wanted: vec![],
+                on_disk: vec![],
+                total_vram_bytes: 0,
+                node_count: 1,
+                client_count: 0,
+                max_clients: 0,
+                name: None,
+                region: None,
+                mesh_id: mesh_id.map(str::to_string),
+                publisher_serves: None,
+            },
+            publisher_npub: "npub-x".to_string(),
+            published_at: 0,
+            expires_at: None,
+        }
+    }
+
+    fn health(answered: usize, completed: usize) -> RelayHealth {
+        RelayHealth {
+            relays_queried: 5,
+            relays_answered: answered,
+            queries_completed: completed,
+        }
+    }
+
+    /// The incomplete-query hole: a relay delivered an event for
+    /// another mesh and disconnected before EOSE, and nothing else
+    /// completed. Absence inference must not rest on partial speech.
+    #[test]
+    fn an_unrelated_event_without_a_completed_query_is_unknown_not_missing() {
+        let meshes = vec![mesh_with_id(Some("other"), &[])];
+        // Spoke (delivered an event) but never finished the query.
+        let partial = listing_presence(&meshes, health(1, 0), Some("abc"), &[]);
+        assert_eq!(partial, ListingPresence::Unknown);
+        // The same round with a completed query elsewhere is a verdict.
+        let completed = listing_presence(&meshes, health(2, 1), Some("abc"), &[]);
+        assert_eq!(completed, ListingPresence::Missing);
+    }
+
+    #[test]
+    fn backoff_recheck_requires_the_same_mesh_identity() {
+        for (checked, current) in [
+            (Some("old"), Some("new")),
+            (None, Some("new")),
+            (Some("old"), None),
+        ] {
+            assert_eq!(
+                listing_presence_after_backoff(&[], health(1, 1), checked, current, &[]),
+                ListingPresence::Unknown,
+            );
+        }
+        for id in [None, Some("same")] {
+            assert_eq!(
+                listing_presence_after_backoff(&[], health(1, 1), id, id, &[]),
+                ListingPresence::Missing,
+            );
+        }
+    }
+
+    #[test]
+    fn matching_mesh_id_means_present() {
+        let meshes = vec![mesh_with_id(Some("abc"), &[])];
+        assert_eq!(
+            listing_presence(&meshes, health(5, 5), Some("abc"), &[]),
+            ListingPresence::Present
+        );
+    }
+
+    #[test]
+    fn absence_with_answers_means_missing() {
+        let meshes = vec![mesh_with_id(Some("other"), &[])];
+        assert_eq!(
+            listing_presence(&meshes, health(5, 5), Some("abc"), &[]),
+            ListingPresence::Missing
+        );
+        // Empty results with a live relay are still a verdict.
+        assert_eq!(
+            listing_presence(&[], health(1, 1), Some("abc"), &[]),
+            ListingPresence::Missing
+        );
+    }
+
+    #[test]
+    fn absence_with_no_answers_is_unknown_not_missing() {
+        let meshes = vec![mesh_with_id(Some("other"), &[])];
+        assert_eq!(
+            listing_presence(&meshes, health(0, 0), Some("abc"), &[]),
+            ListingPresence::Unknown
+        );
+    }
+
+    #[test]
+    fn unknown_presence_never_satisfies_the_takeover_gate_even_with_peers() {
+        // `should_take_over_publish` requires Missing AND (peers OR
+        // served). An outage round is Unknown no matter how healthy the
+        // mesh is, so the conjunction must fail on the presence side
+        // alone — this is the property that keeps the watchdog from
+        // taking over during relay outages.
+        let meshes = vec![mesh_with_id(Some("other"), &[])];
+        let outage = listing_presence(&meshes, health(0, 0), Some("abc"), &[]);
+        assert_ne!(outage, ListingPresence::Missing);
+        assert_eq!(outage, ListingPresence::Unknown);
+
+        // And the errored-fetch path feeds the same Unknown: a round
+        // where every fetch errored (requests never issued) has zero
+        // answered relays, not a quorum of speaking ones.
+        let all_errored = (0..5).map(|_| RelayFetchResult::Silent).collect::<Vec<_>>();
+        let (_, health) = merge_relay_fetch_results(5, all_errored);
+        assert!(!health.any_relay_answered());
+    }
+
+    #[test]
+    fn legacy_served_model_fallback_still_detects_presence() {
+        let meshes = vec![mesh_with_id(None, &["Qwen3-8B-Q4_K_M"])];
+        let served = vec!["Qwen3-8B-Q4_K_M".to_string()];
+        assert_eq!(
+            listing_presence(&meshes, health(3, 3), None, &served),
+            ListingPresence::Present
+        );
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -692,5 +942,33 @@ mod tests {
         assert_eq!(config.region.as_deref(), Some("iad"));
         assert_eq!(config.relays, vec!["wss://relay.example".to_string()]);
         assert_eq!(config.max_clients, None);
+    }
+
+    #[tokio::test]
+    async fn a_listing_says_whether_its_publisher_serves_a_model_itself() {
+        async fn publisher_serves(role: crate::mesh::NodeRole, hosted: &[&str]) -> Option<bool> {
+            let node = crate::mesh::Node::new_for_tests(role).await.unwrap();
+            node.set_hosted_models(hosted.iter().map(|model| model.to_string()).collect())
+                .await;
+            build_publish_listing(&node, &[], "invite".into(), 0, None, None, None)
+                .await
+                .publisher_serves
+        }
+        let host = crate::mesh::NodeRole::Host { http_port: 9337 };
+        assert_eq!(
+            publisher_serves(host.clone(), &["Qwen3-0.6B"]).await,
+            Some(true)
+        );
+        // A host that has nothing loaded, a worker and a client all answer a
+        // tunnelled request with 503, so they say so.
+        assert_eq!(publisher_serves(host, &[]).await, Some(false));
+        assert_eq!(
+            publisher_serves(crate::mesh::NodeRole::Worker, &[]).await,
+            Some(false)
+        );
+        assert_eq!(
+            publisher_serves(crate::mesh::NodeRole::Client, &[]).await,
+            Some(false)
+        );
     }
 }

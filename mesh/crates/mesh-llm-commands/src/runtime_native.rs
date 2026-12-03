@@ -109,7 +109,11 @@ pub async fn run_native_runtime_list(
     }
 
     let installed =
-        skippy_runtime_install::discover_local_native_runtimes(bundle_dirs, &cache, mesh_version)?;
+        mesh_llm_system::native_runtime_install::discover_local_native_runtimes_for_release(
+            bundle_dirs,
+            &cache,
+            mesh_version,
+        )?;
     formatter.render_installed(&installed, cache.root())
 }
 
@@ -339,7 +343,8 @@ fn cli_download_progress(json_output: bool) -> Option<NativeRuntimeDownloadProgr
     }))
 }
 
-fn human_bytes(bytes: u64) -> String {
+/// Formats a byte count with binary units (B, KiB, MiB, GiB), one decimal above bytes.
+pub(crate) fn human_bytes(bytes: u64) -> String {
     const UNITS: [&str; 4] = ["B", "KiB", "MiB", "GiB"];
     let mut value = bytes as f64;
     let mut unit = UNITS[0];
@@ -542,6 +547,17 @@ fn native_runtime_doctor_readiness(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn human_bytes_uses_binary_units() {
+        assert_eq!(human_bytes(1023), "1023 B");
+        assert_eq!(human_bytes(1024), "1.0 KiB");
+        assert_eq!(human_bytes(3 * 1024 * 1024 + 512 * 1024), "3.5 MiB");
+        assert_eq!(human_bytes(2 * 1024 * 1024 * 1024), "2.0 GiB");
+        // One byte below a threshold keeps the lower unit (rounds up to 1024.0).
+        assert_eq!(human_bytes(1024 * 1024 - 1), "1024.0 KiB");
+        assert_eq!(human_bytes(1024 * 1024 * 1024 - 1), "1024.0 MiB");
+    }
     use skippy_native_runtime::{
         CandidateEvaluation, CandidateRejection, NativeRuntimeArtifact, NativeRuntimeBackend,
         NativeRuntimeCache, NativeRuntimeManifest, NativeRuntimePlatform,
@@ -889,7 +905,7 @@ mod tests {
 
     #[test]
     fn available_runtime_bundle_dirs_expand_a_product_root() {
-        skippy_runtime_install::rerun_without_bundle_env!(
+        mesh_llm_system::rerun_without_bundle_env!(
             available_runtime_bundle_dirs_expand_a_product_root
         );
         let temp = tempfile::tempdir().unwrap();
@@ -908,7 +924,7 @@ mod tests {
 
     #[test]
     fn doctor_discovery_includes_a_bundle_when_the_cache_is_empty() {
-        skippy_runtime_install::rerun_without_bundle_env!(
+        mesh_llm_system::rerun_without_bundle_env!(
             doctor_discovery_includes_a_bundle_when_the_cache_is_empty
         );
         let temp = tempfile::tempdir().unwrap();

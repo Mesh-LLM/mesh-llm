@@ -1,3 +1,6 @@
+mod automatic_dispatch;
+#[cfg(test)]
+mod automatic_dispatch_tests;
 mod native_residency;
 use native_residency::route_request;
 mod buffered_exchange;
@@ -22,26 +25,38 @@ mod lifecycle_prepared_dispatch_live_tests;
 #[path = "ingress/typed_frontend_live_tests.rs"]
 mod lifecycle_typed_frontend_live_tests;
 mod missing_model;
+#[cfg(test)]
+#[path = "ingress/private_scope_tests.rs"]
+mod private_scope_tests;
 mod realtime_relay;
 mod rejection_telemetry;
+#[cfg(test)]
+#[path = "ingress/request_tier_tests.rs"]
+mod request_tier_tests;
+mod routing_headers;
+mod trust_routing;
+mod unnamed_model;
 use buffered_exchange::handle_buffered_api_request;
 pub(super) use exchange_events::{RawProxyTerminalFacts, publish_raw_proxy_terminal};
 use exchange_events::{
-    RemoteDeliveredFacts, client_nonce_source, local_route_delivered_by_peer,
-    mint_and_publish_effective_raw_proxy, publish_local_route_terminal, remote_delivered_terminal,
-    request_client_nonce,
+    RemoteDeliveredFacts, derive_and_publish_effective_raw_proxy, local_route_delivered_by_peer,
+    publish_local_route_terminal, remote_delivered_terminal,
 };
 #[cfg(test)]
 use exchange_events::{
-    exchange_output_digests_from_outcome, exchange_usage_from_outcome, plugin_route_status,
-    serving_provenance_for_model, serving_provenance_for_remote_mesh,
+    exchange_failure_class, exchange_output_digests_from_outcome, exchange_usage_from_outcome,
+    plugin_route_status, serving_provenance_for_model, serving_provenance_for_remote_mesh,
 };
 use missing_model::route_missing_local_model;
 #[cfg(test)]
 use missing_model::{has_local_unavailable_candidates, route_self_targeted_model};
 use rejection_telemetry::record_pre_routing_rejection;
+pub(crate) use routing_headers::mesh_routing_headers_requested;
+pub(super) use routing_headers::parse_mesh_routing_headers;
+use routing_headers::{mesh_headers_force_remote, parse_endpoint_id_hex, twin_bracket_id};
+use trust_routing::try_route_plugin_model;
 
-use crate::inference::{election, pipeline};
+use crate::inference::election;
 use crate::logging::{CallerPathType, OpenAiLifecycleAttachment, OpenAiRouteObserver};
 use crate::mesh;
 use crate::network::affinity;
@@ -50,6 +65,7 @@ use crate::network::openai::auto_route;
 use crate::network::openai::automatic;
 use crate::network::openai::client_stream::ClientStream;
 use crate::network::openai::transport as proxy;
+use crate::network::openai::trust_policy;
 use crate::network::openai::workload_routing::{
     self, is_audio_upload_path, is_document_ocr_path, model_satisfies_request,
     request_workload_class, required_request_workload, unsupported_workload_message,
@@ -66,7 +82,6 @@ use mesh_llm_events::{OutputEvent, emit_event};
 enum AutoRouteResolution {
     Continue {
         effective_model: Option<String>,
-        classification: Option<router::Classification>,
     },
     MediaUnsupported,
     WorkloadUnsupported(mesh::ModelWorkloadClass),
@@ -90,8 +105,11 @@ struct IngressRouteContext<'a> {
     /// The mesh node that sent this request over the HTTP tunnel, hex-encoded,
     /// from the tunnel's QUIC-authenticated remote `EndpointId`. `None` for a
     /// request on this node's local API. Carried onto the host-served
-    /// terminal as `ServingProvenance.requested_by_node_id`.
+    /// terminal as `ServingProvenance.requested_by_node_id`, and onto the
+    /// envelope of a raw-proxy exchange that failed (host-served or plugin-served).
     requested_by_node_id: Option<String>,
+    /// Host-only handoff for an automatic route exhausted before commitment.
+    automatic_retry: Option<&'a super::automatic_retry::AutomaticRetryHandoff>,
     /// Explicit exchange channel for the remote-mesh and host-served publish
     /// pairs. When `None`, falls back to `plugin_manager` as the channel
     /// (production path). Set to `Some` in tests to inject a recording double,
@@ -110,7 +128,6 @@ struct ProxyConnectionContext<'a> {
 
 struct AutoRouteDecision {
     effective_model: Option<String>,
-    classification: Option<router::Classification>,
     required_tokens: Option<u32>,
 }
 
@@ -221,6 +238,13 @@ async fn collect_available_models_for_auto_route(
             }
         }
     }
+    // A virtual model is a plugin's own directive, never a concrete model, so
+    // an automatic pick must not land on one (and loop back into the plugin).
+    if let Some(plugin_manager) = plugin_manager
+        && let Ok(virtual_models) = plugin_manager.virtual_models().await
+    {
+        available_models.retain(|name| !virtual_models.iter().any(|route| route.model_id == *name));
+    }
     available_models
 }
 
@@ -238,7 +262,6 @@ fn explicit_model_route(
     }
     AutoRouteResolution::Continue {
         effective_model: Some(model.to_owned()),
-        classification: None,
     }
 }
 
@@ -263,7 +286,8 @@ async fn auto_route_candidate_pool<'a>(
         available_models,
         &request.client_path,
         descriptors,
-    );
+    )
+    .await;
     if available.is_empty()
         && let Some(workload) = required_request_workload(&request.client_path)
     {
@@ -287,14 +311,14 @@ async fn auto_route_candidate_pool<'a>(
     Ok(auto_route::pool_for_ready_models(&available, &ready_models))
 }
 
-/// Admit explicit workloads or select a compatible automatic route, preserving committee mode.
+/// Admit explicit workloads or select a compatible automatic route, preserving plugin override mode.
 #[allow(clippy::too_many_arguments)]
 async fn resolve_auto_routed_model(
     node: &mesh::Node,
     request: &mut proxy::BufferedHttpRequest,
     targets: &election::ModelTargets,
     plugin_manager: Option<&crate::plugin::PluginManager>,
-    committee_available: bool,
+    plugin_override_available: bool,
     descriptors: &[crate::mesh::ServedModelDescriptor],
     required_tokens: Option<u32>,
     affinity: &affinity::AffinityRouter,
@@ -316,7 +340,6 @@ async fn resolve_auto_routed_model(
     if body_json.is_none() && requested_workload.is_none() {
         return AutoRouteResolution::Continue {
             effective_model: None,
-            classification: None,
         };
     }
 
@@ -328,26 +351,21 @@ async fn resolve_auto_routed_model(
             automatic::serving_mode(automatic::AutomaticRequest {
                 model: request.model_name.as_deref(),
                 // The forwarded path: `/v1/responses` has already been normalised onto
-                // chat completions by this point, so it stays committee-eligible.
+                // chat completions by this point, so it stays plugin override-eligible.
                 path: &request.path,
                 body,
             })
         },
     );
     match mode {
-        // Committee mode keeps the directive as the effective model only when
-        // the built-in MoA plugin is registered. Bare hosts and focused test
-        // harnesses may intentionally omit built-ins; in that case, preserve
-        // the directive's historical single-model fallback instead of trying
-        // to route the virtual id as though it were concrete.
-        automatic::ServingMode::Committee if committee_available => {
+        // Preserve the directive only for an explicitly installed virtual-model plugin.
+        automatic::ServingMode::PluginOverride if plugin_override_available => {
             return AutoRouteResolution::Continue {
                 effective_model: Some(automatic::DIRECTIVE.to_string()),
-                classification: None,
             };
         }
-        automatic::ServingMode::Committee => tracing::debug!(
-            "automatic routing: MoA virtual model is unavailable; serving from a single model"
+        automatic::ServingMode::PluginOverride => tracing::debug!(
+            "automatic routing: plugin override is unavailable; serving from a single model"
         ),
         // Single-model mode falls through to the capability-, readiness- and
         // affinity-aware selection below.
@@ -378,8 +396,6 @@ async fn resolve_auto_routed_model(
 
     let classification = body_json.map_or_else(
         || router::Classification {
-            category: router::Category::Chat,
-            complexity: router::Complexity::Quick,
             needs_tools: false,
             has_media_inputs: is_audio_upload_path(&request.client_path)
                 || is_document_ocr_path(&request.client_path),
@@ -388,19 +404,11 @@ async fn resolve_auto_routed_model(
     );
 
     let effective_model = router::pick_model_classified(&classification, &available).map(|name| {
-        tracing::info!(
-            "router: {:?}/{:?} tools={} → {name}",
-            classification.category,
-            classification.complexity,
-            classification.needs_tools
-        );
+        tracing::info!("router: tools={} → {name}", classification.needs_tools);
         name.to_string()
     });
 
-    AutoRouteResolution::Continue {
-        effective_model,
-        classification: Some(classification),
-    }
+    AutoRouteResolution::Continue { effective_model }
 }
 
 /// Check workload-aware ingress readiness, including remote and local-startup fallbacks.
@@ -413,8 +421,9 @@ async fn auto_route_model_has_ready_ingress_target(
     request_path: &str,
     affinity: &affinity::AffinityRouter,
 ) -> bool {
+    let trust = crate::network::request_trust::RequestTrust::UNRESTRICTED;
     let local_candidates =
-        workload_routing::ingress_candidates(node, model, request_path, targets).await;
+        workload_routing::ingress_candidates(node, model, request_path, targets, trust).await;
     if contains_routable_candidate(&local_candidates) {
         return auto_route::model_has_eligible_target(
             node,
@@ -471,7 +480,7 @@ async fn auto_route_model_has_ready_ingress_target(
 /// predicate below would match and then rewrite, diverging the wire identity
 /// from the authoritative expected identity. `transport.rs` carries the same
 /// guard for the same reason.
-fn maybe_enable_auto_route_hooks(
+pub(super) fn maybe_enable_auto_route_hooks(
     request: &mut proxy::BufferedHttpRequest,
     effective_model: Option<&str>,
 ) {
@@ -485,124 +494,13 @@ fn maybe_enable_auto_route_hooks(
     if !is_automatic {
         return;
     }
+    request.automatic_route = true;
     proxy::inject_skippy_hooks_flag(&mut request.raw, true);
-    // The directive itself is not a model. Committee mode keeps it in the body
-    // for the MoA gateway; only a resolved concrete model gets written back.
+    // The directive itself is not a model. PluginOverride mode keeps it in the body
+    // for the installed virtual-model plugin; only a resolved concrete model gets written back.
     if let Some(model) = effective_model.filter(|name| !automatic::is_directive(name)) {
         proxy::rewrite_model_field(request, model);
     }
-}
-
-async fn try_pipeline_proxy(
-    node: &mesh::Node,
-    tcp_stream: &mut ClientStream,
-    request: &mut proxy::BufferedHttpRequest,
-    targets: &election::ModelTargets,
-    strong_name: &str,
-    route_observer: OpenAiRouteObserver<'_>,
-) -> Option<proxy::RouteDispatchOutcome> {
-    let (planner_name, planner_port, strong_port) = pipeline_local_ports(targets, strong_name)?;
-
-    request.ensure_body_json();
-    let Some(body_json) = request.body_json.clone() else {
-        warn_pipeline_fallback(strong_name);
-        return None;
-    };
-
-    // The pipeline proxy rebuilds the outbound strong-model request from the
-    // parsed JSON body rather than forwarding `request.raw` byte-for-byte, so
-    // the capsule nonce stabilized at ingress would otherwise be dropped. Read
-    // it back off `raw` and thread it onto the strong-model call so the
-    // downstream response echoes the same value the client expects.
-    let (client_nonce, nonce_origin) = request.capsule_nonce_headers();
-    let capsule_nonce = proxy::PipelineCapsuleNonce {
-        client_nonce,
-        nonce_origin,
-        observation_id: request.exchange_observation_id.clone(),
-        exchange_id: Some(request.request_id.as_uuid().to_string()),
-    };
-
-    tracing::info!("pipeline: {planner_name} (plan) → {strong_name} (execute)");
-    let result = proxy::pipeline_proxy_local(
-        tcp_stream,
-        &request.path,
-        body_json,
-        planner_port,
-        &planner_name,
-        strong_port,
-        node,
-        &capsule_nonce,
-        super::response::RouteAttemptLoggingContext {
-            request_id: request.request_id,
-            response_adapter: request.response_adapter,
-            retry_policy: super::response::ResponseRetryPolicy::next_target_available(false),
-            route_observer,
-            served_by: None,
-            peer_capsule_id: None,
-        },
-    )
-    .await;
-    match result {
-        proxy::PipelineProxyResult::PolicyDenied { status_code } => {
-            Some(proxy::RouteDispatchOutcome::PolicyDenied { status_code })
-        }
-        proxy::PipelineProxyResult::RequiredHookFailed => {
-            Some(proxy::RouteDispatchOutcome::RequiredHookFailed)
-        }
-        proxy::PipelineProxyResult::Responded(status) => {
-            Some(proxy::RouteDispatchOutcome::Responded(status))
-        }
-        proxy::PipelineProxyResult::RespondedWithUsage { status_code, usage } => {
-            Some(proxy::RouteDispatchOutcome::RespondedWithUsage {
-                status_code,
-                usage,
-                // The pipeline (planner+strong-model) proxy path does not yet
-                // forward response-body output digests; the primary
-                // host-served path (`route_model_request`) does. Honest
-                // absence here until the pipeline path threads them too.
-                output_digests: Default::default(),
-            })
-        }
-        proxy::PipelineProxyResult::Dropped => Some(proxy::RouteDispatchOutcome::Dropped(
-            "pipeline_response_write_failed",
-        )),
-        proxy::PipelineProxyResult::FallbackToDirect => {
-            warn_pipeline_fallback(strong_name);
-            None
-        }
-    }
-}
-
-fn pipeline_local_ports(
-    targets: &election::ModelTargets,
-    strong_name: &str,
-) -> Option<(String, u16, u16)> {
-    let (planner_name, planner_port) = targets
-        .targets
-        .iter()
-        .find(|(name, target_vec)| {
-            *name != strong_name
-                && target_vec
-                    .iter()
-                    .any(|target| matches!(target, election::InferenceTarget::Local(_)))
-        })
-        .and_then(|(name, target_vec)| {
-            target_vec.iter().find_map(|target| match target {
-                election::InferenceTarget::Local(port) => Some((name.clone(), *port)),
-                _ => None,
-            })
-        })?;
-    let strong_port = targets.targets.get(strong_name).and_then(|target_vec| {
-        target_vec.iter().find_map(|target| match target {
-            election::InferenceTarget::Local(port) => Some(*port),
-            _ => None,
-        })
-    })?;
-    Some((planner_name, planner_port, strong_port))
-}
-
-fn warn_pipeline_fallback(strong_name: &str) {
-    tracing::warn!("pipeline: falling back to direct proxy for {strong_name}");
 }
 
 /// Dispatch to a local plugin endpoint when it is the only route for this
@@ -634,8 +532,10 @@ async fn try_plugin_when_no_mesh_candidate_serves(
     excluded: &[iroh::EndpointId],
     route_observer: OpenAiRouteObserver<'_>,
 ) -> Result<proxy::RouteDispatchOutcome, ClientStream> {
-    // Tokenize is not an inference endpoint a plugin serves.
-    if request.is_tokenize_request() {
+    // Tokenize is not an inference endpoint a plugin serves. Nor does a
+    // plugin serve a request whose trust policy requires receipts: it cannot
+    // prove the tier, so the mesh routes the request or fails it closed.
+    if request.is_tokenize_request() || trust_policy::restricts(request) {
         return Err(tcp_stream);
     }
     let Some(plugin_manager) = ctx.plugin_manager else {
@@ -653,6 +553,7 @@ async fn try_plugin_when_no_mesh_candidate_serves(
         model_name,
         &request.client_path,
         ctx.targets,
+        request.trust,
     )
     .await;
     // `ingress_candidates` falls back to `hosts_for_model`, which reads mesh
@@ -702,19 +603,49 @@ enum RemoteMeshRoute {
 /// `Some`) or returns the full filtered pool. Returns
 /// [`RemoteMeshRoute::TargetUnavailable`] when an explicit `target` is not
 /// in the candidate set -- the caller must fail closed, never substitute.
+/// Under the trust policy `trust` of a request on `path`, only the hosts
+/// that qualify right now are candidates.
 async fn resolve_remote_mesh_route(
     ctx: &IngressRouteContext<'_>,
     model_name: &str,
     target: Option<iroh::EndpointId>,
     excluded: &[iroh::EndpointId],
+    trust: crate::network::request_trust::RequestTrust,
+    path: &str,
 ) -> RemoteMeshRoute {
-    let remote_hosts: Vec<iroh::EndpointId> = ctx
+    let mut remote_hosts: Vec<iroh::EndpointId> = ctx
         .node
         .hosts_for_model(model_name)
         .await
         .into_iter()
         .filter(|id| !excluded.contains(id))
         .collect();
+    // A private request: these hosts were found after the ingress snapshot,
+    // so they get its split check too.
+    if mesh::current_private_scope().is_some() {
+        let mut found = election::ModelTargets::default();
+        found.targets.insert(
+            model_name.to_string(),
+            remote_hosts
+                .iter()
+                .map(|id| election::InferenceTarget::Remote(*id))
+                .collect(),
+        );
+        let kept = ctx
+            .node
+            .targets_in_current_private_scope(found)
+            .await
+            .candidates(model_name);
+        remote_hosts.retain(|id| kept.contains(&election::InferenceTarget::Remote(*id)));
+    }
+    let remote_hosts = crate::network::request_trust::permitted_hosts(
+        ctx.node,
+        trust,
+        model_name,
+        path,
+        remote_hosts,
+    )
+    .await;
 
     if let Some(target) = target {
         return if remote_hosts.contains(&target) {
@@ -749,118 +680,42 @@ async fn resolve_remote_mesh_route(
     RemoteMeshRoute::Targets(mesh_targets)
 }
 
-/// Decode a hex-encoded 32-byte `EndpointId` from a header value string.
-/// Leading/trailing whitespace is trimmed before decoding. Returns `None` on
-/// any decode or length error — the caller is responsible for turning `None`
-/// into an appropriate rejection (400 or 409).
-fn parse_endpoint_id_hex(value: &str) -> Option<iroh::EndpointId> {
-    let bytes = hex::decode(value.trim()).ok()?;
-    let bytes: [u8; 32] = bytes.as_slice().try_into().ok()?;
-    iroh::EndpointId::from_bytes(&bytes).ok()
-}
-
-/// Parse the (possibly repeated) `x-mesh-target` header values. Zero values
-/// is a no-op; exactly one must decode as an `EndpointId`; more than one is
-/// ambiguous and rejected rather than silently picking one.
-fn parse_mesh_target_header(values: &[String]) -> Result<Option<iroh::EndpointId>, String> {
-    match values {
-        [] => Ok(None),
-        [only] => parse_endpoint_id_hex(only)
-            .map(Some)
-            .ok_or_else(|| format!("invalid x-mesh-target value '{only}'")),
-        _ => Err("multiple x-mesh-target headers are ambiguous".to_string()),
-    }
-}
-
-/// Parse the `x-mesh-exclude` header value(s), each a comma-separated list of
-/// `EndpointId`s. Any unparseable OR empty entry rejects the whole request
-/// rather than silently dropping an exclusion the client asked for.
-fn parse_mesh_exclude_header(values: &[String]) -> Result<Vec<iroh::EndpointId>, String> {
-    let mut excluded = Vec::new();
-    for value in values {
-        for part in value.split(',') {
-            let part = part.trim();
-            if part.is_empty() {
-                return Err("x-mesh-exclude contains an empty entry".to_string());
-            }
-            let id = parse_endpoint_id_hex(part)
-                .ok_or_else(|| format!("invalid x-mesh-exclude value '{part}'"))?;
-            excluded.push(id);
-        }
-    }
-    Ok(excluded)
-}
-
-/// The longest `x-mesh-twin-bracket` value the host copies.
-const MAX_TWIN_BRACKET_LEN: usize = 128;
-
-/// Parse the (possibly repeated) `x-mesh-twin-bracket` header values. Zero
-/// values is a no-op; exactly one must be 1..=128 characters of
-/// `[A-Za-z0-9._:-]` once HTTP whitespace (SP/HTAB) is trimmed from its ends;
-/// any other whitespace, at the ends or inside, makes it malformed. More than
-/// one value is ambiguous and rejected. The value is otherwise opaque: the
-/// host copies it and never reads it.
-fn parse_twin_bracket_header(values: &[String]) -> Result<Option<String>, String> {
-    match values {
-        [] => Ok(None),
-        [only] => {
-            let value = only.trim_matches([' ', '\t']);
-            let valid = !value.is_empty()
-                && value.len() <= MAX_TWIN_BRACKET_LEN
-                && value
-                    .chars()
-                    .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | ':' | '-'));
-            valid
-                .then(|| value.to_string())
-                .map(Some)
-                .ok_or_else(|| format!("invalid x-mesh-twin-bracket value '{value}'"))
-        }
-        _ => Err("multiple x-mesh-twin-bracket headers are ambiguous".to_string()),
-    }
-}
-
-fn twin_bracket_id(request: &proxy::BufferedHttpRequest) -> Result<Option<String>, String> {
-    parse_twin_bracket_header(&request.twin_bracket_header_values()?)
-}
-
-/// Parse and validate the raw `x-mesh-target` / `x-mesh-exclude` header
-/// values off `request` in one place, so every caller enforces them the same
-/// way before making a routing decision.
-fn parse_mesh_routing_headers(
+/// Proxy `request` to the plugin endpoint serving `model_name`. The plugin's
+/// own inference for the request runs no higher than its tier, until the
+/// plugin has answered it.
+async fn route_to_plugin_endpoint(
+    ctx: &IngressRouteContext<'_>,
+    plugin_manager: &crate::plugin::PluginManager,
+    endpoint: &crate::plugin::InferenceEndpointRoute,
+    tcp_stream: &mut ClientStream,
     request: &proxy::BufferedHttpRequest,
-) -> Result<(Option<iroh::EndpointId>, Vec<iroh::EndpointId>), String> {
-    let (target_values, exclude_values) = request.mesh_routing_header_values()?;
-    let target = parse_mesh_target_header(&target_values)?;
-    let excluded = parse_mesh_exclude_header(&exclude_values)?;
-    Ok((target, excluded))
-}
-
-/// Whether `request` carries a non-trivial `x-mesh-target`/`x-mesh-exclude`
-/// ask. Malformed headers are already rejected with 400 wherever this
-/// request is validated before reaching MoA, so a parse failure here (which
-/// should not happen at this point) is treated as "no ask" rather than
-/// re-rejecting. Shared by virtual-model and ordinary routing call sites
-/// and the passive mesh-request path in `transport.rs`) so "does this
-/// request want routing headers honored" is answered the same way in both
-/// places.
-pub(crate) fn mesh_routing_headers_requested(request: &proxy::BufferedHttpRequest) -> bool {
-    matches!(
-        parse_mesh_routing_headers(request),
-        Ok((target, excluded)) if target.is_some() || !excluded.is_empty()
+    model_name: &str,
+    route_observer: OpenAiRouteObserver<'_>,
+) -> proxy::RouteDispatchOutcome {
+    let tiered_call = plugin_manager.begin_tiered_invocation(
+        &endpoint.plugin_name,
+        crate::mesh::request_tier::current_request_tier(),
+    );
+    let outcome = proxy::route_http_endpoint_request(
+        ctx.node,
+        Some(model_name),
+        proxy::RouteSelectionMetadata {
+            provider: Some(&endpoint.plugin_name),
+            engine: Some(&endpoint.endpoint_id),
+            observe_local_inference: endpoint.observe_local_inference,
+        },
+        tcp_stream,
+        &endpoint.address,
+        request,
+        route_observer,
     )
-}
-
-/// Whether `x-mesh-target`/`x-mesh-exclude` must force this request away from
-/// local candidates: an exclude naming this node, or a target naming some
-/// other peer. A target naming this node is not forcing -- it is allowed to
-/// serve locally (checked by the ordinary local-candidate path) and only
-/// changes whether `x-mesh-served-by` is echoed.
-fn mesh_headers_force_remote(
-    self_id: iroh::EndpointId,
-    target: Option<iroh::EndpointId>,
-    excluded: &[iroh::EndpointId],
-) -> bool {
-    excluded.contains(&self_id) || target.is_some_and(|id| id != self_id)
+    .await;
+    if let Some(call) = tiered_call
+        && outcome.response_written()
+    {
+        call.finish();
+    }
+    outcome
 }
 
 /// Dispatch an inference request to an out-of-process plugin endpoint that
@@ -869,7 +724,10 @@ fn mesh_headers_force_remote(
 /// an effective and a terminal OpenAI exchange event to the plugin bus so any
 /// observing plugin can track the full lifecycle of each exchange, including
 /// cases where the backend returns an error or the connection is dropped.
-async fn try_route_plugin_model(
+///
+/// Callers go through [`trust_routing::try_route_plugin_model`], which first
+/// refuses a request whose trust policy a plugin cannot satisfy.
+async fn route_plugin_model(
     ctx: &IngressRouteContext<'_>,
     mut tcp_stream: ClientStream,
     request: &proxy::BufferedHttpRequest,
@@ -906,17 +764,14 @@ async fn try_route_plugin_model(
     {
         Ok(Some(endpoint)) => {
             let exchange_id =
-                mint_and_publish_effective_raw_proxy(plugin_manager, model_name).await;
-            let outcome = proxy::route_http_endpoint_request(
-                ctx.node,
-                Some(model_name),
-                proxy::RouteSelectionMetadata {
-                    provider: Some(&endpoint.plugin_name),
-                    engine: Some(&endpoint.endpoint_id),
-                },
+                derive_and_publish_effective_raw_proxy(plugin_manager, request, model_name).await;
+            let outcome = route_to_plugin_endpoint(
+                ctx,
+                plugin_manager,
+                &endpoint,
                 &mut tcp_stream,
-                &endpoint.address,
                 request,
+                model_name,
                 route_observer,
             )
             .await;
@@ -943,8 +798,7 @@ async fn try_route_plugin_model(
                 RawProxyTerminalFacts {
                     served_locally: false, // plugin-served: never this node's own hardware/weights
                     request_digest: request_digest.as_deref(),
-                    requested_by_node_id: None, // no host-served provenance block on this path
-                    client_nonce: None,
+                    requested_by_node_id: ctx.requested_by_node_id.as_deref(), // named on a failed exchange only; no provenance block on this path
                 },
             )
             .await;
@@ -1038,17 +892,17 @@ async fn route_prepared_request(
         // `x-mesh-exclude` BEFORE the local-candidate check below -- a
         // targeted or excluded request must never be silently served from
         // local candidates without ever consulting these headers.
-        let parsed = parse_mesh_routing_headers(request)
-            .and_then(|routing| twin_bracket_id(request).map(|_| routing));
-        let (target, excluded) = match parsed {
-            Ok(parsed) => parsed,
-            Err(message) => {
-                return response_outcome(
-                    400,
-                    proxy::send_400_observed(tcp_stream, &message, route_observer).await,
-                );
-            }
-        };
+        // The request trust policy narrows the candidates the same way.
+        let (tcp_stream, ask) =
+            match trust_routing::routing_ask(tcp_stream, ctx, request, model_name, route_observer)
+                .await
+            {
+                trust_routing::Ask::Route(stream, ask) => (stream, ask),
+                trust_routing::Ask::Answered(outcome) => return outcome,
+            };
+        let trusted_ctx = ask.trusted_targets.as_ref().map(|t| ctx.with_targets(t));
+        let ctx = trusted_ctx.as_ref().unwrap_or(ctx);
+        let (target, excluded) = (ask.target, ask.excluded);
         let self_id = ctx.node.id();
         let forced_remote = mesh_headers_force_remote(self_id, target, &excluded);
 
@@ -1124,7 +978,7 @@ async fn route_prepared_request(
         // together. Tokenize requests are not chat exchanges, so they are not
         // announced. `plugin_manager` is `None` when no plugin is loaded, and
         // even with one loaded nothing may declare `openai.exchange.v1` — in
-        // either case there is no subscriber, so skip minting an exchange id
+        // either case there is no subscriber, so skip deriving an exchange id
         // and, below, the body digest and served-model provenance lookup
         // that only exist to build an event nobody would receive.
         let channel = ctx.exchange_events_channel();
@@ -1135,7 +989,7 @@ async fn route_prepared_request(
         let announce = (!request.is_tokenize_request() && has_subscriber)
             .then_some(channel)
             .flatten()
-            .map(|channel| (channel, uuid::Uuid::new_v4().to_string()));
+            .map(|channel| (channel, request.exchange_id()));
         // Digest the REAL request body up front, while the parsed body is still
         // in hand and before `route_model_request` streams it to the backend —
         // this is the one binding a downstream capsule needs to tie its
@@ -1167,10 +1021,10 @@ async fn route_prepared_request(
             .map(|id| hex::encode(id.as_bytes()));
         // Election here chooses among this node AND every peer serving the
         // model, so a delivered attempt may come from a peer. These sinks
-        // record which peer delivered (and the response marker it returned),
+        // record which peer delivered (and the served-model headers it returned),
         // so the terminal names the real server instead of this node.
         let served_by_node_id_sink = proxy::ServedByNodeIdSink::new();
-        let peer_capsule_id_sink = proxy::PeerCapsuleIdSink::new();
+        let peer_served_model_sink = proxy::PeerServedModelSink::new();
         let outcome = proxy::route_model_request(
             ctx.node.clone(),
             tcp_stream,
@@ -1179,11 +1033,12 @@ async fn route_prepared_request(
             request,
             proxy::RouteModelRequestContext {
                 local_execution_only,
+                automatic_retry: ctx.automatic_retry,
                 required_tokens,
                 affinity: ctx.affinity,
                 route_observer,
                 served_by_header: served_by_hex.as_deref(),
-                peer_capsule_id: Some(&peer_capsule_id_sink),
+                peer_served_model_sink: Some(&peer_served_model_sink),
                 served_by_node_id: Some(&served_by_node_id_sink),
             },
         )
@@ -1191,16 +1046,13 @@ async fn route_prepared_request(
         if let Some((channel, exchange_id)) = announce.as_ref() {
             let delivered_by_peer = served_by_node_id_sink.take().map(|peer_hex| {
                 local_route_delivered_by_peer(
-                    request,
                     exchange_id.clone(),
                     model_name,
                     peer_hex,
-                    peer_capsule_id_sink.take(),
-                    peer_capsule_id_sink.take_served_model(),
+                    peer_served_model_sink.take_served_model(),
                     request_digest.clone(),
                 )
             });
-            let client_nonce = request_client_nonce(request);
             publish_local_route_terminal(
                 ctx.node,
                 *channel,
@@ -1212,9 +1064,6 @@ async fn route_prepared_request(
                     served_locally: true, // host-served: this node's own weights and hardware survey
                     request_digest: request_digest.as_deref(),
                     requested_by_node_id: ctx.requested_by_node_id.as_deref(),
-                    client_nonce: client_nonce
-                        .as_ref()
-                        .map(|(nonce, source)| (nonce.as_str(), *source)),
                 },
             )
             .await;
@@ -1222,34 +1071,7 @@ async fn route_prepared_request(
         outcome
     } else {
         // No model specified — generic fallback routing to first available target.
-        let target = first_available_target(ctx.targets);
-        let mut tcp_stream = tcp_stream;
-        if let Some(outcome) = super::exchange_admission::admit_selected_route(
-            ctx.node,
-            &mut tcp_stream,
-            request,
-            None,
-            "mesh",
-            super::exchange_admission::SelectedRouteTarget::Mesh(&target),
-            1,
-        )
-        .await
-        {
-            return outcome;
-        }
-        proxy::route_to_target(
-            ctx.node.clone(),
-            tcp_stream,
-            None,
-            target,
-            &request.raw,
-            proxy::RouteTargetContext {
-                request_id: request.request_id,
-                response_adapter: request.response_adapter,
-                route_observer,
-            },
-        )
-        .await
+        unnamed_model::route_unnamed_model_request(tcp_stream, request, ctx, route_observer).await
     }
 }
 
@@ -1276,16 +1098,27 @@ fn prepare_cache_routing_body(
 /// satisfy the media inputs or workload class of the request. Side-effects:
 /// enables auto route hooks on the buffered request if a model is selected,
 /// and records the model hit on the node for activity tracking.
+#[cfg(test)]
 async fn prepare_auto_route_decision(
     request: &mut proxy::BufferedHttpRequest,
     ctx: &IngressRouteContext<'_>,
     descriptors: &[crate::mesh::ServedModelDescriptor],
 ) -> Result<AutoRouteDecision, AutoRouteRejection> {
+    prepare_auto_route_decision_with_mode(request, ctx, descriptors, false).await
+}
+
+async fn prepare_auto_route_decision_with_mode(
+    request: &mut proxy::BufferedHttpRequest,
+    ctx: &IngressRouteContext<'_>,
+    descriptors: &[crate::mesh::ServedModelDescriptor],
+    single_model_only: bool,
+) -> Result<AutoRouteDecision, AutoRouteRejection> {
     let required_tokens = proxy::request_context_budget(request);
-    let committee_available = if request
-        .model_name
-        .as_deref()
-        .is_some_and(automatic::is_directive)
+    let plugin_override_available = if !single_model_only
+        && request
+            .model_name
+            .as_deref()
+            .is_some_and(automatic::is_directive)
     {
         match ctx.plugin_manager {
             Some(manager) => manager
@@ -1304,24 +1137,20 @@ async fn prepare_auto_route_decision(
         request,
         ctx.targets,
         ctx.plugin_manager,
-        committee_available,
+        plugin_override_available,
         descriptors,
         required_tokens,
         ctx.affinity,
     )
     .await
     {
-        AutoRouteResolution::Continue {
-            effective_model,
-            classification,
-        } => {
+        AutoRouteResolution::Continue { effective_model } => {
             maybe_enable_auto_route_hooks(request, effective_model.as_deref());
             if let Some(name) = effective_model.as_ref() {
                 ctx.node.record_request(name);
             }
             Ok(AutoRouteDecision {
                 effective_model,
-                classification,
                 required_tokens,
             })
         }
@@ -1421,27 +1250,6 @@ async fn maybe_handle_control_request(
     Err(tcp_stream)
 }
 
-fn pipeline_route_model<'a>(
-    request: &proxy::BufferedHttpRequest,
-    decision: &AutoRouteDecision,
-    routing_model: Option<&'a str>,
-) -> Option<&'a str> {
-    let use_pipeline = decision
-        .classification
-        .as_ref()
-        .map(pipeline::should_pipeline)
-        .unwrap_or(false)
-        && matches!(
-            request.response_adapter,
-            proxy::ResponseAdapter::None
-                | proxy::ResponseAdapter::OpenAiChatCompletionsJson
-                | proxy::ResponseAdapter::OpenAiChatCompletionsStream
-                | proxy::ResponseAdapter::AnthropicMessagesJson
-                | proxy::ResponseAdapter::AnthropicMessagesStream
-        );
-    use_pipeline.then_some(routing_model).flatten()
-}
-
 /// Which non-`route_request` dispatch kind, if any, this request will take —
 /// each one bypasses `route_request`'s own header enforcement entirely, so a
 /// caller holding `x-mesh-target`/`x-mesh-exclude` must reject before
@@ -1454,13 +1262,11 @@ fn pipeline_route_model<'a>(
 /// Virtual models are deliberately not covered here. Their manifest-backed
 /// dispatch stage rejects routing headers before invoking the owning plugin.
 fn mesh_routing_unsupported_dispatch_kind(
-    request: &proxy::BufferedHttpRequest,
+    _request: &proxy::BufferedHttpRequest,
     decision: &AutoRouteDecision,
-    routing_model: Option<&str>,
+    _routing_model: Option<&str>,
 ) -> Option<&'static str> {
-    if pipeline_route_model(request, decision, routing_model).is_some() {
-        Some("pipeline")
-    } else if decision.effective_model.is_none() {
+    if decision.effective_model.is_none() {
         Some("no model specified")
     } else {
         None
@@ -1469,15 +1275,15 @@ fn mesh_routing_unsupported_dispatch_kind(
 
 /// Enforce `x-mesh-target`/`x-mesh-exclude` before ANY dispatch decision is
 /// made -- not just the ordinary model-bearing path inside `route_request`.
-/// Pipeline and the model-less fallback both run before `route_request` ever
+/// The model-less fallback runs before `route_request` ever
 /// parses the headers, so a malformed header on one of those paths used to
 /// reach whatever status that dispatch kind happens to fail with instead of
 /// 400, and a *valid* header was silently ignored rather than being honored
-/// or explicitly rejected (CodeRabbit + ndizazzo P1, PR #1671 round 2 --
-/// "where are these headers enforced" is answered once, here, rather than
-/// once per dispatch kind). Returns the stream to continue dispatch when the
-/// headers are absent or compatible with where this request is headed;
-/// returns the terminal outcome (already written to the stream) otherwise.
+/// or explicitly rejected ("where are these headers enforced" is
+/// answered once, here, rather than once per dispatch kind). Returns
+/// the stream to continue dispatch when the headers are absent or
+/// compatible with where this request is headed; returns the terminal
+/// outcome (already written to the stream) otherwise.
 /// `route_request` re-parses the same immutable request headers for its own
 /// model-bearing enforcement; that second parse is cheap and keeps this
 /// function from having to thread the parsed values through.
@@ -1507,23 +1313,27 @@ async fn enforce_mesh_routing_headers_before_dispatch(
             ));
         }
     };
-    if target.is_none() && excluded.is_empty() {
+    if target.is_none() && excluded.is_empty() && !trust_policy::restricts(request) {
         return Ok(tcp_stream);
     }
-    match mesh_routing_unsupported_dispatch_kind(request, decision, routing_model) {
-        Some(kind) => Err(response_outcome(
-            409,
-            proxy::send_409_observed(
-                tcp_stream,
-                &format!(
-                    "routing headers present but this dispatch does not support them ({kind})"
-                ),
-                route_observer,
-            )
-            .await,
-        )),
-        None => Ok(tcp_stream),
+    let Some(kind) = mesh_routing_unsupported_dispatch_kind(request, decision, routing_model)
+    else {
+        return Ok(tcp_stream);
+    };
+    // A dispatch that cannot honor the trust policy answers with the policy's
+    // own error code, whatever routing headers came with the request.
+    if let Some(rejection) = trust_policy::unprovable(request, &format!("this dispatch ({kind})")) {
+        return Err(trust_policy::answer(tcp_stream, rejection, route_observer).await);
     }
+    Err(response_outcome(
+        409,
+        proxy::send_409_observed(
+            tcp_stream,
+            &format!("routing headers present but this dispatch does not support them ({kind})"),
+            route_observer,
+        )
+        .await,
+    ))
 }
 
 /// Apply activity-policy admission to an inference request that has already
@@ -1538,31 +1348,20 @@ async fn admit_buffered_api_request(
     ingress_type: crate::runtime::IngressType,
     lifecycle: &OpenAiLifecycleAttachment,
 ) -> Result<ClientStream, proxy::RouteDispatchOutcome> {
+    let requester = ctx
+        .route
+        .requested_by_node_id
+        .as_deref()
+        .and_then(parse_endpoint_id_hex);
+    let admitted_as = ctx
+        .route
+        .node
+        .private_node_admission_ingress(ingress_type, requester);
     check_activity_admission(
         tcp_stream,
         &ctx.route.node.activity_policy_guard,
-        ingress_type,
+        admitted_as,
         lifecycle.route_observer(),
-    )
-    .await
-}
-
-async fn try_pipeline_route(
-    tcp_stream: &mut ClientStream,
-    request: &mut proxy::BufferedHttpRequest,
-    ctx: &IngressRouteContext<'_>,
-    decision: &AutoRouteDecision,
-    routing_model: Option<&str>,
-    route_observer: OpenAiRouteObserver<'_>,
-) -> Option<proxy::RouteDispatchOutcome> {
-    let strong_name = pipeline_route_model(request, decision, routing_model)?;
-    try_pipeline_proxy(
-        ctx.node,
-        tcp_stream,
-        request,
-        ctx.targets,
-        strong_name,
-        route_observer,
     )
     .await
 }
@@ -1594,6 +1393,11 @@ async fn try_handle_virtual_model_intercept(
         .is_some();
     if !is_virtual {
         return VirtualModelInterceptResult::NotVirtual(tcp_stream);
+    }
+    if let Some(rejection) = trust_policy::unprovable(request, "a virtual model") {
+        return VirtualModelInterceptResult::Handled(
+            trust_policy::answer(tcp_stream, rejection, route_observer).await,
+        );
     }
     if mesh_routing_headers_requested(request) {
         let outcome = response_outcome(
@@ -1640,6 +1444,7 @@ async fn try_handle_virtual_model_intercept(
         request.response_adapter,
         route_observer,
         request.exchange_observation_id.as_deref(),
+        request.exchange_id(),
         request.request_id.as_uuid().to_string(),
     )
     .await
@@ -1690,51 +1495,101 @@ async fn handle_api_proxy_connection_inner(
         .peer_blocks
         .without_blocked(&targets, crate::network::peer_blocks::now_ms());
     let plugin_manager = node.plugin_manager().await;
-    match proxy::read_http_request_with_plugin_manager_with_context(
+    // A request a peer forwarded was transformed on the node its client used.
+    let transforms = if ingress_type == crate::runtime::IngressType::RemoteQuicHttp {
+        super::request_parse::RequestTransforms::Skip
+    } else {
+        super::request_parse::RequestTransforms::Apply
+    };
+    let request = match proxy::read_http_request_with_plugin_manager_with_context(
         &mut tcp_stream,
         plugin_manager.as_ref(),
+        transforms,
     )
     .await
     {
-        Ok(request) if realtime_relay::is_realtime_upgrade(&request) => {
-            realtime_relay::relay(
-                &node,
-                tcp_stream,
-                &request,
-                &targets,
-                ingress_type,
-                requested_by,
-            )
-            .await;
-        }
-        Ok(request) => {
-            let route = IngressRouteContext {
-                node: &node,
-                targets: &targets,
-                affinity: &affinity,
-                plugin_manager: plugin_manager.as_ref(),
-                requested_by_node_id: requested_by.map(|id| hex::encode(id.as_bytes())),
-                #[cfg(test)]
-                exchange_channel: None,
-            };
-            handle_buffered_api_request(
-                tcp_stream,
-                request,
-                ProxyConnectionContext { route },
-                source_addr,
-                ingress_type,
-            )
-            .await;
-        }
+        Ok(request) => request,
         Err(error) => {
             let _ = super::parse_failure::send_read_failure(tcp_stream, &error).await;
+            return;
         }
-    }
+    };
+    let Some((tcp_stream, request, scope)) = super::routing_scope::resolve_at_ingress(
+        &node,
+        tcp_stream,
+        request,
+        ingress_type,
+        requested_by,
+    )
+    .await
+    else {
+        return;
+    };
+    let targets = match &scope {
+        Some(scope) => node.targets_in_private_scope(scope, &targets).await,
+        None => targets,
+    };
+    let tier = node
+        .ingress_request_tier(&request.raw, ingress_type, requested_by)
+        .await;
+    // Boxed: the dispatch future is large, and the scope wrapper would
+    // otherwise move it across another stack frame.
+    let dispatch = Box::pin(async move {
+        let mut request = request;
+        // The one trust policy decision of the request, made before any
+        // path is chosen for it, and inside the request's private scope so
+        // it sees the same peers the routing does.
+        // Each step is boxed: together their states made this future too
+        // large for a test thread's stack in a debug build.
+        let decided = Box::pin(trust_policy::decide(
+            &node,
+            &mut request,
+            requested_by.is_some(),
+        ))
+        .await;
+        if realtime_relay::is_realtime_upgrade(&request) {
+            let admitted =
+                Box::pin(trust_policy::admit_session(tcp_stream, &request, decided)).await;
+            if let Some(tcp_stream) = admitted {
+                Box::pin(realtime_relay::relay(
+                    &node,
+                    tcp_stream,
+                    &request,
+                    &targets,
+                    ingress_type,
+                    requested_by,
+                ))
+                .await;
+            }
+            return;
+        }
+        let route = IngressRouteContext {
+            node: &node,
+            targets: &targets,
+            affinity: &affinity,
+            plugin_manager: plugin_manager.as_ref(),
+            requested_by_node_id: requested_by.map(|id| hex::encode(id.as_bytes())),
+            automatic_retry: None,
+            #[cfg(test)]
+            exchange_channel: None,
+        };
+        Box::pin(handle_buffered_api_request(
+            tcp_stream,
+            request,
+            ProxyConnectionContext { route },
+            source_addr,
+            ingress_type,
+            decided,
+        ))
+        .await;
+    });
+    mesh::with_private_scope(scope, mesh::request_tier::with_request_tier(tier, dispatch)).await;
 }
 
 /// A request that arrived over the mesh HTTP tunnel. `remote` is the tunnel's
 /// QUIC-authenticated peer, the node that asked; it is carried onto the
-/// host-served terminal as `requested_by_node_id`.
+/// host-served terminal as `requested_by_node_id`, and onto the terminal of a
+/// raw-proxy exchange that failed.
 pub(crate) async fn handle_remote_http_stream(
     node: mesh::Node,
     stream: ClientStream,
@@ -1870,17 +1725,6 @@ pub(crate) async fn bootstrap_proxy(
     }
 }
 
-fn first_available_target(targets: &election::ModelTargets) -> election::InferenceTarget {
-    for hosts in targets.targets.values() {
-        for target in hosts {
-            if !matches!(target, election::InferenceTarget::None) {
-                return target.clone();
-            }
-        }
-    }
-    election::InferenceTarget::None
-}
-
 fn has_available_candidates(targets: &election::ModelTargets, model: &str) -> bool {
     contains_routable_candidate(&targets.candidates(model))
 }
@@ -1911,6 +1755,10 @@ pub(crate) fn callable_models(targets: &election::ModelTargets) -> Vec<String> {
 mod durable_artifacts;
 
 #[cfg(test)]
+#[path = "ingress_tests/failure_class.rs"]
+mod failure_class;
+
+#[cfg(test)]
 #[path = "ingress_tests/automatic_routing.rs"]
 mod automatic_routing;
 
@@ -1923,9 +1771,6 @@ mod audio_workloads;
 mod request_object_cleanup;
 
 #[cfg(test)]
-#[path = "ingress_tests/served_terminal_nonce.rs"]
-mod served_terminal_nonce;
-
 #[cfg(test)]
 #[path = "ingress_tests/missing_model.rs"]
 mod missing_model_tests;
@@ -1937,3 +1782,11 @@ mod tests;
 #[cfg(test)]
 #[path = "ingress_tests/telemetry_rejection.rs"]
 mod telemetry_rejection;
+
+#[cfg(test)]
+#[path = "ingress_tests/exchange_id_join.rs"]
+mod exchange_id_join;
+
+#[cfg(test)]
+#[path = "ingress_tests/unknown_path.rs"]
+mod unknown_path;

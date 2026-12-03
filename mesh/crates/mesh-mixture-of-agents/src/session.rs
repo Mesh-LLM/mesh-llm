@@ -16,8 +16,8 @@
 //! `Session` across requests — but the gateway never invokes
 //! `record_assistant_response` / `record_turn_outcome` in production, so
 //! "Continuation" turns never fired and the summary was never built.
-//! PR #566 review (Copilot) called this out as silently-dead code. We have
-//! removed it. Continuation context comes from the caller's `messages`.
+//! The code was silently dead and has been removed. Continuation context
+//! comes from the caller's `messages`.
 
 use serde_json::Value;
 
@@ -412,7 +412,7 @@ mod tests {
 
     #[test]
     fn malformed_tool_calls_are_dropped_not_collapsed_to_empty_id() {
-        // Regression for PR #612 review (Copilot): missing/empty `id` or
+        // Regression: missing/empty `id` or
         // `function.name` used to default to "" and still push a
         // PendingToolCall. Two such malformed entries would then share
         // `call_id == ""` and any `role: "tool"` with a missing

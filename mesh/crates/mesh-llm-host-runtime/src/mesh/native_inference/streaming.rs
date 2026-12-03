@@ -2,6 +2,7 @@
 use super::*;
 use futures_util::StreamExt;
 use serde_json::Value;
+use skippy_inference_api::chat::identifiers::ChatStreamNormalizationState;
 use tokio::sync::mpsc;
 
 type ChunkSender = mpsc::Sender<Result<Value>>;
@@ -32,7 +33,11 @@ impl Node {
         let (tx, rx) = mpsc::channel(16);
         let node = self.clone();
         let idle = self.native_inference.stream_idle();
-        let task = tokio::spawn(async move {
+        // The caller's tier and private scope are task-local, so they are
+        // carried onto the producing task.
+        let tier = super::request_tier::current_request_tier();
+        let scope = super::current_private_scope();
+        let produce = async move {
             let result = tokio::select! {
                 _ = tx.closed() => return,
                 result = async {
@@ -46,7 +51,11 @@ impl Node {
             if let Err(error) = result {
                 let _ = tx.send(Err(error)).await;
             }
-        });
+        };
+        let task = tokio::spawn(super::with_private_scope(
+            scope,
+            super::request_tier::with_request_tier(tier, produce),
+        ));
         Ok(ChatCompletionStream::new(rx, task))
     }
 
@@ -56,7 +65,7 @@ impl Node {
         tx: &ChunkSender,
         idle: Duration,
     ) -> Result<()> {
-        let mut prepared = self.prepare_native_chat(call, false).await?;
+        let mut prepared = self.prepare_native_chat(call, None).await?;
         let request = std::mem::take(&mut prepared.request);
         let mut chunks = tokio::select! {
             _ = tx.closed() => return Ok(()),
@@ -65,6 +74,7 @@ impl Node {
                 prepared.backend.chat_completion_stream(request, prepared.context.clone()),
             ) => started??,
         };
+        let mut normalization = ChatStreamNormalizationState::default();
         loop {
             let chunk = tokio::select! {
                 _ = tx.closed() => return Ok(()),
@@ -73,7 +83,9 @@ impl Node {
             let Some(chunk) = chunk else {
                 break;
             };
-            tx.send(Ok(serde_json::to_value(chunk?)?))
+            let mut chunk = serde_json::to_value(ChatCompletionChunk::from(chunk?))?;
+            normalization.normalize_chunk(&mut chunk);
+            tx.send(Ok(chunk))
                 .await
                 .context("native chunk consumer closed")?;
         }
@@ -90,6 +102,7 @@ impl Node {
         let (_send, mut recv) = tokio::time::timeout(idle, self.open_native_chat(provider, &call))
             .await
             .context("native inference timed out opening the provider stream")??;
+        let mut normalization = ChatStreamNormalizationState::default();
         loop {
             let frame = tokio::select! {
                 _ = tx.closed() => return Ok(()),
@@ -103,8 +116,9 @@ impl Node {
             if frame.payload_json.is_empty() {
                 return Ok(());
             }
-            let chunk =
+            let mut chunk =
                 serde_json::from_slice(&frame.payload_json).context("decode native chat chunk")?;
+            normalization.normalize_chunk(&mut chunk);
             tx.send(Ok(chunk))
                 .await
                 .context("native chunk consumer closed")?;
@@ -114,11 +128,12 @@ impl Node {
     pub(super) async fn serve_native_chat(
         &self,
         call: NativeChatRequest,
+        requester: EndpointId,
         send: &mut iroh::endpoint::SendStream,
     ) -> Result<()> {
         let idle = self.native_inference.stream_idle();
         let stream = call.request.stream;
-        let mut prepared = self.prepare_native_chat(call, true).await?;
+        let mut prepared = self.prepare_native_chat(call, Some(requester)).await?;
         let request = std::mem::take(&mut prepared.request);
         if stream {
             let mut chunks = tokio::select! {
@@ -128,6 +143,7 @@ impl Node {
                     prepared.backend.chat_completion_stream(request, prepared.context.clone()),
                 ) => started??,
             };
+            let mut normalization = ChatStreamNormalizationState::default();
             loop {
                 let chunk = tokio::select! {
                     _ = send.stopped() => return Ok(()),
@@ -136,7 +152,9 @@ impl Node {
                 let Some(chunk) = chunk else {
                     break;
                 };
-                send_value(send, &chunk?).await?;
+                let mut chunk = serde_json::to_value(ChatCompletionChunk::from(chunk?))?;
+                normalization.normalize_chunk(&mut chunk);
+                send_value(send, &chunk).await?;
             }
             write_native_frame(
                 send,
@@ -152,7 +170,7 @@ impl Node {
                 _ = send.stopped() => return Ok(()),
                 response = prepared.backend.chat_completion_with_context(request, prepared.context.clone()) => response?,
             };
-            send_value(send, &response).await
+            send_value(send, &ChatCompletionResponse::from(response)).await
         }
     }
 }

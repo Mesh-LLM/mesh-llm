@@ -735,36 +735,6 @@
       }
     },
     {
-      "canonical_path": "plugin.<plugin-name>.url",
-      "owner": "built_in",
-      "source": {
-        "kind": "built_in"
-      },
-      "value_schema": {
-        "kind": "url"
-      },
-      "support": "supported",
-      "control_surfaces": [
-        "config_file",
-        "plugin_manifest"
-      ],
-      "apply_mode": "static_on_load",
-      "restart_scope": "process_restart",
-      "visibility": "user",
-      "description": "URL used by endpoint-style plugins.",
-      "presentation": {
-        "label": "Base URL",
-        "help": "URL used by endpoint-style plugins.",
-        "category_id": "plugin-host",
-        "category_label": "Plugin Host",
-        "category_summary": "Host-owned plugin process and startup settings",
-        "category_order": 10,
-        "setting_order": 20,
-        "placeholder": "http://localhost:8000/v1",
-        "control_hint": "text"
-      }
-    },
-    {
       "canonical_path": "plugin.blackboard.settings.projector_path",
       "owner": "plugin",
       "source": {
@@ -1005,7 +975,7 @@
       "name": "blobstore",
       "enabled": true,
       "source_repository": "built-in",
-      "installed_version": "0.78.0",
+      "installed_version": "0.81.0-rc.1",
       "last_status": "built-in",
       "has_config_schema": false,
       "allow_unvalidated_config": false

@@ -141,6 +141,7 @@ async fn a_membership_keeps_its_peers_apart_from_the_nodes_own() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial]
 async fn a_membership_admits_only_its_own_allowlist() -> Result<()> {
     let me = test_owner_keypair(0x51, 0x52);
     let team = test_owner_keypair(0x61, 0x62);
@@ -161,21 +162,29 @@ async fn a_membership_admits_only_its_own_allowlist() -> Result<()> {
         .expect("membership binds an IPv4 socket");
     assert!(socket.ip().is_loopback());
     let address = EndpointAddr::new(membership.id()).with_ip_addr(socket);
+    // Wait for the rejection's audit record: the rejected peer closes the
+    // connection, and closing it clears `policy_rejected_peers` again.
+    let (mut audits, _capture) = crate::mesh::capture_mesh_operational_audits();
+    let rejected_id = hex::encode(my_other_node.id().as_bytes());
     let dial_result = my_other_node.connect_to_peer(address).await;
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        while !membership
-            .state
-            .lock()
-            .await
-            .policy_rejected_peers
-            .contains_key(&my_other_node.id())
-        {
-            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        loop {
+            let record = audits.recv().await.expect("audit capture remains open");
+            if record.code() == "gossip_policy_rejected"
+                && record.context().is_some_and(|context| {
+                    let fields = context.fields();
+                    let field = |name| fields.get(name).and_then(|value| value.as_str());
+                    field("subject_id") == Some(rejected_id.as_str())
+                        && field("reason_code") == Some("owner_untrusted")
+                })
+            {
+                return;
+            }
         }
     })
     .await
     .unwrap_or_else(|_| {
-        panic!("membership must record its owner-policy rejection: {dial_result:?}")
+        panic!("membership must reject the owner its allowlist lacks: {dial_result:?}")
     });
     assert!(peer_ids(&membership).await.is_empty());
     assert!(peer_ids(&node).await.is_empty());
@@ -346,5 +355,93 @@ async fn a_membership_refuses_a_peer_announcing_another_mesh() -> Result<()> {
     newcomer.join(&membership.invite_token().await).await?;
     wait_for_peer(&membership, newcomer.id()).await;
     assert_eq!(newcomer.mesh_id().await, membership.mesh_id().await);
+    Ok(())
+}
+
+#[tokio::test]
+async fn membership_keeps_startup_dns_fallback_after_config_apply() -> Result<()> {
+    use crate::mesh::node::{NodeStartupSpec, ScopedNodeIdentity};
+    use mesh_llm_config::{DnsFallbackMode, MESH_LLM_DNS_FALLBACK_ENV};
+
+    if std::env::var_os(MESH_LLM_DNS_FALLBACK_ENV).is_some() {
+        let test = concat!(
+            module_path!(),
+            "::membership_keeps_startup_dns_fallback_after_config_apply"
+        );
+        let test = test.split_once("::").map_or(test, |(_, path)| path);
+        let output = std::process::Command::new(std::env::current_exe()?)
+            .args([test, "--exact", "--nocapture", "--test-threads", "1"])
+            .env_remove(MESH_LLM_DNS_FALLBACK_ENV)
+            .output()?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("test result: ok. 1 passed"),
+            "`{test}` with {MESH_LLM_DNS_FALLBACK_ENV} unset failed in its child process:\n{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return Ok(());
+    }
+
+    let dir = tempfile::tempdir()?;
+    let config_path = dir.path().join("config.toml");
+    std::fs::write(&config_path, "[network]\ndns_fallback = \"never\"\n")?;
+
+    let owner = test_owner_keypair(0x61, 0x62);
+    let auths = HashMap::new();
+    let (mut node, _channels) = Node::start_with_spec(NodeStartupSpec {
+        role: super::super::NodeRole::Worker,
+        relay: RelayConfig {
+            urls: &[],
+            auths: &auths,
+            policy: RelayPolicy::ExplicitlyDisabled,
+        },
+        quic_bind: QuicBindSelection {
+            ip: Some(std::net::Ipv4Addr::LOCALHOST.into()),
+            port: None,
+        },
+        max_vram_gb: None,
+        enumerate_host: false,
+        owner_config: None,
+        config_path: Some(&config_path),
+        local_mesh_requirements: crate::MeshRequirements::unrestricted(),
+        identity: Some(ScopedNodeIdentity {
+            key: SecretKey::generate(),
+            state_dir: dir.path().to_path_buf(),
+        }),
+    })
+    .await?;
+    assert_eq!(node.dns_fallback, Some(DnsFallbackMode::Never));
+
+    let ownership = sign_node_ownership(
+        &owner,
+        node.id().as_bytes(),
+        current_time_unix_ms() + DEFAULT_NODE_CERT_LIFETIME_SECS * 1000,
+        None,
+        None,
+    )?;
+    let mut trust_store = TrustStore::default();
+    trust_store.add_trusted_owner(owner.owner_id(), None);
+    node.owner_keypair = Some(owner.clone());
+    node.trust_policy = TrustPolicy::Allowlist;
+    *node.owner_attestation.lock().await = Some(ownership);
+    *node.trust_store.lock().await = trust_store;
+
+    {
+        let mut state = node.config_state.lock().await;
+        let mut updated = state.config().clone();
+        updated.network.dns_fallback = Some(DnsFallbackMode::Deferred);
+        state.apply(updated, 0);
+        assert_eq!(
+            state.config().network.effective_dns_fallback(),
+            Some(DnsFallbackMode::Deferred)
+        );
+    }
+
+    let membership = membership_of(&node, &[&owner]).await?;
+    assert_eq!(node.dns_fallback, Some(DnsFallbackMode::Never));
+    assert_eq!(membership.dns_fallback, Some(DnsFallbackMode::Never));
+
+    node.close_memberships().await;
+    node.close_endpoint().await;
     Ok(())
 }

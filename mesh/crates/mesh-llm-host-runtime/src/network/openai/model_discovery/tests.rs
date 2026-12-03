@@ -16,6 +16,7 @@ async fn catalog_node() -> mesh::Node {
                 protocol: Some("openai_compatible".into()),
                 address: "http://127.0.0.1:1".into(),
                 models: vec!["chat-model".into(), "shared".into()],
+                observe_local_inference: false,
             },
             crate::plugin::InferenceEndpointRoute {
                 plugin_name: "ocr".into(),
@@ -23,6 +24,7 @@ async fn catalog_node() -> mesh::Node {
                 protocol: Some("document_ocr_v1".into()),
                 address: "http://127.0.0.1:2".into(),
                 models: vec!["ocr-model".into(), "shared".into()],
+                observe_local_inference: false,
             },
         ])
         .await;
@@ -93,7 +95,15 @@ async fn passive_discovery_keeps_ocr_and_protocol_specific_shared_identity() {
     assert_eq!(filtered["data"].as_array().unwrap().len(), 2);
     let (status, compatibility) = request(node.clone(), "/v1/models", "").await;
     assert_eq!(status, 200);
-    assert_eq!(compatibility["data"].as_array().unwrap().len(), 2);
+    // The two chat models plus the automatic directive.
+    assert_eq!(compatibility["data"].as_array().unwrap().len(), 3);
+    assert!(
+        compatibility["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|model| model["id"] == "mesh")
+    );
     assert!(
         compatibility["data"]
             .as_array()

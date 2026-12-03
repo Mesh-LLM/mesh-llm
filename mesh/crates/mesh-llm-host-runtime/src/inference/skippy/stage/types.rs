@@ -11,6 +11,8 @@ pub(crate) enum StageControlCommand {
         /// control channel. Stage transitions bind terms and shutdown to it
         /// (#2217).
         requester: iroh::EndpointId,
+        /// `LocalOnly` for a peer's request when peer model downloads are off.
+        source_fetch: crate::inference::skippy::StageSourceFetch,
         resp: oneshot::Sender<Result<StageControlResponse>>,
     },
     ValidateLoad {
@@ -77,7 +79,6 @@ pub(crate) struct StageLoadRequest {
     pub(crate) model_path: Option<String>,
     pub(crate) source_model_bytes: Option<u64>,
     pub(crate) source_model_sha256: Option<String>,
-    pub(crate) split_certification: Option<String>,
     pub(crate) local_source_required: bool,
     pub(crate) projector_path: Option<String>,
     pub(crate) projector_use_gpu: Option<bool>,
@@ -107,6 +108,8 @@ pub(crate) struct StageLoadRequest {
     pub(crate) native_mtp_enabled: bool,
     /// This stage's part in a split DFlash plan.
     pub(crate) dflash: Option<skippy_serving::split_dflash::SplitDFlashStage>,
+    /// Record this stage's part of the inference receipts stage 0 issues.
+    pub(crate) issue_receipts: bool,
     pub(crate) shutdown_generation: u64,
     pub(crate) coordinator_term: u64,
     pub(crate) coordinator_id: Option<iroh::EndpointId>,
@@ -255,7 +258,6 @@ pub(crate) struct StageStatusSnapshot {
     pub(crate) manifest_sha256: Option<String>,
     pub(crate) source_model_path: Option<String>,
     pub(crate) source_model_sha256: Option<String>,
-    pub(crate) split_certification: Option<String>,
     pub(crate) source_model_bytes: Option<u64>,
     pub(crate) materialized_path: Option<String>,
     pub(crate) materialized_pinned: bool,
@@ -285,8 +287,29 @@ pub(crate) struct StageStatusSnapshot {
     /// Cumulative runtime compute-busy time; see `skippy_serving::compute_meter`.
     pub(crate) compute_busy_nanos: u64,
     pub(crate) compute_operations: u64,
+    /// Serial decode steps run on this stage; see `skippy_serving::compute_meter`.
+    pub(crate) compute_decode_tokens: u64,
+    /// Token positions run in speculative verify windows on this stage.
+    pub(crate) compute_verify_tokens: u64,
     /// On a split final stage that attached its DFlash draft, the target
     /// layers the draft reads. `None` when the stage drafts nothing, so the
     /// coordinator serves stage 0 without DFlash.
     pub(crate) dflash_target_layers: Option<Vec<u32>>,
+    /// With those layers: how many positions back the draft attends, when
+    /// every draft attention layer slides over a window. Stage 0 then sends
+    /// no feature rows for prompt tokens before it. `None` when any layer
+    /// attends the whole context.
+    pub(crate) dflash_context_window: Option<u32>,
+    /// With those layers: the feature-row encodings the stage reads, by name.
+    /// Empty from a stage that drafts nothing.
+    pub(crate) dflash_feature_encodings: Vec<String>,
+    /// Local-stage receipts attestation: whether this stage's embedded Skippy
+    /// server actually started receipt recording on an auditable backend.
+    /// Remote stages never cross this field over the wire (`false`).
+    pub(crate) issues_receipts: bool,
+    /// Local-stage receipts attestation: whether this stage's receipts keep
+    /// recurrent state (hybrid models, which omit receipts on cached prefixes).
+    /// `None` when the stage runtime does not report its recurrence state
+    /// directly (fail-closed: does not qualify for `EveryTurn`).
+    pub(crate) receipts_keep_recurrent_state: Option<bool>,
 }
