@@ -34,6 +34,7 @@ lint *ARGS:
 # Dependencies against the RustSec advisory database; policy in deny.toml.
 deny:
     cargo deny --all-features check advisories
+    scripts/check-dalek-exception.sh
 
 # Rust tests for the whole workspace.
 test-rust *ARGS:
