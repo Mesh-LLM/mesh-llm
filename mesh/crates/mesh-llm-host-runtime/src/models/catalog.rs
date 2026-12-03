@@ -155,15 +155,7 @@ async fn ensure_cached_hf_asset(api: &hf_hub::HFClient, asset: &HfAsset) -> Resu
         .revision(asset.revision.clone())
         .send()
         .await
-        .with_context(|| {
-            format!(
-                "Cache Hugging Face asset {}/{}@{}. {}",
-                asset.repo,
-                asset.file,
-                asset.revision,
-                skippy_model_hf::download_cache_diagnostic(),
-            )
-        })
+        .map_err(|error| hf_file_download_error(error.into(), asset))
 }
 
 async fn mlx_sharded_weight_assets(
