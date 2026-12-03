@@ -772,7 +772,7 @@ pub fn validate_node_record(
 ) -> Result<(), ControlFrameError> {
     if record.peer_evidence.len() > 8
         || record.peer_evidence.iter().any(|(namespace, bytes)| {
-            namespace.is_empty() || namespace.len() > 64 || bytes.len() > 1024
+            namespace.is_empty() || namespace.len() > 64 || bytes.len() > 2048
         })
     {
         return Err(ControlFrameError::InvalidPeerEvidence);
