@@ -123,6 +123,10 @@ jobs:
           SKIPPY_SHA: ${{ needs.skippy.outputs.sha }}
           SKIPPY_REPOSITORY: ${{ needs.skippy.outputs.repository }}
         run: echo "Skippy source = $SKIPPY_REPOSITORY@$SKIPPY_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check Windows release ZIP entry names
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/tests/windows-release-zip-test.ps1
       - run: just test-rust --locked --no-fail-fast
 
   ui:
