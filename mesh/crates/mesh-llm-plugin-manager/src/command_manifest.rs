@@ -397,13 +397,13 @@ mod tests {
         let script = dir.path().join("manifest.cmd");
         std::fs::write(
             &script,
-            "@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0start-helper.ps1\"\r\n",
+            "@echo off\r\n\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File \"%~dp0start-helper.ps1\"\r\n",
         )
         .expect("write manifest fixture");
         std::fs::write(
             dir.path().join("start-helper.ps1"),
             r#"$ErrorActionPreference = 'Stop'
-$helper = Start-Process powershell -ArgumentList '-NoProfile -Command Start-Sleep -Seconds 30' -NoNewWindow -PassThru
+$helper = Start-Process (Join-Path $PSHOME 'powershell.exe') -ArgumentList '-NoProfile -Command Start-Sleep -Seconds 30' -NoNewWindow -PassThru
 [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'helper.pid'), [string]$helper.Id)
 "#,
         )
