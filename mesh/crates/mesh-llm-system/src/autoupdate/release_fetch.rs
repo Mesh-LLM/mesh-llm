@@ -767,12 +767,18 @@ mod stale_workspace_tests {
             format!("{dead}\r\n"),
         )
         .unwrap();
+        let handoff_pending = workspace(
+            &install,
+            &format!(".mesh-llm-update-{dead}-{}", TWO_HOURS_AGO + 3),
+        );
+        std::fs::File::create_new(handoff_pending.join(UPDATE_SCRIPT_PID_FILE)).unwrap();
 
         remove_stale_update_workspaces(&install, NOW);
 
         assert!(updater_running.exists());
         assert!(script_running.exists());
         assert!(!script_exited.exists());
+        assert!(handoff_pending.exists());
         std::fs::remove_dir_all(&install).unwrap();
     }
 
@@ -1264,6 +1270,11 @@ fn finish_bundle_install(
     std::fs::write(&script, script_body)
         .with_context(|| format!("Failed to write {}", script.display()))?;
 
+    let pid_file = workspace.join(UPDATE_SCRIPT_PID_FILE);
+    // An empty owner record protects the workspace across a failed PID write.
+    // Create it before spawning the script so a failed creation aborts safely.
+    std::fs::File::create_new(&pid_file)
+        .with_context(|| format!("Failed to reserve {}", pid_file.display()))?;
     let child = Command::new("powershell")
         .arg("-NoProfile")
         .arg("-ExecutionPolicy")
@@ -1275,10 +1286,7 @@ fn finish_bundle_install(
     // The child is the script itself. Recording it here, while this updater
     // still runs, leaves no moment where a later update's cleanup sees the
     // workspace unowned; the script writes the same id when it starts.
-    if let Err(error) = std::fs::write(
-        workspace.join(UPDATE_SCRIPT_PID_FILE),
-        child.id().to_string(),
-    ) {
+    if let Err(error) = std::fs::write(&pid_file, child.id().to_string()) {
         tracing::warn!(%error, "Failed to record the Windows updater's process id");
     }
 
