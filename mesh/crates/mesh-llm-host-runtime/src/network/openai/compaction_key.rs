@@ -37,24 +37,40 @@ fn key_path() -> PathBuf {
 }
 
 fn load_or_create(path: &Path) -> io::Result<[u8; 32]> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    match read_key(path) {
+        Ok(key) => return Ok(key),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
     }
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
+
+    let parent = path.parent().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "key path has no parent directory",
+        )
+    })?;
+    std::fs::create_dir_all(parent)?;
+    let mut options = tempfile::Builder::new();
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    match options.open(path) {
-        Ok(mut file) => {
-            let key: [u8; 32] = rand::random();
-            file.write_all(&key)?;
-            file.sync_all()?;
-            Ok(key)
-        }
-        // Another process may have created it first; use that one.
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => read_key(path),
-        Err(error) => Err(error),
+    {
+        use std::os::unix::fs::PermissionsExt;
+        options.permissions(std::fs::Permissions::from_mode(0o600));
     }
+    let mut pending = options
+        .prefix(".responses-compaction-")
+        .tempfile_in(parent)?;
+    let key: [u8; 32] = rand::random();
+    pending.write_all(&key)?;
+    pending.as_file().sync_all()?;
+
+    let key = match pending.persist_noclobber(path) {
+        Ok(_) => key,
+        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => read_key(path)?,
+        Err(error) => return Err(error.error),
+    };
+    #[cfg(unix)]
+    std::fs::File::open(parent)?.sync_all()?;
+    Ok(key)
 }
 
 fn read_key(path: &Path) -> io::Result<[u8; 32]> {
@@ -85,5 +101,28 @@ mod tests {
         }
         std::fs::write(&path, b"short").unwrap();
         assert!(load_or_create(&path).is_err());
+    }
+
+    #[test]
+    fn concurrent_openers_use_the_same_complete_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".mesh-llm").join(FILE_NAME);
+        let start = std::sync::Barrier::new(8);
+        let keys = std::thread::scope(|scope| {
+            let openers: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        load_or_create(&path).unwrap()
+                    })
+                })
+                .collect();
+            openers
+                .into_iter()
+                .map(|opener| opener.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        let persisted = read_key(&path).unwrap();
+        assert!(keys.into_iter().all(|key| key == persisted));
     }
 }
