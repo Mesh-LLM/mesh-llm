@@ -734,6 +734,10 @@ Fleet mode uses `POST /api/runtime/control/fleet` on the local management API
 and reports each peer's result. A failed target makes the CLI exit with an
 error after it prints the results.
 
+If the local host uses a custom owner keystore, set
+`MESH_LLM_OWNER_CONTROL_TOKEN_FILE` to its owner-only
+`owner-control-token-v2` file before running the CLI.
+
 ```bash
 mesh-llm runtime ensure-model --fleet --role Host --model Qwen3-8B-Q4_K_M --dry-run
 ```

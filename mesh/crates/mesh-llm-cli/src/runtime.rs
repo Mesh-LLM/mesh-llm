@@ -124,7 +124,7 @@ pub enum RuntimeCommand {
     LoadModel {
         /// Explicit owner-control endpoint token for the target node.
         /// Mutually exclusive with --fleet.
-        #[arg(long, conflicts_with = "fleet")]
+        #[arg(long, conflicts_with = "fleet", required_unless_present = "fleet")]
         endpoint: Option<String>,
         /// Model canonical reference to load.
         #[arg(long)]
@@ -142,7 +142,7 @@ pub enum RuntimeCommand {
         #[arg(long = "node")]
         fleet_node_filter: Vec<String>,
         /// Print targets without executing (dry run). Requires --fleet.
-        #[arg(long)]
+        #[arg(long, requires = "fleet", conflicts_with = "endpoint")]
         dry_run: bool,
         /// Console/API port of the local mesh-llm instance (default: 3131)
         #[arg(long, default_value = "3131")]
@@ -161,7 +161,7 @@ pub enum RuntimeCommand {
     UnloadModel {
         /// Explicit owner-control endpoint token for the target node.
         /// Mutually exclusive with --fleet.
-        #[arg(long, conflicts_with = "fleet")]
+        #[arg(long, conflicts_with = "fleet", required_unless_present = "fleet")]
         endpoint: Option<String>,
         /// Model canonical reference to unload.
         #[arg(
@@ -183,7 +183,7 @@ pub enum RuntimeCommand {
         #[arg(long = "node")]
         fleet_node_filter: Vec<String>,
         /// Print targets without executing (dry run). Requires --fleet.
-        #[arg(long)]
+        #[arg(long, requires = "fleet", conflicts_with = "endpoint")]
         dry_run: bool,
         /// Console/API port of the local mesh-llm instance (default: 3131)
         #[arg(long, default_value = "3131")]
@@ -202,7 +202,7 @@ pub enum RuntimeCommand {
     EnsureModel {
         /// Explicit owner-control endpoint token for the target node.
         /// Mutually exclusive with --fleet.
-        #[arg(long, conflicts_with = "fleet")]
+        #[arg(long, conflicts_with = "fleet", required_unless_present = "fleet")]
         endpoint: Option<String>,
         /// Model canonical reference to ensure loaded.
         #[arg(long)]
@@ -220,7 +220,7 @@ pub enum RuntimeCommand {
         #[arg(long = "node")]
         fleet_node_filter: Vec<String>,
         /// Print targets without executing (dry run). Requires --fleet.
-        #[arg(long)]
+        #[arg(long, requires = "fleet", conflicts_with = "endpoint")]
         dry_run: bool,
         /// Console/API port of the local mesh-llm instance (default: 3131)
         #[arg(long, default_value = "3131")]
@@ -239,7 +239,7 @@ pub enum RuntimeCommand {
     DrainModel {
         /// Explicit owner-control endpoint token for the target node.
         /// Mutually exclusive with --fleet.
-        #[arg(long, conflicts_with = "fleet")]
+        #[arg(long, conflicts_with = "fleet", required_unless_present = "fleet")]
         endpoint: Option<String>,
         /// Model canonical reference to drain.
         #[arg(
@@ -261,7 +261,7 @@ pub enum RuntimeCommand {
         #[arg(long = "node")]
         fleet_node_filter: Vec<String>,
         /// Print targets without executing (dry run). Requires --fleet.
-        #[arg(long)]
+        #[arg(long, requires = "fleet", conflicts_with = "endpoint")]
         dry_run: bool,
         /// Console/API port of the local mesh-llm instance (default: 3131)
         #[arg(long, default_value = "3131")]
@@ -339,4 +339,30 @@ pub enum RuntimeCommand {
         #[arg(long)]
         json: bool,
     },
+}
+
+#[cfg(test)]
+mod fleet_lifecycle_tests {
+    use crate::Cli;
+    use clap::{Parser, error::ErrorKind};
+
+    #[test]
+    fn lifecycle_requires_an_endpoint_or_fleet() {
+        for operation in ["load-model", "unload-model", "ensure-model", "drain-model"] {
+            let args = ["mesh-llm", "runtime", operation, "--model", "example/model"];
+            assert_eq!(
+                Cli::try_parse_from(args).unwrap_err().kind(),
+                ErrorKind::MissingRequiredArgument,
+                "{operation}"
+            );
+            let mut targeted = args.to_vec();
+            targeted.extend(["--endpoint", "node-token"]);
+            assert!(Cli::try_parse_from(&targeted).is_ok(), "{operation}");
+            targeted.push("--dry-run");
+            assert!(Cli::try_parse_from(&targeted).is_err(), "{operation}");
+            let mut fleet = args.to_vec();
+            fleet.extend(["--fleet", "--dry-run"]);
+            assert!(Cli::try_parse_from(fleet).is_ok(), "{operation}");
+        }
+    }
 }

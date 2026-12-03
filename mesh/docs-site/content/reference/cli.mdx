@@ -729,6 +729,10 @@ Fleet mode uses `POST /api/runtime/control/fleet` on the local management API.
 The CLI prints a result for each peer and exits with an error if any target
 failed.
 
+If the local host uses a custom owner keystore, set
+`MESH_LLM_OWNER_CONTROL_TOKEN_FILE` to its owner-only
+`owner-control-token-v2` file before running the CLI.
+
 For single-node commands, the endpoint token and ownership requirements are
 the same as for `runtime scan-refresh`. A successful response means the target accepted the
 lifecycle intent; use runtime status to observe the resulting instance state.

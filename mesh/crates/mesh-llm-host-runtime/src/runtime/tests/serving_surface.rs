@@ -161,8 +161,11 @@ fn bare_auto_runtime_uses_the_same_dashboard_as_explicit_serve() {
 async fn build_run_auto_console_state(
     options: &RuntimeOptions,
     role: mesh::NodeRole,
-) -> api::MeshApi {
-    let node = mesh::Node::new_for_tests(role).await.expect("test node");
+) -> (api::MeshApi, tempfile::TempDir) {
+    let state_dir = tempfile::tempdir().expect("temporary identity directory");
+    let owner_key_path = Some(state_dir.path().join("owner.key"));
+    let mut node = mesh::Node::new_for_tests(role).await.expect("test node");
+    node.identity_state_dir = Some(state_dir.path().to_path_buf());
     let resolved_plugins = plugin::ResolvedPlugins {
         externals: vec![],
         inactive: vec![],
@@ -180,7 +183,7 @@ async fn build_run_auto_console_state(
     let affinity_router = affinity::AffinityRouter::default();
     let (control_tx, _control_rx) = tokio::sync::mpsc::unbounded_channel();
 
-    crate::runtime::serving_surface::setup_run_auto_console_state(
+    let console = crate::runtime::serving_surface::setup_run_auto_console_state(
         crate::runtime::serving_surface::RunAutoConsoleStateContext {
             options,
             node: &node,
@@ -192,13 +195,14 @@ async fn build_run_auto_console_state(
             plugin_manager: &plugin_manager,
             affinity_router: &affinity_router,
             control_tx: &control_tx,
-            owner_key_path: &None,
+            owner_key_path: &owner_key_path,
             update_check: true,
         },
     )
     .await
     .expect("console state setup")
-    .expect("console enabled")
+    .expect("console enabled");
+    (console, state_dir)
 }
 
 async fn console_status_json(state: &api::MeshApi) -> serde_json::Value {
@@ -211,7 +215,7 @@ async fn run_auto_console_state_reports_client_mode_for_client_nodes() {
         client: true,
         ..Default::default()
     };
-    let state = build_run_auto_console_state(&options, mesh::NodeRole::Client).await;
+    let (state, _state_dir) = build_run_auto_console_state(&options, mesh::NodeRole::Client).await;
     let status = console_status_json(&state).await;
 
     assert_eq!(status["is_client"], serde_json::Value::Bool(true));
@@ -221,7 +225,7 @@ async fn run_auto_console_state_reports_client_mode_for_client_nodes() {
 #[tokio::test]
 async fn run_auto_console_state_keeps_worker_nodes_out_of_client_mode() {
     let options = RuntimeOptions::default();
-    let state = build_run_auto_console_state(&options, mesh::NodeRole::Worker).await;
+    let (state, _state_dir) = build_run_auto_console_state(&options, mesh::NodeRole::Worker).await;
     let status = console_status_json(&state).await;
 
     assert_eq!(status["is_client"], serde_json::Value::Bool(false));
