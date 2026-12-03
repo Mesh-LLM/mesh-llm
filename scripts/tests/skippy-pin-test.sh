@@ -23,5 +23,5 @@ count="$(awk -v version="$version" '
     }
     END { print count }
 ' "$work/Cargo.toml")"
-[[ "$count" == 25 ]]
+[[ "$count" == 27 ]]
 echo "skippy pin: ok ($count crates at $version)"

@@ -208,6 +208,14 @@ async fn blocked_peer_is_skipped_by_routing_until_unblocked() -> Result<()> {
         .into_iter()
         .find(|peer| peer.id == host.id())
         .expect("the host is a peer");
+    let mut host_info = host_info;
+    // `/v1/models` lists a provider as an LLM only with a chat workload class
+    for descriptor in &mut host_info.served_model_descriptors {
+        descriptor
+            .metadata
+            .get_or_insert_with(Default::default)
+            .workload_class = Some(mesh_llm_types::mesh::ModelWorkloadClass::CausalGeneration);
+    }
     client.insert_test_peer(host_info).await;
     assert!(
         client
@@ -220,6 +228,10 @@ async fn blocked_peer_is_skipped_by_routing_until_unblocked() -> Result<()> {
         client.any_host().await.map(|peer| peer.id),
         Some(host.id()),
         "setup: the host is the any-host fallback before any block"
+    );
+    assert!(
+        listed_models(&client).await.contains(&"remote-coding-model".to_string()),
+        "setup: /v1/models lists the host's model before any block"
     );
 
     client
@@ -243,6 +255,10 @@ async fn blocked_peer_is_skipped_by_routing_until_unblocked() -> Result<()> {
         client.routable_peers().await.iter().all(|peer| peer.id != host.id()),
         "nor to a consultation (caption, audio, second opinion)"
     );
+    assert!(
+        listed_models(&client).await.is_empty(),
+        "nor listed by /v1/models, which offers only what routing serves"
+    );
 
     client
         .peer_blocks
@@ -254,6 +270,7 @@ async fn blocked_peer_is_skipped_by_routing_until_unblocked() -> Result<()> {
             .contains(&host.id()),
         "unblocking makes it routable again"
     );
+    assert!(listed_models(&client).await.contains(&"remote-coding-model".to_string()));
     assert_eq!(client.any_host().await.map(|peer| peer.id), Some(host.id()));
     assert!(client.routable_peers().await.iter().any(|peer| peer.id == host.id()));
     Ok(())
@@ -594,6 +611,35 @@ async fn recovered_connection_gossip_failure_does_not_publish_unadmitted_connect
     Ok(())
 }
 
+/// A peer removed because it could not be reached again is recorded in
+/// `dead_peers`, as a heartbeat death or a confirmed PEER_DOWN is, so gossip
+/// that still lists it does not queue a new dial before `DEAD_PEER_TTL`.
+#[tokio::test]
+async fn a_peer_removed_after_a_failed_redial_is_recorded_as_dead() -> Result<()> {
+    let node = make_test_node(super::super::NodeRole::Worker).await?;
+    for reason in [
+        super::super::MeshPeerRemovalReason::ReconnectFailed,
+        super::super::MeshPeerRemovalReason::RecoveredGossipFailed,
+    ] {
+        let peer_id = EndpointId::from(SecretKey::generate().public());
+        node.state
+            .lock()
+            .await
+            .peers
+            .insert(peer_id, make_test_peer(peer_id, Some(20), 8));
+
+        node.remove_peer(peer_id, reason).await;
+
+        let state = node.state.lock().await;
+        assert!(!state.peers.contains_key(&peer_id), "{reason:?} must remove the peer");
+        assert!(
+            state.dead_peers.contains_key(&peer_id),
+            "{reason:?} must record the removed peer as dead"
+        );
+    }
+    Ok(())
+}
+
 /// #3095 follow-up: a redial can fail while the peer reconnects on its own.
 /// The connection the peer opened keeps it in routing; any other removal
 /// reason still removes it.
@@ -627,6 +673,10 @@ async fn failed_redial_keeps_a_peer_that_reconnected_meanwhile() -> Result<()> {
         assert!(
             requester.state.lock().await.peers.contains_key(&remote.id()),
             "{reason:?} must keep a peer with a live connection"
+        );
+        assert!(
+            !requester.state.lock().await.dead_peers.contains_key(&remote.id()),
+            "{reason:?} must not record a peer it keeps as dead"
         );
     }
 
@@ -947,4 +997,21 @@ async fn a_redial_stands_down_for_a_pending_handshake_or_a_departed_peer() -> Re
         "a peer whose departure is recorded must not be redialed"
     );
     Ok(())
+}
+
+/// The ids `/v1/models` lists on `node`.
+async fn listed_models(node: &Node) -> Vec<String> {
+    let models = crate::models::discovery::collect(node)
+        .await
+        .expect("discovery");
+    let (status, body) = crate::network::openai::models_response(&models, "/v1/models", false);
+    assert_eq!(status, 200);
+    body["data"]
+        .as_array()
+        .map(|data| {
+            data.iter()
+                .filter_map(|model| model["id"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
 }

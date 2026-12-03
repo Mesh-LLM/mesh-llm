@@ -590,8 +590,7 @@ fn proto_announcement_with_the_previous_generation_bundle_is_not_stage_compatibl
     assert!(ann.stage_protocol_v17_supported);
 
     // An unsigned relay keeps the previous generation's complete bundle even
-    // when the peer is only known transitively. Local scheduling still needs the
-    // current generation.
+    // when the peer is only known transitively. Local scheduling still needs V18.
     let mut peer = crate::mesh::PeerInfo::from_announcement(
         peer_id,
         ann.addr.clone(),

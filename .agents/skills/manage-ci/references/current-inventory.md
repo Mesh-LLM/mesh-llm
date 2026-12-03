@@ -22,7 +22,7 @@ runners.
 |---|---|---|
 | Select Skippy revision | `ubuntu-24.04` | Parse/resolve once; share temporary manifest/lockfile for overrides |
 | Lint | `ubuntu-24.04` | `just lint --locked` |
-| Test | `ubuntu-24.04`, `macos-15`, `windows-2022` | `just test-rust --locked --no-fail-fast` |
+| Test | `ubuntu-24.04`, `macos-15`, `windows-2022` | `just test-rust --locked --no-fail-fast`; on Windows, also verifies portable ZIP entry names with Windows PowerShell |
 | Console | `ubuntu-24.04` | `just test-ui` |
 | Public website | `ubuntu-24.04` | `scripts/ci-website.sh` |
 | Inference smoke (CPU) | `ubuntu-24.04` | Download release runtime or `scripts/ci-skippy-runtime.sh`; `just mesh`, `just smoke`, `just test-with-runtime --locked` |
@@ -58,7 +58,7 @@ website job, to pass in the fresh pinned run before merging.
 
 | Job | Runner | What it does |
 |---|---|---|
-| `release_readiness` | `ubuntu-24.04` | Lists the missing checks; fails a real release, lets a canary continue |
+| `release_readiness` | `ubuntu-24.04` | Validates the dispatch ref and version, blocks stable releases with missing checks, and warns for prereleases and canaries |
 | `metadata` | `ubuntu-24.04` | Prepares the release source and tag (`contents: write`) |
 | `runtime_download_gate` | `ubuntu-24.04` | Refuses runtimes that differ from their catalog entry |
 | `build` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm` | Builds, stamps, packages and checks one host archive per platform |

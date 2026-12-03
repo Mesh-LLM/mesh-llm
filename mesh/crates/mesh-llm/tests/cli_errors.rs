@@ -340,3 +340,98 @@ fn stale_skippy_bundle_directory_fails_beside_a_valid_mesh_one() {
             .contains("native runtime bundle directory does not exist")
     );
 }
+
+#[test]
+fn status_json_prints_the_node_payloads() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("stub should bind loopback");
+    let port = listener.local_addr().expect("stub addr").port();
+    std::thread::spawn(move || {
+        // Serve both endpoints the CLI fetches, keyed by request target so
+        // the test proves each payload lands under its own envelope key.
+        // Each request is drained through the header terminator before the
+        // response is written, so the socket never closes with unread
+        // request bytes (which can turn into a TCP reset and flake reqwest).
+        for _ in 0..4 {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            let mut request = String::new();
+            let mut byte = [0u8; 1];
+            loop {
+                match std::io::Read::read(&mut stream, &mut byte) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        request.push(byte[0] as char);
+                        if request.ends_with("\r\n\r\n") {
+                            break;
+                        }
+                    }
+                }
+            }
+            let target = request.split_whitespace().nth(1).unwrap_or("");
+            let (status, body) = match target {
+                "/api/runtime" => (
+                    "200 OK",
+                    r#"{"models":[{"name":"stub-model","status":"running"}]}"#.to_string(),
+                ),
+                "/api/runtime/processes" => (
+                    "200 OK",
+                    r#"{"processes":[{"name":"stub-model","pid":777,"port":9337}]}"#.to_string(),
+                ),
+                _ => ("404 Not Found", r#"{"error":"not found"}"#.to_string()),
+            };
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = std::io::Write::write_all(&mut stream, response.as_bytes());
+        }
+    });
+
+    // An isolated home and a scrubbed MESH_LLM_* environment, so the
+    // stderr-clean assertion holds in clean builder environments and never
+    // depends on this account's ambient state.
+    let temp = TempDir::new().expect("tempdir should be created");
+    let home = temp.path().join("home");
+    std::fs::create_dir_all(&home).expect("isolated home should be created");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mesh-llm"));
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("MESH_LLM_") {
+            command.env_remove(key);
+        }
+    }
+    command
+        .args(["status", "--json", "--port", &port.to_string()])
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env("XDG_CONFIG_HOME", home.join("xdg-config"))
+        .env("XDG_CACHE_HOME", home.join("xdg-cache"))
+        .env("XDG_DATA_HOME", home.join("xdg-data"))
+        .env("MESH_LLM_DATA_DIR", home.join("mesh-data"))
+        .env("DO_NOT_TRACK", "1");
+    let output = command.output().expect("mesh-llm command should run");
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "status --json against a live node must succeed, got: {:?}",
+        output.status
+    );
+    assert!(
+        output.stderr.is_empty(),
+        "JSON mode keeps stderr clean, got: {:?}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).expect("stdout should be utf-8");
+    let payload: serde_json::Value =
+        serde_json::from_str(&stdout).expect("status --json stdout should parse");
+    assert_eq!(
+        payload["runtime"]["models"][0]["name"], "stub-model",
+        "the runtime payload arrives verbatim, got: {stdout:?}"
+    );
+    assert_eq!(
+        payload["processes"]["processes"][0]["pid"], 777,
+        "the process payload arrives verbatim under its own key, got: {stdout:?}"
+    );
+}

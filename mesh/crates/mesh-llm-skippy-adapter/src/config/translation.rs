@@ -331,7 +331,6 @@ impl ResolvedSkippyConfig {
             telemetry_queue_capacity: telemetry.queue_capacity,
             telemetry_level: telemetry.level,
             session_lifecycle_observer: None,
-            // Receipts stay off until Mesh wires its own configuration to them.
             receipts: None,
         })
     }

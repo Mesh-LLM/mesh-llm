@@ -18,8 +18,8 @@ workspace = true
 
 [dependencies]
 hf_hub = { workspace = true, features = ["blocking"] }
-mesh-llm-config = { path = "../mesh-llm-config", version = "0.80.0" }
-mesh-llm-events = { path = "../mesh-llm-events", version = "0.80.0" }
+mesh-llm-config = { path = "../mesh-llm-config", version = "0.81.0-rc.1" }
+mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0-rc.1" }
 skippy-config = { workspace = true }
 skippy-api = { workspace = true }
 skippy-model-artifact = { workspace = true }

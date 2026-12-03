@@ -681,17 +681,7 @@ async fn download_hf_assets_async(
             Err(_) if is_optional_metadata(required, &asset) => {
                 continue;
             }
-            Err(err) => {
-                return Err(err).with_context(|| {
-                    format!(
-                        "Cache Hugging Face asset {}/{}@{}. {}",
-                        asset.repo,
-                        asset.file,
-                        asset.revision,
-                        skippy_model_hf::download_cache_diagnostic(),
-                    )
-                });
-            }
+            Err(err) => return Err(hf_file_download_error(err.into(), &asset)),
         };
         if let Some(tracker) = transfer_tracker
             && let Ok(mut tracker) = tracker.lock()
@@ -719,6 +709,18 @@ async fn download_hf_assets_async(
         paths: primary_paths,
         transfer_stats: DownloadTransferStats::combine(transfer_stats),
     })
+}
+
+fn hf_file_download_error(error: anyhow::Error, asset: &HfAsset) -> anyhow::Error {
+    error
+        .context(format!(
+            "Cache Hugging Face asset {}/{}@{}. {}",
+            asset.repo,
+            asset.file,
+            asset.revision,
+            skippy_model_hf::download_cache_diagnostic(),
+        ))
+        .context(skippy_model_hf::ModelDownloadError)
 }
 
 fn emit_completed_asset_progress(
@@ -977,15 +979,12 @@ async fn fetch_hf_repo_file(
     };
     let mut retried_dangling_symlink = false;
     let (path, paths, transfer_stats) = loop {
-        // Only the file request carries the marker the usage classifier reads
-        // as a download failure. A file the cache returned and that then
-        // cannot be resolved keeps its own cause, such as a refused permission.
+        // The file request applies the usage classifier's marker. Planning
+        // and local path resolution preserve their original errors.
         let HfAssetsDownload {
             mut paths,
             transfer_stats,
-        } = download_hf_assets(label, vec![asset.clone()], progress)
-            .await
-            .context(skippy_model_hf::ModelDownloadError)?;
+        } = download_hf_assets(label, vec![asset.clone()], progress).await?;
         paths.sort();
         let path = paths
             .iter()
@@ -1726,13 +1725,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failed_model_file_download_is_marked_as_a_download_failure() {
-        // `serve --model <catalog name>` reaches the Hub through this function
-        // without the exact-ref wrappers, so the marker must come from here.
-        let label = "a-failed-catalog-download".to_string();
+    async fn a_failed_download_plan_is_not_marked_as_a_download_failure() {
+        let label = "catalog-download-plan-failure".to_string();
         let _guard = DownloadHfAssetsOverrideGuard::set(
             label.clone(),
-            Arc::new(|_, _| Err(anyhow::anyhow!("HTTP status client error (404 Not Found)"))),
+            Arc::new(|_, _| Err(anyhow::anyhow!("cannot determine the download plan"))),
         );
 
         let error = download_hf_repo_file_with_progress_label(
@@ -1748,9 +1745,21 @@ mod tests {
         assert!(
             error
                 .downcast_ref::<skippy_model_hf::ModelDownloadError>()
-                .is_some(),
+                .is_none(),
             "{error:#}"
         );
+    }
+
+    #[test]
+    fn a_failed_file_request_keeps_its_source_and_is_marked_as_a_download_failure() {
+        let asset = HfAsset {
+            repo: "org/repo".into(),
+            revision: "main".into(),
+            file: "model.gguf".into(),
+        };
+        let error = hf_file_download_error(anyhow::anyhow!("file request failed"), &asset);
+        assert!(error.is::<skippy_model_hf::ModelDownloadError>());
+        assert_eq!(error.root_cause().to_string(), "file request failed");
     }
 
     /// A file the cache returned that then cannot be resolved is not a failed
