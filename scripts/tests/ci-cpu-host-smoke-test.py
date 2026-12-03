@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Exercise the portable smoke runner with a local stand-in host."""
 
+import importlib.util
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -71,7 +73,31 @@ def run(host: Path, model: Path, backend: str = "cpu", adjacent: bool = False) -
     )
 
 
+def check_cleanup_waits_for_a_locked_host() -> None:
+    spec = importlib.util.spec_from_file_location("cpu_host_smoke", SMOKE)
+    smoke = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(smoke)
+    real_rmtree = shutil.rmtree
+    attempts = []
+
+    def locked_twice(path: str) -> None:
+        attempts.append(path)
+        if len(attempts) < 3:
+            raise PermissionError(32, "the file is used by another process")
+        real_rmtree(path)
+
+    shutil.rmtree = locked_twice
+    try:
+        with smoke.work_directory() as temporary:
+            (Path(temporary) / "mesh-llm.exe").write_bytes(b"host")
+    finally:
+        shutil.rmtree = real_rmtree
+    if len(attempts) != 3 or Path(temporary).exists():
+        raise AssertionError(f"cleanup did not retry a locked host: {attempts}")
+
+
 def main() -> None:
+    check_cleanup_waits_for_a_locked_host()
     with tempfile.TemporaryDirectory(prefix="mesh-cpu-smoke-test-") as temporary:
         work = Path(temporary)
         host = work / "fake-host"
