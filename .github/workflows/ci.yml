@@ -146,6 +146,22 @@ jobs:
       - uses: taiki-e/install-action@3d23c1bbdafe696dfccad2664945a04f47d03dc3 # just
       - run: just test-ui
 
+  deny:
+    name: Dependency advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: just,cargo-deny
+      # cargo deny only runs cargo metadata, which doesn't need .cargo/config.toml's sccache.
+      - run: just deny
+        env:
+          RUSTC_WRAPPER: ""
+
   website:
     needs: skippy
     name: Public website
@@ -324,7 +340,7 @@ jobs:
       pull-requests: read
     name: PR / ${{ matrix.lane }}
     if: ${{ always() && github.event_name == 'pull_request' }}
-    needs: [skippy, lint, test, ui, website, smoke, cpu_smoke_platforms]
+    needs: [skippy, lint, test, ui, deny, website, smoke, cpu_smoke_platforms]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     strategy:

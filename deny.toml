@@ -1,0 +1,13 @@
+# `just deny` checks dependencies against the RustSec advisory database.
+# Only vulnerabilities and yanked crates fail it, as with cargo-audit.
+[advisories]
+yanked = "deny"
+unmaintained = "none"
+unsound = "none"
+
+# curve25519-dalek 4.1.3 (via crypto_box 0.9 in mesh-llm-identity) has no 4.x fix.
+# 4.x selects the affected AVX-512 backend only when compiled with nightly;
+# MeshLLM builds with stable. Remove when crypto_box moves to curve25519-dalek 5.1.
+[[advisories.ignore]]
+id = "RUSTSEC-2026-0620"
+reason = "curve25519-dalek 4.1.3 uses the AVX-512 backend only on nightly; MeshLLM builds on stable"
