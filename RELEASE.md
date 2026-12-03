@@ -17,10 +17,11 @@ machine needs one.
 Every archive is also published under a versioned name
 (`mesh-llm-<tag>-<target>`), and each has a `.sha256` file.
 
-## Not ready to release
+## Stable release readiness
 
-`release.yml` refuses a real release in its first job, `release_readiness`,
-while any of the following is open. A canary prints the list and continues.
+`release.yml` stops stable releases in its first job, `release_readiness`,
+while any of the following is open. Prereleases and canaries report these
+items as warnings and continue through the build and verification jobs.
 An entry is removed in the same change that closes it.
 
 - **Host import check.** `scripts/check-host-imports.sh` refuses a host that
@@ -72,6 +73,7 @@ With the version already on `main` it has nothing to commit and carries on.
 
 ```bash
 just release v0.81.0            # real release, from main
+just release v0.81.0-rc.1       # publishes as a GitHub prerelease
 just release v0.81.0 --canary   # rehearsal: builds, packages and runs CPU host smokes; publishes nothing
 ```
 
@@ -80,8 +82,9 @@ just release v0.81.0 --canary   # rehearsal: builds, packages and runs CPU host 
 
 1. **Prepares the source.** It sets the version with
    `scripts/release-version.sh`, commits `<tag>: prepare release source`, and
-   pushes it to `main`. After the version pull request above there is nothing
-   to commit. A canary leaves `main` alone.
+   pushes it to `main` if the version update changes tracked files. The
+   version pull request prepares those files before dispatch. A canary leaves
+   `main` alone.
 2. **Builds each platform.** It downloads that platform's default runtime with
    MeshLLM's own installer, builds the host with `just release-build`, signs
    and packages it with `just release-bundle`, then unpacks the archive it will
