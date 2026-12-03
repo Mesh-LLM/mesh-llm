@@ -92,7 +92,7 @@ pub(crate) async fn dispatch_runtime_command(
                 *json,
             )
         }
-        Some(RuntimeCommand::Status { port }) => run_status(*port).await,
+        Some(RuntimeCommand::Status { port }) => run_status(*port, false).await,
         Some(RuntimeCommand::Bootstrap { port, json }) => run_control_bootstrap(*port, *json).await,
         Some(RuntimeCommand::GetConfig {
             endpoint,
@@ -172,7 +172,7 @@ pub(crate) async fn dispatch_runtime_command(
         Some(RuntimeCommand::Guardrails { mode, port, json }) => {
             run_set_mesh_guardrails(*mode, *port, *json).await
         }
-        None => run_status(3131).await,
+        None => run_status(3131, false).await,
     }
 }
 
@@ -544,19 +544,31 @@ fn percent_encode_path_segment(s: &str) -> String {
     out
 }
 
-pub(crate) async fn run_status(port: u16) -> Result<()> {
+pub(crate) async fn run_status(port: u16, json: bool) -> Result<()> {
     let client = local_http_client_builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
     let runtime_body = fetch_runtime_payload(&client, port, "/api/runtime").await?;
     let processes_body = fetch_runtime_payload(&client, port, "/api/runtime/processes").await?;
 
+    // Both output modes validate they are talking to a mesh-llm runtime API;
+    // the payloads are then passed through verbatim, without a CLI schema.
     let models = runtime_body["models"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("Invalid runtime status payload"))?;
     let processes = processes_body["processes"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("Invalid runtime process payload"))?;
+
+    if json {
+        let mut out = mesh_llm_events::machine_out();
+        writeln!(
+            out,
+            "{}",
+            serde_json::to_string_pretty(&status_json_payload(&runtime_body, &processes_body))?
+        )?;
+        return Ok(());
+    }
 
     let mut out = mesh_llm_events::console_out();
     writeln!(out, "⚙️  Runtime")?;
@@ -597,6 +609,16 @@ pub(crate) async fn run_status(port: u16) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// The `status --json` payload: the node's runtime and process payloads
+/// verbatim under stable keys, so scripts read what the console API serves
+/// without the CLI inventing a second schema to keep in sync.
+fn status_json_payload(
+    runtime_body: &serde_json::Value,
+    processes_body: &serde_json::Value,
+) -> serde_json::Value {
+    serde_json::json!({ "runtime": runtime_body, "processes": processes_body })
 }
 
 pub(crate) async fn run_control_bootstrap(port: u16, json: bool) -> Result<()> {
@@ -1022,6 +1044,7 @@ mod tests {
             logging: Default::default(),
             defaults: None,
             runtime: Default::default(),
+            receipts: Default::default(),
             extra: Default::default(),
         };
 
@@ -1118,5 +1141,14 @@ mod tests {
                 .map(|exit| exit.0),
             Some(1)
         );
+    }
+
+    #[test]
+    fn status_json_payload_wraps_the_node_payloads_verbatim() {
+        let runtime = json!({ "models": [{ "name": "m", "status": "running" }] });
+        let processes = json!({ "processes": [{ "pid": 7 }] });
+        let payload = super::status_json_payload(&runtime, &processes);
+        assert_eq!(payload["runtime"], runtime);
+        assert_eq!(payload["processes"], processes);
     }
 }

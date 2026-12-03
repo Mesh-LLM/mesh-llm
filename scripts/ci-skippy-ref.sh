@@ -25,7 +25,7 @@ case "${1:-}" in
             echo 'Skippy-Ref is test-only. Update the committed pin, remove the directive, and run fresh pinned CI before merging.' >&2
             exit 1
         }
-        [[ "${RESULTS:-}" == 'success success success success success success success' ]] || {
+        [[ "${RESULTS:-}" == 'success success success success success success success success' ]] || {
             echo "CI did not fully pass: ${RESULTS:-missing results}" >&2
             exit 1
         }

@@ -8,7 +8,7 @@ runners.
 
 | File | Starts on | What it does |
 |---|---|---|
-| `ci.yml` | pull request (opened, synchronize, reopened, edited), push to `main`, manual with optional `skippy_ref` | Lint, Rust tests, console and public website checks, CPU host smokes on Linux, macOS and Windows |
+| `ci.yml` | pull request (opened, synchronize, reopened, edited), push to `main`, manual with optional `skippy_ref` | Lint, Rust tests, dependency advisories, console and public website checks, CPU host smokes on Linux, macOS and Windows |
 | `release.yml` | manual with `version` and `canary` | Builds, signs, checks and publishes a release |
 | `website-pages.yml` | push to `main` touching `mesh/docs-site`, installers, crates or build files; manual | Builds the Nextra docs site (`mesh/docs-site`) with the crate API docs and deploys it to GitHub Pages |
 | `fly-deploy-console.yml` | manual with optional `ref` | Deploys the console app to Fly |
@@ -22,12 +22,13 @@ runners.
 |---|---|---|
 | Select Skippy revision | `ubuntu-24.04` | Parse/resolve once; share temporary manifest/lockfile for overrides |
 | Lint | `ubuntu-24.04` | `just lint --locked` |
-| Test | `ubuntu-24.04`, `macos-15`, `windows-2022` | `just test-rust --locked --no-fail-fast` |
+| Test | `ubuntu-24.04`, `macos-15`, `windows-2022` | `just test-rust --locked --no-fail-fast`; on Windows, also verifies portable ZIP entry names with Windows PowerShell |
 | Console | `ubuntu-24.04` | `just test-ui` |
+| Dependency advisories | `ubuntu-24.04` | `just deny`: RustSec vulnerabilities and yanked crates in `Cargo.lock`, policy in `deny.toml`; `scripts/check-dalek-exception.sh` keeps its curve25519-dalek exception to 4.1.3 |
 | Public website | `ubuntu-24.04` | `scripts/ci-website.sh` |
 | Inference smoke (CPU) | `ubuntu-24.04` | Download release runtime or `scripts/ci-skippy-runtime.sh`; `just mesh`, `just smoke`, `just test-with-runtime --locked` |
 | CPU host smoke | `macos-15`, `windows-2022`, `windows-11-arm` | Pinned runs only: `scripts/ci-cpu-host-smoke.py` installs and uses the published CPU runtime. Windows ARM64 also exercises `just build backend=cpu` and starts with its adjacent runtime and an empty cache. |
-| PR / Quality, Linux, macOS, Windows, Website | `ubuntu-24.04` | All seven prerequisite jobs succeeded, selected pin (no override), and current PR description has no override |
+| PR / Quality, Linux, macOS, Windows, Website | `ubuntu-24.04` | All eight prerequisite jobs succeeded, selected pin (no override), and current PR description has no override |
 
 `just lint` is `cargo fmt --all -- --check`, Clippy on the workspace with
 warnings denied, ShellCheck on `scripts/*.sh`, `scripts/tests/*.sh` and
@@ -58,7 +59,7 @@ website job, to pass in the fresh pinned run before merging.
 
 | Job | Runner | What it does |
 |---|---|---|
-| `release_readiness` | `ubuntu-24.04` | Lists the missing checks; fails a real release, lets a canary continue |
+| `release_readiness` | `ubuntu-24.04` | Validates the dispatch ref and version, blocks stable releases with missing checks, and warns for prereleases and canaries |
 | `metadata` | `ubuntu-24.04` | Prepares the release source and tag (`contents: write`) |
 | `runtime_download_gate` | `ubuntu-24.04` | Refuses runtimes that differ from their catalog entry |
 | `build` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm` | Builds, stamps, packages and checks one host archive per platform |

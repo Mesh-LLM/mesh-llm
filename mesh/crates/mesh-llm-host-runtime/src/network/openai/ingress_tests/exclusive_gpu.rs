@@ -76,6 +76,7 @@ async fn run_plugin_dispatch(
             protocol: Some("openai_compatible".to_string()),
             address: format!("http://{backend_addr}"),
             models: vec![PLUGIN_MODEL.to_string()],
+            observe_local_inference: false,
         }])
         .await;
 
@@ -337,6 +338,7 @@ async fn selected_route_denial_does_not_unload_native_model_for_exclusive_gpu_pl
             protocol: Some("openai_compatible".to_string()),
             address: format!("http://{plugin_addr}"),
             models: vec![PLUGIN_MODEL.to_string()],
+            observe_local_inference: false,
         }])
         .await;
     node.set_plugin_manager(plugin_manager.clone()).await;
@@ -420,6 +422,7 @@ async fn client_disconnect_while_waiting_for_handoff_skips_eviction_and_plugin_d
                 protocol: Some("openai_compatible".to_string()),
                 address: format!("http://{plugin_addr}"),
                 models: vec![PLUGIN_MODEL.to_string()],
+                observe_local_inference: false,
             }])
             .await;
         let ctx = IngressRouteContext {
@@ -507,6 +510,7 @@ async fn client_disconnect_after_unload_accepted_keeps_gate_until_unload_complet
                 protocol: Some("openai_compatible".to_string()),
                 address: format!("http://{plugin_addr}"),
                 models: vec![PLUGIN_MODEL.to_string()],
+                observe_local_inference: false,
             }])
             .await;
         let ctx = IngressRouteContext {
@@ -876,6 +880,7 @@ async fn endpoint_route_without_a_plugin_provider_takes_no_gpu_handoff() {
             proxy::RouteSelectionMetadata {
                 provider: None,
                 engine: None,
+                observe_local_inference: false,
             },
             &mut server,
             &format!("http://{backend_addr}"),
@@ -920,6 +925,7 @@ async fn nested_plugin_infer_to_local_only_managed_model_rejects_without_deadloc
             protocol: Some("openai_compatible".to_string()),
             address: format!("http://{plugin_addr}"),
             models: vec![PLUGIN_MODEL.to_string()],
+            observe_local_inference: false,
         }])
         .await;
 

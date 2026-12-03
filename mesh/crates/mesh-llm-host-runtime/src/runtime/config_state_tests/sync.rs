@@ -290,6 +290,7 @@ fn config_sync_state_revision_monotonic() {
         }],
         plugins: vec![],
         logging: Default::default(),
+        receipts: Default::default(),
         extra: Default::default(),
     };
 
@@ -344,6 +345,7 @@ fn config_sync_state_hash_changes_on_different_config() {
         }],
         plugins: vec![],
         logging: Default::default(),
+        receipts: Default::default(),
         extra: Default::default(),
     };
     state.apply(config_with_model, 0);

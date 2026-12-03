@@ -76,6 +76,7 @@ async fn missing_local_model_response_with_targets(
         exchange_seq: 0,
         automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
     let ctx = IngressRouteContext {
         node,
@@ -177,6 +178,7 @@ async fn route_missing_local_model_prefers_a_plugin_serving_a_loading_name() {
                 endpoint_id: "ep1".to_string(),
                 protocol: Some("openai_compatible".to_string()),
                 address: format!("http://127.0.0.1:{plugin_port}"),
+                observe_local_inference: false,
                 models: vec![model.to_string()],
             }])
             .await;

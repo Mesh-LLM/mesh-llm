@@ -1615,11 +1615,12 @@ waits is dropped without unloading anything. A client that closes the
 connection normally can't be told apart from one that only closed its sending
 side and still reads the answer, so that request goes ahead.
 
-**Nested calls.** While the plugin serves a request, a nested
-`PluginContext::infer` call from that request to one of this node's on-demand
-native models, or to another `exclusive_gpu` plugin, waits for the request to
-end and runs into its timeout. A request to a virtual model takes no handoff
-itself, so its nested call into an `exclusive_gpu` plugin takes it as usual.
+**Nested calls.** While a plugin holds a handoff, a nested
+`PluginContext::infer` call that needs to load a local-only on-demand model
+returns HTTP 503 with `plugin_gpu_handoff_failed`. Calls to unmanaged models
+can still proceed. A nested call that needs another exclusive handoff can
+wait until its timeout. A virtual model takes no handoff itself, so its nested
+call into an `exclusive_gpu` plugin takes it as usual.
 
 ## What The Host Owns
 

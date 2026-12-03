@@ -237,18 +237,30 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
             let nonce_header = skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str();
             let nonce_origin_header =
                 skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str();
+            let mut transfer_encoding_seen = false;
             for header in response.headers.iter() {
                 if header.name.eq_ignore_ascii_case("content-length") {
                     let value = std::str::from_utf8(header.value)
                         .context("invalid response Content-Length encoding")?;
-                    content_length =
-                        Some(value.trim().parse::<usize>().with_context(|| {
-                            format!("invalid response Content-Length: {value}")
-                        })?);
+                    let parsed = value
+                        .trim()
+                        .parse::<usize>()
+                        .with_context(|| format!("invalid response Content-Length: {value}"))?;
+                    if content_length.replace(parsed).is_some() {
+                        bail!("duplicate response Content-Length header");
+                    }
                 } else if header.name.eq_ignore_ascii_case("transfer-encoding") {
-                    chunked = std::str::from_utf8(header.value)?
-                        .split(',')
-                        .any(|part| part.trim().eq_ignore_ascii_case("chunked"));
+                    let value = std::str::from_utf8(header.value)
+                        .context("invalid response Transfer-Encoding encoding")?
+                        .trim();
+                    if transfer_encoding_seen {
+                        bail!("duplicate response Transfer-Encoding header");
+                    }
+                    if !value.eq_ignore_ascii_case("chunked") {
+                        bail!("unsupported response Transfer-Encoding: {value}");
+                    }
+                    transfer_encoding_seen = true;
+                    chunked = true;
                 } else if header.name.eq_ignore_ascii_case("content-type") {
                     content_type = Some(
                         std::str::from_utf8(header.value)
@@ -280,6 +292,9 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
                         .map(|value| value.trim().to_string());
                 }
             }
+            if chunked && content_length.is_some() {
+                bail!("conflicting response Transfer-Encoding and Content-Length headers");
+            }
             Ok(Some(ParsedResponseHeaders {
                 header_end,
                 status_code: response.code.unwrap_or(0),
@@ -303,7 +318,10 @@ pub(in crate::network::openai::response) async fn read_response_chunk<R: AsyncRe
     buf: &mut Vec<u8>,
 ) -> Result<usize> {
     let mut chunk = [0u8; 8192];
-    let read_result = reader.read(&mut chunk).await?;
+    let read_result = reader
+        .read(&mut chunk)
+        .await
+        .map_err(super::common::RelayIoError::UpstreamRead)?;
     if read_result == 0 {
         bail!("unexpected EOF while reading HTTP response");
     }
@@ -365,7 +383,8 @@ pub(in crate::network::openai::response) async fn read_transformed_response_body
         let mut chunk = [0u8; 8192];
         let read_result = tokio::time::timeout(limits.idle_timeout, reader.read(&mut chunk))
             .await
-            .context("upstream success response body idle timeout")??;
+            .context("upstream success response body idle timeout")?
+            .map_err(super::common::RelayIoError::UpstreamRead)?;
         if read_result == 0 {
             return expected_end.map_or_else(
                 || Ok(buffered.len()),
