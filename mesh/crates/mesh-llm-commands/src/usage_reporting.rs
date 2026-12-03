@@ -11,6 +11,7 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::time::Instant;
 
+mod engine_reporting;
 mod hardware_probe;
 pub use hardware_probe::HardwareReport;
 
@@ -63,34 +64,7 @@ pub fn init_for_cli(cli: &Cli) {
     }
     let status =
         mesh_llm_analytics::init(crate::analytics::config_preference(cli.config.as_deref()));
-    start_engine_reporting(&status);
-}
-
-/// Start Skippy's engine reporting under mesh-llm's consent.
-///
-/// Skippy reports engine events (`generation`, `model_load`,
-/// `host_profile`) to its own project. Inside mesh-llm it runs only when
-/// mesh-llm's own reporting resolved on, after mesh-llm's disclosure, and
-/// with mesh-llm's install identifier, so a machine is one identity across
-/// both projects and one opt-out stops both.
-fn start_engine_reporting(status: &mesh_llm_analytics::Status) {
-    let Some(install_id) = status
-        .install_id
-        .as_deref()
-        .filter(|_| status.disposition.is_enabled() && status.endpoint.is_some())
-    else {
-        return;
-    };
-    skippy_analytics::init_embedded(
-        skippy_analytics::Host {
-            name: "mesh-llm",
-            version: skippy_analytics::Label::sanitize_or_redact(
-                mesh_llm_build_info::BUILD_VERSION,
-            ),
-            internal: mesh_llm_analytics::is_internal_run(),
-        },
-        install_id,
-    );
+    engine_reporting::start(&status);
 }
 
 /// Start reporting when the CLI failed to parse, so install and version
