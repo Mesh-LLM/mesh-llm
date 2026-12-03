@@ -40,6 +40,8 @@ fn stats() -> GenerationStats {
             tool_results: true,
             system_prompt: true,
             user_turns: 3,
+            top_logprobs: Some(20),
+            sampled: true,
         },
     }
 }
@@ -94,6 +96,11 @@ fn request_properties_carry_the_workload_without_content() {
     // Three user turns land in the 3-4 bucket, not as an exact count.
     assert_eq!(properties.get("user_turns"), Some(&Value::Static("3-4")));
     assert_eq!(
+        properties.get("logprobs"),
+        Some(&Value::Static("top_6_20"))
+    );
+    assert_eq!(properties.get("sampled"), Some(&Value::Bool(true)));
+    assert_eq!(
         properties.get("context_band"),
         Some(&Value::Static("2k-8k"))
     );
@@ -112,6 +119,16 @@ fn request_kinds_split_agentic_chat_and_completion() {
         ..chat
     };
     assert_eq!(request_kind(&tool_loop), "agentic");
+}
+
+#[test]
+fn logprobs_bands_split_none_chosen_and_alternatives() {
+    assert_eq!(logprobs_band(None), "none");
+    assert_eq!(logprobs_band(Some(0)), "chosen");
+    assert_eq!(logprobs_band(Some(1)), "top_1_5");
+    assert_eq!(logprobs_band(Some(5)), "top_1_5");
+    assert_eq!(logprobs_band(Some(6)), "top_6_20");
+    assert_eq!(logprobs_band(Some(20)), "top_6_20");
 }
 
 #[test]

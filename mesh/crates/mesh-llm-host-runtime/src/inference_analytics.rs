@@ -148,6 +148,20 @@ fn with_request_shape(properties: Properties, shape: &RequestShape) -> Propertie
             "user_turns",
             mesh_llm_analytics::bucket_count(u64::from(shape.user_turns)),
         )
+        .with("logprobs", logprobs_band(shape.top_logprobs))
+        .with("sampled", shape.sampled)
+}
+
+/// What a request asked to read back besides text, in coarse bands: none,
+/// the chosen token's logprob alone, or up to 5 or 20 alternatives (OpenAI
+/// caps `top_logprobs` at 20).
+fn logprobs_band(top_logprobs: Option<u32>) -> &'static str {
+    match top_logprobs {
+        None => "none",
+        Some(0) => "chosen",
+        Some(1..=5) => "top_1_5",
+        Some(_) => "top_6_20",
+    }
 }
 
 /// The speculation plan a request ran under: why it stood down, and the caps

@@ -148,6 +148,8 @@ carries a `weight` saying how many requests it stands for. It carries:
 | `request_kind` | `agentic`, `chat`, `completion` | `agentic` when tools were offered or the history carries tool results, `chat` for other message requests, `completion` for a raw prompt |
 | `tools_offered`, `tool_results`, `system_prompt` | `true` | Whether tools were offered (and not turned off by `tool_choice`), whether the history carries tool results, and whether a system or developer message was present. Never the tools, their names, or any message text |
 | `user_turns` | `1`, `3-4`, `33+` | User messages in the history, bucketed |
+| `logprobs` | `none`, `chosen`, `top_1_5`, `top_6_20` | Log probabilities the request asked for: none, the chosen token's alone, or up to 5 or 20 alternatives per token. Never the values |
+| `sampled` | `true` | The request sampled rather than decoding greedily (sampling on and a temperature above zero) |
 | `serving` | `local`, `split` | Whole model on this node, or stage 0 of a split |
 | `downstream_lanes`, `concurrency_limit` | `4`, `2` | Persistent lanes to the next split stage, and generations admitted at once |
 | `context_size`, `prompt_tokens`, `completion_tokens`, `context_tokens`, `context_fill` | `32768`, `3000`, `200`, `3200`, `0.0977` | Token counts only, never tokens |
