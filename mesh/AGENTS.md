@@ -198,7 +198,7 @@ Shipped binary and CLI (`mesh/crates/mesh-llm/src/`, `mesh/crates/mesh-llm-cli/s
 
 Mesh compatibility across versions is critical. Nodes in the wild run different versions and must interoperate.
 
-- The mesh supports mixed-version operation. The host accepts QUIC ALPN `mesh-llm/1` (protobuf) only; `mesh-llm/0` (legacy JSON) survives in `mesh-llm-protocol` and its tests. Peers on different releases must keep interoperating over `mesh-llm/1`. Do not break this.
+- The mesh supports mixed-version operation. For mesh control, the host accepts only QUIC ALPN `mesh-llm/1` (protobuf). The endpoint also accepts the Skippy stage ALPN for stage traffic. The legacy JSON ALPN `mesh-llm/0` survives in `mesh-llm-protocol` and its tests. Peers on different releases must keep interoperating over `mesh-llm/1`. Do not break this.
 - Gossip fields, stream types, and protobuf schemas must be additive. New fields should be optional and ignored by older nodes. Do not repurpose or remove existing fields.
 - When adding new gossip fields, stream types, or changing wire format, explicitly consider what happens when an older node receives the new data and when a newer node talks to an older peer.
 - Capability advertisement (vision, audio, multimodal, reasoning, tool_use, moe) is gossiped to all peers and consumed by routing, the API, and the UI. Changes to capability semantics affect the whole mesh, not just the local node.

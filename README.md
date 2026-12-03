@@ -217,8 +217,8 @@ queue.
 
 ## Install and build notes
 
-Tagged releases package a MeshLLM host for Apple Silicon, Linux x86_64 and
-ARM64, and Windows x86_64 and ARM64. The macOS archive includes Metal. The
+Tagged releases package one MeshLLM host payload per platform for Apple Silicon,
+Linux x86_64 and ARM64, and Windows x86_64 and ARM64. The macOS archive includes Metal. The
 Linux and Windows archives include a CPU runtime. The host can also download
 compatible runtimes from the pinned Skippy release. CUDA is available for
 Linux x86_64 and ARM64 and Windows x86_64. ROCm and Vulkan are available for
