@@ -1435,7 +1435,7 @@ fn full_config_toml_to_mesh(
         return Ok(None);
     };
 
-    let mut parsed = crate::plugin::parse_config_toml(config_toml)
+    let mut parsed = mesh_llm_config::parse_config_toml(config_toml)
         .context("invalid full config_toml payload")?;
     if parsed.version.is_none() {
         parsed.version = Some(snapshot.version);

@@ -105,6 +105,7 @@ pub(crate) use self::config::{ModelFitConfig, RequestDefaultsConfig, ThroughputC
 pub(crate) use self::config::{
     mesh_requirements_config_from_runtime, mesh_requirements_config_to_runtime,
     mesh_requirements_validation_error, validate_config_diagnostics_with_installed_plugin_schemas,
+    validate_config_diagnostics_with_plugin_command_manifests,
 };
 use self::health::EndpointHealthState;
 #[cfg(test)]

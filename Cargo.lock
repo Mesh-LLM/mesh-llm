@@ -4286,6 +4286,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "hex",
+ "libc",
  "mesh-llm-skills",
  "reqwest",
  "serde",
@@ -4295,6 +4296,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml 1.1.6+spec-1.1.0",
+ "windows-sys 0.61.2",
  "zip",
 ]
 
