@@ -27,6 +27,7 @@ lint *ARGS:
     fi
     scripts/tests/native-sdk-package-test.sh
     scripts/tests/build-ui-staleness-test.sh
+    scripts/tests/plugin-sdk-dependencies-test.sh
     scripts/tests/published-crates-test.sh
     scripts/tests/ci-website-test.sh
     scripts/tests/create-compatibility-aliases-test.sh

@@ -3,6 +3,8 @@
 `mesh-llm-plugin` owns the plugin author API and shared plugin wire protocol
 types used by host-side plugin runtimes and external plugins.
 
+Plugin authors can keep using `mesh_llm_plugin::models` for managed-model selections. Exchange grants and their failure policy are available from `mesh_llm_plugin::openai_exchange`. The host configuration crate retains its existing paths to the same Rust types. Existing plugin packages use the same wire format.
+
 This crate includes:
 
 - the plugin protobuf schema at `proto/plugin.proto`
