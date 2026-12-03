@@ -8,8 +8,9 @@ use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use super::request_normalize::{
-    ResponseAdapter, normalize_openai_compat_request, normalize_prepared_responses_request,
-    release_request_objects_with, resolve_request_object_references,
+    ResponseAdapter, inline_responses_input_objects, normalize_openai_compat_request,
+    normalize_prepared_responses_request, release_request_objects_with,
+    resolve_request_object_references,
 };
 use super::routing_rank::descriptor_for_model;
 
@@ -27,7 +28,9 @@ pub(super) use buffered_headers::buffered_head_header_capacity;
 use buffered_headers::untrimmed_header_values_from_raw;
 pub(crate) use buffered_headers::{header_values_from_parsed_raw, header_values_from_raw};
 pub(crate) use plugin_transform::RequestTransforms;
-pub(super) use responses_websocket::buffer_prepared_responses_turn;
+pub(super) use responses_websocket::{
+    buffer_prepared_responses_turn, inline_responses_turn_objects, release_turn_objects,
+};
 
 pub(crate) const MAX_HEADER_BYTES: usize = 64 * 1024;
 /// Private lifecycle ownership assertion used only on trusted mesh forwarding.
@@ -897,7 +900,15 @@ async fn rewrite_request_body_for_forwarding(
         return Ok(outcome);
     };
 
-    {
+    let responses_path = matches!(
+        path.split('?').next(),
+        Some("/v1/responses" | "/v1/responses/compact")
+    );
+    if let (true, Some(plugin_manager)) = (responses_path, plugin_manager) {
+        outcome.request_object_request_ids =
+            inline_responses_input_objects(body_json, plugin_manager).await?;
+    }
+    let prepared = (|| -> Result<()> {
         let continuation = response_continuation
             .unwrap_or_else(skippy_inference_api::responses::ResponseContinuation::disabled);
         outcome.responses_turn = match path.split('?').next() {
@@ -912,10 +923,21 @@ async fn rewrite_request_body_for_forwarding(
             )),
             _ => None,
         };
-    }
-    let normalization = match outcome.responses_turn.as_deref() {
-        Some(turn) => normalize_prepared_responses_request(turn, path, body_json)?,
-        None => normalize_openai_compat_request(path, body_json)?,
+        Ok(())
+    })();
+    let normalization = prepared.and_then(|()| match outcome.responses_turn.as_deref() {
+        Some(turn) => normalize_prepared_responses_request(turn, path, body_json),
+        None => normalize_openai_compat_request(path, body_json),
+    });
+    let normalization = match normalization {
+        Ok(normalization) => normalization,
+        Err(error) => {
+            if let Some(plugin_manager) = plugin_manager {
+                release_request_objects_with(plugin_manager, &outcome.request_object_request_ids)
+                    .await;
+            }
+            return Err(error);
+        }
     };
     let mut changed = normalization.changed;
     if let Some(rewritten_path) = normalization.rewritten_path {
@@ -923,14 +945,32 @@ async fn rewrite_request_body_for_forwarding(
     }
     outcome.response_adapter = normalization.response_adapter;
     if let Some(plugin_manager) = plugin_manager {
-        let resolved_request_ids =
-            resolve_request_object_references(&outcome.request_path, body_json, plugin_manager)
-                .await?;
+        let resolved_request_ids = match resolve_request_object_references(
+            &outcome.request_path,
+            body_json,
+            plugin_manager,
+        )
+        .await
+        {
+            Ok(ids) => ids,
+            Err(error) => {
+                release_request_objects_with(plugin_manager, &outcome.request_object_request_ids)
+                    .await;
+                return Err(error);
+            }
+        };
         if !resolved_request_ids.is_empty() {
-            outcome.request_object_request_ids = resolved_request_ids;
+            for id in resolved_request_ids {
+                if !outcome.request_object_request_ids.contains(&id) {
+                    outcome.request_object_request_ids.push(id);
+                }
+            }
             changed = true;
         }
     }
+    // Inlining the Responses input changed the body even when nothing was
+    // left to resolve after normalization.
+    changed |= !outcome.request_object_request_ids.is_empty();
     let transformed = async {
         let transformed = plugin_transform::apply_request_transforms(
             transformer.plugins,

@@ -20,7 +20,14 @@ pub(crate) enum RequestTransforms {
 }
 
 /// Client paths whose bodies normalize to a Chat Completions request.
-const TRANSFORMABLE_PATHS: &[&str] = &["/v1/chat/completions", "/v1/responses", "/v1/messages"];
+/// `/v1/responses/compact` sends the whole conversation to a model too, so a
+/// transform (a redactor, say) must see it as well.
+const TRANSFORMABLE_PATHS: &[&str] = &[
+    "/v1/chat/completions",
+    "/v1/responses",
+    "/v1/responses/compact",
+    "/v1/messages",
+];
 
 /// The plugin manager to transform with: present only when this ingress runs
 /// transforms and some plugin declares one.
@@ -337,6 +344,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn compact_requests_are_transformed_too() {
+        let manager = stamping_manager().await;
+        let request = read(
+            "/v1/responses/compact",
+            json!({"model": "m", "input": "summarize me"}),
+            &manager,
+            RequestTransforms::Apply,
+        )
+        .await;
+        assert_eq!(request.path, "/v1/chat/completions");
+        assert_eq!(
+            forwarded_body(&request)["messages"][0]["content"],
+            "/v1/responses/compact via /v1/chat/completions"
+        );
+    }
+
+    #[tokio::test]
     async fn responses_transform_cannot_remove_or_enable_compaction() {
         let manager = stamping_manager().await;
         for attack in ["remove-compact", "enable-compact"] {
@@ -493,6 +517,7 @@ mod tests {
             &handshake,
             prepared,
             Some(&manager),
+            Vec::new(),
         )
         .await
         .unwrap();
@@ -530,6 +555,7 @@ mod tests {
             &handshake,
             prepared,
             Some(&manager),
+            Vec::new(),
         )
         .await
         .unwrap();
@@ -695,7 +721,12 @@ mod tests {
 
     #[test]
     fn only_inference_paths_are_transformable() {
-        for path in ["/v1/chat/completions", "/v1/responses?x=1", "/v1/messages"] {
+        for path in [
+            "/v1/chat/completions",
+            "/v1/responses?x=1",
+            "/v1/responses/compact",
+            "/v1/messages",
+        ] {
             assert!(is_transformable_path(path), "{path}");
         }
         for path in [

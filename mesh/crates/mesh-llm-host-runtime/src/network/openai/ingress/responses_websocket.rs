@@ -4,7 +4,15 @@
 //! Every turn becomes a normal buffered request, so admission, transforms,
 //! routing, retry, and the local/QUIC execution boundary remain unchanged.
 
-use std::{collections::VecDeque, net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    collections::VecDeque,
+    net::SocketAddr,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
@@ -29,7 +37,7 @@ use skippy_inference_api::{
     InferenceError, InferenceErrorKind,
     responses::{
         FORWARDING_HEADERS, ResponsesSession, ResponsesSessionConfig, WebSocketErrorEvent,
-        caller_scope_for_http_peer, websocket_origin_allowed,
+        caller_scope_for_http_peer, websocket_idle_timeout_error, websocket_origin_allowed,
     },
 };
 
@@ -37,6 +45,37 @@ const CONTROL_QUEUE: usize = 4;
 const CAPTURE_BYTES: usize = 64 * 1024;
 const DISCONNECT_GRACE: Duration = Duration::from_secs(2);
 const WRITER_SHUTDOWN_GRACE: Duration = Duration::from_secs(1);
+
+/// Most Responses WebSockets this process serves at once. A socket holds one
+/// of the ingress connection slots (`MAX_INGRESS_CONNECTIONS`) and up to its
+/// session's transcript budget for as long as it is open, so sockets get a
+/// share of the slots rather than all of them.
+const MAX_RESPONSES_WEBSOCKETS: usize = 64;
+
+static OPEN_RESPONSES_WEBSOCKETS: AtomicUsize = AtomicUsize::new(0);
+
+/// One open socket's place under `MAX_RESPONSES_WEBSOCKETS`, given back on drop.
+struct SocketPermit(&'static AtomicUsize);
+
+impl SocketPermit {
+    fn acquire() -> Option<Self> {
+        Self::acquire_from(&OPEN_RESPONSES_WEBSOCKETS, MAX_RESPONSES_WEBSOCKETS)
+    }
+
+    fn acquire_from(open: &'static AtomicUsize, max: usize) -> Option<Self> {
+        open.try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+            (count < max).then_some(count + 1)
+        })
+        .ok()
+        .map(|_| Self(open))
+    }
+}
+
+impl Drop for SocketPermit {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 pub(in crate::network::openai) fn is_upgrade(
     request: &crate::network::openai::transport::BufferedHttpRequest,
@@ -70,6 +109,15 @@ pub(super) async fn serve(
         .await;
         return;
     }
+    let Some(_permit) = SocketPermit::acquire() else {
+        let _ = crate::network::openai::response::send_error(
+            client,
+            503,
+            "too many open Responses WebSocket connections",
+        )
+        .await;
+        return;
+    };
     let caller_scope = caller_scope_for_http_peer(source_addr.map(|addr| addr.ip()), forwarded);
     let session = ResponsesSession::new(
         ResponsesSessionConfig::default(),
@@ -106,6 +154,9 @@ impl Connection {
     async fn run(self, socket: WebSocketStream<ClientStream>) {
         let deadline = tokio::time::sleep(self.session.config().connection_lifetime());
         tokio::pin!(deadline);
+        let idle_timeout = self.session.config().idle_timeout();
+        let idle = tokio::time::sleep(idle_timeout);
+        tokio::pin!(idle);
         let (mut sink, mut incoming) = socket.split();
         let (events_tx, mut events_rx) =
             mpsc::channel::<Value>(self.session.config().max_outbound_events());
@@ -154,7 +205,9 @@ impl Connection {
                 biased;
                 () = &mut deadline => break ConnectionExit::Deadline,
                 _ = &mut writer => break ConnectionExit::WriterStopped,
+                () = &mut idle, if active.is_empty() => break ConnectionExit::Idle,
                 _ = active.join_next(), if !active.is_empty() => {
+                    idle.as_mut().reset(tokio::time::Instant::now() + idle_timeout);
                     if !start_pending(
                         &mut pending,
                         &mut active,
@@ -166,6 +219,7 @@ impl Connection {
                     }
                 }
                 message = incoming.next() => {
+                    idle.as_mut().reset(tokio::time::Instant::now() + idle_timeout);
                     if let Some(exit) = self.handle_incoming(
                         message,
                         &mut pending,
@@ -180,21 +234,7 @@ impl Connection {
             }
         };
 
-        if matches!(exit, ConnectionExit::Deadline) {
-            let error = InferenceError::invalid_request(
-                "Responses WebSocket connections are limited to 60 minutes",
-            )
-            .with_code("websocket_connection_limit_reached");
-            let _ = control_tx.try_send(Message::Text(
-                WebSocketErrorEvent::from_error(&error)
-                    .into_value()
-                    .to_string()
-                    .into(),
-            ));
-            let _ = control_tx.try_send(Message::Close(None));
-        } else if matches!(exit, ConnectionExit::OutboundBackpressure) {
-            let _ = control_tx.try_send(Message::Close(None));
-        }
+        send_exit_notice(exit, &control_tx);
         let _ = disconnect_tx.send(true);
         settle_active(&mut active).await;
         drop(events_tx);
@@ -276,9 +316,37 @@ impl Connection {
     }
 }
 
+/// What the client is told, if anything, before the server closes.
+fn send_exit_notice(exit: ConnectionExit, control_tx: &mpsc::Sender<Message>) {
+    if matches!(exit, ConnectionExit::Deadline) {
+        let error = InferenceError::invalid_request(
+            "Responses WebSocket connections are limited to 60 minutes",
+        )
+        .with_code("websocket_connection_limit_reached");
+        let _ = control_tx.try_send(Message::Text(
+            WebSocketErrorEvent::from_error(&error)
+                .into_value()
+                .to_string()
+                .into(),
+        ));
+        let _ = control_tx.try_send(Message::Close(None));
+    } else if matches!(exit, ConnectionExit::Idle) {
+        let _ = control_tx.try_send(Message::Text(
+            WebSocketErrorEvent::from_error(&websocket_idle_timeout_error())
+                .into_value()
+                .to_string()
+                .into(),
+        ));
+        let _ = control_tx.try_send(Message::Close(None));
+    } else if matches!(exit, ConnectionExit::OutboundBackpressure) {
+        let _ = control_tx.try_send(Message::Close(None));
+    }
+}
+
 #[derive(Clone, Copy)]
 enum ConnectionExit {
     Deadline,
+    Idle,
     WriterStopped,
     PeerClosed,
     PeerDisconnected,
@@ -300,38 +368,30 @@ fn start_pending(
     events: mpsc::Sender<Value>,
     disconnect: tokio::sync::watch::Receiver<bool>,
 ) -> bool {
-    while active.is_empty() {
-        let Some(value) = pending.pop_front() else {
-            return true;
-        };
-        let prepared = match connection.session.prepare_create(value, None) {
-            Ok(prepared) => prepared,
-            Err(error) => {
-                if try_send_error(&events, &error).is_err() {
-                    return false;
-                }
-                continue;
-            }
-        };
-        let turn = TurnExecution {
-            node: connection.node.clone(),
-            affinity: connection.affinity.clone(),
-            target_rx: connection.target_rx.clone(),
-            scope: connection.scope.clone(),
-            source_addr: connection.source_addr,
-            handshake: Arc::clone(&connection.handshake),
-            session: connection.session.clone(),
-            events: events.clone(),
-            disconnect: disconnect.clone(),
-        };
-        active.spawn(async move {
-            let scope = turn.scope.clone();
-            // The ordinary routed dispatch future contains every admission,
-            // routing and response-adapter arm. Keep it behind a heap seam so
-            // the private-scope wrapper and JoinSet task retain only a pointer.
-            mesh::with_private_scope(scope, Box::pin(turn.run(prepared))).await;
-        });
+    if !active.is_empty() {
+        return true;
     }
+    let Some(value) = pending.pop_front() else {
+        return true;
+    };
+    let turn = TurnExecution {
+        node: connection.node.clone(),
+        affinity: connection.affinity.clone(),
+        target_rx: connection.target_rx.clone(),
+        scope: connection.scope.clone(),
+        source_addr: connection.source_addr,
+        handshake: Arc::clone(&connection.handshake),
+        session: connection.session.clone(),
+        events,
+        disconnect,
+    };
+    active.spawn(async move {
+        let scope = turn.scope.clone();
+        // The ordinary routed dispatch future contains every admission,
+        // routing and response-adapter arm. Keep it behind a heap seam so
+        // the private-scope wrapper and JoinSet task retain only a pointer.
+        mesh::with_private_scope(scope, Box::pin(turn.run(value))).await;
+    });
     true
 }
 
@@ -348,13 +408,43 @@ struct TurnExecution {
 }
 
 impl TurnExecution {
-    async fn run(self, prepared: skippy_inference_api::responses::PreparedResponsesTurn) {
-        let previous_response_id = prepared.previous_response_id().map(ToString::to_string);
+    async fn run(self, mut value: Value) {
         let plugin_manager = self.node.plugin_manager().await;
+        // Inline attachments before the session prepares the turn, so the
+        // input it stores for continuation still resolves after this turn's
+        // request-scoped objects are released.
+        let held_request_objects =
+            match crate::network::openai::request_parse::inline_responses_turn_objects(
+                &mut value,
+                plugin_manager.as_ref(),
+            )
+            .await
+            {
+                Ok(ids) => ids,
+                Err(error) => {
+                    let error = InferenceError::invalid_request(error.to_string());
+                    let _ = send_error(&self.events, &error).await;
+                    return;
+                }
+            };
+        let prepared = match self.session.prepare_create(value, None) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                crate::network::openai::request_parse::release_turn_objects(
+                    plugin_manager.as_ref(),
+                    &held_request_objects,
+                )
+                .await;
+                let _ = send_error(&self.events, &error).await;
+                return;
+            }
+        };
+        let previous_response_id = prepared.previous_response_id().map(ToString::to_string);
         let request = match crate::network::openai::request_parse::buffer_prepared_responses_turn(
             &self.handshake,
             prepared,
             plugin_manager.as_ref(),
+            held_request_objects,
         )
         .await
         {

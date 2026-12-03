@@ -665,6 +665,113 @@ async fn test_api_proxy_translates_responses_image_request() {
 }
 
 #[tokio::test]
+async fn responses_continuation_keeps_an_attachment_after_its_blob_is_released() {
+    let (plugin_manager, blobstore_root) = start_blobstore_plugin_manager().await;
+    let put = crate::plugins::blobstore::put_request_object(
+        &plugin_manager,
+        crate::plugins::blobstore::PutRequestObjectRequest {
+            request_id: "req-responses-chain".into(),
+            mime_type: "image/png".into(),
+            file_name: Some("smoke.png".into()),
+            bytes_base64: "aGVsbG8=".into(),
+            expires_in_secs: Some(300),
+            uses_remaining: Some(3),
+        },
+    )
+    .await
+    .unwrap();
+    let upstream_response = serde_json::json!({
+        "id": "chatcmpl_chain", "object": "chat.completion", "created": 123, "model": "test",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": "seen"}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 7, "completion_tokens": 2, "total_tokens": 9}
+    })
+    .to_string();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream_port = listener.local_addr().unwrap().port();
+    let captured = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let upstream_handle = {
+        let captured = Arc::clone(&captured);
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let raw = read_raw_http_request(&mut stream).await;
+                captured
+                    .lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&raw).into_owned());
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    upstream_response.len(),
+                    upstream_response
+                );
+                let _ = stream.write_all(reply.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            }
+        })
+    };
+    let (proxy_addr, proxy_handle) = spawn_api_proxy_test_harness_with_plugin_manager(
+        local_targets(&[("test", upstream_port)]),
+        plugin_manager.clone(),
+    )
+    .await;
+    let post = |body: serde_json::Value| {
+        let body = body.to_string();
+        format!(
+            "POST /v1/responses HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            body.len(),
+            body
+        )
+        .into_bytes()
+    };
+
+    let first = send_request_and_read_response(
+        proxy_addr,
+        vec![post(json!({
+            "model": "test",
+            "request_id": "req-responses-chain",
+            "input": [{"role": "user", "content": [
+                {"type": "input_text", "text": "describe this"},
+                {"type": "input_image", "image_url": format!("mesh://blob/client-smoke/{}", put.token)}
+            ]}]
+        }))],
+    )
+    .await;
+    assert!(first.starts_with("HTTP/1.1 200 OK"), "{first}");
+    let first: serde_json::Value =
+        serde_json::from_str(first.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    // The first request's objects are released once it finishes.
+    assert!(
+        crate::plugins::blobstore::get_request_object(
+            &plugin_manager,
+            crate::plugins::blobstore::GetRequestObjectRequest {
+                token: put.token.clone(),
+                request_id: Some("req-responses-chain".into()),
+            },
+        )
+        .await
+        .is_err()
+    );
+
+    let second = send_request_and_read_response(
+        proxy_addr,
+        vec![post(json!({
+            "model": "test",
+            "previous_response_id": first["id"],
+            "input": "and again?"
+        }))],
+    )
+    .await;
+    assert!(second.starts_with("HTTP/1.1 200 OK"), "{second}");
+    let captured = captured.lock().unwrap();
+    assert_eq!(captured.len(), 2);
+    assert!(captured[1].contains("data:image/png;base64,aGVsbG8="));
+    assert!(!captured[1].contains("mesh://blob/"));
+
+    proxy_handle.abort();
+    upstream_handle.abort();
+    let _ = std::fs::remove_dir_all(blobstore_root);
+}
+
+#[tokio::test]
 async fn test_api_proxy_translates_responses_audio_request() {
     let (plugin_manager, blobstore_root) = start_blobstore_plugin_manager().await;
     let put = crate::plugins::blobstore::put_request_object(

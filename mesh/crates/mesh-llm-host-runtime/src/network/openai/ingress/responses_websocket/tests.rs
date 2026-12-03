@@ -672,3 +672,13 @@ async fn post_json(address: SocketAddr, path: &str, value: Value) -> Value {
     stream.read_to_end(&mut response).await.unwrap();
     serde_json::from_slice(&response[header_end(&response).unwrap()..]).unwrap()
 }
+
+#[test]
+fn open_sockets_are_capped_and_a_closed_one_frees_its_place() {
+    static OPEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let first = super::SocketPermit::acquire_from(&OPEN, 2).unwrap();
+    let _second = super::SocketPermit::acquire_from(&OPEN, 2).unwrap();
+    assert!(super::SocketPermit::acquire_from(&OPEN, 2).is_none());
+    drop(first);
+    assert!(super::SocketPermit::acquire_from(&OPEN, 2).is_some());
+}

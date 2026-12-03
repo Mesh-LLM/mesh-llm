@@ -120,6 +120,18 @@ enum MediaRefAction {
     InputAudio,
 }
 
+/// Content-block keys whose object value is a media container.
+const MEDIA_CONTAINER_KEYS: &[&str] = &[
+    "image_url",
+    "audio_url",
+    "image",
+    "audio",
+    "input_image",
+    "file",
+    "input_file",
+    "input_audio",
+];
+
 fn block_media_ref_action(block: &serde_json::Value) -> Option<(MediaRefAction, String)> {
     for key in [
         "image_url",
@@ -145,6 +157,155 @@ fn block_media_ref_action(block: &serde_json::Value) -> Option<(MediaRefAction, 
     let input_audio = block.get("input_audio")?;
     let token = blob_token_from_container(input_audio)?;
     Some((MediaRefAction::InputAudio, token))
+}
+
+/// Inline the `mesh://blob` references in a Responses body's `input`, before
+/// the turn is prepared, returning the request ids that hold them. A stored
+/// turn keeps its input for later continuations, but the request-scoped
+/// objects are released when this request ends; a reference kept in the
+/// store would no longer resolve. On error the ids acquired so far are
+/// released.
+pub(super) async fn inline_responses_input_objects(
+    body: &mut serde_json::Value,
+    plugin_manager: &plugin::PluginManager,
+) -> Result<Vec<String>> {
+    let mut request_ids = Vec::new();
+    match inline_responses_input(body, plugin_manager, &mut request_ids).await {
+        Ok(()) => Ok(request_ids),
+        Err(error) => {
+            release_request_objects_with(plugin_manager, &request_ids).await;
+            Err(error)
+        }
+    }
+}
+
+async fn inline_responses_input(
+    body: &mut serde_json::Value,
+    plugin_manager: &plugin::PluginManager,
+    request_ids: &mut Vec<String>,
+) -> Result<()> {
+    let request_id = request_id_from_body(body);
+    let Some(items) = body.get_mut("input").and_then(|value| value.as_array_mut()) else {
+        return Ok(());
+    };
+    let mut blob_cache = HashMap::new();
+    // Plain loops: an iterator adaptor's closure held across the `.await`
+    // below makes the future fail the `Send` bound the ingress needs.
+    for item in items.iter_mut() {
+        let Some(content) = item
+            .get_mut("content")
+            .and_then(|value| value.as_array_mut())
+        else {
+            continue;
+        };
+        for block in content.iter_mut() {
+            let Some(block) = block.as_object_mut() else {
+                continue;
+            };
+            let keys: Vec<String> = block.keys().cloned().collect();
+            for key in keys {
+                // A bare URL string (`"image_url": "mesh://blob/..."`), or a
+                // media container holding one (`"image_url": {"url": ...}`).
+                let token = match &block[&key] {
+                    serde_json::Value::String(url) => mesh_blob_token_from_url(url),
+                    value @ serde_json::Value::Object(_)
+                        if MEDIA_CONTAINER_KEYS.contains(&key.as_str()) =>
+                    {
+                        blob_token_from_container(value)
+                    }
+                    _ => None,
+                };
+                let Some(token) = token else {
+                    continue;
+                };
+                let blob = fetch_request_object(
+                    plugin_manager,
+                    &token,
+                    &request_id,
+                    &mut blob_cache,
+                    request_ids,
+                )
+                .await?;
+                inline_blob(block, &key, &blob);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Put `blob` in place of the reference at `block[key]`. Audio becomes
+/// inline `data` with its `format`, the shape the chat path produces, so
+/// backends that do not read data URLs for audio still get it; anything
+/// else becomes a data URL.
+fn inline_blob(
+    block: &mut serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    blob: &crate::plugins::blobstore::GetRequestObjectResponse,
+) {
+    let audio = matches!(key, "audio_url" | "input_audio" | "audio");
+    let target = match block.get_mut(key) {
+        Some(serde_json::Value::Object(container)) => container,
+        // A bare string: audio moves to the block, where Responses
+        // translation picks up `data` and `format`.
+        _ if audio => {
+            block.remove(key);
+            block
+        }
+        Some(value) => {
+            *value = serde_json::Value::String(data_url(&blob.mime_type, &blob.bytes_base64));
+            return;
+        }
+        None => return,
+    };
+    for stale in ["mesh_token", "blob_token", "token"] {
+        target.remove(stale);
+    }
+    if audio {
+        target.remove("url");
+        target.insert(
+            "data".into(),
+            serde_json::Value::String(blob.bytes_base64.clone()),
+        );
+        if let Some(format) = audio_format_from_mime_type(&blob.mime_type) {
+            target
+                .entry("format")
+                .or_insert_with(|| serde_json::Value::String(format.to_string()));
+        }
+        target.insert(
+            "mime_type".into(),
+            serde_json::Value::String(blob.mime_type.clone()),
+        );
+    } else {
+        target.insert(
+            "url".into(),
+            serde_json::Value::String(data_url(&blob.mime_type, &blob.bytes_base64)),
+        );
+    }
+}
+
+async fn fetch_request_object(
+    plugin_manager: &plugin::PluginManager,
+    token: &str,
+    request_id: &Option<String>,
+    cache: &mut HashMap<String, crate::plugins::blobstore::GetRequestObjectResponse>,
+    request_ids: &mut Vec<String>,
+) -> Result<crate::plugins::blobstore::GetRequestObjectResponse> {
+    if let Some(cached) = cache.get(token) {
+        return Ok(cached.clone());
+    }
+    let blob = crate::plugins::blobstore::get_request_object(
+        plugin_manager,
+        crate::plugins::blobstore::GetRequestObjectRequest {
+            token: token.to_string(),
+            request_id: request_id.clone(),
+        },
+    )
+    .await?;
+    if !request_ids.contains(&blob.request_id) {
+        request_ids.push(blob.request_id.clone());
+    }
+    cache.insert(token.to_string(), blob.clone());
+    Ok(blob)
 }
 
 /// Inline every request-object reference, returning the request ids that
