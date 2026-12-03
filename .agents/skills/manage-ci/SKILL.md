@@ -47,9 +47,14 @@ skill and the inventory in the same change.
 - Give a workflow `contents: read` and raise a permission only on the job that
   needs it. Check out with `persist-credentials: false`. Two existing checkouts
   do not: `website-pages.yml` and `fly-deploy-console.yml`. Do not copy them.
-- All jobs run on GitHub-hosted runners. Adding a self-hosted runner, a new
-  secret, a new variable or a new deployment environment is a maintainer
-  decision; ask first and record it in the inventory.
+- Selected builds and tests in `ci.yml` and `release.yml` use Depot when
+  `DEPOT_RUNNERS_ENABLED` is `true` on MeshLLM's `main` ref. CI admits main
+  pushes and manual runs against the pinned Skippy release. PRs and manual
+  Skippy overrides use GitHub-hosted runners. So do release signing and
+  publishing, Windows host smokes, and Windows ARM64. See the inventory for
+  the placement of each job and the rollback.
+- Adding a runner provider, secret, variable or deployment environment is a
+  maintainer decision. Record it in the inventory.
 - Do not weaken or remove a required check to make a run pass. A check that is
   missing stays listed in `scripts/check-release-readiness.sh` and in
   `RELEASE.md` until it is replaced or a maintainer accepts its loss.

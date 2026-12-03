@@ -145,7 +145,10 @@ jobs:
   runtime_download_gate:
     name: Refuse runtimes that differ from their catalog entry
     needs: metadata
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
+        'depot-ubuntu-24.04-4' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -360,7 +363,10 @@ jobs:
   swift_sdk:
     name: Swift SDK
     needs: metadata
-    runs-on: macos-15
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
+        'depot-macos-15' || 'macos-15' }}
     timeout-minutes: 120
     env:
       RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
@@ -404,10 +410,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15, target: aarch64-apple-darwin, backend: metal }
-          - { runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu, backend: cpu }
-          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, backend: cpu }
-    runs-on: ${{ matrix.runner }}
+          - { runner: macos-15, depot_runner: depot-macos-15, target: aarch64-apple-darwin, backend: metal }
+          - { runner: ubuntu-24.04, depot_runner: depot-ubuntu-24.04-8, target: x86_64-unknown-linux-gnu, backend: cpu }
+          - { runner: ubuntu-24.04-arm, depot_runner: depot-ubuntu-24.04-arm-4, target: aarch64-unknown-linux-gnu, backend: cpu }
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
+        matrix.depot_runner || matrix.runner }}
     timeout-minutes: 90
     env:
       RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
@@ -445,11 +454,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15, target: darwin-arm64 }
-          - { runner: ubuntu-24.04, target: linux-x64 }
-          - { runner: ubuntu-24.04-arm, target: linux-arm64 }
-          - { runner: windows-2022, target: win32-x64 }
-    runs-on: ${{ matrix.runner }}
+          - { runner: macos-15, depot_runner: depot-macos-15, target: darwin-arm64 }
+          - { runner: ubuntu-24.04, depot_runner: depot-ubuntu-24.04-8, target: linux-x64 }
+          - { runner: ubuntu-24.04-arm, depot_runner: depot-ubuntu-24.04-arm-4, target: linux-arm64 }
+          - { runner: windows-2022, depot_runner: depot-windows-2022-8, target: win32-x64 }
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
+        matrix.depot_runner || matrix.runner }}
     timeout-minutes: 90
     defaults:
       run:
