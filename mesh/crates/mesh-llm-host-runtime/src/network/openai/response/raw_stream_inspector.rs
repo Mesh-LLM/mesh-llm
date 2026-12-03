@@ -1,8 +1,9 @@
 //! Streaming HTTP chunked framing verification and raw SSE inspection for
 //! passthrough (`ResponseAdapter::None`) response relays.
 
-use super::common::{parse_token_usage_from_json_body, sse_data_frame_is_openai_error};
+use super::common::{parse_token_usage_from_json, sse_data_json_is_openai_error};
 use mesh_llm_events::logging::events::TokenUsage;
+use serde_json::Value;
 
 const MAX_CHUNK_LINE_BYTES: usize = 8 * 1024;
 const MAX_TRAILER_BYTES: usize = 64 * 1024;
@@ -133,7 +134,7 @@ pub(super) struct RawSseOutcome {
 /// Incremental SSE inspector for raw passthrough streams.
 ///
 /// Ignores comment/keep-alive lines (`: ...`), signals `on_first_output` on the
-/// first parsed non-error, non-`[DONE]` output frame, extracts token usage from
+/// first parsed frame containing generated output, extracts token usage from
 /// JSON frames, and detects explicit SSE error frames (`event: error` or
 /// OpenAI-shaped `{"error": ...}` payloads) while original bytes are relayed
 /// untouched.
@@ -243,7 +244,6 @@ impl RawSseInspector {
             return;
         }
         if event_overflowed {
-            self.signal_first_output(on_first_output);
             return;
         }
         let payload = trim_ascii_whitespace(&payload);
@@ -254,22 +254,74 @@ impl RawSseInspector {
             self.saw_done = true;
             return;
         }
-        if std::str::from_utf8(payload).is_ok_and(sse_data_frame_is_openai_error) {
+        let Ok(json) = serde_json::from_slice::<Value>(payload) else {
+            return;
+        };
+        if sse_data_json_is_openai_error(&json) {
             self.saw_error = true;
             return;
         }
-        self.signal_first_output(on_first_output);
-        if let Some(usage) = parse_token_usage_from_json_body(payload) {
-            self.usage = Some(usage);
-        }
-    }
-
-    fn signal_first_output(&mut self, on_first_output: &mut impl FnMut()) {
-        if !self.saw_output_frame {
+        if !self.saw_output_frame && has_generated_output(&json) {
             self.saw_output_frame = true;
             on_first_output();
         }
+        if let Some(usage) = parse_token_usage_from_json(&json)
+            .or_else(|| json.get("response").and_then(parse_token_usage_from_json))
+        {
+            self.usage = Some(usage);
+        }
     }
+}
+
+fn has_generated_output(frame: &Value) -> bool {
+    match frame.get("type").and_then(Value::as_str) {
+        Some(
+            "response.output_text.delta"
+            | "response.refusal.delta"
+            | "response.function_call_arguments.delta"
+            | "response.custom_tool_call_input.delta"
+            | "response.reasoning_summary_text.delta"
+            | "response.reasoning_text.delta"
+            | "response.audio.delta"
+            | "response.audio_transcript.delta",
+        ) => has_text(&frame["delta"]),
+        Some("response.output_item.added") => {
+            let item = &frame["item"];
+            matches!(
+                item["type"].as_str(),
+                Some("function_call" | "custom_tool_call")
+            ) && has_text(&item["name"])
+        }
+        _ => frame["choices"]
+            .as_array()
+            .is_some_and(|choices| choices.iter().any(completion_choice_has_output)),
+    }
+}
+
+fn completion_choice_has_output(choice: &Value) -> bool {
+    let delta = &choice["delta"];
+    has_text(&choice["text"])
+        || ["content", "refusal", "reasoning", "reasoning_content"]
+            .iter()
+            .any(|field| has_text(&delta[*field]))
+        || has_text(&delta["audio"]["data"])
+        || has_text(&delta["audio"]["transcript"])
+        || function_delta_has_output(&delta["function_call"])
+        || delta["tool_calls"].as_array().is_some_and(|calls| {
+            calls.iter().any(|call| {
+                function_delta_has_output(&call["function"])
+                    || has_text(&call["custom"]["name"])
+                    || has_text(&call["custom"]["input"])
+            })
+        })
+}
+
+fn function_delta_has_output(function: &Value) -> bool {
+    has_text(&function["name"]) || has_text(&function["arguments"])
+}
+
+fn has_text(value: &Value) -> bool {
+    value.as_str().is_some_and(|text| !text.is_empty())
 }
 
 fn strip_leading_ascii_whitespace(bytes: &[u8]) -> &[u8] {
@@ -367,6 +419,22 @@ mod tests {
                 "unterminated {truncated:?} must not mark saw_done"
             );
         }
+    }
+
+    #[test]
+    fn lifecycle_role_and_usage_frames_do_not_signal_first_output() {
+        let mut inspector = RawSseInspector::default();
+        inspector.feed(
+            b"data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\"}}\n\ndata: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":3,\"total_tokens\":8}}\n\n",
+            || panic!("metadata must not signal output"),
+        );
+        let mut outputs = 0;
+        inspector.feed(
+            b"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"world\"}}]}\n\n",
+            || outputs += 1,
+        );
+        assert_eq!(outputs, 1);
+        assert_eq!(inspector.finish().usage.unwrap().prompt_tokens, Some(5));
     }
 
     #[test]

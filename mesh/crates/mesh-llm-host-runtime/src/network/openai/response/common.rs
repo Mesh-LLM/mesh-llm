@@ -18,6 +18,10 @@ pub(in crate::network::openai::response) fn sse_data_frame_is_openai_error(data:
     let Ok(value) = serde_json::from_str::<serde_json::Value>(data) else {
         return false;
     };
+    sse_data_json_is_openai_error(&value)
+}
+
+pub(super) fn sse_data_json_is_openai_error(value: &serde_json::Value) -> bool {
     value
         .get("error")
         .is_some_and(|error| error.is_object() || error.is_string())
@@ -421,6 +425,10 @@ pub(in crate::network::openai) fn parse_token_usage_from_json_body(
     body: &[u8],
 ) -> Option<TokenUsage> {
     let json = serde_json::from_slice::<serde_json::Value>(body).ok()?;
+    parse_token_usage_from_json(&json)
+}
+
+pub(super) fn parse_token_usage_from_json(json: &serde_json::Value) -> Option<TokenUsage> {
     let usage = json.get("usage")?;
     let cached_prompt_tokens = usage
         .get("prompt_tokens_details")

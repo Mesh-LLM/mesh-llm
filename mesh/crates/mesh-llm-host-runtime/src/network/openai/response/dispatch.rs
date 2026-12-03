@@ -410,9 +410,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn copy_unbounded_response_body_signals_first_output_only_for_non_empty_sse() {
-        let payload = b"data: {\"text\":\"hi\"}\n\n";
-        let (rx, first, _) = run_copy_case(Some("text/event-stream"), b"data: {}", payload).await;
+    async fn copy_unbounded_response_body_signals_first_output_only_for_generated_sse() {
+        let payload = b"data: {\"choices\":[{\"text\":\"hi\"}]}\n\n";
+        let (rx, first, _) =
+            run_copy_case(Some("text/event-stream"), b"data: {}\n\n", payload).await;
         assert_eq!(rx, payload);
         assert!(first, "SSE with initial_body must signal first_output");
 
