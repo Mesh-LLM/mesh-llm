@@ -410,16 +410,18 @@ fn latest_events_by_pubkey<'a>(
 /// advertise it under another mesh's id, and the publish watchdog would treat
 /// it as that mesh's larger split half and rejoin into it (#669). Legacy
 /// tokens carry no mesh id, so their listings stay unauthenticated.
-fn validate_listing_invite(listing: &MeshListing) -> Result<()> {
+pub(super) fn validate_listing_invite(listing: &MeshListing) -> Result<Option<&str>> {
     crate::mesh::Node::decode_invite_token(&listing.invite_token)?;
-    if let Ok(crate::mesh::InviteTokenMaterial::Signed(token)) =
-        crate::mesh::parse_invite_token(&listing.invite_token)
-        && let Some(listed) = listing.mesh_id.as_deref()
-        && listed != token.mesh_id
-    {
+    let (Ok(crate::mesh::InviteTokenMaterial::Signed(token)), Some(listed)) = (
+        crate::mesh::parse_invite_token(&listing.invite_token),
+        listing.mesh_id.as_deref(),
+    ) else {
+        return Ok(None);
+    };
+    if listed != token.mesh_id {
         anyhow::bail!("listing mesh id does not match its signed invite token");
     }
-    Ok(())
+    Ok(Some(listed))
 }
 
 fn parse_discovered_mesh(event: &Event, now: u64) -> Option<DiscoveredMesh> {
@@ -523,15 +525,21 @@ mod listing_identity_tests {
 
     #[test]
     fn listing_with_its_signed_token_mesh_id_is_accepted() {
-        let (listing, _) = signed_listing(None);
-        validate_listing_invite(&listing).expect("matching mesh id is accepted");
+        let (listing, mesh_id) = signed_listing(None);
+        assert_eq!(
+            validate_listing_invite(&listing).expect("matching mesh id is accepted"),
+            Some(mesh_id.as_str())
+        );
     }
 
     #[test]
     fn legacy_token_listing_keeps_its_self_reported_mesh_id() {
         let mut listing = signed_listing(Some("any-mesh")).0;
         listing.invite_token = integration_tests::fake_invite_token();
-        validate_listing_invite(&listing).expect("legacy tokens carry no mesh id to bind");
+        assert_eq!(
+            validate_listing_invite(&listing).expect("legacy listings remain discoverable"),
+            None
+        );
     }
 }
 

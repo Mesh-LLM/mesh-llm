@@ -1,7 +1,10 @@
 //! Nostr publishing loops and listing construction.
 
 use super::contracts::{DiscoveredMesh, MESH_SERVICE_KIND, MeshListing};
-use super::discovery::{DiscoveryClient, MeshFilter, RelayHealth, discover, discover_with_health};
+use super::discovery::{
+    DiscoveryClient, MeshFilter, RelayHealth, discover, discover_with_health,
+    validate_listing_invite,
+};
 #[cfg(test)]
 use super::discovery::{RelayFetchResult, merge_relay_fetch_results};
 use super::keys::load_or_create_keys;
@@ -590,6 +593,7 @@ fn pick_larger_mesh_target<'a>(
             mesh.listing.mesh_id.as_deref() == Some(mesh_id)
                 && mesh.publisher_npub != my_npub
                 && mesh.listing.node_count > my_node_count
+                && validate_listing_invite(&mesh.listing).is_ok_and(|id| id == Some(mesh_id))
         })
     });
     split_target.or_else(|| {
@@ -769,6 +773,29 @@ async fn update_delisted_state(
 mod listing_presence_tests {
     use super::*;
     use crate::network::nostr::MeshListing;
+
+    #[test]
+    fn legacy_invite_does_not_qualify_as_a_matching_split_half() {
+        use base64::Engine;
+
+        let mut listing = mesh_with_id(Some("mesh-id"), &[]);
+        listing.listing.name = Some("named-mesh".into());
+        listing.listing.node_count = 2;
+        let addr = iroh::EndpointAddr::new(iroh::SecretKey::from_bytes(&[7; 32]).public());
+        listing.listing.invite_token = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(serde_json::to_vec(&addr).unwrap());
+        assert_eq!(validate_listing_invite(&listing.listing).unwrap(), None);
+        assert!(
+            pick_larger_mesh_target(
+                &[listing],
+                "our-npub",
+                Some("mesh-id"),
+                Some("named-mesh"),
+                1
+            )
+            .is_none()
+        );
+    }
 
     fn mesh_with_id(mesh_id: Option<&str>, serving: &[&str]) -> DiscoveredMesh {
         DiscoveredMesh {
