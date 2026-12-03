@@ -78,8 +78,14 @@ async fn explicit_ingress_falls_back_to_capable_remote_when_local_workload_is_in
         targets
             .targets
             .insert(MODEL.into(), vec![election::InferenceTarget::Local(9337)]);
-        let selected =
-            workload_routing::ingress_candidates(&node, MODEL, "/v1/embeddings", &targets).await;
+        let selected = workload_routing::ingress_candidates(
+            &node,
+            MODEL,
+            "/v1/embeddings",
+            &targets,
+            crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        )
+        .await;
         assert_eq!(selected, vec![election::InferenceTarget::Remote(remote)]);
     }
 }
@@ -112,7 +118,14 @@ async fn mesh_candidates_cover_local_and_remote_placements() {
         ]
     );
     assert_eq!(
-        workload_routing::ingress_candidates(&node, MODEL, path, &targets).await,
+        workload_routing::ingress_candidates(
+            &node,
+            MODEL,
+            path,
+            &targets,
+            crate::network::request_trust::RequestTrust::UNRESTRICTED
+        )
+        .await,
         vec![election::InferenceTarget::Local(9337)]
     );
 }
@@ -366,7 +379,10 @@ fn request_with_model(path: &str, model: Option<&str>) -> BufferedHttpRequest {
         response_adapter: ResponseAdapter::None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 
@@ -669,7 +685,7 @@ async fn host_dispatch_rejects_local_legacy_target_without_capable_replicas() {
                 affinity: &affinity,
                 served_by_header: None,
                 route_observer: OpenAiRouteObserver::default(),
-                peer_capsule_id: None,
+                peer_served_model_sink: None,
                 served_by_node_id: None,
             },
         ),

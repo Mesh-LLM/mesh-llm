@@ -171,13 +171,6 @@ pub(in crate::network::openai::response) struct ResponseProbe {
     pub(in crate::network::openai::response) retryable_context_overflow: bool,
 }
 
-/// The rung-ladder response-leg header a SERVED node's own frontend stamps
-/// on its response (`skippy_inference_api::router::X_CAPSULE_ID_HEADER`). On a
-/// `RemoteMesh` dispatch this node did not serve the exchange, so any value
-/// here is the PEER's own header, relayed byte-for-byte — see
-/// `peer_response_header_value` and `ingress.rs`'s remote-mesh routing.
-pub(in crate::network::openai::response) const PEER_CAPSULE_ID_HEADER: &str = "x-capsule-id";
-
 /// Case-insensitive lookup of a single response header's value, scanning
 /// only the already-buffered, untouched header block the peer/upstream sent
 /// (`probe.buffered[..probe.header_end]`) — i.e. before any relay/adapter
@@ -244,18 +237,30 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
             let nonce_header = skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str();
             let nonce_origin_header =
                 skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str();
+            let mut transfer_encoding_seen = false;
             for header in response.headers.iter() {
                 if header.name.eq_ignore_ascii_case("content-length") {
                     let value = std::str::from_utf8(header.value)
                         .context("invalid response Content-Length encoding")?;
-                    content_length =
-                        Some(value.trim().parse::<usize>().with_context(|| {
-                            format!("invalid response Content-Length: {value}")
-                        })?);
+                    let parsed = value
+                        .trim()
+                        .parse::<usize>()
+                        .with_context(|| format!("invalid response Content-Length: {value}"))?;
+                    if content_length.replace(parsed).is_some() {
+                        bail!("duplicate response Content-Length header");
+                    }
                 } else if header.name.eq_ignore_ascii_case("transfer-encoding") {
-                    chunked = std::str::from_utf8(header.value)?
-                        .split(',')
-                        .any(|part| part.trim().eq_ignore_ascii_case("chunked"));
+                    let value = std::str::from_utf8(header.value)
+                        .context("invalid response Transfer-Encoding encoding")?
+                        .trim();
+                    if transfer_encoding_seen {
+                        bail!("duplicate response Transfer-Encoding header");
+                    }
+                    if !value.eq_ignore_ascii_case("chunked") {
+                        bail!("unsupported response Transfer-Encoding: {value}");
+                    }
+                    transfer_encoding_seen = true;
+                    chunked = true;
                 } else if header.name.eq_ignore_ascii_case("content-type") {
                     content_type = Some(
                         std::str::from_utf8(header.value)
@@ -286,6 +291,9 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
                         .ok()
                         .map(|value| value.trim().to_string());
                 }
+            }
+            if chunked && content_length.is_some() {
+                bail!("conflicting response Transfer-Encoding and Content-Length headers");
             }
             Ok(Some(ParsedResponseHeaders {
                 header_end,
@@ -625,10 +633,10 @@ mod tests {
         assert_eq!(&buf[buf.len() - body.len()..], body);
     }
 
-    /// Regression (erlich review, 2026-09-07 round 2 / ndizazzo P2c): a
-    /// response that already carries the header (e.g. echoed back verbatim
-    /// from a peer) must end up with exactly one value, not two appended
-    /// copies that a client combining repeated fields would read as `id, id`.
+    /// Regression: a response that already carries the header (e.g.
+    /// echoed back verbatim from a peer) must end up with exactly one
+    /// value, not two appended copies that a client combining repeated
+    /// fields would read as `id, id`.
     #[test]
     fn insert_header_before_body_replaces_an_existing_value_instead_of_duplicating() {
         let body = b"{}";
@@ -653,12 +661,11 @@ mod tests {
         assert!(buf.ends_with(body), "body must survive the replace: {text}");
     }
 
-    /// Regression (CodeRabbit, PR #1671: "the header-removal loop stops
-    /// after the first case-insensitive match"): a response carrying TWO
-    /// pre-existing `x-mesh-served-by` occurrences (mixed case, as an
-    /// upstream that itself failed to canonicalize might produce) must end
-    /// up with exactly one value after the splice, not one stale duplicate
-    /// left behind by a loop that returns after its first removal.
+    /// Regression: a response carrying TWO pre-existing `x-mesh-served-by`
+    /// occurrences (mixed case, as an upstream that itself failed to
+    /// canonicalize might produce) must end up with exactly one value
+    /// after the splice, not one stale duplicate left behind by a loop
+    /// that stops after its first case-insensitive match.
     #[test]
     fn insert_header_before_body_removes_every_duplicate_not_just_the_first() {
         let body = b"{}";
@@ -723,38 +730,6 @@ mod tests {
             String::from_utf8_lossy(&buf).contains("x-mesh-served-by: ab12\r\n"),
             "CR/LF in the value must not let it smuggle extra header lines: {}",
             String::from_utf8_lossy(&buf)
-        );
-    }
-
-    #[test]
-    fn peer_response_header_value_reads_case_insensitively() {
-        let header = b"HTTP/1.1 200 OK\r\nX-Capsule-Id: cap-123\r\nContent-Length: 0\r\n\r\n";
-        assert_eq!(
-            peer_response_header_value(header, header.len(), "x-capsule-id"),
-            Some("cap-123".to_string())
-        );
-    }
-
-    #[test]
-    fn peer_response_header_value_absent_is_none() {
-        let header = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
-        assert_eq!(
-            peer_response_header_value(header, header.len(), PEER_CAPSULE_ID_HEADER),
-            None
-        );
-    }
-
-    /// The header value is recorded verbatim regardless of whether it is
-    /// genuinely the peer's own id or something else entirely — this layer
-    /// performs no verification, only observation (see
-    /// `CapsuleIdProvenance::PeerAsserted`).
-    #[test]
-    fn peer_response_header_value_never_validates_the_value() {
-        let header =
-            b"HTTP/1.1 200 OK\r\nX-Capsule-Id: not-a-real-capsule-id\r\nContent-Length: 0\r\n\r\n";
-        assert_eq!(
-            peer_response_header_value(header, header.len(), PEER_CAPSULE_ID_HEADER),
-            Some("not-a-real-capsule-id".to_string())
         );
     }
 

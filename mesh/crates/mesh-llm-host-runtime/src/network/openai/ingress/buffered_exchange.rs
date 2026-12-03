@@ -7,6 +7,11 @@ use super::*;
 /// dispatch. Each stage either hands the stream to the next one or writes a
 /// terminal response and returns -- this function owns the single terminal
 /// lifecycle event for the request no matter which stage ends it.
+///
+/// `trust_decided` is what deciding the request's trust policy came to when
+/// the request was read (`trust_policy::decide`). A request whose policy
+/// this node cannot read is answered before any stage sees it; one on an
+/// endpoint its policy does not cover, once the control paths have had it.
 #[allow(clippy::cognitive_complexity)]
 pub(super) async fn handle_buffered_api_request(
     tcp_stream: ClientStream,
@@ -14,41 +19,20 @@ pub(super) async fn handle_buffered_api_request(
     ctx: ProxyConnectionContext<'_>,
     source_addr: Option<std::net::SocketAddr>,
     ingress_type: crate::runtime::IngressType,
+    trust_decided: Result<(), crate::network::request_trust::Unsatisfied>,
 ) {
-    // Claim the parent at host OpenAI ingress. All downstream dispatch sees
-    // only a metadata observer; this scope remains the sole terminal owner.
-    let caller_addr = source_addr.map(|addr| addr.to_string());
-    let request_metadata =
-        crate::logging::RequestSummaryMetadata::from_openai_ingress_path(&request.client_path)
-            .with_source(Some(
-                if ingress_type == crate::runtime::IngressType::RemoteQuicHttp {
-                    "remote_quic_http"
-                } else {
-                    "direct_http"
-                },
-            ))
-            .with_method(Some(&request.method))
-            .with_caller_identity(
-                None,
-                caller_addr.as_deref(),
-                caller_addr.as_ref().map(|_| CallerPathType::LocalHttp),
-            );
-    let mut lifecycle = crate::logging_runtime_state()
-        .map(|state| state.openai_ingress_attachment(request.request_id, request_metadata))
-        .unwrap_or_else(OpenAiLifecycleAttachment::unowned);
-    if lifecycle.owns_parent() {
-        request.mark_raw_lifecycle_owned();
-        if let Some(body) = request.body_bytes.as_deref() {
-            lifecycle.capture_request_body(body, request.artifact_request_media_kind());
-        }
-    }
-    let (tcp_stream, mut exchange) =
-        match begin_exchange(tcp_stream, &mut request, &ctx, &mut lifecycle).await {
-            Ok(admitted) => admitted,
-            Err(()) => return,
-        };
-    if exchange.is_some() {
-        request.mark_raw_lifecycle_owned();
+    let mut lifecycle = attach_ingress_lifecycle(&mut request, source_addr, ingress_type);
+    if let Err(rejection) = trust_decided {
+        let mut exchange = None;
+        return finish_trust_rejection(
+            tcp_stream,
+            &ctx,
+            &request,
+            rejection,
+            &mut exchange,
+            &mut lifecycle,
+        )
+        .await;
     }
 
     let tcp_stream =
@@ -56,7 +40,6 @@ pub(super) async fn handle_buffered_api_request(
             .await
         {
             Ok(outcome) => {
-                finish_exchange(&mut exchange, outcome).await;
                 lifecycle.terminal(terminal_outcome_for_dispatch(outcome));
                 return;
             }
@@ -64,19 +47,33 @@ pub(super) async fn handle_buffered_api_request(
         };
 
     if !workload_routing::is_openai_ingress_backend_path(&request.method, &request.client_path) {
-        proxy::release_request_objects(ctx.route.node, &request.request_object_request_ids).await;
-        let outcome = response_outcome(
-            404,
-            proxy::send_route_not_found_observed(
-                tcp_stream,
-                "route not found on OpenAI ingress",
-                lifecycle.route_observer(),
-            )
-            .await,
-        );
-        finish_exchange(&mut exchange, outcome).await;
-        lifecycle.terminal(terminal_outcome_for_dispatch(outcome));
-        return;
+        let mut exchange = None;
+        return finish_route_not_found(tcp_stream, &ctx, &request, &mut exchange, &mut lifecycle)
+            .await;
+    }
+    // Every inference path below runs under the request's trust policy, so
+    // an endpoint the policy does not cover ends here, before invoking
+    // exchange plugins or routing.
+    if let Some(rejection) = trust_policy::uncovered(&request) {
+        let mut exchange = None;
+        return finish_trust_rejection(
+            tcp_stream,
+            &ctx,
+            &request,
+            rejection,
+            &mut exchange,
+            &mut lifecycle,
+        )
+        .await;
+    }
+
+    let (tcp_stream, mut exchange) =
+        match begin_exchange(tcp_stream, &mut request, &ctx, &mut lifecycle).await {
+            Ok(admitted) => admitted,
+            Err(()) => return,
+        };
+    if exchange.is_some() {
+        request.mark_raw_lifecycle_owned();
     }
 
     let callable = callable_models(ctx.route.targets);
@@ -217,7 +214,20 @@ pub(super) async fn handle_buffered_api_request(
             .await
         }
     };
-    if let Some(model) = routing_model.as_deref()
+    audit_model_access(&request, routing_model.as_deref(), outcome);
+    proxy::release_request_objects(ctx.route.node, &request.request_object_request_ids).await;
+    finish_exchange(&mut exchange, outcome).await;
+    lifecycle.terminal(terminal_outcome_for_dispatch(outcome));
+}
+
+/// Records the routed model's access in the audit log; a tokenize request
+/// is not an access.
+fn audit_model_access(
+    request: &proxy::BufferedHttpRequest,
+    routing_model: Option<&str>,
+    outcome: proxy::RouteDispatchOutcome,
+) {
+    if let Some(model) = routing_model
         && !request.is_tokenize_request()
     {
         let mut event =
@@ -227,8 +237,78 @@ pub(super) async fn handle_buffered_api_request(
         }
         let _ = emit_audit(event);
     }
+}
+
+/// Answers a request its trust policy stops before any route is chosen, and
+/// ends its exchange and lifecycle.
+async fn finish_trust_rejection(
+    stream: ClientStream,
+    ctx: &ProxyConnectionContext<'_>,
+    request: &proxy::BufferedHttpRequest,
+    rejection: crate::network::request_trust::Unsatisfied,
+    exchange: &mut Option<crate::plugin::ExchangeSession>,
+    lifecycle: &mut OpenAiLifecycleAttachment,
+) {
+    let observer = lifecycle.route_observer();
+    let outcome =
+        trust_routing::reject_unrouted(stream, &ctx.route, request, rejection, observer).await;
+    finish_exchange(exchange, outcome).await;
+    lifecycle.terminal(terminal_outcome_for_dispatch(outcome));
+}
+
+/// Claim the parent at host OpenAI ingress. All downstream dispatch sees
+/// only a metadata observer; this scope remains the sole terminal owner.
+fn attach_ingress_lifecycle(
+    request: &mut proxy::BufferedHttpRequest,
+    source_addr: Option<std::net::SocketAddr>,
+    ingress_type: crate::runtime::IngressType,
+) -> OpenAiLifecycleAttachment {
+    let caller_addr = source_addr.map(|addr| addr.to_string());
+    let request_metadata =
+        crate::logging::RequestSummaryMetadata::from_openai_ingress_path(&request.client_path)
+            .with_source(Some(
+                if ingress_type == crate::runtime::IngressType::RemoteQuicHttp {
+                    "remote_quic_http"
+                } else {
+                    "direct_http"
+                },
+            ))
+            .with_method(Some(&request.method))
+            .with_caller_identity(
+                None,
+                caller_addr.as_deref(),
+                caller_addr.as_ref().map(|_| CallerPathType::LocalHttp),
+            );
+    let lifecycle = crate::logging_runtime_state()
+        .map(|state| state.openai_ingress_attachment(request.request_id, request_metadata))
+        .unwrap_or_else(OpenAiLifecycleAttachment::unowned);
+    if lifecycle.owns_parent() {
+        request.mark_raw_lifecycle_owned();
+        if let Some(body) = request.body_bytes.as_deref() {
+            lifecycle.capture_request_body(body, request.artifact_request_media_kind());
+        }
+    }
+    lifecycle
+}
+
+async fn finish_route_not_found(
+    stream: ClientStream,
+    ctx: &ProxyConnectionContext<'_>,
+    request: &proxy::BufferedHttpRequest,
+    exchange: &mut Option<crate::plugin::ExchangeSession>,
+    lifecycle: &mut OpenAiLifecycleAttachment,
+) {
     proxy::release_request_objects(ctx.route.node, &request.request_object_request_ids).await;
-    finish_exchange(&mut exchange, outcome).await;
+    let outcome = response_outcome(
+        404,
+        proxy::send_route_not_found_observed(
+            stream,
+            "route not found on OpenAI ingress",
+            lifecycle.route_observer(),
+        )
+        .await,
+    );
+    finish_exchange(exchange, outcome).await;
     lifecycle.terminal(terminal_outcome_for_dispatch(outcome));
 }
 
@@ -271,6 +351,9 @@ async fn begin_exchange(
         headers,
         ctx.route.requested_by_node_id.is_some(),
     );
+    // `request_event` names the exchange after its argument; the exchange id is
+    // the node-internal one, and `request_id` stays the ingress request id.
+    event["exchange_id"] = serde_json::json!(request.exchange_id());
     event["node_endpoint_id"] = serde_json::json!(ctx.route.node.id().to_string());
     if let Some(peer) = ctx.route.requested_by_node_id.as_deref() {
         // The QUIC-authenticated mesh peer that sent this request, lowercase

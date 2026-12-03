@@ -29,6 +29,10 @@ pub fn load_config(override_path: Option<&Path>) -> Result<MeshConfig> {
 
 pub fn parse_config_toml(raw: &str) -> Result<MeshConfig> {
     let config = parse_config_toml_structural(raw)?;
+    let diagnostics = crate::plugin_validation::plugin_misplaced_key_diagnostics(Some(raw));
+    if !diagnostics.is_empty() {
+        bail!("{}", crate::legacy_validation_error_text(&diagnostics));
+    }
     validate_config(&config)?;
     Ok(config)
 }

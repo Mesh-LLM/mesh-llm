@@ -75,13 +75,10 @@ details through environment variables:
 | `MESH_LLM_PLUGIN_ENDPOINT`  | Local IPC endpoint the plugin connects to   |
 | `MESH_LLM_PLUGIN_TRANSPORT` | Transport kind, such as `unix` or `pipe`    |
 | `MESH_LLM_PLUGIN_NAME`      | Configured plugin name                      |
-| `MESH_LLM_PLUGIN_URL`       | Optional `[[plugin]].url` value from config |
 
-An HTTP or HTTPS URL configures a locally launched adapter plugin and is
-provided through `MESH_LLM_PLUGIN_URL`. `plugin.url` does not support `tcp://`
-control sessions, including loopback endpoints, because the control handshake
-has no per-instance capability secret or authenticated peer identity. Static
-configuration validation and the runtime resolver both reject that scheme.
+A plugin can declare an upstream URL under `[plugin.settings]`. The host
+validates declared settings and passes them to the plugin in the initialization
+request over local IPC.
 
 Plugin-specific configuration should live in the plugin process or use generic
 plugin config fields. The host should not special-case behavior for a plugin by
@@ -93,6 +90,8 @@ For the maintained source-owned sample, start with
 [`docs/plugins/exemplars/web-ui/`](exemplars/web-ui/README.md). The manifest,
 bundle, config, and lifecycle fixtures there are part of the contract, and the
 tests read them directly so the docs and implementation stay aligned.
+Use the [React and Vite starter](exemplars/web-ui/react/README.md) to build
+the same contributions from TSX and ship them in your plugin archive.
 
 ### Manifest Fields
 

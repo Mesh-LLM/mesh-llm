@@ -1,6 +1,6 @@
 //! Pin the worker-accounting contract for `TurnResult.worker_summaries`.
 //!
-//! Background — PR #566 review feedback (Apr 2026):
+//! Background:
 //!
 //! > Worker accounting was inconsistent:
 //! > - Similar requests reported different `x-moa-workers` values.

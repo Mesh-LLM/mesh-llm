@@ -46,8 +46,8 @@ describe('runtime-control configuration merges', () => {
           {
             name: 'blackboard',
             enabled: false,
-            url: 'http://localhost:8000/v1',
             settings: {
+              url: 'http://localhost:8000/v1',
               retention_days: 30
             }
           }
@@ -58,7 +58,7 @@ describe('runtime-control configuration merges', () => {
 
     expect(values['defaults.request_defaults.reasoning_enabled']).toBe('off')
     expect(values['plugin.blackboard.enabled']).toBe('off')
-    expect(values['plugin.blackboard.url']).toBe('http://localhost:8000/v1')
+    expect(values['plugin.blackboard.settings.url']).toBe('http://localhost:8000/v1')
     expect(values['plugin.blackboard.settings.retention_days']).toBe('30')
 
     const merged = mergeConfigurationDefaultsIntoMeshConfig(
@@ -83,8 +83,8 @@ describe('runtime-control configuration merges', () => {
         {
           name: 'blackboard',
           enabled: false,
-          url: 'http://localhost:8000/v1',
           settings: {
+            url: 'http://localhost:8000/v1',
             retention_days: 45
           }
         }
@@ -306,7 +306,6 @@ describe('runtime-control configuration merges', () => {
           {
             name: 'com.example.tool',
             enabled: true,
-            url: 'http://localhost:7010/v1',
             settings: {
               'foo-bar': 'kept',
               'nested.key': 'literal'
@@ -318,7 +317,6 @@ describe('runtime-control configuration merges', () => {
     )
 
     expect(values['plugin.com.example.tool.enabled']).toBe('on')
-    expect(values['plugin.com.example.tool.url']).toBe('http://localhost:7010/v1')
     expect(values['plugin.com.example.tool.settings.foo-bar']).toBe('kept')
     expect(values['plugin.com.example.tool.settings.nested.key']).toBe('literal')
 
@@ -327,7 +325,6 @@ describe('runtime-control configuration merges', () => {
     expect(merged.plugin).toEqual([
       {
         name: 'com.example.tool',
-        url: 'http://localhost:7010/v1',
         settings: {
           'foo-bar': 'kept',
           'nested.key': 'literal'
@@ -630,9 +627,9 @@ describe('runtime-control configuration merges', () => {
           }
         },
         {
-          ...schemaSetting('plugin.<plugin-name>.url', 'plugin-url', { kind: 'url' }),
+          ...schemaSetting('plugin.<plugin-name>.startup.optional', 'plugin-startup-optional', { kind: 'boolean' }),
           presentation: {
-            label: 'URL',
+            label: 'Optional',
             category_id: 'plugin-host',
             category_label: 'Plugin Host',
             category_summary: 'Plugin host settings',

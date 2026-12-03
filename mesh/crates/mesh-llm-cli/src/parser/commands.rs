@@ -31,6 +31,17 @@ pub enum TrustPolicy {
     Allowlist,
 }
 
+impl TrustPolicy {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::PreferOwned => "prefer-owned",
+            Self::RequireOwned => "require-owned",
+            Self::Allowlist => "allowlist",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, ValueEnum)]
 pub enum MeshDiscoveryMode {
     #[default]
@@ -191,6 +202,15 @@ pub enum TrustCommand {
     },
     /// Show the current trust store contents.
     List {
+        /// Path to the trust store file.
+        #[arg(long)]
+        trust_store: Option<PathBuf>,
+    },
+    /// Set the trust policy that `serve` uses when `--trust-policy` is not passed.
+    Policy {
+        /// Trust policy to store.
+        #[arg(value_enum)]
+        policy: TrustPolicy,
         /// Path to the trust store file.
         #[arg(long)]
         trust_store: Option<PathBuf>,
@@ -659,6 +679,9 @@ pub enum Command {
         /// Console/API port of the running mesh-llm instance (default: 3131)
         #[arg(long, default_value = "3131")]
         port: u16,
+        /// Print machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
     },
     /// Discover meshes and optionally auto-join one.
     Discover(DiscoverArgs),
@@ -803,7 +826,7 @@ pub enum PolicyCommand {
         #[arg(long, conflicts_with = "payload")]
         policy_gen: Option<u32>,
         /// Base64-encoded signed policy payload bytes. Pre-signed mode.
-        #[arg(long, conflicts_with_all = ["ensure_models", "drain_models"])]
+        #[arg(long, requires = "signature", conflicts_with_all = ["ensure_models", "drain_models"])]
         payload: Option<String>,
         /// Base64-encoded Ed25519 signature over the payload. Pre-signed mode.
         #[arg(long, requires = "payload")]
@@ -1252,6 +1275,32 @@ mod tests {
             }
             other => panic!("unexpected command: {other:?}"),
         }
+    }
+
+    #[test]
+    fn auth_trust_policy_parses_each_policy_by_its_name() {
+        for policy in TrustPolicy::value_variants() {
+            let cli = Cli::parse_from(["mesh-llm", "auth", "trust", "policy", policy.as_str()]);
+            match cli.command.expect("auth command expected") {
+                Command::Auth {
+                    command:
+                        AuthCommand::Trust {
+                            command:
+                                TrustCommand::Policy {
+                                    policy: parsed,
+                                    trust_store,
+                                },
+                        },
+                } => {
+                    assert_eq!(parsed, *policy);
+                    assert_eq!(trust_store, None);
+                }
+                other => panic!("unexpected command: {other:?}"),
+            }
+        }
+
+        assert!(Cli::try_parse_from(["mesh-llm", "auth", "trust", "policy"]).is_err());
+        assert!(Cli::try_parse_from(["mesh-llm", "auth", "trust", "policy", "strict"]).is_err());
     }
 
     #[test]
@@ -1726,6 +1775,20 @@ mod tests {
             }
             other => panic!("unexpected command: {other:?}"),
         }
+    }
+
+    #[test]
+    fn status_accepts_the_json_flag() {
+        let cli = Cli::parse_from(["mesh-llm", "status", "--json"]);
+        assert!(matches!(
+            cli.command,
+            Some(Command::Status { json: true, .. })
+        ));
+        let cli = Cli::parse_from(["mesh-llm", "status"]);
+        assert!(matches!(
+            cli.command,
+            Some(Command::Status { json: false, .. })
+        ));
     }
 
     #[test]

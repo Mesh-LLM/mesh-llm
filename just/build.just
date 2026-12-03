@@ -54,17 +54,22 @@ build-dev backend="" cuda_arch="" rocm_arch="": (runtime "dev" backend cuda_arch
     @scripts/build-host.sh --profile dev
 
 [windows]
-build backend="" cuda_arch="" rocm_arch="": (runtime "debug" backend cuda_arch rocm_arch)
-    @powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
+build backend="" cuda_arch="" rocm_arch="":
+    @powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -BuildRuntime -Backend "{{ backend }}" -CudaArch "{{ cuda_arch }}" -RocmArch "{{ rocm_arch }}"
 
 # Fast local iteration build.
 [windows]
-build-dev backend="" cuda_arch="" rocm_arch="": (runtime "dev" backend cuda_arch rocm_arch)
-    @powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -BuildProfile dev
+build-dev backend="" cuda_arch="" rocm_arch="":
+    @powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -BuildProfile dev -BuildRuntime -Backend "{{ backend }}" -CudaArch "{{ cuda_arch }}" -RocmArch "{{ rocm_arch }}"
 
-# Download or build only the Skippy runtime, into target/<profile>/native-runtimes.
+# Download or build only the Skippy runtime beside the host for this profile.
+[unix]
 runtime profile="debug" backend="" cuda_arch="" rocm_arch="":
     @bash scripts/build-skippy-runtime.sh --profile "{{ profile }}" --backend "{{ backend }}" --cuda-arch "{{ cuda_arch }}" --rocm-arch "{{ rocm_arch }}"
+
+[windows]
+runtime profile="debug" backend="" cuda_arch="" rocm_arch="":
+    @powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -RuntimeOnly -BuildProfile "{{ profile }}" -Backend "{{ backend }}" -CudaArch "{{ cuda_arch }}" -RocmArch "{{ rocm_arch }}"
 
 # Build the installable host-private OpenAI lifecycle observer exemplar.
 build-openai-exchange-exemplar message_format="human":

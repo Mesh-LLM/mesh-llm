@@ -8,7 +8,6 @@ use super::control_apply_diagnostics::{
     local_control_apply_diagnostic_payload_from_local,
 };
 use super::runtime_control_state::collect_runtime_config_control_state_payload;
-use crate::mesh::encode_endpoint_addr_token;
 mod owner_control_credential;
 mod plugin_approval;
 use super::runtime_load_request::parse_runtime_load_request;
@@ -209,22 +208,20 @@ async fn handle_control_clear_mesh_policy(
     stream: &mut TcpStream,
     state: &MeshApi,
 ) -> anyhow::Result<()> {
+    if !ensure_loopback_control_caller(stream).await? {
+        return Ok(());
+    }
     let policy_store = state.policy_store();
-    policy_store.clear().await;
-    // Resolve state dir the same way as the POST handler so the persisted file
-    // is removed and the old policy cannot be re-applied on restart.
     let state_dir = {
         let inner = state.inner.lock().await;
-        inner
-            .node
-            .identity_state_dir
-            .clone()
-            .or_else(|| crate::mesh::identity_state_dir().ok())
+        inner.node.identity_state_dir.clone()
     };
-    if let Some(dir) = state_dir {
-        if let Err(error) = policy_store.delete_persisted(&dir).await {
-            tracing::warn!("fleet policy: delete_persisted failed: {error:#}");
-        }
+    let Some(state_dir) = state_dir.or_else(|| crate::mesh::identity_state_dir().ok()) else {
+        return respond_error(stream, 500, "Fleet policy state directory unavailable").await;
+    };
+    if let Err(error) = policy_store.clear(&state_dir).await {
+        tracing::warn!("fleet policy: clear failed: {error:#}");
+        return respond_error(stream, 500, "Could not clear the saved mesh policy").await;
     }
     respond_json(stream, 200, &serde_json::json!({"cleared": true})).await
 }
@@ -332,6 +329,7 @@ struct ControlLifecycleModelRequest {
     model: Option<String>,
     instance_id: Option<String>,
     profile: Option<String>,
+    policy_generation: Option<crate::policy::ModelIntentGeneration>,
 }
 
 #[derive(Clone, Copy)]
@@ -866,11 +864,12 @@ async fn handle_control_lifecycle_model(
     if !ensure_loopback_control_caller(stream).await? {
         return Ok(());
     }
-    let request: ControlLifecycleModelRequest = match serde_json::from_str(body) {
+    let mut request: ControlLifecycleModelRequest = match serde_json::from_str(body) {
         Ok(request) => request,
         Err(_) => return respond_error(stream, 400, "Invalid JSON body").await,
     };
-    let endpoint = request.endpoint.clone();
+    let endpoint = request.endpoint.take();
+    let policy_generation = request.policy_generation.take();
     let target = match validate_control_lifecycle_target(operation, request) {
         Ok(target) => target,
         Err(message) => return respond_error(stream, 400, message).await,
@@ -879,16 +878,32 @@ async fn handle_control_lifecycle_model(
         Ok(endpoint) => endpoint,
         Err(error) => return respond_control_error(stream, error).await,
     };
-    match connect_owner_control_client(state, &endpoint).await {
-        Ok(client) => {
-            let result = invoke_control_lifecycle(&client, operation, target).await;
-            client.close().await;
-            match result {
-                Ok(response) => respond_json(stream, 200, &response).await,
-                Err(error) => respond_control_error(stream, control_error_from_client(error)).await,
-            }
+    let policy_store = state.policy_store();
+    let policy_intent_guard = if let Some(generation) = policy_generation {
+        let mesh_id = state.node().await.mesh_id().await;
+        let Some(guard) = policy_store
+            .guard_model_intent(&generation, mesh_id.as_deref())
+            .await
+        else {
+            return respond_error(stream, 409, "Mesh policy is no longer current").await;
+        };
+        Some(guard)
+    } else {
+        None
+    };
+    let client = match connect_owner_control_client(state, &endpoint).await {
+        Ok(client) => client,
+        Err(error) => {
+            drop(policy_intent_guard);
+            return respond_control_error(stream, error).await;
         }
-        Err(error) => respond_control_error(stream, error).await,
+    };
+    let result = invoke_control_lifecycle(&client, operation, target).await;
+    drop(policy_intent_guard);
+    client.close().await;
+    match result {
+        Ok(response) => respond_json(stream, 200, &response).await,
+        Err(error) => respond_control_error(stream, control_error_from_client(error)).await,
     }
 }
 
@@ -1917,11 +1932,11 @@ struct FleetControlRequest {
     dry_run: bool,
     /// Only target peers with at least this many VRAM bytes.
     min_vram_bytes: Option<u64>,
-    /// Only target peers that have this model in available_models or catalog_models.
+    /// Only target peers that advertise this model in available_models.
     model_available: Option<String>,
     /// Only target peers that do NOT have this model in serving_models.
     model_not_serving: Option<String>,
-    /// Only target peers whose version string is >= this value (string compare).
+    /// Only target peers whose semantic version is at least this value.
     version_min: Option<String>,
     /// Only target peers whose owner_id matches this value exactly.
     owner_id: Option<String>,
@@ -2016,51 +2031,34 @@ async fn resolve_peer_control_endpoint(
     })
 }
 
-async fn handle_control_fleet(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-    body: &str,
-) -> anyhow::Result<()> {
-    if !ensure_loopback_control_caller(stream).await? {
-        return Ok(());
+fn filter_fleet_peers(
+    peers: Vec<crate::mesh::PeerInfo>,
+    request: &FleetControlRequest,
+) -> Result<Vec<crate::mesh::PeerInfo>, &'static str> {
+    if request
+        .node_filter
+        .iter()
+        .any(|prefix| prefix.trim().is_empty())
+    {
+        return Err("fleet node prefixes must not be blank");
     }
-    let request: FleetControlRequest = match serde_json::from_str(body) {
-        Ok(r) => r,
-        Err(_) => return respond_error(stream, 400, "Invalid JSON body").await,
-    };
-    let peers = state.node().await.peers().await;
 
     // Filter peers
     let mut filtered_peers: Vec<_> = peers
         .into_iter()
         .filter(|peer| {
-            // Clients are never valid fleet targets regardless of role_filter.
-            if matches!(peer.role, mesh_llm_membership::NodeRole::Client) {
-                return false;
-            }
-            // Apply role_filter if present (Clients already excluded above).
-            if !request.role_filter.is_empty() {
-                let role_str = match &peer.role {
-                    mesh_llm_membership::NodeRole::Worker => "Worker",
-                    mesh_llm_membership::NodeRole::Host { .. } => "Host",
-                    mesh_llm_membership::NodeRole::Client => "Client",
-                };
-                if !request.role_filter.iter().any(|r| r == role_str) {
-                    return false;
-                }
-            }
-            // Apply node_filter
-            if !request.node_filter.is_empty() {
-                let node_id_hex = hex::encode(peer.id.as_bytes());
-                if !request
-                    .node_filter
-                    .iter()
-                    .any(|n| node_id_hex.starts_with(n.as_str()) || node_id_hex == n.as_str())
-                {
-                    return false;
-                }
-            }
-            true
+            let role = match &peer.role {
+                mesh_llm_membership::NodeRole::Worker => "Worker",
+                mesh_llm_membership::NodeRole::Host { .. } => "Host",
+                mesh_llm_membership::NodeRole::Client => return false,
+            };
+            let node_id = hex::encode(peer.id.as_bytes());
+            (request.role_filter.is_empty() || request.role_filter.iter().any(|r| r == role))
+                && (request.node_filter.is_empty()
+                    || request
+                        .node_filter
+                        .iter()
+                        .any(|prefix| node_id.starts_with(prefix)))
         })
         .collect();
 
@@ -2075,45 +2073,45 @@ async fn handle_control_fleet(
         filtered_peers.retain(|p| !p.serving_models.iter().any(|m| m == model));
     }
     if let Some(ref version) = request.version_min {
-        // Parse the minimum version as semver so "0.10.0" > "0.9.0" (string
-        // comparison would wrongly consider "0.9.0" >= "0.10.0").
-        let min_semver = version
+        let Ok(minimum) = version
             .trim_start_matches(['v', 'V'])
             .parse::<semver::Version>()
-            .ok();
+        else {
+            return Err("version_min must be a semantic version");
+        };
         filtered_peers.retain(|p| {
-            let Some(peer_v) = p.version.as_deref() else {
-                return false;
-            };
-            // Fall back to string comparison when semver parsing fails so
-            // malformed version strings are still handled gracefully.
-            match (
-                peer_v
+            p.version.as_deref().is_some_and(|version| {
+                version
                     .trim_start_matches(['v', 'V'])
                     .parse::<semver::Version>()
-                    .ok(),
-                min_semver.as_ref(),
-            ) {
-                (Some(pv), Some(mv)) => pv >= *mv,
-                _ => peer_v >= version.as_str(),
-            }
+                    .is_ok_and(|peer| !peer.cmp_precedence(&minimum).is_lt())
+            })
         });
     }
     if let Some(ref owner) = request.owner_id {
         filtered_peers.retain(|p| p.owner_summary.owner_id.as_deref() == Some(owner.as_str()));
     }
 
-    if request.dry_run {
-        let targets: Vec<FleetDryRunTarget> = filtered_peers
-            .iter()
-            .map(|peer| FleetDryRunTarget {
-                node_id: hex::encode(peer.id.as_bytes()),
-                hostname: peer.hostname.clone(),
-            })
-            .collect();
-        let total = targets.len();
-        return respond_json(stream, 200, &FleetDryRunResponse { targets, total }).await;
+    Ok(filtered_peers)
+}
+
+async fn handle_control_fleet(
+    stream: &mut TcpStream,
+    state: &MeshApi,
+    body: &str,
+) -> anyhow::Result<()> {
+    if !ensure_loopback_control_caller(stream).await? {
+        return Ok(());
     }
+    let request: FleetControlRequest = match serde_json::from_str(body) {
+        Ok(r) => r,
+        Err(_) => return respond_error(stream, 400, "Invalid JSON body").await,
+    };
+    let peers = state.node().await.peers().await;
+    let filtered_peers = match filter_fleet_peers(peers, &request) {
+        Ok(peers) => peers,
+        Err(error) => return respond_error(stream, 400, error).await,
+    };
 
     // Parse command into lifecycle operation + target
     let operation = match request.command.as_str() {
@@ -2136,15 +2134,28 @@ async fn handle_control_fleet(
         model: request.model.clone(),
         instance_id: request.instance_id.clone(),
         profile: request.profile.clone(),
+        policy_generation: None,
     };
     let target = match validate_control_lifecycle_target(operation, lifecycle_request) {
         Ok(t) => t,
         Err(msg) => return respond_error(stream, 400, msg).await,
     };
 
+    if request.dry_run {
+        let targets: Vec<FleetDryRunTarget> = filtered_peers
+            .iter()
+            .map(|peer| FleetDryRunTarget {
+                node_id: hex::encode(peer.id.as_bytes()),
+                hostname: peer.hostname.clone(),
+            })
+            .collect();
+        let total = targets.len();
+        return respond_json(stream, 200, &FleetDryRunResponse { targets, total }).await;
+    }
+
     // Fan out in parallel with bounded concurrency
     let mut join_set = tokio::task::JoinSet::new();
-    let mut pending = 0usize;
+    let mut pending = std::collections::HashMap::new();
     let mut results: Vec<FleetNodeResult> = Vec::with_capacity(filtered_peers.len());
     let total = filtered_peers.len();
 
@@ -2169,8 +2180,11 @@ async fn handle_control_fleet(
     // Resolve the owner-control endpoint for each peer. For Host nodes this
     // calls their management API's control-bootstrap route. For Worker nodes
     // the resolution fails because their HTTP port is not in gossip state.
-    let mut peers_with_endpoints: Vec<(String, Option<String>, Result<String, LocalControlErrorPayload>)> =
-        Vec::with_capacity(filtered_peers.len());
+    let mut peers_with_endpoints: Vec<(
+        String,
+        Option<String>,
+        Result<String, LocalControlErrorPayload>,
+    )> = Vec::with_capacity(filtered_peers.len());
     for peer in &filtered_peers {
         let node_id = hex::encode(peer.id.as_bytes());
         let hostname = peer.hostname.clone();
@@ -2204,7 +2218,7 @@ async fn handle_control_fleet(
         let instance_id = target.instance_id.clone();
         let profile = target.profile.clone();
 
-        join_set.spawn(async move {
+        let task = join_set.spawn(async move {
             let t0 = std::time::Instant::now();
             let fleet_target = ControlLifecycleTarget {
                 model,
@@ -2236,19 +2250,18 @@ async fn handle_control_fleet(
                 },
             }
         });
-        pending += 1;
+        pending.insert(task.id(), (node_id, hostname));
 
         // Drain if we hit concurrency limit
-        if pending >= FLEET_CONCURRENCY {
-            if let Some(Ok(node_result)) = join_set.join_next().await {
-                results.push(node_result);
-                pending -= 1;
-            }
+        if pending.len() >= FLEET_CONCURRENCY
+            && let Some(result) = join_set.join_next_with_id().await
+        {
+            results.push(collect_fleet_result(result, &mut pending));
         }
     }
     // Drain remaining
-    while let Some(Ok(node_result)) = join_set.join_next().await {
-        results.push(node_result);
+    while let Some(result) = join_set.join_next_with_id().await {
+        results.push(collect_fleet_result(result, &mut pending));
     }
 
     let succeeded = results.iter().filter(|r| r.success).count();
@@ -2264,6 +2277,33 @@ async fn handle_control_fleet(
         },
     )
     .await
+}
+
+fn collect_fleet_result(
+    result: Result<(tokio::task::Id, FleetNodeResult), tokio::task::JoinError>,
+    pending: &mut std::collections::HashMap<tokio::task::Id, (String, Option<String>)>,
+) -> FleetNodeResult {
+    match result {
+        Ok((task_id, node)) => {
+            pending.remove(&task_id);
+            node
+        }
+        Err(error) => {
+            let (node_id, hostname) = pending.remove(&error.id()).unwrap_or_default();
+            FleetNodeResult {
+                node_id,
+                hostname,
+                success: false,
+                error: Some(LocalControlErrorPayload {
+                    code: "fleet_task_failed".into(),
+                    message: format!("Fleet control task failed: {error}"),
+                    legacy_retry_allowed: false,
+                    current_revision: None,
+                }),
+                duration_ms: 0,
+            }
+        }
+    }
 }
 
 async fn execute_fleet_node_lifecycle(
@@ -2364,8 +2404,10 @@ async fn handle_fleet_metrics(stream: &mut TcpStream, state: &MeshApi) -> anyhow
         // cumulative tokens from gossip
         let cumulative_completion = peer.cumulative_completion_tokens;
         let cumulative_prompt = peer.cumulative_prompt_tokens;
-        fleet_cumulative_completion += cumulative_completion.unwrap_or(0);
-        fleet_cumulative_prompt += cumulative_prompt.unwrap_or(0);
+        fleet_cumulative_completion =
+            fleet_cumulative_completion.saturating_add(cumulative_completion.unwrap_or(0));
+        fleet_cumulative_prompt =
+            fleet_cumulative_prompt.saturating_add(cumulative_prompt.unwrap_or(0));
 
         nodes.push(FleetNodeMetrics {
             node_id: hex::encode(peer.id.as_bytes()),
@@ -2427,7 +2469,7 @@ async fn handle_fleet_metrics(stream: &mut TcpStream, state: &MeshApi) -> anyhow
             })
             .collect();
         local_models.sort_by(|a, b| a.model.cmp(&b.model));
-        fleet_cumulative_completion += local_cumulative;
+        fleet_cumulative_completion = fleet_cumulative_completion.saturating_add(local_cumulative);
         nodes.push(FleetNodeMetrics {
             node_id: hex::encode(node.id().as_bytes()),
             hostname: None,
@@ -2520,7 +2562,7 @@ async fn handle_set_mesh_policy(
     // Determine which owner IDs are authorised to control this node.
     // Only the node's own verified owner identity may push policy via the
     // management API (the gossip path uses the applicator's list instead).
-    let (authorized_owner_ids, node_mesh_id) = {
+    let (authorized_owner_ids, node_mesh_id, state_dir, applicator) = {
         let inner = state.inner.lock().await;
         let owner_id: Vec<String> = inner
             .node
@@ -2529,13 +2571,28 @@ async fn handle_set_mesh_policy(
             .into_iter()
             .collect();
         let mesh_id = inner.node.mesh_id().await;
-        (owner_id, mesh_id)
+        let dir = inner.node.identity_state_dir.clone();
+        let applicator = inner
+            .node
+            .policy_applicator
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        (owner_id, mesh_id, dir, applicator)
+    };
+    let Some(state_dir) = state_dir.or_else(|| crate::mesh::identity_state_dir().ok()) else {
+        return respond_error(stream, 500, "Fleet policy state directory unavailable").await;
     };
     let result = policy_store
-        .update(policy, &authorized_owner_ids, node_mesh_id.as_deref())
+        .update(
+            policy,
+            &authorized_owner_ids,
+            node_mesh_id.as_deref(),
+            &state_dir,
+        )
         .await;
     let response = match &result {
-        crate::policy::PolicyUpdateResult::Accepted { policy_gen } => SetMeshPolicyResponse {
+        crate::policy::PolicyUpdateResult::Accepted { policy_gen, .. } => SetMeshPolicyResponse {
             accepted: true,
             active_gen: Some(*policy_gen),
             reason: None,
@@ -2550,36 +2607,22 @@ async fn handle_set_mesh_policy(
             active_gen: None,
             reason: Some(msg.clone()),
         },
+        crate::policy::PolicyUpdateResult::PersistenceFailed(error) => {
+            tracing::warn!("fleet policy: management persistence failed: {error:#}");
+            return respond_error(stream, 500, "Could not persist fleet policy").await;
+        }
     };
-    // Phase 3.2: persist accepted policy so it survives a restart, then trigger
-    // the applicator directly so model intents run on this host immediately
-    // without waiting for the next gossip round.
-    if matches!(result, crate::policy::PolicyUpdateResult::Accepted { .. }) {
-        let (state_dir, applicator) = {
-            let inner = state.inner.lock().await;
-            let state_dir = inner.node.identity_state_dir.clone();
-            let applicator = inner
-                .node
-                .policy_applicator
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
-            (state_dir, applicator)
-        };
-        if let Some(state_dir) = state_dir {
-            if let Err(error) = policy_store.persist(&state_dir).await {
-                tracing::warn!("fleet policy: persist failed: {error:#}");
-            }
-        }
-        // Trigger model intents immediately — the store was just updated so
-        // `apply_if_newer` will return `Stale` if called again via gossip, but
-        // the applicator spawns the intent loop only on `Accepted`, so we call
-        // it via a stored snapshot to avoid the stale-rejection short-circuit.
-        if let (Some(applicator), Some(stored)) = (applicator, policy_store.current().await) {
-            tokio::spawn(async move {
-                applicator.apply_policy_payload(&stored.payload).await;
-            });
-        }
+    if let (
+        Some(applicator),
+        crate::policy::PolicyUpdateResult::Accepted {
+            applied: Some(payload),
+            ..
+        },
+    ) = (applicator, result)
+    {
+        tokio::spawn(async move {
+            applicator.apply_policy_payload(&payload).await;
+        });
     }
     let status = if response.accepted { 200 } else { 409 };
     respond_json(stream, status, &response).await

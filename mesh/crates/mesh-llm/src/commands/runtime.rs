@@ -92,7 +92,7 @@ pub(crate) async fn dispatch_runtime_command(
                 *json,
             )
         }
-        Some(RuntimeCommand::Status { port }) => run_status(*port).await,
+        Some(RuntimeCommand::Status { port }) => run_status(*port, false).await,
         Some(RuntimeCommand::Bootstrap { port, json }) => run_control_bootstrap(*port, *json).await,
         Some(RuntimeCommand::GetConfig {
             endpoint,
@@ -104,7 +104,41 @@ pub(crate) async fn dispatch_runtime_command(
             port,
             json,
         }) => run_control_scan_refresh(endpoint, *port, *json).await,
-        Some(RuntimeCommand::LoadModel {
+        Some(
+            command @ (RuntimeCommand::LoadModel { .. }
+            | RuntimeCommand::UnloadModel { .. }
+            | RuntimeCommand::EnsureModel { .. }
+            | RuntimeCommand::DrainModel { .. }),
+        ) => dispatch_runtime_lifecycle(command).await,
+        Some(RuntimeCommand::RefreshInventory {
+            endpoint,
+            port,
+            json,
+        }) => run_control_refresh_inventory(endpoint, *port, *json).await,
+        Some(RuntimeCommand::ApplyConfig {
+            endpoint,
+            expected_revision,
+            config,
+            port,
+            json,
+        }) => run_control_apply_config(endpoint, *expected_revision, config, *port, *json).await,
+        Some(RuntimeCommand::Load {
+            name,
+            port,
+            ctx_size,
+            parallel,
+        }) => run_load(name, *port, LoadSizing::from_flags(*ctx_size, *parallel)).await,
+        Some(RuntimeCommand::Unload { name, port }) => run_drop(name, *port).await,
+        Some(RuntimeCommand::Guardrails { mode, port, json }) => {
+            run_set_mesh_guardrails(*mode, *port, *json).await
+        }
+        None => run_status(3131, false).await,
+    }
+}
+
+async fn dispatch_runtime_lifecycle(command: &RuntimeCommand) -> Result<()> {
+    match command {
+        RuntimeCommand::LoadModel {
             endpoint,
             model,
             profile,
@@ -114,7 +148,7 @@ pub(crate) async fn dispatch_runtime_command(
             dry_run,
             port,
             json,
-        }) => {
+        } => {
             if *fleet {
                 run_control_fleet(
                     "load-model",
@@ -141,7 +175,7 @@ pub(crate) async fn dispatch_runtime_command(
                 .await
             }
         }
-        Some(RuntimeCommand::UnloadModel {
+        RuntimeCommand::UnloadModel {
             endpoint,
             model,
             instance_id,
@@ -151,7 +185,7 @@ pub(crate) async fn dispatch_runtime_command(
             dry_run,
             port,
             json,
-        }) => {
+        } => {
             if *fleet {
                 run_control_fleet(
                     "unload-model",
@@ -178,7 +212,7 @@ pub(crate) async fn dispatch_runtime_command(
                 .await
             }
         }
-        Some(RuntimeCommand::EnsureModel {
+        RuntimeCommand::EnsureModel {
             endpoint,
             model,
             profile,
@@ -188,7 +222,7 @@ pub(crate) async fn dispatch_runtime_command(
             dry_run,
             port,
             json,
-        }) => {
+        } => {
             if *fleet {
                 run_control_fleet(
                     "ensure-model",
@@ -215,7 +249,7 @@ pub(crate) async fn dispatch_runtime_command(
                 .await
             }
         }
-        Some(RuntimeCommand::DrainModel {
+        RuntimeCommand::DrainModel {
             endpoint,
             model,
             instance_id,
@@ -225,7 +259,7 @@ pub(crate) async fn dispatch_runtime_command(
             dry_run,
             port,
             json,
-        }) => {
+        } => {
             if *fleet {
                 run_control_fleet(
                     "drain-model",
@@ -252,29 +286,7 @@ pub(crate) async fn dispatch_runtime_command(
                 .await
             }
         }
-        Some(RuntimeCommand::RefreshInventory {
-            endpoint,
-            port,
-            json,
-        }) => run_control_refresh_inventory(endpoint, *port, *json).await,
-        Some(RuntimeCommand::ApplyConfig {
-            endpoint,
-            expected_revision,
-            config,
-            port,
-            json,
-        }) => run_control_apply_config(endpoint, *expected_revision, config, *port, *json).await,
-        Some(RuntimeCommand::Load {
-            name,
-            port,
-            ctx_size,
-            parallel,
-        }) => run_load(name, *port, LoadSizing::from_flags(*ctx_size, *parallel)).await,
-        Some(RuntimeCommand::Unload { name, port }) => run_drop(name, *port).await,
-        Some(RuntimeCommand::Guardrails { mode, port, json }) => {
-            run_set_mesh_guardrails(*mode, *port, *json).await
-        }
-        None => run_status(3131).await,
+        _ => unreachable!("only lifecycle operations are dispatched here"),
     }
 }
 
@@ -476,7 +488,13 @@ pub(crate) async fn run_control_fleet(
         body["node_filter"] = json!(node_filter);
     }
     let response = post_runtime_payload(port, "/api/runtime/control/fleet", &body).await?;
-    print_control_response("Fleet control", &response, json_output)
+    print_control_response("Fleet control", &response, json_output)?;
+    if let Some(failed) = response["failed"].as_u64()
+        && failed > 0
+    {
+        anyhow::bail!("{failed} fleet target(s) failed");
+    }
+    Ok(())
 }
 
 pub(crate) async fn run_control_apply_config(
@@ -679,19 +697,31 @@ fn percent_encode_path_segment(s: &str) -> String {
     out
 }
 
-pub(crate) async fn run_status(port: u16) -> Result<()> {
+pub(crate) async fn run_status(port: u16, json: bool) -> Result<()> {
     let client = local_http_client_builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
     let runtime_body = fetch_runtime_payload(&client, port, "/api/runtime").await?;
     let processes_body = fetch_runtime_payload(&client, port, "/api/runtime/processes").await?;
 
+    // Both output modes validate they are talking to a mesh-llm runtime API;
+    // the payloads are then passed through verbatim, without a CLI schema.
     let models = runtime_body["models"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("Invalid runtime status payload"))?;
     let processes = processes_body["processes"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("Invalid runtime process payload"))?;
+
+    if json {
+        let mut out = mesh_llm_events::machine_out();
+        writeln!(
+            out,
+            "{}",
+            serde_json::to_string_pretty(&status_json_payload(&runtime_body, &processes_body))?
+        )?;
+        return Ok(());
+    }
 
     let mut out = mesh_llm_events::console_out();
     writeln!(out, "⚙️  Runtime")?;
@@ -732,6 +762,16 @@ pub(crate) async fn run_status(port: u16) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// The `status --json` payload: the node's runtime and process payloads
+/// verbatim under stable keys, so scripts read what the console API serves
+/// without the CLI inventing a second schema to keep in sync.
+fn status_json_payload(
+    runtime_body: &serde_json::Value,
+    processes_body: &serde_json::Value,
+) -> serde_json::Value {
+    serde_json::json!({ "runtime": runtime_body, "processes": processes_body })
 }
 
 pub(crate) async fn run_control_bootstrap(port: u16, json: bool) -> Result<()> {
@@ -1157,6 +1197,7 @@ mod tests {
             logging: Default::default(),
             defaults: None,
             runtime: Default::default(),
+            receipts: Default::default(),
             extra: Default::default(),
         };
 
@@ -1253,5 +1294,14 @@ mod tests {
                 .map(|exit| exit.0),
             Some(1)
         );
+    }
+
+    #[test]
+    fn status_json_payload_wraps_the_node_payloads_verbatim() {
+        let runtime = json!({ "models": [{ "name": "m", "status": "running" }] });
+        let processes = json!({ "processes": [{ "pid": 7 }] });
+        let payload = super::status_json_payload(&runtime, &processes);
+        assert_eq!(payload["runtime"], runtime);
+        assert_eq!(payload["processes"], processes);
     }
 }

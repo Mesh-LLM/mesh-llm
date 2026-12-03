@@ -2,34 +2,75 @@ use crate::crypto::owner_id_from_verifying_key;
 use crate::proto::node::{MeshPolicyPayload, SignedMeshPolicy};
 use prost::Message;
 use std::collections::HashMap;
+use std::io::Write;
+use std::path::Path;
 use std::sync::Arc;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, MutexGuard, RwLock};
 
 pub(crate) mod applicator;
-pub(crate) mod config_overlay;
 
 #[derive(Debug, Default)]
 pub(crate) struct PolicyStore {
+    // Keep publication ordered with in-flight local model intent commands.
+    model_intent_gate: Mutex<()>,
     current: RwLock<Option<StoredPolicy>>,
-    /// Per-owner monotonic generation counters for stale-rejection.
-    /// Each owner's generation is tracked independently so that a low
-    /// generation from owner B is never rejected because owner A's
-    /// accepted generation happens to be higher.
-    owner_gens: RwLock<HashMap<String, u32>>,
+    owner_gens: RwLock<PolicyGenerations>,
+}
+
+type PolicyGenerations = HashMap<String, HashMap<String, u32>>;
+
+const POLICY_STATE_FILE: &str = "mesh_policy_state.json";
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct PolicyDiskState {
+    generations: PolicyGenerations,
+    active_policy: Option<Vec<u8>>,
+}
+
+impl PolicyDiskState {
+    fn save(
+        dir: &Path,
+        generations: &PolicyGenerations,
+        active: Option<&StoredPolicy>,
+    ) -> anyhow::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let state = Self {
+            generations: generations.clone(),
+            active_policy: active.map(|stored| stored.signed.encode_to_vec()),
+        };
+        let mut pending = tempfile::NamedTempFile::new_in(dir)?;
+        serde_json::to_writer(&mut pending, &state)?;
+        pending.flush()?;
+        pending.as_file().sync_all()?;
+        pending.persist(dir.join(POLICY_STATE_FILE))?;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct StoredPolicy {
     pub signed: SignedMeshPolicy,
     pub payload: MeshPolicyPayload,
-    pub received_at: std::time::Instant,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub(crate) struct ModelIntentGeneration {
+    pub(crate) owner_id: String,
+    pub(crate) policy_gen: u32,
+    pub(crate) mesh_id: String,
 }
 
 #[derive(Debug)]
 pub(crate) enum PolicyUpdateResult {
-    Accepted { policy_gen: u32 },
-    Stale { current_gen: u32 },
+    Accepted {
+        policy_gen: u32,
+        applied: Option<Box<MeshPolicyPayload>>,
+    },
+    Stale {
+        current_gen: u32,
+    },
     Invalid(String),
+    PersistenceFailed(anyhow::Error),
 }
 
 impl PolicyStore {
@@ -44,139 +85,92 @@ impl PolicyStore {
     /// (and any additionally trusted owners).  An empty slice rejects every
     /// policy because no owner is authorised.
     ///
-    /// `node_mesh_id` is this node's current mesh ID (empty string or `None`
-    /// means no check).  When the payload carries a non-empty `mesh_id`, it
-    /// must match this value or the policy is rejected.
+    /// A policy with a non-empty mesh ID requires the same known local mesh ID.
     pub async fn update(
         &self,
         incoming: SignedMeshPolicy,
         authorized_owner_ids: &[String],
         node_mesh_id: Option<&str>,
+        data_dir: &Path,
     ) -> PolicyUpdateResult {
-        let payload = match MeshPolicyPayload::decode(incoming.policy_payload_bytes.as_slice()) {
-            Ok(p) => p,
-            Err(e) => return PolicyUpdateResult::Invalid(format!("decode error: {e}")),
+        let payload = match verify_policy(&incoming, authorized_owner_ids, node_mesh_id) {
+            Ok(payload) => payload,
+            Err(error) => return PolicyUpdateResult::Invalid(error),
         };
-        // Verify owner public key and signature before trusting any payload field.
-        let vk = {
-            let key_hex = &payload.owner_sign_public_key;
-            let key_bytes_vec = match hex::decode(key_hex) {
-                Ok(b) => b,
-                Err(_) => {
-                    return PolicyUpdateResult::Invalid(
-                        "owner_sign_public_key is not valid hex".into(),
-                    );
-                }
-            };
-            let key_arr: [u8; 32] = match key_bytes_vec.try_into() {
-                Ok(a) => a,
-                Err(_) => {
-                    return PolicyUpdateResult::Invalid(
-                        "owner_sign_public_key must be 32 bytes".into(),
-                    );
-                }
-            };
-            match ed25519_dalek::VerifyingKey::from_bytes(&key_arr) {
-                Ok(k) => k,
-                Err(_) => {
-                    return PolicyUpdateResult::Invalid(
-                        "owner_sign_public_key is not a valid Ed25519 key".into(),
-                    );
-                }
-            }
-        };
-        // owner_id must be sha256(public_key) — prevents impersonation.
-        let derived_owner_id = owner_id_from_verifying_key(&vk);
-        if payload.owner_id != derived_owner_id {
-            return PolicyUpdateResult::Invalid(
-                "owner_id does not match sha256(owner_sign_public_key)".into(),
-            );
+        let _model_intent_gate = self.model_intent_gate.lock().await;
+        if policy_expired(&payload) {
+            return PolicyUpdateResult::Invalid("policy has expired".into());
         }
-        // Reject policies from owners not on this node's trust list.
-        // This prevents any valid Ed25519 key-pair from injecting policy.
-        if !authorized_owner_ids
-            .iter()
-            .any(|id| id == &payload.owner_id)
+        let mut owner_gens = self.owner_gens.write().await;
+        let mut current = self.current.write().await;
+        let mut next_gens = owner_gens.clone();
+        let scope_gens = next_gens.entry(payload.mesh_id.clone()).or_default();
+        if let Some(&current_gen) = scope_gens.get(&payload.owner_id)
+            && payload.policy_gen <= current_gen
         {
-            return PolicyUpdateResult::Invalid(
-                "owner_id is not authorised to control this node".into(),
-            );
-        }
-        // Reject policies that target a different mesh (P2c).
-        // A non-empty `mesh_id` in the payload is an explicit scope guard.
-        if !payload.mesh_id.is_empty() {
-            if let Some(nid) = node_mesh_id {
-                if !nid.is_empty() && payload.mesh_id != nid {
-                    return PolicyUpdateResult::Invalid(format!(
-                        "policy mesh_id {:?} does not match this node's mesh_id {:?}",
-                        payload.mesh_id, nid,
-                    ));
-                }
-            }
-        }
-        // Signature must cover the raw policy_payload_bytes.
-        let sig_arr: [u8; 64] = match incoming.signature.as_slice().try_into() {
-            Ok(a) => a,
-            Err(_) => return PolicyUpdateResult::Invalid("signature must be 64 bytes".into()),
-        };
-        let sig = ed25519_dalek::Signature::from_bytes(&sig_arr);
-        if vk
-            .verify_strict(&incoming.policy_payload_bytes, &sig)
-            .is_err()
-        {
-            return PolicyUpdateResult::Invalid("policy signature verification failed".into());
-        }
-        // Per-owner stale check: compare against this owner's last accepted
-        // generation only, not against whatever other owner's gen happens to
-        // sit in `current`.
-        let mut owner_gens_guard = self.owner_gens.write().await;
-        let owner_current_gen = owner_gens_guard
-            .get(&payload.owner_id)
-            .copied()
-            .unwrap_or(0);
-        if payload.policy_gen <= owner_current_gen && owner_current_gen > 0 {
-            return PolicyUpdateResult::Stale {
-                current_gen: owner_current_gen,
-            };
+            return PolicyUpdateResult::Stale { current_gen };
         }
         let policy_gen = payload.policy_gen;
-        // Update the per-owner generation tracking. Acquire the `current`
-        // write lock BEFORE dropping `owner_gens_guard` so that two concurrent
-        // updates for the same owner cannot publish out of order: the one that
-        // wins the `owner_gens` insert holds both locks until it commits.
-        owner_gens_guard.insert(payload.owner_id.clone(), policy_gen);
-        let mut guard = self.current.write().await;
-        drop(owner_gens_guard);
-        // P2b tiebreaking: when multiple authorized owners can submit policies,
-        // avoid a "last write wins" race when their generations are equal.
-        // Use lexicographic ordering of owner_id as a stable tiebreaker so all
-        // nodes converge to the same current policy under concurrent updates.
-        let should_replace = match guard.as_ref() {
-            None => true,
-            Some(existing) => {
-                let new_gen = payload.policy_gen;
-                let old_gen = existing.payload.policy_gen;
-                if new_gen != old_gen {
-                    new_gen > old_gen
-                } else {
-                    // Same generation: lexicographically smaller owner_id wins
-                    // (deterministic tiebreaker — both nodes converge to the same winner).
-                    payload.owner_id < existing.payload.owner_id
-                }
-            }
-        };
-        if should_replace {
-            *guard = Some(StoredPolicy {
+        scope_gens.insert(payload.owner_id.clone(), policy_gen);
+
+        let new_policy = current
+            .as_ref()
+            .is_none_or(|existing| policy_replaces(&payload, &existing.payload, node_mesh_id))
+            .then_some(StoredPolicy {
                 signed: incoming,
                 payload,
-                received_at: std::time::Instant::now(),
             });
+        let next_active = new_policy.as_ref().or(current.as_ref());
+        // Publish in memory only after the combined snapshot has been replaced.
+        // There is no await between the write and publication.
+        if let Err(error) = PolicyDiskState::save(data_dir, &next_gens, next_active) {
+            return PolicyUpdateResult::PersistenceFailed(error);
         }
-        PolicyUpdateResult::Accepted { policy_gen }
+        *owner_gens = next_gens;
+        let applied = new_policy
+            .as_ref()
+            .map(|stored| Box::new(stored.payload.clone()));
+        if new_policy.is_some() {
+            *current = new_policy;
+        }
+        PolicyUpdateResult::Accepted {
+            policy_gen,
+            applied,
+        }
     }
 
     pub async fn current(&self) -> Option<StoredPolicy> {
         self.current.read().await.clone()
+    }
+
+    /// Hold policy publication until the current policy's command has finished.
+    pub(crate) async fn guard_model_intent(
+        &self,
+        generation: &ModelIntentGeneration,
+        mesh_id: Option<&str>,
+    ) -> Option<MutexGuard<'_, ()>> {
+        let guard = self.model_intent_gate.lock().await;
+        self.current
+            .read()
+            .await
+            .as_ref()
+            .is_some_and(|current| {
+                let payload = &current.payload;
+                payload.owner_id == generation.owner_id
+                    && payload.policy_gen == generation.policy_gen
+                    && payload.mesh_id == generation.mesh_id
+                    && matches_mesh_scope(payload, mesh_id)
+                    && !policy_expired(payload)
+            })
+            .then_some(guard)
+    }
+
+    async fn is_current(&self, payload: &MeshPolicyPayload) -> bool {
+        self.current
+            .read()
+            .await
+            .as_ref()
+            .is_some_and(|current| current.payload == *payload && !policy_expired(payload))
     }
 
     /// Synchronous snapshot of the current policy for use in non-async contexts
@@ -186,128 +180,325 @@ impl PolicyStore {
         self.current.try_read().ok().and_then(|g| g.clone())
     }
 
-    pub async fn clear(&self) {
-        *self.current.write().await = None;
+    pub async fn clear(&self, data_dir: &Path) -> anyhow::Result<()> {
+        let _model_intent_gate = self.model_intent_gate.lock().await;
+        let generations = self.owner_gens.read().await;
+        let mut current = self.current.write().await;
+        PolicyDiskState::save(data_dir, &generations, None)?;
+        *current = None;
+        Ok(())
     }
 
-    /// Install a persisted policy on startup, bypassing the monotonic-generation
-    /// stale check. Used after `restore_owner_gens` has pre-populated generation
-    /// counters so that the saved policy (which carries the same generation that
-    /// was persisted) would otherwise be rejected as `Stale`.
-    ///
-    /// Re-verifies the signature and owner authorization. Sets both `current`
-    /// and the per-owner generation counter atomically so gossip with the same
-    /// or older generation is correctly rejected afterward.
-    pub(crate) async fn install_startup_policy(
+    /// Restore the atomic snapshot, falling back to the previous two-file format.
+    pub(crate) async fn restore_from_disk(
         &self,
-        signed: SignedMeshPolicy,
+        dir: &Path,
         authorized_owner_ids: &[String],
-    ) -> Option<MeshPolicyPayload> {
-        let payload = MeshPolicyPayload::decode(signed.policy_payload_bytes.as_slice()).ok()?;
-        let key_bytes: Vec<u8> = hex::decode(&payload.owner_sign_public_key).ok()?;
-        let key_arr: [u8; 32] = key_bytes.try_into().ok()?;
-        let vk = ed25519_dalek::VerifyingKey::from_bytes(&key_arr).ok()?;
-        let derived = owner_id_from_verifying_key(&vk);
-        if payload.owner_id != derived {
-            return None;
-        }
-        if !authorized_owner_ids
-            .iter()
-            .any(|id| id == &payload.owner_id)
-        {
-            return None;
-        }
-        let sig_arr: [u8; 64] = signed.signature.as_slice().try_into().ok()?;
-        let sig = ed25519_dalek::Signature::from_bytes(&sig_arr);
-        if vk
-            .verify_strict(&signed.policy_payload_bytes, &sig)
-            .is_err()
-        {
-            return None;
-        }
-        let mut owner_gens_guard = self.owner_gens.write().await;
-        owner_gens_guard.insert(payload.owner_id.clone(), payload.policy_gen);
-        let mut current_guard = self.current.write().await;
-        drop(owner_gens_guard);
-        let p = payload.clone();
-        *current_guard = Some(StoredPolicy {
-            signed,
-            payload,
-            received_at: std::time::Instant::now(),
-        });
-        Some(p)
-    }
-
-    pub async fn persist(&self, data_dir: &std::path::Path) -> anyhow::Result<()> {
-        if let Some(stored) = self.current().await {
-            let bytes = prost::Message::encode_to_vec(&stored.signed);
-            let path = data_dir.join("mesh_policy.bin");
-            let tmp = data_dir.join("mesh_policy.bin.tmp");
-            tokio::fs::write(&tmp, &bytes).await?;
-            tokio::fs::rename(&tmp, &path).await?;
-            // Persist owner_gens so per-owner stale-rejection survives a
-            // restart (finding #5).
-            let gens_snapshot = self.owner_gens.read().await.clone();
-            let gens_bytes = serde_json::to_vec(&gens_snapshot)?;
-            let gens_path = data_dir.join("mesh_policy_gens.json");
-            let gens_tmp = data_dir.join("mesh_policy_gens.json.tmp");
-            tokio::fs::write(&gens_tmp, &gens_bytes).await?;
-            tokio::fs::rename(&gens_tmp, &gens_path).await?;
-        }
-        Ok(())
-    }
-
-    /// Delete the persisted policy file (and its owner-gens sidecar) from
-    /// disk. Called by the DELETE handler so a cleared policy is not
-    /// re-applied on restart.
-    pub async fn delete_persisted(&self, data_dir: &std::path::Path) -> anyhow::Result<()> {
-        for name in &["mesh_policy.bin", "mesh_policy_gens.json"] {
-            let path = data_dir.join(name);
-            match tokio::fs::remove_file(&path).await {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
-        Ok(())
-    }
-
-    pub async fn load_from_disk(
-        data_dir: &std::path::Path,
-    ) -> anyhow::Result<Option<crate::proto::node::SignedMeshPolicy>> {
-        let path = data_dir.join("mesh_policy.bin");
-        match tokio::fs::read(&path).await {
-            Ok(bytes) => {
-                let signed = prost::Message::decode(bytes.as_slice())?;
-                // Restore owner_gens sidecar if present so previously-rejected
-                // generations remain rejected after a restart.
-                // (This instance is not `self` — the caller wires it into the
-                // store via `apply_if_newer`, which calls `update()`; the
-                // per-owner gen will be (re-)recorded there.  The sidecar is
-                // read by the store's own `restore_owner_gens` helper so the
-                // store can pre-populate `owner_gens` before accepting gossip.)
-                Ok(Some(signed))
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.into()),
-        }
-    }
-
-    /// Restore persisted per-owner generation counters from disk so stale
-    /// policies are still rejected after a restart.
-    pub async fn restore_owner_gens(&self, data_dir: &std::path::Path) {
-        let path = data_dir.join("mesh_policy_gens.json");
-        match tokio::fs::read(&path).await {
-            Ok(bytes) => {
-                if let Ok(gens) = serde_json::from_slice::<HashMap<String, u32>>(&bytes) {
-                    let mut guard = self.owner_gens.write().await;
-                    for (owner, r#gen) in gens {
-                        guard.entry(owner).or_insert(r#gen);
-                    }
+        node_mesh_id: Option<&str>,
+    ) -> anyhow::Result<Option<MeshPolicyPayload>> {
+        let _model_intent_gate = self.model_intent_gate.lock().await;
+        let state = match read_optional(dir.join(POLICY_STATE_FILE)).await? {
+            Some(bytes) => serde_json::from_slice::<PolicyDiskState>(&bytes)?,
+            None => {
+                let legacy_generations = read_optional(dir.join("mesh_policy_gens.json"))
+                    .await?
+                    .map(|bytes| serde_json::from_slice::<HashMap<String, u32>>(&bytes))
+                    .transpose()?
+                    .unwrap_or_default();
+                PolicyDiskState {
+                    generations: HashMap::from([(String::new(), legacy_generations)]),
+                    active_policy: read_optional(dir.join("mesh_policy.bin")).await?,
                 }
             }
-            // Sidecar absent (old installation) — harmless, start fresh.
-            Err(_) => {}
+        };
+        let mut owner_gens = self.owner_gens.write().await;
+        for (mesh_id, incoming) in state.generations {
+            let mesh_generations = owner_gens.entry(mesh_id).or_default();
+            for (owner, generation) in incoming {
+                let latest = mesh_generations.entry(owner).or_default();
+                *latest = (*latest).max(generation);
+            }
         }
+        let Some(bytes) = state.active_policy else {
+            return Ok(None);
+        };
+        let signed = SignedMeshPolicy::decode(bytes.as_slice())?;
+        let payload = verify_policy(&signed, authorized_owner_ids, node_mesh_id)
+            .map_err(anyhow::Error::msg)?;
+        let mut current = self.current.write().await;
+        let latest = owner_gens
+            .entry(payload.mesh_id.clone())
+            .or_default()
+            .entry(payload.owner_id.clone())
+            .or_default();
+        if current.is_some() || *latest > payload.policy_gen {
+            return Ok(None);
+        }
+        *latest = payload.policy_gen;
+        *current = Some(StoredPolicy {
+            signed,
+            payload: payload.clone(),
+        });
+        Ok(Some(payload))
+    }
+}
+
+async fn read_optional(path: std::path::PathBuf) -> std::io::Result<Option<Vec<u8>>> {
+    match tokio::fs::read(path).await {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn policy_replaces(
+    candidate: &MeshPolicyPayload,
+    current: &MeshPolicyPayload,
+    mesh_id: Option<&str>,
+) -> bool {
+    !matches_mesh_scope(current, mesh_id)
+        || policy_expired(current)
+        || candidate.policy_gen > current.policy_gen
+        || (candidate.policy_gen == current.policy_gen && candidate.owner_id < current.owner_id)
+}
+
+fn verify_policy(
+    incoming: &SignedMeshPolicy,
+    authorized_owner_ids: &[String],
+    node_mesh_id: Option<&str>,
+) -> Result<MeshPolicyPayload, String> {
+    let payload = match MeshPolicyPayload::decode(incoming.policy_payload_bytes.as_slice()) {
+        Ok(p) => p,
+        Err(e) => return Err(format!("decode error: {e}")),
+    };
+    if policy_expired(&payload) {
+        return Err("policy has expired".into());
+    }
+    // Verify owner public key and signature before trusting any payload field.
+    let vk = {
+        let key_hex = &payload.owner_sign_public_key;
+        let key_bytes_vec = match hex::decode(key_hex) {
+            Ok(b) => b,
+            Err(_) => {
+                return Err("owner_sign_public_key is not valid hex".into());
+            }
+        };
+        let key_arr: [u8; 32] = match key_bytes_vec.try_into() {
+            Ok(a) => a,
+            Err(_) => {
+                return Err("owner_sign_public_key must be 32 bytes".into());
+            }
+        };
+        match ed25519_dalek::VerifyingKey::from_bytes(&key_arr) {
+            Ok(k) => k,
+            Err(_) => {
+                return Err("owner_sign_public_key is not a valid Ed25519 key".into());
+            }
+        }
+    };
+    // owner_id must be sha256(public_key) — prevents impersonation.
+    let derived_owner_id = owner_id_from_verifying_key(&vk);
+    if payload.owner_id != derived_owner_id {
+        return Err("owner_id does not match sha256(owner_sign_public_key)".into());
+    }
+    // Reject policies from owners not on this node's trust list.
+    // This prevents any valid Ed25519 key-pair from injecting policy.
+    if !authorized_owner_ids
+        .iter()
+        .any(|id| id == &payload.owner_id)
+    {
+        return Err("owner_id is not authorised to control this node".into());
+    }
+    if !matches_mesh_scope(&payload, node_mesh_id) {
+        return Err(format!(
+            "policy mesh_id {:?} does not match this node's mesh_id {:?}",
+            payload.mesh_id, node_mesh_id,
+        ));
+    }
+    // Signature must cover the raw policy_payload_bytes.
+    let sig_arr: [u8; 64] = match incoming.signature.as_slice().try_into() {
+        Ok(a) => a,
+        Err(_) => return Err("signature must be 64 bytes".into()),
+    };
+    let sig = ed25519_dalek::Signature::from_bytes(&sig_arr);
+    if vk
+        .verify_strict(&incoming.policy_payload_bytes, &sig)
+        .is_err()
+    {
+        return Err("policy signature verification failed".into());
+    }
+    Ok(payload)
+}
+
+fn policy_expired(payload: &MeshPolicyPayload) -> bool {
+    payload.expires_at_unix_ms != 0
+        && std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+            >= u128::from(payload.expires_at_unix_ms)
+}
+
+pub(crate) fn matches_mesh_scope(payload: &MeshPolicyPayload, node_mesh_id: Option<&str>) -> bool {
+    payload.mesh_id.is_empty() || node_mesh_id == Some(payload.mesh_id.as_str())
+}
+
+#[cfg(test)]
+mod model_intent_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn an_inflight_intent_precedes_clear_and_queued_old_intents_are_rejected() {
+        let store = PolicyStore::default();
+        let payload = MeshPolicyPayload {
+            policy_gen: 1,
+            mesh_id: "mesh-a".into(),
+            ..Default::default()
+        };
+        *store.current.write().await = Some(StoredPolicy {
+            signed: SignedMeshPolicy::default(),
+            payload: payload.clone(),
+        });
+        let generation = ModelIntentGeneration {
+            owner_id: payload.owner_id.clone(),
+            policy_gen: payload.policy_gen,
+            mesh_id: payload.mesh_id.clone(),
+        };
+        assert!(
+            store
+                .guard_model_intent(&generation, Some("mesh-b"))
+                .await
+                .is_none()
+        );
+        let in_flight = store
+            .guard_model_intent(&generation, Some("mesh-a"))
+            .await
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let clearing = store.clear(dir.path());
+        tokio::pin!(clearing);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(20), clearing.as_mut())
+                .await
+                .is_err()
+        );
+        drop(in_flight);
+        clearing.await.unwrap();
+        assert!(
+            store
+                .guard_model_intent(&generation, Some("mesh-a"))
+                .await
+                .is_none()
+        );
+    }
+
+    fn sign_test_policy(mesh_id: &str, policy_gen: u32) -> (String, SignedMeshPolicy) {
+        use ed25519_dalek::{Signer, SigningKey};
+        let key = SigningKey::from_bytes(&[42; 32]);
+        let verifying_key = key.verifying_key();
+        let owner_id = owner_id_from_verifying_key(&verifying_key);
+        let payload = MeshPolicyPayload {
+            owner_id: owner_id.clone(),
+            owner_sign_public_key: hex::encode(verifying_key.as_bytes()),
+            mesh_id: mesh_id.to_string(),
+            policy_gen,
+            ..Default::default()
+        };
+        let policy_payload_bytes = payload.encode_to_vec();
+        let signature = key.sign(&policy_payload_bytes).to_bytes().to_vec();
+        (
+            owner_id,
+            SignedMeshPolicy {
+                policy_payload_bytes,
+                signature,
+            },
+        )
+    }
+
+    #[tokio::test]
+    async fn failed_persistence_leaves_policy_and_generation_retryable() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(POLICY_STATE_FILE);
+        std::fs::create_dir(&path).unwrap();
+        let store = PolicyStore::default();
+        let (owner, signed) = sign_test_policy("mesh-a", 1);
+        assert!(matches!(
+            store
+                .update(
+                    signed.clone(),
+                    std::slice::from_ref(&owner),
+                    Some("mesh-a"),
+                    dir.path()
+                )
+                .await,
+            PolicyUpdateResult::PersistenceFailed(_)
+        ));
+        assert!(store.current().await.is_none());
+        std::fs::remove_dir(&path).unwrap();
+        assert!(matches!(
+            store
+                .update(
+                    signed,
+                    std::slice::from_ref(&owner),
+                    Some("mesh-a"),
+                    dir.path()
+                )
+                .await,
+            PolicyUpdateResult::Accepted {
+                policy_gen: 1,
+                applied: Some(_)
+            }
+        ));
+        let restored = PolicyStore::default();
+        assert_eq!(
+            restored
+                .restore_from_disk(dir.path(), &[owner], Some("mesh-a"))
+                .await
+                .unwrap()
+                .unwrap()
+                .policy_gen,
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn clear_keeps_the_watermark_across_restarts_for_each_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PolicyStore::default();
+        let (owner, first) = sign_test_policy("mesh-a", 9);
+        let (other_owner, other) = sign_test_policy("mesh-b", 1);
+        assert_eq!(owner, other_owner);
+        let owners = [owner];
+        assert!(matches!(
+            store
+                .update(first.clone(), &owners, Some("mesh-a"), dir.path())
+                .await,
+            PolicyUpdateResult::Accepted { .. }
+        ));
+        store.clear(dir.path()).await.unwrap();
+
+        let restarted = PolicyStore::default();
+        assert!(
+            restarted
+                .restore_from_disk(dir.path(), &owners, Some("mesh-a"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(matches!(
+            restarted
+                .update(first, &owners, Some("mesh-a"), dir.path())
+                .await,
+            PolicyUpdateResult::Stale { current_gen: 9 }
+        ));
+        assert!(matches!(
+            restarted
+                .update(other, &owners, Some("mesh-b"), dir.path())
+                .await,
+            PolicyUpdateResult::Accepted {
+                policy_gen: 1,
+                applied: Some(_)
+            }
+        ));
     }
 }

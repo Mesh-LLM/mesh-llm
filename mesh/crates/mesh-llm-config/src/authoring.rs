@@ -501,7 +501,6 @@ impl ConfigEditor {
                     openai_exchange_grant: None,
                     command: None,
                     args: Vec::new(),
-                    url: None,
                     models: None,
                     settings: Default::default(),
                     startup: Default::default(),
@@ -742,11 +741,6 @@ impl PluginConfigEditor<'_> {
 
     pub fn args(&mut self, args: impl IntoIterator<Item = impl Into<String>>) -> &mut Self {
         self.plugin.args = args.into_iter().map(Into::into).collect();
-        self
-    }
-
-    pub fn url(&mut self, url: impl Into<String>) -> &mut Self {
-        self.plugin.url = Some(url.into());
         self
     }
 

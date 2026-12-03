@@ -19,7 +19,7 @@ the hardware limitation or ownership boundary that prevents a final consumer.
 | `hardware.checkpoint_imatrix` | `mesh-llm-config` parses the optional path and profile normalization applies per-model-over-default precedence; `inference/skippy/checkpoint.rs::prepare` resolves it relative to the checkpoint, canonicalizes it, and records its SHA-256 | the resolver carries the canonical path and digest into `StageConfig`; `skippy-serving` carries both into `RuntimeConfig`; `skippy-runtime::NativeImatrix::load` verifies the exact bytes it then parses | importance-aware native per-tensor quantization receives only entries parsed from bytes matching the model/cache identity digest | `runtime_state::tests::runtime_config_accepts_importance_aware_checkpoint_quantization`; `checkpoint::tests::native_imatrix_verifies_the_bytes_it_parses`; `checkpoint::tests::native_imatrix_rejects_bytes_that_do_not_match_identity`; ignored functional boundary `inference::skippy::resolver::tests::safetensors_checkpoint_reaches_mesh_host_runtime` |
 | `hardware.use_mmap_prefetch` | `mesh-llm-config` parses the field so validation can identify the exact path | no native model-loader consumer exists | static validation returns an error before resolution; Rust stage/FFI propagation is not counted as wiring | `exact_head_blockers::every_silent_no_op_and_false_mmap_control_fails_static_validation`; `hardware_validation::tests::mmap_native_controls_are_rejected_at_validation_boundary` |
 | `hardware.use_mmap_buffer` | `mesh-llm-config` parses the field so validation can identify the exact path | no native model-loader consumer exists | static validation returns an error before resolution; Rust stage/FFI propagation is not counted as wiring | `exact_head_blockers::every_silent_no_op_and_false_mmap_control_fails_static_validation`; `hardware_validation::tests::mmap_native_controls_are_rejected_at_validation_boundary` |
-| `plugin.<name>.url` | static validation accepts absolute HTTP(S) adapter URLs and rejects every `tcp://` spelling with a fixed diagnostic | configured plugin resolution and runtime startup independently reject TCP control without opening a socket | loopback, mixed-case, credentialed, query, and fragment forms fail without echoing userinfo or endpoint content | `exact_head_blockers::tcp_plugin_control_is_rejected_case_insensitively_without_echoing_secrets`; `plugin::transport::tests::remote_control_rejects_loopback_ipv4_without_connecting` |
+| `plugin.<name>.settings.url` | the installed adapter owns the URL setting | top-level URLs are rejected, and plugin control uses local IPC | invalid top-level URLs are omitted from diagnostics | `exact_head_blockers::top_level_plugin_url_is_rejected_without_echoing_its_value` |
 | `plugin.<name>.startup.optional` | plugin resolution carries `PluginStartupOptions::optional` into each `ExternalPluginSpec` | `PluginManager::start` converts optional resolution, spawn, connect, and initialize failures to inactive error summaries; a required failure stops startup and shuts down plugins already loaded | required startup is transactional; optional startup returns a manager with an error summary instead of aborting host startup | `plugin::tests::optional_missing_installed_plugin_becomes_inactive_summary`; `plugin::tests::optional_plugin_load_failure_becomes_inactive_summary`; `plugin::tests::remote_connect_failures_honor_required_and_optional_policy`; `plugin::tests::required_plugin_load_failure_stops_manager_startup`; `plugin::tests::required_plugin_failure_rolls_back_plugins_loaded_earlier`; `plugin::runtime::tests::malformed_initialize_metadata_rolls_back_remote_runtime` |
 
 ## Reverse audit
@@ -37,6 +37,8 @@ schema row or stale manifest row from passing review:
 `mesh_requirements.require_signed_gossip`,
 `private.nodes`, `request_tiers.owners`, `request_tiers.local_kv_reserve_percent`,
 `owner_control.bind`, `owner_control.advertise_addr`, `payments.wallet`,
+`receipts.enabled`, `receipts.audit`, `receipts.require`, `receipts.offline`,
+`receipts.audit_one_in`, `receipts.audit_threads`,
 `telemetry.enabled`,
 `telemetry.service_name`, `telemetry.endpoint`, `telemetry.headers`,
 `telemetry.export_interval_secs`, `telemetry.queue_size`,
@@ -146,7 +148,7 @@ schema row or stale manifest row from passing review:
 `plugin.<name>.enabled`, `plugin.<name>.web_ui_enabled`,
 `plugin.<name>.web_ui_primary_tab`, `plugin.<name>.allow_peer_blocks`,
 `plugin.<name>.operation_bindings`, `plugin.<name>.allow_inference_observation`,
-`plugin.<name>.command`, `plugin.<name>.args`, `plugin.<name>.url`, `plugin.<name>.models`,
+`plugin.<name>.command`, `plugin.<name>.args`, `plugin.<name>.models`,
 `plugin.<name>.startup.connect_timeout_secs`,
 `plugin.<name>.startup.init_timeout_secs`, `plugin.<name>.startup.optional`,
 `plugin.<name>.startup.lazy_start`, `plugin.<name>.settings.*`,
@@ -180,7 +182,7 @@ manager startup installs the latest grants under the same apply serialization.
 | Prompt and completion token histograms in the OTLP exporter | `telemetry.prompt_shape_metrics` | One originating switch. Request service and outcome come from the routed request result, not a second config field. Histogram attributes are restricted to those finite enums; model and node identities are omitted. |
 | Public model IDs returned by `/v1/models` | `advanced.server.alias` | One originating identity override. Canonical model ID remains private to config lookup and runtime resolution. |
 | Model value sent through routed chat completion | `advanced.server.alias` | The public alias is the served routing identity. Duplicate effective aliases are rejected during config validation, including aliases inherited from defaults. |
-| Adapter endpoint environment | `plugin.<name>.url` | HTTP(S) URLs are passed to locally launched adapters. TCP control has no authenticated peer identity and is rejected statically and at runtime. |
+| Adapter endpoint settings | `plugin.<name>.settings.url` | The plugin manifest declares the URL; the plugin receives it during initialization. |
 | Continue-or-abort host startup decision after plugin failure | `plugin.<name>.startup.optional` | One originating policy bit. The decision covers resolution, process spawn, TCP connect, initialize parsing, and rollback of prior required plugins. |
 | Native lifecycle log parser policy in host startup | `runtime.lifecycle_log_parser` | `mesh-llm-config` normalizes the config and environment selection; `runtime/run_auto.rs` derives the capability-aware native-log parser policy and configures the loaded runtime. Protocol conversion preserves the optional mode for peer configuration, covered by `protocol::tests::config::lifecycle_log_parser_proto_roundtrip_preserves_mode` and `mesh_config_proto_legacy_payload_preserves_disabled_parser_source`. |
 

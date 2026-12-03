@@ -31,32 +31,32 @@ claude-live-model-integration = ["claude-code-integration"]
 workspace = true
 
 [dependencies]
-mesh-llm-moa-plugin = { path = "../mesh-llm-moa-plugin", version = "0.80.0" }
-mesh-llm-control-api = { path = "../mesh-llm-control-api", version = "0.80.0" }
-mesh-llm-skippy-adapter = { path = "../mesh-llm-skippy-adapter", version = "0.80.0" }
-mesh-llm-transport = { path = "../mesh-llm-transport", version = "0.80.0" }
+mesh-llm-moa-plugin = { path = "../mesh-llm-moa-plugin", version = "0.81.0-rc.1" }
+mesh-llm-control-api = { path = "../mesh-llm-control-api", version = "0.81.0-rc.1" }
+mesh-llm-skippy-adapter = { path = "../mesh-llm-skippy-adapter", version = "0.81.0-rc.1" }
+mesh-llm-transport = { path = "../mesh-llm-transport", version = "0.81.0-rc.1" }
 skippy-api = { workspace = true }
 skippy-events = { workspace = true }
 bytes = "1"
 mesh-llm-build-info.workspace = true
-mesh-llm-config = { path = "../mesh-llm-config", version = "0.80.0"  }
-mesh-llm-runtime-event-contracts = { path = "../mesh-llm-runtime-event-contracts", version = "0.80.0" }
-mesh-llm-events = { path = "../mesh-llm-events", version = "0.80.0"  }
-mesh-llm-log-store = { path = "../mesh-llm-log-store", version = "0.80.0"  }
-mesh-llm-membership = { path = "../mesh-llm-membership", version = "0.80.0", features = ["host-io"] }
-mesh-llm-plugin = { path = "../mesh-llm-plugin", version = "0.80.0"  }
-mesh-llm-plugin-manager = { path = "../mesh-llm-plugin-manager", version = "0.80.0"  }
-mesh-llm-identity = { path = "../mesh-llm-identity", version = "0.80.0", features = ["host-io"]  }
+mesh-llm-config = { path = "../mesh-llm-config", version = "0.81.0-rc.1"  }
+mesh-llm-runtime-event-contracts = { path = "../mesh-llm-runtime-event-contracts", version = "0.81.0-rc.1" }
+mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0-rc.1"  }
+mesh-llm-log-store = { path = "../mesh-llm-log-store", version = "0.81.0-rc.1"  }
+mesh-llm-membership = { path = "../mesh-llm-membership", version = "0.81.0-rc.1", features = ["host-io"] }
+mesh-llm-plugin = { path = "../mesh-llm-plugin", version = "0.81.0-rc.1"  }
+mesh-llm-plugin-manager = { path = "../mesh-llm-plugin-manager", version = "0.81.0-rc.1"  }
+mesh-llm-identity = { path = "../mesh-llm-identity", version = "0.81.0-rc.1", features = ["host-io"]  }
 skippy-native-runtime = { workspace = true }
-mesh-native-serving-plugin-host = { path = "../mesh-native-serving-plugin-host", version = "0.80.0" }
+mesh-native-serving-plugin-host = { path = "../mesh-native-serving-plugin-host", version = "0.81.0-rc.1" }
 skippy-guardrails = { workspace = true }
-mesh-llm-protocol = { path = "../mesh-llm-protocol", version = "0.80.0"  }
-mesh-llm-routing = { path = "../mesh-llm-routing", version = "0.80.0"  }
-mesh-llm-system = { path = "../mesh-llm-system", version = "0.80.0", features = ["skippy-devices"]  }
-mesh-llm-types = { path = "../mesh-llm-types", version = "0.80.0"  }
-mesh-llm-ui = { path = "../mesh-llm-ui", version = "0.80.0", default-features = false  }
-mesh-llm-node = { path = "../mesh-llm-node", version = "0.80.0"  }
-mesh-client = { package = "mesh-llm-client", path = "../mesh-client", version = "0.80.0", features = ["host-io"]  }
+mesh-llm-protocol = { path = "../mesh-llm-protocol", version = "0.81.0-rc.1"  }
+mesh-llm-routing = { path = "../mesh-llm-routing", version = "0.81.0-rc.1"  }
+mesh-llm-system = { path = "../mesh-llm-system", version = "0.81.0-rc.1", features = ["skippy-devices"]  }
+mesh-llm-types = { path = "../mesh-llm-types", version = "0.81.0-rc.1"  }
+mesh-llm-ui = { path = "../mesh-llm-ui", version = "0.81.0-rc.1", default-features = false  }
+mesh-llm-node = { path = "../mesh-llm-node", version = "0.81.0-rc.1"  }
+mesh-client = { package = "mesh-llm-client", path = "../mesh-client", version = "0.81.0-rc.1", features = ["host-io"]  }
 skippy-model-artifact = { workspace = true }
 skippy-model-hf = { workspace = true }
 skippy-model-ref = { workspace = true }
@@ -71,7 +71,9 @@ skippy-model = { workspace = true }
 skippy-serving = { workspace = true }
 skippy-topology = { workspace = true }
 skippy-package-format = { workspace = true }
-iroh = { version = "1.4.1", default-features = false, features = ["metrics", "fast-apple-datapath", "portmapper", "tls-aws-lc-rs", "unstable-net-report"] }
+skippy-receipts = { workspace = true }
+skippy-receipt-audit = { workspace = true }
+iroh = { version = "1.6.0", default-features = false, features = ["metrics", "fast-apple-datapath", "portmapper", "tls-aws-lc-rs", "unstable-net-report"] }
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -90,7 +92,7 @@ opentelemetry = { version = "0.32.0", default-features = false, features = ["met
 opentelemetry_sdk = { version = "0.32.1", default-features = false, features = ["metrics"] }
 opentelemetry-otlp = { version = "0.32.0", default-features = false, features = ["metrics", "http-proto", "reqwest-blocking-client"] }
 rustls = "0.23.36"
-mesh-llm-analytics = { path = "../mesh-llm-analytics", version = "0.80.0" }
+mesh-llm-analytics = { path = "../mesh-llm-analytics", version = "0.81.0-rc.1" }
 ryu = "1"
 reqwest = { version = "0.13", features = ["stream", "json"] }
 futures-util = "0.3"
@@ -138,23 +140,25 @@ windows-sys = { version = "0.61", features = [
 
 [dev-dependencies]
 # rerun_without_bundle_env! for the runtime discovery tests.
-mesh-llm-system = { path = "../mesh-llm-system", version = "0.80.0", features = ["test-support"] }
-mesh-llm-skippy-adapter = { path = "../mesh-llm-skippy-adapter", version = "0.80.0", features = ["test-support"] }
+mesh-llm-system = { path = "../mesh-llm-system", version = "0.81.0-rc.1", features = ["test-support"] }
+mesh-llm-skippy-adapter = { path = "../mesh-llm-skippy-adapter", version = "0.81.0-rc.1", features = ["test-support"] }
 # start_paused test clocks for the probe cooldown regression tests.
 tokio = { version = "1", features = ["full", "test-util"] }
 bitcoin = { version = "0.32", features = ["secp-recovery"] }
 serial_test = "4"
 skippy-serving = { workspace = true, features = ["test-support"] }
 opentelemetry_sdk = { version = "0.32.1", default-features = false, features = ["metrics", "testing"] }
-mesh-client = { package = "mesh-llm-client", path = "../mesh-client", version = "0.80.0"  }
+mesh-client = { package = "mesh-llm-client", path = "../mesh-client", version = "0.81.0-rc.1"  }
 # Enables the membership crate's `test-support` home override during the host's
 # own test build, so cross-crate callers (where the membership crate's
 # `cfg(test)` is false) still honor `MESH_LLM_TEST_HOME`. Not in
 # `[dependencies]`: a library consumer must never get the env-var override.
-mesh-llm-membership = { path = "../mesh-llm-membership", version = "0.80.0", features = ["test-support"] }
+mesh-llm-membership = { path = "../mesh-llm-membership", version = "0.81.0-rc.1", features = ["test-support"] }
 # Used by the gated-relay regression test to spawn an in-process iroh-relay
 # with AccessConfig::Restricted, then build a real iroh::Endpoint from our
 # relay_map_from_urls output and verify --relay-auth tokens reach the relay
 # on the WebSocket upgrade (and that the wrong token is rejected).
-iroh = { version = "1.4.1", features = ["test-utils"] }
-iroh-relay = { version = "1.4.1", features = ["server", "test-utils"] }
+iroh = { version = "1.6.0", features = ["test-utils"] }
+iroh-relay = { version = "1.6.0", features = ["server", "test-utils"] }
+# The toy model and its honest turn, for the receipt audit's policy tests.
+skippy-receipts = { workspace = true, features = ["test-support"] }

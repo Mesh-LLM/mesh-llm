@@ -96,9 +96,10 @@ pub(super) fn format_command(command: &Command, assembly: &mut SummaryAssembly) 
         }
         Command::Load { port, .. } => runtime::format_local_model("load", *port, assembly),
         Command::Unload { port, .. } => runtime::format_local_model("unload", *port, assembly),
-        Command::Status { port } => {
+        Command::Status { port, json } => {
             assembly.command.push_str(" status");
             assembly.port(*port, DEFAULT_LOCAL_PORT);
+            assembly.flag("json", *json);
         }
         Command::Discover(DiscoverArgs {
             name,

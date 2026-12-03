@@ -114,7 +114,7 @@ Switches:
 - `--verbose`: print detailed service paths, commands, log locations, and setup status.
 
 On Windows, the background service is a per-user scheduled task that starts at
-logon without elevation; see [Installing on Windows](../website/src/docs/pages/installing-windows.md).
+logon without elevation; see [Installing on Windows](../docs-site/content/getting-started/installing-windows.mdx).
 
 ### `uninstall`
 
@@ -213,7 +213,8 @@ Switches:
 - `--owner-key <OWNER_KEY>`: keystore used to attest this runtime node.
 - `--owner-required`: fail startup if owner attestation cannot be loaded.
 - `--node-label <NODE_LABEL>`: attach a human label to this runtime node certificate.
-- `--trust-policy <TRUST_POLICY>`: override peer ownership trust policy.
+- `--trust-policy <TRUST_POLICY>`: override the trust policy stored in the
+  trust store (set with `auth trust policy`; `off` when unset).
 - `--trust-owner <TRUST_OWNER>`: add trusted owner IDs on top of the local trust store.
 - `--mesh-guardrails <MODE>`: server-side mesh guardrail mode for hosted
   Skippy backends (`disabled`, `metrics`, or `enforce`; default `disabled`).
@@ -597,6 +598,7 @@ Use this to inspect model status from a running local runtime.
 Switches:
 
 - `--port <PORT>`: target management/API port (default `3131`).
+- `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`.
 
 ### `private`
 
@@ -662,7 +664,7 @@ mesh-llm runtime load-model --endpoint '<control-endpoint>' --model Qwen3-8B-Q4_
 
 Switches:
 
-- `--endpoint <TOKEN>`: explicit owner-control endpoint token (required).
+- `--endpoint <TOKEN>` targets one owner-control endpoint. Use `--fleet` to target eligible peers in the current mesh.
 - `--model <REF>`: canonical model reference (required).
 - `--profile <NAME>`: optional runtime profile.
 - `--port <PORT>`: local management/API port (default `3131`).
@@ -724,6 +726,17 @@ Specify exactly one of `--model <REF>` or `--instance-id <ID>`. The endpoint,
 port, and JSON switches are the same as `runtime load-model`.
 
 ### Owner lifecycle command semantics
+
+All four commands support `--fleet`. Repeat `--role Worker` or
+`--role Host` to select roles and `--node <id-prefix>` to select node IDs.
+Add `--dry-run` to preview the matches before sending lifecycle requests.
+Fleet mode uses `POST /api/runtime/control/fleet` on the local management API
+and reports each peer's result. A failed target makes the CLI exit with an
+error after it prints the results.
+
+```bash
+mesh-llm runtime ensure-model --fleet --role Host --model Qwen3-8B-Q4_K_M --dry-run
+```
 
 All four owner lifecycle commands share these properties:
 

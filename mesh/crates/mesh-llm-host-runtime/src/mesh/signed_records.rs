@@ -46,12 +46,14 @@ impl Node {
         }
         // Include signed mesh policy if the node has one, so peers receive and
         // apply the owner's fleet intent via gossip (Phase 2.3).
+        let mesh_id = self.mesh_id().await;
         let signed_mesh_policy = self
             .policy_store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .and_then(|store| store.current_sync())
+            .filter(|stored| crate::policy::matches_mesh_scope(&stored.payload, mesh_id.as_deref()))
             .map(|s| s.signed);
         OutboundGossip {
             announcements,

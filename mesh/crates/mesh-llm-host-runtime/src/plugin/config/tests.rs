@@ -625,7 +625,7 @@ mode = "mystery"
 unknown = true
 "#;
 
-            let config = base_parse_config_toml(raw).unwrap();
+            let config = mesh_llm_config::parse_config_toml_structural(raw).unwrap();
             let diagnostics =
                 plugin_config_diagnostics_with_plugin_store(&config, Some(raw), store_root);
 
@@ -1737,7 +1737,7 @@ fn integrated_full_surface_fixture_parses_validates_and_tracks_docs() {
 
     let reference = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../website/src/docs/pages/config-reference.md"
+        "/../../docs-site/content/configuration/config-reference.mdx"
     ));
     for key in [
         "model_fit.ctx_size",

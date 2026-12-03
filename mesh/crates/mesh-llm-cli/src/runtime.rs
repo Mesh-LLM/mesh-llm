@@ -141,7 +141,7 @@ pub enum RuntimeCommand {
         /// Filter fleet targets by node ID prefix (repeatable). Ignored without --fleet.
         #[arg(long = "node")]
         fleet_node_filter: Vec<String>,
-        /// Print targets without executing (dry run). Ignored without --fleet.
+        /// Print targets without executing (dry run). Requires --fleet.
         #[arg(long)]
         dry_run: bool,
         /// Console/API port of the local mesh-llm instance (default: 3131)
@@ -182,7 +182,7 @@ pub enum RuntimeCommand {
         /// Filter fleet targets by node ID prefix (repeatable). Ignored without --fleet.
         #[arg(long = "node")]
         fleet_node_filter: Vec<String>,
-        /// Print targets without executing (dry run). Ignored without --fleet.
+        /// Print targets without executing (dry run). Requires --fleet.
         #[arg(long)]
         dry_run: bool,
         /// Console/API port of the local mesh-llm instance (default: 3131)
@@ -219,7 +219,7 @@ pub enum RuntimeCommand {
         /// Filter fleet targets by node ID prefix (repeatable). Ignored without --fleet.
         #[arg(long = "node")]
         fleet_node_filter: Vec<String>,
-        /// Print targets without executing (dry run). Ignored without --fleet.
+        /// Print targets without executing (dry run). Requires --fleet.
         #[arg(long)]
         dry_run: bool,
         /// Console/API port of the local mesh-llm instance (default: 3131)
@@ -260,7 +260,7 @@ pub enum RuntimeCommand {
         /// Filter fleet targets by node ID prefix (repeatable). Ignored without --fleet.
         #[arg(long = "node")]
         fleet_node_filter: Vec<String>,
-        /// Print targets without executing (dry run). Ignored without --fleet.
+        /// Print targets without executing (dry run). Requires --fleet.
         #[arg(long)]
         dry_run: bool,
         /// Console/API port of the local mesh-llm instance (default: 3131)

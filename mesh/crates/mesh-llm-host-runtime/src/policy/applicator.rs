@@ -1,5 +1,7 @@
-use crate::policy::{PolicyStore, PolicyUpdateResult};
-use crate::proto::node::{MeshModelIntentAction, MeshPolicyPayload, SignedMeshPolicy};
+use crate::policy::{ModelIntentGeneration, PolicyStore, PolicyUpdateResult};
+use crate::proto::node::{
+    MeshModelIntent, MeshModelIntentAction, MeshPolicyPayload, SignedMeshPolicy,
+};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
 
@@ -38,48 +40,31 @@ impl PolicyApplicator {
         self.management_port.store(port, Ordering::Relaxed);
     }
 
-    pub async fn apply_if_newer(self: &Arc<Self>, incoming: SignedMeshPolicy) {
-        // Basic decode check and expiry before passing to store
-        if incoming.policy_payload_bytes.is_empty() {
+    pub async fn apply_if_newer(
+        self: &Arc<Self>,
+        incoming: SignedMeshPolicy,
+        node_mesh_id: Option<&str>,
+    ) {
+        let Some(data_dir) = self.data_dir.as_deref() else {
+            tracing::warn!("fleet policy: no state directory for incoming gossip policy");
             return;
-        }
-        // Check expiry
-        if let Ok(payload) = prost::Message::decode(incoming.policy_payload_bytes.as_slice())
-            as Result<MeshPolicyPayload, _>
-        {
-            if payload.expires_at_unix_ms > 0 {
-                let now_ms = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_millis() as u64;
-                if now_ms > payload.expires_at_unix_ms {
-                    return;
-                }
-            }
-        }
-        // Pass None for node_mesh_id on the gossip path: mesh_id scoping is
-        // validated at the management-API ingestion point instead.
+        };
         match self
             .store
-            .update(incoming, &self.authorized_owner_ids, None)
+            .update(incoming, &self.authorized_owner_ids, node_mesh_id, data_dir)
             .await
         {
-            PolicyUpdateResult::Accepted { .. } => {
-                if let Some(state_dir) = self.data_dir.clone() {
-                    let store = Arc::clone(&self.store);
-                    tokio::spawn(async move {
-                        if let Err(e) = store.persist(&state_dir).await {
-                            tracing::warn!("PolicyApplicator: gossip policy persist failed: {e:#}");
-                        }
-                    });
-                }
-                if let Some(stored) = self.store.current().await {
-                    let applicator = Arc::clone(self);
-                    let payload = stored.payload.clone();
-                    tokio::spawn(async move {
-                        applicator.apply_model_intents(&payload).await;
-                    });
-                }
+            PolicyUpdateResult::Accepted {
+                applied: Some(payload),
+                ..
+            } => {
+                let applicator = Arc::clone(self);
+                tokio::spawn(async move {
+                    applicator.apply_model_intents(&payload).await;
+                });
+            }
+            PolicyUpdateResult::PersistenceFailed(error) => {
+                tracing::warn!("fleet policy: gossip persistence failed: {error:#}");
             }
             _ => {}
         }
@@ -91,19 +76,6 @@ impl PolicyApplicator {
     /// for the next gossip round (a second gossip call would return `Stale`).
     pub(crate) async fn apply_policy_payload(self: &Arc<Self>, payload: &MeshPolicyPayload) {
         self.apply_model_intents(payload).await;
-    }
-
-    async fn intent_already_satisfied(
-        &self,
-        action: MeshModelIntentAction,
-        model_ref: &str,
-        serving_models: &[String],
-    ) -> bool {
-        match action {
-            MeshModelIntentAction::Ensure => serving_models.iter().any(|m| m == model_ref),
-            MeshModelIntentAction::Drain => !serving_models.iter().any(|m| m == model_ref),
-            MeshModelIntentAction::Unspecified => true,
-        }
     }
 
     async fn fetch_local_control_endpoint(&self, client: &reqwest::Client) -> Option<String> {
@@ -118,7 +90,71 @@ impl PolicyApplicator {
         json.get("endpoint")?.as_str().map(str::to_string)
     }
 
+    async fn wait_for_local_control_endpoint(
+        &self,
+        client: &reqwest::Client,
+        payload: &MeshPolicyPayload,
+    ) -> Option<String> {
+        use std::time::Duration;
+
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while self.store.is_current(payload).await {
+                if self.management_port.load(Ordering::Relaxed) != 0
+                    && let Some(endpoint) = self.fetch_local_control_endpoint(client).await
+                {
+                    return Some(endpoint);
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            None
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
     async fn apply_model_intents(&self, payload: &MeshPolicyPayload) {
+        if payload.model_intents.is_empty() {
+            return;
+        }
+        let Some((client, local_endpoint)) = self.connect_for_policy(payload).await else {
+            return;
+        };
+
+        let policy_generation = ModelIntentGeneration {
+            owner_id: payload.owner_id.clone(),
+            policy_gen: payload.policy_gen,
+            mesh_id: payload.mesh_id.clone(),
+        };
+        // Retry failed intents once. The management API verifies this
+        // generation again when it executes each request.
+        let mut pending: Vec<_> = payload.model_intents.iter().collect();
+        for attempt in 1..=2 {
+            if pending.is_empty() || !self.store.is_current(payload).await {
+                return;
+            }
+            let mut failed = Vec::new();
+            for intent in pending {
+                if !self.store.is_current(payload).await {
+                    return;
+                }
+                if let Err(error) = self
+                    .submit_model_intent(&client, &local_endpoint, &policy_generation, intent)
+                    .await
+                {
+                    tracing::warn!(model = %intent.canonical_model_ref, attempt, %error,
+                        "policy model intent failed");
+                    failed.push(intent);
+                }
+            }
+            pending = failed;
+        }
+    }
+
+    async fn connect_for_policy(
+        &self,
+        payload: &MeshPolicyPayload,
+    ) -> Option<(reqwest::Client, String)> {
         let client = match mesh_llm_system::local_http::local_http_client_builder()
             .timeout(std::time::Duration::from_secs(30))
             .build()
@@ -126,144 +162,54 @@ impl PolicyApplicator {
             Ok(c) => c,
             Err(e) => {
                 tracing::warn!("PolicyApplicator: failed to build HTTP client: {e}");
-                return;
+                return None;
             }
         };
 
         // Resolve the local control endpoint token (a real QUIC endpoint address,
         // not the literal string "local").
-        let local_endpoint = match self.fetch_local_control_endpoint(&client).await {
+        let local_endpoint = match self.wait_for_local_control_endpoint(&client, payload).await {
             Some(ep) => ep,
             None => {
                 tracing::warn!(
                     "PolicyApplicator: control-bootstrap endpoint not ready yet; \
                      skipping model intent application"
                 );
-                return;
+                return None;
             }
         };
 
-        // Fetch current serving models for idempotency check
-        let serving_models = self.fetch_serving_models(&client).await;
-
-        let mut failed_indices: Vec<usize> = Vec::new();
-        for (idx, intent) in payload.model_intents.iter().enumerate() {
-            let action = match MeshModelIntentAction::try_from(intent.action) {
-                Ok(a) => a,
-                Err(_) => continue,
-            };
-            if self
-                .intent_already_satisfied(action, &intent.canonical_model_ref, &serving_models)
-                .await
-            {
-                continue;
-            }
-            let path = match action {
-                MeshModelIntentAction::Ensure => "/api/runtime/control/ensure-model",
-                MeshModelIntentAction::Drain => "/api/runtime/control/drain-model",
-                MeshModelIntentAction::Unspecified => continue,
-            };
-            let body = serde_json::json!({
-                "endpoint": local_endpoint,
-                "model": intent.canonical_model_ref,
-            });
-            let port = self.management_port.load(Ordering::Relaxed);
-            let url = format!("http://127.0.0.1:{port}{path}");
-            let result = client
-                .post(&url)
-                .header(
-                    reqwest::header::AUTHORIZATION,
-                    format!("Bearer {}", self.owner_control_token),
-                )
-                .json(&body)
-                .send()
-                .await;
-            match result {
-                Ok(resp) if resp.status().is_success() => {}
-                Ok(resp) => {
-                    tracing::warn!(
-                        "PolicyApplicator: intent {:?} for {} failed with HTTP {}; \
-                         will retry while policy is current",
-                        action, intent.canonical_model_ref, resp.status()
-                    );
-                    failed_indices.push(idx);
-                }
-                Err(e) => {
-                    tracing::warn!(
-                        "PolicyApplicator: intent {:?} for {} transport error: {e:#}; \
-                         will retry while policy is current",
-                        action, intent.canonical_model_ref
-                    );
-                    failed_indices.push(idx);
-                }
-            }
-        }
-
-        // One retry pass for failed intents, only while this policy is still active.
-        if !failed_indices.is_empty() {
-            let still_current = self
-                .store
-                .current()
-                .await
-                .map_or(false, |s| {
-                    s.payload.policy_gen == payload.policy_gen
-                        && s.payload.owner_id == payload.owner_id
-                });
-            if still_current {
-                let serving_models = self.fetch_serving_models(&client).await;
-                for idx in failed_indices {
-                    let intent = &payload.model_intents[idx];
-                    let action = match MeshModelIntentAction::try_from(intent.action) {
-                        Ok(a) => a,
-                        Err(_) => continue,
-                    };
-                    if self
-                        .intent_already_satisfied(action, &intent.canonical_model_ref, &serving_models)
-                        .await
-                    {
-                        continue;
-                    }
-                    let path = match action {
-                        MeshModelIntentAction::Ensure => "/api/runtime/control/ensure-model",
-                        MeshModelIntentAction::Drain => "/api/runtime/control/drain-model",
-                        MeshModelIntentAction::Unspecified => continue,
-                    };
-                    let body = serde_json::json!({
-                        "endpoint": local_endpoint,
-                        "model": intent.canonical_model_ref,
-                    });
-                    let port = self.management_port.load(Ordering::Relaxed);
-                    let url = format!("http://127.0.0.1:{port}{path}");
-                    let _ = client
-                        .post(&url)
-                        .header(
-                            reqwest::header::AUTHORIZATION,
-                            format!("Bearer {}", self.owner_control_token),
-                        )
-                        .json(&body)
-                        .send()
-                        .await;
-                }
-            }
-        }
+        Some((client, local_endpoint))
     }
 
-    async fn fetch_serving_models(&self, client: &reqwest::Client) -> Vec<String> {
+    async fn submit_model_intent(
+        &self,
+        client: &reqwest::Client,
+        endpoint: &str,
+        generation: &ModelIntentGeneration,
+        intent: &MeshModelIntent,
+    ) -> reqwest::Result<()> {
+        // The owner-control lifecycle resolves canonical model refs and owns
+        // idempotency. Advertised names are not a local model state lookup.
+        let path = match MeshModelIntentAction::try_from(intent.action) {
+            Ok(MeshModelIntentAction::Ensure) => "ensure-model",
+            Ok(MeshModelIntentAction::Drain) => "drain-model",
+            _ => return Ok(()),
+        };
         let port = self.management_port.load(Ordering::Relaxed);
-        let url = format!("http://127.0.0.1:{port}/api/status");
-        let Ok(response) = client.get(&url).send().await else {
-            return Vec::new();
-        };
-        let Ok(json) = response.json::<serde_json::Value>().await else {
-            return Vec::new();
-        };
-        json.get("serving_models")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|v| v.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default()
+        client
+            .post(format!(
+                "http://127.0.0.1:{port}/api/runtime/control/{path}"
+            ))
+            .bearer_auth(&self.owner_control_token)
+            .json(&serde_json::json!({
+                "endpoint": endpoint,
+                "model": intent.canonical_model_ref,
+                "policy_generation": generation,
+            }))
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(())
     }
 }

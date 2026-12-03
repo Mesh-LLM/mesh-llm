@@ -617,6 +617,7 @@ pub(crate) fn assert_mesh_requirements_add_peer_rejects_untrusted_release_signer
             )),
             artifact_transfer_supported: true,
             stage_protocol_generation_supported: true,
+            stage_protocol_v17_supported: false,
             stage_status_list_supported: true,
             local_gguf_content_id_supported: true,
             decode_batch_policy_supported: true,
@@ -720,6 +721,7 @@ pub(crate) fn assert_mesh_requirements_add_peer_rejects_invalid_release_attestat
             direct_admission_proof: Some(invalid_direct_proof),
             artifact_transfer_supported: true,
             stage_protocol_generation_supported: true,
+            stage_protocol_v17_supported: false,
             stage_status_list_supported: true,
             local_gguf_content_id_supported: true,
             decode_batch_policy_supported: true,
@@ -820,6 +822,7 @@ pub(crate) fn assert_mesh_requirements_add_peer_rejects_wrong_mesh_id() {
             )),
             artifact_transfer_supported: true,
             stage_protocol_generation_supported: true,
+            stage_protocol_v17_supported: false,
             stage_status_list_supported: true,
             local_gguf_content_id_supported: true,
             decode_batch_policy_supported: true,
@@ -1170,6 +1173,69 @@ pub(crate) fn assert_mesh_requirements_join_accepts_matching_bootstrap_before_po
             None,
             "requirement-aware joins publish policy hash through the coherent snapshot, not the legacy lock"
         );
+    });
+}
+
+pub(crate) fn assert_mesh_requirements_constrained_node_rejects_before_policy_install() {
+    let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
+    runtime.block_on(async {
+        let trusted_signer = test_release_signer_key_id(9);
+        let policy = requirement_policy(&trusted_signer);
+        let node = make_test_node_with_requirements(
+            super::super::NodeRole::Worker,
+            policy.requirements.clone(),
+        )
+        .await
+        .expect("constrained node");
+        assert!(
+            node.active_mesh_policy_state().await.is_none(),
+            "fresh constrained node should not yet have active policy state"
+        );
+
+        let attacker = requirement_peer_announcement(0x6a, &policy, None, None);
+        let reason = node
+            .validate_direct_peer_requirements(
+                attacker.addr.id,
+                &attacker,
+                Some(NODE_PROTOCOL_GENERATION),
+            )
+            .await
+            .expect_err(
+                "configured requirements must reject an unauthenticated peer before policy install",
+            );
+        assert_eq!(reason, crate::MeshRequirementRejectReason::DirectProofMissing);
+    });
+}
+
+pub(crate) fn assert_mesh_requirements_constrained_node_refuses_legacy_invite() {
+    let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
+    runtime.block_on(async {
+        let trusted_signer = test_release_signer_key_id(9);
+        let policy = requirement_policy(&trusted_signer);
+        let legacy_host = make_test_node(super::super::NodeRole::Host { http_port: 9337 })
+            .await
+            .expect("legacy host");
+        let joiner = make_test_node_with_requirements(
+            super::super::NodeRole::Worker,
+            policy.requirements.clone(),
+        )
+        .await
+        .expect("constrained joiner");
+        let invite = legacy_host.invite_token().await;
+        assert!(matches!(
+            parse_invite_token(&invite).expect("legacy invite parses"),
+            InviteTokenMaterial::Legacy(_)
+        ));
+
+        let error = joiner
+            .join(&invite)
+            .await
+            .expect_err("a constrained node must refuse a legacy invite");
+        assert!(
+            error.to_string().contains("signed invite token"),
+            "{error}"
+        );
+        assert!(joiner.active_mesh_policy_state().await.is_none());
     });
 }
 

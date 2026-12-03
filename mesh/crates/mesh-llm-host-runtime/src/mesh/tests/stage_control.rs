@@ -127,6 +127,7 @@ fn test_stage_load_request() -> crate::inference::skippy::StageLoadRequest {
         },
         native_mtp_enabled: true,
         dflash: None,
+        issue_receipts: false,
         shutdown_generation: 7,
         coordinator_term: 11,
         coordinator_id: Some(make_test_endpoint_id(0x70)),
@@ -258,7 +259,6 @@ fn content_addressed_status_redacts_projector_at_wire_boundary() {
     status.projector_path = Some("/worker/private/mmproj.gguf".to_string());
 
     let proto = stage_status_to_proto(status);
-    assert!(proto.projector_path.is_none());
     let decoded = stage_status_from_proto(proto).expect("strict status should decode");
     assert!(decoded.projector_path.is_none());
 }
@@ -467,7 +467,8 @@ fn stage_control_inventory_response_round_trips_plain_gguf_source() {
         inventory.source_model_kind,
         crate::inference::skippy::SourceModelKind::PlainGguf
     );
-    assert_eq!(inventory.source_model_path.as_deref(), Some("/model.gguf"));
+    assert!(inventory.source_model_path.is_none());
+    assert_eq!(inventory.source_model_bytes, Some(4_096));
     assert_eq!(inventory.available_ranges[0].layer_start, 0);
     assert_eq!(inventory.available_ranges[0].layer_end, 32);
 }

@@ -51,6 +51,7 @@ pub(crate) fn test_announcement(ts: Option<u64>) -> PeerAnnouncement {
         direct_admission_proof: None,
         artifact_transfer_supported: true,
         stage_protocol_generation_supported: true,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: true,
         local_gguf_content_id_supported: true,
         decode_batch_policy_supported: true,
@@ -203,6 +204,40 @@ fn transitive_serving_update_preserves_live_direct_state_and_proof() {
 }
 
 #[test]
+fn a_relay_cannot_restore_v17_after_a_direct_withdrawal_goes_stale() {
+    let mut state = MembershipState::default();
+    let mut relayed = test_announcement(None);
+    relayed.stage_protocol_v17_supported = true;
+    let id = relayed.addr.id;
+    let TransitivePeerUpdate::Added(peer) = apply(&mut state, &relayed) else {
+        panic!("expected new peer");
+    };
+    assert!(peer.stage_protocol_v17_supported);
+
+    let direct = test_announcement(None);
+    let stale = Instant::now() - Duration::from_secs(PEER_STALE_SECS + 1);
+    state
+        .upsert_existing_direct_peer(
+            id,
+            direct.addr.clone(),
+            &direct,
+            OwnershipSummary::default(),
+            stale,
+        )
+        .unwrap();
+    assert!(!state.has_fresh_direct_admission(&id));
+
+    // The bridge can refresh the stale record but cannot restore V17.
+    relayed.vram_bytes = 1024;
+    let TransitivePeerUpdate::Updated { peer, .. } = apply(&mut state, &relayed) else {
+        panic!("expected existing peer");
+    };
+    assert_eq!(peer.vram_bytes, 1024);
+    assert!(peer.stage_protocol_generation_supported);
+    assert!(!peer.stage_protocol_v17_supported);
+}
+
+#[test]
 fn disallowed_removal_preserves_quarantine_and_rejection_records() {
     let mut state = MembershipState::default();
     let ann = test_announcement(None);
@@ -304,4 +339,50 @@ fn heartbeat_gc_expires_each_cooldown_without_removing_peer_records() {
     assert_eq!(state.direct_path_request_last_at.len(), 1);
     assert!(state.direct_path_request_last_at.contains_key(&live_id));
     assert!(state.peers.contains_key(&expired_id));
+}
+
+fn receipt_descriptors(peer: &PeerInfo) -> Vec<bool> {
+    peer.served_model_descriptors
+        .iter()
+        .map(|descriptor| descriptor.receipts)
+        .collect()
+}
+
+#[test]
+fn only_the_peer_itself_can_say_it_issues_receipts() {
+    let mut ann = test_announcement(None);
+    ann.served_model_descriptors = vec![mesh_llm_types::mesh::ServedModelDescriptor {
+        receipts: true,
+        ..Default::default()
+    }];
+    // a peer this node learns of through a bridge
+    let mut state = MembershipState::default();
+    let TransitivePeerUpdate::Added(peer) = apply(&mut state, &ann) else {
+        panic!("expected new peer")
+    };
+    assert_eq!(receipt_descriptors(&peer), [false]);
+    // a direct peer that has gone stale, whose record a bridge may rewrite
+    let mut state = MembershipState::default();
+    let id = ann.addr.id;
+    let (direct, _) =
+        state.insert_new_direct_peer(id, ann.addr.clone(), &ann, OwnershipSummary::default());
+    assert_eq!(receipt_descriptors(&direct), [true]);
+    if let Some(peer) = state.peers.get_mut(&id) {
+        peer.last_seen = Instant::now() - Duration::from_secs(PEER_STALE_SECS * 2);
+    }
+    let TransitivePeerUpdate::Updated { peer, .. } = apply(&mut state, &ann) else {
+        panic!("expected update")
+    };
+    assert_eq!(receipt_descriptors(&peer), [false]);
+    // its own announcement says it again
+    let update = state
+        .upsert_existing_direct_peer(
+            id,
+            ann.addr.clone(),
+            &ann,
+            OwnershipSummary::default(),
+            Instant::now(),
+        )
+        .expect("known peer");
+    assert_eq!(receipt_descriptors(&update.peer), [true]);
 }

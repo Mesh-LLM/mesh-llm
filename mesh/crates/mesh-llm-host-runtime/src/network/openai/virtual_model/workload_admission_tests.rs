@@ -153,11 +153,11 @@ async fn chat_candidates_check_each_replica_without_untargeted_fallback() {
 }
 
 /// A peer that advertises a shared id for another workload class must not
-/// suppress the untargeted local plugin candidate that serves chat. ndizazzo
-/// [P2], PR #2560: the plugin candidate was suppressed on any *discovered*
-/// remote host, even after `eligible_remote_hosts` filtered that host out on
-/// workload class, leaving the committee with no candidate for a model the
-/// local plugin serves.
+/// suppress the untargeted local plugin candidate that serves chat: the
+/// plugin candidate was suppressed on any *discovered* remote host, even
+/// after `eligible_remote_hosts` filtered that host out on workload class,
+/// leaving the committee with no candidate for a model the local plugin
+/// serves.
 #[tokio::test]
 async fn chat_candidates_keep_a_local_plugin_when_an_ocr_peer_shares_the_id() {
     let model = "acme/shared-model";

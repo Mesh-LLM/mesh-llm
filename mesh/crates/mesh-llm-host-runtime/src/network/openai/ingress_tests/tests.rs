@@ -43,7 +43,10 @@ fn large_tokenize_request(model: &str) -> proxy::BufferedHttpRequest {
         response_adapter: proxy::ResponseAdapter::None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 
@@ -220,7 +223,10 @@ fn dispatch_kind_request(
         response_adapter,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 
@@ -243,7 +249,7 @@ fn mesh_routing_unsupported_dispatch_kind_does_not_flag_virtual_dispatch() {
     );
 }
 
-/// Regression (CodeRabbit, PR #1671 round 1/2): the model-less fallback
+/// Regression: the model-less fallback
 /// (no `model` in the request at all) also bypasses `route_request`'s
 /// model-bearing branch and must not silently ignore a routing header.
 #[test]
@@ -281,7 +287,7 @@ fn mesh_routing_unsupported_dispatch_kind_is_none_for_ordinary_dispatch() {
     );
 }
 
-/// Regression (ndizazzo, PR #1671 -- "the model-less bypass remains"):
+/// Regression ("the model-less bypass remains"):
 /// `enforce_mesh_routing_headers_before_dispatch` calls
 /// `parse_mesh_routing_headers` unconditionally, before it ever asks whether
 /// this dispatch kind supports the headers -- so a malformed `x-mesh-target`
@@ -319,7 +325,10 @@ async fn enforce_mesh_routing_headers_before_dispatch_rejects_malformed_header_w
         response_adapter: proxy::ResponseAdapter::None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
     let decision = AutoRouteDecision {
         effective_model: None,
@@ -1079,10 +1088,10 @@ fn exchange_usage_from_outcome_extracts_real_counts_and_omits_otherwise() {
     assert!(exchange_usage_from_outcome(&empty).is_none());
 }
 
-// --- #1668 round-2: call-site test for route_missing_local_model ---
+// --- call-site test for route_missing_local_model ---
 // --- x-mesh-target / x-mesh-exclude header parsing and fail-closed routing ---
 
-fn test_endpoint_id(seed: u8) -> iroh::EndpointId {
+pub(super) fn test_endpoint_id(seed: u8) -> iroh::EndpointId {
     iroh::EndpointId::from(iroh::SecretKey::from_bytes(&[seed; 32]).public())
 }
 
@@ -1148,6 +1157,7 @@ pub(super) fn test_remote_peer(seed: u32, model: &str) -> mesh::PeerInfo {
         release_attestation_summary: crate::ReleaseAttestationSummary::default(),
         artifact_transfer_supported: false,
         stage_protocol_generation_supported: false,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: false,
         decode_batch_policy_supported: false,
@@ -1172,7 +1182,7 @@ pub(super) fn test_remote_peer(seed: u32, model: &str) -> mesh::PeerInfo {
 /// function publishes BOTH the effective-request and terminal envelopes on
 /// that branch via `IngressRouteContext::exchange_channel`.
 ///
-/// This test was previously defective (erlich review): it passed
+/// This test was previously defective: it passed
 /// `plugin_manager: None`, so the two publish calls — both guarded by
 /// `if let Some(plugin_manager) = ctx.plugin_manager` — were never executed,
 /// and the test could not observe the publish pair it claimed to prove. The
@@ -1180,11 +1190,10 @@ pub(super) fn test_remote_peer(seed: u32, model: &str) -> mesh::PeerInfo {
 /// that accepts a recording double injected here without needing a live
 /// `PluginManager`.
 ///
-/// erlich's four required assertions:
+/// The three required assertions:
 ///   (1) TWO messages published (effective + terminal)
 ///   (2) `dispatch_path: RemoteMesh` on both envelopes
 ///   (3) matching `exchange_id` across the pair
-///   (4) the SAME nonce on both (matches the nonce in the forwarded request)
 ///
 /// Failure proof: if either publish call in `route_missing_local_model` is
 /// deleted, `events.len()` drops to 1 and assertion (1) fails. Run:
@@ -1216,16 +1225,12 @@ async fn route_missing_local_model_enters_remote_mesh_branch_when_peer_serves_mo
     let (_client_side, server_side) = tokio::join!(client_connect, server_accept);
     let tcp_stream = server_side.expect("accept server side");
 
-    // Build a minimal chat-completion request stamped with a client nonce so
-    // `capsule_nonce_headers()` returns `Some`. The nonce must survive into
-    // both published envelopes unchanged (assertion 4).
+    // Build a minimal chat-completion request.
     let body =
         br#"{"model":"acme/remote-model:Q4_K_M","messages":[{"role":"user","content":"hi"}]}"#;
-    let nonce = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
     let raw = format!(
-        "POST /v1/chat/completions HTTP/1.1\r\nHost: t\r\nContent-Type: application/json\r\nContent-Length: {len}\r\nx-capsule-client-nonce: {nonce}\r\nx-mesh-twin-bracket: pair-7\r\n\r\n",
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: t\r\nContent-Type: application/json\r\nContent-Length: {len}\r\n\r\n",
         len = body.len(),
-        nonce = nonce,
     )
     .into_bytes()
     .into_iter()
@@ -1248,17 +1253,11 @@ async fn route_missing_local_model_enters_remote_mesh_branch_when_peer_serves_mo
         response_adapter: proxy::ResponseAdapter::OpenAiChatCompletionsJson,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
-
-    // Confirm the nonce header round-trips through the raw bytes before the
-    // function reads it — a prerequisite for assertion (4).
-    let (parsed_nonce, _origin) = request.capsule_nonce_headers();
-    assert_eq!(
-        parsed_nonce.as_deref(),
-        Some(nonce),
-        "nonce header must be readable from the raw request bytes"
-    );
 
     let ctx = IngressRouteContext {
         node: &node,
@@ -1331,178 +1330,16 @@ async fn route_missing_local_model_enters_remote_mesh_branch_when_peer_serves_mo
         events[0].exchange_id, events[1].exchange_id,
         "effective and terminal envelopes must share the same exchange_id"
     );
-
-    // (4) The SAME nonce on both envelopes, matching the request's nonce header.
+    // The id is the node-internal one `backend_selected` carries too, so a
+    // consumer can join them; it is not the ingress request id.
     assert_eq!(
-        events[0].nonce.as_deref(),
-        Some(nonce),
-        "effective envelope must carry the forwarded client nonce"
+        events[0].exchange_id,
+        request.exchange_id(),
+        "exchange_id must be the dispatch's node-internal id"
     );
-    assert_eq!(
-        events[0].nonce, events[1].nonce,
-        "effective and terminal envelopes must carry the same nonce"
-    );
-
-    // (5) The client's twin bracket id, copied unread onto both envelopes.
-    for event in events.iter() {
-        assert_eq!(event.twin_bracket_id.as_deref(), Some("pair-7"));
-    }
-}
-
-/// Verifies that `route_missing_local_model` sets `nonce_source =
-/// Some(SidecarGeneratedFallback)` on both published envelopes when the
-/// request carries BOTH `x-capsule-client-nonce` AND `x-capsule-nonce-origin`.
-///
-/// The `client_nonce_source` helper in ingress/exchange_events.rs maps:
-/// - nonce=Some, nonce_origin=None  → `ClientSupplied`   (covered by the
-///   sibling test above)
-/// - nonce=Some, nonce_origin=Some  → `SidecarGeneratedFallback`  ← this test
-///
-/// This test exercises the second branch by stamping both headers on the raw
-/// request, then asserting that every published envelope reports
-/// `nonce_source == Some(SidecarGeneratedFallback)`.
-#[tokio::test]
-async fn route_missing_local_model_sidecar_generated_nonce_origin_sets_sidecar_fallback_source() {
-    use crate::plugin::openai_exchange::{
-        ClientNonceSource, OpenAiExchangeDispatchPath, OpenAiExchangePhase,
-    };
-
-    let model = "acme/remote-model:Q4_K_M";
-    let node = mesh::Node::new_for_tests(crate::mesh::NodeRole::Worker)
-        .await
-        .expect("test node");
-    node.insert_test_peer(test_remote_peer(1, model)).await;
-
-    let targets = election::ModelTargets::default();
-    let affinity = affinity::AffinityRouter::new();
-
-    let recording = RecordingChannel::default();
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind loopback listener");
-    let addr = listener.local_addr().expect("local addr");
-    let client_connect = tokio::net::TcpStream::connect(addr);
-    let server_accept = async { listener.accept().await.map(|(s, _)| s) };
-    let (_client_side, server_side) = tokio::join!(client_connect, server_accept);
-    let tcp_stream = server_side.expect("accept server side");
-
-    // Build a request stamped with BOTH x-capsule-client-nonce AND
-    // x-capsule-nonce-origin. The presence of x-capsule-nonce-origin signals
-    // that the frontend generated the nonce as a fallback (SidecarGeneratedFallback).
-    let body =
-        br#"{"model":"acme/remote-model:Q4_K_M","messages":[{"role":"user","content":"hi"}]}"#;
-    let nonce = "b2c3d4e5-f6a7-8901-bcde-f12345678901";
-    let raw = format!(
-        "POST /v1/chat/completions HTTP/1.1\r\nHost: t\r\nContent-Type: application/json\r\nContent-Length: {len}\r\nx-capsule-client-nonce: {nonce}\r\nx-capsule-nonce-origin: frontend\r\n\r\n",
-        len = body.len(),
-        nonce = nonce,
-    )
-    .into_bytes()
-    .into_iter()
-    .chain(body.iter().copied())
-    .collect::<Vec<u8>>();
-    let mut request = proxy::BufferedHttpRequest {
-        raw,
-        method: "POST".to_owned(),
-        path: "/v1/chat/completions".to_owned(),
-        client_path: "/v1/chat/completions".to_owned(),
-        request_id: RequestId::default(),
-        body_json: None,
-        body_json_attempted: false,
-        body_bytes: None,
-        body_len_bytes: body.len(),
-        completion_tokens: None,
-        stream: None,
-        model_name: Some(model.to_owned()),
-        request_object_request_ids: Vec::new(),
-        response_adapter: proxy::ResponseAdapter::OpenAiChatCompletionsJson,
-        correlation_id: None,
-        exchange_observation_id: None,
-        automatic_route: false,
-    };
-
-    // Confirm both headers are readable before the routing function runs.
-    let (parsed_nonce, parsed_origin) = request.capsule_nonce_headers();
-    assert_eq!(
-        parsed_nonce.as_deref(),
-        Some(nonce),
-        "nonce header must be readable from the raw request bytes"
-    );
-    assert!(
-        parsed_origin.is_some(),
-        "nonce-origin header must be readable from the raw request bytes"
-    );
-
-    let ctx = IngressRouteContext {
-        node: &node,
-        targets: &targets,
-        affinity: &affinity,
-        plugin_manager: None,
-        requested_by_node_id: None,
-        automatic_retry: None,
-        exchange_channel: Some(&recording),
-    };
-    let lifecycle = OpenAiLifecycleAttachment::unowned();
-
-    let outcome = route_missing_local_model(
-        tcp_stream.into(),
-        &mut request,
-        &ctx,
-        model,
-        None,
-        &[],
-        None,
-        lifecycle.route_observer(),
-    )
-    .await;
-
-    assert!(
-        !matches!(outcome, proxy::RouteDispatchOutcome::Responded(404)),
-        "expected remote-mesh branch (not 404), got {outcome:?}"
-    );
-
-    let events = recording.events.lock().unwrap();
-
-    assert_eq!(
-        events.len(),
-        2,
-        "route_missing_local_model must publish both the effective-request \
-         and terminal envelopes on the remote-mesh branch; got {} event(s)",
-        events.len()
-    );
-
-    assert_eq!(
-        events[0].dispatch_path,
-        OpenAiExchangeDispatchPath::RemoteMesh,
-        "effective envelope must carry RemoteMesh dispatch path"
-    );
-    assert_eq!(
-        events[1].dispatch_path,
-        OpenAiExchangeDispatchPath::RemoteMesh,
-        "terminal envelope must carry RemoteMesh dispatch path"
-    );
-
-    assert_eq!(events[0].phase, OpenAiExchangePhase::EffectiveRequest);
-    assert_eq!(events[1].phase, OpenAiExchangePhase::Terminal);
-    assert!(
-        events.iter().all(|event| event.twin_bracket_id.is_none()),
-        "no x-mesh-twin-bracket header, no twin_bracket_id"
-    );
-
-    // Both envelopes must report SidecarGeneratedFallback because
-    // x-capsule-nonce-origin was present on the request.
-    assert_eq!(
-        events[0].nonce_source,
-        Some(ClientNonceSource::SidecarGeneratedFallback),
-        "effective envelope must carry SidecarGeneratedFallback nonce_source \
-         when x-capsule-nonce-origin is present"
-    );
-    assert_eq!(
-        events[1].nonce_source,
-        Some(ClientNonceSource::SidecarGeneratedFallback),
-        "terminal envelope must carry SidecarGeneratedFallback nonce_source \
-         when x-capsule-nonce-origin is present"
+    assert_ne!(
+        events[0].exchange_id,
+        request.request_id.as_uuid().to_string()
     );
 }
 
@@ -1525,190 +1362,6 @@ fn remote_mesh_test_ctx<'a>(
     }
 }
 
-#[test]
-fn parse_mesh_target_header_absent_is_a_no_op() {
-    assert_eq!(parse_mesh_target_header(&[]), Ok(None));
-}
-
-#[test]
-fn parse_mesh_target_header_parses_one_valid_value() {
-    let id = test_endpoint_id(0x42);
-    let value = hex::encode(id.as_bytes());
-    assert_eq!(parse_mesh_target_header(&[value]), Ok(Some(id)));
-}
-
-#[test]
-fn parse_mesh_target_header_rejects_malformed_value() {
-    assert!(parse_mesh_target_header(&["not-a-hex-endpoint-id".to_string()]).is_err());
-}
-
-#[test]
-fn parse_mesh_target_header_rejects_multiple_values_as_ambiguous() {
-    let value = hex::encode(test_endpoint_id(0x11).as_bytes());
-    assert!(parse_mesh_target_header(&[value.clone(), value]).is_err());
-}
-
-#[test]
-fn parse_twin_bracket_header_copies_one_valid_value() {
-    assert_eq!(parse_twin_bracket_header(&[]), Ok(None));
-    assert_eq!(
-        parse_twin_bracket_header(&[" run-2026.09:pair_7 ".to_string()]),
-        Ok(Some("run-2026.09:pair_7".to_string()))
-    );
-}
-
-#[test]
-fn parse_twin_bracket_header_rejects_malformed_or_repeated_values() {
-    let too_long = "x".repeat(129);
-    for bad in ["", "has space", "slash/no", too_long.as_str()] {
-        assert!(
-            parse_twin_bracket_header(&[bad.to_string()]).is_err(),
-            "{bad:?} must be rejected"
-        );
-    }
-    assert!(parse_twin_bracket_header(&["a".to_string(), "b".to_string()]).is_err());
-}
-
-#[test]
-fn parse_twin_bracket_header_trims_only_http_whitespace() {
-    for padded in [" pair-7", "pair-7 ", "\tpair-7\t", " \t pair-7 \t "] {
-        assert_eq!(
-            parse_twin_bracket_header(&[padded.to_string()]),
-            Ok(Some("pair-7".to_string())),
-            "{padded:?} is SP/HTAB-padded and must be trimmed"
-        );
-    }
-    for ws in ['\u{00A0}', '\u{2003}', '\u{3000}'] {
-        for bad in [
-            format!("{ws}pair-7"),
-            format!("pair-7{ws}"),
-            format!("pa{ws}ir-7"),
-            format!(" {ws}pair-7 "),
-        ] {
-            assert!(
-                parse_twin_bracket_header(std::slice::from_ref(&bad)).is_err(),
-                "{bad:?} carries non-HTTP whitespace and must be rejected"
-            );
-        }
-    }
-}
-
-#[test]
-fn twin_bracket_header_values_keep_non_http_whitespace_for_the_parser() {
-    let raw = "POST /v1/chat/completions HTTP/1.1\r\nHost: t\r\nx-mesh-twin-bracket: \u{00A0}pair-7\u{3000}\r\nContent-Length: 2\r\n\r\n{}";
-    let request = proxy::BufferedHttpRequest {
-        raw: raw.as_bytes().to_vec(),
-        method: "POST".to_owned(),
-        path: "/v1/chat/completions".to_owned(),
-        client_path: "/v1/chat/completions".to_owned(),
-        request_id: RequestId::default(),
-        body_json: None,
-        body_json_attempted: false,
-        body_bytes: None,
-        body_len_bytes: 2,
-        completion_tokens: None,
-        stream: None,
-        model_name: None,
-        request_object_request_ids: Vec::new(),
-        response_adapter: proxy::ResponseAdapter::OpenAiChatCompletionsJson,
-        correlation_id: None,
-        exchange_observation_id: None,
-        automatic_route: false,
-    };
-
-    let values = request.twin_bracket_header_values().unwrap();
-    assert_eq!(values, vec!["\u{00A0}pair-7\u{3000}".to_string()]);
-    assert!(
-        twin_bracket_id(&request).is_err(),
-        "must be a 400, not accepted"
-    );
-}
-
-#[test]
-fn parse_mesh_exclude_header_absent_is_empty() {
-    assert_eq!(parse_mesh_exclude_header(&[]), Ok(vec![]));
-}
-
-#[test]
-fn parse_mesh_exclude_header_splits_comma_separated_list() {
-    let id_a = test_endpoint_id(0x11);
-    let id_b = test_endpoint_id(0x22);
-    let combined = format!(
-        "{},{}",
-        hex::encode(id_a.as_bytes()),
-        hex::encode(id_b.as_bytes())
-    );
-    assert_eq!(parse_mesh_exclude_header(&[combined]), Ok(vec![id_a, id_b]));
-}
-
-#[test]
-fn parse_mesh_exclude_header_rejects_malformed_entry() {
-    assert!(parse_mesh_exclude_header(&["not-a-hex-endpoint-id".to_string()]).is_err());
-}
-
-#[test]
-fn parse_mesh_exclude_header_rejects_an_empty_entry() {
-    assert!(parse_mesh_exclude_header(&["".to_string()]).is_err());
-}
-
-#[test]
-fn parse_mesh_exclude_header_rejects_an_empty_entry_between_valid_ones() {
-    let id_a = hex::encode(test_endpoint_id(0x11).as_bytes());
-    let id_b = hex::encode(test_endpoint_id(0x22).as_bytes());
-    assert!(parse_mesh_exclude_header(&[format!("{id_a},,{id_b}")]).is_err());
-}
-
-#[test]
-fn parse_mesh_exclude_header_rejects_a_trailing_comma() {
-    let id_a = hex::encode(test_endpoint_id(0x11).as_bytes());
-    assert!(parse_mesh_exclude_header(&[format!("{id_a},")]).is_err());
-}
-
-// --- the local-first bypass: `mesh_headers_force_remote` must be consulted
-// before a request is ever handed to the local-candidate path ---
-
-#[test]
-fn mesh_headers_force_remote_is_false_with_no_headers() {
-    let self_id = test_endpoint_id(0x01);
-    assert!(!mesh_headers_force_remote(self_id, None, &[]));
-}
-
-#[test]
-fn mesh_headers_force_remote_is_true_when_target_names_another_peer() {
-    let self_id = test_endpoint_id(0x01);
-    let peer_id = test_endpoint_id(0x02);
-    assert!(
-        mesh_headers_force_remote(self_id, Some(peer_id), &[]),
-        "a target naming a remote peer must force routing away from local candidates"
-    );
-}
-
-#[test]
-fn mesh_headers_force_remote_is_false_when_target_names_this_node() {
-    let self_id = test_endpoint_id(0x01);
-    assert!(
-        !mesh_headers_force_remote(self_id, Some(self_id), &[]),
-        "a target naming this node is allowed to serve locally"
-    );
-}
-
-#[test]
-fn mesh_headers_force_remote_is_true_when_excluding_this_node() {
-    let self_id = test_endpoint_id(0x01);
-    let other_id = test_endpoint_id(0x02);
-    assert!(
-        mesh_headers_force_remote(self_id, None, &[other_id, self_id]),
-        "excluding this node must remove the local candidate"
-    );
-}
-
-#[test]
-fn mesh_headers_force_remote_is_false_when_excluding_a_different_peer() {
-    let self_id = test_endpoint_id(0x01);
-    let other_id = test_endpoint_id(0x02);
-    assert!(!mesh_headers_force_remote(self_id, None, &[other_id]));
-}
-
 #[tokio::test]
 async fn resolve_remote_mesh_route_forces_single_candidate_for_serving_target() {
     let model = "acme/code-model:Q4_K_M";
@@ -1722,7 +1375,16 @@ async fn resolve_remote_mesh_route_forces_single_candidate_for_serving_target() 
     let affinity = affinity::AffinityRouter::new();
     let ctx = remote_mesh_test_ctx(&node, &targets, &affinity);
 
-    match resolve_remote_mesh_route(&ctx, model, Some(target_id), &[]).await {
+    match resolve_remote_mesh_route(
+        &ctx,
+        model,
+        Some(target_id),
+        &[],
+        crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        "/v1/chat/completions",
+    )
+    .await
+    {
         RemoteMeshRoute::Targets(mesh_targets) => {
             assert_eq!(
                 mesh_targets.targets.get(model),
@@ -1747,7 +1409,15 @@ async fn resolve_remote_mesh_route_fails_closed_for_a_target_that_does_not_serve
 
     // A syntactically valid EndpointId that no peer advertises for this model.
     let stray_target = test_endpoint_id(0x99);
-    let route = resolve_remote_mesh_route(&ctx, model, Some(stray_target), &[]).await;
+    let route = resolve_remote_mesh_route(
+        &ctx,
+        model,
+        Some(stray_target),
+        &[],
+        crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        "/v1/chat/completions",
+    )
+    .await;
     assert!(
         matches!(route, RemoteMeshRoute::TargetUnavailable { .. }),
         "a target that doesn't serve the model must fail closed, never substitute another peer"
@@ -1771,7 +1441,15 @@ async fn resolve_remote_mesh_route_names_the_operator_block_on_a_blocked_target(
 
     assert!(
         matches!(
-            resolve_remote_mesh_route(&ctx, model, Some(target), &[]).await,
+            resolve_remote_mesh_route(
+                &ctx,
+                model,
+                Some(target),
+                &[],
+                crate::network::request_trust::RequestTrust::UNRESTRICTED,
+                "/v1/chat/completions"
+            )
+            .await,
             RemoteMeshRoute::Targets(_)
         ),
         "setup: an unblocked target that serves the model resolves to a forced pool"
@@ -1787,7 +1465,16 @@ async fn resolve_remote_mesh_route_names_the_operator_block_on_a_blocked_target(
         )
         .expect("block the peer");
 
-    match resolve_remote_mesh_route(&ctx, model, Some(target), &[]).await {
+    match resolve_remote_mesh_route(
+        &ctx,
+        model,
+        Some(target),
+        &[],
+        crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        "/v1/chat/completions",
+    )
+    .await
+    {
         RemoteMeshRoute::TargetUnavailable { blocked, .. } => assert!(
             blocked,
             "the operator's block, not a missing model, is why the target is unavailable"
@@ -1818,7 +1505,16 @@ async fn resolve_remote_mesh_route_exclude_removes_a_peer_from_the_candidate_set
     let affinity = affinity::AffinityRouter::new();
     let ctx = remote_mesh_test_ctx(&node, &targets, &affinity);
 
-    match resolve_remote_mesh_route(&ctx, model, None, &[id_a]).await {
+    match resolve_remote_mesh_route(
+        &ctx,
+        model,
+        None,
+        &[id_a],
+        crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        "/v1/chat/completions",
+    )
+    .await
+    {
         RemoteMeshRoute::Targets(mesh_targets) => {
             assert_eq!(
                 mesh_targets.targets.get(model),
@@ -1853,7 +1549,15 @@ async fn resolve_remote_mesh_route_excluding_the_named_target_fails_closed() {
     // Excluding the very peer named by x-mesh-target is a contradiction; it
     // must fail closed rather than silently ignore the exclude and route
     // there anyway.
-    let route = resolve_remote_mesh_route(&ctx, model, Some(target_id), &[target_id]).await;
+    let route = resolve_remote_mesh_route(
+        &ctx,
+        model,
+        Some(target_id),
+        &[target_id],
+        crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        "/v1/chat/completions",
+    )
+    .await;
     assert!(matches!(route, RemoteMeshRoute::TargetUnavailable { .. }));
 }
 
@@ -1867,7 +1571,15 @@ async fn resolve_remote_mesh_route_with_no_headers_and_no_remote_host_falls_thro
     let affinity = affinity::AffinityRouter::new();
     let ctx = remote_mesh_test_ctx(&node, &targets, &affinity);
 
-    let route = resolve_remote_mesh_route(&ctx, model, None, &[]).await;
+    let route = resolve_remote_mesh_route(
+        &ctx,
+        model,
+        None,
+        &[],
+        crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        "/v1/chat/completions",
+    )
+    .await;
     assert!(
         matches!(route, RemoteMeshRoute::NoRemoteHost),
         "absent headers with no serving peer must fall through exactly as before"
@@ -1889,7 +1601,16 @@ async fn resolve_remote_mesh_route_with_no_headers_pools_every_serving_peer() {
     let affinity = affinity::AffinityRouter::new();
     let ctx = remote_mesh_test_ctx(&node, &targets, &affinity);
 
-    match resolve_remote_mesh_route(&ctx, model, None, &[]).await {
+    match resolve_remote_mesh_route(
+        &ctx,
+        model,
+        None,
+        &[],
+        crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        "/v1/chat/completions",
+    )
+    .await
+    {
         RemoteMeshRoute::Targets(mesh_targets) => {
             let mut pool: Vec<iroh::EndpointId> = mesh_targets
                 .targets
@@ -1940,7 +1661,10 @@ pub(super) fn plugin_only_request(model: &str) -> proxy::BufferedHttpRequest {
         response_adapter: proxy::ResponseAdapter::None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 
@@ -1957,10 +1681,10 @@ pub(super) fn empty_test_plugin_manager() -> crate::plugin::PluginManager {
     crate::plugin::PluginManager::for_test_summaries(Vec::new())
 }
 
-/// Regression (ndizazzo P2a, PR #1671 round 2): an explicit `x-mesh-target`
-/// naming THIS node must resolve against LOCAL PLUGIN availability instead
-/// of failing closed with a spurious 409 because `resolve_remote_mesh_route`
-/// only ever searches OTHER peers. Proven here by dialing a plugin endpoint
+/// Regression: an explicit `x-mesh-target` naming THIS node must resolve
+/// against LOCAL PLUGIN availability instead of failing closed with a
+/// spurious 409 because `resolve_remote_mesh_route` only ever searches
+/// OTHER peers. Proven here by dialing a plugin endpoint
 /// that refuses the connection (nothing bound to it): if the fix holds, the
 /// outcome is the plugin-dispatch-attempted 503 `try_route_plugin_model`
 /// itself produces on a failed endpoint -- never the fail-closed 409 that
@@ -2050,7 +1774,7 @@ async fn route_self_targeted_model_attempts_a_registered_plugin_instead_of_faili
     );
 }
 
-/// Regression (ndizazzo P2b, PR #1671 round 2): `x-mesh-exclude` naming this
+/// Regression: `x-mesh-exclude` naming this
 /// node must block LOCAL PLUGIN fallback too. Proven by registering a
 /// plugin endpoint at an address that would hang/fail if dialed, and
 /// asserting the exclude check still produces 409 -- i.e. the plugin is
@@ -2255,8 +1979,8 @@ fn exchange_output_digests_from_outcome_lifts_real_digests_and_omits_otherwise()
     );
 }
 
-/// Digests are independent of the backend reporting `usage` (PR #1946 review
-/// regression): a delivered attempt whose body was captured still reports its
+/// Digests are independent of the backend reporting `usage`: a delivered
+/// attempt whose body was captured still reports its
 /// digests when `usage` is absent — otherwise the digest is computed and then
 /// dropped one layer short of the envelope. Only an attempt that captured
 /// nothing at all stays a bare `Responded`.
@@ -2365,7 +2089,10 @@ async fn route_missing_local_model_remote_mesh_terminal_carries_the_real_request
         response_adapter: proxy::ResponseAdapter::OpenAiChatCompletionsJson,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
 
     let ctx = IngressRouteContext {
@@ -2529,9 +2256,6 @@ fn remote_delivered_terminal_carries_the_relayed_response_digests() {
         RemoteDeliveredFacts {
             exchange_id: "exchange-relayed".to_string(),
             model_name: "acme/remote-model",
-            nonce: None,
-            nonce_source: None,
-            peer_capsule_id: None,
             target: None,
             observed_served_by_hex: Some(peer_hex.clone()),
             peer_served_model: ServedModelHeaders {
@@ -2539,7 +2263,6 @@ fn remote_delivered_terminal_carries_the_relayed_response_digests() {
                 canonical_ref: Some("acme/remote-model@main:Q4_K_M".to_string()),
             },
             request_digest: Some("d".repeat(64)),
-            twin_bracket_id: None,
         },
         &outcome,
     );
@@ -2587,9 +2310,7 @@ fn remote_delivered_terminal_carries_the_relayed_response_digests() {
 /// asking side's (`RemoteMesh`) and names that peer, never this node.
 #[tokio::test]
 async fn local_route_terminal_names_the_peer_that_delivered() {
-    use crate::plugin::openai_exchange::{
-        ClientNonceSource, OpenAiExchangeDispatchPath, OpenAiExchangePhase,
-    };
+    use crate::plugin::openai_exchange::{OpenAiExchangeDispatchPath, OpenAiExchangePhase};
 
     let node = mesh::Node::new_for_tests(crate::mesh::NodeRole::Worker)
         .await
@@ -2604,23 +2325,20 @@ async fn local_route_terminal_names_the_peer_that_delivered() {
         "exchange-local-route",
         "acme/shared-model",
         &outcome,
-        Some(RemoteDeliveredFacts {
-            exchange_id: "exchange-local-route".to_string(),
-            model_name: "acme/shared-model",
-            nonce: Some("nonce-local-route".to_string()),
-            nonce_source: Some(ClientNonceSource::ClientSupplied),
-            peer_capsule_id: None,
-            target: None,
-            observed_served_by_hex: Some(peer_hex.clone()),
-            peer_served_model: ServedModelHeaders::default(),
-            request_digest: Some(digest.clone()),
-            twin_bracket_id: None,
-        }),
+        Some(local_route_delivered_by_peer(
+            "exchange-local-route".to_string(),
+            "acme/shared-model",
+            peer_hex.clone(),
+            ServedModelHeaders {
+                weights_digest: Some("e".repeat(64)),
+                ..Default::default()
+            },
+            Some(digest.clone()),
+        )),
         RawProxyTerminalFacts {
             served_locally: true,
             request_digest: Some(&digest),
             requested_by_node_id: None,
-            client_nonce: None,
         },
     )
     .await;
@@ -2639,93 +2357,8 @@ async fn local_route_terminal_names_the_peer_that_delivered() {
         .map(|provenance| provenance.served_by_node_id.clone());
     assert_eq!(served_by.as_deref(), Some(peer_hex.as_str()));
     assert_ne!(served_by, Some(node.id().to_string()));
-    assert_eq!(terminal.nonce.as_deref(), Some("nonce-local-route"));
     assert_eq!(terminal.request_digest.as_deref(), Some(digest.as_str()));
-}
-
-/// A peer reached through local candidates: the terminal published as
-/// `RemoteMesh` keeps the client's twin bracket id, as the remote-mesh
-/// branch's terminal does.
-#[tokio::test]
-async fn local_route_terminal_from_a_peer_keeps_the_twin_bracket_id() {
-    use crate::plugin::openai_exchange::{
-        ClientNonceSource, OpenAiExchangeDispatchPath, OpenAiExchangePhase,
-    };
-
-    let node = mesh::Node::new_for_tests(crate::mesh::NodeRole::Worker)
-        .await
-        .expect("test node");
-    let recording = RecordingChannel::default();
-    let raw = "POST /v1/chat/completions HTTP/1.1\r\nHost: t\r\nx-capsule-client-nonce: nonce-local-pair\r\nx-mesh-twin-bracket: pair-7\r\nContent-Length: 2\r\n\r\n{}";
-    let request = proxy::BufferedHttpRequest {
-        raw: raw.as_bytes().to_vec(),
-        method: "POST".to_owned(),
-        path: "/v1/chat/completions".to_owned(),
-        client_path: "/v1/chat/completions".to_owned(),
-        request_id: RequestId::default(),
-        body_json: None,
-        body_json_attempted: false,
-        body_bytes: None,
-        body_len_bytes: 2,
-        completion_tokens: None,
-        stream: None,
-        model_name: Some("acme/shared-model".to_owned()),
-        request_object_request_ids: Vec::new(),
-        response_adapter: proxy::ResponseAdapter::OpenAiChatCompletionsJson,
-        correlation_id: None,
-        exchange_observation_id: None,
-        automatic_route: false,
-    };
-    let peer_hex = "ab".repeat(32);
-    let outcome = proxy::RouteDispatchOutcome::Responded(200);
-    publish_local_route_terminal(
-        &node,
-        &recording,
-        "exchange-local-pair",
-        "acme/shared-model",
-        &outcome,
-        Some(local_route_delivered_by_peer(
-            &request,
-            "exchange-local-pair".to_string(),
-            "acme/shared-model",
-            peer_hex.clone(),
-            Some("cap-local-pair".to_string()),
-            ServedModelHeaders {
-                weights_digest: Some("e".repeat(64)),
-                ..Default::default()
-            },
-            None,
-        )),
-        RawProxyTerminalFacts {
-            served_locally: true,
-            ..Default::default()
-        },
-    )
-    .await;
-
-    let events = recording.events.lock().unwrap();
-    assert_eq!(events.len(), 1);
-    let terminal = &events[0];
-    assert_eq!(terminal.phase, OpenAiExchangePhase::Terminal);
-    assert_eq!(
-        terminal.dispatch_path,
-        OpenAiExchangeDispatchPath::RemoteMesh
-    );
-    assert_eq!(
-        terminal
-            .serving_provenance
-            .as_ref()
-            .map(|provenance| provenance.served_by_node_id.as_str()),
-        Some(peer_hex.as_str())
-    );
-    assert_eq!(terminal.nonce.as_deref(), Some("nonce-local-pair"));
-    assert_eq!(
-        terminal.nonce_source,
-        Some(ClientNonceSource::ClientSupplied)
-    );
-    assert_eq!(terminal.twin_bracket_id.as_deref(), Some("pair-7"));
-    // The peer's own response markers land in their own fields, unswapped.
-    assert_eq!(terminal.capsule_id.as_deref(), Some("cap-local-pair"));
+    // The weights digest the peer reported lands on the terminal's provenance.
     assert_eq!(
         terminal
             .serving_provenance
@@ -2926,6 +2559,16 @@ pub(super) async fn spawn_answering_chat_backend(answer: &'static str) -> u16 {
     port
 }
 
+/// `request` as ingress hands it to routing when it runs under no trust
+/// policy: reading a request decides nothing, and nothing serves a request
+/// nothing decided for.
+pub(super) fn without_a_trust_policy(
+    mut request: proxy::BufferedHttpRequest,
+) -> proxy::BufferedHttpRequest {
+    request.trust = crate::network::request_trust::RequestTrust::UNRESTRICTED;
+    request
+}
+
 /// Parse a chat request as this node's ingress receives it.
 async fn ingress_chat_request(model: &str) -> proxy::BufferedHttpRequest {
     use tokio::io::AsyncWriteExt;
@@ -2938,14 +2581,16 @@ async fn ingress_chat_request(model: &str) -> proxy::BufferedHttpRequest {
     .into_bytes();
     let (mut writer, mut reader) = tokio::io::duplex(64 * 1024);
     writer.write_all(&raw).await.expect("write request");
-    proxy::read_http_request(&mut reader)
-        .await
-        .expect("parse request")
+    without_a_trust_policy(
+        proxy::read_http_request(&mut reader)
+            .await
+            .expect("parse request"),
+    )
 }
 
 /// A connected loopback pair: the router writes into the first, the second
 /// stands in for the client.
-async fn ingress_client_socket_pair() -> (tokio::net::TcpStream, tokio::net::TcpStream) {
+pub(super) async fn ingress_client_socket_pair() -> (tokio::net::TcpStream, tokio::net::TcpStream) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind loopback listener");
@@ -3222,15 +2867,17 @@ async fn ingress_chat_request_excluding(model: &str, exclude: &str) -> proxy::Bu
     .into_bytes();
     let (mut writer, mut reader) = tokio::io::duplex(64 * 1024);
     writer.write_all(&raw).await.expect("write request");
-    proxy::read_http_request(&mut reader)
-        .await
-        .expect("parse request")
+    without_a_trust_policy(
+        proxy::read_http_request(&mut reader)
+            .await
+            .expect("parse request"),
+    )
 }
 
 /// Peer inference executes on this node, so a remote advertisement it cannot
 /// forward is not a route for the request and must not suppress the local
-/// plugin that does serve it. ndizazzo [P2], PR #2560: the workload-eligible
-/// check fell back to `hosts_for_model`, which bypasses the remote-stripped
+/// plugin that does serve it: the workload-eligible check fell back to
+/// `hosts_for_model`, which bypasses the remote-stripped
 /// `ctx.targets` peer ingress routes with.
 #[tokio::test]
 async fn peer_ingress_ignores_a_remote_candidate_it_cannot_forward() {
@@ -3320,8 +2967,8 @@ async fn peer_ingress_ignores_a_remote_candidate_it_cannot_forward() {
 }
 
 /// An `x-mesh-exclude`d peer cannot serve the request, so it must not suppress
-/// the local plugin that can. ndizazzo [P2], PR #2560: only a self-exclusion
-/// forces this branch away, so an excluded *remote* peer reached it and won the
+/// the local plugin that can: only a self-exclusion forces this branch
+/// away, so an excluded *remote* peer reached it and won the
 /// suppression check without ever being routable.
 #[tokio::test]
 async fn excluded_peer_does_not_suppress_the_local_plugin() {
@@ -3408,9 +3055,8 @@ async fn excluded_peer_does_not_suppress_the_local_plugin() {
 }
 
 /// A native target still loading for the same id must not 503 a peer request a
-/// local plugin can serve. ndizazzo [P2], PR #2560: the plugin lookup was gated
-/// on "no candidate at all", so all-`None` (loading/draining) candidates
-/// skipped it entirely.
+/// local plugin can serve: the plugin lookup was gated on "no candidate at
+/// all", so all-`None` (loading/draining) candidates skipped it entirely.
 #[tokio::test]
 async fn native_cold_plugin_fallback_works_for_local_peer_and_failed_loads() {
     for mode in [0, 1, 2] {

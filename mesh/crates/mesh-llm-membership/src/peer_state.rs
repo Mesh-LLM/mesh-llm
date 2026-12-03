@@ -118,6 +118,8 @@ pub struct PeerAnnouncement {
     pub direct_admission_proof: Option<DirectNodeAdmissionProof>,
     pub artifact_transfer_supported: bool,
     pub stage_protocol_generation_supported: bool,
+    /// Complete V17 bundle retained for unsigned gossip relays.
+    pub stage_protocol_v17_supported: bool,
     pub stage_status_list_supported: bool,
     pub local_gguf_content_id_supported: bool,
     pub decode_batch_policy_supported: bool,
@@ -379,6 +381,8 @@ pub struct PeerInfo {
     pub release_attestation_summary: ReleaseAttestationSummary,
     pub artifact_transfer_supported: bool,
     pub stage_protocol_generation_supported: bool,
+    /// Complete V17 bundle retained for unsigned gossip relays.
+    pub stage_protocol_v17_supported: bool,
     pub stage_status_list_supported: bool,
     pub local_gguf_content_id_supported: bool,
     pub decode_batch_policy_supported: bool,
@@ -452,6 +456,7 @@ impl PeerInfo {
             ),
             artifact_transfer_supported: ann.artifact_transfer_supported,
             stage_protocol_generation_supported: ann.stage_protocol_generation_supported,
+            stage_protocol_v17_supported: ann.stage_protocol_v17_supported,
             stage_status_list_supported: ann.stage_status_list_supported,
             local_gguf_content_id_supported: ann.local_gguf_content_id_supported,
             decode_batch_policy_supported: ann.decode_batch_policy_supported,

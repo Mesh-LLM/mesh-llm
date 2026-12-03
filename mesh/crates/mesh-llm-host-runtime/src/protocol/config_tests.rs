@@ -54,16 +54,24 @@ fn config_sync_full_config_roundtrip() {
             openai_exchange_grant: None,
             command: Some("mesh-llm".to_string()),
             args: vec!["--plugin".to_string()],
-            url: None,
             models: None,
             settings: Default::default(),
             startup: Default::default(),
         }],
         logging: Default::default(),
+        receipts: mesh_llm_config::ReceiptsConfig {
+            enabled: true,
+            audit: true,
+            require: true,
+            offline: true,
+            audit_one_in: Some(3),
+            audit_threads: Some(4),
+        },
         extra: Default::default(),
     };
     let snapshot = mesh_config_to_proto(&config);
     let restored = proto_config_to_mesh(&snapshot);
+    assert_eq!(restored.receipts, config.receipts);
     assert_eq!(restored.updates.check, Some(false));
     assert_eq!(restored.version, config.version);
     assert_eq!(restored.models.len(), 1);

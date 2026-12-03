@@ -179,11 +179,12 @@ impl Node {
             )
             .await,
             inference_admission_state: activity_advertisement.admission_state,
-            cumulative_completion_tokens: {
-                let snapshot = self.routing_metrics.status_snapshot(0);
-                let v = snapshot.cumulative_completion_tokens;
-                if v > 0 { Some(v) } else { None }
-            },
+            // Additional memberships share the primary node's counters.
+            cumulative_completion_tokens: (!self.is_membership).then(|| {
+                self.routing_metrics
+                    .status_snapshot(0)
+                    .cumulative_completion_tokens
+            }),
         }
     }
 
@@ -254,6 +255,7 @@ impl Node {
 
     pub(crate) async fn local_descriptors_with_plugins(&self) -> Vec<ServedModelDescriptor> {
         let mut descriptors = self.served_model_descriptors.lock().await.clone();
+        self.mark_receipts(&mut descriptors);
         descriptors.extend(self.plugin_inference_descriptors().await);
         descriptors
     }
@@ -312,6 +314,7 @@ impl Node {
             direct_admission_proof: data.direct_admission_proof,
             artifact_transfer_supported: !self.full_model_only && data.artifact_transfer_supported,
             stage_protocol_generation_supported: !self.full_model_only && !self.is_membership,
+            stage_protocol_v17_supported: false,
             stage_status_list_supported: !self.full_model_only && !self.is_membership,
             local_gguf_content_id_supported: !self.full_model_only,
             // Full-model attachments cannot participate in stage scheduling.

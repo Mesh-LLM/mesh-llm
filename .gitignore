@@ -50,7 +50,10 @@ mesh/sdk/swift/Generated/FFI/
 mesh/sdk/swift/Generated/MeshLLMFFI.xcframework/
 .impeccable.md
 
-# Generated website output (source: mesh/website/src/)
+# Generated website output lives in mesh/docs-site/out (see
+# mesh/docs-site/.gitignore for the build-state entries).
+
+# Generated output from older Eleventy checkouts.
 /docs/funding.json
 /docs/.well-known/
 /docs/index.html

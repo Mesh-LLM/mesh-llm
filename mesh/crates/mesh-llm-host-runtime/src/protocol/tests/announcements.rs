@@ -57,6 +57,7 @@ fn owner_fields_roundtrip_through_proto_announcement() {
         direct_admission_proof: None,
         artifact_transfer_supported: true,
         stage_protocol_generation_supported: true,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: true,
         local_gguf_content_id_supported: true,
         decode_batch_policy_supported: true,
@@ -109,7 +110,7 @@ fn owner_fields_roundtrip_through_proto_announcement() {
             .any(|feature| feature == skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STATUS_LIST)
     );
     assert!(skippy.features.iter().any(|feature| feature
-        == skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V17));
+        == skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V19));
     assert_eq!(
         proto_pa
             .owner_attestation
@@ -240,6 +241,7 @@ fn advertised_model_throughput_roundtrips_through_proto_announcement() {
         direct_admission_proof: None,
         artifact_transfer_supported: false,
         stage_protocol_generation_supported: false,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: false,
         decode_batch_policy_supported: false,
@@ -472,6 +474,7 @@ fn inference_admission_state_roundtrips_through_proto_announcement() {
         direct_admission_proof: None,
         artifact_transfer_supported: false,
         stage_protocol_generation_supported: false,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: false,
         decode_batch_policy_supported: false,
@@ -530,13 +533,13 @@ fn proto_announcement_without_required_generation_bundle_is_not_stage_compatible
     let peer_id = EndpointId::from(SecretKey::from_bytes(&[0xD0; 32]).public());
     for missing in [
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_CONTROL,
-        skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V17,
+        skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V19,
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STATUS_LIST,
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_LOCAL_GGUF_CONTENT_ID_V1,
     ] {
         let features = [
             skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_CONTROL,
-            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V17,
+            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V19,
             skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STATUS_LIST,
             skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_LOCAL_GGUF_CONTENT_ID_V1,
         ]
@@ -558,7 +561,7 @@ fn proto_announcement_without_required_generation_bundle_is_not_stage_compatible
         let (_, ann) = proto_ann_to_local(&proto_pa).expect("proto announcement should decode");
         assert!(
             !ann.stage_protocol_generation_supported,
-            "missing {missing} must reject the generation-11 bundle"
+            "missing {missing} must reject the current generation bundle"
         );
     }
 }
@@ -576,7 +579,7 @@ fn proto_announcement_with_the_previous_generation_bundle_is_not_stage_compatibl
             major: skippy_protocol::STAGE_SUBPROTOCOL_MAJOR,
             features: [
                 skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_CONTROL,
-                "stage-generation-15",
+                "stage-generation-17",
                 skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STATUS_LIST,
                 skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_LOCAL_GGUF_CONTENT_ID_V1,
             ]
@@ -590,6 +593,23 @@ fn proto_announcement_with_the_previous_generation_bundle_is_not_stage_compatibl
     let (_, ann) = proto_ann_to_local(&proto_pa).expect("proto announcement should decode");
 
     assert!(!ann.stage_protocol_generation_supported);
+    assert!(ann.stage_protocol_v17_supported);
+
+    // An unsigned relay keeps the previous generation's complete bundle even
+    // when the peer is only known transitively. Local scheduling still needs V18.
+    let mut peer = crate::mesh::PeerInfo::from_announcement(
+        peer_id,
+        ann.addr.clone(),
+        &ann,
+        Default::default(),
+    );
+    peer.local_gguf_content_id_supported = false;
+    let rebroadcast = mesh_llm_membership::announcements::announcement_from_peer(&peer);
+    let relay_id = SecretKey::from_bytes(&[0xD3; 32]).public();
+    let frame = build_gossip_frame(&[rebroadcast], relay_id);
+    let (_, relayed) = proto_ann_to_local(&frame.peers[0]).unwrap();
+    assert!(relayed.stage_protocol_v17_supported);
+    assert!(!relayed.stage_protocol_generation_supported);
 }
 
 /// Partial duplicate descriptors cannot combine into a valid capability bundle.
@@ -605,7 +625,7 @@ fn partial_duplicate_stage_records_do_not_form_a_generation_bundle() {
                 major: skippy_protocol::STAGE_SUBPROTOCOL_MAJOR,
                 features: vec![
                     skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_CONTROL.to_string(),
-                    skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V17
+                    skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V19
                         .to_string(),
                 ],
             },
@@ -768,6 +788,7 @@ fn test_proto_round_trip_with_bandwidth_and_tflops() {
         direct_admission_proof: None,
         artifact_transfer_supported: true,
         stage_protocol_generation_supported: true,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: true,
         local_gguf_content_id_supported: true,
         decode_batch_policy_supported: true,
@@ -1181,6 +1202,7 @@ fn claimed_log_head_test_announcement(
         direct_admission_proof: None,
         artifact_transfer_supported: false,
         stage_protocol_generation_supported: false,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: false,
         decode_batch_policy_supported: false,
@@ -1300,6 +1322,7 @@ fn proto_announcement_without_claimed_log_head_decodes_as_absent() {
         direct_admission_proof: None,
         artifact_transfer_supported: false,
         stage_protocol_generation_supported: false,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: false,
         decode_batch_policy_supported: false,

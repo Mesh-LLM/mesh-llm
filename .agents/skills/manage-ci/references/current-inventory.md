@@ -10,7 +10,7 @@ runners.
 |---|---|---|
 | `ci.yml` | pull request (opened, synchronize, reopened, edited), push to `main`, manual with optional `skippy_ref` | Lint, Rust tests, console and public website checks, CPU host smokes on Linux, macOS and Windows |
 | `release.yml` | manual with `version` and `canary` | Builds, signs, checks and publishes a release |
-| `website-pages.yml` | push to `main` touching the website, installers, crates or build files; manual | Builds the website and deploys it to GitHub Pages |
+| `website-pages.yml` | push to `main` touching `mesh/docs-site`, installers, crates or build files; manual | Builds the Nextra docs site (`mesh/docs-site`) with the crate API docs and deploys it to GitHub Pages |
 | `fly-deploy-console.yml` | manual with optional `ref` | Deploys the console app to Fly |
 | `docker.yml` | manual | Checks `mesh/deploy/docker/Dockerfile.client` with `docker buildx build --check` |
 | `pr_auto_assign.yml` | `pull_request_target` | Assigns pull requests |
@@ -22,11 +22,11 @@ runners.
 |---|---|---|
 | Select Skippy revision | `ubuntu-24.04` | Parse/resolve once; share temporary manifest/lockfile for overrides |
 | Lint | `ubuntu-24.04` | `just lint --locked` |
-| Test | `ubuntu-24.04`, `macos-15`, `windows-2022` | `just test-rust --locked --no-fail-fast` |
+| Test | `ubuntu-24.04`, `macos-15`, `windows-2022` | `just test-rust --locked --no-fail-fast`; on Windows, also verifies portable ZIP entry names with Windows PowerShell |
 | Console | `ubuntu-24.04` | `just test-ui` |
 | Public website | `ubuntu-24.04` | `scripts/ci-website.sh` |
 | Inference smoke (CPU) | `ubuntu-24.04` | Download release runtime or `scripts/ci-skippy-runtime.sh`; `just mesh`, `just smoke`, `just test-with-runtime --locked` |
-| CPU host smoke | `macos-15`, `windows-2022` | Pinned runs only: `just mesh`, `scripts/ci-cpu-host-smoke.py` (published CPU runtime) |
+| CPU host smoke | `macos-15`, `windows-2022`, `windows-11-arm` | Pinned runs only: `scripts/ci-cpu-host-smoke.py` installs and uses the published CPU runtime. Windows ARM64 also exercises `just build backend=cpu` and starts with its adjacent runtime and an empty cache. |
 | PR / Quality, Linux, macOS, Windows, Website | `ubuntu-24.04` | All seven prerequisite jobs succeeded, selected pin (no override), and current PR description has no override |
 
 `just lint` is `cargo fmt --all -- --check`, Clippy on the workspace with
@@ -58,10 +58,10 @@ website job, to pass in the fresh pinned run before merging.
 
 | Job | Runner | What it does |
 |---|---|---|
-| `release_readiness` | `ubuntu-24.04` | Lists the missing checks; fails a real release, lets a canary continue |
+| `release_readiness` | `ubuntu-24.04` | Validates the dispatch ref and version, blocks stable releases with missing checks, and warns for prereleases and canaries |
 | `metadata` | `ubuntu-24.04` | Prepares the release source and tag (`contents: write`) |
 | `runtime_download_gate` | `ubuntu-24.04` | Refuses runtimes that differ from their catalog entry |
-| `build` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022` | Builds, stamps, packages and checks one host archive per platform |
+| `build` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm` | Builds, stamps, packages and checks one host archive per platform |
 | `swift_sdk` | `macos-15` | Swift SDK artifact |
 | `kotlin_sdk` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm` | Kotlin SDK native libraries |
 | `node_sdk` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022` | Node SDK addons |
@@ -69,9 +69,8 @@ website job, to pass in the fresh pinned run before merging.
 | `dispatch_packaging_release` | `ubuntu-24.04` | Fails on purpose; runs only if `MESH_PACKAGING_DISPATCH` is `true` and the release is not a prerelease |
 
 The publish job calls `scripts/create-compatibility-aliases.sh` for the
-0.80.0 CUDA and ROCm archive names. The aliases rely on GPU packages from the
-pinned Skippy release. The Vulkan alias is withheld until a matching Skippy
-runtime is published.
+0.80.0 CUDA, ROCm and Vulkan archive names. The aliases rely on GPU packages
+from the pinned Skippy release.
 The build matrix runs short CPU host smokes on Linux x86_64, macOS and Windows.
 Linux arm64 validates its archive without repeating inference. The macOS and
 Windows smokes install the pinned Skippy CPU package into a private cache.
@@ -102,7 +101,8 @@ Every other checkout sets `persist-credentials: false`, including the two
 
 `.github/actions/setup` installs stable Rust with `rustfmt`, `clippy` and
 `llvm-tools-preview`, sccache v0.16.0, `just`, the Linux build packages
-(including `mold`, `lld`, `jq`), and `lld` on macOS.
+(including `mold`, `lld`, `jq`), and `lld` on macOS. Windows ARM64
+uses the native Just package and verifies the Rust host target.
 
 ## Secrets and variables
 

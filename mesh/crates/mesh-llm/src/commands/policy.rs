@@ -92,11 +92,18 @@ async fn run_policy_set(
         .json(&body)
         .send()
         .await
-        .with_context(|| format!("Can't connect to mesh-llm on port {port}. Is it running?"))?
-        .error_for_status()?
+        .with_context(|| format!("Can't connect to mesh-llm on port {port}. Is it running?"))?;
+    let status = response.status();
+    let body = response
         .json::<serde_json::Value>()
-        .await?;
-    print_policy_response("Set mesh policy", &response, json_output)
+        .await
+        .with_context(|| format!("Read mesh policy response (HTTP {status})"))?;
+    print_policy_response("Set mesh policy", &body, json_output)?;
+    if !status.is_success() {
+        let reason = body["reason"].as_str().unwrap_or("unknown reason");
+        anyhow::bail!("Mesh policy rejected (HTTP {status}): {reason}");
+    }
+    Ok(())
 }
 
 fn now_ms() -> u64 {

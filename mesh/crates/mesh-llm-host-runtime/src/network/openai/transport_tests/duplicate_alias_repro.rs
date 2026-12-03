@@ -60,6 +60,7 @@ pub(in crate::network::openai) fn duplicate_peer(
         release_attestation_summary: crate::ReleaseAttestationSummary::default(),
         artifact_transfer_supported: false,
         stage_protocol_generation_supported: false,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: false,
         advertised_model_throughput: vec![],
@@ -436,6 +437,7 @@ async fn peer_incompatible_local_workload_does_not_discover_capable_remote() {
         INTERNAL,
         "/v1/embeddings",
         &targets,
+        crate::network::request_trust::RequestTrust::UNRESTRICTED,
     )
     .await;
     assert_eq!(

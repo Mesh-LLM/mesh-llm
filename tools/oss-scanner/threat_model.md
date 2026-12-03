@@ -29,7 +29,7 @@ are intentional and not vulnerabilities.
 
 - `scripts/` and `mesh/scripts/`, `skippy/scripts/` — ~200 dev/release shell scripts.
 - `ci/`, `.github/`, `just/`, `Justfile`, `tools/xtask` — build, lint and release automation.
-- `mesh/evals/`, `skippy/evals/`, `mesh/deploy/`, `mesh/website/`, `mesh/docs/`,
+- `mesh/evals/`, `skippy/evals/`, `mesh/deploy/`, `mesh/docs-site/`, `mesh/docs/`,
   `skippy/docs/`, `install.sh`, `install.ps1`.
 - `mesh/crates/mesh-llm-test-harness`,
   `skippy-gpu-bench`, `llama-spec-bench`, and any `benches/`, `tests/`, `examples/`,

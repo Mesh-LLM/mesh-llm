@@ -18,7 +18,6 @@ import { adaptModelsToSummary } from '@/features/network/api/models-adapter'
 import { useDataMode } from '@/lib/data-mode'
 import { useBooleanFeatureFlag } from '@/lib/feature-flags'
 import { CHAT_HARNESS } from '@/features/app-tabs/data'
-import { liveChatActionMetrics } from '@/features/chat/lib/live-chat-metrics'
 import { statusBackedChatModels } from '@/features/chat/lib/live-chat-models'
 import { mergeQuoteIntoPrompt, type ComposerQuote } from '@/features/chat/lib/quote-to-ask'
 import {
@@ -82,7 +81,6 @@ export function ChatPageContent({ data = CHAT_HARNESS, target, onClearTarget }: 
     [modelsQuery.data]
   )
   const statusModels = useMemo(() => statusBackedChatModels(liveStatus), [liveStatus])
-  const liveActionMetrics = useMemo(() => liveChatActionMetrics(liveStatus), [liveStatus])
   const liveModels = catalogModels && catalogModels.length > 0 ? catalogModels : statusModels
   const displayModels = liveMode ? liveModels : data.models
   const selectableModels = useMemo(() => displayModels.filter(isChatSelectableModel), [displayModels])
@@ -885,7 +883,6 @@ export function ChatPageContent({ data = CHAT_HARNESS, target, onClearTarget }: 
       onAttachmentPreviewOpenChange={(open) => {
         if (!open) setSelectedAttachmentPreview(null)
       }}
-      actionMetrics={liveMode ? liveActionMetrics : data.actionMetrics}
       modelLabel={data.modelLabel}
       modelOptions={options}
       selectedModelValue={selectedModelValue}

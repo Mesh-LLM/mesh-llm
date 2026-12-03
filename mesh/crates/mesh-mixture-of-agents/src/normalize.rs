@@ -602,7 +602,7 @@ mod tests {
 
     #[test]
     fn kv_path_clamps_nan_confidence() {
-        // Regression for PR #566 review: the JSON path was being clamped
+        // Regression: the JSON path was being clamped
         // but the KV path was not, so `confidence: NaN` in the KV envelope
         // returned `f32::NAN` straight to the arbiter where `partial_cmp`
         // panicked. After the refactor, sanitize runs on every parse path.

@@ -1,4 +1,3 @@
-use super::super::config::{MeshConfig, PluginConfigEntry, resolve_plugins};
 use super::super::transport::{read_envelope, write_envelope};
 use super::super::{PluginCapabilityProvider, PluginEndpointSummary};
 use super::*;
@@ -94,7 +93,7 @@ pub(super) fn plugin_spec(
         name: "demo".into(),
         command: "mesh-llm-plugin-demo".into(),
         args: Vec::new(),
-        url: None,
+        test_url: None,
         env: BTreeMap::new(),
         settings: Default::default(),
         startup: Default::default(),
@@ -159,7 +158,7 @@ pub(crate) fn in_process_plugin(
         name: name.into(),
         command: String::new(),
         args: Vec::new(),
-        url: None,
+        test_url: None,
         env: BTreeMap::new(),
         settings: Default::default(),
         startup: Default::default(),
@@ -468,46 +467,6 @@ fn child_env_includes_valid_package_web_ui_asset_root() {
     assert_eq!(
         command_env_value(&command, "MESH_LLM_PLUGIN_WEB_UI_DIR"),
         Some(asset_root.display().to_string())
-    );
-}
-
-#[test]
-#[serial_test::serial]
-fn configured_plugin_url_is_normalized_before_child_env_export() {
-    let config = MeshConfig {
-        plugins: vec![PluginConfigEntry {
-            operation_bindings: Vec::new(),
-            name: "demo".into(),
-            enabled: Some(true),
-            web_ui_enabled: None,
-            web_ui_primary_tab: None,
-            allow_peer_blocks: None,
-            allow_inference_observation: None,
-            openai_exchange_grant: None,
-            command: Some("mesh-llm-plugin-demo".into()),
-            args: Vec::new(),
-            url: Some("\u{2003}https://plugin.example.test/v1\u{2003}".into()),
-            models: None,
-            settings: BTreeMap::new(),
-            startup: Default::default(),
-        }],
-        ..MeshConfig::default()
-    };
-    let spec = resolve_plugins(&config, test_host_mode())
-        .expect("configured plugin should resolve")
-        .externals
-        .into_iter()
-        .find(|spec| spec.name == "demo")
-        .expect("configured plugin spec should be stored");
-
-    assert_eq!(spec.url.as_deref(), Some("https://plugin.example.test/v1"));
-    let plugin = plugin_for_spec(spec);
-
-    let command = plugin.configured_child_command("endpoint", "unix");
-
-    assert_eq!(
-        command_env_value(&command, "MESH_LLM_PLUGIN_URL"),
-        Some("https://plugin.example.test/v1".into())
     );
 }
 

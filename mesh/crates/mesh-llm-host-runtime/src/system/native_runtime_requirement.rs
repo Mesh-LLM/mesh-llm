@@ -47,26 +47,17 @@ pub(crate) fn permits_external_startup(
         && config.runtime.native_runtime.selection.is_none()
         && config.runtime.native_runtime.mesh_version.is_none()
         && config.runtime.native_runtime.skippy_abi.is_none()
-        && config.plugins.iter().any(declares_external_provider)
+        && !client_audits_receipts(&config.receipts)
+        && config.plugins.iter().any(is_external_startup_candidate)
 }
 
-/// An enabled plugin entry that runs a provider process of its own.
-///
-/// Either a `command` (a locally installed plugin binary, which is how
-/// `mesh-llm plugins install` declares one) or a `url` selects a real provider.
-/// Built-in plugins are configuration toggles that carry neither, and a blank
-/// value is not a provider.
 #[cfg(any(feature = "dynamic-native-runtime", test))]
-fn declares_external_provider(entry: &mesh_llm_config::PluginConfigEntry) -> bool {
+fn is_external_startup_candidate(entry: &plugin::PluginConfigEntry) -> bool {
     entry.enabled.unwrap_or(true)
-        && (entry
-            .command
-            .as_deref()
-            .is_some_and(|command| !command.trim().is_empty())
-            || entry
-                .url
-                .as_deref()
-                .is_some_and(|url| !url.trim().is_empty()))
+        && !matches!(
+            entry.name.as_str(),
+            plugin::BLOBSTORE_PLUGIN_ID | plugin::MOA_PLUGIN_ID
+        )
 }
 
 pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
@@ -75,7 +66,8 @@ pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     let config = plugin::load_config(options.config.as_deref())?;
     crate::initialize_logging_foundation(&config.logging).await;
-    if options.client {
+    // a client loads no model, but its receipt audits run on the runtime
+    if options.client && !client_audits_receipts(&config.receipts) {
         return Ok(());
     }
     #[cfg(feature = "dynamic-native-runtime")]
@@ -112,11 +104,12 @@ pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
                         mesh_visibility: mesh_llm_plugin::MeshVisibility::Private,
                     },
                 )?;
-                if !resolved
-                    .externals
-                    .iter()
-                    .any(plugin::ExternalPluginSpec::serves_models_itself)
-                {
+                if !resolved.externals.iter().any(|spec| {
+                    spec.serves_models_itself()
+                        && config.plugins.iter().any(|entry| {
+                            entry.name == spec.name && is_external_startup_candidate(entry)
+                        })
+                }) {
                     return Err(error);
                 }
                 *EXTERNAL_STARTUP_FAILURE
@@ -124,10 +117,24 @@ pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
                     .unwrap_or_else(std::sync::PoisonError::into_inner) =
                     Some(format!("{error:#}"));
             }
+            Err(error) if options.client => {
+                return Err(error.context(
+                    "[receipts] audit or require is set, and a client's audits of its peers' turns run on the native runtime",
+                ));
+            }
             Err(error) => return Err(error),
         }
     }
     Ok(())
+}
+
+/// Whether a `client` node audits the receipts of the peers it sends turns
+/// to (`network/request_trust.rs`), and so needs the native runtime an
+/// audit checks a turn with. A request's `x-mesh-trust: receipts` alone
+/// asks for audits too; a client without `audit` or `require` set reports
+/// such a turn as not audited instead of loading the runtime for it.
+pub(crate) fn client_audits_receipts(receipts: &mesh_llm_config::ReceiptsConfig) -> bool {
+    (receipts.audit || receipts.require) && !receipts.offline
 }
 
 #[cfg(feature = "dynamic-native-runtime")]

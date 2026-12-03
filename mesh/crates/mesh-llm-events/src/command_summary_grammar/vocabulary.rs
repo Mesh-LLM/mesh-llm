@@ -72,6 +72,10 @@ pub(super) fn is_static_summary_token(token: &str) -> bool {
             | "policy"
             | "set"
             | "get"
+            | "off"
+            | "prefer-owned"
+            | "require-owned"
+            | "allowlist"
     )
 }
 

@@ -59,15 +59,6 @@ fn disabled_entry_summary(
 pub(crate) fn configured_external_plugin_spec(
     entry: &PluginConfigEntry,
 ) -> Result<ConfiguredExternalPlugin> {
-    let url = entry.url.as_deref().map(str::trim);
-    if url == Some("") {
-        bail!("plugin URL must not be empty");
-    }
-    if url.is_some_and(|url| url::Url::parse(url).is_ok_and(|url| url.scheme() == "tcp")) {
-        anyhow::bail!(
-            "tcp:// plugin control is unsupported because it has no authenticated capability handshake"
-        );
-    }
     let command = entry
         .command
         .as_deref()
@@ -137,7 +128,8 @@ pub(crate) fn configured_external_plugin_spec(
         name: entry.name.clone(),
         command,
         args: entry.args.clone(),
-        url: url.map(str::to_owned),
+        #[cfg(test)]
+        test_url: None,
         env: BTreeMap::new(),
         settings: plugin_settings(&entry.settings),
         startup,
@@ -306,7 +298,8 @@ fn installed_plugin_spec(metadata: &InstalledPluginMetadata) -> ExternalPluginSp
         name: metadata.name.clone(),
         command: installed_plugin_command(metadata).display().to_string(),
         args: Vec::new(),
-        url: None,
+        #[cfg(test)]
+        test_url: None,
         env: BTreeMap::new(),
         settings: Default::default(),
         // An installed plugin a config entry does not name starts optional:

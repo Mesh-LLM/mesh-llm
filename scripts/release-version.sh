@@ -288,12 +288,15 @@ literal_version_files=(
     "mesh/docs/plugins/exemplars/web-ui/Cargo.lock"
     "mesh/sdk/swift/README.md"
     "mesh/sdk/swift/scripts/generate-swift-bindings.sh"
-    "mesh/website/src/docs/pages/CLI.md"
+    "mesh/docs-site/content/reference/cli.mdx"
     "mesh/sdk/kotlin/README.md"
     "mesh/sdk/kotlin/example/example-jvm/build.gradle.kts"
     "mesh/crates/mesh-llm-config/src/model/built_in_schema/presentation.rs"
     "mesh/crates/mesh-llm-host-runtime/tests/fixtures/config_schema_reference.json"
-    "mesh/website/src/docs/pages/developing-plugins.md"
+    "mesh/docs-site/content/plugins/developing-plugins.mdx"
+    "mesh/docs-site/content/sdks/sdk-rust.mdx"
+    "mesh/docs-site/content/sdks/sdk-kotlin.mdx"
+    "mesh/docs-site/content/sdks/sdk-swift.mdx"
 )
 
 for logical_file in "${literal_version_files[@]}"; do

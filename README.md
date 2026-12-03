@@ -51,7 +51,7 @@ Install the Apple Silicon Homebrew formula with
 `brew install Mesh-LLM/tap/mesh-llm`. Versioned formulas, Ubuntu and Arch
 packages, checksums, SBOMs, and OCI images are produced by the public
 [`Mesh-LLM/mesh-packaging`](https://github.com/Mesh-LLM/mesh-packaging)
-repository. See the [platform install guides](https://meshllm.cloud/docs/pages/installing-mesh/)
+repository. See the [platform install guides](https://meshllm.cloud/docs/getting-started/installing-mesh/)
 for the supported package matrix and install commands.
 
 Finish setup:
@@ -216,16 +216,17 @@ queue.
 
 ## Install and build notes
 
-Tagged releases publish macOS bundles plus Linux CPU, Linux ARM64 CPU, Linux
-ARM64 CUDA, Linux CUDA, Linux CUDA Blackwell, Linux ROCm, Linux Vulkan, Windows
-CPU, Windows CUDA, Windows ROCm, and Windows Vulkan bundles. Metal is
-macOS-only. Every flavor is composed from the same backend-neutral host for its
-OS/architecture plus one versioned native runtime. The Linux ARM64 CPU artifact is
-`mesh-llm-aarch64-unknown-linux-gnu.tar.gz`; the Linux ARM64 CUDA artifact is
-`mesh-llm-aarch64-unknown-linux-gnu-cuda.tar.gz`. In install and release
-contexts, `arm64` and `aarch64` mean the same 64-bit ARM target. Portable
-archives work offline: the host discovers the adjacent
-`native-runtimes/<runtime-id>` tree before consulting the user cache.
+Tagged releases package a MeshLLM host for Apple Silicon, Linux x86_64 and
+ARM64, and Windows x86_64 and ARM64. The macOS archive includes Metal. The
+Linux and Windows archives include a CPU runtime. The host can also download
+compatible runtimes from the pinned Skippy release. CUDA is available for
+Linux x86_64 and ARM64 and Windows x86_64. ROCm and Vulkan are available for
+Linux and Windows x86_64.
+
+The Windows ARM64 archive is `mesh-llm-aarch64-pc-windows-msvc.zip`.
+The Linux ARM64 archive is `mesh-llm-aarch64-unknown-linux-gnu.tar.gz`.
+Portable archives work offline with their bundled runtime in
+`native-runtimes/<runtime-id>`.
 
 Build from source with `just`:
 

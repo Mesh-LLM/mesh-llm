@@ -16,10 +16,10 @@ describe('buildTOML model and plugin serialization', () => {
       ],
       settings: [
         {
-          id: 'plugin.com.example.tool.url-base',
+          id: 'plugin.com.example.tool.settings.url-base',
           categoryId: 'plugin:com.example.tool',
-          canonicalPath: 'plugin.com.example.tool.url-base',
-          tomlSection: 'plugin.com.example.tool',
+          canonicalPath: 'plugin.com.example.tool.settings.url-base',
+          tomlSection: 'plugin.com.example.tool.settings',
           tomlKey: 'url-base',
           icon: 'cog',
           label: 'URL Base',
@@ -64,14 +64,14 @@ describe('buildTOML model and plugin serialization', () => {
     const toml = buildTOML([], [], [], {
       defaults,
       defaultsValues: {
-        'plugin.com.example.tool.url-base': 'http://localhost:8000/v1',
+        'plugin.com.example.tool.settings.url-base': 'http://localhost:8000/v1',
         'plugin.com.example.tool.settings.foo-bar': 'kept',
         'plugin.com.example.tool.settings.nested.key': 'literal'
       }
     })
 
     expect(toml).toContain('name = "com.example.tool"')
-    expect(toml).toContain('url-base = "http://localhost:8000/v1"')
+    expect(toml.split('[plugin.settings]')[1]).toContain('url-base = "http://localhost:8000/v1"')
     expect(toml).toContain('foo-bar = "kept"')
     expect(toml).toContain('"nested.key" = "literal"')
     expect(toml).not.toContain('url_base')

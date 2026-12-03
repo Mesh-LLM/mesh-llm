@@ -528,6 +528,10 @@ message ServedModelDescriptor {
   optional ServedModelMetadata metadata = 5;
   // Local clients must speak every named plugin channel. Empty means ungated.
   repeated ChannelRequirement requires = 6;
+  // This node issues inference receipts for the model, so a client can
+  // audit the turns it serves (RECEIPTS.md). Absent from older nodes: no
+  // receipts.
+  optional bool receipts = 7;
 }
 
 message ChannelRequirement {
@@ -1081,6 +1085,8 @@ message MeshPolicyPayload {
   // gen <= their current accepted gen for this owner_id.
   uint32 policy_gen = 5;
   repeated MeshModelIntent model_intents = 6;
+  // Optional mesh ID. A non-empty value scopes the policy to that mesh.
+  string mesh_id = 7;
 }
 
 message MeshModelIntent {

@@ -264,7 +264,7 @@ pub(super) fn options_from_embedded_options(embedded: EmbeddedRuntimeOptions) ->
 /// before this branch, which makes this process the owner of SIGINT and
 /// SIGTERM. The plugin lifecycle is otherwise driven by the host connection
 /// closing, so a branch that did not observe the shared delivery would consume
-/// the signal and leave the plugin running indefinitely (#1969 review).
+/// the signal and leave the plugin running indefinitely (issue #1969).
 async fn run_plugin_until_shutdown(name: String, args: Vec<String>) -> Result<()> {
     let shutdown = super::shutdown_signal::wait_for_shutdown_signal();
     run_plugin_until(plugin::run_plugin_process(name, args), shutdown).await
@@ -1934,7 +1934,6 @@ mod tests {
             openai_exchange_grant: None,
             command: None,
             args: Vec::new(),
-            url: None,
             models: None,
             settings: Default::default(),
             startup: Default::default(),
@@ -2126,7 +2125,6 @@ mod tests {
                 openai_exchange_grant: None,
                 command: Some("invalid-blobstore-command".to_owned()),
                 args: Vec::new(),
-                url: None,
                 models: None,
                 settings: Default::default(),
                 startup: Default::default(),
@@ -2167,7 +2165,7 @@ mod tests {
     /// A termination signal must stop the plugin process. `run_runtime_cli`
     /// installs the process-wide handlers before the plugin branch, so a
     /// branch that ignored the shared delivery would consume SIGTERM and keep
-    /// running; this is the regression that guards the fix (#1969 review).
+    /// running; this is the regression that guards the fix (issue #1969).
     #[tokio::test]
     async fn plugin_process_stops_when_a_termination_signal_arrives() {
         let result = super::run_plugin_until(std::future::pending::<anyhow::Result<()>>(), async {

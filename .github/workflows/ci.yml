@@ -123,6 +123,10 @@ jobs:
           SKIPPY_SHA: ${{ needs.skippy.outputs.sha }}
           SKIPPY_REPOSITORY: ${{ needs.skippy.outputs.repository }}
         run: echo "Skippy source = $SKIPPY_REPOSITORY@$SKIPPY_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check Windows release ZIP entry names
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/tests/windows-release-zip-test.ps1
       - run: just test-rust --locked --no-fail-fast
 
   ui:
@@ -275,6 +279,9 @@ jobs:
           - os: windows-2022
             python: python
             binary: target/debug/mesh-llm.exe
+          - os: windows-11-arm
+            python: python
+            binary: target/aarch64-pc-windows-msvc/debug/mesh-llm.exe
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -293,9 +300,18 @@ jobs:
         shell: bash
         run: echo "$MODEL_SHA256  smoke-model.gguf" | sha256sum -c -
       - name: Build MeshLLM host
+        if: matrix.os != 'windows-11-arm'
         env:
           MESH_LLM_SKIP_UI: "1"
-        run: just mesh
+        run: just mesh debug
+      - name: Build MeshLLM with its adjacent ARM64 CPU runtime
+        if: matrix.os == 'windows-11-arm'
+        env:
+          MESH_LLM_SKIP_UI: "1"
+        run: just build backend=cpu
+      - name: Run ARM64 CPU smoke from the build output
+        if: matrix.os == 'windows-11-arm'
+        run: ${{ matrix.python }} scripts/ci-cpu-host-smoke.py ${{ matrix.binary }} smoke-model.gguf --adjacent-runtime
       - name: Run CPU host smoke
         run: ${{ matrix.python }} scripts/ci-cpu-host-smoke.py ${{ matrix.binary }} smoke-model.gguf
 

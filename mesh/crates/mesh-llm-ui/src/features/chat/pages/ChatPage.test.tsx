@@ -20,6 +20,7 @@ describe('ChatPage', () => {
 
     renderChatPage({ transparencyTabEnabled: true })
 
+    for (const details of screen.getAllByRole('button', { name: 'Details' })) await user.click(details)
     await user.click(screen.getByRole('button', { name: 'Inspect transparency' }))
 
     expect(screen.queryByText('No message selected')).not.toBeInTheDocument()
@@ -267,7 +268,7 @@ describe('ChatPage', () => {
     expect(screen.getByRole('option', { name: /peer-model/ })).toBeVisible()
   })
 
-  it('shows live node count and advertised mesh capacity in the header instead of harness fixtures', () => {
+  it('keeps hardware capacity out of the chat header', () => {
     vi.mocked(useModelsQuery).mockReturnValue({
       data: undefined,
       isFetching: false,
@@ -290,8 +291,8 @@ describe('ChatPage', () => {
 
     renderChatPage({ mode: 'live' })
 
-    expect(screen.getByText('2 nodes')).toBeInTheDocument()
-    expect(screen.getByText('159.5 GB')).toBeInTheDocument()
+    expect(screen.queryByText('2 nodes')).not.toBeInTheDocument()
+    expect(screen.queryByText('159.5 GB')).not.toBeInTheDocument()
     expect(screen.queryByText('61.7 GB')).not.toBeInTheDocument()
   })
 

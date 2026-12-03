@@ -1016,27 +1016,28 @@ async fn wire_policy_store_into_node(
         state_dir.clone(),
         authorized_owner_ids.clone(),
     );
-    node.set_policy_store(store.clone(), applicator.clone());
-    // Phase 3.2: load persisted policy from disk and re-apply it so the fleet
-    // intent survives a restart without waiting for the next gossip round.
-    if let Some(ref dir) = state_dir {
-        store.restore_owner_gens(dir).await;
-        match crate::policy::PolicyStore::load_from_disk(dir).await {
-            Ok(Some(signed)) => {
-                if let Some(payload) =
-                    store.install_startup_policy(signed, &authorized_owner_ids).await
-                {
-                    let applicator_clone = applicator.clone();
-                    tokio::spawn(async move {
-                        applicator_clone.apply_policy_payload(&payload).await;
-                    });
+    // Restore before exposing the store to new gossip or management writes.
+    let restored = match state_dir {
+        Some(dir) => {
+            let mesh_id = node.mesh_id().await;
+            match store
+                .restore_from_disk(&dir, &authorized_owner_ids, mesh_id.as_deref())
+                .await
+            {
+                Ok(policy) => policy,
+                Err(error) => {
+                    tracing::warn!("fleet policy: could not restore persisted policy: {error:#}");
+                    None
                 }
             }
-            Ok(None) => {}
-            Err(error) => {
-                tracing::debug!("fleet policy: could not load persisted policy: {error:#}");
-            }
         }
+        None => None,
+    };
+    node.set_policy_store(store, applicator.clone());
+    if let Some(payload) = restored {
+        tokio::spawn(async move {
+            applicator.apply_policy_payload(&payload).await;
+        });
     }
 }
 
