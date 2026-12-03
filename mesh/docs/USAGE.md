@@ -40,7 +40,9 @@ It also installs the MeshLLM notification-area icon from the latest
 [Mesh-LLM/mesh-llm-tray](https://github.com/Mesh-LLM/mesh-llm-tray) release
 into `%LOCALAPPDATA%\Programs\MeshLLM Tray`, only when its `.sha256` checks
 out, and starts it after `setup` in an interactive session. The icon shows
-whether the node is up and opens the console, starts and stops the node; tick
+whether the node is up and opens the console. Starting the node from the icon
+requires the scheduled task created when you opt into the background service
+during `setup`. The icon can also stop the node. Tick
 **Start with Windows** in its menu to keep it. A copy that is already running
 is kept. `mesh-llm uninstall` stops and removes the icon it installed, with its
 Start with Windows entry, so the installer adds it only for a release that can
