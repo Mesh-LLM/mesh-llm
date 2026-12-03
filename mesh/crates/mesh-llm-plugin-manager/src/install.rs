@@ -499,7 +499,10 @@ fn commit_staged(
     mode: CommitMode<'_>,
     metadata_for: impl FnOnce(ExtractedPluginArchive) -> InstalledPluginMetadata,
 ) -> Result<Committed> {
-    let _lock = store.lock_writes()?;
+    let _lock = match mode {
+        CommitMode::CreateUnlessOffered { .. } => store.try_lock_writes()?,
+        _ => store.lock_writes()?,
+    };
     if let CommitMode::CreateUnlessOffered { set } = mode
         && crate::sets::offered_members(store.root(), set)?
             .iter()
@@ -510,10 +513,16 @@ fn commit_staged(
     if mode != CommitMode::Replace
         && let Some(present) = store.load_optional(name)?
     {
+        if let CommitMode::CreateUnlessOffered { set } = mode {
+            crate::sets::record_offered_member_under_lock(store.root(), set, name)?;
+        }
         return Ok(Committed::Kept(present));
     }
     let metadata = metadata_for(staged.commit()?);
     store.save(&metadata)?;
+    if let CommitMode::CreateUnlessOffered { set } = mode {
+        crate::sets::record_offered_member_under_lock(store.root(), set, name)?;
+    }
     Ok(Committed::Placed(metadata))
 }
 
@@ -1184,6 +1193,37 @@ mod tests {
         })
         .unwrap();
         assert_eq!(committed, Committed::Offered);
+        assert!(store.load_optional("demo").unwrap().is_none());
+    }
+
+    #[test]
+    fn setup_records_a_commit_before_a_concurrent_delete() {
+        let temp = TempDir::new().unwrap();
+        let options = options_for(temp.path(), "linux", "x86_64");
+        let archive = temp.path().join("demo.tar.gz");
+        write_archive_with(&archive, "demo");
+        let mut metadata = install_plugin_archive("demo", "9.9.9", &archive, &options, &mut |_| {})
+            .unwrap()
+            .metadata;
+        let store = PluginStore::new(&options.store_root);
+        store.delete("demo").unwrap();
+
+        let first = stage_for_install(&archive, ArchiveExt::TarGz, "demo", &options).unwrap();
+        let second = stage_for_install(&archive, ArchiveExt::TarGz, "demo", &options).unwrap();
+        let mode = CommitMode::CreateUnlessOffered { set: "recommended" };
+        let placed = commit_staged(&store, first, "demo", mode, |archive| {
+            metadata.install_path = archive.install_path;
+            metadata
+        })
+        .unwrap();
+        assert!(matches!(placed, Committed::Placed(_)));
+        store.delete("demo").unwrap();
+
+        let result = commit_staged(&store, second, "demo", mode, |_| {
+            panic!("another setup must respect the deletion")
+        })
+        .unwrap();
+        assert_eq!(result, Committed::Offered);
         assert!(store.load_optional("demo").unwrap().is_none());
     }
 
