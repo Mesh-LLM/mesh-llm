@@ -98,8 +98,6 @@ pub struct ResolvedHardwareConfig {
     pub op_offload: Option<bool>,
     pub no_host_buffer: bool,
     pub check_tensors: bool,
-    pub checkpoint_quantization: Option<String>,
-    pub checkpoint_imatrix: Option<String>,
     pub direct_io: bool,
     pub main_gpu: Option<u32>,
     pub split_mode: skippy_protocol::SplitMode,
@@ -123,6 +121,8 @@ pub struct ResolvedThroughputConfig {
     pub threads: Option<usize>,
     pub threads_batch: Option<usize>,
     pub tuning_profile: String,
+    /// Share of the admission token budget only `local` requests may use.
+    pub local_kv_reserve_percent: u8,
 }
 
 #[derive(Clone, Debug, PartialEq)]

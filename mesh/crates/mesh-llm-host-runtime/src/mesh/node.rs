@@ -6,9 +6,12 @@ use std::net::SocketAddr;
 
 mod construction;
 mod demand;
+mod local_request_metrics;
 mod membership;
 mod ownership;
+mod receipts_advertisement;
 mod routing_telemetry;
+mod served_descriptors;
 mod startup;
 
 pub(crate) use construction::{NodeStartupSpec, ScopedNodeIdentity};
@@ -17,6 +20,9 @@ pub(crate) use membership::{
     membership_token_endpoint,
 };
 
+pub(crate) use local_request_metrics::LocalRequestMetricsSampler;
+pub use local_request_metrics::LocalRequestMetricsSnapshot;
+pub(crate) use routing_telemetry::InferenceAttemptReport;
 pub use startup::detect_local_fit_bytes;
 #[cfg(test)]
 pub(crate) use startup::hardware_snapshot_for_start;
@@ -82,11 +88,16 @@ pub struct Node {
     pub(crate) public_addr: Option<stun::PublicAddr>,
     pub(crate) quic_bind: QuicBindSelection,
     pub(crate) relay_policy: RelayPolicy,
+    /// Effective DNS fallback policy captured at startup and shared with
+    /// membership endpoints so config changes take effect on restart.
+    pub(crate) dns_fallback: Option<mesh_llm_config::DnsFallbackMode>,
     pub(crate) owner_keypair: Option<crate::crypto::OwnerKeypair>,
     pub(crate) local_mesh_requirements: crate::MeshRequirements,
     pub(crate) state: Arc<Mutex<MembershipState>>,
     pub(crate) gossip_verification: Arc<super::signed_records::VerificationGate>,
     pub(crate) gossip_encoder: Arc<crate::protocol::GossipFrameEncoder>,
+    pub(crate) gossip_reply_limiter: Arc<super::gossip::reply_limit::GossipReplyLimiter>,
+    pub(super) peer_discovery: Arc<Mutex<super::gossip::PendingDiscovery>>,
     pub(crate) plugin_message_history: Arc<Mutex<super::plugin_mesh::PluginMessageHistory>>,
     /// Relay-disabled same-identity endpoints that own recovered direct connections.
     /// See [`super::direct_rescue`] for the ownership and shutdown rules.
@@ -97,6 +108,8 @@ pub struct Node {
     pub(crate) model_source: Arc<Mutex<Option<String>>>,
     pub(crate) serving_models: Arc<Mutex<Vec<String>>>,
     pub(crate) served_model_descriptors: Arc<Mutex<Vec<ServedModelDescriptor>>>,
+    /// The served models whose runtime issues inference receipts.
+    pub(crate) receipt_models: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
     pub(crate) served_model_generations: Arc<Mutex<HashMap<String, u64>>>,
     /// The local runtime port each model's current generation (and so its
     /// `weights_digest`) belongs to. A digest read for any other port is not
@@ -120,6 +133,9 @@ pub struct Node {
     /// An attachment to a host-owned full-model backend, never a GPU participant.
     pub(crate) full_model_only: bool,
     pub(crate) mesh_id: Arc<Mutex<Option<String>>>,
+    /// Ticks whenever `mesh_id` is stored, so the runtime can keep the saved
+    /// rejoin preference on the current ID.
+    pub(crate) mesh_id_changed: Arc<tokio::sync::watch::Sender<()>>,
     pub(crate) mesh_policy_hash: Arc<Mutex<Option<String>>>,
     pub(crate) signed_genesis_policy: Arc<Mutex<Option<crate::SignedMeshGenesisPolicy>>>,
     pub(crate) bootstrap_token: Arc<Mutex<Option<crate::SignedBootstrapToken>>>,
@@ -194,6 +210,10 @@ pub struct Node {
     pub(crate) control_listener: Arc<Mutex<Option<ControlListenerLifecycle>>>,
     pub(crate) trust_store: Arc<Mutex<TrustStore>>,
     pub(crate) trust_policy: TrustPolicy,
+    /// Nodes besides this one that may serve its private requests.
+    pub(crate) private_nodes: super::private_nodes::PrivateNodes,
+    /// Per-owner overrides of the tier this node serves requests at.
+    pub(crate) request_tier_owners: super::request_tier::RequestTierOwners,
     pub enumerate_host: bool,
     pub gpu_name: Option<String>,
     pub hostname: Option<String>,
@@ -212,6 +232,9 @@ pub struct Node {
         Arc<crate::runtime::live_request_defaults::LiveRequestDefaults>,
     /// Peers this node's operator chose to stop routing to (local only).
     pub(crate) peer_blocks: crate::network::peer_blocks::PeerBlocks,
+    /// This node's audits of the receipts its peers serve with: their
+    /// worker, and the strikes they count. Shared with its memberships.
+    pub(crate) receipt_audits: Arc<crate::network::receipt_audit::Audits>,
     /// The route-health table the serving surface routes with, registered by
     /// [`crate::network::affinity::AffinityRouter::for_node`], so a plugin
     /// vouching for a peer (an UNBLOCK) can lift that peer's cooldowns.
@@ -224,6 +247,8 @@ pub struct Node {
     pub(crate) unmatched_model_requirements:
         Arc<tokio::sync::Mutex<std::collections::HashSet<(String, String)>>>,
     pub(crate) config_revision_tx: Arc<tokio::sync::watch::Sender<u64>>,
+    #[cfg(test)]
+    pub(crate) test_apply_config_deadline: Arc<std::sync::OnceLock<std::time::Duration>>,
     /// Shared activity policy guard for ingress admission checks.
     pub(crate) activity_policy_guard: crate::runtime::activity_policy::ActivityPolicyGuard,
     /// Whether activity admission details are being advertised onto a public mesh.
@@ -232,6 +257,8 @@ pub struct Node {
     pub(crate) drain_timeout_secs: u64,
     /// Upper bound for private owner-requested graceful drain timeouts.
     pub(crate) drain_timeout_max_secs: u64,
+    /// Whether a peer's stage request may fetch model files this node lacks.
+    pub(crate) peer_stage_source_fetch: crate::inference::skippy::StageSourceFetch,
     pub(crate) runtime_intents: Arc<std::sync::Mutex<Vec<crate::runtime::DesiredRuntimeIntent>>>,
     pub(crate) runtime_instance_lifecycles: Arc<
         std::sync::Mutex<
@@ -255,28 +282,13 @@ pub struct Node {
     pub(crate) is_membership: bool,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct LocalRequestMetricsSnapshot {
-    pub accepted_request_counts: Vec<u64>,
-    pub latency_samples_ms: Vec<u64>,
-}
-
-#[derive(Default)]
-pub(crate) struct LocalRequestMetricsSampler {
-    pub(crate) inner: std::sync::Mutex<LocalRequestMetricsWindow>,
-}
-
-#[derive(Default)]
-pub(crate) struct LocalRequestMetricsWindow {
-    pub(crate) accepted_by_second: VecDeque<(u64, u64)>,
-    pub(crate) completed_latencies_ms: VecDeque<(u64, u64)>,
-}
-
 pub(crate) struct PeerDownReport {
     pub(crate) conn_opt: Option<Connection>,
     pub(crate) peer_addr: Option<EndpointAddr>,
     pub(crate) recently_seen: bool,
     pub(crate) reporter_cooled: bool,
+    /// The target is in the peer table or has a connection.
+    pub(crate) known_target: bool,
 }
 
 pub(crate) fn peer_down_endpoint_id(frame: &crate::proto::node::PeerDown) -> Option<EndpointId> {
@@ -292,86 +304,6 @@ pub(crate) fn peer_down_endpoint_id(frame: &crate::proto::node::PeerDown) -> Opt
         Err(_) => {
             tracing::warn!("PeerDown: peer_id is not a valid public key — rejecting");
             None
-        }
-    }
-}
-
-impl LocalRequestMetricsSampler {
-    pub(crate) fn record_request_accepted(&self) {
-        let now_sec = now_secs();
-        let mut guard = self
-            .inner
-            .lock()
-            .expect("pretty request metrics mutex poisoned");
-        guard.prune(now_sec);
-        if let Some((second, count)) = guard.accepted_by_second.back_mut()
-            && *second == now_sec
-        {
-            *count += 1;
-            return;
-        }
-        guard.accepted_by_second.push_back((now_sec, 1));
-    }
-
-    pub(crate) fn record_request_completed(&self, started_at: std::time::Instant) {
-        let now_sec = now_secs();
-        let latency_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let mut guard = self
-            .inner
-            .lock()
-            .expect("pretty request metrics mutex poisoned");
-        guard.prune(now_sec);
-        guard
-            .completed_latencies_ms
-            .push_back((now_sec, latency_ms));
-    }
-
-    pub(crate) fn snapshot(&self) -> LocalRequestMetricsSnapshot {
-        let now_sec = now_secs();
-        let window_start = now_sec.saturating_sub(PRETTY_LOCAL_REQUEST_WINDOW_SECS - 1);
-        let mut guard = self
-            .inner
-            .lock()
-            .expect("pretty request metrics mutex poisoned");
-        guard.prune(now_sec);
-
-        let accepted_by_second = guard
-            .accepted_by_second
-            .iter()
-            .copied()
-            .collect::<HashMap<_, _>>();
-        let accepted_request_counts = (window_start..=now_sec)
-            .map(|second| accepted_by_second.get(&second).copied().unwrap_or(0))
-            .collect();
-        let latency_samples_ms = guard
-            .completed_latencies_ms
-            .iter()
-            .filter_map(|(second, latency_ms)| (*second >= window_start).then_some(*latency_ms))
-            .collect();
-
-        LocalRequestMetricsSnapshot {
-            accepted_request_counts,
-            latency_samples_ms,
-        }
-    }
-}
-
-impl LocalRequestMetricsWindow {
-    pub(crate) fn prune(&mut self, now_sec: u64) {
-        let oldest_kept_second = now_sec.saturating_sub(PRETTY_LOCAL_REQUEST_WINDOW_SECS - 1);
-        while let Some((second, _)) = self.accepted_by_second.front() {
-            if *second < oldest_kept_second {
-                self.accepted_by_second.pop_front();
-            } else {
-                break;
-            }
-        }
-        while let Some((second, _)) = self.completed_latencies_ms.front() {
-            if *second < oldest_kept_second {
-                self.completed_latencies_ms.pop_front();
-            } else {
-                break;
-            }
         }
     }
 }
@@ -757,6 +689,14 @@ impl Node {
         }
 
         close_endpoint_gracefully(&self.endpoint, "mesh").await;
+        // Keep the verifier registry until work entry points have closed, then
+        // release runner references before an embedded restart.
+        drop(self.take_plugin_manager().await);
+        // Release an accept task parked before startup so it observes closure.
+        self.accepting
+            .1
+            .store(true, std::sync::atomic::Ordering::Release);
+        self.accepting.0.notify_waiters();
     }
 
     fn spawn_accept_loop(&self) {
@@ -823,6 +763,7 @@ impl Node {
             public_addr: None,
             quic_bind: QuicBindSelection::default(),
             relay_policy: RelayPolicy::Disabled,
+            dns_fallback: None,
             owner_keypair: None,
             local_mesh_requirements: crate::MeshRequirements::unrestricted(),
             state: Arc::new(Mutex::new(MembershipState::default())),
@@ -834,6 +775,7 @@ impl Node {
             model_source: Arc::new(Mutex::new(None)),
             serving_models: Arc::new(Mutex::new(Vec::new())),
             served_model_descriptors: Arc::new(Mutex::new(Vec::new())),
+            receipt_models: Arc::default(),
             served_model_generations: Arc::new(Mutex::new(HashMap::new())),
             served_model_weights_ports: Arc::new(Mutex::new(HashMap::new())),
             model_runtime_descriptors: Arc::new(Mutex::new(Vec::new())),
@@ -850,10 +792,13 @@ impl Node {
             identity_state_dir: None,
             full_model_only: false,
             mesh_id: Arc::new(Mutex::new(None)),
+            mesh_id_changed: Arc::new(tokio::sync::watch::channel(()).0),
             mesh_policy_hash: Arc::new(Mutex::new(None)),
             signed_genesis_policy: Arc::new(Mutex::new(None)),
             gossip_verification: Arc::default(),
             gossip_encoder: Arc::default(),
+            gossip_reply_limiter: Arc::default(),
+            peer_discovery: Arc::default(),
             bootstrap_token: Arc::new(Mutex::new(None)),
             join_targets: Arc::new(Mutex::new(Vec::new())),
             first_joined_mesh_ts: Arc::new(Mutex::new(None)),
@@ -902,6 +847,8 @@ impl Node {
             control_listener: Arc::new(Mutex::new(None)),
             trust_store: Arc::new(Mutex::new(TrustStore::default())),
             trust_policy: TrustPolicy::Off,
+            private_nodes: Default::default(),
+            request_tier_owners: Default::default(),
             enumerate_host: false,
             gpu_name: None,
             hostname: None,
@@ -914,6 +861,7 @@ impl Node {
             config_state: Arc::new(tokio::sync::Mutex::new(test_config_state)),
             live_request_defaults: test_live_request_defaults,
             peer_blocks: crate::network::peer_blocks::PeerBlocks::in_memory(),
+            receipt_audits: Arc::default(),
             route_target_health: Arc::new(std::sync::OnceLock::new()),
             config_revision_tx: {
                 let (tx, _rx) = tokio::sync::watch::channel(0);
@@ -925,9 +873,11 @@ impl Node {
             public_mesh: false,
             drain_timeout_secs: mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_SECS,
             drain_timeout_max_secs: mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_MAX_SECS,
+            peer_stage_source_fetch: Default::default(),
             runtime_intents: Arc::new(std::sync::Mutex::new(Vec::new())),
             runtime_instance_lifecycles: Arc::new(std::sync::Mutex::new(HashMap::new())),
             owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
+            test_apply_config_deadline: Arc::default(),
             native_model_lifecycle: Arc::default(),
             model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
             memberships: MeshMemberships::default(),
@@ -1085,198 +1035,6 @@ impl Node {
         self.refresh_served_model_descriptors().await;
     }
 
-    pub async fn set_served_model_descriptors(&self, mut descriptors: Vec<ServedModelDescriptor>) {
-        let model_names: std::collections::HashSet<_> = descriptors
-            .iter()
-            .map(|descriptor| descriptor.identity.model_name.clone())
-            .collect();
-        let mut generations = self.served_model_generations.lock().await;
-        let mut current = self.served_model_descriptors.lock().await;
-        for descriptor in &mut descriptors {
-            if descriptor.identity.weights_digest.is_none() {
-                descriptor.identity.weights_digest = current
-                    .iter()
-                    .find(|existing| existing.identity.model_name == descriptor.identity.model_name)
-                    .and_then(|existing| existing.identity.weights_digest.clone());
-            }
-        }
-        for removed in current
-            .iter()
-            .filter(|descriptor| !model_names.contains(&descriptor.identity.model_name))
-        {
-            let generation = generations
-                .entry(removed.identity.model_name.clone())
-                .or_default();
-            *generation = generation.wrapping_add(1);
-        }
-        *current = descriptors;
-        drop(current);
-        drop(generations);
-        self.model_runtime_descriptors
-            .lock()
-            .await
-            .retain(|runtime| model_names.contains(&runtime.model_name));
-    }
-
-    pub(crate) async fn update_served_model_descriptor(
-        &self,
-        model_name: &str,
-        update: impl FnOnce(Option<ServedModelDescriptor>) -> ServedModelDescriptor,
-    ) {
-        let mut descriptors = self.served_model_descriptors.lock().await;
-        if let Some(existing) = descriptors
-            .iter_mut()
-            .find(|descriptor| descriptor.identity.model_name == model_name)
-        {
-            *existing = update(Some(existing.clone()));
-        } else {
-            descriptors.push(update(None));
-        }
-    }
-
-    pub(crate) async fn begin_served_model_generation(&self, model_name: &str) -> u64 {
-        let mut generations = self.served_model_generations.lock().await;
-        let generation = generations.entry(model_name.to_string()).or_default();
-        *generation = generation.wrapping_add(1);
-        let generation = *generation;
-
-        let mut descriptors = self.served_model_descriptors.lock().await;
-        if let Some(descriptor) = descriptors
-            .iter_mut()
-            .find(|descriptor| descriptor.identity.model_name == model_name)
-        {
-            descriptor.identity.weights_digest = None;
-        } else {
-            descriptors.push(ServedModelDescriptor {
-                identity: ServedModelIdentity {
-                    model_name: model_name.to_string(),
-                    source_kind: ModelSourceKind::LocalGguf,
-                    local_file_name: Some(format!("{model_name}.gguf")),
-                    ..Default::default()
-                },
-                requires: Vec::new(),
-                capabilities_known: false,
-                capabilities: crate::models::ModelCapabilities::default(),
-                topology: None,
-                metadata: crate::models::served_model_metadata_for_model(model_name),
-            });
-        }
-        generation
-    }
-
-    /// Record the local runtime `port` the generation `begin_served_model_generation`
-    /// returned will serve on. Ignored when a newer generation has begun.
-    pub(crate) async fn bind_served_model_generation_to_port(
-        &self,
-        model_name: &str,
-        generation: u64,
-        port: u16,
-    ) {
-        let generations = self.served_model_generations.lock().await;
-        if generations.get(model_name).copied() == Some(generation) {
-            self.served_model_weights_ports
-                .lock()
-                .await
-                .insert(model_name.to_string(), (generation, port));
-        }
-    }
-
-    /// Load a model on `port` the way the runtime does: a new generation
-    /// bound to that port, carrying `digest`.
-    #[cfg(test)]
-    pub(crate) async fn load_model_for_tests(&self, model_name: &str, port: u16, digest: &str) {
-        let generation = self.begin_served_model_generation(model_name).await;
-        self.bind_served_model_generation_to_port(model_name, generation, port)
-            .await;
-        assert!(
-            self.set_served_model_weights_digest_for_generation(
-                model_name,
-                generation,
-                Some(digest.to_owned()),
-            )
-            .await
-        );
-    }
-
-    /// Drop `identity.weights_digest` unless it was computed for the runtime
-    /// instance on `port`. The node-wide descriptor keeps only the newest
-    /// generation's digest, so a request that reached an older instance of the
-    /// same model name (its file replaced between loads) must not report the
-    /// newer file's bytes as the ones it ran.
-    pub(crate) async fn scope_weights_digest_to_port(
-        &self,
-        identity: &mut ServedModelIdentity,
-        port: u16,
-    ) {
-        if identity.weights_digest.is_none() {
-            return;
-        }
-        let name = &identity.model_name;
-        let current = self
-            .served_model_generations
-            .lock()
-            .await
-            .get(name)
-            .copied();
-        let bound = self
-            .served_model_weights_ports
-            .lock()
-            .await
-            .get(name)
-            .copied();
-        if bound.is_none() || bound != current.map(|generation| (generation, port)) {
-            identity.weights_digest = None;
-        }
-    }
-
-    pub(crate) async fn set_served_model_weights_digest_for_generation(
-        &self,
-        model_name: &str,
-        generation: u64,
-        weights_digest: Option<String>,
-    ) -> bool {
-        let generations = self.served_model_generations.lock().await;
-        if generations.get(model_name).copied() != Some(generation) {
-            return false;
-        }
-        let mut descriptors = self.served_model_descriptors.lock().await;
-        let Some(descriptor) = descriptors
-            .iter_mut()
-            .find(|descriptor| descriptor.identity.model_name == model_name)
-        else {
-            return false;
-        };
-        descriptor.identity.weights_digest = weights_digest;
-        true
-    }
-
-    pub async fn upsert_served_model_descriptor(&self, descriptor: ServedModelDescriptor) {
-        let mut descriptors = self.served_model_descriptors.lock().await;
-        if let Some(existing) = descriptors
-            .iter_mut()
-            .find(|existing| existing.identity.model_name == descriptor.identity.model_name)
-        {
-            *existing = descriptor;
-        } else {
-            descriptors.push(descriptor);
-        }
-    }
-
-    pub async fn remove_served_model_descriptor(&self, model_name: &str) {
-        let mut generations = self.served_model_generations.lock().await;
-        let generation = generations.entry(model_name.to_string()).or_default();
-        *generation = generation.wrapping_add(1);
-        self.served_model_descriptors
-            .lock()
-            .await
-            .retain(|descriptor| descriptor.identity.model_name != model_name);
-        drop(generations);
-        self.model_runtime_descriptors
-            .lock()
-            .await
-            .retain(|runtime| runtime.model_name != model_name);
-    }
-
     pub async fn set_model_runtime_context_length(
         &self,
         model_name: &str,
@@ -1351,36 +1109,6 @@ impl Node {
         })
     }
 
-    /// Locally served descriptors only -- unlike [`Self::all_served_model_descriptors`],
-    /// never includes a peer's gossiped copy, so a caller matching on
-    /// `model_name` cannot be handed a peer's descriptor for a same-named
-    /// model. `network/openai/ingress.rs`'s serving-provenance lookup relies
-    /// on that: gossip strips `weights_digest` before it crosses the wire
-    /// (see `protocol/convert.rs`), so a peer descriptor would silently read
-    /// back `None` even when this host's own load-time digest is known.
-    /// Endpoint-local workload admission also snapshots only this node's
-    /// models, never a peer's copy.
-    pub async fn served_model_descriptors(&self) -> Vec<ServedModelDescriptor> {
-        self.served_model_descriptors.lock().await.clone()
-    }
-
-    pub async fn all_served_model_descriptors(&self) -> Vec<ServedModelDescriptor> {
-        // Local descriptors carry the channel requirements plugins attached,
-        // exactly as peers see them in announcements.
-        let hosted_models = self.hosted_models.lock().await.clone();
-        let mut descriptors = self.descriptors_with_requirements(&hosted_models).await;
-        let peer_descriptors = {
-            let state = self.state.lock().await;
-            state
-                .peers
-                .values()
-                .flat_map(|peer| peer.served_model_descriptors.clone())
-                .collect::<Vec<_>>()
-        };
-        descriptors.extend(peer_descriptors);
-        descriptors
-    }
-
     pub async fn serving_models(&self) -> Vec<String> {
         self.serving_models.lock().await.clone()
     }
@@ -1439,52 +1167,6 @@ impl Node {
             crate::runtime::InstanceRequestGuard::new(record.in_flight_tracker())
                 .with_residency(residency),
         ))
-    }
-
-    pub(crate) async fn refresh_served_model_descriptors(&self) {
-        let serving_models = self.serving_models.lock().await.clone();
-        let existing_by_name: HashMap<_, _> = self
-            .served_model_descriptors
-            .lock()
-            .await
-            .iter()
-            .map(|descriptor| (descriptor.identity.model_name.clone(), descriptor.clone()))
-            .collect();
-        let mut descriptors = if let Some(primary_model_name) = serving_models.first() {
-            let model_source = self.model_source.lock().await.clone();
-            let primary_model_path = crate::models::find_model_path(primary_model_name);
-            infer_served_model_descriptors(
-                primary_model_name,
-                &serving_models,
-                model_source.as_deref(),
-                Some(primary_model_path.as_path()),
-            )
-        } else {
-            Vec::new()
-        };
-        for descriptor in &mut descriptors {
-            if descriptor.metadata.is_none() {
-                descriptor.metadata =
-                    crate::models::served_model_metadata_for_model(&descriptor.identity.model_name);
-            }
-            if let Some(existing) = existing_by_name.get(&descriptor.identity.model_name) {
-                if existing.identity.source_kind == ModelSourceKind::LocalGguf
-                    || (descriptor.identity.model_name.starts_with("local-gguf/")
-                        && existing.identity.source_kind != ModelSourceKind::Unknown)
-                {
-                    descriptor.identity = existing.identity.clone();
-                }
-                descriptor.capabilities = existing.capabilities;
-                descriptor.capabilities_known = existing.capabilities_known;
-                if existing.topology.is_some() {
-                    descriptor.topology = existing.topology.clone();
-                }
-                if existing.metadata.is_some() {
-                    descriptor.metadata = existing.metadata.clone();
-                }
-            }
-        }
-        self.set_served_model_descriptors(descriptors).await;
     }
 
     /// Set the operator-facing display name for this node.
@@ -1668,6 +1350,12 @@ impl Node {
         self.mesh_id.lock().await.clone()
     }
 
+    /// Notified each time the node stores a mesh ID: when it first takes
+    /// one and when it later converges on a lower one.
+    pub(crate) fn subscribe_mesh_id_changes(&self) -> tokio::sync::watch::Receiver<()> {
+        self.mesh_id_changed.subscribe()
+    }
+
     pub async fn first_joined_mesh_ts(&self) -> Option<u64> {
         *self.first_joined_mesh_ts.lock().await
     }
@@ -1682,8 +1370,15 @@ impl Node {
         }
     }
 
-    /// Set the mesh identity. If None was set, adopts the given ID (from gossip).
-    /// If already set, ignores (originator's ID wins).
+    /// Adopt a mesh ID announced by a direct peer.
+    ///
+    /// With no ID yet, the node takes the announced one. A node in an
+    /// unrestricted public mesh then moves to any lower ID it hears, so a mesh
+    /// whose nodes each started with their own ID settles on one ID.
+    /// Requirement-aware meshes keep their policy-derived ID, and private
+    /// meshes keep first-heard adoption: an SDK membership in one keeps a fixed
+    /// ID and refuses peers that announce another, so moving would cut a worker
+    /// off from it.
     pub async fn set_mesh_id(&self, id: String) {
         if let Some(state) = self.requirement_mesh_state.lock().await.clone()
             && state.mesh_id != id
@@ -1695,10 +1390,8 @@ impl Node {
             );
             return;
         }
-        let mut current = self.mesh_id.lock().await;
-        if current.is_none() {
-            *current = Some(id);
-            drop(current);
+        if self.adopt_announced_mesh_id(id).await {
+            self.mesh_id_changed.send_replace(());
             self.emit_plugin_mesh_event(
                 crate::plugin::proto::mesh_event::Kind::MeshIdUpdated,
                 None,
@@ -1706,6 +1399,24 @@ impl Node {
             )
             .await;
         }
+    }
+
+    /// Store `id` when the node has none, or when it is a lower ID of an
+    /// unrestricted public mesh. Returns whether the stored ID changed.
+    async fn adopt_announced_mesh_id(&self, id: String) -> bool {
+        let converges = self.public_mesh
+            && !self.is_membership
+            && self.local_mesh_requirements.is_unrestricted();
+        let mut current = self.mesh_id.lock().await;
+        match current.as_deref() {
+            None => {}
+            Some(ours) if converges && id.as_str() < ours => {
+                tracing::info!("mesh ID converged from {ours} to {id}");
+            }
+            Some(_) => return false,
+        }
+        *current = Some(id);
+        true
     }
 
     /// Set mesh ID unconditionally (for originator).
@@ -1717,6 +1428,7 @@ impl Node {
             );
         }
         *self.mesh_id.lock().await = Some(id);
+        self.mesh_id_changed.send_replace(());
         self.emit_plugin_mesh_event(
             crate::plugin::proto::mesh_event::Kind::MeshIdUpdated,
             None,

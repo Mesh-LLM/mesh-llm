@@ -97,14 +97,18 @@ pub(super) fn minimal_valid_config() -> MeshConfig {
         },
         mesh_requirements: Default::default(),
         owner_control: Default::default(),
+        private: Default::default(),
+        request_tiers: Default::default(),
         telemetry: Default::default(),
         analytics: Default::default(),
         updates: Default::default(),
+        network: Default::default(),
         defaults: None,
         runtime: Default::default(),
         models: vec![],
         plugins: vec![],
         logging: Default::default(),
+        receipts: Default::default(),
         extra: Default::default(),
     }
 }

@@ -10,8 +10,8 @@ mod plugin_cli;
 mod runtime;
 mod setup;
 
-use anyhow::Result;
-use mesh_llm_cli::{Cli, Command, DiscoverArgs, ModelPrepareArgs, UninstallArgs};
+use anyhow::{Context, Result};
+use mesh_llm_cli::{Cli, Command, DiscoverArgs, JoiningOptions, ModelPrepareArgs, UninstallArgs};
 
 use self::analytics::dispatch_analytics_command;
 use self::config::dispatch_config_command;
@@ -46,7 +46,20 @@ pub async fn dispatch(cli: &Cli) -> Result<bool> {
 
 async fn dispatch_command(cli: &Cli, cmd: &Command) -> Result<()> {
     match cmd {
-        Command::Auth { command } => mesh_llm_commands::auth::run_auth_command(command),
+        Command::Auth { command } => {
+            mesh_llm_host_runtime::command_support::audit::initialize_audit_logging_for_cli(
+                cli.config.as_deref(),
+                cli.logging.audit_log_path.clone(),
+                cli.logging.audit_log_format,
+                cli.logging.audit_log_level,
+            )
+            .context("Failed to initialize auth audit logging")?;
+            let result = mesh_llm_commands::auth::run_auth_command(command);
+            let flushed = mesh_llm_events::audit::flush_audit()
+                .await
+                .context("Failed to flush the auth audit log");
+            result.and(flushed)
+        }
         Command::KvCache { command } => {
             mesh_llm_commands::kv_cache::dispatch_kv_cache_command(command).await
         }
@@ -67,6 +80,41 @@ async fn dispatch_command(cli: &Cli, cmd: &Command) -> Result<()> {
     }
 }
 
+/// `gpus`, model and download commands read this host's devices and memory.
+/// With a dynamic native runtime those come from the loaded runtime, so load
+/// the one `serve` would select (bundled or installed, never downloaded)
+/// before surveying. Without it the survey falls back to what the OS reports
+/// and can disagree with what `serve` advertises. A runtime that fails to load
+/// leaves that fallback in place rather than failing a read-only command.
+///
+/// The model subcommands that render the local fit budget (`search`, `show`)
+/// or resolve a repo ref fit-aware (`download`) need the same survey; the
+/// others never read device memory and skip the load.
+async fn load_installed_native_runtime(cli: &Cli) {
+    if let Err(error) = mesh_llm_host_runtime::load_installed_native_runtime_for_cli(
+        cli.config.as_deref(),
+        cli.placement.llama_flavor.map(crate::map_binary_flavor),
+    )
+    .await
+    {
+        use std::io::Write as _;
+        if cli.logging.debug {
+            // The full chain is debug-only: it names settings these commands
+            // forced themselves (downloads off), which reads as advice about
+            // config the user never touched.
+            let _ = writeln!(
+                mesh_llm_events::console_err(),
+                "native runtime load failed: {error:#}"
+            );
+        }
+        // stderr, so `--json` output on stdout stays machine-readable.
+        let _ = writeln!(
+            mesh_llm_events::console_err(),
+            "⚠️ Native runtime not loaded; this host's device memory comes from what the OS reports and may differ from what `serve` advertises. Run `mesh-llm runtime install` to match `serve`."
+        );
+    }
+}
+
 /// Model and download commands size and select models for this host with the
 /// same local fit budget as `serve`, so they honour `gpu.host_ram_offload`
 /// from the config. An absent config leaves the default, off; an unreadable or
@@ -80,28 +128,57 @@ fn apply_config_host_ram_offload(config_path: Option<&std::path::Path>) -> Resul
     Ok(())
 }
 
+/// The `models` subcommands that render the local fit budget in their output
+/// (`search`, `show`) or resolve a repo ref fit-aware (`download`), so they
+/// read this host's device memory and need the runtime-backed survey.
+fn models_command_reads_fit_budget(command: &mesh_llm_cli::models::ModelsCommand) -> bool {
+    matches!(
+        command,
+        mesh_llm_cli::models::ModelsCommand::Search { .. }
+            | mesh_llm_cli::models::ModelsCommand::Show { .. }
+            | mesh_llm_cli::models::ModelsCommand::Download { .. }
+    )
+}
+
+/// Whether a `gpus` subcommand reads the hardware survey. `run-benchmark`
+/// resolves and runs its own benchmark tool and never reads the survey, so it
+/// skips the runtime load.
+fn gpu_command_reads_survey(command: Option<&mesh_llm_cli::GpuCommand>) -> bool {
+    !matches!(command, Some(mesh_llm_cli::GpuCommand::RunBenchmark { .. }))
+}
+
+/// Run a `gpus` command, loading the native runtime first when it reads the
+/// hardware survey.
+async fn dispatch_gpus(
+    cli: &Cli,
+    json: bool,
+    command: Option<&mesh_llm_cli::GpuCommand>,
+) -> Result<()> {
+    if gpu_command_reads_survey(command) {
+        load_installed_native_runtime(cli).await;
+    }
+    mesh_llm_commands::gpus::dispatch_gpu_command(json, command, cli.config.as_deref())
+}
+
 /// Dispatch general CLI commands and propagate the selected command's result.
 async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
     match cmd {
         Command::Serve | Command::Client => Ok(()),
         Command::Models { command } => {
             apply_config_host_ram_offload(cli.config.as_deref())?;
+            if models_command_reads_fit_budget(command) {
+                load_installed_native_runtime(cli).await;
+            }
             dispatch_models_command(command).await?;
             Ok(())
         }
         Command::Download { name, draft } => {
             apply_config_host_ram_offload(cli.config.as_deref())?;
+            load_installed_native_runtime(cli).await;
             dispatch_download_command(name.as_deref(), *draft).await
         }
         Command::Update { .. } => mesh_llm_commands::update::run_update(cli).await,
-        Command::Gpus { json, command } => {
-            mesh_llm_commands::gpus::dispatch_gpu_command(
-                *json,
-                command.as_ref(),
-                cli.config.as_deref(),
-            )?;
-            Ok(())
-        }
+        Command::Gpus { json, command } => dispatch_gpus(cli, *json, command.as_ref()).await,
         Command::Runtime { .. } | Command::KvCache { .. } => {
             unreachable!("runtime and kv-cache commands are dispatched before general commands")
         }
@@ -110,6 +187,13 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
         }
         Command::Analytics { command } => {
             dispatch_analytics_command(command, cli.config.as_deref())
+        }
+        Command::Private { command } => {
+            mesh_llm_commands::private_nodes::dispatch_private_command(
+                command,
+                cli.config.as_deref(),
+            )
+            .await
         }
         Command::Uninstall(UninstallArgs {
             dry_run,
@@ -152,7 +236,7 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
             parallel,
         } => run_load(name, *port, LoadSizing::from_flags(*ctx_size, *parallel)).await,
         Command::Unload { name, port } => run_drop(name, *port).await,
-        Command::Status { port } => run_status(*port).await,
+        Command::Status { port, json } => run_status(*port, *json).await,
         Command::Stop => run_stop(),
         Command::ServiceHost => mesh_llm_commands::setup::run_service_host(),
         Command::Discover(DiscoverArgs {
@@ -162,7 +246,12 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
             region,
             auto,
             relay,
+            // resolved through cli.effective_mesh_discovery_mode()
+            mesh_discovery_mode: _,
         }) => {
+            // The runtime surfaces enforce their own relay constraint at
+            // startup; only discover's own relay rule applies here.
+            mesh_llm_cli::validate_discovery_mode_args(cli)?;
             run_discover(DiscoverOptions {
                 name: name.clone(),
                 model: model.clone(),
@@ -170,7 +259,7 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
                 region: region.clone(),
                 auto_join: *auto,
                 relays: relay.clone(),
-                discovery_mode: cli.joining.mesh_discovery_mode,
+                discovery_mode: cli.effective_mesh_discovery_mode(),
                 supplied_join_tokens: cli.joining.join.clone(),
             })
             .await
@@ -181,7 +270,7 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
         Command::Goose { .. }
         | Command::Claude { .. }
         | Command::Pi { .. }
-        | Command::Opencode { .. } => dispatch_agent_command(cmd).await,
+        | Command::Opencode { .. } => dispatch_agent_command(cmd, &cli.joining).await,
         Command::Skills { command } => mesh_llm_commands::skills::run_skills_command(command),
         Command::Plugin { command } => run_plugin_command(command, cli).await,
         Command::Benchmark { command } => {
@@ -196,23 +285,26 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
     }
 }
 
-async fn dispatch_agent_command(cmd: &Command) -> Result<()> {
+/// A launcher that finds no node on its port starts one, joining with `joining`.
+async fn dispatch_agent_command(cmd: &Command, joining: &JoiningOptions) -> Result<()> {
     match cmd {
         Command::Goose {
             model,
             port,
             console,
-        } => mesh_llm_commands::agent_cli::run_goose(model.clone(), *port, *console).await,
+        } => mesh_llm_commands::agent_cli::run_goose(model.clone(), *port, *console, joining).await,
         Command::Claude {
             model,
             port,
             console,
-        } => mesh_llm_commands::agent_cli::run_claude(model.clone(), *port, *console).await,
+        } => {
+            mesh_llm_commands::agent_cli::run_claude(model.clone(), *port, *console, joining).await
+        }
         Command::Pi { model, host, write } => {
-            mesh_llm_commands::agent_cli::run_pi(model.clone(), host, *write).await
+            mesh_llm_commands::agent_cli::run_pi(model.clone(), host, *write, joining).await
         }
         Command::Opencode { model, host, write } => {
-            mesh_llm_commands::agent_cli::run_opencode(model.clone(), host, *write).await
+            mesh_llm_commands::agent_cli::run_opencode(model.clone(), host, *write, joining).await
         }
         _ => unreachable!("dispatch_agent_command called for non-agent command"),
     }
@@ -226,7 +318,7 @@ async fn dispatch_model_prepare(cmd: &Command) -> Result<()> {
         model_id,
         flavor,
         timeout,
-        mesh_llm_ref,
+        skippy_ref,
         dry_run,
         confirm,
         follow,
@@ -250,7 +342,7 @@ async fn dispatch_model_prepare(cmd: &Command) -> Result<()> {
             generation_defaults: None,
             flavor,
             timeout,
-            mesh_llm_ref,
+            skippy_ref,
             experimental: false,
             dry_run: *dry_run,
             confirm: *confirm,
@@ -320,5 +412,42 @@ fn plugin_runtime_options_from_cli(cli: &Cli) -> mesh_llm_host_runtime::RuntimeO
         publish: cli.mesh_policy.publish,
         nostr_discovery: cli.nostr_discovery,
         ..mesh_llm_host_runtime::RuntimeOptions::default()
+    }
+}
+
+#[cfg(test)]
+mod discovery_mode_dispatch_tests {
+    use super::dispatch_general_command;
+    use clap::Parser;
+    use mesh_llm_cli::{Cli, Command};
+
+    #[tokio::test]
+    async fn discover_dispatch_rejects_relays_in_mdns_mode_before_any_discovery() {
+        let cli = Cli::parse_from([
+            "mesh-llm",
+            "discover",
+            "--mesh-discovery-mode",
+            "mdns",
+            "--relay",
+            "wss://relay.example",
+        ]);
+        let command = cli.command.as_ref().expect("discover subcommand");
+        assert!(matches!(command, Command::Discover { .. }));
+
+        // Guards the failure mode, not the happy path: an unwired validator
+        // falls through to a real LAN mDNS browse (~seconds) before failing.
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            dispatch_general_command(&cli, command),
+        )
+        .await
+        .expect("dispatch must return quickly; a timeout means the validator was unwired and discovery ran");
+
+        let err = outcome
+            .expect_err("dispatch must enforce the relay/mode constraint before discovering");
+        assert!(
+            err.to_string().contains("discover --relay"),
+            "error should name the discover relay constraint: {err}"
+        );
     }
 }

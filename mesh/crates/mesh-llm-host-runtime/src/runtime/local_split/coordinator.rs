@@ -74,7 +74,7 @@ impl SplitTopologyGeneration {
 
     /// Run this generation with `choice` on every hop. The codec rides each
     /// stage's load request and the topology hash, so all stages of one
-    /// generation use the coordinator's choice. Every stage-generation-16
+    /// generation use the coordinator's choice. Every stage-generation-19
     /// peer decodes every codec, so no choice needs a capability check.
     pub(super) fn with_activation_codec(mut self, choice: SplitActivationCodec) -> Self {
         self.activation_codec = choice.codec;
@@ -137,7 +137,6 @@ pub(super) struct SplitTopologyCoordinator {
     pub(super) runtime_profile: String,
     pub(super) package: skippy::SkippyPackageIdentity,
     pub(super) compact_meta: crate::models::gguf::GgufCompactMeta,
-    pub(super) split_certification: skippy::SplitCertificationAdmission,
     pub(super) active: SplitTopologyGeneration,
     pub(super) projector_path: Option<String>,
     pub(super) ctx_size: u32,
@@ -842,7 +841,6 @@ impl SplitTopologyCoordinator {
             projector_path: self.projector_path.clone(),
             ctx_size: self.ctx_size,
             compact_meta: &self.compact_meta,
-            split_certification: self.split_certification,
             capacity_budget_bytes: self.capacity_budget_bytes,
             cache_type_k_override: self.cache_type_k_override.as_deref(),
             cache_type_v_override: self.cache_type_v_override.as_deref(),

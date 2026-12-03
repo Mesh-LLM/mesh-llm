@@ -6,19 +6,18 @@ use crate::network::target_health::{TargetHealth, TargetHealthOutcome, TargetRep
 use iroh::EndpointId;
 use mesh_llm_routing::affinity as shared_affinity;
 use mesh_llm_routing::request_cost;
-
-/// Fewest prompt tokens a reply needs before it teaches the bytes-per-token
-/// ratio, and how many models the ratio is kept for.
-const MIN_PROMPT_SIZE_SAMPLE_TOKENS: u64 = 64;
-const PROMPT_SIZE_MAX_MODELS: usize = 1_024;
-
-/// Smallest credited prefix that lets a cache hit override normal routing.
-const MIN_SAVED_TOKENS: u32 = mesh_llm_routing::cache_aware::DEFAULT_MIN_SAVED_TOKENS;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// Fewest prompt tokens a reply needs before it teaches the bytes-per-token
+/// ratio, and how many models the ratio is kept for.
+const MIN_PROMPT_SIZE_SAMPLE_TOKENS: u64 = 64;
+const PROMPT_SIZE_MAX_MODELS: usize = 1_024;
+/// Smallest credited prefix that lets a cache hit override normal routing.
+const MIN_SAVED_TOKENS: u32 = request_cost::DEFAULT_MIN_SAVED_TOKENS;
 
 /// How long a remembered auto-routed model stays valid for a given session
 /// key. Matches the prefix affinity TTL so sticky chats and sticky routing
@@ -217,6 +216,31 @@ impl AffinityRouter {
     ) -> Option<(election::InferenceTarget, RoutingReservation)> {
         self.reservations
             .reserve(model, candidates, spread_limit, preferred, affinity_applied)
+    }
+
+    /// Two-choice host pick and reservation over `candidates` for a request
+    /// without affinity; see [`RoutingReservations::reserve_two_choice`].
+    /// Hosts with a reputation penalty, and those `deprioritized` marks, are
+    /// spillover: drawn only when no other candidate remains.
+    pub(crate) fn reserve_two_choice_target(
+        &self,
+        model: &str,
+        candidates: &[election::InferenceTarget],
+        deprioritized: impl Fn(&election::InferenceTarget) -> bool,
+        weight_of: impl Fn(&election::InferenceTarget) -> crate::network::router::PlacementWeight,
+    ) -> Option<(election::InferenceTarget, RoutingReservation)> {
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos() as u64;
+        let penalized = self.target_health.penalized_targets(model, candidates);
+        self.reservations.reserve_two_choice(
+            model,
+            candidates,
+            |target| penalized.contains(target) || deprioritized(target),
+            weight_of,
+            seed,
+        )
     }
 
     /// Look up a previously-classified model name for an auto-routed session.

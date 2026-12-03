@@ -1,13 +1,11 @@
 use super::cancellation::{CancelUpstream, cancel_upstream_if_client_disconnected};
 use super::common::{
-    PeerCapsuleIdSink, ResponseRetryPolicy, RouteAttemptLoggingContext, RouteAttemptResult,
+    PeerServedModelSink, ResponseRetryPolicy, RouteAttemptLoggingContext, RouteAttemptResult,
     retryable_route_result_from_error,
 };
 use super::dispatch::{RelayAttemptContext, relay_attempted_response};
-use super::probe::{
-    PEER_CAPSULE_ID_HEADER, ResponseProbe, peer_response_header_value, probe_http_response,
-    probe_http_response_local,
-};
+use super::probe::{ResponseProbe, probe_http_response, probe_http_response_local};
+use super::receipt_watch::{ReceiptWatch, refuse_unwatched};
 use super::served_model_headers::{ServedModelHeaders, set_served_model_headers};
 use crate::logging::OpenAiRouteObserver;
 use crate::mesh;
@@ -35,8 +33,30 @@ pub(in crate::network::openai) async fn route_local_attempt(
         response_adapter,
         route_observer,
         served_by,
-        peer_capsule_id,
+        peer_served_model_sink,
+        trust: _,
+        receipt_audit: _,
     } = logging;
+    let marked;
+    let private_scope = mesh::current_private_scope();
+    let private = private_scope.is_some();
+    let prefetched = match private_scope {
+        Some(scope) => {
+            // Whichever route chose it: a private request runs on this node
+            // only inside its scope.
+            if !node.local_in_private_scope(&scope) {
+                return RouteAttemptResult::RetryableUnavailable;
+            }
+            marked = crate::network::openai::routing_scope::mark_private_for_local_server(
+                prefetched, &scope,
+            );
+            &marked[..]
+        }
+        None => prefetched,
+    };
+    // Skippy orders, evicts and partitions its caches by the request's class.
+    let classified = mesh::request_tier::mark_class_for_local_server(prefetched, private);
+    let prefetched = classified.as_deref().unwrap_or(prefetched);
     let served_model = served_model_headers_for_mesh_peer(node, tcp_stream, model, port).await;
     let Ok((_instance_request, mut upstream)) = acquire_local_attempt_upstream(node, port).await
     else {
@@ -59,7 +79,7 @@ pub(in crate::network::openai) async fn route_local_attempt(
         response_adapter,
         served_by,
         served_model.as_ref(),
-        peer_capsule_id,
+        peer_served_model_sink,
         route_observer,
     )
     .await
@@ -110,7 +130,7 @@ pub(super) async fn route_local_attempt_after_forward<U: AsyncRead + Unpin + Can
     response_adapter: ResponseAdapter,
     served_by: Option<&str>,
     served_model: Option<&ServedModelHeaders>,
-    peer_capsule_id: Option<&PeerCapsuleIdSink>,
+    peer_served_model_sink: Option<&PeerServedModelSink>,
     route_observer: OpenAiRouteObserver<'_>,
 ) -> RouteAttemptResult {
     match probe_with_downstream_disconnect(tcp_stream, probe_http_response_local(upstream)).await {
@@ -119,7 +139,7 @@ pub(super) async fn route_local_attempt_after_forward<U: AsyncRead + Unpin + Can
                 .await
         }
         ProbeOutcome::Response(Ok(mut probe)) => {
-            record_peer_response_markers(peer_capsule_id, &probe);
+            record_peer_served_model(peer_served_model_sink, &probe);
             // Recorded before the headers are set below, so this node never
             // records its own model as a peer's, and a paid seller's headers
             // read here never reach this node's client.
@@ -134,6 +154,7 @@ pub(super) async fn route_local_attempt_after_forward<U: AsyncRead + Unpin + Can
                     commit_message: "API proxy (local) ended after commit",
                     served_by,
                     route_observer,
+                    require_sse_done: false,
                 },
                 retry_policy,
                 response_adapter,
@@ -150,7 +171,7 @@ pub(super) async fn route_local_attempt_after_forward<U: AsyncRead + Unpin + Can
     }
 }
 
-enum ProbeOutcome {
+pub(super) enum ProbeOutcome {
     ClientDisconnected,
     Response(Result<ResponseProbe>),
 }
@@ -158,7 +179,10 @@ enum ProbeOutcome {
 /// Race the complete upstream response probe against a non-consuming
 /// downstream close check. Pipelined TCP bytes leave the watcher pending, while
 /// a TCP reset or QUIC STOP_SENDING reports a client disconnect promptly.
-async fn probe_with_downstream_disconnect<F>(client: &ClientStream, probe: F) -> ProbeOutcome
+pub(super) async fn probe_with_downstream_disconnect<F>(
+    client: &ClientStream,
+    probe: F,
+) -> ProbeOutcome
 where
     F: Future<Output = Result<ResponseProbe>>,
 {
@@ -182,7 +206,7 @@ async fn route_remote_attempt_after_forward<R: AsyncRead + Unpin + CancelUpstrea
     retry_policy: ResponseRetryPolicy,
     response_adapter: ResponseAdapter,
     served_by: Option<&str>,
-    peer_capsule_id: Option<&PeerCapsuleIdSink>,
+    peer_served_model_sink: Option<&PeerServedModelSink>,
     route_observer: OpenAiRouteObserver<'_>,
 ) -> RouteAttemptResult {
     match probe_with_downstream_disconnect(tcp_stream, probe_http_response(quic_recv)).await {
@@ -194,7 +218,7 @@ async fn route_remote_attempt_after_forward<R: AsyncRead + Unpin + CancelUpstrea
             .await
         }
         ProbeOutcome::Response(Ok(mut probe)) => {
-            record_peer_response_markers(peer_capsule_id, &probe);
+            record_peer_served_model(peer_served_model_sink, &probe);
             // The peer's served-model headers are for this node's own exchange
             // events; they are never relayed on to this node's client.
             set_served_model_headers(&mut probe, None);
@@ -208,6 +232,7 @@ async fn route_remote_attempt_after_forward<R: AsyncRead + Unpin + CancelUpstrea
                     commit_message: "API proxy (remote) ended after commit",
                     served_by,
                     route_observer,
+                    require_sse_done: false,
                 },
                 retry_policy,
                 response_adapter,
@@ -238,9 +263,25 @@ pub(in crate::network::openai) async fn route_remote_attempt(
         response_adapter,
         route_observer,
         served_by,
-        peer_capsule_id,
+        peer_served_model_sink,
+        trust,
+        receipt_audit,
     } = logging;
-    let (mut quic_send, mut quic_recv) = match node.open_http_tunnel(host_id).await {
+    let mut watch = match ReceiptWatch::begin(
+        node,
+        trust,
+        tcp_stream,
+        host_id,
+        prefetched,
+        receipt_audit.is_some(),
+    )
+    .await
+    {
+        Ok(watch) => watch,
+        Err(why) => return refuse_unwatched(tcp_stream, host_id, &why, route_observer).await,
+    };
+    let prefetched = watch.request(prefetched);
+    let (mut quic_send, mut quic_recv) = match node.open_inference_http_tunnel(host_id).await {
         Ok(tunnel) => tunnel,
         Err(err) => {
             tracing::warn!(
@@ -251,14 +292,16 @@ pub(in crate::network::openai) async fn route_remote_attempt(
         }
     };
 
-    if forward_peer_request(&mut quic_send, host_id, prefetched)
+    if forward_peer_request(&mut quic_send, host_id, prefetched, watch.receipt_id())
         .await
         .is_err()
     {
         return RouteAttemptResult::RetryableUnavailable;
     }
 
-    route_remote_attempt_after_forward(
+    watch.observe(tcp_stream, response_adapter);
+    let mut quic_recv = watch.upstream(&mut quic_recv, response_adapter);
+    let result = route_remote_attempt_after_forward(
         tcp_stream,
         &mut quic_recv,
         host_id,
@@ -266,19 +309,35 @@ pub(in crate::network::openai) async fn route_remote_attempt(
         retry_policy,
         response_adapter,
         served_by,
-        peer_capsule_id,
+        peer_served_model_sink,
         route_observer,
     )
-    .await
+    .await;
+    quic_recv.finish();
+    watch.stop_observing(tcp_stream);
+    if matches!(
+        result,
+        RouteAttemptResult::Delivered {
+            status_code: 200..=299,
+            ..
+        }
+    ) && let Some(attempt) = receipt_audit
+        && let Some(verdict) = watch.take_verdict()
+        && let Some(manager) = node.plugin_manager().await
+    {
+        manager.record_receipt_audit(attempt.observation_id, attempt.attempt_id, host_id, verdict);
+    }
+    result
 }
 
 async fn forward_peer_request(
     quic_send: &mut iroh::endpoint::SendStream,
     host_id: iroh::EndpointId,
     prefetched: &[u8],
+    receipt_id: Option<&str>,
 ) -> Result<(), ()> {
     // Caller credentials are meaningful at ingress, not on a remote peer.
-    let peer_request = match prepare_peer_forwarded_request(prefetched) {
+    let peer_request = match prepare_peer_forwarded_request(prefetched, receipt_id) {
         Ok(request) => request,
         Err(err) => {
             tracing::warn!(
@@ -308,19 +367,14 @@ async fn forward_buffered_request<W: AsyncWrite + Unpin>(
 }
 
 /// Peek the just-probed, untouched response headers for a peer's
-/// `X-Capsule-Id` and served-model headers and stash them in `sink`, before
+/// served-model headers and stash them in `sink`, before
 /// any relay/adapter rewrite runs. A no-op when `sink` is `None` (every attempt
 /// except the `RemoteMesh` dispatch path) or a header is absent — never
 /// invents a value.
-fn record_peer_response_markers(sink: Option<&PeerCapsuleIdSink>, probe: &ResponseProbe) {
+fn record_peer_served_model(sink: Option<&PeerServedModelSink>, probe: &ResponseProbe) {
     let Some(sink) = sink else {
         return;
     };
-    if let Some(capsule_id) =
-        peer_response_header_value(&probe.buffered, probe.header_end, PEER_CAPSULE_ID_HEADER)
-    {
-        sink.set(capsule_id);
-    }
     let served_model = ServedModelHeaders::read(&probe.buffered, probe.header_end);
     if !served_model.is_empty() {
         sink.set_served_model(served_model);
@@ -635,49 +689,6 @@ mod tests {
         assert_eq!(cancels.load(Ordering::SeqCst), 0);
     }
 
-    /// A `RemoteMesh` attempt records the
-    /// peer's `X-Capsule-Id` response header into the caller-supplied sink —
-    /// this is how the routing node learns what to thread onto its own
-    /// terminal plugin event (see `ingress.rs`'s remote-mesh routing).
-    #[tokio::test]
-    async fn a_remote_attempt_records_the_peers_capsule_id_into_the_sink() {
-        let body = "x".repeat(8);
-        let header = format!(
-            "HTTP/1.1 200 OK\r\nX-Capsule-Id: cap-peer-1\r\nx-mesh-weights-digest: 74a4da8c\r\nx-mesh-model-canonical-ref: org/repo@main:Q4_K_M\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        );
-        let mut upstream = ScriptedUpstream::new(vec![Ok(header.into_bytes())]);
-        let host_id = iroh::SecretKey::generate().public();
-        let sink = PeerCapsuleIdSink::new();
-
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let task = tokio::spawn(async move {
-            let (client, _) = listener.accept().await.unwrap();
-            let mut client: ClientStream = client.into();
-            route_remote_attempt_after_forward(
-                &mut client,
-                &mut upstream,
-                host_id,
-                RequestId::new(),
-                ResponseRetryPolicy::next_target_available(false),
-                ResponseAdapter::None,
-                None,
-                Some(&sink),
-                OpenAiRouteObserver::default(),
-            )
-            .await;
-            sink
-        });
-        let mut socket = TcpStream::connect(address).await.unwrap();
-        let mut relayed = Vec::new();
-        socket.read_to_end(&mut relayed).await.unwrap();
-
-        let sink = task.await.unwrap();
-        assert_eq!(sink.take(), Some("cap-peer-1".to_string()));
-        assert_eq!(sink.take_served_model(), test_served_model());
-    }
-
     /// The peer's served-model headers are recorded for this node's own events
     /// but never relayed on to this node's client, whether the head is relayed
     /// as is or rebuilt by a response adapter.
@@ -694,7 +705,7 @@ mod tests {
         ] {
             let mut upstream = ScriptedUpstream::new(vec![Ok(response.clone().into_bytes())]);
             let host_id = iroh::SecretKey::generate().public();
-            let sink = PeerCapsuleIdSink::new();
+            let sink = PeerServedModelSink::new();
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
             let task = tokio::spawn(async move {
@@ -736,47 +747,6 @@ mod tests {
                 "{adapter:?}: {relayed}"
             );
         }
-    }
-
-    /// Mutant: no `X-Capsule-Id` on the peer's response — the sink stays
-    /// empty. Never invented.
-    #[tokio::test]
-    async fn a_remote_attempt_without_a_capsule_id_header_leaves_the_sink_empty() {
-        let body = "x".repeat(8);
-        let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        );
-        let mut upstream = ScriptedUpstream::new(vec![Ok(header.into_bytes())]);
-        let host_id = iroh::SecretKey::generate().public();
-        let sink = PeerCapsuleIdSink::new();
-
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let task = tokio::spawn(async move {
-            let (client, _) = listener.accept().await.unwrap();
-            let mut client: ClientStream = client.into();
-            route_remote_attempt_after_forward(
-                &mut client,
-                &mut upstream,
-                host_id,
-                RequestId::new(),
-                ResponseRetryPolicy::next_target_available(false),
-                ResponseAdapter::None,
-                None,
-                Some(&sink),
-                OpenAiRouteObserver::default(),
-            )
-            .await;
-            sink
-        });
-        let mut socket = TcpStream::connect(address).await.unwrap();
-        let mut relayed = Vec::new();
-        socket.read_to_end(&mut relayed).await.unwrap();
-
-        let sink = task.await.unwrap();
-        assert_eq!(sink.take(), None);
-        assert!(sink.take_served_model().is_empty());
     }
 
     fn test_served_model() -> ServedModelHeaders {

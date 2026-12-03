@@ -63,7 +63,6 @@ pub(super) fn stage_load_request(load_mode: LoadMode) -> skippy::StageLoadReques
         model_path: Some("/models/qwen.gguf".to_string()),
         source_model_bytes: Some(4_900_000_000),
         source_model_sha256: None,
-        split_certification: None,
         local_source_required: false,
         projector_path: None,
         projector_use_gpu: None,
@@ -90,6 +89,7 @@ pub(super) fn stage_load_request(load_mode: LoadMode) -> skippy::StageLoadReques
         runtime_settings: Default::default(),
         native_mtp_enabled: true,
         dflash: None,
+        issue_receipts: false,
         shutdown_generation: 1,
         coordinator_term: 1,
         coordinator_id: None,
@@ -112,6 +112,7 @@ fn split_generation_cli_device_override_survives_pinned_stage_selection() {
         ..Default::default()
     };
     let pinned_gpu = crate::runtime::StartupPinnedGpuTarget {
+        unified_memory: false,
         index: 0,
         stable_id: "pci:0000:65:00.0".to_string(),
         backend_device: "CUDA0".to_string(),
@@ -179,11 +180,14 @@ pub(super) fn split_test_peer(
         release_attestation_summary: crate::ReleaseAttestationSummary::default(),
         artifact_transfer_supported: false,
         stage_protocol_generation_supported,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: stage_protocol_generation_supported,
         decode_batch_policy_supported: stage_protocol_generation_supported,
         plugin_origin_signature_supported: false,
+        private_routing_supported: false,
         persistent_lane_marker_supported: false,
+        refuses_peer_model_downloads: false,
         advertised_model_throughput: vec![],
         cache_affinity: None,
 
@@ -341,7 +345,6 @@ pub(super) fn runtime_status_for_stage(
         manifest_sha256: Some("direct-gguf:1:model.gguf".to_string()),
         source_model_path: Some("/model.gguf".to_string()),
         source_model_sha256: None,
-        split_certification: Some("certified".to_string()),
         source_model_bytes: Some(1),
         materialized_path: None,
         materialized_pinned: false,
@@ -372,6 +375,7 @@ pub(super) fn runtime_status_for_stage(
         compute_busy_nanos: 0,
         compute_operations: 0,
         compute_decode_tokens: 0,
+        compute_verify_tokens: 0,
     }
 }
 
@@ -500,7 +504,6 @@ stop = ["END"]
         projector_path: Some("/models/fallback-mmproj.gguf".to_string()),
         ctx_size: 8192,
         compact_meta: &compact_meta,
-        split_certification: skippy::SplitCertificationAdmission::Certified,
         capacity_budget_bytes: Some(6_000_000_000),
         pinned_gpu: None,
         device_override: None,
@@ -548,6 +551,9 @@ stop = ["END"]
         Some(projector_path.to_string_lossy().as_ref())
     );
     assert!(!settings.runtime_options.config.native_mtp_enabled);
+    // The attached external draft remains active even with the legacy
+    // strategy label "disabled"; size its actual seven-input serial window.
+    assert_eq!(settings.runtime_options.recurrent_rollback_tokens, 7);
     assert!(!settings.embedded_openai.native_mtp_enabled);
     assert_eq!(settings.embedded_openai.generation_concurrency, 4);
     assert_eq!(settings.embedded_openai.default_max_tokens, 321);
@@ -638,7 +644,6 @@ async fn split_stage_load_guards_publisher_kv_default_with_planned_metadata() {
         projector_path: None,
         ctx_size: 4096,
         compact_meta: &incompatible_meta,
-        split_certification: skippy::SplitCertificationAdmission::Certified,
         capacity_budget_bytes: None,
         pinned_gpu: None,
         device_override: None,
@@ -706,11 +711,8 @@ fn write_fake_native_mtp_gguf_model(path: &Path) {
 }
 
 #[tokio::test]
-#[cfg_attr(
-    windows,
-    ignore = "a default DFlash draft is off on Windows (DFLASH_DRAFT_CONTEXT_AVAILABLE)"
-)]
 async fn split_load_of_a_paired_native_mtp_target_keeps_native_mtp() {
+    let _default_drafts = mesh_llm_skippy_adapter::config::with_default_dflash_drafts();
     let node = mesh::Node::new_for_tests(NodeRole::Host { http_port: 9339 })
         .await
         .unwrap();
@@ -750,7 +752,6 @@ async fn split_load_of_a_paired_native_mtp_target_keeps_native_mtp() {
         projector_path: None,
         ctx_size: 4096,
         compact_meta: &compact_meta,
-        split_certification: skippy::SplitCertificationAdmission::Certified,
         capacity_budget_bytes: None,
         pinned_gpu: None,
         device_override: None,
@@ -795,6 +796,7 @@ async fn split_load_of_a_paired_native_mtp_target_keeps_native_mtp() {
     assert!(unreadable.split_dflash.is_none());
     assert!(unreadable.embedded_openai.native_mtp_enabled);
     assert!(settings.runtime_options.config.native_mtp_enabled);
+    assert!(settings.runtime_options.recurrent_rollback_tokens > 0);
     assert!(settings.embedded_openai.native_mtp_enabled);
     assert!(settings.embedded_openai.speculative.dflash.is_none());
     assert_eq!(
@@ -824,7 +826,6 @@ fn split_dflash_spec<'a>(
         projector_path: None,
         ctx_size: 4096,
         compact_meta,
-        split_certification: skippy::SplitCertificationAdmission::Certified,
         capacity_budget_bytes: None,
         pinned_gpu: None,
         device_override: None,
@@ -845,11 +846,8 @@ fn split_dflash_spec<'a>(
 }
 
 #[tokio::test]
-#[cfg_attr(
-    windows,
-    ignore = "a default DFlash draft is off on Windows (DFLASH_DRAFT_CONTEXT_AVAILABLE)"
-)]
 async fn a_final_stage_with_its_own_draft_copy_settles_split_dflash() {
+    let _default_drafts = mesh_llm_skippy_adapter::config::with_default_dflash_drafts();
     let node = mesh::Node::new_for_tests(NodeRole::Host { http_port: 9342 })
         .await
         .unwrap();
@@ -951,11 +949,8 @@ fn write_fake_dflash_draft(path: &Path, target_layers: &[u32]) {
 }
 
 #[tokio::test]
-#[cfg_attr(
-    windows,
-    ignore = "a default DFlash draft is off on Windows (DFLASH_DRAFT_CONTEXT_AVAILABLE)"
-)]
 async fn split_load_of_a_cataloged_target_serves_its_default_dflash_draft() {
+    let _default_drafts = mesh_llm_skippy_adapter::config::with_default_dflash_drafts();
     let node = mesh::Node::new_for_tests(NodeRole::Host { http_port: 9341 })
         .await
         .unwrap();
@@ -996,7 +991,6 @@ async fn split_load_of_a_cataloged_target_serves_its_default_dflash_draft() {
         projector_path: None,
         ctx_size: 4096,
         compact_meta: &compact_meta,
-        split_certification: skippy::SplitCertificationAdmission::Certified,
         capacity_budget_bytes: None,
         pinned_gpu: None,
         device_override: None,
@@ -1081,6 +1075,7 @@ max_tokens = 222
     .expect("test mesh config should parse");
     let model_bytes = fs::metadata(&model_path).unwrap().len();
     let spec = LocalOpenAiModelStartSpec {
+        receipts_signing_key: None,
         live_request_defaults: std::sync::Arc::new(
             crate::runtime::live_request_defaults::LiveRequestDefaults::new(),
         ),
@@ -1093,6 +1088,7 @@ max_tokens = 222
         pinned_gpu: None,
         device_override: Some("CPU".to_string()),
         capacity_budget_bytes: node.vram_bytes(),
+        unified_memory: false,
         cache_type_k_override: None,
         cache_type_v_override: None,
         n_batch_override: None,
@@ -1134,6 +1130,7 @@ max_tokens = 222
     write_fake_gguf_model(&cli_model_path);
     let cli_model_bytes = fs::metadata(&cli_model_path).unwrap().len();
     let cli_spec = LocalOpenAiModelStartSpec {
+        receipts_signing_key: None,
         live_request_defaults: std::sync::Arc::new(
             crate::runtime::live_request_defaults::LiveRequestDefaults::new(),
         ),
@@ -1146,6 +1143,7 @@ max_tokens = 222
         pinned_gpu: None,
         device_override: None,
         capacity_budget_bytes: node.vram_bytes(),
+        unified_memory: false,
         cache_type_k_override: None,
         cache_type_v_override: None,
         n_batch_override: None,
@@ -1182,6 +1180,7 @@ max_tokens = 222
 fn runtime_verified_served_model_descriptor_preserves_identity_and_updates_capabilities() {
     let existing = mesh::ServedModelDescriptor {
         requires: Vec::new(),
+        receipts: false,
         identity: mesh::ServedModelIdentity {
             model_name: "Qwen3VL-2B-Instruct-Q4_K_M".into(),
             is_primary: false,
@@ -1288,7 +1287,6 @@ pub(super) fn test_stage_status_from_load(
         manifest_sha256: Some(load.manifest_sha256.clone()),
         source_model_path: load.model_path.clone(),
         source_model_sha256: None,
-        split_certification: load.split_certification.clone(),
         source_model_bytes: load.source_model_bytes,
         materialized_path: None,
         materialized_pinned: false,
@@ -1318,9 +1316,12 @@ pub(super) fn test_stage_status_from_load(
         compute_busy_nanos: 0,
         compute_operations: 0,
         compute_decode_tokens: 0,
+        compute_verify_tokens: 0,
         dflash_target_layers: None,
         dflash_context_window: None,
         dflash_feature_encodings: Vec::new(),
+        issues_receipts: false,
+        receipts_keep_recurrent_state: None,
     }
 }
 
@@ -1346,7 +1347,6 @@ pub(super) fn test_stage_status_from_stop(
         manifest_sha256: None,
         source_model_path: None,
         source_model_sha256: None,
-        split_certification: None,
         source_model_bytes: None,
         materialized_path: None,
         materialized_pinned: false,
@@ -1376,9 +1376,12 @@ pub(super) fn test_stage_status_from_stop(
         compute_busy_nanos: 0,
         compute_operations: 0,
         compute_decode_tokens: 0,
+        compute_verify_tokens: 0,
         dflash_target_layers: None,
         dflash_context_window: None,
         dflash_feature_encodings: Vec::new(),
+        issues_receipts: false,
+        receipts_keep_recurrent_state: None,
     }
 }
 

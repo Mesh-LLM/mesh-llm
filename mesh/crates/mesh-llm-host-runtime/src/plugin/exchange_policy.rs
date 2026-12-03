@@ -63,7 +63,13 @@ impl NodeExchangePolicy {
         event.as_object_mut().unwrap().remove("request_wire_digest");
         let result =
             match skippy_inference_api::http_exchange::current_http_exchange_observation_id() {
-                Some(id) => manager.selected_exchange_phase(&id, event).await,
+                // The typed backend's id is `backend_exchange_id`; inside a
+                // session the event's `exchange_id` is the session's, which
+                // the session fills in once the typed one is dropped.
+                Some(id) => {
+                    event.as_object_mut().unwrap().remove("exchange_id");
+                    manager.selected_exchange_phase(&id, event).await
+                }
                 None => manager.exchange_phase(event).await,
             };
         match result.error_status() {
@@ -91,7 +97,11 @@ impl InferenceHookPolicy for NodeExchangePolicy {
         request: &GenerationRequest,
         route: &ChatExchangeRoute,
     ) -> InferenceResult<()> {
-        self.admit_typed_request(
+        // Skippy does not carry the request's class, so on a task that
+        // carries no tier the admission runs at the lowest one.
+        let tier = crate::mesh::request_tier::classified_request_tier()
+            .unwrap_or(crate::mesh::request_tier::InferenceRequestTier::Mesh);
+        let admission = self.admit_typed_request(
             || {
                 serde_json::to_vec(
                     &skippy_inference_api::chat::request_view::ChatCompletionRequestRef(request),
@@ -101,8 +111,8 @@ impl InferenceHookPolicy for NodeExchangePolicy {
             "chat_completions",
             "/v1/chat/completions",
             &route.exchange_id,
-        )
-        .await
+        );
+        crate::mesh::request_tier::with_request_tier(tier, admission).await
     }
     async fn admit_effective_completion(
         &self,
@@ -214,8 +224,14 @@ impl HttpExchangePolicy for NodeExchangePolicy {
                     .flatten()
             })
             .collect();
+        // The exchange id is node-made, like the other paths'; the client's
+        // request id stays its own field. The typed dispatch inside this
+        // exchange takes the same id (`HttpExchangeAdmission::exchange_id`), so
+        // its `X-Exchange-Id` header, the request log and the channel events
+        // all name it alike.
+        let exchange_id = crate::network::openai::request_parse::new_node_exchange_id();
         let mut event = super::request_event(
-            request_id.as_uuid().to_string(),
+            exchange_id.clone(),
             endpoint,
             method,
             path,
@@ -223,16 +239,32 @@ impl HttpExchangePolicy for NodeExchangePolicy {
             sanitized,
             false,
         );
+        event["request_id"] = json!(request_id.as_uuid().to_string());
         event["node_endpoint_id"] = json!(self.node.id().to_string());
         event["emission_boundary"] = json!("http_body_poll");
         event["dispatch_path"] = json!("typed_frontend");
-        let (session, result) = ExchangeSession::begin(&manager, event).await;
+        // A private request's hooks run in its scope here too.
+        let scope = crate::network::openai::routing_scope::local_server_scope(headers);
+        // And at its tier, which this node named on the loopback hop.
+        let tier = crate::mesh::request_tier::InferenceRequestTier::from_headers(
+            headers,
+            crate::mesh::request_tier::SKIPPY_REQUEST_TIER_HEADER,
+        );
+        let (session, result) = crate::mesh::with_private_scope(
+            scope,
+            crate::mesh::request_tier::with_request_tier(
+                tier,
+                ExchangeSession::begin(&manager, event),
+            ),
+        )
+        .await;
         let denial = result.error_status().map(|status| match status {
             402 | 403 => policy_denial(status, "OpenAI plugin policy denied the exchange"),
             _ => hook_unavailable("required OpenAI plugin admission unavailable"),
         });
         HttpExchangeAdmission {
             observation_id: Some(session.observation_id().to_owned()),
+            exchange_id: Some(exchange_id),
             observer: Some(TypedEmission::new(session)),
             denial,
             response_headers: result.headers,

@@ -19,6 +19,8 @@ pub(super) type RuntimeInstanceRegistry =
 pub(super) struct RuntimeInstanceMetadata {
     context_length: Option<u32>,
     thinking_efforts: Option<Vec<String>>,
+    /// The instance issues inference receipts.
+    receipts: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -40,6 +42,8 @@ pub(super) struct RuntimeModelRegistration<'a> {
     pub port: u16,
     pub capabilities: models::ModelCapabilities,
     pub workload_class: mesh::ModelWorkloadClass,
+    /// The instance issues inference receipts.
+    pub receipts: bool,
 }
 
 pub(super) fn next_runtime_instance_id(next_sequence: &mut u64) -> String {
@@ -147,6 +151,7 @@ pub(super) async fn register_runtime_instance(
         port,
         capabilities,
         workload_class,
+        receipts,
     } = registration;
     node.register_native_backend(
         model_name,
@@ -156,7 +161,7 @@ pub(super) async fn register_runtime_instance(
         thinking.map(|controls| controls.efforts.clone()),
     )
     .await;
-    let (was_empty, context_changed, next_context, next_efforts) = {
+    let (was_empty, context_changed, next_context, next_efforts, model_receipts) = {
         let mut guard = registry.lock().await;
         let instances = guard.entry(model_name.to_string()).or_default();
         let previous_context = runtime_registry_model_context(instances);
@@ -166,20 +171,28 @@ pub(super) async fn register_runtime_instance(
             RuntimeInstanceMetadata {
                 context_length,
                 thinking_efforts: thinking.map(|controls| controls.efforts.clone()),
+                receipts,
             },
         );
         let next_context = runtime_registry_model_context(instances);
+        node.runtime_data_producer
+            .publish_runtime_instance_registered(model_name, instance_id);
         (
             was_empty,
             previous_context != next_context,
             next_context,
             model_thinking_efforts(instances),
+            model_issues_receipts(instances),
         )
     };
 
     if context_changed {
         set_advertised_model_context(node, model_name, next_context).await;
     }
+    // Before the model is routable, and again for every later instance: a
+    // second instance without receipts ends the model's advertisement. The
+    // thinking-efforts update below gossips it.
+    node.set_issues_receipts(model_name, model_receipts);
     if was_empty {
         add_serving_assignment(node, primary_model_name, model_name).await;
         set_runtime_verified_served_model_capabilities(
@@ -203,15 +216,20 @@ pub(super) async fn unregister_runtime_instance(
     model_name: &str,
     instance_id: &str,
 ) -> bool {
-    let (removed, became_empty, context_changed, next_context, next_efforts) = {
+    let (removed, became_empty, context_changed, next_context, next_efforts, next_receipts) = {
         let mut guard = registry.lock().await;
         let Some(instances) = guard.get_mut(model_name) else {
             return false;
         };
         let previous_context = runtime_registry_model_context(instances);
         let removed = instances.remove(instance_id).is_some();
+        if removed {
+            node.runtime_data_producer
+                .publish_runtime_instance_unregistered(instance_id);
+        }
         let next_context = runtime_registry_model_context(instances);
         let next_efforts = model_thinking_efforts(instances);
+        let next_receipts = model_issues_receipts(instances);
         let became_empty = instances.is_empty();
         if became_empty {
             guard.remove(model_name);
@@ -222,6 +240,7 @@ pub(super) async fn unregister_runtime_instance(
             previous_context != next_context,
             next_context,
             next_efforts,
+            next_receipts,
         )
     };
 
@@ -230,6 +249,9 @@ pub(super) async fn unregister_runtime_instance(
     }
     node.unregister_native_backend(model_name, instance_id)
         .await;
+    // The instances that remain may all issue receipts now; none remaining
+    // issues none. Either branch below gossips it.
+    node.set_issues_receipts(model_name, next_receipts);
     if became_empty {
         set_advertised_model_context(node, model_name, None).await;
         withdraw_advertised_model(node, model_name, "").await;
@@ -276,6 +298,12 @@ fn model_thinking_efforts(
         .values()
         .all(|instance| instance.thinking_efforts.as_ref() == Some(efforts))
         .then(|| efforts.clone())
+}
+
+/// Whether the model these instances serve issues inference receipts. The
+/// rule is the receipts advertisement's (`runtime/local/receipts.rs`).
+fn model_issues_receipts(instances: &BTreeMap<String, RuntimeInstanceMetadata>) -> bool {
+    super::local::receipts::model_issues_receipts(instances.values().map(|i| i.receipts))
 }
 
 async fn set_advertised_thinking_efforts(
@@ -328,6 +356,7 @@ mod tests {
                 port: 0,
                 capabilities: Default::default(),
                 workload_class: mesh::ModelWorkloadClass::CausalGeneration,
+                receipts: false,
             },
         )
         .await;
@@ -355,14 +384,44 @@ mod tests {
         );
         register(&registry, &node, "two", &["max"]).await;
         assert_eq!(advertised_efforts(&node).await, None);
+        let collector = node.runtime_data_collector();
+        assert_eq!(
+            collector
+                .runtime_status_snapshot()
+                .active_runtime_instances
+                .len(),
+            2
+        );
         assert!(!unregister_runtime_instance(&registry, &node, "test-model", "two").await);
+        assert_eq!(
+            collector
+                .runtime_status_snapshot()
+                .active_runtime_instances
+                .keys()
+                .collect::<Vec<_>>(),
+            vec!["one"]
+        );
         assert_eq!(
             advertised_efforts(&node).await,
             Some(vec!["high".into(), "low".into()])
         );
         assert!(unregister_runtime_instance(&registry, &node, "test-model", "one").await);
+        assert!(
+            collector
+                .runtime_status_snapshot()
+                .active_runtime_instances
+                .is_empty()
+        );
         assert!(node.served_model_descriptors().await.is_empty());
         register(&registry, &node, "three", &[]).await;
+        assert_eq!(
+            collector
+                .runtime_status_snapshot()
+                .active_runtime_instances
+                .keys()
+                .collect::<Vec<_>>(),
+            vec!["three"]
+        );
         assert_eq!(advertised_efforts(&node).await, Some(vec![]));
     }
 
@@ -370,6 +429,7 @@ mod tests {
         RuntimeInstanceMetadata {
             context_length: Some(8192),
             thinking_efforts: Some(efforts.iter().map(|effort| (*effort).into()).collect()),
+            receipts: false,
         }
     }
 
@@ -418,6 +478,7 @@ mod tests {
         let laya = metadata("laya");
         let llama_named_laya = metadata("llama");
         let gpu = StartupPinnedGpuTarget {
+            unified_memory: false,
             index: 0,
             stable_id: "gpu-a".to_string(),
             backend_device: "CUDA0".to_string(),

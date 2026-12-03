@@ -2,6 +2,7 @@ mod archive;
 pub mod asset;
 pub mod catalog;
 mod catalog_pin;
+mod command_manifest;
 pub mod compatibility;
 pub mod github;
 pub mod install;
@@ -19,6 +20,7 @@ pub mod upgrade_gate;
 
 pub use asset::{AssetMatchKind, PluginAsset, infer_plugin_asset, select_plugin_asset};
 pub use catalog::{CatalogEntry, CatalogSet, PinnedRelease, PluginCatalog, sets_url_for};
+pub use command_manifest::load_package_manifest_from_command;
 pub use compatibility::{
     HostCompatibility, Verdict as CompatibilityVerdict, evaluate as evaluate_compatibility,
 };

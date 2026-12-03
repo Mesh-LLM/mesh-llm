@@ -2,7 +2,7 @@
 use super::*;
 const INTERNAL: &str = "Falcon-H1-1.5B-Instruct-Q4_K_M";
 const PUBLIC: &str = "tiiuae/Falcon-H1-1.5B-Instruct-GGUF:Q4_K_M";
-pub(super) fn duplicate_descriptor(model: &str) -> mesh::ServedModelDescriptor {
+pub(in crate::network::openai) fn duplicate_descriptor(model: &str) -> mesh::ServedModelDescriptor {
     mesh::ServedModelDescriptor {
         identity: mesh::ServedModelIdentity {
             model_name: model.to_owned(),
@@ -13,7 +13,10 @@ pub(super) fn duplicate_descriptor(model: &str) -> mesh::ServedModelDescriptor {
         ..Default::default()
     }
 }
-pub(super) fn duplicate_peer(peer_id: iroh::EndpointId, model: &str) -> mesh::PeerInfo {
+pub(in crate::network::openai) fn duplicate_peer(
+    peer_id: iroh::EndpointId,
+    model: &str,
+) -> mesh::PeerInfo {
     mesh::PeerInfo {
         id: peer_id,
         addr: iroh::EndpointAddr {
@@ -57,6 +60,7 @@ pub(super) fn duplicate_peer(peer_id: iroh::EndpointId, model: &str) -> mesh::Pe
         release_attestation_summary: crate::ReleaseAttestationSummary::default(),
         artifact_transfer_supported: false,
         stage_protocol_generation_supported: false,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: false,
         advertised_model_throughput: vec![],
@@ -68,7 +72,9 @@ pub(super) fn duplicate_peer(peer_id: iroh::EndpointId, model: &str) -> mesh::Pe
         inference_admission_state: None,
         decode_batch_policy_supported: false,
         plugin_origin_signature_supported: false,
+        private_routing_supported: false,
         persistent_lane_marker_supported: false,
+        refuses_peer_model_downloads: false,
     }
 }
 
@@ -307,6 +313,7 @@ async fn peer_ingress_executes_registered_plugin_without_mesh_forwarding() {
             endpoint_id: "execution".into(),
             protocol: None,
             address: format!("http://127.0.0.1:{port}"),
+            observe_local_inference: false,
             models: vec![PUBLIC.into()],
         }])
         .await;
@@ -355,6 +362,7 @@ async fn peer_ingress_forwards_document_upload_to_ocr_plugin() {
             endpoint_id: "indra".into(),
             protocol: Some("document_ocr_v1".into()),
             address: format!("http://127.0.0.1:{port}"),
+            observe_local_inference: false,
             models: vec!["datalab/indra-ocr".into()],
         }])
         .await;
@@ -429,6 +437,7 @@ async fn peer_incompatible_local_workload_does_not_discover_capable_remote() {
         INTERNAL,
         "/v1/embeddings",
         &targets,
+        crate::network::request_trust::RequestTrust::UNRESTRICTED,
     )
     .await;
     assert_eq!(

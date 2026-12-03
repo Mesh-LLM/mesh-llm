@@ -92,7 +92,7 @@ pub(crate) async fn dispatch_runtime_command(
                 *json,
             )
         }
-        Some(RuntimeCommand::Status { port }) => run_status(*port).await,
+        Some(RuntimeCommand::Status { port }) => run_status(*port, false).await,
         Some(RuntimeCommand::Bootstrap { port, json }) => run_control_bootstrap(*port, *json).await,
         Some(RuntimeCommand::GetConfig {
             endpoint,
@@ -172,7 +172,7 @@ pub(crate) async fn dispatch_runtime_command(
         Some(RuntimeCommand::Guardrails { mode, port, json }) => {
             run_set_mesh_guardrails(*mode, *port, *json).await
         }
-        None => run_status(3131).await,
+        None => run_status(3131, false).await,
     }
 }
 
@@ -479,6 +479,9 @@ async fn display_runtime_result(
             .and_then(|value| value["error"].as_str().map(str::to_owned))
             .unwrap_or_else(|| "unknown error".to_string());
         writeln!(err, "Reason: {reason}")?;
+        // The banner above is the operator-facing failure; the exit code is
+        // the remaining fact scripts need, not another rendered error.
+        return Err(anyhow::Error::new(mesh_llm_events::ReportedExit(1)));
     }
     Ok(())
 }
@@ -541,19 +544,31 @@ fn percent_encode_path_segment(s: &str) -> String {
     out
 }
 
-pub(crate) async fn run_status(port: u16) -> Result<()> {
+pub(crate) async fn run_status(port: u16, json: bool) -> Result<()> {
     let client = local_http_client_builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
     let runtime_body = fetch_runtime_payload(&client, port, "/api/runtime").await?;
     let processes_body = fetch_runtime_payload(&client, port, "/api/runtime/processes").await?;
 
+    // Both output modes validate they are talking to a mesh-llm runtime API;
+    // the payloads are then passed through verbatim, without a CLI schema.
     let models = runtime_body["models"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("Invalid runtime status payload"))?;
     let processes = processes_body["processes"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("Invalid runtime process payload"))?;
+
+    if json {
+        let mut out = mesh_llm_events::machine_out();
+        writeln!(
+            out,
+            "{}",
+            serde_json::to_string_pretty(&status_json_payload(&runtime_body, &processes_body))?
+        )?;
+        return Ok(());
+    }
 
     let mut out = mesh_llm_events::console_out();
     writeln!(out, "⚙️  Runtime")?;
@@ -594,6 +609,16 @@ pub(crate) async fn run_status(port: u16) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// The `status --json` payload: the node's runtime and process payloads
+/// verbatim under stable keys, so scripts read what the console API serves
+/// without the CLI inventing a second schema to keep in sync.
+fn status_json_payload(
+    runtime_body: &serde_json::Value,
+    processes_body: &serde_json::Value,
+) -> serde_json::Value {
+    serde_json::json!({ "runtime": runtime_body, "processes": processes_body })
 }
 
 pub(crate) async fn run_control_bootstrap(port: u16, json: bool) -> Result<()> {
@@ -823,8 +848,8 @@ mod tests {
     use super::{
         build_apply_config_request, build_control_endpoint_request, build_guardrail_mode_request,
         build_lifecycle_request, control_bootstrap_lines, control_scan_refresh_lines,
-        display_backend_label, native_runtime_command_selection, native_runtime_config_selector,
-        owner_control_http, runtime_success_lines, yes_no,
+        display_backend_label, display_runtime_result, native_runtime_command_selection,
+        native_runtime_config_selector, owner_control_http, runtime_success_lines, yes_no,
     };
     use mesh_llm_cli::{BinaryFlavor, MeshGuardrailCliMode};
     use mesh_llm_host_runtime::command_support::plugin::{GpuAssignment, GpuConfig, MeshConfig};
@@ -1010,12 +1035,16 @@ mod tests {
             models: Vec::new(),
             plugins: Vec::new(),
             owner_control: Default::default(),
+            private: Default::default(),
+            request_tiers: Default::default(),
             telemetry: Default::default(),
             analytics: Default::default(),
+            network: Default::default(),
             updates: Default::default(),
             logging: Default::default(),
             defaults: None,
             runtime: Default::default(),
+            receipts: Default::default(),
             extra: Default::default(),
         };
 
@@ -1076,5 +1105,50 @@ mod tests {
         let auth = seen.lock().expect("auth lock").clone();
         assert_eq!(auth, vec!["Bearer ax-secret".to_string()]);
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn failed_runtime_result_reports_a_nonzero_exit() {
+        use axum::{Router, routing::post};
+
+        let app = Router::new().route(
+            "/api/runtime/load",
+            post(|| async {
+                (
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    axum::Json(serde_json::json!({ "error": "no such model" })),
+                )
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind loopback");
+        let port = listener.local_addr().expect("addr").port();
+        tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+
+        let response = reqwest::Client::new()
+            .post(format!("http://127.0.0.1:{port}/api/runtime/load"))
+            .send()
+            .await
+            .expect("load request");
+        let error = display_runtime_result(response, "bogus-model", "Loaded")
+            .await
+            .expect_err("a failed load must not report success");
+        // The banner was already printed; the error carries only the exit code.
+        assert_eq!(
+            error
+                .downcast_ref::<mesh_llm_events::ReportedExit>()
+                .map(|exit| exit.0),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn status_json_payload_wraps_the_node_payloads_verbatim() {
+        let runtime = json!({ "models": [{ "name": "m", "status": "running" }] });
+        let processes = json!({ "processes": [{ "pid": 7 }] });
+        let payload = super::status_json_payload(&runtime, &processes);
+        assert_eq!(payload["runtime"], runtime);
+        assert_eq!(payload["processes"], processes);
     }
 }

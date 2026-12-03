@@ -202,6 +202,7 @@ export interface StatusPayload {
   my_is_soc?: boolean
   my_memory?: MemoryBreakdown
   api_port?: number
+  api_listen_all?: boolean
   gpus: GpuInfo[]
   serving_models: ServingModelEntry[]
   hostname?: string

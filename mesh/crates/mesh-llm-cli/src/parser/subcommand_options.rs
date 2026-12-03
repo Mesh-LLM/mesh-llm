@@ -9,6 +9,8 @@
 
 use clap::Args;
 
+use super::commands::MeshDiscoveryMode;
+
 #[derive(Args, Debug)]
 pub struct ModelPrepareArgs {
     /// Source HuggingFace model ref (e.g. unsloth/Qwen3-235B-A22B-GGUF:UD-Q4_K_XL).
@@ -34,9 +36,9 @@ pub struct ModelPrepareArgs {
     #[arg(long, default_value = "1h")]
     pub timeout: String,
 
-    /// Branch or tag of mesh-llm to build in the job [default: main].
-    #[arg(long, default_value = "main")]
-    pub mesh_llm_ref: String,
+    /// Branch or tag of Skippy to build in the job [default: main].
+    #[arg(long, alias = "mesh-llm-ref", default_value = "main")]
+    pub skippy_ref: String,
 
     /// Explicitly keep this as a dry run. This is the default unless --confirm is set.
     #[arg(long)]
@@ -163,4 +165,7 @@ pub struct DiscoverArgs {
     /// Nostr relay URLs (default: see DEFAULT_RELAYS)
     #[arg(long)]
     pub relay: Vec<String>,
+    /// Discovery provider for this command, defaulting to the top-level value (nostr).
+    #[arg(long, value_enum)]
+    pub mesh_discovery_mode: Option<MeshDiscoveryMode>,
 }

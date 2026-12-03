@@ -25,7 +25,7 @@ machine is running unmodified official code with trusted hardware or OS state.
 The release-signing trust root is separate from owner trust, and the embedded
 release attestation applies only to the shipped `mesh-llm` executable, not SDK,
 XCFramework, or other native artifacts. Verify stamped packaged binaries with
-`cargo run -p xtask -- release-attestation inspect --binary <path-to-packaged-mesh-llm> --public-key-file <release-signing-public-key.json>`. `missing`
+`cargo run -p mesh-llm-release-attestation -- inspect --binary <path-to-packaged-mesh-llm> --public-key-file <release-signing-public-key.json>`. `missing`
 is normal for unstamped local and dev builds, `valid` means the packaged binary
 matches a trusted release signer, and `invalid` means the bytes changed after
 packaging. Bare `inspect --binary ...` is only sufficient for unstamped
@@ -522,6 +522,7 @@ mesh-llm auth rotate-owner
 mesh-llm auth trust add <owner_id>
 mesh-llm auth trust list
 mesh-llm auth trust remove <owner_id>
+mesh-llm auth trust policy <off|prefer-owned|require-owned|allowlist>
 ```
 
 Notes:
@@ -546,7 +547,8 @@ mesh-llm --model Qwen3-14B --owner-key ~/.mesh-llm/owner-keystore.json --node-la
 mesh-llm --join <TOKEN> --owner-key ~/.mesh-llm/owner-keystore.json --node-label mini
 ```
 
-Strict private mesh:
+Private mesh with owner-allowlisted admission (see
+[operator setup](../MESHES.md#ownership-and-admission-control)):
 
 ```bash
 mesh-llm --model Qwen3-30B \
@@ -652,7 +654,7 @@ Suggested detail views:
 For local mesh management surfaces:
 
 - show whether the local node is signed before copying an invite token
-- if running a strict private mesh, explain that only trusted owners can join
+- only when the applicable admission policy enforces an owner allowlist, explain that only trusted owners can join
 
 For now, public discovery does not need owner badges unless the data is exposed
 in Nostr or another API.

@@ -34,6 +34,7 @@ fn config_override_env_names_owner_totality_is_unchanged() {
             "MESH_LLM_LIFECYCLE_LOG_PARSER",
             "MESH_LLM_NO_UPDATE_CHECK",
             "MESH_LLM_NO_RUNTIME_DOWNLOAD",
+            "MESH_LLM_DNS_FALLBACK",
             "MESH_LLM_BENCHMARK_TUNE_TRIAL",
             "MESH_LLM_EVENT_SYSTEM_TRIAL_MODE"
         ]
@@ -210,6 +211,50 @@ fn load_config_through_production_wrapper_rejects_invalid_no_update_check_env_ov
 }
 
 #[test]
+fn load_config_through_production_wrapper_applies_dns_fallback_env_override() {
+    if !env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::load_config_through_production_wrapper_applies_dns_fallback_env_override"
+        ),
+        "MESH_LLM_DNS_FALLBACK",
+        "never",
+    ) {
+        return;
+    }
+    let temp = TempDir::new().unwrap();
+    let config_path = temp.path().join("config.toml");
+    std::fs::write(&config_path, "[network]\ndns_fallback = \"deferred\"\n").unwrap();
+
+    let config = load_config(Some(&config_path)).expect("load config with dns_fallback override");
+    assert_eq!(
+        config.network.effective_dns_fallback(),
+        Some(mesh_llm_config::DnsFallbackMode::Never)
+    );
+}
+
+#[test]
+fn load_config_through_production_wrapper_rejects_invalid_dns_fallback_env_override() {
+    if !env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::load_config_through_production_wrapper_rejects_invalid_dns_fallback_env_override"
+        ),
+        "MESH_LLM_DNS_FALLBACK",
+        "always",
+    ) {
+        return;
+    }
+    let temp = TempDir::new().unwrap();
+    let config_path = temp.path().join("config.toml");
+    std::fs::write(&config_path, "version = 1\n").unwrap();
+
+    let err = load_config(Some(&config_path))
+        .expect_err("an invalid MESH_LLM_DNS_FALLBACK value must fail, never be defaulted");
+    assert!(format!("{err:#}").contains("MESH_LLM_DNS_FALLBACK"));
+}
+
+#[test]
 fn load_config_through_production_wrapper_applies_no_runtime_download_env_override() {
     if !env_override_in_child_for_test(
         concat!(
@@ -276,33 +321,6 @@ fn load_config_through_production_wrapper_rejects_invalid_no_runtime_download_en
     let err = load_config(Some(&config_path))
         .expect_err("an invalid MESH_LLM_NO_RUNTIME_DOWNLOAD value must fail, never be defaulted");
     assert!(format!("{err:#}").contains("MESH_LLM_NO_RUNTIME_DOWNLOAD"));
-}
-
-fn documented_matrix_key_paths() -> BTreeSet<String> {
-    let matrix = include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../skippy/docs/CONFIGURATION.md"
-    ));
-    matrix
-        .lines()
-        .filter(|line| line.starts_with('|'))
-        .filter_map(|line| {
-            let columns: Vec<_> = line.split('|').map(str::trim).collect();
-            columns.get(3).copied()
-        })
-        .filter(|cell| cell.contains('`'))
-        .flat_map(|cell| {
-            cell.split("<br>")
-                .filter_map(|part| {
-                    let trimmed = part.trim();
-                    trimmed
-                        .strip_prefix('`')
-                        .and_then(|value| value.strip_suffix('`'))
-                })
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        })
-        .collect()
 }
 
 fn test_model(name: &str) -> ModelConfigEntry {
@@ -611,7 +629,7 @@ mode = "mystery"
 unknown = true
 "#;
 
-            let config = base_parse_config_toml(raw).unwrap();
+            let config = mesh_llm_config::parse_config_toml_structural(raw).unwrap();
             let diagnostics =
                 plugin_config_diagnostics_with_plugin_store(&config, Some(raw), store_root);
 
@@ -1721,16 +1739,10 @@ fn integrated_full_surface_fixture_parses_validates_and_tracks_docs() {
         "omitted per-model request defaults should stay absent"
     );
 
-    let matrix = include_str!(concat!(
+    let reference = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../skippy/docs/CONFIGURATION.md"
+        "/../../docs-site/content/configuration/config-reference.mdx"
     ));
-    let matrix_keys = documented_matrix_key_paths();
-    assert!(
-        matrix_keys.len() >= 100,
-        "expected a substantial canonical key-path set, found {}",
-        matrix_keys.len()
-    );
     for key in [
         "model_fit.ctx_size",
         "model_fit.prefix_cache.max_entries",
@@ -1742,13 +1754,14 @@ fn integrated_full_surface_fixture_parses_validates_and_tracks_docs() {
         "multimodal.mmproj",
         "advanced.server.alias",
     ] {
-        assert!(matrix.contains(key), "missing matrix doc entry {key}");
+        assert!(
+            reference.contains(key),
+            "missing config reference entry {key}"
+        );
     }
 
-    let docs_readme = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/README.md"));
     let usage = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/USAGE.md"));
     let cli = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/CLI.md"));
-    assert!(docs_readme.contains("[skippy/CONFIGURATION.md](../../skippy/docs/CONFIGURATION.md)"));
     assert!(usage.contains("request payload values still win"));
     assert!(cli.contains("Request defaults only fill absent or null request fields"));
     assert!(cli.contains("Staged-only controls stay staged-only."));

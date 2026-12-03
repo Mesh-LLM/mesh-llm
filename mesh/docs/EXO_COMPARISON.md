@@ -36,13 +36,13 @@ package-backed layer splits.
 | Architecture pattern | Event sourcing with Master (single writer), Worker, Runner (isolated process), API, Election systems; 5 topic channels | Decentralized mesh with gossip protocol, QUIC/iroh peer-to-peer connections, heartbeat-based peer state, Nostr published discovery |
 | Hardware emphasis | Apple Silicon/macOS Tier 1 (M3 Ultra, M4 Pro, M5); Linux CPU Tier 3; Linux GPU (CUDA, Vulkan) under development | Composed release flavors for macOS, Linux, Windows, CUDA, ROCm, Vulkan, Metal, and CPU; each product combines the same backend-neutral host for its platform with a selected native runtime |
 | RDMA support | RDMA over Thunderbolt 5, day-0; macOS 26.2+; 99% latency reduction between TB5-connected devices | Not applicable (no RDMA transport) |
-| Networking | libp2p, mDNS, bootstrap peers, `EXO_LIBP2P_NAMESPACE` for cluster isolation | QUIC/iroh mesh paths, Nostr discovery for published meshes, managed relays by default, public invite tokens for joining private meshes |
+| Networking | libp2p, mDNS, bootstrap peers, `EXO_LIBP2P_NAMESPACE` for cluster isolation | QUIC/iroh mesh paths, Nostr discovery for published meshes, managed relays by default, join tokens for published or unpublished meshes |
 | API compatibility | OpenAI Chat Completions, Claude Messages, OpenAI Responses, Ollama API | OpenAI-compatible `/v1/models`, chat completions, completions, and Responses through `skippy-inference-api` |
 | Dashboard & ports | Local API and dashboard at `http://localhost:52415`; macOS app available; built-in image gen UI | Web console and management API at `http://localhost:3131`; inference API at `http://localhost:9337/v1` |
 | Model artifact model | Full MLX models from HuggingFace; custom model cards with `trust_remote_code` toggle | Layer package repositories with `model-package.json` manifest, GGUF artifacts, validation, certification, HF Jobs publishing |
 | Image generation | Native FLUX.1-dev and FLUX.1-Kontext-dev support; streaming partial images; OpenAI-compatible `/v1/images/generations` | Flash-MoE SSD plugin support; no native image generation |
 | Agent integrations | Generic OpenAI-compatible client support | Built-in launchers for Goose, Claude Code, OpenCode, Pi; blackboard plugin; MCP server at `:3131/mcp` |
-| Mixture-of-Agents | Not available | Experimental `model: "mesh"` fan-out across every model in the mesh with code-level arbitration |
+| Mixture-of-Agents | Not available | Opt-in built-in plugin (`[[plugin]] name = "mesh-moa"`): non-streaming `model: "mesh"` text chat answered by a committee of models; one model when only one, or only small (<10B) or unknown-size, models are eligible |
 | Instance lifecycle | Explicit create/delete instance model with placement preview, placement compute, and SSE-based await | Automatic model serving on the local node or routing to a peer that has the requested model |
 | Operational model | Local cluster coordination across nearby devices with zero-config auto-discovery | Operator-controlled distributed serving across private or published meshes; owner-control plane with explicit endpoint bootstrap |
 | Image models | `EXO_ENABLE_IMAGE_MODELS=true` enables FLUX-based image generation and editing | Not a built-in capability; plugin-extensible |
@@ -85,8 +85,11 @@ runtime error-handling overhead through type-level guarantees.
 Mesh LLM uses a **decentralized mesh** with no single master or event log.
 Nodes discover each other through:
 - **Nostr discovery** for published/public meshes
-- **Invite tokens** for private meshes
+- **Join tokens** for published or unpublished meshes
 - **QUIC/iroh** for peer-to-peer transport
+
+Private membership requires [admission control](MESHES.md#ownership-and-admission-control);
+neither discovery nor join tokens restrict participation.
 
 State is disseminated through **gossip protocol**: heartbeats carry peer state
 updates, capability advertisements (vision, audio, multimodal, reasoning,
@@ -241,7 +244,7 @@ Additional management endpoints on the console port (`:3131`):
 Mesh LLM's API supports:
 - Tool calling and structured outputs (JSON mode)
 - Streaming with SSE
-- MoA (`model: "mesh"`) fan-out across all models
+- Opt-in MoA plugin for `model: "mesh"`
 - Model routing by peer availability
 
 ## Model sources and artifact management
@@ -278,7 +281,7 @@ Mesh LLM's API supports:
 | MCP tools | None | Blackboard post/search/feed, plugin tools |
 | CI/CD | GitHub Actions | GitHub Actions, release automation, xtask |
 | Deployment | Nix flake, source, macOS app, uv | Release bundles per platform, just, Homebrew |
-| Documentation | README + docs/ + DeepWiki | README + docs/ + mesh/website/ |
+| Documentation | README + docs/ + DeepWiki | README + docs/ + mesh/docs-site/ |
 
 ## Exo sources
 
@@ -297,7 +300,7 @@ Research for this comparison checked:
 ## Mesh LLM docs for comparison
 
 - [MESHES.md](MESHES.md) for private/public mesh behavior.
-- [SKIPPY_SPLITS.md](../../skippy/docs/SKIPPY_SPLITS.md) for package-backed stage splits.
-- [LAYER_PACKAGE_REPOS.md](../../skippy/docs/LAYER_PACKAGE_REPOS.md) for package publishing.
+- [SKIPPY_SPLITS.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/SKIPPY_SPLITS.md) for package-backed stage splits.
+- [LAYER_PACKAGE_REPOS.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/LAYER_PACKAGE_REPOS.md) for package publishing.
 - [AGENTS.md](AGENTS.md) for agent/client integrations.
 - [README.md](../../README.md) for feature overview.

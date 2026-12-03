@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use crate::plugin::{
     ConfigStore, MeshConfig, config_to_toml, load_config,
-    validate_config_diagnostics_with_installed_plugin_schemas,
+    validate_config_diagnostics_with_plugin_command_manifests,
 };
 use crate::protocol::convert::{canonical_config_hash, mesh_config_to_proto};
 
@@ -94,6 +94,13 @@ pub(crate) struct PendingConfigApply {
     /// This apply changes request defaults, so models are swapped (or at least
     /// tried) and a failed persist has to put them back.
     request_defaults_changed: bool,
+    /// This apply changes `[private] nodes`, which the running node rereads
+    /// from the written file, so it always takes effect live.
+    private_nodes_changed: bool,
+    /// This apply changes dynamic `[receipts]` settings (`audit`, `require`,
+    /// `offline`, `audit_one_in`, `audit_threads`), which take effect live
+    /// once `self.config` is swapped in `finish_apply`.
+    dynamic_receipts_changed: bool,
     /// Something outside the settings this apply can take live changed, so the
     /// saved config stays staged even when every live part took effect.
     changes_staged_settings: bool,
@@ -104,10 +111,28 @@ pub(crate) struct PendingConfigApply {
             AppliedRequestDefaults<<ScopedServingBackends as RequestDefaultsBackends>::Previous>,
         >,
     >,
+    /// Held until this apply is written and done, so no other writer of the
+    /// file edits it between the read in `prepare_apply` and that write.
+    _file_lock: mesh_llm_config::ConfigFileLock,
+    /// The file as `prepare_apply` read it (`None`: missing). A hand edit does
+    /// not take the lock, so `persist` refuses to write over a file that has
+    /// changed since.
+    file_on_read: Option<Vec<u8>>,
+}
+
+/// The config file's bytes, or `None` when it cannot be read (missing).
+fn read_config_file(path: &Path) -> Option<Vec<u8>> {
+    std::fs::read(path).ok()
 }
 
 impl PendingConfigApply {
     pub(crate) fn persist(&self) -> ConfigPersistence {
+        if read_config_file(&self.config_path) != self.file_on_read {
+            return ConfigPersistence::PersistError(
+                "the config file changed while this apply was prepared; reload and apply again"
+                    .into(),
+            );
+        }
         if let Err(error) = ConfigStore::open(self.config_path.clone()).save(&self.config) {
             return ConfigPersistence::PersistError(format!("failed to write config: {error}"));
         }
@@ -199,7 +224,9 @@ impl PendingConfigApply {
     ) -> bool {
         let attempted = self.dynamic_logging_only
             || self.dynamic_kv_disk_changed
-            || self.request_defaults_changed;
+            || self.request_defaults_changed
+            || self.private_nodes_changed
+            || self.dynamic_receipts_changed;
         attempted
             && (!self.dynamic_logging_only || logging_applied)
             && (!self.dynamic_kv_disk_changed || kv_disk_applied)
@@ -394,6 +421,17 @@ fn logging_dynamic_limits_changed(old: &LoggingConfig, new: &LoggingConfig) -> b
     old.retention_ttl_secs != new.retention_ttl_secs || old.replay_capacity != new.replay_capacity
 }
 
+fn receipts_dynamic_settings_changed(
+    old: &mesh_llm_config::ReceiptsConfig,
+    new: &mesh_llm_config::ReceiptsConfig,
+) -> bool {
+    old.audit != new.audit
+        || old.require != new.require
+        || old.offline != new.offline
+        || old.audit_one_in != new.audit_one_in
+        || old.audit_threads != new.audit_threads
+}
+
 /// Whether the two configs differ in anything beyond the settings an apply can
 /// take live (`attempted_*`): those compare equal here because their outcome is
 /// judged separately, so what is left over takes effect only after a restart or
@@ -404,6 +442,7 @@ fn changes_outside_live_settings(
     logging_limits: bool,
     kv_disk_limits: bool,
     request_defaults: bool,
+    dynamic_receipts: bool,
 ) -> bool {
     let without_live_settings = |config: &MeshConfig| {
         let mut value = serde_json::to_value(config).unwrap_or_default();
@@ -436,10 +475,34 @@ fn changes_outside_live_settings(
                 &["budget_mib", "minimum_free_mib"],
             );
         }
+        if dynamic_receipts {
+            remove_keys(
+                &mut value,
+                &["receipts"],
+                &[
+                    "audit",
+                    "require",
+                    "offline",
+                    "audit_one_in",
+                    "audit_threads",
+                ],
+            );
+            // `MeshConfig::receipts` uses `skip_serializing_if = "is_default"`,
+            // so when `enabled` is unchanged (e.g., `false` on both sides) a
+            // default `old.receipts` omits `"receipts"` while a non-default
+            // `new.receipts` still serializes `"enabled": false`. Drop
+            // `"enabled"` too when it did not change so both normalize equal.
+            if old.receipts.enabled == new.receipts.enabled {
+                remove_keys(&mut value, &["receipts"], &["enabled"]);
+            }
+        }
         // A section that only holds unset values is the same as an absent one,
         // and the file-format `version` marker configures nothing at runtime.
+        // `[private] nodes` is always live: the running node rereads it from
+        // the written file (`mesh::private_nodes`).
         if let Some(root) = value.as_object_mut() {
             root.remove("version");
+            root.remove("private");
         }
         prune_unset(&mut value);
         value
@@ -559,20 +622,76 @@ impl ConfigState {
 
     pub(crate) fn prepare_apply(
         &self,
+        new_config: MeshConfig,
+        expected_revision: u64,
+    ) -> ConfigApplyPreparation {
+        self.prepare_apply_with_raw_toml(new_config, None, expected_revision)
+    }
+
+    pub(crate) fn prepare_apply_with_raw_toml(
+        &self,
         mut new_config: MeshConfig,
+        raw_toml_override: Option<&str>,
         expected_revision: u64,
     ) -> ConfigApplyPreparation {
         record_config_operational_event(ConfigOperationalEvent::ApplyStarted);
+        // `mesh-llm private` changes `[private]` in the file without telling
+        // this state. Holding the file's lock from this read until the pending
+        // apply is written and dropped keeps such an edit from landing in
+        // between, where this write would undo it.
+        if expected_revision != self.revision {
+            record_config_operational_event(ConfigOperationalEvent::ApplyRejected);
+            return ConfigApplyPreparation::Immediate(ApplyResult::RevisionConflict {
+                current_revision: self.revision,
+            });
+        }
+        let file_lock = match mesh_llm_config::lock_config_file(&self.config_path) {
+            Ok(lock) => lock,
+            Err(error) => {
+                record_config_operational_event(ConfigOperationalEvent::ApplyRejected);
+                return ConfigApplyPreparation::Immediate(ApplyResult::PersistError(format!(
+                    "{error:#}"
+                )));
+            }
+        };
+        let file_on_read = read_config_file(&self.config_path);
+        // An apply that leaves the list as this state knew it keeps the file's
+        // current list, so a stale snapshot cannot bring back a removed node.
+        // A file that cannot be read gives no current list to keep, and
+        // writing this state's could restore a removed node, so the apply is
+        // refused until the file is fixed. Parse structurally here without
+        // probing command plugins so an operator can still remove a broken one.
+        if new_config.private == self.config.private {
+            let on_disk_private = if self.config_path.exists() {
+                std::fs::read_to_string(&self.config_path)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|raw| mesh_llm_config::parse_config_toml(&raw))
+                    .map(|on_disk| on_disk.private)
+            } else {
+                Ok(MeshConfig::default().private)
+            };
+            match on_disk_private {
+                Ok(private) => new_config.private = private,
+                Err(error) => {
+                    record_config_operational_event(ConfigOperationalEvent::ApplyRejected);
+                    return ConfigApplyPreparation::Immediate(ApplyResult::PersistError(format!(
+                        "cannot read the current config file: {error:#}"
+                    )));
+                }
+            }
+        }
         new_config.source_directory = self.config.source_directory.clone().or_else(|| {
             std::path::absolute(&self.config_path)
                 .ok()
                 .and_then(|path| path.parent().map(Path::to_path_buf))
         });
-        let raw_toml = config_to_toml(&new_config).ok();
-        let diagnostics = validate_config_diagnostics_with_installed_plugin_schemas(
-            &new_config,
-            raw_toml.as_deref(),
-        );
+        let serialized_toml = raw_toml_override
+            .is_none()
+            .then(|| config_to_toml(&new_config).ok())
+            .flatten();
+        let raw_toml = raw_toml_override.or(serialized_toml.as_deref());
+        let diagnostics =
+            validate_config_diagnostics_with_plugin_command_manifests(&new_config, raw_toml);
         record_config_operational_event(ConfigOperationalEvent::Diagnostics(
             ConfigDiagnosticsOutcome::from_diagnostics(&diagnostics),
         ));
@@ -584,13 +703,6 @@ impl ConfigState {
             return ConfigApplyPreparation::Immediate(ApplyResult::ValidationError {
                 error: legacy_validation_error_text(&diagnostics),
                 diagnostics,
-            });
-        }
-
-        if expected_revision != self.revision {
-            record_config_operational_event(ConfigOperationalEvent::ApplyRejected);
-            return ConfigApplyPreparation::Immediate(ApplyResult::RevisionConflict {
-                current_revision: self.revision,
             });
         }
 
@@ -621,13 +733,18 @@ impl ConfigState {
 
         let request_defaults_changed =
             live_request_defaults::request_defaults_changed(&self.config, &new_config);
+        let dynamic_receipts_changed =
+            receipts_dynamic_settings_changed(&self.config.receipts, &new_config.receipts);
         let changes_staged_settings = changes_outside_live_settings(
             &self.config,
             &new_config,
             dynamic_logging_only,
             dynamic_kv_disk_changed,
             request_defaults_changed,
+            dynamic_receipts_changed,
         );
+
+        let private_nodes_changed = self.config.private != new_config.private;
 
         ConfigApplyPreparation::Pending(Box::new(PendingConfigApply {
             config: new_config,
@@ -642,9 +759,13 @@ impl ConfigState {
             kv_disk_requires_restart,
             dynamic_kv_disk_changed,
             request_defaults_changed,
+            private_nodes_changed,
+            dynamic_receipts_changed,
             changes_staged_settings,
             live_request_defaults: std::sync::Arc::clone(&self.live_request_defaults),
             request_defaults_undo: std::sync::Mutex::new(None),
+            _file_lock: file_lock,
+            file_on_read,
         }))
     }
 
@@ -665,7 +786,9 @@ impl ConfigState {
                         current_revision: self.revision,
                     };
                 }
+                let preserved_dns_fallback_override = self.config.network.dns_fallback_override;
                 self.config = pending.config.clone();
+                self.config.network.dns_fallback_override = preserved_dns_fallback_override;
                 self.config_hash = pending.hash;
                 self.last_write_config_hash = pending.write_hash;
                 self.revision = pending.revision;

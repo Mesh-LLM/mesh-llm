@@ -99,6 +99,7 @@ impl SkippyModelHandle {
             session_lifecycle_observer: Some(Arc::new(
                 runtime_events::SkippySessionRuntimeEventObserver::new(),
             )),
+            receipts: options.receipts.clone().map(Into::into),
         };
         let embedded_args = options.embedded_openai.unwrap_or_else(|| {
             resolver::ResolvedEmbeddedOpenAiArgs::direct_single_stage_defaults(
@@ -169,6 +170,7 @@ impl SkippyModelHandle {
                 telemetry_queue_capacity: telemetry.queue_capacity,
                 telemetry_level: telemetry.level,
                 session_lifecycle_observer: Some(session_observer),
+                receipts: None,
             },
             embedded_args,
             hook_policy,
@@ -332,14 +334,14 @@ impl SkippyModelHandle {
         openai_guardrails: Option<InferenceGuardrailsConfig>,
         model_open_events: Option<NativeModelOpenEvents>,
     ) -> Result<Self> {
-        model_open_drain::observe_model_open(
-            skippy_runtime::next_operation_id(),
-            model_open_events,
-            |queue| {
-                request.open_events = skippy_api::serving::ModelOpenEvents::Enabled(queue);
-                Self::finish_load(request, openai_guardrails)
-            },
-        )
+        let (open_events, settlement) = model_open_observer::model_open_events(model_open_events);
+        request.open_events = open_events;
+        let loaded = Self::finish_load(request, openai_guardrails);
+        settlement.finish(match loaded {
+            Ok(_) => ModelOpenReturn::Succeeded,
+            Err(_) => ModelOpenReturn::Failed,
+        });
+        loaded
     }
 }
 

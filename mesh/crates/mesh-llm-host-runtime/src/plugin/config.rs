@@ -2,8 +2,10 @@ use super::installed::{
     ConfiguredExternalPlugin, append_installed_plugins,
     configured_disabled_installed_plugin_summary, configured_external_plugin_spec,
 };
-use super::schema_validation::strict_plugin_schema_availability;
-use super::{BLOBSTORE_PLUGIN_ID, PluginStartupOptions, PluginSummary};
+use super::schema_validation::{
+    strict_plugin_schema_availability, strict_plugin_schema_availability_for_config,
+};
+use super::{BLOBSTORE_PLUGIN_ID, MOA_PLUGIN_ID, PluginStartupOptions, PluginSummary};
 use crate::{
     MeshRequirementRejectReason, MeshRequirements, NodeVersionBounds, ProtocolGenerationBounds,
     ReleaseAttestationRequirement,
@@ -11,17 +13,16 @@ use crate::{
 use anyhow::{Context, Result, bail};
 #[cfg(test)]
 pub use mesh_llm_config::{
-    BoolOrAuto, IntegerOrString, ModelFitConfig, ReasoningBudget, RequestDefaultsConfig,
-    ThroughputConfig,
+    BoolOrAuto, HardwareConfig, IntegerOrString, ModelFitConfig, ReasoningBudget,
+    RequestDefaultsConfig, ThroughputConfig,
 };
 pub use mesh_llm_config::{
-    ConfigDiagnostic, ConfigEditor, ConfigStore, GpuAssignment, GpuConfig, HardwareConfig,
-    LocalServingNodeConfig, MeshConfig, MeshRequirementsConfig, ModelConfigDefaults,
-    ModelConfigEditor, ModelConfigEntry, ModelDefaultsEditor, ModelRuntimeKind, OwnerControlConfig,
-    PluginConfigEditor, PluginConfigEntry, PluginStartupConfig, PluginWebUiPreference,
-    SkippyConfig, SpeculativeConfig, TelemetryConfig, TelemetryMetricsConfig, apply_env_overrides,
-    config_path, config_to_toml, parse_config_toml as base_parse_config_toml,
-    validate_config_with_plugin_schemas,
+    ConfigDiagnostic, ConfigEditor, ConfigStore, GpuAssignment, GpuConfig, LocalServingNodeConfig,
+    MeshConfig, MeshRequirementsConfig, ModelConfigDefaults, ModelConfigEditor, ModelConfigEntry,
+    ModelDefaultsEditor, ModelRuntimeKind, OwnerControlConfig, PluginConfigEditor,
+    PluginConfigEntry, PluginStartupConfig, PluginWebUiPreference, SkippyConfig, SpeculativeConfig,
+    TelemetryConfig, TelemetryMetricsConfig, apply_env_overrides, config_path, config_to_toml,
+    parse_config_toml as base_parse_config_toml, validate_config_with_plugin_schemas,
 };
 use mesh_llm_plugin::MeshVisibility;
 use std::collections::BTreeMap;
@@ -55,7 +56,7 @@ pub fn load_config(override_path: Option<&Path>) -> Result<MeshConfig> {
 
 pub fn parse_config_toml(raw: &str) -> Result<MeshConfig> {
     let config = base_parse_config_toml(raw)?;
-    validate_config_with_installed_plugin_schemas(&config, Some(raw))?;
+    validate_config_with_plugin_command_manifests(&config, Some(raw))?;
     Ok(config)
 }
 
@@ -69,24 +70,26 @@ pub fn validate_config_file(override_path: Option<&Path>) -> Result<ConfigFileVa
     }
     let raw = std::fs::read_to_string(&path)
         .with_context(|| format!("Failed to read config {}", path.display()))?;
-    let mut config = base_parse_config_toml(&raw)
+    let mut config = mesh_llm_config::parse_config_toml_structural(&raw)
         .with_context(|| format!("Invalid config {}", path.display()))?;
     apply_env_overrides(&mut config)?;
     let diagnostics =
-        validate_config_diagnostics_with_installed_plugin_schemas(&config, Some(&raw));
+        validate_config_diagnostics_with_plugin_command_manifests(&config, Some(&raw));
     Ok(ConfigFileValidation { path, diagnostics })
 }
 
 #[cfg(test)]
 fn validate_config(config: &MeshConfig) -> Result<()> {
-    validate_config_with_installed_plugin_schemas(config, None)
+    validate_config_with_plugin_command_manifests(config, None)
 }
 
-pub(crate) fn validate_config_with_installed_plugin_schemas(
+pub(crate) fn validate_config_with_plugin_command_manifests(
     config: &MeshConfig,
     raw_toml: Option<&str>,
 ) -> Result<()> {
-    validate_config_with_plugin_schemas(config, raw_toml, strict_plugin_schema_availability)?;
+    validate_config_with_plugin_schemas(config, raw_toml, |plugin_name| {
+        strict_plugin_schema_availability_for_config(config, plugin_name)
+    })?;
     validate_model_providers(config)
 }
 
@@ -110,6 +113,25 @@ pub(crate) fn validate_config_diagnostics_with_installed_plugin_schemas(
         config,
         raw_toml,
         strict_plugin_schema_availability,
+    );
+    if let Err(error) = validate_model_providers(config) {
+        diagnostics.push(mesh_llm_config::ConfigDiagnostic::error(
+            mesh_llm_config::ConfigDiagnosticCode::InvalidValue,
+            mesh_llm_config::ConfigDiagnosticSource::Validation,
+            error.to_string(),
+        ));
+    }
+    diagnostics
+}
+
+pub(crate) fn validate_config_diagnostics_with_plugin_command_manifests(
+    config: &MeshConfig,
+    raw_toml: Option<&str>,
+) -> Vec<mesh_llm_config::ConfigDiagnostic> {
+    let mut diagnostics = mesh_llm_config::validate_config_diagnostics_with_plugin_schemas(
+        config,
+        raw_toml,
+        |plugin_name| strict_plugin_schema_availability_for_config(config, plugin_name),
     );
     if let Err(error) = validate_model_providers(config) {
         diagnostics.push(mesh_llm_config::ConfigDiagnostic::error(
@@ -307,8 +329,8 @@ pub struct ExternalPluginSpec {
     pub name: String,
     pub command: String,
     pub args: Vec<String>,
-    /// Optional plugin URL passed through the generic plugin launch contract.
-    pub url: Option<String>,
+    #[cfg(test)]
+    pub test_url: Option<String>,
     /// Extra environment passed only to the plugin process.
     pub env: BTreeMap<String, String>,
     /// The operator's `[plugin.settings]` for this plugin, validated against
@@ -346,6 +368,7 @@ pub fn resolve_plugins(config: &MeshConfig, _host_mode: PluginHostMode) -> Resul
     let mut inactive = Vec::new();
     let mut names = BTreeMap::<String, ()>::new();
     let mut blobstore_enabled = true;
+    let mut moa_enabled = false;
     for entry in &config.plugins {
         if names.insert(entry.name.clone(), ()).is_some() {
             bail!("Duplicate plugin entry '{}'", entry.name);
@@ -354,6 +377,19 @@ pub fn resolve_plugins(config: &MeshConfig, _host_mode: PluginHostMode) -> Resul
         if entry.name == BLOBSTORE_PLUGIN_ID {
             ensure_builtin_entry_only_toggles_enabled(entry)?;
             blobstore_enabled = enabled;
+            continue;
+        }
+        if entry.name == MOA_PLUGIN_ID {
+            ensure_builtin_entry_only_toggles_enabled(entry)?;
+            // The committee runs with the host's own grants; bindings here
+            // would be dropped without effect, so refuse them.
+            if !entry.operation_bindings.is_empty() {
+                bail!(
+                    "Plugin '{}' is served by mesh-llm itself; only `enabled` may be set",
+                    entry.name
+                );
+            }
+            moa_enabled = enabled;
             continue;
         }
         if !enabled {
@@ -372,6 +408,14 @@ pub fn resolve_plugins(config: &MeshConfig, _host_mode: PluginHostMode) -> Resul
 
     if blobstore_enabled {
         externals.push(builtin_plugin_spec(BLOBSTORE_PLUGIN_ID, &[])?);
+    }
+    if moa_enabled {
+        // The Mixture-of-Agents committee is compiled in but off by default:
+        // `model: "mesh"` stays a single-model directive unless the operator
+        // lists this entry. The runtime attaches the in-process runner.
+        let mut spec = in_process_builtin_spec(MOA_PLUGIN_ID);
+        spec.startup.optional = false;
+        externals.push(spec);
     }
     for spec in &mut externals {
         let models = config
@@ -424,7 +468,7 @@ pub fn resolve_plugins(config: &MeshConfig, _host_mode: PluginHostMode) -> Resul
 fn ensure_builtin_entry_only_toggles_enabled(entry: &PluginConfigEntry) -> Result<()> {
     if entry.command.is_some()
         || !entry.args.is_empty()
-        || entry.url.is_some()
+        || !entry.settings.is_empty()
         || entry.models.is_some()
         || !entry.startup.is_default()
     {
@@ -445,7 +489,8 @@ pub fn in_process_builtin_spec(name: &str) -> ExternalPluginSpec {
         name: name.to_string(),
         command: String::new(),
         args: Vec::new(),
-        url: None,
+        #[cfg(test)]
+        test_url: None,
         env: BTreeMap::new(),
         settings: Default::default(),
         startup: PluginStartupOptions {
@@ -482,7 +527,8 @@ pub fn builtin_plugin_spec(name: &str, plugin_args: &[String]) -> Result<Externa
         name: name.to_string(),
         command,
         args,
-        url: None,
+        #[cfg(test)]
+        test_url: None,
         env: BTreeMap::new(),
         settings: Default::default(),
         startup: PluginStartupOptions {

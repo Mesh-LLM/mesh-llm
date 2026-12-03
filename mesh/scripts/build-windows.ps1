@@ -1,172 +1,74 @@
+# Build the MeshLLM host and console on Windows and optionally prepare its
+# adjacent Skippy runtime. The host loads the native backend at run time.
 param(
+    [string]$BuildProfile = "",
+    # Architecture of the host to build: x64 or arm64. Defaults to the
+    # machine's own, so an x64 machine cross-compiles arm64 only when asked.
+    [string]$TargetArch = "",
+    [switch]$BuildRuntime,
+    [switch]$RuntimeOnly,
     [string]$Backend = "",
     [string]$CudaArch = "",
-    [string]$RocmArch = "",
-    [string]$BuildProfile = "",
-    [switch]$DynamicHost,
-    [switch]$HostOnly,
-    [switch]$SkippyOnly
+    [string]$RocmArch = ""
 )
 
 $ErrorActionPreference = "Stop"
-if ($HostOnly -and $SkippyOnly) {
-    throw "-HostOnly and -SkippyOnly are mutually exclusive."
-}
 
 $scriptDir = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "../../scripts"))
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $scriptDir ".."))
-# A relative MESH_LLM_LLAMA_DIR is relative to the repository root, as in the
-# Justfile, wherever the script runs from. Resolve it once: .NET path calls
-# resolve against the process directory, cmdlets against the current location.
-$llamaDir = if ($env:MESH_LLM_LLAMA_DIR) { [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($repoRoot, $env:MESH_LLM_LLAMA_DIR)) } else { Join-Path $repoRoot ".deps\llama.cpp" }
-$llamaBuildRoot = if ($env:MESH_LLM_LLAMA_BUILD_ROOT) { $env:MESH_LLM_LLAMA_BUILD_ROOT } else { Join-Path $repoRoot ".deps\llama-build" }
-$buildDir = if ($env:LLAMA_STAGE_BUILD_DIR) { $env:LLAMA_STAGE_BUILD_DIR } else { Join-Path $llamaBuildRoot "build-stage-abi" }
-# Git never activates a committed hook on clone, so enable the repository hooks
-# on the first local development build. Skipped in CI, and never overrides a
-# hooks path the developer chose themselves.
-function Enable-RepoGitHooks {
-    if ($env:CI) { return }
-    try {
-        $current = & git -C $repoRoot config --get core.hooksPath 2>$null
-        if ($LASTEXITCODE -eq 0 -and $current) { return }
-        & git -C $repoRoot config core.hooksPath scripts/hooks 2>$null
-        if ($LASTEXITCODE -eq 0) {
-            Write-Host "enabled repository git hooks (core.hooksPath=scripts/hooks); commit messages are now checked locally"
-        }
-    } catch {
-        # A missing or unusual git installation must never fail a build.
-    }
-    $global:LASTEXITCODE = 0
-}
-
-Enable-RepoGitHooks
-
 $meshUiDir = Join-Path $repoRoot "mesh\crates\mesh-llm-ui"
 $compilerLauncherArgs = @()
 $compilerCacheBin = $null
 $buildProfile = if ($BuildProfile) { $BuildProfile.ToLowerInvariant() } elseif ($env:MESH_LLM_BUILD_PROFILE) { $env:MESH_LLM_BUILD_PROFILE.ToLowerInvariant() } else { "debug" }
+
+function Test-HostIsArm64 {
+    $hostArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    if ($hostArch -eq "ARM64") { return $true }
+    # An emulated x64 PowerShell can report AMD64 through both environment
+    # and runtime APIs. Win32_Processor reports the native architecture.
+    $processor = Get-CimInstance -ClassName Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+    return $processor.Architecture -eq 12
+}
+
+$hostIsArm64 = Test-HostIsArm64
+$windowsArch = if ($TargetArch) { $TargetArch.ToLowerInvariant() } elseif ($hostIsArm64) { "arm64" } else { "x64" }
+if ($windowsArch -notin @("x64", "arm64")) {
+    throw "Unsupported -TargetArch '$TargetArch'. Expected x64 or arm64."
+}
+$cargoTarget = if ($windowsArch -eq "arm64") {
+    "aarch64-pc-windows-msvc"
+} elseif ($TargetArch) {
+    # An explicit target overrides Cargo configuration, including on x64.
+    "x86_64-pc-windows-msvc"
+} else {
+    $null
+}
+
+$outputProfile = if ($buildProfile -eq "release") { "release" } else { "debug" }
+$outputDir = if ($cargoTarget) { "$cargoTarget\$outputProfile" } else { $outputProfile }
+
+if ($BuildRuntime -or $RuntimeOnly) {
+    . (Join-Path $PSScriptRoot "git-bash.ps1")
+    Push-Location $repoRoot
+    try {
+        $runtimeArgs = @("scripts/build-skippy-runtime.sh", "--profile", $buildProfile)
+        if ($Backend) { $runtimeArgs += @("--backend", $Backend) }
+        if ($CudaArch) { $runtimeArgs += @("--cuda-arch", $CudaArch) }
+        if ($RocmArch) { $runtimeArgs += @("--rocm-arch", $RocmArch) }
+        if ($cargoTarget) { $runtimeArgs += @("--target", $cargoTarget) }
+        & (Get-GitBash) @runtimeArgs
+        if ($RuntimeOnly) { exit $LASTEXITCODE }
+        if ($LASTEXITCODE -ne 0) { throw "Preparing the Skippy runtime failed (exit $LASTEXITCODE)." }
+    } finally {
+        Pop-Location
+    }
+}
 
 switch ($buildProfile) {
     "debug" { if (-not $env:VITE_MESH_LLM_DEBUG_UI) { $env:VITE_MESH_LLM_DEBUG_UI = "true" } }
     "dev" { if (-not $env:VITE_MESH_LLM_DEBUG_UI) { $env:VITE_MESH_LLM_DEBUG_UI = "true" } }
     "release" { $env:VITE_MESH_LLM_DEBUG_UI = "false" }
     default { throw "Unsupported MESH_LLM_BUILD_PROFILE/BuildProfile '$buildProfile'. Expected debug, dev, or release." }
-}
-
-# The default stage build directory is keyed by the first 12 characters of the
-# patched llama sha, as scripts/build-llama.sh does, so two pins built on one
-# machine never share a directory whose leftover DLLs the runtime packaging
-# would collect. Before any prepare there is no stamp and the unkeyed name is
-# kept. An explicit LLAMA_STAGE_BUILD_DIR always wins.
-function Resolve-StageBuildDir {
-    param([string]$BackendName)
-
-    if ($env:LLAMA_STAGE_BUILD_DIR) {
-        return $env:LLAMA_STAGE_BUILD_DIR
-    }
-    $name = "build-stage-abi-$BackendName"
-    $stamp = Join-Path $llamaDir ".mesh-llm-patched-sha"
-    if (Test-Path -LiteralPath $stamp -PathType Leaf) {
-        $raw = Get-Content -LiteralPath $stamp -Raw
-        $pin = if ($raw) { $raw.Trim() } else { "" }
-        if ($pin) {
-            $name = "$name-$($pin.Substring(0, [Math]::Min(12, $pin.Length)))"
-        }
-    }
-    return Join-Path $llamaBuildRoot $name
-}
-
-# A path bash can use from the repository root: relative when it lies inside
-# the repository, which Git Bash and WSL bash both accept. Outside it, the
-# absolute form the running bash reads: Git Bash takes a drive-letter path,
-# WSL bash needs /mnt/<drive>, since it reads `E:/...` as a relative path.
-function ConvertTo-BashRepoPath {
-    param(
-        [string]$Path,
-        [switch]$Wsl
-    )
-
-    $full = [System.IO.Path]::GetFullPath($Path)
-    $root = [System.IO.Path]::GetFullPath($repoRoot).TrimEnd("\") + "\"
-    if ($full.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {
-        return $full.Substring($root.Length).Replace("\", "/")
-    }
-    if ($full -notmatch '^[A-Za-z]:\\') {
-        throw "MESH_LLM_LLAMA_DIR must be inside the repository or on a drive-letter path: $Path"
-    }
-    if ($Wsl) {
-        return "/mnt/" + $full.Substring(0, 1).ToLowerInvariant() + $full.Substring(2).Replace("\", "/")
-    }
-    return $full.Replace("\", "/")
-}
-
-# WSL bash reports a Linux kernel; Git Bash and Cygwin report their own.
-function Test-BashIsWsl {
-    $kernel = (& bash -c "uname -s" 2>$null | Out-String).Trim()
-    return $kernel -eq "Linux"
-}
-
-function Prepare-Llama {
-    # Prepare through scripts/prepare-llama.sh, the patch queue Linux, macOS
-    # and CI apply: the main series, the model_support series in its series
-    # order and the generated family patches, plus the prepare stamps. A
-    # PowerShell copy of that logic only applied the main series, so Windows
-    # source builds silently lacked the other two and stopped compiling once a
-    # main patch came to rely on the Inkling family support.
-    $mode = if ($env:MESH_LLM_LLAMA_PIN_SHA) { $env:MESH_LLM_LLAMA_PIN_SHA } else { "pinned" }
-    $previousWorkdir = $env:LLAMA_WORKDIR
-    # prepare-llama.sh defaults to .deps/llama.cpp under the repository, which
-    # Git Bash and WSL bash both resolve, so only an override is passed, and
-    # relative to the repository root when it lies inside it: WSL bash reads a
-    # drive-letter path as a relative one. A stray LLAMA_WORKDIR is cleared so
-    # the prepared tree is always the one CMake builds.
-    if ($env:MESH_LLM_LLAMA_DIR) {
-        $insideRepo = [System.IO.Path]::GetFullPath($llamaDir).StartsWith(
-            [System.IO.Path]::GetFullPath($repoRoot).TrimEnd("\") + "\",
-            [System.StringComparison]::OrdinalIgnoreCase)
-        $wsl = if ($insideRepo) { $false } else { Test-BashIsWsl }
-        $env:LLAMA_WORKDIR = ConvertTo-BashRepoPath $llamaDir -Wsl:$wsl
-    } else {
-        Remove-Item Env:LLAMA_WORKDIR -ErrorAction SilentlyContinue
-    }
-    try {
-        Invoke-NativeCommand "bash" @("scripts/prepare-llama.sh", $mode)
-    } finally {
-        if ($null -eq $previousWorkdir) {
-            Remove-Item Env:LLAMA_WORKDIR -ErrorAction SilentlyContinue
-        } else {
-            $env:LLAMA_WORKDIR = $previousWorkdir
-        }
-    }
-}
-
-function Add-ToPath {
-    param([string]$Directory)
-
-    if (-not $Directory -or -not (Test-Path $Directory)) {
-        return
-    }
-
-    $pathEntries = @($env:PATH -split [System.IO.Path]::PathSeparator)
-    if ($pathEntries -contains $Directory) {
-        return
-    }
-
-    $env:PATH = "$Directory$([System.IO.Path]::PathSeparator)$env:PATH"
-}
-
-function Test-CommandSuccess {
-    param(
-        [string]$Command,
-        [string[]]$Arguments = @()
-    )
-
-    try {
-        $null = & $Command @Arguments 2>$null
-        return $LASTEXITCODE -eq 0
-    } catch {
-        return $false
-    }
 }
 
 function Resolve-CommandPath {
@@ -237,6 +139,9 @@ function Configure-LldLinker {
         Show-LldInstallInstructions
     }
 
+    if ($env:MESH_CI_STABLE_PROC_MACRO_METADATA -eq "1") {
+        $linker = Join-Path $scriptDir "cargo-linker.cmd"
+    }
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = $linker
     $env:CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER = $linker
     Write-Host "Using Rust linker: $linker"
@@ -330,115 +235,6 @@ function Test-Sccache {
     return $compilerCacheBin -and ((Split-Path -Leaf $compilerCacheBin).ToLowerInvariant() -like "sccache*")
 }
 
-function Reset-SccacheStats {
-    if (-not (Test-Sccache)) {
-        return
-    }
-
-    $previousErrorActionPreference = $ErrorActionPreference
-    try {
-        $ErrorActionPreference = "Continue"
-        & $compilerCacheBin --zero-stats 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            Write-Warning "Unable to reset sccache stats before build."
-        }
-    } finally {
-        $ErrorActionPreference = $previousErrorActionPreference
-    }
-}
-
-function Get-SccacheStats {
-    if (-not (Test-Sccache)) {
-        return $null
-    }
-
-    $json = & $compilerCacheBin --show-stats --stats-format=json
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "Unable to read sccache stats."
-        return $null
-    }
-
-    try {
-        return ($json | ConvertFrom-Json).stats
-    } catch {
-        Write-Warning "Unable to parse sccache stats JSON."
-        return $null
-    }
-}
-
-function Show-SccacheStats {
-    if (-not (Test-Sccache)) {
-        return
-    }
-
-    & $compilerCacheBin --show-stats
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "Unable to show sccache stats."
-    }
-}
-
-function Test-SccacheStatsContainCuda {
-    param($Stats)
-
-    if (-not $Stats) {
-        return $false
-    }
-
-    foreach ($bucketName in @("cache_hits", "cache_misses")) {
-        $bucket = $Stats.$bucketName
-        if (-not $bucket -or -not $bucket.counts) {
-            continue
-        }
-        foreach ($property in $bucket.counts.PSObject.Properties) {
-            if ($property.Name -like "CUDA*" -and [int64]$property.Value -gt 0) {
-                return $true
-            }
-        }
-    }
-
-    return $false
-}
-
-function Test-SccacheStatsContainHits {
-    param($Stats)
-
-    if (-not $Stats -or -not $Stats.cache_hits -or -not $Stats.cache_hits.counts) {
-        return $false
-    }
-
-    foreach ($property in $Stats.cache_hits.counts.PSObject.Properties) {
-        if ([int64]$property.Value -gt 0) {
-            return $true
-        }
-    }
-
-    return $false
-}
-
-function Assert-RequiredSccacheUsage {
-    param(
-        [string]$BackendName,
-        $Stats
-    )
-
-    if ($env:MESH_LLM_REQUIRE_SCCACHE -ne "1") {
-        return
-    }
-
-    if (-not (Test-Sccache)) {
-        throw "MESH_LLM_REQUIRE_SCCACHE=1 but sccache is not available."
-    }
-    if (-not $Stats -or [int64]$Stats.compile_requests -le 0) {
-        throw "MESH_LLM_REQUIRE_SCCACHE=1 but sccache saw zero compile requests."
-    }
-    if ($env:MESH_LLM_REQUIRE_SCCACHE_HITS -eq "1" -and -not (Test-SccacheStatsContainHits $Stats)) {
-        throw "MESH_LLM_REQUIRE_SCCACHE_HITS=1 but sccache did not record any cache hits."
-    }
-    if ($BackendName -eq "cuda" -and -not (Test-SccacheStatsContainCuda $Stats)) {
-        throw "MESH_LLM_REQUIRE_SCCACHE=1 but sccache did not record CUDA compile hits or misses."
-    }
-}
-
 function Import-CmdEnvironment {
     param(
         [Parameter(Mandatory = $true)]
@@ -468,40 +264,6 @@ function Invoke-NativeCommand {
     if ($LASTEXITCODE -ne 0) {
         $argString = if ($Arguments.Count -gt 0) { " " + ($Arguments -join " ") } else { "" }
         throw "Command failed with exit code ${LASTEXITCODE}: $Command$argString"
-    }
-}
-
-function Invoke-CmakeBuild {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$BuildDir,
-        [Parameter(Mandatory = $true)]
-        [int]$ParallelJobs
-    )
-
-    $arguments = @("--build", $BuildDir, "--config", "Release", "--parallel", "$ParallelJobs", "--target", "llama", "llama-common", "mtmd")
-    try {
-        Invoke-NativeCommand "cmake" $arguments
-    } catch {
-        if ($backendName -ne "cuda" -or -not (Test-Sccache) -or $env:MESH_LLM_RETRY_SCCACHE_CUDA_BUILD -eq "0") {
-            throw
-        }
-
-        Write-Warning "CUDA ABI build failed while using sccache; restarting sccache and retrying once."
-        # `sccache --stop-server` exits non-zero when the server is already dead
-        # (which is precisely the case this retry path exists to handle). Tolerate
-        # that instead of letting $ErrorActionPreference='Stop' turn it into a
-        # terminating error that aborts the retry before cmake runs again.
-        $previousErrorActionPreference = $ErrorActionPreference
-        try {
-            $ErrorActionPreference = "Continue"
-            & $compilerCacheBin --stop-server 2>&1 | Out-Null
-        } finally {
-            $ErrorActionPreference = $previousErrorActionPreference
-        }
-        Start-Sleep -Seconds 2
-        Reset-SccacheStats
-        Invoke-NativeCommand "cmake" $arguments
     }
 }
 
@@ -606,48 +368,6 @@ function Test-PnpmInstallRequired {
     return $false
 }
 
-function Normalize-RecipeArgument {
-    param(
-        [AllowEmptyString()]
-        [string]$Value,
-        [string[]]$KnownNames = @()
-    )
-
-    if ($null -eq $Value) {
-        return $Value
-    }
-
-    $normalized = $Value.Trim()
-    if (-not $normalized) {
-        return ""
-    }
-
-    if ($normalized -match '^(?<name>[A-Za-z_][A-Za-z0-9_-]*)=(?<value>.*)$') {
-        $matchedName = $Matches.name
-        $isKnownName = $KnownNames.Count -eq 0
-        foreach ($knownName in $KnownNames) {
-            if ($matchedName.Equals($knownName, [System.StringComparison]::OrdinalIgnoreCase)) {
-                $isKnownName = $true
-                break
-            }
-        }
-
-        if ($isKnownName) {
-            $normalized = $Matches.value
-        }
-    }
-
-    if ($normalized.Length -ge 2) {
-        $first = $normalized[0]
-        $last = $normalized[$normalized.Length - 1]
-        if (($first -eq '"' -and $last -eq '"') -or ($first -eq "'" -and $last -eq "'")) {
-            $normalized = $normalized.Substring(1, $normalized.Length - 2)
-        }
-    }
-
-    return $normalized.Trim()
-}
-
 function Get-MissingCommands {
     param([string[]]$Commands)
 
@@ -662,12 +382,23 @@ function Get-MissingCommands {
 
 function Ensure-MsvcToolchain {
     $requiredTools = @("cl", "link", "lib", "rc", "mt")
+    if ($windowsArch -eq "arm64") {
+        Ensure-MsvcArm64Toolchain $requiredTools
+        return
+    }
     $missingTools = @(Get-MissingCommands -Commands $requiredTools)
-    if ($missingTools.Count -eq 0) {
+    # A shell initialized for ARM64 has cl, link and lib on PATH too, but
+    # they target ARM64: import the x64 environment over it.
+    $targetsOtherArch = $env:VSCMD_ARG_TGT_ARCH -and $env:VSCMD_ARG_TGT_ARCH -ne "x64"
+    if ($missingTools.Count -eq 0 -and -not $targetsOtherArch) {
         return
     }
 
-    Write-Host "MSVC/Windows SDK tools missing before vcvars64 import: $($missingTools -join ', ')"
+    if ($targetsOtherArch) {
+        Write-Host "The shell's MSVC environment targets $($env:VSCMD_ARG_TGT_ARCH); importing vcvars64 for x64."
+    } else {
+        Write-Host "MSVC/Windows SDK tools missing before vcvars64 import: $($missingTools -join ', ')"
+    }
 
     $programFilesX86 = ${env:ProgramFiles(x86)}
     $vswhereCandidates = @()
@@ -720,266 +451,71 @@ function Ensure-MsvcToolchain {
     }
 }
 
-function Resolve-HipPackageRoot {
-    $roots = @()
-    if ($env:HIP_PATH) {
-        $roots += $env:HIP_PATH
-    }
-    if ($env:ROCM_PATH) {
-        $roots += $env:ROCM_PATH
-    }
+# The installation path of the latest Visual Studio that has $Component, or
+# $null when vswhere is missing or no installation has it.
+function Resolve-VsInstallationPath {
+    param([string]$Component)
 
-    $roots = $roots | Where-Object { $_ } | Select-Object -Unique
-
-    foreach ($root in $roots) {
-        if (-not (Test-Path $root)) {
-            continue
-        }
-
-        $directConfig = Join-Path $root "lib\cmake\hip\hip-config.cmake"
-        if (Test-Path $directConfig) {
-            return [PSCustomObject]@{
-                Root   = $root
-                HipDir = Split-Path -Parent $directConfig
-            }
-        }
-
-        $versionedRoot = Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue |
-            Where-Object {
-                Test-Path (Join-Path $_.FullName "lib\cmake\hip\hip-config.cmake")
-            } |
-            Sort-Object Name -Descending |
-            Select-Object -First 1
-
-        if ($versionedRoot) {
-            $configPath = Join-Path $versionedRoot.FullName "lib\cmake\hip\hip-config.cmake"
-            return [PSCustomObject]@{
-                Root   = $versionedRoot.FullName
-                HipDir = Split-Path -Parent $configPath
-            }
-        }
-    }
-
-    return $null
-}
-
-function Resolve-RocmRoot {
-    $hipPackage = Resolve-HipPackageRoot
-    if ($hipPackage) {
-        return $hipPackage.Root
+    $vswhereCandidates = @()
+    if (${env:ProgramFiles(x86)}) {
+        $vswhereCandidates += (Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe")
     }
     if ($env:ProgramFiles) {
-        foreach ($candidate in @(
-            (Join-Path $env:ProgramFiles "AMD\ROCm"),
-            (Join-Path $env:ProgramFiles "AMD\HIP")
-        )) {
-            if (Test-Path $candidate) {
-                return $candidate
-            }
-        }
+        $vswhereCandidates += (Join-Path $env:ProgramFiles "Microsoft Visual Studio\Installer\vswhere.exe")
+    }
+    $vswhereFromPath = Resolve-CommandPath "vswhere"
+    if ($vswhereFromPath) {
+        $vswhereCandidates += $vswhereFromPath
+    }
+    $vswhere = $vswhereCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique -First 1
+    if (-not $vswhere) {
+        return $null
+    }
+    $output = & $vswhere -latest -products * -requires $Component -property installationPath | Select-Object -First 1
+    if ($output) {
+        return $output.Trim()
     }
     return $null
 }
 
-function Resolve-VulkanSdkRoot {
-    if ($env:VULKAN_SDK -and (Test-Path $env:VULKAN_SDK)) {
-        return $env:VULKAN_SDK
-    }
+# An ARM64 host needs the MSVC environment that targets ARM64: its link, lib
+# and rc, and the ARM64 import libraries and UCRT. A shell already initialized
+# for another target is initialized again.
+function Ensure-MsvcArm64Toolchain {
+    param([string[]]$RequiredTools)
 
-    if ($env:ProgramFiles) {
-        $sdkBase = Join-Path $env:ProgramFiles "VulkanSDK"
-        if (Test-Path $sdkBase) {
-            $latest = Get-ChildItem -Path $sdkBase -Directory | Sort-Object Name -Descending | Select-Object -First 1
-            if ($latest) {
-                return $latest.FullName
-            }
-        }
-    }
-
-    return $null
-}
-
-function Resolve-Backend {
-    param([string]$Requested)
-
-    if ($Requested) {
-        $normalized = $Requested.ToLowerInvariant()
-        switch ($normalized) {
-            "hip" { return "rocm" }
-            "rocm" { return "rocm" }
-            default { return $normalized }
-        }
-    }
-
-    if (Test-CommandSuccess "nvidia-smi" @("--query-gpu=name", "--format=csv,noheader")) {
-        return "cuda"
-    }
-
-    if (Resolve-RocmRoot) {
-        return "rocm"
-    }
-
-    if ((Resolve-CommandPath "hipInfo") -or (Resolve-CommandPath "hipconfig")) {
-        return "rocm"
-    }
-
-    if (Test-CommandSuccess "vulkaninfo" @("--summary")) {
-        return "vulkan"
-    }
-
-    if (Resolve-VulkanSdkRoot) {
-        return "vulkan"
-    }
-
-    return "cpu"
-}
-
-function Ensure-CudaToolchain {
-    if (Resolve-CommandPath "nvcc") {
+    if ($env:VSCMD_ARG_TGT_ARCH -eq "arm64" -and @(Get-MissingCommands -Commands $RequiredTools).Count -eq 0) {
         return
     }
-
-    $candidates = @()
-    if ($env:CUDA_PATH) {
-        $candidates += (Join-Path $env:CUDA_PATH "bin")
+    $installationPath = Resolve-VsInstallationPath "Microsoft.VisualStudio.Component.VC.Tools.ARM64"
+    if (-not $installationPath) {
+        throw "Visual Studio Build Tools with the ARM64 MSVC tools (component Microsoft.VisualStudio.Component.VC.Tools.ARM64) were not found. Install them to build -TargetArch arm64."
     }
-    if ($env:ProgramFiles) {
-        $toolkitRoot = Join-Path $env:ProgramFiles "NVIDIA GPU Computing Toolkit\CUDA"
-        if (Test-Path $toolkitRoot) {
-            $candidates += Get-ChildItem -Path $toolkitRoot -Directory | Sort-Object Name -Descending | ForEach-Object {
-                Join-Path $_.FullName "bin"
-            }
-        }
-    }
+    $vcvarsall = Join-Path $installationPath "VC\Auxiliary\Build\vcvarsall.bat"
+    $vcvarsArch = if ($hostIsArm64) { "arm64" } else { "amd64_arm64" }
+    Write-Host "Importing the MSVC environment for ARM64: vcvarsall $vcvarsArch"
+    Import-CmdEnvironment "`"$vcvarsall`" $vcvarsArch >nul"
 
-    foreach ($candidate in $candidates) {
-        if (Test-Path (Join-Path $candidate "nvcc.exe")) {
-            Add-ToPath $candidate
-            return
-        }
-    }
-
-    throw "nvcc not found. Install the CUDA toolkit and ensure nvcc.exe is in PATH."
-}
-
-function Ensure-RocmToolchain {
-    $rocmRoot = Resolve-RocmRoot
-    $hipPackage = Resolve-HipPackageRoot
-    if ($rocmRoot) {
-        $binDir = Join-Path $rocmRoot "bin"
-        $llvmBinDir = Join-Path $rocmRoot "llvm\bin"
-        Add-ToPath $binDir
-        Add-ToPath $llvmBinDir
-        $env:ROCM_PATH = $rocmRoot
-        $env:HIP_PATH = $rocmRoot
-        $env:CMAKE_PREFIX_PATH = if ($env:CMAKE_PREFIX_PATH) {
-            "$rocmRoot;$env:CMAKE_PREFIX_PATH"
-        } else {
-            $rocmRoot
-        }
-        if ($hipPackage) {
-            $env:hip_DIR = $hipPackage.HipDir
-        }
-        if (-not $env:HIPCC -or -not $env:HIPCXX) {
-            foreach ($candidate in @(
-                (Join-Path $llvmBinDir "clang++.exe"),
-                (Join-Path $binDir "clang++.exe"),
-                (Join-Path $llvmBinDir "clang.exe"),
-                (Join-Path $binDir "clang.exe")
-            )) {
-                if ($candidate -like "*clang++.exe" -and -not $env:HIPCXX -and (Test-Path $candidate)) {
-                    $env:HIPCXX = $candidate
-                } elseif ($candidate -like "*clang.exe" -and -not $env:HIPCC -and (Test-Path $candidate)) {
-                    $env:HIPCC = $candidate
-                }
-
-                if ($env:HIPCC -and $env:HIPCXX) {
-                    break
-                }
-            }
-        }
-    }
-
-    $hipConfig = Resolve-CommandPath "hipconfig"
-    if ($hipConfig) {
-        try {
-            $hipCompilerRoot = (& $hipConfig -l).Trim()
-            if ($hipCompilerRoot) {
-                $clangxx = Join-Path $hipCompilerRoot "clang++.exe"
-                $clang = Join-Path $hipCompilerRoot "clang.exe"
-                if (Test-Path $clangxx) {
-                    $env:HIPCXX = $clangxx
-                }
-                if (Test-Path $clang) {
-                    $env:HIPCC = $clang
-                    if (-not $env:HIPCXX) {
-                        $env:HIPCXX = $clang
-                    }
-                }
-            }
-        } catch {
-        }
-
-        try {
-            $hipRoot = (& $hipConfig -R).Trim()
-            if ($hipRoot -and (Test-Path $hipRoot)) {
-                $env:HIP_PATH = $hipRoot
-                $env:ROCM_PATH = $hipRoot
-                if (-not $hipPackage) {
-                    $hipPackage = Resolve-HipPackageRoot
-                    if ($hipPackage) {
-                        $env:hip_DIR = $hipPackage.HipDir
-                    }
-                }
-            }
-        } catch {
-        }
-    }
-
-    if (-not (Resolve-CommandPath "hipconfig") -and -not (Resolve-CommandPath "hipInfo") -and -not $rocmRoot) {
-        throw "ROCm/HIP toolchain not found. Install ROCm on Windows and ensure hipconfig or hipInfo is available."
-    }
-
-    if (-not $hipPackage) {
-        $hipPackage = Resolve-HipPackageRoot
-    }
-    if (-not $hipPackage) {
-        throw "HIP package config not found. Expected hip-config.cmake under the HIP SDK installation."
-    }
-    $env:hip_DIR = $hipPackage.HipDir
-    if (-not $env:HIPCC) {
-        throw "HIP C compiler not found. Expected clang.exe in the HIP SDK installation."
-    }
-    if (-not $env:HIPCXX) {
-        throw "HIP C++ compiler not found. Expected clang++.exe in the HIP SDK installation."
+    $missingTools = @(Get-MissingCommands -Commands $RequiredTools)
+    if ($missingTools.Count -gt 0 -or $env:VSCMD_ARG_TGT_ARCH -ne "arm64") {
+        throw "vcvarsall $vcvarsArch did not provide an ARM64 MSVC environment (target '$($env:VSCMD_ARG_TGT_ARCH)', missing: $($missingTools -join ', '))."
     }
 }
 
-function Ensure-VulkanToolchain {
-    $sdkRoot = Resolve-VulkanSdkRoot
-    if ($sdkRoot) {
-        Add-ToPath (Join-Path $sdkRoot "Bin")
-        Add-ToPath (Join-Path $sdkRoot "Bin32")
-        if (-not $env:VULKAN_SDK) {
-            $env:VULKAN_SDK = $sdkRoot
-        }
-        $env:CMAKE_PREFIX_PATH = if ($env:CMAKE_PREFIX_PATH) {
-            "$sdkRoot;$env:CMAKE_PREFIX_PATH"
-        } else {
-            $sdkRoot
-        }
+# The ring crate compiles its aarch64 assembly with clang.
+function Ensure-ClangForArm64 {
+    if (Resolve-CommandPath "clang") {
+        Write-Host "Using clang: $(Resolve-CommandPath 'clang')"
+        return
     }
-
-    $hasVulkanHeaders =
-        ($env:VULKAN_SDK -and (Test-Path (Join-Path $env:VULKAN_SDK "Include\vulkan\vulkan.h"))) -or
-        ($sdkRoot -and (Test-Path (Join-Path $sdkRoot "Include\vulkan\vulkan.h")))
-    if (-not $hasVulkanHeaders) {
-        throw "Vulkan SDK/development files not found. Install the Vulkan SDK and ensure VULKAN_SDK is configured."
+    $installationPath = Resolve-VsInstallationPath "Microsoft.VisualStudio.Component.VC.Llvm.Clang"
+    $llvmHost = if ($hostIsArm64) { "ARM64" } else { "x64" }
+    $llvmBin = if ($installationPath) { Join-Path $installationPath "VC\Tools\Llvm\$llvmHost\bin" } else { $null }
+    if (-not $llvmBin -or -not (Test-Path (Join-Path $llvmBin "clang.exe"))) {
+        throw "clang was not found. Install the Visual Studio component Microsoft.VisualStudio.Component.VC.Llvm.Clang (C++ Clang compiler for Windows), or put clang on PATH, to build -TargetArch arm64."
     }
-
-    if (-not (Resolve-CommandPath "glslc")) {
-        throw "glslc not found. Install the Vulkan SDK and ensure its Bin directory is in PATH."
-    }
+    $env:Path = "$llvmBin;$env:Path"
+    Write-Host "Using clang: $(Join-Path $llvmBin 'clang.exe')"
 }
 
 function Invoke-InRepo {
@@ -995,15 +531,10 @@ function Invoke-InRepo {
     }
 }
 
-$Backend = Normalize-RecipeArgument $Backend @("backend")
-$CudaArch = Normalize-RecipeArgument $CudaArch @("cuda_arch", "cudaarch")
-$RocmArch = Normalize-RecipeArgument $RocmArch @("rocm_arch", "rocmarch", "amd_arch", "amdarch")
-
-$backendName = Resolve-Backend $Backend
-$buildDir = Resolve-StageBuildDir $backendName
-Write-Host "Using Windows backend: $backendName"
-
 Ensure-MsvcToolchain
+if ($windowsArch -eq "arm64") {
+    Ensure-ClangForArm64
+}
 Configure-LldLinker
 Configure-CompilerCache
 if ((Test-Sccache) -and -not $env:RUSTC_WRAPPER) {
@@ -1011,248 +542,31 @@ if ((Test-Sccache) -and -not $env:RUSTC_WRAPPER) {
     Write-Host "Using sccache for Rust compilation: $env:RUSTC_WRAPPER"
 }
 
-if ($DynamicHost) {
-    Write-Host "-DynamicHost is retained as a compatibility switch; Windows hosts are always dynamic."
-}
-
-if ($HostOnly) {
-    Invoke-InRepo {
-        if ($env:MESH_LLM_SKIP_UI -ne "1" -and (Test-Path $meshUiDir) -and (Test-UiBuildRequired -UiDirectory $meshUiDir)) {
-            Write-Host "Building mesh-llm UI for the backend-neutral host..."
-            Push-Location $meshUiDir
-            try {
-                if (Test-PnpmInstallRequired -UiDirectory $meshUiDir) {
-                    Invoke-NativeCommand "pnpm" @("install", "--frozen-lockfile")
-                }
-                Invoke-NativeCommand "pnpm" @("run", "build")
-                Set-Content -Path (Join-Path (Join-Path $meshUiDir "dist") ".mesh-llm-ui-build-env") -Value (Get-UiBuildEnvStampContent)
-            } finally {
-                Pop-Location
-            }
-        }
-        Set-BuildVersionStamp
-        $hostArgs = @("build")
-        $hostOutputProfile = "debug"
-        if ($buildProfile -eq "release") {
-            $hostArgs += "--release"
-            $hostOutputProfile = "release"
-        }
-        $hostArgs += @("--locked", "-p", "mesh-llm", "--bin", "mesh-llm", "--no-default-features", "--features", "web-ui,dynamic-native-runtime")
-        Invoke-NativeCommand "cargo" $hostArgs
-        Write-Host "Mesh backend-neutral host: target\\$hostOutputProfile\\mesh-llm.exe"
-    }
-    return
-}
-
-switch ($backendName) {
-    "cuda" {
-        Ensure-CudaToolchain
-        if ($CudaArch) {
-            Write-Host "Using CUDA architectures: $CudaArch"
-        } else {
-            Write-Host "Using CUDA toolkit at: $(Split-Path -Parent (Resolve-CommandPath 'nvcc'))"
-        }
-    }
-    "rocm" {
-        Ensure-RocmToolchain
-        if ($RocmArch) {
-            Write-Host "Using AMDGPU targets: $RocmArch"
-        }
-    }
-    "vulkan" {
-        Ensure-VulkanToolchain
-    }
-    "cpu" {
-        Write-Host "Building Windows backend: CPU only"
-    }
-    default {
-        throw "Unsupported backend '$backendName'. Use one of: cuda, rocm, hip, vulkan, cpu."
-    }
-}
-
 Invoke-InRepo {
-    Prepare-Llama
-    # Resolve after preparing, so a pin switch builds into the new pin's
-    # directory rather than the one the previous stamp named.
-    $script:buildDir = Resolve-StageBuildDir $backendName
-
-    $pathMaxDefine = if ($backendName -eq "rocm") { "-DPATH_MAX=4096" } else { "/DPATH_MAX=4096" }
-    Reset-SccacheStats
-
-    $cmakeArgs = @(
-        "-B", $buildDir,
-        "-S", $llamaDir,
-        "-DCMAKE_BUILD_TYPE=Release",
-        "-DCMAKE_CXX_FLAGS=$pathMaxDefine",
-        "-DGGML_METAL=OFF",
-        "-DGGML_CUDA=OFF",
-        "-DGGML_HIP=OFF",
-        "-DGGML_VULKAN=OFF",
-        "-DGGML_OPENMP=ON",
-        # Do not optimize for the build runner's CPU. Windows CI runners can
-        # expose ISA extensions that consumer desktops (e.g. Alder Lake i5/i7)
-        # lack; a GGML_NATIVE build then crashes with
-        # STATUS_ILLEGAL_INSTRUCTION (0xC000001D) on those machines the moment a
-        # ggml compute kernel runs. Pin GGML_NATIVE=OFF (matching the Linux and
-        # macOS builds in scripts/build-llama.sh) and select a portable AVX2
-        # baseline, which every x86-64 CPU since ~2013 supports. On MSVC, F16C
-        # and FMA are implied by AVX2.
-        "-DGGML_NATIVE=OFF",
-        "-DGGML_AVX=ON",
-        "-DGGML_AVX2=ON",
-        "-DGGML_AVX512=OFF",
-        "-DGGML_BMI2=OFF",
-        "-DBUILD_SHARED_LIBS=ON",
-        "-DLLAMA_CURL=OFF",
-        "-DLLAMA_BUILD_EXAMPLES=OFF",
-        "-DLLAMA_BUILD_TESTS=OFF",
-        "-DGGML_BUILD_TESTS=OFF",
-        # Keep every Windows native build below the shortest tool in the
-        # compiler chain, regardless of backend. CMake hashes long object
-        # paths once this limit is reached.
-        "-DCMAKE_OBJECT_PATH_MAX=180",
-        # mtmd video pulls in the ffmpeg subprocess path (sheredom/subprocess.h)
-        # that mesh-llm does not use; keep it off to match build-llama.sh.
-        "-DMTMD_VIDEO=OFF"
-    )
-
-    $rcPath = Resolve-CommandPath "rc"
-    $mtPath = Resolve-CommandPath "mt"
-    if ($rcPath) {
-        $cmakeArgs += "-DCMAKE_RC_COMPILER=$(ConvertTo-CmakePath $rcPath)"
-    }
-    if ($mtPath) {
-        $cmakeArgs += "-DCMAKE_MT=$(ConvertTo-CmakePath $mtPath)"
-    }
-
-    if (Resolve-CommandPath "ninja") {
-        $cmakeArgs = @("-G", "Ninja") + $cmakeArgs
-    }
-
-    switch ($backendName) {
-        "cuda" {
-            $cmakeArgs += "-DGGML_CUDA=ON"
-            if (Test-Sccache) {
-                $cmakeArgs += "-DCMAKE_CUDA_COMPILER_LAUNCHER=$(ConvertTo-CmakePath $compilerCacheBin)"
-            }
-            if ($CudaArch) {
-                $cmakeArgs += "-DCMAKE_CUDA_ARCHITECTURES=$CudaArch"
-            }
-        }
-        "rocm" {
-            $cmakeArgs += "-DGGML_HIP=ON"
-            if ($compilerCacheBin) {
-                $cmakeArgs += "-DCMAKE_HIP_COMPILER_LAUNCHER=$(ConvertTo-CmakePath $compilerCacheBin)"
-            }
-            if ($env:HIPCC) {
-                $cmakeArgs += "-DCMAKE_C_COMPILER=$(ConvertTo-CmakePath $env:HIPCC)"
-            }
-            if ($env:HIPCXX) {
-                $cmakeArgs += "-DCMAKE_CXX_COMPILER=$(ConvertTo-CmakePath $env:HIPCXX)"
-            }
-            if ($env:hip_DIR) {
-                $cmakeArgs += "-Dhip_DIR=$(ConvertTo-CmakePath $env:hip_DIR)"
-            }
-            if ($env:ROCM_PATH) {
-                $cmakeArgs += "-DCMAKE_PREFIX_PATH=$(ConvertTo-CmakePath $env:ROCM_PATH)"
-            }
-            if ($RocmArch) {
-                $cmakeArgs += "-DAMDGPU_TARGETS=$RocmArch"
-            }
-        }
-        "vulkan" {
-            $cmakeArgs += "-DGGML_VULKAN=ON"
-        }
-        "cpu" {
-        }
-    }
-
-    $cmakeArgs += $compilerLauncherArgs
-
-    $parallelJobs = if ($env:MESH_LLM_WINDOWS_BUILD_JOBS) {
-        [int]$env:MESH_LLM_WINDOWS_BUILD_JOBS
-    } elseif ($backendName -eq "cuda" -and (Test-Sccache)) {
-        [Math]::Min([Environment]::ProcessorCount, 2)
-    } else {
-        [Environment]::ProcessorCount
-    }
-    Invoke-NativeCommand "cmake" $cmakeArgs
-    Invoke-CmakeBuild -BuildDir $buildDir -ParallelJobs $parallelJobs
-    Write-Host "Patched llama.cpp ABI build complete: $buildDir"
-    $sccacheStats = Get-SccacheStats
-    Show-SccacheStats
-    Assert-RequiredSccacheUsage $backendName $sccacheStats
-
-    $env:LLAMA_STAGE_BUILD_DIR = $buildDir
-    if ($CudaArch) {
-        $env:LLAMA_STAGE_CUDA_ARCHITECTURES = $CudaArch
-    }
-    if ($RocmArch) {
-        $env:LLAMA_STAGE_AMDGPU_TARGETS = $RocmArch
-    }
-    $profileDir = if ($buildProfile -eq "release") { "release" } else { "debug" }
-    # Invoke-InRepo makes this shell-relative path portable across Git Bash and
-    # WSL. Passing a native `D:\...` path to GNU tar makes it parse `D:` as a
-    # remote host and fail after the expensive ABI build has already completed.
-    $runtimeOut = "target/$profileDir/native-runtimes"
-    Invoke-NativeCommand "bash" @(
-        (Join-Path $scriptDir "package-native-runtime.sh"),
-        "--backend", $backendName,
-        "--target", "x86_64-pc-windows-msvc",
-        "--out", $runtimeOut
-    )
-
-    # Complete the standalone Skippy product before building MeshLLM.
-    $skippyArgs = @("build", "--locked", "-p", "skippy-cli", "--bin", "skippy", "--features", "dynamic-native-runtime")
-    if ($buildProfile -eq "release") {
-        $skippyArgs += "--release"
-    }
-    Invoke-NativeCommand "cargo" $skippyArgs
-    Write-Host "Skippy standalone CLI: target\$profileDir\skippy.exe"
-
-    if ($SkippyOnly) {
-        return
-    }
-
     if ($env:MESH_LLM_SKIP_UI -eq "1") {
         Write-Host "Skipping mesh-llm UI build because MESH_LLM_SKIP_UI=1."
-    } elseif (Test-Path $meshUiDir) {
-        if (Test-UiBuildRequired -UiDirectory $meshUiDir) {
-            Write-Host "Building mesh-llm UI (profile: $buildProfile, debug UI: $($env:VITE_MESH_LLM_DEBUG_UI))..."
-            Push-Location $meshUiDir
-            try {
-                if (Test-PnpmInstallRequired -UiDirectory $meshUiDir) {
-                    Invoke-NativeCommand "pnpm" @("install", "--frozen-lockfile")
-                }
-                Invoke-NativeCommand "pnpm" @("run", "build")
-                Set-Content -Path (Join-Path (Join-Path $meshUiDir "dist") ".mesh-llm-ui-build-env") -Value (Get-UiBuildEnvStampContent)
-            } finally {
-                Pop-Location
+    } elseif ((Test-Path $meshUiDir) -and (Test-UiBuildRequired -UiDirectory $meshUiDir)) {
+        Write-Host "Building mesh-llm UI (profile: $buildProfile, debug UI: $($env:VITE_MESH_LLM_DEBUG_UI))..."
+        Push-Location $meshUiDir
+        try {
+            if (Test-PnpmInstallRequired -UiDirectory $meshUiDir) {
+                Invoke-NativeCommand "pnpm" @("install", "--frozen-lockfile")
             }
-        } else {
-            Write-Host "Skipping mesh-llm UI build; dist is up to date (profile: $buildProfile, debug UI: $($env:VITE_MESH_LLM_DEBUG_UI))."
+            Invoke-NativeCommand "pnpm" @("run", "build")
+            Set-Content -Path (Join-Path (Join-Path $meshUiDir "dist") ".mesh-llm-ui-build-env") -Value (Get-UiBuildEnvStampContent)
+        } finally {
+            Pop-Location
         }
     }
 
-    Write-Host "Building mesh-llm..."
-    $env:LLAMA_STAGE_BUILD_DIR = $buildDir
-    $cargoFeatureArgs = @("--no-default-features", "--features", "web-ui,dynamic-native-runtime")
     Set-BuildVersionStamp
-    switch ($buildProfile) {
-        "dev" {
-            Invoke-NativeCommand "cargo" (@("build", "-p", "mesh-llm", "--bin", "mesh-llm") + $cargoFeatureArgs)
-            Write-Host "Mesh binary: target\debug\mesh-llm.exe"
-        }
-        "debug" {
-            Invoke-NativeCommand "cargo" (@("build", "-p", "mesh-llm", "--bin", "mesh-llm") + $cargoFeatureArgs)
-            Write-Host "Mesh binary: target\debug\mesh-llm.exe"
-        }
-        "release" {
-            Invoke-NativeCommand "cargo" (@("build", "--release", "--locked", "-p", "mesh-llm") + $cargoFeatureArgs)
-            Write-Host "Mesh binary: target\release\mesh-llm.exe"
-        }
-        default {
-            throw "Unsupported MESH_LLM_BUILD_PROFILE/BuildProfile '$buildProfile'. Expected debug, dev, or release."
-        }
+    $hostArgs = @("build", "--locked", "-p", "mesh-llm", "--bin", "mesh-llm", "--no-default-features", "--features", "web-ui,dynamic-native-runtime")
+    if ($buildProfile -eq "release") {
+        $hostArgs += "--release"
     }
+    if ($cargoTarget) {
+        $hostArgs += @("--target", $cargoTarget)
+    }
+    Invoke-NativeCommand "cargo" $hostArgs
+    Write-Host "Mesh host: target\$outputDir\mesh-llm.exe"
 }

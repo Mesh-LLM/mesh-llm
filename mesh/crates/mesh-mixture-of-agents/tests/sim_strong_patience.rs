@@ -13,7 +13,7 @@
 //! 1. **Held consensus**: small-tier consensus does not finalize while
 //!    the strong worker is still running inside the patience window;
 //!    when the strong worker lands with a usable answer, it wins.
-//! 2. **Hard bound (anti-#820)**: when the strong worker hangs past the
+//! 2. **Hard bound**: when the strong worker hangs past the
 //!    patience window, the turn still completes promptly with the held
 //!    small-tier consensus — never blocked until worker_timeout.
 //! 3. **Same-tier pools unaffected**: an all-small pool keeps the
@@ -149,9 +149,9 @@ async fn small_consensus_is_held_until_strong_lands() {
 
 #[tokio::test]
 async fn patience_expiry_releases_held_consensus() {
-    // Anti-#820: the strong worker effectively hangs (10s) while patience
-    // is 500ms. The held small-tier consensus must ship at patience
-    // expiry — NOT wait for the strong worker or worker_timeout.
+    // The hard-bound case: the strong worker effectively hangs (10s)
+    // while patience is 500ms. The held small-tier consensus must ship
+    // at patience expiry — NOT wait for the strong worker or worker_timeout.
     let config = mixed_pool(
         Duration::from_millis(50),
         Duration::from_secs(10),

@@ -379,9 +379,7 @@ fn exchange_access_summary(
 
 /// What an update asks for that the version it replaces did not. The store
 /// keeps the manifest each version was installed with, which is the record
-/// of what the operator accepted; an update that widens it is called out,
-/// including for a dependency pulled in by `requires`, instead of being
-/// granted quietly because the earlier install was.
+/// of what the operator accepted. The CLI reports when an update widens access.
 fn access_increase_lines(
     previous: &mesh_llm_plugin_manager::InstalledPluginMetadata,
     installed: &mesh_llm_plugin_manager::InstalledPluginMetadata,

@@ -102,10 +102,13 @@ describe('ChatPage', () => {
     expect(queryAllByTextContent('routed via carrack')).toHaveLength(0)
   })
 
-  it('shows the transparency tab when the feature flag is enabled', () => {
+  it('keeps transparency available through Details when the feature flag is enabled', async () => {
+    const user = userEvent.setup()
     renderChatPage({ transparencyTabEnabled: true })
 
     expect(screen.getByRole('tab', { name: /transparency/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Inspect transparency' })).not.toBeInTheDocument()
+    for (const details of screen.getAllByRole('button', { name: 'Details' })) await user.click(details)
     expect(screen.getByRole('button', { name: 'Inspect transparency' })).toBeInTheDocument()
     expect(queryAllByTextContent('sent to lemony-28').length).toBeGreaterThan(0)
     expect(queryAllByTextContent('sent to carrack').length).toBeGreaterThan(0)

@@ -1,9 +1,7 @@
 # Agents And Blackboard
 
-Repository QA automation follows `.agents/skills/manage-ci/SKILL.md`: add no
-new Python tooling; use typed `tools/xtask` commands behind thin Just recipes.
-From the repository root, `cargo xtool repo-consistency ci-crate-lists` is an
-existing example.
+Repository automation follows `.agents/skills/manage-ci/SKILL.md`: plain `just`
+recipes and scripts under `scripts/`. The `tools/xtask` commands were removed.
 
 Mesh LLM exposes an OpenAI-compatible API on `http://localhost:9337/v1`, so most agent tools can talk to it directly.
 
@@ -211,6 +209,10 @@ You can switch models interactively with `Ctrl+M` inside Pi. Pi also supports
 
 ## Tool-call reliability probe
 
+> **Unavailable.** The `cargo xtool automation stability` commands were removed
+> from this repository with `tools/xtask`, and nothing replaces them. The text
+> below describes the probe as it was, for reference only. Do not try to run it.
+
 Use the lightweight QA probe before or after changes that affect agent routing,
 OpenAI chat-completions, tool-call translation, or MoA reducer behavior:
 
@@ -240,6 +242,10 @@ depend on.
 
 ## Nightly stability harness
 
+> **Unavailable.** The `cargo xtool automation stability` commands were removed
+> from this repository with `tools/xtask`, and nothing replaces them. The text
+> below describes the harness and its workflow, which is also gone as it was, for reference only. Do not try to run it.
+
 Use the repeatable stability harness when a branch needs broader live-mesh
 evidence without changing the mesh under test:
 
@@ -259,9 +265,11 @@ OpenCode/Pi/Goose agent smokes. It writes `manifest.json`, `commands.jsonl`,
 directory. Use `--print-plan` before long runs to inspect the exact check list
 without touching the endpoint or creating artifacts.
 
-Scheduled GitHub runs are opt-in via `MESH_NIGHTLY_STABILITY_ENABLED=1` plus a
-configured endpoint. The scheduled/manual wrapper delegates execution to the
-reusable `nightly-stability-run.yml` workflow, which owns the harness run,
+Scheduled GitHub runs are paused pending setup qualification; the workflow is
+manual-only via `workflow_dispatch`. When the schedule returns, runs are
+opt-in via `MESH_NIGHTLY_STABILITY_ENABLED=1` plus a configured endpoint. The
+dispatch wrapper delegates execution to the reusable
+`nightly-stability-run.yml` workflow, which owns the harness run,
 artifact upload, and timing summary. The reusable workflow uses GitHub-hosted
 Ubuntu and does not accept a caller-selected runner label. Treat this as a
 trend/evidence harness, not a required PR gate.

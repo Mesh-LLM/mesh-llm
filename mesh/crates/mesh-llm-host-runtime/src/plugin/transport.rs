@@ -1,3 +1,4 @@
+mod inbound_frames;
 mod model_requirements;
 mod operation_binding;
 use super::runtime::PluginRuntime;
@@ -63,6 +64,12 @@ pub(crate) enum LocalListener {
     Pipe(String, tokio::net::windows::named_pipe::NamedPipeServer),
 }
 
+type ObservedModelsSlot = Arc<
+    std::sync::OnceLock<
+        Arc<super::inference_observation::plugin_endpoint::PluginModelReadinessTracker>,
+    >,
+>;
+
 type ConnectionLoopFn = fn(
     LocalStream,
     mpsc::Receiver<super::proto::Envelope>,
@@ -75,6 +82,7 @@ type ConnectionLoopFn = fn(
     mpsc::Sender<super::proto::Envelope>,
     u64,
     Arc<AtomicBool>,
+    ObservedModelsSlot,
 ) -> Pin<Box<dyn Future<Output = ()> + Send>>;
 
 pub(crate) const CONNECTION_LOOP: ConnectionLoopFn =
@@ -88,7 +96,8 @@ pub(crate) const CONNECTION_LOOP: ConnectionLoopFn =
      runtime,
      outbound_tx,
      generation,
-     peer_state| {
+     peer_state,
+     observed_models| {
         let authenticated_peer = peer_state.load(Ordering::Acquire);
         let binding_capacity = Arc::new(tokio::sync::Semaphore::new(8));
         Box::pin(async move {
@@ -97,6 +106,10 @@ pub(crate) const CONNECTION_LOOP: ConnectionLoopFn =
             let result: Result<()> = async {
                 // Started by the first status publication, if any.
                 let mut status_lane = None;
+                let mut inbound_frames = inbound_frames::InboundFrames::new(
+                    PLUGIN_ENVELOPE_PREFIX_READ_TIMEOUT,
+                    PLUGIN_ENVELOPE_BODY_READ_TIMEOUT,
+                );
                 loop {
                     tokio::select! {
                         maybe_outbound = outbound_rx.recv() => {
@@ -105,7 +118,7 @@ pub(crate) const CONNECTION_LOOP: ConnectionLoopFn =
                             };
                             write_envelope(&mut stream, &envelope).await?;
                         }
-                        inbound = read_envelope(&mut stream) => {
+                        inbound = inbound_frames.next(&mut stream) => {
                             let envelope = inbound?;
                             let request_id = envelope.request_id;
                             let plugin_id_from_env = envelope.plugin_id.clone();
@@ -259,6 +272,9 @@ pub(crate) const CONNECTION_LOOP: ConnectionLoopFn =
                 if runtime.as_ref().map(|runtime| runtime.generation) == Some(generation) {
                     peer_state.store(false, Ordering::Release);
                     *runtime = None;
+                    if let Some(tracker) = observed_models.get() {
+                        tracker.clear_plugin(&plugin_name);
+                    }
                     true
                 } else {
                     false
@@ -407,6 +423,7 @@ impl LocalStream {
         Ok(read)
     }
 
+    #[cfg(test)]
     async fn read_exact(&mut self, bytes: &mut [u8]) -> Result<()> {
         match self {
             #[cfg(test)]
@@ -432,6 +449,7 @@ impl LocalStream {
         Ok(())
     }
 
+    #[cfg(test)]
     async fn read_exact_timeout(
         &mut self,
         bytes: &mut [u8],
@@ -445,6 +463,7 @@ impl LocalStream {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn reject_remote_control(_url: &str) -> Result<()> {
     bail!(
         "tcp:// plugin control is unsupported because it has no authenticated capability handshake"
@@ -614,6 +633,7 @@ pub(crate) async fn write_envelope(
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) async fn read_envelope(stream: &mut LocalStream) -> Result<super::proto::Envelope> {
     let mut len_buf = [0u8; 4];
     stream
@@ -694,8 +714,13 @@ fn forward_plugin_request(
                 .as_ref()
                 .map(|runtime| runtime.generation);
             let payload = if peer.authenticated && current_generation == Some(peer.generation) {
-                super::identity_transport::forward_identity_service(&plugin_name, request, mesh_tx)
-                    .await
+                super::identity_transport::forward_identity_service(
+                    &plugin_name,
+                    peer.generation,
+                    request,
+                    mesh_tx,
+                )
+                .await
             } else {
                 super::proto::envelope::Payload::ErrorResponse(plugin_mesh_stream_error(
                     "identity services require an OS-authenticated launched plugin process",

@@ -1,6 +1,6 @@
 //! Pin the tool-result turn classification.
 //!
-//! Background — PR #566 review feedback (Apr 2026):
+//! Background:
 //!
 //! > The tool-result path isn't ready for agent loops:
 //! > - A tool-result follow-up was treated like another fanout turn.
@@ -29,7 +29,7 @@
 //!    tool result in-context for the model to consume. There is no
 //!    new tool result in *this* turn, but the previous one was never
 //!    synthesized into an assistant message. Today this classifies
-//!    as `Continuation` and fans out \u2014 wrong per the review.
+//!    as `Continuation` and fans out, which mishandles it.
 //!
 //! This file pins both shapes.
 
@@ -183,7 +183,7 @@ async fn last_message_role_tool_classifies_as_tool_result() {
 
 #[tokio::test]
 async fn trailing_user_after_unsynthesised_tool_result_classifies_as_tool_result() {
-    // The bug from the PR review. The harness has appended a `user`
+    // The regression. The harness has appended a `user`
     // message AFTER an unsynthesised tool result. The last message is
     // now `user`, not `tool`. The gateway today classifies this as
     // Continuation and fans out to every worker — wasting a round-trip

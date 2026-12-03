@@ -10,8 +10,8 @@ mod validation;
 pub use commands::{
     AnalyticsCommand, AuthCommand, BinaryFlavor, Cli, Command, ConfigCommand, DiscoveryScope,
     DoctorCommand, GpuCommand, KvCacheCommand, MeshDiscoveryMode, MeshGuardrailCliMode,
-    PluginCommand, PluginSetsCommand, ServingStrategyCli, SkillAgentArg, SkillCommand,
-    TrustCommand, TrustPolicy,
+    PluginCommand, PluginSetsCommand, PrivateCommand, ServingStrategyCli, SkillAgentArg,
+    SkillCommand, TrustCommand, TrustPolicy,
 };
 pub use logging_help::logging_help;
 pub use normalization::{
@@ -153,6 +153,18 @@ mod tests {
         super::assert_mesh_requirements_docs_examples_parse();
     }
 
+    /// clap validates its argument graph (name uniqueness, relations,
+    /// groups, action and value-parser agreement) only under debug
+    /// assertions, and only when debug_assert is invoked; a
+    /// misconfiguration otherwise surfaces as silently ignored flags or
+    /// impossible requirements, not an error.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn cli_definition_is_internally_consistent() {
+        use clap::CommandFactory;
+        Cli::command().debug_assert();
+    }
+
     #[test]
     fn plugin_args_keep_their_order_and_leading_dashes() {
         let cli = Cli::try_parse_from([
@@ -236,6 +248,21 @@ mod tests {
     }
 
     #[test]
+    fn serve_takes_no_peer_model_downloads_flag() {
+        let parse = |args: &[&str]| {
+            let normalized = super::normalize_runtime_surface_args(
+                args.iter()
+                    .map(std::ffi::OsString::from)
+                    .collect::<Vec<_>>(),
+            );
+            Cli::try_parse_from(normalized.normalized).expect("serve flags should parse")
+        };
+
+        assert!(!parse(&["mesh-llm", "serve"]).no_peer_model_downloads);
+        assert!(parse(&["mesh-llm", "serve", "--no-peer-model-downloads"]).no_peer_model_downloads);
+    }
+
+    #[test]
     fn kv_cache_lifecycle_commands_parse_exact_model_identity_and_confirmation() {
         let cli = Cli::try_parse_from([
             "mesh-llm",
@@ -273,34 +300,6 @@ mod tests {
             }
             other => panic!("unexpected command: {other:?}"),
         }
-    }
-
-    #[test]
-    fn uncertified_split_override_requires_explicit_split_mode() {
-        let error = Cli::try_parse_from([
-            "mesh-llm",
-            "--model",
-            "model.gguf",
-            "--allow-uncertified-split",
-        ])
-        .expect_err("uncertified override without --split should fail");
-
-        assert!(error.to_string().contains("--split"));
-    }
-
-    #[test]
-    fn uncertified_split_override_parses_with_split_mode() {
-        let cli = Cli::try_parse_from([
-            "mesh-llm",
-            "--model",
-            "model.gguf",
-            "--split",
-            "--allow-uncertified-split",
-        ])
-        .expect("explicit uncertified split CLI should parse");
-
-        assert!(cli.placement.split);
-        assert!(cli.placement.allow_uncertified_split);
     }
 
     #[test]

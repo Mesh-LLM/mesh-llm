@@ -31,6 +31,17 @@ pub enum TrustPolicy {
     Allowlist,
 }
 
+impl TrustPolicy {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::PreferOwned => "prefer-owned",
+            Self::RequireOwned => "require-owned",
+            Self::Allowlist => "allowlist",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, ValueEnum)]
 pub enum MeshDiscoveryMode {
     #[default]
@@ -191,6 +202,15 @@ pub enum TrustCommand {
     },
     /// Show the current trust store contents.
     List {
+        /// Path to the trust store file.
+        #[arg(long)]
+        trust_store: Option<PathBuf>,
+    },
+    /// Set the trust policy that `serve` uses when `--trust-policy` is not passed.
+    Policy {
+        /// Trust policy to store.
+        #[arg(value_enum)]
+        policy: TrustPolicy,
         /// Path to the trust store file.
         #[arg(long)]
         trust_store: Option<PathBuf>,
@@ -539,6 +559,12 @@ pub struct Cli {
     #[command(flatten)]
     pub kv_cache: KvCacheOptions,
 
+    /// Refuse peer split-stage requests that need model files not already on
+    /// this node. Local and configured models still load and serve. Same as
+    /// `runtime.peer_model_downloads = false`.
+    #[arg(long)]
+    pub no_peer_model_downloads: bool,
+
     #[command(flatten)]
     pub owner: OwnerOptions,
 
@@ -634,6 +660,11 @@ pub enum Command {
         #[command(subcommand)]
         command: AnalyticsCommand,
     },
+    /// Choose the other nodes this node's private requests may go to.
+    Private {
+        #[command(subcommand)]
+        command: PrivateCommand,
+    },
     /// Diagnose local mesh, runtime, and split-readiness problems.
     Doctor {
         /// Print machine-readable JSON for the default doctor report.
@@ -674,6 +705,9 @@ pub enum Command {
         /// Console/API port of the running mesh-llm instance (default: 3131)
         #[arg(long, default_value = "3131")]
         port: u16,
+        /// Print machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
     },
     /// Discover meshes and optionally auto-join one.
     Discover(DiscoverArgs),
@@ -806,6 +840,39 @@ pub enum AnalyticsCommand {
     Enable,
     /// Turn usage reporting off by writing `[analytics] enabled = false`.
     Disable,
+}
+
+/// `mesh-llm private`: edit `[private] nodes` in the config file. A running
+/// node reads the list again when the file changes.
+#[derive(Subcommand, Debug)]
+pub enum PrivateCommand {
+    /// Let private requests go to a node, by node id or by the label or
+    /// hostname of a node this one is connected to.
+    Add {
+        /// A node id (64 hex characters), or a connected node's label or hostname.
+        node: String,
+        /// Console/API port of the running mesh-llm instance, for label lookup.
+        #[arg(long, default_value = "3131")]
+        port: u16,
+    },
+    /// Stop private requests going to a node.
+    Remove {
+        /// A node id from `mesh-llm private list`, a unique prefix of one, or a
+        /// connected node's label or hostname.
+        node: String,
+        /// Console/API port of the running mesh-llm instance, for label lookup.
+        #[arg(long, default_value = "3131")]
+        port: u16,
+    },
+    /// Show the nodes private requests may go to, and which are connected.
+    List {
+        /// Console/API port of the running mesh-llm instance.
+        #[arg(long, default_value = "3131")]
+        port: u16,
+        /// Print machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -1110,46 +1177,6 @@ mod tests {
     }
 
     #[test]
-    fn serve_parses_checkpoint_quantization_overrides() {
-        let normalized = crate::parser::normalize_runtime_surface_args([
-            "mesh-llm",
-            "serve",
-            "--model",
-            "Qwen/Qwen2.5-Coder-7B-Instruct",
-            "--quant",
-            "IQ2_XS",
-            "--checkpoint-imatrix",
-            "/tmp/qwen.imatrix",
-        ]);
-        let cli = Cli::try_parse_from(normalized.normalized).expect("clap parse");
-
-        assert_eq!(
-            cli.serving.checkpoint_quantization.as_deref(),
-            Some("IQ2_XS")
-        );
-        assert_eq!(
-            cli.serving.checkpoint_imatrix,
-            Some(PathBuf::from("/tmp/qwen.imatrix"))
-        );
-    }
-
-    #[test]
-    fn serve_accepts_explicit_checkpoint_quantization_alias() {
-        let normalized = crate::parser::normalize_runtime_surface_args([
-            "mesh-llm",
-            "serve",
-            "--checkpoint-quantization",
-            "Q4_K_M",
-        ]);
-        let cli = Cli::try_parse_from(normalized.normalized).expect("clap parse");
-
-        assert_eq!(
-            cli.serving.checkpoint_quantization.as_deref(),
-            Some("Q4_K_M")
-        );
-    }
-
-    #[test]
     fn serve_parses_standalone_suffix_strategy() {
         let normalized = crate::parser::normalize_runtime_surface_args([
             "mesh-llm",
@@ -1237,6 +1264,32 @@ mod tests {
             }
             other => panic!("unexpected command: {other:?}"),
         }
+    }
+
+    #[test]
+    fn auth_trust_policy_parses_each_policy_by_its_name() {
+        for policy in TrustPolicy::value_variants() {
+            let cli = Cli::parse_from(["mesh-llm", "auth", "trust", "policy", policy.as_str()]);
+            match cli.command.expect("auth command expected") {
+                Command::Auth {
+                    command:
+                        AuthCommand::Trust {
+                            command:
+                                TrustCommand::Policy {
+                                    policy: parsed,
+                                    trust_store,
+                                },
+                        },
+                } => {
+                    assert_eq!(parsed, *policy);
+                    assert_eq!(trust_store, None);
+                }
+                other => panic!("unexpected command: {other:?}"),
+            }
+        }
+
+        assert!(Cli::try_parse_from(["mesh-llm", "auth", "trust", "policy"]).is_err());
+        assert!(Cli::try_parse_from(["mesh-llm", "auth", "trust", "policy", "strict"]).is_err());
     }
 
     #[test]
@@ -1711,6 +1764,20 @@ mod tests {
             }
             other => panic!("unexpected command: {other:?}"),
         }
+    }
+
+    #[test]
+    fn status_accepts_the_json_flag() {
+        let cli = Cli::parse_from(["mesh-llm", "status", "--json"]);
+        assert!(matches!(
+            cli.command,
+            Some(Command::Status { json: true, .. })
+        ));
+        let cli = Cli::parse_from(["mesh-llm", "status"]);
+        assert!(matches!(
+            cli.command,
+            Some(Command::Status { json: false, .. })
+        ));
     }
 
     #[test]

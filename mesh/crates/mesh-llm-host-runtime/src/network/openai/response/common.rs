@@ -18,6 +18,10 @@ pub(in crate::network::openai::response) fn sse_data_frame_is_openai_error(data:
     let Ok(value) = serde_json::from_str::<serde_json::Value>(data) else {
         return false;
     };
+    sse_data_json_is_openai_error(&value)
+}
+
+pub(super) fn sse_data_json_is_openai_error(value: &serde_json::Value) -> bool {
     value
         .get("error")
         .is_some_and(|error| error.is_object() || error.is_string())
@@ -32,14 +36,25 @@ pub(crate) struct RouteAttemptLoggingContext<'a> {
     /// Hex-encoded `EndpointId` to echo back as `x-mesh-served-by` on
     /// delivery. See `RouteModelRequestContext::served_by_header`.
     pub(in crate::network::openai) served_by: Option<&'a str>,
-    /// Where to record a peer's `X-Capsule-Id` response header, when this
+    /// Where to record a peer's served-model response headers, when this
     /// attempt targets a remote peer this node is routing to (not serving).
     /// `None` on every attempt that isn't the `RemoteMesh` dispatch path.
-    pub(in crate::network::openai) peer_capsule_id: Option<&'a PeerCapsuleIdSink>,
+    pub(in crate::network::openai) peer_served_model_sink: Option<&'a PeerServedModelSink>,
+    /// The trust policy of the request this attempt serves, decided once at
+    /// ingress: whether a turn a peer serves for it is audited.
+    pub(in crate::network::openai) trust: crate::network::request_trust::RequestTrust,
+    /// Local lifecycle observation and selected attempt requiring an audit.
+    pub(in crate::network::openai) receipt_audit: Option<ReceiptAuditAttempt<'a>>,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::network::openai) struct ReceiptAuditAttempt<'a> {
+    pub(in crate::network::openai) observation_id: &'a str,
+    pub(in crate::network::openai) attempt_id: uuid::Uuid,
 }
 
 /// A single-slot, write-once-per-attempt side channel for the peer's
-/// `X-Capsule-Id` response header, threaded through
+/// served-model response headers, threaded through
 /// [`RouteAttemptLoggingContext`] rather than added to [`RouteAttemptResult`]
 /// — the latter is constructed at call sites across local, remote, and
 /// adapted-response paths that have nothing to do with the `RemoteMesh`
@@ -50,49 +65,33 @@ pub(crate) struct RouteAttemptLoggingContext<'a> {
 /// must stay `Send`, which `RefCell` is not. The lock is never held across
 /// an `.await`.
 ///
-/// It also keeps the peer's served-model response headers
-/// (`served_model_headers`), read at the same point and cleared with it
-/// before each attempt, so a retry never inherits the previous peer's model.
-/// All of these are the peer's own unverified statements.
+/// It is cleared before each attempt, so a retry never inherits the previous
+/// peer's model. The headers are the peer's own unverified statement.
 #[derive(Default)]
-pub(crate) struct PeerCapsuleIdSink(std::sync::Mutex<PeerResponseMarkers>);
+pub(crate) struct PeerServedModelSink(std::sync::Mutex<super::ServedModelHeaders>);
 
-#[derive(Default)]
-struct PeerResponseMarkers {
-    capsule_id: Option<String>,
-    served_model: super::ServedModelHeaders,
-}
-
-impl PeerCapsuleIdSink {
+impl PeerServedModelSink {
     pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    pub(in crate::network::openai) fn set(&self, value: String) {
-        self.0.lock().unwrap().capsule_id = Some(value);
-    }
-
-    pub(crate) fn take(&self) -> Option<String> {
-        self.0.lock().unwrap().capsule_id.take()
-    }
-
     pub(in crate::network::openai) fn set_served_model(&self, value: super::ServedModelHeaders) {
-        self.0.lock().unwrap().served_model = value;
+        *self.0.lock().unwrap() = value;
     }
 
     pub(crate) fn take_served_model(&self) -> super::ServedModelHeaders {
-        std::mem::take(&mut self.0.lock().unwrap().served_model)
+        std::mem::take(&mut *self.0.lock().unwrap())
     }
 
-    /// Drop every value, before a new attempt records its own.
+    /// Drop the recorded headers, before a new attempt records its own.
     pub(in crate::network::openai) fn clear(&self) {
-        *self.0.lock().unwrap() = PeerResponseMarkers::default();
+        *self.0.lock().unwrap() = super::ServedModelHeaders::default();
     }
 }
 
 /// A single-slot side channel for the hex-encoded `EndpointId` of the peer that
 /// actually delivered a routed attempt. Same threading rationale as
-/// [`PeerCapsuleIdSink`]: `RouteDispatchOutcome` is `Copy` and built on paths
+/// [`PeerServedModelSink`]: `RouteDispatchOutcome` is `Copy` and built on paths
 /// that have nothing to do with which peer served, so the served peer id rides
 /// this sink rather than being folded into the outcome.
 ///
@@ -134,6 +133,13 @@ pub(in crate::network::openai) enum RouteAttemptResult {
     },
     RetryableTimeout,
     RetryableUnavailable,
+    /// The peer answered 502–504 itself. Treated like `RetryableUnavailable`,
+    /// except that the same host is not retried on a fresh tunnel: the host
+    /// is up and said its backend is not, so the request moves on.
+    RetryableUpstreamUnavailable,
+    RetryableShedding {
+        retry_after: std::time::Duration,
+    },
     RetryableContextOverflow,
     /// The peer answered 402 before any body was relayed: a gate plugin on
     /// that host says this caller cannot pass right now (pay, present
@@ -175,6 +181,8 @@ impl CommittedStreamFailureCause {
 pub(in crate::network::openai) struct ResponseRetryPolicy {
     pub(in crate::network::openai) context_overflow: bool,
     pub(in crate::network::openai) response_quality: bool,
+    /// Retry an uncommitted busy or unavailable response while a fallback exists.
+    pub(in crate::network::openai) availability: bool,
     /// Try the next host on a 402 instead of relaying it.
     pub(in crate::network::openai) gate_unsatisfied: bool,
     /// The output cap the request set itself. A `length` stop that reached it
@@ -187,6 +195,7 @@ impl ResponseRetryPolicy {
         Self {
             context_overflow: available,
             response_quality: available,
+            availability: available,
             gate_unsatisfied: available,
             caller_completion_cap: None,
         }
@@ -208,6 +217,24 @@ pub(in crate::network::openai::response) fn retry_before_relay(
     probe: &super::probe::ResponseProbe,
     retry_policy: ResponseRetryPolicy,
 ) -> Option<RouteAttemptResult> {
+    if retry_policy.availability {
+        if probe.status_code == 429 {
+            let retry_after = super::probe::peer_response_header_value(
+                &probe.buffered,
+                probe.header_end,
+                "retry-after",
+            )
+            .and_then(|value| retry_after_seconds(&value, chrono::Utc::now()))
+            .unwrap_or(2)
+            .min(30);
+            return Some(RouteAttemptResult::RetryableShedding {
+                retry_after: std::time::Duration::from_secs(retry_after),
+            });
+        }
+        if matches!(probe.status_code, 502..=504) {
+            return Some(RouteAttemptResult::RetryableUpstreamUnavailable);
+        }
+    }
     if retry_policy.context_overflow && probe.retryable_context_overflow {
         return Some(RouteAttemptResult::RetryableContextOverflow);
     }
@@ -217,6 +244,17 @@ pub(in crate::network::openai::response) fn retry_before_relay(
     None
 }
 
+/// `Retry-After` is either delay-seconds or an HTTP-date (RFC 9110 §10.2.3).
+/// A date already past means retry now.
+fn retry_after_seconds(value: &str, now: chrono::DateTime<chrono::Utc>) -> Option<u64> {
+    let value = value.trim();
+    if let Ok(seconds) = value.parse::<u64>() {
+        return Some(seconds);
+    }
+    let at = chrono::DateTime::parse_from_rfc2822(value).ok()?;
+    Some((at.timestamp() - now.timestamp()).max(0) as u64)
+}
+
 pub(in crate::network::openai) fn route_attempt_result_label(
     result: &RouteAttemptResult,
 ) -> &'static str {
@@ -224,6 +262,8 @@ pub(in crate::network::openai) fn route_attempt_result_label(
         RouteAttemptResult::Delivered { .. } => "delivered",
         RouteAttemptResult::RetryableTimeout => "retryable_timeout",
         RouteAttemptResult::RetryableUnavailable => "retryable_unavailable",
+        RouteAttemptResult::RetryableUpstreamUnavailable => "retryable_upstream_unavailable",
+        RouteAttemptResult::RetryableShedding { .. } => "retryable_shedding",
         RouteAttemptResult::RetryableContextOverflow => "retryable_context_overflow",
         RouteAttemptResult::RetryableGateUnsatisfied => "retryable_gate_unsatisfied",
         RouteAttemptResult::RetryableResponseQuality(_) => "retryable_response_quality",
@@ -254,8 +294,12 @@ pub(in crate::network::openai) fn target_health_outcome_for_attempt(
         }
         RouteAttemptResult::Delivered { .. } => TargetHealthOutcome::Rejected,
         RouteAttemptResult::RetryableGateUnsatisfied => TargetHealthOutcome::GateUnsatisfied,
+        RouteAttemptResult::RetryableShedding { retry_after } => TargetHealthOutcome::Shedding {
+            retry_after: *retry_after,
+        },
         RouteAttemptResult::RetryableTimeout => TargetHealthOutcome::Timeout,
-        RouteAttemptResult::RetryableUnavailable => TargetHealthOutcome::Unavailable,
+        RouteAttemptResult::RetryableUnavailable
+        | RouteAttemptResult::RetryableUpstreamUnavailable => TargetHealthOutcome::Unavailable,
         RouteAttemptResult::RetryableContextOverflow => TargetHealthOutcome::ContextOverflow,
         RouteAttemptResult::RetryableResponseQuality(_) => TargetHealthOutcome::Rejected,
         RouteAttemptResult::CommittedStreamFailure { .. } => TargetHealthOutcome::Unavailable,
@@ -274,9 +318,43 @@ fn is_disconnect_kind(kind: std::io::ErrorKind) -> bool {
     )
 }
 
+/// Tags I/O errors during response relay with their socket direction so an
+/// upstream backend reset (`ConnectionReset`, `BrokenPipe`, `UnexpectedEof`)
+/// is never misclassified as a downstream client disconnect.
+#[derive(Debug)]
+pub(in crate::network::openai::response) enum RelayIoError {
+    UpstreamRead(std::io::Error),
+    DownstreamWrite(std::io::Error),
+}
+
+impl std::fmt::Display for RelayIoError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UpstreamRead(err) => write!(f, "upstream read error: {err}"),
+            Self::DownstreamWrite(err) => write!(f, "downstream write error: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for RelayIoError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::UpstreamRead(err) | Self::DownstreamWrite(err) => Some(err),
+        }
+    }
+}
+
 pub(in crate::network::openai::response) fn is_client_disconnect_error(
     err: &anyhow::Error,
 ) -> bool {
+    for cause in err.chain() {
+        if let Some(relay_err) = cause.downcast_ref::<RelayIoError>() {
+            return match relay_err {
+                RelayIoError::UpstreamRead(_) => false,
+                RelayIoError::DownstreamWrite(io_err) => is_disconnect_kind(io_err.kind()),
+            };
+        }
+    }
     err.chain().any(|cause| {
         cause
             .downcast_ref::<std::io::Error>()
@@ -347,6 +425,10 @@ pub(in crate::network::openai) fn parse_token_usage_from_json_body(
     body: &[u8],
 ) -> Option<TokenUsage> {
     let json = serde_json::from_slice::<serde_json::Value>(body).ok()?;
+    parse_token_usage_from_json(&json)
+}
+
+pub(super) fn parse_token_usage_from_json(json: &serde_json::Value) -> Option<TokenUsage> {
     let usage = json.get("usage")?;
     let cached_prompt_tokens = usage
         .get("prompt_tokens_details")
@@ -421,8 +503,12 @@ pub(in crate::network::openai) fn attempt_outcome_for_result(
             delivered_attempt_outcome(*status_code)
         }
         RouteAttemptResult::RetryableTimeout => crate::network::metrics::AttemptOutcome::Timeout,
-        RouteAttemptResult::RetryableUnavailable => {
+        RouteAttemptResult::RetryableUnavailable
+        | RouteAttemptResult::RetryableUpstreamUnavailable => {
             crate::network::metrics::AttemptOutcome::Unavailable
+        }
+        RouteAttemptResult::RetryableShedding { .. } => {
+            crate::network::metrics::AttemptOutcome::Rejected
         }
         RouteAttemptResult::RetryableContextOverflow => {
             crate::network::metrics::AttemptOutcome::ContextOverflow
@@ -439,6 +525,40 @@ pub(in crate::network::openai) fn attempt_outcome_for_result(
         RouteAttemptResult::ClientDisconnected => {
             crate::network::metrics::AttemptOutcome::Unavailable
         }
+    }
+}
+
+/// An attempt's report for routing metrics and analytics.
+///
+/// Analytics separates a stream that failed after it started, and a client
+/// that disconnected, from a target that was unavailable. Routing metrics keep
+/// scoring them as before; `score_client_disconnect` says whether this call
+/// site counts a client disconnect against the target at all.
+pub(in crate::network::openai) fn attempt_report_for_result(
+    result: &RouteAttemptResult,
+    queue_wait: std::time::Duration,
+    attempt_time: std::time::Duration,
+    score_client_disconnect: bool,
+) -> crate::mesh::InferenceAttemptReport {
+    use crate::inference_analytics::RouteOutcome;
+
+    let metrics_outcome = attempt_outcome_for_result(result);
+    let (route_outcome, metrics_outcome) = match result {
+        RouteAttemptResult::ClientDisconnected => (
+            RouteOutcome::ClientDisconnected,
+            score_client_disconnect.then_some(metrics_outcome),
+        ),
+        RouteAttemptResult::CommittedStreamFailure { .. } => {
+            (RouteOutcome::StreamFailed, Some(metrics_outcome))
+        }
+        _ => (metrics_outcome.into(), Some(metrics_outcome)),
+    };
+    crate::mesh::InferenceAttemptReport {
+        queue_wait,
+        attempt_time,
+        metrics_outcome,
+        route_outcome,
+        completion_tokens: completion_tokens_for_result(result),
     }
 }
 
@@ -478,6 +598,55 @@ mod tests {
     }
 
     #[test]
+    fn busy_headers_retry_before_commit_and_honor_retry_after() {
+        let policy = ResponseRetryPolicy::next_target_available(true);
+        for (value, seconds) in [("7", 7), ("999", 30), ("invalid", 2)] {
+            let mut busy = probe(429);
+            busy.buffered =
+                format!("HTTP/1.1 429 Too Many Requests\r\nRetry-After: {value}\r\n\r\n")
+                    .into_bytes();
+            busy.header_end = busy.buffered.len();
+            assert_eq!(
+                retry_before_relay(&busy, policy),
+                Some(RouteAttemptResult::RetryableShedding {
+                    retry_after: std::time::Duration::from_secs(seconds),
+                })
+            );
+        }
+        for status in [502, 503, 504] {
+            assert_eq!(
+                retry_before_relay(&probe(status), policy),
+                Some(RouteAttemptResult::RetryableUpstreamUnavailable)
+            );
+        }
+        assert_eq!(retry_before_relay(&probe(500), policy), None);
+        assert_eq!(
+            retry_before_relay(
+                &probe(429),
+                ResponseRetryPolicy::next_target_available(false)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn retry_after_accepts_an_http_date() {
+        let now = chrono::DateTime::parse_from_rfc2822("Wed, 21 Oct 2015 07:28:00 GMT")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        assert_eq!(
+            retry_after_seconds("Wed, 21 Oct 2015 07:28:12 GMT", now),
+            Some(12)
+        );
+        assert_eq!(
+            retry_after_seconds("Wed, 21 Oct 2015 07:27:00 GMT", now),
+            Some(0)
+        );
+        assert_eq!(retry_after_seconds(" 5 ", now), Some(5));
+        assert_eq!(retry_after_seconds("soon", now), None);
+    }
+
+    #[test]
     fn a_402_moves_to_the_next_host_before_relay_only_while_one_exists() {
         let more_hosts = ResponseRetryPolicy::next_target_available(true);
         let last_host = ResponseRetryPolicy::next_target_available(false);
@@ -488,7 +657,7 @@ mod tests {
         // The last host's 402 is relayed: the client sees the gate's own
         // verdict and headers, never a synthesized error.
         assert_eq!(retry_before_relay(&probe(402), last_host), None);
-        for status in [200, 400, 401, 403, 429, 500, 503] {
+        for status in [200, 400, 401, 403, 500] {
             assert_eq!(
                 retry_before_relay(&probe(status), more_hosts),
                 None,
@@ -661,5 +830,10 @@ mod tests {
         assert!(!is_retryable_context_overflow_response(
             br#"{"error":{"message":"missing required field: messages"}}"#
         ));
+    }
+    #[test]
+    fn a_request_refused_by_the_local_kv_reserve_is_retried_elsewhere() {
+        let body = br#"{"error":{"message":"request requires 6 KV tokens, which exceeds the 5 of the 10-token runtime pool that mesh requests may use; the rest is reserved for local requests"}}"#;
+        assert!(is_retryable_context_overflow_response(body));
     }
 }

@@ -24,6 +24,38 @@ use crate::*;
 use anyhow::Result;
 use skippy_native_runtime::{NativeRuntimeBackendKind, RuntimeSelection};
 
+/// `[request_tiers]`: owner keys must be owner ids, each named once, and the
+/// reserve a percentage.
+fn validate_request_tiers_config(request_tiers: &RequestTiersConfig) -> Vec<ConfigDiagnostic> {
+    let mut diagnostics = Vec::new();
+    if let Some(owner) = request_tiers.invalid_owner() {
+        diagnostics.push(validation_diagnostic(
+            "request_tiers.owners",
+            format!(
+                "request_tiers.owners key {owner:?} is not an owner id (64 hex characters, as `mesh-llm auth status` prints it)"
+            ),
+        ));
+    }
+    if let Some(owner) = request_tiers.repeated_owner() {
+        diagnostics.push(validation_diagnostic(
+            "request_tiers.owners",
+            format!(
+                "request_tiers.owners names owner {owner:?} more than once (owner ids are not case-sensitive)"
+            ),
+        ));
+    }
+    if request_tiers.local_kv_reserve_percent > 100 {
+        diagnostics.push(validation_diagnostic(
+            "request_tiers.local_kv_reserve_percent",
+            format!(
+                "request_tiers.local_kv_reserve_percent must be between 0 and 100, got {}",
+                request_tiers.local_kv_reserve_percent
+            ),
+        ));
+    }
+    diagnostics
+}
+
 pub fn validate_config_diagnostics(config: &MeshConfig) -> Vec<ConfigDiagnostic> {
     let mut diagnostics = Vec::new();
 
@@ -90,8 +122,23 @@ pub fn validate_config_diagnostics(config: &MeshConfig) -> Vec<ConfigDiagnostic>
     if let Err(diagnostic) = validate_mesh_requirements_config(&config.mesh_requirements) {
         diagnostics.push(diagnostic);
     }
+    if let Some(id) = config.private.invalid_node() {
+        diagnostics.push(validation_diagnostic(
+            "private.nodes",
+            format!(
+                "private.nodes entry {id:?} is not a node id (64 hex characters, as `mesh-llm auth status` prints it)"
+            ),
+        ));
+    }
+    diagnostics.extend(validate_request_tiers_config(&config.request_tiers));
     if let Err(diagnostic) = validate_telemetry_config(&config.telemetry) {
         diagnostics.push(diagnostic);
+    }
+    if let Some(problem) = config.receipts.audit_one_in_problem() {
+        diagnostics.push(validation_diagnostic("receipts.audit_one_in", problem));
+    }
+    if let Some(problem) = config.receipts.audit_threads_problem() {
+        diagnostics.push(validation_diagnostic("receipts.audit_threads", problem));
     }
     diagnostics.extend(validate_logging_config(&config.logging));
     diagnostics.extend(validate_audit_config(&config.logging.audit));
@@ -371,6 +418,9 @@ where
 {
     let mut diagnostics = validate_config_diagnostics(config);
     diagnostics.extend(crate::unknown_fields::unknown_model_row_field_diagnostics(
+        raw_toml,
+    ));
+    diagnostics.extend(crate::unknown_fields::unknown_receipts_field_diagnostics(
         raw_toml,
     ));
     diagnostics.extend(validate_plugin_entries_strict(

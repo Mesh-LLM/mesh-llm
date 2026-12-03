@@ -298,7 +298,6 @@ fn stage_load_request() -> crate::inference::skippy::StageLoadRequest {
         model_path: Some("/models/demo.gguf".to_string()),
         source_model_bytes: Some(123_456_789),
         source_model_sha256: None,
-        split_certification: Some("certified".to_string()),
         local_source_required: false,
         projector_path: None,
         projector_use_gpu: Some(false),
@@ -325,6 +324,7 @@ fn stage_load_request() -> crate::inference::skippy::StageLoadRequest {
         runtime_settings: Default::default(),
         native_mtp_enabled: true,
         dflash: None,
+        issue_receipts: false,
         shutdown_generation: 3,
         coordinator_term: 11,
         coordinator_id: None,
@@ -343,6 +343,17 @@ async fn make_test_node(role: super::NodeRole) -> Result<Node> {
 async fn make_test_node_with_requirements(
     role: super::NodeRole,
     local_mesh_requirements: crate::MeshRequirements,
+) -> Result<Node> {
+    make_configured_test_node(role, local_mesh_requirements, |_| {}).await
+}
+
+/// Like [`make_test_node_with_requirements`], with `configure` applied before
+/// the accept loop takes its copy of the node, so plain fields such as
+/// `public_mesh` and `is_membership` also hold for the connections it accepts.
+async fn make_configured_test_node(
+    role: super::NodeRole,
+    local_mesh_requirements: crate::MeshRequirements,
+    configure: impl FnOnce(&mut Node),
 ) -> Result<Node> {
     use iroh::endpoint::QuicTransportConfig;
 
@@ -376,9 +387,11 @@ async fn make_test_node_with_requirements(
 
     let config_state = crate::runtime::config_state::ConfigState::default();
     let live_request_defaults = config_state.live_request_defaults();
-    let node = Node {
+    let mut node = Node {
         gossip_verification: Arc::default(),
         gossip_encoder: Arc::default(),
+        gossip_reply_limiter: Arc::default(),
+        peer_discovery: Arc::default(),
         native_inference: Default::default(),
         adopted_membership_file: None,
         identity_state_dir: None,
@@ -388,6 +401,7 @@ async fn make_test_node_with_requirements(
         public_addr: None,
         quic_bind: QuicBindSelection::default(),
         relay_policy: RelayPolicy::DefaultPublic,
+        dns_fallback: None,
         owner_keypair: None,
         local_mesh_requirements,
         state: Arc::new(Mutex::new(MembershipState::default())),
@@ -399,6 +413,7 @@ async fn make_test_node_with_requirements(
         model_source: Arc::new(Mutex::new(None)),
         serving_models: Arc::new(Mutex::new(Vec::new())),
         served_model_descriptors: Arc::new(Mutex::new(Vec::new())),
+        receipt_models: Arc::default(),
         served_model_generations: Arc::new(Mutex::new(HashMap::new())),
         served_model_weights_ports: Arc::new(Mutex::new(HashMap::new())),
         model_runtime_descriptors: Arc::new(Mutex::new(Vec::new())),
@@ -411,6 +426,7 @@ async fn make_test_node_with_requirements(
         model_demand: Arc::new(std::sync::Mutex::new(HashMap::new())),
         requirement_mesh_state: Arc::new(Mutex::new(None)),
         mesh_id: Arc::new(Mutex::new(None)),
+        mesh_id_changed: Arc::new(tokio::sync::watch::channel(()).0),
         mesh_policy_hash: Arc::new(Mutex::new(None)),
         signed_genesis_policy: Arc::new(Mutex::new(None)),
         bootstrap_token: Arc::new(Mutex::new(None)),
@@ -456,6 +472,8 @@ async fn make_test_node_with_requirements(
         control_listener: Arc::new(Mutex::new(None)),
         trust_store: Arc::new(Mutex::new(TrustStore::default())),
         trust_policy: TrustPolicy::Off,
+        private_nodes: Default::default(),
+        request_tier_owners: Default::default(),
         enumerate_host: false,
         gpu_name: None,
         hostname: None,
@@ -469,6 +487,7 @@ async fn make_test_node_with_requirements(
         config_state: Arc::new(tokio::sync::Mutex::new(config_state)),
         live_request_defaults,
         peer_blocks: crate::network::peer_blocks::PeerBlocks::in_memory(),
+        receipt_audits: Arc::default(),
         route_target_health: Arc::new(std::sync::OnceLock::new()),
         plugin_keys: crate::mesh::plugin_keys::PluginKeys::default(),
         model_requirements: Default::default(),
@@ -483,9 +502,11 @@ async fn make_test_node_with_requirements(
         public_mesh: false,
         drain_timeout_secs: mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_SECS,
         drain_timeout_max_secs: mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_MAX_SECS,
+        peer_stage_source_fetch: Default::default(),
         runtime_intents: Arc::new(std::sync::Mutex::new(Vec::new())),
         runtime_instance_lifecycles: Arc::new(std::sync::Mutex::new(HashMap::new())),
         owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
+        test_apply_config_deadline: Arc::default(),
         native_model_lifecycle: Arc::default(),
         model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
         memberships: super::node::MeshMemberships::default(),
@@ -494,6 +515,7 @@ async fn make_test_node_with_requirements(
         local_endpoints: super::node::LocalEndpoints::default(),
         is_membership: false,
     };
+    configure(&mut node);
 
     let accept_node = node.clone();
     tokio::spawn(async move {
@@ -504,11 +526,14 @@ async fn make_test_node_with_requirements(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial]
 async fn join_rejects_token_naming_own_identity() -> Result<()> {
     // #1699: two serve processes on one machine silently load the same node
     // key, so the joiner's token names its own endpoint id. iroh refuses
     // self-connections, so before the guard this failed opaquely (or looked
     // like a successful one-node mesh). It must fail loudly instead.
+    let root = tempfile::tempdir()?;
+    let _guard = RuntimeRootGuard::set(root.path());
     let node = make_test_node(super::NodeRole::Worker).await?;
     node.start_accepting();
 
@@ -612,6 +637,7 @@ async fn set_serving_models_preserves_existing_known_descriptor_capabilities_whe
     node.set_serving_models(vec![vision_model.clone()]).await;
     node.upsert_served_model_descriptor(ServedModelDescriptor {
         requires: Vec::new(),
+        receipts: false,
         identity: ServedModelIdentity {
             model_name: vision_model.clone(),
             is_primary: true,

@@ -18,6 +18,7 @@ import type { MessageRole } from '@/features/app-tabs/types'
 import { cn } from '@/lib/cn'
 import { copyStateLabel } from '@/lib/copyStateLabel'
 import { useClipboardCopy } from '@/lib/useClipboardCopy'
+import { MessageDetails } from '@/features/chat/components/MessageDetails'
 import { ResponseStatsBar } from '@/features/chat/components/ResponseStatsBar'
 import { ThinkingDisclosure } from '@/features/chat/components/ThinkingDisclosure'
 import { MarkdownMessage } from '@/features/chat/components/messages/MarkdownMessage'
@@ -71,7 +72,7 @@ type MessageRowProps = {
   onStopStreaming?: () => void
   onRemoveQueued?: () => void
   attachments?: MessageAttachmentAction[]
-  /** Rendered under a response's stats bar (plugin contributions). */
+  /** Diagnostic plugin contributions, folded into message details. */
   footer?: ReactNode
 }
 
@@ -91,7 +92,7 @@ function CopyMessageButton({ text }: { text: string }) {
       type="button"
       aria-label={label}
       title={label}
-      className="ml-auto inline-flex shrink-0 items-center justify-center rounded-[var(--radius-sm)] p-0.5 text-fg-faint opacity-0 outline-none transition-[opacity,color] hover:text-fg-dim focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+      className="inline-flex shrink-0 items-center justify-center rounded-[var(--radius-sm)] p-0.5 text-fg-faint opacity-0 outline-none transition-[opacity,color] hover:text-fg-dim focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent group-hover:opacity-100 [@media(hover:none)]:opacity-100"
       onClick={(event) => {
         event.stopPropagation()
         void copyText(text)
@@ -206,7 +207,12 @@ function AssistantMessageContent({
         }
 
         return (
-          <div className="block select-text break-words" key={key} style={{ border: '1px solid transparent' }}>
+          <div
+            className="block select-text break-words"
+            data-quote-source="assistant"
+            key={key}
+            style={{ border: '1px solid transparent' }}
+          >
             <AssistantMarkdown text={segment.text} linksEnabled={linksEnabled} streaming={streaming} />
           </div>
         )
@@ -245,7 +251,7 @@ export function MessageRow({
   const canInspect = inspect != null
   const canRemoveQueued = isQueued && onRemoveQueued != null
   const routeMetadata = showRouteMetadata && ((isUser && routeNode) || (isResponse && route))
-  const displayModel = isQueued ? 'Queued' : model
+  const displayModel = isQueued ? 'Queued' : isUser ? undefined : model
   const rowClassName =
     'group relative -mx-2 mb-5 block w-[calc(100%+16px)] select-none rounded-[var(--radius-lg)] border-0 bg-transparent px-2 py-1 text-left transition-[background,box-shadow] duration-150'
   const rowStyle: CSSProperties = {
@@ -291,58 +297,6 @@ export function MessageRow({
             <span className="font-mono">{metadata}</span>
           </span>
         ))}
-        {routeMetadata ? (
-          <>
-            <span>·</span>
-            {isUser && routeNode ? (
-              canInspect ? (
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-[5px] outline-none transition-colors hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-                  style={{ color: inspected ? 'var(--color-accent)' : 'var(--color-fg-dim)' }}
-                  aria-label={accessibleInspectLabel}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    inspect?.()
-                  }}
-                >
-                  <Send className="size-[10px]" aria-hidden={true} /> sent to{' '}
-                  <span className="font-mono">{routeNode}</span>
-                </button>
-              ) : (
-                <span
-                  className="inline-flex items-center gap-[5px]"
-                  style={{ color: inspected ? 'var(--color-accent)' : 'var(--color-fg-dim)' }}
-                >
-                  <Send className="size-[10px]" /> sent to <span className="font-mono">{routeNode}</span>
-                </span>
-              )
-            ) : isResponse && route ? (
-              <span
-                className="inline-flex items-center gap-[5px]"
-                style={{ color: inspected ? 'var(--color-accent)' : 'var(--color-fg-dim)' }}
-              >
-                <span className="size-[5px] rounded-full bg-accent" />
-                routed via <span className="font-mono">{routeNode ?? route}</span>
-              </span>
-            ) : null}
-          </>
-        ) : null}
-        {canInspect && isUser && !routeNode ? (
-          <button
-            type="button"
-            className="inline-flex items-center gap-1 text-fg-faint outline-none transition-colors hover:text-fg-dim focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-            aria-label={accessibleInspectLabel}
-            onClick={(event) => {
-              event.stopPropagation()
-              inspect?.()
-            }}
-          >
-            <Eye className="size-3" aria-hidden={true} />
-            <span>Inspect</span>
-          </button>
-        ) : null}
-        {copyableText ? <CopyMessageButton text={copyableText} /> : null}
       </div>
       <div
         className="block select-text text-[length:var(--density-type-body-lg)] leading-[1.55]"
@@ -384,17 +338,77 @@ export function MessageRow({
           </span>
         ) : null}
       </div>
-      {isResponse && !isError ? (
-        <ResponseStatsBar
-          tokens={tokens}
-          tokPerSec={tokPerSec}
-          ttft={ttft}
-          stopped={isStopped}
-          inspect={inspect}
-          inspectLabel={accessibleInspectLabel}
-        />
+      {copyableText ? (
+        <div className="flex justify-end" data-testid="message-copy-row">
+          <CopyMessageButton text={copyableText} />
+        </div>
       ) : null}
-      {isResponse && !isError ? footer : null}
+      {isStopped ? <span className="text-[length:var(--density-type-caption)] text-fg-muted">(stopped)</span> : null}
+      {!isError && (model || routeMetadata || canInspect || (isResponse && (tokens || tokPerSec || ttft || footer))) ? (
+        <MessageDetails>
+          {model ? <div className="font-mono">Model: {model}</div> : null}
+          {routeMetadata ? (
+            <>
+              {isUser && routeNode ? (
+                canInspect ? (
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-[5px] outline-none transition-colors hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                    style={{ color: inspected ? 'var(--color-accent)' : 'var(--color-fg-dim)' }}
+                    aria-label={accessibleInspectLabel}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      inspect?.()
+                    }}
+                  >
+                    <Send className="size-[10px]" aria-hidden={true} /> sent to{' '}
+                    <span className="font-mono">{routeNode}</span>
+                  </button>
+                ) : (
+                  <span
+                    className="inline-flex items-center gap-[5px]"
+                    style={{ color: inspected ? 'var(--color-accent)' : 'var(--color-fg-dim)' }}
+                  >
+                    <Send className="size-[10px]" /> sent to <span className="font-mono">{routeNode}</span>
+                  </span>
+                )
+              ) : isResponse && route ? (
+                <span
+                  className="inline-flex items-center gap-[5px]"
+                  style={{ color: inspected ? 'var(--color-accent)' : 'var(--color-fg-dim)' }}
+                >
+                  <span className="size-[5px] rounded-full bg-accent" />
+                  routed via <span className="font-mono">{routeNode ?? route}</span>
+                </span>
+              ) : null}
+            </>
+          ) : null}
+          {canInspect && isUser && !routeNode ? (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 text-fg-faint outline-none transition-colors hover:text-fg-dim focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+              aria-label={accessibleInspectLabel}
+              onClick={(event) => {
+                event.stopPropagation()
+                inspect?.()
+              }}
+            >
+              <Eye className="size-3" aria-hidden={true} />
+              <span>Inspect</span>
+            </button>
+          ) : null}
+          {isResponse ? (
+            <ResponseStatsBar
+              tokens={tokens}
+              tokPerSec={tokPerSec}
+              ttft={ttft}
+              inspect={inspect}
+              inspectLabel={accessibleInspectLabel}
+            />
+          ) : null}
+          {isResponse ? footer : null}
+        </MessageDetails>
+      ) : null}
     </>
   )
   const content = isError ? (

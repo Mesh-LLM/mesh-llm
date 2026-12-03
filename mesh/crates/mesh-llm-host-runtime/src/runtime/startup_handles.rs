@@ -80,7 +80,6 @@ pub(super) struct StartupLocalModelTask {
     pub(super) flash_attention: FlashAttentionType,
     pub(super) parallel_override: Option<usize>,
     pub(super) local_source_required: bool,
-    pub(super) allow_uncertified_split: bool,
     pub(super) split_topology_lock: Option<PathBuf>,
     pub(super) placement: super::split_planning::SplitPlacementPolicy,
     pub(super) resource_planning_profile: RuntimeResourcePlanningProfile,
@@ -516,6 +515,11 @@ pub(super) async fn startup_register_loaded_runtime(
     }
     ctx.node
         .register_runtime_instance_lifecycle(handle.port, ctx.lifecycle.clone());
+    // Publish Skippy's render-only reasoning-control observations for this model,
+    // so `/mesh/v1/models` can attach them to the entry this node serves. The
+    // on-demand lifecycle does this in `finish_runtime_model_load`; the startup
+    // path must too, or startup-served models never publish `thinking`.
+    skippy::register_local_thinking(loaded_name, handle.thinking.as_ref());
     add_runtime_local_target(ctx.target_tx, loaded_name, handle.port);
     register_runtime_instance(
         ctx.runtime_instance_registry,
@@ -530,6 +534,7 @@ pub(super) async fn startup_register_loaded_runtime(
             port: handle.port,
             capabilities: handle.capabilities,
             workload_class: handle.workload_class,
+            receipts: handle.receipts,
         },
     )
     .await;
@@ -782,7 +787,6 @@ pub(super) async fn startup_launch_runtime(
         flash_attention,
         parallel_override,
         local_source_required,
-        allow_uncertified_split,
         split_topology_lock,
         placement,
         resource_planning_profile,
@@ -818,7 +822,6 @@ pub(super) async fn startup_launch_runtime(
         flash_attention_override: flash_attention,
         parallel_override,
         local_source_required,
-        allow_uncertified_split,
         split_topology_lock,
         placement,
         planning_profile: resource_planning_profile,
@@ -1206,6 +1209,7 @@ mod capacity_fallback_tests {
 
     fn pinned_12gb() -> StartupPinnedGpuTarget {
         StartupPinnedGpuTarget {
+            unified_memory: false,
             index: 0,
             stable_id: "pci:0000:01:00.0".to_string(),
             backend_device: "CUDA0".to_string(),

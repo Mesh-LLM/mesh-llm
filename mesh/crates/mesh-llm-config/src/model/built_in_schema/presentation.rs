@@ -1,8 +1,10 @@
 use super::*;
 mod logging;
 mod native_runtime;
+mod receipts;
 
 use self::native_runtime::native_runtime_presentation;
+use self::receipts::{RECEIPTS_CATEGORY, receipts_presentation};
 
 use self::logging::{is_advanced_logging_category, logging_presentation};
 
@@ -124,6 +126,8 @@ fn setting_presentation_for_path(rendered: &str) -> Option<SettingPresentation> 
         .or_else(|| kv_disk_presentation(rendered))
         .or_else(|| gpu_setting_presentation(rendered))
         .or_else(|| process_setting_presentation(rendered))
+        .or_else(|| runtime_policy_presentation(rendered))
+        .or_else(|| receipts_presentation(rendered))
         .or_else(|| native_runtime_presentation(rendered))
         .or_else(|| runtime_defaults_presentation(rendered))
         .or_else(|| generation_defaults_presentation(rendered))
@@ -237,6 +241,12 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
             40,
         )
         .hint("toggle")),
+        "network.dns_fallback" => Some(sp(
+            "DNS fallback mode",
+            "Control whether iroh falls back to public DNS resolvers (1.1.1.1, 8.8.8.8, 9.9.9.9) when the system resolver fails or has no nameservers. `MESH_LLM_DNS_FALLBACK` overrides it.",
+            MESHLLM_CATEGORY,
+            50,
+        )),
         "telemetry.enabled" => Some(sp(
             "Telemetry export",
             "Enable opt-in metrics export. Ambient OTel environment variables do not enable export by themselves.",
@@ -292,36 +302,6 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
         )
         .unit("events")
         .hint("number")),
-        "runtime.reconcile_model_targets" => Some(sp(
-            "Reconcile model targets",
-            "Allow the runtime loop to reconcile configured model targets against current mesh demand.",
-            RUNTIME_POLICY_CATEGORY,
-            10,
-        )
-        .hint("toggle")),
-        "runtime.reconcile_model_target_demand_upgrades" => Some(sp(
-            "Demand upgrades",
-            "Allow model-target reconciliation to upgrade targets when repeated demand is observed.",
-            RUNTIME_POLICY_CATEGORY,
-            20,
-        )
-        .hint("toggle")),
-        "runtime.model_target_demand_upgrade_min_requests" => Some(sp(
-            "Demand upgrade request floor",
-            "Minimum request count before model-target reconciliation considers a demand upgrade.",
-            RUNTIME_POLICY_CATEGORY,
-            30,
-        )
-        .unit("requests")
-        .hint("number")),
-        "runtime.model_target_demand_upgrade_max_age_secs" => Some(sp(
-            "Demand upgrade max age",
-            "Maximum age in seconds for requests that count toward demand upgrades.",
-            RUNTIME_POLICY_CATEGORY,
-            40,
-        )
-        .unit("sec")
-        .hint("number")),
         "runtime.debug" => Some(
             sp(
                 "Debug output",
@@ -349,6 +329,29 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
             )
             .hint("select"),
         ),
+        "private.nodes" => Some(sp(
+            "Private nodes",
+            "Other nodes this node may send private requests to, by node id (64 hex characters). Empty keeps private requests on this node.",
+            NETWORK_CATEGORY,
+            5,
+        )
+        .placeholder("<64 hex characters>")
+        .hint("text")),
+        "request_tiers.owners" => Some(sp(
+            "Request tier overrides",
+            "Owner id (64 hex characters) to the tier this node serves that owner's nodes at: local, trusted or mesh. By default this node's own owner is local, owners in the trust store are trusted, and everyone else is mesh.",
+            NETWORK_CATEGORY,
+            6,
+        )
+        .placeholder("{\"<64 hex characters>\":\"trusted\"}")
+        .hint("text")),
+        "request_tiers.local_kv_reserve_percent" => Some(sp(
+            "Local KV reserve",
+            "Percent of each model's KV budget that only local requests may use. 0 reserves nothing. Applies when a model loads.",
+            NETWORK_CATEGORY,
+            7,
+        )
+        .hint("number")),
         "owner_control.bind" => Some(sp(
             "Owner-control bind",
             "Local address used by the owner-control listener. Set this to the same port as the advertised control address when overriding owner-control discovery.",
@@ -379,7 +382,7 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
             ATTESTATION_CATEGORY,
             20,
         )
-        .placeholder("0.79.0")
+        .placeholder("0.81.0-rc.1")
         .hint("text")),
         "mesh_requirements.min_protocol_version" => Some(sp(
             "Minimum protocol generation",
@@ -417,6 +420,50 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
         )
         .placeholder("ed25519:<64 hex characters>")
         .hint("text")),
+        _ => None,
+    }
+}
+
+/// Model target reconciliation and what peers may make this node fetch.
+fn runtime_policy_presentation(rendered: &str) -> Option<SettingPresentation> {
+    match rendered {
+        "runtime.reconcile_model_targets" => Some(sp(
+            "Reconcile model targets",
+            "Allow the runtime loop to reconcile configured model targets against current mesh demand.",
+            RUNTIME_POLICY_CATEGORY,
+            10,
+        )
+        .hint("toggle")),
+        "runtime.reconcile_model_target_demand_upgrades" => Some(sp(
+            "Demand upgrades",
+            "Allow model-target reconciliation to upgrade targets when repeated demand is observed.",
+            RUNTIME_POLICY_CATEGORY,
+            20,
+        )
+        .hint("toggle")),
+        "runtime.model_target_demand_upgrade_min_requests" => Some(sp(
+            "Demand upgrade request floor",
+            "Minimum request count before model-target reconciliation considers a demand upgrade.",
+            RUNTIME_POLICY_CATEGORY,
+            30,
+        )
+        .unit("requests")
+        .hint("number")),
+        "runtime.model_target_demand_upgrade_max_age_secs" => Some(sp(
+            "Demand upgrade max age",
+            "Maximum age in seconds for requests that count toward demand upgrades.",
+            RUNTIME_POLICY_CATEGORY,
+            40,
+        )
+        .unit("sec")
+        .hint("number")),
+        "runtime.peer_model_downloads" => Some(sp(
+            "Peer model downloads",
+            "Let a peer's split-stage request make this node download model files it does not already have. Off, peers may only use model files already on local disk; local loads and configured models are unaffected. This matches --no-peer-model-downloads.",
+            RUNTIME_POLICY_CATEGORY,
+            50,
+        )
+        .hint("toggle")),
         _ => None,
     }
 }
@@ -914,16 +961,6 @@ fn model_and_plugin_presentation(rendered: &str) -> Option<SettingPresentation> 
             )
             .hint("toggle"),
         ),
-        "plugin.<plugin-name>.url" => Some(
-            sp(
-                "Base URL",
-                "URL used by endpoint-style plugins.",
-                PLUGIN_HOST_CATEGORY,
-                20,
-            )
-            .placeholder("http://localhost:8000/v1")
-            .hint("text"),
-        ),
         "plugin.<plugin-name>.models" => Some(
             sp(
                 "Shared endpoint models",
@@ -1134,6 +1171,9 @@ fn fallback_category_for_path(rendered: &str) -> Option<CategoryPresentation> {
     }
     if rendered.starts_with("owner_control.") {
         return Some(NETWORK_CATEGORY);
+    }
+    if rendered.starts_with("receipts.") {
+        return Some(RECEIPTS_CATEGORY);
     }
     if rendered.starts_with("mesh_requirements.") {
         return Some(ATTESTATION_CATEGORY);

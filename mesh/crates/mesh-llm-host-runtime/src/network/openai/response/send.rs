@@ -100,6 +100,11 @@ async fn send_json_with_status_and_headers_inner(
     Ok(())
 }
 
+/// Write a locally generated OpenAI JSON error with any status.
+pub(crate) async fn send_error(stream: ClientStream, code: u16, msg: &str) -> std::io::Result<()> {
+    send_openai_error(stream, code, msg, None).await
+}
+
 pub async fn send_400(stream: ClientStream, msg: &str) -> std::io::Result<()> {
     send_openai_error(stream, 400, msg, None).await
 }
@@ -164,6 +169,22 @@ pub(crate) async fn send_model_not_ready_observed(
         reason,
         Some(MODEL_NOT_READY_ERROR_CODE),
         Some(MODEL_NOT_READY_RETRY_AFTER_SECS),
+        Some(route_observer),
+    )
+    .await
+}
+
+pub(crate) async fn send_route_not_found_observed(
+    stream: ClientStream,
+    reason: &str,
+    route_observer: OpenAiRouteObserver<'_>,
+) -> std::io::Result<()> {
+    send_openai_error_with(
+        stream,
+        404,
+        reason,
+        Some("not_found"),
+        None,
         Some(route_observer),
     )
     .await
@@ -312,7 +333,7 @@ mod tests {
 
     #[test]
     fn is_valid_header_name_rejects_injection_attempts() {
-        // Regression for PR #566 review item #5c: header NAMES were not
+        // Regression: header NAMES were not
         // sanitized, only values. A name carrying CR/LF or a colon would
         // smuggle extra headers / split the response.
         assert!(!is_valid_header_name("x-evil\r\nSet-Cookie"));

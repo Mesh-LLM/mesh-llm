@@ -50,9 +50,10 @@ pub use resolve::{
     show_model_variants_with_progress,
 };
 pub use search::{
-    SearchArtifactFilter, SearchHit, SearchProgress, SearchSort, search_catalog_json_payload,
-    search_catalog_models, search_huggingface, search_huggingface_json_payload,
+    search_catalog_json_payload, search_catalog_models, search_huggingface,
+    search_huggingface_json_payload,
 };
+pub use skippy_model_hf::search::{SearchArtifactFilter, SearchHit, SearchProgress, SearchSort};
 pub use topology::{ModelMoeInfo, ModelTopology, infer_local_model_topology};
 pub use usage::{
     ModelCleanupPlan, ModelCleanupResult, execute_model_cleanup, load_model_usage_record_for_path,
@@ -85,8 +86,12 @@ pub(crate) fn build_hf_api(_progress: bool) -> Result<HFClientSync> {
 pub(crate) use skippy_model_hf::blocking::run_hf_sync;
 
 pub(crate) fn build_hf_tokio_api(_progress: bool) -> Result<HFClient> {
+    build_hf_tokio_api_in(huggingface_hub_cache_dir())
+}
+
+pub(crate) fn build_hf_tokio_api_in(cache_dir: std::path::PathBuf) -> Result<HFClient> {
     let _ = skippy_model_hf::configure_hf_tls_provider();
-    let mut builder = HFClientBuilder::new().cache_dir(huggingface_hub_cache_dir());
+    let mut builder = HFClientBuilder::new().cache_dir(cache_dir);
     if let Ok(endpoint) = std::env::var("HF_ENDPOINT") {
         let endpoint = endpoint.trim();
         if !endpoint.is_empty() {

@@ -110,8 +110,10 @@ The adjudicator publishes, per model:
 ## Records
 
 - Sender side: the fields `openai.exchange.v1` already carries (served-by, model
-  identity hash, weights digest, request and response digests, nonce and its
-  source), in keyed form while the version is live (above).
+  identity hash, weights digest, request and response digests) and the client
+  nonce and its origin marker, which a plugin reads from the request headers it
+  is granted on the exchange lifecycle callbacks (`x-capsule-client-nonce`,
+  `x-capsule-nonce-origin`), in keyed form while the version is live (above).
 - Evidence: the sender keeps the exact request and response bodies behind those
   two digests, the response with its logprobs when the node served them. While
   the version is live it gives them only to the adjudicators scoring the audit,

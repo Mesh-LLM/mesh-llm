@@ -19,6 +19,7 @@
 mod checkpoint;
 mod lifecycle;
 mod managed_models;
+mod receipts;
 mod runtime;
 mod topology;
 
@@ -164,6 +165,27 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
         behavior: WiringBehavior::None,
     },
     WiringEntry {
+        path: "private.nodes",
+        status: WiringStatus::Wired,
+        owner: "n/a",
+        reason: "",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
+        path: "request_tiers.owners",
+        status: WiringStatus::Wired,
+        owner: "n/a",
+        reason: "",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
+        path: "request_tiers.local_kv_reserve_percent",
+        status: WiringStatus::Partial,
+        owner: "n/a",
+        reason: "The node validates and resolves it; reserving KV needs request tiers in Skippy (Mesh-LLM/skippy#113), which the pinned release lacks",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
         path: "owner_control.bind",
         status: WiringStatus::Wired,
         owner: "n/a",
@@ -177,6 +199,12 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
         reason: "",
         behavior: WiringBehavior::None,
     },
+    receipts::ENABLED,
+    receipts::AUDIT,
+    receipts::REQUIRE,
+    receipts::OFFLINE,
+    receipts::AUDIT_ONE_IN,
+    receipts::AUDIT_THREADS,
     WiringEntry {
         path: "telemetry.enabled",
         status: WiringStatus::Wired,
@@ -193,6 +221,13 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
     },
     WiringEntry {
         path: "updates.check",
+        status: WiringStatus::Wired,
+        owner: "n/a",
+        reason: "",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
+        path: "network.dns_fallback",
         status: WiringStatus::Wired,
         owner: "n/a",
         reason: "",
@@ -520,6 +555,7 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
         reason: "",
         behavior: WiringBehavior::None,
     },
+    runtime::PEER_MODEL_DOWNLOADS,
     WiringEntry {
         path: "runtime.native_runtime.mesh_version",
         status: WiringStatus::Wired,
@@ -1760,13 +1796,6 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
         path: "plugin.<name>.args",
         status: WiringStatus::Wired,
         owner: "n/a",
-        reason: "",
-        behavior: WiringBehavior::None,
-    },
-    WiringEntry {
-        path: "plugin.<name>.url",
-        status: WiringStatus::Wired,
-        owner: "PR8",
         reason: "",
         behavior: WiringBehavior::None,
     },

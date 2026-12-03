@@ -7,17 +7,24 @@ use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use super::request_normalize::{
-    ResponseAdapter, normalize_openai_compat_request, resolve_request_object_references,
+    ResponseAdapter, normalize_openai_compat_request, release_request_objects_with,
+    resolve_request_object_references,
 };
 use super::routing_rank::descriptor_for_model;
 
 mod audio_multipart;
 use audio_multipart::multipart_model_field;
 mod body_rewrite;
-mod chunked;
+mod buffered_headers;
 mod effective_entity;
+mod plugin_transform;
+use crate::network::http_framing::chunked::{ChunkedDecoder, try_decode_chunked_body};
+use crate::network::http_framing::{CRLF, CRLF_HEADER_TERMINATOR, http_header_terminator};
 pub use body_rewrite::{inject_skippy_hooks_flag, rewrite_model_field};
-use chunked::{ChunkedDecoder, try_decode_chunked_body};
+pub(super) use buffered_headers::buffered_head_header_capacity;
+use buffered_headers::untrimmed_header_values_from_raw;
+pub(crate) use buffered_headers::{header_values_from_parsed_raw, header_values_from_raw};
+pub(crate) use plugin_transform::RequestTransforms;
 
 pub(crate) const MAX_HEADER_BYTES: usize = 64 * 1024;
 /// Private lifecycle ownership assertion used only on trusted mesh forwarding.
@@ -47,10 +54,6 @@ const MAX_AUDIO_UPLOAD_CHUNKED_WIRE_BYTES: usize = MAX_AUDIO_UPLOAD_BODY_BYTES *
 const MAX_DOCUMENT_UPLOAD_CHUNKED_WIRE_BYTES: usize =
     MAX_DOCUMENT_UPLOAD_BODY_BYTES * 6 + 64 * 1024;
 pub(super) const MAX_HEADERS: usize = 64;
-const CRLF: &[u8] = b"\r\n";
-const LF: &[u8] = b"\n";
-const CRLF_HEADER_TERMINATOR: &[u8] = b"\r\n\r\n";
-const LF_HEADER_TERMINATOR: &[u8] = b"\n\n";
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct HttpReadLimits {
@@ -111,6 +114,8 @@ struct ParsedHeaders {
     /// are kept for the relay. Every other request drops them.
     is_realtime_upgrade: bool,
     correlation_id: Option<String>,
+    /// The client used the `/private/v1` base URL; `path` has it removed.
+    private_base: bool,
 }
 
 /// The bounded metadata available after HTTP headers parse, even if consuming
@@ -189,9 +194,85 @@ pub struct BufferedHttpRequest {
     pub correlation_id: Option<String>,
     /// Host-only observation join key; never accepted from an HTTP header.
     pub exchange_observation_id: Option<String>,
+    /// Node-local sequence number assigned when the request was parsed; the
+    /// host-only root of [`Self::exchange_id`].
+    pub exchange_seq: u64,
+    /// How many times an automatic route has re-picked a model for this
+    /// request; 0 for the first dispatch. See [`Self::exchange_id`].
+    pub automatic_repick: u32,
+    /// Set once automatic routing (`mesh`/`auto` or no model) resolved this
+    /// request. The resolved model is written back into the body, so the model
+    /// name alone can no longer tell an automatic request from a named one;
+    /// host selection reads this flag instead (lab, 2026-11-08: inferring it
+    /// from the rewritten name sent every automatic request down the
+    /// named-model local-first path).
+    pub automatic_route: bool,
+    /// The trust policy the request runs under. Reading a request decides
+    /// nothing; the ingress that read it does, once
+    /// (`network::openai::trust_policy::decide`), and until then nothing
+    /// may serve the request.
+    pub(crate) trust: crate::network::request_trust::RequestTrust,
+}
+
+/// Random per process: keeps exchange ids unique across restarts and nodes.
+fn process_boot_id() -> uuid::Uuid {
+    static BOOT_ID: std::sync::OnceLock<uuid::Uuid> = std::sync::OnceLock::new();
+    *BOOT_ID.get_or_init(uuid::Uuid::new_v4)
+}
+
+fn next_exchange_seq() -> u64 {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A node-made exchange id for a request that has no [`BufferedHttpRequest`]
+/// (the typed frontend): the id of its first dispatch, from the same
+/// per-process state as [`BufferedHttpRequest::exchange_id`].
+pub(crate) fn new_node_exchange_id() -> String {
+    exchange_id_for(next_exchange_seq(), 0)
+}
+
+fn exchange_id_for(seq: u64, dispatch: u32) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(b"mesh-llm.openai.exchange-id.v1");
+    hasher.update(process_boot_id().as_bytes());
+    hasher.update(seq.to_be_bytes());
+    hasher.update(dispatch.to_be_bytes());
+    let digest = hasher.finalize();
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    uuid::Builder::from_custom_bytes(bytes)
+        .into_uuid()
+        .to_string()
 }
 
 impl BufferedHttpRequest {
+    /// The exchange id of this dispatch on the raw-proxy / remote-mesh paths.
+    ///
+    /// Internal to the serving node and deterministic there:
+    /// `hash(boot_id, seq, dispatch)` over a per-process random boot id, the
+    /// request's node-local sequence number and its re-pick count. Nothing a
+    /// client sends (`x-request-id` included) goes into it, and `request_id`
+    /// stays a separate field. Every event of one dispatch computes the same
+    /// id from the request; a model re-pick re-dispatches the same request and
+    /// gets its own.
+    pub(crate) fn exchange_id(&self) -> String {
+        exchange_id_for(self.exchange_seq, self.automatic_repick)
+    }
+
+    /// Whether this request asks for a streamed response (via JSON `"stream": true`
+    /// or a streaming response adapter).
+    pub(crate) fn is_streaming_request(&self) -> bool {
+        self.stream.unwrap_or(false)
+            || matches!(
+                self.response_adapter,
+                ResponseAdapter::OpenAiChatCompletionsStream
+                    | ResponseAdapter::AnthropicMessagesStream
+                    | ResponseAdapter::OpenAiResponsesStream
+            )
+    }
+
     /// Whether this is the product tokenizer capability route.
     ///
     /// This deliberately requires the exact method and path. Tokenization is
@@ -239,20 +320,6 @@ impl BufferedHttpRequest {
         }
     }
 
-    /// The stabilized capsule client nonce and origin marker carried on the
-    /// already-rebuilt `raw` request.
-    ///
-    /// `finalize_forwarded_request` resolves the nonce once at ingress and
-    /// re-stamps `x-capsule-client-nonce` (and, only when this frontend minted
-    /// the value, `x-capsule-nonce-origin`) into `raw`. Paths that rebuild the
-    /// forwarded request from a parsed body instead of forwarding `raw`
-    /// byte-for-byte (the pipeline / MoA strong-model proxy) must read the
-    /// stabilized value back out here so the outbound request carries the same
-    /// nonce every downstream reader expects, rather than dropping it.
-    pub fn capsule_nonce_headers(&self) -> (Option<String>, Option<String>) {
-        capsule_nonce_headers_from_raw(&self.raw)
-    }
-
     /// Raw (unparsed) values of the `x-mesh-target` / `x-mesh-exclude` mesh
     /// routing headers, read back off the already-buffered raw request.
     ///
@@ -264,9 +331,9 @@ impl BufferedHttpRequest {
     /// an attacker can't smuggle a routing decision past invalid bytes.
     pub fn mesh_routing_header_values(&self) -> Result<(Vec<String>, Vec<String>), String> {
         let target = header_values_from_raw(&self.raw, MESH_TARGET_HEADER)
-            .map_err(|()| format!("{MESH_TARGET_HEADER} header contains invalid UTF-8"))?;
+            .map_err(|error| error.describe(MESH_TARGET_HEADER))?;
         let exclude = header_values_from_raw(&self.raw, MESH_EXCLUDE_HEADER)
-            .map_err(|()| format!("{MESH_EXCLUDE_HEADER} header contains invalid UTF-8"))?;
+            .map_err(|error| error.describe(MESH_EXCLUDE_HEADER))?;
         Ok((target, exclude))
     }
 
@@ -275,7 +342,7 @@ impl BufferedHttpRequest {
     /// whitespace as malformed.
     pub fn twin_bracket_header_values(&self) -> Result<Vec<String>, String> {
         untrimmed_header_values_from_raw(&self.raw, MESH_TWIN_BRACKET_HEADER)
-            .map_err(|()| format!("{MESH_TWIN_BRACKET_HEADER} header contains invalid UTF-8"))
+            .map_err(|error| error.describe(MESH_TWIN_BRACKET_HEADER))
     }
 
     /// The only semantic request media kind trusted by artifact capture.
@@ -367,6 +434,8 @@ struct RequestRewriteOutcome {
     request_path: String,
     response_adapter: ResponseAdapter,
     rewritten_body: Option<Vec<u8>>,
+    /// A plugin request transform replaced the body.
+    transformed: bool,
 }
 
 // ── Request parsing ──
@@ -385,12 +454,21 @@ where
 
 /// Variant for host ingress boundaries that need to bind locally generated
 /// error responses to a safely established request lifecycle.
+///
+/// `transforms` says whether plugin request transforms run here: only where
+/// the client sent the request, never on a request another node forwarded.
 pub(crate) async fn read_http_request_with_plugin_manager_with_context(
     stream: &mut super::client_stream::ClientStream,
     plugin_manager: Option<&plugin::PluginManager>,
+    transforms: RequestTransforms,
 ) -> std::result::Result<BufferedHttpRequest, OpenAiRequestReadError> {
-    let result =
-        read_http_request_with_limits_with_context(stream, HTTP_READ_LIMITS, plugin_manager).await;
+    let result = read_http_request_with_limits_with_context(
+        stream,
+        HTTP_READ_LIMITS,
+        plugin_manager,
+        transforms,
+    )
+    .await;
     match &result {
         Ok(request) => stream.set_client_path(&request.client_path),
         Err(error) => {
@@ -410,15 +488,21 @@ pub(super) async fn read_http_request_with_limits<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    read_http_request_with_limits_with_context(stream, limits, plugin_manager)
-        .await
-        .map_err(OpenAiRequestReadError::into_error)
+    read_http_request_with_limits_with_context(
+        stream,
+        limits,
+        plugin_manager,
+        RequestTransforms::Skip,
+    )
+    .await
+    .map_err(OpenAiRequestReadError::into_error)
 }
 
 async fn read_http_request_with_limits_with_context<S>(
     stream: &mut S,
     limits: HttpReadLimits,
     plugin_manager: Option<&plugin::PluginManager>,
+    transforms: RequestTransforms,
 ) -> std::result::Result<BufferedHttpRequest, OpenAiRequestReadError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -449,13 +533,29 @@ where
     } else {
         serde_json::from_slice::<RequestMetadata>(&body).ok()
     };
+    let transformer = plugin_transform::request_transformer(plugin_manager, transforms).await;
     let requires_json_transform =
-        request_requires_json_transform(&parsed.path, &body, plugin_manager.is_some());
-    let rewrite = rewrite_request_body_for_forwarding(
-        &parsed.path,
-        &body,
-        plugin_manager,
-        requires_json_transform,
+        request_requires_json_transform(&parsed.path, &body, plugin_manager.is_some())
+            || (transformer.is_some() && plugin_transform::is_transformable_path(&parsed.path));
+    // Transforms run before the request's tier is scoped (only a client of
+    // this node gets them, whose tier is the one its head claims), so scope
+    // them to it here.
+    let tier = crate::mesh::request_tier::current_request_tier()
+        .min(crate::mesh::request_tier::claimed_request_tier(&raw));
+    let rewrite = crate::mesh::request_tier::with_request_tier(
+        tier,
+        rewrite_request_body_for_forwarding(
+            &parsed.path,
+            &body,
+            plugin_manager,
+            Transformer {
+                plugins: transformer,
+                private_hint: parsed.private_base
+                    || super::routing_scope::head_requests_private_scope(&raw),
+                node_limit: super::routing_scope::head_node_limit(&raw),
+            },
+            requires_json_transform,
+        ),
     )
     .await
     .map_err(|error| OpenAiRequestReadError::after_headers(error, &parsed))?;
@@ -503,9 +603,15 @@ where
         Some(&rewrite.request_path),
         rewrite.rewritten_body.as_deref(),
         parsed.request_id,
+        parsed.private_base,
     )
     .map_err(|error| OpenAiRequestReadError::after_headers(error, &parsed))?;
-    let body_len_bytes = body.len();
+    // Context budgets follow what reaches the model: a transform may replace
+    // a large attachment with a little text, or the reverse.
+    let body_len_bytes = match rewrite.rewritten_body.as_deref() {
+        Some(forwarded) if rewrite.transformed => forwarded.len(),
+        _ => body.len(),
+    };
     let body_bytes = if body.is_empty() { None } else { Some(body) };
 
     Ok(BufferedHttpRequest {
@@ -525,6 +631,10 @@ where
         request_id: parsed.request_id,
         correlation_id: parsed.correlation_id,
         exchange_observation_id: None,
+        exchange_seq: next_exchange_seq(),
+        automatic_repick: 0,
+        automatic_route: false,
+        trust: Default::default(),
     })
 }
 
@@ -637,10 +747,20 @@ fn system_one_forward_path(path: &str) -> String {
     }
 }
 
+/// The plugins that transform a request, whether its head already asks for
+/// private scope (the model suffix is read from the body), and the nodes it
+/// is limited to when it is a plugin's nested call.
+struct Transformer<'a> {
+    plugins: Option<&'a plugin::PluginManager>,
+    private_hint: bool,
+    node_limit: Option<crate::mesh::PrivateScope>,
+}
+
 async fn rewrite_request_body_for_forwarding(
     path: &str,
     body: &[u8],
     plugin_manager: Option<&plugin::PluginManager>,
+    transformer: Transformer<'_>,
     requires_json_transform: bool,
 ) -> Result<RequestRewriteOutcome> {
     let mut outcome = RequestRewriteOutcome {
@@ -649,6 +769,7 @@ async fn rewrite_request_body_for_forwarding(
         request_path: system_one_forward_path(path),
         response_adapter: ResponseAdapter::None,
         rewritten_body: None,
+        transformed: false,
     };
     if !requires_json_transform {
         return Ok(outcome);
@@ -677,13 +798,43 @@ async fn rewrite_request_body_for_forwarding(
             changed = true;
         }
     }
-    if changed {
-        outcome.rewritten_body = Some(
-            serde_json::to_vec(body_json)
-                .context("serialize normalized OpenAI-compatible request body")?,
-        );
+    let transformed = async {
+        let transformed = plugin_transform::apply_request_transforms(
+            transformer.plugins,
+            (transformer.private_hint, transformer.node_limit),
+            &outcome.request_path,
+            path,
+            body_json,
+        )
+        .await?;
+        plugin_transform::reject_parts_needing_transform(body_json)?;
+        if !(changed || transformed) {
+            return Ok((transformed, None));
+        }
+        let rewritten = serde_json::to_vec(body_json)
+            .context("serialize normalized OpenAI-compatible request body")?;
+        // A peer reading the forwarded request enforces the same limit.
+        if transformed && rewritten.len() > MAX_BODY_BYTES {
+            bail!("transformed request body exceeds {MAX_BODY_BYTES} bytes");
+        }
+        Ok((transformed, Some(rewritten)))
     }
-    Ok(outcome)
+    .await;
+    match transformed {
+        Ok((transformed, rewritten_body)) => {
+            outcome.transformed = transformed;
+            outcome.rewritten_body = rewritten_body;
+            Ok(outcome)
+        }
+        Err(error) => {
+            // The request never starts, so nothing else releases these.
+            if let Some(plugin_manager) = plugin_manager {
+                release_request_objects_with(plugin_manager, &outcome.request_object_request_ids)
+                    .await;
+            }
+            Err(error)
+        }
+    }
 }
 
 fn body_limits_for_path(path: &str, default: HttpReadLimits) -> HttpReadLimits {
@@ -733,10 +884,11 @@ fn finalize_forwarded_request(
     rewritten_path: Option<&str>,
     rewritten_body: Option<&[u8]>,
     request_id: RequestId,
+    private_base: bool,
 ) -> Result<Vec<u8>> {
     let original_body = raw.split_off(header_end);
     // Re-parse with httparse so we iterate over validated header structs.
-    let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
+    let mut headers_buf = vec![httparse::EMPTY_HEADER; buffered_head_header_capacity(&raw)];
     let mut req = httparse::Request::new(&mut headers_buf);
     let _ = req.parse(&raw).context("re-parse headers for forwarding")?;
 
@@ -751,7 +903,8 @@ fn finalize_forwarded_request(
     // canonical `x-request-id` is resolved and re-stamped below.
     let (client_nonce, client_nonce_origin) = client_nonce_from_headers(req.headers);
 
-    let mut rebuilt = format!("{method} {path} HTTP/1.{version}\r\n");
+    let mut rebuilt = Vec::with_capacity(raw.len() + 256);
+    rebuilt.extend_from_slice(format!("{method} {path} HTTP/1.{version}\r\n").as_bytes());
 
     for header in req.headers.iter() {
         let name = header.name;
@@ -776,7 +929,18 @@ fn finalize_forwarded_request(
         if name.eq_ignore_ascii_case(RAW_LIFECYCLE_OWNER_HEADER) {
             continue;
         }
+        // Only this node names a request's class to its own Skippy server
+        // (`mesh::request_tier`); a client's or peer's naming is dropped.
+        if name.eq_ignore_ascii_case(crate::mesh::request_tier::SKIPPY_REQUEST_TIER_HEADER)
+            || name.eq_ignore_ascii_case(crate::mesh::request_tier::CACHE_PARTITION_HEADER)
+        {
+            continue;
+        }
         if strip_expect && name.eq_ignore_ascii_case("expect") {
+            continue;
+        }
+        // The `/private/v1` base URL is the scope: it replaces any header.
+        if private_base && name.eq_ignore_ascii_case(super::routing_scope::MESH_SCOPE_HEADER) {
             continue;
         }
         if rewritten_body.is_some()
@@ -785,32 +949,45 @@ fn finalize_forwarded_request(
         {
             continue;
         }
-        let value = std::str::from_utf8(header.value).unwrap_or("");
-        rebuilt.push_str(&format!("{name}: {value}\r\n"));
+        // Preserve raw header value octets verbatim so downstream header
+        // parsers can detect and reject invalid UTF-8 rather than silently
+        // coercing it to an empty string.
+        rebuilt.extend_from_slice(name.as_bytes());
+        rebuilt.extend_from_slice(b": ");
+        rebuilt.extend_from_slice(header.value);
+        rebuilt.extend_from_slice(b"\r\n");
     }
     if let Some(body) = rewritten_body {
-        rebuilt.push_str(&format!("Content-Length: {}\r\n", body.len()));
+        rebuilt.extend_from_slice(format!("Content-Length: {}\r\n", body.len()).as_bytes());
     }
-    rebuilt.push_str(&format!("x-request-id: {}\r\n", request_id.as_uuid()));
-    rebuilt.push_str(&format!(
-        "{}: {}\r\n",
-        skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str(),
-        client_nonce,
-    ));
+    rebuilt.extend_from_slice(format!("x-request-id: {}\r\n", request_id.as_uuid()).as_bytes());
+    if private_base {
+        rebuilt.extend_from_slice(super::routing_scope::private_scope_header_line().as_bytes());
+    }
+    rebuilt.extend_from_slice(
+        format!(
+            "{}: {}\r\n",
+            skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str(),
+            client_nonce,
+        )
+        .as_bytes(),
+    );
     if let Some(origin) = client_nonce_origin {
-        rebuilt.push_str(&format!(
-            "{}: {origin}\r\n",
-            skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str(),
-        ));
+        rebuilt.extend_from_slice(
+            format!(
+                "{}: {origin}\r\n",
+                skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str(),
+            )
+            .as_bytes(),
+        );
     }
 
     // The proxy buffers exactly one request for routing, so force a single-request
     // connection contract upstream instead of reusing the client connection blindly.
-    rebuilt.push_str("Connection: close\r\n\r\n");
+    rebuilt.extend_from_slice(b"Connection: close\r\n\r\n");
 
-    let mut forwarded = rebuilt.into_bytes();
-    forwarded.extend_from_slice(rewritten_body.unwrap_or(&original_body));
-    Ok(forwarded)
+    rebuilt.extend_from_slice(rewritten_body.unwrap_or(&original_body));
+    Ok(rebuilt)
 }
 
 /// Read from the stream until httparse can fully parse the request headers.
@@ -830,7 +1007,8 @@ where
         match req.parse(buf) {
             Ok(httparse::Status::Complete(header_end)) => {
                 let method = req.method.unwrap_or("GET").to_string();
-                let path = req.path.unwrap_or("/").to_string();
+                let (path, private_base) =
+                    super::routing_scope::split_private_base(req.path.unwrap_or("/"));
 
                 let mut content_length = None;
                 let mut is_chunked = false;
@@ -905,6 +1083,7 @@ where
                     expects_continue,
                     is_realtime_upgrade,
                     correlation_id,
+                    private_base,
                 });
             }
             Ok(httparse::Status::Partial) => {
@@ -923,7 +1102,7 @@ where
 /// This never generates an identifier: tunnel ingress must fail open when the
 /// trusted forwarded header is absent, malformed, or duplicated.
 pub(crate) fn canonical_request_id_from_header_prefix(prefix: &[u8]) -> Option<RequestId> {
-    let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
+    let mut headers_buf = vec![httparse::EMPTY_HEADER; buffered_head_header_capacity(prefix)];
     let mut request = httparse::Request::new(&mut headers_buf);
     match request.parse(prefix) {
         Ok(httparse::Status::Complete(_)) => canonical_request_id_from_headers(request.headers),
@@ -931,27 +1110,10 @@ pub(crate) fn canonical_request_id_from_header_prefix(prefix: &[u8]) -> Option<R
     }
 }
 
-pub(crate) fn http_header_terminator(prefix: &[u8]) -> Option<(usize, &'static [u8])> {
-    let crlf = prefix
-        .windows(CRLF_HEADER_TERMINATOR.len())
-        .position(|window| window == CRLF_HEADER_TERMINATOR)
-        .map(|offset| (offset + CRLF_HEADER_TERMINATOR.len(), CRLF));
-    let lf = prefix
-        .windows(LF_HEADER_TERMINATOR.len())
-        .position(|window| window == LF_HEADER_TERMINATOR)
-        .map(|offset| (offset + LF_HEADER_TERMINATOR.len(), LF));
-
-    match (crlf, lf) {
-        (Some(crlf), Some(lf)) => Some(if crlf.0 <= lf.0 { crlf } else { lf }),
-        (Some(terminator), None) | (None, Some(terminator)) => Some(terminator),
-        (None, None) => None,
-    }
-}
-
 pub(crate) fn ensure_canonical_request_id_in_header_prefix(
     mut prefix: Vec<u8>,
 ) -> (Vec<u8>, Option<RequestId>) {
-    let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
+    let mut headers_buf = vec![httparse::EMPTY_HEADER; buffered_head_header_capacity(&prefix)];
     let mut request = httparse::Request::new(&mut headers_buf);
     let Ok(httparse::Status::Complete(header_end)) = request.parse(&prefix) else {
         return (prefix, None);
@@ -995,7 +1157,7 @@ pub(crate) fn ensure_canonical_request_id_in_header_prefix(
 /// exactly matches the one canonical `x-request-id` header.
 pub(crate) fn raw_lifecycle_owner_from_header_prefix(prefix: &[u8]) -> Option<RequestId> {
     let parsed = canonical_request_id_from_header_prefix(prefix)?;
-    let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
+    let mut headers_buf = vec![httparse::EMPTY_HEADER; buffered_head_header_capacity(prefix)];
     let mut request = httparse::Request::new(&mut headers_buf);
     let httparse::Status::Complete(_) = request.parse(prefix).ok()? else {
         return None;
@@ -1033,77 +1195,6 @@ fn canonical_request_id_from_headers(headers: &[httparse::Header<'_>]) -> Option
 /// trusted origin marker to stamp alongside it. A forwarded (client-supplied)
 /// nonce is returned with no origin marker, so a caller can never make a value
 /// it chose look as though this frontend minted it.
-/// Read the stabilized `x-capsule-client-nonce` / `x-capsule-nonce-origin`
-/// headers back out of an already-rebuilt raw HTTP request.
-///
-/// Only the request-header block is scanned. Used by request-rebuilding proxy
-/// paths (pipeline / MoA) that would otherwise emit an outbound request with no
-/// nonce because they construct it from a parsed JSON body rather than
-/// forwarding `raw`.
-fn capsule_nonce_headers_from_raw(raw: &[u8]) -> (Option<String>, Option<String>) {
-    let header_end = raw
-        .windows(4)
-        .position(|window| window == b"\r\n\r\n")
-        .unwrap_or(raw.len());
-    let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
-    let mut req = httparse::Request::new(&mut headers_buf);
-    if req
-        .parse(&raw[..header_end.saturating_add(4).min(raw.len())])
-        .is_err()
-    {
-        return (None, None);
-    }
-    let nonce_header = skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str();
-    let origin_header = skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str();
-    let find = |name: &str| {
-        req.headers
-            .iter()
-            .find(|header| header.name.eq_ignore_ascii_case(name))
-            .and_then(|header| std::str::from_utf8(header.value).ok())
-            .map(str::to_string)
-    };
-    (find(nonce_header), find(origin_header))
-}
-
-/// Every value of a given header name, read back off an already-rebuilt raw
-/// HTTP request. Only the request-header block is scanned. Order matches the
-/// wire order; duplicates are returned as separate entries. `Err(())` means
-/// at least one occurrence of `name` had non-UTF-8 bytes -- the caller must
-/// reject the request rather than silently drop that occurrence.
-pub(crate) fn header_values_from_raw(raw: &[u8], name: &str) -> Result<Vec<String>, ()> {
-    untrimmed_header_values_from_raw(raw, name).map(|values| {
-        values
-            .iter()
-            .map(|value| value.trim().to_string())
-            .collect()
-    })
-}
-
-/// Every value of header `name`, as UTF-8, exactly as httparse returned it.
-fn untrimmed_header_values_from_raw(raw: &[u8], name: &str) -> Result<Vec<String>, ()> {
-    let header_end = raw
-        .windows(4)
-        .position(|window| window == b"\r\n\r\n")
-        .unwrap_or(raw.len());
-    let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
-    let mut req = httparse::Request::new(&mut headers_buf);
-    if req
-        .parse(&raw[..header_end.saturating_add(4).min(raw.len())])
-        .is_err()
-    {
-        return Ok(Vec::new());
-    }
-    req.headers
-        .iter()
-        .filter(|header| header.name.eq_ignore_ascii_case(name))
-        .map(|header| {
-            std::str::from_utf8(header.value)
-                .map(str::to_string)
-                .map_err(|_| ())
-        })
-        .collect()
-}
-
 fn client_nonce_from_headers(headers: &[httparse::Header<'_>]) -> (String, Option<&'static str>) {
     let nonce_header = skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str();
     let inbound = headers
@@ -1178,15 +1269,6 @@ pub fn is_legacy_lifecycle_path(path: &str) -> bool {
 
 fn is_tokenize_request(method: &str, path: &str) -> bool {
     method == "POST" && path == "/v1/tokenize"
-}
-
-pub fn pipeline_request_supported(path: &str, body: &serde_json::Value) -> bool {
-    let path = path.split('?').next().unwrap_or(path);
-    path == "/v1/chat/completions"
-        && body
-            .get("messages")
-            .map(|messages| messages.is_array())
-            .unwrap_or(false)
 }
 
 pub fn rewrite_public_model_alias(

@@ -142,11 +142,14 @@ pub fn peer_meaningfully_changed(old: &PeerInfo, new: &PeerInfo) -> bool {
         || old.served_model_runtime != new.served_model_runtime
         || old.artifact_transfer_supported != new.artifact_transfer_supported
         || old.stage_protocol_generation_supported != new.stage_protocol_generation_supported
+        || old.stage_protocol_v17_supported != new.stage_protocol_v17_supported
         || old.stage_status_list_supported != new.stage_status_list_supported
         || old.local_gguf_content_id_supported != new.local_gguf_content_id_supported
         || old.decode_batch_policy_supported != new.decode_batch_policy_supported
         || old.plugin_origin_signature_supported != new.plugin_origin_signature_supported
+        || old.private_routing_supported != new.private_routing_supported
         || old.persistent_lane_marker_supported != new.persistent_lane_marker_supported
+        || old.refuses_peer_model_downloads != new.refuses_peer_model_downloads
         || crate::advertised_state_changed(&old.cache_affinity, &new.cache_affinity)
         || old.version != new.version
         || old.owner_summary != new.owner_summary
@@ -239,11 +242,18 @@ pub fn apply_transitive_ann(
     existing.served_model_runtime = ann.served_model_runtime.clone();
     existing.artifact_transfer_supported = ann.artifact_transfer_supported;
     existing.stage_status_list_supported = ann.stage_status_list_supported;
+    // Relay the old bundle for peers we only know through gossip. Once a peer
+    // speaks directly, its capability claim wins even after liveness expires.
+    if !existing.is_admitted() {
+        existing.stage_protocol_v17_supported = ann.stage_protocol_v17_supported;
+    }
     // `stage_protocol_generation_supported` and
     // `local_gguf_content_id_supported` require capability provenance from the
     // peer itself. A transitive announcer is not authoritative in either
     // direction, so it may neither promote nor clear them. Direct announcements
-    // update both fields authoritatively.
+    // update both fields authoritatively. `refuses_peer_model_downloads` is the
+    // same: an older relay drops the field, so a relayed copy must not clear
+    // what the peer said directly.
     // A relay may not make the peer's throughput evidence older, undated,
     // shorter-lived, or spoil a still-fresh hint with one no receiver would
     // accept.
@@ -328,11 +338,14 @@ pub fn announcement_from_peer(peer: &PeerInfo) -> PeerAnnouncement {
         direct_admission_proof: None,
         artifact_transfer_supported: peer.artifact_transfer_supported,
         stage_protocol_generation_supported: peer.stage_protocol_generation_supported,
+        stage_protocol_v17_supported: peer.stage_protocol_v17_supported,
         stage_status_list_supported: peer.stage_status_list_supported,
         local_gguf_content_id_supported: peer.local_gguf_content_id_supported,
         decode_batch_policy_supported: peer.decode_batch_policy_supported,
         plugin_origin_signature_supported: peer.plugin_origin_signature_supported,
+        private_routing_supported: peer.private_routing_supported,
         persistent_lane_marker_supported: peer.persistent_lane_marker_supported,
+        refuses_peer_model_downloads: peer.refuses_peer_model_downloads,
         advertised_model_throughput: peer.advertised_model_throughput.clone(),
         cache_affinity: peer.cache_affinity.clone(),
         latency_ms: latency.latency_ms,
@@ -414,11 +427,14 @@ pub fn update_existing_direct_peer(
     existing.served_model_runtime = ann.served_model_runtime.clone();
     existing.artifact_transfer_supported = ann.artifact_transfer_supported;
     existing.stage_protocol_generation_supported = ann.stage_protocol_generation_supported;
+    existing.stage_protocol_v17_supported = ann.stage_protocol_v17_supported;
     existing.stage_status_list_supported = ann.stage_status_list_supported;
     existing.local_gguf_content_id_supported = ann.local_gguf_content_id_supported;
     existing.decode_batch_policy_supported = ann.decode_batch_policy_supported;
     existing.plugin_origin_signature_supported = ann.plugin_origin_signature_supported;
+    existing.private_routing_supported = ann.private_routing_supported;
     existing.persistent_lane_marker_supported = ann.persistent_lane_marker_supported;
+    existing.refuses_peer_model_downloads = ann.refuses_peer_model_downloads;
     existing.advertised_model_throughput = ann.advertised_model_throughput.clone();
     crate::merge_advertisement(
         &mut existing.cache_affinity,

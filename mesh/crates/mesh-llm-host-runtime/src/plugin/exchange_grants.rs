@@ -205,7 +205,8 @@ mod tests {
             name: "unavailable-observer".into(),
             command: "/definitely-nonexistent-mesh-llm-plugin-1331".into(),
             args: Vec::new(),
-            url: None,
+            #[cfg(test)]
+            test_url: None,
             env: BTreeMap::new(),
             settings: Default::default(),
             startup: PluginStartupOptions {
@@ -260,7 +261,6 @@ mod tests {
                 openai_exchange_grant: grant,
                 command: None,
                 args: Vec::new(),
-                url: None,
                 settings: BTreeMap::new(),
                 startup: crate::plugin::PluginStartupConfig::default(),
             });
@@ -417,7 +417,8 @@ mod tests {
             name: "observer".into(),
             command: "deferred-fixture".into(),
             args: Vec::new(),
-            url: None,
+            #[cfg(test)]
+            test_url: None,
             env: BTreeMap::new(),
             settings: Default::default(),
             startup: PluginStartupOptions {

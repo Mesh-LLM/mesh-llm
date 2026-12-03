@@ -15,6 +15,9 @@ pub const NODE_PROTOCOL_GENERATION: u32 = 1;
 pub const MAX_CONTROL_FRAME_BYTES: usize = 8 * 1024 * 1024;
 pub const PLUGIN_MESH_SUBPROTOCOL: &str = "plugin-mesh";
 pub const PLUGIN_ORIGIN_SIGNATURE_FEATURE: &str = "plugin-origin-signature";
+/// Advertised by nodes that keep a request marked private inside its
+/// private scope (`x-mesh-scope`); private requests go to no other peer.
+pub const PRIVATE_ROUTING_SUBPROTOCOL: &str = "private-routing";
 
 pub const STREAM_GOSSIP: u8 = 0x01;
 pub const STREAM_TUNNEL: u8 = 0x02;
@@ -64,6 +67,7 @@ pub enum ControlFrameError {
     MissingControlOwnerId,
     InvalidConfigHashLength { got: usize },
     InvalidSubprotocol,
+    InvalidPeerEvidence,
     InvalidPublicKeyLength { got: usize },
     MissingSignature,
     InvalidSignatureLength { got: usize },
@@ -89,6 +93,7 @@ pub enum ControlFrameError {
 impl std::fmt::Display for ControlFrameError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::InvalidPeerEvidence => write!(f, "invalid peer evidence bounds"),
             ControlFrameError::OversizeFrame { size } => write!(
                 f,
                 "control frame too large: {} bytes (max {})",
@@ -765,6 +770,13 @@ pub fn validate_peer_announcement(
 pub fn validate_node_record(
     record: &crate::proto::node::NodeRecord,
 ) -> Result<(), ControlFrameError> {
+    if record.peer_evidence.len() > 8
+        || record.peer_evidence.iter().any(|(namespace, bytes)| {
+            namespace.is_empty() || namespace.len() > 64 || bytes.len() > 1024
+        })
+    {
+        return Err(ControlFrameError::InvalidPeerEvidence);
+    }
     validate_role_and_subprotocols(record.role, record.http_port, &record.subprotocols)
 }
 
@@ -982,6 +994,9 @@ pub fn owner_control_rejection_envelope(
     };
     owner_control_error_envelope(code, request_id, err.to_string())
 }
+
+#[cfg(test)]
+mod peer_evidence_tests;
 
 #[cfg(test)]
 mod tests {

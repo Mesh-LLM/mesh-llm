@@ -65,7 +65,7 @@ pub(super) const DESCRIPTORS: &[Descriptor] = &[
         false,
         RawKind::None,
     ),
-    descriptor(&["mesh-llm", "status"], NONE, NONE, true, RawKind::None),
+    descriptor(&["mesh-llm", "status"], JSON, NONE, true, RawKind::None),
     descriptor(
         &["mesh-llm", "load"],
         NONE,
@@ -140,7 +140,7 @@ pub(super) const DESCRIPTORS: &[Descriptor] = &[
             "--model-id",
             "--flavor",
             "--timeout",
-            "--mesh-llm-ref",
+            "--skippy-ref",
             "--status",
             "--logs",
             "--cancel",

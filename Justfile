@@ -1,12 +1,13 @@
 # Distributed LLM Inference — build & run tasks
 
-llama_dir := env("MESH_LLM_LLAMA_DIR", ".deps/llama.cpp")
-llama_build_root := env("MESH_LLM_LLAMA_BUILD_ROOT", ".deps/llama-build")
 mesh_dir := "mesh/crates/mesh-llm"
 ui_dir := "mesh/crates/mesh-llm-ui"
 # CI resolves this explicitly for dual-layout compatibility. A standalone
 # checkout only carries the relocated tree, so use it as the local default.
-website_dir := env("MESH_LLM_WEBSITE_DIR", "mesh/website")
+# The Nextra site that renders the whole public website: the static marketing
+# homepage in public/, the documentation content tree, and the merged crate
+# API reference. It only exists in the relocated product tree.
+docs_dir := "mesh/docs-site"
 home_dir := if os_family() == "windows" { env("USERPROFILE") } else { env("HOME") }
 xdg_cache_dir := env("XDG_CACHE_HOME", home_dir / ".cache")
 hf_home := env("HF_HOME", xdg_cache_dir / "huggingface")
@@ -18,14 +19,12 @@ model := models_dir / "GLM-4.7-Flash-Q4_K_M.gguf"
 macos_deployment_target := env("MACOSX_DEPLOYMENT_TARGET", "")
 export MACOSX_DEPLOYMENT_TARGET := if macos_deployment_target == "" { trim(read(justfile_directory() / "scripts/lib/macos-deployment-target.txt")) } else { macos_deployment_target }
 
-# Bare `just` builds both products in order: Skippy, then MeshLLM.
+# Bare `just` builds the Skippy runtime, then the MeshLLM host and console.
 default: build
 
 import 'just/build.just'
 
 import 'just/release-build.just'
-
-import 'just/skippy.just'
 
 import 'just/mesh.just'
 

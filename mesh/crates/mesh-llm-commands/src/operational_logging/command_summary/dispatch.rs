@@ -33,6 +33,7 @@ pub(super) fn format_command(command: &Command, assembly: &mut SummaryAssembly) 
         Command::Benchmark { command } => benchmark::format_benchmark(command, assembly),
         Command::Config { command } => administration::format_config(command, assembly),
         Command::Analytics { command } => administration::format_analytics(command, assembly),
+        Command::Private { command } => administration::format_private(command, assembly),
         Command::Doctor { command, json } => {
             administration::format_doctor(command.as_ref(), *json, assembly);
         }
@@ -113,9 +114,10 @@ pub(super) fn format_command(command: &Command, assembly: &mut SummaryAssembly) 
         }
         Command::Load { port, .. } => runtime::format_local_model("load", *port, assembly),
         Command::Unload { port, .. } => runtime::format_local_model("unload", *port, assembly),
-        Command::Status { port } => {
+        Command::Status { port, json } => {
             assembly.command.push_str(" status");
             assembly.port(*port, DEFAULT_LOCAL_PORT);
+            assembly.flag("json", *json);
         }
         Command::Discover(DiscoverArgs {
             name,
@@ -124,6 +126,9 @@ pub(super) fn format_command(command: &Command, assembly: &mut SummaryAssembly) 
             region,
             auto,
             relay,
+            // not summarized: audit summaries never carried the discovery
+            // mode before, and the mesh-llm-events grammar has no token for it
+            mesh_discovery_mode: _,
         }) => {
             assembly.command.push_str(" discover");
             assembly.redact("--name", name.is_some());
@@ -149,7 +154,7 @@ pub(super) fn format_command(command: &Command, assembly: &mut SummaryAssembly) 
             model_id,
             flavor,
             timeout,
-            mesh_llm_ref,
+            skippy_ref,
             dry_run,
             confirm,
             follow,
@@ -167,7 +172,7 @@ pub(super) fn format_command(command: &Command, assembly: &mut SummaryAssembly) 
                 model_id,
                 flavor,
                 timeout,
-                mesh_llm_ref,
+                skippy_ref,
                 dry_run: *dry_run,
                 confirm: *confirm,
                 follow: *follow,

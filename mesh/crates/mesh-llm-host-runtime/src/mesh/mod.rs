@@ -80,6 +80,7 @@ mod advertisement;
 mod announcements;
 mod artifact_transfer_io;
 mod capacity;
+mod config_reload;
 mod connections;
 mod connectivity;
 mod direct_path;
@@ -97,12 +98,16 @@ mod operational_logging;
 mod owner_control;
 mod owner_control_response;
 mod owner_lifecycle_cache;
+pub(crate) mod peer_evidence;
 mod peer_state;
 mod plugin_config;
 pub(crate) mod plugin_keys;
 mod plugin_mesh;
 mod plugin_streams;
 mod pre_admission;
+pub(crate) mod private_nodes;
+mod private_scope;
+pub(crate) mod request_tier;
 pub mod requirements;
 mod signed_records;
 mod stage_artifacts;
@@ -112,12 +117,13 @@ mod stage_transport_bridge;
 mod stun;
 mod weights_digest;
 
-pub(crate) use connections::parse_invite_token;
 use connections::*;
+pub(crate) use connections::{InviteTokenMaterial, parse_invite_token};
 pub(crate) use host_role_claims::{HostRoleClaim, HostRoleClaims};
 use mesh_llm_membership::connection_reservation::*;
 use mesh_llm_membership::state::MembershipState;
 use model_identity::*;
+pub(crate) use private_scope::{PrivateScope, current_private_scope, with_private_scope};
 // Main's openai::model_names calls this through the mesh:: path; keep the
 // pub(crate) surface stable across the model_identity move.
 pub(crate) use model_identity::public_model_id_from_identity;
@@ -166,6 +172,7 @@ pub(crate) use mesh_llm_membership::{identity_home_dir, identity_state_dir};
     reason = "shared discovery address classification moved to mesh-llm-membership"
 )]
 pub(crate) use mesh_llm_membership::{is_global_ipv4_candidate, is_public_ipv4_candidate};
+pub(crate) use node::{InferenceAttemptReport, NodeStartupSpec, ScopedNodeIdentity};
 #[expect(
     unused_imports,
     reason = "public compatibility re-export for existing mesh node callers"
@@ -177,7 +184,6 @@ pub(crate) use node::{
     MembershipEntry, MembershipNodeConfig, PeerDownReport, StartupResolution,
     membership_token_endpoint, peer_down_endpoint_id,
 };
-pub(crate) use node::{NodeStartupSpec, ScopedNodeIdentity};
 pub(crate) use peer_state::{
     ClaimedLogHead, ControlListenerLifecycle, DEAD_PEER_TTL, PEER_STALE_SECS, http_routable_models,
     peer_has_observed_liveness, public_model_id_for_routable_model, resolve_peer_leaving,
@@ -188,8 +194,8 @@ pub(crate) use peer_state::{
     reason = "public compatibility re-export for existing mesh state callers"
 )]
 pub use peer_state::{
-    DisplayLatency, DisplayLatencySource, MeshCatalogEntry, NodeRole, OwnerRuntimeConfig,
-    PeerAnnouncement, PeerInfo, PropagatedLatencyObservation,
+    DisplayLatency, DisplayLatencySource, MeshCatalogEntry, ModelPlacements, NodeRole,
+    OwnerRuntimeConfig, PeerAnnouncement, PeerInfo, PropagatedLatencyObservation,
 };
 pub(crate) use plugin_mesh::PluginFrameTelemetry;
 pub(crate) use stage_transport::{

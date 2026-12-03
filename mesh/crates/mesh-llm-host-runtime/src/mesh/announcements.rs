@@ -247,6 +247,7 @@ impl Node {
 
     pub(crate) async fn local_descriptors_with_plugins(&self) -> Vec<ServedModelDescriptor> {
         let mut descriptors = self.served_model_descriptors.lock().await.clone();
+        self.mark_receipts(&mut descriptors);
         descriptors.extend(self.plugin_inference_descriptors().await);
         descriptors
     }
@@ -305,13 +306,16 @@ impl Node {
             direct_admission_proof: data.direct_admission_proof,
             artifact_transfer_supported: !self.full_model_only && data.artifact_transfer_supported,
             stage_protocol_generation_supported: !self.full_model_only && !self.is_membership,
+            stage_protocol_v17_supported: false,
             stage_status_list_supported: !self.full_model_only && !self.is_membership,
             local_gguf_content_id_supported: !self.full_model_only,
             // Full-model attachments cannot participate in stage scheduling.
             // Ordinary nodes support this independently of build features.
             decode_batch_policy_supported: !self.full_model_only,
             plugin_origin_signature_supported: true,
+            private_routing_supported: true,
             persistent_lane_marker_supported: true,
+            refuses_peer_model_downloads: !self.peer_stage_source_fetch.allows_fetch(),
             advertised_model_throughput: data.advertised_model_throughput,
             cache_affinity: data.cache_affinity,
             latency_ms: None,
@@ -343,6 +347,7 @@ mod plugin_descriptor_tests {
             protocol: protocol.map(str::to_string),
             address: "http://127.0.0.1:1".into(),
             models: models.iter().map(|model| (*model).to_string()).collect(),
+            observe_local_inference: false,
         }
     }
 

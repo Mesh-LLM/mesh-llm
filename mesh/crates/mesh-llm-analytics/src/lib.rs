@@ -33,16 +33,21 @@ mod event;
 mod install_id;
 mod notice;
 mod properties;
+mod serving_hardware;
 mod version_state;
 
 pub use consent::{
     ConfigPreference, ConsentInputs, DEFAULT_POSTHOG_HOST, Disposition, ENV_ANALYTICS,
-    ENV_DO_NOT_TRACK, ENV_POSTHOG_HOST, ENV_POSTHOG_KEY, ingestion_host, project_key,
+    ENV_ANALYTICS_INTERNAL, ENV_DO_NOT_TRACK, ENV_POSTHOG_HOST, ENV_POSTHOG_KEY, ingestion_host,
+    project_key,
 };
 pub use event::{Event, Label, Properties, Value, bucket_count, bucket_duration_secs, gigabytes};
 pub use install_id::{INSTALL_ID_FILE, InstallId, load, load_or_create, state_dir};
 pub use notice::{NOTICE, NOTICE_MARKER_FILE};
 pub use properties::{BuildChannel, LIB_NAME, base_properties, exec_env};
+pub use serving_hardware::{
+    ServingHardware, backend_of_device, serving_hardware, set_serving_hardware,
+};
 pub use version_state::{PendingVersion, VERSION_FILE, VersionTransition};
 
 /// Environment variable the self-updater sets on the binary it `exec`s.
@@ -241,7 +246,7 @@ pub fn init(config: ConfigPreference) -> Status {
     }
 
     let (sender, receiver) = mpsc::channel(QUEUE_CAPACITY);
-    let worker = tokio::spawn(flush_loop(
+    let worker = tokio::spawn(report(
         receiver,
         api_key,
         install.as_str().to_owned(),
@@ -355,9 +360,9 @@ pub async fn shutdown() {
     }
 }
 
-/// Drain the queue, batching events and posting them.
-async fn flush_loop(
-    mut receiver: mpsc::Receiver<Envelope>,
+/// Build the HTTP client, then deliver the queue with it.
+async fn report(
+    receiver: mpsc::Receiver<Envelope>,
     api_key: String,
     distinct_id: String,
     endpoint: String,
@@ -372,6 +377,17 @@ async fn flush_loop(
             return;
         }
     };
+    flush_loop(receiver, http, api_key, distinct_id, endpoint).await;
+}
+
+/// Drain the queue, batching events and posting them.
+async fn flush_loop(
+    mut receiver: mpsc::Receiver<Envelope>,
+    http: reqwest::Client,
+    api_key: String,
+    distinct_id: String,
+    endpoint: String,
+) {
     let base = base_properties();
     let mut pending: Vec<Envelope> = Vec::new();
 

@@ -69,6 +69,11 @@ pub(super) fn is_static_summary_token(token: &str) -> bool {
             | "rotate-owner"
             | "trust"
             | "add"
+            | "policy"
+            | "off"
+            | "prefer-owned"
+            | "require-owned"
+            | "allowlist"
     )
 }
 
@@ -153,7 +158,7 @@ pub(super) fn is_redacted_marker(token: &str) -> bool {
             | "--target"
             | "--model-id"
             | "--timeout"
-            | "--mesh-llm-ref"
+            | "--skippy-ref"
             | "--status"
             | "--logs"
             | "--cancel"

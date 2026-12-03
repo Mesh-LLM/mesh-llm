@@ -39,12 +39,14 @@ disables reporting regardless of all of them.
 | `event.rs` | The closed event and property vocabulary, and the label grammar |
 | `install_id.rs` | The anonymous install identifier |
 | `version_state.rs` | The last version this install ran, so upgrades are reportable |
-| `properties.rs` | Base properties attached to every event |
+| `properties.rs` | Base properties attached to every event, including `internal` |
+| `serving_hardware.rs` | The machine class copied onto each `inference_request` |
 | `client.rs` | PostHog batch payload construction and delivery |
 | `notice.rs` | The first-run disclosure |
 
 Serving events (`inference_request`, `inference_route`, `mesh_links`) are
-built in `mesh-llm-host-runtime`'s `inference_analytics`, from figures the
+built in `mesh-llm-host-runtime`'s `inference_analytics`, with model
+identities from `inference_analytics::model_identity`, from figures the
 skippy frontend hands over through `skippy_serving::generation_stats`.
 
 ## Verifying what a build sends
@@ -56,5 +58,5 @@ MESH_LLM_ANALYTICS=1 \
   mesh-llm gpus
 ```
 
-User-facing documentation lives in `website/src/docs/pages/analytics.md` and
+User-facing documentation lives in `mesh/docs-site/content/reference/analytics.mdx` and
 must stay in step with the `Event` enum.

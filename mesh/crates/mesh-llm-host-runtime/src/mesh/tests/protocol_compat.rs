@@ -10,7 +10,6 @@ fn stage_load_proto_roundtrip_preserves_source_model_bytes() {
 
 fn assert_encoded_stage_load(proto: &skippy_stage_proto::LoadStage) {
     assert_eq!(proto.source_model_bytes, Some(123_456_789));
-    assert_eq!(proto.split_certification.as_deref(), Some("certified"));
     assert!(!proto.continuous_batching);
     assert_eq!(proto.mmap, Some(false));
     assert_eq!(proto.mlock, Some(true));
@@ -25,12 +24,9 @@ fn assert_encoded_stage_load(proto: &skippy_stage_proto::LoadStage) {
 
 fn assert_decoded_stage_load(decoded: &crate::inference::skippy::StageLoadRequest) {
     assert_eq!(decoded.source_model_bytes, Some(123_456_789));
-    assert_eq!(
-        decoded.split_certification.as_deref(),
-        Some("certified")
-    );
     assert!(!decoded.continuous_batching);
-    assert_eq!(decoded.model_path.as_deref(), Some("/models/demo.gguf"));
+    assert!(decoded.model_path.is_none());
+    assert_eq!(decoded.bind_addr, "127.0.0.1:0");
     assert_eq!(decoded.mmap, Some(false));
     assert!(decoded.mlock);
     assert_eq!(decoded.projector_use_gpu, Some(false));
@@ -60,7 +56,6 @@ fn stage_control_request_timeout_uses_stage_load_floor() {
         )),
         std::time::Duration::from_secs(1360)
     );
-
 }
 
 #[test]
@@ -383,7 +378,9 @@ fn stage_load_proto_carries_a_split_dflash_plan() {
 
     let decoded = stage_load_from_proto(stage_load_to_proto(load)).unwrap();
 
-    assert_eq!(decoded.dflash, Some(plan));
+    let mut expected = plan;
+    expected.draft_model_path = None;
+    assert_eq!(decoded.dflash, Some(expected));
 }
 
 #[test]
@@ -420,23 +417,31 @@ fn stage_status_proto_carries_the_compute_meter() {
     status.compute_busy_nanos = 7_000_000;
     status.compute_operations = 41;
     status.compute_decode_tokens = 32;
+    status.compute_verify_tokens = 12;
     let mut proto = stage_status_to_proto(status);
     let decoded = stage_status_from_proto(proto.clone()).unwrap();
     assert_eq!(
         (
             decoded.compute_busy_nanos,
             decoded.compute_operations,
-            decoded.compute_decode_tokens
+            decoded.compute_decode_tokens,
+            decoded.compute_verify_tokens
         ),
-        (7_000_000, 41, 32)
+        (7_000_000, 41, 32, 12)
     );
 
-    // A stage that predates the decode count reports none, and its busy time still arrives.
+    // A stage that predates the decode and verify counts reports none, and its busy time
+    // still arrives.
     proto.compute_decode_tokens = 0;
+    proto.compute_verify_tokens = 0;
     let decoded = stage_status_from_proto(proto).unwrap();
     assert_eq!(
-        (decoded.compute_busy_nanos, decoded.compute_decode_tokens),
-        (7_000_000, 0)
+        (
+            decoded.compute_busy_nanos,
+            decoded.compute_decode_tokens,
+            decoded.compute_verify_tokens
+        ),
+        (7_000_000, 0, 0)
     );
 }
 
@@ -449,23 +454,82 @@ fn a_stage_load_from_a_peer_without_split_dflash_has_no_plan() {
 }
 
 #[test]
-fn a_split_dflash_plan_from_an_older_planner_keeps_its_draft_path() {
+fn a_split_dflash_plan_without_a_pinned_source_drops_the_planner_path() {
     let mut load = stage_load_request();
     load.dflash = Some(skippy_serving::split_dflash::SplitDFlashStage {
         target_layers: vec![2, 62],
         draft_model_path: Some("/models/draft-dflash.gguf".into()),
         ..Default::default()
     });
-    let mut proto = stage_load_to_proto(load);
-    proto.dflash.as_mut().unwrap().draft_source = None;
-
-    let plan = stage_load_from_proto(proto).unwrap().dflash.unwrap();
+    let plan = stage_load_from_proto(stage_load_to_proto(load))
+        .unwrap()
+        .dflash
+        .unwrap();
 
     assert_eq!(plan.draft_source, None);
-    assert_eq!(
-        plan.draft_model_path.as_deref(),
-        Some(std::path::Path::new("/models/draft-dflash.gguf"))
+    assert!(plan.draft_model_path.is_none());
+}
+
+#[tokio::test]
+async fn a_configured_hf_draft_loads_from_the_final_stages_own_cache() {
+    use crate::inference::skippy::{
+        plan_split_dflash_draft, resolve_split_dflash_from_test_cache, write_split_test_draft,
+    };
+    use prost::Message;
+
+    let cache = tempfile::tempdir().unwrap();
+    let revision = "a".repeat(40);
+    let snapshot = format!("models--meshllm--draft/snapshots/{revision}/draft.gguf");
+    let planner_path = cache.path().join("planner").join(&snapshot);
+    let final_stage_cache = cache.path().join("final-stage");
+    let final_stage_path = final_stage_cache.join(&snapshot);
+    std::fs::create_dir_all(planner_path.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(final_stage_path.parent().unwrap()).unwrap();
+    write_split_test_draft(&planner_path);
+    std::fs::copy(&planner_path, &final_stage_path).unwrap();
+
+    let mut load = stage_load_request();
+    let mut configured = skippy_serving::DFlashProposalConfig {
+        draft_model_path: planner_path.clone(),
+        target_layers: Vec::new(),
+        max_draft_tokens: Some(7),
+        context_window: None,
+        feature_encoding: None,
+    };
+    let local_path = cache.path().join("unpublished.gguf");
+    std::fs::copy(&planner_path, &local_path).unwrap();
+    configured.draft_model_path = local_path.clone();
+    let local_plan = plan_split_dflash_draft(&configured, None, None, false)
+        .await
+        .unwrap();
+    assert_eq!(local_plan.draft_model_path, Some(local_path));
+    assert!(
+        plan_split_dflash_draft(&configured, None, None, true)
+            .await
+            .is_err()
     );
+
+    configured.draft_model_path = planner_path.clone();
+    load.dflash = Some(
+        plan_split_dflash_draft(&configured, None, None, true)
+            .await
+            .unwrap(),
+    );
+    let wire = stage_load_to_proto(load).encode_to_vec();
+    let mut plan =
+        stage_load_from_proto(skippy_stage_proto::LoadStage::decode(wire.as_slice()).unwrap())
+            .unwrap()
+            .dflash
+            .unwrap();
+    std::fs::remove_file(planner_path).unwrap();
+    assert!(plan.draft_model_path.is_none());
+    resolve_split_dflash_from_test_cache(&mut plan, &final_stage_cache);
+    assert_eq!(plan.draft_model_path.as_ref(), Some(&final_stage_path));
+
+    plan.draft_source.as_mut().unwrap().sha256 = "0".repeat(64);
+    resolve_split_dflash_from_test_cache(&mut plan, &final_stage_cache);
+    assert!(plan.draft_model_path.is_none());
+    assert!(final_stage_path.is_file());
 }
 
 #[test]
@@ -492,4 +556,12 @@ fn stage_load_proto_roundtrip_preserves_every_split_activation_codec() {
             (codec, policy)
         );
     }
+}
+
+#[test]
+fn a_stage_load_carries_the_receipts_request() {
+    let mut load = stage_load_request();
+    assert!(!stage_load_from_proto(stage_load_to_proto(load.clone())).unwrap().issue_receipts);
+    load.issue_receipts = true;
+    assert!(stage_load_from_proto(stage_load_to_proto(load)).unwrap().issue_receipts);
 }

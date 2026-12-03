@@ -6,7 +6,12 @@ use skippy_inference_api::chat::ChatCompletionRequest;
 use std::path::PathBuf;
 
 mod certification;
+mod dedicated;
 mod deployment;
+pub(crate) use dedicated::{
+    load_laya_model, load_speech_recognition_model, start_laya_http_on,
+    start_speech_recognition_http_on,
+};
 mod dflash_draft;
 pub(crate) mod diagnostics;
 mod hooks;
@@ -15,7 +20,7 @@ mod local_source;
 mod materialization;
 pub(crate) mod metal_pipeline_cache;
 mod model_capabilities;
-mod model_open_drain;
+mod model_open_observer;
 #[cfg(all(test, feature = "dynamic-native-runtime"))]
 mod native_unavailable_tests;
 mod package;
@@ -24,12 +29,15 @@ mod projector;
 mod resolver_host_tests;
 pub(crate) use dflash_draft::{
     default_dflash_draft_cached, materialize_default_dflash_draft, materialize_split_dflash_draft,
-    refresh_dflash_pairing_index, split_dflash_draft_source,
+    plan_split_dflash_draft, refresh_dflash_pairing_index,
 };
+#[cfg(test)]
+pub(crate) use dflash_draft::{resolve_split_dflash_from_test_cache, write_split_test_draft};
 use mesh_llm_skippy_adapter::config as resolver;
 pub(crate) use projector::materialize_projector_url;
+mod receipts;
 pub(crate) mod runtime_events;
-mod split_certification;
+mod source_fetch;
 mod stage;
 mod topology;
 
@@ -86,8 +94,8 @@ pub use materialization::{
     materialized_stage_cache_dir, materialized_stages_for_sources,
     prune_unpinned_materialized_stages, remove_materialized_stages_for_sources,
     resolve_hf_package_to_local, resolve_package_v2_full_model_to_local,
-    resolve_stage_load_package,
 };
+pub(crate) use materialization::{package_metadata_is_local, resolve_stage_load_package};
 pub(crate) use mesh_llm_skippy_adapter::{
     KvCachePolicy, SkippyDeviceDescriptor, SkippyModelLoadOptions, SkippyTelemetryOptions,
     single_stage_config,
@@ -112,7 +120,7 @@ pub(crate) use resolver::{
 pub(crate) use skippy_api::family_policy;
 pub(crate) use skippy_api::family_policy::family_policy_for_stage_config;
 pub(crate) use skippy_serving::InferenceGuardrailsStatus as SkippyOpenAiGuardrailsStatus;
-pub(crate) use split_certification::{SplitCertificationAdmission, require_split_certification};
+pub(crate) use source_fetch::StageSourceFetch;
 #[cfg(test)]
 pub(crate) use stage::test_stage_admission;
 pub(crate) use stage::{
@@ -266,6 +274,7 @@ pub(crate) struct SkippyModelHandle {
 
 pub(crate) struct SkippyHttpHandle {
     port: u16,
+    native_backend: Option<Arc<dyn InferenceBackend>>,
     server: EmbeddedServerHandle,
 }
 
@@ -274,10 +283,12 @@ pub(crate) struct SkippyOpenAiGuardrailOptions {
     telemetry: survey::SurveyTelemetry,
 }
 
-/// Host consumer for native model-open events. Runs on a host drain thread,
-/// never on the native callback thread.
+/// Host consumer for native model-open events. Runs on Skippy's drain
+/// thread, never on the native callback thread.
 pub(crate) type NativeModelOpenEventReporter = Box<dyn FnMut(skippy_runtime::RuntimeEvent) + Send>;
-pub(crate) use model_open_drain::{ModelOpenObservation, ModelOpenReturn, NativeModelOpenEvents};
+pub(crate) use model_open_observer::{
+    ModelOpenObservation, ModelOpenReturn, NativeModelOpenEvents,
+};
 
 impl SkippyOpenAiGuardrailOptions {
     pub(crate) fn new(
@@ -288,79 +299,11 @@ impl SkippyOpenAiGuardrailOptions {
     }
 }
 
-pub(crate) fn load_laya_model(
-    path: &Path,
-    device: Option<&str>,
-) -> Result<Arc<skippy_runtime::LayaModel>> {
-    crate::system::native_runtime_requirement::ensure_native_runtime_available()?;
-    let threads = std::thread::available_parallelism()
-        .map(usize::from)
-        .unwrap_or(4);
-    Ok(Arc::new(skippy_runtime::LayaModel::open(
-        path, threads, device,
-    )?))
-}
-
-pub(crate) fn start_laya_http_on(
-    model_id: &str,
-    model: Arc<skippy_runtime::LayaModel>,
-    bind_addr: std::net::SocketAddr,
-) -> SkippyHttpHandle {
-    let lifecycle_observer = crate::plugin::inference_observation::adapter::observe_frontend(
-        crate::network::openai::runtime_events::compose_lifecycle_observer(
-            crate::logging_runtime_state().and_then(|state| state.openai_lifecycle_observer()),
-        ),
-        model_id,
-    );
-    let server = skippy_serving::start_openai_backend_with_lifecycle_observer(
-        bind_addr,
-        Arc::new(skippy_serving::LayaSystemOneBackend::new(model_id, model)),
-        lifecycle_observer,
-    );
-    SkippyHttpHandle {
-        port: bind_addr.port(),
-        server,
-    }
-}
-
-pub(crate) fn load_speech_recognition_model(
-    path: &Path,
-    device: Option<&str>,
-) -> Result<Arc<skippy_runtime::SpeechRecognitionModel>> {
-    crate::system::native_runtime_requirement::ensure_native_runtime_available()?;
-    Ok(Arc::new(skippy_runtime::SpeechRecognitionModel::open(
-        path, device,
-    )?))
-}
-
-pub(crate) fn start_speech_recognition_http_on(
-    model_id: &str,
-    model: Arc<skippy_runtime::SpeechRecognitionModel>,
-    concurrency: usize,
-    bind_addr: std::net::SocketAddr,
-) -> SkippyHttpHandle {
-    let lifecycle_observer = crate::plugin::inference_observation::adapter::observe_frontend(
-        crate::network::openai::runtime_events::compose_lifecycle_observer(
-            crate::logging_runtime_state().and_then(|state| state.openai_lifecycle_observer()),
-        ),
-        model_id,
-    );
-    let server = skippy_serving::start_openai_backend_with_lifecycle_observer(
-        bind_addr,
-        Arc::new(skippy_serving::SpeechRecognitionBackend::new(
-            model_id,
-            model,
-            concurrency,
-        )),
-        lifecycle_observer,
-    );
-    SkippyHttpHandle {
-        port: bind_addr.port(),
-        server,
-    }
-}
-
 impl SkippyHttpHandle {
+    pub(crate) fn native_backend(&self) -> Option<Arc<dyn InferenceBackend>> {
+        self.native_backend.clone()
+    }
+
     pub(crate) fn port(&self) -> u16 {
         self.port
     }
@@ -413,13 +356,18 @@ impl SkippyModelHandle {
             ),
             &self.config.model_id,
         );
-        let server = skippy_serving::start_openai_backend_with_tokenizer_and_lifecycle_observer(
+        let server = skippy_serving::start_openai_backend_with_routes(
             bind_addr,
             self.backend(),
             tokenizer,
             lifecycle_observer,
+            self.runtime.receipts_router().unwrap_or_default(),
         );
-        Ok(SkippyHttpHandle { port, server })
+        Ok(SkippyHttpHandle {
+            port,
+            server,
+            native_backend: None,
+        })
     }
 
     pub(crate) fn status(&self) -> SkippyModelStatus {
@@ -925,19 +873,6 @@ mod tests {
         assert_eq!(config.load_mode, LoadMode::RuntimeSlice);
         assert!(config.upstream.is_none());
         assert!(config.downstream.is_none());
-    }
-
-    #[test]
-    fn single_stage_config_canonicalizes_checkpoint_quantization_aliases() {
-        let mut options =
-            SkippyModelLoadOptions::for_direct_gguf("Qwen3-8B-Q4_K_M", "/models/qwen.gguf")
-                .with_layer_end(36)
-                .with_package_identity(fake_package_identity(36));
-        options.checkpoint_quantization = Some("Q4_K".to_string());
-
-        let config = single_stage_config(&options).unwrap();
-
-        assert_eq!(config.checkpoint_quantization.as_deref(), Some("Q4_K_M"));
     }
 
     #[test]

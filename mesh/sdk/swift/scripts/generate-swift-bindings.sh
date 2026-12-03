@@ -33,7 +33,7 @@ rm -f \
 cat > "$RUNNER_DIR/Cargo.toml" <<'EOF'
 [package]
 name = "swift_bindgen_runner"
-version = "0.79.0"
+version = "0.81.0-rc.1"
 edition = "2021"
 
 [dependencies]

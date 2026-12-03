@@ -21,10 +21,9 @@ pub(super) async fn handle_inbound_http_stream(
 ) -> Result<()> {
     let _inflight = node.begin_inflight_request();
 
-    match node
-        .activity_policy_guard
-        .check_admission(crate::runtime::IngressType::RemoteQuicHttp)
-    {
+    let admitted_as = node
+        .private_node_admission_ingress(crate::runtime::IngressType::RemoteQuicHttp, Some(remote));
+    match node.activity_policy_guard.check_admission(admitted_as) {
         crate::runtime::AdmissionResult::Allowed => {}
         crate::runtime::AdmissionResult::Paused { reason, .. } => {
             tracing::debug!(reason, "Inbound HTTP tunnel rejected by activity policy");
@@ -126,7 +125,7 @@ where
         let max_header_bytes = crate::network::openai::request_parse::MAX_HEADER_BYTES;
 
         while prefix.len() < max_header_bytes {
-            if crate::network::openai::request_parse::http_header_terminator(&prefix).is_some() {
+            if crate::network::http_framing::http_header_terminator(&prefix).is_some() {
                 break;
             }
             let read_cap = (max_header_bytes - prefix.len()).min(chunk.len());

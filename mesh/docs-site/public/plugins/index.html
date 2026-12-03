@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<head>
+
+  <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+
+
+<title>Extending Mesh - Mesh LLM</title>
+<meta name="description" content="Published Mesh plugins for alternative inference engines, agent tools, observability and Lightning payments.">
+<link rel="canonical" href="https://meshllm.cloud/plugins/">
+<meta name="theme-color" content="#09090b">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Extending Mesh - Mesh LLM">
+<meta property="og:description" content="Published Mesh plugins for alternative inference engines, agent tools, observability and Lightning payments.">
+<meta property="og:url" content="https://meshllm.cloud/plugins/">
+<meta property="og:site_name" content="Mesh LLM">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Extending Mesh - Mesh LLM">
+<meta name="twitter:description" content="Published Mesh plugins for alternative inference engines, agent tools, observability and Lightning payments.">
+<link rel="icon" href="/mesh-llm-logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/site.generated.css">
+
+  <script>
+    document.documentElement.classList.add('js');
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Rajdhani:wght@700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="/assets/lucide.min.js" defer></script>
+  <script src="/assets/copy-code.js" defer></script>
+  <script>window.addEventListener('DOMContentLoaded', () => { if (typeof lucide !== 'undefined') lucide.createIcons(); });</script>
+</head>
+<body class="docs-body">
+  <!--
+  THESIS: Help a Mesh user choose a released plugin, not a repository with no usable release.
+  OWN-WORLD: Inherit Mesh docs' dark surfaces, Geist, blue links, 1px seams and 8px geometry; no carousel or new visual system.
+  STORY: Scan by capability, check platform and preview limits, then open the release and installation instructions.
+  FIRST VIEWPORT: The title and install link lead into three category anchors and a readable release directory.
+  FORM: Established-world local extension in Read mode; seed key not-applicable-local-extension.
+  FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md
+  -->
+  <nav class="top sticky top-0 z-50 border-b border-line-soft bg-void/90 backdrop-blur-xl supports-[backdrop-filter]:bg-void/75" data-pagefind-ignore="all">
+  <div class="shell nav-inner flex min-h-16 items-center gap-3 sm:gap-5">
+    <a class="brand min-w-0 shrink-0" href="/" aria-label="Mesh LLM home"><img
+  class="brand-mark-img"
+  src="/assets/images/jelly-logo-color.png"
+  width="180"
+  height="180"
+  alt=""
+  decoding="async">
+<span class="brand-name">mesh<span>llm</span></span>
+
+</a>
+    <div class="nav-links ml-auto flex min-w-0 items-center gap-2 text-sm text-muted sm:gap-4">
+      <a class="hidden whitespace-nowrap transition-colors hover:text-fg md:inline-flex" href="https://public.meshllm.cloud">Public Mesh</a>
+      <a class="hidden whitespace-nowrap transition-colors hover:text-fg sm:inline-flex" href="/catalog/">Catalog</a>
+      <a class="hidden whitespace-nowrap transition-colors hover:text-fg sm:inline-flex" href="/docs/">Docs</a>
+      <div class="nav-cta flex min-w-0 items-center gap-2">
+        <a class="nav-github btn ghost btn-sm inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-mesh border border-line px-3 text-sm" href="https://github.com/Mesh-LLM/mesh-llm" data-github-stars-link data-github-repo="Mesh-LLM/mesh-llm" aria-label="View Mesh-LLM/mesh-llm on GitHub, 4.2k stars, v0.80.0 release">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.7.5.5 5.6.5 12c0 5 3.3 9.3 7.8 10.8.6.1.8-.2.8-.6V20c-3.2.7-3.8-1.4-3.8-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2.9-.3 1.9-.4 2.9-.4s2 .1 2.9.4c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.7.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.3-5.3 5.6.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6 4.5-1.5 7.8-5.8 7.8-10.8C23.5 5.6 18.3.5 12 .5Z"/></svg>
+          <span data-github-stars>4.2k</span>
+          <span class="github-separator" aria-hidden="true">·</span>
+          <span data-github-release>v0.80.0</span>
+        </a>
+        <a class="btn primary btn-sm inline-flex h-11 min-h-0 items-center justify-center whitespace-nowrap rounded-mesh px-3 text-sm font-semibold sm:px-4" href="/docs/getting-started/installing-mesh/">Install</a>
+      </div>
+    </div>
+  </div>
+</nav>
+
+  <main class="shell min-w-0 py-12 sm:py-16" data-pagefind-body>
+  <header class="docs-page-hero">
+    <h1 class="text-balance font-display text-[clamp(2.5rem,12vw,5rem)] leading-[0.95] text-fg">Extending Mesh</h1>
+    <p class="lead mt-4 max-w-[42rem] text-pretty text-base leading-7 text-muted sm:text-lg">Plugins run alongside Mesh as separate processes. Use them to run another inference engine, connect agent tools, keep signed records, track GPU energy use or add Lightning payments.</p>
+    <p class="mt-4 max-w-[48rem] text-sm leading-6 text-muted">Mesh 0.79.0 does not bundle plugins. These 15 integrations have published binary releases in the Mesh-LLM organization. Choose a plugin below, download the release for your machine, and follow its setup instructions.</p>
+    <div class="mt-6 flex flex-wrap gap-x-6 gap-y-3 text-sm">
+      <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/#install-a-plugin">Install and configure plugins →</a>
+      <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/developing-plugins/">Build a plugin →</a>
+    </div>
+  </header>
+
+  <nav class="mt-8 flex flex-wrap gap-x-6 gap-y-2 border-y border-line-soft py-3 text-sm" aria-label="Plugin categories">
+
+      <a class="inline-flex min-h-11 items-center text-muted hover:text-fg" href="#inference">Inference engines and endpoints (6)</a>
+
+      <a class="inline-flex min-h-11 items-center text-muted hover:text-fg" href="#tools">Agent tools, evidence and observability (6)</a>
+
+      <a class="inline-flex min-h-11 items-center text-muted hover:text-fg" href="#payments">Lightning payments and wallets (3)</a>
+
+  </nav>
+
+  <p class="mt-5 max-w-[48rem] text-sm leading-6 text-muted">Release snapshot checked 2026-11-12. Platform labels describe available archives, not a guarantee that every model, GPU or wallet has been qualified. Check the linked release notes for host compatibility and prerequisites. Plugins are trusted native code, not sandboxed extensions.</p>
+
+
+    <section class="mt-12 scroll-mt-24" id="inference" aria-labelledby="inference-title">
+      <h2 class="font-display text-2xl leading-tight text-fg sm:text-3xl" id="inference-title">Inference engines and endpoints</h2>
+      <p class="mt-3 mb-6 max-w-[48rem] text-base leading-7 text-muted">Serve models with another engine, or bring an existing OpenAI-compatible server onto the mesh.</p>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="openai-endpoint" aria-labelledby="openai-endpoint-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="openai-endpoint-title">OpenAI endpoint</h3>
+            <code class="mt-2 block break-words text-xs text-muted">openai-endpoint</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Share an already-running Ollama, vLLM, LM Studio, TGI or Lemonade server through Mesh.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">The adapter connects to your server; it does not install or start the inference engine.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 · Windows x86_64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/openai-endpoint-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/openai-endpoint-plugin/releases/tag/v0.2.0">v0.2.0 binaries</a>
+
+            </div>
+
+          </div>
+        </article>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="ds4-plugin" aria-labelledby="ds4-plugin-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="ds4-plugin-title">DwarfStar (ds4)</h3>
+            <code class="mt-2 block break-words text-xs text-muted">ds4-plugin</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Run DwarfStar models, including DeepSeek V4 Flash, on Apple Silicon with a bundled engine.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">Early access. The selected model downloads on first start and must fit your Mac. This is a single-node backend, not a Mesh split.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/ds4-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/ds4-plugin/releases/tag/v0.2.0">v0.2.0 binaries</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/#install-a-downloaded-archive">Install downloaded archive</a>
+            </div>
+            <p class="mt-1 text-sm leading-6 text-muted">On Mesh 0.79, use the downloaded archive with <code>--name ds4-plugin</code>; the GitHub installer's name matching does not resolve this release's archive.</p>
+          </div>
+        </article>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="eredu-plugin" aria-labelledby="eredu-plugin-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="eredu-plugin-title">Eredu / MLX</h3>
+            <code class="mt-2 block break-words text-xs text-muted">eredu-plugin</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Serve a local MLX model through Mesh&#39;s OpenAI-compatible API, with streaming and checkpoint-native tool calls.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">Early access. Supply a local MLX model directory; tool support depends on the checkpoint&#39;s registered template.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/eredu-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/eredu-plugin/releases/tag/v0.1.9">v0.1.9 binaries</a>
+
+            </div>
+
+          </div>
+        </article>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="uzu-runtime-plugin" aria-labelledby="uzu-runtime-plugin-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="uzu-runtime-plugin-title">Uzu</h3>
+            <code class="mt-2 block break-words text-xs text-muted">uzu-runtime-plugin</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Use the Metal-native Uzu inference engine on Apple Silicon through Mesh.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">Experimental. Requires Uzu-converted models; GGUF and Skippy split execution are not supported.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · macOS 26.4+</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/uzu-runtime-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/uzu-runtime-plugin/releases/tag/v0.1.1">v0.1.1 binaries</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/#install-a-downloaded-archive">Install downloaded archive</a>
+            </div>
+            <p class="mt-1 text-sm leading-6 text-muted">On Mesh 0.79, use the downloaded archive with <code>--name uzu-runtime-plugin</code>; the GitHub installer's name matching does not resolve this release's archive.</p>
+          </div>
+        </article>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="slotstream-plugin" aria-labelledby="slotstream-plugin-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="slotstream-plugin-title">Slotstream</h3>
+            <code class="mt-2 block break-words text-xs text-muted">slotstream-plugin</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Run large mixture-of-experts models by streaming expert weights from SSD into a limited RAM cache.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">Experimental. The release bundles Slotstream and its Metal runtime. Choose a model explicitly to download weights; SSD reads trade speed for memory.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · macOS 14+</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/slotstream-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/slotstream-plugin/releases/tag/v0.1.1">v0.1.1 binaries</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/#install-a-downloaded-archive">Install downloaded archive</a>
+            </div>
+            <p class="mt-1 text-sm leading-6 text-muted">On Mesh 0.79, use the downloaded archive with <code>--name slotstream-plugin</code>; the GitHub installer's name matching does not resolve this release's archive.</p>
+          </div>
+        </article>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="flash-moe" aria-labelledby="flash-moe-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="flash-moe-title">Flash-MoE</h3>
+            <code class="mt-2 block break-words text-xs text-muted">flash-moe</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Connect a Flash-MoE OpenAI-compatible endpoint, or let the plugin supervise a local Flash-MoE process.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">These are adapter platforms. Install the Flash-MoE engine separately and follow its hardware requirements.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 · Windows x86_64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/flash-moe-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/flash-moe-plugin/releases/tag/v0.1.1">v0.1.1 binaries</a>
+
+            </div>
+
+          </div>
+        </article>
+
+    </section>
+
+    <section class="mt-12 scroll-mt-24" id="tools" aria-labelledby="tools-title">
+      <h2 class="font-display text-2xl leading-tight text-fg sm:text-3xl" id="tools-title">Agent tools, evidence and observability</h2>
+      <p class="mt-3 mb-6 max-w-[48rem] text-base leading-7 text-muted">Coordinate agents and add console views without building those integrations into the core runtime.</p>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="blackboard" aria-labelledby="blackboard-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="blackboard-title">Blackboard</h3>
+            <code class="mt-2 block break-words text-xs text-muted">blackboard</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Share short-lived status, findings, questions and tips across a mesh, with MCP tools and a bundled Agent Skill.</p>
+
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 · Windows x86_64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/blackboard-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/blackboard-plugin/releases/tag/v0.1.4">v0.1.4 binaries</a>
+
+            </div>
+
+          </div>
+        </article>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="agents" aria-labelledby="agents-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="agents-title">Mesh Agents</h3>
+            <code class="mt-2 block break-words text-xs text-muted">agents</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Make local A2A agents available to MCP-capable clients, with an agent registry, persistent tasks and an ACP bridge.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">The released foundation is local. Mesh-wide agent discovery and remote routing are planned, not included.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 · Windows x86_64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/agents-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/agents-plugin/releases/tag/v0.1.1">v0.1.1 binaries</a>
+
+            </div>
+
+          </div>
+        </article>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="capsules" aria-labelledby="capsules-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="capsules-title">Capsules</h3>
+            <code class="mt-2 block break-words text-xs text-muted">capsules</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Keep signed, hash-chained records of exchanges on the node&#39;s disk and inspect them in an Evidence console page.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">Peer confirmation requires both nodes to enable record sharing. A signed record is evidence of an exchange, not proof that an answer is correct.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 / arm64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/capsules-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/capsules-plugin/releases/tag/v0.1.18">v0.1.18 binaries</a>
+
+            </div>
+
+          </div>
+        </article>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="powermetrics-plugin" aria-labelledby="powermetrics-plugin-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="powermetrics-plugin-title">Power metrics</h3>
+            <code class="mt-2 block break-words text-xs text-muted">powermetrics-plugin</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">See GPU energy per output token and electricity cost on an Energy page in the console.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">Needs a supported GPU power sensor and allow_inference_observation = true in this plugin&#39;s configuration.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 / arm64 · Windows x86_64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/powermetrics-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/powermetrics-plugin/releases/tag/v0.2.1">v0.2.1 binaries</a>
+
+            </div>
+
+          </div>
+        </article>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="model-prices" aria-labelledby="model-prices-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="model-prices-title">Model Prices</h3>
+            <code class="mt-2 block break-words text-xs text-muted">model-prices</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Compare advertised Mesh model prices with OpenRouter references in a read-only console page. No wallet required.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">Preview. Reference prices are not settlement quotes; USD estimates contact Coinbase and OpenRouter.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS x86_64 / arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/model-price-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/model-price-plugin/releases/tag/v0.1.1">v0.1.1 binaries</a>
+
+            </div>
+
+          </div>
+        </article>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="metrics" aria-labelledby="metrics-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="metrics-title">Metrics</h3>
+            <code class="mt-2 block break-words text-xs text-muted">metrics</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Advertise metrics support while Mesh handles OTLP telemetry export.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">Configure the OTLP destination in Mesh&#39;s telemetry settings, not in the plugin.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 · Windows x86_64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/metrics-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/metrics-plugin/releases/tag/v0.1.1">v0.1.1 binaries</a>
+
+            </div>
+
+          </div>
+        </article>
+
+    </section>
+
+    <section class="mt-12 scroll-mt-24" id="payments" aria-labelledby="payments-title">
+      <h2 class="font-display text-2xl leading-tight text-fg sm:text-3xl" id="payments-title">Lightning payments and wallets</h2>
+      <p class="mt-3 mb-6 max-w-[48rem] text-base leading-7 text-muted">Developer preview: install pay-lightning with one wallet provider on each participating node. Use caution and small amounts only.</p>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="pay-lightning" aria-labelledby="pay-lightning-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="pay-lightning-title">Lightning payments</h3>
+            <code class="mt-2 block break-words text-xs text-muted">pay-lightning</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Add model pricing, spending policy, deposits and settlement for paid inference.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">Requires Mesh&#39;s plugin payment support, available in 0.79. Install a separate wallet provider; neither plugin installs the other.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 / arm64 · Windows x86_64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/ln-payments-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/ln-payments-plugin/releases/tag/v0.1.2">v0.1.2 binaries</a>
+
+            </div>
+
+          </div>
+        </article>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="lexe-wallet" aria-labelledby="lexe-wallet-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="lexe-wallet-title">Lexe wallet</h3>
+            <code class="mt-2 block break-words text-xs text-muted">lexe-wallet</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Provide a Lexe-backed wallet.v1 capability for the Lightning payments plugin.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">For fresh or unpinned profiles. Existing wallet-lexe pins need identity-checked migration; never delete pins or recovery seeds to bypass it.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS x86_64 / arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/lexe-wallet-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/lexe-wallet-plugin/releases/tag/v0.1.0">v0.1.0 binaries</a>
+
+            </div>
+
+          </div>
+        </article>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="nwc-wallet" aria-labelledby="nwc-wallet-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="nwc-wallet-title">Nostr Wallet Connect</h3>
+            <code class="mt-2 block break-words text-xs text-muted">nwc-wallet</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Connect an existing NIP-47 wallet, such as Alby Hub, Coinos or LNbits, without storing its seed in Mesh.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">Keep the connection URI in a private file and set a wallet-side spending budget. Core NIP-47 cannot enforce a routing-fee cap.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS x86_64 / arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/nwc-wallet-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/nwc-wallet-plugin/releases/tag/v0.1.0">v0.1.0 binaries</a>
+
+            </div>
+
+          </div>
+        </article>
+
+    </section>
+
+
+  <section class="mt-12 border-t border-line-soft pt-8" aria-labelledby="more-plugins-title">
+    <h2 class="font-display text-2xl leading-tight text-fg" id="more-plugins-title">Find more, or build your own</h2>
+    <p class="mt-3 max-w-[48rem] text-base leading-7 text-muted">Run <code>mesh-llm plugins search</code> to browse the plugin catalog. A catalog entry is a discovery aid, not a trust or compatibility guarantee. Repositories without published binary releases are not included above.</p>
+    <p class="mt-4 text-sm leading-6"><a class="text-blue-3 underline underline-offset-4" href="/docs/plugins/plugin-architecture/">Plugin architecture</a> · <a class="text-blue-3 underline underline-offset-4" href="/docs/plugins/developing-plugins/">Authoring and packaging</a> · <a class="text-blue-3 underline underline-offset-4" href="/docs/plugins/">Configuration and troubleshooting</a></p>
+  </section>
+</main>
+
+</body>
+</html>

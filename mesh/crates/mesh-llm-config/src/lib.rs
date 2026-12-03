@@ -7,8 +7,11 @@ pub mod managed_models;
 pub mod memberships;
 mod model;
 mod model_validation;
+#[cfg(test)]
 mod openai_exchange;
 mod operation_binding;
+#[cfg(test)]
+mod schema_field_inventory;
 pub use operation_binding::PluginOperationBinding;
 mod plugin_validation;
 mod private_file;
@@ -32,22 +35,24 @@ pub use authoring::{
 pub use env_overrides::{
     CONFIG_OVERRIDE_ENV_NAMES, ConfigValueSource, EventSystemTrialMode,
     LifecycleLogParserSelection, MESH_LLM_BENCHMARK_TUNE_TRIAL_ENV, MESH_LLM_CONFIG_ENV,
-    MESH_LLM_EVENT_SYSTEM_TRIAL_MODE_ENV, MESH_LLM_LIFECYCLE_LOG_PARSER_ENV,
-    MESH_LLM_NO_RUNTIME_DOWNLOAD_ENV, MESH_LLM_NO_UPDATE_CHECK_ENV, apply_env_overrides,
-    benchmark_tune_trial_enabled, env_override_in_child_for_test, event_system_off,
+    MESH_LLM_DNS_FALLBACK_ENV, MESH_LLM_EVENT_SYSTEM_TRIAL_MODE_ENV,
+    MESH_LLM_LIFECYCLE_LOG_PARSER_ENV, MESH_LLM_NO_RUNTIME_DOWNLOAD_ENV,
+    MESH_LLM_NO_UPDATE_CHECK_ENV, apply_env_overrides, benchmark_tune_trial_enabled,
+    env_override_in_child_for_test, event_system_off,
     event_system_progress_diagnostic_bypass_enabled, event_system_trial_mode,
-    resolve_benchmark_tune_trial_gate, resolve_event_system_trial_mode,
-    resolve_lifecycle_log_parser_override, resolve_no_runtime_download_override,
-    resolve_no_update_check_override, with_env_override_for_test,
+    resolve_benchmark_tune_trial_gate, resolve_dns_fallback_override,
+    resolve_event_system_trial_mode, resolve_lifecycle_log_parser_override,
+    resolve_no_runtime_download_override, resolve_no_update_check_override,
+    with_env_override_for_test,
 };
 pub use local_model_path::{
     LocalModelPathError, check_local_model_path, local_model_path_diagnostics,
 };
-pub use model::*;
-pub use openai_exchange::{
+pub use mesh_llm_plugin_config::openai_exchange::{
     OPENAI_EXCHANGE_ENDPOINTS, OPENAI_EXCHANGE_PHASES, OpenAiExchangeFailurePolicy,
     OpenAiExchangeGrant, safe_exchange_header,
 };
+pub use model::*;
 pub use plugin_validation::control_behavior::{
     PluginConditionOperator, PluginConditionValue, PluginConditionalDisable, PluginConflictRule,
     PluginControlAvailability, PluginControlAvailabilitySource, PluginControlBehavior,
@@ -65,8 +70,8 @@ pub use private_file::{
 };
 pub use size::{IecSizeParseError, parse_iec_size};
 pub use store::{
-    ConfigStore, config_path, config_to_toml, load_config, parse_config_toml,
-    parse_config_toml_structural,
+    ConfigFileLock, ConfigStore, config_lock_path, config_path, config_to_toml, load_config,
+    lock_config_file, parse_config_toml, parse_config_toml_structural,
 };
 pub use validate::{
     ConfigDiagnostic, ConfigDiagnosticCode, ConfigDiagnosticSchemaSource, ConfigDiagnosticSeverity,
@@ -642,24 +647,13 @@ ctx_size = 4096
         let config = store
             .update(|config| {
                 config.enable_builtin_plugin("telemetry")?;
-                config
-                    .upsert_plugin("endpoint-plugin")?
-                    .enabled(true)
-                    .url("http://localhost:8000/v1");
+                config.upsert_plugin("endpoint-plugin")?.enabled(true);
                 config.upsert_external_plugin("custom-tool", "mesh-tool", ["--serve"])?;
                 Ok(())
             })
             .unwrap();
 
         assert_eq!(config.plugins.len(), 3);
-        assert_eq!(
-            config
-                .plugins
-                .iter()
-                .find(|plugin| plugin.name == "endpoint-plugin")
-                .and_then(|plugin| plugin.url.as_deref()),
-            Some("http://localhost:8000/v1")
-        );
         assert!(fs::read_to_string(path).unwrap().contains("[[plugin]]"));
     }
 
@@ -729,6 +723,25 @@ model_target_demand_upgrade_max_age_secs = 900
     }
 
     #[test]
+    fn runtime_peer_model_downloads_defaults_on_and_parses_off() {
+        let unset = parse_config_toml("version = 1\n").unwrap();
+        assert_eq!(unset.runtime.peer_model_downloads, None);
+        assert!(unset.runtime.peer_model_downloads_enabled());
+
+        let off = parse_config_toml(
+            r#"
+version = 1
+
+[runtime]
+peer_model_downloads = false
+"#,
+        )
+        .unwrap();
+        assert_eq!(off.runtime.peer_model_downloads, Some(false));
+        assert!(!off.runtime.peer_model_downloads_enabled());
+    }
+
+    #[test]
     fn nested_hardware_device_does_not_serialize_as_legacy_gpu_id() {
         let config = parse_config_toml(
             r#"
@@ -773,47 +786,6 @@ gpu_id = "pci:0000:65:00.0"
 
         assert!(toml.contains("gpu_id = \"pci:0000:65:00.0\""));
         parse_config_toml(&toml).unwrap();
-    }
-
-    #[test]
-    fn built_in_schema_exhaustiveness() {
-        let schema = built_in_config_schema();
-        let canonical_paths: BTreeSet<_> = schema
-            .settings
-            .iter()
-            .map(|setting| setting.path.render())
-            .collect();
-        assert_eq!(
-            canonical_paths.len(),
-            schema.settings.len(),
-            "duplicate canonical paths in built-in schema"
-        );
-
-        assert_eq!(
-            schema.settings.len(),
-            canonical_public_field_count(),
-            "built-in schema count drifted from model-owned config leaf inventory"
-        );
-
-        for required in [
-            "version",
-            "gpu.assignment",
-            "owner_control.bind",
-            "runtime.debug",
-            "runtime.listen_all",
-            "telemetry.prompt_shape_metrics",
-            "defaults.model_fit.ctx_size",
-            "defaults.hardware.rpc_backend",
-            "models.<model-ref>.hardware.device",
-            "models.<model-ref>.throughput.sleep_idle_seconds",
-            "models.<model-ref>.request_defaults.json_schema",
-            "plugin.<plugin-name>.startup.connect_timeout_secs",
-        ] {
-            assert!(
-                canonical_paths.contains(required),
-                "missing built-in schema descriptor for {required}"
-            );
-        }
     }
 
     #[test]
@@ -1014,7 +986,6 @@ gpu_id = "pci:0000:65:00.0"
                 "PluginConfigEditor::openai_exchange_grant",
                 vec!["plugin.<plugin-name>.openai_exchange_grant.metadata"],
             ),
-            ("PluginConfigEditor::url", vec!["plugin.<plugin-name>.url"]),
             (
                 "PluginConfigEditor::models",
                 vec!["plugin.<plugin-name>.models"],
@@ -1081,162 +1052,6 @@ gpu_id = "pci:0000:65:00.0"
         }
     }
 
-    fn canonical_public_field_count() -> usize {
-        let source_model = include_str!("model.rs");
-        let source_multimodal = include_str!("model/multimodal.rs");
-        let source_runtime = include_str!("model/runtime.rs");
-        let sources = [
-            source_model,
-            source_multimodal,
-            source_runtime,
-            include_str!("managed_models.rs"),
-            include_str!("openai_exchange.rs"),
-        ];
-        let occurrences = [
-            ("MeshConfig", 1usize),
-            ("OwnerControlConfig", 1),
-            ("GpuConfig", 1),
-            ("RuntimeConfig", 1),
-            ("NativeRuntimeConfig", 1),
-            ("RuntimeKvCacheConfig", 1),
-            ("KvDiskTierConfig", 1),
-            ("MeshRequirementsConfig", 1),
-            ("ModelConfigEntry", 1),
-            ("ModelLifecycle", 1),
-            ("ModelFitConfig", 2),
-            ("PrefixCacheConfig", 2),
-            ("HardwareConfig", 2),
-            ("ThroughputConfig", 2),
-            ("ModelTopologyConfig", 2),
-            ("SkippyConfig", 2),
-            ("SpeculativeConfig", 2),
-            ("RequestDefaultsConfig", 2),
-            ("MultimodalConfig", 2),
-            ("AdvancedServerConfig", 2),
-            ("TelemetryConfig", 1),
-            ("TelemetryMetricsConfig", 1),
-            ("AuditConfig", 1),
-            ("PluginConfigEntry", 1),
-            ("PluginStartupConfig", 1),
-            ("OpenAiExchangeGrant", 1),
-            ("RuntimeActivityConfig", 1),
-            ("LoggingConfig", 1),
-            ("LoggingArtifactConfig", 1),
-            ("LoggingWebhookConfig", 1),
-        ];
-        let nested = [
-            "GpuConfig",
-            "MeshRequirementsConfig",
-            "OwnerControlConfig",
-            "RuntimeConfig",
-            "NativeRuntimeConfig",
-            "RuntimeKvCacheConfig",
-            "KvDiskTierConfig",
-            "TelemetryConfig",
-            "TelemetryMetricsConfig",
-            "AuditConfig",
-            "ModelConfigDefaults",
-            "ModelConfigEntry",
-            "ModelLifecycle",
-            "ModelFitConfig",
-            "PrefixCacheConfig",
-            "HardwareConfig",
-            "ThroughputConfig",
-            "ModelTopologyConfig",
-            "SkippyConfig",
-            "SpeculativeConfig",
-            "RequestDefaultsConfig",
-            "MultimodalConfig",
-            "AdvancedConfig",
-            "AdvancedServerConfig",
-            "PluginConfigEntry",
-            "PluginStartupConfig",
-            "OpenAiExchangeGrant",
-            "RuntimeActivityConfig",
-            "LoggingConfig",
-            "LoggingArtifactConfig",
-            "LoggingWebhookConfig",
-        ];
-        let ignored = [
-            "extra",
-            "gpu_id_from_legacy_shim",
-            "lifecycle_log_parser_source",
-            "source_directory", // runtime origin, skipped by config serialization
-            "lifecycle_log_parser_override",
-            "download_override",
-            "settings",
-        ];
-        // The `[[models]]` and `[[plugin]]` lists hold entries, not leaves; a
-        // field of the same name elsewhere is an ordinary leaf.
-        let ignored_lists = [("MeshConfig", "models"), ("MeshConfig", "plugins")];
-
-        let mut total = 0usize;
-        for (name, multiplier) in occurrences.iter() {
-            let leafs = extract_struct_fields(&sources, name)
-                .into_iter()
-                .filter(|(field, ty)| {
-                    !ignored.contains(&field.as_str())
-                        && !ignored_lists.contains(&(*name, field.as_str()))
-                        && !is_legacy_flat_model_field(name, field)
-                        && !nested
-                            .iter()
-                            .any(|nested_ty| contains_nested_type(ty, nested_ty))
-                })
-                .count();
-            let contribution = leafs * multiplier;
-            total += contribution;
-        }
-        total
-    }
-
-    fn extract_struct_fields(sources: &[&str], struct_name: &str) -> Vec<(String, String)> {
-        let marker = format!("pub struct {struct_name} {{");
-        let source = sources
-            .iter()
-            .find(|s| s.contains(&marker))
-            .unwrap_or_else(|| panic!("struct {} not found in config model sources", struct_name));
-        let start = source
-            .find(&marker)
-            .expect("marker was just confirmed present");
-        let body = &source[start + marker.len()..];
-        let end = body.find("\n}").expect("struct body terminator");
-
-        body[..end]
-            .lines()
-            .filter_map(|line| {
-                let line = line.trim();
-                line.strip_prefix("pub ")
-                    .and_then(|line| line.split_once(':'))
-                    .map(|(field, ty)| {
-                        (
-                            field.trim().to_string(),
-                            ty.trim().trim_end_matches(',').to_string(),
-                        )
-                    })
-            })
-            .collect()
-    }
-
-    fn contains_nested_type(type_name: &str, nested: &str) -> bool {
-        if type_name == nested {
-            return true;
-        }
-        let option = format!("Option<{nested}>");
-        let vec = format!("Vec<{nested}>");
-        if type_name == option || type_name == vec {
-            return true;
-        }
-        if type_name.ends_with(&format!("::{nested}")) {
-            return true;
-        }
-        if (type_name.starts_with("Option<") || type_name.starts_with("Vec<"))
-            && type_name.ends_with(&format!("::{nested}>"))
-        {
-            return true;
-        }
-        false
-    }
-
     fn authoring_public_methods() -> BTreeSet<String> {
         let source = include_str!("authoring.rs");
         let mut methods = BTreeSet::new();
@@ -1284,21 +1099,5 @@ gpu_id = "pci:0000:65:00.0"
         }
 
         panic!("impl marker `{marker}` did not terminate");
-    }
-
-    fn is_legacy_flat_model_field(struct_name: &str, field: &str) -> bool {
-        struct_name == "ModelConfigEntry"
-            && matches!(
-                field,
-                "mmproj"
-                    | "ctx_size"
-                    | "gpu_id"
-                    | "parallel"
-                    | "cache_type_k"
-                    | "cache_type_v"
-                    | "batch"
-                    | "ubatch"
-                    | "flash_attention"
-            )
     }
 }

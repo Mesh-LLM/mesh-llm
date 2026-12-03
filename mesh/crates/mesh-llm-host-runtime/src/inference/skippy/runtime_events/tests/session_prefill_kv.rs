@@ -59,9 +59,9 @@ fn prefill_completed_carries_the_real_time_to_first_token_signal() {
     clear_runtime_event_engine();
 }
 
-/// Plan task 12 round 8: `GenerationReceipt::full_state` no longer drives a
-/// second `RuntimeStateExportCompleted` fact from this adapter (round 7 had
-/// derived one from a populated digest). `RuntimeState::export_full_state`'s
+/// `GenerationReceipt::full_state` no longer drives a
+/// second `RuntimeStateExportCompleted` fact from this adapter (an earlier
+/// revision derived one from a populated digest). `RuntimeState::export_full_state`'s
 /// own `SessionLifecycleObserver` wiring (`runtime_events/session.rs`) is
 /// now the single source, for every caller including ones that never touch
 /// `GenerationReceipt` -- so a receipt carrying a full-state digest must not

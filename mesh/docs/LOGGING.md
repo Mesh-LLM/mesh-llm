@@ -169,7 +169,12 @@ by the running host instead of copying values between hosts.
 The durable ledger shown by the Logs page is distinct from the rotating
 `[logging.audit]` file sink and the CLI `--audit-log-path`, `--audit-log-format`,
 and `--audit-log-level` flags. File-sink controls do not turn ledger capture on
-or off, and ledger retention/maintenance does not edit audit files.
+or off, and ledger retention/maintenance does not edit audit files. One-shot
+`mesh-llm auth` commands write their admin records to the same file sink.
+Writers coordinate rotation through a sibling `.<log-file-name>.lock` file;
+leave that file in place while any writer is running. If an auth change is
+saved but its audit write fails, the command reports the saved change and exits
+with an error.
 
 Use the console's operations deliberately:
 
@@ -208,8 +213,15 @@ TUI presentation stays on stderr. The projection retains only bounded local
 `request_id`, `event_id`, replay `channel` and `sequence`, terminal `outcome`,
 HTTP `status`, `duration`, and numeric `tokens` when present. It excludes
 prompts, completions, artifact bodies, credentials, URLs, and free-form
-payload/error detail. Fatal startup projection redacts credentials and private
-paths selectively, retaining the surrounding diagnostic category. These local correlation IDs do not cross mesh/network or
+payload/error detail. Fatal startup projection redacts credentials and
+URL-embedded secrets selectively in every mode. The operator's local
+paths render verbatim while the event stream is attached to a terminal.
+Pretty events use stderr, and JSON events use stdout. The dashboard's Events
+panel counts as an attached terminal for pretty events. Redirected event
+streams, such as a service journal, container log, or CI capture, redact
+local paths as `[REDACTED_PATH]`. Durable artifacts
+keep the stricter, unconditional path redaction of the host runtime's
+logging policy (`mesh-llm-host-runtime`). These local correlation IDs do not cross mesh/network or
 OTLP telemetry boundaries, and the CLI stream remains a process-observation
 projection rather than a replacement for the trusted-local ledger.
 

@@ -25,8 +25,6 @@ pub struct SkippyModelLoadOptions {
     pub op_offload: Option<bool>,
     pub no_host_buffer: bool,
     pub check_tensors: bool,
-    pub checkpoint_quantization: Option<String>,
-    pub checkpoint_imatrix: Option<String>,
     pub direct_io: bool,
     pub main_gpu: Option<u32>,
     pub split_mode: skippy_protocol::SplitMode,
@@ -63,6 +61,8 @@ pub struct SkippyModelLoadOptions {
     pub openai_guardrails: Option<InferenceGuardrailsConfig>,
     pub native_mtp_enabled: bool,
     pub serving_hooks_factory: Option<SharedModelServingHooksFactory>,
+    /// Issue inference receipts for the turns this model serves.
+    pub receipts: Option<crate::receipts::ReceiptsLoadOptions>,
 }
 
 pub use skippy_api::serving::ServingTelemetryOptions as SkippyTelemetryOptions;
@@ -81,8 +81,6 @@ impl SkippyModelLoadOptions {
             op_offload: defaults.op_offload,
             no_host_buffer: defaults.no_host_buffer,
             check_tensors: defaults.check_tensors,
-            checkpoint_quantization: defaults.checkpoint_quantization,
-            checkpoint_imatrix: defaults.checkpoint_imatrix,
             direct_io: defaults.direct_io,
             main_gpu: defaults.main_gpu,
             split_mode: defaults.split_mode,
@@ -118,6 +116,7 @@ impl SkippyModelLoadOptions {
             openai_guardrails: Some(InferenceGuardrailsConfig::disabled_for_skippy()),
             native_mtp_enabled: defaults.native_mtp_enabled,
             serving_hooks_factory: None,
+            receipts: None,
         }
     }
 
@@ -229,6 +228,14 @@ impl SkippyModelLoadOptions {
 
     pub fn with_package_identity(mut self, package_identity: SkippyPackageIdentity) -> Self {
         self.package_identity = Some(package_identity);
+        self
+    }
+
+    pub fn with_receipts(
+        mut self,
+        receipts: Option<skippy_serving::receipts::ReceiptsOptions>,
+    ) -> Self {
+        self.receipts = receipts.map(Into::into);
         self
     }
 }

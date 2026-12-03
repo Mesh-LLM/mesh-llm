@@ -58,7 +58,6 @@ fn capsules_entry(command: Option<&str>) -> PluginConfigEntry {
         openai_exchange_grant: None,
         command: command.map(str::to_string),
         args: Vec::new(),
-        url: None,
         models: None,
         settings: Default::default(),
         startup: Default::default(),

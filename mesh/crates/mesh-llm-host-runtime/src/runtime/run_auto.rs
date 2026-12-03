@@ -24,10 +24,11 @@ use super::{
     record_runtime_operational_event, resolve_runtime_owner_key_path,
     resolve_startup_mesh_creation_state, run_auto_join_mesh_phase,
     run_auto_runtime_loop_and_shutdown, run_local_model_only, runtime_data_producer_for_console,
-    runtime_startup_requirements, setup_run_auto_console_state, setup_run_auto_serving_surface,
-    spawn_embedded_runtime_control_forwarder, spawn_run_auto_additional_model_tasks,
-    spawn_run_auto_discovery_publisher, start_run_auto_bootstrap_proxy, startup_device_override,
-    startup_local_model_loop, swarm_capture_observer_requested,
+    runtime_startup_requirements, save_last_mesh_id_on_change, setup_run_auto_console_state,
+    setup_run_auto_serving_surface, spawn_embedded_runtime_control_forwarder,
+    spawn_run_auto_additional_model_tasks, spawn_run_auto_discovery_publisher,
+    start_run_auto_bootstrap_proxy, startup_device_override, startup_local_model_loop,
+    swarm_capture_observer_requested,
 };
 use crate::api;
 use crate::inference::{election, skippy};
@@ -45,7 +46,7 @@ use crate::runtime::{
     InstanceLifecycleRecord, InstanceLifecycleState, tracing_writer::init_audit_logging,
 };
 use crate::system::{autoupdate, benchmark, hardware};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use mesh_llm_events::{LogFormat, OutputEvent, emit_event, output_sink};
 use skippy_protocol::FlashAttentionType;
 use std::collections::{BTreeSet, HashMap};
@@ -134,7 +135,10 @@ pub(super) fn acquire_instance_runtime(
     }
 
     match crate::runtime::instance::InstanceRuntime::acquire(std::process::id()) {
-        Ok(rt) => Some(Arc::new(rt)),
+        Ok(rt) => {
+            super::dead_slots::spawn_dead_slot_prune(std::process::id());
+            Some(Arc::new(rt))
+        }
         Err(err) => {
             tracing::warn!("failed to acquire instance runtime: {err}");
             None
@@ -260,7 +264,7 @@ pub(super) fn options_from_embedded_options(embedded: EmbeddedRuntimeOptions) ->
 /// before this branch, which makes this process the owner of SIGINT and
 /// SIGTERM. The plugin lifecycle is otherwise driven by the host connection
 /// closing, so a branch that did not observe the shared delivery would consume
-/// the signal and leave the plugin running indefinitely (#1969 review).
+/// the signal and leave the plugin running indefinitely (issue #1969).
 async fn run_plugin_until_shutdown(name: String, args: Vec<String>) -> Result<()> {
     let shutdown = super::shutdown_signal::wait_for_shutdown_signal();
     run_plugin_until(plugin::run_plugin_process(name, args), shutdown).await
@@ -345,11 +349,6 @@ pub(super) async fn run_runtime_cli(
         anyhow::bail!("mode conflict: {error}");
     }
     options.client = effective_mode == mesh_llm_config::RuntimeMode::Client;
-    anyhow::ensure!(
-        !options.client
-            || (options.checkpoint_quantization.is_none() && options.checkpoint_imatrix.is_none()),
-        "--checkpoint-quantization and --checkpoint-imatrix are only valid with mesh-llm serve"
-    );
     // Composed first, so it only fills gaps: the explicit CLI overrides below
     // run after and win, and anything already in the config file is already
     // present and therefore left alone.
@@ -364,11 +363,6 @@ pub(super) async fn run_runtime_cli(
     crate::runtime::serving_strategy::log_strategy_plan(&strategy_plan);
     apply_runtime_cli_speculative_overrides(&mut config, options.speculative_overrides.as_ref());
     apply_runtime_cli_parallel_override(&mut config, options.parallel);
-    apply_runtime_cli_checkpoint_overrides(
-        &mut config,
-        options.checkpoint_quantization.as_deref(),
-        options.checkpoint_imatrix.as_deref(),
-    )?;
     apply_runtime_config_options(&mut options, &config);
     // Model resolution and search size models without the config in hand;
     // they read this node's `gpu.host_ram_offload` from the process setting.
@@ -376,6 +370,9 @@ pub(super) async fn run_runtime_cli(
         config.gpu.host_ram_offload.unwrap_or(false),
     );
     join_sources::validate_join_token_sources(&options)?;
+    // Before the native runtime, the mesh node and its invite: a port held by
+    // a node already running here would otherwise fail only at the late bind.
+    super::serving_ports::ensure_serving_ports_free(&options).await?;
 
     let disk_cache = configure_node_kv_disk_cache(&config, &options)?;
     for warning in &disk_cache.configured.warnings {
@@ -579,76 +576,6 @@ pub(in crate::runtime) fn apply_runtime_cli_speculative_overrides(
             defaults.as_ref(),
         ));
     }
-}
-
-pub(in crate::runtime) fn apply_runtime_cli_checkpoint_overrides(
-    config: &mut plugin::MeshConfig,
-    quantization: Option<&str>,
-    imatrix: Option<&Path>,
-) -> Result<()> {
-    if quantization.is_none() && imatrix.is_none() {
-        return Ok(());
-    }
-
-    let quantization = quantization
-        .map(|value| {
-            value
-                .parse::<skippy_runtime::CheckpointQuantization>()
-                .map(|parsed| parsed.canonical_name().to_string())
-                .map_err(anyhow::Error::msg)
-                .with_context(|| format!("invalid --quant {value:?}"))
-        })
-        .transpose()?;
-    let imatrix = imatrix
-        .map(|path| {
-            let canonical = std::fs::canonicalize(path).with_context(|| {
-                format!(
-                    "resolve --checkpoint-imatrix path {} from the current directory",
-                    path.display()
-                )
-            })?;
-            anyhow::ensure!(
-                canonical.is_file(),
-                "--checkpoint-imatrix must name a file: {}",
-                canonical.display()
-            );
-            Ok::<_, anyhow::Error>(canonical.to_string_lossy().into_owned())
-        })
-        .transpose()?;
-
-    let defaults = config
-        .defaults
-        .get_or_insert_with(plugin::ModelConfigDefaults::default);
-    let default_hardware = defaults
-        .hardware
-        .get_or_insert_with(plugin::HardwareConfig::default);
-    if let Some(value) = quantization.as_ref() {
-        default_hardware.checkpoint_quantization = Some(value.clone());
-    }
-    if let Some(value) = imatrix.as_ref() {
-        default_hardware.checkpoint_imatrix = Some(value.clone());
-    }
-
-    // Runtime CLI flags are process-wide serving overrides. Apply them to
-    // config-declared models as well as defaults so model-local config cannot
-    // unexpectedly take precedence over the explicit command line.
-    for model in config
-        .models
-        .iter_mut()
-        .filter(|model| model.provider.is_none())
-    {
-        let hardware = model
-            .hardware
-            .get_or_insert_with(plugin::HardwareConfig::default);
-        if let Some(value) = quantization.as_ref() {
-            hardware.checkpoint_quantization = Some(value.clone());
-        }
-        if let Some(value) = imatrix.as_ref() {
-            hardware.checkpoint_imatrix = Some(value.clone());
-        }
-    }
-
-    Ok(())
 }
 
 pub fn load_resolved_plugins(options: &RuntimeOptions) -> Result<plugin::ResolvedPlugins> {
@@ -864,6 +791,24 @@ pub(super) fn spawn_node_benchmark_task(node: &mesh::Node, bin_dir: &Path) {
     });
 }
 
+/// In-process runners for built-in plugins the operator enabled in `config.toml`.
+///
+/// The Mixture-of-Agents committee (`mesh-moa`) is compiled in but off by
+/// default; `resolve_plugins` lists it only when a `[[plugin]]` entry names it.
+fn builtin_in_process_plugins(resolved: &plugin::ResolvedPlugins) -> plugin::InProcessPlugins {
+    let in_process = plugin::InProcessPlugins::default();
+    if !resolved
+        .externals
+        .iter()
+        .any(|spec| spec.name == plugin::MOA_PLUGIN_ID)
+    {
+        return in_process;
+    }
+    let moa_runner: plugin::InProcessPluginRunner =
+        std::sync::Arc::new(|stream| Box::pin(mesh_llm_moa_plugin::run(stream)));
+    in_process.with(plugin::MOA_PLUGIN_ID, moa_runner)
+}
+
 /// Start the ordinary node, attach its binary proof before accepting peers,
 /// and install its stage-control and plugin services with startup failure cleanup.
 pub(super) async fn start_run_auto_node_and_plugins(
@@ -915,38 +860,15 @@ pub(super) async fn start_run_auto_node_and_plugins(
         options,
     )))
     .await;
-    node.start_accepting();
     node.set_display_name(node_display_name(options, &node))
         .await;
 
     let (plugin_mesh_tx, plugin_mesh_rx) = tokio::sync::mpsc::channel(256);
-    let mut resolved_plugins = resolved_plugins.clone();
-    if resolved_plugins
-        .externals
-        .iter()
-        .any(|spec| spec.name == plugin::MOA_PLUGIN_ID)
-    {
-        return Err(cleanup_failed_node_start(
-            &node,
-            anyhow::anyhow!(
-                "Plugin name '{}' is reserved for the built-in MoA virtual model",
-                plugin::MOA_PLUGIN_ID
-            ),
-        )
-        .await);
-    }
-    let mut moa_spec = plugin::in_process_builtin_spec(plugin::MOA_PLUGIN_ID);
-    moa_spec.startup.optional = false;
-    resolved_plugins.externals.push(moa_spec);
-    let in_process = plugin::InProcessPlugins::default();
-    let moa_runner: plugin::InProcessPluginRunner =
-        std::sync::Arc::new(|stream| Box::pin(mesh_llm_moa_plugin::run(stream)));
-    let in_process = in_process.with(plugin::MOA_PLUGIN_ID, moa_runner);
     let plugin_manager = match plugin::PluginManager::start_with_in_process(
-        &resolved_plugins,
+        resolved_plugins,
         plugin_host_mode(options),
         plugin_mesh_tx,
-        in_process,
+        builtin_in_process_plugins(resolved_plugins),
     )
     .await
     {
@@ -964,6 +886,7 @@ pub(super) async fn start_run_auto_node_and_plugins(
     node.install_plugin_manager_with_exchange_grants(plugin_manager.clone())
         .await?;
     node.start_plugin_channel_forwarder(plugin_mesh_rx);
+    node.start_accepting();
     Ok((node, channels, plugin_manager))
 }
 
@@ -1196,6 +1119,9 @@ pub(super) async fn run_auto_start_new_mesh(
     } else {
         None
     };
+    // Subscribed before the ID is set, so a convergence right after the save
+    // below is not missed.
+    let mesh_id_changes = node.subscribe_mesh_id_changes();
     let mesh_id = node
         .initialize_mesh_identity_as_originator(
             options.mesh_name.as_deref(),
@@ -1204,6 +1130,7 @@ pub(super) async fn run_auto_start_new_mesh(
         .await?;
     record_first_joined_mesh_ts(node).await;
     mesh::save_last_mesh_id(&mesh_id)?;
+    tokio::spawn(save_last_mesh_id_on_change(node.clone(), mesh_id_changes));
     tracing::info!("Mesh ID: {mesh_id}");
     let _ = emit_event(OutputEvent::InviteToken {
         token: node.invite_token().await,
@@ -1498,7 +1425,6 @@ pub(super) async fn spawn_run_auto_startup_model_tasks(ctx: RunAutoStartupTasksC
         parallel_override: primary_parallel_override,
         local_source_required: primary_startup_model
             .is_some_and(|model| model.local_source_required),
-        allow_uncertified_split: options.allow_uncertified_split,
         split_topology_lock: options.split_topology_lock.clone(),
         placement: super::placement_policy_for(options),
         resource_planning_profile,
@@ -1989,12 +1915,90 @@ mod tests {
         RunAutoContext, cleanup_run_auto_runtime_event_stack,
         install_run_auto_runtime_event_stack_with_selector, run_auto,
     };
-    use crate::plugin::{BLOBSTORE_PLUGIN_ID, MeshConfig, PluginConfigEntry};
+    use crate::plugin::{BLOBSTORE_PLUGIN_ID, MOA_PLUGIN_ID, MeshConfig, PluginConfigEntry};
     use crate::runtime::RuntimeOptions;
     use crate::runtime_events::engine::RuntimeEventEngine;
     use crate::runtime_events::{
         clear_runtime_event_engine, install_runtime_event_engine, runtime_event_engine,
     };
+
+    fn builtin_toggle_entry(name: &str, enabled: Option<bool>) -> PluginConfigEntry {
+        PluginConfigEntry {
+            operation_bindings: Vec::new(),
+            name: name.into(),
+            enabled,
+            web_ui_enabled: None,
+            web_ui_primary_tab: None,
+            allow_peer_blocks: None,
+            allow_inference_observation: None,
+            openai_exchange_grant: None,
+            command: None,
+            args: Vec::new(),
+            models: None,
+            settings: Default::default(),
+            startup: Default::default(),
+        }
+    }
+
+    /// The production path from `config.toml` to a registered virtual model:
+    /// `resolve_plugins` -> `builtin_in_process_plugins` -> `PluginManager`.
+    async fn virtual_models_for(config: &MeshConfig) -> Vec<String> {
+        let host_mode = crate::plugin::PluginHostMode {
+            mesh_visibility: mesh_llm_plugin::MeshVisibility::Private,
+        };
+        let resolved = crate::plugin::resolve_plugins(config, host_mode).unwrap();
+        let (mesh_tx, mut mesh_rx) = tokio::sync::mpsc::channel(8);
+        tokio::spawn(async move { while mesh_rx.recv().await.is_some() {} });
+        let manager = crate::plugin::PluginManager::start_with_in_process(
+            &resolved,
+            host_mode,
+            mesh_tx,
+            super::builtin_in_process_plugins(&resolved),
+        )
+        .await
+        .expect("plugin manager starts");
+        let mut models: Vec<String> = manager
+            .virtual_models()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|route| route.model_id)
+            .collect();
+        manager.shutdown().await;
+        models.sort();
+        models
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[serial_test::serial]
+    async fn builtin_moa_registers_virtual_mesh_only_when_configured() {
+        let default_config = MeshConfig {
+            plugins: vec![builtin_toggle_entry(BLOBSTORE_PLUGIN_ID, Some(false))],
+            ..MeshConfig::default()
+        };
+        assert!(
+            virtual_models_for(&default_config).await.is_empty(),
+            "no entry: `mesh` stays a core single-model directive"
+        );
+
+        let enabled = MeshConfig {
+            plugins: vec![
+                builtin_toggle_entry(BLOBSTORE_PLUGIN_ID, Some(false)),
+                builtin_toggle_entry(MOA_PLUGIN_ID, None),
+            ],
+            ..MeshConfig::default()
+        };
+        assert_eq!(virtual_models_for(&enabled).await, vec!["mesh".to_string()]);
+
+        let disabled = MeshConfig {
+            plugins: vec![
+                builtin_toggle_entry(BLOBSTORE_PLUGIN_ID, Some(false)),
+                builtin_toggle_entry(MOA_PLUGIN_ID, Some(false)),
+            ],
+            ..MeshConfig::default()
+        };
+        assert!(virtual_models_for(&disabled).await.is_empty());
+    }
 
     #[test]
     #[serial_test::serial(runtime_event_engine_state)]
@@ -2121,7 +2125,6 @@ mod tests {
                 openai_exchange_grant: None,
                 command: Some("invalid-blobstore-command".to_owned()),
                 args: Vec::new(),
-                url: None,
                 models: None,
                 settings: Default::default(),
                 startup: Default::default(),
@@ -2162,7 +2165,7 @@ mod tests {
     /// A termination signal must stop the plugin process. `run_runtime_cli`
     /// installs the process-wide handlers before the plugin branch, so a
     /// branch that ignored the shared delivery would consume SIGTERM and keep
-    /// running; this is the regression that guards the fix (#1969 review).
+    /// running; this is the regression that guards the fix (issue #1969).
     #[tokio::test]
     async fn plugin_process_stops_when_a_termination_signal_arrives() {
         let result = super::run_plugin_until(std::future::pending::<anyhow::Result<()>>(), async {
