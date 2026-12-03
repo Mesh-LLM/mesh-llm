@@ -1113,6 +1113,8 @@ async fn seed_runtime_data_api_state(state: &MeshApi) {
             dflash_target_layers: None,
             dflash_context_window: None,
             dflash_feature_encodings: Vec::new(),
+            issues_receipts: false,
+            receipts_keep_recurrent_state: None,
         },
     )
     .await;

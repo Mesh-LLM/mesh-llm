@@ -15,11 +15,15 @@ use super::routing_rank::descriptor_for_model;
 mod audio_multipart;
 use audio_multipart::multipart_model_field;
 mod body_rewrite;
-mod chunked;
+mod buffered_headers;
 mod effective_entity;
 mod plugin_transform;
+use crate::network::http_framing::chunked::{ChunkedDecoder, try_decode_chunked_body};
+use crate::network::http_framing::{CRLF, CRLF_HEADER_TERMINATOR, http_header_terminator};
 pub use body_rewrite::{inject_skippy_hooks_flag, rewrite_model_field};
-use chunked::{ChunkedDecoder, try_decode_chunked_body};
+pub(super) use buffered_headers::buffered_head_header_capacity;
+use buffered_headers::untrimmed_header_values_from_raw;
+pub(crate) use buffered_headers::{header_values_from_parsed_raw, header_values_from_raw};
 pub(crate) use plugin_transform::RequestTransforms;
 
 pub(crate) const MAX_HEADER_BYTES: usize = 64 * 1024;
@@ -50,10 +54,6 @@ const MAX_AUDIO_UPLOAD_CHUNKED_WIRE_BYTES: usize = MAX_AUDIO_UPLOAD_BODY_BYTES *
 const MAX_DOCUMENT_UPLOAD_CHUNKED_WIRE_BYTES: usize =
     MAX_DOCUMENT_UPLOAD_BODY_BYTES * 6 + 64 * 1024;
 pub(super) const MAX_HEADERS: usize = 64;
-const CRLF: &[u8] = b"\r\n";
-const LF: &[u8] = b"\n";
-const CRLF_HEADER_TERMINATOR: &[u8] = b"\r\n\r\n";
-const LF_HEADER_TERMINATOR: &[u8] = b"\n\n";
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct HttpReadLimits {
@@ -207,6 +207,11 @@ pub struct BufferedHttpRequest {
     /// from the rewritten name sent every automatic request down the
     /// named-model local-first path).
     pub automatic_route: bool,
+    /// The trust policy the request runs under. Reading a request decides
+    /// nothing; the ingress that read it does, once
+    /// (`network::openai::trust_policy::decide`), and until then nothing
+    /// may serve the request.
+    pub(crate) trust: crate::network::request_trust::RequestTrust,
 }
 
 /// Random per process: keeps exchange ids unique across restarts and nodes.
@@ -314,9 +319,9 @@ impl BufferedHttpRequest {
     /// an attacker can't smuggle a routing decision past invalid bytes.
     pub fn mesh_routing_header_values(&self) -> Result<(Vec<String>, Vec<String>), String> {
         let target = header_values_from_raw(&self.raw, MESH_TARGET_HEADER)
-            .map_err(|()| format!("{MESH_TARGET_HEADER} header contains invalid UTF-8"))?;
+            .map_err(|error| error.describe(MESH_TARGET_HEADER))?;
         let exclude = header_values_from_raw(&self.raw, MESH_EXCLUDE_HEADER)
-            .map_err(|()| format!("{MESH_EXCLUDE_HEADER} header contains invalid UTF-8"))?;
+            .map_err(|error| error.describe(MESH_EXCLUDE_HEADER))?;
         Ok((target, exclude))
     }
 
@@ -325,7 +330,7 @@ impl BufferedHttpRequest {
     /// whitespace as malformed.
     pub fn twin_bracket_header_values(&self) -> Result<Vec<String>, String> {
         untrimmed_header_values_from_raw(&self.raw, MESH_TWIN_BRACKET_HEADER)
-            .map_err(|()| format!("{MESH_TWIN_BRACKET_HEADER} header contains invalid UTF-8"))
+            .map_err(|error| error.describe(MESH_TWIN_BRACKET_HEADER))
     }
 
     /// The only semantic request media kind trusted by artifact capture.
@@ -617,6 +622,7 @@ where
         exchange_seq: next_exchange_seq(),
         automatic_repick: 0,
         automatic_route: false,
+        trust: Default::default(),
     })
 }
 
@@ -870,7 +876,7 @@ fn finalize_forwarded_request(
 ) -> Result<Vec<u8>> {
     let original_body = raw.split_off(header_end);
     // Re-parse with httparse so we iterate over validated header structs.
-    let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
+    let mut headers_buf = vec![httparse::EMPTY_HEADER; buffered_head_header_capacity(&raw)];
     let mut req = httparse::Request::new(&mut headers_buf);
     let _ = req.parse(&raw).context("re-parse headers for forwarding")?;
 
@@ -885,7 +891,8 @@ fn finalize_forwarded_request(
     // canonical `x-request-id` is resolved and re-stamped below.
     let (client_nonce, client_nonce_origin) = client_nonce_from_headers(req.headers);
 
-    let mut rebuilt = format!("{method} {path} HTTP/1.{version}\r\n");
+    let mut rebuilt = Vec::with_capacity(raw.len() + 256);
+    rebuilt.extend_from_slice(format!("{method} {path} HTTP/1.{version}\r\n").as_bytes());
 
     for header in req.headers.iter() {
         let name = header.name;
@@ -930,35 +937,45 @@ fn finalize_forwarded_request(
         {
             continue;
         }
-        let value = std::str::from_utf8(header.value).unwrap_or("");
-        rebuilt.push_str(&format!("{name}: {value}\r\n"));
+        // Preserve raw header value octets verbatim so downstream header
+        // parsers can detect and reject invalid UTF-8 rather than silently
+        // coercing it to an empty string.
+        rebuilt.extend_from_slice(name.as_bytes());
+        rebuilt.extend_from_slice(b": ");
+        rebuilt.extend_from_slice(header.value);
+        rebuilt.extend_from_slice(b"\r\n");
     }
     if let Some(body) = rewritten_body {
-        rebuilt.push_str(&format!("Content-Length: {}\r\n", body.len()));
+        rebuilt.extend_from_slice(format!("Content-Length: {}\r\n", body.len()).as_bytes());
     }
-    rebuilt.push_str(&format!("x-request-id: {}\r\n", request_id.as_uuid()));
+    rebuilt.extend_from_slice(format!("x-request-id: {}\r\n", request_id.as_uuid()).as_bytes());
     if private_base {
-        rebuilt.push_str(&super::routing_scope::private_scope_header_line());
+        rebuilt.extend_from_slice(super::routing_scope::private_scope_header_line().as_bytes());
     }
-    rebuilt.push_str(&format!(
-        "{}: {}\r\n",
-        skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str(),
-        client_nonce,
-    ));
+    rebuilt.extend_from_slice(
+        format!(
+            "{}: {}\r\n",
+            skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str(),
+            client_nonce,
+        )
+        .as_bytes(),
+    );
     if let Some(origin) = client_nonce_origin {
-        rebuilt.push_str(&format!(
-            "{}: {origin}\r\n",
-            skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str(),
-        ));
+        rebuilt.extend_from_slice(
+            format!(
+                "{}: {origin}\r\n",
+                skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str(),
+            )
+            .as_bytes(),
+        );
     }
 
     // The proxy buffers exactly one request for routing, so force a single-request
     // connection contract upstream instead of reusing the client connection blindly.
-    rebuilt.push_str("Connection: close\r\n\r\n");
+    rebuilt.extend_from_slice(b"Connection: close\r\n\r\n");
 
-    let mut forwarded = rebuilt.into_bytes();
-    forwarded.extend_from_slice(rewritten_body.unwrap_or(&original_body));
-    Ok(forwarded)
+    rebuilt.extend_from_slice(rewritten_body.unwrap_or(&original_body));
+    Ok(rebuilt)
 }
 
 /// Read from the stream until httparse can fully parse the request headers.
@@ -1073,7 +1090,7 @@ where
 /// This never generates an identifier: tunnel ingress must fail open when the
 /// trusted forwarded header is absent, malformed, or duplicated.
 pub(crate) fn canonical_request_id_from_header_prefix(prefix: &[u8]) -> Option<RequestId> {
-    let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
+    let mut headers_buf = vec![httparse::EMPTY_HEADER; buffered_head_header_capacity(prefix)];
     let mut request = httparse::Request::new(&mut headers_buf);
     match request.parse(prefix) {
         Ok(httparse::Status::Complete(_)) => canonical_request_id_from_headers(request.headers),
@@ -1081,27 +1098,10 @@ pub(crate) fn canonical_request_id_from_header_prefix(prefix: &[u8]) -> Option<R
     }
 }
 
-pub(crate) fn http_header_terminator(prefix: &[u8]) -> Option<(usize, &'static [u8])> {
-    let crlf = prefix
-        .windows(CRLF_HEADER_TERMINATOR.len())
-        .position(|window| window == CRLF_HEADER_TERMINATOR)
-        .map(|offset| (offset + CRLF_HEADER_TERMINATOR.len(), CRLF));
-    let lf = prefix
-        .windows(LF_HEADER_TERMINATOR.len())
-        .position(|window| window == LF_HEADER_TERMINATOR)
-        .map(|offset| (offset + LF_HEADER_TERMINATOR.len(), LF));
-
-    match (crlf, lf) {
-        (Some(crlf), Some(lf)) => Some(if crlf.0 <= lf.0 { crlf } else { lf }),
-        (Some(terminator), None) | (None, Some(terminator)) => Some(terminator),
-        (None, None) => None,
-    }
-}
-
 pub(crate) fn ensure_canonical_request_id_in_header_prefix(
     mut prefix: Vec<u8>,
 ) -> (Vec<u8>, Option<RequestId>) {
-    let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
+    let mut headers_buf = vec![httparse::EMPTY_HEADER; buffered_head_header_capacity(&prefix)];
     let mut request = httparse::Request::new(&mut headers_buf);
     let Ok(httparse::Status::Complete(header_end)) = request.parse(&prefix) else {
         return (prefix, None);
@@ -1145,7 +1145,7 @@ pub(crate) fn ensure_canonical_request_id_in_header_prefix(
 /// exactly matches the one canonical `x-request-id` header.
 pub(crate) fn raw_lifecycle_owner_from_header_prefix(prefix: &[u8]) -> Option<RequestId> {
     let parsed = canonical_request_id_from_header_prefix(prefix)?;
-    let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
+    let mut headers_buf = vec![httparse::EMPTY_HEADER; buffered_head_header_capacity(prefix)];
     let mut request = httparse::Request::new(&mut headers_buf);
     let httparse::Status::Complete(_) = request.parse(prefix).ok()? else {
         return None;
@@ -1174,65 +1174,6 @@ fn canonical_request_id_from_headers(headers: &[httparse::Header<'_>]) -> Option
         .filter(|header| header.name.eq_ignore_ascii_case("x-request-id"))
         .map(|header| std::str::from_utf8(header.value).ok());
     skippy_inference_api::parse_single_request_id(request_id_values)
-}
-
-/// Every value of a given header name, read back off an already-rebuilt raw
-/// HTTP request. Only the request-header block is scanned. Order matches the
-/// wire order; duplicates are returned as separate entries. `Err(())` means
-/// at least one occurrence of `name` had non-UTF-8 bytes -- the caller must
-/// reject the request rather than silently drop that occurrence.
-pub(crate) fn header_values_from_raw(raw: &[u8], name: &str) -> Result<Vec<String>, ()> {
-    untrimmed_header_values_from_raw(raw, name).map(|values| {
-        values
-            .iter()
-            .map(|value| value.trim().to_string())
-            .collect()
-    })
-}
-
-/// [`header_values_from_raw`] for a header that must not be missed: a head
-/// that cannot be parsed (too many headers, say) is `Err(())` too, rather
-/// than reading as one without the header.
-pub(crate) fn header_values_from_parsed_raw(raw: &[u8], name: &str) -> Result<Vec<String>, ()> {
-    let values = header_values_in(raw, name, true)?;
-    Ok(values
-        .iter()
-        .map(|value| value.trim().to_string())
-        .collect())
-}
-
-/// Every value of header `name`, as UTF-8, exactly as httparse returned it.
-fn untrimmed_header_values_from_raw(raw: &[u8], name: &str) -> Result<Vec<String>, ()> {
-    header_values_in(raw, name, false)
-}
-
-fn header_values_in(raw: &[u8], name: &str, strict: bool) -> Result<Vec<String>, ()> {
-    let header_end = raw
-        .windows(4)
-        .position(|window| window == b"\r\n\r\n")
-        .unwrap_or(raw.len());
-    let head = &raw[..header_end.saturating_add(4).min(raw.len())];
-    // A rebuilt head can hold more than MAX_HEADERS: ingress bounded the
-    // client's headers, and forwarding adds its own. Room for every line, up
-    // to a bound no rebuilt head reaches.
-    let lines = head.split(|byte| *byte == b'\n').count();
-    let mut headers_buf = vec![httparse::EMPTY_HEADER; lines.min(2 * MAX_HEADERS)];
-    let mut req = httparse::Request::new(&mut headers_buf);
-    match req.parse(head) {
-        Ok(httparse::Status::Complete(_)) => {}
-        _ if strict => return Err(()),
-        Err(_) => return Ok(Vec::new()),
-        Ok(httparse::Status::Partial) => {}
-    }
-    req.headers
-        .iter()
-        .filter(|header| header.name.eq_ignore_ascii_case(name))
-        .map(|header| {
-            std::str::from_utf8(header.value)
-                .map(str::to_string)
-                .map_err(|_| ())
-        })
-        .collect()
 }
 
 /// Resolve the capsule client nonce for a forwarded request, using the same

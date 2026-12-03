@@ -164,6 +164,9 @@ async fn collect_peers(node: &mesh::Node, catalog: &mut BTreeMap<String, MeshMod
     // consumer can see what the node is missing. Likewise a provider whose
     // signed evidence a verifier has not accepted is listed as unavailable.
     let supported_channels = node.supported_model_channels(&peers).await;
+    // A blocked peer is never routed to (`routable_peers`), so it is listed
+    // as unavailable too.
+    let now_ms = crate::network::peer_blocks::now_ms();
     let mut eligible = peers.clone();
     node.filter_current_peer_evidence(&mut eligible).await;
     let eligible: BTreeSet<_> = eligible.iter().map(|peer| peer.id).collect();
@@ -190,6 +193,7 @@ async fn collect_peers(node: &mesh::Node, catalog: &mut BTreeMap<String, MeshMod
             let available = live
                 && !paused
                 && eligible.contains(&peer.id)
+                && !node.peer_blocks.is_blocked(&peer.id, now_ms)
                 && mesh::routes_http_model(&peer, &name)
                 && !mesh::model_requires_unsupported_channel(&peer, &name, &supported_channels);
             insert_observations(

@@ -191,6 +191,7 @@ pub fn proto_descriptor_to_local(
             .metadata
             .as_ref()
             .map(proto_model_metadata_to_local),
+        receipts: descriptor.receipts.unwrap_or(false),
     })
 }
 
@@ -282,6 +283,7 @@ pub fn legacy_descriptor_from_identity(
         capabilities: models::ModelCapabilities::default(),
         topology: None,
         metadata: None,
+        receipts: false,
     }
 }
 
