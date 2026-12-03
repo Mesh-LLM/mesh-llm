@@ -89,9 +89,14 @@ same switch for the gate and SDK builds, including canaries.
 
 The labels are `depot-ubuntu-24.04-4`, `depot-ubuntu-24.04-8`,
 `depot-ubuntu-24.04-arm-4`, `depot-macos-15`, and
-`depot-windows-2022-8`. Repo admission and capacity are configured in
-Depot. If a runner is unavailable, set `DEPOT_RUNNERS_ENABLED=false` and
-start a fresh run. That selects the GitHub labels listed in the job tables.
+`depot-windows-2022-8`. The GitHub runner group must grant MeshLLM access.
+If it uses selected workflows, include these exact refs:
+
+- `Mesh-LLM/mesh-llm/.github/workflows/ci.yml@refs/heads/main`
+- `Mesh-LLM/mesh-llm/.github/workflows/release.yml@refs/heads/main`
+
+If a runner is unavailable, set `DEPOT_RUNNERS_ENABLED=false` and start
+a fresh run. That selects the GitHub labels listed in the job tables.
 
 ## Other workflows
 
