@@ -487,6 +487,33 @@ pub fn process_liveness(pid: u32) -> Liveness {
     }
 }
 
+/// Liveness for deleting on-disk state. An inspection refusal must leave the
+/// state intact even on platforms whose command lookup reports it as absent.
+pub(crate) fn process_liveness_for_cleanup(pid: u32) -> Liveness {
+    let liveness = process_liveness(pid);
+    if liveness != Liveness::Dead {
+        return liveness;
+    }
+    if query_denied(pid) {
+        return Liveness::Unknown;
+    }
+    #[cfg(target_os = "linux")]
+    if let Ok(pid) = libc::pid_t::try_from(pid)
+        && pid > 0
+    {
+        // SAFETY: the positive PID selects one process. Signal 0 only checks
+        // its existence and permissions, without sending a signal.
+        let result = unsafe { libc::kill(pid, 0) };
+        if result == 0 {
+            return Liveness::Alive;
+        }
+        if std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH) {
+            return Liveness::Unknown;
+        }
+    }
+    liveness
+}
+
 /// Returns true iff the live process name matches the expected spawned binary.
 pub fn process_name_matches(pid: u32, expected_comm: &str) -> bool {
     process_executable_name(pid)
