@@ -22,8 +22,9 @@ skill and the inventory in the same change.
 ## What runs
 
 - `ci.yml` runs on every pull request and on pushes to `main`: `just lint`,
-  `just test-rust --locked --no-fail-fast` on Linux, macOS and Windows, `just test-ui`, and
-  one Linux CPU inference, mesh routing and two-node split smoke plus short CPU host smokes on
+  `just test-rust --locked --no-fail-fast` on Linux, macOS and Windows, `just test-ui`,
+  `just deny` (RustSec advisories, policy in `deny.toml`), and
+  Linux CPU inference, mesh routing and two-node split smokes plus short CPU host smokes on
   macOS and both Windows architectures. Each host smoke installs the published
   Skippy CPU runtime and makes one request. Windows ARM64 also runs the normal
   build and serves from the runtime beside the executable with an empty cache.
@@ -39,9 +40,8 @@ skill and the inventory in the same change.
 - Each job calls a `just` recipe or a script under `scripts/`. Put logic there,
   where it runs locally, not in workflow YAML.
 - A new script that CI depends on, or one you change, gets a test under
-  `scripts/tests/` that `just lint` runs. Most existing scripts have none:
-  only `check-host-imports.sh`, `ci-resolve-skippy.sh`, `ci-skippy-runtime.sh`,
-  `wait-packaging-receipt.sh` and the installer asset selection are tested.
+  `scripts/tests/` that `just lint` runs. The `lint` recipe in `just/ci.just`
+  lists the current tests.
 - Do not add Skippy builds, GPU runtimes, llama.cpp patches or Skippy tests.
 - Pin every action to a full commit SHA, with the version in a comment.
 - Give a workflow `contents: read` and raise a permission only on the job that
@@ -51,7 +51,7 @@ skill and the inventory in the same change.
   secret, a new variable or a new deployment environment is a maintainer
   decision; ask first and record it in the inventory.
 - Do not weaken or remove a required check to make a run pass. A check that is
-  missing stays listed in `release.yml`'s `release_readiness` job and in
+  missing stays listed in `scripts/check-release-readiness.sh` and in
   `RELEASE.md` until it is replaced or a maintainer accepts its loss.
 - There is no `tools/xtask`, `cargo xtool`, `ci/` directory, lane planner or
   rolling preview. Do not call them or restore them.

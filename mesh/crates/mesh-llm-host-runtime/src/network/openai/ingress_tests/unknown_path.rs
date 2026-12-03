@@ -35,10 +35,11 @@ async fn send_buffered_request(
     };
 
     let (mut stream, _) = listener.accept().await.expect("accept client");
-    let request = proxy::read_http_request(&mut stream)
+    let mut request = proxy::read_http_request(&mut stream)
         .await
         .expect("parse buffered request");
     let affinity = affinity::AffinityRouter::new();
+    let trust_decided = trust_policy::decide(&node, &mut request, false).await;
     handle_buffered_api_request(
         stream.into(),
         request,
@@ -55,6 +56,7 @@ async fn send_buffered_request(
         },
         None,
         crate::runtime::IngressType::LocalOpenAi,
+        trust_decided,
     )
     .await;
 
@@ -82,6 +84,8 @@ fn openai_ingress_backend_path_gate_admits_known_routes_and_rejects_unknown() {
         ("POST", "/mesh/v1/documents/ocr"),
         ("POST", "/mesh/v1/images/similarity"),
         ("POST", "/mesh/v1/images/depth"),
+        ("POST", "/v1/receipts/open"),
+        ("POST", "/v1/receipts/rows"),
         ("GET", "/health"),
         ("HEAD", "/health"),
         ("GET", "/healthz"),
@@ -130,6 +134,7 @@ async fn unknown_api_post_returns_404_instead_of_auto_routing_to_plugin() {
             protocol: Some("openai_compatible".into()),
             address: format!("http://{plugin_addr}"),
             models: vec!["dev/mem-probe".into()],
+            observe_local_inference: false,
         }])
         .await;
 

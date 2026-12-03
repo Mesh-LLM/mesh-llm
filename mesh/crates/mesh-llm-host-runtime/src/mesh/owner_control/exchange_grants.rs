@@ -9,6 +9,7 @@ use tokio::sync::Mutex;
 
 /// Commit and publish security permissions in the same cancellation-independent
 /// blocking owner. Dropping the command's JoinHandle cannot skip publication.
+#[cfg(test)]
 pub(super) fn apply_with_exchange_grants(
     config_state: Arc<Mutex<ConfigState>>,
     config: MeshConfig,
@@ -17,9 +18,30 @@ pub(super) fn apply_with_exchange_grants(
     manager_provider: impl FnOnce() -> Option<PluginManager>,
     runtime: tokio::runtime::Handle,
 ) -> (ApplyResult, u64, [u8; 32]) {
-    let result = super::apply_owner_control_config_with_persistence(
+    apply_with_exchange_grants_and_raw_toml(
+        config_state,
+        config,
+        None,
+        expected_revision,
+        persist,
+        manager_provider,
+        runtime,
+    )
+}
+
+pub(super) fn apply_with_exchange_grants_and_raw_toml(
+    config_state: Arc<Mutex<ConfigState>>,
+    config: MeshConfig,
+    raw_toml: Option<&str>,
+    expected_revision: u64,
+    persist: impl FnOnce(&PendingConfigApply) -> ConfigPersistence,
+    manager_provider: impl FnOnce() -> Option<PluginManager>,
+    runtime: tokio::runtime::Handle,
+) -> (ApplyResult, u64, [u8; 32]) {
+    let result = super::apply_owner_control_config_with_persistence_and_raw_toml(
         Arc::clone(&config_state),
         config,
+        raw_toml,
         expected_revision,
         persist,
     );

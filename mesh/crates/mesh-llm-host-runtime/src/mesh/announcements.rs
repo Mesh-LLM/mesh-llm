@@ -247,6 +247,7 @@ impl Node {
 
     pub(crate) async fn local_descriptors_with_plugins(&self) -> Vec<ServedModelDescriptor> {
         let mut descriptors = self.served_model_descriptors.lock().await.clone();
+        self.mark_receipts(&mut descriptors);
         descriptors.extend(self.plugin_inference_descriptors().await);
         descriptors
     }
@@ -346,6 +347,7 @@ mod plugin_descriptor_tests {
             protocol: protocol.map(str::to_string),
             address: "http://127.0.0.1:1".into(),
             models: models.iter().map(|model| (*model).to_string()).collect(),
+            observe_local_inference: false,
         }
     }
 

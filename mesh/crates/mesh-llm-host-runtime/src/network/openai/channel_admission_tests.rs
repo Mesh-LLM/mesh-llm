@@ -175,8 +175,14 @@ async fn stale_remote_targets_cannot_bypass_peer_admission() {
         .targets
         .insert("shared".into(), vec![InferenceTarget::Remote(departed)]);
     assert_eq!(
-        workload_routing::ingress_candidates(&node, "shared", "/v1/chat/completions", &targets)
-            .await,
+        workload_routing::ingress_candidates(
+            &node,
+            "shared",
+            "/v1/chat/completions",
+            &targets,
+            crate::network::request_trust::RequestTrust::UNRESTRICTED
+        )
+        .await,
         vec![InferenceTarget::Remote(legacy)],
         "a stale elected target must not shadow an admitted legacy replica"
     );
@@ -218,6 +224,7 @@ async fn a_channel_gated_remote_does_not_hide_local_native_or_plugin_execution()
             protocol: Some("openai_compatible".into()),
             address: "http://127.0.0.1:1".into(),
             models: vec!["shared".into()],
+            observe_local_inference: false,
         }])
         .await;
     node.set_plugin_manager(plugins).await;

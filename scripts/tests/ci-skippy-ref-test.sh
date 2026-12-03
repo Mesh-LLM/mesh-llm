@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 script="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/ci-skippy-ref.sh"
-export PR_BODY='' OVERRIDE=false RESULTS='success success success success success success success'
+export PR_BODY='' OVERRIDE=false RESULTS='success success success success success success success success'
 expect_ref() {
     local got
     got="$(PR_BODY="$2" "$script" 2>/dev/null)" || got=FAIL
@@ -36,14 +36,14 @@ reject env OVERRIDE=false PR_BODY='Skippy-Ref: main'
 reject env OVERRIDE=false PR_BODY='Skippy-Ref:'
 reject env OVERRIDE=''
 for result in failure cancelled skipped ''; do
-    reject env RESULTS="success success $result success success success success"
+    reject env RESULTS="success success $result success success success success success"
 done
 # Newly required website and platform smoke jobs cannot be missing or skipped.
-reject env RESULTS='success success success success success'
-reject env RESULTS='success success success success success success skipped'
-reject env RESULTS='success success success success success success failure'
+reject env RESULTS='success success success success success success success'
+reject env RESULTS='success success success success success success success skipped'
+reject env RESULTS='success success success success success success success failure'
 # An override still explains the test-only rejection with its platform smokes skipped.
-message="$(OVERRIDE=true RESULTS='success success success success success success skipped' "$script" --merge-ready 2>&1)" && exit 1
+message="$(OVERRIDE=true RESULTS='success success success success success success success skipped' "$script" --merge-ready 2>&1)" && exit 1
 [[ "$message" == *'Skippy-Ref is test-only'* ]]
 # Fresh complete pinned run after removing the directive passes.
 "$script" --merge-ready

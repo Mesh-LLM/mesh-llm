@@ -2,7 +2,9 @@ use super::installed::{
     ConfiguredExternalPlugin, append_installed_plugins,
     configured_disabled_installed_plugin_summary, configured_external_plugin_spec,
 };
-use super::schema_validation::strict_plugin_schema_availability;
+use super::schema_validation::{
+    strict_plugin_schema_availability, strict_plugin_schema_availability_for_config,
+};
 use super::{BLOBSTORE_PLUGIN_ID, MOA_PLUGIN_ID, PluginStartupOptions, PluginSummary};
 use crate::{
     MeshRequirementRejectReason, MeshRequirements, NodeVersionBounds, ProtocolGenerationBounds,
@@ -54,7 +56,7 @@ pub fn load_config(override_path: Option<&Path>) -> Result<MeshConfig> {
 
 pub fn parse_config_toml(raw: &str) -> Result<MeshConfig> {
     let config = base_parse_config_toml(raw)?;
-    validate_config_with_installed_plugin_schemas(&config, Some(raw))?;
+    validate_config_with_plugin_command_manifests(&config, Some(raw))?;
     Ok(config)
 }
 
@@ -72,20 +74,22 @@ pub fn validate_config_file(override_path: Option<&Path>) -> Result<ConfigFileVa
         .with_context(|| format!("Invalid config {}", path.display()))?;
     apply_env_overrides(&mut config)?;
     let diagnostics =
-        validate_config_diagnostics_with_installed_plugin_schemas(&config, Some(&raw));
+        validate_config_diagnostics_with_plugin_command_manifests(&config, Some(&raw));
     Ok(ConfigFileValidation { path, diagnostics })
 }
 
 #[cfg(test)]
 fn validate_config(config: &MeshConfig) -> Result<()> {
-    validate_config_with_installed_plugin_schemas(config, None)
+    validate_config_with_plugin_command_manifests(config, None)
 }
 
-pub(crate) fn validate_config_with_installed_plugin_schemas(
+pub(crate) fn validate_config_with_plugin_command_manifests(
     config: &MeshConfig,
     raw_toml: Option<&str>,
 ) -> Result<()> {
-    validate_config_with_plugin_schemas(config, raw_toml, strict_plugin_schema_availability)?;
+    validate_config_with_plugin_schemas(config, raw_toml, |plugin_name| {
+        strict_plugin_schema_availability_for_config(config, plugin_name)
+    })?;
     validate_model_providers(config)
 }
 
@@ -109,6 +113,25 @@ pub(crate) fn validate_config_diagnostics_with_installed_plugin_schemas(
         config,
         raw_toml,
         strict_plugin_schema_availability,
+    );
+    if let Err(error) = validate_model_providers(config) {
+        diagnostics.push(mesh_llm_config::ConfigDiagnostic::error(
+            mesh_llm_config::ConfigDiagnosticCode::InvalidValue,
+            mesh_llm_config::ConfigDiagnosticSource::Validation,
+            error.to_string(),
+        ));
+    }
+    diagnostics
+}
+
+pub(crate) fn validate_config_diagnostics_with_plugin_command_manifests(
+    config: &MeshConfig,
+    raw_toml: Option<&str>,
+) -> Vec<mesh_llm_config::ConfigDiagnostic> {
+    let mut diagnostics = mesh_llm_config::validate_config_diagnostics_with_plugin_schemas(
+        config,
+        raw_toml,
+        |plugin_name| strict_plugin_schema_availability_for_config(config, plugin_name),
     );
     if let Err(error) = validate_model_providers(config) {
         diagnostics.push(mesh_llm_config::ConfigDiagnostic::error(

@@ -18,13 +18,25 @@ lint *ARGS:
     python3 scripts/tests/ci-two-node-split-smoke-test.py
     scripts/tests/install-asset-test.sh
     scripts/tests/check-host-imports-test.sh
+    scripts/tests/check-release-readiness-test.sh
     scripts/tests/wait-packaging-receipt-test.sh
     scripts/tests/package-runtime-platform-test.sh
+    if command -v powershell >/dev/null 2>&1; then \
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/windows-release-zip-test.ps1; \
+    elif command -v pwsh >/dev/null 2>&1; then \
+        pwsh -NoProfile -File scripts/tests/windows-release-zip-test.ps1; \
+    fi
     scripts/tests/native-sdk-package-test.sh
     scripts/tests/build-ui-staleness-test.sh
+    scripts/tests/plugin-sdk-dependencies-test.sh
     scripts/tests/published-crates-test.sh
     scripts/tests/ci-website-test.sh
     scripts/tests/create-compatibility-aliases-test.sh
+
+# Dependencies against the RustSec advisory database; policy in deny.toml.
+deny:
+    cargo deny --all-features check advisories
+    scripts/check-dalek-exception.sh
 
 # Rust tests for the whole workspace.
 test-rust *ARGS:

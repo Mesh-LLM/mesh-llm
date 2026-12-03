@@ -28,6 +28,20 @@ fn empty_catalog_guard() -> crate::models::remote_catalog::CatalogEntriesOverrid
     crate::models::remote_catalog::set_catalog_entries_for_test(Vec::new())
 }
 
+#[tokio::test]
+#[serial]
+async fn exact_ref_resolution_errors_are_not_download_failures() {
+    let _catalog = empty_catalog_guard();
+    let _siblings = RepoSiblingEntriesOverrideGuard::set(Arc::new(|repo, _| {
+        (repo == "fixture-org/missing-model").then(Vec::new)
+    }));
+    let error = download_exact_ref_with_progress("fixture-org/missing-model", false)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("No GGUF model files found"));
+    assert!(!error.is::<skippy_model_hf::ModelDownloadError>());
+}
+
 struct EnvGuard {
     key: &'static str,
     previous: Option<std::ffi::OsString>,

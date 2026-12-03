@@ -3,8 +3,9 @@
 The workflows are plain. Keep them that way.
 
 - `ci.yml` runs on every pull request and on main: lint, Rust tests on Linux,
-  macOS and Windows, console and public website checks, Linux CPU inference,
-  mesh routing and two-node split smoke, and CPU host smokes on macOS and Windows.
+  macOS and Windows, dependency advisories (`just deny`), console and public
+  website checks, Linux CPU inference, mesh routing and two-node split smokes,
+  and CPU host smokes on macOS and Windows.
 - `release.yml` builds, packages, signs and publishes a release.
 - Each job calls a `just` recipe or a script under `scripts/`. Put logic there,
   where it can be run locally, not in workflow YAML.

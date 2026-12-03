@@ -20,8 +20,6 @@ $nativeRuntimeDir = $env:MESH_LLM_NATIVE_RUNTIME_DIR
 $attestationSigningKeyFile = $env:MESH_RELEASE_ATTESTATION_SIGNING_KEY_FILE
 $attestationPublicKeyFile = $env:MESH_RELEASE_ATTESTATION_PUBLIC_KEY_FILE
 
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-
 function Normalize-RecipeArgument {
     param(
         [AllowEmptyString()]
@@ -153,6 +151,10 @@ function New-ZipArchive {
         New-Item -ItemType Directory -Path $parent -Force | Out-Null
     }
 
+    # Windows PowerShell can default to the legacy .NET Framework ZIP paths.
+    # Use the ZIP format's forward slash separator for portable extraction.
+    [System.AppContext]::SetSwitch("Switch.System.IO.Compression.ZipFile.UseBackslash", $false)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::CreateFromDirectory(
         $SourceDir,
         $ArchivePath,
