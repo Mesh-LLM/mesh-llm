@@ -1,7 +1,7 @@
 # mesh-llm-analytics
 
 Opt-out MeshLLM product analytics. This crate reports MeshLLM usage and
-network events. The published [Skippy analytics crate](https://github.com/Mesh-LLM/skippy/tree/v0.80.6/crates/skippy-analytics)
+network events. The published [Skippy analytics crate](https://github.com/Mesh-LLM/skippy/tree/main/crates/skippy-analytics)
 reports engine events under the same consent and install identifier.
 
 Not to be confused with the `[telemetry]` config section, which exports OTLP

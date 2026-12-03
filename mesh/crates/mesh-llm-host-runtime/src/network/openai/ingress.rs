@@ -25,6 +25,7 @@ mod lifecycle_prepared_dispatch_live_tests;
 #[path = "ingress/typed_frontend_live_tests.rs"]
 mod lifecycle_typed_frontend_live_tests;
 mod missing_model;
+pub(super) mod plugin_gpu_handoff;
 #[cfg(test)]
 #[path = "ingress/private_scope_tests.rs"]
 mod private_scope_tests;
@@ -858,18 +859,17 @@ async fn finish_plugin_response(
     outcome: proxy::RouteDispatchOutcome,
 ) -> (proxy::RouteDispatchOutcome, Option<ClientStream>) {
     if !outcome.response_written() && !matches!(outcome, proxy::RouteDispatchOutcome::Dropped(_)) {
-        (
-            response_outcome(
-                503,
-                proxy::send_503_observed(
-                    stream,
-                    &format!("plugin endpoint for model '{model_name}' failed"),
-                    observer,
-                )
-                .await,
-            ),
-            None,
-        )
+        let write_result = if plugin_gpu_handoff::is_handoff_failure(&outcome) {
+            plugin_gpu_handoff::send_handoff_failed(stream, model_name, observer).await
+        } else {
+            proxy::send_503_observed(
+                stream,
+                &format!("plugin endpoint for model '{model_name}' failed"),
+                observer,
+            )
+            .await
+        };
+        (response_outcome(503, write_result), None)
     } else {
         (outcome, Some(stream))
     }
@@ -1790,3 +1790,7 @@ mod exchange_id_join;
 #[cfg(test)]
 #[path = "ingress_tests/unknown_path.rs"]
 mod unknown_path;
+
+#[cfg(test)]
+#[path = "ingress_tests/exclusive_gpu.rs"]
+mod exclusive_gpu;

@@ -4,6 +4,7 @@ use super::common::{
     retryable_route_result_from_error,
 };
 use super::dispatch::{RelayAttemptContext, relay_attempted_response};
+use super::local_upstream::acquire_local_attempt_upstream;
 use super::probe::{ResponseProbe, probe_http_response, probe_http_response_local};
 use super::receipt_watch::{ReceiptWatch, refuse_unwatched};
 use super::served_model_headers::{ServedModelHeaders, set_served_model_headers};
@@ -16,7 +17,6 @@ use anyhow::Result;
 use mesh_llm_events::logging::identifiers::RequestId;
 use std::future::Future;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
-use tokio::net::TcpStream;
 
 /// Forward a request to local inference on `port`.
 pub(in crate::network::openai) async fn route_local_attempt(
@@ -57,23 +57,24 @@ pub(in crate::network::openai) async fn route_local_attempt(
     // Skippy orders, evicts and partitions its caches by the request's class.
     let classified = mesh::request_tier::mark_class_for_local_server(prefetched, private);
     let prefetched = classified.as_deref().unwrap_or(prefetched);
-    let served_model = served_model_headers_for_mesh_peer(node, tcp_stream, model, port).await;
-    let Ok((_instance_request, mut upstream)) = acquire_local_attempt_upstream(node, port).await
-    else {
+    let Ok(mut local_upstream) = acquire_local_attempt_upstream(node, port, model).await else {
         return RouteAttemptResult::RetryableUnavailable;
     };
+    let active_port = local_upstream.port;
+    let served_model =
+        served_model_headers_for_mesh_peer(node, tcp_stream, model, active_port).await;
     let _inflight = node.begin_inflight_request();
-    let _ = upstream.set_nodelay(true);
-    if let Err(err) = forward_buffered_request(&mut upstream, prefetched).await {
+    let _ = local_upstream.stream.set_nodelay(true);
+    if let Err(err) = forward_buffered_request(&mut local_upstream.stream, prefetched).await {
         tracing::warn!(
-            "API proxy: failed to forward buffered request to local OpenAI surface on {port}: {err}"
+            "API proxy: failed to forward buffered request to local OpenAI surface on {active_port}: {err}"
         );
         return RouteAttemptResult::RetryableUnavailable;
     }
     route_local_attempt_after_forward(
         tcp_stream,
-        &mut upstream,
-        port,
+        &mut local_upstream.stream,
+        active_port,
         request_id,
         retry_policy,
         response_adapter,
@@ -100,24 +101,6 @@ async fn served_model_headers_for_mesh_peer(
         return None;
     }
     ServedModelHeaders::for_served_model(node, model, Some(port)).await
-}
-
-async fn acquire_local_attempt_upstream(
-    node: &mesh::Node,
-    port: u16,
-) -> Result<(Option<crate::runtime::InstanceRequestGuard>, TcpStream), ()> {
-    let instance_request = node
-        .begin_runtime_instance_request(port)
-        .await
-        .map_err(|error| {
-            tracing::debug!(%error, port, "local runtime instance rejected new work");
-        })?;
-    let upstream = TcpStream::connect(format!("127.0.0.1:{port}"))
-        .await
-        .map_err(|error| {
-            tracing::warn!("API proxy: can't reach local OpenAI surface on {port}: {error}");
-        })?;
-    Ok((instance_request, upstream))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -391,7 +374,7 @@ mod tests {
     use std::task::{Context, Poll};
     use tokio::io::AsyncReadExt;
     use tokio::io::ReadBuf;
-    use tokio::net::TcpListener;
+    use tokio::net::{TcpListener, TcpStream};
     use tokio::sync::oneshot;
     use tokio::time::{Duration, timeout};
 

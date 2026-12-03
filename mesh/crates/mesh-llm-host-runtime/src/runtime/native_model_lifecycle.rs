@@ -3,7 +3,9 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
 use mesh_llm_config::managed_models::{ModelLifecycle, ModelLoadPolicy};
-use tokio::sync::{Mutex, OwnedMutexGuard, OwnedRwLockReadGuard, RwLock, mpsc, watch};
+use tokio::sync::{
+    Mutex, OwnedMutexGuard, OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, mpsc, watch,
+};
 
 pub(in crate::runtime) mod sources;
 type LoadResult = Option<Result<(), String>>;
@@ -20,6 +22,8 @@ pub(crate) struct NativeModelLifecycle {
     models: BTreeMap<String, Arc<Residency>>,
     targets: watch::Receiver<ModelTargets>,
     intents: mpsc::Sender<ModelIntent>,
+    #[cfg(test)]
+    gate_wait_checkpoint: std::sync::Mutex<Option<mpsc::UnboundedSender<&'static str>>>,
 }
 
 struct Residency {
@@ -33,12 +37,70 @@ struct Residency {
     instance: std::sync::Mutex<Option<(String, String, u16)>>,
 }
 
+tokio::task_local! {
+    static CURRENT_REQUEST_LEASE: RequestLease;
+}
+
+#[derive(Clone)]
 pub(crate) struct RequestLease {
+    inner: Arc<RequestLeaseInner>,
+}
+
+struct RequestLeaseInner {
     residency: Arc<Residency>,
     _gate: OwnedRwLockReadGuard<()>,
 }
 
-impl Drop for RequestLease {
+impl RequestLease {
+    fn new(residency: Arc<Residency>, gate: OwnedRwLockReadGuard<()>) -> Self {
+        Self {
+            inner: Arc::new(RequestLeaseInner {
+                residency,
+                _gate: gate,
+            }),
+        }
+    }
+}
+
+/// Run `future` with `lease` visible to nested `lease_port` calls on this task
+/// so selected-instance admission reuses the existing read lock instead of
+/// acquiring a second read on the same write-preferring `RwLock`.
+pub(crate) async fn with_request_lease<F: std::future::Future>(
+    lease: Option<RequestLease>,
+    future: F,
+) -> F::Output {
+    match lease {
+        Some(lease) => CURRENT_REQUEST_LEASE.scope(lease, future).await,
+        None => future.await,
+    }
+}
+
+fn current_request_lease_for(residency: &Arc<Residency>) -> Option<RequestLease> {
+    CURRENT_REQUEST_LEASE
+        .try_with(|lease| Arc::ptr_eq(&lease.inner.residency, residency).then(|| lease.clone()))
+        .ok()
+        .flatten()
+}
+
+/// Exclusive local GPU lease held while forwarding to an `exclusive_gpu`
+/// inference plugin. Unloads all resident on-demand native models before
+/// returning and blocks native reloads until dropped.
+#[derive(Debug)]
+pub(crate) struct ExclusiveGpuHandoffLease {
+    _gates: Vec<OwnedRwLockWriteGuard<()>>,
+}
+
+/// Outcome of requesting a residency lease for a selected local port.
+pub(crate) enum PortLease {
+    /// Port is not managed by `NativeModelLifecycle`.
+    Unmanaged,
+    /// Port is managed and currently leased by this request.
+    Leased(RequestLease),
+    /// Port belonged to a managed model that retired before or during admission wait.
+    Retired,
+}
+
+impl Drop for RequestLeaseInner {
     fn drop(&mut self) {
         *self
             .residency
@@ -64,10 +126,58 @@ impl NativeModelLifecycle {
                 models: configured_residencies(config),
                 targets: snapshot,
                 intents,
+                gate_wait_checkpoint: std::sync::Mutex::new(None),
             }),
             receiver,
             targets,
         )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn install_gate_wait_checkpoint(&self) -> mpsc::UnboundedReceiver<&'static str> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        *self
+            .gate_wait_checkpoint
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(tx);
+        rx
+    }
+
+    #[cfg(test)]
+    pub(crate) fn record_test_checkpoint(&self, label: &'static str) {
+        if let Some(tx) = self
+            .gate_wait_checkpoint
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            let _ = tx.send(label);
+        }
+    }
+
+    #[cfg(test)]
+    async fn await_gate_with_checkpoint<F>(&self, fut: F, label: &'static str) -> F::Output
+    where
+        F: std::future::Future,
+    {
+        let checkpoint = self
+            .gate_wait_checkpoint
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let mut fut = std::pin::pin!(fut);
+        let mut notified = false;
+        std::future::poll_fn(|cx| {
+            let result = fut.as_mut().poll(cx);
+            if !notified && result.is_pending() {
+                notified = true;
+                if let Some(tx) = &checkpoint {
+                    let _ = tx.send(label);
+                }
+            }
+            result
+        })
+        .await
     }
 
     /// Resolve a configured identifier or loaded runtime alias to shared state.
@@ -163,9 +273,85 @@ impl NativeModelLifecycle {
         }
     }
 
+    /// Clear a tracked residency record once teardown has completed for `instance_id`.
+    pub(crate) fn record_unloaded(&self, instance_id: &str) {
+        for residency in self.models.values() {
+            let mut slot = residency.instance.lock().unwrap_or_else(|e| e.into_inner());
+            if slot.as_ref().is_some_and(|(id, _, _)| id == instance_id) {
+                *slot = None;
+            }
+        }
+    }
+
+    #[cfg(test)]
+    async fn acquire_gate_read(
+        &self,
+        residency: &Residency,
+        label: &'static str,
+    ) -> OwnedRwLockReadGuard<()> {
+        self.await_gate_with_checkpoint(residency.gate.clone().read_owned(), label)
+            .await
+    }
+
+    #[cfg(not(test))]
+    async fn acquire_gate_read(
+        &self,
+        residency: &Residency,
+        _label: &'static str,
+    ) -> OwnedRwLockReadGuard<()> {
+        residency.gate.clone().read_owned().await
+    }
+
+    #[cfg(test)]
+    async fn acquire_gate_write(
+        &self,
+        residency: &Residency,
+        label: &'static str,
+    ) -> OwnedRwLockWriteGuard<()> {
+        self.await_gate_with_checkpoint(residency.gate.clone().write_owned(), label)
+            .await
+    }
+
+    #[cfg(not(test))]
+    async fn acquire_gate_write(
+        &self,
+        residency: &Residency,
+        _label: &'static str,
+    ) -> OwnedRwLockWriteGuard<()> {
+        residency.gate.clone().write_owned().await
+    }
+
+    /// Resolve the configured managed identity currently owning `port`, or matching `model`.
+    pub(crate) fn managed_model_for(&self, port: u16, model: Option<&str>) -> Option<String> {
+        if let Some((key, _)) = self.models.iter().find(|(_, residency)| {
+            residency
+                .instance
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .is_some_and(|(_, _, p)| *p == port)
+        }) {
+            return Some(key.clone());
+        }
+        model
+            .and_then(|name| self.residency(name))
+            .map(|(key, _)| key.clone())
+    }
+
+    /// Current local serving port for a managed model, when loaded.
+    pub(crate) fn port_for(&self, model: &str) -> Option<u16> {
+        let (_, residency) = self.residency(model)?;
+        residency
+            .instance
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|(_, _, port)| *port)
+    }
+
     /// Lease the actual selected local port, including routes bypassing HTTP ingress.
-    pub(crate) async fn lease_port(&self, port: u16) -> Option<RequestLease> {
-        let residency = self
+    pub(crate) async fn lease_port(&self, port: u16) -> PortLease {
+        let Some(residency) = self
             .models
             .values()
             .find(|r| {
@@ -174,19 +360,36 @@ impl NativeModelLifecycle {
                     .unwrap_or_else(|e| e.into_inner())
                     .as_ref()
                     .is_some_and(|(_, _, p)| *p == port)
-            })?
-            .clone();
-        let gate = residency.gate.clone().read_owned().await;
+            })
+            .cloned()
+        else {
+            return PortLease::Unmanaged;
+        };
+        if let Some(existing) = current_request_lease_for(&residency) {
+            let still_owned = residency
+                .instance
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .is_some_and(|(_, _, p)| *p == port);
+            return if still_owned {
+                PortLease::Leased(existing)
+            } else {
+                PortLease::Retired
+            };
+        }
+        let gate = self.acquire_gate_read(&residency, "lease_port_read").await;
         let still_owned = residency
             .instance
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .is_some_and(|(_, _, p)| *p == port);
-        still_owned.then_some(RequestLease {
-            residency,
-            _gate: gate,
-        })
+        if still_owned {
+            PortLease::Leased(RequestLease::new(residency, gate))
+        } else {
+            PortLease::Retired
+        }
     }
 
     /// Keep this lease until dispatch (including streaming) has finished.
@@ -196,18 +399,136 @@ impl NativeModelLifecycle {
         };
         let model = model.clone();
         let residency = residency.clone();
-        tokio::time::timeout(LOAD_TIMEOUT, async {
-            let gate = residency.gate.clone().read_owned().await;
-            if !ready(&self.targets(), &model, true) {
-                self.ensure_loaded(model, residency.clone()).await?;
+        // A task that already holds this model's lease must not take a second read:
+        // behind a queued handoff writer it would wait for itself until LOAD_TIMEOUT.
+        if let Some(existing) = current_request_lease_for(&residency) {
+            if ready(&self.targets(), &model, true) {
+                return Ok(Some(existing));
             }
-            Ok(Some(RequestLease {
-                residency,
-                _gate: gate,
-            }))
+            anyhow::bail!("native model '{model}' retired while this request holds its lease");
+        }
+        tokio::time::timeout(LOAD_TIMEOUT, async {
+            loop {
+                let gate = self.acquire_gate_read(&residency, "acquire_read").await;
+                if ready(&self.targets(), &model, true) {
+                    return Ok(Some(RequestLease::new(residency, gate)));
+                }
+                // Release the read lock before loading so a waiting write lock
+                // (`acquire_exclusive_gpu_handoff`) cannot deadlock with
+                // `ensure_loaded`'s inner read acquisition under writer-preferring RwLock.
+                drop(gate);
+                self.ensure_loaded(model.clone(), residency.clone()).await?;
+            }
         })
         .await
         .context("native model residency wait timed out")?
+    }
+
+    /// Wait for in-flight on-demand native requests to drain, unload any loaded
+    /// on-demand native instances immediately, and hold exclusive write gates so
+    /// native models stay unloaded until the plugin request completes.
+    pub(crate) async fn acquire_exclusive_gpu_handoff(
+        self: &Arc<Self>,
+    ) -> Result<ExclusiveGpuHandoffLease> {
+        self.acquire_exclusive_gpu_handoff_with_timeout(LOAD_TIMEOUT)
+            .await
+    }
+
+    async fn acquire_exclusive_gpu_handoff_with_timeout(
+        self: &Arc<Self>,
+        timeout: Duration,
+    ) -> Result<ExclusiveGpuHandoffLease> {
+        tokio::time::timeout(timeout, async {
+            let mut gates = Vec::with_capacity(self.models.len());
+            for (model, residency) in &self.models {
+                let operation = residency.operation.clone().lock_owned().await;
+                let gate = self
+                    .acquire_gate_write(residency, "exclusive_gpu_handoff_write")
+                    .await;
+                let instance = residency
+                    .instance
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                let gate = if let Some((instance_id, _, _)) = instance {
+                    let (completion, result) = tokio::sync::oneshot::channel();
+                    let intent = ModelIntent::Unload {
+                        intent_id: None,
+                        canonical_model_ref: Some(model.clone()),
+                        target: UnloadTarget::Instance(instance_id.clone()),
+                        options: UnloadOptions {
+                            force: false,
+                            ..Default::default()
+                        },
+                        source: IntentSource::NativeLifecycle,
+                        completion: Some(completion),
+                    };
+                    self.intents
+                        .send(intent)
+                        .await
+                        .context("native model lifecycle unavailable for plugin GPU handoff")?;
+                    // Once the unload intent is accepted by the control loop,
+                    // transfer ownership of the write gate and operation lock
+                    // to a detached task so timeout or caller cancellation
+                    // keeps the gate held until unload finishes and still
+                    // clears the matching instance record.
+                    let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+                    let residency_for_task = residency.clone();
+                    let model_name = model.clone();
+                    tokio::spawn(async move {
+                        let _operation = operation;
+                        let outcome = match result.await {
+                            Err(_) => Err(anyhow::anyhow!(
+                                "native model unload interrupted during plugin GPU handoff"
+                            )),
+                            Ok(Ok(_)) => {
+                                let mut slot = residency_for_task
+                                    .instance
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner());
+                                if slot
+                                    .as_ref()
+                                    .is_some_and(|(id, _, _)| id == &instance_id)
+                                {
+                                    *slot = None;
+                                }
+                                Ok(())
+                            }
+                            Ok(Err(unload_err)) => {
+                                // An earlier owner-requested unload or exit may have already
+                                // freed the GPU and cleared residency while this unload was queued.
+                                let still_resident = residency_for_task
+                                    .instance
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .as_ref()
+                                    .is_some_and(|(id, _, _)| id == &instance_id);
+                                if still_resident {
+                                    Err(unload_err).with_context(|| {
+                                        format!(
+                                            "failed to unload native model '{model_name}' for exclusive_gpu plugin handoff"
+                                        )
+                                    })
+                                } else {
+                                    Ok(())
+                                }
+                            }
+                        };
+                        let _ = done_tx.send(outcome.map(|_| gate));
+                    });
+                    done_rx
+                        .await
+                        .context("native model unload task stopped during plugin GPU handoff")??
+                } else {
+                    drop(operation);
+                    gate
+                };
+                gates.push(gate);
+            }
+            Ok(ExclusiveGpuHandoffLease { _gates: gates })
+        })
+        .await
+        .context("exclusive GPU handoff wait timed out")?
     }
 
     /// Spawn only the real load; cancelled callers leave no queued acquisition jobs.
@@ -461,6 +782,8 @@ pub(super) async fn install(
         models,
         targets,
         intents,
+        #[cfg(test)]
+        gate_wait_checkpoint: std::sync::Mutex::new(None),
     });
     if node.native_model_lifecycle.set(lifecycle.clone()).is_err() {
         return Ok(());

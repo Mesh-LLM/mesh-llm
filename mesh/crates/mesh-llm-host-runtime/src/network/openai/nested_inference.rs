@@ -32,6 +32,30 @@ impl Drop for SingleModelCapability {
     }
 }
 
+fn pending_exclusive_gpu() -> &'static Mutex<HashSet<RequestId>> {
+    static PENDING: OnceLock<Mutex<HashSet<RequestId>>> = OnceLock::new();
+    PENDING.get_or_init(Mutex::default)
+}
+
+pub(super) struct ExclusiveGpuCallerCapability(RequestId);
+
+impl ExclusiveGpuCallerCapability {
+    pub(super) fn new(id: RequestId) -> Self {
+        pending_exclusive_gpu().lock().unwrap().insert(id);
+        Self(id)
+    }
+}
+
+impl Drop for ExclusiveGpuCallerCapability {
+    fn drop(&mut self) {
+        pending_exclusive_gpu().lock().unwrap().remove(&self.0);
+    }
+}
+
+pub(super) fn consume_exclusive_gpu_caller(id: RequestId) -> bool {
+    pending_exclusive_gpu().lock().unwrap().remove(&id)
+}
+
 pub(super) fn consume(id: RequestId) -> bool {
     pending().lock().unwrap().remove(&id)
 }
