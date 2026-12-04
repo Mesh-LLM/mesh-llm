@@ -15,21 +15,36 @@ use tokio::sync::{oneshot, watch};
 // Routing fixtures also publish positive LLM evidence, just as real loaded
 // runtimes do. Compatibility discovery intentionally excludes legacy unknowns.
 async fn advertise_test_targets(node: &mesh::Node, targets: &election::ModelTargets) {
+    advertise_test_targets_with_params(node, targets, &[]).await;
+}
+
+async fn advertise_test_targets_with_params(
+    node: &mesh::Node,
+    targets: &election::ModelTargets,
+    parameter_counts_b: &[(&str, f64)],
+) {
     let names = callable_models(targets);
     node.set_hosted_models(names.clone()).await;
     node.set_served_model_descriptors(
         names
             .into_iter()
-            .map(|name| mesh::ServedModelDescriptor {
-                identity: mesh::ServedModelIdentity {
-                    model_name: name,
+            .map(|name| {
+                let parameter_count_b = parameter_counts_b
+                    .iter()
+                    .find(|(model, _)| *model == name)
+                    .map(|(_, count)| *count);
+                mesh::ServedModelDescriptor {
+                    identity: mesh::ServedModelIdentity {
+                        model_name: name,
+                        ..Default::default()
+                    },
+                    metadata: Some(mesh::ServedModelMetadata {
+                        workload_class: Some(mesh::ModelWorkloadClass::CausalGeneration),
+                        parameter_count_b,
+                        ..Default::default()
+                    }),
                     ..Default::default()
-                },
-                metadata: Some(mesh::ServedModelMetadata {
-                    workload_class: Some(mesh::ModelWorkloadClass::CausalGeneration),
-                    ..Default::default()
-                }),
-                ..Default::default()
+                }
             })
             .collect(),
     )
@@ -116,6 +131,30 @@ async fn spawn_api_proxy_test_harness_with_plugin_manager_and_contexts(
         node.set_model_runtime_context_length(model, Some(*context_length))
             .await;
     }
+    node.set_plugin_manager(plugin_manager).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (_target_tx, target_rx) = watch::channel(targets);
+    let handle = tokio::spawn(api_proxy(
+        node,
+        addr.port(),
+        target_rx,
+        Some(listener.into()),
+        false,
+        affinity::AffinityRouter::default(),
+    ));
+    (addr, handle)
+}
+
+async fn spawn_api_proxy_test_harness_with_plugin_manager_and_params(
+    targets: election::ModelTargets,
+    plugin_manager: plugin::PluginManager,
+    parameter_counts_b: &[(&str, f64)],
+) -> (SocketAddr, tokio::task::JoinHandle<()>) {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .unwrap();
+    advertise_test_targets_with_params(&node, &targets, parameter_counts_b).await;
     node.set_plugin_manager(plugin_manager).await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

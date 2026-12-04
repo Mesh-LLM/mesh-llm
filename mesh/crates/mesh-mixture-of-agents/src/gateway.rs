@@ -11,7 +11,7 @@ use crate::resolve::resolve_decision;
 use crate::response::error_response;
 use crate::session::Session;
 use crate::tool_result::handle_tool_result;
-use crate::turn::{DecisionResolution, ForcedToolChoice, TurnKind, TurnResult};
+use crate::turn::{DecisionResolution, Draft, ForcedToolChoice, TurnKind, TurnResult};
 use crate::worker;
 use crate::{MOA_ERR_ALL_WORKERS_FAILED, session, tool_turn};
 use serde_json::{Value, json};
@@ -272,18 +272,20 @@ async fn handle_query(
     // early-exit source, the answer grace, is a timeout rather than a quality
     // signal; when refinement is expected it is configured above to bound the
     // gather without finalizing, so it no longer pre-empts this round.)
+    let mut refined = false;
     if early_decision.is_none()
         && refinement::should_refine(config, outputs.len())
-        && let Some((refined, refine_summaries)) =
+        && let Some((refined_outputs, refine_summaries)) =
             refinement::refine_round(config, session, &outputs).await
     {
         tracing::info!(
             "moa: refinement round produced {} draft(s) from {}",
-            refined.len(),
+            refined_outputs.len(),
             outputs.len(),
         );
-        outputs = refined;
+        outputs = refined_outputs;
         summaries.extend(refine_summaries);
+        refined = true;
     }
 
     if outputs.is_empty() {
@@ -294,6 +296,9 @@ async fn handle_query(
             reducer_attempts: 0,
             turn_kind: TurnKind::Failed,
             elapsed_ms: start.elapsed().as_millis() as u64,
+            synthesized: false,
+            refined: false,
+            drafts: Vec::new(),
         };
     }
 
@@ -327,7 +332,8 @@ async fn handle_query(
         } else {
             decision
         };
-    let (response_body, reducer_used, reducer_attempts) = resolve_decision(
+    let drafts: Vec<Draft> = outputs.iter().map(Draft::from_output).collect();
+    let resolved = resolve_decision(
         config,
         DecisionResolution {
             session,
@@ -345,19 +351,22 @@ async fn handle_query(
     // consensus AND didn't need to escalate to the reducer. A reducer-
     // escalated turn is "fanout" even if early_decision was set, because
     // we still did the expensive serial call.
-    let turn_kind = if took_early_exit && !reducer_used {
+    let turn_kind = if took_early_exit && !resolved.reducer_used {
         TurnKind::EarlyExit
     } else {
         TurnKind::Fanout
     };
 
     TurnResult {
-        response_body,
+        response_body: resolved.response_body,
         worker_summaries: summaries,
-        reducer_used,
-        reducer_attempts,
+        reducer_used: resolved.reducer_used,
+        reducer_attempts: resolved.reducer_attempts,
         turn_kind,
         elapsed_ms: start.elapsed().as_millis() as u64,
+        synthesized: resolved.synthesized,
+        refined,
+        drafts,
     }
 }
 

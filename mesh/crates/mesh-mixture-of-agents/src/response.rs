@@ -479,7 +479,7 @@ mod response_builder_tests {
         };
         let selected_tool_names = ["lookup_probe_fact".to_string()];
         let allowed_tools = ["lookup_probe_fact".to_string()];
-        let (resp, reducer_used, attempts) = resolve_decision(
+        let resolved = resolve_decision(
             &config,
             DecisionResolution {
                 session: &session,
@@ -493,8 +493,10 @@ mod response_builder_tests {
         )
         .await;
 
-        assert!(!reducer_used);
-        assert_eq!(attempts, 0);
+        assert!(!resolved.reducer_used);
+        assert!(!resolved.synthesized);
+        assert_eq!(resolved.reducer_attempts, 0);
+        let resp = resolved.response_body;
         assert_eq!(
             resp.pointer("/choices/0/finish_reason")
                 .and_then(Value::as_str),

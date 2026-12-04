@@ -377,3 +377,305 @@ async fn test_builtin_moa_single_model_preserves_small_context_request() {
     proxy_handle.abort();
     worker_handle.abort();
 }
+
+const MOA_CAPTURE_CHILD_ENV: &str = "MESH_LLM_TEST_MOA_CAPTURE_CHILD";
+const MOA_CAPTURE_EXPECT_FILE_ENV: &str = "MESH_LLM_TEST_MOA_CAPTURE_EXPECT_FILE";
+
+async fn spawn_reducer_aware_upstream(
+    draft_body: &str,
+    synthesized_body: &str,
+    reducer_marker: &str,
+) -> (
+    u16,
+    Arc<std::sync::atomic::AtomicUsize>,
+    tokio::task::JoinHandle<()>,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let draft = draft_body.to_string();
+    let synthesized = synthesized_body.to_string();
+    let marker = reducer_marker.as_bytes().to_vec();
+    let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let request_count = Arc::clone(&requests);
+    let handle = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let draft = draft.clone();
+            let synthesized = synthesized.clone();
+            let marker = marker.clone();
+            let request_count = Arc::clone(&request_count);
+            tokio::spawn(async move {
+                let raw = read_raw_http_request(&mut stream).await;
+                request_count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let body = if contains_bytes(&raw, &marker) {
+                    synthesized
+                } else {
+                    draft
+                };
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(reply.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            });
+        }
+    });
+    (port, requests, handle)
+}
+
+#[test]
+fn test_builtin_moa_committee_captures_synthesized_turn_to_jsonl() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let capture_path = dir.path().join("moa-turns.jsonl");
+
+    // Capture path is cached in a OnceLock, so run the full proxy + built-in
+    // MoA committee in a child test process with the env var set.
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "runtime::proxy::tests::test_builtin_moa_committee_capture_child",
+            "--nocapture",
+        ])
+        .env(MOA_CAPTURE_CHILD_ENV, "1")
+        .env(MOA_CAPTURE_EXPECT_FILE_ENV, "1")
+        .env(mesh_llm_moa_plugin::capture::CAPTURE_PATH_ENV, &capture_path)
+        .output()
+        .expect("spawn built-in MoA capture child");
+    assert!(
+        output.status.success(),
+        "built-in MoA capture child failed:\n{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "child test filter must execute its assertion"
+    );
+
+    let raw = std::fs::read_to_string(&capture_path).expect("read capture jsonl");
+    let lines: Vec<&str> = raw.lines().collect();
+    assert_eq!(lines.len(), 1, "expected exactly one captured turn: {raw}");
+    let entry: serde_json::Value = serde_json::from_str(lines[0]).expect("valid capture json");
+
+    assert_eq!(entry["messages"][0]["content"], "Explain ownership in Rust.");
+    assert_eq!(entry["synthesized"], true);
+    assert_eq!(entry["refined"], false);
+    assert_eq!(entry["reducer_used"], true);
+    assert_eq!(entry["turn_kind"], "fanout");
+    assert_eq!(
+        entry["final"]["content"],
+        "Synthesized answer combining worker A and worker B."
+    );
+
+    let drafts = entry["drafts"].as_array().expect("drafts array");
+    assert_eq!(drafts.len(), 2, "expected both committee drafts: {entry}");
+    let mut draft_pairs: Vec<(&str, &str)> = drafts
+        .iter()
+        .map(|draft| {
+            (
+                draft["model"].as_str().expect("draft model"),
+                draft["text"].as_str().expect("draft text"),
+            )
+        })
+        .collect();
+    draft_pairs.sort_unstable();
+    assert_eq!(
+        draft_pairs,
+        vec![
+            ("worker-a", "Draft from worker A."),
+            ("worker-b", "Draft from worker B."),
+        ]
+    );
+
+    let workers = entry["workers"].as_array().expect("workers array");
+    assert_eq!(workers.len(), 2);
+    assert!(workers.iter().all(|worker| worker["succeeded"] == true));
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let mode = std::fs::metadata(&capture_path)
+            .expect("capture file metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600, "capture file must be owner-only (0600)");
+    }
+
+    // Verify an empty capture path leaves capture disabled without breaking the turn.
+    let disabled_output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "runtime::proxy::tests::test_builtin_moa_committee_capture_child",
+            "--nocapture",
+        ])
+        .env(MOA_CAPTURE_CHILD_ENV, "1")
+        .env(mesh_llm_moa_plugin::capture::CAPTURE_PATH_ENV, "")
+        .output()
+        .expect("spawn built-in MoA capture-disabled child");
+    assert!(
+        disabled_output.status.success(),
+        "capture-disabled child failed:\n{}{}",
+        String::from_utf8_lossy(&disabled_output.stdout),
+        String::from_utf8_lossy(&disabled_output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&disabled_output.stdout).contains("1 passed"),
+        "capture-disabled child filter must execute its assertion"
+    );
+
+    // Verify a failing capture append (missing parent dir) never fails the turn.
+    let missing_parent_path = dir.path().join("missing-parent").join("turns.jsonl");
+    let unwritable_output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "runtime::proxy::tests::test_builtin_moa_committee_capture_child",
+            "--nocapture",
+        ])
+        .env(MOA_CAPTURE_CHILD_ENV, "1")
+        .env(
+            mesh_llm_moa_plugin::capture::CAPTURE_PATH_ENV,
+            &missing_parent_path,
+        )
+        .output()
+        .expect("spawn built-in MoA unwritable-capture child");
+    assert!(
+        unwritable_output.status.success(),
+        "unwritable-capture child failed:\n{}{}",
+        String::from_utf8_lossy(&unwritable_output.stdout),
+        String::from_utf8_lossy(&unwritable_output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&unwritable_output.stdout).contains("1 passed"),
+        "unwritable-capture child filter must execute its assertion"
+    );
+    assert!(!missing_parent_path.exists());
+}
+
+#[tokio::test]
+async fn test_builtin_moa_committee_capture_child() {
+    if std::env::var_os(MOA_CAPTURE_CHILD_ENV).is_none() {
+        return;
+    }
+
+    let draft_a = json!({
+        "id": "chatcmpl-worker-a-draft",
+        "object": "chat.completion",
+        "model": "worker-a",
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": "Draft from worker A."},
+            "finish_reason": "stop"
+        }],
+        "usage": {"prompt_tokens": 6, "completion_tokens": 5, "total_tokens": 11}
+    })
+    .to_string();
+    let synthesized = json!({
+        "id": "chatcmpl-worker-a-synth",
+        "object": "chat.completion",
+        "model": "worker-a",
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": "Synthesized answer combining worker A and worker B."},
+            "finish_reason": "stop"
+        }],
+        "usage": {"prompt_tokens": 24, "completion_tokens": 9, "total_tokens": 33}
+    })
+    .to_string();
+    let draft_b = json!({
+        "id": "chatcmpl-worker-b-draft",
+        "object": "chat.completion",
+        "model": "worker-b",
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": "Draft from worker B."},
+            "finish_reason": "stop"
+        }],
+        "usage": {"prompt_tokens": 6, "completion_tokens": 5, "total_tokens": 11}
+    })
+    .to_string();
+
+    let (worker_a_port, worker_a_requests, worker_a_handle) =
+        spawn_reducer_aware_upstream(&draft_a, &synthesized, "Draft from worker B.").await;
+    let (worker_b_port, worker_b_requests, worker_b_handle) =
+        spawn_repeating_upstream(&draft_b).await;
+
+    let plugin_manager = start_moa_plugin_manager().await;
+    let (proxy_addr, proxy_handle) = spawn_api_proxy_test_harness_with_plugin_manager_and_params(
+        local_targets(&[("worker-a", worker_a_port), ("worker-b", worker_b_port)]),
+        plugin_manager.clone(),
+        &[("worker-a", 32.0), ("worker-b", 14.0)],
+    )
+    .await;
+    crate::network::openai::virtual_model::install_inference_bridge(
+        &plugin_manager,
+        proxy_addr.port(),
+    )
+    .await;
+
+    let body = json!({
+        "model": "mesh",
+        "messages": [{"role": "user", "content": "Explain ownership in Rust."}],
+        "stream": false,
+    })
+    .to_string();
+    let request = format!(
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    let response = send_request_and_read_response(proxy_addr, vec![request.into_bytes()]).await;
+
+    assert!(
+        response.starts_with("HTTP/1.1 200 OK"),
+        "unexpected committee response: {response}"
+    );
+    assert!(
+        response.contains("Synthesized answer combining worker A and worker B."),
+        "expected synthesized reducer answer: {response}"
+    );
+    let lower = response.to_ascii_lowercase();
+    assert!(
+        lower.contains("x-moa-turn: fanout"),
+        "expected fanout turn header: {response}"
+    );
+    assert!(
+        lower.contains("x-moa-reducer: true"),
+        "expected reducer header: {response}"
+    );
+    assert!(
+        worker_a_requests.load(std::sync::atomic::Ordering::Relaxed) >= 2,
+        "worker-a (32B) should serve both a worker draft and the reducer call"
+    );
+    assert!(
+        worker_b_requests.load(std::sync::atomic::Ordering::Relaxed) >= 1,
+        "worker-b (14B) should serve a worker draft"
+    );
+
+    if std::env::var_os(MOA_CAPTURE_EXPECT_FILE_ENV).is_some()
+        && let Some(capture_path) = std::env::var_os(mesh_llm_moa_plugin::capture::CAPTURE_PATH_ENV)
+            .filter(|v| !v.is_empty())
+    {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Ok(content) = std::fs::read_to_string(&capture_path)
+                && content.ends_with('\n')
+                && !content.trim().is_empty()
+            {
+                break;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "timed out waiting for async MoA capture write to {:?}",
+                capture_path
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    proxy_handle.abort();
+    worker_a_handle.abort();
+    worker_b_handle.abort();
+}
