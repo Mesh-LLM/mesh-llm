@@ -399,10 +399,6 @@ runner policy. Pull requests remain on GitHub-hosted runners. Hardware-qualified
 See [MAINTAINERS.md](MAINTAINERS.md) for the Mesh maintainers
 and [CONTRIBUTING.md](CONTRIBUTING.md) to get involved.
 
-Mesh LLM is experimental distributed-systems software. When you report bugs,
-include the command you ran, platform/backend flavor, `/api/status` output if
-available, and whether the node was private, published, or joined with `--auto`.
-
 ## Project sponsors
 
 Mesh LLM is free and open source, thanks to the hard work of contributors and sponsors.
