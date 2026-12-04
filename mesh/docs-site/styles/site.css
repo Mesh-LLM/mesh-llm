@@ -1466,6 +1466,7 @@ body.is-stage2-active:not(.is-stage2-complete) nav.top {
 .btn .arr { font-family: var(--mono); font-size: 0.78125rem; opacity: 0.85;}
 .btn-sm { min-height: 30px; padding: 0 10px; font-size: 0.78125rem; border-radius: 8px;}
 .nav-cta .nav-github { display: inline-flex; }
+.nav-cta .nav-buzz svg { width: 14px; height: 14px; }
 @media (max-width: 479px) {
   .nav-cta .nav-github {
     padding-inline: 0.625rem;
@@ -8708,3 +8709,6 @@ body.is-stage2-debug-scrubber-visible .stage2-scroll.is-stage2-scrubbable .stage
     transition-duration: 0.01ms !important;
   }
 }
+.nav-try-cta { color: #3b82f6; font-weight: 600; }
+.nav-try-cta svg { width: 13px; height: 13px; }
+.nav-try:hover .nav-try-cta { color: #60a5fa; }
