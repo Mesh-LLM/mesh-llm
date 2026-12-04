@@ -418,10 +418,8 @@ for backing the project.
       </a>
     </td>
     <td align="center" valign="middle" width="280" height="120">
-      <a href="https://generalinference.xyz">
-        <img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo.svg#gh-light-mode-only" height="32">
-        <img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo-white.svg#gh-dark-mode-only" height="32">
-      </a>
+      <a href="https://generalinference.xyz/#gh-light-mode-only"><img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo.svg" height="32"></a>
+      <a href="https://generalinference.xyz/#gh-dark-mode-only"><img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo-white.svg" height="32"></a>
     </td>
   </tr>
 </table>
