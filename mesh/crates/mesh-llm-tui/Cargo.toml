@@ -14,7 +14,7 @@ categories = ["command-line-interface"]
 workspace = true
 
 [dependencies]
-ansi-to-tui = "8"
+ansi-to-tui = "9"
 anyhow.workspace = true
 chrono = { version = "0.4", features = ["serde"] }
 crossterm = "0.29"
