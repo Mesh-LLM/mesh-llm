@@ -210,48 +210,22 @@ async fn runtime_activity_override_uses_put_and_delete() {
 }
 
 #[tokio::test]
-async fn owner_lifecycle_routes_enforce_exact_target_shapes_before_connecting() {
+async fn local_model_intent_requires_one_valid_target() {
     let state = build_test_mesh_api().await;
-    let invalid = [
-        (
-            "/api/runtime/control/load-model",
-            r#"{"endpoint":"unused","model":"model/test","instance_id":"runtime-2"}"#,
-            "load-model requires a model reference",
-        ),
-        (
-            "/api/runtime/control/ensure-model",
-            r#"{"endpoint":"unused","instance_id":"runtime-2"}"#,
-            "ensure-model requires a model reference",
-        ),
-        (
-            "/api/runtime/control/unload-model",
-            r#"{"endpoint":"unused","model":"model/test","instance_id":"runtime-2"}"#,
-            "unload-model requires exactly one",
-        ),
-        (
-            "/api/runtime/control/drain-model",
-            r#"{"endpoint":"unused"}"#,
-            "drain-model requires exactly one",
-        ),
-        (
-            "/api/runtime/control/unload-model",
-            r#"{"endpoint":"unused","model":"model/test","profile":"low-ctx"}"#,
-            "unload-model requires exactly one",
-        ),
-        (
-            "/api/runtime/control/load-model",
-            r#"{"model":"model/test"}"#,
-            "control_endpoint_required",
-        ),
-    ];
-
-    for (path, body, expected) in invalid {
-        let response =
-            send_runtime_lifecycle_request(state.clone(), lifecycle_post(path, body)).await;
-        assert!(
-            response.starts_with("HTTP/1.1 400 Bad Request"),
-            "unexpected response for {path}: {response}"
-        );
-        assert!(response.contains(expected), "unexpected response: {response}");
+    for (body, expected) in [
+        (r#"{"action":"load","model":""}"#, "model must not be empty"),
+        (r#"{"action":"ensure","instance_id":"runtime-2"}"#, "Invalid model intent"),
+        (r#"{"action":"unload","model":"model/test","instance_id":"runtime-2"}"#, "one model or instance_id"),
+        (r#"{"action":"drain"}"#, "one model or instance_id"),
+        (r#"{"action":"drain","model":"model/test","drain_timeout_secs":0}"#, "outside the configured range"),
+        (r#"{"action":"unload","model":"model/test","profile":"low-ctx"}"#, "Invalid model intent"),
+        (r#"{"action":"load","endpoint":"unused","model":"model/test"}"#, "Invalid model intent"),
+    ] {
+        let response = send_runtime_lifecycle_request(
+            state.clone(),
+            lifecycle_post("/api/runtime/model-intents", body),
+        ).await;
+        assert!(response.starts_with("HTTP/1.1 400"), "{response}");
+        assert!(response.contains(expected), "{response}");
     }
 }

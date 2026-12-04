@@ -16,7 +16,6 @@ import type { DataMode } from '@/lib/data-mode/data-mode-context'
 import type { MeshPluginUiConfigMountContext, MeshPluginUiMountHandle } from '@/features/plugins/web-ui/host-contract'
 import type { PluginSummaryRaw, PluginWebUiStateRaw } from '@/lib/api/plugin-types'
 import * as configAdapterModule from '@/features/configuration/api/config-adapter'
-import * as configQueryModule from '@/features/configuration/api/use-config-query'
 
 const blockedBlocker = vi.hoisted(() => ({ status: 'blocked', proceed: vi.fn(), reset: vi.fn() }))
 const idleBlocker = vi.hoisted(() => ({ status: 'idle', proceed: vi.fn(), reset: vi.fn() }))
@@ -362,7 +361,6 @@ afterEach(() => {
 export {
   blockedBlocker,
   configAdapterModule,
-  configQueryModule,
   defaultBlockerTransition,
   disabledPluginWebUi,
   featureFlagMocks,

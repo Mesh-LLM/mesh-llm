@@ -63,28 +63,3 @@ async fn accept_loop_exits_once_the_endpoint_is_closed() -> anyhow::Result<()> {
         .expect("accept loop should exit when the endpoint closes")?;
     Ok(())
 }
-
-#[tokio::test]
-async fn shutdown_control_listener_closes_the_control_endpoint() -> anyhow::Result<()> {
-    let (node, secret_key) = Node::new_for_tests_with_secret(super::NodeRole::Worker).await?;
-    *node.owner_summary.lock().await = verified_owner_summary("owner-a");
-    node.maybe_start_control_listener(secret_key, None, None)
-        .await?;
-
-    let control_endpoint = node
-        .control_listener
-        .lock()
-        .await
-        .as_ref()
-        .map(|listener| listener.endpoint.clone())
-        .expect("a verified owner should start a control listener");
-    assert!(!control_endpoint.is_closed());
-
-    node.shutdown_control_listener().await;
-
-    assert!(
-        control_endpoint.is_closed(),
-        "the owner-control endpoint is a second iroh endpoint and needs the same graceful close"
-    );
-    Ok(())
-}

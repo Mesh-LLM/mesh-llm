@@ -100,11 +100,9 @@ pub use self::config::{
     in_process_builtin_spec, load_config, parse_config_toml, resolve_plugins, validate_config_file,
 };
 pub(crate) use self::config::{ModelConfigDefaults, SkippyConfig};
-#[cfg(test)]
-pub(crate) use self::config::{ModelFitConfig, RequestDefaultsConfig, ThroughputConfig};
 pub(crate) use self::config::{
-    mesh_requirements_config_from_runtime, mesh_requirements_config_to_runtime,
-    mesh_requirements_validation_error, validate_config_diagnostics_with_installed_plugin_schemas,
+    mesh_requirements_config_to_runtime, mesh_requirements_validation_error,
+    validate_config_diagnostics_with_installed_plugin_schemas,
     validate_config_diagnostics_with_plugin_command_manifests,
 };
 use self::health::EndpointHealthState;

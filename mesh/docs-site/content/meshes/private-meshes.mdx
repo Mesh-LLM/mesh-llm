@@ -116,33 +116,7 @@ manifest, trust defaults, and local lifecycle controls.
 
 ## Control an owned node
 
-Mesh membership and private owner-control are separate
-boundaries. To manage a model on one remote node you own, read that target's
-endpoint token locally and transfer it out of band:
-
-```sh
-mesh-llm runtime bootstrap --json
-```
-
-From a controlling node authenticated as the same owner:
-
-```sh
-mesh-llm runtime load-model \
-  --endpoint '<control-endpoint>' --model '<canonical-model-ref>'
-mesh-llm runtime ensure-model \
-  --endpoint '<control-endpoint>' --model '<canonical-model-ref>'
-mesh-llm runtime unload-model \
-  --endpoint '<control-endpoint>' --model '<canonical-model-ref>'
-mesh-llm runtime drain-model \
-  --endpoint '<control-endpoint>' --instance-id '<instance-id>'
-```
-
-The endpoint token pins exactly one target. These commands travel over
-`mesh-llm-control/2`, require same-owner authentication, and create session-only
-intents. They do not persist TOML, use public gossip, or silently fall back to
-mesh request streams. Public mixed-version join and routing continue
-independently; an older target that lacks owner lifecycle support returns a
-typed unsupported result.
-
-See [Runtime Lifecycle](/docs/configuration/runtime-lifecycle/#owner-control-lifecycle)
-for command and drain semantics.
+Install the [Operator plugin](https://github.com/Mesh-LLM/operator) for remote
+administration. Create an Operator endpoint token for the target and use a
+client identity authenticated by the same Mesh owner. Join and inference use
+the regular Mesh membership and routing protocols.

@@ -212,7 +212,6 @@ impl Node {
             release_attestation: Arc::new(Mutex::new(None)),
             release_attestation_summary: Arc::default(),
             owner_summary: Arc::new(Mutex::new(owner_summary)),
-            control_listener: Arc::new(Mutex::new(None)),
             trust_store: Arc::new(Mutex::new(owner_runtime.trust_store)),
             trust_policy: owner_runtime.trust_policy,
             private_nodes: PrivateNodes::kept_current(config, config_path, reload),
@@ -243,9 +242,6 @@ impl Node {
             peer_stage_source_fetch: policy.peer_stage_source_fetch,
             runtime_intents: Arc::new(std::sync::Mutex::new(Vec::new())),
             runtime_instance_lifecycles: Arc::new(std::sync::Mutex::new(HashMap::new())),
-            owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
-            #[cfg(test)]
-            test_apply_config_deadline: Arc::default(),
             native_model_lifecycle: Arc::default(),
             model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
             memberships: MeshMemberships::default(),
@@ -254,15 +250,6 @@ impl Node {
             local_endpoints: LocalEndpoints::default(),
             is_membership: false,
         };
-
-        node.maybe_start_control_listener(
-            secret_key,
-            owner_config.as_ref().and_then(|config| config.control_bind),
-            owner_config
-                .as_ref()
-                .and_then(|config| config.control_advertise_addr),
-        )
-        .await?;
 
         // Accept loop starts but waits for start_accepting() before processing connections.
         // This lets a node exist before it is ready to accept mesh traffic.

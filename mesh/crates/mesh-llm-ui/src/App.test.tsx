@@ -300,45 +300,19 @@ describe('App routing and status', () => {
     expect(await screen.findByRole('radio', { name: 'Harness' })).toHaveAttribute('aria-checked', 'true')
   })
 
-  it('desktop unknown path fallback resolves to dashboard behavior', async () => {
+  it('renders the missing-route screen for an unknown path', async () => {
     const testRouter = renderAppRoute('/unknown-path')
 
-    const networkLink = await screen.findByRole('link', { name: 'Network' })
-    expect(networkLink).toHaveAttribute('aria-current', 'page')
-    await waitFor(() => expect(testRouter.state.location.pathname).toBe('/unknown-path'))
-    expect(screen.queryByRole('button', { name: /New chat/i })).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Route not found' })).toBeInTheDocument()
+    expect(testRouter.state.location.pathname).toBe('/unknown-path')
   })
 
-  it('mobile unknown path fallback also syncs dashboard state', async () => {
-    const previousInnerWidth = window.innerWidth
-    Object.defineProperty(window, 'innerWidth', {
-      configurable: true,
-      writable: true,
-      value: 640
-    })
-    const testRouter = renderAppRoute('/unknown-path')
-
-    try {
-      const networkLink = await screen.findByRole('link', { name: 'Network' })
-      expect(networkLink).toHaveAttribute('aria-current', 'page')
-      await waitFor(() => expect(testRouter.state.location.pathname).toBe('/unknown-path'))
-      expect(screen.queryByRole('button', { name: /New chat/i })).not.toBeInTheDocument()
-    } finally {
-      Object.defineProperty(window, 'innerWidth', {
-        configurable: true,
-        writable: true,
-        value: previousInnerWidth
-      })
-    }
-  })
-
-  it('/dashboard route renders without redirecting to /config', async () => {
+  it('redirects an old dashboard bookmark to chat', async () => {
     const testRouter = renderAppRoute('/dashboard')
 
-    const networkLink = await screen.findByRole('link', { name: 'Network' })
-    expect(networkLink).toHaveAttribute('aria-current', 'page')
-    await waitFor(() => expect(testRouter.state.location.pathname).not.toBe('/configuration'))
-    expect(screen.queryByRole('button', { name: /New chat/i })).not.toBeInTheDocument()
+    await screen.findByTestId('chat-input')
+    expect(testRouter.state.location.pathname).toBe('/chat')
+    expect(screen.queryByRole('link', { name: 'Network' })).not.toBeInTheDocument()
   })
 
   it('/chat route renders chat section content', async () => {

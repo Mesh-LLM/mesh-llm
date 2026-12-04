@@ -44,18 +44,11 @@ pub(crate) struct AcceptedMeshStream {
     pub(crate) stream_type: u8,
 }
 
-pub(crate) const MAX_CONTROL_STREAM_WORK_PER_CONNECTION: usize = 32;
 const MESH_STREAM_TYPE_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Grace period for a replaced peer connection to finish in-flight streams
 /// before it is explicitly closed.
 const REPLACED_CONNECTION_DRAIN_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
-
-pub(crate) fn control_stream_semaphore() -> Arc<tokio::sync::Semaphore> {
-    Arc::new(tokio::sync::Semaphore::new(
-        MAX_CONTROL_STREAM_WORK_PER_CONNECTION,
-    ))
-}
 
 pub(crate) enum ClosedConnectionRecovery {
     /// Redial the peer once `ticket`'s wait is over, if no newer close has
@@ -141,10 +134,6 @@ pub(crate) fn quic_bind_addr(bind: QuicBindSelection) -> Option<SocketAddr> {
     {
         None
     }
-}
-
-pub(crate) fn default_control_bind_addr() -> std::net::SocketAddr {
-    std::net::SocketAddr::from(([127, 0, 0, 1], 0))
 }
 
 pub(crate) fn endpoint_addr_has_public_ipv4(addr: &EndpointAddr) -> bool {
@@ -602,19 +591,6 @@ pub(crate) fn decode_signed_bootstrap_addrs(
         .collect()
 }
 
-pub(crate) fn control_endpoint_addr(
-    endpoint: &Endpoint,
-    advertise_addr: Option<std::net::SocketAddr>,
-) -> EndpointAddr {
-    let mut addr = endpoint.addr();
-    if let Some(advertise_addr) = advertise_addr {
-        addr.addrs
-            .retain(|addr| matches!(addr, TransportAddr::Relay(_)));
-        addr.addrs.insert(TransportAddr::Ip(advertise_addr));
-    }
-    addr
-}
-
 impl Node {
     /// Open a remote inference tunnel and recheck eligibility after dialing.
     pub(crate) async fn open_inference_http_tunnel(
@@ -683,33 +659,6 @@ impl Node {
                     tracing::warn!("Incoming connection error: {e}");
                 }
             });
-        }
-    }
-
-    pub(crate) async fn control_accept_loop(
-        &self,
-        endpoint: Endpoint,
-        shutdown_requested: Arc<std::sync::atomic::AtomicBool>,
-        shutdown: Arc<tokio::sync::Notify>,
-    ) {
-        loop {
-            if shutdown_requested.load(std::sync::atomic::Ordering::Acquire) {
-                break;
-            }
-            tokio::select! {
-                _ = shutdown.notified() => break,
-                incoming = endpoint.accept() => {
-                    let Some(incoming) = incoming else {
-                        break;
-                    };
-                    let node = self.clone();
-                    tokio::spawn(Box::pin(async move {
-                        if let Err(error) = node.handle_control_incoming(incoming).await {
-                            tracing::debug!("Control-plane incoming connection error: {error}");
-                        }
-                    }));
-                }
-            }
         }
     }
 

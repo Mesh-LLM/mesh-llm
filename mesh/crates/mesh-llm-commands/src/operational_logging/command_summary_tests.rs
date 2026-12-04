@@ -31,7 +31,6 @@ fn representative_command_summaries_survive_strict_sanitization() {
             "private/model",
         ],
         &["mesh-llm", "models", "recommended"],
-        &["mesh-llm", "runtime", "bootstrap"],
         &[
             "mesh-llm",
             "benchmark",

@@ -268,10 +268,7 @@ fn config_sync_apply_does_not_persist_the_lifecycle_log_parser_env_override() {
     std::fs::write(&config_path, "version = 1\n").expect("write config");
     let mut state = ConfigState::load(&config_path).expect("load");
 
-    // An owner fetches the snapshot, changes one setting and applies it.
-    let mut pushed = crate::protocol::convert::proto_config_to_mesh(
-        &crate::protocol::convert::mesh_config_to_proto(state.config()),
-    );
+    let mut pushed = state.config().clone();
     pushed.runtime.debug = true;
     let revision = state.revision();
     let result = state.apply(pushed, revision);
