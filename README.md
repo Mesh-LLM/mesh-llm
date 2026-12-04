@@ -403,6 +403,27 @@ Mesh LLM is experimental distributed-systems software. When you report bugs,
 include the command you ran, platform/backend flavor, `/api/status` output if
 available, and whether the node was private, published, or joined with `--auto`.
 
-## Support
+## Project sponsors
 
-The Mesh LLM project thanks [spiral.xyz](https://spiral.xyz) for their support.
+Mesh LLM is free and open source, and these sponsors support its development.
+Thank you to [Spiral](https://spiral.xyz) and [General Inference](https://generalinference.xyz)
+for backing the project.
+
+<table>
+  <tr>
+    <td align="center" valign="middle" width="280" height="120">
+      <a href="https://spiral.xyz">
+        <img alt="Spiral" src="mesh/docs/sponsors/spiral-logo.svg" height="72">
+      </a>
+    </td>
+    <td align="center" valign="middle" width="280" height="120">
+      <a href="https://generalinference.xyz">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="mesh/docs/sponsors/general-inference-logo-white.svg">
+          <source media="(prefers-color-scheme: light)" srcset="mesh/docs/sponsors/general-inference-logo.svg">
+          <img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo.svg" height="32">
+        </picture>
+      </a>
+    </td>
+  </tr>
+</table>
