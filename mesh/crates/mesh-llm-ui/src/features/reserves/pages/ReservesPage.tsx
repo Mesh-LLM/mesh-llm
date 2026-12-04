@@ -51,12 +51,7 @@ export function ReservesPageContent({ data = DASHBOARD_HARNESS }: ReservesPagePr
     )
   }
 
-  return (
-    <ReservesSurface
-      liveMeshVramGB={liveMeshVramGB}
-      providers={reserveProviders}
-    />
-  )
+  return <ReservesSurface liveMeshVramGB={liveMeshVramGB} providers={reserveProviders} />
 }
 
 export function ReservesPage(props: ReservesPageProps = {}) {
