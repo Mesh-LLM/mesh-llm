@@ -18,18 +18,28 @@ where
     G: Fn(Item) -> Output,
 {
     let total = items.len();
-    let deadline = tokio::time::Instant::now() + timeout;
     let items_copy = items.clone();
 
     let mut ops = stream::iter(items_copy.into_iter().enumerate())
         .map(|(i, item)| f(item).map(move |r| (i, r)))
         .buffer_unordered(CONCURRENCY);
 
+    let sleep = tokio::time::sleep(timeout);
+    let deadline = sleep.deadline();
+    tokio::pin!(sleep);
+
     let mut results: Vec<(usize, Output)> = Vec::with_capacity(total);
     loop {
-        match tokio::time::timeout_at(deadline, ops.next()).await {
-            Ok(Some(r)) => results.push(r),
-            Ok(None) | Err(_) => break,
+        if tokio::time::Instant::now() >= deadline {
+            break;
+        }
+        tokio::select! {
+            biased;
+            _ = &mut sleep => break,
+            next = ops.next() => match next {
+                Some(r) => results.push(r),
+                None => break,
+            },
         }
     }
     drop(ops);
