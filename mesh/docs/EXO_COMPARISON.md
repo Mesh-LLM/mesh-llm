@@ -44,7 +44,7 @@ package-backed layer splits.
 | Agent integrations | Generic OpenAI-compatible client support | Built-in launchers for Goose, Claude Code, OpenCode, Pi; blackboard plugin; MCP server at `:3131/mcp` |
 | Mixture-of-Agents | Not available | Opt-in built-in plugin (`[[plugin]] name = "mesh-moa"`): non-streaming `model: "mesh"` text chat answered by a committee of models; one model when only one, or only small (<10B) or unknown-size, models are eligible |
 | Instance lifecycle | Explicit create/delete instance model with placement preview, placement compute, and SSE-based await | Automatic model serving on the local node or routing to a peer that has the requested model |
-| Operational model | Local cluster coordination across nearby devices with zero-config auto-discovery | Operator-controlled distributed serving across private or published meshes; owner-control plane with explicit endpoint bootstrap |
+| Operational model | Local cluster coordination across nearby devices with zero-config auto-discovery | Operator-controlled distributed serving across private or published meshes; optional Operator plugin for remote administration |
 | Image models | `EXO_ENABLE_IMAGE_MODELS=true` enables FLUX-based image generation and editing | Not a built-in capability; plugin-extensible |
 | Offline mode | `EXO_OFFLINE=true` runs from local models only | Full offline support via local catalog; no internet required for local models |
 | License | Apache-2.0 | Apache-2.0 |
@@ -96,9 +96,9 @@ updates, capability advertisements (vision, audio, multimodal, reasoning,
 tool_use, moe), and mesh membership information. Each node independently
 maintains its view of the mesh.
 
-The **owner-control plane** uses an additive `mesh-llm-control/2` lane with
-explicit endpoint bootstrap, separate from the public mesh plane for
-mixed-version compatibility.
+The optional [Operator plugin](https://github.com/Mesh-LLM/operator) owns remote
+administration over a separate QUIC endpoint. Mesh peers use their regular
+protocol for mixed-version join and inference.
 
 For model serving:
 - A single-machine-fit model runs locally

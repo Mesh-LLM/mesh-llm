@@ -485,14 +485,6 @@ assignment = "auto"
 parallel   = 2        # total parallel inference slots across all models
 
 # ---------------------------------------------------------------------------
-# Node identity and network
-# ---------------------------------------------------------------------------
-
-[owner_control]
-bind           = "0.0.0.0:7447"          # QUIC listen address
-advertise_addr = "203.0.113.10:7447"     # address announced to peers (same port as bind)
-
-# ---------------------------------------------------------------------------
 # Telemetry
 # ---------------------------------------------------------------------------
 
@@ -1515,9 +1507,9 @@ revision-checked writes, inventory refresh, model lifecycle, and KV cache.
 Operator peers use the private QUIC protocol `mesh-operator/1`. Create
 Operator identities and issue fresh endpoint tokens when migrating. The
 former `mesh-llm-control/1` and `mesh-llm-control/2` listeners and the
-`mesh-llm runtime` remote subcommands have been retired. Remove legacy
-`[owner_control]` listener settings from node configuration and configure
-the listener in Operator instead. Mesh data-plane peers retain their
+`mesh-llm runtime` remote subcommands have been retired. Configure the
+listener in Operator. Mesh discards legacy `[owner_control]` settings when it
+reads an existing node configuration. Mesh data-plane peers retain their
 existing protocol negotiation.
 
 Mesh provides a credential-gated loopback API for runtime operations.

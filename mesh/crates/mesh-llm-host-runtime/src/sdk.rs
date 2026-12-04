@@ -48,11 +48,11 @@ pub mod config {
         FlashAttentionType, GpuAssignment, GpuConfig, HardwareConfig, IntegerOrString,
         LocalServingNodeConfig, MeshConfig, ModelConfigDefaults, ModelConfigEditor,
         ModelConfigEntry, ModelDefaultsEditor, ModelFitConfig, ModelRuntimeKind, MultimodalConfig,
-        OwnerControlConfig, PluginConfigEditor, PluginConfigEntry, PrefixCacheConfig,
-        ReasoningBudget, ReasoningEnabled, RequestDefaultsConfig, ReservedObjectConfig,
-        SkippyConfig, SpeculativeConfig, StringOrStringList, TelemetryConfig,
-        TelemetryMetricsConfig, TensorSplitConfig, ThroughputConfig, config_path, config_to_toml,
-        load_config, parse_config_toml, validate_config,
+        PluginConfigEditor, PluginConfigEntry, PrefixCacheConfig, ReasoningBudget,
+        ReasoningEnabled, RequestDefaultsConfig, ReservedObjectConfig, SkippyConfig,
+        SpeculativeConfig, StringOrStringList, TelemetryConfig, TelemetryMetricsConfig,
+        TensorSplitConfig, ThroughputConfig, config_path, config_to_toml, load_config,
+        parse_config_toml, validate_config,
     };
 }
 

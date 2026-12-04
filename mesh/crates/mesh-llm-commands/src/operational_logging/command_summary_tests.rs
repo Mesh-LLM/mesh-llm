@@ -147,17 +147,8 @@ fn command_summary_covers_plugin_config_and_doctor_values_without_defaults() {
 #[test]
 fn command_summary_records_kv_cache_subcommands_and_redacts_values() {
     assert_eq!(
-        parsed_summary(&[
-            "mesh-llm",
-            "kv-cache",
-            "status",
-            "--endpoint",
-            "secret-endpoint",
-            "--port",
-            "4444",
-            "--json",
-        ]),
-        "mesh-llm kv-cache status --json --port 4444 --endpoint [REDACTED]"
+        parsed_summary(&["mesh-llm", "kv-cache", "status", "--port", "4444", "--json",]),
+        "mesh-llm kv-cache status --json --port 4444"
     );
     assert_eq!(
         parsed_summary(&[

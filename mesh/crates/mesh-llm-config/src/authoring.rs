@@ -10,7 +10,6 @@ use crate::{
 };
 use anyhow::{Result, bail};
 use mesh_llm_types::runtime::ModelRuntimeKind;
-use std::net::SocketAddr;
 
 #[derive(Clone, Debug, Default)]
 pub struct LocalServingNodeConfig {
@@ -20,8 +19,6 @@ pub struct LocalServingNodeConfig {
     pub context_size: Option<u32>,
     pub parallel: Option<usize>,
     pub mmproj: Option<String>,
-    pub owner_control_bind: Option<SocketAddr>,
-    pub owner_control_advertise_addr: Option<SocketAddr>,
     pub gpu_assignment: Option<GpuAssignment>,
 }
 
@@ -353,19 +350,6 @@ impl ConfigEditor {
         self
     }
 
-    pub fn set_owner_control_bind(&mut self, bind: Option<SocketAddr>) -> &mut Self {
-        self.config.owner_control.bind = bind;
-        self
-    }
-
-    pub fn set_owner_control_advertise_addr(
-        &mut self,
-        advertise_addr: Option<SocketAddr>,
-    ) -> &mut Self {
-        self.config.owner_control.advertise_addr = advertise_addr;
-        self
-    }
-
     pub fn defaults(&mut self) -> ModelDefaultsEditor<'_> {
         ModelDefaultsEditor {
             defaults: self.config.defaults.get_or_insert_with(Default::default),
@@ -409,12 +393,6 @@ impl ConfigEditor {
         self.set_version(Some(1));
         if let Some(assignment) = node.gpu_assignment {
             self.set_gpu_assignment(assignment);
-        }
-        if node.owner_control_bind.is_some() {
-            self.set_owner_control_bind(node.owner_control_bind);
-        }
-        if node.owner_control_advertise_addr.is_some() {
-            self.set_owner_control_advertise_addr(node.owner_control_advertise_addr);
         }
         let mut model = self.upsert_model(node.model, String::new())?;
         if let Some(device) = node.device {
@@ -796,28 +774,28 @@ mod schema_tests {
     #[test]
     fn schema_setting_builder_populates_control_surface_metadata() {
         let mut setting = ConfigSettingSchemaBuilder::new(
-            ConfigPath::from_fields(["owner_control", "bind"]),
+            ConfigPath::from_fields(["network", "bind"]),
             ConfigValueSchema::SocketAddr,
         );
         setting
             .owner(ConfigSettingOwner::BuiltIn)
             .support(ConfigSupportState::Supported)
             .control_surface(ConfigControlSurface::ConfigFile)
-            .control_surface(ConfigControlSurface::OwnerControl)
+            .control_surface(ConfigControlSurface::Api)
             .apply_mode(ConfigApplyMode::DynamicApply)
             .restart_scope(ConfigRestartScope::ProcessRestart)
             .visibility(ConfigVisibility::Advanced)
-            .description("Owner control listener bind address")
+            .description("Listener bind address")
             .constraint(ConfigConstraint::NonEmpty)
             .alias(ConfigPathAlias {
-                path: ConfigPath::from_fields(["owner_control", "listen"]),
+                path: ConfigPath::from_fields(["network", "listen"]),
                 kind: ConfigPathAliasKind::LegacyKey,
                 note: Some("legacy naming preserved for diagnostics".into()),
             });
 
         let built = setting.build();
 
-        assert_eq!(built.path.render(), "owner_control.bind");
+        assert_eq!(built.path.render(), "network.bind");
         assert_eq!(
             built.alias_policy.mode,
             ConfigAliasMode::CanonicalWithLegacyAliases
@@ -856,11 +834,11 @@ mod schema_tests {
         };
         let disable_condition = ConfigConditionalDisable {
             condition: ConfigControlCondition {
-                path: ConfigPath::from_fields(["owner_control", "bind"]),
+                path: ConfigPath::from_fields(["network", "bind"]),
                 operator: ConfigConditionOperator::Absent,
                 values: Vec::new(),
             },
-            reason: "Owner control bind is required".to_string(),
+            reason: "A bind address is required".to_string(),
             note: Some("Preserve the existing value until bind is configured".to_string()),
             write_policy: ConfigDisabledWritePolicy::OmitWhenDisabled,
         };
@@ -1031,22 +1009,22 @@ mod schema_tests {
     fn schema_setting_builder_static_availability_and_dependency_disable_are_deterministic() {
         let dependency_disable = ConfigConditionalDisable {
             condition: ConfigControlCondition {
-                path: ConfigPath::from_fields(["owner_control", "bind"]),
+                path: ConfigPath::from_fields(["network", "bind"]),
                 operator: ConfigConditionOperator::Absent,
                 values: Vec::new(),
             },
-            reason: "Owner control bind is required".to_string(),
+            reason: "A bind address is required".to_string(),
             note: None,
             write_policy: ConfigDisabledWritePolicy::OmitWhenDisabled,
         };
         let mut setting = ConfigSettingSchemaBuilder::new(
-            ConfigPath::from_fields(["owner_control", "advertise_addr"]),
+            ConfigPath::from_fields(["network", "advertise_addr"]),
             ConfigValueSchema::SocketAddr,
         );
         setting
             .control_availability_enabled(false)
             .control_availability_source(ConfigControlAvailabilitySource::Static)
-            .control_availability_reason("Owner control is disabled for this build")
+            .control_availability_reason("Advertised address is disabled for this build")
             .control_disable_when(dependency_disable.clone());
 
         let built = setting.build();

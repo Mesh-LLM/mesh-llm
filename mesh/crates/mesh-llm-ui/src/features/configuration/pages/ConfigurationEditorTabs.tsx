@@ -279,14 +279,9 @@ export function ConfigurationEditorTabs({
           onSettingValueChange={updateDefaultSetting}
           configFilePath={displayData.configFilePath}
           readOnlyNotice={runtimeControlNotice}
-          previewTitle="[owner_control]"
+          previewTitle="[runtime]"
           screenLabel="Configuration · network"
-          summaryDescription={
-            <>
-              Network settings cover owner-control binding and advertised control endpoints that are applied when the
-              local process starts.
-            </>
-          }
+          summaryDescription="Network settings apply when this process starts."
           summaryTitle="Network settings"
           summaryTitleId="network-summary-heading"
         />

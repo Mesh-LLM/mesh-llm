@@ -175,7 +175,7 @@ const PLUGIN_ONLY_SCHEMA: RuntimeConfigSchemaReference = {
       source: { kind: 'plugin', plugin_name: 'blackboard', allow_unvalidated_config: false },
       value_schema: { kind: 'string' },
       support: 'supported',
-      control_surfaces: ['config_file', 'owner_control', 'plugin_manifest'],
+      control_surfaces: ['config_file', 'api', 'plugin_manifest'],
       apply_mode: 'dynamic_apply',
       restart_scope: 'none',
       visibility: 'user',

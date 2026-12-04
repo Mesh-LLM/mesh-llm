@@ -94,9 +94,9 @@ pub(crate) use self::config::HardwareConfig;
 pub use self::config::{
     ConfigEditor, ConfigStore, GpuAssignment, GpuConfig, LocalServingNodeConfig, MeshConfig,
     MeshRequirementsConfig, ModelConfigEditor, ModelConfigEntry, ModelDefaultsEditor,
-    ModelRuntimeKind, OwnerControlConfig, PluginConfigEditor, PluginConfigEntry, PluginHostMode,
-    PluginStartupConfig, PluginWebUiPreference, ResolvedPlugins, SpeculativeConfig,
-    TelemetryConfig, TelemetryMetricsConfig, bundled_cli_plugin_spec, config_path, config_to_toml,
+    ModelRuntimeKind, PluginConfigEditor, PluginConfigEntry, PluginHostMode, PluginStartupConfig,
+    PluginWebUiPreference, ResolvedPlugins, SpeculativeConfig, TelemetryConfig,
+    TelemetryMetricsConfig, bundled_cli_plugin_spec, config_path, config_to_toml,
     in_process_builtin_spec, load_config, parse_config_toml, resolve_plugins, validate_config_file,
 };
 pub(crate) use self::config::{ModelConfigDefaults, SkippyConfig};

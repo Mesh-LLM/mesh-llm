@@ -30,7 +30,6 @@ function statusMeshVramGB(status: StatusPayload | undefined): number | undefined
 
 export function ReservesPageContent({ data = DASHBOARD_HARNESS }: ReservesPageProps = {}) {
   const newReservesPageEnabled = useBooleanFeatureFlag('global/newReservesPage')
-  const wakePolicyConfigurationEnabled = useBooleanFeatureFlag('configuration/wakePolicyConfiguration')
   const { mode } = useDataMode()
   const liveMode = mode === 'live'
   const statusQuery = useStatusQuery({ enabled: liveMode && newReservesPageEnabled })
@@ -54,7 +53,6 @@ export function ReservesPageContent({ data = DASHBOARD_HARNESS }: ReservesPagePr
 
   return (
     <ReservesSurface
-      configurationHref={wakePolicyConfigurationEnabled ? '/configuration/wake-policy' : undefined}
       liveMeshVramGB={liveMeshVramGB}
       providers={reserveProviders}
     />

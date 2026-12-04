@@ -40,7 +40,6 @@ fn config_sync_noop_apply_skips_disk_write() {
             parallel: None,
         },
         mesh_requirements: Default::default(),
-        owner_control: Default::default(),
         private: Default::default(),
         request_tiers: Default::default(),
         telemetry: Default::default(),
