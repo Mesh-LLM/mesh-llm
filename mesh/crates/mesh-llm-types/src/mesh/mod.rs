@@ -1,3 +1,5 @@
+pub mod model_names;
+
 use crate::models::{ModelCapabilities, ModelTopology};
 use serde::{Deserialize, Serialize};
 pub use skippy_model_artifact::parse_hf_resolve_url_parts;

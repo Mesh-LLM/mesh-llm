@@ -810,7 +810,7 @@ fn public_model_id_from_identity_preserves_huggingface_revision() {
 
     assert_eq!(
         public_model_id_from_identity(&identity).as_deref(),
-        Some("Qwen/Qwen3-8B-GGUF@revabc:Q4_K_M")
+        Some("Qwen/Qwen3-8B-GGUF@revabc:Qwen3-8B-Q4_K_M.gguf")
     );
 }
 

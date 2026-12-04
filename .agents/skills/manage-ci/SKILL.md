@@ -104,7 +104,7 @@ Before pushing a CI change:
 
 ```bash
 actionlint
-just lint        # fmt, clippy, ShellCheck and the script tests
+just lint        # fmt, Clippy, client addon dependency boundary, ShellCheck and script tests
 ```
 
 Also run the `just` recipe or script the changed job calls, when it can run on

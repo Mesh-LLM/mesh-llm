@@ -11,8 +11,8 @@ pub use mesh_llm_types::models::discovery::{
 use std::collections::{BTreeMap, BTreeSet};
 
 mod query;
+pub use mesh_llm_types::models::discovery::query::{lookup, query_models};
 pub(crate) use query::{http_response, parse_params as parse_query_parameters};
-pub use query::{lookup, query_models};
 
 /// Snapshot locks must not block the runtime's command and shutdown polling.
 pub(crate) fn respond(
@@ -253,58 +253,16 @@ async fn collect_virtual(
     Ok(())
 }
 
-/// List the automatic directive (`mesh`) like any other chat model, as it was
-/// when the built-in committee registered it. Core serves it from one model,
-/// so it is available whenever an LLM is. A plugin that registered `mesh`
-/// keeps its own entry. The deprecated `auto` alias stays unlisted.
-fn insert_automatic_directive(catalog: &mut BTreeMap<String, MeshModel>, node_id: &str) {
-    let id = crate::network::openai::automatic::DIRECTIVE;
-    if catalog.contains_key(id) {
-        return;
-    }
-    let available = catalog.values().any(MeshModel::is_available_llm);
-    let class = Some(ModelWorkloadClass::CausalGeneration);
-    let provider = MeshModelProvider {
-        provider_id: node_id.to_string(),
-        local: true,
-        endpoint_id: None,
-        plugin: None,
-        workload_class: class,
-        available,
-        operations: operations(class),
-        capabilities: None,
-        metadata: None,
-        runtime: None,
-        thinking: None,
-        requires: None,
-    };
-    catalog.insert(
-        id.to_string(),
-        MeshModel {
-            id: id.to_string(),
-            display_name: id.to_string(),
-            kind: MeshModelKind::Virtual,
-            workload_class: class,
-            availability: availability(available),
-            operations: provider.operations.clone(),
-            metadata: None,
-            providers: vec![provider],
-            virtual_model: Some(serde_json::json!({ "automatic": true })),
-        },
-    );
-}
+use mesh_llm_types::models::discovery::catalog::insert_automatic_directive;
 
 fn normalized_id(name: &str, descriptor: Option<&ServedModelDescriptor>) -> String {
     let (base, profile) = name.rsplit_once('#').unwrap_or((name, ""));
     public_model_id(base, descriptor, profile)
 }
 
-struct ProviderContext<'a> {
-    provider_id: &'a str,
-    local: bool,
-    available: bool,
-    endpoint: Option<(&'a str, &'a str)>,
-}
+use mesh_llm_types::models::discovery::catalog::{
+    self, ProviderContext, availability, finish_model, operations,
+};
 
 fn insert_observations(
     catalog: &mut BTreeMap<String, MeshModel>,
@@ -313,238 +271,19 @@ fn insert_observations(
     runtimes: &[ModelRuntimeDescriptor],
     context: &ProviderContext<'_>,
 ) {
-    let matching: Vec<_> = descriptors
-        .iter()
-        .filter(|descriptor| {
-            descriptor.identity.model_name == name
-                || descriptor.identity.model_name
-                    == name.rsplit_once('#').map_or(name, |(base, _)| base)
-        })
-        .collect();
-    if matching.is_empty() {
-        insert_provider(catalog, name, None, runtimes, context);
-    } else {
-        for descriptor in matching {
-            insert_provider(catalog, name, Some(descriptor), runtimes, context);
-        }
-    }
-}
-
-fn insert_provider(
-    catalog: &mut BTreeMap<String, MeshModel>,
-    name: &str,
-    descriptor: Option<&ServedModelDescriptor>,
-    runtimes: &[ModelRuntimeDescriptor],
-    context: &ProviderContext<'_>,
-) {
-    let ProviderContext {
-        provider_id,
-        local,
-        available,
-        endpoint,
-    } = *context;
-    let id = normalized_id(name, descriptor);
-    let class = descriptor
-        .and_then(|descriptor| descriptor.metadata.as_ref())
-        .and_then(|metadata| metadata.workload_class);
-    let runtime = runtimes
-        .iter()
-        .find(|runtime| {
-            class != Some(ModelWorkloadClass::DocumentOcr)
-                && runtime.model_name == name
-                && descriptor.is_none_or(|descriptor| {
-                    runtime.identity_hash.is_none()
-                        || runtime.identity_hash == descriptor.identity.identity_hash
-                })
-        })
-        .cloned()
-        .map(|mut runtime| {
-            runtime.model_name = id.clone();
-            runtime
-        });
-    let available = available && runtime.as_ref().is_none_or(|runtime| runtime.ready);
-    let provider = MeshModelProvider {
-        provider_id: provider_id.to_string(),
-        local,
-        endpoint_id: endpoint.map(|(_, endpoint)| endpoint.to_string()),
-        plugin: endpoint.map(|(plugin, _)| plugin.to_string()),
-        workload_class: class,
-        available,
-        operations: descriptor_operations(descriptor),
-        capabilities: descriptor
-            .filter(|descriptor| descriptor.capabilities_known)
-            .map(|descriptor| descriptor.capabilities),
-        metadata: descriptor.and_then(|descriptor| descriptor.metadata.clone()),
-        runtime,
-        thinking: if local && endpoint.is_none() {
-            crate::inference::skippy::local_thinking(name)
-        } else {
-            None
-        },
-        requires: descriptor.and_then(|descriptor| model_requirements_json(&descriptor.requires)),
-    };
-    let model = catalog.entry(id.clone()).or_insert_with(|| MeshModel {
-        display_name: id.clone(),
-        id,
-        kind: MeshModelKind::Model,
-        workload_class: class,
-        availability: MeshModelAvailability::Unavailable,
-        operations: Vec::new(),
-        metadata: None,
-        providers: Vec::new(),
-        virtual_model: None,
-    });
-    if class == Some(ModelWorkloadClass::CausalGeneration) {
-        model.kind = MeshModelKind::Llm;
-    }
-    if !model.providers.contains(&provider) {
-        model.providers.push(provider);
-    }
-}
-
-fn finish_model(mut model: MeshModel) -> MeshModel {
-    model.providers.sort_by(|a, b| {
-        a.provider_id
-            .cmp(&b.provider_id)
-            .then_with(|| a.endpoint_id.cmp(&b.endpoint_id))
-            .then_with(|| format!("{:?}", a.workload_class).cmp(&format!("{:?}", b.workload_class)))
-    });
-    model.availability = availability(model.providers.iter().any(|provider| provider.available));
-    model.operations = model
-        .providers
-        .iter()
-        .flat_map(|provider| provider.operations.iter().cloned())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    if let Some(first) = model.providers.first() {
-        model.workload_class = model
-            .providers
-            .iter()
-            .all(|provider| provider.workload_class == first.workload_class)
-            .then_some(first.workload_class)
-            .flatten();
-        model.metadata = model
-            .providers
-            .iter()
-            .all(|provider| provider.metadata == first.metadata)
-            .then(|| first.metadata.clone())
-            .flatten();
-    }
-    model
-}
-
-fn availability(available: bool) -> MeshModelAvailability {
-    if available {
-        MeshModelAvailability::Available
-    } else {
-        MeshModelAvailability::Unavailable
-    }
-}
-
-fn operations(class: Option<ModelWorkloadClass>) -> Vec<String> {
-    let names: &[&str] = match class {
-        Some(ModelWorkloadClass::CausalGeneration) => &["chat", "completions", "responses"],
-        Some(ModelWorkloadClass::Embedding) => &["embedding"],
-        Some(ModelWorkloadClass::Rerank) => &["rerank"],
-        Some(ModelWorkloadClass::SpeechSynthesis) => &["speech"],
-        Some(ModelWorkloadClass::SpeechRecognition) => &["live_transcription"],
-        Some(ModelWorkloadClass::DocumentOcr) => &["document_ocr"],
-        Some(ModelWorkloadClass::ImageTextSimilarity) => &["image_text_similarity"],
-        Some(ModelWorkloadClass::DepthEstimation) => &["depth_estimation"],
-        Some(ModelWorkloadClass::Decision) => &[],
-        Some(ModelWorkloadClass::EncoderDecoder | ModelWorkloadClass::Unknown) | None => &[],
-    };
-    names.iter().map(|name| (*name).to_string()).collect()
-}
-
-fn descriptor_operations(descriptor: Option<&ServedModelDescriptor>) -> Vec<String> {
-    let class = descriptor
-        .and_then(|descriptor| descriptor.metadata.as_ref())
-        .and_then(|metadata| metadata.workload_class);
-    let mut names = operations(class);
-    if let Some(descriptor) = descriptor {
-        if crate::network::openai::workload_routing::descriptor_supports_audio_upload(descriptor) {
-            names.extend(["transcription".to_string(), "translation".to_string()]);
-        }
-        if crate::network::openai::workload_routing::descriptor_supports_system_one(descriptor) {
-            names.push("system_one".to_string());
-        }
-    }
-    names.sort();
-    names.dedup();
-    names
+    let thinking = (context.local && context.endpoint.is_none())
+        .then(|| crate::inference::skippy::local_thinking(name))
+        .flatten();
+    catalog::insert_observations(
+        catalog,
+        name,
+        descriptors,
+        runtimes,
+        context,
+        normalized_id,
+        thinking,
+    );
 }
 
 #[cfg(test)]
 mod tests;
-
-/// The plugin channels a model requires, with the terms its provider's plugin
-/// attached, republished verbatim so clients and plugins can list and compare
-/// what the mesh is offering. The host does not interpret the terms: they are
-/// UTF-8 text when the plugin wrote text, otherwise base64 with
-/// `terms_encoding: "base64"`. Absent when the model is ungated.
-fn model_requirements_json(
-    requires: &[mesh_llm_types::mesh::ChannelRequirement],
-) -> Option<serde_json::Value> {
-    use base64::Engine as _;
-    if requires.is_empty() {
-        return None;
-    }
-    let entries: Vec<serde_json::Value> = requires
-        .iter()
-        .map(|requirement| {
-            let mut entry = serde_json::Map::new();
-            entry.insert("channel".into(), requirement.channel.clone().into());
-            if !requirement.terms.is_empty() {
-                match std::str::from_utf8(&requirement.terms) {
-                    Ok(text) => {
-                        entry.insert("terms".into(), text.into());
-                    }
-                    Err(_) => {
-                        entry.insert(
-                            "terms".into(),
-                            base64::engine::general_purpose::STANDARD
-                                .encode(&requirement.terms)
-                                .into(),
-                        );
-                        entry.insert("terms_encoding".into(), "base64".into());
-                    }
-                }
-            }
-            serde_json::Value::Object(entry)
-        })
-        .collect();
-    Some(serde_json::Value::Array(entries))
-}
-
-#[cfg(test)]
-mod requirement_tests {
-    use super::model_requirements_json;
-    use mesh_llm_types::mesh::ChannelRequirement;
-
-    /// Channel requirements and the terms a plugin attached are republished
-    /// verbatim per provider, so a client or plugin can list and compare offers
-    /// without the host knowing what the terms mean. Ungated models carry none.
-    #[test]
-    fn requirements_are_republished_verbatim_and_absent_when_ungated() {
-        let requires = model_requirements_json(&[
-            ChannelRequirement {
-                channel: "example.offer.v1".into(),
-                terms: br#"{"unit":"token","rate":3}"#.to_vec(),
-            },
-            ChannelRequirement {
-                channel: "example.binary.v1".into(),
-                terms: vec![0xff, 0x00, 0x01],
-            },
-        ])
-        .unwrap();
-        assert_eq!(requires[0]["channel"], "example.offer.v1");
-        assert_eq!(requires[0]["terms"], r#"{"unit":"token","rate":3}"#);
-        assert!(requires[0].get("terms_encoding").is_none());
-        assert_eq!(requires[1]["channel"], "example.binary.v1");
-        assert_eq!(requires[1]["terms"], "/wAB");
-        assert_eq!(requires[1]["terms_encoding"], "base64");
-        assert!(model_requirements_json(&[]).is_none());
-    }
-}

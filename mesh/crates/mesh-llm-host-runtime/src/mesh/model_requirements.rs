@@ -83,6 +83,15 @@ impl Node {
         // enumerated, or a model only known by name).
         for model in models {
             if !descriptors.iter().any(|d| d.identity.model_name == *model) {
+                if let Some((base, _)) = model.rsplit_once('#')
+                    && let Some(descriptor) =
+                        descriptors.iter().find(|d| d.identity.model_name == base)
+                {
+                    let mut scoped = descriptor.clone();
+                    scoped.identity.model_name.clone_from(model);
+                    descriptors.push(scoped);
+                    continue;
+                }
                 descriptors.extend(super::infer_remote_served_descriptors(
                     model,
                     std::slice::from_ref(model),
@@ -94,10 +103,10 @@ impl Node {
         for descriptor in &mut descriptors {
             for owned in requirements.values() {
                 for (model, channels) in owned {
-                    if model != &descriptor.identity.model_name
-                        && super::public_model_id_from_identity(&descriptor.identity).as_ref()
-                            != Some(model)
-                    {
+                    if !mesh_llm_types::mesh::model_names::matches_advertised_identity(
+                        &descriptor.identity,
+                        model,
+                    ) {
                         continue;
                     }
                     descriptor.requires.extend(channels.iter().cloned());
@@ -126,8 +135,10 @@ impl Node {
         for (plugin, owned) in requirements.iter() {
             for model in owned.keys() {
                 if !descriptors.iter().any(|d| {
-                    &d.identity.model_name == model
-                        || super::public_model_id_from_identity(&d.identity).as_ref() == Some(model)
+                    mesh_llm_types::mesh::model_names::matches_advertised_identity(
+                        &d.identity,
+                        model,
+                    )
                 }) {
                     let key = (plugin.clone(), model.clone());
                     unmatched.insert(key.clone());
@@ -235,11 +246,14 @@ pub(crate) fn model_requires_unsupported_channel(
     // descriptor (`gated`) the same way `insert_observations` maps it for the
     // catalog, so the channel gate must match the base name too or the
     // suffixed provider escapes it.
-    let base = model.rsplit_once('#').map_or(model, |(base, _)| base);
+    let (base, profile) = model.rsplit_once('#').unwrap_or((model, ""));
     peer.served_model_descriptors.iter().any(|d| {
-        (d.identity.model_name == model
-            || d.identity.model_name == base
-            || super::public_model_id_for_routable_model(peer, &d.identity.model_name) == model)
+        let name = match d.identity.model_name.rsplit_once('#') {
+            Some((_, own)) if own != profile => return false,
+            Some(_) => model,
+            None => base,
+        };
+        super::model_identity::descriptor_matches_routable_name(d, name)
             && d.requires.iter().any(|ch| !supported.contains(&ch.channel))
     })
 }
@@ -254,6 +268,12 @@ fn filter_peer_models(peer: &mut PeerInfo, supported: &HashSet<String>) {
     // This is a disposable routing snapshot, never written back into membership.
     peer.served_model_descriptors
         .retain(|d| !excluded.contains(&d.identity.model_name));
-    peer.hosted_models.retain(|m| !excluded.contains(m));
-    peer.serving_models.retain(|m| !excluded.contains(m));
+    let allowed = |name: &String| {
+        !excluded.contains(name)
+            && name
+                .rsplit_once('#')
+                .is_none_or(|(base, _)| !excluded.contains(base))
+    };
+    peer.hosted_models.retain(allowed);
+    peer.serving_models.retain(allowed);
 }

@@ -31,7 +31,8 @@ runners.
 | PR / Quality, Linux, macOS, Windows, Website | `ubuntu-24.04` | All eight prerequisite jobs succeeded, selected pin (no override), and current PR description has no override |
 
 `just lint` is `cargo fmt --all -- --check`, Clippy on the workspace with
-warnings denied, ShellCheck on `scripts/*.sh`, `scripts/tests/*.sh` and
+warnings denied, a separate Clippy and dependency-graph check for the client-only Node addon
+(including accepted and rejected Cargo trees in `scripts/tests/node-client-deps-test.sh`), ShellCheck on `scripts/*.sh`, `scripts/tests/*.sh` and
 `mesh/scripts/*.sh`, and the script tests in `scripts/tests/`.
 
 For overrides, the selection job freezes a Git SHA plus a temporary root
