@@ -651,7 +651,7 @@ curl -s localhost:3131/api/status | jq '.runtime.openai_guardrails'
 
 ### Remote administration through Operator
 
-The [Operator plugin](https://github.com/Mesh-LLM/operator) supplies the
+The [Operator plugin](https://github.com/Mesh-LLM/operator-plugin) supplies the
 dashboard, configuration editor, and remote management commands. For example,
 read a node's configuration with its Operator endpoint token:
 

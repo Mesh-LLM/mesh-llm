@@ -931,7 +931,7 @@ route inference over the public Mesh plane. Stream IDs `0x0b` and `0x0c`
 remain reserved.
 
 Validate remote administration separately with the
-[Operator plugin](https://github.com/Mesh-LLM/operator). On an isolated
+[Operator plugin](https://github.com/Mesh-LLM/operator-plugin). On an isolated
 current Mesh node, install Operator, configure a loopback listener, and use
 a same-owner client identity to read and apply configuration over
 `mesh-operator/1`. Retry with the old revision to confirm that the stale

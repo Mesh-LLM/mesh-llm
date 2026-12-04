@@ -1,8 +1,8 @@
 # mesh-llm Message Protocol
 
 This reference covers mesh communication over the `meshllm.node.v1` protobuf
-schema on QUIC ALPN `mesh-llm/1`. The [Operator plugin](https://github.com/Mesh-LLM/operator)
-provides a separate remote administration protocol.
+schema on QUIC ALPN `mesh-llm/1`. The [Operator plugin](https://github.com/Mesh-LLM/operator-plugin)
+owns the owner-control Protobuf messages and serves them on its own QUIC endpoint.
 
 ## ALPN
 

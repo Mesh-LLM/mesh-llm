@@ -1499,12 +1499,13 @@ hosted Skippy backends and future local runtime loads observe the new mode.
 
 ## Operator administration
 
-Install and enable the [Operator plugin](https://github.com/Mesh-LLM/operator)
+Install and enable the [Operator plugin](https://github.com/Mesh-LLM/operator-plugin)
 for the dashboard, configuration editor, and remote administration. Its
 management listener is opt-in. Use the Operator CLI for configuration reads,
 revision-checked writes, inventory refresh, model lifecycle, and KV cache.
 
-Operator peers use the private QUIC protocol `mesh-operator/1`. Create
+Operator peers exchange the original owner-control Protobuf messages over
+private QUIC using `mesh-operator/1`. Create
 Operator identities and issue fresh endpoint tokens when migrating. The
 former `mesh-llm-control/1` and `mesh-llm-control/2` listeners and the
 `mesh-llm runtime` remote subcommands have been retired. Configure the

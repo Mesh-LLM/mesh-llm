@@ -148,7 +148,7 @@ Persisted `[runtime].mode` controls configured models:
 surfaces running after an eager model failure. `fail_fast` exits instead.
 
 Local `mesh-llm load` and `mesh-llm unload` target the daemon on this machine.
-Use the [Operator plugin](https://github.com/Mesh-LLM/operator) to manage
+Use the [Operator plugin](https://github.com/Mesh-LLM/operator-plugin) to manage
 models remotely. Its commands submit session-local intents to one target.
 
 Lifecycle changes may be asynchronous. Observe them with:
@@ -642,7 +642,7 @@ enumerated at all; `resolution` is `null` for other failures, and `context`
 keeps the cause chain in every case.
 
 Remote inventory scans and lifecycle commands are available through the
-[Operator plugin](https://github.com/Mesh-LLM/operator).
+[Operator plugin](https://github.com/Mesh-LLM/operator-plugin).
 
 ### `gpus`
 

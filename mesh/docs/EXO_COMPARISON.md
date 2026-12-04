@@ -96,7 +96,7 @@ updates, capability advertisements (vision, audio, multimodal, reasoning,
 tool_use, moe), and mesh membership information. Each node independently
 maintains its view of the mesh.
 
-The optional [Operator plugin](https://github.com/Mesh-LLM/operator) owns remote
+The optional [Operator plugin](https://github.com/Mesh-LLM/operator-plugin) owns remote
 administration over a separate QUIC endpoint. Mesh peers use their regular
 protocol for mixed-version join and inference.
 
