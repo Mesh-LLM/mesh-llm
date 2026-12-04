@@ -5116,6 +5116,39 @@ html:has(> body.docs-body)::-webkit-scrollbar-corner,
   display: block;
   overflow: visible;
 }
+.footer-sponsor-logos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+.footer-sponsor {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 152px;
+  height: 76px;
+  padding: 0 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(255,255,255,0.018);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+.footer-sponsor:hover,
+.footer-sponsor:focus-visible {
+  border-color: var(--line-2);
+  background: rgba(255,255,255,0.04);
+}
+.footer-sponsor img {
+  display: block;
+  width: auto;
+}
+.footer-sponsor-mark {
+  height: 44px;
+}
+.footer-sponsor-wordmark {
+  height: 22px;
+}
 .footer-brand-block {
   align-self: end;
   display: grid;
@@ -5222,6 +5255,9 @@ html:has(> body.docs-body)::-webkit-scrollbar-corner,
   .footer-sponsors {
     min-height: 0;
     gap: 18px;
+  }
+  .footer-sponsors h2 {
+    margin-bottom: 0;
   }
   .footer-brand-block {
     margin-top: 8px;
