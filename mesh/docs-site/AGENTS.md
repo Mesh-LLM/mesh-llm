@@ -27,7 +27,11 @@ Project-specific instructions for AI agents working on the public website in
   `/docs/pages/*` redirect stubs. The build pipeline is
   `generate:cli` (Cargo) → `build:css` (Tailwind) → `sync:public` (root
   install scripts + generated crate landing) → `next build` → `postbuild`
-  (Pagefind + redirects).
+  (Pagefind + redirects + asset versioning).
+- `postbuild` appends a content hash (`?v=<hash>`) to every local `.css` and
+  `.js` reference in the built pages, so a deploy never pairs new HTML with a
+  cached old asset. Keep plain paths like `/assets/site.css` in `public/`;
+  CI fails if a built page loads an unversioned local asset.
 - Edit `content/**`, `app/**`, `components/**`, `public/**`, or
   `mdx-components.tsx`, then rebuild; never hand-edit `out/`.
 - `mesh/docs-site/out/` and the generated files listed in
