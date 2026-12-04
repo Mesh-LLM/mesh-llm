@@ -39,6 +39,7 @@
   <script src="/assets/github-stars.js" defer></script>
 
   <script src="/assets/anime.min.js" defer></script>
+  <script src="/assets/plugin-spotlight.js" defer></script>
   <script src="/assets/title-reveal.js" defer></script>
   <script src="/assets/hero-viz.js" defer></script>
   <script src="/assets/topology-switcher.js" defer></script>
@@ -63,6 +64,7 @@
 </a>
     <div class="nav-links ml-auto flex min-w-0 items-center gap-2 text-sm text-muted sm:gap-4">
       <a class="hidden whitespace-nowrap transition-colors hover:text-fg md:inline-flex" href="https://public.meshllm.cloud">Public Mesh</a>
+      <a class="inline-flex min-h-11 items-center whitespace-nowrap transition-colors hover:text-fg" href="/showcase/">Showcase</a>
       <a class="hidden whitespace-nowrap transition-colors hover:text-fg sm:inline-flex" href="/catalog/">Catalog</a>
       <a class="hidden whitespace-nowrap transition-colors hover:text-fg sm:inline-flex" href="/docs/">Docs</a>
       <div class="nav-cta flex min-w-0 items-center gap-2">
@@ -643,7 +645,38 @@
   <p class="sec-copy max-w-[42rem] text-pretty text-base leading-7 text-muted sm:text-lg">Use another inference engine, connect agent tools, monitor your node or add Lightning payments.</p>
 </div>
 
-    <p class="mb-8"><a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/plugins/">Explore 15 released plugins →</a></p>
+    <div class="mb-8 flex flex-wrap gap-x-6">
+      <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/plugins/">Explore 15 released plugins</a>
+      <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/showcase/">See apps built on Mesh</a>
+    </div>
+
+    <div class="mb-12" role="region" aria-label="Plugin spotlight" data-plugin-spotlight>
+      <div class="mb-3 flex flex-wrap items-center gap-2" data-plugin-spot-bar hidden>
+        <button class="btn ghost btn-sm" type="button" data-plugin-spot-rotation hidden>Pause rotation</button>
+        <button class="btn ghost btn-sm" type="button" data-plugin-spot-prev>Previous plugin</button>
+        <button class="btn ghost btn-sm" type="button" data-plugin-spot-next>Next plugin</button>
+      </div>
+      <div class="relative mb-3 flex flex-wrap gap-2" role="tablist" aria-label="Featured plugins" data-plugin-spot-tabs hidden>
+        <button class="btn ghost btn-sm relative" id="spot-tab-openai" type="button" role="tab" aria-selected="true" aria-controls="spot-openai" data-plugin-spot-tab>OpenAI endpoint<span class="absolute bottom-0 left-0 h-px bg-blue-3" aria-hidden="true" data-plugin-spot-progress></span></button>
+        <button class="btn ghost btn-sm relative" id="spot-tab-blackboard" type="button" role="tab" aria-selected="false" aria-controls="spot-blackboard" tabindex="-1" data-plugin-spot-tab>Blackboard<span class="absolute bottom-0 left-0 h-px bg-blue-3" aria-hidden="true" data-plugin-spot-progress></span></button>
+        <button class="btn ghost btn-sm relative" id="spot-tab-capsules" type="button" role="tab" aria-selected="false" aria-controls="spot-capsules" tabindex="-1" data-plugin-spot-tab>Capsules<span class="absolute bottom-0 left-0 h-px bg-blue-3" aria-hidden="true" data-plugin-spot-progress></span></button>
+      </div>
+      <article class="border-t border-line-soft py-4" id="spot-openai" role="tabpanel" aria-labelledby="spot-tab-openai" data-plugin-spot-panel>
+        <h3 class="text-xl font-semibold text-fg">OpenAI endpoint</h3>
+        <p class="mt-2 max-w-[42rem] text-muted">Share an already-running Ollama, vLLM or LM Studio server through Mesh.</p>
+        <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/plugins/#openai-endpoint">OpenAI endpoint setup and releases</a>
+      </article>
+      <article class="border-t border-line-soft py-4" id="spot-blackboard" role="tabpanel" aria-labelledby="spot-tab-blackboard" data-plugin-spot-panel>
+        <h3 class="text-xl font-semibold text-fg">Blackboard</h3>
+        <p class="mt-2 max-w-[42rem] text-muted">Give agents a shared workspace for files, tasks and messages on a mesh.</p>
+        <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/plugins/#blackboard">Blackboard setup and releases</a>
+      </article>
+      <article class="border-t border-line-soft py-4" id="spot-capsules" role="tabpanel" aria-labelledby="spot-tab-capsules" data-plugin-spot-panel>
+        <h3 class="text-xl font-semibold text-fg">Capsules</h3>
+        <p class="mt-2 max-w-[42rem] text-muted">Write signed checkpoints for inference on your node.</p>
+        <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/plugins/#capsules">Capsules setup and releases</a>
+      </article>
+    </div>
 
 
 
