@@ -405,7 +405,8 @@ available, and whether the node was private, published, or joined with `--auto`.
 
 ## Project sponsors
 
-Mesh LLM is free and open source, and these sponsors support its development.
+Mesh LLM is free and open source, thanks to the hard work of contributors and sponsors.
+
 Thank you to [Spiral](https://spiral.xyz) and [General Inference](https://generalinference.xyz)
 for backing the project.
 
