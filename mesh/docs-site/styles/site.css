@@ -1466,7 +1466,6 @@ body.is-stage2-active:not(.is-stage2-complete) nav.top {
 .btn .arr { font-family: var(--mono); font-size: 0.78125rem; opacity: 0.85;}
 .btn-sm { min-height: 30px; padding: 0 10px; font-size: 0.78125rem; border-radius: 8px;}
 .nav-cta .nav-github { display: inline-flex; }
-.nav-cta .nav-buzz svg { width: 14px; height: 14px; }
 @media (max-width: 479px) {
   .nav-cta .nav-github {
     padding-inline: 0.625rem;
@@ -8712,3 +8711,7 @@ body.is-stage2-debug-scrubber-visible .stage2-scroll.is-stage2-scrubbable .stage
 .nav-try-cta { color: #3b82f6; font-weight: 600; }
 .nav-try-cta svg { width: 13px; height: 13px; }
 .nav-try:hover .nav-try-cta { color: #60a5fa; }
+.community-cta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 24px; max-width: 980px; margin: 0 auto; padding: 28px 32px; border: 1px solid var(--line-2); border-radius: var(--radius-lg); background: var(--surface-2); }
+.community-cta h2 { margin: 0 0 6px; color: var(--fg); font-size: 1.375rem; font-weight: 600; letter-spacing: -0.01em; }
+.community-cta p { margin: 0; max-width: 560px; color: var(--muted); font-size: 0.9375rem; line-height: 1.55; }
+.community-cta .btn svg { width: 15px; height: 15px; }

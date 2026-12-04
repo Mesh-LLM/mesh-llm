@@ -61,18 +61,11 @@ const navbar = (
     <a
       className="mesh-nav-link mesh-nav-try"
       href="https://public.meshllm.cloud"
-      aria-label="Try the public mesh"
     >
-      Public Mesh <span className="mesh-nav-try-cta">Try it ↗</span>
+      Public Mesh <span className="mesh-nav-try-cta">Try it <span aria-hidden="true">↗</span></span>
     </a>
     <a className="mesh-nav-link" href="/catalog/">
       Catalog
-    </a>
-    <a
-      className="mesh-nav-link"
-      href="https://meshllm.communities.buzz.xyz/invite/v2.Hi6cjyEaXDZxpLKOsEahlaFiS6y3Or6aaxXOrYSa1ss"
-    >
-      Collaborate on Buzz
     </a>
     <a className="mesh-nav-install" href="/docs/getting-started/installing-mesh/">
       Install
