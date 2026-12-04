@@ -418,7 +418,8 @@ for backing the project.
     </td>
     <td align="center" valign="middle" width="280" height="120">
       <a href="https://generalinference.xyz">
-        <img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo.svg" height="32">
+        <img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo.svg#gh-light-mode-only" height="32">
+        <img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo-white.svg#gh-dark-mode-only" height="32">
       </a>
     </td>
   </tr>
