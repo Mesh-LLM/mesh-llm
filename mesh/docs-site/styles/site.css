@@ -8711,7 +8711,6 @@ body.is-stage2-debug-scrubber-visible .stage2-scroll.is-stage2-scrubbable .stage
 .nav-try-cta { color: #3b82f6; font-weight: 600; }
 .nav-try-cta svg { width: 13px; height: 13px; }
 .nav-try:hover .nav-try-cta { color: #60a5fa; }
-.community-cta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 24px; max-width: 980px; margin: 0 auto; padding: 28px 32px; border: 1px solid var(--line-2); border-radius: var(--radius-lg); background: var(--surface-2); }
-.community-cta h2 { margin: 0 0 6px; color: var(--fg); font-size: 1.375rem; font-weight: 600; letter-spacing: -0.01em; }
-.community-cta p { margin: 0; max-width: 560px; color: var(--muted); font-size: 0.9375rem; line-height: 1.55; }
-.community-cta .btn svg { width: 15px; height: 15px; }
+.community-line { margin: 0; text-align: center; color: var(--muted); font-size: 0.875rem; }
+.community-line a { white-space: nowrap; color: var(--fg); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
+.community-line a:hover { text-decoration-color: currentColor; }
