@@ -78,7 +78,12 @@ just release v0.81.0 --canary   # rehearsal: builds, packages and runs CPU host 
 ```
 
 `scripts/release.sh` dispatches `release.yml` on `main` with two inputs,
-`version` and `canary`. The workflow then:
+`version` and `canary`. With `DEPOT_RUNNERS_ENABLED=true`, the runtime
+download gate and SDK jobs use Depot. The host archives are built and signed
+on GitHub-hosted runners, which also publish the release. Set the variable to
+`false` and start a fresh run to use GitHub-hosted runners for every job.
+
+The workflow then:
 
 1. **Prepares the source.** It sets the version with
    `scripts/release-version.sh`, commits `<tag>: prepare release source`, and

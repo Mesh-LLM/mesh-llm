@@ -80,7 +80,12 @@ jobs:
   lint:
     needs: skippy
     name: Lint
-    runs-on: ubuntu-24.04
+    # Run pinned main builds on Depot. PRs and manual Skippy overrides use GitHub.
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -103,12 +108,19 @@ jobs:
   test:
     needs: skippy
     name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        matrix.depot_runner || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2022]
+        include:
+          - { os: ubuntu-24.04, depot_runner: depot-ubuntu-24.04-8 }
+          - { os: macos-15, depot_runner: depot-macos-15 }
+          - { os: windows-2022, depot_runner: depot-windows-2022-8 }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -133,7 +145,11 @@ jobs:
 
   ui:
     name: Console
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        'depot-ubuntu-24.04-4' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -167,7 +183,11 @@ jobs:
   website:
     needs: skippy
     name: Public website
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -189,7 +209,11 @@ jobs:
   smoke:
     needs: skippy
     name: Inference smoke (CPU)
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -299,7 +323,12 @@ jobs:
     # These install-boundary checks remain mandatory in fresh pinned CI.
     if: needs.skippy.outputs.override == 'false'
     name: CPU host smoke (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        matrix.os == 'macos-15' &&
+        'depot-macos-15' || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
