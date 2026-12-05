@@ -5,6 +5,7 @@ param(
     [switch]$NoPathUpdate,
     [switch]$NoSetup,
     [switch]$NoShortcut,
+    [switch]$NoTray,
     [switch]$Help
 )
 
@@ -33,6 +34,14 @@ if (Test-Truthy $env:MESH_LLM_INSTALL_NO_SHORTCUT) {
     $NoShortcut = $true
 }
 
+if (Test-Truthy $env:MESH_LLM_INSTALL_NO_TRAY) {
+    $NoTray = $true
+}
+
+$TrayRepo = if ($env:MESH_LLM_INSTALL_TRAY_REPO) { $env:MESH_LLM_INSTALL_TRAY_REPO } else { "Mesh-LLM/mesh-llm-tray" }
+$TrayExeName = "mesh-llm-tray.exe"
+$TrayRecordName = "mesh-llm-tray.path"
+
 $RequireChecksum = Test-Truthy $env:MESH_LLM_REQUIRE_CHECKSUM
 
 if (-not $Flavor -and $env:MESH_LLM_INSTALL_FLAVOR) {
@@ -46,7 +55,7 @@ if (-not $InstallDir) {
 
 function Show-Usage {
     @"
-Usage: install.ps1 [-PreRelease] [-InstallDir <DIR>] [-Flavor <FLAVOR>] [-NoPathUpdate] [-NoSetup] [-NoShortcut]
+Usage: install.ps1 [-PreRelease] [-InstallDir <DIR>] [-Flavor <FLAVOR>] [-NoPathUpdate] [-NoSetup] [-NoShortcut] [-NoTray]
 
 Options:
   -PreRelease             Install the latest published GitHub prerelease instead of the latest stable release.
@@ -55,6 +64,7 @@ Options:
   -NoPathUpdate           Do not add the install directory to the user Path.
   -NoSetup                Do not run ``mesh-llm.exe setup``; print the exact command instead.
   -NoShortcut             Do not add the MeshLLM Start menu shortcut, which opens the console and starts the node when it is not running.
+  -NoTray                 Do not install the MeshLLM notification-area icon (Mesh-LLM/mesh-llm-tray), which shows the node's state and opens, starts and stops it.
   -Help                   Show this help text.
 
 Environment overrides:
@@ -65,6 +75,8 @@ Environment overrides:
   MESH_LLM_REQUIRE_CHECKSUM=1
   MESH_LLM_INSTALL_NO_SHORTCUT=1
   MESH_LLM_INSTALL_START_MENU_DIR (folder for the shortcut; defaults to the user's Start menu Programs folder)
+  MESH_LLM_INSTALL_NO_TRAY=1
+  MESH_LLM_INSTALL_TRAY_REPO=Mesh-LLM/mesh-llm-tray
 "@
 }
 
@@ -188,13 +200,14 @@ function Assert-DownloadedFileChecksum {
     param(
         [string]$Path,
         [string]$Url,
-        [bool]$RequireSidecar = $RequireChecksum
+        [bool]$RequireSidecar = $RequireChecksum,
+        [int]$TimeoutSec = 0
     )
 
     $checksumPath = "$Path.sha256"
     $checksumUrl = Get-ChecksumUrl $Url
     try {
-        Invoke-WebRequest -Uri $checksumUrl -OutFile $checksumPath
+        Invoke-WebRequest -Uri $checksumUrl -OutFile $checksumPath -TimeoutSec $TimeoutSec
     } catch {
         if (Test-Path $checksumPath) {
             Remove-Item $checksumPath -Force
@@ -800,6 +813,151 @@ function Install-StartMenuShortcut {
     return $shortcutPath
 }
 
+function Get-TrayDir {
+    $localAppData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME "AppData\Local" }
+    # The folder the icon's own "Start with Windows" copies itself to, so
+    # ticking it there starts this copy instead of making another, and the
+    # recorded icon is the one that starts at sign-in. It is not
+    # configurable for that reason.
+    return Join-Path $localAppData "Programs\MeshLLM Tray"
+}
+
+# The first stable host release with tray uninstall support is 0.81.0.
+# Earlier 0.81.0 prerelease builds can still lack the cleanup.
+function Test-TrayUninstallSupported {
+    param([string]$VersionText)
+
+    $version = Get-MeshVersion -VersionText $VersionText
+    return $version -and $version -ge [version]"0.81.0" -and $VersionText -notmatch '\b0\.81\.0-'
+}
+
+function Remove-RecordedTray {
+    $record = Join-Path $InstallDir $TrayRecordName
+    if (-not (Test-Path -LiteralPath $record -PathType Leaf)) {
+        return
+    }
+    $target = [System.IO.Path]::GetFullPath((Join-Path (Get-TrayDir) $TrayExeName))
+    if ([System.IO.File]::ReadAllText($record).Trim() -ine $target) {
+        return
+    }
+
+    Get-Process -Name ([System.IO.Path]::GetFileNameWithoutExtension($TrayExeName)) -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -and ($_.Path -ieq $target) } |
+        ForEach-Object {
+            Stop-Process -InputObject $_ -Force
+            if (-not $_.WaitForExit(5000)) {
+                throw "Timed out stopping the MeshLLM icon at $target"
+            }
+        }
+
+    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    $runName = 'MeshLLM tray'
+    $runValue = Get-ItemPropertyValue -LiteralPath $runKey -Name $runName -ErrorAction SilentlyContinue
+    if ($runValue -and $runValue.Trim().Trim('"') -ieq $target) {
+        Remove-ItemProperty -LiteralPath $runKey -Name $runName
+    }
+    if (Test-Path -LiteralPath $target -PathType Leaf) {
+        Remove-Item -LiteralPath $target -Force
+    }
+    Remove-Item -LiteralPath $record -Force
+}
+
+# The MeshLLM notification-area icon from the latest Mesh-LLM/mesh-llm-tray
+# release: the node's state, and opening the console, starting and stopping
+# the node without a terminal. Returns the installed path, or $null when
+# there is none.
+function Install-Tray {
+    param([string]$DownloadDir, [string]$VersionText)
+
+    # `mesh-llm uninstall` removes the icon from the same release on, as it
+    # does the Start menu shortcut.
+    if (-not (Test-TrayUninstallSupported -VersionText $VersionText)) {
+        Remove-RecordedTray
+        Write-Host "Skipping the MeshLLM icon: tray uninstall requires a host release with tray cleanup."
+        return $null
+    }
+    if ($NoTray) {
+        return $null
+    }
+    $url = "https://github.com/$TrayRepo/releases/latest/download/$TrayExeName"
+    $download = Join-Path $DownloadDir $TrayExeName
+    Write-Host "Downloading $url"
+    Invoke-WebRequest -Uri $url -OutFile $download -TimeoutSec 30
+    # The icon is started, so it is never run unverified: its release
+    # publishes the sidecar, and without one the icon is skipped.
+    Assert-DownloadedFileChecksum -Path $download -Url $url -RequireSidecar $true -TimeoutSec 30
+
+    $trayDir = Get-TrayDir
+    New-Item -ItemType Directory -Path $trayDir -Force | Out-Null
+    $target = Join-Path (Resolve-Path -LiteralPath $trayDir).ProviderPath $TrayExeName
+    # A running icon holds its file open, and only one runs per session, so
+    # a copy that is running stays as it is.
+    $running = Get-Process -Name ([System.IO.Path]::GetFileNameWithoutExtension($TrayExeName)) -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -and ($_.Path -ieq $target) }
+    if ($running) {
+        Write-Host "The MeshLLM icon is running from $target; keeping that copy."
+        Write-TrayRecord -TrayPath $target
+        return $target
+    }
+    $record = Join-Path (Resolve-Path -LiteralPath $InstallDir).ProviderPath $TrayRecordName
+    $recordExisted = Test-Path -LiteralPath $record -PathType Leaf
+    $recordWritten = $false
+    $pending = "$target.$([System.Guid]::NewGuid().ToString('N')).tmp"
+    try {
+        Copy-Item -LiteralPath $download -Destination $pending
+        # Publish ownership first so a record failure cannot leave an untracked
+        # executable. The executable replacement itself is atomic.
+        Write-TrayRecord -TrayPath $target
+        $recordWritten = $true
+        Set-TrayFileAtomically -Pending $pending -Destination $target
+    } catch {
+        if ($recordWritten -and -not $recordExisted -and -not (Test-Path -LiteralPath $target -PathType Leaf)) {
+            Remove-Item -LiteralPath $record -Force -ErrorAction SilentlyContinue
+        }
+        throw
+    } finally {
+        Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue
+    }
+    return $target
+}
+
+function Set-TrayFileAtomically {
+    param([string]$Pending, [string]$Destination)
+
+    if ([System.IO.File]::Exists($Destination)) {
+        [System.IO.File]::Replace($Pending, $Destination, [System.Management.Automation.Language.NullString]::Value)
+    } else {
+        [System.IO.File]::Move($Pending, $Destination)
+    }
+}
+
+# Beside the binary, the path of the icon this installer put in place, so
+# `mesh-llm uninstall` removes that icon and nothing else.
+function Write-TrayRecord {
+    param([string]$TrayPath)
+
+    $record = Join-Path (Resolve-Path -LiteralPath $InstallDir).ProviderPath $TrayRecordName
+    # Written beside it, then moved over it, so a failed write keeps the
+    # earlier record whole.
+    $pending = "$record.$([System.Guid]::NewGuid().ToString('N')).tmp"
+    try {
+        [System.IO.File]::WriteAllText($pending, $TrayPath)
+        Set-TrayFileAtomically -Pending $pending -Destination $record
+    } finally {
+        Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Start-Tray {
+    param([string]$TrayPath)
+
+    if (-not $TrayPath -or -not (Test-InteractiveSession)) {
+        return
+    }
+    Start-Process -FilePath $TrayPath -WorkingDirectory (Split-Path -Parent $TrayPath)
+    Write-Host "Started the MeshLLM icon. Windows 11 may put it behind the ^ arrow of the taskbar; tick Start with Windows in its menu to keep it."
+}
+
 function Test-InteractiveSession {
     if ($env:MESH_LLM_INSTALL_INTERACTIVE) {
         return Test-Truthy $env:MESH_LLM_INSTALL_INTERACTIVE
@@ -891,7 +1049,26 @@ try {
         }
     }
 
+    # The icon is a convenience too: a failure to add it must not stop setup.
+    $trayPath = $null
+    try {
+        $trayPath = Install-Tray -DownloadDir $tmpRoot -VersionText $versionText
+        if ($trayPath) {
+            Write-Host "Installed the MeshLLM notification-area icon to $trayPath"
+        }
+    } catch {
+        Write-Warning "Could not install the MeshLLM notification-area icon: $($_.Exception.Message)"
+        $trayPath = $null
+    }
+
     Invoke-SetupOrPrint -MeshBinary $meshBinary
+
+    # Started after setup, so it shows the node setup just started.
+    try {
+        Start-Tray -TrayPath $trayPath
+    } catch {
+        Write-Warning "Could not start the MeshLLM notification-area icon: $($_.Exception.Message)"
+    }
 } finally {
     if (Test-Path $tmpRoot) {
         Remove-Item $tmpRoot -Recurse -Force
