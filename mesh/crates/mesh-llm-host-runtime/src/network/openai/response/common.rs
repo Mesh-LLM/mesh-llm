@@ -32,6 +32,8 @@ pub(crate) struct RouteAttemptLoggingContext<'a> {
     pub(in crate::network::openai) request_id: RequestId,
     pub(in crate::network::openai) retry_policy: ResponseRetryPolicy,
     pub(in crate::network::openai) response_adapter: ResponseAdapter,
+    pub(in crate::network::openai) responses_turn:
+        Option<&'a std::sync::Arc<skippy_inference_api::responses::ResponsesTurn>>,
     pub(in crate::network::openai) route_observer: OpenAiRouteObserver<'a>,
     /// Hex-encoded `EndpointId` to echo back as `x-mesh-served-by` on
     /// delivery. See `RouteModelRequestContext::served_by_header`.
@@ -342,6 +344,17 @@ impl std::error::Error for RelayIoError {
             Self::UpstreamRead(err) | Self::DownstreamWrite(err) => Some(err),
         }
     }
+}
+
+/// Whether `err` failed writing to the client: some of the response may
+/// already be on the wire.
+pub(in crate::network::openai::response) fn is_downstream_write_error(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| {
+        matches!(
+            cause.downcast_ref::<RelayIoError>(),
+            Some(RelayIoError::DownstreamWrite(_))
+        )
+    })
 }
 
 pub(in crate::network::openai::response) fn is_client_disconnect_error(
