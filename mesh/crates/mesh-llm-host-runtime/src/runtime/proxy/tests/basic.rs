@@ -860,6 +860,14 @@ async fn assert_continuation_keeps_released_blob(
     )
     .await
     .unwrap();
+    // The store's own files, so the test can see release without a read.
+    let token_file = blobstore_root
+        .join("tokens")
+        .join(format!("{}.json", put.token));
+    let object_file = blobstore_root
+        .join("objects")
+        .join(format!("{}.bin", put.token));
+    assert!(token_file.exists() && object_file.exists());
     let upstream_response = serde_json::json!({
         "id": "chatcmpl_chain", "object": "chat.completion", "created": 123, "model": "test",
         "choices": [{"index": 0, "message": {"role": "assistant", "content": "seen"}, "finish_reason": "stop"}],
@@ -916,21 +924,10 @@ async fn assert_continuation_keeps_released_blob(
     let first: serde_json::Value =
         serde_json::from_str(first.split("\r\n\r\n").nth(1).unwrap()).unwrap();
     // The first request's objects are released once it finishes: the proxy
-    // may still be releasing them after the client has its response. A read
-    // spends a use, so only "unknown" proves release; "spent" does not.
+    // may still be releasing them after the client has its response. Check
+    // the store's files directly: a read would spend a use.
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-    loop {
-        let read = crate::plugins::blobstore::get_request_object(
-            &plugin_manager,
-            crate::plugins::blobstore::GetRequestObjectRequest {
-                token: put.token.clone(),
-                request_id: Some("req-responses-chain".into()),
-            },
-        )
-        .await;
-        if matches!(&read, Err(error) if format!("{error:#}").contains("Unknown or expired")) {
-            break;
-        }
+    while token_file.exists() || object_file.exists() {
         assert!(
             tokio::time::Instant::now() < deadline,
             "the first request's blob was never released"
