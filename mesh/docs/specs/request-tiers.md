@@ -134,8 +134,11 @@ The last stage sends its predictions back to the coordinator's stage 0, and
 only that stage's owner may open a stage connection to it. Stage 0 serves
 stage messages no higher than the tier the coordinator gives that node.
 
-This is stage protocol generation 17. All stages of a split must run it;
-older stages fail stage negotiation.
+The stage messages that carry the tier come with Skippy's request tiers
+(Mesh-LLM/skippy#113) and a new stage protocol generation. The pinned Skippy
+release, v0.80.11, speaks generation 19 and has no tier fields. All stages of
+a split must run the same generation; a stage on another one fails stage
+negotiation.
 
 ## Limits
 
