@@ -38,7 +38,8 @@ pub fn shell_completions(shell: clap_complete::Shell) -> String {
     let mut command = Cli::command();
     command.build();
     let mut script = Vec::new();
-    clap_complete::generate(shell, &mut command, "mesh-llm", &mut script);
+    let bin_name = command.get_name().to_owned();
+    clap_complete::generate(shell, &mut command, &bin_name, &mut script);
     String::from_utf8_lossy(&script).into_owned()
 }
 
@@ -124,26 +125,17 @@ mod completions_tests {
     }
 
     /// Closing the read end early (the `source <(…)` pattern) must not turn
-    /// into an error for the user.
+    /// into an error for the user. The tolerance lives in the dispatcher's
+    /// writer-injected helper (`print_shell_completions_into` in the
+    /// mesh-llm crate), which carries its own test; the generator here only
+    /// has to produce the complete script before any write happens.
     #[test]
-    fn print_shell_completions_tolerates_a_broken_pipe() {
-        use std::io::{self, Write};
-        struct BrokenPipe;
-        impl Write for BrokenPipe {
-            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
-                Err(io::Error::from(io::ErrorKind::BrokenPipe))
-            }
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
-        // The production writer is stdout; the tolerance contract is that a
-        // broken pipe resolves to Ok rather than surfacing an error. Call the
-        // same generator the dispatcher feeds and assert generation itself
-        // stays silent and complete before any write can fail.
+    fn generation_completes_before_any_write_can_fail() {
         let script = shell_completions(clap_complete::Shell::Bash);
-        assert!(!script.is_empty());
-        let mut sink = BrokenPipe;
-        assert!(sink.write_all(script.as_bytes()).is_err());
+        assert!(
+            script.contains("compgen") && script.ends_with('\n'),
+            "generation must finish on its own buffer, got: {} chars",
+            script.len()
+        );
     }
 }
