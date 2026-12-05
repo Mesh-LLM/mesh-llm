@@ -36,7 +36,6 @@ mesh-llm-control-api = { path = "../mesh-llm-control-api", version = "0.81.0-rc.
 mesh-llm-skippy-adapter = { path = "../mesh-llm-skippy-adapter", version = "0.81.0-rc.2" }
 mesh-llm-transport = { path = "../mesh-llm-transport", version = "0.81.0-rc.2" }
 skippy-api = { workspace = true, features = ["onnx"] }
-skippy-commands = { workspace = true }
 skippy-events = { workspace = true }
 bytes = "1"
 mesh-llm-build-info.workspace = true

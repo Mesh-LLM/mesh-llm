@@ -1118,6 +1118,10 @@ async fn resolve_startup_models_with_package_discovery(
     for spec in specs {
         if spec.local_source_required {
             let mut plan = resolve_local_required_startup_model(spec)?;
+            if super::local_onnx::bundle(&plan.resolved_path)?.is_some() {
+                plans.push(plan);
+                continue;
+            }
             let model_id = spec
                 .config_model_id
                 .as_deref()
@@ -1150,7 +1154,8 @@ async fn resolve_startup_models_with_package_discovery(
         // later, so layer-package discovery must not depend on `--split`.
         let requested_ref_for_catalog = requested_ref.clone();
         let model_ref_for_catalog = spec.model_ref.clone();
-        let resolved_path = if models::is_onnx_ref(&spec.model_ref.to_string_lossy()) {
+        let onnx_ref = models::is_onnx_ref(&spec.model_ref.to_string_lossy());
+        let resolved_path = if onnx_ref {
             resolve_model(&spec.model_ref).await?
         } else if let Some(package_ref) = tokio::task::spawn_blocking(move || {
             resolve_split_layer_package(&requested_ref_for_catalog, &model_ref_for_catalog)
@@ -1202,6 +1207,8 @@ async fn resolve_startup_models_with_package_discovery(
         };
         let declared_ref = if let Some(declared_ref) = &spec.declared_ref {
             declared_ref.clone()
+        } else if onnx_ref {
+            requested_ref
         } else if spec.config_model_id.is_none()
             && direct_local_gguf
             && let Some(identity) = preindexed_split_package.as_ref()

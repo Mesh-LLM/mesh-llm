@@ -259,11 +259,15 @@ pub async fn resolve_model_spec_with_progress(input: &Path, progress: bool) -> R
     let mut err = mesh_llm_events::console_err();
     let raw = input.to_string_lossy();
     if !input.exists() && is_onnx_ref(&raw) {
-        use skippy_commands::models::{download_model, model_cache_dir};
-
-        let model = download_model(&model_cache_dir(), &raw, None, None).await?;
-        record_resolved_model_usage(&model.primary_path, Some(&raw));
-        return Ok(model.primary_path);
+        let repository = skippy_model_hf::HfModelRepository::from_env()?;
+        let artifact = skippy_model_artifact::resolve_model_artifact_ref(&raw, &repository).await?;
+        let paths = repository.download_artifact_files(&artifact).await?;
+        let path = paths
+            .into_iter()
+            .find(|path| path.ends_with(&artifact.primary_file))
+            .context("downloaded ONNX bundle is missing its primary graph")?;
+        record_resolved_model_usage(&path, Some(&raw));
+        return Ok(path);
     }
     match skippy_model_hf::startup::resolve_startup_model_source(input).await? {
         StartupModelSource::Passthrough(path) => Ok(path),

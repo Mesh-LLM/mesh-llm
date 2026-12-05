@@ -367,3 +367,34 @@ fn provider_entries_do_not_conflict_with_native_default_path_or_cli_match() {
     assert_eq!(specs.len(), 1);
     assert!(!specs[0].resolve_pinned_gpu);
 }
+
+#[tokio::test]
+async fn local_required_onnx_keeps_the_bundle_without_indexing_gguf_stages() {
+    let directory = tempfile::tempdir().unwrap();
+    let bundle = directory.path();
+    std::fs::create_dir(bundle.join("onnx")).unwrap();
+    for file in ["onnx/model.onnx", "config.json", "tokenizer.json"] {
+        std::fs::write(bundle.join(file), b"fixture").unwrap();
+    }
+    let options = runtime_options_for_test(&["mesh-llm"]);
+    let config = plugin::MeshConfig {
+        models: vec![plugin::ModelConfigEntry {
+            model: "local-embedder".to_owned(),
+            hardware: Some(plugin::HardwareConfig {
+                model_path: Some(bundle.to_string_lossy().into_owned()),
+                ..Default::default()
+            }),
+            skippy: Some(plugin::SkippyConfig {
+                source_policy: Some("local-required".to_owned()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let specs = build_startup_model_specs(&options, &config).unwrap();
+    let plans = resolve_startup_models(&specs, true).await.unwrap();
+    assert_eq!(plans[0].declared_ref, "local-embedder");
+    assert_eq!(plans[0].resolved_path, bundle.canonicalize().unwrap());
+    assert!(plans[0].preindexed_split_package.is_none());
+}
