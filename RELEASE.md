@@ -32,12 +32,10 @@ An entry is removed in the same change that closes it.
   its Windows branch on Windows 11 through `package-release.ps1` (it reads
   imports with `llvm-objdump` from Rust's `llvm-tools-preview` component). The
   Linux branch has run only against stubbed tools.
-- **Docker images and npm.** The handoff to `Mesh-LLM/mesh-packaging` is off.
-  That repository reads `native-runtimes.json` and the GPU archives from the
-  MeshLLM release, which no longer has them. A replacement contract is
-  drafted in `mesh/docs/design/PACKAGING_HANDOFF.md`, and the receipt wait is
-  back as `scripts/wait-packaging-receipt.sh`, tested against a stub. The
-  dispatch itself is not wired, and mesh-packaging has not adopted the draft.
+- **Docker images and npm.** The handoff to `Mesh-LLM/mesh-packaging` stays off
+  until a two-repository dry run verifies the release inventory, pinned
+  Skippy catalog and downstream packaging. See
+  [Packaging handoff](mesh/docs/design/PACKAGING_HANDOFF.md).
 - **GPU smoke.** On a representative AMD machine, the MeshLLM host has not
   yet downloaded and loaded the ROCm runtime from the pinned Skippy release and
   answered a short request. On Windows that needs a GPU the ROCm runtime
