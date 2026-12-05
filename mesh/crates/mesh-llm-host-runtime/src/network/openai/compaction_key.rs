@@ -11,13 +11,11 @@ use std::{
 
 const FILE_NAME: &str = "responses-compaction.key";
 
-/// Install the node's persistent compaction key when this ingress stores
-/// Responses. On failure items still work, but only until the process
-/// restarts.
-pub(crate) fn install_for(affinity: &crate::network::affinity::AffinityRouter) {
-    if affinity.response_store().is_none() {
-        return;
-    }
+/// Install the node's persistent compaction key. `/v1/responses/compact`
+/// returns sealed items whether or not responses are stored, so the key is
+/// installed either way. On failure items still work, but only until the
+/// process restarts.
+pub(crate) fn install() {
     let path = key_path();
     match load_or_create(&path) {
         Ok(key) => {
@@ -38,8 +36,18 @@ fn key_path() -> PathBuf {
 
 fn load_or_create(path: &Path) -> io::Result<[u8; 32]> {
     match read_key(path) {
-        Ok(key) => return Ok(key),
+        Ok(key) => {
+            restrict_mode(path);
+            return Ok(key);
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        // A file of the wrong length holds no key anything was sealed with,
+        // so replace it. Any other error (permissions, I/O) may hide a good
+        // key: leave the file alone.
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+            tracing::warn!(path = %path.display(), "replacing invalid Responses compaction key: {error}");
+            std::fs::remove_file(path)?;
+        }
         Err(error) => return Err(error),
     }
 
@@ -73,6 +81,25 @@ fn load_or_create(path: &Path) -> io::Result<[u8; 32]> {
     Ok(key)
 }
 
+/// Tighten an existing key file to owner-only access.
+fn restrict_mode(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let Ok(metadata) = std::fs::metadata(path) else {
+            return;
+        };
+        if metadata.permissions().mode() & 0o077 != 0
+            && let Err(error) =
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+        {
+            tracing::warn!(path = %path.display(), "Responses compaction key is readable by others: {error}");
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
 fn read_key(path: &Path) -> io::Result<[u8; 32]> {
     let mut bytes = Vec::with_capacity(33);
     std::fs::File::open(path)?
@@ -99,8 +126,30 @@ mod tests {
             let mode = std::fs::metadata(&path).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+    }
+
+    #[test]
+    fn a_key_file_of_the_wrong_length_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".mesh-llm").join(FILE_NAME);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, b"short").unwrap();
-        assert!(load_or_create(&path).is_err());
+        let key = load_or_create(&path).unwrap();
+        assert_eq!(read_key(&path).unwrap(), key);
+        assert_eq!(load_or_create(&path).unwrap(), key);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_existing_key_file_is_made_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".mesh-llm").join(FILE_NAME);
+        let key = load_or_create(&path).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(load_or_create(&path).unwrap(), key);
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]

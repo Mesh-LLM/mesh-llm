@@ -689,6 +689,22 @@ async fn responses_continuation_keeps_a_tool_output_image_after_its_blob_is_rele
     .await;
 }
 
+#[tokio::test]
+async fn responses_continuation_keeps_a_bare_content_part_after_its_blob_is_released() {
+    assert_continuation_keeps_released_blob(|url| {
+        json!([{"type": "input_image", "image_url": url}])
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn responses_continuation_keeps_a_single_object_input_after_its_blob_is_released() {
+    assert_continuation_keeps_released_blob(|url| {
+        json!({"role": "user", "content": [{"type": "input_image", "image_url": url}]})
+    })
+    .await;
+}
+
 /// Send `input(blob_url)` as a first turn, check its blob is released, then
 /// continue it: the continuation must carry the inlined data, not the URL.
 async fn assert_continuation_keeps_released_blob(

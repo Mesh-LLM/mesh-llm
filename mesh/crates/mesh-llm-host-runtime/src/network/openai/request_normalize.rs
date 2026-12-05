@@ -185,57 +185,102 @@ async fn inline_responses_input(
     request_ids: &mut Vec<String>,
 ) -> Result<()> {
     let request_id = request_id_from_body(body);
-    let Some(items) = body.get_mut("input").and_then(|value| value.as_array_mut()) else {
+    let Some(input) = responses_input_mut(body) else {
         return Ok(());
     };
+    let blocks = responses_input_blocks(input);
     let mut blob_cache = HashMap::new();
     // Plain loops: an iterator adaptor's closure held across the `.await`
     // below makes the future fail the `Send` bound the ingress needs.
-    for item in items.iter_mut() {
-        // Message parts live in `content`; a tool result's parts live in a
-        // `function_call_output`'s `output` array.
-        let field =
-            if item.get("type").and_then(|value| value.as_str()) == Some("function_call_output") {
-                "output"
-            } else {
-                "content"
+    for block in blocks {
+        let keys: Vec<String> = block.keys().cloned().collect();
+        for key in keys {
+            // A bare URL string (`"image_url": "mesh://blob/..."`), or a
+            // media container holding one (`"image_url": {"url": ...}`).
+            let token = match &block[&key] {
+                serde_json::Value::String(url) => mesh_blob_token_from_url(url),
+                value @ serde_json::Value::Object(_)
+                    if MEDIA_CONTAINER_KEYS.contains(&key.as_str()) =>
+                {
+                    blob_token_from_container(value)
+                }
+                _ => None,
             };
-        let Some(content) = item.get_mut(field).and_then(|value| value.as_array_mut()) else {
-            continue;
-        };
-        for block in content.iter_mut() {
-            let Some(block) = block.as_object_mut() else {
+            let Some(token) = token else {
                 continue;
             };
-            let keys: Vec<String> = block.keys().cloned().collect();
-            for key in keys {
-                // A bare URL string (`"image_url": "mesh://blob/..."`), or a
-                // media container holding one (`"image_url": {"url": ...}`).
-                let token = match &block[&key] {
-                    serde_json::Value::String(url) => mesh_blob_token_from_url(url),
-                    value @ serde_json::Value::Object(_)
-                        if MEDIA_CONTAINER_KEYS.contains(&key.as_str()) =>
-                    {
-                        blob_token_from_container(value)
-                    }
-                    _ => None,
-                };
-                let Some(token) = token else {
-                    continue;
-                };
-                let blob = fetch_request_object(
-                    plugin_manager,
-                    &token,
-                    &request_id,
-                    &mut blob_cache,
-                    request_ids,
-                )
-                .await?;
-                inline_blob(block, &key, &blob);
-            }
+            let blob = fetch_request_object(
+                plugin_manager,
+                &token,
+                &request_id,
+                &mut blob_cache,
+                request_ids,
+            )
+            .await?;
+            inline_blob(block, &key, &blob);
         }
     }
     Ok(())
+}
+
+/// The `input` of a Responses body, or `messages` when it has no `input`:
+/// the field Skippy reads the turn's items from.
+fn responses_input_mut(body: &mut serde_json::Value) -> Option<&mut serde_json::Value> {
+    let object = body.as_object_mut()?;
+    if object.contains_key("input") {
+        object.get_mut("input")
+    } else {
+        object.get_mut("messages")
+    }
+}
+
+/// The content parts of a Responses `input`, in every shape Skippy accepts:
+/// a list of conversation items, a bare list of content parts, a single
+/// item or a single part. Message parts live in `content`; a tool result's
+/// parts live in a `function_call_output`'s `output` array.
+fn responses_input_blocks(
+    input: &mut serde_json::Value,
+) -> Vec<&mut serde_json::Map<String, serde_json::Value>> {
+    let entries: Vec<&mut serde_json::Value> = match input {
+        serde_json::Value::Array(items) => items.iter_mut().collect(),
+        value @ serde_json::Value::Object(_) => vec![value],
+        _ => Vec::new(),
+    };
+    let mut blocks = Vec::new();
+    for entry in entries {
+        let Some(object) = entry.as_object_mut() else {
+            continue;
+        };
+        let kind = object.get("type").and_then(|value| value.as_str());
+        let is_item = object.contains_key("role")
+            || matches!(
+                kind,
+                Some(
+                    "message"
+                        | "function_call"
+                        | "function_call_output"
+                        | "reasoning"
+                        | "compaction"
+                )
+            );
+        if !is_item {
+            blocks.push(object);
+            continue;
+        }
+        let field = if kind == Some("function_call_output") {
+            "output"
+        } else {
+            "content"
+        };
+        if let Some(parts) = object.get_mut(field).and_then(|value| value.as_array_mut()) {
+            for part in parts.iter_mut() {
+                if let Some(part) = part.as_object_mut() {
+                    blocks.push(part);
+                }
+            }
+        }
+    }
+    blocks
 }
 
 /// Put `blob` in place of the reference at `block[key]`. Audio becomes

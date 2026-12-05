@@ -1732,7 +1732,7 @@ async fn run_auto_inner(
     }
 
     let affinity_router = affinity::AffinityRouter::new();
-    crate::network::openai::compaction_key::install_for(&affinity_router);
+    crate::network::openai::compaction_key::install();
 
     // Start bootstrap proxy if we have somewhere to tunnel to. This gives
     // instant API access via tunnel while our GPU loads.
