@@ -256,6 +256,12 @@ privacy boundary.
 
 ## Commands
 
+### `completions`
+
+`mesh-llm completions <SHELL>` prints a shell completion script to stdout for `bash`, `zsh`, `fish`, `powershell`, or `elvish`. The command is hidden from `--help` and shows up under `--help-advanced`.
+
+Source the script in your shell profile, for example `source <(mesh-llm completions bash)` for bash. Fish and PowerShell use their own equivalent forms (`mesh-llm completions fish | source`; `mesh-llm completions powershell | Out-String | Invoke-Expression`).
+
 ### `models`
 
 Start with `models` when you’re working with models: finding them, checking details, downloading them, or checking update state.
@@ -883,9 +889,6 @@ Subcommands:
 - `plugins info <NAME>`: show source, version, target, path, and latest known
   status for an installed or configured plugin.
 - `plugins search [QUERY]`: search the configured plugin catalog.
-- `completions <SHELL>`: print a shell completion script (`bash`, `zsh`, `fish`,
-  `powershell`, `elvish`) to stdout — `source <(mesh-llm completions bash)` in
-  your shell profile.
 - `plugins list`: list installed, auto-registered, and configured plugins.
 
 Local archives are for authoring and validation. Rebuild and reinstall them;

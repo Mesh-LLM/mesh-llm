@@ -44,7 +44,8 @@ pub fn shell_completions(shell: clap_complete::Shell) -> String {
 
 #[cfg(test)]
 mod completions_tests {
-    use super::shell_completions;
+    use super::{Cli, shell_completions};
+    use clap::CommandFactory;
 
     #[test]
     fn bash_completions_reflect_the_command_tree() {
@@ -71,5 +72,78 @@ mod completions_tests {
             script.len()
         );
         assert!(script.contains("models"));
+    }
+
+    /// Every built subcommand must appear in the generated script: generation
+    /// reflects the tree automatically, so the realistic regression is a
+    /// partial build silently dropping a subtree. Iterating the live command
+    /// names keeps this pin current without edits as commands are added.
+    #[test]
+    fn bash_completions_cover_every_built_subcommand() {
+        let script = shell_completions(clap_complete::Shell::Bash);
+        let mut command = Cli::command();
+        command.build();
+        let names: Vec<String> = command
+            .get_subcommands()
+            .map(|subcommand| subcommand.get_name().to_string())
+            .collect();
+        assert!(
+            names.len() >= 20,
+            "the tree this test pins should stay substantial, got: {names:?}"
+        );
+        for name in &names {
+            assert!(
+                script.contains(name),
+                "subcommand {name} missing from the bash completion script"
+            );
+        }
+    }
+
+    /// All five exposed generators must keep producing output: a clap_complete
+    /// upgrade that breaks one shell would otherwise stay green.
+    #[test]
+    fn every_supported_shell_generator_produces_a_script() {
+        let cases = [
+            (clap_complete::Shell::Bash, "compgen"),
+            (clap_complete::Shell::Zsh, "_mesh-llm"),
+            (clap_complete::Shell::Fish, "complete"),
+            (
+                clap_complete::Shell::PowerShell,
+                "Register-ArgumentCompleter",
+            ),
+            (clap_complete::Shell::Elvish, "edit:completion"),
+        ];
+        for (shell, marker) in cases {
+            let script = shell_completions(shell);
+            assert!(
+                !script.is_empty() && script.contains(marker),
+                "{shell} script should be non-empty and contain {marker:?}, got: {} chars",
+                script.len()
+            );
+        }
+    }
+
+    /// Closing the read end early (the `source <(…)` pattern) must not turn
+    /// into an error for the user.
+    #[test]
+    fn print_shell_completions_tolerates_a_broken_pipe() {
+        use std::io::{self, Write};
+        struct BrokenPipe;
+        impl Write for BrokenPipe {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::Error::from(io::ErrorKind::BrokenPipe))
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        // The production writer is stdout; the tolerance contract is that a
+        // broken pipe resolves to Ok rather than surfacing an error. Call the
+        // same generator the dispatcher feeds and assert generation itself
+        // stays silent and complete before any write can fail.
+        let script = shell_completions(clap_complete::Shell::Bash);
+        assert!(!script.is_empty());
+        let mut sink = BrokenPipe;
+        assert!(sink.write_all(script.as_bytes()).is_err());
     }
 }

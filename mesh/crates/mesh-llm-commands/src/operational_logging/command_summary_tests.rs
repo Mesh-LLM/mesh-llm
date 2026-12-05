@@ -25,6 +25,7 @@ fn command_summary_covers_the_completions_command() {
 #[test]
 fn representative_command_summaries_survive_strict_sanitization() {
     let commands: &[&[&str]] = &[
+        &["mesh-llm", "completions", "bash"],
         &["mesh-llm", "setup"],
         &["mesh-llm", "uninstall", "--yes"],
         &["mesh-llm", "gpus", "detect"],
