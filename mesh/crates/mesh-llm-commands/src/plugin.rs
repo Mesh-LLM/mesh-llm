@@ -478,7 +478,26 @@ fn list(runtime_rows: &PluginListRows) -> Result<()> {
     let store = PluginStore::new(default_store_root()?);
     let mut out = mesh_llm_events::console_out();
     let installed = store.list()?;
-    for metadata in &installed {
+    let mut err = mesh_llm_events::console_err();
+    list_rows_into(&mut out, &mut err, &installed, runtime_rows)
+}
+
+/// One-shot hint explaining the row shapes, printed to stderr after the rows.
+/// `kind=runtime` rows are plugins the node itself serves or launches: a row
+/// with a `command=` is a child process mesh-llm spawns and supervises
+/// (built-ins such as blobstore re-execute mesh-llm itself; a built-in served
+/// in process shows empty `command=`/`args=`), inactive plugins show
+/// `kind=installed` (store package) or `kind=external` (operator-configured
+/// command) with `state=`/`error=` instead.
+const LIST_ROW_HINT: &str = "ℹ️  each row starts with the plugin name; kind=runtime rows are plugins the node itself serves or launches: a row with a command= is a child process mesh-llm spawns and supervises (built-ins such as blobstore re-execute mesh-llm itself; a built-in served in process shows empty command= and args=); inactive plugins show kind=installed (store package) or kind=external (operator-configured command) with state=/error= instead; plugins info <name> prints per-plugin detail";
+
+fn list_rows_into(
+    out: &mut impl Write,
+    err: &mut impl Write,
+    installed: &[InstalledPluginMetadata],
+    runtime_rows: &PluginListRows,
+) -> Result<()> {
+    for metadata in installed {
         let state = if metadata.enabled {
             "enabled"
         } else {
@@ -490,12 +509,10 @@ fn list(runtime_rows: &PluginListRows) -> Result<()> {
             metadata.name, metadata.installed_version, state, metadata.source_repository
         )?;
     }
-    let mut err = mesh_llm_events::console_err();
-    for warning in unresolvable_capability_grants(&installed, runtime_rows.providers.as_deref()) {
+    for warning in unresolvable_capability_grants(installed, runtime_rows.providers.as_deref()) {
         writeln!(err, "⚠️  {warning}")?;
     }
 
-    let mut runtime_rows_printed = 0usize;
     for spec in &runtime_rows.externals {
         writeln!(
             out,
@@ -504,7 +521,6 @@ fn list(runtime_rows: &PluginListRows) -> Result<()> {
             spec.command,
             spec.args.join(" ")
         )?;
-        runtime_rows_printed += 1;
     }
     for summary in &runtime_rows.inactive {
         writeln!(
@@ -515,14 +531,10 @@ fn list(runtime_rows: &PluginListRows) -> Result<()> {
             summary.status,
             summary.error.clone().unwrap_or_default()
         )?;
-        runtime_rows_printed += 1;
     }
-    if runtime_rows_printed > 0 {
+    if !runtime_rows.externals.is_empty() || !runtime_rows.inactive.is_empty() {
         writeln!(err)?;
-        writeln!(
-            err,
-            "ℹ️  kind=runtime rows are plugin host processes: the node spawns command+args as a supervised child of mesh-llm itself; inactive plugins show kind/state/error instead"
-        )?;
+        writeln!(err, "{LIST_ROW_HINT}")?;
     }
     Ok(())
 }
@@ -665,6 +677,74 @@ impl PluginProgressReporter for CliPluginProgress {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn runtime_row(name: &str, command: &str) -> RuntimePluginRow {
+        RuntimePluginRow {
+            name: name.to_string(),
+            command: command.to_string(),
+            args: vec!["--log-format".to_string(), "json".to_string()],
+        }
+    }
+
+    fn inactive_row(name: &str, kind: &str) -> InactivePluginRow {
+        InactivePluginRow {
+            name: name.to_string(),
+            kind: kind.to_string(),
+            status: "inactive".to_string(),
+            error: Some("command not found".to_string()),
+        }
+    }
+
+    #[test]
+    fn runtime_rows_print_then_the_hint_follows_on_stderr() {
+        let rows = PluginListRows {
+            externals: vec![runtime_row("blobstore", "/path/to/mesh-llm")],
+            inactive: Vec::new(),
+            providers: None,
+        };
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        list_rows_into(&mut out, &mut err, &[], &rows).expect("list rows succeed");
+        let out = String::from_utf8(out).unwrap();
+        let err = String::from_utf8(err).unwrap();
+        assert_eq!(
+            out,
+            "blobstore\tkind=runtime\tcommand=/path/to/mesh-llm\targs=--log-format json\n"
+        );
+        assert!(err.starts_with('\n'));
+        assert!(err.contains("each row starts with the plugin name"));
+        assert!(err.contains("a row with a command= is a child process"));
+        assert!(err.contains("empty command= and args="));
+    }
+
+    #[test]
+    fn inactive_only_output_still_carries_the_hint() {
+        let rows = PluginListRows {
+            externals: Vec::new(),
+            inactive: vec![inactive_row("image-tools", "external")],
+            providers: None,
+        };
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        list_rows_into(&mut out, &mut err, &[], &rows).expect("list rows succeed");
+        let out = String::from_utf8(out).unwrap();
+        let err = String::from_utf8(err).unwrap();
+        assert_eq!(
+            out,
+            "image-tools\tkind=external\tstate=inactive\terror=command not found\n"
+        );
+        assert!(err.contains("kind=installed (store package) or kind=external"));
+    }
+
+    #[test]
+    fn empty_runtime_rows_print_no_hint_and_no_blank_line() {
+        let rows = PluginListRows::default();
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        list_rows_into(&mut out, &mut err, &[], &rows).expect("list rows succeed");
+        assert!(out.is_empty());
+        assert!(err.is_empty());
+    }
 
     #[tokio::test]
     async fn reference_installs_run_in_order_and_keep_duplicates() {

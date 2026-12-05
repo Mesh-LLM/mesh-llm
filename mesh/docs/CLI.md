@@ -884,10 +884,23 @@ Subcommands:
   status for an installed or configured plugin.
 - `plugins search [QUERY]`: search the configured plugin catalog.
 - `plugins list`: list installed, auto-registered, and configured plugins. Each
-  row is one listing source: installed rows carry `version=`, `state=`, and
-  `source=`; `kind=runtime` rows are plugin host processes — the node spawns
-  their `command` with `args` as a supervised child of mesh-llm itself; inactive
-  plugins show `kind=`, `state=`, and `error=` instead.
+  row starts with the plugin name. Installed rows carry `version=`, `state=`, and
+  `source=`. `kind=runtime` rows are plugins the node itself serves or launches:
+  a row with a `command=` is a child process mesh-llm spawns and supervises
+  (built-ins such as blobstore re-execute mesh-llm itself; a built-in served in
+  process, such as mesh-moa, shows empty `command=` and `args=`); inactive
+  plugins show `kind=installed` (store package) or `kind=external`
+  (operator-configured command) with `state=` and `error=` instead. A trailing
+  hint on stderr repeats this after the rows. `plugins info <name>` prints
+  per-plugin detail. Example (`stderr` shown after the `stdout` rows):
+
+  ```text
+  $ mesh-llm plugins list
+  blobstore	kind=runtime	command=/Users/me/.local/bin/mesh-llm	args=--log-format json --plugin blobstore
+  image-tools	kind=external	state=inactive	error=command not found
+
+  ℹ️  each row starts with the plugin name; kind=runtime rows are plugins the node itself serves or launches: ...
+  ```
 
 Local archives are for authoring and validation. Rebuild and reinstall them;
 `plugins update` remains a GitHub release workflow.
