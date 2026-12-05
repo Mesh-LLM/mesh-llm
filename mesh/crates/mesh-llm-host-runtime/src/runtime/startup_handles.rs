@@ -711,7 +711,25 @@ pub(super) async fn startup_prepare_launch(
             ctx.node.advertised_memory.ram_offload_bytes,
         ),
     };
-    let runtime_plan = startup_runtime_plan(ctx.split, local_capacity, sizing.model_bytes);
+    let runtime_plan = if super::local_onnx::bundle(ctx.model_path)
+        .ok()
+        .flatten()
+        .is_some()
+    {
+        if ctx.split {
+            startup_emit_model_inspection_failure(
+                ctx.target_tx,
+                ctx.model_name,
+                &anyhow::anyhow!("ONNX bundles must be served on an unsplit local runtime"),
+                ctx.console_state,
+            )
+            .await;
+            return None;
+        }
+        StartupRuntimePlan::Local
+    } else {
+        startup_runtime_plan(ctx.split, local_capacity, sizing.model_bytes)
+    };
     let launch_kind = startup_launch_kind(runtime_plan, ctx.survey_launch_kind);
     Some(StartupPreparedLaunch {
         local_capacity,

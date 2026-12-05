@@ -238,6 +238,17 @@ async fn download_exact_ref_with_progress_direct(
     }
 }
 
+pub(crate) fn is_onnx_ref(reference: &str) -> bool {
+    use skippy_model_artifact::onnx::is_onnx_selector;
+
+    skippy_model_ref::ModelRef::parse(reference)
+        .ok()
+        .and_then(|reference| reference.selector)
+        .is_some_and(|selector| is_onnx_selector(&selector))
+        || skippy_model_artifact::parse_hf_resolve_url_parts(reference)
+            .is_some_and(|(_, _, file)| is_onnx_selector(file))
+}
+
 pub async fn resolve_model_spec(input: &Path) -> Result<PathBuf> {
     resolve_model_spec_with_progress(input, true).await
 }
@@ -247,12 +258,21 @@ pub async fn resolve_model_spec_with_progress(input: &Path, progress: bool) -> R
 
     let mut err = mesh_llm_events::console_err();
     let raw = input.to_string_lossy();
+    if !input.exists() && is_onnx_ref(&raw) {
+        use skippy_commands::models::{download_model, model_cache_dir};
+
+        let model = download_model(&model_cache_dir(), &raw, None, None).await?;
+        record_resolved_model_usage(&model.primary_path, Some(&raw));
+        return Ok(model.primary_path);
+    }
     match skippy_model_hf::startup::resolve_startup_model_source(input).await? {
         StartupModelSource::Passthrough(path) => Ok(path),
         StartupModelSource::Existing(path) => {
             // Multipart Hugging Face GGUFs keep their snapshot filename until
             // the packaging path enumerates the complete sibling set.
-            let resolved = if huggingface_identity_for_path(&path).is_some() {
+            let resolved = if skippy_api::serving::onnx::ModelBundle::from_path(&path).is_some() {
+                path
+            } else if huggingface_identity_for_path(&path).is_some() {
                 canonicalize_cached_hf_path(&path)?
             } else {
                 path.canonicalize().unwrap_or(path)

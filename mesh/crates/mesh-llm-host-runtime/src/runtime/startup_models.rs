@@ -1055,7 +1055,12 @@ pub(super) async fn resolve_local_model_only_startup_models(
 ) -> Result<Vec<StartupModelPlan>> {
     let mut plans = Vec::with_capacity(specs.len());
     for spec in specs {
-        let resolved_path = resolve_pinned_local_file(&spec.model_ref, "model")?;
+        let resolved_path = if super::local_onnx::bundle(&spec.model_ref)?.is_some() {
+            validate_local_required_source(&spec.model_ref, "ONNX")?;
+            spec.model_ref.canonicalize()?
+        } else {
+            resolve_pinned_local_file(&spec.model_ref, "model")?
+        };
         let mmproj_path = spec
             .mmproj_ref
             .as_ref()
@@ -1145,7 +1150,9 @@ async fn resolve_startup_models_with_package_discovery(
         // later, so layer-package discovery must not depend on `--split`.
         let requested_ref_for_catalog = requested_ref.clone();
         let model_ref_for_catalog = spec.model_ref.clone();
-        let resolved_path = if let Some(package_ref) = tokio::task::spawn_blocking(move || {
+        let resolved_path = if models::is_onnx_ref(&spec.model_ref.to_string_lossy()) {
+            resolve_model(&spec.model_ref).await?
+        } else if let Some(package_ref) = tokio::task::spawn_blocking(move || {
             resolve_split_layer_package(&requested_ref_for_catalog, &model_ref_for_catalog)
         })
         .await

@@ -115,7 +115,7 @@ fn exact_cli_model_applies_matched_local_required_policy_before_resolution() {
     assert!(
         error
             .to_string()
-            .contains("requires an absolute local GGUF path")
+            .contains("requires an absolute local model path")
     );
 }
 

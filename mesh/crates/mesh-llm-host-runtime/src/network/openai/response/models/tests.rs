@@ -200,3 +200,42 @@ fn public_ids_keep_quantization_profiles_and_virtual_routes_distinct() {
     assert_eq!(body["data"][0]["id"], "mesh");
     assert!(body["data"][0].get("virtual_model").is_none());
 }
+
+#[test]
+fn skippy_discovery_lists_ready_tasks_without_leaking_them_to_chat_clients() {
+    use ModelWorkloadClass::*;
+    let mut unavailable = model("stopped", Some(Embedding));
+    unavailable.providers[0].available = false;
+    let models = [
+        llm("chat"),
+        model("minilm", Some(Embedding)),
+        model("native-whisper", Some(SpeechRecognition)),
+        model("onnx-whisper", Some(Transcription)),
+        model("classifier", Some(ImageClassification)),
+        unavailable,
+    ];
+    let listed = skippy_models_response(&models);
+    let data = listed["data"].as_array().unwrap();
+    assert_eq!(
+        data.iter()
+            .map(|entry| entry["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "chat",
+            "minilm",
+            "native-whisper",
+            "onnx-whisper",
+            "classifier"
+        ]
+    );
+    assert!(data[0].get("task").is_none());
+    assert_eq!(data[1]["task"], "text_embedding");
+    assert_eq!(data[2]["task"], "transcription");
+    assert_eq!(data[3]["task"], "transcription");
+    assert_eq!(data[4]["task"], "image_classification");
+    for anthropic in [false, true] {
+        let (_, compatibility) = models_response(&models, "/v1/models", anthropic);
+        assert_eq!(compatibility["data"].as_array().unwrap().len(), 1);
+        assert_eq!(compatibility["data"][0]["id"], "chat");
+    }
+}

@@ -104,6 +104,10 @@ pub enum ModelWorkloadClass {
     ImageTextSimilarity,
     /// Dense relative depth estimation from an image.
     DepthEstimation,
+    /// Image classification with the model's fixed label set.
+    ImageClassification,
+    /// File transcription with no translation or realtime speech interface.
+    Transcription,
     /// Explicit metadata from a newer peer that this node cannot interpret.
     /// Unlike absent legacy metadata, this never authorizes inference.
     #[serde(other)]

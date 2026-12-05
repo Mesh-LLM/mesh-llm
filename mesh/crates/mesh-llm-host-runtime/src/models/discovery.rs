@@ -452,7 +452,8 @@ fn operations(class: Option<ModelWorkloadClass>) -> Vec<String> {
         Some(ModelWorkloadClass::DocumentOcr) => &["document_ocr"],
         Some(ModelWorkloadClass::ImageTextSimilarity) => &["image_text_similarity"],
         Some(ModelWorkloadClass::DepthEstimation) => &["depth_estimation"],
-        Some(ModelWorkloadClass::Decision) => &[],
+        Some(ModelWorkloadClass::ImageClassification) => &["image_classification"],
+        Some(ModelWorkloadClass::Transcription | ModelWorkloadClass::Decision) => &[],
         Some(ModelWorkloadClass::EncoderDecoder | ModelWorkloadClass::Unknown) | None => &[],
     };
     names.iter().map(|name| (*name).to_string()).collect()
@@ -464,8 +465,15 @@ fn descriptor_operations(descriptor: Option<&ServedModelDescriptor>) -> Vec<Stri
         .and_then(|metadata| metadata.workload_class);
     let mut names = operations(class);
     if let Some(descriptor) = descriptor {
-        if crate::network::openai::workload_routing::descriptor_supports_audio_upload(descriptor) {
-            names.extend(["transcription".to_string(), "translation".to_string()]);
+        for (path, operation) in [
+            ("/v1/audio/transcriptions", "transcription"),
+            ("/v1/audio/translations", "translation"),
+        ] {
+            if crate::network::openai::workload_routing::descriptor_supports_audio_upload(
+                descriptor, path,
+            ) {
+                names.push(operation.to_string());
+            }
         }
         if crate::network::openai::workload_routing::descriptor_supports_system_one(descriptor) {
             names.push("system_one".to_string());

@@ -1616,6 +1616,8 @@ pub enum ModelWorkloadClass {
     DocumentOcr = 8,
     ImageTextSimilarity = 9,
     DepthEstimation = 10,
+    ImageClassification = 11,
+    Transcription = 12,
 }
 impl ModelWorkloadClass {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -1635,6 +1637,8 @@ impl ModelWorkloadClass {
             Self::DocumentOcr => "MODEL_WORKLOAD_CLASS_DOCUMENT_OCR",
             Self::ImageTextSimilarity => "MODEL_WORKLOAD_CLASS_IMAGE_TEXT_SIMILARITY",
             Self::DepthEstimation => "MODEL_WORKLOAD_CLASS_DEPTH_ESTIMATION",
+            Self::ImageClassification => "MODEL_WORKLOAD_CLASS_IMAGE_CLASSIFICATION",
+            Self::Transcription => "MODEL_WORKLOAD_CLASS_TRANSCRIPTION",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1651,6 +1655,8 @@ impl ModelWorkloadClass {
             "MODEL_WORKLOAD_CLASS_DOCUMENT_OCR" => Some(Self::DocumentOcr),
             "MODEL_WORKLOAD_CLASS_IMAGE_TEXT_SIMILARITY" => Some(Self::ImageTextSimilarity),
             "MODEL_WORKLOAD_CLASS_DEPTH_ESTIMATION" => Some(Self::DepthEstimation),
+            "MODEL_WORKLOAD_CLASS_IMAGE_CLASSIFICATION" => Some(Self::ImageClassification),
+            "MODEL_WORKLOAD_CLASS_TRANSCRIPTION" => Some(Self::Transcription),
             _ => None,
         }
     }

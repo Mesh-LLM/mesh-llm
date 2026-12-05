@@ -8,7 +8,6 @@ use super::{
     skippy_telemetry_options, start_local_openai_model, startup_device_override,
     wait_for_shutdown_signal,
 };
-use crate::inference::election;
 use crate::plugin;
 use crate::runtime::survey;
 use crate::system::hardware;
@@ -225,13 +224,7 @@ async fn run_local_model_only_inner(
     let model = startup_models
         .pop()
         .context("local model resolution produced no startup model")?;
-    anyhow::ensure!(
-        model.resolved_path.is_file(),
-        "--local-model-only requires one complete local model file: {}",
-        model.resolved_path.display()
-    );
-
-    let model_bytes = election::total_model_bytes(&model.resolved_path);
+    let model_bytes = super::local_package::runtime_model_sizing(&model.resolved_path)?.model_bytes;
     anyhow::ensure!(
         model_bytes > 0,
         "could not determine local model size: {}",

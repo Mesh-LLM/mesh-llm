@@ -15,6 +15,7 @@ mod profile;
 pub mod remote_catalog;
 pub mod resolve;
 pub use resolve::ResolvedModel;
+pub(crate) use resolve::is_onnx_ref;
 #[cfg(test)]
 mod delete_tests;
 pub mod search;
