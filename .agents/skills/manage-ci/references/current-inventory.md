@@ -10,6 +10,7 @@ workflow.
 | `ci.yml` | pull request (opened, synchronize, reopened, edited), push to `main`, manual with optional `skippy_ref` | Lint, Rust tests, dependency advisories, console and public website checks, CPU host smokes on Linux, macOS and Windows |
 | `depot-rehearsal.yml` | same-repository PR to `main` labeled `ci:canary`, with Depot enabled | Build and verify the four-target Swift XCFramework on Depot and test setup on all four other Depot labels |
 | `release.yml` | manual with `version` and `canary` | Builds, signs, checks and publishes a release |
+| `packaging-inventory.yml` | manual with a published Mesh tag and full tag commit | Uploads an immutable inventory fixture for a packaging dry run |
 | `website-pages.yml` | push to `main` touching `mesh/docs-site`, installers, crates or build files; manual | Builds the Nextra docs site (`mesh/docs-site`) with the crate API docs and deploys it to GitHub Pages |
 | `fly-deploy-console.yml` | manual with optional `ref` | Deploys the console app to Fly |
 | `docker.yml` | manual | Checks `mesh/deploy/docker/Dockerfile.client` with `docker buildx build --check` |
@@ -67,7 +68,8 @@ website job, to pass in the fresh pinned run before merging.
 | `kotlin_sdk` | `macos-15` / Depot, `ubuntu-24.04` / Depot 8 vCPU, `ubuntu-24.04-arm` / Depot 4 vCPU | Kotlin SDK native libraries |
 | `node_sdk` | `macos-15` / Depot, `ubuntu-24.04` / Depot 8 vCPU, `ubuntu-24.04-arm` / Depot 4 vCPU, `windows-2022` / Depot 8 vCPU | Node SDK addons |
 | `publish` | `ubuntu-24.04` | Publishes the GitHub release (`contents: write`); skipped for a canary |
-| `dispatch_packaging_release` | `ubuntu-24.04` | Fails on purpose; runs only if `MESH_PACKAGING_DISPATCH` is `true` and the release is not a prerelease |
+| `dispatch_packaging_release` | `ubuntu-24.04` | For an opted-in stable release, dispatches mesh-packaging with both release identities |
+| `await_packaging_release` | `ubuntu-24.04` | Verifies the resulting packaging receipt against the dispatched identities |
 
 The publish job calls `scripts/create-compatibility-aliases.sh` for the
 0.80.0 CUDA, ROCm and Vulkan archive names. The aliases rely on GPU packages
@@ -135,10 +137,11 @@ uses the native Just package and verifies the Rust host target.
 | `MESH_RELEASE_ATTESTATION_SIGNING_KEY_FILE` | secret | `release.yml` |
 | `MESH_RELEASE_ATTESTATION_PUBLIC_KEY_FILE` | secret | `release.yml` |
 | `MESH_LLM_POSTHOG_KEY` | secret | `release.yml` (compiled into release binaries) |
+| `MESH_AGENT_IMAGES_DISPATCH_TOKEN` | secret | `release.yml` (Contents write and Actions read on `Mesh-LLM/mesh-packaging`) |
 | `GITHUB_TOKEN` | built in | `release.yml` |
 | `FLY_API_TOKEN` | secret | `fly-deploy-console.yml` |
 | `DEPOT_RUNNERS_ENABLED` | variable | `ci.yml` and `release.yml` runner placement |
-| `MESH_PACKAGING_DISPATCH` | variable | `release.yml` (must stay off) |
+| `MESH_PACKAGING_DISPATCH` | variable | `release.yml` (keep off until the two-repository dry run passes) |
 | `STALE_PR_DAYS`, `STALE_PR_WARNING_DAYS` | variables | `stale-prs.yml` |
 
 Names only. Never record a value here.
