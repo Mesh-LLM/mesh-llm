@@ -363,7 +363,7 @@ pub(super) async fn run_runtime_cli(
     apply_runtime_cli_speculative_overrides(&mut config, options.speculative_overrides.as_ref());
     apply_runtime_cli_parallel_override(&mut config, options.parallel);
     apply_runtime_config_options(&mut options, &config);
-    apply_configured_relays(&mut options, &config);
+    super::network_config::apply_configured_relays(&mut options, &config);
     // Model resolution and search size models without the config in hand;
     // they read this node's `gpu.host_ram_offload` from the process setting.
     mesh_llm_system::capacity::set_process_host_ram_offload(
@@ -451,19 +451,6 @@ pub(super) async fn run_runtime_cli(
         embedded_readiness_tx,
     })
     .await
-}
-
-/// Fill the relay lists from `[network]` on the mesh path only. The early
-/// `--local-model-only` and `--plugin` paths also apply the config (for audit
-/// logging) and must not see them: local-only mode rejects any relay list.
-/// A relay list on the command line replaces the configured one.
-pub(super) fn apply_configured_relays(options: &mut RuntimeOptions, config: &plugin::MeshConfig) {
-    if options.relay.is_empty() {
-        options.relay = config.network.relays.clone();
-    }
-    if options.nostr_relay.is_empty() {
-        options.nostr_relay = config.network.nostr_relays.clone();
-    }
 }
 
 pub(super) fn apply_runtime_config_options(
