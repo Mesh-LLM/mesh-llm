@@ -983,34 +983,35 @@ pub(super) fn build_startup_model_specs(
             .and_then(|hardware| hardware.model_path.as_ref())
             .or(default_model_path);
         let alias = configured_server_alias(model, config.defaults.as_ref());
-        let (model_ref, fallback_declared_ref) =
-            if let Some(configured_path) = configured_model_path {
-                let path = PathBuf::from(configured_path);
-                // `mesh-llm config validate` runs the same check.
-                match mesh_llm_config::check_local_model_path(&path) {
-                    Ok(()) => {}
-                    Err(mesh_llm_config::LocalModelPathError::NotAbsolute) => anyhow::bail!(
-                        "configured hardware.model_path for {} must be absolute: {}",
+        let (model_ref, fallback_declared_ref) = if let Some(configured_path) =
+            configured_model_path
+        {
+            let path = PathBuf::from(configured_path);
+            // `mesh-llm config validate` runs the same check.
+            match mesh_llm_config::check_local_model_path(&path) {
+                Ok(()) => {}
+                Err(mesh_llm_config::LocalModelPathError::NotAbsolute) => anyhow::bail!(
+                    "configured hardware.model_path for {} must be absolute: {}",
+                    model.model,
+                    path.display()
+                ),
+                Err(mesh_llm_config::LocalModelPathError::Unavailable(error)) => {
+                    return Err(anyhow::Error::new(error).context(format!(
+                        "configured hardware.model_path for {} is unavailable: {}",
                         model.model,
                         path.display()
-                    ),
-                    Err(mesh_llm_config::LocalModelPathError::Unavailable(error)) => {
-                        return Err(anyhow::Error::new(error).context(format!(
-                            "configured hardware.model_path for {} is unavailable: {}",
-                            model.model,
-                            path.display()
-                        )));
-                    }
-                    Err(mesh_llm_config::LocalModelPathError::NotRegularFile) => anyhow::bail!(
-                        "configured hardware.model_path for {} must be a non-symlink file: {}",
-                        model.model,
-                        path.display()
-                    ),
+                    )));
                 }
-                (path, Some(model.model.clone()))
-            } else {
-                (PathBuf::from(model.model.clone()), None)
-            };
+                Err(mesh_llm_config::LocalModelPathError::NotRegularFile) => anyhow::bail!(
+                    "configured hardware.model_path for {} must be a non-symlink file or complete ONNX bundle: {}",
+                    model.model,
+                    path.display()
+                ),
+            }
+            (path, Some(model.model.clone()))
+        } else {
+            (PathBuf::from(model.model.clone()), None)
+        };
         if local_source_required {
             validate_local_required_source(&model_ref, &model.model)?;
         }

@@ -14,7 +14,7 @@ pub enum LocalModelPathError {
     NotAbsolute,
     /// The path cannot be read, usually because nothing is there.
     Unavailable(std::io::Error),
-    /// A symlink, a directory, or anything else that is not a regular file.
+    /// A symlink or a path that is neither a file nor a complete ONNX bundle.
     NotRegularFile,
 }
 
@@ -24,7 +24,11 @@ pub fn check_local_model_path(path: &Path) -> Result<(), LocalModelPathError> {
         return Err(LocalModelPathError::NotAbsolute);
     }
     let metadata = std::fs::symlink_metadata(path).map_err(LocalModelPathError::Unavailable)?;
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
+    if metadata.file_type().is_symlink()
+        || !(metadata.is_file()
+            || (metadata.is_dir()
+                && skippy_model_artifact::onnx::OnnxBundle::from_local(path).is_some()))
+    {
         return Err(LocalModelPathError::NotRegularFile);
     }
     Ok(())
@@ -73,7 +77,10 @@ pub fn local_model_path_diagnostics(config: &MeshConfig) -> Vec<ConfigDiagnostic
                     format!("{raw_path} is unavailable: {} ({error})", path.display())
                 }
                 Err(LocalModelPathError::NotRegularFile) => {
-                    format!("{raw_path} must be a non-symlink file: {}", path.display())
+                    format!(
+                        "{raw_path} must be a non-symlink file or complete ONNX bundle: {}",
+                        path.display()
+                    )
                 }
             };
             let mut diagnostic = validation_diagnostic(&raw_path, message).with_help(

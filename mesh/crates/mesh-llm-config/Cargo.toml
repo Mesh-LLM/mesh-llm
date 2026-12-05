@@ -14,6 +14,7 @@ workspace = true
 mesh-llm-plugin-config = { path = "../mesh-llm-plugin-config", version = "0.81.0-rc.2" }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
+skippy-model-artifact = { workspace = true }
 skippy-native-runtime = { workspace = true }
 mesh-llm-types = { path = "../mesh-llm-types", version = "0.81.0-rc.2"  }
 semver = "1"
