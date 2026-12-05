@@ -75,7 +75,7 @@ fn configured_relays_apply_unless_the_command_line_names_its_own() {
     config.network.nostr_relays = vec!["wss://config-nostr.example".to_string()];
 
     let mut from_config = RuntimeOptions::default();
-    apply_runtime_config_options(&mut from_config, &config);
+    apply_configured_relays(&mut from_config, &config);
     assert_eq!(from_config.relay, config.network.relays);
     assert_eq!(from_config.nostr_relay, config.network.nostr_relays);
 
@@ -84,7 +84,7 @@ fn configured_relays_apply_unless_the_command_line_names_its_own() {
         nostr_relay: vec!["wss://cli-nostr.example".to_string()],
         ..RuntimeOptions::default()
     };
-    apply_runtime_config_options(&mut from_cli, &config);
+    apply_configured_relays(&mut from_cli, &config);
     assert_eq!(
         from_cli.relay,
         vec!["https://cli-relay.example/".to_string()]
@@ -93,6 +93,33 @@ fn configured_relays_apply_unless_the_command_line_names_its_own() {
         from_cli.nostr_relay,
         vec!["wss://cli-nostr.example".to_string()]
     );
+}
+
+#[test]
+fn configured_relays_do_not_stop_a_local_model_only_start() {
+    let mut config = plugin::MeshConfig::default();
+    config.network.relays = vec!["https://config-relay.example/".to_string()];
+    config.network.nostr_relays = vec!["wss://config-nostr.example".to_string()];
+    let mut options = RuntimeOptions {
+        local_model_only: true,
+        model: vec!["/models/model.gguf".into()],
+        ..RuntimeOptions::default()
+    };
+
+    // The early audit path applies the config before local-only validation.
+    initialize_early_topology_audit_logging_with(&mut options, || Ok(config.clone()), |_| Ok(()))
+        .expect("early audit initialization succeeds");
+    assert!(options.relay.is_empty());
+    assert!(options.nostr_relay.is_empty());
+    validate_local_model_only_options(&options).expect("configured relays are not CLI relays");
+
+    let mut from_cli = RuntimeOptions {
+        relay: vec!["https://cli-relay.example/".to_string()],
+        ..options
+    };
+    initialize_early_topology_audit_logging_with(&mut from_cli, || Ok(config.clone()), |_| Ok(()))
+        .expect("early audit initialization succeeds");
+    assert!(validate_local_model_only_options(&from_cli).is_err());
 }
 
 #[test]
