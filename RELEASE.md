@@ -46,14 +46,6 @@ An entry is removed in the same change that closes it.
   Skippy 0.80.5 and answered on the GPU. This checks the MeshLLM integration;
   Skippy qualifies its own runtimes. Catalog selection has unit tests, and
   Metal has been exercised on a Mac.
-- **Updating from 0.80.0 on Windows.** The updater swaps in the new runtime
-  and manifest with a PowerShell script that no automated test runs. It has
-  run end to end by hand on Windows 11: a 0.80.0 install took a test 0.80.99
-  release through its `-cuda-13` compatibility name, with and without a
-  running node, and served afterwards. With a node running, the update
-  workspace and the old files it holds stay in the install directory. The
-  Unix path is covered. See
-  [Compatibility archive names](#compatibility-archive-names).
 
 Two more things stop a release before it publishes:
 
@@ -127,6 +119,17 @@ runs on CPU. The update does not keep the old GPU runtime.
 If your 0.80.0 installation sets `MESH_LLM_VULKAN_AVAILABLE=1` because
 `vulkaninfo` is unavailable, rename the variable to `SKIPPY_VULKAN_AVAILABLE=1`
 in your shell or service environment before restarting the upgraded host.
+
+The [Windows CI job](https://github.com/Mesh-LLM/mesh-llm/actions/runs/47474510224/job/145530901238)
+runs the updater's PowerShell script against temporary installs. It checks
+replacement of the host, runtime tree and manifests, rollback after a partial
+swap, workspace cleanup and preservation of user files.
+
+In the [manual end-to-end test](https://github.com/Mesh-LLM/mesh-llm/pull/3239),
+a Windows 11 install updated from 0.80.0 to a test 0.80.99 release through its
+`-cuda-13` compatibility name and served requests afterward, both with and
+without a running node. With a node running, the update workspace and its old
+files stayed in the install directory.
 
 Remove the step `Offer supported 0.80.0 GPU archive names`
 from `release.yml` after that release.
