@@ -47,8 +47,6 @@ pub struct MeshConfig {
     pub gpu: GpuConfig,
     #[serde(default)]
     pub mesh_requirements: MeshRequirementsConfig,
-    #[serde(default)]
-    pub owner_control: OwnerControlConfig,
     /// `[private]`: the other nodes this node's private requests may reach.
     #[serde(default, skip_serializing_if = "PrivateConfig::is_empty")]
     pub private: PrivateConfig,
@@ -77,14 +75,6 @@ pub struct MeshConfig {
     pub receipts: ReceiptsConfig,
     #[serde(flatten, default)]
     pub extra: BTreeMap<String, toml::Value>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
-pub struct OwnerControlConfig {
-    #[serde(default)]
-    pub bind: Option<std::net::SocketAddr>,
-    #[serde(default)]
-    pub advertise_addr: Option<std::net::SocketAddr>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -1240,8 +1230,6 @@ struct RawMeshConfig {
     #[serde(default)]
     mesh_requirements: MeshRequirementsConfig,
     #[serde(default)]
-    owner_control: OwnerControlConfig,
-    #[serde(default)]
     private: PrivateConfig,
     #[serde(default)]
     request_tiers: RequestTiersConfig,
@@ -1370,13 +1358,14 @@ impl<'de> Deserialize<'de> for MeshConfig {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = RawMeshConfig::deserialize(deserializer)?;
+        let mut raw = RawMeshConfig::deserialize(deserializer)?;
+        // Listener settings from old node files are consumed during migration.
+        raw.extra.remove("owner_control");
         Ok(Self {
             version: raw.version,
             source_directory: None,
             gpu: raw.gpu,
             mesh_requirements: raw.mesh_requirements,
-            owner_control: raw.owner_control,
             private: raw.private,
             request_tiers: raw.request_tiers,
             telemetry: raw.telemetry,

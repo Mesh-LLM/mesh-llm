@@ -393,7 +393,7 @@ fn plugin_settings_from_installed_schema(
             support: ConfigSupportState::Supported,
             control_surfaces: vec![
                 ConfigControlSurface::ConfigFile,
-                ConfigControlSurface::OwnerControl,
+                ConfigControlSurface::Api,
                 ConfigControlSurface::PluginManifest,
             ],
             apply_mode: plugin_apply_mode_from_installed(setting.apply_mode),
@@ -851,7 +851,6 @@ mod tests {
         );
         engine_setting.owner(ConfigSettingOwner::Engine);
         engine_setting.control_surface(ConfigControlSurface::Api);
-        engine_setting.control_surface(ConfigControlSurface::OwnerControl);
         engine_setting.apply_mode(ConfigApplyMode::DynamicApply);
         engine_setting.restart_scope(ConfigRestartScope::None);
         engine_setting.visibility(ConfigVisibility::Advanced);
@@ -965,7 +964,6 @@ mod tests {
                         "version"
                             | "gpu.assignment"
                             | "mesh_requirements.require_signed_gossip"
-                            | "owner_control.advertise_addr"
                             | "runtime.debug"
                             | "runtime.listen_all"
                             | "runtime.lifecycle_log_parser"
@@ -1156,27 +1154,6 @@ mod tests {
                 .as_ref()
                 .and_then(|behavior| behavior.text_format),
             Some(ConfigTextFormat::Url)
-        );
-
-        let owner_control_advertise_addr = exported
-            .settings
-            .iter()
-            .find(|entry| entry.canonical_path == "owner_control.advertise_addr")
-            .expect("owner control advertise addr should be exported");
-        assert_eq!(
-            owner_control_advertise_addr
-                .control_behavior
-                .as_ref()
-                .map(|behavior| behavior.enable_when.len()),
-            Some(1)
-        );
-        assert_eq!(
-            owner_control_advertise_addr
-                .control_behavior
-                .as_ref()
-                .and_then(|behavior| behavior.disable_when.first())
-                .map(|disable| disable.write_policy),
-            Some(ConfigDisabledWritePolicy::OmitWhenDisabled)
         );
 
         let model_rpc_backend = exported

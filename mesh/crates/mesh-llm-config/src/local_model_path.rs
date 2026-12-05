@@ -32,7 +32,7 @@ pub fn check_local_model_path(path: &Path) -> Result<(), LocalModelPathError> {
 
 /// One warning for each `hardware.model_path` that `serve` would refuse on
 /// this host. Warnings, not errors: a config can be validated here and applied
-/// to another node through owner-control, where the path may be right. Kept
+/// to another node through Operator, where the path may be right. Kept
 /// out of `validate_config_diagnostics`, which checks the document alone and
 /// never reads the filesystem.
 pub fn local_model_path_diagnostics(config: &MeshConfig) -> Vec<ConfigDiagnostic> {

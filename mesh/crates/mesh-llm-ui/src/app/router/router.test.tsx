@@ -7,16 +7,15 @@ import {
   createMemoryHistory,
   createRootRoute,
   createRoute,
-  createRouter
+  createRouter,
+  redirect
 } from '@tanstack/react-router'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { AppProviders } from '@/app/providers/AppProviders'
-import type { ConfigurationTabId } from '@/features/configuration/components/configuration-tab-ids'
 import { ConfigurationRoutePage } from '@/features/configuration/pages/ConfigurationRoutePage'
 import { ChatPageContent } from '@/features/chat/pages/ChatPage'
 import { DeveloperPlaygroundPage } from '@/features/developer/pages/DeveloperPlaygroundPage'
-import { DashboardPageSurface } from '@/features/network/pages/DashboardPage'
 import { parseDeveloperPlaygroundSearch } from '@/features/developer/playground/developer-playground-tabs'
 import { ReservesPageContent } from '@/features/reserves/pages/ReservesPage'
 import { parseLogsLedgerSearch } from '@/features/logs/lib/log-search'
@@ -33,7 +32,7 @@ import type {
 } from '@/features/plugins/web-ui/host-contract'
 
 const routeCacheProbe = vi.hoisted(() => ({
-  dashboardClient: undefined as QueryClient | undefined,
+  reservesClient: undefined as QueryClient | undefined,
   chatClient: undefined as QueryClient | undefined
 }))
 const pluginBundleProbe = vi.hoisted(() => ({
@@ -52,7 +51,14 @@ vi.mock('@/features/plugins/web-ui/bundle-loader', () => ({
 }))
 
 vi.mock('@/features/reserves/pages/ReservesPage', () => ({
-  ReservesPageContent: () => <div>Reserves route</div>
+  ReservesPageContent: () => {
+    const queryClient = useQueryClient()
+    useEffect(() => {
+      routeCacheProbe.reservesClient = queryClient
+      queryClient.setQueryData(statusKeys.detail(), { source: 'reserves-cache' })
+    }, [queryClient])
+    return <div>Reserves route</div>
+  }
 }))
 
 vi.mock('@/features/logs/pages/LogsLedgerPage', () => ({
@@ -75,23 +81,8 @@ vi.mock('@/features/developer/pages/DeveloperPlaygroundPage', async () => {
   }
 })
 
-vi.mock('@/features/configuration/pages/ConfigurationPage', () => ({
-  ConfigurationPageContent: ({ activeTab }: { activeTab: ConfigurationTabId }) => (
-    <div>Active route tab: {activeTab}</div>
-  )
-}))
-
-vi.mock('@/features/network/pages/DashboardPage', () => ({
-  DashboardPageSurface: () => {
-    const queryClient = useQueryClient()
-
-    useEffect(() => {
-      routeCacheProbe.dashboardClient = queryClient
-      queryClient.setQueryData(statusKeys.detail(), { source: 'dashboard-cache' })
-    }, [queryClient])
-
-    return <div>Dashboard route</div>
-  }
+vi.mock('@/features/configuration/components/PluginIntegrationsPanel', () => ({
+  PluginIntegrationsPanel: () => <div>Plugin integrations</div>
 }))
 
 vi.mock('@/features/chat/pages/ChatPage', () => ({
@@ -130,8 +121,9 @@ const rootRoute = createRootRoute({ component: TestRootLayout })
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  head: () => ({ meta: [{ title: 'MeshLLM - Dashboard' }] }),
-  component: DashboardPageSurface
+  beforeLoad: () => {
+    throw redirect({ to: '/chat', replace: true, search: {} })
+  }
 })
 const chatRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -170,13 +162,13 @@ const logRequestDetailsRoute = createRoute({
 const configurationRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/configuration',
-  head: () => ({ meta: [{ title: 'MeshLLM - Configuration' }] }),
+  head: () => ({ meta: [{ title: 'MeshLLM - Plugins' }] }),
   component: ConfigurationRoutePage
 })
 const configurationTabRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/configuration/$configurationTab',
-  head: () => ({ meta: [{ title: 'MeshLLM - Configuration' }] }),
+  head: () => ({ meta: [{ title: 'MeshLLM - Plugins' }] }),
   component: ConfigurationRoutePage
 })
 const developerPlaygroundRoute = createRoute({
@@ -236,7 +228,7 @@ describe('app router routes', () => {
   })
 
   it.each([
-    ['/', 'MeshLLM - Dashboard', 'Dashboard route'],
+    ['/', 'MeshLLM - Chat', 'Chat route cache: missing'],
     ['/reserves', 'MeshLLM - Reserves', 'Reserves route'],
     ['/logs?provider=reserve-a&outcome=failed', 'MeshLLM - Logs', 'Logs route'],
     [
@@ -245,7 +237,7 @@ describe('app router routes', () => {
       'Request details route'
     ],
     ['/chat', 'MeshLLM - Chat', 'Chat route cache: missing'],
-    ['/configuration/defaults', 'MeshLLM - Configuration', 'Active route tab: general'],
+    ['/configuration/defaults', 'MeshLLM - Plugins', 'Plugin integrations'],
     ['/__playground?tab=shell-controls', 'MeshLLM - Developer Playground', 'Active developer route tab: shell-controls']
   ])('sets the document title for %s', async (pathname, title, routeText) => {
     renderRouterAt(pathname)
@@ -288,31 +280,31 @@ describe('app router routes', () => {
     featureFlagState.logsPage = false
     const testRouter = renderRouterAt(pathname)
 
-    await screen.findByText('Dashboard route')
+    await screen.findByText('Chat route cache: missing')
     expect(screen.queryByText(pageText)).not.toBeInTheDocument()
-    expect(testRouter.state.location.pathname).toBe('/')
+    expect(testRouter.state.location.pathname).toBe('/chat')
   })
 
-  it('redirects a direct audit settings URL to general when the setting is disabled', async () => {
+  it('redirects a former audit settings URL to plugin management', async () => {
     featureFlagState.logsSettings = false
     const testRouter = renderRouterAt('/configuration/audit?source=deep-link')
 
-    await screen.findByText('Active route tab: general')
-    expect(testRouter.state.location.pathname).toBe('/configuration/general')
+    await screen.findByText('Plugin integrations')
+    expect(testRouter.state.location.pathname).toBe('/configuration/plugins')
   })
 
   it('canonicalizes the bare configuration route to the default tab path', async () => {
     const testRouter = renderRouterAt('/configuration')
 
-    await screen.findByText('Active route tab: general')
-    await waitFor(() => expect(testRouter.state.location.pathname).toBe('/configuration/general'))
+    await screen.findByText('Plugin integrations')
+    await waitFor(() => expect(testRouter.state.location.pathname).toBe('/configuration/plugins'))
   })
 
-  it('restores a configuration tab from the path segment on initial load', async () => {
+  it('redirects a former deployment settings URL to plugin management', async () => {
     const testRouter = renderRouterAt('/configuration/local-deployment')
 
-    await screen.findByText('Active route tab: local-deployment')
-    expect(testRouter.state.location.pathname).toBe('/configuration/local-deployment')
+    await screen.findByText('Plugin integrations')
+    expect(testRouter.state.location.pathname).toBe('/configuration/plugins')
   })
 
   it('restores a developer playground tab from the search params on initial load', async () => {
@@ -337,7 +329,7 @@ describe('app router routes', () => {
     })
     const testRouter = renderRouterWithHistory(history)
 
-    await screen.findByText('Active route tab: general')
+    await screen.findByText('Plugin integrations')
 
     await act(async () => {
       history.back()
@@ -348,17 +340,17 @@ describe('app router routes', () => {
     expect(testRouter.state.location.search).toMatchObject({ tab: 'chat-components' })
   })
 
-  it('reuses the shared query cache when navigating from dashboard to chat', async () => {
-    const testRouter = renderRouterAt('/')
+  it('reuses the shared query cache when navigating from reserves to chat', async () => {
+    const testRouter = renderRouterAt('/reserves')
 
-    await screen.findByText('Dashboard route')
+    await screen.findByText('Reserves route')
 
     await act(async () => {
       await testRouter.navigate({ to: '/chat' })
     })
 
-    await screen.findByText('Chat route cache: dashboard-cache')
-    expect(routeCacheProbe.chatClient).toBe(routeCacheProbe.dashboardClient)
+    await screen.findByText('Chat route cache: reserves-cache')
+    expect(routeCacheProbe.chatClient).toBe(routeCacheProbe.reservesClient)
   })
 
   it('mounts a ready plugin page through the typed host bundle contract', async () => {

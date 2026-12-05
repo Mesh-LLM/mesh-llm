@@ -69,7 +69,7 @@ pub fn config_to_toml(config: &MeshConfig) -> Result<String> {
 /// An exclusive hold on a config file, for one read-modify-write of it.
 ///
 /// Every process that rewrites the file from what it read takes this first:
-/// the CLI's edits and a running node's owner-control applies. It is an
+/// the CLI's edits and a running node's local configuration writes. It is an
 /// advisory lock on a `<file>.lock` beside the config, released on drop.
 #[derive(Debug)]
 pub struct ConfigFileLock {

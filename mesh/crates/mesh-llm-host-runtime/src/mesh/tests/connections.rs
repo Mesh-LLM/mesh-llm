@@ -1,6 +1,4 @@
 use super::*;
-use crate::api;
-use crate::network::affinity;
 use crate::plugin;
 use crate::proto::node::{GossipFrame, NodeRole, PeerAnnouncement, RouteTableRequest};
 use serial_test::serial;
@@ -114,39 +112,6 @@ async fn stage_alpn_emits_authenticated_direct_peer_audit_before_stream_dispatch
     );
 }
 
-#[tokio::test]
-async fn owner_control_stream_work_is_bounded_per_connection() {
-    let permits = control_stream_semaphore();
-    let mut held = Vec::new();
-    for _ in 0..MAX_CONTROL_STREAM_WORK_PER_CONNECTION {
-        held.push(
-            permits
-                .clone()
-                .acquire_owned()
-                .await
-                .expect("semaphore should remain open"),
-        );
-    }
-
-    assert!(
-        tokio::time::timeout(
-            std::time::Duration::from_millis(25),
-            permits.clone().acquire_owned(),
-        )
-        .await
-        .is_err(),
-        "the thirty-third stream must wait for capacity"
-    );
-
-    held.pop();
-    let _unblocked_permit = tokio::time::timeout(
-        std::time::Duration::from_millis(250),
-        permits.acquire_owned(),
-    )
-    .await
-    .expect("released capacity should unblock the next stream")
-    .expect("semaphore should remain open");
-}
 
 #[test]
 fn quic_bind_addr_uses_explicit_port_on_all_platforms() {
@@ -469,7 +434,6 @@ async fn make_configured_test_node(
             crate::ReleaseAttestationSummary::default(),
         )),
         owner_summary: Arc::new(Mutex::new(OwnershipSummary::default())),
-        control_listener: Arc::new(Mutex::new(None)),
         trust_store: Arc::new(Mutex::new(TrustStore::default())),
         trust_policy: TrustPolicy::Off,
         private_nodes: Default::default(),
@@ -505,8 +469,6 @@ async fn make_configured_test_node(
         peer_stage_source_fetch: Default::default(),
         runtime_intents: Arc::new(std::sync::Mutex::new(Vec::new())),
         runtime_instance_lifecycles: Arc::new(std::sync::Mutex::new(HashMap::new())),
-        owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
-        test_apply_config_deadline: Arc::default(),
         native_model_lifecycle: Arc::default(),
         model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
         memberships: super::node::MeshMemberships::default(),

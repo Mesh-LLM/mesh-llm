@@ -34,11 +34,6 @@ fn build_built_in_config_schema() -> ConfigSchema {
                 items: Box::new(ConfigValueSchema::String),
             },
         ),
-        owner_control_setting("owner_control.bind", ConfigValueSchema::SocketAddr),
-        owner_control_setting(
-            "owner_control.advertise_addr",
-            ConfigValueSchema::SocketAddr,
-        ),
         top_level_setting("receipts.enabled", ConfigValueSchema::Boolean),
         receipts_request_setting("receipts.audit"),
         receipts_request_setting("receipts.require"),
@@ -458,7 +453,7 @@ fn plugin_entry_settings() -> Vec<ConfigSettingSchema> {
     );
     binding.control_surfaces = vec![
         ConfigControlSurface::ConfigFile,
-        ConfigControlSurface::OwnerControl,
+        ConfigControlSurface::Api,
     ];
     binding.description = Some("Operator-approved exclusive local provider/profile, fixed setup payload and operation allowlist. Changes revoke existing handles; restart applies new bindings.".into());
     settings.push(binding);

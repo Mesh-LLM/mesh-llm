@@ -33,8 +33,6 @@ fn isolated_home(test: &str) -> bool {
 fn owner_config(name: &str, seed: u8) -> OwnerRuntimeConfig {
     OwnerRuntimeConfig {
         keypair: Some(OwnerKeypair::from_bytes(&[seed; 32], &[seed + 1; 32]).unwrap()),
-        control_bind: None,
-        control_advertise_addr: None,
         node_label: Some(name.into()),
         trust_store: TrustStore::default(),
         trust_policy: TrustPolicy::Off,

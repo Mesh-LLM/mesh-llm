@@ -27,11 +27,6 @@ pub(super) fn format_runtime(
             assembly.port(*port, DEFAULT_LOCAL_PORT);
             assembly.flag("json", *json);
         }
-        RuntimeCommand::Bootstrap { port, json } => {
-            assembly.command.push_str(" bootstrap");
-            assembly.port(*port, DEFAULT_LOCAL_PORT);
-            assembly.flag("json", *json);
-        }
         RuntimeCommand::List {
             available,
             installed,
@@ -84,62 +79,6 @@ pub(super) fn format_runtime(
             assembly.flag("active-only", *active_only);
             assembly.redact("--mesh-version", mesh_version.is_some());
             assembly.redact("--cache-dir", cache_dir.is_some());
-            assembly.flag("json", *json);
-        }
-        RuntimeCommand::GetConfig { port, json, .. }
-        | RuntimeCommand::ScanRefresh { port, json, .. }
-        | RuntimeCommand::RefreshInventory { port, json, .. } => {
-            assembly.command.push_str(" remote");
-            assembly.redact("--endpoint", true);
-            assembly.port(*port, DEFAULT_LOCAL_PORT);
-            assembly.flag("json", *json);
-        }
-        RuntimeCommand::LoadModel {
-            profile,
-            port,
-            json,
-            ..
-        }
-        | RuntimeCommand::EnsureModel {
-            profile,
-            port,
-            json,
-            ..
-        } => {
-            assembly.command.push_str(" remote-model");
-            assembly.redact("--endpoint", true);
-            assembly.redact("--model", true);
-            assembly.redact("--profile", profile.is_some());
-            assembly.port(*port, DEFAULT_LOCAL_PORT);
-            assembly.flag("json", *json);
-        }
-        RuntimeCommand::UnloadModel {
-            model,
-            instance_id,
-            port,
-            json,
-            ..
-        }
-        | RuntimeCommand::DrainModel {
-            model,
-            instance_id,
-            port,
-            json,
-            ..
-        } => {
-            assembly.command.push_str(" remote-model");
-            assembly.redact("--endpoint", true);
-            assembly.redact("--model", model.is_some());
-            assembly.redact("--instance-id", instance_id.is_some());
-            assembly.port(*port, DEFAULT_LOCAL_PORT);
-            assembly.flag("json", *json);
-        }
-        RuntimeCommand::ApplyConfig { port, json, .. } => {
-            assembly.command.push_str(" apply-config");
-            assembly.redact("--endpoint", true);
-            assembly.redact("--expected-revision", true);
-            assembly.redact("--config", true);
-            assembly.port(*port, DEFAULT_LOCAL_PORT);
             assembly.flag("json", *json);
         }
     }

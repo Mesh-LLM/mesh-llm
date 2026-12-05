@@ -297,7 +297,6 @@ export type ConfigurationDefaultsCategoryId =
 export type ConfigurationTomlSectionId =
   | 'gpu'
   | 'runtime'
-  | 'owner_control'
   | 'mesh_requirements'
   | 'telemetry'
   | 'telemetry.metrics'

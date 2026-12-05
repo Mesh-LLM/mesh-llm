@@ -1,4 +1,4 @@
-//! Refresh security permissions after persisted owner-control configuration.
+//! Refresh security permissions after persisted runtime configuration.
 
 use crate::plugin::{MeshConfig, PluginManager};
 use crate::runtime::config_state::{
@@ -38,7 +38,7 @@ pub(super) fn apply_with_exchange_grants_and_raw_toml(
     manager_provider: impl FnOnce() -> Option<PluginManager>,
     runtime: tokio::runtime::Handle,
 ) -> (ApplyResult, u64, [u8; 32]) {
-    let result = super::apply_owner_control_config_with_persistence_and_raw_toml(
+    let result = super::apply_config_with_persistence_and_raw_toml(
         Arc::clone(&config_state),
         config,
         raw_toml,
@@ -203,7 +203,7 @@ mod tests {
         let revocation = tokio::spawn(async move {
             let (result, revision, _) = tokio::task::spawn_blocking(move || {
                 started_tx.send(()).unwrap();
-                super::super::apply_owner_control_config_with_persistence(
+                super::super::apply_config_with_persistence(
                     new_state,
                     MeshConfig::default(),
                     0,

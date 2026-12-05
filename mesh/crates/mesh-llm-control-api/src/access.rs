@@ -38,19 +38,14 @@ pub fn requires_trusted_local_access(method: &str, path: &str) -> bool {
             | ("GET", "/api/runtime/endpoints")
             | ("GET", "/api/diagnostics/network")
             | ("GET", "/api/runtime/config-schema")
+            | ("GET" | "PUT", "/api/runtime/config")
+            | (
+                "POST",
+                "/api/runtime/inventory/scan" | "/api/runtime/model-intents"
+            )
             | ("GET", "/api/runtime/config-control-state")
-            | ("GET", "/api/runtime/control-bootstrap")
             | ("GET", "/api/runtime/intents")
             | ("GET", "/api/runtime/activity")
-            | ("POST", "/api/runtime/control/get-config")
-            | ("POST", "/api/runtime/control/scan-refresh")
-            | ("POST", "/api/runtime/control/refresh-inventory")
-            | ("POST", "/api/runtime/control/apply-config")
-            | ("POST", "/api/runtime/control/load-model")
-            | ("POST", "/api/runtime/control/unload-model")
-            | ("POST", "/api/runtime/control/ensure-model")
-            | ("POST", "/api/runtime/control/drain-model")
-            | ("POST", "/api/runtime/control/kv-cache")
             | ("POST", "/api/runtime/kv-cache/prune")
             | ("GET", "/api/runtime/control/owner-control-token")
             | ("POST", "/api/runtime/config/validate")
@@ -80,9 +75,7 @@ pub fn requires_trusted_local_access(method: &str, path: &str) -> bool {
 pub fn requires_json_content_type(method: &str, path: &str) -> bool {
     matches!(
         (method, path),
-        ("POST", "/api/runtime/control/kv-cache")
-            | ("POST", "/api/runtime/kv-cache/prune")
-            | ("DELETE", "/api/runtime/kv-cache")
+        ("POST", "/api/runtime/kv-cache/prune") | ("DELETE", "/api/runtime/kv-cache")
     )
 }
 
@@ -226,7 +219,10 @@ mod tests {
             ("GET", "/api/peer-blocks"),
             ("POST", "/api/peer-blocks"),
             ("POST", "/api/peer-blocks/unblock"),
-            ("POST", "/api/runtime/control/kv-cache"),
+            ("GET", "/api/runtime/config"),
+            ("PUT", "/api/runtime/config"),
+            ("POST", "/api/runtime/model-intents"),
+            ("POST", "/api/runtime/inventory/scan"),
             ("POST", "/api/runtime/kv-cache/prune"),
             ("DELETE", "/api/runtime/kv-cache"),
             ("GET", "/api/runtime/control/owner-control-token"),
@@ -257,7 +253,6 @@ mod tests {
     #[test]
     fn kv_cache_mutations_require_the_json_media_type() {
         for (method, path) in [
-            ("POST", "/api/runtime/control/kv-cache"),
             ("POST", "/api/runtime/kv-cache/prune"),
             ("DELETE", "/api/runtime/kv-cache"),
         ] {
@@ -325,7 +320,7 @@ mod tests {
 
     #[test]
     fn authorization_bearer_token_is_extracted() {
-        let request = b"POST /api/runtime/control/apply-config HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer tok-123\r\nContent-Length: 0\r\n\r\n";
+        let request = b"PUT /api/runtime/config HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer tok-123\r\nContent-Length: 0\r\n\r\n";
         assert_eq!(request_authorization_bearer(request), Ok(Some("tok-123")));
         let lowercase = b"POST /x HTTP/1.1\r\nHost: localhost\r\nauthorization: bearer tok-456\r\nContent-Length: 0\r\n\r\n";
         assert_eq!(request_authorization_bearer(lowercase), Ok(Some("tok-456")));

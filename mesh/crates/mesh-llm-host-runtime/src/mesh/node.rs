@@ -207,7 +207,6 @@ pub struct Node {
     pub(crate) release_attestation: Arc<Mutex<Option<crate::ReleaseBuildAttestation>>>,
     pub(crate) release_attestation_summary: Arc<Mutex<crate::ReleaseAttestationSummary>>,
     pub(crate) owner_summary: Arc<Mutex<OwnershipSummary>>,
-    pub(crate) control_listener: Arc<Mutex<Option<ControlListenerLifecycle>>>,
     pub(crate) trust_store: Arc<Mutex<TrustStore>>,
     pub(crate) trust_policy: TrustPolicy,
     /// Nodes besides this one that may serve its private requests.
@@ -247,8 +246,6 @@ pub struct Node {
     pub(crate) unmatched_model_requirements:
         Arc<tokio::sync::Mutex<std::collections::HashSet<(String, String)>>>,
     pub(crate) config_revision_tx: Arc<tokio::sync::watch::Sender<u64>>,
-    #[cfg(test)]
-    pub(crate) test_apply_config_deadline: Arc<std::sync::OnceLock<std::time::Duration>>,
     /// Shared activity policy guard for ingress admission checks.
     pub(crate) activity_policy_guard: crate::runtime::activity_policy::ActivityPolicyGuard,
     /// Whether activity admission details are being advertised onto a public mesh.
@@ -265,7 +262,6 @@ pub struct Node {
             HashMap<u16, Arc<tokio::sync::Mutex<crate::runtime::InstanceLifecycleRecord>>>,
         >,
     >,
-    pub(crate) owner_lifecycle_response_cache: OwnerLifecycleResponseCache,
     /// Shared request leases and residency policy across host memberships.
     pub(crate) native_model_lifecycle:
         Arc<std::sync::OnceLock<Arc<crate::runtime::native_model_lifecycle::NativeModelLifecycle>>>,
@@ -610,25 +606,7 @@ impl Node {
         self.release_attestation_summary.lock().await.clone()
     }
 
-    pub async fn control_endpoint(&self) -> Option<String> {
-        let guard = self.control_listener.lock().await;
-        guard.as_ref().map(|listener| listener.token.clone())
-    }
-
-    pub async fn shutdown_control_listener(&self) {
-        let lifecycle = self.control_listener.lock().await.take();
-        if let Some(lifecycle) = lifecycle {
-            lifecycle
-                .shutdown_requested
-                .store(true, std::sync::atomic::Ordering::Release);
-            lifecycle.shutdown.notify_waiters();
-            let _ = lifecycle.task.await;
-            close_endpoint_gracefully(&lifecycle.endpoint, "owner-control").await;
-        }
-        self.shutdown_stage_control().await;
-    }
-
-    async fn shutdown_stage_control(&self) {
+    pub(crate) async fn shutdown_stage_control(&self) {
         *self.stage_control_tx.lock().await = None;
         let lifecycle = self.stage_control_lifecycle.lock().await.take();
         if let Some(lifecycle) = lifecycle
@@ -652,7 +630,7 @@ impl Node {
     /// as failed rather than as cleanly departed.
     ///
     /// Call this only after every subsystem that speaks over the mesh endpoint
-    /// (control listener, plugins, loaded models and their stage connections,
+    /// (plugins, loaded models and their stage connections,
     /// the final gossip updates) has finished. `accept_loop` observes the close
     /// as `Endpoint::accept` returning `None` and exits on its own.
     pub async fn close_endpoint(&self) {
@@ -844,7 +822,6 @@ impl Node {
                 crate::ReleaseAttestationSummary::default(),
             )),
             owner_summary: Arc::new(Mutex::new(OwnershipSummary::default())),
-            control_listener: Arc::new(Mutex::new(None)),
             trust_store: Arc::new(Mutex::new(TrustStore::default())),
             trust_policy: TrustPolicy::Off,
             private_nodes: Default::default(),
@@ -876,8 +853,6 @@ impl Node {
             peer_stage_source_fetch: Default::default(),
             runtime_intents: Arc::new(std::sync::Mutex::new(Vec::new())),
             runtime_instance_lifecycles: Arc::new(std::sync::Mutex::new(HashMap::new())),
-            owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
-            test_apply_config_deadline: Arc::default(),
             native_model_lifecycle: Arc::default(),
             model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
             memberships: MeshMemberships::default(),
@@ -886,71 +861,6 @@ impl Node {
             local_endpoints: LocalEndpoints::default(),
             is_membership: false,
         }
-    }
-
-    /// Start direct owner control only for a verified owner on an ordinary node.
-    /// Full-model attachments have no mesh control authority; the separate control
-    /// endpoint never registers a duplicate identity with the relay.
-    pub(crate) async fn maybe_start_control_listener(
-        &self,
-        secret_key: SecretKey,
-        bind_addr: Option<std::net::SocketAddr>,
-        advertise_addr: Option<std::net::SocketAddr>,
-    ) -> Result<()> {
-        // An attachment has no model/control authority, even when its identity
-        // is attested by an owner trusted by this mesh. Only the shared host's
-        // separately authenticated local operator can change its lifecycle.
-        if self.full_model_only || self.local_verified_owner_id().await.is_none() {
-            return Ok(());
-        }
-
-        // The owner-control listener deliberately shares the node's secret key
-        // (and therefore its iroh endpoint id) with the main mesh endpoint: the
-        // control protocol validates the dialed `target_node_id` against the
-        // main endpoint id (`verify_control_plane_target_node`), so the control
-        // endpoint MUST present that same id.
-        //
-        // Because the id is shared, this endpoint must NOT register with the
-        // relay. An iroh relay keeps only one active connection per endpoint id:
-        // a second same-id registration evicts the first ("Another endpoint
-        // connected with the same endpoint id. No more messages will be
-        // received."). The control listener binds *after* the main mesh
-        // endpoint, so if it also joined the relay it would steal the main
-        // endpoint's relay slot and silently cut off all relay-delivered mesh
-        // traffic (gossip, joins, inference routing) — breaking relay fallback
-        // for any peer that cannot reach this node directly. Keeping the control
-        // endpoint relay-disabled leaves the main mesh endpoint as the sole
-        // relay registrant for this id. Owner-control is therefore reachable
-        // over its direct / advertised address only; relay-assisted remote
-        // owner-control is intentionally unsupported while the control and mesh
-        // endpoints share one id.
-        let endpoint = Endpoint::builder(iroh::endpoint::presets::Minimal)
-            .secret_key(secret_key)
-            .alpns(vec![ALPN_CONTROL_V2.to_vec()])
-            .clear_ip_transports()
-            .bind_addr(bind_addr.unwrap_or_else(default_control_bind_addr))?
-            .relay_mode(iroh::endpoint::RelayMode::Disabled)
-            .bind()
-            .await?;
-        let token = encode_endpoint_addr_token(&control_endpoint_addr(&endpoint, advertise_addr));
-        let shutdown_requested = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let shutdown = Arc::new(tokio::sync::Notify::new());
-        let task_endpoint = endpoint.clone();
-        let task_shutdown_requested = shutdown_requested.clone();
-        let task_shutdown = shutdown.clone();
-        let node = self.clone();
-        let task = tokio::spawn(Box::pin(async move {
-            node.control_accept_loop(task_endpoint, task_shutdown_requested, task_shutdown)
-                .await;
-        }));
-        *self.control_listener.lock().await = Some(ControlListenerLifecycle {
-            endpoint,
-            token,
-            shutdown_requested,
-            shutdown,
-            task,
-        });
-        Ok(())
     }
 
     pub(crate) fn plugin_manager_local_kind(&self) -> crate::plugin::proto::mesh_event::Kind {

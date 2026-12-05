@@ -52,7 +52,6 @@ struct KvCacheClearRequest {
 
 #[derive(Clone, Debug)]
 pub(crate) enum KvCacheOperation {
-    Status,
     Prune {
         target_bytes: Option<u64>,
         model_identity: Option<String>,
@@ -68,10 +67,7 @@ pub(crate) struct KvCacheOperationResult {
     pub(crate) freed_bytes: Option<u64>,
 }
 
-/// Trim and reject a blank model filter, matching `decode_operation` on the
-/// owner-control path so both entry points share one contract. An untrimmed
-/// identity would compare unequal against every stored manifest and report a
-/// successful prune that freed nothing.
+/// Trim the model filter so it compares with the identity in cache manifests.
 fn normalize_model_identity(identity: Option<String>) -> Result<Option<String>, String> {
     match identity {
         Some(identity) => {
@@ -182,7 +178,6 @@ pub(crate) async fn execute_operation(
     operation: KvCacheOperation,
 ) -> anyhow::Result<KvCacheOperationResult> {
     let freed_bytes = match operation {
-        KvCacheOperation::Status => None,
         KvCacheOperation::Prune {
             target_bytes,
             model_identity,

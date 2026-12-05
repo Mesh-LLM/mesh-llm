@@ -1,3 +1,6 @@
+use crate::crypto::OwnerKeypair;
+use base64::Engine as _;
+
 fn qwen_coder_remote_catalog_entry() -> crate::models::remote_catalog::CatalogEntry {
     use crate::models::remote_catalog::{
         CatalogCurated, CatalogEntry, CatalogSource, CatalogVariant,
@@ -61,7 +64,6 @@ async fn build_test_mesh_api_with_api_port(api_port: u16) -> MeshApi {
         model_name: "test-model".to_string(),
         api_port,
         model_size_bytes: 0,
-        owner_key_path: None,
         plugin_manager,
         affinity_router: affinity::AffinityRouter::default(),
         runtime_data_collector,
@@ -248,7 +250,6 @@ async fn build_test_mesh_api_with_plugin_manager(
         model_name: "test-model".to_string(),
         api_port,
         model_size_bytes: 0,
-        owner_key_path: None,
         plugin_manager,
         affinity_router: affinity::AffinityRouter::default(),
         runtime_data_collector,
@@ -284,189 +285,6 @@ async fn build_inference_endpoint_plugin_manager(models: &[&str]) -> plugin::Plu
     plugin_manager
 }
 
-struct OwnerControlTestServer {
-    endpoint_token: String,
-    task: tokio::task::JoinHandle<()>,
-}
-
-async fn spawn_owner_control_test_server() -> OwnerControlTestServer {
-    let endpoint = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
-        .secret_key(iroh::SecretKey::generate())
-        .alpns(vec![ALPN_CONTROL_V2.to_vec()])
-        .relay_mode(iroh::endpoint::RelayMode::Disabled)
-        .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
-        .unwrap()
-        .bind()
-        .await
-        .unwrap();
-    let endpoint_token = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .encode(serde_json::to_vec(&endpoint.addr()).unwrap());
-    let task = tokio::spawn(async move {
-        let Some(incoming) = endpoint.accept().await else {
-            return;
-        };
-        let mut accepting = incoming.accept().unwrap();
-        let _ = accepting.alpn().await.unwrap();
-        let conn = accepting.await.unwrap();
-        let (mut send, mut recv) = conn.accept_bi().await.unwrap();
-        let handshake = mesh_llm_protocol::read_len_prefixed(&mut recv)
-            .await
-            .unwrap();
-        let _ = decode_owner_control_envelope(&handshake).unwrap();
-        let request = mesh_llm_protocol::read_len_prefixed(&mut recv)
-            .await
-            .unwrap();
-        let envelope = decode_owner_control_envelope(&request).unwrap();
-        let request_id = envelope.request.as_ref().unwrap().request_id;
-        let response = OwnerControlEnvelope {
-            r#gen: mesh_llm_protocol::NODE_PROTOCOL_GENERATION,
-            handshake: None,
-            request: None,
-            response: Some(OwnerControlResponse {
-                request_id,
-                get_config: Some(OwnerControlGetConfigResponse {
-                    snapshot: Some(OwnerControlConfigSnapshot {
-                        node_id: vec![7; 32],
-                        revision: 42,
-                        config_hash: vec![9; 32],
-                        config: Some(NodeConfigSnapshot {
-                            version: 1,
-                            gpu: None,
-                            models: Vec::new(),
-                            plugins: Vec::new(),
-                            config_toml: None,
-                            mesh_requirements: None,
-                            lifecycle_log_parser: None,
-                        }),
-                        hostname: Some("control-target".to_string()),
-                    }),
-                }),
-                watch_config: None,
-                apply_config: None,
-                refresh_inventory: None,
-                load_model: None,
-                unload_model: None,
-                ensure_model: None,
-                drain_model: None,
-                kv_cache: None,
-            }),
-            error: None,
-        };
-        write_len_prefixed(&mut send, &response.encode_to_vec())
-            .await
-            .unwrap();
-        let _ = send.finish();
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    });
-    OwnerControlTestServer {
-        endpoint_token,
-        task,
-    }
-}
-
-struct OwnerControlApplyTestServer {
-    endpoint_token: String,
-    task: tokio::task::JoinHandle<()>,
-    received_apply: Option<oneshot::Receiver<OwnerControlApplyConfigRequest>>,
-}
-
-enum OwnerControlApplyTestResponse {
-    Success(OwnerControlApplyConfigResponse),
-    Error {
-        code: OwnerControlErrorCode,
-        message: String,
-        current_revision: Option<u64>,
-    },
-}
-
-async fn spawn_owner_control_apply_test_server(
-    response: OwnerControlApplyTestResponse,
-) -> OwnerControlApplyTestServer {
-    let endpoint = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
-        .secret_key(iroh::SecretKey::generate())
-        .alpns(vec![ALPN_CONTROL_V2.to_vec()])
-        .relay_mode(iroh::endpoint::RelayMode::Disabled)
-        .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
-        .unwrap()
-        .bind()
-        .await
-        .unwrap();
-    let endpoint_token = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .encode(serde_json::to_vec(&endpoint.addr()).unwrap());
-    let (apply_tx, apply_rx) = oneshot::channel();
-    let task = tokio::spawn(async move {
-        let Some(incoming) = endpoint.accept().await else {
-            return;
-        };
-        let mut accepting = incoming.accept().unwrap();
-        let _ = accepting.alpn().await.unwrap();
-        let conn = accepting.await.unwrap();
-        let (mut send, mut recv) = conn.accept_bi().await.unwrap();
-        let handshake = mesh_llm_protocol::read_len_prefixed(&mut recv)
-            .await
-            .unwrap();
-        let _ = decode_owner_control_envelope(&handshake).unwrap();
-        let request = mesh_llm_protocol::read_len_prefixed(&mut recv)
-            .await
-            .unwrap();
-        let envelope = decode_owner_control_envelope(&request).unwrap();
-        let request = envelope
-            .request
-            .expect("owner-control request should be present");
-        let request_id = request.request_id;
-        let apply = request
-            .apply_config
-            .expect("expected apply-config request for apply response");
-        let _ = apply_tx.send(apply);
-        let envelope = match response {
-            OwnerControlApplyTestResponse::Success(response) => OwnerControlEnvelope {
-                r#gen: mesh_llm_protocol::NODE_PROTOCOL_GENERATION,
-                handshake: None,
-                request: None,
-                response: Some(OwnerControlResponse {
-                    request_id,
-                    get_config: None,
-                    watch_config: None,
-                    apply_config: Some(response),
-                    refresh_inventory: None,
-                    load_model: None,
-                    unload_model: None,
-                    ensure_model: None,
-                    drain_model: None,
-                    kv_cache: None,
-                }),
-                error: None,
-            },
-            OwnerControlApplyTestResponse::Error {
-                code,
-                message,
-                current_revision,
-            } => OwnerControlEnvelope {
-                r#gen: mesh_llm_protocol::NODE_PROTOCOL_GENERATION,
-                handshake: None,
-                request: None,
-                response: None,
-                error: Some(OwnerControlError {
-                    code: code as i32,
-                    message,
-                    request_id: Some(request_id),
-                    current_revision,
-                }),
-            },
-        };
-        write_len_prefixed(&mut send, &envelope.encode_to_vec())
-            .await
-            .unwrap();
-        let _ = send.finish();
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    });
-    OwnerControlApplyTestServer {
-        endpoint_token,
-        task,
-        received_apply: Some(apply_rx),
-    }
-}
-
 fn management_post_request(path: &str, body: &str) -> String {
     format!(
         "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
@@ -486,87 +304,6 @@ async fn seed_owner_control_token(state: &MeshApi) {
         .await;
 }
 
-fn management_post_request_with_owner_control(path: &str, body: &str) -> String {
-    format!(
-        "POST {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {TEST_OWNER_CONTROL_TOKEN}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
-        body.len(),
-        body
-    )
-}
-
-fn full_mesh_config_fixture() -> crate::plugin::MeshConfig {
-    serde_json::from_value(json!({
-        "version": 1,
-        "gpu": {
-            "assignment": "auto",
-            "parallel": 2
-        },
-        "owner_control": {
-            "bind": "127.0.0.1:7447",
-            "advertise_addr": "127.0.0.1:7447"
-        },
-        "telemetry": {
-            "enabled": true,
-            "service_name": "mesh-llm-control",
-            "endpoint": "http://127.0.0.1:4317",
-            "headers": {
-                "authorization": "Bearer control-test"
-            },
-            "export_interval_secs": 30,
-            "queue_size": 256,
-            "prompt_shape_metrics": false,
-            "metrics": {
-                "endpoint": "http://127.0.0.1:4318"
-            }
-        },
-        "models": [
-            {
-                "model": "hf://meshllm/base@main:Q4_K_M",
-                "mmproj": "hf://meshllm/base@main:mmproj.gguf",
-                "ctx_size": 8192,
-                "parallel": 1,
-                "cache_type_k": "q8_0",
-                "cache_type_v": "q8_0",
-                "batch": 512,
-                "ubatch": 256
-            }
-        ],
-        "plugin": [
-            {
-                "name": "telemetry",
-                "enabled": true,
-                "command": "mesh-telemetry"
-            }
-        ]
-    }))
-    .unwrap()
-}
-
-fn merge_json_object(target: &mut serde_json::Value, source: serde_json::Value) {
-    let target = target
-        .as_object_mut()
-        .expect("target JSON should be an object for config merge");
-    let source = source
-        .as_object()
-        .expect("source JSON should be an object for config merge");
-    target.extend(source.clone());
-}
-
-async fn unreachable_owner_control_endpoint_token() -> String {
-    let endpoint = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
-        .secret_key(iroh::SecretKey::generate())
-        .alpns(vec![ALPN_CONTROL_V2.to_vec()])
-        .relay_mode(iroh::endpoint::RelayMode::Disabled)
-        .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
-        .unwrap()
-        .bind()
-        .await
-        .unwrap();
-    let token = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .encode(serde_json::to_vec(&endpoint.addr()).unwrap());
-    drop(endpoint);
-    token
-}
 
 async fn spawn_management_test_server(
     state: MeshApi,

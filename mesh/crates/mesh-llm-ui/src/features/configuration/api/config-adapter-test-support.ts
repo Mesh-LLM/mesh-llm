@@ -295,7 +295,7 @@ export const SCHEMA_REFERENCE: RuntimeConfigSchemaReference = {
         help: 'Bind listeners to 0.0.0.0 instead of 127.0.0.1.',
         category_id: 'network',
         category_label: 'Network',
-        category_summary: 'Owner-control listener and advertised control endpoint settings',
+        category_summary: 'Local listener settings',
         category_order: 20,
         setting_order: 30,
         control_hint: 'toggle'
@@ -350,7 +350,7 @@ export const SCHEMA_REFERENCE: RuntimeConfigSchemaReference = {
       source: { kind: 'plugin', plugin_name: 'blackboard', allow_unvalidated_config: false },
       value_schema: { kind: 'integer' },
       support: 'supported',
-      control_surfaces: ['config_file', 'owner_control', 'plugin_manifest'],
+      control_surfaces: ['config_file', 'api', 'plugin_manifest'],
       apply_mode: 'dynamic_apply',
       restart_scope: 'process_restart',
       visibility: 'advanced',
