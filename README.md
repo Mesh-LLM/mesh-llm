@@ -399,13 +399,10 @@ runner policy. Pull requests remain on GitHub-hosted runners. Hardware-qualified
 See [MAINTAINERS.md](MAINTAINERS.md) for the Mesh maintainers
 and [CONTRIBUTING.md](CONTRIBUTING.md) to get involved.
 
-Mesh LLM is experimental distributed-systems software. When you report bugs,
-include the command you ran, platform/backend flavor, `/api/status` output if
-available, and whether the node was private, published, or joined with `--auto`.
-
 ## Project sponsors
 
-Mesh LLM is free and open source, and these sponsors support its development.
+Mesh LLM is free and open source, thanks to the hard work of contributors and sponsors.
+
 Thank you to [Spiral](https://spiral.xyz) and [General Inference](https://generalinference.xyz)
 for backing the project.
 
@@ -417,13 +414,8 @@ for backing the project.
       </a>
     </td>
     <td align="center" valign="middle" width="280" height="120">
-      <a href="https://generalinference.xyz">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="mesh/docs/sponsors/general-inference-logo-white.svg">
-          <source media="(prefers-color-scheme: light)" srcset="mesh/docs/sponsors/general-inference-logo.svg">
-          <img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo.svg" height="32">
-        </picture>
-      </a>
+      <a href="https://generalinference.xyz/#gh-light-mode-only"><img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo.svg" height="32"></a>
+      <a href="https://generalinference.xyz/#gh-dark-mode-only"><img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo-white.svg" height="32"></a>
     </td>
   </tr>
 </table>
