@@ -185,14 +185,14 @@ async fn inline_responses_input(
     request_ids: &mut Vec<String>,
 ) -> Result<()> {
     let request_id = request_id_from_body(body);
+    // Inlined data counts against the body budget, with the body it goes
+    // into, as it is written: not only once the whole body is rewritten.
+    let mut body_bytes = serde_json::to_vec(body).map_or(0, |bytes| bytes.len());
     let Some(input) = responses_input_mut(body) else {
         return Ok(());
     };
     let blocks = responses_input_blocks(input);
     let mut blob_cache = HashMap::new();
-    // Inlined data counts against the body budget as it is written, not
-    // only once the whole body is rewritten.
-    let mut inlined_bytes = 0usize;
     // Plain loops: an iterator adaptor's closure held across the `.await`
     // below makes the future fail the `Send` bound the ingress needs.
     for block in blocks {
@@ -204,6 +204,13 @@ async fn inline_responses_input(
             // An earlier rewrite in this block may have removed the key.
             let media_key = MEDIA_CONTAINER_KEYS.contains(&key.as_str());
             let token = match block.get(&key) {
+                // A typed audio or file part can carry its token flat, beside
+                // `type`; Skippy moves it into the part's container.
+                Some(serde_json::Value::String(token))
+                    if is_flat_token_key(&key) && is_audio_or_file_part(block) =>
+                {
+                    Some(token.trim().to_string()).filter(|token| !token.is_empty())
+                }
                 Some(serde_json::Value::String(url))
                     if media_key || matches!(key.as_str(), "url" | "file_url") =>
                 {
@@ -225,10 +232,10 @@ async fn inline_responses_input(
                 request_ids,
             )
             .await?;
-            inlined_bytes = inlined_bytes.saturating_add(blob.bytes_base64.len());
-            if inlined_bytes > super::request_parse::MAX_BODY_BYTES {
+            body_bytes = body_bytes.saturating_add(blob.bytes_base64.len() + blob.mime_type.len());
+            if body_bytes > super::request_parse::MAX_BODY_BYTES {
                 bail!(
-                    "inlined request objects exceed {} bytes",
+                    "request with inlined objects exceeds {} bytes",
                     super::request_parse::MAX_BODY_BYTES
                 );
             }
@@ -236,6 +243,17 @@ async fn inline_responses_input(
         }
     }
     Ok(())
+}
+
+fn is_flat_token_key(key: &str) -> bool {
+    matches!(key, "mesh_token" | "blob_token" | "token")
+}
+
+fn is_audio_or_file_part(block: &serde_json::Map<String, serde_json::Value>) -> bool {
+    matches!(
+        block.get("type").and_then(|value| value.as_str()),
+        Some("input_audio" | "audio" | "audio_url" | "input_file" | "file")
+    )
 }
 
 /// The `input` of a Responses body, or `messages` when it has no `input`:
@@ -313,11 +331,22 @@ fn inline_blob(
     blob: &crate::plugins::blobstore::GetRequestObjectResponse,
 ) {
     let audio = matches!(key, "audio_url" | "input_audio" | "audio")
-        || (key == "url"
+        || ((key == "url" || is_flat_token_key(key))
             && matches!(
                 block.get("type").and_then(|value| value.as_str()),
-                Some("input_audio" | "audio")
+                Some("input_audio" | "audio" | "audio_url")
             ));
+    // A flat token on a file part becomes a flat data URL.
+    if !audio && is_flat_token_key(key) {
+        for stale in ["mesh_token", "blob_token", "token"] {
+            block.remove(stale);
+        }
+        block.insert(
+            "url".into(),
+            serde_json::Value::String(data_url(&blob.mime_type, &blob.bytes_base64)),
+        );
+        return;
+    }
     let target = match block.get_mut(key) {
         Some(serde_json::Value::Object(container)) => container,
         // A bare string: audio moves to the block, where Responses

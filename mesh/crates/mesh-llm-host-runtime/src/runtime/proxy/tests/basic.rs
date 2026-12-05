@@ -714,6 +714,24 @@ async fn responses_continuation_keeps_an_object_valued_content_part_after_its_bl
 }
 
 #[tokio::test]
+async fn responses_continuation_keeps_a_flat_audio_token_after_its_blob_is_released() {
+    assert_continuation_keeps_released_blob(|url| {
+        let token = url.rsplit('/').next().unwrap().to_string();
+        json!([{"role": "user", "content": [{"type": "input_audio", "blob_token": token}]}])
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn responses_continuation_keeps_a_flat_file_token_after_its_blob_is_released() {
+    assert_continuation_keeps_released_blob(|url| {
+        let token = url.rsplit('/').next().unwrap().to_string();
+        json!([{"role": "user", "content": [{"type": "input_file", "mesh_token": token}]}])
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn responses_text_that_spells_a_blob_url_is_left_as_text() {
     let (upstream_port, upstream_rx, upstream_handle) = spawn_capturing_upstream(
         r#"{"id":"c","object":"chat.completion","created":1,"model":"test","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"#,
@@ -741,6 +759,50 @@ async fn responses_text_that_spells_a_blob_url_is_left_as_text() {
 
     proxy_handle.abort();
     let _ = upstream_handle.await;
+    let _ = std::fs::remove_dir_all(blobstore_root);
+}
+
+#[tokio::test]
+async fn responses_attachment_that_pushes_the_body_over_the_limit_is_refused() {
+    let (upstream_port, upstream_rx, upstream_handle) = spawn_capturing_upstream(
+        r#"{"id":"c","object":"chat.completion","created":1,"model":"test","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"#,
+    )
+    .await;
+    let (plugin_manager, blobstore_root) = start_blobstore_plugin_manager().await;
+    let put = crate::plugins::blobstore::put_request_object(
+        &plugin_manager,
+        crate::plugins::blobstore::PutRequestObjectRequest {
+            request_id: "req-responses-big".into(),
+            mime_type: "image/png".into(),
+            file_name: None,
+            bytes_base64: "A".repeat(64 * 1024),
+            expires_in_secs: Some(300),
+            uses_remaining: Some(3),
+        },
+    )
+    .await
+    .unwrap();
+    let (proxy_addr, proxy_handle) = spawn_api_proxy_test_harness_with_plugin_manager(
+        local_targets(&[("test", upstream_port)]),
+        plugin_manager,
+    )
+    .await;
+    // The body alone fits; with the attachment inlined it does not.
+    let body = json!({"model": "test", "request_id": "req-responses-big", "input": [{"role": "user", "content": [
+        {"type": "input_text", "text": "x".repeat(8 * 1024 * 1024 - 32 * 1024)},
+        {"type": "input_image", "image_url": format!("mesh://blob/client/{}", put.token)}
+    ]}]})
+    .to_string();
+    let request = format!(
+        "POST /v1/responses HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    let response = send_request_and_read_response(proxy_addr, vec![request.into_bytes()]).await;
+    assert!(!response.starts_with("HTTP/1.1 200 OK"), "{}", &response[..response.len().min(300)]);
+    proxy_handle.abort();
+    upstream_handle.abort();
+    assert!(upstream_rx.await.is_err(), "the oversized request reached the backend");
     let _ = std::fs::remove_dir_all(blobstore_root);
 }
 
@@ -819,18 +881,21 @@ async fn assert_continuation_keeps_released_blob(
     let first: serde_json::Value =
         serde_json::from_str(first.split("\r\n\r\n").nth(1).unwrap()).unwrap();
     // The first request's objects are released once it finishes: the proxy
-    // may still be releasing them after the client has its response.
+    // may still be releasing them after the client has its response. A read
+    // spends a use, so only "unknown" proves release; "spent" does not.
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-    while crate::plugins::blobstore::get_request_object(
-        &plugin_manager,
-        crate::plugins::blobstore::GetRequestObjectRequest {
-            token: put.token.clone(),
-            request_id: Some("req-responses-chain".into()),
-        },
-    )
-    .await
-    .is_ok()
-    {
+    loop {
+        let read = crate::plugins::blobstore::get_request_object(
+            &plugin_manager,
+            crate::plugins::blobstore::GetRequestObjectRequest {
+                token: put.token.clone(),
+                request_id: Some("req-responses-chain".into()),
+            },
+        )
+        .await;
+        if matches!(&read, Err(error) if format!("{error:#}").contains("Unknown or expired")) {
+            break;
+        }
         assert!(
             tokio::time::Instant::now() < deadline,
             "the first request's blob was never released"
@@ -850,8 +915,9 @@ async fn assert_continuation_keeps_released_blob(
     assert!(second.starts_with("HTTP/1.1 200 OK"), "{second}");
     let captured = captured.lock().unwrap();
     assert_eq!(captured.len(), 2);
-    assert!(captured[1].contains("data:image/png;base64,aGVsbG8="));
+    assert!(captured[1].contains("aGVsbG8="));
     assert!(!captured[1].contains("mesh://blob/"));
+    assert!(!captured[1].contains(&put.token));
 
     proxy_handle.abort();
     upstream_handle.abort();
