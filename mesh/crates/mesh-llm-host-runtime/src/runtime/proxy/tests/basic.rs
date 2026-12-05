@@ -722,13 +722,48 @@ async fn responses_continuation_keeps_a_flat_audio_token_after_its_blob_is_relea
     .await;
 }
 
+/// A flat `input_file` needs a transform plugin to convert it; inlining its
+/// token must not make it pass without one.
 #[tokio::test]
-async fn responses_continuation_keeps_a_flat_file_token_after_its_blob_is_released() {
-    assert_continuation_keeps_released_blob(|url| {
-        let token = url.rsplit('/').next().unwrap().to_string();
-        json!([{"role": "user", "content": [{"type": "input_file", "mesh_token": token}]}])
-    })
+async fn responses_flat_file_token_without_a_converter_is_still_refused() {
+    let (upstream_port, upstream_rx, upstream_handle) = spawn_capturing_upstream(
+        r#"{"id":"c","object":"chat.completion","created":1,"model":"test","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"#,
+    )
     .await;
+    let (plugin_manager, blobstore_root) = start_blobstore_plugin_manager().await;
+    let put = crate::plugins::blobstore::put_request_object(
+        &plugin_manager,
+        crate::plugins::blobstore::PutRequestObjectRequest {
+            request_id: "req-responses-flat-file".into(),
+            mime_type: "application/pdf".into(),
+            file_name: None,
+            bytes_base64: "JVBERg==".into(),
+            expires_in_secs: Some(300),
+            uses_remaining: Some(3),
+        },
+    )
+    .await
+    .unwrap();
+    let (proxy_addr, proxy_handle) = spawn_api_proxy_test_harness_with_plugin_manager(
+        local_targets(&[("test", upstream_port)]),
+        plugin_manager,
+    )
+    .await;
+    let body = json!({"model": "test", "request_id": "req-responses-flat-file", "input": [{"role": "user", "content": [
+        {"type": "input_file", "mesh_token": put.token}
+    ]}]})
+    .to_string();
+    let request = format!(
+        "POST /v1/responses HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    let response = send_request_and_read_response(proxy_addr, vec![request.into_bytes()]).await;
+    assert!(!response.starts_with("HTTP/1.1 200 OK"), "{response}");
+    proxy_handle.abort();
+    upstream_handle.abort();
+    assert!(upstream_rx.await.is_err(), "the unconverted file reached the backend");
+    let _ = std::fs::remove_dir_all(blobstore_root);
 }
 
 #[tokio::test]

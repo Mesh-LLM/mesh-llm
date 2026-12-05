@@ -336,13 +336,16 @@ fn inline_blob(
                 block.get("type").and_then(|value| value.as_str()),
                 Some("input_audio" | "audio" | "audio_url")
             ));
-    // A flat token on a file part becomes a flat data URL.
+    // A flat token on a file part becomes flat `file_data`, OpenAI's own
+    // form: the part stays flat, so it still needs a transform plugin to
+    // convert it, as it did with the token. A `url` would make it look
+    // nested and skip that check.
     if !audio && is_flat_token_key(key) {
         for stale in ["mesh_token", "blob_token", "token"] {
             block.remove(stale);
         }
         block.insert(
-            "url".into(),
+            "file_data".into(),
             serde_json::Value::String(data_url(&blob.mime_type, &blob.bytes_base64)),
         );
         return;
@@ -565,6 +568,28 @@ pub(super) async fn release_request_objects_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flat_file_token_is_inlined_as_flat_file_data() {
+        let blob = crate::plugins::blobstore::GetRequestObjectResponse {
+            token: "t".into(),
+            request_id: "r".into(),
+            mime_type: "application/pdf".into(),
+            file_name: None,
+            bytes_base64: "JVBERg==".into(),
+            size_bytes: 4,
+            sha256_hex: String::new(),
+            created_at: 0,
+            expires_at: 0,
+            uses_remaining: 0,
+        };
+        let mut part = serde_json::json!({"type": "input_file", "blob_token": "t"});
+        inline_blob(part.as_object_mut().unwrap(), "blob_token", &blob);
+        assert_eq!(
+            part,
+            serde_json::json!({"type": "input_file", "file_data": "data:application/pdf;base64,JVBERg=="})
+        );
+    }
 
     #[test]
     fn test_normalize_openai_compat_request_translates_responses_input() {
