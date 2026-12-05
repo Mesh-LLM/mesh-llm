@@ -69,6 +69,33 @@ fn runtime_config_enables_debug_and_listen_all_options() {
 }
 
 #[test]
+fn configured_relays_apply_unless_the_command_line_names_its_own() {
+    let mut config = plugin::MeshConfig::default();
+    config.network.relays = vec!["https://config-relay.example/".to_string()];
+    config.network.nostr_relays = vec!["wss://config-nostr.example".to_string()];
+
+    let mut from_config = RuntimeOptions::default();
+    apply_runtime_config_options(&mut from_config, &config);
+    assert_eq!(from_config.relay, config.network.relays);
+    assert_eq!(from_config.nostr_relay, config.network.nostr_relays);
+
+    let mut from_cli = RuntimeOptions {
+        relay: vec!["https://cli-relay.example/".to_string()],
+        nostr_relay: vec!["wss://cli-nostr.example".to_string()],
+        ..RuntimeOptions::default()
+    };
+    apply_runtime_config_options(&mut from_cli, &config);
+    assert_eq!(
+        from_cli.relay,
+        vec!["https://cli-relay.example/".to_string()]
+    );
+    assert_eq!(
+        from_cli.nostr_relay,
+        vec!["wss://cli-nostr.example".to_string()]
+    );
+}
+
+#[test]
 fn explicit_debug_and_listen_all_options_survive_false_config_defaults() {
     let mut options = RuntimeOptions {
         debug: true,

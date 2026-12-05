@@ -458,6 +458,13 @@ pub(super) fn apply_runtime_config_options(
 ) {
     options.debug |= config.runtime.debug;
     options.listen_all |= config.runtime.listen_all;
+    // A relay list on the command line replaces the configured one.
+    if options.relay.is_empty() {
+        options.relay = config.network.relays.clone();
+    }
+    if options.nostr_relay.is_empty() {
+        options.nostr_relay = config.network.nostr_relays.clone();
+    }
 
     let cli_path_supplied = options.audit_log_path.is_some();
     let audit = &config.logging.audit;
