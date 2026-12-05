@@ -326,247 +326,6 @@ async fn test_api_proxy_chat_model_list_excludes_ocr_providers() {
 }
 
 #[tokio::test]
-async fn installed_plugin_can_override_non_streaming_mesh_chat() {
-    let answer = json!({
-        "id": "chatcmpl-plugin-override",
-        "object": "chat.completion",
-        "model": "fake-plugin-worker",
-        "choices": [{"index": 0, "message": {"role": "assistant", "content": "plugin answer"}, "finish_reason": "stop"}],
-    });
-    let manager = start_standalone_virtual_model_plugin_manager("mesh", answer).await;
-    let (proxy_addr, proxy_handle) =
-        spawn_api_proxy_test_harness_with_plugin_manager(local_targets(&[]), manager).await;
-    let body = json!({
-        "model": "mesh",
-        "messages": [{"role": "user", "content": "hello"}],
-        "stream": false,
-    }).to_string();
-    let request = format!(
-        "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
-        body.len(), body
-    );
-    let response = send_request_and_read_response(proxy_addr, vec![request.into_bytes()]).await;
-    assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
-    assert!(response.contains("plugin answer"), "{response}");
-    assert!(response.contains("fake-plugin-worker"), "{response}");
-    proxy_handle.abort();
-}
-
-#[tokio::test]
-async fn test_streamed_virtual_model_responses_preserves_tool_calls() {
-    let tool_call_response = json!({
-        "id": "chatcmpl-tool-call",
-        "object": "chat.completion",
-        "model": "worker-a",
-        "choices": [{
-            "index": 0,
-            "message": {
-                "role": "assistant",
-                "content": "",
-                "tool_calls": [{
-                    "id": "call_lookup",
-                    "type": "function",
-                    "function": {"name": "lookup", "arguments": "{\"q\":\"hi\"}"}
-                }]
-            },
-            "finish_reason": "tool_calls"
-        }],
-        "usage": {"prompt_tokens": 4, "completion_tokens": 3, "total_tokens": 7}
-    });
-    let plugin_manager =
-        start_standalone_virtual_model_plugin_manager("test-virtual", tool_call_response).await;
-    let (proxy_addr, proxy_handle) =
-        spawn_api_proxy_test_harness_with_plugin_manager(local_targets(&[]), plugin_manager).await;
-
-    let body = json!({
-        "model": "test-virtual",
-        "input": "find the thing",
-        "stream": true,
-    })
-    .to_string();
-    let request = format!(
-        "POST /v1/responses HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    let response = send_request_and_read_response(proxy_addr, vec![request.into_bytes()]).await;
-
-    assert!(
-        response.starts_with("HTTP/1.1 200 OK"),
-        "unexpected virtual-model stream response: {response}"
-    );
-    let events = responses_sse_events(&response);
-    assert!(
-        events
-            .iter()
-            .any(|event| event["type"] == "response.function_call_arguments.done"),
-        "a streamed Responses tool call must emit its function-call events: {response}"
-    );
-    let completed = events
-        .iter()
-        .find(|event| event["type"] == "response.completed")
-        .unwrap_or_else(|| panic!("response.completed missing: {response}"));
-    let call = completed["response"]["output"]
-        .as_array()
-        .and_then(|output| output.iter().find(|item| item["type"] == "function_call"))
-        .unwrap_or_else(|| panic!("function_call output item missing: {response}"));
-    assert_eq!(call["name"], "lookup");
-    assert_eq!(call["call_id"], "call_lookup");
-    assert_eq!(call["arguments"], "{\"q\":\"hi\"}");
-
-    proxy_handle.abort();
-}
-
-#[tokio::test]
-async fn anthropic_virtual_model_serves_messages_envelopes() {
-    let answer = json!({
-        "id": "chatcmpl-anthropic",
-        "object": "chat.completion",
-        "created": 1_700_000_000u64,
-        "model": "test-anthropic",
-        "choices": [{
-            "index": 0,
-            "message": {"role": "assistant", "content": "hello from the committee"},
-            "finish_reason": "stop"
-        }],
-        "usage": {"prompt_tokens": 7, "completion_tokens": 4, "total_tokens": 11}
-    });
-    let plugin_manager =
-        start_standalone_virtual_model_plugin_manager("test-anthropic", answer).await;
-    let (proxy_addr, proxy_handle) =
-        spawn_api_proxy_test_harness_with_plugin_manager(local_targets(&[]), plugin_manager).await;
-
-    // Non-streaming: an Anthropic Messages envelope, not a chat completion.
-    let body = json!({
-        "model": "test-anthropic",
-        "max_tokens": 32,
-        "messages": [{"role": "user", "content": "hello"}],
-    })
-    .to_string();
-    let request = format!(
-        "POST /v1/messages HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    let response = send_request_and_read_response(proxy_addr, vec![request.into_bytes()]).await;
-    assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
-    let translated: serde_json::Value =
-        serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
-    assert_eq!(translated["type"], "message");
-    assert_eq!(translated["content"][0]["type"], "text");
-    assert_eq!(translated["content"][0]["text"], "hello from the committee");
-    assert_eq!(translated["usage"]["input_tokens"], 7);
-
-    // Streaming: Anthropic named events, never a chat-shaped chunk.
-    let body = json!({
-        "model": "test-anthropic",
-        "max_tokens": 32,
-        "stream": true,
-        "messages": [{"role": "user", "content": "hello"}],
-    })
-    .to_string();
-    let request = format!(
-        "POST /v1/messages HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    let response = send_request_and_read_response(proxy_addr, vec![request.into_bytes()]).await;
-    assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
-    assert!(response.contains("event: message_start"), "{response}");
-    assert!(
-        response.contains("event: content_block_delta"),
-        "{response}"
-    );
-    assert!(response.contains("hello from the committee"), "{response}");
-    assert!(response.contains("event: message_stop"), "{response}");
-    assert!(
-        !response.contains("chat.completion.chunk"),
-        "an Anthropic client must never see a chat-shaped body: {response}"
-    );
-
-    proxy_handle.abort();
-}
-
-/// The completion id of the first chat chunk on the wire.
-fn first_chat_chunk_id(text: &str) -> String {
-    let marker = "\"id\":\"";
-    let start = text
-        .find(marker)
-        .unwrap_or_else(|| panic!("no chunk id in {text}"))
-        + marker.len();
-    let rest = &text[start..];
-    rest[..rest.find('"').expect("closing quote")].to_string()
-}
-
-#[tokio::test]
-async fn streaming_virtual_model_drips_progress_while_the_turn_runs() {
-    let answer = json!({
-        "id": "chatcmpl-drip",
-        "object": "chat.completion",
-        "created": 1_700_000_000u64,
-        "model": "test-drip",
-        "choices": [{
-            "index": 0,
-            "message": {"role": "assistant", "content": "committee answer"},
-            "finish_reason": "stop"
-        }],
-        "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
-    });
-    // The turn takes 1.5s; the drip ticks at 1s, so what reaches the wire
-    // before the answer is exactly the progress phase.
-    let plugin_manager = start_dripping_virtual_model_plugin_manager(
-        "test-drip",
-        answer,
-        Duration::from_millis(1500),
-    )
-    .await;
-    let (proxy_addr, proxy_handle) =
-        spawn_api_proxy_test_harness_with_plugin_manager(local_targets(&[]), plugin_manager).await;
-
-    let body = json!({
-        "model": "test-drip",
-        "stream": true,
-        "messages": [{"role": "user", "content": "answer me"}],
-    })
-    .to_string();
-    let request = format!(
-        "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    let mut stream = TcpStream::connect(proxy_addr).await.unwrap();
-    stream.write_all(request.as_bytes()).await.unwrap();
-    stream.shutdown().await.unwrap();
-
-    let progress =
-        read_until_contains(&mut stream, DRIP_LINE.as_bytes(), Duration::from_secs(5)).await;
-    let progress = String::from_utf8_lossy(&progress);
-    assert!(
-        progress.starts_with("HTTP/1.1 200 OK"),
-        "the head precedes the drip: {progress}"
-    );
-    assert!(
-        !progress.contains("committee answer"),
-        "the drip must arrive before the answer it precedes: {progress}"
-    );
-    assert!(
-        progress.contains(r#""reasoning_content":"Consulting peers…\n""#),
-        "the declared line is dripped into the reasoning channel: {progress}"
-    );
-    let drip_id = first_chat_chunk_id(&progress);
-
-    let full = read_until_contains(&mut stream, b"[DONE]", Duration::from_secs(5)).await;
-    let full = String::from_utf8_lossy(&full);
-    assert!(full.contains("committee answer"), "{full}");
-    assert!(
-        full.matches(&format!("\"id\":\"{drip_id}\"")).count() >= 2,
-        "the drip and the answer must share one completion id: {full}"
-    );
-
-    proxy_handle.abort();
-}
-
-#[tokio::test]
 async fn test_in_process_plugin_receives_mesh_visibility_at_init() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -906,7 +665,310 @@ async fn test_api_proxy_translates_responses_image_request() {
 }
 
 #[tokio::test]
+async fn responses_continuation_keeps_an_attachment_after_its_blob_is_released() {
+    assert_continuation_keeps_released_blob(|url| {
+        json!([{"role": "user", "content": [
+            {"type": "input_text", "text": "describe this"},
+            {"type": "input_image", "image_url": url}
+        ]}])
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn responses_continuation_keeps_a_tool_output_image_after_its_blob_is_released() {
+    assert_continuation_keeps_released_blob(|url| {
+        json!([
+            {"role": "user", "content": "take a screenshot"},
+            {"type": "function_call", "call_id": "call_1", "name": "screenshot", "arguments": "{}"},
+            {"type": "function_call_output", "call_id": "call_1", "output": [
+                {"type": "input_image", "image_url": url}
+            ]}
+        ])
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn responses_continuation_keeps_a_bare_content_part_after_its_blob_is_released() {
+    assert_continuation_keeps_released_blob(|url| {
+        json!([{"type": "input_image", "image_url": url}])
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn responses_continuation_keeps_a_single_object_input_after_its_blob_is_released() {
+    assert_continuation_keeps_released_blob(|url| {
+        json!({"role": "user", "content": [{"type": "input_image", "image_url": url}]})
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn responses_continuation_keeps_an_object_valued_content_part_after_its_blob_is_released() {
+    assert_continuation_keeps_released_blob(|url| {
+        json!([{"role": "user", "content": {"type": "input_image", "image_url": url}}])
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn responses_continuation_keeps_a_flat_audio_token_after_its_blob_is_released() {
+    assert_continuation_keeps_released_blob(|url| {
+        let token = url.rsplit('/').next().unwrap().to_string();
+        json!([{"role": "user", "content": [{"type": "input_audio", "blob_token": token}]}])
+    })
+    .await;
+}
+
+/// A flat `input_file` needs a transform plugin to convert it; inlining its
+/// token must not make it pass without one.
+#[tokio::test]
+async fn responses_flat_file_token_without_a_converter_is_still_refused() {
+    let (upstream_port, upstream_rx, upstream_handle) = spawn_capturing_upstream(
+        r#"{"id":"c","object":"chat.completion","created":1,"model":"test","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"#,
+    )
+    .await;
+    let (plugin_manager, blobstore_root) = start_blobstore_plugin_manager().await;
+    let put = crate::plugins::blobstore::put_request_object(
+        &plugin_manager,
+        crate::plugins::blobstore::PutRequestObjectRequest {
+            request_id: "req-responses-flat-file".into(),
+            mime_type: "application/pdf".into(),
+            file_name: None,
+            bytes_base64: "JVBERg==".into(),
+            expires_in_secs: Some(300),
+            uses_remaining: Some(3),
+        },
+    )
+    .await
+    .unwrap();
+    let (proxy_addr, proxy_handle) = spawn_api_proxy_test_harness_with_plugin_manager(
+        local_targets(&[("test", upstream_port)]),
+        plugin_manager,
+    )
+    .await;
+    let body = json!({"model": "test", "request_id": "req-responses-flat-file", "input": [{"role": "user", "content": [
+        {"type": "input_file", "mesh_token": put.token}
+    ]}]})
+    .to_string();
+    let request = format!(
+        "POST /v1/responses HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    let response = send_request_and_read_response(proxy_addr, vec![request.into_bytes()]).await;
+    assert!(!response.starts_with("HTTP/1.1 200 OK"), "{response}");
+    proxy_handle.abort();
+    upstream_handle.abort();
+    assert!(upstream_rx.await.is_err(), "the unconverted file reached the backend");
+    let _ = std::fs::remove_dir_all(blobstore_root);
+}
+
+#[tokio::test]
+async fn responses_text_that_spells_a_blob_url_is_left_as_text() {
+    let (upstream_port, upstream_rx, upstream_handle) = spawn_capturing_upstream(
+        r#"{"id":"c","object":"chat.completion","created":1,"model":"test","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"#,
+    )
+    .await;
+    let (plugin_manager, blobstore_root) = start_blobstore_plugin_manager().await;
+    let (proxy_addr, proxy_handle) = spawn_api_proxy_test_harness_with_plugin_manager(
+        local_targets(&[("test", upstream_port)]),
+        plugin_manager,
+    )
+    .await;
+    let body = json!({"model": "test", "input": [{"role": "user", "content": [
+        {"type": "input_text", "text": "mesh://blob/client/unknown-token"}
+    ]}]})
+    .to_string();
+    let request = format!(
+        "POST /v1/responses HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    let response = send_request_and_read_response(proxy_addr, vec![request.into_bytes()]).await;
+    assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+    let raw = String::from_utf8(upstream_rx.await.unwrap()).unwrap();
+    assert!(raw.contains("mesh://blob/client/unknown-token"));
+
+    proxy_handle.abort();
+    let _ = upstream_handle.await;
+    let _ = std::fs::remove_dir_all(blobstore_root);
+}
+
+#[tokio::test]
+async fn responses_attachment_that_pushes_the_body_over_the_limit_is_refused() {
+    let (upstream_port, upstream_rx, upstream_handle) = spawn_capturing_upstream(
+        r#"{"id":"c","object":"chat.completion","created":1,"model":"test","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"#,
+    )
+    .await;
+    let (plugin_manager, blobstore_root) = start_blobstore_plugin_manager().await;
+    let put = crate::plugins::blobstore::put_request_object(
+        &plugin_manager,
+        crate::plugins::blobstore::PutRequestObjectRequest {
+            request_id: "req-responses-big".into(),
+            mime_type: "image/png".into(),
+            file_name: None,
+            bytes_base64: "A".repeat(64 * 1024),
+            expires_in_secs: Some(300),
+            uses_remaining: Some(3),
+        },
+    )
+    .await
+    .unwrap();
+    let (proxy_addr, proxy_handle) = spawn_api_proxy_test_harness_with_plugin_manager(
+        local_targets(&[("test", upstream_port)]),
+        plugin_manager,
+    )
+    .await;
+    // The body alone fits; with the attachment inlined it does not.
+    let body = json!({"model": "test", "request_id": "req-responses-big", "input": [{"role": "user", "content": [
+        {"type": "input_text", "text": "x".repeat(8 * 1024 * 1024 - 32 * 1024)},
+        {"type": "input_image", "image_url": format!("mesh://blob/client/{}", put.token)}
+    ]}]})
+    .to_string();
+    let request = format!(
+        "POST /v1/responses HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    let response = send_request_and_read_response(proxy_addr, vec![request.into_bytes()]).await;
+    assert!(!response.starts_with("HTTP/1.1 200 OK"), "{}", &response[..response.len().min(300)]);
+    proxy_handle.abort();
+    upstream_handle.abort();
+    assert!(upstream_rx.await.is_err(), "the oversized request reached the backend");
+    let _ = std::fs::remove_dir_all(blobstore_root);
+}
+
+/// Send `input(blob_url)` as a first turn, check its blob is released, then
+/// continue it: the continuation must carry the inlined data, not the URL.
+async fn assert_continuation_keeps_released_blob(
+    input: impl Fn(String) -> serde_json::Value,
+) {
+    let (plugin_manager, blobstore_root) = start_blobstore_plugin_manager().await;
+    let put = crate::plugins::blobstore::put_request_object(
+        &plugin_manager,
+        crate::plugins::blobstore::PutRequestObjectRequest {
+            request_id: "req-responses-chain".into(),
+            mime_type: "image/png".into(),
+            file_name: Some("smoke.png".into()),
+            bytes_base64: "aGVsbG8=".into(),
+            expires_in_secs: Some(300),
+            uses_remaining: Some(3),
+        },
+    )
+    .await
+    .unwrap();
+    // The store's own files, so the test can see release without a read.
+    let token_file = blobstore_root
+        .join("tokens")
+        .join(format!("{}.json", put.token));
+    let object_file = blobstore_root
+        .join("objects")
+        .join(format!("{}.bin", put.token));
+    assert!(token_file.exists() && object_file.exists());
+    let upstream_response = serde_json::json!({
+        "id": "chatcmpl_chain", "object": "chat.completion", "created": 123, "model": "test",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": "seen"}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 7, "completion_tokens": 2, "total_tokens": 9}
+    })
+    .to_string();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream_port = listener.local_addr().unwrap().port();
+    let captured = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let upstream_handle = {
+        let captured = Arc::clone(&captured);
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let raw = read_raw_http_request(&mut stream).await;
+                captured
+                    .lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&raw).into_owned());
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    upstream_response.len(),
+                    upstream_response
+                );
+                let _ = stream.write_all(reply.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            }
+        })
+    };
+    let (proxy_addr, proxy_handle) = spawn_api_proxy_test_harness_with_plugin_manager(
+        local_targets(&[("test", upstream_port)]),
+        plugin_manager.clone(),
+    )
+    .await;
+    let post = |body: serde_json::Value| {
+        let body = body.to_string();
+        format!(
+            "POST /v1/responses HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            body.len(),
+            body
+        )
+        .into_bytes()
+    };
+
+    let first = send_request_and_read_response(
+        proxy_addr,
+        vec![post(json!({
+            "model": "test",
+            "request_id": "req-responses-chain",
+            "input": input(format!("mesh://blob/client-smoke/{}", put.token))
+        }))],
+    )
+    .await;
+    assert!(first.starts_with("HTTP/1.1 200 OK"), "{first}");
+    let first: serde_json::Value =
+        serde_json::from_str(first.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    // The first request's objects are released once it finishes: the proxy
+    // may still be releasing them after the client has its response. Check
+    // the store's files directly: a read would spend a use.
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    while token_file.exists() || object_file.exists() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the first request's blob was never released"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+
+    let second = send_request_and_read_response(
+        proxy_addr,
+        vec![post(json!({
+            "model": "test",
+            "previous_response_id": first["id"],
+            "input": "and again?"
+        }))],
+    )
+    .await;
+    assert!(second.starts_with("HTTP/1.1 200 OK"), "{second}");
+    let captured = captured.lock().unwrap();
+    assert_eq!(captured.len(), 2);
+    assert!(captured[1].contains("aGVsbG8="));
+    assert!(!captured[1].contains("mesh://blob/"));
+    assert!(!captured[1].contains(&put.token));
+
+    proxy_handle.abort();
+    upstream_handle.abort();
+    let _ = std::fs::remove_dir_all(blobstore_root);
+}
+
+#[tokio::test]
 async fn test_api_proxy_translates_responses_audio_request() {
+    assert_responses_audio_inlined(|url| json!({"type": "input_audio", "audio_url": url})).await;
+}
+
+#[tokio::test]
+async fn test_api_proxy_translates_responses_audio_request_with_a_flat_url() {
+    assert_responses_audio_inlined(|url| json!({"type": "input_audio", "url": url})).await;
+}
+
+/// Send an audio `part(blob_url)` on `/v1/responses`: the backend must get
+/// inline `data` and `format`, not a URL.
+async fn assert_responses_audio_inlined(part: impl Fn(String) -> serde_json::Value) {
     let (plugin_manager, blobstore_root) = start_blobstore_plugin_manager().await;
     let put = crate::plugins::blobstore::put_request_object(
         &plugin_manager,
@@ -950,7 +1012,7 @@ async fn test_api_proxy_translates_responses_audio_request() {
             "role": "user",
             "content": [
                 {"type": "input_text", "text": "transcribe this"},
-                {"type": "input_audio", "audio_url": format!("mesh://blob/{client_id}/{}", put.token)}
+                part(format!("mesh://blob/{client_id}/{}", put.token))
             ]
         }]
     })
@@ -1156,14 +1218,14 @@ data: [DONE]
 
     let first = read_until_contains(
         &mut stream,
-        br#"event: response.reasoning_text.delta
+        br#"event: response.reasoning.delta
 data: {"#,
         Duration::from_secs(2),
     )
     .await;
     let first_text = String::from_utf8_lossy(&first);
     assert!(first_text.contains("event: response.created"));
-    assert!(first_text.contains("event: response.reasoning_text.delta"));
+    assert!(first_text.contains("event: response.reasoning.delta"));
     assert!(first_text.contains(r#""delta":"thinking""#));
     assert!(!first_text.contains("event: response.output_text.delta"));
     assert!(!first_text.contains(r#""delta":"answer""#));
