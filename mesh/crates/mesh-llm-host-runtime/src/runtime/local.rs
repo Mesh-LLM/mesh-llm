@@ -943,10 +943,23 @@ pub(super) async fn start_local_openai_model(
     LocalRuntimeModelHandle,
     tokio::sync::oneshot::Receiver<()>,
 )> {
-    let model_name = runtime_model_name.to_string();
     if let Some(bundle) = super::local_onnx::bundle(spec.model_path)? {
-        return super::local_onnx::start(spec, model_name, bundle).await;
+        super::local_onnx::start(spec, runtime_model_name.to_string(), bundle).await
+    } else {
+        start_local_native_model(spec, runtime_model_name, progress_ingress).await
     }
+}
+
+async fn start_local_native_model(
+    spec: LocalOpenAiModelStartSpec<'_>,
+    runtime_model_name: &str,
+    progress_ingress: Option<crate::runtime_events::engine::ScopedIngress>,
+) -> Result<(
+    String,
+    LocalRuntimeModelHandle,
+    tokio::sync::oneshot::Receiver<()>,
+)> {
+    let model_name = runtime_model_name.to_string();
     crate::system::native_runtime_requirement::ensure_native_runtime_available()?;
     let package_ref = spec.model_path.to_string_lossy().to_string();
     let package = if skippy::is_layer_package_ref(&package_ref) {
