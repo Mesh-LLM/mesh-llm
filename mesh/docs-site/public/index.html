@@ -62,7 +62,7 @@
 
 </a>
     <div class="nav-links ml-auto flex min-w-0 items-center gap-2 text-sm text-muted sm:gap-4">
-      <a class="hidden whitespace-nowrap transition-colors hover:text-fg md:inline-flex" href="https://public.meshllm.cloud">Public Mesh</a>
+      <a class="nav-try hidden items-center gap-1.5 whitespace-nowrap transition-colors hover:text-fg md:inline-flex" href="https://public.meshllm.cloud">Public Mesh <span class="nav-try-cta inline-flex items-center gap-0.5">Try it<i data-lucide="arrow-up-right" aria-hidden="true"></i></span></a>
       <a class="hidden whitespace-nowrap transition-colors hover:text-fg sm:inline-flex" href="/catalog/">Catalog</a>
       <a class="hidden whitespace-nowrap transition-colors hover:text-fg sm:inline-flex" href="/docs/">Docs</a>
       <div class="nav-cta flex min-w-0 items-center gap-2">
@@ -1401,6 +1401,12 @@
   </div>
 </section>
 
+  <section class="sec pb-12 sm:pb-16" id="community" style="padding-top: 0;">
+    <div class="shell">
+      <p class="community-line">Questions, or want to help build Mesh LLM? <a href="https://meshllm.communities.buzz.xyz/invite/v2.Hi6cjyEaXDZxpLKOsEahlaFiS6y3Or6aaxXOrYSa1ss">Join us on Buzz <span aria-hidden="true">&#8599;</span></a></p>
+    </div>
+  </section>
+
   <script>
 (function () {
   var searchInput = document.getElementById('catalog-search');
@@ -1653,6 +1659,20 @@
 </a>
 
 
+<a class="footer-row" href="https://meshllm.communities.buzz.xyz/invite/v2.Hi6cjyEaXDZxpLKOsEahlaFiS6y3Or6aaxXOrYSa1ss">
+
+  <span>Collaborate on Buzz</span>
+  <i data-lucide="arrow-up-right" aria-hidden="true"></i>
+</a>
+
+
+<a class="footer-row" href="https://discord.gg/goose-oss">
+
+  <span>#mesh-llm on Discord</span>
+  <i data-lucide="arrow-up-right" aria-hidden="true"></i>
+</a>
+
+
 <a class="footer-row" href="https://public.meshllm.cloud">
 
   <span>Public Mesh</span>
@@ -1675,38 +1695,6 @@
 
           </nav>
         </section>
-
-        <form class="footer-subscribe" id="footer-subscribe-form" novalidate>
-          <label for="footer-email">Stay in the loop</label>
-          <div class="footer-subscribe-row">
-            <input id="footer-email" name="email" type="email" autocomplete="email" placeholder="Enter your email" required>
-            <button type="submit" id="footer-subscribe-btn">Subscribe</button>
-          </div>
-        </form>
-
-<script>
-(function () {
-  var form = document.getElementById('footer-subscribe-form');
-  if (!form) return;
-  form.addEventListener('submit', function (e) {
-    e.preventDefault();
-    var email = document.getElementById('footer-email');
-    var btn = document.getElementById('footer-subscribe-btn');
-    if (!email || !btn) return;
-    if (!email.value || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value)) {
-      email.focus();
-      return;
-    }
-    btn.disabled = true;
-    btn.textContent = 'Subscribed ✓';
-    email.value = '';
-    setTimeout(function () {
-      btn.disabled = false;
-      btn.textContent = 'Subscribe';
-    }, 3000);
-  });
-})();
-</script>
       </div>
     </div>
   </div>
