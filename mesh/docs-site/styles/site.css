@@ -5061,8 +5061,7 @@ html:has(> body.docs-body)::-webkit-scrollbar-corner,
   min-height: 320px;
 }
 .footer-sponsors h2,
-.footer-column h2,
-.footer-subscribe label {
+.footer-column h2 {
   margin: 0 0 12px;
   color: var(--muted);
   font-size: 15px;
@@ -5167,50 +5166,6 @@ html:has(> body.docs-body)::-webkit-scrollbar-corner,
 .footer-brand-block .brand-name {
   font-size: 17px;
 }
-.footer-subscribe {
-  grid-column: 1 / -1;
-  display: grid;
-  margin-top: 0;
-}
-.footer-subscribe-row {
-  display: flex;
-  min-width: 0;
-}
-.footer-subscribe input,
-.footer-subscribe button {
-  min-height: 44px;
-  border: 1px solid var(--line);
-  font: inherit;
-}
-.footer-subscribe input {
-  min-width: 0;
-  flex: 1 1 auto;
-  border-radius: var(--radius) 0 0 var(--radius);
-  border-right: 0;
-  background: rgba(12,12,15,0.72);
-  color: var(--fg);
-  padding: 0 12px;
-}
-.footer-subscribe input::placeholder {
-  color: var(--muted);
-  opacity: 1;
-}
-.footer-subscribe button {
-  flex: 0 0 auto;
-  border-radius: 0 var(--radius) var(--radius) 0;
-  border-color: rgba(59,130,246,0.36);
-  background: var(--blue-soft);
-  color: #dbeafe;
-  padding: 0 14px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
-}
-.footer-subscribe button:hover {
-  border-color: rgba(96,165,250,0.55);
-  background: rgba(59,130,246,0.18);
-  color: var(--fg);
-}
 .sponsor-slot {
   --sponsor-line: rgba(147,197,253,0.38);
   --sponsor-line-soft: rgba(147,197,253,0.22);
@@ -5247,10 +5202,6 @@ html:has(> body.docs-body)::-webkit-scrollbar-corner,
   .footer-links-block {
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
-  }
-  .footer-subscribe {
-    grid-column: 1;
-    margin-top: 0;
   }
   .footer-sponsors {
     min-height: 0;
