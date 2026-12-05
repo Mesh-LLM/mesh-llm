@@ -512,6 +512,7 @@ fn test_builtin_moa_committee_captures_synthesized_turn_to_jsonl() {
             "--nocapture",
         ])
         .env(MOA_CAPTURE_CHILD_ENV, "1")
+        .env_remove(MOA_CAPTURE_EXPECT_FILE_ENV)
         .env(mesh_llm_moa_plugin::capture::CAPTURE_PATH_ENV, "")
         .output()
         .expect("spawn built-in MoA capture-disabled child");
@@ -535,6 +536,7 @@ fn test_builtin_moa_committee_captures_synthesized_turn_to_jsonl() {
             "--nocapture",
         ])
         .env(MOA_CAPTURE_CHILD_ENV, "1")
+        .env_remove(MOA_CAPTURE_EXPECT_FILE_ENV)
         .env(
             mesh_llm_moa_plugin::capture::CAPTURE_PATH_ENV,
             &missing_parent_path,
