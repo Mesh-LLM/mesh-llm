@@ -768,7 +768,11 @@ where
         return read_chunked_request_body(stream, raw, parsed, header_end, body_limits, &deadline)
             .await;
     }
-    if let Some(content_length) = parsed.content_length {
+    // An upgrade declaring an empty body keeps its early frames too.
+    let content_length = parsed
+        .content_length
+        .filter(|&length| !(parsed.is_websocket_upgrade && length == 0));
+    if let Some(content_length) = content_length {
         return read_fixed_length_request_body(
             stream,
             raw,

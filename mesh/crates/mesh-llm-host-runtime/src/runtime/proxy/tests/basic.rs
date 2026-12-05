@@ -705,6 +705,45 @@ async fn responses_continuation_keeps_a_single_object_input_after_its_blob_is_re
     .await;
 }
 
+#[tokio::test]
+async fn responses_continuation_keeps_an_object_valued_content_part_after_its_blob_is_released() {
+    assert_continuation_keeps_released_blob(|url| {
+        json!([{"role": "user", "content": {"type": "input_image", "image_url": url}}])
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn responses_text_that_spells_a_blob_url_is_left_as_text() {
+    let (upstream_port, upstream_rx, upstream_handle) = spawn_capturing_upstream(
+        r#"{"id":"c","object":"chat.completion","created":1,"model":"test","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"#,
+    )
+    .await;
+    let (plugin_manager, blobstore_root) = start_blobstore_plugin_manager().await;
+    let (proxy_addr, proxy_handle) = spawn_api_proxy_test_harness_with_plugin_manager(
+        local_targets(&[("test", upstream_port)]),
+        plugin_manager,
+    )
+    .await;
+    let body = json!({"model": "test", "input": [{"role": "user", "content": [
+        {"type": "input_text", "text": "mesh://blob/client/unknown-token"}
+    ]}]})
+    .to_string();
+    let request = format!(
+        "POST /v1/responses HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    let response = send_request_and_read_response(proxy_addr, vec![request.into_bytes()]).await;
+    assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+    let raw = String::from_utf8(upstream_rx.await.unwrap()).unwrap();
+    assert!(raw.contains("mesh://blob/client/unknown-token"));
+
+    proxy_handle.abort();
+    let _ = upstream_handle.await;
+    let _ = std::fs::remove_dir_all(blobstore_root);
+}
+
 /// Send `input(blob_url)` as a first turn, check its blob is released, then
 /// continue it: the continuation must carry the inlined data, not the URL.
 async fn assert_continuation_keeps_released_blob(
@@ -779,18 +818,25 @@ async fn assert_continuation_keeps_released_blob(
     assert!(first.starts_with("HTTP/1.1 200 OK"), "{first}");
     let first: serde_json::Value =
         serde_json::from_str(first.split("\r\n\r\n").nth(1).unwrap()).unwrap();
-    // The first request's objects are released once it finishes.
-    assert!(
-        crate::plugins::blobstore::get_request_object(
-            &plugin_manager,
-            crate::plugins::blobstore::GetRequestObjectRequest {
-                token: put.token.clone(),
-                request_id: Some("req-responses-chain".into()),
-            },
-        )
-        .await
-        .is_err()
-    );
+    // The first request's objects are released once it finishes: the proxy
+    // may still be releasing them after the client has its response.
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    while crate::plugins::blobstore::get_request_object(
+        &plugin_manager,
+        crate::plugins::blobstore::GetRequestObjectRequest {
+            token: put.token.clone(),
+            request_id: Some("req-responses-chain".into()),
+        },
+    )
+    .await
+    .is_ok()
+    {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the first request's blob was never released"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
 
     let second = send_request_and_read_response(
         proxy_addr,
@@ -814,6 +860,17 @@ async fn assert_continuation_keeps_released_blob(
 
 #[tokio::test]
 async fn test_api_proxy_translates_responses_audio_request() {
+    assert_responses_audio_inlined(|url| json!({"type": "input_audio", "audio_url": url})).await;
+}
+
+#[tokio::test]
+async fn test_api_proxy_translates_responses_audio_request_with_a_flat_url() {
+    assert_responses_audio_inlined(|url| json!({"type": "input_audio", "url": url})).await;
+}
+
+/// Send an audio `part(blob_url)` on `/v1/responses`: the backend must get
+/// inline `data` and `format`, not a URL.
+async fn assert_responses_audio_inlined(part: impl Fn(String) -> serde_json::Value) {
     let (plugin_manager, blobstore_root) = start_blobstore_plugin_manager().await;
     let put = crate::plugins::blobstore::put_request_object(
         &plugin_manager,
@@ -857,7 +914,7 @@ async fn test_api_proxy_translates_responses_audio_request() {
             "role": "user",
             "content": [
                 {"type": "input_text", "text": "transcribe this"},
-                {"type": "input_audio", "audio_url": format!("mesh://blob/{client_id}/{}", put.token)}
+                part(format!("mesh://blob/{client_id}/{}", put.token))
             ]
         }]
     })

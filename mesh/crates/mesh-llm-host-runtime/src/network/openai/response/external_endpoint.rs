@@ -4,7 +4,9 @@ use super::common::{
 };
 use super::dispatch::{RelayAttemptContext, relay_attempted_response};
 use super::probe::probe_http_response;
-use super::routing::{ProbeOutcome, probe_with_downstream_disconnect};
+use super::routing::{
+    ProbeOutcome, probe_with_downstream_disconnect, relay_with_capture_disconnect,
+};
 use super::served_model_headers::set_served_model_headers;
 use crate::logging::OpenAiRouteObserver;
 use crate::network::openai::client_stream::ClientStream;
@@ -148,7 +150,10 @@ async fn route_http_endpoint_attempt_after_forward(
             // served-model headers it sent are its own claims: strip them
             // before a mesh peer reads this response as the node's.
             set_served_model_headers(&mut probe, None);
-            let result = relay_attempted_response(
+            // A captured (Responses WebSocket) client that goes away ends the
+            // relay, as on the local and remote routes.
+            let disconnect = tcp_stream.captured_response_disconnect();
+            let relay = Box::pin(relay_attempted_response(
                 tcp_stream,
                 upstream,
                 probe,
@@ -163,8 +168,8 @@ async fn route_http_endpoint_attempt_after_forward(
                 },
                 retry_policy,
                 response_adapter,
-            )
-            .await;
+            ));
+            let result = relay_with_capture_disconnect(relay, disconnect).await;
             if matches!(result, RouteAttemptResult::ClientDisconnected) {
                 let _ = upstream.shutdown().await;
             }

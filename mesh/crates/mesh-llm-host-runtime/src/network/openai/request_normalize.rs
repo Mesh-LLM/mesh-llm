@@ -1,6 +1,6 @@
 use crate::mesh;
 use crate::plugin;
-use anyhow::Result;
+use anyhow::{Result, bail};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -190,18 +190,26 @@ async fn inline_responses_input(
     };
     let blocks = responses_input_blocks(input);
     let mut blob_cache = HashMap::new();
+    // Inlined data counts against the body budget as it is written, not
+    // only once the whole body is rewritten.
+    let mut inlined_bytes = 0usize;
     // Plain loops: an iterator adaptor's closure held across the `.await`
     // below makes the future fail the `Send` bound the ingress needs.
     for block in blocks {
         let keys: Vec<String> = block.keys().cloned().collect();
         for key in keys {
-            // A bare URL string (`"image_url": "mesh://blob/..."`), or a
-            // media container holding one (`"image_url": {"url": ...}`).
-            let token = match &block[&key] {
-                serde_json::Value::String(url) => mesh_blob_token_from_url(url),
-                value @ serde_json::Value::Object(_)
-                    if MEDIA_CONTAINER_KEYS.contains(&key.as_str()) =>
+            // A bare URL string in a media field (`"image_url":
+            // "mesh://blob/..."`, or a flat `"url"`), or a media container
+            // holding one (`"image_url": {"url": ...}`). Text is left alone.
+            // An earlier rewrite in this block may have removed the key.
+            let media_key = MEDIA_CONTAINER_KEYS.contains(&key.as_str());
+            let token = match block.get(&key) {
+                Some(serde_json::Value::String(url))
+                    if media_key || matches!(key.as_str(), "url" | "file_url") =>
                 {
+                    mesh_blob_token_from_url(url)
+                }
+                Some(value @ serde_json::Value::Object(_)) if media_key => {
                     blob_token_from_container(value)
                 }
                 _ => None,
@@ -217,6 +225,13 @@ async fn inline_responses_input(
                 request_ids,
             )
             .await?;
+            inlined_bytes = inlined_bytes.saturating_add(blob.bytes_base64.len());
+            if inlined_bytes > super::request_parse::MAX_BODY_BYTES {
+                bail!(
+                    "inlined request objects exceed {} bytes",
+                    super::request_parse::MAX_BODY_BYTES
+                );
+            }
             inline_blob(block, &key, &blob);
         }
     }
@@ -272,12 +287,17 @@ fn responses_input_blocks(
         } else {
             "content"
         };
-        if let Some(parts) = object.get_mut(field).and_then(|value| value.as_array_mut()) {
-            for part in parts.iter_mut() {
-                if let Some(part) = part.as_object_mut() {
-                    blocks.push(part);
+        match object.get_mut(field) {
+            Some(serde_json::Value::Array(parts)) => {
+                for part in parts.iter_mut() {
+                    if let Some(part) = part.as_object_mut() {
+                        blocks.push(part);
+                    }
                 }
             }
+            // A single part in place of the list, which Skippy also accepts.
+            Some(serde_json::Value::Object(part)) => blocks.push(part),
+            _ => {}
         }
     }
     blocks
@@ -292,7 +312,12 @@ fn inline_blob(
     key: &str,
     blob: &crate::plugins::blobstore::GetRequestObjectResponse,
 ) {
-    let audio = matches!(key, "audio_url" | "input_audio" | "audio");
+    let audio = matches!(key, "audio_url" | "input_audio" | "audio")
+        || (key == "url"
+            && matches!(
+                block.get("type").and_then(|value| value.as_str()),
+                Some("input_audio" | "audio")
+            ));
     let target = match block.get_mut(key) {
         Some(serde_json::Value::Object(container)) => container,
         // A bare string: audio moves to the block, where Responses

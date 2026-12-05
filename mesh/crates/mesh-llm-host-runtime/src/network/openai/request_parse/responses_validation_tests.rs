@@ -444,12 +444,16 @@ async fn current_peer_recovers_concrete_model_when_an_unknown_responses_extensio
         "model":"auto",
         "input":"Reply only OK",
         "max_output_tokens":16,
-        "expected_identity":[],
+        "expected_identity":{"model_id":7},
     });
     let store = std::sync::Arc::new(skippy_inference_api::responses::ResponseStore::default());
     let mut request = parse_responses_http_request(body, store).await.unwrap();
     rewrite_model_field(&mut request, "selected-local-model");
     inject_skippy_hooks_flag(&mut request.raw, true);
+
+    // The fixture must really break typed metadata parsing.
+    let forwarded = parse_json_body_from_http_request(&request.raw).unwrap();
+    assert!(serde_json::from_value::<RequestMetadata>(forwarded).is_err());
 
     let peer_request = parse_raw_http_request(
         &request.raw,
@@ -468,7 +472,7 @@ async fn current_peer_recovers_concrete_model_when_an_unknown_responses_extensio
     assert_eq!(peer_request.body_json, None);
     assert_eq!(
         parse_json_body_from_http_request(&peer_request.raw).unwrap()["expected_identity"],
-        serde_json::json!([])
+        serde_json::json!({"model_id":7})
     );
 }
 

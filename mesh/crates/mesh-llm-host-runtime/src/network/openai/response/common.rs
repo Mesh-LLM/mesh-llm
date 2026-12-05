@@ -346,6 +346,17 @@ impl std::error::Error for RelayIoError {
     }
 }
 
+/// Whether `err` failed writing to the client: some of the response may
+/// already be on the wire.
+pub(in crate::network::openai::response) fn is_downstream_write_error(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| {
+        matches!(
+            cause.downcast_ref::<RelayIoError>(),
+            Some(RelayIoError::DownstreamWrite(_))
+        )
+    })
+}
+
 pub(in crate::network::openai::response) fn is_client_disconnect_error(
     err: &anyhow::Error,
 ) -> bool {

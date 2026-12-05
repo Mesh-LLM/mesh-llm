@@ -68,7 +68,7 @@ impl Harness {
             receiver,
             Some(listener.into()),
             false,
-            AffinityRouter::new(),
+            AffinityRouter::with_response_store(),
         ));
         Self {
             address,
@@ -681,4 +681,21 @@ fn open_sockets_are_capped_and_a_closed_one_frees_its_place() {
     assert!(super::SocketPermit::acquire_from(&OPEN, 2).is_none());
     drop(first);
     assert!(super::SocketPermit::acquire_from(&OPEN, 2).is_some());
+}
+
+#[tokio::test]
+async fn a_private_model_selector_scopes_a_websocket_turn() {
+    let harness = Harness::start(&["mesh"]).await;
+    let mut socket = harness.connect().await;
+    send(
+        &mut socket,
+        json!({"type":"response.create","model":format!("{MODEL}@private"),"input":"secret"}),
+    )
+    .await;
+    let events = terminal(&mut socket).await;
+    let text = completed(&events)["response"]["output_text"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(text, "mesh:secret");
 }

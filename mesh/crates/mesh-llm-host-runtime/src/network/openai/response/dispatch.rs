@@ -337,9 +337,12 @@ fn map_relay_attempt_error(
     }
     tracing::debug!("{}: {err}", context.commit_message);
     // Buffered adapters validate and translate the whole body before writing
-    // a response head. Their failures are safe to retry and cannot be called
-    // delivered or committed.
-    if is_buffered_response_adapter(response_adapter) {
+    // a response head, so a failure before the client write is safe to retry
+    // and cannot be called delivered. A failed client write may have sent the
+    // head already: that attempt is committed.
+    if is_buffered_response_adapter(response_adapter)
+        && !super::common::is_downstream_write_error(&err)
+    {
         return RouteAttemptResult::RetryableUnavailable;
     }
     RouteAttemptResult::CommittedStreamFailure {
@@ -643,5 +646,34 @@ mod tests {
         )
         .await;
         assert!(matches!(result, RouteAttemptResult::RetryableUnavailable));
+    }
+
+    #[test]
+    fn a_failed_client_write_on_a_buffered_adapter_is_committed_not_retried() {
+        let context = RelayAttemptContext {
+            request_id: RequestId::new(),
+            disconnect_message: "test disconnect",
+            commit_message: "test failure",
+            served_by: None,
+            route_observer: OpenAiRouteObserver::default(),
+            require_sse_done: false,
+            responses_turn: None,
+        };
+        let write_failed = || {
+            anyhow::Error::new(super::super::common::RelayIoError::DownstreamWrite(
+                std::io::Error::from(std::io::ErrorKind::TimedOut),
+            ))
+        };
+        for adapter in [
+            ResponseAdapter::OpenAiChatCompletionsJson,
+            ResponseAdapter::OpenAiResponsesJson,
+            ResponseAdapter::AnthropicMessagesJson,
+        ] {
+            let result = map_relay_attempt_error(200, &context, adapter, write_failed());
+            assert!(
+                matches!(result, RouteAttemptResult::CommittedStreamFailure { .. }),
+                "{adapter:?}"
+            );
+        }
     }
 }

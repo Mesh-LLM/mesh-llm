@@ -125,7 +125,7 @@ pub async fn read_http_request(transport: &mut dyn TransportIo) -> Result<Buffer
     };
     let request_path = parsed.path.clone();
     let rewritten_body = if let Some(body_json) = body_json.as_mut() {
-        let normalization = normalize_openai_compat_request(body_json)?;
+        let normalization = normalize_openai_compat_request(&request_path, body_json)?;
         if normalization.changed {
             Some(
                 serde_json::to_vec(body_json)
@@ -365,13 +365,20 @@ fn alias_max_tokens(object: &mut serde_json::Map<String, serde_json::Value>) -> 
     changed
 }
 
-fn normalize_openai_compat_request(body: &mut serde_json::Value) -> Result<RequestNormalization> {
+fn normalize_openai_compat_request(
+    path: &str,
+    body: &mut serde_json::Value,
+) -> Result<RequestNormalization> {
     let Some(object) = body.as_object_mut() else {
         return Ok(RequestNormalization { changed: false });
     };
-
-    // `/v1/responses` passes through unchanged: the Mesh ingress that
-    // receives it implements OpenResponses (with Skippy's library).
+    // `/v1/responses` (and `/compact`) passes through unchanged: the Mesh
+    // ingress that receives it implements OpenResponses (with Skippy's
+    // library), where `max_output_tokens` is the canonical field.
+    let path = path.split('?').next().unwrap_or(path);
+    if path == "/v1/responses" || path.starts_with("/v1/responses/") {
+        return Ok(RequestNormalization { changed: false });
+    }
     Ok(RequestNormalization {
         changed: alias_max_tokens(object),
     })

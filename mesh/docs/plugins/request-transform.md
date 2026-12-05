@@ -14,8 +14,8 @@ only see requests addressed to their own model name.
 
 The transform runs on the node the client sent the request to:
 
-1. The host reads the request from `/v1/chat/completions`, `/v1/responses` or
-   `/v1/messages`.
+1. The host reads the request from `/v1/chat/completions`, `/v1/responses`,
+   `/v1/responses/compact` or `/v1/messages`.
 2. Core normalization converts Responses and Messages bodies to the Chat
    Completions shape. Request objects (`mesh://blob/...`) are resolved.
 3. **Request transforms run** over that Chat-shaped body.
@@ -120,6 +120,8 @@ Responses `input_file` parts have no flag and reach the backend as before.
 
 ## Not covered yet
 
-- The client-only `mesh-client` crate keeps its own Responses parser. It has
-  no plugin host and still rejects flat `input_file` blocks.
+- The client-only `mesh-client` crate has no plugin host. It passes
+  Responses requests through unchanged to the Mesh ingress it is joined to,
+  which normalizes files and rejects a part still needing a transform after
+  the transform stage, as above.
 - Transforms do not see `/v1/completions`, embeddings or `count_tokens`.

@@ -385,12 +385,23 @@ fn start_pending(
         events,
         disconnect,
     };
+    // Task-locals do not cross the spawn: carry the tier ingress chose for
+    // the handshake into each turn. A task no ingress classified stays
+    // `local`.
+    let tier = mesh::request_tier::classified_request_tier();
     active.spawn(async move {
         let scope = turn.scope.clone();
         // The ordinary routed dispatch future contains every admission,
         // routing and response-adapter arm. Keep it behind a heap seam so
         // the private-scope wrapper and JoinSet task retain only a pointer.
-        mesh::with_private_scope(scope, Box::pin(turn.run(value))).await;
+        let run = Box::pin(turn.run(value));
+        match tier {
+            Some(tier) => {
+                mesh::with_private_scope(scope, mesh::request_tier::with_request_tier(tier, run))
+                    .await
+            }
+            None => mesh::with_private_scope(scope, run).await,
+        }
     });
     true
 }
@@ -440,7 +451,7 @@ impl TurnExecution {
             }
         };
         let previous_response_id = prepared.previous_response_id().map(ToString::to_string);
-        let request = match crate::network::openai::request_parse::buffer_prepared_responses_turn(
+        let mut request = match crate::network::openai::request_parse::buffer_prepared_responses_turn(
             &self.handshake,
             prepared,
             plugin_manager.as_ref(),
@@ -460,11 +471,34 @@ impl TurnExecution {
                 return;
             }
         };
+        // A turn's own `@private` model selector scopes it as on HTTP,
+        // within whatever scope the handshake set.
+        let turn_scope =
+            match crate::network::openai::routing_scope::resolve(&self.node, &mut request).await {
+                Ok(turn_scope) => turn_scope,
+                Err(rejection) => {
+                    crate::network::openai::request_normalize::release_request_objects(
+                        &self.node,
+                        &request.request_object_request_ids,
+                    )
+                    .await;
+                    self.session
+                        .evict_referenced(previous_response_id.as_deref());
+                    let error = InferenceError::invalid_request(rejection.message);
+                    let _ = send_error(&self.events, &error).await;
+                    return;
+                }
+            };
+        let scope = match (self.scope.as_ref(), turn_scope) {
+            (Some(handshake), Some(turn)) => Some(handshake.intersect(&turn)),
+            (Some(handshake), None) => Some(handshake.clone()),
+            (None, turn) => turn,
+        };
         let mut targets = self.node.peer_blocks.without_blocked(
             &self.target_rx.borrow(),
             crate::network::peer_blocks::now_ms(),
         );
-        if let Some(scope) = self.scope.as_ref() {
+        if let Some(scope) = scope.as_ref() {
             targets = self.node.targets_in_private_scope(scope, &targets).await;
         }
         let (capture_writer, capture_reader) = ClientStream::capture_pair(CAPTURE_BYTES);
@@ -478,29 +512,33 @@ impl TurnExecution {
             #[cfg(test)]
             exchange_channel: None,
         };
-        // Each turn is its own request, so it gets its own trust decision.
-        let mut request = request;
-        let trust_decided =
-            Box::pin(super::trust_policy::decide(&self.node, &mut request, false)).await;
-        let dispatch = handle_buffered_api_request(
-            capture_writer,
-            request,
-            ProxyConnectionContext { route },
-            self.source_addr,
-            IngressType::LocalOpenAi,
-            trust_decided,
-        );
         let mut disconnect = self.disconnect;
-        let capture = async {
-            tokio::select! {
-                outcome = crate::network::openai::response::capture_responses_events(
-                    capture_reader,
-                    self.events.clone(),
-                ) => Some(outcome),
-                _ = wait_for_disconnect(&mut disconnect) => None,
-            }
-        };
-        let (_, outcome) = tokio::join!(dispatch, capture);
+        // The turn's own scope, for the trust decision and the dispatch.
+        let turn = Box::pin(async {
+            // Each turn is its own request, so it gets its own trust decision.
+            let mut request = request;
+            let trust_decided =
+                Box::pin(super::trust_policy::decide(&self.node, &mut request, false)).await;
+            let dispatch = handle_buffered_api_request(
+                capture_writer,
+                request,
+                ProxyConnectionContext { route },
+                self.source_addr,
+                IngressType::LocalOpenAi,
+                trust_decided,
+            );
+            let capture = async {
+                tokio::select! {
+                    outcome = crate::network::openai::response::capture_responses_events(
+                        capture_reader,
+                        self.events.clone(),
+                    ) => Some(outcome),
+                    _ = wait_for_disconnect(&mut disconnect) => None,
+                }
+            };
+            tokio::join!(dispatch, capture)
+        });
+        let (_, outcome) = mesh::with_private_scope(scope, turn).await;
         let Some(outcome) = outcome else {
             return;
         };

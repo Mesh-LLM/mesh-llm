@@ -131,6 +131,18 @@ impl AffinityRouter {
         }
     }
 
+    /// A router with a response store whatever `SKIPPY_RESPONSE_STORAGE`
+    /// says, for tests that continue a stored response.
+    #[cfg(test)]
+    pub(crate) fn with_response_store() -> Self {
+        Self {
+            responses: Some(Arc::new(
+                skippy_inference_api::responses::ResponseStore::default(),
+            )),
+            ..Self::new()
+        }
+    }
+
     pub(crate) fn response_store(
         &self,
     ) -> Option<Arc<skippy_inference_api::responses::ResponseStore>> {

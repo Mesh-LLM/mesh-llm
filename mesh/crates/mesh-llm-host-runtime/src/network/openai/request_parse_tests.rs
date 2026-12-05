@@ -1609,19 +1609,28 @@ fn mesh_routing_header_values_rejects_non_utf8_x_mesh_exclude() {
     assert!(request.mesh_routing_header_values().is_err());
 }
 
+/// Parse `bytes` from an in-memory stream that hands them over in one read,
+/// so the head and anything after it arrive together.
+async fn read_request_in_one_read(bytes: &[u8]) -> BufferedHttpRequest {
+    let (mut client, mut server) = tokio::io::duplex(bytes.len() + 1);
+    client.write_all(bytes).await.unwrap();
+    read_http_request_with_limits(&mut server, HTTP_READ_LIMITS, None)
+        .await
+        .unwrap()
+}
+
 #[tokio::test]
 async fn supported_websocket_upgrades_keep_bytes_after_the_head() {
-    let realtime = read_request_from_parts(vec![
-        b"GET /v1/realtime?model=m HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n\x81\x05early".to_vec(),
-    ])
-    .await;
-    assert!(realtime.raw.ends_with(b"\r\n\r\n\x81\x05early"));
-
-    let responses = read_request_from_parts(vec![
-        b"GET /v1/responses HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n\x81\x05early".to_vec(),
-    ])
-    .await;
-    assert!(responses.raw.ends_with(b"\r\n\r\n\x81\x05early"));
+    for head in [
+        "GET /v1/realtime?model=m HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+        "GET /v1/responses HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+        "GET /v1/responses HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nContent-Length: 0\r\n\r\n",
+    ] {
+        let mut bytes = head.as_bytes().to_vec();
+        bytes.extend_from_slice(b"\x81\x05early");
+        let request = read_request_in_one_read(&bytes).await;
+        assert!(request.raw.ends_with(b"\r\n\r\n\x81\x05early"), "{head}");
+    }
 
     let other = read_request_from_parts(vec![
         b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nUpgrade: x\r\nConnection: upgrade\r\n\r\n{\"model\":\"m\"}".to_vec(),

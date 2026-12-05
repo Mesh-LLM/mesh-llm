@@ -243,7 +243,7 @@ async fn route_remote_attempt_after_forward_with_responses<
     }
 }
 
-async fn relay_with_capture_disconnect<F>(
+pub(super) async fn relay_with_capture_disconnect<F>(
     relay: std::pin::Pin<Box<F>>,
     disconnect: Option<tokio::sync::watch::Receiver<bool>>,
 ) -> RouteAttemptResult
