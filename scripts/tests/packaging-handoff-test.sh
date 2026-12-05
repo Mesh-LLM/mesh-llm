@@ -85,7 +85,7 @@ case "$*" in
     "api repos/Mesh-LLM/mesh-packaging/actions/workflows/images-release.yml/runs?per_page=1")
         exit 0 ;;
     "api --method POST repos/Mesh-LLM/mesh-packaging/dispatches --input -")
-        cat >"$FIXTURE_DIR/dispatch.json" ;;
+        jq -e 'select((.client_payload | length) <= 10)' >"$FIXTURE_DIR/dispatch.json" ;;
     *) exit 1 ;;
 esac
 STUB
@@ -130,7 +130,7 @@ test ! -e "$tmp/dispatch.json"
 grep -qxF correlation_id=mesh-123-2 "$GITHUB_OUTPUT"
 jq -e --arg commit "$MESH_SHA" --arg digest "$digest" --arg catalog "$catalog_sha" '
     . == {event_type: "mesh-llm-release", client_payload: {
-        repository: "Mesh-LLM/mesh-llm", ref: "v0.81.0", version: "0.81.0",
+        ref: "v0.81.0", version: "0.81.0",
         expected_mesh_sha: $commit, expected_mesh_assets_sha256: $digest,
         skippy: {repository: "Mesh-LLM/skippy", release: "v0.80.11", expected_catalog_sha256: $catalog},
         correlation_id: "mesh-123-2", dry_run: false, publish_images: true,

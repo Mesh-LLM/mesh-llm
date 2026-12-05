@@ -27,7 +27,7 @@ The dispatch (`repository_dispatch`, type `mesh-llm-release`) carries:
 
 | Field | Meaning |
 |---|---|
-| `repository`, `ref`, `version` | The MeshLLM repository, release tag and version. |
+| `ref`, `version` | The release tag and version. The receiver defaults to the fixed upstream repository, `Mesh-LLM/mesh-llm`. |
 | `expected_mesh_sha` | The commit the tag points at. |
 | `expected_mesh_assets_sha256` | SHA-256 of the bytes of the release asset `release-assets.sha256`, defined below. |
 | `skippy.repository`, `skippy.release` | The Skippy release this MeshLLM was built against. |
