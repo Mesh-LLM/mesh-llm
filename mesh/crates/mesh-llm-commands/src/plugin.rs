@@ -690,7 +690,7 @@ mod tests {
         InactivePluginRow {
             name: name.to_string(),
             kind: kind.to_string(),
-            status: "inactive".to_string(),
+            status: "missing".to_string(),
             error: Some("command not found".to_string()),
         }
     }
@@ -731,7 +731,7 @@ mod tests {
         let err = String::from_utf8(err).unwrap();
         assert_eq!(
             out,
-            "image-tools\tkind=external\tstate=inactive\terror=command not found\n"
+            "image-tools\tkind=external\tstate=missing\terror=command not found\n"
         );
         assert!(err.contains("kind=installed (store package) or kind=external"));
     }
@@ -812,7 +812,7 @@ mod tests {
         let row = InactivePluginRow {
             name: "image-tools".to_string(),
             kind: "external".to_string(),
-            status: "inactive".to_string(),
+            status: "missing".to_string(),
             error: Some("command not found".to_string()),
         };
 
@@ -821,7 +821,7 @@ mod tests {
             vec![
                 "name\timage-tools".to_string(),
                 "kind\texternal".to_string(),
-                "status\tinactive".to_string(),
+                "status\tmissing".to_string(),
                 "error\tcommand not found".to_string(),
             ]
         );
