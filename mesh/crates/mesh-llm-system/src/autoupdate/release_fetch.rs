@@ -12,6 +12,9 @@ use crate::release_target::{CanonicalOs, ReleaseTarget};
 #[path = "release_integrity.rs"]
 mod release_integrity;
 
+#[cfg(windows)]
+mod windows_update;
+
 use release_integrity::{
     ReleaseAsset, github_release_asset_sha256, release_asset, verify_release_asset_bytes,
 };
@@ -1256,185 +1259,16 @@ fn finish_bundle_install(
     staged_files: &[String],
     action: PostInstallAction,
 ) -> Result<()> {
-    use std::process::Command;
-
-    let script = workspace.join("apply-update.ps1");
-    let script_body = windows_update_script(
+    windows_update::WindowsUpdate {
         exe,
         install_dir,
         workspace,
         extracted,
         backup,
         staged_files,
-        action,
-    )?;
-    std::fs::write(&script, script_body)
-        .with_context(|| format!("Failed to write {}", script.display()))?;
-
-    let pid_file = workspace.join(UPDATE_SCRIPT_PID_FILE);
-    // An empty owner record protects the workspace across a failed PID write.
-    // Create it before spawning the script so a failed creation aborts safely.
-    std::fs::File::create_new(&pid_file)
-        .with_context(|| format!("Failed to reserve {}", pid_file.display()))?;
-    let child = Command::new("powershell")
-        .arg("-NoProfile")
-        .arg("-ExecutionPolicy")
-        .arg("Bypass")
-        .arg("-File")
-        .arg(&script)
-        .spawn()
-        .with_context(|| format!("Failed to launch Windows updater {}", script.display()))?;
-    // The child is the script itself. Recording it here, while this updater
-    // still runs, leaves no moment where a later update's cleanup sees the
-    // workspace unowned; the script writes the same id when it starts.
-    if let Err(error) = std::fs::write(&pid_file, child.id().to_string()) {
-        tracing::warn!(%error, "Failed to record the Windows updater's process id");
     }
-
+    .launch(action, std::process::id())?;
     Ok(())
-}
-
-#[cfg(windows)]
-fn windows_update_script(
-    exe: &Path,
-    install_dir: &Path,
-    workspace: &Path,
-    extracted: &Path,
-    backup: &Path,
-    staged_files: &[String],
-    action: PostInstallAction,
-) -> Result<String> {
-    use std::collections::BTreeSet;
-
-    let staged_json = serde_json::to_string(staged_files)?;
-    let restart_after_update = matches!(action, PostInstallAction::RestartCurrentProcess);
-    let args: Vec<String> = std::env::args_os()
-        .skip(1)
-        .map(|arg| arg.to_string_lossy().to_string())
-        .collect();
-    let args_json = serde_json::to_string(&args)?;
-
-    let managed_names: BTreeSet<String> = BTreeSet::from([mesh_binary_name()]);
-    let managed_json = serde_json::to_string(&managed_names.into_iter().collect::<Vec<_>>())?;
-
-    let quote = |path: &Path| path.to_string_lossy().replace('\'', "''");
-
-    let args_json_ps = args_json.replace('\'', "''");
-    let managed_json_ps = managed_json.replace('\'', "''");
-    let staged_json_ps = staged_json.replace('\'', "''");
-
-    Ok(format!(
-        r#"$ErrorActionPreference = 'Stop'
-$installDir = '{install_dir}'
-$workspace = '{workspace}'
-$stagingDir = '{staging_dir}'
-$backupDir = '{backup_dir}'
-$exePath = '{exe_path}'
-$waitPid = {wait_pid}
-$restartAfterUpdate = {restart_after_update}
-$managedNames = @((ConvertFrom-Json '{managed_json_ps}'))
-$stagedNames = @((ConvertFrom-Json '{staged_json_ps}'))
-$args = @((ConvertFrom-Json '{args_json_ps}'))
-
-# The updater exits before this script finishes, so the script records its
-# own PID: a later update's cleanup leaves this workspace alone while it runs.
-Set-Content -LiteralPath (Join-Path $workspace '{script_pid_file}') -Value $PID -Encoding ascii
-
-function Ensure-Parent([string]$Path) {{
-    $parent = Split-Path -Parent $Path
-    if (-not (Test-Path $parent)) {{
-        New-Item -ItemType Directory -Path $parent -Force | Out-Null
-    }}
-}}
-
-function Move-ToBackup([string]$Name, [System.Collections.Generic.List[string]]$BackedUp) {{
-    $dest = Join-Path $installDir $Name
-    if (-not (Test-Path $dest)) {{
-        return
-    }}
-    $backupPath = Join-Path $backupDir $Name
-    Ensure-Parent $backupPath
-    Move-Item -Force $dest $backupPath
-    $BackedUp.Add($Name) | Out-Null
-}}
-
-function Restore-Backups([string[]]$BackedUpNames, [string[]]$InstalledNames) {{
-    foreach ($name in $InstalledNames) {{
-        $dest = Join-Path $installDir $name
-        if (Test-Path $dest -PathType Container) {{
-            Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue
-        }} else {{
-            Remove-Item $dest -Force -ErrorAction SilentlyContinue
-        }}
-    }}
-    foreach ($name in $BackedUpNames) {{
-        $backupPath = Join-Path $backupDir $name
-        $dest = Join-Path $installDir $name
-        if (Test-Path $backupPath) {{
-            Ensure-Parent $dest
-            Move-Item -Force $backupPath $dest
-        }}
-    }}
-}}
-
-while (Get-Process -Id $waitPid -ErrorAction SilentlyContinue) {{
-    Start-Sleep -Milliseconds 200
-}}
-
-$backedUp = New-Object System.Collections.Generic.List[string]
-$installed = New-Object System.Collections.Generic.List[string]
-
-try {{
-    New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
-
-    foreach ($name in $managedNames) {{
-        if ($stagedNames -contains $name) {{
-            continue
-        }}
-        Move-ToBackup $name $backedUp
-    }}
-
-    foreach ($name in $stagedNames) {{
-        Move-ToBackup $name $backedUp
-    }}
-
-    foreach ($name in $stagedNames) {{
-        $source = Join-Path $stagingDir $name
-        $dest = Join-Path $installDir $name
-        Ensure-Parent $dest
-        Move-Item -Force $source $dest
-        $installed.Add($name) | Out-Null
-    }}
-
-    if ($restartAfterUpdate) {{
-        $env:MESH_LLM_SELF_UPDATE_ATTEMPTED = '1'
-        & $exePath @args
-        exit $LASTEXITCODE
-    }}
-    exit 0
-}} catch {{
-    Restore-Backups $backedUp.ToArray() $installed.ToArray()
-    throw
-}} finally {{
-    Remove-Item $workspace -Recurse -Force -ErrorAction SilentlyContinue
-}}
-"#,
-        install_dir = quote(install_dir),
-        workspace = quote(workspace),
-        staging_dir = quote(extracted),
-        backup_dir = quote(backup),
-        exe_path = quote(exe),
-        wait_pid = std::process::id(),
-        restart_after_update = if restart_after_update {
-            "$true"
-        } else {
-            "$false"
-        },
-        managed_json_ps = managed_json_ps,
-        staged_json_ps = staged_json_ps,
-        args_json_ps = args_json_ps,
-        script_pid_file = UPDATE_SCRIPT_PID_FILE
-    ))
 }
 
 #[cfg(not(windows))]
