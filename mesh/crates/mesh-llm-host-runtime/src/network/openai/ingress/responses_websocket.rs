@@ -451,26 +451,27 @@ impl TurnExecution {
             }
         };
         let previous_response_id = prepared.previous_response_id().map(ToString::to_string);
-        let mut request = match crate::network::openai::request_parse::buffer_prepared_responses_turn(
-            &self.handshake,
-            prepared,
-            plugin_manager.as_ref(),
-            held_request_objects,
-        )
-        .await
-        {
-            Ok(request) => request,
-            Err(error) => {
-                self.session
-                    .evict_referenced(previous_response_id.as_deref());
-                let error = error
-                    .downcast_ref::<InferenceError>()
-                    .cloned()
-                    .unwrap_or_else(|| InferenceError::backend(error.to_string()));
-                let _ = send_error(&self.events, &error).await;
-                return;
-            }
-        };
+        let mut request =
+            match crate::network::openai::request_parse::buffer_prepared_responses_turn(
+                &self.handshake,
+                prepared,
+                plugin_manager.as_ref(),
+                held_request_objects,
+            )
+            .await
+            {
+                Ok(request) => request,
+                Err(error) => {
+                    self.session
+                        .evict_referenced(previous_response_id.as_deref());
+                    let error = error
+                        .downcast_ref::<InferenceError>()
+                        .cloned()
+                        .unwrap_or_else(|| InferenceError::backend(error.to_string()));
+                    let _ = send_error(&self.events, &error).await;
+                    return;
+                }
+            };
         // A turn's own `@private` model selector scopes it as on HTTP,
         // within whatever scope the handshake set.
         let turn_scope =

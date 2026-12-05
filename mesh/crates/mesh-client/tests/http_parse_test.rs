@@ -60,7 +60,11 @@ async fn parsed_body(path: &str, body: &str) -> serde_json::Value {
 #[tokio::test]
 async fn responses_bodies_keep_max_output_tokens() {
     let body = r#"{"model":"m","input":"hi","max_output_tokens":64,"max_tokens":128}"#;
-    for path in ["/v1/responses", "/v1/responses/compact", "/v1/responses?x=1"] {
+    for path in [
+        "/v1/responses",
+        "/v1/responses/compact",
+        "/v1/responses?x=1",
+    ] {
         let sent = parsed_body(path, body).await;
         assert_eq!(sent["max_output_tokens"], 64, "{path}");
         assert_eq!(sent["max_tokens"], 128, "{path}");
