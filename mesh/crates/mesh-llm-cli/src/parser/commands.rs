@@ -1080,6 +1080,63 @@ mod tests {
         Cli::parse_from(["mesh-llm", "model-prepare", "--confirm", "--follow"]);
     }
 
+    /// Every declared relation is exercised: the full combination matrix over
+    /// the seven job modes plus --dry-run, so dropping one token from any
+    /// conflicts_with_all chain fails here instead of silently.
+    #[test]
+    fn model_prepare_mode_matrix_matches_the_declared_relations() {
+        use clap::error::ErrorKind;
+        let modes: &[&[&str]] = &[
+            &["--status", "job-1"],
+            &["--logs", "job-1"],
+            &["--cancel", "job-1"],
+            &["--list"],
+            &["--update-script"],
+            &["--confirm"],
+            &["--dry-run"],
+            &["--follow"],
+        ];
+        // Pairs that must PARSE: --confirm --follow is the one allowed
+        // composition, and every mode alone parses.
+        let allowed_pairs: &[usize] = &[5, 7]; // indices of --confirm, --follow
+        for (i, mode_a) in modes.iter().enumerate() {
+            let single = [
+                vec!["mesh-llm".to_string(), "model-prepare".to_string()],
+                mode_a.iter().map(|s| s.to_string()).collect(),
+            ]
+            .concat();
+            Cli::try_parse_from(&single)
+                .unwrap_or_else(|e| panic!("single mode {mode_a:?} must parse, got: {e}"));
+            for (j, mode_b) in modes.iter().enumerate() {
+                if i == j {
+                    continue;
+                }
+                let args = [
+                    vec!["mesh-llm".to_string(), "model-prepare".to_string()],
+                    mode_a.iter().map(|s| s.to_string()).collect(),
+                    mode_b.iter().map(|s| s.to_string()).collect(),
+                ]
+                .concat();
+                let pair = [i, j];
+                let result = Cli::try_parse_from(&args);
+                if allowed_pairs.contains(&i) && allowed_pairs.contains(&j) {
+                    result.unwrap_or_else(|e| {
+                        panic!("--confirm --follow must stay composable, got: {e}")
+                    });
+                } else {
+                    let error =
+                        result.expect_err(&format!("{mode_a:?} + {mode_b:?} must conflict"));
+                    assert_eq!(
+                        error.kind(),
+                        ErrorKind::ArgumentConflict,
+                        "{mode_a:?} + {mode_b:?}"
+                    );
+                }
+                let _ = pair;
+            }
+        }
+    }
+
     /// `--parallel` mirrors `--ctx-size`: a runtime-surface flag that must survive the
     /// serve normalisation and refuse a value the planner could not use.
     #[test]
