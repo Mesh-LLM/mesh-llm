@@ -368,27 +368,15 @@ jobs:
         github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
         'depot-macos-15' || 'macos-15' }}
     timeout-minutes: 120
-    env:
-      RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ needs.metadata.outputs.source_sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: ./.github/actions/prepare-swift-release
         with:
-          version: 10.34.5
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 24.20.0
-          package-manager-cache: false
-      - run: scripts/release-version.sh "$RELEASE_TAG"
-      # Builds the console and every Apple target, zips the XCFramework,
-      # verifies it, and writes its URL and checksum into Package.swift.
-      - run: scripts/prepare-swift-package-release.sh "$RELEASE_TAG"
-      - name: Check that all four Apple targets are in the artifact
-        run: scripts/verify-swift-release-artifact.sh dist/MeshLLMFFI.xcframework.zip full
+          tag: ${{ needs.metadata.outputs.tag }}
       - name: Stage what the release publishes and what the tag commit carries
         run: |
           set -euo pipefail

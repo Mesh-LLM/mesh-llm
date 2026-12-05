@@ -8,6 +8,7 @@ workflow.
 | File | Starts on | What it does |
 |---|---|---|
 | `ci.yml` | pull request (opened, synchronize, reopened, edited), push to `main`, manual with optional `skippy_ref` | Lint, Rust tests, dependency advisories, console and public website checks, CPU host smokes on Linux, macOS and Windows |
+| `depot-rehearsal.yml` | same-repository PR to `main` labeled `ci:canary`, with Depot enabled | Build and verify the four-target Swift XCFramework on Depot and test setup on all four other Depot labels |
 | `release.yml` | manual with `version` and `canary` | Builds, signs, checks and publishes a release |
 | `website-pages.yml` | push to `main` touching `mesh/docs-site`, installers, crates or build files; manual | Builds the Nextra docs site (`mesh/docs-site`) with the crate API docs and deploys it to GitHub Pages |
 | `fly-deploy-console.yml` | manual with optional `ref` | Deploys the console app to Fly |
@@ -94,6 +95,12 @@ If it uses selected workflows, include these exact refs:
 
 - `Mesh-LLM/mesh-llm/.github/workflows/ci.yml@refs/heads/main`
 - `Mesh-LLM/mesh-llm/.github/workflows/release.yml@refs/heads/main`
+
+The PR rehearsal also needs runner access from `depot-rehearsal.yml`. It has
+read-only repository permissions, and the Swift job uploads its archive and
+SwiftPM manifest as a three-day Actions artifact. It shares the
+`prepare-swift-release` action with production and remains independent of
+the required PR checks.
 
 If a runner is unavailable, set `DEPOT_RUNNERS_ENABLED=false` and start
 a fresh run. That selects the GitHub labels listed in the job tables.
