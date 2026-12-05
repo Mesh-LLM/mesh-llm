@@ -45,8 +45,7 @@ where
     drop(ops);
 
     if results.len() < total {
-        let completed: std::collections::HashSet<usize> =
-            results.iter().map(|(i, _)| *i).collect();
+        let completed: std::collections::HashSet<usize> = results.iter().map(|(i, _)| *i).collect();
         results.extend(
             items
                 .into_iter()
