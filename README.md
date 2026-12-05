@@ -215,6 +215,39 @@ full artifact, split, wire dtype, cache policy, and exception matrix. See
 [LLAMA_PARITY.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/LLAMA_PARITY.md) for the remaining llama.cpp parity
 queue.
 
+### Serve LLMs, Whisper, and ONNX models
+
+Use `--model` for a GGUF model, a native whisper.cpp model file, or an ONNX
+bundle. The examples below use the same Mesh HTTP listener.
+
+```bash
+curl -fL https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin -o ggml-tiny.bin
+
+mesh-llm serve \
+  --model Qwen/Qwen3-0.6B-GGUF@23749fefcc72300e3a2ad315e1317431b06b590a:Q8_0 \
+  --model "$PWD/ggml-tiny.bin" \
+  --model Xenova/all-MiniLM-L6-v2@751bff37182d3f1213fa05d7196b954e230abad9:onnx
+```
+
+Skippy selects the ANE policy for ONNX on supported Apple silicon and uses CPU
+when the Core ML provider is unavailable. Use a complete model directory or
+its primary graph for a local ONNX bundle. These models run whole on a serving
+node. Other Mesh nodes can route task requests to it.
+
+```bash
+curl -fsS http://127.0.0.1:9337/skippy/v1/models | jq '.data[] | {id, task}'
+```
+
+Use the returned IDs with `POST /v1/chat/completions`,
+`POST /v1/audio/transcriptions`, or `POST /v1/embeddings`. The Skippy listing
+includes ready task models. OpenAI and Anthropic model discovery lists
+available LLMs.
+
+The same listener exposes `/skippy/v1/documents/ocr` and the
+`/skippy/v1/images/similarity`, `/skippy/v1/images/depth`, and
+`/skippy/v1/images/classify` routes when the corresponding ONNX models are
+loaded. [Skippy task model examples](https://github.com/Mesh-LLM/skippy/blob/main/docs-site/content/running-models/onnx.mdx).
+
 ## Install and build notes
 
 Tagged releases package one MeshLLM host payload per platform for Apple Silicon,

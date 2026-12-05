@@ -263,7 +263,7 @@ async fn resolve_runtime_model_source(
                     })?;
                 crate::runtime::startup_models::validate_local_required_source(&path, selector)?;
                 path.canonicalize().with_context(|| {
-                    format!("canonicalize local-required GGUF: {}", path.display())
+                    format!("canonicalize local-required model: {}", path.display())
                 })
             })(),
             runtime_model_audit_context(None, instance_id),
@@ -279,6 +279,8 @@ async fn resolve_runtime_model_source(
     let runtime_model_name = if local_source_required {
         let configured_model_id = config_model_id.or_else(|| model_overrides.map(|_| spec));
         local_required_runtime_model_name(configured_model_id, &model_path)
+    } else if models::is_onnx_ref(spec) {
+        spec.to_owned()
     } else {
         find_remote_catalog_model_exact_blocking(spec.to_string())
             .await

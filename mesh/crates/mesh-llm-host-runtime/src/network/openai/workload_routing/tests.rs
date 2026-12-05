@@ -5,7 +5,7 @@ use super::*;
 /// serves without model execution. The coverage test below requires every
 /// entry to be workload-classified, System One, or explicitly exempt — a new
 /// route fails CI until it is classified.
-const ROUTER_INFERENCES_PATHS: [&str; 20] = [
+const ROUTER_INFERENCES_PATHS: [&str; 24] = [
     "/v1/chat/completions",
     "/v1/completions",
     "/v1/responses",
@@ -26,11 +26,15 @@ const ROUTER_INFERENCES_PATHS: [&str; 20] = [
     "/mesh/v1/documents/ocr",
     "/mesh/v1/images/similarity",
     "/mesh/v1/images/depth",
+    "/skippy/v1/documents/ocr",
+    "/skippy/v1/images/similarity",
+    "/skippy/v1/images/depth",
+    "/skippy/v1/images/classify",
 ];
 
 #[test]
-fn document_ocr_uses_only_the_mesh_namespace() {
-    for path in ["/mesh/v1/documents/ocr", "/mesh/v1/documents/ocr?trace=1"] {
+fn document_ocr_uses_the_mesh_and_skippy_namespaces() {
+    for path in ["/mesh/v1/documents/ocr?trace=1", "/skippy/v1/documents/ocr"] {
         assert!(is_document_ocr_path(path));
         assert_eq!(
             request_workload_class(path),
@@ -367,6 +371,30 @@ fn unknown_class_peers_never_receive_audio() {
     ] {
         assert!(
             !model_satisfies_request("whisper", path, &descriptors),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn onnx_whisper_is_eligible_for_file_transcription_only() {
+    let mut descriptor =
+        descriptor_with_workload("whisper-onnx", ModelWorkloadClass::Transcription);
+    descriptor.capabilities_known = true;
+    descriptor.capabilities.audio = crate::models::CapabilityLevel::Supported;
+    let descriptors = [descriptor];
+    assert!(model_satisfies_request(
+        "whisper-onnx",
+        "/v1/audio/transcriptions",
+        &descriptors
+    ));
+    for path in [
+        "/v1/audio/translations",
+        "/v1/realtime",
+        "/v1/chat/completions",
+    ] {
+        assert!(
+            !model_satisfies_request("whisper-onnx", path, &descriptors),
             "{path}"
         );
     }

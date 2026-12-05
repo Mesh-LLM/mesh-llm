@@ -41,6 +41,40 @@ pub(crate) fn models_response(models: &[MeshModel], path: &str, anthropic: bool)
     }
 }
 
+pub(crate) fn skippy_models_response(models: &[MeshModel]) -> Value {
+    use mesh_llm_types::mesh::ModelWorkloadClass as Class;
+    use skippy_inference_api::{ModelObject, ModelTask};
+
+    let data: Vec<_> = models
+        .iter()
+        .filter_map(|model| {
+            let mut entry = ModelObject::try_new(&model.id).ok()?;
+            entry.created = 0;
+            entry.owned_by = "mesh-llm".to_owned();
+            if model.is_available_llm() {
+                return Some(entry);
+            }
+            let task = model
+                .providers
+                .iter()
+                .filter(|provider| provider.available)
+                .find_map(|provider| match provider.workload_class? {
+                    Class::SpeechRecognition | Class::Transcription => {
+                        Some(ModelTask::Transcription)
+                    }
+                    Class::Embedding => Some(ModelTask::TextEmbedding),
+                    Class::DocumentOcr => Some(ModelTask::DocumentOcr),
+                    Class::ImageTextSimilarity => Some(ModelTask::ImageTextSimilarity),
+                    Class::DepthEstimation => Some(ModelTask::DepthEstimation),
+                    Class::ImageClassification => Some(ModelTask::ImageClassification),
+                    _ => None,
+                })?;
+            Some(entry.with_task(task))
+        })
+        .collect();
+    json!({"object": "list", "data": data})
+}
+
 fn model_detail(
     models: &[&MeshModel],
     encoded_id: &str,

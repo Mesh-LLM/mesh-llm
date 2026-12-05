@@ -50,6 +50,12 @@ pub(super) struct RuntimeModelSizing {
 }
 
 pub(super) fn runtime_model_sizing(model_path: &Path) -> Result<RuntimeModelSizing> {
+    if let Some(bundle) = super::local_onnx::bundle(model_path)? {
+        return Ok(RuntimeModelSizing {
+            model_bytes: bundle.asset_bytes()?,
+            compact_meta: None,
+        });
+    }
     if model_path.join("model-package.json").is_file() {
         let package = skippy::identity_from_package_v2(model_path)?;
         let compact_meta = scan_layer_package_metadata(&package);
