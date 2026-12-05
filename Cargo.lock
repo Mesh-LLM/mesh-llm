@@ -4246,10 +4246,13 @@ version = "0.81.0-rc.2"
 dependencies = [
  "anyhow",
  "async-trait",
+ "libc",
  "mesh-llm-plugin",
  "mesh-mixture-of-agents",
  "serde_json",
+ "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

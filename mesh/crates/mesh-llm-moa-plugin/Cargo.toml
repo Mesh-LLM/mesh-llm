@@ -18,3 +18,10 @@ mesh-llm-plugin = { path = "../mesh-llm-plugin", version = "0.81.0-rc.2" }
 mesh-mixture-of-agents = { path = "../mesh-mixture-of-agents", version = "0.81.0-rc.2" }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt", "time"] }
+tracing = "0.1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
