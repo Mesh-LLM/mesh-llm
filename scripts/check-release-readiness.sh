@@ -13,7 +13,6 @@ prerelease=false
 [[ "$version" != *-* ]] || prerelease=true
 
 missing=(
-    "Host import check and report: on Linux only stubbed tools have run."
     "Docker images and npm: the mesh-packaging handoff needs a successful two-repository rehearsal before stable packaging can be enabled."
     "GPU smoke: a MeshLLM host has not yet downloaded and loaded the pinned Skippy release's ROCm runtime on a representative AMD machine. CUDA is done on NVIDIA."
     "Updating from 0.80.0 on Windows: the step that swaps in the new runtime and manifest is a PowerShell script that no automated test runs; it has run by hand. The Unix path is covered."

@@ -24,14 +24,6 @@ while any of the following is open. Prereleases and canaries report these
 items as warnings and continue through the build and verification jobs.
 An entry is removed in the same change that closes it.
 
-- **Host import check.** `scripts/check-host-imports.sh` refuses a host that
-  links CUDA, ROCm, Vulkan, Metal, ggml or llama, or that needs a newer glibc
-  than the Linux floor, and writes `host-imports.json` into the archive with
-  the SHA-256 of the signed host. A report exists only for a host that passed,
-  so its `rejected_imports` is always empty. Its macOS branch has run on a real host, and
-  its Windows branch on Windows 11 through `package-release.ps1` (it reads
-  imports with `llvm-objdump` from Rust's `llvm-tools-preview` component). The
-  Linux branch has run only against stubbed tools.
 - **Docker images and npm.** The handoff to `Mesh-LLM/mesh-packaging` stays off
   until a two-repository dry run verifies the release inventory, pinned
   Skippy catalog and downstream packaging. See
@@ -53,8 +45,17 @@ An entry is removed in the same change that closes it.
   Unix path is covered. See
   [Compatibility archive names](#compatibility-archive-names).
 
-Two more things stop a release before it publishes:
+The release workflow also checks the packaged hosts and pinned runtime before
+publication:
 
+- **Host imports and glibc floor.** `scripts/check-host-imports.sh` refuses a
+  host that links CUDA, ROCm, Vulkan, Metal, ggml or llama, or requires glibc
+  above the Linux floor. The archive's `host-imports.json` records the SHA-256
+  of the signed host and must match the report regenerated from the unpacked
+  binary. The Linux x86_64 and ARM64 checks passed on the packaged hosts in
+  the [v0.81.0-rc.2 release run](https://github.com/Mesh-LLM/mesh-llm/actions/runs/47430924303/attempts/2).
+  The Windows check reads imports with `llvm-objdump` from Rust's
+  `llvm-tools-preview` component.
 - **The pinned Skippy release must remain available.** The build downloads
   the runtime from `https://github.com/Mesh-LLM/skippy/releases` and stops
   when it cannot.
