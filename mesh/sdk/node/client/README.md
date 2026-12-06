@@ -22,4 +22,6 @@ try {
 
 `models.list` and `models.get` read native mesh advertisements. `inference` supports JSON requests, chat completions, responses, streaming, cancellation and the compatibility model list. Breaking out of a stream cancels it. Starting without tokens allows a later `joinToken`.
 
+The client uses the relays listed in its invitations. If a provider is reachable only through another relay, use `joinToken` with an invitation for the same mesh that includes that relay.
+
 Use the default `@mesh-llm/sdk` package for local serving, owner keystores and certified release attestation, automatic mesh discovery, private routing, runtime installation, console, multiple memberships, binary document uploads and live microphone sessions.

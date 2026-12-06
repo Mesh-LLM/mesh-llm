@@ -1,10 +1,12 @@
 use super::*;
 use crate::protocol::ALPN_V1;
+use anyhow::ensure;
 use mesh_llm_protocol::{
     proto::node::{GossipFrame, NodeRole, PeerAnnouncement},
     protocol::{NODE_PROTOCOL_GENERATION, STREAM_GOSSIP, read_len_prefixed, write_len_prefixed},
 };
 use prost::Message;
+mod tunnel;
 
 async fn endpoint() -> Endpoint {
     Endpoint::builder(iroh::endpoint::presets::Minimal)
@@ -27,6 +29,11 @@ async fn gossip_peer(
     reply_limit: Option<usize>,
 ) -> Endpoint {
     let ep = endpoint().await;
+    serve_peer(&ep, gossip_frame(&ep, hints, models), reply_limit, None);
+    ep
+}
+
+fn gossip_frame(ep: &Endpoint, hints: &[EndpointAddr], models: &[&str]) -> GossipFrame {
     let entry = |addr: EndpointAddr| PeerAnnouncement {
         endpoint_id: addr.id.as_bytes().to_vec(),
         serialized_addr: serde_json::to_vec(&addr).unwrap(),
@@ -36,7 +43,7 @@ async fn gossip_peer(
         serving_models: models.iter().map(|s| (*s).to_owned()).collect(),
         ..Default::default()
     };
-    let frame = GossipFrame {
+    GossipFrame {
         r#gen: NODE_PROTOCOL_GENERATION,
         sender_id: ep.id().as_bytes().to_vec(),
         peers: std::iter::once(ep.addr())
@@ -45,17 +52,35 @@ async fn gossip_peer(
             .collect(),
         ..Default::default()
     }
-    .encode_to_vec();
+}
+
+fn serve_peer(
+    ep: &Endpoint,
+    frame: GossipFrame,
+    reply_limit: Option<usize>,
+    tunnels: Option<tunnel::Incoming>,
+) {
+    let frame = frame.encode_to_vec();
     let server = ep.clone();
     tokio::spawn(async move {
         while let Some(incoming) = server.accept().await {
             let frame = frame.clone();
+            let tunnels = tunnels.clone();
             tokio::spawn(async move {
                 let conn = incoming.await?;
                 let mut remaining = reply_limit;
                 while let Ok((mut send, mut recv)) = conn.accept_bi().await {
                     let mut kind = [0];
                     recv.read_exact(&mut kind).await?;
+                    if kind == [STREAM_TUNNEL_HTTP] {
+                        let Some(tunnels) = &tunnels else {
+                            anyhow::bail!("unexpected tunnel")
+                        };
+                        tunnels
+                            .send((send, recv))
+                            .map_err(|_| anyhow!("tunnel receiver closed"))?;
+                        continue;
+                    }
                     ensure!(kind == [STREAM_GOSSIP]);
                     read_len_prefixed(&mut recv).await?;
                     if let Some(replies) = &mut remaining {
@@ -72,7 +97,6 @@ async fn gossip_peer(
             });
         }
     });
-    ep
 }
 
 async fn join(addresses: Vec<EndpointAddr>) -> ClientSession {
@@ -88,22 +112,81 @@ async fn join(addresses: Vec<EndpointAddr>) -> ClientSession {
 }
 
 #[tokio::test]
+async fn joining_again_keeps_the_existing_invite_relay_configuration() {
+    let seed = peer(&[]).await;
+    let relay: iroh::RelayUrl = "https://127.0.0.1:1".parse().unwrap();
+    let addr = seed.addr().with_relay_url(relay.clone());
+    let session = join(vec![addr.clone()]).await;
+    let map = session.directory.lock().await.invite_relays.clone();
+    let original = map.get(&relay).unwrap();
+    session
+        .join(Invite {
+            addresses: vec![addr],
+            scope: Scope::default(),
+        })
+        .await
+        .unwrap();
+    assert!(std::sync::Arc::ptr_eq(&original, &map.get(&relay).unwrap()));
+    session.close().await;
+    seed.close().await;
+}
+
+#[tokio::test]
 async fn alternate_seed_is_retained_after_the_first_seed_accepts() {
     let first = peer(&[]).await;
     let second = peer(&[]).await;
     let client = join(vec![first.addr(), second.addr()]).await;
-    first.close().await;
     client.models().await.unwrap();
-    assert!(
-        client
-            .directory
-            .lock()
-            .await
-            .peers
-            .contains_key(&second.id())
-    );
+    {
+        let directory = client.directory.lock().await;
+        assert!(directory.peers.contains_key(&first.id()));
+        assert!(directory.peers.contains_key(&second.id()));
+    }
+    first.close().await;
+    // Exercise the cache hit path immediately after observing a closed link.
+    {
+        let mut d = client.directory.lock().await;
+        d.peers[&first.id()].link.connection.closed().await;
+        d.refreshed = Some(Instant::now());
+    }
+    client.models().await.unwrap();
+    {
+        let directory = client.directory.lock().await;
+        assert!(!directory.peers.contains_key(&first.id()));
+        assert!(directory.peers.contains_key(&second.id()));
+        assert!(directory.retry_after.contains_key(&first.id()));
+    }
     client.close().await;
     second.close().await;
+}
+
+#[tokio::test]
+async fn a_missing_seed_is_retried_after_backoff_while_another_seed_is_live() {
+    let first = peer(&[]).await;
+    let late = endpoint().await;
+    let session = join(vec![first.addr(), late.addr()]).await;
+    let mut directory = session.directory.lock().await;
+    directory
+        .refresh(&session.endpoint, DISCOVERY_TIMEOUT)
+        .await
+        .unwrap();
+    let retry_at = directory.retry_after[&late.id()];
+    serve_peer(&late, gossip_frame(&late, &[], &["late-model"]), None, None);
+    directory.refreshed = None;
+    directory
+        .refresh(&session.endpoint, DISCOVERY_TIMEOUT)
+        .await
+        .unwrap();
+    assert_eq!(directory.retry_after.get(&late.id()), Some(&retry_at));
+    assert!(!directory.peers.contains_key(&late.id()));
+
+    directory.retry_after.insert(late.id(), Instant::now());
+    directory.refreshed = None;
+    drop(directory);
+    assert!(session.get("late-model").await.is_ok());
+    session.close().await;
+    first.close().await;
+    late.close().await;
 }
 
 #[tokio::test]
@@ -115,13 +198,21 @@ async fn validated_provider_survives_bootstrap_loss_and_an_optional_probe_deadli
     let mut directory = client.directory.lock().await;
     tokio::time::timeout(
         Duration::from_secs(8),
-        directory.refresh(&client.endpoint, Duration::from_secs(2)),
+        directory.refresh(&client.endpoint, DISCOVERY_TIMEOUT),
     )
     .await
     .expect("optional gossip cannot hold refresh until its 15-second peer timeout")
     .unwrap();
     assert!(directory.peers.contains_key(&seed.id()));
     assert!(directory.peers.contains_key(&provider.id()));
+    let retry = directory.retry_after[&silent.id()];
+    // A second discovery pass does not redial the same silent hint during its cooldown.
+    directory.refreshed = None;
+    directory
+        .refresh(&client.endpoint, Duration::from_secs(2))
+        .await
+        .unwrap();
+    assert_eq!(directory.retry_after.get(&silent.id()), Some(&retry));
     assert!(directory.refreshed.is_some());
     seed.close().await;
     directory.refreshed = None;
@@ -224,6 +315,7 @@ fn selected_artifact_routes_to_the_providers_own_runtime_name() {
             ann,
             &catalog::advertised_descriptors(ann).unwrap(),
             requested,
+            "/v1/responses",
         )
     };
     assert_eq!(wire_id(&announcement), "instruct#small");

@@ -39,19 +39,13 @@ pub(super) async fn observe(
     addr: EndpointAddr,
     previous: Option<Arc<PeerLink>>,
     scope: &Scope,
+    hint_offset: usize,
 ) -> Result<(Observation, Vec<EndpointAddr>)> {
     tokio::time::timeout(PEER_TIMEOUT, async {
         let previous = previous.filter(|p| p.connection.close_reason().is_none());
         let connection = match &previous {
             Some(peer) => peer.connection.clone(),
-            None => {
-                for url in addr.relay_urls() {
-                    endpoint
-                        .insert_relay(url.clone(), Arc::new(url.clone().into()))
-                        .await;
-                }
-                endpoint.connect(addr, crate::protocol::ALPN_V1).await?
-            }
+            None => endpoint.connect(addr, crate::protocol::ALPN_V1).await?,
         };
         let (mut send, mut recv) = connection.open_bi().await?;
         send.write_all(&[STREAM_GOSSIP]).await?;
@@ -59,7 +53,7 @@ pub(super) async fn observe(
         send.finish()?;
         let mut frame = GossipFrame::decode(read_len_prefixed(&mut recv).await?.as_slice())?;
         let (announcement, descriptors) = take_sender(&mut frame, connection.remote_id(), scope)?;
-        let hints = peer_hints(frame, scope);
+        let hints = peer_hints(frame, scope, hint_offset);
         let link = previous.unwrap_or_else(|| {
             let mut scope = scope.clone();
             scope.mesh_id.clone_from(&announcement.mesh_id);
@@ -147,18 +141,24 @@ fn take_sender(
     Ok((entry, descriptors))
 }
 
-fn peer_hints(frame: GossipFrame, scope: &Scope) -> Vec<EndpointAddr> {
+pub(super) fn peer_hints(frame: GossipFrame, scope: &Scope, offset: usize) -> Vec<EndpointAddr> {
+    use super::discovery::MAX_HINTS;
+    // Sample successive windows of large announcements. Bound signature checks as well as dials.
+    fn window<T>(items: &[T], offset: usize) -> impl Iterator<Item = &T> {
+        let start = if items.len() > MAX_HINTS {
+            offset % items.len()
+        } else {
+            0
+        };
+        items[start..].iter().chain(&items[..start]).take(MAX_HINTS)
+    }
     if scope.requires_signed_gossip() {
         let now = current_time_unix_ms();
-        frame
-            .signed_records
-            .into_iter()
+        window(&frame.signed_records, offset)
             .filter_map(|record| signed_hint(record, now))
             .collect()
     } else {
-        frame
-            .peers
-            .iter()
+        window(&frame.peers, offset)
             .filter(|p| p.role() == node::NodeRole::Host)
             .filter_map(peer_address)
             .collect()
@@ -194,6 +194,28 @@ mod tests {
 
     fn frame(key: &SecretKey) -> GossipFrame {
         GossipFrame::decode(self_frame(key, &Scope::default()).unwrap().as_slice()).unwrap()
+    }
+
+    #[test]
+    fn successive_refreshes_sample_beyond_the_first_window_of_hints() {
+        use super::super::discovery::MAX_HINTS;
+        let mut frame = GossipFrame::default();
+        for _ in 0..MAX_HINTS * 2 {
+            let addr = EndpointAddr::new(SecretKey::generate().public())
+                .with_ip_addr("127.0.0.1:9337".parse().unwrap());
+            frame.peers.push(PeerAnnouncement {
+                role: node::NodeRole::Host.into(),
+                endpoint_id: addr.id.as_bytes().to_vec(),
+                serialized_addr: serde_json::to_vec(&addr).unwrap(),
+                ..Default::default()
+            });
+        }
+        let scope = Scope::default();
+        let first = peer_hints(frame.clone(), &scope, 0);
+        let next = peer_hints(frame, &scope, MAX_HINTS);
+        assert_eq!(first.len(), MAX_HINTS);
+        assert_eq!(next.len(), MAX_HINTS);
+        assert!(next.iter().all(|addr| !first.contains(addr)));
     }
 
     #[test]

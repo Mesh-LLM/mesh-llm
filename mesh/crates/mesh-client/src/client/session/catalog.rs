@@ -136,6 +136,7 @@ pub(super) fn wire_id(
     peer: &PeerAnnouncement,
     descriptors: &[ServedModelDescriptor],
     id: &str,
+    path: &str,
 ) -> String {
     use mesh_llm_types::mesh::model_names::public_model_id_from_identity;
     let (base, profile) = id.rsplit_once('#').unwrap_or((id, ""));
@@ -143,6 +144,11 @@ pub(super) fn wire_id(
     if !base.ends_with(".gguf") {
         return id.to_owned();
     }
+    let runtimes: Vec<_> = peer
+        .served_model_runtime
+        .iter()
+        .map(proto_runtime_descriptor_to_local)
+        .collect();
     for runtime in routable_models(peer) {
         let (name, runtime_profile) = runtime.rsplit_once('#').unwrap_or((runtime, ""));
         if runtime_profile != profile
@@ -159,9 +165,32 @@ pub(super) fn wire_id(
             .map(|d| &d.identity)
             .filter(|identity| identity.model_name == *runtime || identity.model_name == name)
             .map(public_model_id_from_identity);
-        if matching.next().flatten().as_deref() == Some(base)
-            && matching.all(|artifact| artifact.as_deref() == Some(base))
+        if matching.next().flatten().as_deref() != Some(base)
+            || !matching.all(|artifact| artifact.as_deref() == Some(base))
         {
+            continue;
+        }
+        // Evaluate this alias before its providers are merged under the public artifact ID.
+        let mut alias = BTreeMap::new();
+        insert_observations(
+            &mut alias,
+            runtime,
+            descriptors,
+            &runtimes,
+            &ProviderContext {
+                provider_id: "",
+                local: false,
+                available: true,
+                endpoint: None,
+            },
+            public_name,
+            None,
+        );
+        if alias.get(id).is_some_and(|m| {
+            m.providers
+                .iter()
+                .any(|p| p.available && super::supports_path(p, path))
+        }) {
             return runtime.clone();
         }
     }
@@ -204,14 +233,68 @@ mod tests {
             let mut models = BTreeMap::new();
             insert_peer(&mut models, &ann, &descriptors, "peer");
             assert!(models[artifact].providers.iter().any(|p| p.available));
-            assert_eq!(wire_id(&ann, &descriptors, artifact), "open");
+            assert_eq!(
+                wire_id(&ann, &descriptors, artifact, "/v1/responses"),
+                "open"
+            );
             ann.serving_models.reverse();
         }
         ann.serving_models.retain(|name| name == "restricted");
         let mut models = BTreeMap::new();
         insert_peer(&mut models, &ann, &descriptors, "peer");
         assert!(models[artifact].providers.iter().all(|p| !p.available));
-        assert_eq!(wire_id(&ann, &descriptors, artifact), artifact);
+        assert_eq!(
+            wire_id(&ann, &descriptors, artifact, "/v1/responses"),
+            artifact
+        );
+    }
+
+    #[test]
+    fn only_a_ready_alias_for_the_requested_operation_is_used() {
+        use mesh_llm_protocol::proto::node::{
+            ModelRuntimeDescriptor, ModelWorkloadClass, ServedModelDescriptor, ServedModelMetadata,
+        };
+        let mut ann = PeerAnnouncement::default();
+        for (name, class, ready) in [
+            ("warming", ModelWorkloadClass::CausalGeneration, false),
+            ("ocr", ModelWorkloadClass::DocumentOcr, true),
+            ("chat", ModelWorkloadClass::CausalGeneration, true),
+            ("embed", ModelWorkloadClass::Embedding, true),
+        ] {
+            ann.serving_models.push(name.into());
+            ann.served_model_runtime.push(ModelRuntimeDescriptor {
+                model_name: name.into(),
+                ready,
+                ..Default::default()
+            });
+            ann.served_model_descriptors.push(ServedModelDescriptor {
+                identity: Some(ServedModelIdentity {
+                    model_name: name.into(),
+                    source_kind: ModelSourceKind::HuggingFace.into(),
+                    repository: Some("org/model".into()),
+                    artifact: Some("model.gguf".into()),
+                    ..Default::default()
+                }),
+                metadata: Some(ServedModelMetadata {
+                    workload_class: Some(class.into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+        }
+        let descriptors = advertised_descriptors(&ann).unwrap();
+        let artifact = "org/model:model.gguf";
+        for _ in 0..2 {
+            assert_eq!(
+                wire_id(&ann, &descriptors, artifact, "/v1/responses?trace=1"),
+                "chat"
+            );
+            assert_eq!(
+                wire_id(&ann, &descriptors, artifact, "/v1/embeddings"),
+                "embed"
+            );
+            ann.serving_models.reverse();
+        }
     }
 
     #[test]
