@@ -9,7 +9,7 @@ mod certification;
 mod dedicated;
 mod deployment;
 pub(crate) use dedicated::{
-    load_laya_model, load_speech_recognition_model, start_laya_http_on,
+    load_laya_model, load_speech_recognition_model, start_laya_http_on, start_onnx_http_on,
     start_speech_recognition_http_on,
 };
 mod dflash_draft;

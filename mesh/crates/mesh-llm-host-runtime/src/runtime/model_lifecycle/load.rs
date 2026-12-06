@@ -66,6 +66,7 @@ async fn plan_runtime_model_sizing(model_path: &Path, requested_model: &str) -> 
             RuntimeModelSizing {
                 model_bytes: fallback,
                 compact_meta: None,
+                is_onnx: false,
             }
         })
 }
@@ -263,7 +264,7 @@ async fn resolve_runtime_model_source(
                     })?;
                 crate::runtime::startup_models::validate_local_required_source(&path, selector)?;
                 path.canonicalize().with_context(|| {
-                    format!("canonicalize local-required GGUF: {}", path.display())
+                    format!("canonicalize local-required model: {}", path.display())
                 })
             })(),
             runtime_model_audit_context(None, instance_id),
@@ -279,6 +280,8 @@ async fn resolve_runtime_model_source(
     let runtime_model_name = if local_source_required {
         let configured_model_id = config_model_id.or_else(|| model_overrides.map(|_| spec));
         local_required_runtime_model_name(configured_model_id, &model_path)
+    } else if models::is_onnx_ref(spec) {
+        spec.to_owned()
     } else {
         find_remote_catalog_model_exact_blocking(spec.to_string())
             .await
@@ -355,6 +358,7 @@ async fn finish_runtime_model_load(
             port: handle.port,
             capabilities: handle.capabilities,
             workload_class: handle.workload_class,
+            discovery_metadata: handle.discovery_metadata.as_ref(),
             receipts: handle.receipts,
         },
     )
@@ -543,6 +547,18 @@ fn resolve_runtime_load_sizing(
     (ctx_size, parallel)
 }
 
+fn cpu_onnx_uses_cpu(
+    sizing: &RuntimeModelSizing,
+    device_override: Option<&str>,
+    pinned_gpu: Option<&crate::runtime::StartupPinnedGpuTarget>,
+) -> Result<bool> {
+    if !sizing.is_onnx {
+        return Ok(false);
+    }
+    let selection = super::super::local_onnx::device_selection(device_override, pinned_gpu)?;
+    super::super::local_onnx::is_cpu_execution(selection)
+}
+
 /// Run auto-load for a runtime model.
 pub(crate) async fn run_auto_load_runtime_model(
     ctx: &mut RunAutoRuntimeLoopContext<'_>,
@@ -633,10 +649,12 @@ pub(crate) async fn run_auto_load_runtime_model(
     skippy::register_local_source_policy(&runtime_model_name, &profile, local_source_required);
     let device_override =
         resolve_runtime_device_override(sizing.compact_meta.as_ref(), device_override, pinned_gpu);
+    let cpu_onnx = cpu_onnx_uses_cpu(&sizing, device_override.as_deref(), pinned_gpu)?;
     let capacity_target = RuntimeCapacityTarget {
         compact_meta: sizing.compact_meta.as_ref(),
         pinned_gpu,
         device_override: device_override.as_deref(),
+        cpu_onnx,
         node_capacity_bytes: capacity_bytes,
         host_ram_capacity_bytes: ctx.node.host_ram_capacity_bytes,
     };

@@ -1207,6 +1207,7 @@ fn runtime_verified_served_model_descriptor_preserves_identity_and_updates_capab
         "Qwen3VL-2B-Instruct-Q4_K_M",
         capabilities,
         mesh::ModelWorkloadClass::CausalGeneration,
+        None,
     );
 
     assert_eq!(
@@ -1238,6 +1239,7 @@ fn runtime_verified_served_model_descriptor_builds_fallback_identity() {
         "Runtime",
         models::ModelCapabilities::default(),
         mesh::ModelWorkloadClass::Embedding,
+        None,
     );
 
     assert_eq!(descriptor.identity.model_name, "Runtime");

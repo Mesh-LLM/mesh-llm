@@ -28,6 +28,7 @@ pub(super) struct RuntimeCapacityTarget<'a> {
     pub(super) compact_meta: Option<&'a models::gguf::GgufCompactMeta>,
     pub(super) pinned_gpu: Option<&'a StartupPinnedGpuTarget>,
     pub(super) device_override: Option<&'a str>,
+    pub(super) cpu_onnx: bool,
     pub(super) node_capacity_bytes: u64,
     pub(super) host_ram_capacity_bytes: u64,
 }
@@ -42,6 +43,7 @@ pub(super) struct RuntimeModelRegistration<'a> {
     pub port: u16,
     pub capabilities: models::ModelCapabilities,
     pub workload_class: mesh::ModelWorkloadClass,
+    pub discovery_metadata: Option<&'a skippy_inference_api::ModelMetadata>,
     /// The instance issues inference receipts.
     pub receipts: bool,
 }
@@ -64,8 +66,16 @@ pub(super) fn runtime_capacity_pool_for_model(
     compact_meta: Option<&models::gguf::GgufCompactMeta>,
     pinned_gpu: Option<&StartupPinnedGpuTarget>,
     device_override: Option<&str>,
+    cpu_onnx: bool,
     host_ram_capacity_bytes: u64,
 ) -> RuntimeCapacityPool {
+    if cpu_onnx {
+        return if host_ram_capacity_bytes > 0 {
+            RuntimeCapacityPool::HostRam
+        } else {
+            RuntimeCapacityPool::Node
+        };
+    }
     if super::local_laya::is_laya(compact_meta) {
         if device_override.is_none_or(|device| device.eq_ignore_ascii_case("cpu")) {
             return if host_ram_capacity_bytes > 0 {
@@ -91,6 +101,7 @@ pub(super) fn runtime_capacity_limit_for_model(target: RuntimeCapacityTarget<'_>
         target.compact_meta,
         target.pinned_gpu,
         target.device_override,
+        target.cpu_onnx,
         target.host_ram_capacity_bytes,
     ) {
         RuntimeCapacityPool::HostRam => target.host_ram_capacity_bytes,
@@ -108,6 +119,7 @@ pub(super) fn runtime_capacity_request_for_model(
         target.compact_meta,
         target.pinned_gpu,
         target.device_override,
+        target.cpu_onnx,
         target.host_ram_capacity_bytes,
     );
     RuntimeCapacityRequest {
@@ -151,6 +163,7 @@ pub(super) async fn register_runtime_instance(
         port,
         capabilities,
         workload_class,
+        discovery_metadata,
         receipts,
     } = registration;
     node.register_native_backend(
@@ -201,6 +214,7 @@ pub(super) async fn register_runtime_instance(
             model_name,
             capabilities,
             workload_class,
+            discovery_metadata,
         )
         .await;
     }
@@ -356,6 +370,7 @@ mod tests {
                 port: 0,
                 capabilities: Default::default(),
                 workload_class: mesh::ModelWorkloadClass::CausalGeneration,
+                discovery_metadata: None,
                 receipts: false,
             },
         )
@@ -487,7 +502,7 @@ mod tests {
         };
 
         assert_eq!(
-            runtime_capacity_pool_for_model(Some(&laya), None, None, 800),
+            runtime_capacity_pool_for_model(Some(&laya), None, None, false, 800),
             RuntimeCapacityPool::HostRam
         );
         assert_eq!(
@@ -495,26 +510,27 @@ mod tests {
                 compact_meta: Some(&laya),
                 pinned_gpu: None,
                 device_override: None,
+                cpu_onnx: false,
                 node_capacity_bytes: 1_000,
                 host_ram_capacity_bytes: 800,
             }),
             800,
         );
         assert_eq!(
-            runtime_capacity_pool_for_model(Some(&laya), None, Some("auto"), 800),
+            runtime_capacity_pool_for_model(Some(&laya), None, Some("auto"), false, 800),
             RuntimeCapacityPool::Node,
             "the resolved accelerator target must use accelerator capacity"
         );
         assert_eq!(
-            runtime_capacity_pool_for_model(Some(&laya), Some(&gpu), Some("CUDA0"), 800),
+            runtime_capacity_pool_for_model(Some(&laya), Some(&gpu), Some("CUDA0"), false, 800),
             RuntimeCapacityPool::PinnedGpu("gpu-a".to_string())
         );
         assert_eq!(
-            runtime_capacity_pool_for_model(Some(&laya), Some(&gpu), Some("CPU"), 800),
+            runtime_capacity_pool_for_model(Some(&laya), Some(&gpu), Some("CPU"), false, 800),
             RuntimeCapacityPool::HostRam
         );
         assert_eq!(
-            runtime_capacity_pool_for_model(Some(&llama_named_laya), None, None, 800),
+            runtime_capacity_pool_for_model(Some(&llama_named_laya), None, None, false, 800),
             RuntimeCapacityPool::Node,
             "a display name cannot turn a non-Laya architecture into a Laya runtime"
         );
@@ -525,6 +541,7 @@ mod tests {
                 compact_meta: Some(&llama_named_laya),
                 pinned_gpu: None,
                 device_override: None,
+                cpu_onnx: false,
                 node_capacity_bytes: 1_000,
                 host_ram_capacity_bytes: 800,
             },
@@ -533,7 +550,7 @@ mod tests {
         assert_eq!(named_laya_request.pool, RuntimeCapacityPool::Node);
         assert_eq!(named_laya_request.capacity_bytes, 1_000);
         assert_eq!(
-            runtime_capacity_pool_for_model(Some(&laya), None, None, 0),
+            runtime_capacity_pool_for_model(Some(&laya), None, None, false, 0),
             RuntimeCapacityPool::Node,
             "missing host-RAM capacity remains unknown"
         );
@@ -549,6 +566,7 @@ mod tests {
                 compact_meta: Some(&laya),
                 pinned_gpu: None,
                 device_override: None,
+                cpu_onnx: false,
                 node_capacity_bytes: 4_000,
                 host_ram_capacity_bytes: 800,
             },

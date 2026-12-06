@@ -64,6 +64,10 @@ where
             "decision" => Ok(ModelWorkloadClass::Decision),
             "speech_recognition" => Ok(ModelWorkloadClass::SpeechRecognition),
             "document_ocr" => Ok(ModelWorkloadClass::DocumentOcr),
+            "image_text_similarity" => Ok(ModelWorkloadClass::ImageTextSimilarity),
+            "depth_estimation" => Ok(ModelWorkloadClass::DepthEstimation),
+            "image_classification" => Ok(ModelWorkloadClass::ImageClassification),
+            "transcription" => Ok(ModelWorkloadClass::Transcription),
             "unknown" => Ok(ModelWorkloadClass::Unknown),
             _ => Err(serde::de::Error::custom("invalid workload_class filter")),
         })

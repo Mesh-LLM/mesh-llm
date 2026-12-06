@@ -318,6 +318,7 @@ pub(super) async fn load_split_runtime_generation(
 }
 
 /// Load and register an elected split generation with its serving capabilities.
+#[allow(clippy::too_many_lines)]
 pub(super) async fn load_split_runtime_generation_inner(
     spec: &SplitGenerationLoadSpec<'_>,
     cleanup_on_error: &mut bool,
@@ -519,6 +520,7 @@ pub(super) async fn load_split_runtime_generation_inner(
             slots: spec.slots,
             capabilities,
             workload_class: mesh::ModelWorkloadClass::CausalGeneration,
+            discovery_metadata: None,
             thinking: handle.thinking().cloned(),
             receipts: super::receipts::advertised(spec, &handle, &ready_by_stage),
             inner: LocalRuntimeBackendHandle::Skippy {

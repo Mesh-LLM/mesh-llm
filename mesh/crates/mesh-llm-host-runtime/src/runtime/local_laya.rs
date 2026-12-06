@@ -247,6 +247,7 @@ pub(super) async fn start_local_laya_model(
             slots: 1,
             capabilities,
             workload_class: mesh::ModelWorkloadClass::Decision,
+            discovery_metadata: None,
             thinking: None,
             receipts: false,
             inner: LocalRuntimeBackendHandle::Dedicated {
@@ -284,6 +285,7 @@ mod tests {
                 Some(&metadata),
                 None,
                 device.as_deref(),
+                false,
                 2_000,
             ),
             crate::runtime::RuntimeCapacityPool::Node

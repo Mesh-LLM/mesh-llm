@@ -891,7 +891,7 @@ async fn cached_hf_multipart_gguf_uses_ordered_blob_identities() {
 
 #[tokio::test]
 #[serial_test::serial]
-async fn cached_hf_safetensors_is_refused_with_gguf_guidance() {
+async fn cached_hf_safetensors_is_refused_with_skippy_conversion_guidance() {
     let _catalog_guard = models::remote_catalog::set_catalog_entries_for_test(Vec::new());
     let cache_root = std::env::temp_dir().join(format!(
         "mesh-llm-preindex-hf-safetensors-cache-{}",
@@ -919,7 +919,7 @@ async fn cached_hf_safetensors_is_refused_with_gguf_guidance() {
         .expect_err("a SafeTensors checkpoint is not servable");
 
     assert!(
-        format!("{error:#}").contains("Skippy serves GGUF models only"),
+        format!("{error:#}").contains(skippy_model_ref::SAFETENSORS_SERVING_GUIDANCE),
         "{error:#}"
     );
 

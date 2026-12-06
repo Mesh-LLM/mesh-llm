@@ -8,7 +8,6 @@ use super::{
     skippy_telemetry_options, start_local_openai_model, startup_device_override,
     wait_for_shutdown_signal,
 };
-use crate::inference::election;
 use crate::plugin;
 use crate::runtime::survey;
 use crate::system::hardware;
@@ -225,23 +224,30 @@ async fn run_local_model_only_inner(
     let model = startup_models
         .pop()
         .context("local model resolution produced no startup model")?;
-    anyhow::ensure!(
-        model.resolved_path.is_file(),
-        "--local-model-only requires one complete local model file: {}",
-        model.resolved_path.display()
-    );
-
-    let model_bytes = election::total_model_bytes(&model.resolved_path);
+    let sizing = super::local_package::runtime_model_sizing(&model.resolved_path)?;
+    let model_bytes = sizing.model_bytes;
     anyhow::ensure!(
         model_bytes > 0,
         "could not determine local model size: {}",
         model.resolved_path.display()
     );
+    let device_override = startup_device_override(model.gpu_id.as_deref());
+    let cpu_onnx = if sizing.is_onnx {
+        let selection = super::local_onnx::device_selection(
+            device_override.as_deref(),
+            model.pinned_gpu.as_ref(),
+        )?;
+        super::local_onnx::is_cpu_execution(selection)?
+    } else {
+        false
+    };
+    let hardware_survey = hardware::survey();
     let local_capacity_bytes = local_capacity_bytes(
         options.max_vram,
         model.pinned_gpu.as_ref(),
-        &hardware::survey(),
+        &hardware_survey,
         host_ram_offload,
+        cpu_onnx,
     );
     let required_bytes = runtime_model_required_bytes(model_bytes);
     anyhow::ensure!(
@@ -257,7 +263,6 @@ async fn run_local_model_only_inner(
     let _native_log_forwarding = SkippyNativeLogForwardingGuard;
 
     let model_name = model.declared_ref.clone();
-    let hardware_survey = hardware::survey();
     let unified_memory = hardware_survey.is_soc;
     let survey_telemetry = survey::SurveyTelemetry::start(
         &config,
@@ -280,7 +285,7 @@ async fn run_local_model_only_inner(
         mmproj_override: model.mmproj_path.as_deref(),
         ctx_size_override: model.ctx_size,
         pinned_gpu: model.pinned_gpu.as_ref(),
-        device_override: startup_device_override(model.gpu_id.as_deref()),
+        device_override,
         capacity_budget_bytes: local_capacity_bytes,
         unified_memory,
         cache_type_k_override: model.cache_type_k.as_deref(),
@@ -350,16 +355,19 @@ fn local_capacity_bytes(
     pinned_gpu: Option<&super::StartupPinnedGpuTarget>,
     hw: &hardware::HardwareSurvey,
     host_ram_offload: bool,
+    cpu_onnx: bool,
 ) -> u64 {
-    let detected = match pinned_gpu {
-        Some(gpu) => gpu.allocatable_vram_bytes().saturating_add(
-            mesh_llm_system::capacity::local_ram_share_bytes(hw, None, host_ram_offload),
-        ),
-        None => mesh_llm_system::capacity::local_fit_capacity_bytes(hw, None, host_ram_offload),
+    let detected = if cpu_onnx && !hw.is_soc {
+        hw.ram_offload_bytes
+    } else {
+        match pinned_gpu {
+            Some(gpu) => gpu.allocatable_vram_bytes().saturating_add(
+                mesh_llm_system::capacity::local_ram_share_bytes(hw, None, host_ram_offload),
+            ),
+            None => mesh_llm_system::capacity::local_fit_capacity_bytes(hw, None, host_ram_offload),
+        }
     };
-    max_vram_gb
-        .map(|gb| (gb * 1e9) as u64)
-        .map_or(detected, |cap| detected.min(cap))
+    mesh_llm_system::capacity::capped_capacity_bytes(detected, max_vram_gb)
 }
 
 fn local_openai_bind_addr(options: &RuntimeOptions) -> SocketAddr {
@@ -721,8 +729,14 @@ mod local_capacity_tests {
     #[test]
     fn local_model_only_admits_against_the_opt_in_local_budget() {
         let hw = windows_4070_ti();
-        assert_eq!(local_capacity_bytes(None, None, &hw, false), 12_878_610_432);
-        assert_eq!(local_capacity_bytes(None, None, &hw, true), 31_427_447_193);
+        assert_eq!(
+            local_capacity_bytes(None, None, &hw, false, false),
+            12_878_610_432
+        );
+        assert_eq!(
+            local_capacity_bytes(None, None, &hw, true, false),
+            31_427_447_193
+        );
 
         let pinned = StartupPinnedGpuTarget {
             unified_memory: false,
@@ -733,12 +747,17 @@ mod local_capacity_tests {
             reserved_bytes: None,
         };
         assert_eq!(
-            local_capacity_bytes(None, Some(&pinned), &hw, false),
+            local_capacity_bytes(None, Some(&pinned), &hw, false, false),
             12_878_610_432
         );
         assert_eq!(
-            local_capacity_bytes(None, Some(&pinned), &hw, true),
+            local_capacity_bytes(None, Some(&pinned), &hw, true, false),
             31_427_447_193
+        );
+        assert_eq!(
+            local_capacity_bytes(None, Some(&pinned), &hw, false, true),
+            18_548_836_761,
+            "CPU ONNX uses host RAM even when the model has a GPU pin"
         );
     }
 }

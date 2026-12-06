@@ -145,6 +145,7 @@ where
     pinned_gpu: Option<&'a StartupPinnedGpuTarget>,
     device_override: Option<&'a str>,
     compact_meta: Option<&'a crate::models::gguf::GgufCompactMeta>,
+    cpu_onnx: bool,
     local_capacity: u64,
     host_ram_capacity_bytes: u64,
     model_bytes: u64,
@@ -369,6 +370,7 @@ where
         pinned_gpu,
         device_override,
         compact_meta,
+        cpu_onnx,
         local_capacity,
         host_ram_capacity_bytes,
         model_bytes,
@@ -393,6 +395,7 @@ where
             compact_meta,
             pinned_gpu,
             device_override,
+            cpu_onnx,
             node_capacity_bytes: local_capacity,
             host_ram_capacity_bytes,
         },
@@ -534,6 +537,7 @@ pub(super) async fn startup_register_loaded_runtime(
             port: handle.port,
             capabilities: handle.capabilities,
             workload_class: handle.workload_class,
+            discovery_metadata: handle.discovery_metadata.as_ref(),
             receipts: handle.receipts,
         },
     )
@@ -696,10 +700,42 @@ pub(super) async fn startup_prepare_launch(
     } else {
         ctx.device_override.map(str::to_owned)
     };
+    let cpu_onnx = if sizing.is_onnx {
+        let selection =
+            match super::local_onnx::device_selection(device_override.as_deref(), ctx.pinned_gpu) {
+                Ok(selection) => selection,
+                Err(err) => {
+                    startup_emit_model_inspection_failure(
+                        ctx.target_tx,
+                        ctx.model_name,
+                        &err,
+                        ctx.console_state,
+                    )
+                    .await;
+                    return None;
+                }
+            };
+        match super::local_onnx::is_cpu_execution(selection) {
+            Ok(cpu) => cpu,
+            Err(err) => {
+                startup_emit_model_inspection_failure(
+                    ctx.target_tx,
+                    ctx.model_name,
+                    &err,
+                    ctx.console_state,
+                )
+                .await;
+                return None;
+            }
+        }
+    } else {
+        false
+    };
     let capacity_pool = runtime_capacity_pool_for_model(
         sizing.compact_meta.as_ref(),
         ctx.pinned_gpu,
         device_override.as_deref(),
+        cpu_onnx,
         ctx.node.host_ram_capacity_bytes,
     );
     let local_capacity = match capacity_pool {
@@ -711,12 +747,31 @@ pub(super) async fn startup_prepare_launch(
             ctx.node.advertised_memory.ram_offload_bytes,
         ),
     };
-    let runtime_plan = startup_runtime_plan(ctx.split, local_capacity, sizing.model_bytes);
+    let runtime_plan = if super::local_onnx::bundle(ctx.model_path)
+        .ok()
+        .flatten()
+        .is_some()
+    {
+        if ctx.split {
+            startup_emit_model_inspection_failure(
+                ctx.target_tx,
+                ctx.model_name,
+                &anyhow::anyhow!("ONNX bundles must be served on an unsplit local runtime"),
+                ctx.console_state,
+            )
+            .await;
+            return None;
+        }
+        StartupRuntimePlan::Local
+    } else {
+        startup_runtime_plan(ctx.split, local_capacity, sizing.model_bytes)
+    };
     let launch_kind = startup_launch_kind(runtime_plan, ctx.survey_launch_kind);
     Some(StartupPreparedLaunch {
         local_capacity,
         model_bytes: sizing.model_bytes,
         compact_meta: sizing.compact_meta,
+        cpu_onnx,
         device_override,
         runtime_plan,
         launch_kind,
@@ -799,6 +854,7 @@ pub(super) async fn startup_launch_runtime(
         local_capacity,
         model_bytes,
         compact_meta,
+        cpu_onnx,
         runtime_plan,
         launch_kind,
     } = ctx;
@@ -869,6 +925,7 @@ pub(super) async fn startup_launch_runtime(
                 pinned_gpu,
                 device_override: device_override.as_deref(),
                 compact_meta,
+                cpu_onnx,
                 local_capacity,
                 host_ram_capacity_bytes: node.host_ram_capacity_bytes,
                 model_bytes,

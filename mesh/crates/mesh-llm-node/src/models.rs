@@ -63,6 +63,7 @@ pub enum ModelSource {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ModelKind {
     Gguf,
+    Onnx,
     Safetensors,
     LayerPackage,
     Unknown,
@@ -585,6 +586,8 @@ fn kind_for_path(path: &Path) -> ModelKind {
 fn kind_for_file(file: &str) -> ModelKind {
     if file.ends_with(".gguf") {
         ModelKind::Gguf
+    } else if file.ends_with(".onnx") {
+        ModelKind::Onnx
     } else if file.ends_with(".safetensors") || file == "model.safetensors.index.json" {
         ModelKind::Safetensors
     } else {
@@ -595,6 +598,7 @@ fn kind_for_file(file: &str) -> ModelKind {
 fn kind_for_artifact_format(format: ModelFormat) -> ModelKind {
     match format {
         ModelFormat::Gguf => ModelKind::Gguf,
+        ModelFormat::Onnx => ModelKind::Onnx,
     }
 }
 

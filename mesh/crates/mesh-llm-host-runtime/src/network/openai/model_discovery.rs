@@ -12,11 +12,13 @@ use crate::{mesh, models::discovery};
 /// These reads are handled locally rather than routed as model inference.
 pub(crate) fn is_request(method: &str, path: &str) -> bool {
     let path = path.split('?').next().unwrap_or(path);
-    matches!(path, "/mesh/v1/models" | "/mesh/v1/models/lookup")
-        || (method == "GET"
-            && (matches!(path, "/v1/models" | "/models")
-                || path.starts_with("/v1/models/")
-                || path.starts_with("/models/")))
+    matches!(
+        path,
+        "/mesh/v1/models" | "/mesh/v1/models/lookup" | "/skippy/v1/models"
+    ) || (method == "GET"
+        && (matches!(path, "/v1/models" | "/models")
+            || path.starts_with("/v1/models/")
+            || path.starts_with("/models/")))
 }
 
 pub(crate) async fn respond(
@@ -25,7 +27,9 @@ pub(crate) async fn respond(
     request: &BufferedHttpRequest,
     observer: OpenAiRouteObserver<'_>,
 ) -> RouteDispatchOutcome {
-    let (status, body) = if let Some(response) =
+    let (status, body) = if request.path.split('?').next() == Some("/skippy/v1/models") {
+        skippy_response(node, request).await
+    } else if let Some(response) =
         discovery::http_response(node, &request.method, &request.path).await
     {
         response
@@ -58,6 +62,25 @@ async fn compatibility_response(
         Err(error) => {
             tracing::warn!(%error, "model discovery failed");
             model_error_response(503, "model discovery temporarily unavailable", anthropic)
+        }
+    }
+}
+
+async fn skippy_response(
+    node: &mesh::Node,
+    request: &BufferedHttpRequest,
+) -> (u16, serde_json::Value) {
+    if request.method != "GET" {
+        return model_error_response(405, "model discovery requires GET", false);
+    }
+    if request.path.contains('?') {
+        return model_error_response(400, "model list query parameters are not supported", false);
+    }
+    match discovery::collect(node).await {
+        Ok(models) => (200, super::response::skippy_models_response(&models)),
+        Err(error) => {
+            tracing::warn!(%error, "model discovery failed");
+            model_error_response(503, "model discovery temporarily unavailable", false)
         }
     }
 }

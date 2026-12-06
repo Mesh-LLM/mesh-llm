@@ -117,6 +117,10 @@ pub(super) enum LocalRuntimeBackendHandle {
 pub(super) enum DedicatedModel {
     Laya(Arc<skippy_runtime::LayaModel>),
     Speech(Arc<skippy_runtime::SpeechRecognitionModel>),
+    Onnx {
+        models: skippy_api::serving::managed::ManagedModels,
+        id: String,
+    },
 }
 
 pub(super) struct LocalRuntimeModelHandle {
@@ -126,6 +130,8 @@ pub(super) struct LocalRuntimeModelHandle {
     pub(super) slots: usize,
     pub(super) capabilities: models::ModelCapabilities,
     pub(super) workload_class: mesh::ModelWorkloadClass,
+    /// Discovery facts copied from Skippy's served-model API when available.
+    pub(super) discovery_metadata: Option<skippy_inference_api::ModelMetadata>,
     /// Render-only reasoning-control observations Skippy produced for this model.
     pub(super) thinking: Option<skippy_inference_api::thinking::ThinkingControls>,
     /// The runtime issues inference receipts, which the node advertises.
@@ -240,12 +246,20 @@ impl LocalRuntimeModelHandle {
                 model.shutdown();
             }
             LocalRuntimeBackendHandle::Dedicated { model, http, .. } => {
+                if let DedicatedModel::Onnx { models, id } = &model
+                    && let Err(error) = models
+                        .drain(id, None, std::time::Duration::from_secs(30))
+                        .await
+                {
+                    tracing::warn!(model = id, %error, "ONNX model drain failed");
+                }
                 // Stop serving first so no request still holds the model,
                 // then release this handle's reference.
                 let _ = http.shutdown().await;
                 match model {
                     DedicatedModel::Laya(model) => drop(model),
                     DedicatedModel::Speech(model) => drop(model),
+                    DedicatedModel::Onnx { .. } => {}
                 }
             }
         }
@@ -669,6 +683,7 @@ pub(super) async fn set_runtime_verified_served_model_capabilities(
     model_name: &str,
     capabilities: models::ModelCapabilities,
     workload_class: mesh::ModelWorkloadClass,
+    discovery_metadata: Option<&skippy_inference_api::ModelMetadata>,
 ) {
     node.update_served_model_descriptor(model_name, |existing| {
         runtime_verified_served_model_descriptor(
@@ -677,6 +692,7 @@ pub(super) async fn set_runtime_verified_served_model_capabilities(
             model_name,
             capabilities,
             workload_class,
+            discovery_metadata,
         )
     })
     .await;
@@ -690,6 +706,7 @@ pub(super) fn runtime_verified_served_model_descriptor(
     model_name: &str,
     capabilities: models::ModelCapabilities,
     workload_class: mesh::ModelWorkloadClass,
+    discovery_metadata: Option<&skippy_inference_api::ModelMetadata>,
 ) -> mesh::ServedModelDescriptor {
     let mut descriptor = existing.unwrap_or_else(|| mesh::ServedModelDescriptor {
         receipts: false,
@@ -710,10 +727,18 @@ pub(super) fn runtime_verified_served_model_descriptor(
     descriptor.identity.is_primary = model_name == primary_model_name;
     descriptor.capabilities_known = true;
     descriptor.capabilities = capabilities;
-    descriptor
-        .metadata
-        .get_or_insert_with(Default::default)
-        .workload_class = Some(workload_class);
+    let metadata = descriptor.metadata.get_or_insert_with(Default::default);
+    metadata.workload_class = Some(workload_class);
+    if let Some(source) = discovery_metadata {
+        metadata.artifact_format.clone_from(&source.artifact_format);
+        metadata.operations.clone_from(&source.operations);
+        metadata
+            .input_modalities
+            .clone_from(&source.input_modalities);
+        metadata
+            .output_modalities
+            .clone_from(&source.output_modalities);
+    }
     descriptor
 }
 
@@ -747,7 +772,8 @@ pub(super) async fn start_runtime_local_model(
         spec.runtime_profile,
         spec.local_source_required,
     );
-    if spec.local_source_required {
+    let is_onnx = super::local_onnx::bundle(spec.model_path)?.is_some();
+    if spec.local_source_required && !is_onnx {
         // Locally-fit strict models are still eligible workers for another
         // node's split topology. Index their complete GGUF before advertising
         // the runtime so inventory can resolve the same content identity.
@@ -772,14 +798,20 @@ pub(super) async fn start_runtime_local_model(
     // for this exact file state costs nothing on a later restart. A
     // layer-package reference or any other non-file path fails the stat and
     // yields `None` -- honest absence, never a fabricated digest.
-    let model_path_for_digest = spec.model_path.to_path_buf();
-    let weights_digest_before_state =
-        tokio::task::spawn_blocking(move || mesh::file_fingerprint(&model_path_for_digest))
-            .await
-            .unwrap_or(None);
-    let model_path_for_digest = spec.model_path.to_path_buf();
-    let weights_digest_handle = tokio::spawn(async move {
-        tokio::task::spawn_blocking(move || mesh::weights_digest_for_file(&model_path_for_digest))
+    // A primary ONNX graph is only one file in the bundle.
+    let (weights_digest_before_state, weights_digest_handle) = if is_onnx {
+        (None, None)
+    } else {
+        let model_path_for_digest = spec.model_path.to_path_buf();
+        let before =
+            tokio::task::spawn_blocking(move || mesh::file_fingerprint(&model_path_for_digest))
+                .await
+                .unwrap_or(None);
+        let model_path_for_digest = spec.model_path.to_path_buf();
+        let handle = tokio::spawn(async move {
+            tokio::task::spawn_blocking(move || {
+                mesh::weights_digest_for_file(&model_path_for_digest)
+            })
             .await
             .unwrap_or_else(|join_err| {
                 tracing::warn!(
@@ -788,7 +820,9 @@ pub(super) async fn start_runtime_local_model(
                 );
                 None
             })
-    });
+        });
+        (before, Some(handle))
+    };
 
     let local_capacity_bytes = spec
         .capacity_budget_bytes
@@ -848,6 +882,9 @@ pub(super) async fn start_runtime_local_model(
         spec.node
             .bind_served_model_generation_to_port(runtime_model_name, generation, http_port)
             .await;
+        let Some(weights_digest_handle) = weights_digest_handle else {
+            return start_result;
+        };
         let node = spec.node.clone();
         let runtime_model_name = runtime_model_name.to_string();
         let model_path_for_recheck = spec.model_path.to_path_buf();
@@ -919,8 +956,24 @@ pub(super) async fn start_local_openai_model(
     LocalRuntimeModelHandle,
     tokio::sync::oneshot::Receiver<()>,
 )> {
-    crate::system::native_runtime_requirement::ensure_native_runtime_available()?;
+    if let Some(bundle) = super::local_onnx::bundle(spec.model_path)? {
+        super::local_onnx::start(spec, runtime_model_name.to_string(), bundle).await
+    } else {
+        start_local_native_model(spec, runtime_model_name, progress_ingress).await
+    }
+}
+
+async fn start_local_native_model(
+    spec: LocalOpenAiModelStartSpec<'_>,
+    runtime_model_name: &str,
+    progress_ingress: Option<crate::runtime_events::engine::ScopedIngress>,
+) -> Result<(
+    String,
+    LocalRuntimeModelHandle,
+    tokio::sync::oneshot::Receiver<()>,
+)> {
     let model_name = runtime_model_name.to_string();
+    crate::system::native_runtime_requirement::ensure_native_runtime_available()?;
     let package_ref = spec.model_path.to_string_lossy().to_string();
     let package = if skippy::is_layer_package_ref(&package_ref) {
         let package_ref_for_identity = package_ref.clone();
@@ -1250,6 +1303,7 @@ async fn start_local_skippy_model(
             slots: plan.slots,
             capabilities,
             workload_class,
+            discovery_metadata: None,
             thinking: skippy_model.thinking().cloned(),
             receipts,
             inner: LocalRuntimeBackendHandle::Skippy {
@@ -1541,6 +1595,7 @@ async fn start_local_package_v2_model(
             slots: plan.slots,
             capabilities,
             workload_class,
+            discovery_metadata: None,
             thinking: handle.thinking().cloned(),
             receipts,
             inner: LocalRuntimeBackendHandle::Skippy {
