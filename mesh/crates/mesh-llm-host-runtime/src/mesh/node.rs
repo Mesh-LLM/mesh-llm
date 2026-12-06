@@ -62,6 +62,17 @@ async fn close_endpoint_gracefully(endpoint: &Endpoint, label: &str) {
     }
 }
 
+static PROCESS_START_UNIX_MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+
+pub fn process_start_unix_ms() -> u64 {
+    *PROCESS_START_UNIX_MS.get_or_init(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64
+    })
+}
+
 /// Lightweight routing table for passive nodes (clients + standby GPU).
 /// Contains just enough info to route requests to the right host.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -158,6 +169,9 @@ pub struct Node {
     pub peer_change_rx: watch::Receiver<usize>,
     pub(crate) inflight_requests: Arc<std::sync::atomic::AtomicUsize>,
     pub(crate) inflight_change_tx: watch::Sender<u64>,
+    pub(crate) usage_requests: Arc<std::sync::atomic::AtomicU64>,
+    pub(crate) usage_input_tokens: Arc<std::sync::atomic::AtomicU64>,
+    pub(crate) usage_output_tokens: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) routing_metrics: crate::network::metrics::RoutingMetrics,
     pub(crate) routing_telemetry:
         Arc<std::sync::Mutex<Option<Arc<dyn crate::network::metrics::RoutingTelemetrySink>>>>,
@@ -815,6 +829,9 @@ impl Node {
             peer_change_rx,
             inflight_requests: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             inflight_change_tx,
+            usage_requests: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            usage_input_tokens: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            usage_output_tokens: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             routing_metrics: crate::network::metrics::RoutingMetrics::default(),
             routing_telemetry: Arc::new(std::sync::Mutex::new(None)),
             cache_affinity_inventory: Arc::new(std::sync::Mutex::new(
@@ -1451,5 +1468,9 @@ impl Node {
 
     pub async fn available_models(&self) -> Vec<String> {
         self.available_models.lock().await.clone()
+    }
+
+    pub(crate) async fn collect_status(&self, sequence: u64) -> crate::proto::node::NodeStatus {
+        super::owner_control::commands::node_status::collect_node_status(self, sequence).await
     }
 }
