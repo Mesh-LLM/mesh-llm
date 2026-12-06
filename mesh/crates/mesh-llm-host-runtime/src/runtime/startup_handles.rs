@@ -1,7 +1,7 @@
 use super::model_lifecycle::runtime_model_audit_context;
 use super::split_start_diagnostics::{
-    StandbyStallTracker, clear_split_start_warnings, report_split_standby_stalled,
-    report_split_start_failed,
+    StandbyStall, StandbyStallTracker, clear_split_standby_stalled, clear_split_start_warnings,
+    has_local_stage, report_split_standby_stalled, report_split_start_failed,
 };
 use super::startup_retry::is_retryable_split_start_failure;
 use super::status::current_time_unix_ms;
@@ -303,8 +303,13 @@ where
                     context: Some(format!("model={model_ref}")),
                 });
                 let coordinator = coordinator.fmt_short().to_string();
-                if let Some(waited) = standby_stall.observe(&coordinator, Instant::now()) {
-                    report_split_standby_stalled(model_ref, &coordinator, waited);
+                let has_stage = has_local_stage(node, model_ref).await;
+                match standby_stall.observe(&coordinator, has_stage, Instant::now()) {
+                    StandbyStall::Raise(waited) => {
+                        report_split_standby_stalled(model_ref, &coordinator, waited);
+                    }
+                    StandbyStall::Clear => clear_split_standby_stalled(model_ref),
+                    StandbyStall::Quiet => {}
                 }
                 startup_reset_model_target(target_tx, model_name, console_state).await;
             }
