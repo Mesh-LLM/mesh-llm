@@ -519,6 +519,7 @@ pub(super) async fn load_split_runtime_generation_inner(
             slots: spec.slots,
             capabilities,
             workload_class: mesh::ModelWorkloadClass::CausalGeneration,
+            discovery_metadata: None,
             thinking: handle.thinking().cloned(),
             receipts: super::receipts::advertised(spec, &handle, &ready_by_stage),
             inner: LocalRuntimeBackendHandle::Skippy {

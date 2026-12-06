@@ -43,7 +43,7 @@ pub(crate) fn models_response(models: &[MeshModel], path: &str, anthropic: bool)
 
 pub(crate) fn skippy_models_response(models: &[MeshModel]) -> Value {
     use mesh_llm_types::mesh::ModelWorkloadClass as Class;
-    use skippy_inference_api::{ModelObject, ModelTask};
+    use skippy_inference_api::{ModelMetadata, ModelObject, ModelTask};
 
     let data: Vec<_> = models
         .iter()
@@ -51,24 +51,54 @@ pub(crate) fn skippy_models_response(models: &[MeshModel]) -> Value {
             let mut entry = ModelObject::try_new(&model.id).ok()?;
             entry.created = 0;
             entry.owned_by = "mesh-llm".to_owned();
-            if model.is_available_llm() {
-                return Some(entry);
-            }
-            let task = model
+            let provider = model
                 .providers
                 .iter()
                 .filter(|provider| provider.available)
-                .find_map(|provider| match provider.workload_class? {
-                    Class::SpeechRecognition | Class::Transcription => {
-                        Some(ModelTask::Transcription)
+                .find(|provider| {
+                    if model.is_available_llm() {
+                        provider.workload_class == Some(Class::CausalGeneration)
+                    } else {
+                        matches!(
+                            provider.workload_class,
+                            Some(
+                                Class::SpeechRecognition
+                                    | Class::Transcription
+                                    | Class::Embedding
+                                    | Class::DocumentOcr
+                                    | Class::ImageTextSimilarity
+                                    | Class::DepthEstimation
+                                    | Class::ImageClassification
+                            )
+                        )
                     }
-                    Class::Embedding => Some(ModelTask::TextEmbedding),
-                    Class::DocumentOcr => Some(ModelTask::DocumentOcr),
-                    Class::ImageTextSimilarity => Some(ModelTask::ImageTextSimilarity),
-                    Class::DepthEstimation => Some(ModelTask::DepthEstimation),
-                    Class::ImageClassification => Some(ModelTask::ImageClassification),
-                    _ => None,
                 })?;
+            if let Some(metadata) = provider.metadata.as_ref() {
+                entry = entry.with_metadata(ModelMetadata {
+                    workload_class: metadata.workload_class.and_then(|class| {
+                        serde_json::to_value(class)
+                            .ok()?
+                            .as_str()
+                            .map(str::to_owned)
+                    }),
+                    artifact_format: metadata.artifact_format.clone(),
+                    operations: metadata.operations.clone(),
+                    input_modalities: metadata.input_modalities.clone(),
+                    output_modalities: metadata.output_modalities.clone(),
+                });
+            }
+            if model.is_available_llm() {
+                return Some(entry);
+            }
+            let task = match provider.workload_class? {
+                Class::SpeechRecognition | Class::Transcription => ModelTask::Transcription,
+                Class::Embedding => ModelTask::TextEmbedding,
+                Class::DocumentOcr => ModelTask::DocumentOcr,
+                Class::ImageTextSimilarity => ModelTask::ImageTextSimilarity,
+                Class::DepthEstimation => ModelTask::DepthEstimation,
+                Class::ImageClassification => ModelTask::ImageClassification,
+                _ => return None,
+            };
             Some(entry.with_task(task))
         })
         .collect();

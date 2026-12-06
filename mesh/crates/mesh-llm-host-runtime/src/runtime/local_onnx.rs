@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use mesh_llm_events::{OutputEvent, emit_event};
 use skippy_api::serving::{managed::ManagedModels, onnx};
 
@@ -48,7 +48,6 @@ pub(super) async fn start(
         _ => onnx::DeviceSelection::Auto,
     }
     .resolve()?;
-    let task = bundle.task();
     let models = ManagedModels::new(None);
     let _ = emit_event(OutputEvent::ModelLoading {
         model: model.clone(),
@@ -70,9 +69,31 @@ pub(super) async fn start(
             }),
         )
         .await?;
+    let discovery = models
+        .backend()
+        .models()
+        .await?
+        .into_iter()
+        .find(|entry| entry.id == model)
+        .context("Skippy ONNX model is missing from served-model discovery")?;
+    let discovery_metadata = discovery
+        .metadata
+        .context("Skippy ONNX discovery did not include task metadata")?;
+    let workload_class = discovery_metadata
+        .workload_class
+        .as_ref()
+        .map(|value| serde_json::Value::String(value.clone()))
+        .map(serde_json::from_value::<ModelWorkloadClass>)
+        .transpose()
+        .context("Skippy ONNX discovery included an invalid workload class")?
+        .context("Skippy ONNX discovery did not include a workload class")?;
+    ensure!(
+        workload_class != ModelWorkloadClass::Unknown,
+        "Skippy ONNX discovery included an unknown workload class"
+    );
+    let capabilities = capabilities_from_metadata(&discovery_metadata);
     let http = skippy::start_onnx_http_on(&models, spec.http_bind_addr);
     let (death_tx, death_rx) = tokio::sync::oneshot::channel();
-    let (workload_class, capabilities) = workload(task);
     let _ = emit_event(OutputEvent::ModelLoaded {
         model: model.clone(),
         bytes: Some(bytes),
@@ -86,6 +107,7 @@ pub(super) async fn start(
             slots: 1,
             capabilities,
             workload_class,
+            discovery_metadata: Some(discovery_metadata),
             thinking: None,
             receipts: false,
             inner: LocalRuntimeBackendHandle::Dedicated {
@@ -98,20 +120,13 @@ pub(super) async fn start(
     ))
 }
 
-fn workload(task: onnx::OnnxTask) -> (ModelWorkloadClass, ModelCapabilities) {
-    use onnx::OnnxTask;
-
+fn capabilities_from_metadata(metadata: &skippy_inference_api::ModelMetadata) -> ModelCapabilities {
     let mut caps = ModelCapabilities::default();
-    let class = match task {
-        OnnxTask::Transcription => {
-            caps.audio = CapabilityLevel::Supported;
-            ModelWorkloadClass::Transcription
-        }
-        OnnxTask::TextEmbedding => ModelWorkloadClass::Embedding,
-        OnnxTask::DocumentOcr => ModelWorkloadClass::DocumentOcr,
-        OnnxTask::ImageTextSimilarity => ModelWorkloadClass::ImageTextSimilarity,
-        OnnxTask::DepthEstimation => ModelWorkloadClass::DepthEstimation,
-        OnnxTask::ImageClassification => ModelWorkloadClass::ImageClassification,
-    };
-    (class, caps.normalize())
+    if metadata.input_modalities.iter().any(|item| item == "image") {
+        caps.upgrade_vision(CapabilityLevel::Supported);
+    }
+    if metadata.input_modalities.iter().any(|item| item == "audio") {
+        caps.upgrade_audio(CapabilityLevel::Supported);
+    }
+    caps.normalize()
 }

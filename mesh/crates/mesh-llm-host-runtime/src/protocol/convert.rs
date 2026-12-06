@@ -352,6 +352,10 @@ fn local_model_metadata_to_proto(
             }
         }),
         workload_class: metadata.workload_class.map(local_workload_class_to_proto),
+        artifact_format: metadata.artifact_format.clone(),
+        operations: metadata.operations.clone(),
+        input_modalities: metadata.input_modalities.clone(),
+        output_modalities: metadata.output_modalities.clone(),
         architecture: metadata.architecture.clone(),
         parameter_size: metadata.parameter_size.clone(),
         parameter_count_b: metadata.parameter_count_b,
@@ -381,6 +385,10 @@ fn proto_model_metadata_to_local(
         workload_class: metadata
             .workload_class
             .and_then(proto_workload_class_to_local),
+        artifact_format: metadata.artifact_format.clone(),
+        operations: metadata.operations.clone(),
+        input_modalities: metadata.input_modalities.clone(),
+        output_modalities: metadata.output_modalities.clone(),
         architecture: metadata.architecture.clone(),
         parameter_size: metadata.parameter_size.clone(),
         parameter_count_b: metadata.parameter_count_b,

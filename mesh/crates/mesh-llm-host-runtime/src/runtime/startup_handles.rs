@@ -534,6 +534,7 @@ pub(super) async fn startup_register_loaded_runtime(
             port: handle.port,
             capabilities: handle.capabilities,
             workload_class: handle.workload_class,
+            discovery_metadata: handle.discovery_metadata.as_ref(),
             receipts: handle.receipts,
         },
     )

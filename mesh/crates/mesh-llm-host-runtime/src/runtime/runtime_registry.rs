@@ -42,6 +42,7 @@ pub(super) struct RuntimeModelRegistration<'a> {
     pub port: u16,
     pub capabilities: models::ModelCapabilities,
     pub workload_class: mesh::ModelWorkloadClass,
+    pub discovery_metadata: Option<&'a skippy_inference_api::ModelMetadata>,
     /// The instance issues inference receipts.
     pub receipts: bool,
 }
@@ -151,6 +152,7 @@ pub(super) async fn register_runtime_instance(
         port,
         capabilities,
         workload_class,
+        discovery_metadata,
         receipts,
     } = registration;
     node.register_native_backend(
@@ -201,6 +203,7 @@ pub(super) async fn register_runtime_instance(
             model_name,
             capabilities,
             workload_class,
+            discovery_metadata,
         )
         .await;
     }
@@ -356,6 +359,7 @@ mod tests {
                 port: 0,
                 capabilities: Default::default(),
                 workload_class: mesh::ModelWorkloadClass::CausalGeneration,
+                discovery_metadata: None,
                 receipts: false,
             },
         )

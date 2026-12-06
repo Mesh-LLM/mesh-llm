@@ -460,10 +460,12 @@ fn operations(class: Option<ModelWorkloadClass>) -> Vec<String> {
 }
 
 fn descriptor_operations(descriptor: Option<&ServedModelDescriptor>) -> Vec<String> {
-    let class = descriptor
-        .and_then(|descriptor| descriptor.metadata.as_ref())
-        .and_then(|metadata| metadata.workload_class);
-    let mut names = operations(class);
+    let metadata = descriptor.and_then(|descriptor| descriptor.metadata.as_ref());
+    let class = metadata.and_then(|metadata| metadata.workload_class);
+    let mut names = metadata
+        .filter(|metadata| !metadata.operations.is_empty())
+        .map(|metadata| metadata.operations.clone())
+        .unwrap_or_else(|| operations(class));
     if let Some(descriptor) = descriptor {
         for (path, operation) in [
             ("/v1/audio/transcriptions", "transcription"),

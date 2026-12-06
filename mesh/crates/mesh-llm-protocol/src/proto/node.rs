@@ -823,6 +823,14 @@ pub struct ServedModelMetadata {
     /// Wrapper retains the distinction between an unprobed runtime and no observed levels.
     #[prost(message, optional, tag = "14")]
     pub thinking_efforts: ::core::option::Option<ThinkingEfforts>,
+    #[prost(string, optional, tag = "15")]
+    pub artifact_format: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "16")]
+    pub operations: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "17")]
+    pub input_modalities: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "18")]
+    pub output_modalities: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ThinkingEfforts {

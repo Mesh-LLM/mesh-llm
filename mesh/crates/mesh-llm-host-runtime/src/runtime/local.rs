@@ -130,6 +130,8 @@ pub(super) struct LocalRuntimeModelHandle {
     pub(super) slots: usize,
     pub(super) capabilities: models::ModelCapabilities,
     pub(super) workload_class: mesh::ModelWorkloadClass,
+    /// Discovery facts copied from Skippy's served-model API when available.
+    pub(super) discovery_metadata: Option<skippy_inference_api::ModelMetadata>,
     /// Render-only reasoning-control observations Skippy produced for this model.
     pub(super) thinking: Option<skippy_inference_api::thinking::ThinkingControls>,
     /// The runtime issues inference receipts, which the node advertises.
@@ -681,6 +683,7 @@ pub(super) async fn set_runtime_verified_served_model_capabilities(
     model_name: &str,
     capabilities: models::ModelCapabilities,
     workload_class: mesh::ModelWorkloadClass,
+    discovery_metadata: Option<&skippy_inference_api::ModelMetadata>,
 ) {
     node.update_served_model_descriptor(model_name, |existing| {
         runtime_verified_served_model_descriptor(
@@ -689,6 +692,7 @@ pub(super) async fn set_runtime_verified_served_model_capabilities(
             model_name,
             capabilities,
             workload_class,
+            discovery_metadata,
         )
     })
     .await;
@@ -702,6 +706,7 @@ pub(super) fn runtime_verified_served_model_descriptor(
     model_name: &str,
     capabilities: models::ModelCapabilities,
     workload_class: mesh::ModelWorkloadClass,
+    discovery_metadata: Option<&skippy_inference_api::ModelMetadata>,
 ) -> mesh::ServedModelDescriptor {
     let mut descriptor = existing.unwrap_or_else(|| mesh::ServedModelDescriptor {
         receipts: false,
@@ -722,10 +727,18 @@ pub(super) fn runtime_verified_served_model_descriptor(
     descriptor.identity.is_primary = model_name == primary_model_name;
     descriptor.capabilities_known = true;
     descriptor.capabilities = capabilities;
-    descriptor
-        .metadata
-        .get_or_insert_with(Default::default)
-        .workload_class = Some(workload_class);
+    let metadata = descriptor.metadata.get_or_insert_with(Default::default);
+    metadata.workload_class = Some(workload_class);
+    if let Some(source) = discovery_metadata {
+        metadata.artifact_format.clone_from(&source.artifact_format);
+        metadata.operations.clone_from(&source.operations);
+        metadata
+            .input_modalities
+            .clone_from(&source.input_modalities);
+        metadata
+            .output_modalities
+            .clone_from(&source.output_modalities);
+    }
     descriptor
 }
 
@@ -1290,6 +1303,7 @@ async fn start_local_skippy_model(
             slots: plan.slots,
             capabilities,
             workload_class,
+            discovery_metadata: None,
             thinking: skippy_model.thinking().cloned(),
             receipts,
             inner: LocalRuntimeBackendHandle::Skippy {
@@ -1581,6 +1595,7 @@ async fn start_local_package_v2_model(
             slots: plan.slots,
             capabilities,
             workload_class,
+            discovery_metadata: None,
             thinking: handle.thinking().cloned(),
             receipts,
             inner: LocalRuntimeBackendHandle::Skippy {

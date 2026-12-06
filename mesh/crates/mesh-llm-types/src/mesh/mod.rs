@@ -125,6 +125,18 @@ pub struct ServedModelMetadata {
     /// non-chat endpoint is supported.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workload_class: Option<ModelWorkloadClass>,
+    /// Artifact format reported by the serving runtime, such as `onnx`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact_format: Option<String>,
+    /// Operations reported by the serving runtime's discovery API.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub operations: Vec<String>,
+    /// Input modalities reported by the serving runtime's discovery API.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub input_modalities: Vec<String>,
+    /// Output modalities reported by the serving runtime's discovery API.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub output_modalities: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub architecture: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -156,6 +168,10 @@ impl ServedModelMetadata {
     pub fn is_empty(&self) -> bool {
         self.thinking_efforts.is_none()
             && self.workload_class.is_none()
+            && self.artifact_format.is_none()
+            && self.operations.is_empty()
+            && self.input_modalities.is_empty()
+            && self.output_modalities.is_empty()
             && self.architecture.is_none()
             && self.parameter_size.is_none()
             && self.parameter_count_b.is_none()
