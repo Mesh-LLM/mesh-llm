@@ -1179,6 +1179,10 @@ pub struct OwnerControlRequest {
     pub drain_model: ::core::option::Option<OwnerControlDrainModelRequest>,
     #[prost(message, optional, tag = "10")]
     pub kv_cache: ::core::option::Option<OwnerControlKvCacheRequest>,
+    #[prost(message, optional, tag = "11")]
+    pub get_status: ::core::option::Option<OwnerControlGetStatusRequest>,
+    #[prost(message, optional, tag = "12")]
+    pub watch_status: ::core::option::Option<OwnerControlWatchStatusRequest>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct OwnerControlResponse {
@@ -1202,6 +1206,10 @@ pub struct OwnerControlResponse {
     pub drain_model: ::core::option::Option<OwnerControlDrainModelResponse>,
     #[prost(message, optional, tag = "10")]
     pub kv_cache: ::core::option::Option<OwnerControlKvCacheResponse>,
+    #[prost(message, optional, tag = "11")]
+    pub get_status: ::core::option::Option<OwnerControlGetStatusResponse>,
+    #[prost(message, optional, tag = "12")]
+    pub watch_status: ::core::option::Option<OwnerControlWatchStatusResponse>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct OwnerControlError {
@@ -2090,4 +2098,120 @@ impl OwnerControlRefreshInventoryDisposition {
             _ => None,
         }
     }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OwnerControlGetStatusRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub requester_node_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bytes = "vec", tag = "2")]
+    pub target_node_id: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct OwnerControlGetStatusResponse {
+    #[prost(message, optional, tag = "1")]
+    pub status: ::core::option::Option<NodeStatus>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OwnerControlWatchStatusRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub requester_node_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bytes = "vec", tag = "2")]
+    pub target_node_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(uint32, tag = "3")]
+    pub interval_ms: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct OwnerControlWatchStatusResponse {
+    #[prost(message, optional, tag = "1")]
+    pub accepted: ::core::option::Option<OwnerControlWatchAccepted>,
+    #[prost(message, optional, tag = "2")]
+    pub update: ::core::option::Option<NodeStatus>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct NodeStatus {
+    #[prost(bytes = "vec", tag = "1")]
+    pub node_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(uint64, tag = "2")]
+    pub sequence: u64,
+    #[prost(uint64, tag = "3")]
+    pub observed_at_unix_ms: u64,
+    #[prost(uint64, tag = "4")]
+    pub process_start_unix_ms: u64,
+    #[prost(uint32, tag = "5")]
+    pub interval_ms: u32,
+    #[prost(message, optional, tag = "6")]
+    pub ownership: ::core::option::Option<SignedNodeOwnership>,
+    #[prost(string, optional, tag = "7")]
+    pub hostname: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, tag = "8")]
+    pub version: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "9")]
+    pub host: ::core::option::Option<HostMetrics>,
+    #[prost(message, repeated, tag = "10")]
+    pub gpus: ::prost::alloc::vec::Vec<GpuMetrics>,
+    #[prost(message, optional, tag = "11")]
+    pub runtime: ::core::option::Option<RuntimeSummary>,
+    #[prost(message, optional, tag = "12")]
+    pub usage: ::core::option::Option<UsageCounters>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct HostMetrics {
+    #[prost(uint32, optional, tag = "1")]
+    pub cpu_logical_count: ::core::option::Option<u32>,
+    #[prost(double, optional, tag = "2")]
+    pub cpu_utilization: ::core::option::Option<f64>,
+    #[prost(uint64, optional, tag = "3")]
+    pub memory_limit_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "4")]
+    pub memory_used_bytes: ::core::option::Option<u64>,
+    #[prost(message, repeated, tag = "5")]
+    pub filesystems: ::prost::alloc::vec::Vec<FilesystemMetrics>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct FilesystemMetrics {
+    #[prost(string, tag = "1")]
+    pub role: ::prost::alloc::string::String,
+    #[prost(uint64, optional, tag = "2")]
+    pub limit_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "3")]
+    pub used_bytes: ::core::option::Option<u64>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GpuMetrics {
+    #[prost(uint32, tag = "1")]
+    pub index: u32,
+    #[prost(string, optional, tag = "2")]
+    pub name: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "3")]
+    pub vendor: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint64, optional, tag = "4")]
+    pub memory_limit_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "5")]
+    pub memory_used_bytes: ::core::option::Option<u64>,
+    #[prost(double, optional, tag = "6")]
+    pub utilization: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "7")]
+    pub power_watts: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "8")]
+    pub temperature_celsius: ::core::option::Option<f64>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct RuntimeSummary {
+    #[prost(string, repeated, tag = "1")]
+    pub serving_models: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(uint32, tag = "2")]
+    pub inflight_requests: u32,
+    #[prost(string, optional, tag = "3")]
+    pub activity_state: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "4")]
+    pub role: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UsageCounters {
+    #[prost(uint64, tag = "1")]
+    pub requests: u64,
+    #[prost(uint64, tag = "2")]
+    pub input_tokens: u64,
+    #[prost(uint64, tag = "3")]
+    pub output_tokens: u64,
 }

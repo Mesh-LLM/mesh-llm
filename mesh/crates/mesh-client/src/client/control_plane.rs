@@ -1,17 +1,18 @@
 use crate::client::builder::MeshClient;
 use crate::crypto::OwnerKeypair;
 use crate::proto::node::{
-    NodeConfigSnapshot, OwnerControlApplyConfigRequest, OwnerControlApplyConfigResponse,
+    NodeConfigSnapshot, NodeStatus, OwnerControlApplyConfigRequest, OwnerControlApplyConfigResponse,
     OwnerControlConfigSnapshot, OwnerControlConfigUpdate, OwnerControlDrainModelRequest,
     OwnerControlDrainModelResponse, OwnerControlEnsureModelRequest,
     OwnerControlEnsureModelResponse, OwnerControlEnvelope, OwnerControlError,
-    OwnerControlErrorCode, OwnerControlGetConfigRequest, OwnerControlHandshake,
-    OwnerControlKvCacheOperation, OwnerControlKvCacheRequest, OwnerControlKvCacheResponse,
-    OwnerControlLoadModelRequest, OwnerControlLoadModelResponse, OwnerControlModelRef,
-    OwnerControlPluginCommandApproval, OwnerControlRefreshInventory,
+    OwnerControlErrorCode, OwnerControlGetConfigRequest, OwnerControlGetStatusRequest,
+    OwnerControlHandshake, OwnerControlKvCacheOperation, OwnerControlKvCacheRequest,
+    OwnerControlKvCacheResponse, OwnerControlLoadModelRequest, OwnerControlLoadModelResponse,
+    OwnerControlModelRef, OwnerControlPluginCommandApproval, OwnerControlRefreshInventory,
     OwnerControlRefreshInventoryRequest, OwnerControlRequest, OwnerControlResponse,
     OwnerControlUnloadModelRequest, OwnerControlUnloadModelResponse, OwnerControlWatchAccepted,
-    OwnerControlWatchConfigRequest, OwnerControlWatchConfigResponse, SignedNodeOwnership,
+    OwnerControlWatchConfigRequest, OwnerControlWatchConfigResponse, OwnerControlWatchStatusRequest,
+    SignedNodeOwnership,
 };
 use crate::protocol::{
     ALPN_CONTROL_V2, ALPN_V1, NODE_PROTOCOL_GENERATION, decode_owner_control_envelope,
@@ -245,6 +246,50 @@ pub struct OwnerControlScanRefreshResult {
     pub inventory: Option<OwnerControlRefreshInventory>,
 }
 
+pub struct OwnerControlStatusWatchStream {
+    send: iroh::endpoint::SendStream,
+    recv: iroh::endpoint::RecvStream,
+    request_id: u64,
+}
+
+impl OwnerControlStatusWatchStream {
+    pub fn request_id(&self) -> u64 {
+        self.request_id
+    }
+
+    async fn next_accepted(&mut self) -> Result<(), ControlPlaneClientError> {
+        let envelope = read_owner_control_message(&mut self.recv).await?;
+        let response = envelope.response.ok_or_else(|| {
+            ControlPlaneClientError::Protocol(
+                "watch_status: expected response in accepted frame".to_string(),
+            )
+        })?;
+        if response.watch_status.and_then(|r| r.accepted).is_none() {
+            return Err(ControlPlaneClientError::Protocol(
+                "watch_status: accepted frame missing accepted field".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub async fn next(&mut self) -> Result<NodeStatus, ControlPlaneClientError> {
+        let envelope = read_owner_control_message(&mut self.recv).await?;
+        envelope
+            .response
+            .and_then(|r| r.watch_status)
+            .and_then(|r| r.update)
+            .ok_or_else(|| {
+                ControlPlaneClientError::Protocol(
+                    "watch_status: update frame missing status payload".to_string(),
+                )
+            })
+    }
+
+    pub async fn close(&mut self) {
+        let _ = self.send.finish();
+    }
+}
+
 impl MeshClient {
     /// Bootstrap config transport using the explicit owner-control endpoint policy.
     ///
@@ -468,6 +513,8 @@ impl OwnerControlClient {
                     ensure_model: None,
                     drain_model: None,
                     kv_cache: None,
+                    get_status: None,
+                    watch_status: None,
                 },
             )
             .await?;
@@ -507,6 +554,8 @@ impl OwnerControlClient {
                     ensure_model: None,
                     drain_model: None,
                     kv_cache: None,
+                    get_status: None,
+                    watch_status: None,
                 },
             )
             .await?;
@@ -543,6 +592,8 @@ impl OwnerControlClient {
                     ensure_model: None,
                     drain_model: None,
                     kv_cache: None,
+                    get_status: None,
+                    watch_status: None,
                 },
             )
             .await?;
@@ -596,6 +647,73 @@ impl OwnerControlClient {
             ))
         })?;
         Ok(response)
+    }
+
+    pub async fn get_status(&self) -> Result<NodeStatus, ControlPlaneClientError> {
+        let response = self
+            .send_unary_request(
+                std::time::Duration::from_secs(OWNER_CONTROL_UNARY_RESPONSE_TIMEOUT_SECS),
+                |request_id, requester_node_id, target_node_id| OwnerControlRequest {
+                    request_id,
+                    get_status: Some(OwnerControlGetStatusRequest {
+                        requester_node_id,
+                        target_node_id,
+                    }),
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(|e| ControlPlaneClientError::Protocol(e.to_string()))?;
+        response
+            .get_status
+            .and_then(|r| r.status)
+            .ok_or_else(|| {
+                ControlPlaneClientError::Protocol(
+                    "owner-control get_status response missing payload".to_string(),
+                )
+            })
+    }
+
+    pub async fn watch_status(
+        &self,
+        interval_ms: u32,
+    ) -> Result<OwnerControlStatusWatchStream, ControlPlaneClientError> {
+        let request_id = self.next_request_id();
+        let (mut send, recv) = self.open_authenticated_stream().await?;
+        let envelope = OwnerControlEnvelope {
+            r#gen: NODE_PROTOCOL_GENERATION,
+            handshake: None,
+            request: Some(OwnerControlRequest {
+                request_id,
+                watch_status: Some(OwnerControlWatchStatusRequest {
+                    requester_node_id: self.endpoint.id().as_bytes().to_vec(),
+                    target_node_id: self.connection.remote_id().as_bytes().to_vec(),
+                    interval_ms,
+                }),
+                ..Default::default()
+            }),
+            response: None,
+            error: None,
+        };
+        write_owner_control_request(&mut send, &envelope).await?;
+        let mut stream = OwnerControlStatusWatchStream {
+            send,
+            recv,
+            request_id,
+        };
+        // Wait for the accepted frame
+        tokio::time::timeout(
+            std::time::Duration::from_secs(OWNER_CONTROL_UNARY_RESPONSE_TIMEOUT_SECS),
+            stream.next_accepted(),
+        )
+        .await
+        .map_err(|_| {
+            ControlPlaneClientError::Protocol(
+                "watch_status: timed out waiting for accepted frame".to_string(),
+            )
+        })?
+        .map_err(|e| ControlPlaneClientError::Protocol(e.to_string()))?;
+        Ok(stream)
     }
 
     pub async fn load_model(
@@ -772,6 +890,8 @@ impl OwnerControlClient {
                 ensure_model: None,
                 drain_model: None,
                 kv_cache: None,
+                get_status: None,
+                watch_status: None,
             }),
             response: None,
             error: None,

@@ -172,6 +172,9 @@ pub(crate) async fn dispatch_runtime_command(
         Some(RuntimeCommand::Guardrails { mode, port, json }) => {
             run_set_mesh_guardrails(*mode, *port, *json).await
         }
+        Some(RuntimeCommand::FleetStatus { endpoint, port, json }) => {
+            run_fleet_status(endpoint.as_deref(), *port, *json).await
+        }
         None => run_status(3131, false).await,
     }
 }
@@ -278,6 +281,54 @@ pub(crate) async fn run_control_scan_refresh(
         writeln!(out, "{line}")?;
     }
     Ok(())
+}
+
+pub(crate) async fn run_fleet_status(
+    endpoint: Option<&str>,
+    port: u16,
+    json_output: bool,
+) -> Result<()> {
+    if let Some(endpoint) = endpoint {
+        let body = post_runtime_payload(
+            port,
+            "/api/runtime/control/fleet-status",
+            &build_control_endpoint_request(endpoint),
+        )
+        .await?;
+        print_control_response("Fleet node status", &body, json_output)
+    } else {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(5))
+            .build()?;
+        let body = fetch_runtime_payload(&client, port, "/api/runtime/node-status").await?;
+        if json_output {
+            let mut out = mesh_llm_events::machine_out();
+            writeln!(out, "{}", serde_json::to_string_pretty(&body)?)?;
+        } else {
+            let mut out = mesh_llm_events::console_out();
+            writeln!(out, "Node: {}", body["node_id"].as_str().unwrap_or("?"))?;
+            writeln!(out, "Version: {}", body["version"].as_str().unwrap_or("?"))?;
+            if let Some(hostname) = body["hostname"].as_str() {
+                writeln!(out, "Hostname: {hostname}")?;
+            }
+            if let Some(role) = body["runtime"]["role"].as_str() {
+                writeln!(out, "Role: {role}")?;
+            }
+            let serving = body["runtime"]["serving_models"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default();
+            if !serving.is_empty() {
+                writeln!(out, "Serving: {serving}")?;
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(crate) async fn run_control_load_model(

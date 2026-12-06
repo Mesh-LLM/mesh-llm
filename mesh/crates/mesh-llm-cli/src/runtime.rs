@@ -263,4 +263,16 @@ pub enum RuntimeCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Show node status (local node or a remote fleet node via owner-control).
+    FleetStatus {
+        /// Explicit owner-control endpoint token for the target node (omit for local node).
+        #[arg(long)]
+        endpoint: Option<String>,
+        /// Console/API port of the local mesh-llm instance (default: 3131)
+        #[arg(long, default_value = "3131")]
+        port: u16,
+        /// Print the raw JSON payload.
+        #[arg(long)]
+        json: bool,
+    },
 }

@@ -142,5 +142,11 @@ pub(super) fn format_runtime(
             assembly.port(*port, DEFAULT_LOCAL_PORT);
             assembly.flag("json", *json);
         }
+        RuntimeCommand::FleetStatus { port, json, .. } => {
+            assembly.command.push_str(" fleet-status");
+            assembly.redact("--endpoint", true);
+            assembly.port(*port, DEFAULT_LOCAL_PORT);
+            assembly.flag("json", *json);
+        }
     }
 }
