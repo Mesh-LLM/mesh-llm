@@ -1,5 +1,8 @@
 //! Mesh-scoped model discovery, independent of compatibility API projections.
 
+pub mod catalog;
+pub mod query;
+
 use crate::mesh::{ModelRuntimeDescriptor, ModelWorkloadClass, ServedModelMetadata};
 use crate::models::ModelCapabilities;
 use serde::{Deserialize, Serialize};
@@ -105,14 +108,22 @@ impl MeshModel {
                 && self.operations.iter().any(|op| op == "chat"))
     }
 
+    pub fn llm_context_length(&self) -> Option<u32> {
+        self.providers
+            .iter()
+            .filter(|p| p.is_available_llm())
+            .filter_map(|p| p.runtime.as_ref()?.context_length)
+            .min()
+    }
+
     /// Whether a provider can currently serve the LLM contract. An available
     /// OCR replica sharing the ID cannot make an unavailable LLM eligible.
     pub fn is_available_llm(&self) -> bool {
         self.is_llm()
-            && self.providers.iter().any(|provider| {
-                provider.available
-                    && provider.workload_class == Some(ModelWorkloadClass::CausalGeneration)
-            })
+            && self
+                .providers
+                .iter()
+                .any(MeshModelProvider::is_available_llm)
     }
 }
 
@@ -142,6 +153,12 @@ pub struct MeshModelProvider {
     /// attached, republished verbatim. The host does not interpret them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requires: Option<serde_json::Value>,
+}
+
+impl MeshModelProvider {
+    pub fn is_available_llm(&self) -> bool {
+        self.available && self.workload_class == Some(ModelWorkloadClass::CausalGeneration)
+    }
 }
 
 #[cfg(test)]

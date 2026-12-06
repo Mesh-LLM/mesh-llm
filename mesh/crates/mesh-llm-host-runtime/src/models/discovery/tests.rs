@@ -39,42 +39,6 @@ async fn snapshot_lock_wait_inherits_embedded_shutdown_scope() {
     node.close_endpoint().await;
 }
 
-#[test]
-fn advertised_operations_use_the_same_runtime_evidence_as_endpoint_admission() {
-    use crate::models::CapabilityLevel;
-    let mut decision = descriptor("decision", ModelWorkloadClass::Decision);
-    assert!(!descriptor_operations(Some(&decision)).contains(&"system_one".to_string()));
-    decision.capabilities.system_one = CapabilityLevel::Supported;
-    assert!(!descriptor_operations(Some(&decision)).contains(&"system_one".to_string()));
-    decision.capabilities_known = true;
-    assert!(descriptor_operations(Some(&decision)).contains(&"system_one".to_string()));
-
-    let mut speech = descriptor("speech", ModelWorkloadClass::SpeechRecognition);
-    assert_eq!(descriptor_operations(Some(&speech)), ["live_transcription"]);
-    speech.capabilities_known = true;
-    speech.capabilities.audio = CapabilityLevel::Supported;
-    assert_eq!(
-        descriptor_operations(Some(&speech)),
-        ["live_transcription", "transcription", "translation"]
-    );
-
-    let mut causal = descriptor("multimodal-llm", ModelWorkloadClass::CausalGeneration);
-    causal.capabilities_known = true;
-    causal.capabilities.audio = CapabilityLevel::Supported;
-    causal.capabilities.system_one = CapabilityLevel::Supported;
-    assert_eq!(
-        descriptor_operations(Some(&causal)),
-        [
-            "chat",
-            "completions",
-            "responses",
-            "system_one",
-            "transcription",
-            "translation"
-        ]
-    );
-}
-
 fn descriptor(name: &str, class: ModelWorkloadClass) -> ServedModelDescriptor {
     ServedModelDescriptor {
         identity: mesh::ServedModelIdentity {

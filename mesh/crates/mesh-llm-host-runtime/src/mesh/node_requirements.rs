@@ -604,23 +604,14 @@ impl Node {
         active_policy: &ActiveMeshPolicyState,
         proof: &crate::DirectNodeAdmissionProof,
     ) -> std::result::Result<(), MeshRequirementRejectReason> {
-        proof.verify_for_live_sender(peer_id.as_bytes(), current_time_unix_ms())?;
-        if proof.mesh_id.trim() != active_policy.mesh_id
-            || proof.policy_hash.trim() != active_policy.policy_hash
-        {
-            return Err(MeshRequirementRejectReason::BuildProofInvalid);
-        }
-        if ann.mesh_id.as_deref() != Some(proof.mesh_id.as_str())
-            || ann.mesh_policy_hash.as_deref() != Some(proof.policy_hash.as_str())
-        {
-            return Err(MeshRequirementRejectReason::BuildProofInvalid);
-        }
-        let expected_attestation_hash =
-            direct_admission_attestation_hash(ann.release_attestation.as_ref());
-        if proof.attestation_hash.trim() != expected_attestation_hash {
-            return Err(MeshRequirementRejectReason::BuildProofInvalid);
-        }
-        Ok(())
+        proof.verify_membership(
+            peer_id,
+            &active_policy.mesh_id,
+            &active_policy.policy_hash,
+            ann.mesh_id.as_deref(),
+            ann.mesh_policy_hash.as_deref(),
+            ann.release_attestation.as_ref(),
+        )
     }
 
     pub(crate) fn build_self_direct_admission_proof(
@@ -629,22 +620,12 @@ impl Node {
         policy_hash: &str,
         release_attestation: Option<&crate::ReleaseBuildAttestation>,
     ) -> Option<crate::DirectNodeAdmissionProof> {
-        let attestation_hash = direct_admission_attestation_hash(release_attestation);
-        let signing_key =
-            ed25519_dalek::SigningKey::from_bytes(&self.endpoint_secret_key.to_bytes());
-        let mut proof = crate::DirectNodeAdmissionProof {
-            version: 1,
-            sender_id: self.endpoint.id().as_bytes().to_vec(),
-            mesh_id: mesh_id.to_string(),
-            policy_hash: policy_hash.to_string(),
-            attestation_hash,
-            timestamp_unix_ms: current_time_unix_ms(),
-            signature_algorithm: "ed25519".to_string(),
-            signature: Vec::new(),
-        };
-        proof.signature = ed25519_dalek::Signer::sign(&signing_key, &proof.canonical_bytes().ok()?)
-            .to_bytes()
-            .to_vec();
-        Some(proof)
+        crate::DirectNodeAdmissionProof::sign_for_endpoint(
+            &self.endpoint_secret_key,
+            mesh_id,
+            policy_hash,
+            release_attestation,
+        )
+        .ok()
     }
 }

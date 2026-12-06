@@ -450,13 +450,15 @@ pub(super) fn descriptor_for_model<'a>(
         .iter()
         .find(|descriptor| descriptor.identity.model_name == model_name)
         .or_else(|| {
-            descriptors.iter().find(|descriptor| {
-                super::model_names::public_model_id(
+            let candidates = descriptors.iter().map(|descriptor| {
+                let id = super::model_names::public_model_id(
                     &descriptor.identity.model_name,
                     Some(descriptor),
                     "",
-                ) == model_name
-            })
+                );
+                (descriptor, id)
+            });
+            mesh_llm_types::mesh::model_names::resolve_public_id(model_name, candidates)
         })
 }
 

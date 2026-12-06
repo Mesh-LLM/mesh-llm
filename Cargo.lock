@@ -4270,6 +4270,7 @@ dependencies = [
 name = "mesh-llm-nodejs"
 version = "0.81.0-rc.2"
 dependencies = [
+ "mesh-llm-client",
  "mesh-llm-sdk",
  "napi",
  "napi-build",
@@ -4527,11 +4528,14 @@ dependencies = [
 name = "mesh-llm-types"
 version = "0.81.0-rc.2"
 dependencies = [
+ "anyhow",
+ "base64 0.23.1",
  "hex",
  "serde",
  "serde_json",
  "sha2 0.11.0",
  "skippy-model-artifact",
+ "skippy-model-ref",
 ]
 
 [[package]]

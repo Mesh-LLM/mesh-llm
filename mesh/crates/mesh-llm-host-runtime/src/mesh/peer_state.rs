@@ -179,9 +179,13 @@ pub(crate) fn routes_model(peer: &PeerInfo, model: &str) -> bool {
     } else {
         &peer.serving_models
     };
-    raw.iter().any(|candidate| {
-        candidate == model || public_model_id_for_routable_model(peer, candidate) == model
-    })
+    raw.iter().any(|candidate| candidate == model)
+        || mesh_llm_types::mesh::model_names::resolve_public_id(
+            model,
+            raw.iter()
+                .map(|name| ((), public_model_id_for_routable_model(peer, name))),
+        )
+        .is_some()
 }
 
 pub(crate) fn http_routable_models(peer: &PeerInfo) -> Vec<String> {
@@ -197,21 +201,33 @@ pub(crate) fn routes_http_model(peer: &PeerInfo, model: &str) -> bool {
 }
 
 pub(crate) fn public_model_id_for_routable_model(peer: &PeerInfo, model: &str) -> String {
-    peer.served_model_descriptors
+    let (base, profile) = model.rsplit_once('#').unwrap_or((model, ""));
+    let descriptors = &peer.served_model_descriptors;
+    let descriptor = descriptors
         .iter()
         .find(|descriptor| descriptor.identity.model_name == model)
-        .and_then(|descriptor| public_model_id_from_identity(&descriptor.identity))
-        .unwrap_or_else(|| canonical_demand_model_ref(model))
+        .or_else(|| descriptors.iter().find(|d| d.identity.model_name == base));
+    let Some(id) = descriptor.and_then(|d| public_model_id_from_identity(&d.identity)) else {
+        return canonical_demand_model_ref(model);
+    };
+    if profile.is_empty() {
+        id
+    } else {
+        format!("{id}#{profile}")
+    }
 }
 
 pub(crate) fn advertised_context_length(peer: &PeerInfo, model: &str) -> Option<u32> {
     advertised_context_length_for_runtime_model(peer, model).or_else(|| {
+        let descriptor = super::model_identity::routable_descriptor_for_name(
+            &peer.served_model_descriptors,
+            model,
+        )?;
+        let public_id = public_model_id_for_routable_model(peer, &descriptor.identity.model_name);
         peer.served_model_descriptors
             .iter()
-            .filter(|descriptor| {
-                let runtime_name = descriptor.identity.model_name.as_str();
-                runtime_name != model
-                    && public_model_id_for_routable_model(peer, runtime_name) == model
+            .filter(|d| {
+                public_model_id_for_routable_model(peer, &d.identity.model_name) == public_id
             })
             .find_map(|descriptor| {
                 advertised_context_length_for_runtime_model(peer, &descriptor.identity.model_name)
