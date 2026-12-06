@@ -73,7 +73,7 @@ pub(super) fn report_split_start_failed(model_ref: &str, error: &str) {
 }
 
 /// Report a participant that has waited on one coordinator for `waited`.
-pub(super) fn report_split_standby_stalled(model_ref: &str, coordinator: &str, waited: Duration) {
+fn report_split_standby_stalled(model_ref: &str, coordinator: &str, waited: Duration) {
     raise(
         SPLIT_STANDBY_STALLED_REASON,
         model_ref,
@@ -95,7 +95,7 @@ pub(super) fn clear_split_start_warnings(model_ref: &str) {
 
 /// Clear only the stall warning, keeping a `split_start_failed` raised by
 /// this node for the same model.
-pub(super) fn clear_split_standby_stalled(model_ref: &str) {
+fn clear_split_standby_stalled(model_ref: &str) {
     submit(
         DiagnosticEventKind::WarningCleared,
         SPLIT_STANDBY_STALLED_REASON,
@@ -121,7 +121,7 @@ fn raise(reason: &str, model_ref: &str, message: &str) {
 /// participant keeps getting `Standby` every round even after the coordinator
 /// assigned it a stage, because stages reach it through stage control. Its
 /// own stage statuses are the only sign that the split is not stalled.
-pub(super) async fn has_local_stage(node: &crate::mesh::Node, model_ref: &str) -> bool {
+async fn has_local_stage(node: &crate::mesh::Node, model_ref: &str) -> bool {
     let local = node.id();
     node.stage_runtime_statuses().await.iter().any(|status| {
         status.node_id == Some(local)
@@ -162,7 +162,7 @@ fn submit(kind: DiagnosticEventKind, reason: &str, model_ref: &str, message: Opt
 
 /// What the start loop should do with the stall warning after one standby round.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum StandbyStall {
+enum StandbyStall {
     /// Nothing to report or clear.
     Quiet,
     /// The wait on this coordinator just reached [`SPLIT_STANDBY_STALL_AFTER`].
@@ -182,9 +182,28 @@ pub(super) struct StandbyStallTracker {
 }
 
 impl StandbyStallTracker {
+    /// Handle one standby round of the start loop for `model_ref`: raise the
+    /// stall warning when this node has waited too long with no stage, clear
+    /// it when that stops being true.
+    pub(super) async fn record_round(
+        &mut self,
+        node: &crate::mesh::Node,
+        model_ref: &str,
+        coordinator: &str,
+    ) {
+        let has_stage = has_local_stage(node, model_ref).await;
+        match self.observe(coordinator, has_stage, std::time::Instant::now()) {
+            StandbyStall::Raise(waited) => {
+                report_split_standby_stalled(model_ref, coordinator, waited);
+            }
+            StandbyStall::Clear => clear_split_standby_stalled(model_ref),
+            StandbyStall::Quiet => {}
+        }
+    }
+
     /// Record one standby round for `coordinator` at `now`. `has_local_stage`
     /// says whether this node already runs or loads a stage of the model.
-    pub(super) fn observe(
+    fn observe(
         &mut self,
         coordinator: &str,
         has_local_stage: bool,
