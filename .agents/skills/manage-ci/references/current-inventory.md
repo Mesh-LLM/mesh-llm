@@ -104,8 +104,9 @@ SwiftPM manifest as a three-day Actions artifact. It shares the
 `prepare-swift-release` action with production and remains independent of
 the required PR checks.
 
-If a runner is unavailable, set `DEPOT_RUNNERS_ENABLED=false` and start
-a fresh run. That selects the GitHub labels listed in the job tables.
+If a main CI or release run is stuck waiting for a Depot runner, cancel the
+blocked run to free its concurrency group. Set `DEPOT_RUNNERS_ENABLED=false`
+and start a fresh run. That selects the GitHub labels listed in the job tables.
 
 ## Other workflows
 
