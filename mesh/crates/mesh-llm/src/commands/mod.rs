@@ -236,7 +236,7 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
             parallel,
         } => run_load(name, *port, LoadSizing::from_flags(*ctx_size, *parallel)).await,
         Command::Unload { name, port } => run_drop(name, *port).await,
-        Command::Status { port } => run_status(*port).await,
+        Command::Status { port, json } => run_status(*port, *json).await,
         Command::Stop => run_stop(),
         Command::ServiceHost => mesh_llm_commands::setup::run_service_host(),
         Command::Discover(DiscoverArgs {

@@ -598,6 +598,7 @@ Use this to inspect model status from a running local runtime.
 Switches:
 
 - `--port <PORT>`: target management/API port (default `3131`).
+- `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`.
 
 ### `private`
 

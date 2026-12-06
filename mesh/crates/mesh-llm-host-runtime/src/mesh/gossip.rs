@@ -966,6 +966,13 @@ impl Node {
             );
             return;
         }
+        // A peer we could not reach again is dead to transitive discovery for
+        // DEAD_PEER_TTL, as one removed by heartbeat or a confirmed PEER_DOWN
+        // is, so gossip that still lists it does not queue a new dial. Its own
+        // reconnection clears the entry.
+        if reason.yields_to_live_connection() && state.peers.contains_key(&id) {
+            state.dead_peers.insert(id, std::time::Instant::now());
+        }
         // A peer that leaves stops being listed with plugin keys; what it
         // withdrew stays listed.
         self.plugin_keys.forget_peer(id);

@@ -27,8 +27,8 @@ pub use super::request_parse::{
 };
 pub(crate) use super::response::{
     PeerServedModelSink, ServedByNodeIdSink, append_safe_header, is_valid_header_name,
-    send_400_observed, send_409_observed, send_503_observed, send_error_observed,
-    send_json_with_status_and_headers_observed, send_model_not_ready_observed,
+    send_400_observed, send_409_observed, send_503_observed, send_503_with_code_observed,
+    send_error_observed, send_json_with_status_and_headers_observed, send_model_not_ready_observed,
     send_route_not_found_observed,
 };
 pub(crate) use super::routing_rank::request_budget_tokens_from_parts;
@@ -351,6 +351,7 @@ enum MeshRouteResult {
 pub(crate) struct RouteSelectionMetadata<'a> {
     pub(crate) provider: Option<&'a str>,
     pub(crate) engine: Option<&'a str>,
+    pub(crate) observe_local_inference: bool,
 }
 
 fn capture_path_for_request(request: &BufferedHttpRequest) -> &str {
@@ -1945,12 +1946,39 @@ pub async fn route_http_endpoint_request(
     {
         return outcome;
     }
+    // Boxed so the handoff's `select!` future stays off this frame on Windows debug builds.
+    let _gpu_handoff = match Box::pin(super::ingress::plugin_gpu_handoff::acquire_for_route(
+        node,
+        tcp_stream,
+        route_metadata.provider,
+        model,
+    ))
+    .await
+    {
+        Ok(lease) => lease,
+        Err(error) => {
+            error.record_route_accounting(node, model, route_metadata, route_observer);
+            return error.into_outcome();
+        }
+    };
     let started = Instant::now();
     route_observer.route_selected_with_metadata(
         model,
         route_metadata.provider,
         route_metadata.engine,
     );
+    let pending_observation =
+        crate::plugin::inference_observation::plugin_endpoint::PendingPluginExecutionObservation::prepare_for_request(
+            model,
+            request,
+            route_metadata.observe_local_inference,
+        );
+    #[cfg(test)]
+    if route_metadata.provider.is_some()
+        && let Some(lifecycle) = node.native_model_lifecycle.get()
+    {
+        lifecycle.record_test_checkpoint("plugin_endpoint_dial");
+    }
     let lifecycle_attempt = route_observer.start_proxy_attempt();
     let result = route_http_endpoint_attempt(
         tcp_stream,
@@ -1967,6 +1995,7 @@ pub async fn route_http_endpoint_request(
             trust: request.trust,
             receipt_audit: None,
         },
+        pending_observation,
     )
     .await;
     finish_route_attempt(

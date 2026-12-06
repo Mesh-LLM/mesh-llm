@@ -22,8 +22,9 @@ adds peer discovery, transport, routing, plugins and the console around the
 same Skippy serving implementation.
 
 This repository holds Mesh only: the host, console, website and SDKs. It uses
-the Skippy crates as Git dependencies pinned in the root `Cargo.toml`, and loads
-Skippy's native runtime at run time instead of linking it.
+the Skippy crates from crates.io at the exact version pinned in the root
+`Cargo.toml`, and loads Skippy's native runtime at run time instead of linking
+it.
 
 Bare `just` (or `just build`) builds everything needed to run a model: it
 downloads the native runtime the pinned Skippy release published for this
@@ -216,8 +217,8 @@ queue.
 
 ## Install and build notes
 
-Tagged releases package a MeshLLM host for Apple Silicon, Linux x86_64 and
-ARM64, and Windows x86_64 and ARM64. The macOS archive includes Metal. The
+Tagged releases package one MeshLLM host payload per platform for Apple Silicon,
+Linux x86_64 and ARM64, and Windows x86_64 and ARM64. The macOS archive includes Metal. The
 Linux and Windows archives include a CPU runtime. The host can also download
 compatible runtimes from the pinned Skippy release. CUDA is available for
 Linux x86_64 and ARM64 and Windows x86_64. ROCm and Vulkan are available for
@@ -398,10 +399,23 @@ runner policy. Pull requests remain on GitHub-hosted runners. Hardware-qualified
 See [MAINTAINERS.md](MAINTAINERS.md) for the Mesh maintainers
 and [CONTRIBUTING.md](CONTRIBUTING.md) to get involved.
 
-Mesh LLM is experimental distributed-systems software. When you report bugs,
-include the command you ran, platform/backend flavor, `/api/status` output if
-available, and whether the node was private, published, or joined with `--auto`.
+## Project sponsors
 
-## Support
+Mesh LLM is free and open source, thanks to the hard work of contributors and sponsors.
 
-The Mesh LLM project thanks [spiral.xyz](https://spiral.xyz) for their support.
+Thank you to [Spiral](https://spiral.xyz) and [General Inference](https://generalinference.xyz)
+for backing the project.
+
+<table>
+  <tr>
+    <td align="center" valign="middle" width="280" height="120">
+      <a href="https://spiral.xyz">
+        <img alt="Spiral" src="mesh/docs/sponsors/spiral-logo.svg" height="72">
+      </a>
+    </td>
+    <td align="center" valign="middle" width="280" height="120">
+      <a href="https://generalinference.xyz/#gh-light-mode-only"><img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo.svg" height="32"></a>
+      <a href="https://generalinference.xyz/#gh-dark-mode-only"><img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo-white.svg" height="32"></a>
+    </td>
+  </tr>
+</table>

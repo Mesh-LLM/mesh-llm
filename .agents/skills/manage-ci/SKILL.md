@@ -22,8 +22,9 @@ skill and the inventory in the same change.
 ## What runs
 
 - `ci.yml` runs on every pull request and on pushes to `main`: `just lint`,
-  `just test-rust --locked --no-fail-fast` on Linux, macOS and Windows, `just test-ui`, and
-  one Linux CPU inference and mesh routing smoke plus short CPU host smokes on
+  `just test-rust --locked --no-fail-fast` on Linux, macOS and Windows, `just test-ui`,
+  `just deny` (RustSec advisories, policy in `deny.toml`), and
+  Linux CPU inference, mesh routing and two-node split smokes plus short CPU host smokes on
   macOS and both Windows architectures. Each host smoke installs the published
   Skippy CPU runtime and makes one request. Windows ARM64 also runs the normal
   build and serves from the runtime beside the executable with an empty cache.
@@ -119,9 +120,10 @@ commands.
 - Never dispatch `release.yml`, push a tag, publish a release or deploy without
   a maintainer asking for exactly that. A canary (`canary: true`) builds and
   checks everything and publishes nothing, but still needs to be asked for.
-- The handoff to `Mesh-LLM/mesh-packaging` is off. `release.yml`'s last job
-  fails on purpose if `MESH_PACKAGING_DISPATCH` is turned on. The proposed
-  contract is `mesh/docs/design/PACKAGING_HANDOFF.md`.
+- The handoff to `Mesh-LLM/mesh-packaging` is opt-in. Keep
+  `MESH_PACKAGING_DISPATCH` off until the receiver passes the two-repository
+  dry run. The contract and fixture workflow are documented in
+  `mesh/docs/design/PACKAGING_HANDOFF.md`.
 - Release signing keys are secrets. Never print them, and never add a step
   that uploads them.
 

@@ -480,6 +480,7 @@ async fn a_plugin_endpoint_never_serves_a_receipts_request() {
             protocol: None,
             address: format!("http://127.0.0.1:{plugin_port}"),
             models: vec![MODEL.into()],
+            observe_local_inference: false,
         }])
         .await;
     // no runtime here, and a peer that serves the name for another workload:

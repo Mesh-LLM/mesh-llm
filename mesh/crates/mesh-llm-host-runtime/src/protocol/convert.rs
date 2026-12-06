@@ -1305,7 +1305,7 @@ fn full_config_toml_to_mesh(
         return Ok(None);
     };
 
-    let mut parsed = crate::plugin::parse_config_toml(config_toml)
+    let mut parsed = mesh_llm_config::parse_config_toml(config_toml)
         .context("invalid full config_toml payload")?;
     if parsed.version.is_none() {
         parsed.version = Some(snapshot.version);
@@ -1365,6 +1365,7 @@ fn legacy_proto_config_to_mesh(
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            exclusive_gpu: None,
             openai_exchange_grant: None,
             command: p.command.clone(),
             args: p.args.clone(),

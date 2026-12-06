@@ -117,8 +117,8 @@ mod stage_transport_bridge;
 mod stun;
 mod weights_digest;
 
-pub(crate) use connections::parse_invite_token;
 use connections::*;
+pub(crate) use connections::{InviteTokenMaterial, parse_invite_token};
 pub(crate) use host_role_claims::{HostRoleClaim, HostRoleClaims};
 use mesh_llm_membership::connection_reservation::*;
 use mesh_llm_membership::state::MembershipState;

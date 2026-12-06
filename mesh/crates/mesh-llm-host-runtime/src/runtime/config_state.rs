@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use crate::plugin::{
     ConfigStore, MeshConfig, config_to_toml, load_config,
-    validate_config_diagnostics_with_installed_plugin_schemas,
+    validate_config_diagnostics_with_plugin_command_manifests,
 };
 use crate::protocol::convert::{canonical_config_hash, mesh_config_to_proto};
 
@@ -639,6 +639,12 @@ impl ConfigState {
         // this state. Holding the file's lock from this read until the pending
         // apply is written and dropped keeps such an edit from landing in
         // between, where this write would undo it.
+        if expected_revision != self.revision {
+            record_config_operational_event(ConfigOperationalEvent::ApplyRejected);
+            return ConfigApplyPreparation::Immediate(ApplyResult::RevisionConflict {
+                current_revision: self.revision,
+            });
+        }
         let file_lock = match mesh_llm_config::lock_config_file(&self.config_path) {
             Ok(lock) => lock,
             Err(error) => {
@@ -653,10 +659,19 @@ impl ConfigState {
         // current list, so a stale snapshot cannot bring back a removed node.
         // A file that cannot be read gives no current list to keep, and
         // writing this state's could restore a removed node, so the apply is
-        // refused until the file is fixed.
+        // refused until the file is fixed. Parse structurally here without
+        // probing command plugins so an operator can still remove a broken one.
         if new_config.private == self.config.private {
-            match load_config(Some(&self.config_path)) {
-                Ok(on_disk) => new_config.private = on_disk.private,
+            let on_disk_private = if self.config_path.exists() {
+                std::fs::read_to_string(&self.config_path)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|raw| mesh_llm_config::parse_config_toml(&raw))
+                    .map(|on_disk| on_disk.private)
+            } else {
+                Ok(MeshConfig::default().private)
+            };
+            match on_disk_private {
+                Ok(private) => new_config.private = private,
                 Err(error) => {
                     record_config_operational_event(ConfigOperationalEvent::ApplyRejected);
                     return ConfigApplyPreparation::Immediate(ApplyResult::PersistError(format!(
@@ -676,7 +691,7 @@ impl ConfigState {
             .flatten();
         let raw_toml = raw_toml_override.or(serialized_toml.as_deref());
         let diagnostics =
-            validate_config_diagnostics_with_installed_plugin_schemas(&new_config, raw_toml);
+            validate_config_diagnostics_with_plugin_command_manifests(&new_config, raw_toml);
         record_config_operational_event(ConfigOperationalEvent::Diagnostics(
             ConfigDiagnosticsOutcome::from_diagnostics(&diagnostics),
         ));
@@ -688,13 +703,6 @@ impl ConfigState {
             return ConfigApplyPreparation::Immediate(ApplyResult::ValidationError {
                 error: legacy_validation_error_text(&diagnostics),
                 diagnostics,
-            });
-        }
-
-        if expected_revision != self.revision {
-            record_config_operational_event(ConfigOperationalEvent::ApplyRejected);
-            return ConfigApplyPreparation::Immediate(ApplyResult::RevisionConflict {
-                current_revision: self.revision,
             });
         }
 

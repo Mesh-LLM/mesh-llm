@@ -46,8 +46,8 @@ For the trusted-local ledger, retention, and capture guidance, see
 mesh-llm --version
 ```
 
-Release builds report the released package version, such as `mesh-llm 0.81.0-rc.1`.
-Local source builds may include build metadata, such as `mesh-llm 0.81.0-rc.1+gABCDEF.dirty`, so you can tell exactly which commit produced the binary. Compatibility checks, native-runtime cache paths, and release identity still use the plain release version.
+Release builds report the released package version, such as `mesh-llm 0.81.0-rc.2`.
+Local source builds may include build metadata, such as `mesh-llm 0.81.0-rc.2+gABCDEF.dirty`, so you can tell exactly which commit produced the binary. Compatibility checks, native-runtime cache paths, and release identity still use the plain release version.
 
 ## Start here (common tasks)
 
@@ -825,6 +825,7 @@ Use this to inspect model status from a running local runtime.
 Switches:
 
 - `--port <PORT>`: target management/API port (default `3131`).
+- `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`.
 
 ### `private`
 

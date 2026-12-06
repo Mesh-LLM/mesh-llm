@@ -264,6 +264,7 @@ mod tests {
             commit_message: "test: committed",
             served_by: None,
             route_observer: OpenAiRouteObserver::default(),
+            require_sse_done: false,
         };
         let policy = ResponseRetryPolicy::next_target_available(false);
         relay_attempted_response(&mut client, &mut upstream, probed, context, policy, adapter)

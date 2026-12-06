@@ -19,6 +19,7 @@ pub const SUPPORTED_PLUGIN_CONFIG_SCHEMA_VERSION: u32 = 1;
 pub enum PluginSchemaAvailability {
     Available(PluginConfigSchema),
     NotInstalled,
+    CommandProbeFailed,
     MissingSchema,
     UnsupportedVersion { version: u32 },
 }
@@ -172,6 +173,19 @@ where
                         settings_path,
                         format!(
                             "plugin '{}' is not installed, so custom settings cannot be validated in strict mode",
+                            entry.name
+                        ),
+                    ));
+                }
+            }
+            PluginSchemaAvailability::CommandProbeFailed => {
+                if has_custom_settings {
+                    diagnostics.push(plugin_diagnostic(
+                        ConfigDiagnosticCode::SchemaUnavailable,
+                        ConfigDiagnosticSeverity::Error,
+                        settings_path,
+                        format!(
+                            "plugin '{}' did not return a valid manifest from its configured command with --print-package-manifest, so custom settings cannot be validated in strict mode",
                             entry.name
                         ),
                     ));
@@ -524,6 +538,7 @@ pub(crate) fn plugin_misplaced_key_diagnostics(raw_toml: Option<&str>) -> Vec<Co
         "web_ui_primary_tab",
         "allow_peer_blocks",
         "allow_inference_observation",
+        "exclusive_gpu",
         "openai_exchange_grant",
         "operation_bindings",
         "command",
@@ -874,6 +889,7 @@ name = "other-endpoint"
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            exclusive_gpu: None,
             openai_exchange_grant: None,
             command: None,
             args: Vec::new(),

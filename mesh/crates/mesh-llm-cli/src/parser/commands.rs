@@ -679,6 +679,9 @@ pub enum Command {
         /// Console/API port of the running mesh-llm instance (default: 3131)
         #[arg(long, default_value = "3131")]
         port: u16,
+        /// Print machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
     },
     /// Discover meshes and optionally auto-join one.
     Discover(DiscoverArgs),
@@ -1707,6 +1710,20 @@ mod tests {
             }
             other => panic!("unexpected command: {other:?}"),
         }
+    }
+
+    #[test]
+    fn status_accepts_the_json_flag() {
+        let cli = Cli::parse_from(["mesh-llm", "status", "--json"]);
+        assert!(matches!(
+            cli.command,
+            Some(Command::Status { json: true, .. })
+        ));
+        let cli = Cli::parse_from(["mesh-llm", "status"]);
+        assert!(matches!(
+            cli.command,
+            Some(Command::Status { json: false, .. })
+        ));
     }
 
     #[test]
