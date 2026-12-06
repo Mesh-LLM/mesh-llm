@@ -22,9 +22,9 @@ runners.
 |---|---|---|
 | Select Skippy revision | `ubuntu-24.04` | Parse/resolve once; share temporary manifest/lockfile for overrides |
 | Lint | `ubuntu-24.04` | `just lint --locked` |
-| Test | `ubuntu-24.04`, `macos-15`, `windows-2022` | `just test-rust --locked --no-fail-fast`; on Windows, also verifies portable ZIP entry names with Windows PowerShell |
+| Test | `ubuntu-24.04`, `macos-15`, `windows-2022` | `just test-rust --locked --no-fail-fast`; on Windows, also verifies portable ZIP entry names with Windows PowerShell. Windows sets `ORT_CACHE_DIR` under `RUNNER_TEMP` so ONNX Runtime downloads and Cargo outputs share the build volume. |
 | Console | `ubuntu-24.04` | `just test-ui` |
-| Dependency advisories | `ubuntu-24.04` | `just deny`: RustSec vulnerabilities and yanked crates in `Cargo.lock`, policy in `deny.toml`; `scripts/check-dalek-exception.sh` keeps its curve25519-dalek exception to 4.1.3 |
+| Dependency advisories | `ubuntu-24.04` | `just deny`: RustSec vulnerabilities and yanked crates in `Cargo.lock`, policy in `deny.toml`; waits for Skippy selection and downloads the exact temporary manifest/lockfile artifact for test-only overrides. `scripts/check-dalek-exception.sh` keeps its curve25519-dalek exception to 4.1.3 |
 | Public website | `ubuntu-24.04` | `scripts/ci-website.sh` |
 | Inference smoke (CPU) | `ubuntu-24.04` | Download release runtime or `scripts/ci-skippy-runtime.sh`; `just mesh`, `just smoke`, `scripts/ci-two-node-client-serving-smoke.sh`, `scripts/ci-two-node-split-smoke.py` (a pinned public layer package split across two serving nodes, restored from the Actions cache), `just test-with-runtime --locked` |
 | CPU host smoke | `macos-15`, `windows-2022`, `windows-11-arm` | Pinned runs only: `scripts/ci-cpu-host-smoke.py` installs and uses the published CPU runtime. Windows ARM64 also exercises `just build backend=cpu` and starts with its adjacent runtime and an empty cache. |
