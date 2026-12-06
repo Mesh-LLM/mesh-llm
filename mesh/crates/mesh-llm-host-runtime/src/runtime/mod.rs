@@ -67,6 +67,7 @@ mod shutdown_signal;
 mod shutdown_steps;
 mod split_participant_settle;
 mod split_planning;
+mod split_start_diagnostics;
 mod split_topology_lock;
 pub(crate) mod stage_admission;
 mod startup_handles;
