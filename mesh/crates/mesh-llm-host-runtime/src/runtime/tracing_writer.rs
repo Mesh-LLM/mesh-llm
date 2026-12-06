@@ -457,7 +457,11 @@ pub(super) fn runtime_tracing_subscriber()
                 .add_directive("skippy_runtime_install=warn".parse()?)
                 // Telemetry export failures and the pre-existing exporter-disarm
                 // warn in this module must reach the dashboard by default.
-                .add_directive("mesh_llm_host_runtime::runtime::survey=info".parse()?),
+                .add_directive("mesh_llm_host_runtime::runtime::survey=info".parse()?)
+                // A stopped or stalled split start is an active warning.
+                .add_directive(
+                    "mesh_llm_host_runtime::runtime::split_start_diagnostics=warn".parse()?,
+                ),
         )
         .with_writer(MeshTracingStderr)
         .finish())
