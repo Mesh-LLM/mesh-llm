@@ -318,6 +318,7 @@ pub(super) async fn load_split_runtime_generation(
 }
 
 /// Load and register an elected split generation with its serving capabilities.
+#[allow(clippy::too_many_lines)]
 pub(super) async fn load_split_runtime_generation_inner(
     spec: &SplitGenerationLoadSpec<'_>,
     cleanup_on_error: &mut bool,
