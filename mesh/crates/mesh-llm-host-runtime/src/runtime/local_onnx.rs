@@ -43,11 +43,7 @@ pub(super) async fn start(
         "ONNX bundle requires {} of local capacity",
         super::split_planning::format_gb(required)
     );
-    let device = match spec.device_override.as_deref() {
-        Some(value) if value.eq_ignore_ascii_case("cpu") => onnx::DeviceSelection::Cpu,
-        _ => onnx::DeviceSelection::Auto,
-    }
-    .resolve()?;
+    let device = device_selection(spec.device_override.as_deref(), spec.pinned_gpu)?.resolve()?;
     let models = ManagedModels::new(None);
     let _ = emit_event(OutputEvent::ModelLoading {
         model: model.clone(),
@@ -120,6 +116,51 @@ pub(super) async fn start(
     ))
 }
 
+pub(super) fn device_selection(
+    device_override: Option<&str>,
+    pinned_gpu: Option<&super::StartupPinnedGpuTarget>,
+) -> Result<onnx::DeviceSelection> {
+    match device_override.map(str::trim) {
+        Some(value) if value.eq_ignore_ascii_case("cpu") => Ok(onnx::DeviceSelection::Cpu),
+        Some(value) if value.eq_ignore_ascii_case("ane") => Ok(onnx::DeviceSelection::Ane),
+        Some(value) if value.eq_ignore_ascii_case("auto") => Ok(onnx::DeviceSelection::Auto),
+        Some(value) => {
+            let Some(gpu) = pinned_gpu.filter(|gpu| gpu.backend_device.eq_ignore_ascii_case(value))
+            else {
+                anyhow::bail!("unsupported ONNX device selection {value}; use CPU, ANE, or auto");
+            };
+            pinned_device_selection(gpu)
+        }
+        None => pinned_gpu.map_or(Ok(onnx::DeviceSelection::Auto), pinned_device_selection),
+    }
+}
+
+pub(super) fn is_cpu_execution(selection: onnx::DeviceSelection) -> Result<bool> {
+    match selection {
+        onnx::DeviceSelection::Cpu => {
+            selection.resolve()?;
+            Ok(true)
+        }
+        onnx::DeviceSelection::Ane => {
+            selection.resolve()?;
+            Ok(false)
+        }
+        onnx::DeviceSelection::Auto => {
+            selection.resolve()?;
+            Ok(onnx::DeviceSelection::Ane.resolve().is_err())
+        }
+    }
+}
+
+fn pinned_device_selection(gpu: &super::StartupPinnedGpuTarget) -> Result<onnx::DeviceSelection> {
+    anyhow::ensure!(
+        gpu.unified_memory && gpu.backend_device.to_ascii_uppercase().starts_with("MTL"),
+        "Skippy ONNX does not support pinned device {}; supported accelerated placement is ANE",
+        gpu.backend_device
+    );
+    Ok(onnx::DeviceSelection::Ane)
+}
+
 fn capabilities_from_metadata(metadata: &skippy_inference_api::ModelMetadata) -> ModelCapabilities {
     let mut caps = ModelCapabilities::default();
     if metadata.input_modalities.iter().any(|item| item == "image") {
@@ -129,4 +170,64 @@ fn capabilities_from_metadata(metadata: &skippy_inference_api::ModelMetadata) ->
         caps.upgrade_audio(CapabilityLevel::Supported);
     }
     caps.normalize()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pinned_gpu(
+        backend_device: &str,
+        unified_memory: bool,
+    ) -> super::super::StartupPinnedGpuTarget {
+        super::super::StartupPinnedGpuTarget {
+            unified_memory,
+            index: 0,
+            stable_id: "test-gpu".to_string(),
+            backend_device: backend_device.to_string(),
+            vram_bytes: 1024,
+            reserved_bytes: None,
+        }
+    }
+
+    #[test]
+    fn onnx_defaults_to_automatic_device_selection() {
+        assert_eq!(
+            device_selection(None, None).unwrap(),
+            onnx::DeviceSelection::Auto
+        );
+    }
+
+    #[test]
+    fn explicit_cpu_selection_overrides_a_pinned_gpu() {
+        let gpu = pinned_gpu("CUDA0", false);
+        assert_eq!(
+            device_selection(Some("CPU"), Some(&gpu)).unwrap(),
+            onnx::DeviceSelection::Cpu
+        );
+    }
+
+    #[test]
+    fn apple_silicon_metal_pin_maps_to_ane() {
+        let gpu = pinned_gpu("MTL0", true);
+        assert_eq!(
+            device_selection(None, Some(&gpu)).unwrap(),
+            onnx::DeviceSelection::Ane
+        );
+        assert_eq!(
+            device_selection(Some("MTL0"), Some(&gpu)).unwrap(),
+            onnx::DeviceSelection::Ane
+        );
+    }
+
+    #[test]
+    fn unsupported_pinned_gpu_is_rejected_instead_of_becoming_auto() {
+        let gpu = pinned_gpu("CUDA0", false);
+        let error = device_selection(None, Some(&gpu)).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("does not support pinned device CUDA0")
+        );
+    }
 }

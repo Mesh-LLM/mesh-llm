@@ -47,6 +47,7 @@ pub(super) fn scan_layer_package_metadata(
 pub(super) struct RuntimeModelSizing {
     pub(super) model_bytes: u64,
     pub(super) compact_meta: Option<models::gguf::GgufCompactMeta>,
+    pub(super) is_onnx: bool,
 }
 
 pub(super) fn runtime_model_sizing(model_path: &Path) -> Result<RuntimeModelSizing> {
@@ -54,6 +55,7 @@ pub(super) fn runtime_model_sizing(model_path: &Path) -> Result<RuntimeModelSizi
         return Ok(RuntimeModelSizing {
             model_bytes: bundle.asset_bytes()?,
             compact_meta: None,
+            is_onnx: true,
         });
     }
     if model_path.join("model-package.json").is_file() {
@@ -96,6 +98,7 @@ fn runtime_model_sizing_from_metadata(
     RuntimeModelSizing {
         model_bytes,
         compact_meta,
+        is_onnx: false,
     }
 }
 

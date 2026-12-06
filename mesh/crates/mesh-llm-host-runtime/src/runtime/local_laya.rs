@@ -285,6 +285,7 @@ mod tests {
                 Some(&metadata),
                 None,
                 device.as_deref(),
+                false,
                 2_000,
             ),
             crate::runtime::RuntimeCapacityPool::Node

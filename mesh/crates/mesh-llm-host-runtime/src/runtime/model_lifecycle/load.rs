@@ -66,6 +66,7 @@ async fn plan_runtime_model_sizing(model_path: &Path, requested_model: &str) -> 
             RuntimeModelSizing {
                 model_bytes: fallback,
                 compact_meta: None,
+                is_onnx: false,
             }
         })
 }
@@ -546,6 +547,18 @@ fn resolve_runtime_load_sizing(
     (ctx_size, parallel)
 }
 
+fn cpu_onnx_uses_cpu(
+    sizing: &RuntimeModelSizing,
+    device_override: Option<&str>,
+    pinned_gpu: Option<&crate::runtime::StartupPinnedGpuTarget>,
+) -> Result<bool> {
+    if !sizing.is_onnx {
+        return Ok(false);
+    }
+    let selection = super::super::local_onnx::device_selection(device_override, pinned_gpu)?;
+    super::super::local_onnx::is_cpu_execution(selection)
+}
+
 /// Run auto-load for a runtime model.
 pub(crate) async fn run_auto_load_runtime_model(
     ctx: &mut RunAutoRuntimeLoopContext<'_>,
@@ -636,10 +649,12 @@ pub(crate) async fn run_auto_load_runtime_model(
     skippy::register_local_source_policy(&runtime_model_name, &profile, local_source_required);
     let device_override =
         resolve_runtime_device_override(sizing.compact_meta.as_ref(), device_override, pinned_gpu);
+    let cpu_onnx = cpu_onnx_uses_cpu(&sizing, device_override.as_deref(), pinned_gpu)?;
     let capacity_target = RuntimeCapacityTarget {
         compact_meta: sizing.compact_meta.as_ref(),
         pinned_gpu,
         device_override: device_override.as_deref(),
+        cpu_onnx,
         node_capacity_bytes: capacity_bytes,
         host_ram_capacity_bytes: ctx.node.host_ram_capacity_bytes,
     };

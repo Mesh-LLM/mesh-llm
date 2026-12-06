@@ -246,7 +246,7 @@ available LLMs.
 The same listener exposes `/skippy/v1/documents/ocr` and the
 `/skippy/v1/images/similarity`, `/skippy/v1/images/depth`, and
 `/skippy/v1/images/classify` routes when the corresponding ONNX models are
-loaded. [Skippy task model examples](https://github.com/Mesh-LLM/skippy/blob/main/docs-site/content/running-models/onnx.mdx).
+loaded. [Skippy task model examples](https://github.com/Mesh-LLM/skippy/blob/004cbf758946916888969a7b29fe263beed1372e/docs-site/content/running-models/onnx.mdx).
 
 ## Install and build notes
 
