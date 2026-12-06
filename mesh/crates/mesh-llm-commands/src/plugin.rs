@@ -482,14 +482,18 @@ fn list(runtime_rows: &PluginListRows) -> Result<()> {
     list_rows_into(&mut out, &mut err, &installed, runtime_rows)
 }
 
-/// One-shot hint explaining the row shapes, printed to stderr after the rows.
-/// `kind=runtime` rows are plugins the node itself serves or launches: a row
-/// with a `command=` is a child process mesh-llm spawns and supervises
-/// (built-ins such as blobstore re-execute mesh-llm itself; a built-in served
-/// in process shows empty `command=`/`args=`), inactive plugins show
-/// `kind=installed` (store package) or `kind=external` (operator-configured
-/// command) with `state=`/`error=` instead.
-const LIST_ROW_HINT: &str = "ℹ️  each row starts with the plugin name; kind=runtime rows are plugins the node itself serves or launches: a row with a command= is a child process mesh-llm spawns and supervises (built-ins such as blobstore re-execute mesh-llm itself; a built-in served in process shows empty command= and args=); inactive plugins show kind=installed (store package) or kind=external (operator-configured command) with state=/error= instead; plugins info <name> prints per-plugin detail";
+/// Legend for the row shapes, printed to stderr after the rows. Lines are
+/// broken by hand so a continuation keeps the indent (a terminal's own wrap
+/// starts at column 0); keep each line within 80 columns.
+const LIST_ROW_HINT: [&str; 7] = [
+    "Each row starts with the plugin name.",
+    "Rows with kind=runtime are plugins the node itself serves or launches.",
+    "Inactive plugins show kind=installed (store package) or kind=external",
+    "(operator-configured command) with state=/error= instead.",
+    "A non-empty command= is a child process mesh-llm spawns and supervises.",
+    "",
+    "Run `plugins info <name>` for per-plugin detail.",
+];
 
 fn list_rows_into(
     out: &mut impl Write,
@@ -534,7 +538,13 @@ fn list_rows_into(
     }
     if !runtime_rows.externals.is_empty() || !runtime_rows.inactive.is_empty() {
         writeln!(err)?;
-        writeln!(err, "{LIST_ROW_HINT}")?;
+        for line in LIST_ROW_HINT {
+            if line.is_empty() {
+                writeln!(err)?;
+            } else {
+                writeln!(err, "    {line}")?;
+            }
+        }
     }
     Ok(())
 }
@@ -695,6 +705,24 @@ mod tests {
         }
     }
 
+    /// The exact stderr block `plugins list` prints once any runtime or
+    /// inactive row printed: a blank line, the legend, a blank line, then the
+    /// pointer to `plugins info`.
+    fn expected_hint() -> String {
+        [
+            "",
+            "    Each row starts with the plugin name.",
+            "    Rows with kind=runtime are plugins the node itself serves or launches.",
+            "    Inactive plugins show kind=installed (store package) or kind=external",
+            "    (operator-configured command) with state=/error= instead.",
+            "    A non-empty command= is a child process mesh-llm spawns and supervises.",
+            "",
+            "    Run `plugins info <name>` for per-plugin detail.",
+            "",
+        ]
+        .join("\n")
+    }
+
     #[test]
     fn runtime_rows_print_then_the_hint_follows_on_stderr() {
         let rows = PluginListRows {
@@ -711,10 +739,7 @@ mod tests {
             out,
             "blobstore\tkind=runtime\tcommand=/path/to/mesh-llm\targs=--log-format json\n"
         );
-        assert!(err.starts_with('\n'));
-        assert!(err.contains("each row starts with the plugin name"));
-        assert!(err.contains("a row with a command= is a child process"));
-        assert!(err.contains("empty command= and args="));
+        assert_eq!(err, expected_hint());
     }
 
     #[test]
@@ -733,7 +758,7 @@ mod tests {
             out,
             "image-tools\tkind=external\tstate=missing\terror=command not found\n"
         );
-        assert!(err.contains("kind=installed (store package) or kind=external"));
+        assert_eq!(err, expected_hint());
     }
 
     #[test]

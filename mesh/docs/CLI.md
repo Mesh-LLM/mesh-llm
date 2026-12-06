@@ -890,16 +890,23 @@ Subcommands:
   (built-ins such as blobstore re-execute mesh-llm itself; a built-in served in
   process, such as mesh-moa, shows empty `command=` and `args=`); inactive
   plugins show `kind=installed` (store package) or `kind=external`
-  (operator-configured command) with `state=` and `error=` instead. When any runtime or inactive row printed, a trailing
-  hint on stderr repeats this after the rows. `plugins info <name>` prints
-  per-plugin detail. Example (`stderr` shown after the `stdout` rows):
+  (operator-configured command) with `state=` and `error=` instead. When any
+  runtime or inactive row printed, a short legend on stderr follows the rows.
+  `plugins info <name>` prints per-plugin detail. Example (`stderr` shown after
+  the `stdout` rows):
 
   ```text
   $ mesh-llm plugins list
   blobstore	kind=runtime	command=/Users/me/.local/bin/mesh-llm	args=--log-format json --plugin blobstore
   image-tools	kind=external	state=missing	error=optional plugin not loaded: command not found
 
-  ℹ️  each row starts with the plugin name; kind=runtime rows are plugins the node itself serves or launches: ...
+      Each row starts with the plugin name.
+      Rows with kind=runtime are plugins the node itself serves or launches.
+      Inactive plugins show kind=installed (store package) or kind=external
+      (operator-configured command) with state=/error= instead.
+      A non-empty command= is a child process mesh-llm spawns and supervises.
+
+      Run `plugins info <name>` for per-plugin detail.
   ```
 
 Local archives are for authoring and validation. Rebuild and reinstall them;
