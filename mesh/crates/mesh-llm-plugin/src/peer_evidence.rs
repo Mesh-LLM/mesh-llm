@@ -6,7 +6,7 @@ use serde_json::Value;
 
 pub const CONTRACT_VERSION: u32 = 1;
 pub const HOST_CAPABILITY: &str = "peer_evidence.v1";
-pub const MAX_EVIDENCE_BYTES: usize = 1024;
+pub const MAX_EVIDENCE_BYTES: usize = 2048;
 
 /// Declare support for verification through an operation in the same manifest.
 pub fn peer_evidence_verifier(

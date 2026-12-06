@@ -15,7 +15,7 @@ fn opaque_evidence_survives_wire_roundtrip_at_supported_bounds() {
     for index in 0..8 {
         record
             .peer_evidence
-            .insert(format!("{index:064}"), vec![index; 1024]);
+            .insert(format!("{index:064}"), vec![index; 2048]);
     }
     validate_node_record(&record).unwrap();
     let decoded = NodeRecord::decode(record.encode_to_vec().as_slice()).unwrap();
@@ -30,7 +30,7 @@ fn empty_evidence_remains_valid_and_oversized_references_are_rejected() {
     for (namespace, bytes) in [
         (String::new(), vec![1]),
         ("n".repeat(65), vec![1]),
-        ("namespace".into(), vec![1; 1025]),
+        ("namespace".into(), vec![1; 2049]),
     ] {
         record.peer_evidence = [(namespace, bytes)].into();
         assert!(matches!(
