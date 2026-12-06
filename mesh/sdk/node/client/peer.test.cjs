@@ -52,7 +52,7 @@ test('an installed client discovers and calls a remote serving peer', { timeout:
     assert.ok(done)
     const automatic = await node.inference.chatCompletions({ messages: body.messages, max_tokens: 8 })
     assert.ok(automatic.usage.completion_tokens > 0)
-    const responsesBody = { model, input: 'Hello', max_output_tokens: 8 }
+    const responsesBody = { model, input: 'Hello', max_output_tokens: 16 }
     const result = await node.inference.responses(responsesBody)
     assert.ok(result.output.some(item => item.type === 'message'))
     let responseCompleted = false
