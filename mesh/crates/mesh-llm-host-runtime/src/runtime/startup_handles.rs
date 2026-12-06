@@ -1,4 +1,7 @@
 use super::model_lifecycle::runtime_model_audit_context;
+use super::split_start_diagnostics::{
+    StandbyStallTracker, clear_split_start_warnings, report_split_start_failed,
+};
 use super::startup_retry::is_retryable_split_start_failure;
 use super::status::current_time_unix_ms;
 use super::status::single_quote_shell_arg;
@@ -267,12 +270,14 @@ where
     }
 
     let mut peer_rx = node.peer_change_rx.clone();
+    let mut standby_stall = StandbyStallTracker::default();
     loop {
         let startup_load_guard = startup_load_gate.lock().await;
         let launch_started = Instant::now();
         match start_runtime_split_model(make_start_spec(), model_ref).await {
             Ok(SplitRuntimeStart::Started(loaded)) => {
                 drop(startup_load_guard);
+                clear_split_start_warnings(model_ref);
                 let mut loaded = *loaded;
                 return Some((
                     StartupLaunchHandles {
@@ -296,6 +301,10 @@ where
                     ),
                     context: Some(format!("model={model_ref}")),
                 });
+                let coordinator = coordinator.fmt_short().to_string();
+                standby_stall
+                    .record_round(node, model_ref, &coordinator)
+                    .await;
                 startup_reset_model_target(target_tx, model_name, console_state).await;
             }
             Err(err) => {
@@ -315,6 +324,7 @@ where
                         });
                     }
                     SplitStartRetry::Stop(err) => {
+                        report_split_start_failed(model_ref, &format!("{err:#}"));
                         startup_emit_launch_failure(
                             survey_telemetry,
                             make_survey_spec(),
