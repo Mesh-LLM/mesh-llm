@@ -28,14 +28,6 @@ An entry is removed in the same change that closes it.
   until a two-repository dry run verifies the release inventory, pinned
   Skippy catalog and downstream packaging. See
   [Packaging handoff](mesh/docs/design/PACKAGING_HANDOFF.md).
-- **GPU smoke.** On a representative AMD machine, the MeshLLM host has not
-  yet downloaded and loaded the ROCm runtime from the pinned Skippy release and
-  answered a short request. On Windows that needs a GPU the ROCm runtime
-  lists (gfx1100 to gfx1102, gfx1151, gfx1200, gfx1201). NVIDIA is done: on
-  Windows with an RTX 4070 Ti, the host downloaded the CUDA 13 runtime of
-  Skippy 0.80.5 and answered on the GPU. This checks the MeshLLM integration;
-  Skippy qualifies its own runtimes. Catalog selection has unit tests, and
-  Metal has been exercised on a Mac.
 - **Updating from 0.80.0 on Windows.** The updater swaps in the new runtime
   and manifest with a PowerShell script that no automated test runs. It has
   run end to end by hand on Windows 11: a 0.80.0 install took a test 0.80.99
@@ -44,6 +36,17 @@ An entry is removed in the same change that closes it.
   workspace and the old files it holds stay in the install directory. The
   Unix path is covered. See
   [Compatibility archive names](#compatibility-archive-names).
+
+The MeshLLM GPU smoke passed on Linux with a Radeon 8060S (gfx1151) and
+ROCm 7.2.4. The host built at `b3eeee1e0f` downloaded the published Skippy
+`v0.80.12` ROCm runtime into an empty cache, loaded the HIP backend, and served
+a 12-token completion. [Tested source](https://github.com/Mesh-LLM/mesh-llm/commit/b3eeee1e0fafb05fc1a160d2264646c97640f6bb)
+· [Jianyang smoke job](https://pilot.jianyang.cloud/jobs/job_xqz5fpb0xamrvwf)
+
+The Windows ROCm runtime lists gfx1100 to gfx1102, gfx1151, gfx1200, and gfx1201.
+On Windows with an RTX 4070 Ti, the host downloaded the CUDA 13 runtime of Skippy
+0.80.5 and answered on the GPU. Catalog selection has unit tests, and Metal has
+been exercised on a Mac. Skippy qualifies its own runtimes.
 
 The release workflow also checks the packaged hosts and pinned runtime before
 publication:
