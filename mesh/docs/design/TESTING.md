@@ -508,13 +508,13 @@ mesh-llm serve \
 - A short `/v1/chat/completions` request should return an OpenAI-shaped
   response from the layer-package model.
 
-> **CI coverage:** no CI job runs this split today. The two-node split smoke
-> (`scripts/ci-two-node-split-smoke.sh`), `.github/workflows/smoke.yml` and
-> `scripts/skippy-ci-smoke.sh` left this repository with the in-tree Skippy
-> crates (#3193). The nearest remaining job is
-> `scripts/ci-two-node-client-serving-smoke.sh`: two nodes, but it only tests
-> `client` -> `serve` routing, with the model held entirely on one node. Run
-> the steps above by hand before trusting a change to split serving.
+> **CI coverage:** the `Inference smoke (CPU)` job in `.github/workflows/ci.yml`
+> runs this split with `scripts/ci-two-node-split-smoke.py` (#3261): a seed
+> with `--split` and a worker that joins it, on CPU, in throwaway homes with
+> ephemeral keys. It passes only when the coordinator places stages on two
+> distinct nodes and a chat completion to this layer package comes back. GPU
+> backends and splits over more than two nodes are not covered; run the steps
+> above by hand before trusting a change there.
 >
 > Use real flags only: `--split`, `--max-vram`, `--join`, `--bind-port`,
 > `--port`, `--console`. There is no `--layer-range` flag — layer placement
