@@ -363,6 +363,7 @@ pub(super) async fn run_runtime_cli(
     apply_runtime_cli_speculative_overrides(&mut config, options.speculative_overrides.as_ref());
     apply_runtime_cli_parallel_override(&mut config, options.parallel);
     apply_runtime_config_options(&mut options, &config);
+    super::network_config::apply_configured_relays(&mut options, &config);
     // Model resolution and search size models without the config in hand;
     // they read this node's `gpu.host_ram_offload` from the process setting.
     mesh_llm_system::capacity::set_process_host_ram_offload(
