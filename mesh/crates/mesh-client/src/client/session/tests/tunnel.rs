@@ -10,7 +10,9 @@ pub(super) type Incoming = mpsc::UnboundedSender<(SendStream, RecvStream)>;
 const ARTIFACT: &str = "org/model:tiny.gguf";
 const PATH: &str = "/v1/chat/completions";
 
-async fn serving_session() -> (
+async fn serving_session(
+    workload: ModelWorkloadClass,
+) -> (
     ClientSession,
     Endpoint,
     mpsc::UnboundedReceiver<(SendStream, RecvStream)>,
@@ -33,7 +35,7 @@ async fn serving_session() -> (
                 ..Default::default()
             }),
             metadata: Some(ServedModelMetadata {
-                workload_class: Some(ModelWorkloadClass::CausalGeneration.into()),
+                workload_class: Some(workload.into()),
                 ..Default::default()
             }),
             ..Default::default()
@@ -58,6 +60,7 @@ async fn serving_session() -> (
 async fn request_body(
     requests: &mut mpsc::UnboundedReceiver<(SendStream, RecvStream)>,
     stream: bool,
+    path: &str,
 ) -> SendStream {
     let (send, mut recv) = requests.recv().await.unwrap();
     let bytes = recv.read_to_end(8192).await.unwrap();
@@ -65,7 +68,7 @@ async fn request_body(
         .unwrap()
         .split_once("\r\n\r\n")
         .unwrap();
-    assert!(headers.starts_with(&format!("POST {PATH} HTTP/1.1\r\n")));
+    assert!(headers.starts_with(&format!("POST {path} HTTP/1.1\r\n")));
     let body: Value = serde_json::from_str(body).unwrap();
     assert_eq!(body["model"], "local-runtime");
     assert_eq!(
@@ -85,56 +88,80 @@ impl OpenAiStreamListener for Events {
 
 #[tokio::test]
 async fn automatic_and_artifact_requests_use_the_serving_peers_runtime() {
-    let (client, peer, mut requests) = serving_session().await;
-    for model in ["mesh", ARTIFACT] {
-        let body = json!({"model": model}).to_string();
-        let serve = async {
-            let mut send = request_body(&mut requests, false).await;
-            send.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\n\r\n{\"ok\":true}").await.unwrap();
-            send.finish().unwrap();
-        };
-        let (result, ()) = tokio::time::timeout(Duration::from_secs(10), async {
-            tokio::join!(client.request(PATH, &body), serve)
-        })
-        .await
-        .unwrap();
-        let response = result.unwrap();
-        assert_eq!(response.status_code, 200);
+    for (workload, path) in [
+        (ModelWorkloadClass::CausalGeneration, PATH),
+        (ModelWorkloadClass::Embedding, "/v1/embeddings"),
+        (ModelWorkloadClass::Rerank, "/v1/rerank"),
+    ] {
+        let (client, peer, mut requests) = serving_session(workload).await;
+        for model in ["auto", "mesh", ARTIFACT] {
+            let body = json!({"model": model}).to_string();
+            let serve = async {
+                let mut send = request_body(&mut requests, false, path).await;
+                send.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\n\r\n{\"ok\":true}").await.unwrap();
+                send.finish().unwrap();
+            };
+            let (result, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+                tokio::join!(client.request(path, &body), serve)
+            })
+            .await
+            .unwrap();
+            let response = result.unwrap();
+            assert_eq!(response.status_code, 200);
+            assert_eq!(
+                serde_json::from_str::<Value>(&response.body).unwrap(),
+                json!({"ok":true})
+            );
+        }
         assert_eq!(
-            serde_json::from_str::<Value>(&response.body).unwrap(),
-            json!({"ok":true})
+            client
+                .request("/v1/unknown", r#"{"model":"auto"}"#)
+                .await
+                .unwrap()
+                .status_code,
+            503
         );
-    }
-    for suffix in ["@private", "@incognito"] {
-        let body = json!({"model": format!("{ARTIFACT}{suffix}")}).to_string();
-        assert_eq!(client.request(PATH, &body).await.unwrap().status_code, 503);
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        client.stream(PATH, &body, "id", &Events(tx)).await.unwrap();
+        if workload != ModelWorkloadClass::CausalGeneration {
+            assert_eq!(
+                client
+                    .request(PATH, r#"{"model":"auto"}"#)
+                    .await
+                    .unwrap()
+                    .status_code,
+                503
+            );
+        }
+        for suffix in ["@private", "@incognito"] {
+            let body = json!({"model": format!("{ARTIFACT}{suffix}")}).to_string();
+            assert_eq!(client.request(PATH, &body).await.unwrap().status_code, 503);
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            client.stream(PATH, &body, "id", &Events(tx)).await.unwrap();
+            assert!(matches!(
+                rx.try_recv().unwrap(),
+                OpenAiStreamEvent::Failed {
+                    status_code: Some(503),
+                    ..
+                }
+            ));
+        }
         assert!(matches!(
-            rx.try_recv().unwrap(),
-            OpenAiStreamEvent::Failed {
-                status_code: Some(503),
-                ..
-            }
+            requests.try_recv(),
+            Err(mpsc::error::TryRecvError::Empty)
         ));
+        client.close().await;
+        peer.close().await;
     }
-    assert!(matches!(
-        requests.try_recv(),
-        Err(mpsc::error::TryRecvError::Empty)
-    ));
-    client.close().await;
-    peer.close().await;
 }
 
 async fn start_sse(requests: &mut mpsc::UnboundedReceiver<(SendStream, RecvStream)>) -> SendStream {
-    let mut send = request_body(requests, true).await;
+    let mut send = request_body(requests, true, PATH).await;
     send.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\nd\r\ndata: hello\n\n\r\n").await.unwrap();
     send
 }
 
 #[tokio::test]
 async fn chunked_sse_completes_and_dropping_an_active_stream_stops_the_peer() {
-    let (client, peer, mut requests) = serving_session().await;
+    let (client, peer, mut requests) = serving_session(ModelWorkloadClass::CausalGeneration).await;
     let (tx, mut events) = mpsc::unbounded_channel();
     let listener = Events(tx);
     let body = json!({"model": ARTIFACT}).to_string();

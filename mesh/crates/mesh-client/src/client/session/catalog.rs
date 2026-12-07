@@ -27,6 +27,14 @@ pub(super) fn snapshot<'a>(
     models.into_values().map(finish_model).collect()
 }
 
+pub(super) fn has_available_model(peer: &Observation) -> bool {
+    let mut models = BTreeMap::new();
+    insert_peer(&mut models, &peer.announcement, &peer.descriptors, "");
+    models
+        .values()
+        .any(|model| model.providers.iter().any(|p| p.available))
+}
+
 pub(super) fn advertised_descriptors(ann: &PeerAnnouncement) -> Option<Vec<ServedModelDescriptor>> {
     use mesh_llm_membership::model_descriptors::{
         legacy_descriptor_from_identity, restore_legacy_gates,

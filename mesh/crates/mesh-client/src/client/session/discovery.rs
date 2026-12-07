@@ -17,6 +17,7 @@ struct Discovery {
     peers: BTreeMap<EndpointId, Observation>,
     hints: BTreeMap<EndpointId, EndpointAddr>,
     failure: Option<anyhow::Error>,
+    has_provider: bool,
 }
 
 impl Directory {
@@ -86,7 +87,7 @@ impl Directory {
         let mut pending = addresses.into_iter();
         let mut probes = JoinSet::new();
         loop {
-            if !found.peers.is_empty() {
+            if found.has_provider {
                 deadline = deadline.min(Instant::now() + OPTIONAL_PROBE_BUDGET);
             }
             if Instant::now() >= deadline {
@@ -116,6 +117,8 @@ impl Directory {
             match tokio::time::timeout_at(deadline, probes.join_next()).await {
                 Ok(Some(Ok((id, Ok((peer, hints)))))) => {
                     self.retry_after.remove(&id);
+                    found.has_provider =
+                        found.has_provider || super::catalog::has_available_model(&peer);
                     found.peers.insert(id, peer);
                     if self.scope.mesh_id.is_some() {
                         self.collect_hints(found, hints);

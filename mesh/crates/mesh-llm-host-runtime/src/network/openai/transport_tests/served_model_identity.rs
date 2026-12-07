@@ -185,6 +185,135 @@ async fn a_weights_digest_is_reported_only_for_the_instance_it_was_computed_for(
     Ok(())
 }
 
+#[tokio::test]
+async fn short_quant_alias_requires_one_artifact_across_eligible_peers() -> Result<()> {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Client).await?;
+    let first = iroh::SecretKey::generate().public();
+    let second = iroh::SecretKey::generate().public();
+    let peer = |id, name: &str, artifact: &str| {
+        let mut peer = test_peer_serving_model(id, name);
+        peer.served_model_descriptors[0].identity = mesh::ServedModelIdentity {
+            model_name: name.into(),
+            repository: Some("org/model".into()),
+            artifact: Some(artifact.into()),
+            source_kind: mesh::ModelSourceKind::HuggingFace,
+            ..Default::default()
+        };
+        peer
+    };
+    let alias = "org/model:Q4_K_M";
+    node.insert_test_peer(peer(first, "base", "base-Q4_K_M.gguf"))
+        .await;
+    node.insert_test_peer(peer(second, "instruct", "instruct-Q4_K_M.gguf"))
+        .await;
+    assert!(node.hosts_for_model(alias).await.is_empty());
+    assert!(
+        node.placements_for_models(&[alias.into()]).await[alias]
+            .remote
+            .is_empty()
+    );
+    assert_eq!(
+        node.hosts_for_model("org/model:base-Q4_K_M.gguf").await,
+        [first]
+    );
+    let mut paused = peer(second, "instruct", "instruct-Q4_K_M.gguf");
+    paused.inference_admission_state = Some(crate::proto::node::InferenceAdmissionState::AllPaused);
+    node.insert_test_peer(paused).await;
+    assert_eq!(node.hosts_for_model(alias).await, [first]);
+    node.insert_test_peer(peer(second, "replica", "base-Q4_K_M.gguf"))
+        .await;
+    assert_eq!(node.hosts_for_model(alias).await.len(), 2);
+    node.close_endpoint().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn peer_wire_model_selects_a_ready_runtime_for_the_operation() -> Result<()> {
+    use crate::network::openai::model_names::peer_wire_model;
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Client).await?;
+    let id = iroh::SecretKey::generate().public();
+    let mut peer = test_peer_serving_model(id, "embed#small");
+    peer.hosted_models = ["embed#small", "starting#small", "chat#small"]
+        .map(str::to_owned)
+        .to_vec();
+    peer.served_model_descriptors = peer
+        .hosted_models
+        .iter()
+        .map(|name| mesh::ServedModelDescriptor {
+            identity: mesh::ServedModelIdentity {
+                model_name: name.clone(),
+                source_kind: mesh::ModelSourceKind::HuggingFace,
+                repository: Some("org/model".into()),
+                artifact: Some("file.gguf".into()),
+                ..Default::default()
+            },
+            metadata: Some(mesh::ServedModelMetadata {
+                workload_class: Some(if name == "embed#small" {
+                    mesh::ModelWorkloadClass::Embedding
+                } else {
+                    mesh::ModelWorkloadClass::CausalGeneration
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .collect();
+    peer.served_model_runtime = vec![mesh::ModelRuntimeDescriptor {
+        model_name: "starting#small".into(),
+        ready: false,
+        ..Default::default()
+    }];
+    node.insert_test_peer(peer).await;
+    let full = "org/model:file.gguf#small";
+    for (path, expected) in [
+        (CHAT, Some("chat#small")),
+        ("/v1/embeddings", Some("embed#small")),
+        ("/v1/rerank", None),
+    ] {
+        assert_eq!(
+            peer_wire_model(&node, id, full, path).await.as_deref(),
+            expected
+        );
+    }
+    node.close_endpoint().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn public_profile_uses_its_own_advertised_context_limit() -> Result<()> {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Client).await?;
+    let id = iroh::SecretKey::generate().public();
+    let mut peer = test_peer_serving_model(id, "runtime#small");
+    peer.hosted_models.push("runtime#large".into());
+    peer.served_model_descriptors[0].identity = mesh::ServedModelIdentity {
+        model_name: "runtime".into(),
+        repository: Some("org/model".into()),
+        artifact: Some("base-Q4_K_M.gguf".into()),
+        source_kind: mesh::ModelSourceKind::HuggingFace,
+        ..Default::default()
+    };
+    peer.served_model_runtime = [("runtime#small", 1024), ("runtime#large", 8192)]
+        .into_iter()
+        .map(|(name, n)| mesh::ModelRuntimeDescriptor {
+            model_name: name.into(),
+            context_length: Some(n),
+            ready: true,
+            ..Default::default()
+        })
+        .collect();
+    node.insert_test_peer(peer).await;
+    for (profile, expected) in [
+        ("small", Some(1024)),
+        ("large", Some(8192)),
+        ("missing", None),
+    ] {
+        let model = format!("org/model:base-Q4_K_M.gguf#{profile}");
+        assert_eq!(node.peer_model_context_length(id, &model).await, expected);
+    }
+    node.close_endpoint().await;
+    Ok(())
+}
+
 /// A request may name a model by its public ID, which routing accepts as
 /// well as the runtime `model_name`. `backend_selected` and the served-model
 /// headers resolve that alias to the same descriptor routing selected.

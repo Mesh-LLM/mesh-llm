@@ -1,6 +1,54 @@
 //! Public model names shared by listing, descriptor lookup and request resolution.
 use crate::mesh;
 
+/// Translate an exact artifact for a peer that only accepts its advertised runtime name.
+pub(super) async fn peer_wire_model(
+    node: &mesh::Node,
+    peer_id: iroh::EndpointId,
+    model: &str,
+    path: &str,
+) -> Option<String> {
+    let artifact = model.split('#').next()?;
+    if !artifact.ends_with(".gguf") {
+        return None;
+    }
+    let peers = node.routable_peers().await;
+    let peer = peers.iter().find(|peer| peer.id == peer_id)?;
+    let names = mesh::peer_models::runtime_names(peer);
+    if names.iter().any(|name| name == model) {
+        return None;
+    }
+    names
+        .iter()
+        .find(|name| {
+            let base = name.split('#').next().unwrap_or(name);
+            let described = if peer
+                .served_model_descriptors
+                .iter()
+                .any(|d| d.identity.model_name == **name)
+            {
+                name.as_str()
+            } else {
+                base
+            };
+            !matches!(base, "auto" | "mesh")
+                && !base.ends_with("@private")
+                && !base.ends_with("@incognito")
+                && mesh_llm_types::models::discovery::query::validate_id(name).is_ok()
+                && mesh::public_model_id_for_routable_model(peer, name) == model
+                && !peer
+                    .served_model_runtime
+                    .iter()
+                    .any(|runtime| runtime.model_name == **name && !runtime.ready)
+                && super::workload_routing::model_satisfies_request(
+                    described,
+                    path,
+                    &peer.served_model_descriptors,
+                )
+        })
+        .cloned()
+}
+
 pub(crate) fn public_model_id(
     model_name: &str,
     descriptor: Option<&mesh::ServedModelDescriptor>,

@@ -22,7 +22,7 @@ runners.
 | Job | Runner | Command |
 |---|---|---|
 | Select Skippy revision | `ubuntu-24.04` | Parse/resolve once; share temporary manifest/lockfile for overrides |
-| Lint | `ubuntu-24.04` | `just lint --locked` |
+| Lint | `ubuntu-24.04` | `just lint --locked`, Node.js 24.20.0 for the SDK tests |
 | Test | `ubuntu-24.04`, `macos-15`, `windows-2022` | `just test-rust --locked --no-fail-fast`; on Windows, also verifies portable ZIP entry names with Windows PowerShell |
 | Console | `ubuntu-24.04` | `just test-ui` |
 | Dependency advisories | `ubuntu-24.04` | `just deny`: RustSec vulnerabilities and yanked crates in `Cargo.lock`, policy in `deny.toml`; `scripts/check-dalek-exception.sh` keeps its curve25519-dalek exception to 4.1.3 |
@@ -33,7 +33,8 @@ runners.
 
 `just lint` is `cargo fmt --all -- --check`, Clippy on the workspace with
 warnings denied, a separate Clippy and dependency-graph check for the client-only Node addon
-(including accepted and rejected Cargo trees in `scripts/tests/node-client-deps-test.sh`), ShellCheck on `scripts/*.sh`, `scripts/tests/*.sh` and
+(including accepted and rejected Cargo trees in `scripts/tests/node-client-deps-test.sh`),
+the SDK contract and Node tests (including platform-specific client packaging), ShellCheck on `scripts/*.sh`, `scripts/tests/*.sh` and
 `mesh/scripts/*.sh`, and the script tests in `scripts/tests/`.
 
 For overrides, the selection job freezes a Git SHA plus a temporary root
@@ -67,7 +68,7 @@ website job, to pass in the fresh pinned run before merging.
 | `build` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm` | Builds, stamps, packages and checks one host archive per platform |
 | `swift_sdk` | `macos-15` | Swift SDK artifact |
 | `kotlin_sdk` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm` | Kotlin SDK native libraries |
-| `node_sdk` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022` | Node SDK addons |
+| `node_sdk` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022` | Embedded and client-only Node SDK builds, installed tarball checks, and embedded addon artifacts |
 | `publish` | `ubuntu-24.04` | Publishes the GitHub release (`contents: write`); skipped for a canary |
 | `dispatch_packaging_release` | `ubuntu-24.04` | For an opted-in stable release, dispatches mesh-packaging with both release identities |
 | `await_packaging_release` | `ubuntu-24.04` | Verifies the resulting packaging receipt against the dispatched identities |

@@ -228,6 +228,23 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn an_offline_signed_invite_does_not_allow_unsigned_fallback() {
+        let scope = signed_scope(true);
+        let signed =
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(scope.policy.as_deref().unwrap()).unwrap());
+        let foreign = super::super::tests::peer(&[]).await;
+        let unsigned = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&foreign.addr()).unwrap());
+        for tokens in [[signed.clone(), unsigned.clone()], [unsigned, signed]] {
+            let error = super::super::ClientSession::start(&tokens)
+                .await
+                .err()
+                .unwrap();
+            assert!(error.to_string().contains("different mesh"));
+        }
+        foreign.close().await;
+    }
+
     #[test]
     fn joins_preserve_the_admitted_scope_even_when_the_initial_peer_has_no_mesh_id() {
         let unsigned = Scope::default();

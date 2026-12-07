@@ -30,7 +30,7 @@ skill and the inventory in the same change.
   build and serves from the runtime beside the executable with an empty cache.
 - `release.yml` is started by hand (`just release vX.Y.Z`). It builds, signs,
   checks and publishes one host archive per platform and the Swift, Kotlin and
-  Node SDK artifacts. It runs short CPU host smokes on Linux x86_64, macOS and
+  Node SDK artifacts. The Node matrix builds both addons and installs and imports both npm tarballs on each target. It runs short CPU host smokes on Linux x86_64, macOS and
   Windows x86_64 and ARM64. Skippy owns backend qualification.
 - The remaining workflows deploy the website and the Fly console, check the
   client Dockerfile, assign pull requests and close stale ones.

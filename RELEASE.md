@@ -96,7 +96,7 @@ just release v0.81.0 --canary   # rehearsal: builds, packages and runs CPU host 
    and imports without repeating inference.
 3. **Builds the SDKs**, each in its own job: the Swift XCFramework and
    `Package.swift`, the Kotlin native library for three targets, and the Node
-   addon for four.
+   addons for four. Each Node target installs both npm packages from their tarballs and imports them before staging the embedded addon.
 4. **Publishes.** It verifies every checksum, adds the compatibility archive
    names, pushes the tag and creates the GitHub release with generated notes.
 

@@ -54,15 +54,30 @@ impl ClientSession {
             .relay_mode(iroh::RelayMode::Custom(invite_relays.clone()))
             .bind()
             .await?;
+        let mut directory = Directory::new(invite_relays);
+        // A signed invitation binds startup even if its own seed is offline.
+        if let Some(invite) = seeds.iter().find(|invite| invite.scope.mesh_id.is_some()) {
+            directory.scope = invite.scope.clone();
+        }
         let session = Self {
             endpoint,
-            directory: Mutex::new(Directory::new(invite_relays)),
+            directory: Mutex::new(directory),
         };
+        let mut joined = false;
+        let mut offline = None;
         for invite in seeds {
-            if let Err(error) = session.join(invite).await {
-                session.close().await;
-                return Err(error);
+            match session.join(invite).await {
+                Ok(()) => joined = true,
+                Err(error) if offline_invite(&error) => offline = Some(error),
+                Err(error) => {
+                    session.close().await;
+                    return Err(error);
+                }
             }
+        }
+        if !joined && let Some(error) = offline {
+            session.close().await;
+            return Err(error);
         }
         Ok(session)
     }
@@ -77,9 +92,10 @@ impl ClientSession {
 
     async fn join(&self, invite: Invite) -> Result<()> {
         let mut directory = self.directory.lock().await;
-        let mut scope = directory
-            .scope
-            .for_join(&invite.scope, !directory.seeds.is_empty())?;
+        let mut scope = directory.scope.for_join(
+            &invite.scope,
+            !directory.seeds.is_empty() || directory.scope.mesh_id.is_some(),
+        )?;
         for url in invite.addresses.iter().flat_map(EndpointAddr::relay_urls) {
             if !directory.invite_relays.contains(url) {
                 self.endpoint
@@ -116,7 +132,11 @@ impl ClientSession {
                     directory.refreshed = None;
                     return Ok(());
                 }
-                Err(error) => failure = Some(error),
+                Err(error) => {
+                    if failure.as_ref().is_none_or(offline_invite) {
+                        failure = Some(error);
+                    }
+                }
             }
         }
         Err(failure.unwrap_or_else(|| anyhow!("empty invite")))
@@ -156,17 +176,16 @@ impl ClientSession {
             return Ok(None);
         }
         let automatic = matches!(name, "auto" | "mesh");
+        if automatic && path_operation(path).is_none() {
+            return Ok(None);
+        }
         let mut directory = self.directory.lock().await;
         directory.refresh(&self.endpoint, DISCOVERY_TIMEOUT).await?;
         let models = catalog::snapshot(&self.endpoint.id().to_string(), directory.peers.values());
         let requested = resolve_model(&models, name);
-        let mut candidates = models.iter().filter(|m| {
-            if automatic {
-                m.is_available_llm()
-            } else {
-                requested.is_some_and(|r| r.id == m.id)
-            }
-        });
+        let mut candidates = models
+            .iter()
+            .filter(|m| automatic || requested.is_some_and(|r| r.id == m.id));
         let selected = candidates.find_map(|model| {
             let peer = model
                 .providers
@@ -237,19 +256,38 @@ impl ClientSession {
     }
 }
 
+fn offline_invite(error: &anyhow::Error) -> bool {
+    error.is::<iroh::endpoint::ConnectError>() || error.is::<tokio::time::error::Elapsed>()
+}
+
 fn supports_path(
     provider: &mesh_llm_types::models::discovery::MeshModelProvider,
     path: &str,
 ) -> bool {
-    let operation = match path.split_once('?').map_or(path, |(path, _)| path) {
-        "/v1/chat/completions" => "chat",
+    let Some(operation) = path_operation(path) else {
+        return true;
+    };
+    provider.operations.iter().any(|op| op == operation)
+        || (provider.workload_class.is_none()
+            && matches!(operation, "chat" | "completions" | "responses"))
+}
+
+fn path_operation(path: &str) -> Option<&'static str> {
+    Some(match path.split_once('?').map_or(path, |(path, _)| path) {
+        "/v1/chat/completions" | "/v1/messages" | "/v1/messages/count_tokens" | "/v1/tokenize" => {
+            "chat"
+        }
         "/v1/completions" => "completions",
         "/v1/responses" => "responses",
         "/v1/embeddings" => "embedding",
         "/v1/rerank" => "rerank",
-        _ => return true,
-    };
-    provider.workload_class.is_none() || provider.operations.iter().any(|op| op == operation)
+        "/v1/audio/speech" => "speech",
+        "/v1/audio/transcriptions" => "transcription",
+        "/v1/audio/translations" => "translation",
+        "/v1/realtime" => "live_transcription",
+        "/v1/systemone" | "/v1/decisions" => "system_one",
+        _ => return None,
+    })
 }
 
 async fn send_request(connection: &Connection, path: &str, body: String) -> Result<RecvStream> {

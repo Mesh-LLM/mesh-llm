@@ -29,10 +29,11 @@ class AsyncEventQueue {
     this._values = []
     this._waiters = []
     this._overflow = null
+    this._cancelled = false
   }
 
   push(value) {
-    if (this._overflow) return false
+    if (this._overflow || this._cancelled) return false
     const waiter = this._waiters.shift()
     if (waiter) {
       waiter(value)
@@ -47,6 +48,13 @@ class AsyncEventQueue {
     return true
   }
 
+  cancel() {
+    this._values.length = 0
+    this._overflow = null
+    this.push({ type: 'failed', error: 'stream cancelled' })
+    this._cancelled = true
+  }
+
   next() {
     if (this._overflow) return Promise.reject(this._overflow)
     const value = this._values.shift()
@@ -58,6 +66,7 @@ class AsyncEventQueue {
 class ClientInference {
   constructor(handle) {
     this._handle = handle
+    this._streams = new Map()
   }
 
   async listModels() {
@@ -105,6 +114,7 @@ class ClientInference {
         return queue.push(parse(eventJson))
       }
     )
+    this._streams.set(requestId, queue)
     let finished = false
     try {
       while (true) {
@@ -126,6 +136,7 @@ class ClientInference {
         yield event
       }
     } finally {
+      this._streams.delete(requestId)
       if (!finished) await this._handle.cancel(requestId)
     }
   }
@@ -139,6 +150,8 @@ class ClientInference {
   }
 
   cancel(requestId) {
+    this._streams.get(requestId)?.cancel()
+    this._streams.delete(requestId)
     return this._handle.cancel(requestId)
   }
 }

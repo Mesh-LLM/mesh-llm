@@ -8,6 +8,8 @@ lint *ARGS:
     cargo clippy -p mesh-llm-nodejs --no-default-features --features client-only --all-targets {{ ARGS }} -- -D warnings
     node mesh/sdk/node/scripts/check-client-deps.mjs
     scripts/tests/node-client-deps-test.sh
+    bash mesh/scripts/check-sdk-contract.sh
+    npm test --prefix mesh/sdk/node
     shellcheck scripts/*.sh scripts/tests/*.sh mesh/scripts/*.sh
     scripts/tests/skippy-pin-test.sh
     scripts/tests/skippy-source-test.sh

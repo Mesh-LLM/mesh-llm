@@ -99,6 +99,7 @@ mod owner_control;
 mod owner_control_response;
 mod owner_lifecycle_cache;
 pub(crate) mod peer_evidence;
+pub(crate) mod peer_models;
 mod peer_state;
 mod plugin_config;
 pub(crate) mod plugin_keys;
@@ -185,10 +186,14 @@ pub(crate) use node::{
     MembershipEntry, MembershipNodeConfig, PeerDownReport, StartupResolution,
     membership_token_endpoint, peer_down_endpoint_id,
 };
+use peer_models::advertised_context_length;
+pub(crate) use peer_models::{
+    http_routable_models, public_model_id_for_routable_model, routable_models, routes_http_model,
+    routes_model,
+};
 pub(crate) use peer_state::{
-    ClaimedLogHead, ControlListenerLifecycle, DEAD_PEER_TTL, PEER_STALE_SECS, http_routable_models,
-    peer_has_observed_liveness, public_model_id_for_routable_model, resolve_peer_leaving,
-    routable_models, routes_http_model, routes_model,
+    ClaimedLogHead, ControlListenerLifecycle, DEAD_PEER_TTL, PEER_STALE_SECS,
+    peer_has_observed_liveness, resolve_peer_leaving,
 };
 #[expect(
     unused_imports,

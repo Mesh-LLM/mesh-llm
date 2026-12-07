@@ -120,6 +120,16 @@ done
 require "$NODE_NATIVE" 'js_name = "openaiRequestJson"' "node native: buffered OpenAI request"
 require "$NODE_NATIVE" 'js_name = "openaiStream"' "node native: OpenAI stream"
 
+client_entry="$ROOT/mesh/sdk/node/client/index.js"
+client_types="$ROOT/mesh/sdk/node/client/index.d.ts"
+require "$client_entry" 'module.exports = { Node, Models, Inference, OpenAIRequestError }' 'node client exports'
+for pattern in 'export declare class Node' "mode?: 'client'" 'joinTokens?: string[]' \
+    'readonly models: Models' 'readonly inference: Inference' 'joinToken(token: string)' \
+    'start(): Promise<void>' 'stop(): Promise<void>' "status(): Promise<{ running: boolean; mode: 'client' }>" \
+    'export { Models, OpenAIRequestError }' 'export declare const Inference' "Omit<EmbeddedInference, 'documentOcr'>"; do
+    require "$client_types" "$pattern" "node client types: $pattern"
+done
+
 node_type_patterns=(
     "export declare class Node"
     "export type NodeMode = 'client' | 'serve' | 'combined'"

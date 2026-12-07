@@ -19,7 +19,7 @@ async fn endpoint() -> Endpoint {
         .unwrap()
 }
 
-async fn peer(hints: &[EndpointAddr]) -> Endpoint {
+pub(super) async fn peer(hints: &[EndpointAddr]) -> Endpoint {
     gossip_peer(hints, &[], None).await
 }
 
@@ -112,6 +112,44 @@ async fn join(addresses: Vec<EndpointAddr>) -> ClientSession {
 }
 
 #[tokio::test]
+async fn start_keeps_a_reachable_invite_and_rejects_other_meshes() {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    let token = |addr: &EndpointAddr| URL_SAFE_NO_PAD.encode(serde_json::to_vec(addr).unwrap());
+    let seed = gossip_peer(&[], &["online-model"], None).await;
+    let offline = token(&EndpointAddr::new(iroh::SecretKey::generate().public()));
+    let online = token(&seed.addr());
+    for invites in [
+        [offline.clone(), online.clone()],
+        [online.clone(), offline.clone()],
+    ] {
+        let session = ClientSession::start(&invites).await.unwrap();
+        assert!(
+            session
+                .get("online-model")
+                .await
+                .unwrap()
+                .providers
+                .iter()
+                .any(|p| p.available)
+        );
+        session.close().await;
+    }
+    assert!(ClientSession::start(&[offline]).await.is_err());
+
+    let foreign = endpoint().await;
+    let mut frame = gossip_frame(&foreign, &[], &[]);
+    frame.peers[0].mesh_id = Some("another-mesh".into());
+    serve_peer(&foreign, frame, None, None);
+    let error = ClientSession::start(&[online, token(&foreign.addr())])
+        .await
+        .err()
+        .unwrap();
+    assert!(error.to_string().contains("different mesh"));
+    foreign.close().await;
+    seed.close().await;
+}
+
+#[tokio::test]
 async fn joining_again_keeps_the_existing_invite_relay_configuration() {
     let seed = peer(&[]).await;
     let relay: iroh::RelayUrl = "https://127.0.0.1:1".parse().unwrap();
@@ -162,7 +200,7 @@ async fn alternate_seed_is_retained_after_the_first_seed_accepts() {
 
 #[tokio::test]
 async fn a_missing_seed_is_retried_after_backoff_while_another_seed_is_live() {
-    let first = peer(&[]).await;
+    let first = gossip_peer(&[], &["live-model"], None).await;
     let late = endpoint().await;
     let session = join(vec![first.addr(), late.addr()]).await;
     let mut directory = session.directory.lock().await;
@@ -196,7 +234,7 @@ async fn recovery_discovers_a_slow_provider_through_a_nonserving_seed() {
     let client = join(vec![seed.addr()]).await;
 
     let (model, ()) = tokio::join!(client.get("slow-model"), async {
-        tokio::time::sleep(Duration::from_millis(1200)).await;
+        tokio::time::sleep(Duration::from_secs(4)).await;
         serve_peer(
             &provider,
             gossip_frame(&provider, &[], &["slow-model"]),
@@ -242,7 +280,7 @@ async fn recovery_retries_a_trusted_seed_immediately_after_an_outage() {
 #[tokio::test]
 async fn validated_provider_survives_bootstrap_loss_and_an_optional_probe_deadline() {
     let silent = gossip_peer(&[], &[], Some(0)).await;
-    let provider = peer(&[silent.addr()]).await;
+    let provider = gossip_peer(&[silent.addr()], &["live-model"], None).await;
     let seed = peer(&[provider.addr(), silent.addr()]).await;
     let client = join(vec![seed.addr()]).await;
     let mut directory = client.directory.lock().await;
@@ -339,6 +377,11 @@ fn responses_query_needs_a_provider_that_supports_responses() {
     assert!(!supports_path(&provider, "/v1/responses?trace=1"));
     provider.operations.push("responses".into());
     assert!(supports_path(&provider, "/v1/responses?trace=1"));
+    provider.workload_class = None;
+    provider.operations.clear();
+    assert!(supports_path(&provider, "/v1/chat/completions"));
+    assert!(!supports_path(&provider, "/v1/embeddings"));
+    assert!(!supports_path(&provider, "/v1/rerank"));
 }
 
 #[test]

@@ -20,6 +20,7 @@ mod effective_entity;
 mod plugin_transform;
 use crate::network::http_framing::chunked::{ChunkedDecoder, try_decode_chunked_body};
 use crate::network::http_framing::{CRLF, CRLF_HEADER_TERMINATOR, http_header_terminator};
+pub(super) use body_rewrite::request_for_peer;
 pub use body_rewrite::{inject_skippy_hooks_flag, rewrite_model_field};
 pub(super) use buffered_headers::buffered_head_header_capacity;
 use buffered_headers::untrimmed_header_values_from_raw;

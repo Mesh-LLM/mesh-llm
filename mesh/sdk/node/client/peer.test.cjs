@@ -81,7 +81,7 @@ test('an installed client discovers and calls a remote serving peer', { timeout:
     const firstEvent = await stream.next()
     assert.equal(firstEvent.value.type, 'started')
     await node.inference.cancel(firstEvent.value.requestId)
-    await assert.rejects(async () => { for await (const event of stream) void event }, /cancel/i)
+    await assert.rejects(stream.next(), /cancel/i)
     const early = node.inference.streamChatCompletions(long)
     await early.next()
     await early.return()
