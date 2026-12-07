@@ -4,7 +4,9 @@ use super::common::{
 };
 use super::dispatch::{RelayAttemptContext, relay_attempted_response};
 use super::probe::probe_http_response;
-use super::routing::{ProbeOutcome, probe_with_downstream_disconnect};
+use super::routing::{
+    ProbeOutcome, probe_with_downstream_disconnect, relay_with_capture_disconnect,
+};
 use super::served_model_headers::set_served_model_headers;
 use crate::logging::OpenAiRouteObserver;
 use crate::network::openai::client_stream::ClientStream;
@@ -34,6 +36,7 @@ pub(in crate::network::openai) async fn route_http_endpoint_attempt(
         request_id,
         retry_policy,
         response_adapter,
+        responses_turn,
         route_observer,
         served_by: _,
         peer_served_model_sink: _,
@@ -62,6 +65,7 @@ pub(in crate::network::openai) async fn route_http_endpoint_attempt(
         request_id,
         retry_policy,
         response_adapter,
+        responses_turn,
         attempt_observer,
         require_sse_done,
     )
@@ -132,6 +136,7 @@ async fn route_http_endpoint_attempt_after_forward(
     request_id: RequestId,
     retry_policy: ResponseRetryPolicy,
     response_adapter: ResponseAdapter,
+    responses_turn: Option<&std::sync::Arc<skippy_inference_api::responses::ResponsesTurn>>,
     route_observer: OpenAiRouteObserver<'_>,
     require_sse_done: bool,
 ) -> RouteAttemptResult {
@@ -145,7 +150,10 @@ async fn route_http_endpoint_attempt_after_forward(
             // served-model headers it sent are its own claims: strip them
             // before a mesh peer reads this response as the node's.
             set_served_model_headers(&mut probe, None);
-            let result = relay_attempted_response(
+            // A captured (Responses WebSocket) client that goes away ends the
+            // relay, as on the local and remote routes.
+            let disconnect = tcp_stream.captured_response_disconnect();
+            let relay = Box::pin(relay_attempted_response(
                 tcp_stream,
                 upstream,
                 probe,
@@ -156,11 +164,12 @@ async fn route_http_endpoint_attempt_after_forward(
                     served_by: None,
                     route_observer,
                     require_sse_done,
+                    responses_turn,
                 },
                 retry_policy,
                 response_adapter,
-            )
-            .await;
+            ));
+            let result = relay_with_capture_disconnect(relay, disconnect).await;
             if matches!(result, RouteAttemptResult::ClientDisconnected) {
                 let _ = upstream.shutdown().await;
             }
@@ -377,6 +386,53 @@ mod tests {
                 RequestId::new(),
                 ResponseRetryPolicy::next_target_available(false),
                 ResponseAdapter::None,
+                None,
+                OpenAiRouteObserver::default(),
+                false,
+            )
+            .await
+        });
+        let mut socket = TcpStream::connect(client_address).await.unwrap();
+        let mut relayed = Vec::new();
+        socket.read_to_end(&mut relayed).await.unwrap();
+        relay.await.unwrap();
+        String::from_utf8(relayed).unwrap()
+    }
+
+    async fn relay_plugin_responses_response(response: &str) -> String {
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_address = upstream_listener.local_addr().unwrap();
+        let client_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client_address = client_listener.local_addr().unwrap();
+        let response = response.to_owned();
+        tokio::spawn(async move {
+            let (mut backend, _) = upstream_listener.accept().await.unwrap();
+            backend.write_all(response.as_bytes()).await.unwrap();
+        });
+        let mut request = serde_json::json!({
+            "model":"m", "input":"one call only", "max_tool_calls":1,
+            "tools":[{"type":"function","name":"same"}]
+        });
+        let turn = std::sync::Arc::new(
+            skippy_inference_api::responses::ResponsesTurn::prepare(
+                &mut request,
+                skippy_inference_api::responses::ResponseContinuation::disabled(),
+            )
+            .unwrap(),
+        );
+        let relay = tokio::spawn(async move {
+            let (client, _) = client_listener.accept().await.unwrap();
+            let mut client: ClientStream = client.into();
+            let mut upstream: ClientStream =
+                TcpStream::connect(upstream_address).await.unwrap().into();
+            route_http_endpoint_attempt_after_forward(
+                &mut client,
+                &mut upstream,
+                "http://plugin.test",
+                RequestId::new(),
+                ResponseRetryPolicy::next_target_available(false),
+                ResponseAdapter::OpenAiResponsesJson,
+                Some(&turn),
                 OpenAiRouteObserver::default(),
                 false,
             )
@@ -406,6 +462,28 @@ mod tests {
             "{relayed}"
         );
         assert!(relayed.ends_with(body));
+    }
+
+    #[tokio::test]
+    async fn plugin_backend_responses_are_checked_against_ingress_max_tool_calls() {
+        let body = serde_json::json!({
+            "id":"c", "object":"chat.completion", "model":"m",
+            "choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[
+                {"id":"call_a","type":"function","function":{"name":"same","arguments":"{}"}},
+                {"id":"call_b","type":"function","function":{"name":"same","arguments":"{}"}}
+            ]},"finish_reason":"tool_calls"}]
+        })
+        .to_string();
+        let relayed = relay_plugin_responses_response(&format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ))
+        .await;
+        assert!(relayed.starts_with("HTTP/1.1 200 OK"), "{relayed}");
+        assert!(relayed.contains("tool_call_limit_exceeded"), "{relayed}");
+        assert!(relayed.contains(r#""status":"failed""#), "{relayed}");
+        assert!(relayed.contains(r#""output":[]"#), "{relayed}");
+        assert!(!relayed.contains(r#""type":"function_call""#), "{relayed}");
     }
 
     #[test]
@@ -553,6 +631,7 @@ mod tests {
                     request_id: RequestId::new(),
                     retry_policy: ResponseRetryPolicy::next_target_available(false),
                     response_adapter: ResponseAdapter::OpenAiChatCompletionsJson,
+                    responses_turn: None,
                     route_observer: OpenAiRouteObserver::default(),
                     served_by: None,
                     peer_served_model_sink: None,
@@ -648,6 +727,7 @@ mod tests {
                 RequestId::new(),
                 ResponseRetryPolicy::next_target_available(false),
                 ResponseAdapter::None,
+                None,
                 OpenAiRouteObserver::default(),
                 false,
             )
