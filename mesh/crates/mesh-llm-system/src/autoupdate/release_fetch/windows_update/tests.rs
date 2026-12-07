@@ -1,19 +1,25 @@
 use std::fs;
+use std::io::{self, Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use tempfile::TempDir;
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+    JobObjectBasicAccountingInformation, QueryInformationJobObject, TerminateJobObject,
+};
 
 use super::super::{
-    NATIVE_RUNTIMES_DIR_NAME, PRODUCT_MANIFEST_NAME, UPDATE_RECOVERY_MARKER,
-    UPDATE_SCRIPT_PID_FILE, collect_bundle_files, finish_bundle_install,
+    NATIVE_RUNTIMES_DIR_NAME, PRODUCT_MANIFEST_NAME, UPDATE_RECOVERY_MARKER, collect_bundle_files,
+    finish_bundle_install,
 };
 use super::{PostInstallAction, WindowsUpdate, mesh_binary_name};
 use crate::backend::BinaryFlavor;
-use crate::process::{Liveness, process_liveness_for_cleanup};
+use crate::process_lifetime::kill_on_close_job;
 
 const OLD_VERSION: &str = "0.80.0";
 const NEW_VERSION: &str = "0.81.0";
@@ -105,6 +111,9 @@ fn windows_handoff_keeps_backups_when_restore_fails() -> Result<()> {
 #[test]
 #[ignore = "runs in a fixture subprocess"]
 fn updater_caller() -> Result<()> {
+    let mut input = io::stdin().lock();
+    // The parent assigns this caller to the job before allowing it to spawn.
+    input.read_exact(&mut [0])?;
     let root = PathBuf::from(std::env::var_os(FIXTURE_ROOT).context("missing fixture root")?);
     let install_dir = root.join("install");
     let workspace = install_dir.join(".mesh-llm-update-test");
@@ -128,7 +137,7 @@ fn updater_caller() -> Result<()> {
         PostInstallAction::ExitAfterInstall,
     )?;
     // Keep the process and its file handle alive until the parent closes stdin.
-    std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink())?;
+    io::copy(&mut input, &mut io::sink())?;
     Ok(())
 }
 
@@ -199,7 +208,9 @@ impl UpdateFixture {
             command.env(FIXTURE_MISSING_MANIFEST, "1");
         }
         let mut caller = UpdateChild(command.spawn()?);
-        let input = caller.0.stdin.take().context("fixture stdin")?;
+        let job = UpdateJob::new(&caller.0)?;
+        let mut input = caller.0.stdin.take().context("fixture stdin")?;
+        input.write_all(&[1])?;
         wait_for("updater to wait for the caller", || {
             if let Some(status) = caller.0.try_wait()? {
                 let stderr = fs::read_to_string(&stderr_path)?;
@@ -215,15 +226,10 @@ impl UpdateFixture {
         );
         self.assert_installed_product(OLD_VERSION, NEW_VERSION)?;
         assert!(!self.workspace.join("backup").exists());
-        let updater_pid = fs::read_to_string(self.workspace.join(UPDATE_SCRIPT_PID_FILE))?
-            .trim()
-            .parse::<u32>()?;
         // The caller owns the Windows file lock until it leaves the fixture.
         drop(input);
         assert!(caller.wait_for_exit()?.success());
-        wait_for("Windows updater to exit", || {
-            Ok(process_liveness_for_cleanup(updater_pid) == Liveness::Dead)
-        })?;
+        job.wait_for_exit()?;
         Ok(fs::read_to_string(&stderr_path)?)
     }
 
@@ -271,6 +277,50 @@ fn write_product(directory: &Path, version: &str) -> Result<()> {
 }
 
 struct UpdateChild(Child);
+
+struct UpdateJob(OwnedHandle);
+
+impl UpdateJob {
+    fn new(caller: &Child) -> Result<Self> {
+        let job = kill_on_close_job().context("create Windows update test job")?;
+        // SAFETY: both handles are live, and the caller is waiting for stdin.
+        if unsafe { AssignProcessToJobObject(job.as_raw_handle(), caller.as_raw_handle()) } == 0 {
+            return Err(io::Error::last_os_error()).context("assign caller to Windows update job");
+        }
+        Ok(Self(job))
+    }
+
+    fn wait_for_exit(&self) -> Result<()> {
+        wait_for("Windows update process tree to exit", || {
+            let mut accounting = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+            let size = u32::try_from(std::mem::size_of_val(&accounting))?;
+            // SAFETY: the job handle is live and the writable output matches the class.
+            let queried = unsafe {
+                QueryInformationJobObject(
+                    self.0.as_raw_handle(),
+                    JobObjectBasicAccountingInformation,
+                    (&mut accounting as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION).cast(),
+                    size,
+                    std::ptr::null_mut(),
+                )
+            };
+            if queried == 0 {
+                return Err(io::Error::last_os_error()).context("query Windows update job");
+            }
+            Ok(accounting.ActiveProcesses == 0)
+        })
+    }
+}
+
+impl Drop for UpdateJob {
+    fn drop(&mut self) {
+        // SAFETY: the handle owns this test's process tree only.
+        let _ = unsafe { TerminateJobObject(self.0.as_raw_handle(), 1) };
+        if let Err(error) = self.wait_for_exit() {
+            eprintln!("Windows update test process cleanup failed: {error:#}");
+        }
+    }
+}
 
 fn wait_for(description: &str, mut ready: impl FnMut() -> Result<bool>) -> Result<()> {
     let deadline = Instant::now() + HELPER_TIMEOUT;
