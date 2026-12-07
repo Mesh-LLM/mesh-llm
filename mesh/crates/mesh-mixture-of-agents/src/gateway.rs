@@ -242,10 +242,14 @@ async fn handle_query(
                 // instead — measured 61s on a public mesh against 3-11s for the
                 // released build, for a SHORTER answer.
                 //
-                // Width comes from the grace WINDOW (10s), not from a count
-                // gate: healthy peers all land inside it, and a dead peer costs
-                // 10s rather than 60s. This is also the configuration the
-                // capable-pool win was measured under (71W/8T/1L).
+                // Width comes from the grace WINDOW (10s from dispatch, with a
+                // `min(first_answer_grace, 3s)` post-first-answer floor when the
+                // first draft lands in the window's last 3s or later), not from a
+                // count gate: healthy peers all land inside it, a dead peer costs 10s
+                // on normal `<7s` private-mesh turns (or +3s after slower first
+                // drafts) rather than 60s, and public-mesh turns (`1.5s`) get a
+                // full 1.5s post-first-answer window. Preserves the 10s window
+                // the capable-pool win was measured under (71W/8T/1L).
                 1
             },
             // Grace finalizes (ships one worker's answer and stops) ONLY on
