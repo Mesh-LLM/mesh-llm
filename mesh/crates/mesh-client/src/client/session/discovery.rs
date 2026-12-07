@@ -9,7 +9,7 @@ use tokio::{task::JoinSet, time::Instant};
 
 // Every hint selected for this refresh can start in the same batch, regardless of ID order.
 pub(super) const MAX_HINTS: usize = MAX_CONCURRENT_PROBES;
-const OPTIONAL_PROBE_BUDGET: Duration = Duration::from_millis(750);
+const OPTIONAL_PROBE_BUDGET: Duration = Duration::from_secs(3);
 const RETRY_AFTER: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
@@ -95,9 +95,11 @@ impl Directory {
             while probes.len() < MAX_CONCURRENT_PROBES {
                 let Some(addr) = pending.next() else { break };
                 let id = addr.id;
+                // An isolated client may need a trusted seed before its cooldown expires.
+                let retry_seed = found.peers.is_empty() && self.seeds.contains_key(&id);
                 if id == endpoint.id()
                     || found.peers.contains_key(&id)
-                    || self.retry_after.contains_key(&id)
+                    || (self.retry_after.contains_key(&id) && !retry_seed)
                 {
                     continue;
                 }

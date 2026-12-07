@@ -190,6 +190,56 @@ async fn a_missing_seed_is_retried_after_backoff_while_another_seed_is_live() {
 }
 
 #[tokio::test]
+async fn recovery_discovers_a_slow_provider_through_a_nonserving_seed() {
+    let provider = endpoint().await;
+    let seed = peer(&[provider.addr()]).await;
+    let client = join(vec![seed.addr()]).await;
+
+    let (model, ()) = tokio::join!(client.get("slow-model"), async {
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        serve_peer(
+            &provider,
+            gossip_frame(&provider, &[], &["slow-model"]),
+            None,
+            None,
+        );
+    });
+    assert!(model.unwrap().providers.iter().any(|p| p.available));
+    client.close().await;
+    seed.close().await;
+    provider.close().await;
+}
+
+#[tokio::test]
+async fn recovery_retries_a_trusted_seed_immediately_after_an_outage() {
+    let first = peer(&[]).await;
+    let alternate = endpoint().await;
+    let client = join(vec![first.addr(), alternate.addr()]).await;
+    first.close().await;
+    {
+        let mut directory = client.directory.lock().await;
+        directory.peers[&first.id()].link.connection.closed().await;
+        assert!(
+            directory
+                .refresh(&client.endpoint, Duration::from_millis(200))
+                .await
+                .is_err()
+        );
+    }
+
+    serve_peer(
+        &alternate,
+        gossip_frame(&alternate, &[], &["recovered-model"]),
+        None,
+        None,
+    );
+    let model = client.get("recovered-model").await.unwrap();
+    assert!(model.providers.iter().any(|p| p.available));
+    client.close().await;
+    alternate.close().await;
+}
+
+#[tokio::test]
 async fn validated_provider_survives_bootstrap_loss_and_an_optional_probe_deadline() {
     let silent = gossip_peer(&[], &[], Some(0)).await;
     let provider = peer(&[silent.addr()]).await;
