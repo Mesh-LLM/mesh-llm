@@ -28,6 +28,9 @@ An entry is removed in the same change that closes it.
   until a two-repository dry run verifies the release inventory, pinned
   Skippy catalog and downstream packaging. See
   [Packaging handoff](mesh/docs/design/PACKAGING_HANDOFF.md).
+- **GPU smoke.** The [ROCm smoke receipt](#rocm-smoke-receipt) covers Skippy
+  `v0.80.12`. This item stays open until the [Skippy pin upgrade](https://github.com/Mesh-LLM/mesh-llm/pull/3313)
+  lands and the pin on `main` matches the tested release.
 - **Updating from 0.80.0 on Windows.** The updater swaps in the new runtime
   and manifest with a PowerShell script that no automated test runs. It has
   run end to end by hand on Windows 11: a 0.80.0 install took a test 0.80.99
@@ -36,17 +39,6 @@ An entry is removed in the same change that closes it.
   workspace and the old files it holds stay in the install directory. The
   Unix path is covered. See
   [Compatibility archive names](#compatibility-archive-names).
-
-The MeshLLM GPU smoke passed on Linux with a Radeon 8060S (gfx1151) and
-ROCm 7.2.4. The host built at `b3eeee1e0f` downloaded the published Skippy
-`v0.80.12` ROCm runtime into an empty cache, loaded the HIP backend, and served
-a 12-token completion. [Tested source](https://github.com/Mesh-LLM/mesh-llm/commit/b3eeee1e0fafb05fc1a160d2264646c97640f6bb)
-· [Jianyang smoke job](https://pilot.jianyang.cloud/jobs/job_xqz5fpb0xamrvwf)
-
-The Windows ROCm runtime lists gfx1100 to gfx1102, gfx1151, gfx1200, and gfx1201.
-On Windows with an RTX 4070 Ti, the host downloaded the CUDA 13 runtime of Skippy
-0.80.5 and answered on the GPU. Catalog selection has unit tests, and Metal has
-been exercised on a Mac. Skippy qualifies its own runtimes.
 
 The release workflow also checks the packaged hosts and pinned runtime before
 publication:
@@ -64,6 +56,28 @@ publication:
   when it cannot.
 - **`runtime_download_gate`** runs the runtime download tests, including the
   check that refuses an archive whose runtime differs from its catalog entry.
+
+### GPU host smokes
+
+On Windows with an RTX 4070 Ti, the host downloaded the CUDA 13 runtime of Skippy
+0.80.5 and answered on the GPU. The Windows ROCm runtime lists gfx1100 to gfx1102,
+gfx1151, gfx1200, and gfx1201. Catalog selection has unit tests, and Metal has
+been exercised on a Mac. Skippy qualifies its own runtimes.
+
+#### ROCm smoke receipt
+
+The December 6, 2026 smoke passed on Linux x86_64 with a Radeon 8060S (`gfx1151`)
+and ROCm 7.2.4. The lab built the [MeshLLM host at `b3eeee1e0fafb05fc1a160d2264646c97640f6bb`](https://github.com/Mesh-LLM/mesh-llm/commit/b3eeee1e0fafb05fc1a160d2264646c97640f6bb)
+using `just mesh` and installed the [published Skippy v0.80.12 ROCm archive](https://github.com/Mesh-LLM/skippy/releases/download/v0.80.12/skippy-v0.80.12-linux-x86_64-rocm.tar.gz)
+into an empty runtime cache. The runtime SHA-256 below is the archive digest
+from the published release, also recorded in its [checksum file](https://github.com/Mesh-LLM/skippy/releases/download/v0.80.12/skippy-v0.80.12-linux-x86_64-rocm.tar.gz.sha256).
+
+| Evidence | Result |
+| --- | --- |
+| SHA-256 of the tested MeshLLM binary | `fcc2682a3469fa7d4d4baae00789f5f22284fbf3c1621e1a8419883766cd1b32` |
+| SHA-256 of the Skippy ROCm archive | `d068ce77c9b872e06f2d1c8da2ab9ae4bf57092a9c7bc2d03eb7529cbb94326d` |
+| AMD GPU use | The serving process mapped the installed `libggml-hip.so` and `libamdhip64.so` and held open the AMD compute and render devices. |
+| Completion | One successful chat completion with nonempty text and 12 generated tokens. |
 
 ## Dispatch
 
