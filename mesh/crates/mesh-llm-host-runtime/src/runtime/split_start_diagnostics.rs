@@ -6,10 +6,14 @@
 //! participants log `standing by for stage assignment` forever, while
 //! `/api/status` on every node reads as an idle split that is still forming.
 //!
-//! Both warnings are keyed by model ref, so a later failure for the same model
-//! replaces the earlier text and a successful start clears both.
+//! Both warnings are keyed by runtime instance, so two startup tasks for the
+//! same model never clear each other's warnings; the model ref stays in the
+//! text. A start clears its own warnings, and the start failures that ended
+//! instances of the same model left behind.
 
-use std::time::Duration;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use mesh_llm_runtime_event_contracts::{
     BoundedNumericSummaries, DiagnosticEventKind, DiagnosticFact, FactData, HumanSummary,
@@ -34,16 +38,33 @@ pub(super) const SPLIT_STANDBY_STALL_AFTER: Duration = Duration::from_secs(5 * 6
 /// `HumanSummary` refuses longer text, which would drop the explanation.
 const MAX_SUMMARY_BYTES: usize = 512;
 
-/// Room left for the start error once the fixed wording and the model ref of
-/// [`report_split_start_failed`] are in the summary.
-fn failed_summary_error_budget(model_ref: &str) -> usize {
-    MAX_SUMMARY_BYTES.saturating_sub(failed_summary(model_ref, "").len())
-}
+/// Room for the model ref in a summary. A longer alias is cut so the fixed
+/// wording and the start error still fit in [`MAX_SUMMARY_BYTES`].
+const MAX_MODEL_REF_BYTES: usize = 160;
 
 fn failed_summary(model_ref: &str, error: &str) -> String {
     format!(
         "Split start for {model_ref} stopped: {error}. Participants waiting on this node \
          stay on standby until the cause is fixed and this node restarts the model."
+    )
+}
+
+/// The failure summary with the model ref and the error cut to fit
+/// [`MAX_SUMMARY_BYTES`]: the alias gets at most [`MAX_MODEL_REF_BYTES`], the
+/// error gets what the fixed wording and the alias leave.
+fn bounded_failed_summary(model_ref: &str, error: &str) -> String {
+    let model_ref = shorten(model_ref, MAX_MODEL_REF_BYTES);
+    let error_budget = MAX_SUMMARY_BYTES.saturating_sub(failed_summary(&model_ref, "").len());
+    let error = shorten(error, error_budget);
+    failed_summary(&model_ref, &error)
+}
+
+fn stalled_summary(model_ref: &str, coordinator: &str, waited: Duration) -> String {
+    format!(
+        "Split for {model_ref} has waited {} min on coordinator {coordinator} with no \
+         stage assignment. The cause is in that node's log, on the line that starts \
+         with `Split start for`.",
+        waited.as_secs() / 60
     )
 }
 
@@ -60,58 +81,88 @@ fn shorten(text: &str, max: usize) -> std::borrow::Cow<'_, str> {
     format!("{}{MARK}", &text[..end]).into()
 }
 
+/// Start failures of instances whose start loop has ended, by instance, with
+/// their model ref. A later start of the same model clears them.
+fn ended_failures() -> &'static Mutex<HashMap<String, String>> {
+    static ENDED: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    ENDED.get_or_init(Default::default)
+}
+
 /// Report a split start that stopped with an error the loop will not retry.
-pub(super) fn report_split_start_failed(model_ref: &str, error: &str) {
+/// The start loop of `instance_id` ends with this report.
+pub(super) fn report_split_start_failed(instance_id: &str, model_ref: &str, error: &str) {
     tracing::warn!("{}", failed_summary(model_ref, error));
-    let error = shorten(error, failed_summary_error_budget(model_ref));
+    ended_failures()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(instance_id.to_string(), model_ref.to_string());
     submit(
         DiagnosticEventKind::WarningRaised,
         SPLIT_START_FAILED_REASON,
-        model_ref,
-        Some(&failed_summary(model_ref, &error)),
+        instance_id,
+        Some(&bounded_failed_summary(model_ref, error)),
     );
 }
 
 /// Report a participant that has waited on one coordinator for `waited`.
-fn report_split_standby_stalled(model_ref: &str, coordinator: &str, waited: Duration) {
-    raise(
+fn report_split_standby_stalled(
+    instance_id: &str,
+    model_ref: &str,
+    coordinator: &str,
+    waited: Duration,
+) {
+    tracing::warn!("{}", stalled_summary(model_ref, coordinator, waited));
+    let model_ref = shorten(model_ref, MAX_MODEL_REF_BYTES);
+    let summary = stalled_summary(&model_ref, coordinator, waited);
+    submit(
+        DiagnosticEventKind::WarningRaised,
         SPLIT_STANDBY_STALLED_REASON,
-        model_ref,
-        &format!(
-            "Split for {model_ref} has waited {} min on coordinator {coordinator} with no \
-             stage assignment. The reason is on that node: its log and its /api/status \
-             active warnings.",
-            waited.as_secs() / 60
-        ),
+        instance_id,
+        Some(&shorten(&summary, MAX_SUMMARY_BYTES)),
     );
 }
 
-/// Clear both split warnings for `model_ref` once its split has started.
-pub(super) fn clear_split_start_warnings(model_ref: &str) {
+/// Clear the warnings of `instance_id` once its split has started, and the
+/// start failures that ended instances of `model_ref` left behind.
+pub(super) fn clear_split_start_warnings(instance_id: &str, model_ref: &str) {
     for reason in [SPLIT_START_FAILED_REASON, SPLIT_STANDBY_STALLED_REASON] {
-        submit(DiagnosticEventKind::WarningCleared, reason, model_ref, None);
+        submit(
+            DiagnosticEventKind::WarningCleared,
+            reason,
+            instance_id,
+            None,
+        );
+    }
+    let ended: Vec<String> = {
+        let mut ended = ended_failures()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let instances = ended
+            .iter()
+            .filter(|(_, failed_model)| failed_model.as_str() == model_ref)
+            .map(|(instance, _)| instance.clone())
+            .collect();
+        ended.retain(|_, failed_model| failed_model.as_str() != model_ref);
+        instances
+    };
+    for instance in ended {
+        submit(
+            DiagnosticEventKind::WarningCleared,
+            SPLIT_START_FAILED_REASON,
+            &instance,
+            None,
+        );
     }
 }
 
 /// Clear only the stall warning, keeping a `split_start_failed` raised by
-/// this node for the same model.
-fn clear_split_standby_stalled(model_ref: &str) {
+/// this instance.
+fn clear_split_standby_stalled(instance_id: &str) {
     submit(
         DiagnosticEventKind::WarningCleared,
         SPLIT_STANDBY_STALLED_REASON,
-        model_ref,
+        instance_id,
         None,
-    );
-}
-
-fn raise(reason: &str, model_ref: &str, message: &str) {
-    tracing::warn!("{message}");
-    let summary = shorten(message, MAX_SUMMARY_BYTES);
-    submit(
-        DiagnosticEventKind::WarningRaised,
-        reason,
-        model_ref,
-        Some(&summary),
     );
 }
 
@@ -134,7 +185,23 @@ async fn has_local_stage(node: &crate::mesh::Node, model_ref: &str) -> bool {
     })
 }
 
-fn submit(kind: DiagnosticEventKind, reason: &str, model_ref: &str, message: Option<&str>) {
+/// Whether the elected coordinator already serves the model. A split needs
+/// fewer stages than it has candidates, so an unassigned candidate keeps
+/// standing by while the split it waits on is healthy.
+async fn coordinator_hosts_model(
+    node: &crate::mesh::Node,
+    coordinator: iroh::EndpointId,
+    model_ref: &str,
+    model_name: &str,
+) -> bool {
+    node.peers().await.iter().any(|peer| {
+        peer.id == coordinator
+            && (crate::mesh::routes_model(peer, model_ref)
+                || crate::mesh::routes_model(peer, model_name))
+    })
+}
+
+fn submit(kind: DiagnosticEventKind, reason: &str, instance_id: &str, message: Option<&str>) {
     let Some(engine) = crate::runtime_events::runtime_event_engine() else {
         return;
     };
@@ -143,12 +210,12 @@ fn submit(kind: DiagnosticEventKind, reason: &str, model_ref: &str, message: Opt
         FactData {
             reason: UnknownReasonCode::new(reason).ok().map(ReasonCode::Unknown),
             summary: message.and_then(|message| HumanSummary::new(message).ok()),
-            // The key is the model ref, not the message, so a cleared or
-            // repeated warning finds the one already raised for this model.
+            // The key is the runtime instance, not the message, so a cleared
+            // or repeated warning finds the one already raised for it.
             numeric_summaries: NumericSummaryKey::new(WARNING_CORRELATION_KEY)
                 .ok()
                 .map(|key| {
-                    NumericSummary::new(key, NumericValue::Unsigned(stable_message_id(model_ref)))
+                    NumericSummary::new(key, NumericValue::Unsigned(stable_message_id(instance_id)))
                 })
                 .and_then(|summary| BoundedNumericSummaries::new(vec![summary]).ok())
                 .unwrap_or_default(),
@@ -167,49 +234,72 @@ enum StandbyStall {
     Quiet,
     /// The wait on this coordinator just reached [`SPLIT_STANDBY_STALL_AFTER`].
     Raise(Duration),
-    /// A raised warning no longer holds: this node got a stage, or another
-    /// coordinator was elected and gets its own full wait.
+    /// A raised warning no longer holds: the split is making progress, or
+    /// another coordinator was elected and gets its own full wait.
     Clear,
 }
 
-/// Tracks how long this node has stood by for one coordinator with no stage
-/// of its own, so the stall warning is raised once and cleared when it stops
-/// being true.
-#[derive(Debug, Default)]
+/// Tracks how long one runtime instance has stood by for one coordinator
+/// while the split made no progress, so the stall warning is raised once and
+/// cleared when it stops being true. Dropping the tracker, which happens on
+/// every exit of the start loop (start, failure, stop, unload), clears it.
+#[derive(Debug)]
 pub(super) struct StandbyStallTracker {
-    current: Option<(String, std::time::Instant)>,
+    instance_id: String,
+    model_ref: String,
+    model_name: String,
+    current: Option<(String, Instant)>,
     reported: bool,
 }
 
 impl StandbyStallTracker {
-    /// Handle one standby round of the start loop for `model_ref`: raise the
-    /// stall warning when this node has waited too long with no stage, clear
-    /// it when that stops being true.
+    pub(super) fn new(instance_id: &str, model_ref: &str, model_name: &str) -> Self {
+        Self {
+            instance_id: instance_id.to_string(),
+            model_ref: model_ref.to_string(),
+            model_name: model_name.to_string(),
+            current: None,
+            reported: false,
+        }
+    }
+
+    /// Handle one standby round of the start loop: raise the stall warning
+    /// when this node has waited too long on `coordinator` while the split
+    /// made no progress, clear it when that stops being true.
     pub(super) async fn record_round(
         &mut self,
         node: &crate::mesh::Node,
-        model_ref: &str,
-        coordinator: &str,
+        coordinator: iroh::EndpointId,
     ) {
-        let has_stage = has_local_stage(node, model_ref).await;
-        match self.observe(coordinator, has_stage, std::time::Instant::now()) {
-            StandbyStall::Raise(waited) => {
-                report_split_standby_stalled(model_ref, coordinator, waited);
-            }
-            StandbyStall::Clear => clear_split_standby_stalled(model_ref),
+        let progressing = has_local_stage(node, &self.model_ref).await
+            || coordinator_hosts_model(node, coordinator, &self.model_ref, &self.model_name).await;
+        let coordinator = coordinator.fmt_short().to_string();
+        match self.observe(&coordinator, progressing, Instant::now()) {
+            StandbyStall::Raise(waited) => report_split_standby_stalled(
+                &self.instance_id,
+                &self.model_ref,
+                &coordinator,
+                waited,
+            ),
+            StandbyStall::Clear => clear_split_standby_stalled(&self.instance_id),
             StandbyStall::Quiet => {}
         }
     }
 
-    /// Record one standby round for `coordinator` at `now`. `has_local_stage`
-    /// says whether this node already runs or loads a stage of the model.
-    fn observe(
-        &mut self,
-        coordinator: &str,
-        has_local_stage: bool,
-        now: std::time::Instant,
-    ) -> StandbyStall {
-        if has_local_stage {
+    /// The start loop has no coordinator to wait on any more: the wait starts
+    /// over with the next one, and a raised warning no longer holds.
+    pub(super) fn lose_coordinator(&mut self) {
+        self.current = None;
+        if self.take_reported() == StandbyStall::Clear {
+            clear_split_standby_stalled(&self.instance_id);
+        }
+    }
+
+    /// Record one standby round for `coordinator` at `now`. `progressing`
+    /// says whether this node has a stage of the model or the coordinator
+    /// already serves it.
+    fn observe(&mut self, coordinator: &str, progressing: bool, now: Instant) -> StandbyStall {
+        if progressing {
             self.current = None;
             return self.take_reported();
         }
@@ -241,13 +331,22 @@ impl StandbyStallTracker {
     }
 }
 
+impl Drop for StandbyStallTracker {
+    fn drop(&mut self) {
+        if self.reported {
+            clear_split_standby_stalled(&self.instance_id);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::runtime_event_api::state_projection;
     use crate::runtime_events::engine::RuntimeEventEngine;
     use crate::runtime_events::{clear_runtime_event_engine, install_runtime_event_engine};
-    use std::time::Instant;
+
+    const MODEL: &str = "meshllm/GLM-5.3-Flash-UD-Q4_K_XL-layers";
 
     fn active_warnings(engine: &RuntimeEventEngine) -> Vec<serde_json::Value> {
         engine.drain();
@@ -260,32 +359,43 @@ mod tests {
     }
 
     fn reasons(warnings: &[serde_json::Value]) -> Vec<String> {
-        warnings
+        let mut reasons: Vec<String> = warnings
             .iter()
             .filter_map(|warning| warning["reason_code"].as_str().map(str::to_string))
-            .collect()
+            .collect();
+        reasons.sort();
+        reasons
+    }
+
+    fn installed_engine() -> std::sync::Arc<RuntimeEventEngine> {
+        clear_runtime_event_engine();
+        ended_failures()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        let engine = RuntimeEventEngine::new();
+        install_runtime_event_engine(engine.clone());
+        engine
     }
 
     #[test]
     #[serial_test::serial(runtime_event_engine_state)]
-    fn a_stopped_split_start_stays_visible_until_the_split_starts() {
-        clear_runtime_event_engine();
-        let engine = RuntimeEventEngine::new();
-        install_runtime_event_engine(engine.clone());
-        let model = "meshllm/GLM-5.3-Flash-UD-Q4_K_XL-layers";
+    fn a_stopped_split_start_stays_visible_until_the_model_starts() {
+        let engine = installed_engine();
 
         report_split_start_failed(
-            model,
+            "runtime-1",
+            MODEL,
             "create native stage planner: stage planner cannot load explicit metadata shards",
         );
         let warnings = active_warnings(&engine);
         assert_eq!(reasons(&warnings), [SPLIT_START_FAILED_REASON]);
         let summary = warnings[0]["summary"].as_str().unwrap_or_default();
-        assert!(summary.contains(model), "{summary}");
+        assert!(summary.contains(MODEL), "{summary}");
         assert!(summary.contains("stage planner cannot load"), "{summary}");
 
-        // A second failure for the same model replaces the first one.
-        report_split_start_failed(model, "a later error");
+        // A second failure of the same instance replaces the first one.
+        report_split_start_failed("runtime-1", MODEL, "a later error");
         let warnings = active_warnings(&engine);
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(
@@ -295,9 +405,15 @@ mod tests {
                 .contains("a later error")
         );
 
-        // Another model keeps its own warning when this one clears.
-        report_split_standby_stalled("other/model-layers", "abcdef", SPLIT_STANDBY_STALL_AFTER);
-        clear_split_start_warnings(model);
+        // A later instance of the model starts: the ended instance's failure
+        // goes, and another model keeps its own warning.
+        report_split_standby_stalled(
+            "runtime-7",
+            "other/model-layers",
+            "abcdef",
+            SPLIT_STANDBY_STALL_AFTER,
+        );
+        clear_split_start_warnings("runtime-2", MODEL);
         assert_eq!(
             reasons(&active_warnings(&engine)),
             [SPLIT_STANDBY_STALLED_REASON]
@@ -308,36 +424,70 @@ mod tests {
 
     #[test]
     #[serial_test::serial(runtime_event_engine_state)]
-    fn a_long_start_error_keeps_its_summary() {
-        clear_runtime_event_engine();
-        let engine = RuntimeEventEngine::new();
-        install_runtime_event_engine(engine.clone());
-        let model = "meshllm/GLM-5.3-Flash-UD-Q4_K_XL-layers";
-        let error = "é".repeat(1_000);
+    fn a_start_does_not_clear_another_running_instance_of_the_same_model() {
+        let engine = installed_engine();
 
-        report_split_start_failed(model, &error);
+        // Two startup tasks for one model ref: one is stalled, the other starts.
+        report_split_standby_stalled("runtime-1", MODEL, "abcdef", SPLIT_STANDBY_STALL_AFTER);
+        clear_split_start_warnings("runtime-2", MODEL);
         let warnings = active_warnings(&engine);
-        assert_eq!(reasons(&warnings), [SPLIT_START_FAILED_REASON]);
+        assert_eq!(reasons(&warnings), [SPLIT_STANDBY_STALLED_REASON]);
         let summary = warnings[0]["summary"].as_str().unwrap_or_default();
-        assert!(summary.len() <= MAX_SUMMARY_BYTES, "{}", summary.len());
-        assert!(summary.contains(model), "{summary}");
-        assert!(summary.contains("é..."), "{summary}");
-        assert!(summary.ends_with("restarts the model."), "{summary}");
+        assert!(summary.contains(MODEL), "{summary}");
+        assert!(summary.contains("that node's log"), "{summary}");
 
         clear_runtime_event_engine();
     }
 
     #[test]
     #[serial_test::serial(runtime_event_engine_state)]
-    fn clearing_the_stall_keeps_a_start_failure() {
-        clear_runtime_event_engine();
-        let engine = RuntimeEventEngine::new();
-        install_runtime_event_engine(engine.clone());
-        let model = "meshllm/GLM-5.3-Flash-UD-Q4_K_XL-layers";
+    fn a_long_alias_and_a_long_error_fit_the_summary() {
+        let engine = installed_engine();
+        // Multi-byte characters on both sides of the cuts.
+        let alias = format!("meshllm/{}-layers", "模型".repeat(120));
+        let error = "é".repeat(1_000);
 
-        report_split_start_failed(model, "stage planner cannot load");
-        report_split_standby_stalled(model, "abcdef", SPLIT_STANDBY_STALL_AFTER);
-        clear_split_standby_stalled(model);
+        report_split_start_failed("runtime-1", &alias, &error);
+        report_split_standby_stalled("runtime-2", &alias, "abcdef", SPLIT_STANDBY_STALL_AFTER);
+        let warnings = active_warnings(&engine);
+        assert_eq!(
+            reasons(&warnings),
+            [SPLIT_STANDBY_STALLED_REASON, SPLIT_START_FAILED_REASON]
+        );
+        for warning in &warnings {
+            let summary = warning["summary"].as_str().unwrap_or_default();
+            assert!(!summary.is_empty(), "summary dropped: {warning}");
+            assert!(summary.len() <= MAX_SUMMARY_BYTES, "{}", summary.len());
+            assert!(summary.contains("meshllm/模型"), "{summary}");
+        }
+        let failed = bounded_failed_summary(&alias, &error);
+        assert!(failed.contains("é..."), "{failed}");
+        assert!(failed.ends_with("restarts the model."), "{failed}");
+
+        clear_runtime_event_engine();
+    }
+
+    #[test]
+    #[serial_test::serial(runtime_event_engine_state)]
+    fn leaving_the_start_loop_clears_the_stall_and_keeps_a_start_failure() {
+        let engine = installed_engine();
+
+        report_split_start_failed("runtime-1", MODEL, "stage planner cannot load");
+        let mut tracker = StandbyStallTracker::new("runtime-1", MODEL, "GLM");
+        report_split_standby_stalled("runtime-1", MODEL, "abcdef", SPLIT_STANDBY_STALL_AFTER);
+        tracker.reported = true;
+        drop(tracker);
+        assert_eq!(
+            reasons(&active_warnings(&engine)),
+            [SPLIT_START_FAILED_REASON]
+        );
+
+        // Losing the coordinator clears the stall too.
+        let mut tracker = StandbyStallTracker::new("runtime-3", MODEL, "GLM");
+        report_split_standby_stalled("runtime-3", MODEL, "abcdef", SPLIT_STANDBY_STALL_AFTER);
+        tracker.reported = true;
+        tracker.lose_coordinator();
+        assert!(tracker.current.is_none());
         assert_eq!(
             reasons(&active_warnings(&engine)),
             [SPLIT_START_FAILED_REASON]
@@ -349,7 +499,7 @@ mod tests {
     #[test]
     fn the_stall_is_reported_once_per_coordinator() {
         let start = Instant::now();
-        let mut tracker = StandbyStallTracker::default();
+        let mut tracker = StandbyStallTracker::new("runtime-1", MODEL, "GLM");
 
         assert_eq!(
             tracker.observe("coord-a", false, start),
@@ -388,17 +538,18 @@ mod tests {
     }
 
     #[test]
-    fn a_participant_with_a_stage_is_not_stalled() {
+    fn a_progressing_split_is_not_stalled() {
         let start = Instant::now();
-        let mut tracker = StandbyStallTracker::default();
+        let mut tracker = StandbyStallTracker::new("runtime-1", MODEL, "GLM");
 
-        // A healthy participant keeps getting Standby with its stage loaded.
+        // A participant with a stage, or an unassigned candidate whose
+        // coordinator hosts the model, keeps getting Standby.
         for round in 0..20 {
             let now = start + Duration::from_secs(30 * round);
             assert_eq!(tracker.observe("coord-a", true, now), StandbyStall::Quiet);
         }
 
-        // A participant that stalled clears the warning once its stage loads.
+        // A participant that stalled clears the warning once the split moves.
         let later = start + Duration::from_secs(3_600);
         tracker.observe("coord-a", false, later);
         let stalled = later + SPLIT_STANDBY_STALL_AFTER;
@@ -406,14 +557,41 @@ mod tests {
             tracker.observe("coord-a", false, stalled),
             StandbyStall::Raise(SPLIT_STANDBY_STALL_AFTER)
         );
-        let loaded = stalled + Duration::from_secs(30);
+        let moved = stalled + Duration::from_secs(30);
+        assert_eq!(tracker.observe("coord-a", true, moved), StandbyStall::Clear);
         assert_eq!(
-            tracker.observe("coord-a", true, loaded),
-            StandbyStall::Clear
-        );
-        assert_eq!(
-            tracker.observe("coord-a", true, loaded + Duration::from_secs(30)),
+            tracker.observe("coord-a", true, moved + Duration::from_secs(30)),
             StandbyStall::Quiet
         );
+    }
+
+    #[tokio::test]
+    async fn an_unassigned_candidate_sees_the_coordinator_host_the_model() {
+        use crate::mesh::{Node, NodeRole};
+
+        let coordinator = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+        let candidate = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+        coordinator
+            .set_role(NodeRole::Host { http_port: 9337 })
+            .await;
+        coordinator.set_hosted_models(vec![MODEL.into()]).await;
+        coordinator.set_serving_models(vec![MODEL.into()]).await;
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            candidate.sync_from_peer_for_tests(&coordinator).await;
+            if coordinator_hosts_model(&candidate, coordinator.id(), MODEL, "GLM").await {
+                break;
+            }
+            assert!(Instant::now() < deadline, "coordinator never seen hosting");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+
+        // The candidate has no stage of its own, yet the split is healthy.
+        assert!(!has_local_stage(&candidate, MODEL).await);
+        assert!(
+            !coordinator_hosts_model(&candidate, coordinator.id(), "other-layers", "Other").await
+        );
+        assert!(!coordinator_hosts_model(&candidate, candidate.id(), MODEL, "GLM").await);
     }
 }
