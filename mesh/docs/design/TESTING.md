@@ -514,7 +514,10 @@ mesh-llm serve \
 > ephemeral keys. It passes only when the coordinator places stages on two
 > distinct nodes and a chat completion to this layer package comes back. GPU
 > backends and splits over more than two nodes are not covered; run the steps
-> above by hand before trusting a change there.
+> above by hand before trusting a change there. The steps above start and
+> check exactly two stage owners, so they work as a GPU starting point; for a
+> larger split, add workers and check that the topology lists the expected
+> number of distinct stage owners before sending the request.
 >
 > Use real flags only: `--split`, `--max-vram`, `--join`, `--bind-port`,
 > `--port`, `--console`. There is no `--layer-range` flag — layer placement

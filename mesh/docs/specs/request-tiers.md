@@ -135,10 +135,13 @@ only that stage's owner may open a stage connection to it. Stage 0 serves
 stage messages no higher than the tier the coordinator gives that node.
 
 The stage messages that carry the tier come with Skippy's request tiers
-(Mesh-LLM/skippy#113) and a new stage protocol generation. The pinned Skippy
-release, v0.80.11, speaks generation 19 and has no tier fields. All stages of
-a split must run the same generation; a stage on another one fails stage
-negotiation.
+(Mesh-LLM/skippy#113), which version the tier stamp in the binary stage
+message header. A stage serves tiers only if it reads that header; the
+protocol generation alone does not tell: the #113 branch is on generation 17,
+while the pinned Skippy release, v0.80.11, speaks generation 19 and has no
+tier fields. The generation that will carry the header is open until a Skippy
+release with it is pinned. All stages of a split must run the same
+generation; a stage on another one fails stage negotiation.
 
 ## Limits
 
