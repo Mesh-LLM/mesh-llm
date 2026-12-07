@@ -4,7 +4,7 @@ use std::process::{Child, Command};
 
 use anyhow::{Context, Result};
 
-use super::{PostInstallAction, UPDATE_SCRIPT_PID_FILE, mesh_binary_name};
+use super::{PostInstallAction, UPDATE_RECOVERY_MARKER, UPDATE_SCRIPT_PID_FILE, mesh_binary_name};
 
 pub(super) struct WindowsUpdate<'a> {
     pub(super) exe: &'a Path,
@@ -75,6 +75,7 @@ $restartAfterUpdate = {restart_after_update}
 $managedNames = @((ConvertFrom-Json '{managed_json_ps}'))
 $stagedNames = @((ConvertFrom-Json '{staged_json_ps}'))
 $args = @((ConvertFrom-Json '{args_json_ps}'))
+$recoveryMarker = Join-Path $workspace '{recovery_marker}'
 
 # The updater exits before this script finishes, so the script records its
 # own PID: a later update's cleanup leaves this workspace alone while it runs.
@@ -101,31 +102,34 @@ function Move-ToBackup([string]$Name, [System.Collections.Generic.List[string]]$
 function Restore-Backups([string[]]$BackedUpNames, [string[]]$InstalledNames) {{
     foreach ($name in $InstalledNames) {{
         $dest = Join-Path $installDir $name
-        if (Test-Path $dest -PathType Container) {{
-            Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue
-        }} else {{
-            Remove-Item $dest -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $dest) {{
+            Remove-Item -LiteralPath $dest -Recurse -Force
         }}
     }}
     foreach ($name in $BackedUpNames) {{
         $backupPath = Join-Path $backupDir $name
         $dest = Join-Path $installDir $name
-        if (Test-Path $backupPath) {{
-            Ensure-Parent $dest
-            Move-Item -Force $backupPath $dest
-        }}
+        Ensure-Parent $dest
+        Move-Item -Force -LiteralPath $backupPath -Destination $dest
     }}
 }}
 
-while (Get-Process -Id $waitPid -ErrorAction SilentlyContinue) {{
-    Start-Sleep -Milliseconds 200
+if (Get-Process -Id $waitPid -ErrorAction SilentlyContinue) {{
+    [Console]::Out.WriteLine('Waiting for MeshLLM to exit before installing the update.')
+    do {{
+        Start-Sleep -Milliseconds 200
+    }} while (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)
 }}
 
 $backedUp = New-Object System.Collections.Generic.List[string]
 $installed = New-Object System.Collections.Generic.List[string]
+$preserveWorkspace = $false
 
 try {{
     New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+    # Protect the backups from later cleanup before the first rename.
+    Set-Content -LiteralPath $recoveryMarker -Value 'Update recovery may be required.' -Encoding ascii
+    $preserveWorkspace = $true
 
     foreach ($name in $managedNames) {{
         if ($stagedNames -contains $name) {{
@@ -142,21 +146,36 @@ try {{
         $source = Join-Path $stagingDir $name
         $dest = Join-Path $installDir $name
         Ensure-Parent $dest
-        Move-Item -Force $source $dest
+        try {{
+            Move-Item -Force -LiteralPath $source -Destination $dest
+        }} catch {{
+            throw "Failed to move staged update entry '$name'. $($_.Exception.Message)"
+        }}
         $installed.Add($name) | Out-Null
     }}
 
     if ($restartAfterUpdate) {{
         $env:MESH_LLM_SELF_UPDATE_ATTEMPTED = '1'
         & $exePath @args
+        $preserveWorkspace = $false
         exit $LASTEXITCODE
     }}
+    $preserveWorkspace = $false
     exit 0
 }} catch {{
-    Restore-Backups $backedUp.ToArray() $installed.ToArray()
-    throw
+    $updateError = $_
+    try {{
+        Restore-Backups $backedUp.ToArray() $installed.ToArray()
+        $preserveWorkspace = $false
+    }} catch {{
+        [Console]::Error.WriteLine("Windows update rollback failed. Recovery files are in '$workspace'. $($_.Exception.Message)")
+    }}
+    throw $updateError
 }} finally {{
-    Remove-Item $workspace -Recurse -Force -ErrorAction SilentlyContinue
+    if (-not $preserveWorkspace) {{
+        Remove-Item -LiteralPath $recoveryMarker -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $workspace -Recurse -Force -ErrorAction SilentlyContinue
+    }}
 }}
 "#,
             install_dir = quote(self.install_dir),
@@ -172,7 +191,8 @@ try {{
             managed_json_ps = managed_json_ps,
             staged_json_ps = staged_json_ps,
             args_json_ps = args_json_ps,
-            script_pid_file = UPDATE_SCRIPT_PID_FILE
+            script_pid_file = UPDATE_SCRIPT_PID_FILE,
+            recovery_marker = UPDATE_RECOVERY_MARKER
         ))
     }
 }

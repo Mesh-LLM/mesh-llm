@@ -30,6 +30,8 @@ const STALE_UPDATE_WORKSPACE_SECS: u64 = 60 * 60;
 /// Where the Windows update script records its own PID, so cleanup can tell
 /// it still runs after the updater that started it has exited.
 const UPDATE_SCRIPT_PID_FILE: &str = "apply-update.pid";
+/// Marks a Windows update whose backups may still be needed for recovery.
+const UPDATE_RECOVERY_MARKER: &str = "rollback-required";
 #[cfg(not(windows))]
 pub(super) const INSTALL_SCRIPT_URL: &str =
     "https://raw.githubusercontent.com/Mesh-LLM/mesh-llm/main/install.sh";
@@ -452,8 +454,9 @@ pub(super) async fn install_latest_bundle(
 /// A workspace is removed only when it is an hour old and nothing that may
 /// still use it runs: neither the updater whose PID is in its name nor the
 /// Windows update script, which records its PID inside. A PID that cannot be
-/// checked, or that a new process reused, keeps the workspace. A failure is
-/// ignored: whatever is still held open is tried again at the next update.
+/// checked, or that a new process reused, keeps the workspace. A Windows
+/// workspace marked for recovery stays available for manual restoration.
+/// Cleanup retries files that are still held open at the next update.
 fn remove_stale_update_workspaces(install_dir: &Path, now_secs: u64) {
     let Ok(entries) = std::fs::read_dir(install_dir) else {
         return;
@@ -472,6 +475,10 @@ fn remove_stale_update_workspaces(install_dir: &Path, now_secs: u64) {
         }
         let workspace = entry.path();
         if update_workspace_in_use(&workspace, updater_pid) {
+            continue;
+        }
+        let recovery = std::fs::symlink_metadata(workspace.join(UPDATE_RECOVERY_MARKER));
+        if !matches!(recovery, Err(error) if error.kind() == io::ErrorKind::NotFound) {
             continue;
         }
         let _ = std::fs::remove_dir_all(workspace);
@@ -776,6 +783,12 @@ mod stale_workspace_tests {
             &format!(".mesh-llm-update-{dead}-{}", TWO_HOURS_AGO + 3),
         );
         std::fs::File::create_new(handoff_pending.join(UPDATE_SCRIPT_PID_FILE)).unwrap();
+        let recovery = workspace(
+            &install,
+            &format!(".mesh-llm-update-{dead}-{}", TWO_HOURS_AGO + 4),
+        );
+        std::fs::write(recovery.join(UPDATE_SCRIPT_PID_FILE), dead.to_string()).unwrap();
+        std::fs::File::create_new(recovery.join(UPDATE_RECOVERY_MARKER)).unwrap();
 
         remove_stale_update_workspaces(&install, NOW);
 
@@ -783,6 +796,10 @@ mod stale_workspace_tests {
         assert!(script_running.exists());
         assert!(!script_exited.exists());
         assert!(handoff_pending.exists());
+        assert_eq!(
+            std::fs::read(recovery.join("backup").join("mesh-llm.exe")).unwrap(),
+            b"old host"
+        );
         std::fs::remove_dir_all(&install).unwrap();
     }
 
