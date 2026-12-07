@@ -567,8 +567,7 @@ fn unix_socket_path_fits(path: &Path) -> bool {
 /// Pick a bindable socket path, preferring the durable runtime directory.
 ///
 /// The runtime directory is rooted at `$HOME`, so a deeply nested home is
-/// enough to push the path past the limit. Fall back to a short directory the
-/// way `mesh_llm_plugin::bind_side_stream` already does for side streams --
+/// enough to push the path past the limit. Fall back to a short directory:
 /// the bound path is handed to the plugin process verbatim, so relocating it
 /// costs nothing as long as it stays unique per instance.
 ///
