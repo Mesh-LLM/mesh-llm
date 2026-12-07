@@ -3,6 +3,7 @@ use std::io::Write;
 use anyhow::Result;
 
 use mesh_llm_host_runtime::command_support::discovery::{self, nostr};
+use mesh_llm_host_runtime::command_support::plugin::{MeshConfig, load_config};
 use mesh_llm_system::backend;
 
 pub(crate) struct DiscoverOptions {
@@ -12,6 +13,7 @@ pub(crate) struct DiscoverOptions {
     pub(crate) region: Option<String>,
     pub(crate) auto_join: bool,
     pub(crate) relays: Vec<String>,
+    pub(crate) config_path: Option<std::path::PathBuf>,
     pub(crate) discovery_mode: mesh_llm_cli::MeshDiscoveryMode,
     pub(crate) supplied_join_tokens: Vec<String>,
 }
@@ -32,12 +34,29 @@ pub(crate) async fn run_discover(options: DiscoverOptions) -> Result<()> {
 
     match options.discovery_mode {
         mesh_llm_cli::MeshDiscoveryMode::Nostr => {
-            run_nostr_discover(filter, options.auto_join, options.relays).await
+            let relays = discover_relays(options.relays, || {
+                load_config(options.config_path.as_deref())
+            })?;
+            run_nostr_discover(filter, options.auto_join, relays).await
         }
         mesh_llm_cli::MeshDiscoveryMode::Mdns => {
             run_lan_discover(filter, options.auto_join, options.supplied_join_tokens).await
         }
     }
+}
+
+/// `--relay` wins, then `[network].nostr_relays`, then the built-in relays.
+/// The config is read only when the command line names no relay.
+fn discover_relays(
+    cli_relays: Vec<String>,
+    load_config: impl FnOnce() -> Result<MeshConfig>,
+) -> Result<Vec<String>> {
+    if !cli_relays.is_empty() {
+        return Ok(cli_relays);
+    }
+    Ok(discovery::nostr_relays(
+        &load_config()?.network.nostr_relays,
+    ))
 }
 
 /// Runs the Nostr discovery flow: lists matching meshes and joins when a
@@ -47,8 +66,6 @@ async fn run_nostr_discover(
     auto_join: bool,
     relays: Vec<String>,
 ) -> Result<()> {
-    let relays = discovery::nostr_relays(&relays);
-
     let mut err = mesh_llm_events::console_err();
     writeln!(err, "🔍 Searching Nostr relays for mesh-llm meshes...")?;
     let (meshes, health) = nostr::discover_with_health(&relays, &filter, None).await?;
@@ -433,6 +450,23 @@ impl StopTally {
 mod stop_tests {
     use super::*;
     use backend::TerminationOutcome;
+
+    #[test]
+    fn discover_relays_prefer_the_command_line_then_the_config_then_the_defaults() {
+        let mut config = MeshConfig::default();
+        config.network.nostr_relays = vec!["wss://config-nostr.example".to_string()];
+
+        let cli = vec!["wss://cli-nostr.example".to_string()];
+        let from_cli = discover_relays(cli.clone(), || panic!("config not read")).unwrap();
+        assert_eq!(from_cli, cli);
+
+        let from_config = discover_relays(Vec::new(), || Ok(config.clone())).unwrap();
+        assert_eq!(from_config, config.network.nostr_relays);
+
+        let defaults = discover_relays(Vec::new(), || Ok(MeshConfig::default())).unwrap();
+        assert_eq!(defaults, discovery::nostr_relays(&[]));
+        assert!(!defaults.is_empty());
+    }
 
     /// The closing lines of a stop where every owner stopped.
     fn finished(tally: StopTally) -> Vec<String> {

@@ -144,6 +144,13 @@ pub fn validate_config_diagnostics(config: &MeshConfig) -> Vec<ConfigDiagnostic>
     diagnostics.extend(validate_audit_config(&config.logging.audit));
 
     diagnostics.extend(validate_runtime_config(&config.runtime));
+    diagnostics.extend(
+        config
+            .network
+            .relay_url_problems()
+            .into_iter()
+            .map(|(path, message)| validation_diagnostic(&path, message)),
+    );
     if let Err(diagnostic) = validate_plugin_entries(&config.plugins) {
         diagnostics.push(diagnostic);
     }

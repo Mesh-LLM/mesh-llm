@@ -32,11 +32,50 @@ impl NetworkConfig {
     pub fn effective_dns_fallback(&self) -> Option<DnsFallbackMode> {
         self.dns_fallback_override.or(self.dns_fallback)
     }
+
+    /// One problem per relay URL the runtime would refuse, as
+    /// `(path, message)`. The rules follow the parsers that read the lists:
+    /// iroh takes any absolute URL and stops startup on one it cannot parse;
+    /// the Nostr client takes only `ws://` and `wss://` and treats any other
+    /// entry as a relay that never answers.
+    pub fn relay_url_problems(&self) -> Vec<(String, String)> {
+        let mut problems = Vec::new();
+        for (index, relay) in self.relays.iter().enumerate() {
+            if let Err(reason) = iroh_relay_url_problem(relay) {
+                let path = format!("network.relays[{index}]");
+                problems.push((path.clone(), format!("{path} `{relay}` {reason}")));
+            }
+        }
+        for (index, relay) in self.nostr_relays.iter().enumerate() {
+            if let Err(reason) = nostr_relay_url_problem(relay) {
+                let path = format!("network.nostr_relays[{index}]");
+                problems.push((path.clone(), format!("{path} `{relay}` {reason}")));
+            }
+        }
+        problems
+    }
+}
+
+fn iroh_relay_url_problem(relay: &str) -> Result<(), String> {
+    url::Url::parse(relay)
+        .map(|_| ())
+        .map_err(|err| format!("is not a valid URL ({err})"))
+}
+
+fn nostr_relay_url_problem(relay: &str) -> Result<(), String> {
+    if relay.matches("://").nth(1).is_some() {
+        return Err("has more than one `://`".to_string());
+    }
+    let url = url::Url::parse(relay).map_err(|err| format!("is not a valid URL ({err})"))?;
+    match url.scheme() {
+        "ws" | "wss" => Ok(()),
+        _ => Err("must use ws:// or wss://".to_string()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::DnsFallbackMode;
+    use super::{DnsFallbackMode, NetworkConfig};
     use crate::{config_to_toml, parse_config_toml};
 
     #[test]
@@ -110,5 +149,43 @@ nostr_relays = [\"wss://nostr.example\"]
             reloaded.network.effective_dns_fallback(),
             Some(DnsFallbackMode::Deferred)
         );
+    }
+
+    #[test]
+    fn relay_url_problems_name_each_bad_entry_with_its_own_rule() {
+        let network = NetworkConfig {
+            relays: vec![
+                "https://relay.example/".to_string(),
+                "not a url".to_string(),
+                // iroh takes any absolute URL, so a ws:// relay is not flagged.
+                "wss://iroh.example".to_string(),
+            ],
+            nostr_relays: vec![
+                "wss://nostr.example".to_string(),
+                "ws://127.0.0.1:7777".to_string(),
+                "https://nostr.example".to_string(),
+                "wss://a.example://b".to_string(),
+                "nostr.example".to_string(),
+            ],
+            ..NetworkConfig::default()
+        };
+        let paths: Vec<String> = network
+            .relay_url_problems()
+            .into_iter()
+            .map(|(path, message)| {
+                assert!(message.starts_with(&path), "{message}");
+                path
+            })
+            .collect();
+        assert_eq!(
+            paths,
+            vec![
+                "network.relays[1]",
+                "network.nostr_relays[2]",
+                "network.nostr_relays[3]",
+                "network.nostr_relays[4]",
+            ]
+        );
+        assert!(NetworkConfig::default().relay_url_problems().is_empty());
     }
 }
