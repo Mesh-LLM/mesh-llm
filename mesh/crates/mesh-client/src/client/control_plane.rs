@@ -259,11 +259,7 @@ impl OwnerControlStatusWatchStream {
 
     async fn next_accepted(&mut self) -> Result<(), ControlPlaneClientError> {
         let envelope = read_owner_control_message(&mut self.recv).await?;
-        let response = envelope.response.ok_or_else(|| {
-            ControlPlaneClientError::Protocol(
-                "watch_status: expected response in accepted frame".to_string(),
-            )
-        })?;
+        let response = decode_response_envelope(self.request_id, envelope)?;
         if response.watch_status.and_then(|r| r.accepted).is_none() {
             return Err(ControlPlaneClientError::Protocol(
                 "watch_status: accepted frame missing accepted field".to_string(),
@@ -274,9 +270,9 @@ impl OwnerControlStatusWatchStream {
 
     pub async fn next(&mut self) -> Result<NodeStatus, ControlPlaneClientError> {
         let envelope = read_owner_control_message(&mut self.recv).await?;
-        envelope
-            .response
-            .and_then(|r| r.watch_status)
+        let response = decode_response_envelope(self.request_id, envelope)?;
+        response
+            .watch_status
             .and_then(|r| r.update)
             .ok_or_else(|| {
                 ControlPlaneClientError::Protocol(
@@ -662,8 +658,7 @@ impl OwnerControlClient {
                     ..Default::default()
                 },
             )
-            .await
-            .map_err(|e| ControlPlaneClientError::Protocol(e.to_string()))?;
+            .await?;
         response
             .get_status
             .and_then(|r| r.status)
@@ -711,8 +706,7 @@ impl OwnerControlClient {
             ControlPlaneClientError::Protocol(
                 "watch_status: timed out waiting for accepted frame".to_string(),
             )
-        })?
-        .map_err(|e| ControlPlaneClientError::Protocol(e.to_string()))?;
+        })??;
         Ok(stream)
     }
 

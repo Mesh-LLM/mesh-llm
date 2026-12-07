@@ -163,12 +163,21 @@ impl OwnedNodeCommand {
             });
         }
         if let Some(request) = request.kv_cache {
-            return Some(Self::KvCache { request_id, request });
+            return Some(Self::KvCache {
+                request_id,
+                request,
+            });
         }
         if let Some(request) = request.get_status {
-            return Some(Self::GetStatus { request_id, request });
+            return Some(Self::GetStatus {
+                request_id,
+                request,
+            });
         }
-        request.watch_status.map(|request| Self::WatchStatus { request_id, request })
+        request.watch_status.map(|request| Self::WatchStatus {
+            request_id,
+            request,
+        })
     }
 
     pub(crate) fn request_id(&self) -> u64 {

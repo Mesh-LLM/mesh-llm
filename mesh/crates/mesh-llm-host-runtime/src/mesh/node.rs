@@ -921,6 +921,11 @@ impl Node {
             return Ok(());
         }
 
+        // Initialize the process start timestamp before the owner-control and status
+        // endpoints accept requests so that the first status frame always reports
+        // the real startup time and not the time of the first request.
+        process_start_unix_ms();
+
         // The owner-control listener deliberately shares the node's secret key
         // (and therefore its iroh endpoint id) with the main mesh endpoint: the
         // control protocol validates the dialed `target_node_id` against the
@@ -1470,7 +1475,10 @@ impl Node {
         self.available_models.lock().await.clone()
     }
 
-    pub(crate) async fn collect_status(&self, sequence: u64) -> crate::proto::node::NodeStatus {
-        super::owner_control::commands::node_status::collect_node_status(self, sequence).await
+    pub(crate) async fn collect_status(
+        &self,
+        sequence: u64,
+    ) -> anyhow::Result<crate::proto::node::NodeStatus> {
+        super::owner_control::commands::node_status::collect_node_status(self, sequence, 0).await
     }
 }

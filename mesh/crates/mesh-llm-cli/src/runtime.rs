@@ -263,8 +263,22 @@ pub enum RuntimeCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Show node status (local node or a remote fleet node via owner-control).
-    FleetStatus {
+    /// Fleet node management commands (spec #3246-B3).
+    Fleet {
+        #[command(subcommand)]
+        command: FleetCommand,
+    },
+}
+
+/// Subcommands for `mesh-llm runtime fleet`.
+#[derive(Subcommand, Debug)]
+pub enum FleetCommand {
+    /// Show node status for a local or remote fleet node via owner-control.
+    ///
+    /// Uses the NodeStatus owner-control protocol (spec #3246-B2+B3).
+    /// Metrics include CPU, RAM, GPU utilisation, and runtime summary.
+    /// Remote queries are authenticated with the owner keypair.
+    Status {
         /// Explicit owner-control endpoint token for the target node (omit for local node).
         #[arg(long)]
         endpoint: Option<String>,

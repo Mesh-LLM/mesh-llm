@@ -8,6 +8,7 @@ use super::control_apply_diagnostics::{
     local_control_apply_diagnostic_payload_from_local,
 };
 use super::runtime_control_state::collect_runtime_config_control_state_payload;
+mod node_status;
 mod owner_control_credential;
 mod plugin_approval;
 use super::runtime_load_request::parse_runtime_load_request;
@@ -123,7 +124,7 @@ async fn handle_get(
         "/api/runtime/intents" => handle_get_intents(stream, state).await,
         "/api/runtime/activity" => super::runtime_activity::handle_get(stream, state).await,
         "/api/events" => handle_events(stream, state).await,
-        "/api/runtime/node-status" => handle_node_status(stream, state).await,
+        "/api/runtime/node-status" => node_status::handle_node_status(stream, state).await,
         _ => Ok(()),
     }
 }
@@ -158,7 +159,9 @@ async fn handle_post(
         "/api/runtime/mesh-guardrails" => handle_set_mesh_guardrails(stream, state, body).await,
         "/api/runtime/models" => handle_load_model(stream, state, body).await,
         "/api/runtime/kv-cache/prune" => super::kv_cache::handle_prune(stream, body).await,
-        "/api/runtime/control/fleet-status" => handle_fleet_status(stream, state, body).await,
+        "/api/runtime/control/fleet-status" => {
+            node_status::handle_fleet_status(stream, state, body).await
+        }
         _ => Ok(()),
     }
 }
@@ -253,8 +256,8 @@ async fn handle_runtime_config_control_state_inner(
 }
 
 #[derive(Debug, Deserialize)]
-struct ControlEndpointRequest {
-    endpoint: Option<String>,
+pub(super) struct ControlEndpointRequest {
+    pub(super) endpoint: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -396,12 +399,12 @@ struct LocalConfigValidatePayload {
 }
 
 #[derive(Debug, Serialize)]
-struct LocalControlErrorPayload {
-    code: String,
-    message: String,
-    legacy_retry_allowed: bool,
+pub(super) struct LocalControlErrorPayload {
+    pub(super) code: String,
+    pub(super) message: String,
+    pub(super) legacy_retry_allowed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    current_revision: Option<u64>,
+    pub(super) current_revision: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -963,7 +966,7 @@ async fn handle_runtime_config_validate(stream: &mut TcpStream, body: &str) -> a
     .await
 }
 
-async fn connect_owner_control_client(
+pub(super) async fn connect_owner_control_client(
     state: &MeshApi,
     endpoint: &str,
 ) -> Result<mesh_client::OwnerControlClient, LocalControlErrorPayload> {
@@ -982,7 +985,9 @@ async fn connect_owner_control_client(
     }
 }
 
-fn required_control_endpoint(endpoint: Option<String>) -> Result<String, LocalControlErrorPayload> {
+pub(super) fn required_control_endpoint(
+    endpoint: Option<String>,
+) -> Result<String, LocalControlErrorPayload> {
     match endpoint.map(|value| value.trim().to_string()) {
         Some(endpoint) if !endpoint.is_empty() => Ok(endpoint),
         _ => Err(LocalControlErrorPayload {
@@ -1242,7 +1247,9 @@ fn resolve_owner_passphrase(path: &std::path::Path) -> anyhow::Result<Option<Zer
     Err(crate::crypto::CryptoError::MissingPassphrase.into())
 }
 
-fn control_error_from_client(error: ControlPlaneClientError) -> LocalControlErrorPayload {
+pub(super) fn control_error_from_client(
+    error: ControlPlaneClientError,
+) -> LocalControlErrorPayload {
     match error {
         ControlPlaneClientError::Negotiation(error) => LocalControlErrorPayload {
             code: owner_control_error_code_label(error.code),
@@ -1321,7 +1328,7 @@ fn control_error_status_code(error: &LocalControlErrorPayload) -> u16 {
     }
 }
 
-async fn respond_control_error(
+pub(super) async fn respond_control_error(
     stream: &mut TcpStream,
     error: LocalControlErrorPayload,
 ) -> anyhow::Result<()> {
@@ -1833,103 +1840,6 @@ async fn handle_get_intents_inner(stream: &mut TcpStream, state: &MeshApi) -> an
         },
     )
     .await
-}
-
-async fn handle_node_status(stream: &mut TcpStream, state: &MeshApi) -> anyhow::Result<()> {
-    if !ensure_loopback_control_caller(stream).await? {
-        return Ok(());
-    }
-    let node = state.node().await;
-    let status = node.collect_status(1).await;
-    respond_json(stream, 200, &node_status_payload(status)).await
-}
-
-async fn handle_fleet_status(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-    body: &str,
-) -> anyhow::Result<()> {
-    if !ensure_loopback_control_caller(stream).await? {
-        return Ok(());
-    }
-    let request: ControlEndpointRequest = match serde_json::from_str(body) {
-        Ok(r) => r,
-        Err(_) => return respond_error(stream, 400, "Invalid JSON body").await,
-    };
-    let endpoint = request.endpoint.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    match endpoint {
-        None => {
-            let node = state.node().await;
-            let status = node.collect_status(1).await;
-            respond_json(stream, 200, &node_status_payload(status)).await
-        }
-        Some(endpoint) => {
-            match connect_owner_control_client(state, &endpoint).await {
-                Ok(client) => {
-                    let result = client.get_status().await;
-                    client.close().await;
-                    match result {
-                        Ok(status) => respond_json(stream, 200, &node_status_payload(status)).await,
-                        Err(error) => {
-                            respond_control_error(stream, control_error_from_client(error)).await
-                        }
-                    }
-                }
-                Err(error) => respond_control_error(stream, error).await,
-            }
-        }
-    }
-}
-
-fn node_status_payload(
-    s: crate::proto::node::NodeStatus,
-) -> serde_json::Value {
-    let host = s.host.map(|h| {
-        serde_json::json!({
-            "cpu_logical_count": h.cpu_logical_count,
-            "cpu_utilization": h.cpu_utilization,
-            "memory_limit_bytes": h.memory_limit_bytes,
-            "memory_used_bytes": h.memory_used_bytes,
-            "filesystems": h.filesystems.into_iter().map(|fs| serde_json::json!({
-                "role": fs.role,
-                "limit_bytes": fs.limit_bytes,
-                "used_bytes": fs.used_bytes,
-            })).collect::<Vec<_>>(),
-        })
-    });
-    let gpus: Vec<serde_json::Value> = s.gpus.into_iter().map(|g| serde_json::json!({
-        "index": g.index,
-        "name": g.name,
-        "vendor": g.vendor,
-        "memory_limit_bytes": g.memory_limit_bytes,
-        "memory_used_bytes": g.memory_used_bytes,
-        "utilization": g.utilization,
-        "power_watts": g.power_watts,
-        "temperature_celsius": g.temperature_celsius,
-    })).collect();
-    let runtime = s.runtime.map(|r| serde_json::json!({
-        "serving_models": r.serving_models,
-        "inflight_requests": r.inflight_requests,
-        "activity_state": r.activity_state,
-        "role": r.role,
-    }));
-    let usage = s.usage.map(|u| serde_json::json!({
-        "requests": u.requests,
-        "input_tokens": u.input_tokens,
-        "output_tokens": u.output_tokens,
-    }));
-    serde_json::json!({
-        "node_id": hex::encode(&s.node_id),
-        "sequence": s.sequence,
-        "observed_at_unix_ms": s.observed_at_unix_ms,
-        "process_start_unix_ms": s.process_start_unix_ms,
-        "hostname": s.hostname,
-        "version": s.version,
-        "host": host,
-        "gpus": gpus,
-        "runtime": runtime,
-        "usage": usage,
-    })
 }
 
 #[cfg(test)]

@@ -142,11 +142,17 @@ pub(super) fn format_runtime(
             assembly.port(*port, DEFAULT_LOCAL_PORT);
             assembly.flag("json", *json);
         }
-        RuntimeCommand::FleetStatus { port, json, .. } => {
-            assembly.command.push_str(" fleet-status");
-            assembly.redact("--endpoint", true);
-            assembly.port(*port, DEFAULT_LOCAL_PORT);
-            assembly.flag("json", *json);
+        RuntimeCommand::Fleet { command } => {
+            use mesh_llm_cli::runtime::FleetCommand;
+            assembly.command.push_str(" fleet");
+            match command {
+                FleetCommand::Status { port, json, .. } => {
+                    assembly.command.push_str(" status");
+                    assembly.redact("--endpoint", true);
+                    assembly.port(*port, DEFAULT_LOCAL_PORT);
+                    assembly.flag("json", *json);
+                }
+            }
         }
     }
 }

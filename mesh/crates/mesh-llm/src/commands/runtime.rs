@@ -3,7 +3,7 @@ use serde_json::json;
 use std::io::Write;
 use std::path::Path;
 
-use mesh_llm_cli::runtime::RuntimeCommand;
+use mesh_llm_cli::runtime::{FleetCommand, RuntimeCommand};
 use mesh_llm_cli::{BinaryFlavor, MeshGuardrailCliMode};
 use mesh_llm_commands::runtime_native::NativeRuntimeConfigSelection;
 use mesh_llm_host_runtime::command_support::plugin::{MeshConfig, load_config};
@@ -172,9 +172,13 @@ pub(crate) async fn dispatch_runtime_command(
         Some(RuntimeCommand::Guardrails { mode, port, json }) => {
             run_set_mesh_guardrails(*mode, *port, *json).await
         }
-        Some(RuntimeCommand::FleetStatus { endpoint, port, json }) => {
-            run_fleet_status(endpoint.as_deref(), *port, *json).await
-        }
+        Some(RuntimeCommand::Fleet { command }) => match command {
+            FleetCommand::Status {
+                endpoint,
+                port,
+                json,
+            } => run_fleet_status(endpoint.as_deref(), *port, *json).await,
+        },
         None => run_status(3131, false).await,
     }
 }
@@ -297,7 +301,7 @@ pub(crate) async fn run_fleet_status(
         .await?;
         print_control_response("Fleet node status", &body, json_output)
     } else {
-        let client = reqwest::Client::builder()
+        let client = local_http_client_builder()
             .timeout(std::time::Duration::from_secs(5))
             .build()?;
         let body = fetch_runtime_payload(&client, port, "/api/runtime/node-status").await?;
