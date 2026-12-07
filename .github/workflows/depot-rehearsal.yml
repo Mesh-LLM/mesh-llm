@@ -1,13 +1,11 @@
 name: Depot rehearsal
 
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, labeled, unlabeled, closed]
+  workflow_dispatch:
 
 concurrency:
-  group: depot-rehearsal-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: depot-rehearsal-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -16,11 +14,9 @@ jobs:
   swift:
     name: Depot rehearsal / Swift SDK
     if: >-
-      github.event.action != 'closed' &&
       github.repository == 'Mesh-LLM/mesh-llm' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      vars.DEPOT_RUNNERS_ENABLED == 'true' &&
-      contains(github.event.pull_request.labels.*.name, 'ci:canary')
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      vars.DEPOT_RUNNERS_ENABLED == 'true'
     runs-on: depot-macos-15
     timeout-minutes: 120
     env:
@@ -44,11 +40,9 @@ jobs:
   runners:
     name: Depot rehearsal / ${{ matrix.runner }}
     if: >-
-      github.event.action != 'closed' &&
       github.repository == 'Mesh-LLM/mesh-llm' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      vars.DEPOT_RUNNERS_ENABLED == 'true' &&
-      contains(github.event.pull_request.labels.*.name, 'ci:canary')
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      vars.DEPOT_RUNNERS_ENABLED == 'true'
     strategy:
       fail-fast: false
       matrix:

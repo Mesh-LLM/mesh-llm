@@ -8,8 +8,8 @@ workflow.
 | File | Starts on | What it does |
 |---|---|---|
 | `ci.yml` | pull request (opened, synchronize, reopened, edited), push to `main`, manual with optional `skippy_ref` | Lint, Rust tests, dependency advisories, console and public website checks, CPU host smokes on Linux, macOS and Windows |
-| `depot-rehearsal.yml` | same-repository PR to `main` labeled `ci:canary`, with Depot enabled | Build and verify the four-target Swift XCFramework on Depot and test setup on all four other Depot labels |
-| `release.yml` | manual with `version` and `canary` | Builds, signs, checks and publishes a release |
+| `depot-rehearsal.yml` | manual on protected `main`, with Depot enabled | Build and verify the four-target Swift XCFramework on Depot and test setup on all four other Depot labels |
+| `release.yml` | manual with `version`, `canary` and optional `depot_canary` | Builds, signs, checks and publishes a release |
 | `packaging-inventory.yml` | manual with a published Mesh tag and full tag commit | Uploads an immutable inventory fixture for a packaging dry run |
 | `website-pages.yml` | push to `main` touching `mesh/docs-site`, installers, crates or build files; manual | Builds the Nextra docs site (`mesh/docs-site`) with the crate API docs and deploys it to GitHub Pages |
 | `fly-deploy-console.yml` | manual with optional `ref` | Deploys the console app to Fly |
@@ -45,7 +45,8 @@ GitHub backend; override runtimes are not placed in a shared runtime cache.
 
 The workflow has `contents: read`; the required-check job also has
 `pull-requests: read` to check the current description using `GITHUB_TOKEN`.
-It uses `DEPOT_RUNNERS_ENABLED` for placement. A PR cancels its earlier run.
+It uses both Depot rollout variables for placement on protected main.
+A PR cancels its earlier run.
 The existing five `PR / ...` names remain the required checks; they deliberately
 fail for test-only overrides even when all tests pass. No ruleset change is
 needed for repositories already requiring those five names.
@@ -85,28 +86,38 @@ and for what is not yet checked.
 
 ## Depot placement and rollback
 
-Depot placement requires `DEPOT_RUNNERS_ENABLED=true` on
-`Mesh-LLM/mesh-llm` at `refs/heads/main`. For CI, this means pushes and
-manual runs with no Skippy override. A manual release from `main` uses the
-same switch for the gate and SDK builds, including canaries.
+Depot placement requires `DEPOT_RUNNERS_ENABLED=true` on protected
+`refs/heads/main` in `Mesh-LLM/mesh-llm`. Regular main CI and release jobs
+also require `DEPOT_PRODUCTION_RUNNERS_ENABLED=true`. Manual CI with a Skippy
+override and PR CI use GitHub-hosted runners.
 
-The labels are `depot-ubuntu-24.04-4`, `depot-ubuntu-24.04-8`,
-`depot-ubuntu-24.04-arm-4`, `depot-macos-15`, and
-`depot-windows-2022-8`. The GitHub runner group must grant MeshLLM access.
-If it uses selected workflows, include these exact refs:
+The runner labels are `depot-ubuntu-24.04-4`, `depot-ubuntu-24.04-8`,
+`depot-ubuntu-24.04-arm-4`, `depot-macos-15`, and `depot-windows-2022-8`.
+Depot's Actions cache is shared across branches. Before using Depot, have an
+organization administrator grant MeshLLM repository access and restrict the
+runner group to these selected workflow refs for MeshLLM:
 
+- `Mesh-LLM/mesh-llm/.github/workflows/depot-rehearsal.yml@refs/heads/main`
 - `Mesh-LLM/mesh-llm/.github/workflows/ci.yml@refs/heads/main`
 - `Mesh-LLM/mesh-llm/.github/workflows/release.yml@refs/heads/main`
 
-The PR rehearsal also needs runner access from `depot-rehearsal.yml`. It has
-read-only repository permissions, and the Swift job uploads its archive and
-SwiftPM manifest as a three-day Actions artifact. It shares the
-`prepare-swift-release` action with production and remains independent of
-the required PR checks.
+Leave production placement off during qualification:
+
+1. Once the workflow and runner group restrictions are in place, dispatch
+   `gh workflow run depot-rehearsal.yml --ref main`. Confirm the assigned
+   runner and group for all five jobs. Verify the Swift job completed within
+   its 120-minute limit and uploaded the four-target XCFramework and SwiftPM
+   manifest. The artifact is retained for three days. The rehearsal has
+   read-only permissions and shares `prepare-swift-release` with production.
+2. Run a maintainer-approved Depot release canary using the command in
+   [RELEASE.md](../../../../RELEASE.md#dispatch). Confirm the Depot assignments
+   and verify the release run's SDK packages before enabling
+   `DEPOT_PRODUCTION_RUNNERS_ENABLED` for routine use.
 
 If a main CI or release run is stuck waiting for a Depot runner, cancel the
 blocked run to free its concurrency group. Set `DEPOT_RUNNERS_ENABLED=false`
-and start a fresh run. That selects the GitHub labels listed in the job tables.
+and start a fresh run without the Depot canary input. That selects the GitHub
+labels listed in the job tables.
 
 ## Other workflows
 
@@ -141,7 +152,8 @@ uses the native Just package and verifies the Rust host target.
 | `MESH_AGENT_IMAGES_DISPATCH_TOKEN` | secret | `release.yml` (Contents write and Actions read on `Mesh-LLM/mesh-packaging`) |
 | `GITHUB_TOKEN` | built in | `release.yml` |
 | `FLY_API_TOKEN` | secret | `fly-deploy-console.yml` |
-| `DEPOT_RUNNERS_ENABLED` | variable | `ci.yml` and `release.yml` runner placement |
+| `DEPOT_RUNNERS_ENABLED` | variable | Master switch for Depot placement in CI, releases and the rehearsal |
+| `DEPOT_PRODUCTION_RUNNERS_ENABLED` | variable | Routine main CI and release placement after protected rehearsal and release canary validation |
 | `MESH_PACKAGING_DISPATCH` | variable | `release.yml` (keep off until the two-repository dry run passes) |
 | `STALE_PR_DAYS`, `STALE_PR_WARNING_DAYS` | variables | `stale-prs.yml` |
 

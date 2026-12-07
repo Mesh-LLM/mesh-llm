@@ -47,16 +47,16 @@ skill and the inventory in the same change.
 - Give a workflow `contents: read` and raise a permission only on the job that
   needs it. Check out with `persist-credentials: false`. Two existing checkouts
   do not: `website-pages.yml` and `fly-deploy-console.yml`. Do not copy them.
-- Selected builds and tests in `ci.yml` and `release.yml` use Depot when
-  `DEPOT_RUNNERS_ENABLED` is `true` on MeshLLM's `main` ref. CI admits main
-  pushes and manual runs against the pinned Skippy release. Regular PR CI and
-  manual Skippy overrides use GitHub-hosted runners. So do release signing and
-  publishing, Windows host smokes, and Windows ARM64. See the inventory for
-  the placement of each job and the rollback.
-- The optional Depot rehearsal uses the `ci:canary` label on same-repository
-  PRs targeting main. It builds the full Swift release archive with the same
-  action as the release and checks setup on the other Depot labels. It uploads
-  evidence to Actions and has read-only repository permissions.
+- Selected main CI and release jobs require both `DEPOT_RUNNERS_ENABLED` and
+  `DEPOT_PRODUCTION_RUNNERS_ENABLED` to use Depot on protected MeshLLM `main`.
+  Regular PR CI, manual Skippy overrides, release signing and publishing, and
+  Windows host smokes use GitHub-hosted runners. See the inventory for job
+  placement and rollback.
+- A maintainer manually dispatches the Depot rehearsal from protected `main`
+  to verify all five Depot labels and build the four-target Swift release
+  archive. An explicitly requested Depot release canary verifies the release
+  workflow before production placement is enabled. See the inventory for
+  runner-group restrictions and rollout order.
 - Adding a runner provider, secret, variable or deployment environment is a
   maintainer decision. Record it in the inventory.
 - Do not weaken or remove a required check to make a run pass. A check that is

@@ -83,7 +83,8 @@ jobs:
     # Run pinned main builds on Depot. PRs and manual Skippy overrides use GitHub.
     runs-on: >-
       ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
-        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
         (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
         'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
     timeout-minutes: 30
@@ -110,7 +111,8 @@ jobs:
     name: Test (${{ matrix.os }})
     runs-on: >-
       ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
-        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
         (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
         matrix.depot_runner || matrix.os }}
     timeout-minutes: 60
@@ -147,7 +149,8 @@ jobs:
     name: Console
     runs-on: >-
       ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
-        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
         (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
         'depot-ubuntu-24.04-4' || 'ubuntu-24.04' }}
     timeout-minutes: 20
@@ -185,7 +188,8 @@ jobs:
     name: Public website
     runs-on: >-
       ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
-        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
         (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
         'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
     timeout-minutes: 30
@@ -211,7 +215,8 @@ jobs:
     name: Inference smoke (CPU)
     runs-on: >-
       ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
-        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
         (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
         'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
     timeout-minutes: 60
@@ -325,7 +330,8 @@ jobs:
     name: CPU host smoke (${{ matrix.os }})
     runs-on: >-
       ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
-        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
         (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
         matrix.os == 'macos-15' &&
         'depot-macos-15' || matrix.os }}

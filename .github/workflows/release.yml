@@ -21,6 +21,10 @@ on:
         required: true
         default: false
         type: boolean
+      depot_canary:
+        description: Use Depot for this non-publishing canary.
+        default: false
+        type: boolean
 
 concurrency:
   group: release-${{ github.repository }}
@@ -55,6 +59,14 @@ jobs:
             echo "Releases must be dispatched from refs/heads/main, not $GITHUB_REF." >&2
             exit 1
           fi
+      - name: Validate Depot canary dispatch
+        if: >-
+          inputs.depot_canary &&
+          (!inputs.canary || vars.DEPOT_RUNNERS_ENABLED != 'true' ||
+           github.repository != 'Mesh-LLM/mesh-llm' || !github.ref_protected)
+        run: |
+          echo "A Depot canary requires canary=true and Depot access on protected MeshLLM main." >&2
+          exit 1
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
@@ -78,6 +90,10 @@ jobs:
       prerelease: ${{ needs.release_readiness.outputs.prerelease }}
       source_sha: ${{ steps.source.outputs.sha }}
       release_notes_base: ${{ steps.source.outputs.release_notes_base }}
+      use_depot: >-
+        ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+          github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
+          (vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' || (inputs.canary && inputs.depot_canary)) }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -146,9 +162,7 @@ jobs:
     name: Refuse runtimes that differ from their catalog entry
     needs: metadata
     runs-on: >-
-      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
-        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
-        'depot-ubuntu-24.04-4' || 'ubuntu-24.04' }}
+      ${{ needs.metadata.outputs.use_depot == 'true' && 'depot-ubuntu-24.04-4' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -364,9 +378,7 @@ jobs:
     name: Swift SDK
     needs: metadata
     runs-on: >-
-      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
-        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
-        'depot-macos-15' || 'macos-15' }}
+      ${{ needs.metadata.outputs.use_depot == 'true' && 'depot-macos-15' || 'macos-15' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -402,9 +414,7 @@ jobs:
           - { runner: ubuntu-24.04, depot_runner: depot-ubuntu-24.04-8, target: x86_64-unknown-linux-gnu, backend: cpu }
           - { runner: ubuntu-24.04-arm, depot_runner: depot-ubuntu-24.04-arm-4, target: aarch64-unknown-linux-gnu, backend: cpu }
     runs-on: >-
-      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
-        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
-        matrix.depot_runner || matrix.runner }}
+      ${{ needs.metadata.outputs.use_depot == 'true' && matrix.depot_runner || matrix.runner }}
     timeout-minutes: 90
     env:
       RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
@@ -447,9 +457,7 @@ jobs:
           - { runner: ubuntu-24.04-arm, depot_runner: depot-ubuntu-24.04-arm-4, target: linux-arm64 }
           - { runner: windows-2022, depot_runner: depot-windows-2022-8, target: win32-x64 }
     runs-on: >-
-      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
-        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' &&
-        matrix.depot_runner || matrix.runner }}
+      ${{ needs.metadata.outputs.use_depot == 'true' && matrix.depot_runner || matrix.runner }}
     timeout-minutes: 90
     defaults:
       run:
