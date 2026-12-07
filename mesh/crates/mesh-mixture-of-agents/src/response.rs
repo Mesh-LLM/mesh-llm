@@ -112,6 +112,10 @@ fn usage_for_content(content: &str) -> Value {
 }
 
 pub(crate) fn chat_response(content: &str) -> Value {
+    chat_response_with_finish_reason(content, "stop")
+}
+
+pub(crate) fn chat_response_with_finish_reason(content: &str, finish_reason: &str) -> Value {
     json!({
         "id": format!("chatcmpl-moa-{}", short_id()),
         "object": "chat.completion",
@@ -119,7 +123,7 @@ pub(crate) fn chat_response(content: &str) -> Value {
         "choices": [{
             "index": 0,
             "message": { "role": "assistant", "content": content },
-            "finish_reason": "stop"
+            "finish_reason": finish_reason
         }],
         "usage": usage_for_content(content)
     })

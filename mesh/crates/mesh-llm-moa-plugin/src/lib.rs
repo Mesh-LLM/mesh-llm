@@ -204,7 +204,7 @@ async fn handle(
     };
     let mut result = moa::handle_turn(&config, &invocation.request).await;
     strip_response_thinking(&mut result.response_body);
-    capture::capture_turn(&invocation.request, &result);
+    capture::capture_turn(&mut invocation.request, &mut result);
     let workers_ok = result
         .worker_summaries
         .iter()

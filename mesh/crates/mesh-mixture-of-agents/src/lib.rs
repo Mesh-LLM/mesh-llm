@@ -59,7 +59,7 @@ pub use config::{GatewayConfig, ReferencePolicy, RefinementPolicy};
 pub use gateway::handle_turn;
 pub(crate) use gateway::tool_names_for_turn;
 pub(crate) use response::{
-    chat_response, error_response, fallback_worker_response, tool_call_response,
+    chat_response_with_finish_reason, error_response, fallback_worker_response, tool_call_response,
     tool_proposal_response,
 };
 pub(crate) use tool_guard::enforce_tool_call_contract;

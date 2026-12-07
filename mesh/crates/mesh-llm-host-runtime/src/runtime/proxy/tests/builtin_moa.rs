@@ -378,7 +378,6 @@ async fn test_builtin_moa_single_model_preserves_small_context_request() {
     worker_handle.abort();
 }
 
-const MOA_CAPTURE_CHILD_ENV: &str = "MESH_LLM_TEST_MOA_CAPTURE_CHILD";
 const MOA_CAPTURE_EXPECT_FILE_ENV: &str = "MESH_LLM_TEST_MOA_CAPTURE_EXPECT_FILE";
 
 async fn spawn_reducer_aware_upstream(
@@ -433,13 +432,16 @@ fn test_builtin_moa_committee_captures_synthesized_turn_to_jsonl() {
     // MoA committee in a child test process with the env var set.
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
+            "--ignored",
             "--exact",
             "runtime::proxy::tests::test_builtin_moa_committee_capture_child",
             "--nocapture",
         ])
-        .env(MOA_CAPTURE_CHILD_ENV, "1")
         .env(MOA_CAPTURE_EXPECT_FILE_ENV, "1")
-        .env(mesh_llm_moa_plugin::capture::CAPTURE_PATH_ENV, &capture_path)
+        .env(
+            mesh_llm_moa_plugin::capture::CAPTURE_PATH_ENV,
+            &capture_path,
+        )
         .output()
         .expect("spawn built-in MoA capture child");
     assert!(
@@ -458,7 +460,10 @@ fn test_builtin_moa_committee_captures_synthesized_turn_to_jsonl() {
     assert_eq!(lines.len(), 1, "expected exactly one captured turn: {raw}");
     let entry: serde_json::Value = serde_json::from_str(lines[0]).expect("valid capture json");
 
-    assert_eq!(entry["messages"][0]["content"], "Explain ownership in Rust.");
+    assert_eq!(
+        entry["messages"][0]["content"],
+        "Explain ownership in Rust."
+    );
     assert_eq!(entry["synthesized"], true);
     assert_eq!(entry["refined"], false);
     assert_eq!(entry["reducer_used"], true);
@@ -507,11 +512,11 @@ fn test_builtin_moa_committee_captures_synthesized_turn_to_jsonl() {
     // Verify an empty capture path leaves capture disabled without breaking the turn.
     let disabled_output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
+            "--ignored",
             "--exact",
             "runtime::proxy::tests::test_builtin_moa_committee_capture_child",
             "--nocapture",
         ])
-        .env(MOA_CAPTURE_CHILD_ENV, "1")
         .env_remove(MOA_CAPTURE_EXPECT_FILE_ENV)
         .env(mesh_llm_moa_plugin::capture::CAPTURE_PATH_ENV, "")
         .output()
@@ -531,11 +536,11 @@ fn test_builtin_moa_committee_captures_synthesized_turn_to_jsonl() {
     let missing_parent_path = dir.path().join("missing-parent").join("turns.jsonl");
     let unwritable_output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
+            "--ignored",
             "--exact",
             "runtime::proxy::tests::test_builtin_moa_committee_capture_child",
             "--nocapture",
         ])
-        .env(MOA_CAPTURE_CHILD_ENV, "1")
         .env_remove(MOA_CAPTURE_EXPECT_FILE_ENV)
         .env(
             mesh_llm_moa_plugin::capture::CAPTURE_PATH_ENV,
@@ -557,11 +562,8 @@ fn test_builtin_moa_committee_captures_synthesized_turn_to_jsonl() {
 }
 
 #[tokio::test]
+#[ignore = "invoked with controlled temp paths by test_builtin_moa_committee_captures_synthesized_turn_to_jsonl"]
 async fn test_builtin_moa_committee_capture_child() {
-    if std::env::var_os(MOA_CAPTURE_CHILD_ENV).is_none() {
-        return;
-    }
-
     let draft_a = json!({
         "id": "chatcmpl-worker-a-draft",
         "object": "chat.completion",

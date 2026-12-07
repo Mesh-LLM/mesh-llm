@@ -15,8 +15,9 @@ use crate::session::Session;
 use crate::worker::{self, WorkerRole};
 use crate::{
     ForcedToolChoice, GatewayConfig, MOA_ERR_ALL_REDUCERS_FAILED, ReferencePolicy, TurnKind,
-    TurnResult, WorkerSummary, chat_response, enforce_tool_call_contract, error_response,
-    fallback_worker_response, tool_call_response, tool_names_for_turn, tool_proposal_response,
+    TurnResult, WorkerSummary, chat_response_with_finish_reason, enforce_tool_call_contract,
+    error_response, fallback_worker_response, tool_call_response, tool_names_for_turn,
+    tool_proposal_response,
 };
 use serde_json::Value;
 use std::time::Instant;
@@ -215,10 +216,12 @@ fn finalize_actor_output(
         Ok(reducer::HedgedReducerOk {
             winner,
             text,
+            truncated,
             attempts,
         }) => {
             let mut acted =
                 normalize::normalize_worker_output(&text, &winner, WorkerRole::Reducer, 0);
+            acted.truncated = truncated;
             enforce_tool_call_contract(&mut acted, allowed_tools, session.tools(), &winner);
             (
                 actor_body(&acted, forced_tool, references),
@@ -262,7 +265,10 @@ fn actor_body(
         // Actor chose to answer directly (tool available but not needed).
         _ => match forced_tool {
             Some(t) => tool_call_response(&t.name, &t.fallback_arguments),
-            None => chat_response(&acted.payload),
+            None => {
+                let finish_reason = if acted.truncated { "length" } else { "stop" };
+                chat_response_with_finish_reason(&acted.payload, finish_reason)
+            }
         },
     }
 }

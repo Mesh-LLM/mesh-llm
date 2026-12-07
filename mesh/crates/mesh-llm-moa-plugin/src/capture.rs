@@ -6,11 +6,17 @@
 //! (`mesh-llm#2575`).
 //!
 //! Capture is off unless `MESH_MOA_CAPTURE_PATH` names a non-empty file path.
-//! Records are appended as JSON lines, raw and unredacted, to that file only
-//! (`0600` when created on Unix, with `O_NOFOLLOW` on the final path component;
-//! parent directories must not be writable by other users). Nothing is gossiped
-//! or sent to a peer; redaction and filtering belong to whatever consumes the
-//! file.
+//! The path must reside inside a private directory owned by the service account
+//! (`0700` on Unix; an owner-only folder ACL on Windows, where newly created
+//! files inherit their DACL from the parent directory). Records are appended as
+//! JSON lines, raw and unredacted, to that regular file only: on Unix the file
+//! is opened with `O_NOFOLLOW | O_NONBLOCK`, created with mode `0600`, and
+//! rejected on the opened handle if it is not a regular file or grants any
+//! group or world permissions (`mode & 0o077 != 0`); on Windows reparse points
+//! and non-regular handles are rejected; and every append holds an exclusive OS
+//! file lock across length measurement, write, and partial-write rollback.
+//! Nothing is gossiped or sent to a peer; redaction and filtering belong to
+//! whatever consumes the file.
 
 use mesh_mixture_of_agents as moa;
 use serde_json::{Value, json};
@@ -70,37 +76,60 @@ fn capture_path() -> Option<&'static Path> {
         .as_deref()
 }
 
-/// Build one capture record for a reducer-synthesized answer turn, or `None`
-/// for turns that are not synthesized answers (single-survivor passthrough,
-/// tool turns, tool-result turns, reducer failure / uncertainty fallbacks, or
-/// error responses).
-pub(crate) fn record(request: &Value, result: &moa::TurnResult) -> Option<Value> {
+fn eligible_final_message(result: &moa::TurnResult) -> Option<&Value> {
     if !result.synthesized
         || result.drafts.is_empty()
         || crate::is_failure_body(&result.response_body)
     {
         return None;
     }
-    let final_message = result
+    let choice = result
         .response_body
         .get("choices")
         .and_then(Value::as_array)
-        .and_then(|choices| choices.first())
-        .and_then(|choice| choice.get("message"))
-        .cloned()?;
+        .and_then(|choices| choices.first())?;
+    if choice.get("finish_reason").and_then(Value::as_str) != Some("stop") {
+        return None;
+    }
+    let message = choice.get("message")?;
+    let non_blank = message
+        .get("content")
+        .and_then(Value::as_str)
+        .is_some_and(|text| !text.trim().is_empty());
+    non_blank.then_some(message)
+}
+
+/// Build one capture record for a completed reducer-synthesized answer turn,
+/// moving owned request `messages` and `result.drafts` into the record, or
+/// returning `None` for ineligible turns (single-survivor passthrough, tool
+/// turns, tool-result turns, reducer failure / uncertainty fallbacks, blank or
+/// token-limit-truncated reducer outputs, or error responses).
+pub(crate) fn take_record(request: &mut Value, result: &mut moa::TurnResult) -> Option<Value> {
+    let final_message = eligible_final_message(result)?.clone();
+    let messages = request
+        .as_object_mut()
+        .and_then(|obj| obj.remove("messages"))
+        .filter(Value::is_array)
+        .unwrap_or_else(|| Value::Array(Vec::new()));
+    let drafts = std::mem::take(&mut result.drafts)
+        .into_iter()
+        .map(|draft| {
+            json!({
+                "model": draft.model,
+                "role": draft.role.label(),
+                "confidence": draft.confidence,
+                "text": draft.text,
+            })
+        })
+        .collect::<Vec<_>>();
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or_default();
     Some(json!({
         "ts": ts,
-        "messages": request.get("messages").cloned().unwrap_or(Value::Array(Vec::new())),
-        "drafts": result.drafts.iter().map(|draft| json!({
-            "model": draft.model,
-            "role": draft.role.label(),
-            "confidence": draft.confidence,
-            "text": draft.text,
-        })).collect::<Vec<_>>(),
+        "messages": messages,
+        "drafts": drafts,
         "final": final_message,
         "synthesized": result.synthesized,
         "refined": result.refined,
@@ -118,10 +147,11 @@ pub(crate) fn record(request: &Value, result: &moa::TurnResult) -> Option<Value>
 
 /// Queue the turn for local JSONL capture when capture is enabled.
 ///
-/// Builds the record on the caller's path and runs file I/O on Tokio's
-/// blocking pool so slow disk writes never block the committee turn. Capture
-/// errors are logged via `tracing::warn!` and never fail the turn.
-pub(crate) fn capture_turn(request: &Value, result: &moa::TurnResult) {
+/// Checks eligibility and reserves a pending-write slot before consuming the
+/// request messages and drafts, then runs file I/O on Tokio's blocking pool so
+/// slow disk writes never block the committee turn. Capture errors are logged
+/// via `tracing::warn!` and never fail the turn.
+pub(crate) fn capture_turn(request: &mut Value, result: &mut moa::TurnResult) {
     capture_turn_with(capture_path(), request, result, |job| {
         tokio::task::spawn_blocking(job);
     });
@@ -129,22 +159,25 @@ pub(crate) fn capture_turn(request: &Value, result: &moa::TurnResult) {
 
 fn capture_turn_with(
     path: Option<&Path>,
-    request: &Value,
-    result: &moa::TurnResult,
+    request: &mut Value,
+    result: &mut moa::TurnResult,
     spawn: impl FnOnce(Box<dyn FnOnce() + Send + 'static>),
 ) {
     let Some(path) = path else {
         return;
     };
-    let Some(entry) = record(request, result) else {
+    if eligible_final_message(result).is_none() {
         return;
-    };
+    }
     let Some(permit) = PendingCaptureGuard::try_acquire() else {
         tracing::warn!(
             path = %path.display(),
             limit = MAX_PENDING_CAPTURES,
             "moa capture: pending write limit reached; dropping turn"
         );
+        return;
+    };
+    let Some(entry) = take_record(request, result) else {
         return;
     };
     let path = path.to_path_buf();
@@ -156,6 +189,43 @@ fn capture_turn_with(
     }));
 }
 
+fn validate_open_capture_handle(file: &File) -> std::io::Result<std::fs::Metadata> {
+    let metadata = file.metadata()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if metadata.file_type().is_symlink()
+            || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "capture destination must not be a symlink or reparse point",
+            ));
+        }
+    }
+    if !metadata.file_type().is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "capture destination must be a regular file",
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = metadata.permissions().mode() & 0o777;
+        if mode & 0o077 != 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "capture file mode {mode:04o} allows group or other access; expected owner-only permissions"
+                ),
+            ));
+        }
+    }
+    Ok(metadata)
+}
+
 fn open_capture_file(path: &Path) -> std::io::Result<File> {
     let mut options = OpenOptions::new();
     options.create(true).read(true);
@@ -165,16 +235,26 @@ fn open_capture_file(path: &Path) -> std::io::Result<File> {
         options
             .append(true)
             .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW);
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
         // On Windows, `append(true)` omits `FILE_WRITE_DATA`, so `File::set_len`
         // fails with access denied during partial-write rollback. Open with
-        // `write(true)` instead and seek to EOF under `CAPTURE_WRITE_LOCK`.
+        // `write(true)` instead and seek to EOF while holding the OS file lock.
+        options
+            .write(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
         options.write(true);
     }
-    options.open(path)
+    let file = options.open(path)?;
+    validate_open_capture_handle(&file)?;
+    Ok(file)
 }
 
 fn ends_with_newline(file: &mut File, len: u64) -> std::io::Result<bool> {
@@ -187,20 +267,19 @@ fn ends_with_newline(file: &mut File, len: u64) -> std::io::Result<bool> {
     Ok(last[0] == b'\n')
 }
 
-fn append_line(path: &Path, entry: &Value) -> std::io::Result<()> {
-    let mut line = serde_json::to_vec(entry)?;
-    line.push(b'\n');
-    let _guard = CAPTURE_WRITE_LOCK
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    let mut file = open_capture_file(path)?;
-    let original_len = file.metadata()?.len();
-    if !ends_with_newline(&mut file, original_len)? {
+fn write_locked_record(
+    file: &mut File,
+    path: &Path,
+    mut line: Vec<u8>,
+    write_fn: impl FnOnce(&mut File, &[u8]) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let original_len = validate_open_capture_handle(file)?.len();
+    if !ends_with_newline(file, original_len)? {
         line.insert(0, b'\n');
     }
     #[cfg(not(unix))]
     file.seek(SeekFrom::End(0))?;
-    if let Err(error) = file.write_all(&line) {
+    if let Err(error) = write_fn(file, &line) {
         if let Err(rollback) = file.set_len(original_len) {
             tracing::warn!(
                 path = %path.display(),
@@ -211,6 +290,17 @@ fn append_line(path: &Path, entry: &Value) -> std::io::Result<()> {
         return Err(error);
     }
     Ok(())
+}
+
+fn append_line(path: &Path, entry: &Value) -> std::io::Result<()> {
+    let mut line = serde_json::to_vec(entry)?;
+    line.push(b'\n');
+    let _guard = CAPTURE_WRITE_LOCK
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let mut file = open_capture_file(path)?;
+    file.lock()?;
+    write_locked_record(&mut file, path, line, Write::write_all)
 }
 
 #[cfg(test)]
@@ -228,7 +318,10 @@ mod tests {
     fn turn(drafts: Vec<Draft>, synthesized: bool) -> TurnResult {
         TurnResult {
             response_body: json!({
-                "choices": [{"message": {"role": "assistant", "content": "synthesized"}}]
+                "choices": [{
+                    "message": {"role": "assistant", "content": "synthesized"},
+                    "finish_reason": "stop"
+                }]
             }),
             worker_summaries: vec![WorkerSummary {
                 model: "small".into(),
@@ -248,15 +341,44 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
+    struct ScriptedReply {
+        content: String,
+        finish_reason: &'static str,
+    }
+
     struct ScriptedBackend {
-        replies: Vec<Result<String, String>>,
+        replies: Vec<Result<ScriptedReply, String>>,
         calls: AtomicUsize,
     }
 
     impl ScriptedBackend {
         fn new(replies: Vec<Result<String, String>>) -> Arc<Self> {
             Arc::new(Self {
-                replies,
+                replies: replies
+                    .into_iter()
+                    .map(|item| {
+                        item.map(|content| ScriptedReply {
+                            content,
+                            finish_reason: "stop",
+                        })
+                    })
+                    .collect(),
+                calls: AtomicUsize::new(0),
+            })
+        }
+
+        fn with_finish_reasons(replies: Vec<Result<(String, &'static str), String>>) -> Arc<Self> {
+            Arc::new(Self {
+                replies: replies
+                    .into_iter()
+                    .map(|item| {
+                        item.map(|(content, finish_reason)| ScriptedReply {
+                            content,
+                            finish_reason,
+                        })
+                    })
+                    .collect(),
                 calls: AtomicUsize::new(0),
             })
         }
@@ -280,9 +402,12 @@ mod tests {
                 .or_else(|| self.replies.last())
                 .cloned()
                 .unwrap_or_else(|| Err("no scripted reply".into()));
-            reply.map(|content| {
+            reply.map(|item| {
                 json!({
-                    "choices": [{"message": {"role": "assistant", "content": content}}]
+                    "choices": [{
+                        "message": {"role": "assistant", "content": item.content},
+                        "finish_reason": item.finish_reason
+                    }]
                 })
             })
         }
@@ -313,8 +438,8 @@ mod tests {
 
     #[test]
     fn answer_turn_pairs_drafts_with_final() {
-        let request = json!({"messages": [{"role": "user", "content": "hi"}]});
-        let result = turn(
+        let mut request = json!({"messages": [{"role": "user", "content": "hi"}]});
+        let mut result = turn(
             vec![Draft {
                 model: "small".into(),
                 role: moa::WorkerRole::Generalist,
@@ -323,7 +448,7 @@ mod tests {
             }],
             true,
         );
-        let entry = record(&request, &result).expect("record");
+        let entry = take_record(&mut request, &mut result).expect("record");
         assert_eq!(entry["drafts"][0]["text"], "draft");
         assert_eq!(entry["final"]["content"], "synthesized");
         assert_eq!(entry["messages"][0]["content"], "hi");
@@ -331,13 +456,15 @@ mod tests {
         assert_eq!(entry["refined"], false);
         assert_eq!(entry["reducer_used"], true);
         assert_eq!(entry["turn_kind"], "fanout");
+        assert!(request.get("messages").is_none(), "messages moved out");
+        assert!(result.drafts.is_empty(), "drafts moved out");
     }
 
     #[test]
     fn turns_without_drafts_or_synthesis_are_skipped() {
-        let request = json!({"messages": []});
-        assert!(record(&request, &turn(Vec::new(), true)).is_none());
-        let non_synthesized = turn(
+        let mut request = json!({"messages": []});
+        assert!(take_record(&mut request, &mut turn(Vec::new(), true)).is_none());
+        let mut non_synthesized = turn(
             vec![Draft {
                 model: "small".into(),
                 role: moa::WorkerRole::Generalist,
@@ -346,12 +473,12 @@ mod tests {
             }],
             false,
         );
-        assert!(record(&request, &non_synthesized).is_none());
+        assert!(take_record(&mut request, &mut non_synthesized).is_none());
     }
 
     #[test]
     fn failure_body_is_skipped_even_when_marked_synthesized() {
-        let request = json!({"messages": [{"role": "user", "content": "hi"}]});
+        let mut request = json!({"messages": [{"role": "user", "content": "hi"}]});
         let mut result = turn(
             vec![Draft {
                 model: "small".into(),
@@ -365,7 +492,7 @@ mod tests {
             "error": {"message": "failed", "type": "moa_failure", "code": "no_usable_answer"},
             "choices": [{"message": {"role": "assistant", "content": "failed"}, "finish_reason": "error"}]
         });
-        assert!(record(&request, &result).is_none());
+        assert!(take_record(&mut request, &mut result).is_none());
     }
 
     #[test]
@@ -389,13 +516,13 @@ mod tests {
             Err("reducer candidate B failed".into()),
         ]);
         let config = two_worker_config(first, second, RefinementPolicy::Never);
-        let request = json!({"messages": [{"role": "user", "content": "Explain Rust."}]});
+        let mut request = json!({"messages": [{"role": "user", "content": "Explain Rust."}]});
 
-        let result = moa::handle_turn(&config, &request).await;
+        let mut result = moa::handle_turn(&config, &request).await;
         assert_eq!(result.drafts.len(), 2);
         assert!(!result.synthesized);
         assert!(!result.reducer_used);
-        assert!(record(&request, &result).is_none());
+        assert!(take_record(&mut request, &mut result).is_none());
     }
 
     #[tokio::test]
@@ -406,13 +533,13 @@ mod tests {
         ]);
         let second = ScriptedBackend::new(vec![Ok("Draft from worker B".into())]);
         let config = two_worker_config(first, second, RefinementPolicy::Never);
-        let request = json!({"messages": [{"role": "user", "content": "Explain Rust."}]});
+        let mut request = json!({"messages": [{"role": "user", "content": "Explain Rust."}]});
 
-        let result = moa::handle_turn(&config, &request).await;
+        let mut result = moa::handle_turn(&config, &request).await;
         assert_eq!(result.drafts.len(), 2);
         assert!(result.reducer_used);
         assert!(!result.synthesized);
-        assert!(record(&request, &result).is_none());
+        assert!(take_record(&mut request, &mut result).is_none());
     }
 
     #[tokio::test]
@@ -420,12 +547,62 @@ mod tests {
         let first = ScriptedBackend::new(vec![Ok("Only survivor answer".into())]);
         let second = ScriptedBackend::new(vec![Err("worker B down".into())]);
         let config = two_worker_config(first, second, RefinementPolicy::Never);
-        let request = json!({"messages": [{"role": "user", "content": "Explain Rust."}]});
+        let mut request = json!({"messages": [{"role": "user", "content": "Explain Rust."}]});
 
-        let result = moa::handle_turn(&config, &request).await;
+        let mut result = moa::handle_turn(&config, &request).await;
         assert_eq!(result.drafts.len(), 1);
         assert!(!result.synthesized);
-        assert!(record(&request, &result).is_none());
+        assert!(take_record(&mut request, &mut result).is_none());
+    }
+
+    #[tokio::test]
+    async fn blank_or_token_limit_truncated_reducer_output_is_not_captured() {
+        // 1. Blank or whitespace-only final message (e.g. emptied after thinking removal).
+        for blank in ["", "   \n\t  "] {
+            let mut request = json!({"messages": [{"role": "user", "content": "hi"}]});
+            let mut result = turn(
+                vec![Draft {
+                    model: "small".into(),
+                    role: moa::WorkerRole::Generalist,
+                    text: "draft".into(),
+                    confidence: 0.7,
+                }],
+                true,
+            );
+            result.response_body = json!({
+                "choices": [{
+                    "message": {"role": "assistant", "content": blank},
+                    "finish_reason": "stop"
+                }]
+            });
+            assert!(take_record(&mut request, &mut result).is_none());
+        }
+
+        // 2. End-to-end reducer hit the token limit (`finish_reason == "length"`).
+        let first = ScriptedBackend::with_finish_reasons(vec![
+            Ok(("Draft A explains ownership.".into(), "stop")),
+            Ok(("Synthesized answer cut off mid-sent".into(), "length")),
+        ]);
+        let second = ScriptedBackend::with_finish_reasons(vec![Ok((
+            "Draft B explains borrowing.".into(),
+            "stop",
+        ))]);
+        let config = two_worker_config(first, second, RefinementPolicy::Never);
+        let mut request = json!({"messages": [{"role": "user", "content": "Explain Rust."}]});
+
+        let mut result = moa::handle_turn(&config, &request).await;
+        assert!(result.synthesized);
+        assert_eq!(
+            result
+                .response_body
+                .pointer("/choices/0/finish_reason")
+                .and_then(Value::as_str),
+            Some("length")
+        );
+        assert!(
+            take_record(&mut request, &mut result).is_none(),
+            "truncated reducer output must not be saved as a training target"
+        );
     }
 
     #[tokio::test]
@@ -436,12 +613,12 @@ mod tests {
         ]);
         let second = ScriptedBackend::new(vec![Ok("Draft B explains borrowing.".into())]);
         let config = two_worker_config(first, second, RefinementPolicy::Never);
-        let request = json!({"messages": [{"role": "user", "content": "Explain Rust."}]});
+        let mut request = json!({"messages": [{"role": "user", "content": "Explain Rust."}]});
 
-        let result = moa::handle_turn(&config, &request).await;
+        let mut result = moa::handle_turn(&config, &request).await;
         assert!(result.synthesized);
         assert!(!result.refined);
-        let entry = record(&request, &result).expect("synthesized turn must capture");
+        let entry = take_record(&mut request, &mut result).expect("synthesized turn must capture");
         assert_eq!(entry["drafts"].as_array().map(Vec::len), Some(2));
         assert_eq!(entry["synthesized"], true);
         assert_eq!(entry["refined"], false);
@@ -463,12 +640,13 @@ mod tests {
             Ok("Round 2 refined B: Ownership and lifetimes control memory safely.".into()),
         ]);
         let config = two_worker_config(first, second, RefinementPolicy::Always);
-        let request = json!({"messages": [{"role": "user", "content": "Explain Rust."}]});
+        let mut request = json!({"messages": [{"role": "user", "content": "Explain Rust."}]});
 
-        let result = moa::handle_turn(&config, &request).await;
+        let mut result = moa::handle_turn(&config, &request).await;
         assert!(result.synthesized);
         assert!(result.refined);
-        let entry = record(&request, &result).expect("refined synthesized turn must capture");
+        let entry =
+            take_record(&mut request, &mut result).expect("refined synthesized turn must capture");
         assert_eq!(entry["refined"], true);
         assert_eq!(entry["synthesized"], true);
         let drafts = entry["drafts"].as_array().expect("refined drafts array");
@@ -484,7 +662,11 @@ mod tests {
     fn append_line_prefixes_newline_when_existing_file_lacks_one() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("turns.jsonl");
-        std::fs::write(&path, r#"{"existing":true}"#).expect("seed without newline");
+        {
+            let mut seed = open_capture_file(&path).expect("create private capture file");
+            seed.write_all(br#"{"existing":true}"#)
+                .expect("seed without newline");
+        }
 
         append_line(&path, &json!({"turn": 1})).expect("first append");
         append_line(&path, &json!({"turn": 2})).expect("second append");
@@ -502,7 +684,9 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn append_line_creates_private_file_and_refuses_symlinks() {
+    fn append_line_creates_private_file_and_refuses_symlinks_loose_modes_and_fifos() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
         use std::os::unix::fs::{PermissionsExt, symlink};
 
         let dir = tempfile::tempdir().expect("tempdir");
@@ -516,6 +700,22 @@ mod tests {
             & 0o777;
         assert_eq!(mode, 0o600);
 
+        // Existing or rotated files that expose permissions to group/other must be rejected.
+        for bad_mode in [0o644, 0o640, 0o604] {
+            let loose = dir.path().join(format!("loose-{bad_mode:o}.jsonl"));
+            std::fs::write(&loose, "{\"seed\":true}\n").expect("seed loose file");
+            std::fs::set_permissions(&loose, std::fs::Permissions::from_mode(bad_mode))
+                .expect("chmod loose");
+            let err = append_line(&loose, &json!({"turn": 2}))
+                .expect_err("group/world-accessible capture file must be rejected");
+            assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+            assert_eq!(
+                std::fs::read_to_string(&loose).expect("read loose"),
+                "{\"seed\":true}\n"
+            );
+        }
+
+        // Symlinks must be rejected without touching the target.
         let target = dir.path().join("target.txt");
         std::fs::write(&target, "untouched").expect("seed target");
         let link = dir.path().join("link.jsonl");
@@ -527,6 +727,21 @@ mod tests {
             std::fs::read_to_string(&target).expect("read target"),
             "untouched"
         );
+
+        // A readerless FIFO must be rejected immediately via O_NONBLOCK + is_file() without blocking.
+        let fifo = dir.path().join("pipe.jsonl");
+        let c_fifo = CString::new(fifo.as_os_str().as_bytes()).expect("cstr");
+        // SAFETY: `c_fifo` points to a valid NUL-terminated path buffer for the duration of the call.
+        let rc = unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) };
+        assert_eq!(rc, 0, "mkfifo failed");
+        let fifo_err = append_line(&fifo, &json!({"turn": 3})).expect_err("fifo must fail");
+        assert_eq!(fifo_err.kind(), std::io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn append_line_rejects_directory_destination() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert!(append_line(dir.path(), &json!({"turn": 1})).is_err());
     }
 
     static PENDING_CAPTURES_TEST_LOCK: Mutex<()> = Mutex::new(());
@@ -549,28 +764,91 @@ mod tests {
         drop(next);
         drop(guards);
         assert_eq!(PENDING_CAPTURES.load(Ordering::Acquire), 0);
+
+        // When saturated, `capture_turn_with` reserves a slot before consuming messages or drafts.
+        let mut held = Vec::new();
+        for _ in 0..MAX_PENDING_CAPTURES {
+            held.push(PendingCaptureGuard::try_acquire().expect("saturate cap"));
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("dropped.jsonl");
+        let mut request = json!({"messages": [{"role": "user", "content": "preserve on drop"}]});
+        let mut result = turn(
+            vec![Draft {
+                model: "small".into(),
+                role: moa::WorkerRole::Generalist,
+                text: "draft".into(),
+                confidence: 0.8,
+            }],
+            true,
+        );
+        capture_turn_with(Some(&path), &mut request, &mut result, |_| {
+            panic!("saturated queue must drop before spawning");
+        });
+        assert!(
+            request.get("messages").is_some(),
+            "backed-up drop must not consume or clone transcript"
+        );
+        assert_eq!(result.drafts.len(), 1);
+        drop(held);
     }
 
     #[test]
-    fn open_capture_file_supports_rollback_truncation() {
+    fn cross_handle_lock_prevents_concurrent_overlap_and_rollback_truncation() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("rollback.jsonl");
-        append_line(&path, &json!({"turn": 1})).expect("seed valid line");
-        let original_len = std::fs::metadata(&path).expect("metadata").len();
+        append_line(&path, &json!({"turn": 1})).expect("seed first line");
 
-        let mut file = open_capture_file(&path).expect("open capture file");
-        #[cfg(not(unix))]
-        file.seek(SeekFrom::End(0)).expect("seek to eof");
-        file.write_all(b"{\"truncated\":")
-            .expect("simulate partial write");
-        file.set_len(original_len)
-            .expect("capture handle must allow set_len rollback on all platforms");
-        drop(file);
+        // A second independent handle (simulating another process) acquires the OS file lock.
+        let mut first_handle = open_capture_file(&path).expect("open first handle");
+        first_handle.lock().expect("lock first handle");
+
+        let mut second_handle = open_capture_file(&path).expect("open second handle");
+        assert!(
+            matches!(
+                second_handle.try_lock(),
+                Err(std::fs::TryLockError::WouldBlock)
+            ),
+            "OS file lock must exclude another open file description"
+        );
+
+        // First handle commits a second record and releases its OS lock.
+        write_locked_record(
+            &mut first_handle,
+            &path,
+            b"{\"turn\":2}\n".to_vec(),
+            Write::write_all,
+        )
+        .expect("commit second line under lock");
+        first_handle.unlock().expect("unlock first handle");
+        drop(first_handle);
+
+        // Second handle now acquires the OS lock, measures post-lock length, writes partial bytes,
+        // and fails: rollback must preserve both turn 1 and turn 2 intact.
+        second_handle
+            .lock()
+            .expect("lock second handle after release");
+        let err = write_locked_record(
+            &mut second_handle,
+            &path,
+            b"{\"turn\":3}\n".to_vec(),
+            |f, _buf| {
+                f.write_all(b"{\"truncated\":")?;
+                Err(std::io::Error::other("simulated disk full"))
+            },
+        )
+        .expect_err("simulated write failure must propagate");
+        assert!(err.to_string().contains("simulated disk full"));
+        drop(second_handle);
 
         let content = std::fs::read_to_string(&path).expect("read back");
-        assert_eq!(content.lines().count(), 1);
-        let parsed: Value = serde_json::from_str(content.trim()).expect("valid json line");
-        assert_eq!(parsed["turn"], 1);
+        let parsed: Vec<Value> = content
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("valid json line"))
+            .collect();
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0]["turn"], 1);
+        assert_eq!(parsed[1]["turn"], 2);
     }
 
     #[test]
@@ -578,7 +856,6 @@ mod tests {
         let _serial = PENDING_CAPTURES_TEST_LOCK
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let request = json!({"messages": [{"role": "user", "content": "hi"}]});
         let draft = Draft {
             model: "small".into(),
             role: moa::WorkerRole::Generalist,
@@ -586,24 +863,25 @@ mod tests {
             confidence: 0.7,
         };
 
-        capture_turn_with(None, &request, &turn(vec![draft.clone()], true), |_| {
+        let mut req_disabled = json!({"messages": [{"role": "user", "content": "hi"}]});
+        let mut turn_disabled = turn(vec![draft.clone()], true);
+        capture_turn_with(None, &mut req_disabled, &mut turn_disabled, |_| {
             panic!("disabled capture must not spawn");
         });
 
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("skipped.jsonl");
-        capture_turn_with(
-            Some(&path),
-            &request,
-            &turn(vec![draft.clone()], false),
-            |_| {
-                panic!("unsynthesized turn must not spawn");
-            },
-        );
+        let mut req_unsynth = json!({"messages": [{"role": "user", "content": "hi"}]});
+        let mut turn_unsynth = turn(vec![draft.clone()], false);
+        capture_turn_with(Some(&path), &mut req_unsynth, &mut turn_unsynth, |_| {
+            panic!("unsynthesized turn must not spawn");
+        });
         assert!(!path.exists());
 
         let mut spawned = false;
-        capture_turn_with(Some(&path), &request, &turn(vec![draft], true), |job| {
+        let mut req_ok = json!({"messages": [{"role": "user", "content": "hi"}]});
+        let mut turn_ok = turn(vec![draft], true);
+        capture_turn_with(Some(&path), &mut req_ok, &mut turn_ok, |job| {
             spawned = true;
             job();
         });

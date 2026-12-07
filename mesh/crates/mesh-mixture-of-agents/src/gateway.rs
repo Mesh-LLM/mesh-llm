@@ -332,7 +332,6 @@ async fn handle_query(
         } else {
             decision
         };
-    let drafts: Vec<Draft> = outputs.iter().map(Draft::from_output).collect();
     let resolved = resolve_decision(
         config,
         DecisionResolution {
@@ -346,6 +345,7 @@ async fn handle_query(
         },
     )
     .await;
+    let drafts: Vec<Draft> = outputs.into_iter().map(Draft::from_output).collect();
 
     // turn_kind is "early-exit" only when we genuinely short-circuited via
     // consensus AND didn't need to escalate to the reducer. A reducer-

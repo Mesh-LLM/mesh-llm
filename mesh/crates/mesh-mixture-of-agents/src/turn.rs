@@ -73,11 +73,11 @@ pub struct Draft {
 
 impl Draft {
     #[must_use]
-    pub(crate) fn from_output(output: &normalize::WorkerOutput) -> Self {
+    pub(crate) fn from_output(output: normalize::WorkerOutput) -> Self {
         Self {
-            model: output.model.clone(),
+            model: output.model,
             role: output.role,
-            text: output.payload.clone(),
+            text: output.payload,
             confidence: output.confidence,
         }
     }

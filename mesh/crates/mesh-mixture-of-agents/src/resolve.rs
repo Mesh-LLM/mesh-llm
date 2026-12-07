@@ -7,8 +7,8 @@ use crate::context;
 use crate::normalize;
 use crate::reducer::{self, hedged_reducer_call, reducer_candidates};
 use crate::response::{
-    chat_response, error_response, fallback_worker_response, tool_call_response,
-    tool_proposal_response,
+    chat_response, chat_response_with_finish_reason, error_response, fallback_worker_response,
+    tool_call_response, tool_proposal_response,
 };
 use crate::tool_guard::enforce_tool_call_contract;
 use crate::turn::{DecisionResolution, ResolvedDecision};
@@ -87,10 +87,12 @@ pub(crate) async fn resolve_decision(
                 Ok(reducer::HedgedReducerOk {
                     winner,
                     text,
+                    truncated,
                     attempts: spawned,
                 }) => {
                     let mut reduced =
                         normalize::normalize_worker_output(&text, &winner, WorkerRole::Reducer, 0);
+                    reduced.truncated = truncated;
                     enforce_tool_call_contract(
                         &mut reduced,
                         allowed_tools,
@@ -140,8 +142,12 @@ pub(crate) async fn resolve_decision(
                                 synthesized: false,
                             }
                         } else {
+                            let finish_reason = if reduced.truncated { "length" } else { "stop" };
                             ResolvedDecision {
-                                response_body: chat_response(&reduced.payload),
+                                response_body: chat_response_with_finish_reason(
+                                    &reduced.payload,
+                                    finish_reason,
+                                ),
                                 reducer_used: true,
                                 reducer_attempts: attempts,
                                 synthesized: true,
@@ -182,6 +188,7 @@ mod tests {
 
     struct StaticReducerBackend {
         content: String,
+        finish_reason: &'static str,
     }
 
     #[async_trait::async_trait]
@@ -198,16 +205,17 @@ mod tests {
             Ok(json!({
                 "choices": [{
                     "message": { "role": "assistant", "content": self.content },
-                    "finish_reason": "stop"
+                    "finish_reason": self.finish_reason
                 }]
             }))
         }
     }
 
-    fn reducer_config(content: &str) -> GatewayConfig {
+    fn reducer_config_with_finish(content: &str, finish_reason: &'static str) -> GatewayConfig {
         GatewayConfig {
             backends: vec![Arc::new(StaticReducerBackend {
                 content: content.to_string(),
+                finish_reason,
             })],
             models: vec![ModelEntry::new("reducer-big", 0).with_parameter_count_b(Some(27.0))],
             worker_timeout: Duration::from_secs(1),
@@ -220,6 +228,10 @@ mod tests {
             reference_policy: Default::default(),
             refinement_policy: Default::default(),
         }
+    }
+
+    fn reducer_config(content: &str) -> GatewayConfig {
+        reducer_config_with_finish(content, "stop")
     }
 
     #[tokio::test]
@@ -316,6 +328,39 @@ mod tests {
                 .pointer("/choices/0/message/content")
                 .and_then(Value::as_str),
             Some("fallback worker answer")
+        );
+    }
+
+    #[tokio::test]
+    async fn reducer_truncation_preserves_length_finish_reason() {
+        let mut session = Session::new();
+        session.ingest(&[json!({"role": "user", "content": "Explain X"})], &None);
+        let config = reducer_config_with_finish("Cut off mid-sentence", "length");
+
+        let resolved = resolve_decision(
+            &config,
+            DecisionResolution {
+                session: &session,
+                decision: arbiter::Decision::NeedsReducer {
+                    reason: "2 drafts to synthesize".to_string(),
+                },
+                outputs: &[],
+                has_tools: false,
+                selected_tool_names: &[],
+                forced_tool: None,
+                allowed_tools: &[],
+            },
+        )
+        .await;
+
+        assert!(resolved.reducer_used);
+        assert!(resolved.synthesized);
+        assert_eq!(
+            resolved
+                .response_body
+                .pointer("/choices/0/finish_reason")
+                .and_then(Value::as_str),
+            Some("length")
         );
     }
 }
