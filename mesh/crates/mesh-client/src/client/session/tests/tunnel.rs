@@ -90,6 +90,10 @@ impl OpenAiStreamListener for Events {
 async fn automatic_and_artifact_requests_use_the_serving_peers_runtime() {
     for (workload, path) in [
         (ModelWorkloadClass::CausalGeneration, PATH),
+        (
+            ModelWorkloadClass::CausalGeneration,
+            "/v1/responses/compact",
+        ),
         (ModelWorkloadClass::Embedding, "/v1/embeddings"),
         (ModelWorkloadClass::Rerank, "/v1/rerank"),
     ] {

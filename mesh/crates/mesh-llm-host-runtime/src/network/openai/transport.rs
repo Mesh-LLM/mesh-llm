@@ -488,6 +488,7 @@ pub async fn handle_mesh_request(
         &mut tcp_stream,
         plugin_manager.as_ref(),
         super::request_parse::RequestTransforms::Apply,
+        affinity.response_store(),
     )
     .await
     {
@@ -526,6 +527,14 @@ async fn serve_mesh_request(
     else {
         return;
     };
+    if super::ingress::responses_websocket::is_upgrade(&request) {
+        let _ = super::response::send_503(
+            tcp_stream,
+            "Responses WebSocket ingress is unavailable while the Mesh proxy is starting",
+        )
+        .await;
+        return;
+    }
     // The one trust policy decision of the request. This proxy serves every
     // request through a peer, so the decision comes before anything else.
     let trust_decided = super::trust_policy::decide(&node, &mut request, false).await;
@@ -955,6 +964,7 @@ async fn route_mesh_request_attempts(
                 request_id: request.request_id,
                 retry_policy,
                 response_adapter: request.response_adapter,
+                responses_turn: request.responses_turn.as_ref(),
                 route_observer,
                 // This is the separate "mesh" auto-plan fan-out across many
                 // candidate hosts, not the `x-mesh-target` forced single-peer
@@ -1785,6 +1795,8 @@ fn should_retry_uncommitted_remote_attempt(result: RouteAttemptResult) -> bool {
 pub(crate) struct RouteTargetContext<'a> {
     pub(crate) request_id: RequestId,
     pub(crate) response_adapter: ResponseAdapter,
+    pub(crate) responses_turn:
+        Option<&'a std::sync::Arc<skippy_inference_api::responses::ResponsesTurn>>,
     pub(crate) route_observer: OpenAiRouteObserver<'a>,
     /// The trust policy of the request. This route takes whatever target it
     /// is given, so it serves no request whose policy requires receipts.
@@ -1821,6 +1833,7 @@ async fn route_to_elected_target(
     let RouteTargetContext {
         request_id,
         response_adapter,
+        responses_turn,
         route_observer,
         trust,
     } = context;
@@ -1840,6 +1853,7 @@ async fn route_to_elected_target(
             request_id,
             retry_policy,
             response_adapter,
+            responses_turn,
             route_observer,
             served_by: None,
             peer_served_model_sink: None,
@@ -1999,6 +2013,7 @@ pub async fn route_http_endpoint_request(
             request_id: request.request_id,
             retry_policy: ResponseRetryPolicy::next_target_available(false),
             response_adapter: request.response_adapter,
+            responses_turn: request.responses_turn.as_ref(),
             route_observer,
             served_by: None,
             peer_served_model_sink: None,

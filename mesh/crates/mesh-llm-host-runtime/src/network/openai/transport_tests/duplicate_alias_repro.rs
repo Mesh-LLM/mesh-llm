@@ -155,6 +155,7 @@ async fn gateway_sends_the_runtime_name_to_a_legacy_execution_peer() {
         RouteTargetContext {
             request_id: Default::default(),
             response_adapter: ResponseAdapter::None,
+            responses_turn: None,
             route_observer: Default::default(),
             trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
         },

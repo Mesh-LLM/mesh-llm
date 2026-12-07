@@ -278,7 +278,7 @@ fn path_operation(path: &str) -> Option<&'static str> {
             "chat"
         }
         "/v1/completions" => "completions",
-        "/v1/responses" => "responses",
+        "/v1/responses" | "/v1/responses/compact" => "responses",
         "/v1/embeddings" => "embedding",
         "/v1/rerank" => "rerank",
         "/v1/audio/speech" => "speech",
