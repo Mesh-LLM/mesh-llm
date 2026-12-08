@@ -13,8 +13,7 @@ prerelease=false
 [[ "$version" != *-* ]] || prerelease=true
 
 missing=(
-    "Host import check and report: on Linux only stubbed tools have run."
-    "Docker images and npm: the mesh-packaging handoff is off. Its new contract is only a draft that mesh-packaging has not adopted, and the dispatch is not wired."
+    "Docker images and npm: the mesh-packaging handoff needs a successful two-repository rehearsal before stable packaging can be enabled."
     "GPU smoke: a MeshLLM host has not yet downloaded and loaded the pinned Skippy release's ROCm runtime on a representative AMD machine. CUDA is done on NVIDIA."
 )
 

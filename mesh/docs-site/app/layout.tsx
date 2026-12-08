@@ -58,8 +58,11 @@ const navbar = (
     // logo links back to the site root instead of the docs index.
     logoLink="/"
   >
-    <a className="mesh-nav-link" href="https://public.meshllm.cloud">
-      Public Mesh
+    <a
+      className="mesh-nav-link mesh-nav-try"
+      href="https://public.meshllm.cloud"
+    >
+      Public Mesh <span className="mesh-nav-try-cta">Try it <span aria-hidden="true">↗</span></span>
     </a>
     <a className="mesh-nav-link" href="/catalog/">
       Catalog
