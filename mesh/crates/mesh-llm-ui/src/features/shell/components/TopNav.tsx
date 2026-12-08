@@ -432,8 +432,11 @@ function InlineCopyCommand({ command, label }: { command: string; label: string 
         type="button"
       >
         <Copy className="size-[11px]" aria-hidden="true" />
-        {copyStateLabel(copyState)}
+        <span aria-hidden="true">{copyStateLabel(copyState)}</span>
       </button>
+      <span role="status" className="sr-only">
+        {copyState === 'copied' ? `Copied ${command}` : copyState === 'failed' ? `Could not copy ${command}` : ''}
+      </span>
     </span>
   )
 }
