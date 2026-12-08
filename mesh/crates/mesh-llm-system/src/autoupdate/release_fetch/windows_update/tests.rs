@@ -90,7 +90,7 @@ fn windows_handoff_keeps_backups_when_restore_fails() -> Result<()> {
     )
     .wait_for_exit()?;
     assert!(!status.success());
-    let stderr = fs::read_to_string(&stderr_path)?;
+    let stderr = read_captured_stderr(&stderr_path)?;
     assert_manifest_move_failed(&stderr);
     assert!(
         stderr.contains("Windows update rollback failed."),
@@ -163,6 +163,11 @@ fn assert_manifest_move_failed(stderr: &str) {
     );
 }
 
+fn read_captured_stderr(path: &Path) -> Result<String> {
+    // Windows PowerShell can emit localized diagnostics in the console code page.
+    Ok(String::from_utf8_lossy(&fs::read(path)?).into_owned())
+}
+
 struct UpdateFixture {
     root: TempDir,
     install_dir: PathBuf,
@@ -213,7 +218,7 @@ impl UpdateFixture {
         input.write_all(&[1])?;
         wait_for("updater to wait for the caller", || {
             if let Some(status) = caller.0.try_wait()? {
-                let stderr = fs::read_to_string(&stderr_path)?;
+                let stderr = read_captured_stderr(&stderr_path)?;
                 bail!("caller exited before handoff with {status}: {stderr}");
             }
             Ok(fs::read_to_string(&stdout_path)?.contains(WAITING_MESSAGE))
@@ -230,7 +235,7 @@ impl UpdateFixture {
         drop(input);
         assert!(caller.wait_for_exit()?.success());
         job.wait_for_exit()?;
-        Ok(fs::read_to_string(&stderr_path)?)
+        read_captured_stderr(&stderr_path)
     }
 
     fn assert_installed_product(&self, present: &str, absent: &str) -> Result<()> {
