@@ -147,7 +147,9 @@ pub struct DiscoverArgs {
     /// Print the invite token of the best match (for piping to --join)
     #[arg(long)]
     pub auto: bool,
-    /// Nostr relay URLs (default: see DEFAULT_RELAYS)
+    /// Nostr relay URLs. Without this flag, discover reads
+    /// `network.nostr_relays` from the config (the built-in relays when the
+    /// list is empty) and stops if the config does not load.
     #[arg(long)]
     pub relay: Vec<String>,
     /// Discovery provider for this command, defaulting to the top-level value (nostr).

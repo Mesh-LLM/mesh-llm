@@ -1,6 +1,6 @@
 use std::io::Write;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use mesh_llm_host_runtime::command_support::discovery::{self, nostr};
 use mesh_llm_host_runtime::command_support::plugin::{MeshConfig, load_config};
@@ -46,7 +46,9 @@ pub(crate) async fn run_discover(options: DiscoverOptions) -> Result<()> {
 }
 
 /// `--relay` wins, then `[network].nostr_relays`, then the built-in relays.
-/// The config is read only when the command line names no relay.
+/// The config is read only when the command line names no relay, and a
+/// config that does not load stops the command: searching other relays than
+/// the configured ones would report a different set of meshes.
 fn discover_relays(
     cli_relays: Vec<String>,
     load_config: impl FnOnce() -> Result<MeshConfig>,
@@ -54,9 +56,10 @@ fn discover_relays(
     if !cli_relays.is_empty() {
         return Ok(cli_relays);
     }
-    Ok(discovery::nostr_relays(
-        &load_config()?.network.nostr_relays,
-    ))
+    let config = load_config().context(
+        "discover reads network.nostr_relays from the config; fix the config,          or pass --relay to search named relays without reading it",
+    )?;
+    Ok(discovery::nostr_relays(&config.network.nostr_relays))
 }
 
 /// Runs the Nostr discovery flow: lists matching meshes and joins when a
@@ -466,6 +469,12 @@ mod stop_tests {
         let defaults = discover_relays(Vec::new(), || Ok(MeshConfig::default())).unwrap();
         assert_eq!(defaults, discovery::nostr_relays(&[]));
         assert!(!defaults.is_empty());
+
+        let err = discover_relays(Vec::new(), || anyhow::bail!("Invalid config x.toml"))
+            .expect_err("a config that does not load stops discover");
+        let message = format!("{err:#}");
+        assert!(message.contains("--relay"), "{message}");
+        assert!(message.contains("Invalid config x.toml"), "{message}");
     }
 
     /// The closing lines of a stop where every owner stopped.
