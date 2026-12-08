@@ -297,8 +297,9 @@ mod tests {
             Ok(stat) => !stat
                 .rsplit_once(") ")
                 .is_some_and(|(_, rest)| rest.starts_with('Z') || rest.starts_with('X')),
-            // Reaped between `kill(pid, 0)` and reading `/proc/{pid}/stat`.
-            Err(err) => err.kind() != std::io::ErrorKind::NotFound && probe_pid_alive(pid),
+            // A child reaped after the first probe fails this one; a missing
+            // `/proc` must not count a live child as exited.
+            Err(_) => probe_pid_alive(pid),
         }
     }
 
