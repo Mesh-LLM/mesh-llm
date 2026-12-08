@@ -133,6 +133,13 @@ pub(super) fn clear_split_start_warnings(instance_id: &str, model_ref: &str) {
             None,
         );
     }
+    clear_ended_split_start_failures(model_ref);
+}
+
+/// Clear the start failures that ended split instances of `model_ref` left
+/// behind, once the model runs again, split or local. Warnings of instances
+/// whose start loop is still running stay.
+pub(super) fn clear_ended_split_start_failures(model_ref: &str) {
     let ended: Vec<String> = {
         let mut ended = ended_failures()
             .lock()
@@ -424,6 +431,31 @@ mod tests {
 
     #[test]
     #[serial_test::serial(runtime_event_engine_state)]
+    fn a_local_start_clears_ended_split_failures_and_keeps_running_stalls() {
+        let engine = installed_engine();
+
+        report_split_start_failed("runtime-1", MODEL, "stage planner cannot load");
+        report_split_standby_stalled("runtime-2", MODEL, "abcdef", SPLIT_STANDBY_STALL_AFTER);
+        report_split_start_failed("runtime-3", "other/model-layers", "other error");
+        clear_ended_split_start_failures(MODEL);
+        let warnings = active_warnings(&engine);
+        assert_eq!(
+            reasons(&warnings),
+            [SPLIT_STANDBY_STALLED_REASON, SPLIT_START_FAILED_REASON]
+        );
+        assert!(
+            warnings.iter().any(|warning| warning["summary"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("other/model-layers")),
+            "{warnings:?}"
+        );
+
+        clear_runtime_event_engine();
+    }
+
+    #[test]
+    #[serial_test::serial(runtime_event_engine_state)]
     fn a_start_does_not_clear_another_running_instance_of_the_same_model() {
         let engine = installed_engine();
 
@@ -496,7 +528,10 @@ mod tests {
         clear_runtime_event_engine();
     }
 
+    // Ends with a raised stall, so dropping the tracker clears `runtime-1` in
+    // the shared event engine.
     #[test]
+    #[serial_test::serial(runtime_event_engine_state)]
     fn the_stall_is_reported_once_per_coordinator() {
         let start = Instant::now();
         let mut tracker = StandbyStallTracker::new("runtime-1", MODEL, "GLM");

@@ -907,6 +907,14 @@ pub(super) async fn start_runtime_local_model(
         });
     }
 
+    if start_result.is_ok() {
+        // The model runs here now, so an earlier split start of it that
+        // stopped is no longer the state to report.
+        super::split_start_diagnostics::clear_ended_split_start_failures(runtime_model_name);
+        if policy_model_id != runtime_model_name {
+            super::split_start_diagnostics::clear_ended_split_start_failures(policy_model_id);
+        }
+    }
     start_result
 }
 
