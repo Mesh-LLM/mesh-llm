@@ -18,7 +18,7 @@ pub mod discovery {
     pub use crate::runtime::instance::{
         RuntimeProcessTarget, collect_runtime_stop_targets, runtime_root,
     };
-    pub use crate::runtime::nostr_relays;
+    pub use crate::runtime::{discover_relays, nostr_relays};
 }
 
 pub mod models {

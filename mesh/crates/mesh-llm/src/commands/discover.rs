@@ -1,9 +1,9 @@
 use std::io::Write;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 use mesh_llm_host_runtime::command_support::discovery::{self, nostr};
-use mesh_llm_host_runtime::command_support::plugin::{MeshConfig, load_config};
+use mesh_llm_host_runtime::command_support::plugin::load_config;
 use mesh_llm_system::backend;
 
 pub(crate) struct DiscoverOptions {
@@ -34,7 +34,7 @@ pub(crate) async fn run_discover(options: DiscoverOptions) -> Result<()> {
 
     match options.discovery_mode {
         mesh_llm_cli::MeshDiscoveryMode::Nostr => {
-            let relays = discover_relays(options.relays, || {
+            let relays = discovery::discover_relays(options.relays, || {
                 load_config(options.config_path.as_deref())
             })?;
             run_nostr_discover(filter, options.auto_join, relays).await
@@ -43,23 +43,6 @@ pub(crate) async fn run_discover(options: DiscoverOptions) -> Result<()> {
             run_lan_discover(filter, options.auto_join, options.supplied_join_tokens).await
         }
     }
-}
-
-/// `--relay` wins, then `[network].nostr_relays`, then the built-in relays.
-/// The config is read only when the command line names no relay, and a
-/// config that does not load stops the command: searching other relays than
-/// the configured ones would report a different set of meshes.
-fn discover_relays(
-    cli_relays: Vec<String>,
-    load_config: impl FnOnce() -> Result<MeshConfig>,
-) -> Result<Vec<String>> {
-    if !cli_relays.is_empty() {
-        return Ok(cli_relays);
-    }
-    let config = load_config().context(
-        "discover reads network.nostr_relays from the config; fix the config,          or pass --relay to search named relays without reading it",
-    )?;
-    Ok(discovery::nostr_relays(&config.network.nostr_relays))
 }
 
 /// Runs the Nostr discovery flow: lists matching meshes and joins when a
@@ -453,29 +436,6 @@ impl StopTally {
 mod stop_tests {
     use super::*;
     use backend::TerminationOutcome;
-
-    #[test]
-    fn discover_relays_prefer_the_command_line_then_the_config_then_the_defaults() {
-        let mut config = MeshConfig::default();
-        config.network.nostr_relays = vec!["wss://config-nostr.example".to_string()];
-
-        let cli = vec!["wss://cli-nostr.example".to_string()];
-        let from_cli = discover_relays(cli.clone(), || panic!("config not read")).unwrap();
-        assert_eq!(from_cli, cli);
-
-        let from_config = discover_relays(Vec::new(), || Ok(config.clone())).unwrap();
-        assert_eq!(from_config, config.network.nostr_relays);
-
-        let defaults = discover_relays(Vec::new(), || Ok(MeshConfig::default())).unwrap();
-        assert_eq!(defaults, discovery::nostr_relays(&[]));
-        assert!(!defaults.is_empty());
-
-        let err = discover_relays(Vec::new(), || anyhow::bail!("Invalid config x.toml"))
-            .expect_err("a config that does not load stops discover");
-        let message = format!("{err:#}");
-        assert!(message.contains("--relay"), "{message}");
-        assert!(message.contains("Invalid config x.toml"), "{message}");
-    }
 
     /// The closing lines of a stop where every owner stopped.
     fn finished(tally: StopTally) -> Vec<String> {
