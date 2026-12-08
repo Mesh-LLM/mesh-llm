@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   Code2,
+  Copy,
   ExternalLink,
   Menu,
   Monitor,
@@ -22,11 +23,13 @@ import {
 import { HeaderHoverCard } from '@/features/shell/components/HeaderHoverCard'
 import { TopNavPluginPages, type TopNavPluginPageItem } from '@/features/shell/components/TopNavPluginPages'
 import { CopyInstructionRow } from '@/components/ui/CopyInstructionRow'
-import type { LinkItem, TopNavJoinCommand, Theme, AppTab } from '@/features/app-tabs/types'
+import type { LinkItem, TopNavApiAccess, TopNavJoinCommand, Theme, AppTab } from '@/features/app-tabs/types'
 import { cn } from '@/lib/cn'
+import { copyStateLabel } from '@/lib/copyStateLabel'
 import { useDataMode, type DataMode } from '@/lib/data-mode'
 import { env } from '@/lib/env'
 import { useI18n } from '@/lib/i18n'
+import { useClipboardCopy } from '@/lib/useClipboardCopy'
 
 type TopNavProps = {
   tab: AppTab | null
@@ -34,6 +37,8 @@ type TopNavProps = {
   tabHrefs?: Partial<Record<AppTab, string>>
   onTabChange: (tab: AppTab) => void
   apiUrl: string
+  /** Defaults to `endpoint`. `connect-public-mesh` replaces API access with a connect bar. */
+  apiAccess?: TopNavApiAccess
   apiTargetLiveness?: ApiTargetLiveness
   version: string
   theme: Theme
@@ -409,6 +414,40 @@ function JoinInviteContent({ commands, links }: { commands?: TopNavJoinCommand[]
   )
 }
 
+export const PUBLIC_MESH_CONNECT_COMMAND = 'mesh-llm --auto'
+
+function PublicMeshConnectBar({ apiUrl }: { apiUrl: string }) {
+  const { copyState, copyText } = useClipboardCopy()
+
+  return (
+    <section
+      aria-label="Connect to the public mesh"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border-soft bg-panel px-[var(--topnav-pad-x)] py-1.5 type-caption text-fg-dim"
+    >
+      <Plug className="size-[13px] shrink-0 text-accent" aria-hidden="true" />
+      <span className="font-medium text-foreground">Connect your compute to the public mesh</span>
+      <span className="inline-flex items-center gap-1.5">
+        <code className="rounded-[var(--radius)] border border-border-soft bg-background px-1.5 py-0.5 font-mono text-foreground">
+          <span className="text-accent">$</span> {PUBLIC_MESH_CONNECT_COMMAND}
+        </code>
+        <button
+          aria-label="Copy public mesh command"
+          className="ui-control inline-flex items-center gap-1 rounded-[var(--radius)] border px-1.5 py-0.5 font-medium"
+          onClick={() => void copyText(PUBLIC_MESH_CONNECT_COMMAND)}
+          type="button"
+        >
+          <Copy className="size-[11px]" aria-hidden="true" />
+          {copyStateLabel(copyState)}
+        </button>
+      </span>
+      <span>
+        then point OpenAI-compatible apps at <code className="font-mono text-foreground">{apiUrl}</code> on your
+        machine.
+      </span>
+    </section>
+  )
+}
+
 function ApiStatusChip({
   apiUrl,
   apiAccessLinks,
@@ -534,6 +573,7 @@ type CompactActionPanel = 'api' | 'join' | null
 
 function CompactActionsMenu({
   apiUrl,
+  apiAccess = 'endpoint',
   theme,
   onThemeChange,
   onOpenDeveloperPlayground,
@@ -545,6 +585,7 @@ function CompactActionsMenu({
 }: Pick<
   TopNavProps,
   | 'apiUrl'
+  | 'apiAccess'
   | 'theme'
   | 'onThemeChange'
   | 'showDeveloperPlayground'
@@ -583,15 +624,17 @@ function CompactActionsMenu({
       >
         {({ close }) => (
           <div className="space-y-2">
-            <button
-              className={actionRow}
-              onClick={() => setActivePanel((panel) => (panel === 'api' ? null : 'api'))}
-              type="button"
-            >
-              <span>API access</span>
-              <span className="type-label text-fg-faint">{mode === 'harness' ? 'Harness' : 'Endpoint'}</span>
-            </button>
-            {activePanel === 'api' ? (
+            {apiAccess === 'endpoint' ? (
+              <button
+                className={actionRow}
+                onClick={() => setActivePanel((panel) => (panel === 'api' ? null : 'api'))}
+                type="button"
+              >
+                <span>API access</span>
+                <span className="type-label text-fg-faint">{mode === 'harness' ? 'Harness' : 'Endpoint'}</span>
+              </button>
+            ) : null}
+            {apiAccess === 'endpoint' && activePanel === 'api' ? (
               <div className="rounded-[var(--radius)] border border-border-soft p-3">
                 <ApiAccessContent apiUrl={apiUrl} dataMode={mode} links={apiAccessLinks} />
               </div>
@@ -670,6 +713,7 @@ function CompactActionsMenu({
 
 function UtilityActions({
   apiUrl,
+  apiAccess = 'endpoint',
   theme,
   onThemeChange,
   onOpenDeveloperPlayground,
@@ -681,6 +725,7 @@ function UtilityActions({
 }: Pick<
   TopNavProps,
   | 'apiUrl'
+  | 'apiAccess'
   | 'theme'
   | 'onThemeChange'
   | 'showDeveloperPlayground'
@@ -701,6 +746,7 @@ function UtilityActions({
     <div className="ml-auto flex shrink-0 items-center gap-[var(--nav-action-gap)]">
       <CompactActionsMenu
         apiUrl={apiUrl}
+        apiAccess={apiAccess}
         theme={theme}
         onThemeChange={onThemeChange}
         onOpenDeveloperPlayground={onOpenDeveloperPlayground}
@@ -711,29 +757,31 @@ function UtilityActions({
         joinLinks={joinLinks}
       />
       <div className="hidden items-center gap-[var(--nav-action-gap)] lg:flex">
-        <div className="md:hidden">
-          <HeaderHoverCard
-            trigger={(triggerProps) => (
-              <button {...triggerProps} aria-label="Open API instructions" className={utilityBtn} type="button">
-                <span aria-hidden="true" className="sm:hidden">
-                  A
-                </span>
-                <span className="hidden sm:inline">API</span>
-              </button>
-            )}
-            align="end"
-            eyebrow={mode === 'harness' ? 'Fixture data' : 'Local endpoint'}
-            title={mode === 'harness' ? 'Test harness active' : 'API access'}
-            description={
-              mode === 'harness'
-                ? 'The compact menu shows the configured endpoint, but the UI is currently using harness data.'
-                : 'The compact menu exposes the same endpoint details on smaller screens.'
-            }
-            triggerMode="click"
-          >
-            <ApiAccessContent apiUrl={apiUrl} dataMode={mode} links={apiAccessLinks} />
-          </HeaderHoverCard>
-        </div>
+        {apiAccess === 'endpoint' ? (
+          <div className="md:hidden">
+            <HeaderHoverCard
+              trigger={(triggerProps) => (
+                <button {...triggerProps} aria-label="Open API instructions" className={utilityBtn} type="button">
+                  <span aria-hidden="true" className="sm:hidden">
+                    A
+                  </span>
+                  <span className="hidden sm:inline">API</span>
+                </button>
+              )}
+              align="end"
+              eyebrow={mode === 'harness' ? 'Fixture data' : 'Local endpoint'}
+              title={mode === 'harness' ? 'Test harness active' : 'API access'}
+              description={
+                mode === 'harness'
+                  ? 'The compact menu shows the configured endpoint, but the UI is currently using harness data.'
+                  : 'The compact menu exposes the same endpoint details on smaller screens.'
+              }
+              triggerMode="click"
+            >
+              <ApiAccessContent apiUrl={apiUrl} dataMode={mode} links={apiAccessLinks} />
+            </HeaderHoverCard>
+          </div>
+        ) : null}
         <HeaderHoverCard
           trigger={(triggerProps) => (
             <button
@@ -781,25 +829,32 @@ function UtilityActions({
 }
 
 export function TopNav(props: TopNavProps) {
+  const apiAccess = props.apiAccess ?? 'endpoint'
+
   return (
-    <header className="surface-chrome sticky top-0 z-30 flex flex-nowrap items-center gap-[var(--topnav-gap)] border-b border-border-soft px-[var(--topnav-pad-x)] py-[var(--topnav-pad-y)]">
-      <BrandCluster version={props.version} renderLogo={props.renderLogo} brand={props.brand} />
-      <PrimaryTabs
-        enabledTabs={props.enabledTabs}
-        tab={props.tab}
-        tabHrefs={props.tabHrefs}
-        onTabChange={props.onTabChange}
-        className="order-none w-auto min-w-0 pb-0 md:order-none md:w-auto md:pb-0"
-      />
-      <PrimaryPluginTabs items={props.primaryPluginTabs} onNavigate={props.onPluginPageChange} />
-      <TopNavPluginPages items={props.pluginNavItems} onNavigate={props.onPluginPageChange} />
-      <div className="hidden flex-1 md:block" />
-      <ApiStatusChip
-        apiUrl={props.apiUrl}
-        apiAccessLinks={props.apiAccessLinks}
-        apiTargetLiveness={props.apiTargetLiveness}
-      />
-      <UtilityActions {...props} />
-    </header>
+    <>
+      <header className="surface-chrome sticky top-0 z-30 flex flex-nowrap items-center gap-[var(--topnav-gap)] border-b border-border-soft px-[var(--topnav-pad-x)] py-[var(--topnav-pad-y)]">
+        <BrandCluster version={props.version} renderLogo={props.renderLogo} brand={props.brand} />
+        <PrimaryTabs
+          enabledTabs={props.enabledTabs}
+          tab={props.tab}
+          tabHrefs={props.tabHrefs}
+          onTabChange={props.onTabChange}
+          className="order-none w-auto min-w-0 pb-0 md:order-none md:w-auto md:pb-0"
+        />
+        <PrimaryPluginTabs items={props.primaryPluginTabs} onNavigate={props.onPluginPageChange} />
+        <TopNavPluginPages items={props.pluginNavItems} onNavigate={props.onPluginPageChange} />
+        <div className="hidden flex-1 md:block" />
+        {apiAccess === 'endpoint' ? (
+          <ApiStatusChip
+            apiUrl={props.apiUrl}
+            apiAccessLinks={props.apiAccessLinks}
+            apiTargetLiveness={props.apiTargetLiveness}
+          />
+        ) : null}
+        <UtilityActions {...props} apiAccess={apiAccess} />
+      </header>
+      {apiAccess === 'connect-public-mesh' ? <PublicMeshConnectBar apiUrl={props.apiUrl} /> : null}
+    </>
   )
 }
