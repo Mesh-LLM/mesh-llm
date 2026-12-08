@@ -516,8 +516,10 @@ mesh-llm serve \
 > backends and splits over more than two nodes are not covered; run the steps
 > above by hand before trusting a change there. The steps above start and
 > check exactly two stage owners, so they work as a GPU starting point; for a
-> larger split, add workers and check that the topology lists the expected
-> number of distinct stage owners before sending the request.
+> larger split, add workers and, before sending the request, check that the
+> topology lists the expected number of distinct stage owners and that every
+> stage of that topology reports `"state": "ready"` in `statuses`: a topology
+> is listed as soon as it is recorded, while its stages may still be starting.
 >
 > Use real flags only: `--split`, `--max-vram`, `--join`, `--bind-port`,
 > `--port`, `--console`. There is no `--layer-range` flag — layer placement
