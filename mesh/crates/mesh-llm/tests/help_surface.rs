@@ -11,6 +11,10 @@ use std::process::Command;
 /// the stderr-emptiness assertions below test our contract, not the
 /// build account's home directory.
 ///
+/// `HF_HUB_CACHE` and `HF_XET_CACHE` choose the download caches ahead of
+/// that home, so both are pinned inside it too: an inherited value is as
+/// arbitrary as an inherited HOME.
+///
 /// A keyed build (release binaries carry a compile-time analytics key)
 /// also prints the first-run analytics disclosure to stderr; a fresh
 /// temp home has never shown it. Opt the child out explicitly so the
@@ -31,6 +35,8 @@ fn run_in_home(home: &Path, args: &[&str]) -> (String, String, bool) {
         .args(args)
         .env("HOME", home)
         .env("USERPROFILE", home)
+        .env("HF_HUB_CACHE", home.join("hf-hub-cache"))
+        .env("HF_XET_CACHE", home.join("hf-xet-cache"))
         .env("MESH_LLM_ANALYTICS", "0")
         .output()
         .expect("mesh-llm command should run");
@@ -107,6 +113,14 @@ fn long_help_omits_internal_redaction_invariants() {
             err.is_empty(),
             "{surface:?} help belongs on stdout, got stderr: {err:?}"
         );
+        // The hidden flag renders only on this surface; without it the
+        // check below would pass with nothing checked.
+        if surface[0] == "--help-advanced" {
+            assert!(
+                out.contains("--relay-auth"),
+                "`--help-advanced` must still list `--relay-auth`"
+            );
+        }
         assert!(
             !out.contains("suggestion_redaction") && !out.contains("parser::"),
             "internal module invariants must not render in {surface:?}, got: {out:?}"
