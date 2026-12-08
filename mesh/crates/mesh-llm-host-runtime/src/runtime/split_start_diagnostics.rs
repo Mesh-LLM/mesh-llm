@@ -82,20 +82,35 @@ fn shorten(text: &str, max: usize) -> std::borrow::Cow<'_, str> {
 }
 
 /// Start failures of instances whose start loop has ended, by instance, with
-/// their model ref. A later start of the same model clears them.
-fn ended_failures() -> &'static Mutex<HashMap<String, String>> {
-    static ENDED: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+/// every name of their model (model ref, served name, config id). A later
+/// start of the model under any of these names clears them.
+fn ended_failures() -> &'static Mutex<HashMap<String, Vec<String>>> {
+    static ENDED: OnceLock<Mutex<HashMap<String, Vec<String>>>> = OnceLock::new();
     ENDED.get_or_init(Default::default)
 }
 
 /// Report a split start that stopped with an error the loop will not retry.
-/// The start loop of `instance_id` ends with this report.
-pub(super) fn report_split_start_failed(instance_id: &str, model_ref: &str, error: &str) {
+/// The start loop of `instance_id` ends with this report. `other_names` are
+/// the other names the model may start under later, such as the config id
+/// behind a declared alias, so that a local start under one of them clears
+/// the failure too.
+pub(super) fn report_split_start_failed(
+    instance_id: &str,
+    model_ref: &str,
+    other_names: &[&str],
+    error: &str,
+) {
     tracing::warn!("{}", failed_summary(model_ref, error));
+    let mut names = vec![model_ref.to_string()];
+    for name in other_names {
+        if !name.is_empty() && !names.iter().any(|known| known == name) {
+            names.push((*name).to_string());
+        }
+    }
     ended_failures()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(instance_id.to_string(), model_ref.to_string());
+        .insert(instance_id.to_string(), names);
     submit(
         DiagnosticEventKind::WarningRaised,
         SPLIT_START_FAILED_REASON,
@@ -144,12 +159,13 @@ pub(super) fn clear_ended_split_start_failures(model_ref: &str) {
         let mut ended = ended_failures()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let names_model = |names: &Vec<String>| names.iter().any(|name| name == model_ref);
         let instances = ended
             .iter()
-            .filter(|(_, failed_model)| failed_model.as_str() == model_ref)
+            .filter(|(_, names)| names_model(names))
             .map(|(instance, _)| instance.clone())
             .collect();
-        ended.retain(|_, failed_model| failed_model.as_str() != model_ref);
+        ended.retain(|_, names| !names_model(names));
         instances
     };
     for instance in ended {
@@ -393,6 +409,7 @@ mod tests {
         report_split_start_failed(
             "runtime-1",
             MODEL,
+            &[],
             "create native stage planner: stage planner cannot load explicit metadata shards",
         );
         let warnings = active_warnings(&engine);
@@ -402,7 +419,7 @@ mod tests {
         assert!(summary.contains("stage planner cannot load"), "{summary}");
 
         // A second failure of the same instance replaces the first one.
-        report_split_start_failed("runtime-1", MODEL, "a later error");
+        report_split_start_failed("runtime-1", MODEL, &[], "a later error");
         let warnings = active_warnings(&engine);
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(
@@ -434,9 +451,9 @@ mod tests {
     fn a_local_start_clears_ended_split_failures_and_keeps_running_stalls() {
         let engine = installed_engine();
 
-        report_split_start_failed("runtime-1", MODEL, "stage planner cannot load");
+        report_split_start_failed("runtime-1", MODEL, &[], "stage planner cannot load");
         report_split_standby_stalled("runtime-2", MODEL, "abcdef", SPLIT_STANDBY_STALL_AFTER);
-        report_split_start_failed("runtime-3", "other/model-layers", "other error");
+        report_split_start_failed("runtime-3", "other/model-layers", &[], "other error");
         clear_ended_split_start_failures(MODEL);
         let warnings = active_warnings(&engine);
         assert_eq!(
@@ -450,6 +467,30 @@ mod tests {
                 .contains("other/model-layers")),
             "{warnings:?}"
         );
+
+        clear_runtime_event_engine();
+    }
+
+    #[test]
+    #[serial_test::serial(runtime_event_engine_state)]
+    fn a_local_start_under_the_config_id_clears_a_failure_recorded_under_an_alias() {
+        let engine = installed_engine();
+
+        // Startup recorded the failure under the declared alias; a later
+        // dynamic load runs the model under its config id.
+        report_split_start_failed(
+            "runtime-1",
+            "chat",
+            &[MODEL, "chat"],
+            "stage planner cannot load",
+        );
+        clear_ended_split_start_failures("unrelated/model");
+        assert_eq!(
+            reasons(&active_warnings(&engine)),
+            [SPLIT_START_FAILED_REASON]
+        );
+        clear_ended_split_start_failures(MODEL);
+        assert!(active_warnings(&engine).is_empty());
 
         clear_runtime_event_engine();
     }
@@ -479,7 +520,7 @@ mod tests {
         let alias = format!("meshllm/{}-layers", "模型".repeat(120));
         let error = "é".repeat(1_000);
 
-        report_split_start_failed("runtime-1", &alias, &error);
+        report_split_start_failed("runtime-1", &alias, &[], &error);
         report_split_standby_stalled("runtime-2", &alias, "abcdef", SPLIT_STANDBY_STALL_AFTER);
         let warnings = active_warnings(&engine);
         assert_eq!(
@@ -504,7 +545,7 @@ mod tests {
     fn leaving_the_start_loop_clears_the_stall_and_keeps_a_start_failure() {
         let engine = installed_engine();
 
-        report_split_start_failed("runtime-1", MODEL, "stage planner cannot load");
+        report_split_start_failed("runtime-1", MODEL, &[], "stage planner cannot load");
         let mut tracker = StandbyStallTracker::new("runtime-1", MODEL, "GLM");
         report_split_standby_stalled("runtime-1", MODEL, "abcdef", SPLIT_STANDBY_STALL_AFTER);
         tracker.reported = true;

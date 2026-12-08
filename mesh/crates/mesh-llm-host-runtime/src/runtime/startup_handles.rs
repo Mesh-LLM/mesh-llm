@@ -325,7 +325,13 @@ where
                         });
                     }
                     SplitStartRetry::Stop(err) => {
-                        report_split_start_failed(instance_id, model_ref, &format!("{err:#}"));
+                        let config_model_id = make_start_spec().config_model_id;
+                        report_split_start_failed(
+                            instance_id,
+                            model_ref,
+                            &[model_name, config_model_id.unwrap_or_default()],
+                            &format!("{err:#}"),
+                        );
                         startup_emit_launch_failure(
                             survey_telemetry,
                             make_survey_spec(),
