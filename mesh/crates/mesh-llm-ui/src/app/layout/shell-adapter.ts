@@ -87,7 +87,7 @@ function buildPublicJoinCommands(): TopNavJoinCommand[] {
   return [
     {
       label: 'Public mesh command',
-      value: 'mesh-llm --auto',
+      value: 'mesh-llm serve --auto',
       prefix: '$',
       hint: 'Join public discovery, auto-select a model, and serve the local API.'
     }

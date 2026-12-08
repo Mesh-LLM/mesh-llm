@@ -414,11 +414,31 @@ function JoinInviteContent({ commands, links }: { commands?: TopNavJoinCommand[]
   )
 }
 
-export const PUBLIC_MESH_CONNECT_COMMAND = 'mesh-llm --auto'
+export const PUBLIC_MESH_SERVE_COMMAND = 'mesh-llm serve --auto'
+export const PUBLIC_MESH_CLIENT_COMMAND = 'mesh-llm client --auto'
 
-function PublicMeshConnectBar({ apiUrl }: { apiUrl: string }) {
+function InlineCopyCommand({ command, label }: { command: string; label: string }) {
   const { copyState, copyText } = useClipboardCopy()
 
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <code className="rounded-[var(--radius)] border border-border-soft bg-background px-1.5 py-0.5 font-mono text-foreground">
+        <span className="text-accent">$</span> {command}
+      </code>
+      <button
+        aria-label={label}
+        className="ui-control inline-flex items-center gap-1 rounded-[var(--radius)] border px-1.5 py-0.5 font-medium"
+        onClick={() => void copyText(command)}
+        type="button"
+      >
+        <Copy className="size-[11px]" aria-hidden="true" />
+        {copyStateLabel(copyState)}
+      </button>
+    </span>
+  )
+}
+
+function PublicMeshConnectBar({ apiUrl }: { apiUrl: string }) {
   return (
     <section
       aria-label="Connect to the public mesh"
@@ -426,19 +446,10 @@ function PublicMeshConnectBar({ apiUrl }: { apiUrl: string }) {
     >
       <Plug className="size-[13px] shrink-0 text-accent" aria-hidden="true" />
       <span className="font-medium text-foreground">Connect your compute to the public mesh</span>
-      <span className="inline-flex items-center gap-1.5">
-        <code className="rounded-[var(--radius)] border border-border-soft bg-background px-1.5 py-0.5 font-mono text-foreground">
-          <span className="text-accent">$</span> {PUBLIC_MESH_CONNECT_COMMAND}
-        </code>
-        <button
-          aria-label="Copy public mesh command"
-          className="ui-control inline-flex items-center gap-1 rounded-[var(--radius)] border px-1.5 py-0.5 font-medium"
-          onClick={() => void copyText(PUBLIC_MESH_CONNECT_COMMAND)}
-          type="button"
-        >
-          <Copy className="size-[11px]" aria-hidden="true" />
-          {copyStateLabel(copyState)}
-        </button>
+      <InlineCopyCommand command={PUBLIC_MESH_SERVE_COMMAND} label="Copy public mesh serve command" />
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        or API only
+        <InlineCopyCommand command={PUBLIC_MESH_CLIENT_COMMAND} label="Copy public mesh client command" />
       </span>
       <span>
         then point OpenAI-compatible apps at <code className="font-mono text-foreground">{apiUrl}</code> on your

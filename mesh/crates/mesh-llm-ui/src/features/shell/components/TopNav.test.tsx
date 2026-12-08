@@ -545,10 +545,14 @@ describe('TopNav', () => {
     expect(within(bar).getByText('Connect your compute to the public mesh')).toBeInTheDocument()
     expect(within(bar).getByText('http://127.0.0.1:9337/v1')).toBeInTheDocument()
 
-    const copyButton = within(bar).getByRole('button', { name: 'Copy public mesh command' })
-    await user.click(copyButton)
-    expect(writeText).toHaveBeenCalledWith('mesh-llm --auto')
-    expect(copyButton).toHaveTextContent('Copied')
+    const serveCopy = within(bar).getByRole('button', { name: 'Copy public mesh serve command' })
+    await user.click(serveCopy)
+    expect(writeText).toHaveBeenCalledWith('mesh-llm serve --auto')
+    expect(serveCopy).toHaveTextContent('Copied')
+
+    const clientCopy = within(bar).getByRole('button', { name: 'Copy public mesh client command' })
+    await user.click(clientCopy)
+    expect(writeText).toHaveBeenCalledWith('mesh-llm client --auto')
 
     await user.click(screen.getByRole('button', { name: 'Open navigation actions' }))
     const menu = await screen.findByRole('dialog', { name: 'Navigation actions' })
