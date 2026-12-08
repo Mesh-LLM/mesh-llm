@@ -72,7 +72,7 @@ async fn spawn_api_proxy_test_harness_with_affinity(
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let (_target_tx, target_rx) = watch::channel(targets);
-    let affinity = affinity::AffinityRouter::default();
+    let affinity = affinity::AffinityRouter::with_response_store();
     let handle = tokio::spawn(api_proxy(
         node,
         addr.port(),
@@ -105,7 +105,7 @@ async fn spawn_api_proxy_test_harness_with_contexts(
         target_rx,
         Some(listener.into()),
         false,
-        affinity::AffinityRouter::default(),
+        affinity::AffinityRouter::with_response_store(),
     ));
     (addr, handle)
 }
@@ -141,7 +141,7 @@ async fn spawn_api_proxy_test_harness_with_plugin_manager_and_contexts(
         target_rx,
         Some(listener.into()),
         false,
-        affinity::AffinityRouter::default(),
+        affinity::AffinityRouter::with_response_store(),
     ));
     (addr, handle)
 }
@@ -856,6 +856,7 @@ pub(crate) async fn start_in_process_plugin_manager(
 }
 
 include!("basic.rs");
+include!("virtual_models.rs");
 include!("nested_single_model.rs");
 include!("automatic_spill.rs");
 include!("builtin_moa.rs");
