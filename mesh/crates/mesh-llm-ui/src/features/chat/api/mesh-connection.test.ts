@@ -207,40 +207,43 @@ describe('createMeshConnectionAdapter', () => {
     expect(headersOf(1)).not.toHaveProperty('x-mesh-target')
   })
 
-  it('emits first-class reasoning deltas before visible text', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(
-          createSSEStream([
-            'data: {"type":"response.reasoning_text.delta","delta":"Checked facts."}\n',
-            'data: {"type":"response.output_text.delta","delta":" Final answer."}\n',
-            'data: [DONE]\n'
-          ]),
-          { status: 200 }
+  it.each(['response.reasoning.delta', 'response.reasoning_text.delta'])(
+    'emits first-class reasoning deltas (%s) before visible text',
+    async (reasoningEvent) => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            createSSEStream([
+              `data: {"type":"${reasoningEvent}","delta":"Checked facts."}\n`,
+              'data: {"type":"response.output_text.delta","delta":" Final answer."}\n',
+              'data: [DONE]\n'
+            ]),
+            { status: 200 }
+          )
         )
-      )
-    vi.stubGlobal('fetch', fetchMock)
+      vi.stubGlobal('fetch', fetchMock)
 
-    const adapter = createMeshConnectionAdapter('model-a')
+      const adapter = createMeshConnectionAdapter('model-a')
 
-    const chunks: StreamChunk[] = []
-    for await (const chunk of adapter.connect(createMessages(), undefined, undefined)) {
-      chunks.push(chunk)
+      const chunks: StreamChunk[] = []
+      for await (const chunk of adapter.connect(createMessages(), undefined, undefined)) {
+        chunks.push(chunk)
+      }
+
+      const reasoningDelta = chunks.find((chunk) => chunk.type === EventType.REASONING_MESSAGE_CONTENT)
+      const contentDeltas = chunks
+        .filter((chunk) => chunk.type === EventType.TEXT_MESSAGE_CONTENT)
+        .map((chunk) => (chunk.type === EventType.TEXT_MESSAGE_CONTENT ? chunk.delta : ''))
+
+      expect(chunks.map((chunk) => chunk.type)).toContain(EventType.REASONING_START)
+      expect(chunks.map((chunk) => chunk.type)).toContain(EventType.REASONING_MESSAGE_START)
+      expect(reasoningDelta).toMatchObject({ type: EventType.REASONING_MESSAGE_CONTENT, delta: 'Checked facts.' })
+      expect(chunks.map((chunk) => chunk.type)).toContain(EventType.REASONING_MESSAGE_END)
+      expect(chunks.map((chunk) => chunk.type)).toContain(EventType.REASONING_END)
+      expect(contentDeltas).toEqual([' Final answer.'])
     }
-
-    const reasoningDelta = chunks.find((chunk) => chunk.type === EventType.REASONING_MESSAGE_CONTENT)
-    const contentDeltas = chunks
-      .filter((chunk) => chunk.type === EventType.TEXT_MESSAGE_CONTENT)
-      .map((chunk) => (chunk.type === EventType.TEXT_MESSAGE_CONTENT ? chunk.delta : ''))
-
-    expect(chunks.map((chunk) => chunk.type)).toContain(EventType.REASONING_START)
-    expect(chunks.map((chunk) => chunk.type)).toContain(EventType.REASONING_MESSAGE_START)
-    expect(reasoningDelta).toMatchObject({ type: EventType.REASONING_MESSAGE_CONTENT, delta: 'Checked facts.' })
-    expect(chunks.map((chunk) => chunk.type)).toContain(EventType.REASONING_MESSAGE_END)
-    expect(chunks.map((chunk) => chunk.type)).toContain(EventType.REASONING_END)
-    expect(contentDeltas).toEqual([' Final answer.'])
-  })
+  )
 
   it('keeps each distinct mesh progress phase once for expandable details', async () => {
     const fetchMock = vi
