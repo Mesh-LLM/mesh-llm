@@ -107,10 +107,13 @@ pub(super) fn report_split_start_failed(
             names.push((*name).to_string());
         }
     }
-    ended_failures()
+    // Raise under the lock, so a clear that finds the entry always submits
+    // its WarningCleared after this WarningRaised. `submit` does not take
+    // this lock.
+    let mut ended = ended_failures()
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(instance_id.to_string(), names);
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    ended.insert(instance_id.to_string(), names);
     submit(
         DiagnosticEventKind::WarningRaised,
         SPLIT_START_FAILED_REASON,
@@ -155,20 +158,18 @@ pub(super) fn clear_split_start_warnings(instance_id: &str, model_ref: &str) {
 /// behind, once the model runs again, split or local. Warnings of instances
 /// whose start loop is still running stay.
 pub(super) fn clear_ended_split_start_failures(model_ref: &str) {
-    let ended: Vec<String> = {
-        let mut ended = ended_failures()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let names_model = |names: &Vec<String>| names.iter().any(|name| name == model_ref);
-        let instances = ended
-            .iter()
-            .filter(|(_, names)| names_model(names))
-            .map(|(instance, _)| instance.clone())
-            .collect();
-        ended.retain(|_, names| !names_model(names));
-        instances
-    };
-    for instance in ended {
+    // Clear under the same lock as the raise: see report_split_start_failed.
+    let mut ended = ended_failures()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let names_model = |names: &Vec<String>| names.iter().any(|name| name == model_ref);
+    let instances: Vec<String> = ended
+        .iter()
+        .filter(|(_, names)| names_model(names))
+        .map(|(instance, _)| instance.clone())
+        .collect();
+    ended.retain(|_, names| !names_model(names));
+    for instance in instances {
         submit(
             DiagnosticEventKind::WarningCleared,
             SPLIT_START_FAILED_REASON,
