@@ -976,9 +976,14 @@ mod tests {
             }
         });
 
+        let keystore_dir = tempfile::tempdir().expect("isolated owner keystore");
         let api_port = free_local_port();
         let startup = start_embedded_serve(EmbeddedServeConfig {
             mode: EmbeddedMeshNodeMode::Client,
+            admission: EmbeddedMeshAdmissionConfig {
+                owner_key: Some(keystore_dir.path().join("owner-keystore.json")),
+                ..EmbeddedMeshAdmissionConfig::default()
+            },
             api_port,
             console_port,
             startup_timeout: Duration::from_secs(5),
@@ -1043,10 +1048,15 @@ mod tests {
     #[ignore = "opens localhost mesh runtime sockets"]
     async fn embedded_startup_reports_ready_from_in_process_worker() {
         let _data_dir = IsolatedDataDir::new();
+        let keystore_dir = tempfile::tempdir().expect("isolated owner keystore");
         let api_port = free_local_port();
         let console_port = free_local_port();
         let handle = start_embedded_serve(EmbeddedServeConfig {
             mode: EmbeddedMeshNodeMode::Client,
+            admission: EmbeddedMeshAdmissionConfig {
+                owner_key: Some(keystore_dir.path().join("owner-keystore.json")),
+                ..EmbeddedMeshAdmissionConfig::default()
+            },
             api_port,
             console_port,
             startup_timeout: Duration::from_secs(30),
@@ -1080,9 +1090,14 @@ mod tests {
     /// Starts a client node that times out at once and returns the startup
     /// error with the time until the worker was stopped and joined.
     async fn stop_during_startup(relay: Option<String>) -> (String, Duration) {
+        let keystore_dir = tempfile::tempdir().expect("isolated owner keystore");
         let started = Instant::now();
         let startup = start_embedded_serve(EmbeddedServeConfig {
             mode: EmbeddedMeshNodeMode::Client,
+            admission: EmbeddedMeshAdmissionConfig {
+                owner_key: Some(keystore_dir.path().join("owner-keystore.json")),
+                ..EmbeddedMeshAdmissionConfig::default()
+            },
             api_port: free_local_port(),
             console_port: free_local_port(),
             startup_timeout: Duration::from_millis(1),
