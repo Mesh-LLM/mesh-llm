@@ -134,7 +134,7 @@ async fn a_failing_plugin_install_never_fails_setup() {
     );
     assert!(matches!(
         actions.plugins_outcome,
-        crate::plugin_sets::SetupPluginsOutcome::Unavailable(_)
+        crate::default_plugins::SetupPluginsOutcome::Unavailable(_)
     ));
     assert!(prompter.prompts.is_empty());
 }
@@ -146,26 +146,27 @@ fn the_retry_hint_names_the_store_setup_installed_into() {
     use super::command::RetryStore;
     use std::path::PathBuf;
 
+    let capsules = ["capsules".to_string()];
     assert!(
         RetryStore::Invoking
-            .hint()
-            .starts_with("Retry with `mesh-llm plugins install --set recommended`")
+            .hint(&capsules)
+            .starts_with("Retry with `mesh-llm plugins install capsules`")
     );
     assert!(
         RetryStore::Service(PathBuf::from("/srv/mesh/plugins"))
-            .hint()
+            .hint(&capsules)
             .starts_with(
-                "Retry with `MESH_LLM_PLUGIN_DIR=/srv/mesh/plugins mesh-llm plugins install --set recommended`"
+                "Retry with `MESH_LLM_PLUGIN_DIR=/srv/mesh/plugins mesh-llm plugins install capsules`"
             )
     );
     assert!(
         RetryStore::Service(PathBuf::from("/Users/a b/it's"))
-            .hint()
+            .hint(&capsules)
             .contains("`MESH_LLM_PLUGIN_DIR='/Users/a b/it'\\''s' mesh-llm")
     );
     assert!(
         RetryStore::UnknownService
-            .hint()
+            .hint(&capsules)
             .contains("MESH_LLM_PLUGIN_DIR=<that store>")
     );
 }

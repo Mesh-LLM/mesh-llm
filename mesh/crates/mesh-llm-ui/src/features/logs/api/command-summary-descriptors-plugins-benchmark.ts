@@ -12,7 +12,7 @@ export const PLUGIN_DESCRIPTORS: readonly SummaryDescriptor[] = [
   descriptor(
     ['mesh-llm', 'plugins', 'install'],
     NONE,
-    ['reference', '--set', '--archive', '--name', '--version'],
+    ['reference', '--archive', '--name', '--version'],
     false,
     'none',
     PLUGIN_INSTALL_CONFLICTS

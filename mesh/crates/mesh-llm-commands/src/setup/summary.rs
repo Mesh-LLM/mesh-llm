@@ -1,7 +1,7 @@
 use super::SetupPlan;
 use super::command::{CliSetupActions, SetupServiceOutcome};
 use super::service::ServiceInstallStatus;
-use crate::plugin_sets::SetupPluginsOutcome;
+use crate::default_plugins::SetupPluginsOutcome;
 use crate::runtime_native::{
     SetupNativeRuntimeOutcome, SetupNativeRuntimePruneResult, SetupNativeRuntimeStatus,
 };
@@ -85,7 +85,7 @@ fn plugins_line(plan: super::SetupPluginsPlan, outcome: &SetupPluginsOutcome) ->
         (super::SetupPluginsPlan::Skip, _) => "skipped by --skip-plugin-install".to_string(),
         (_, SetupPluginsOutcome::NotRequested) => "not recorded".to_string(),
         (_, SetupPluginsOutcome::AlreadyOffered) => {
-            "recommended set already offered for this plugin store; plugins left as they are"
+            "default plugins already offered for this plugin store; plugins left as they are"
                 .to_string()
         }
         (_, SetupPluginsOutcome::Unavailable(_)) => {
@@ -416,7 +416,7 @@ mod tests {
 
     #[test]
     fn plugins_line_says_what_landed_and_what_did_not() {
-        use super::super::SetupPluginsPlan::{InstallDefaultSet, Skip};
+        use super::super::SetupPluginsPlan::{InstallDefaults, Skip};
         let finished =
             |installed: &[&str], unavailable: usize, failed: usize| SetupPluginsOutcome::Finished {
                 installed: installed.iter().map(|name| name.to_string()).collect(),
@@ -429,24 +429,24 @@ mod tests {
             "skipped by --skip-plugin-install"
         );
         assert_eq!(
-            plugins_line(InstallDefaultSet, &finished(&["capsules"], 0, 0)),
+            plugins_line(InstallDefaults, &finished(&["capsules"], 0, 0)),
             "installed: capsules"
         );
         assert_eq!(
-            plugins_line(InstallDefaultSet, &finished(&[], 2, 0)),
+            plugins_line(InstallDefaults, &finished(&[], 2, 0)),
             "2 not available on this platform; see the warning above"
         );
         assert_eq!(
-            plugins_line(InstallDefaultSet, &finished(&["capsules"], 0, 1)),
+            plugins_line(InstallDefaults, &finished(&["capsules"], 0, 1)),
             "installed: capsules; 1 failed; see the warning above"
         );
         assert_eq!(
-            plugins_line(InstallDefaultSet, &finished(&[], 0, 0)),
+            plugins_line(InstallDefaults, &finished(&[], 0, 0)),
             "already installed"
         );
         assert_eq!(
             plugins_line(
-                InstallDefaultSet,
+                InstallDefaults,
                 &SetupPluginsOutcome::Unavailable("offline".to_string())
             ),
             "not installed; see the warning above"

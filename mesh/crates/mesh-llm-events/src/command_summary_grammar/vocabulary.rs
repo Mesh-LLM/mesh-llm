@@ -155,7 +155,6 @@ pub(super) fn is_redacted_marker(token: &str) -> bool {
             | "--output-dir"
             | "--agent"
             | "--archive"
-            | "--set"
             | "--quant"
             | "--target"
             | "--model-id"

@@ -1,6 +1,6 @@
 //! One writer at a time in a plugin store.
 //!
-//! Every write to installed packages, their metadata or the set offer record
+//! Every write to installed packages, their metadata or the offer record
 //! takes this lock, so a check made under it (is this plugin installed? what
 //! does the offer record say?) still holds when the write lands. Writers hold
 //! it only for the write itself, never across a download.
@@ -50,9 +50,9 @@ impl StoreWriteLock {
             .with_context(|| format!("open plugin store lock {}", path.display()))?;
         let started = Instant::now();
         loop {
-            match fs2::FileExt::try_lock_exclusive(&file) {
+            match file.try_lock() {
                 Ok(()) => return Ok(Self { file }),
-                Err(error) if error.kind() == fs2::lock_contended_error().kind() => {
+                Err(fs::TryLockError::WouldBlock) => {
                     if started.elapsed() >= wait {
                         anyhow::bail!(
                             "plugin store {} is busy: another mesh-llm process has held its write lock for {}s",
@@ -62,7 +62,7 @@ impl StoreWriteLock {
                     }
                     std::thread::sleep(LOCK_POLL);
                 }
-                Err(error) => {
+                Err(fs::TryLockError::Error(error)) => {
                     return Err(error)
                         .with_context(|| format!("lock plugin store {}", path.display()));
                 }
@@ -73,7 +73,7 @@ impl StoreWriteLock {
 
 impl Drop for StoreWriteLock {
     fn drop(&mut self) {
-        let _ = fs2::FileExt::unlock(&self.file);
+        let _ = self.file.unlock();
     }
 }
 

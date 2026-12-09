@@ -4,6 +4,7 @@ param(
     [string]$Flavor,
     [switch]$NoPathUpdate,
     [switch]$NoSetup,
+    [switch]$SkipPluginInstall,
     [switch]$NoShortcut,
     [switch]$Help
 )
@@ -46,14 +47,15 @@ if (-not $InstallDir) {
 
 function Show-Usage {
     @"
-Usage: install.ps1 [-PreRelease] [-InstallDir <DIR>] [-Flavor <FLAVOR>] [-NoPathUpdate] [-NoSetup] [-NoShortcut]
+Usage: install.ps1 [-PreRelease] [-InstallDir <DIR>] [-Flavor <FLAVOR>] [-NoPathUpdate] [-NoSetup] [-SkipPluginInstall] [-NoShortcut]
 
 Options:
   -PreRelease             Install the latest published GitHub prerelease instead of the latest stable release.
   -InstallDir <DIR>       Install directory. Defaults to %LOCALAPPDATA%\mesh-llm\bin.
   -Flavor <FLAVOR>        Legacy compatibility flag. The installer installs the matching Windows product bundle, including its packaged runtime; ``mesh-llm.exe setup`` may select another compatible runtime.
   -NoPathUpdate           Do not add the install directory to the user Path.
-  -NoSetup                Do not run ``mesh-llm.exe setup``; print the exact command instead.
+  -NoSetup                Do not run ``mesh-llm.exe setup``; print the exact command instead. Setup installs and enables the default plugins (capsules) unless told not to.
+  -SkipPluginInstall      Pass --skip-plugin-install to ``mesh-llm.exe setup``, so it does not install the default plugins.
   -NoShortcut             Do not add the MeshLLM Start menu shortcut, which opens the console and starts the node when it is not running.
   -Help                   Show this help text.
 
@@ -814,6 +816,9 @@ function Test-InteractiveSession {
 
 function Format-SetupCommand {
     param([string]$MeshBinary)
+    if ($SkipPluginInstall) {
+        return "& `"$MeshBinary`" setup --skip-plugin-install"
+    }
     return "& `"$MeshBinary`" setup"
 }
 
@@ -828,7 +833,11 @@ function Invoke-SetupOrPrint {
     }
 
     Write-Host "Running: $setupCommand"
-    & $MeshBinary setup
+    if ($SkipPluginInstall) {
+        & $MeshBinary setup --skip-plugin-install
+    } else {
+        & $MeshBinary setup
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "mesh-llm.exe setup exited with code $LASTEXITCODE"
     }

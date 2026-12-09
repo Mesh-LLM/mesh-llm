@@ -65,7 +65,7 @@ path_contains_install_dir() {
 
 usage() {
     cat <<EOF
-Usage: install.sh [--pre-release] [--install-dir DIR] [--no-setup] [--verbose]
+Usage: install.sh [--pre-release] [--install-dir DIR] [--no-setup] [--skip-plugin-install] [--verbose]
 
 Options:
   --pre-release              Install the latest published GitHub prerelease instead of the latest stable release.
@@ -73,6 +73,8 @@ Options:
   --no-setup                 Do not run \
                              \
 mesh-llm setup automatically after install.
+                             Setup installs and enables the default plugins (capsules) unless told not to.
+  --skip-plugin-install      Pass --skip-plugin-install through to mesh-llm setup, so it does not install the default plugins.
   --service                  Legacy compatibility flag. Passes --service through to \
                              \
 mesh-llm setup instead of installing services in shell.
@@ -120,6 +122,9 @@ parse_args() {
                 ;;
             --no-setup)
                 AUTO_SETUP=0
+                ;;
+            --skip-plugin-install)
+                add_setup_arg "--skip-plugin-install"
                 ;;
             --verbose)
                 INSTALL_VERBOSE=1

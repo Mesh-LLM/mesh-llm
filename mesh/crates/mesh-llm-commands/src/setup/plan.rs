@@ -31,10 +31,10 @@ pub enum SetupRuntimePlan {
     Skip,
 }
 
-/// Whether setup installs the catalog's default plugin set.
+/// Whether setup installs the default plugins.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SetupPluginsPlan {
-    InstallDefaultSet,
+    InstallDefaults,
     Skip,
 }
 
@@ -88,7 +88,7 @@ fn build_core_steps(
         steps.push(SetupStep::PruneInactiveRuntimes);
     }
     // Before the service so a node it starts already finds the plugins.
-    if matches!(plugins, SetupPluginsPlan::InstallDefaultSet) {
+    if matches!(plugins, SetupPluginsPlan::InstallDefaults) {
         let store = if matches!(service, SetupServicePlan::Install) {
             SetupPluginStore::Service
         } else {

@@ -89,33 +89,20 @@ fn uninstall_boolean_flags_survive_producer_sanitization() {
 }
 
 #[test]
-fn plugin_set_install_and_setup_plugin_opt_out_survive_producer_sanitization() {
-    let summaries = [
-        parsed_summary(&["mesh-llm", "plugins", "install", "--set", "private-set"]),
-        parsed_summary(&[
-            "mesh-llm",
-            "setup",
-            "--skip-runtime",
-            "--skip-plugin-install",
-        ]),
-    ];
-    assert_eq!(summaries[0], "mesh-llm plugins install --set [REDACTED]");
+fn the_setup_plugin_opt_out_survives_producer_sanitization() {
+    let summary = parsed_summary(&[
+        "mesh-llm",
+        "setup",
+        "--skip-runtime",
+        "--skip-plugin-install",
+    ]);
     assert_eq!(
-        summaries[1],
+        summary,
         "mesh-llm setup --skip-runtime --skip-plugin-install"
     );
-    for summary in summaries {
-        let sanitized = CliCommandSummary::sanitize(&summary)
-            .unwrap_or_else(|| panic!("producer omitted valid summary: {summary}"));
-        assert_eq!(sanitized.as_str(), summary);
-    }
-    // A set install names no reference or archive.
-    for invalid in [
-        "mesh-llm plugins install reference [REDACTED] --set [REDACTED]",
-        "mesh-llm plugins install --set [REDACTED] --archive [REDACTED] --name [REDACTED]",
-    ] {
-        assert!(CliCommandSummary::sanitize(invalid).is_none(), "{invalid}");
-    }
+    let sanitized = CliCommandSummary::sanitize(&summary)
+        .unwrap_or_else(|| panic!("producer omitted valid summary: {summary}"));
+    assert_eq!(sanitized.as_str(), summary);
 }
 
 #[test]

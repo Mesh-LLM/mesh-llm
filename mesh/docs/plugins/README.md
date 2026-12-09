@@ -300,15 +300,32 @@ handlers for pages and config sections.
 - use the exemplar's self-contained `bundle/host-contract.d.ts` for author
   types; do not import private types from `mesh/crates/mesh-llm-ui`
 
-Install a catalog plugin set (a curated group, such as `recommended`) with
-`mesh-llm plugins install --set recommended`. Sets are named in
-`plugin-sets.jsonl`, next to the catalog's `plugins.jsonl`; a set carries only
-member names, and each member's catalog entry stays the authority for its
-release and checksums. `mesh-llm setup` installs `recommended` by default,
-once per plugin store (`MESH_LLM_PLUGIN_DIR`, by default `~/.mesh-llm/plugins`, so once per user) (`--skip-plugin-install` opts out). A set install only adds what is missing: it
-never updates, enables or re-enables a plugin that is already installed, and
-membership changes later install nothing on their own. When a set installs
-capsules, it also writes `witness = "off"` for it (see Capsules below).
+`mesh-llm setup` installs and enables the default plugins, today `capsules`,
+with no prompt in attended and unattended runs alike; `--skip-plugin-install`
+opts out. Setup says what it is about to install before it reads the plugin
+catalog. The list is compiled into mesh-llm together with the GitHub
+repository each plugin comes from (`Mesh-LLM/capsules`). The plugin catalog
+supplies only the pinned release version and checksums, so write access to the
+catalog never decides which code a fresh setup installs, and setup refuses a
+catalog entry that points a default plugin at another repository.
+
+Setup offers each default plugin once per plugin store (`MESH_LLM_PLUGIN_DIR`,
+by default `~/.mesh-llm/plugins`, so once per user). A plugin you remove is not
+reinstalled by later setup runs; a plugin a later release adds to the list is
+offered once on the next setup. When setup also installs the service, it
+installs into the store that service reads: `MESH_LLM_PLUGIN_DIR` in
+`service.env` on Linux and macOS, or saved in the user's or system's
+environment variables on Windows, where the scheduled task does not see the
+shell that ran setup. A relative path is resolved under the service's home
+directory, and without the variable the default store is used. On macOS the
+line may be written `export KEY=value`; on Linux systemd does not read
+`export`. A value with variables, `~`, backslashes, mixed quoting or other
+shell syntax is reported instead of guessed. An install problem prints a
+warning and the retry command `mesh-llm plugins install capsules` (prefixed
+with `MESH_LLM_PLUGIN_DIR=` when setup installed into the service's store),
+setup still succeeds, and the next setup run retries a plugin that failed. When
+setup installs capsules it also writes `witness = "off"` for it (see Capsules
+below).
 
 Install multiple independent plugins in one command using catalog names,
 GitHub `owner/repo` references, or GitHub URLs:
@@ -579,8 +596,7 @@ network calls unless the operator names a witness. A witness receives the
 signed checkpoint only (log size, root commitment, the previous one, a timestamp
 and the log's identity; never prompts, outputs or request contents). Capsules
 v0.1.25 and earlier sent checkpoints to Action State's hosted witness when
-`witness` was unset, so installing capsules through a plugin set (`mesh-llm
-setup`, or `mesh-llm plugins install --set`) also writes `witness = "off"` into
+`witness` was unset, so installing capsules through `mesh-llm setup` also writes `witness = "off"` into
 its `[plugin.settings]` in `config.toml`: a node whose operator never chose it
 keeps its checkpoints local whichever release it gets, until the operator sets a
 witness (Configuration tab, or `witness` under `[plugin.settings]`). A `witness`

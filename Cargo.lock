@@ -4327,7 +4327,6 @@ dependencies = [
  "anyhow",
  "dirs",
  "flate2",
- "fs2",
  "futures-util",
  "hex",
  "libc",

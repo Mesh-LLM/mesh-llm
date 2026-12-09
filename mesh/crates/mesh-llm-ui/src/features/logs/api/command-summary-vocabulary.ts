@@ -138,7 +138,6 @@ export const REDACTED_SUMMARY_TOKENS: ReadonlySet<string> = new Set([
   '--output-dir',
   '--agent',
   '--archive',
-  '--set',
   '--quant',
   '--target',
   '--model-id',
