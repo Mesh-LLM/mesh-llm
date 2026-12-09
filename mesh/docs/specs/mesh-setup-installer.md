@@ -127,10 +127,10 @@ other recorded. A record that cannot be parsed counts as none, so the next setup
 the plugins again; one that cannot be read at all ends the plugin step with a
 warning.
 
-Before setup places the `capsules` plugin, it writes `witness = "off"` under
-that plugin's `[plugin.settings]` in the config file the node reads, unless a
-`witness` is already set (if the file cannot be written, capsules is not
-installed and setup reports it), so a node whose operator never chose
+Right after setup installs the `capsules` plugin, it writes `witness = "off"`
+under that plugin's `[plugin.settings]` in the config file the node reads,
+unless a `witness` is already set (if the file cannot be written, capsules is
+left installed but disabled and setup says how to finish), so a node whose operator never chose
 capsules does not send checkpoints to a witness, whichever release the catalog
 pins (capsules v0.1.26 and later default to off; v0.1.25 and earlier defaulted
 to Action State's hosted witness); the operator opts in by setting a witness. A
