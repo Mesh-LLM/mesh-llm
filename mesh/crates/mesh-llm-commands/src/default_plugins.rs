@@ -181,13 +181,25 @@ async fn attempt_plugin(
         attempt.to_record.push(name.clone());
         return attempt.unavailable.push((name, reason));
     }
-    match install_catalog_entry_unless_offered(entry, options, progress).await {
-        Ok(outcome) if outcome.changed => {
-            match keep_capsules_checkpoints_local(plugin, options, config_file) {
-                None => attempt.installed.push(name),
-                Some(reason) => attempt.failed.push((name, reason)),
-            }
+    let result = install_catalog_entry_unless_offered(entry, options, progress).await;
+    // The package can land and the install still fail afterwards (the offer
+    // record could not be written), so the witness setting follows the
+    // package, not the result.
+    let landed = match &result {
+        Ok(outcome) => outcome.changed,
+        Err(error) => {
+            !error.is::<OfferedMeanwhile>()
+                && matches!(
+                    PluginStore::new(&options.store_root).load_optional(plugin.name),
+                    Ok(Some(_))
+                )
         }
+    };
+    if landed && let Some(reason) = keep_capsules_checkpoints_local(plugin, options, config_file) {
+        return attempt.failed.push((name, reason));
+    }
+    match result {
+        Ok(outcome) if outcome.changed => attempt.installed.push(name),
         // Installed meanwhile by someone else, or offered by another setup
         // run: theirs stands, and the commit recorded it.
         Ok(_) => {}
@@ -210,12 +222,18 @@ fn keep_capsules_checkpoints_local(
         return None;
     }
     let error = crate::capsules_witness::keep_checkpoints_local(config_file).err()?;
+    let store = options.store_root.display();
     let disabled = PluginStore::new(&options.store_root)
         .set_enabled(plugin.name, false)
         .is_ok();
+    let state = if disabled {
+        "installed and disabled"
+    } else {
+        // Nothing more can be done from here; the operator must disable it.
+        "installed but could not be disabled (run `mesh-llm plugins disable capsules` before starting a node)"
+    };
     Some(format!(
-        "{FINISH_BY_HAND_REASON}{}, but its witness could not be set to off ({error:#}); set `witness = \"off\"` under `[plugin.settings]` for `capsules` in the config the node reads, then run `mesh-llm plugins enable capsules`",
-        if disabled { " and disabled" } else { "" }
+        "{FINISH_BY_HAND_REASON}: {state} in the plugin store {store}, but its witness could not be set to off ({error:#}); set `witness = \"off\"` under `[plugin.settings]` for `capsules` in the config the node reads, then run `mesh-llm plugins enable capsules` with `MESH_LLM_PLUGIN_DIR` set to that store"
     ))
 }
 
@@ -571,6 +589,8 @@ mod tests {
         let reason =
             keep_capsules_checkpoints_local(&DEFAULT_PLUGINS[0], &options, Some(&config)).unwrap();
         assert!(reason.contains("installed and disabled"), "{reason}");
+        assert!(reason.contains("plugin store"), "{reason}");
+        assert!(reason.contains("plugin store"), "{reason}");
         assert!(!store.load("capsules").unwrap().enabled);
 
         let fine = temp.path().join("fine.toml");
