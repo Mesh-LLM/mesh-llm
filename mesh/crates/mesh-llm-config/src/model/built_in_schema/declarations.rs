@@ -63,7 +63,7 @@ fn build_built_in_config_schema() -> ConfigSchema {
             string_enum(["never", "if-system-empty", "deferred"]),
         ),
         network_setting(
-            "network.relays",
+            "network.iroh_relays",
             ConfigValueSchema::Array {
                 items: Box::new(ConfigValueSchema::Url),
             },

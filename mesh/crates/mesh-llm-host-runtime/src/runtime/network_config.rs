@@ -3,7 +3,7 @@
 use super::RuntimeOptions;
 use crate::plugin::MeshConfig;
 
-/// Fill the relay lists from `network.relays` and `network.nostr_relays`.
+/// Fill the relay lists from `network.iroh_relays` and `network.nostr_relays`.
 /// A relay list on the command line replaces the configured one.
 ///
 /// Called on the mesh path only. The early `--local-model-only` and
@@ -11,7 +11,7 @@ use crate::plugin::MeshConfig;
 /// local-only validation rejects any relay list.
 pub(super) fn apply_configured_relays(options: &mut RuntimeOptions, config: &MeshConfig) {
     if options.relay.is_empty() {
-        options.relay = config.network.relays.clone();
+        options.relay = config.network.iroh_relays.clone();
     }
     if options.nostr_relay.is_empty() {
         options.nostr_relay = config.network.nostr_relays.clone();
@@ -27,7 +27,7 @@ mod tests {
 
     fn config_with_relays() -> MeshConfig {
         let mut config = MeshConfig::default();
-        config.network.relays = vec!["https://config-relay.example/".to_string()];
+        config.network.iroh_relays = vec!["https://config-relay.example/".to_string()];
         config.network.nostr_relays = vec!["wss://config-nostr.example".to_string()];
         config
     }
@@ -38,7 +38,7 @@ mod tests {
 
         let mut from_config = RuntimeOptions::default();
         apply_configured_relays(&mut from_config, &config);
-        assert_eq!(from_config.relay, config.network.relays);
+        assert_eq!(from_config.relay, config.network.iroh_relays);
         assert_eq!(from_config.nostr_relay, config.network.nostr_relays);
 
         let mut from_cli = RuntimeOptions {

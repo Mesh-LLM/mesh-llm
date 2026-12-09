@@ -854,6 +854,23 @@ max_files = 0
     }
 
     #[test]
+    fn bad_relay_entries_reach_the_config_diagnostics() {
+        let config: MeshConfig = toml::from_str(
+            r#"
+[network]
+nostr_relays = ["https://nostr.example"]
+"#,
+        )
+        .expect("config should parse before validation");
+
+        let paths = validate_config_diagnostics(&config)
+            .iter()
+            .filter_map(|diagnostic| diagnostic.path.as_ref().map(ConfigPath::render))
+            .collect::<Vec<_>>();
+        assert_eq!(paths, vec!["network.nostr_relays[0]".to_string()]);
+    }
+
+    #[test]
     fn enabled_audit_requires_a_path_and_json_lines_format() {
         let config: MeshConfig = toml::from_str(
             r#"

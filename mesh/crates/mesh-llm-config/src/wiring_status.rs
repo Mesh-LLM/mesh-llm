@@ -234,7 +234,7 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
         behavior: WiringBehavior::None,
     },
     WiringEntry {
-        path: "network.relays",
+        path: "network.iroh_relays",
         status: WiringStatus::Wired,
         owner: "n/a",
         reason: "",

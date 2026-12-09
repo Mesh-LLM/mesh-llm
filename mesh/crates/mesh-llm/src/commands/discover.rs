@@ -2,8 +2,8 @@ use std::io::Write;
 
 use anyhow::Result;
 
+use mesh_llm_host_runtime::command_support::config::load_config;
 use mesh_llm_host_runtime::command_support::discovery::{self, nostr};
-use mesh_llm_host_runtime::command_support::plugin::load_config;
 use mesh_llm_system::backend;
 
 pub(crate) struct DiscoverOptions {

@@ -471,8 +471,10 @@ Their verification work budgets and peer records remain independent.
   supplied invite token.
 - Mesh connectivity uses managed iroh relay infrastructure by default when
   direct paths are unavailable in Nostr mode.
-- Hidden relay override flags exist for lab/debug deployments, but normal users
-  should not need to run their own relay.
+- Self-hosted relays are set with `network.iroh_relays` and
+  `network.nostr_relays` in `config.toml`, or for one run with the hidden
+  `--relay` and `--nostr-relay` flags. They are meant for lab and private
+  deployments; normal users should not need to run their own relay.
 - `/v1` request routing and Skippy stage traffic are separate paths. HTTP
   routing is latency-tolerant; stage splits require selected peers with suitable
   topology and latency.

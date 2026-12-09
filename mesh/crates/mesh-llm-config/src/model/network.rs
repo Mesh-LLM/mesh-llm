@@ -21,7 +21,7 @@ pub struct NetworkConfig {
     /// iroh relay URLs. `--relay` replaces this list for one run; empty keeps
     /// the built-in relays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub relays: Vec<String>,
+    pub iroh_relays: Vec<String>,
     /// Nostr relay URLs for mesh discovery and publishing. `--nostr-relay`
     /// replaces this list for one run; empty keeps the built-in relays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -34,15 +34,17 @@ impl NetworkConfig {
     }
 
     /// One problem per relay URL the runtime would refuse, as
-    /// `(path, message)`. The rules follow the parsers that read the lists:
-    /// iroh takes any absolute URL and stops startup on one it cannot parse;
-    /// the Nostr client takes only `ws://` and `wss://` and treats any other
-    /// entry as a relay that never answers.
+    /// `(path, message)`. The rules follow the clients that read the lists:
+    /// iroh dials `http` and `ws` as plain and every other scheme as `wss`,
+    /// so only those four schemes with a host reach a relay, and it looks up
+    /// `--relay-auth` tokens by the raw entry, so a padded entry loses its
+    /// token; the Nostr client takes only `ws://` and `wss://` and treats any
+    /// other entry as a relay that never answers.
     pub fn relay_url_problems(&self) -> Vec<(String, String)> {
         let mut problems = Vec::new();
-        for (index, relay) in self.relays.iter().enumerate() {
+        for (index, relay) in self.iroh_relays.iter().enumerate() {
             if let Err(reason) = iroh_relay_url_problem(relay) {
-                let path = format!("network.relays[{index}]");
+                let path = format!("network.iroh_relays[{index}]");
                 problems.push((path.clone(), format!("{path} `{relay}` {reason}")));
             }
         }
@@ -57,9 +59,14 @@ impl NetworkConfig {
 }
 
 fn iroh_relay_url_problem(relay: &str) -> Result<(), String> {
-    url::Url::parse(relay)
-        .map(|_| ())
-        .map_err(|err| format!("is not a valid URL ({err})"))
+    if relay.trim() != relay {
+        return Err("has leading or trailing whitespace".to_string());
+    }
+    let url = url::Url::parse(relay).map_err(|err| format!("is not a valid URL ({err})"))?;
+    match url.scheme() {
+        "http" | "https" | "ws" | "wss" if url.host_str().is_some() => Ok(()),
+        _ => Err("must be an http, https, ws or wss URL with a host".to_string()),
+    }
 }
 
 fn nostr_relay_url_problem(relay: &str) -> Result<(), String> {
@@ -105,12 +112,12 @@ mod tests {
     #[test]
     fn relay_lists_parse_survive_a_reload_and_stay_out_of_a_config_without_them() {
         let toml = "[network]
-relays = [\"https://relay.example/\"]
+iroh_relays = [\"https://relay.example/\"]
 nostr_relays = [\"wss://nostr.example\"]
 ";
         let config = parse_config_toml(toml).unwrap();
         assert_eq!(
-            config.network.relays,
+            config.network.iroh_relays,
             vec!["https://relay.example/".to_string()]
         );
         assert_eq!(
@@ -154,11 +161,17 @@ nostr_relays = [\"wss://nostr.example\"]
     #[test]
     fn relay_url_problems_name_each_bad_entry_with_its_own_rule() {
         let network = NetworkConfig {
-            relays: vec![
+            iroh_relays: vec![
                 "https://relay.example/".to_string(),
                 "not a url".to_string(),
-                // iroh takes any absolute URL, so a ws:// relay is not flagged.
+                // iroh dials ws:// and wss:// too, so these are not flagged.
                 "wss://iroh.example".to_string(),
+                "ws://127.0.0.1:3340".to_string(),
+                // Parse as URLs but never reach a relay.
+                "ftp://relay.example".to_string(),
+                "mailto:ops@example.com".to_string(),
+                // Misses its --relay-auth token.
+                " https://padded.example/ ".to_string(),
             ],
             nostr_relays: vec![
                 "wss://nostr.example".to_string(),
@@ -180,7 +193,10 @@ nostr_relays = [\"wss://nostr.example\"]
         assert_eq!(
             paths,
             vec![
-                "network.relays[1]",
+                "network.iroh_relays[1]",
+                "network.iroh_relays[4]",
+                "network.iroh_relays[5]",
+                "network.iroh_relays[6]",
                 "network.nostr_relays[2]",
                 "network.nostr_relays[3]",
                 "network.nostr_relays[4]",
