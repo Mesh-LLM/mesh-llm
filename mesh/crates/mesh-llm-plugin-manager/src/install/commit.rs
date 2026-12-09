@@ -96,7 +96,7 @@ mod tests {
         write_archive_with(&archive_path, "demo");
         let staged = stage_for_install(&archive_path, ArchiveExt::TarGz, "demo", &options).unwrap();
 
-        // The operator's install lands, disabled, while the member was staged.
+        // The operator's install lands, disabled, while the plugin was staged.
         install_plugin_archive("demo", "9.9.9", &archive_path, &options, &mut |_| {}).unwrap();
         let store = PluginStore::new(&options.store_root);
         let theirs = store.set_enabled("demo", false).unwrap();

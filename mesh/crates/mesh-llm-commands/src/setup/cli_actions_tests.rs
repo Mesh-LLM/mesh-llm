@@ -170,3 +170,26 @@ fn the_retry_hint_names_the_store_setup_installed_into() {
             .contains("MESH_LLM_PLUGIN_DIR=<that store>")
     );
 }
+
+/// On Windows the retry runs in PowerShell, which has no `VAR=value cmd` form.
+#[test]
+fn the_retry_hint_uses_powershell_syntax_on_windows() {
+    use super::command::RetryStore;
+    use std::path::PathBuf;
+
+    let capsules = ["capsules".to_string()];
+    let hint = RetryStore::Service(PathBuf::from(r"D:\it's plugins")).hint_for(&capsules, true);
+    assert!(
+        hint.starts_with(
+            r"Retry with `$env:MESH_LLM_PLUGIN_DIR = 'D:\it''s plugins'; mesh-llm plugins install capsules`"
+        ),
+        "{hint}"
+    );
+    assert!(
+        RetryStore::UnknownService
+            .hint_for(&capsules, true)
+            .contains(
+                "$env:MESH_LLM_PLUGIN_DIR = '<that store>'; mesh-llm plugins install capsules"
+            )
+    );
+}
