@@ -80,10 +80,11 @@ pub(super) fn diagnostic_signatures(
         .collect()
 }
 
-pub(super) fn test_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("mesh-llm-config-state-{}", rand::random::<u64>()));
-    std::fs::create_dir_all(&dir).expect("create test dir");
-    dir
+pub(super) fn test_dir() -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .prefix("mesh-llm-config-state-")
+        .tempdir()
+        .expect("create test dir")
 }
 
 pub(super) fn minimal_valid_config() -> MeshConfig {

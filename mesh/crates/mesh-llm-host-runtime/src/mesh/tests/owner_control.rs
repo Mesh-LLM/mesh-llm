@@ -183,11 +183,7 @@ fn write_hf_package_v2_artifact_stream_package(
         "meshllm/stream-package-v2",
         &[
             ("primary", "artifacts/primary.gguf", "input.weight"),
-            (
-                "resident",
-                "artifacts/resident.gguf",
-                "resident-tensor",
-            ),
+            ("resident", "artifacts/resident.gguf", "resident-tensor"),
             ("unowned", "artifacts/unowned.gguf", "unowned-tensor"),
         ],
     )

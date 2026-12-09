@@ -504,13 +504,18 @@ mesh-llm serve \
 - A short `/v1/chat/completions` request should return an OpenAI-shaped
   response from the layer-package model.
 
-> **CI coverage:** no CI job runs this split today. The two-node split smoke
-> (`scripts/ci-two-node-split-smoke.sh`), `.github/workflows/smoke.yml` and
-> `scripts/skippy-ci-smoke.sh` left this repository with the in-tree Skippy
-> crates (#3193). The nearest remaining job is
-> `scripts/ci-two-node-client-serving-smoke.sh`: two nodes, but it only tests
-> `client` -> `serve` routing, with the model held entirely on one node. Run
-> the steps above by hand before trusting a change to split serving.
+> **CI coverage:** the `Inference smoke (CPU)` job in `.github/workflows/ci.yml`
+> runs this split with `scripts/ci-two-node-split-smoke.py` (#3261): a seed
+> with `--split` and a worker that joins it, on CPU, in throwaway homes with
+> ephemeral keys. It passes only when the coordinator places stages on two
+> distinct nodes and a chat completion to this layer package comes back. GPU
+> backends and splits over more than two nodes are not covered; run the steps
+> above by hand before trusting a change there. The steps above start and
+> check exactly two stage owners, so they work as a GPU starting point; for a
+> larger split, add workers and, before sending the request, check that the
+> topology lists the expected number of distinct stage owners and that every
+> stage of that topology reports `"state": "ready"` in `statuses`: a topology
+> is listed as soon as it is recorded, while its stages may still be starting.
 >
 > Use real flags only: `--split`, `--max-vram`, `--join`, `--bind-port`,
 > `--port`, `--console`. There is no `--layer-range` flag — layer placement
@@ -747,7 +752,7 @@ mesh-llm serve --model Qwen2.5-3B
 mesh-llm
 ```
 
-- Prints the same usage/help text as `mesh-llm --help`
+- Prints the compact usage summary (the same text as `mesh-llm -h`); the full help is `mesh-llm --help`
 - No ports are bound
 - `curl localhost:3131/api/status` fails to connect
 
@@ -798,6 +803,24 @@ curl localhost:3131/api/discover # Nostr meshes (current mesh marked by mesh_id)
 - Verify only the first request reaches the selected upstream.
 - Verify the proxy closes the routed connection after the first response.
 - Verify the upstream-observed request includes `Connection: close`.
+
+### 24a. Responses WebSocket ingress contract
+
+- Upgrade `GET /v1/responses` on the full local Mesh API and run the seven
+  official cases: basic, sequential, same-socket `store:false` continuation,
+  reconnect recovery, missing previous response, failed-continuation eviction,
+  and a compacted new chain.
+- Send the first masked frame in the same write as the HTTP upgrade and verify
+  it is processed.
+- Change the target snapshot between two turns and verify the second turn uses
+  the refreshed route while the connection-local continuation remains at the
+  original ingress.
+- Close the client during active work and verify the existing downstream
+  disconnect path cancels local or remote generation.
+- Through a real authenticated peer QUIC HTTP tunnel, verify the same upgrade
+  is rejected rather than forwarded or re-routed.
+- The deterministic crate fixture uses loopback listeners and a fake model
+  backend; it requires no external network or model download.
 
 ### 25. OpenAI guardrail corpus smoke
 
