@@ -110,7 +110,7 @@ describe('Console inference endpoint instructions', () => {
     it('shows nothing for a remote Console on a private mesh', () => {
       vi.stubGlobal('location', new URL('https://console.example.com'))
       expect(resolveTopNavApiAccess(privateStatus)).toBe('none')
-      expect(resolveTopNavApiAccess(undefined)).toBe('endpoint')
+      expect(resolveTopNavApiAccess(undefined)).toBe('none')
     })
 
     it('shows the call to action only for the community public mesh', () => {
@@ -118,6 +118,25 @@ describe('Console inference endpoint instructions', () => {
       expect(resolveTopNavApiAccess({ ...publicStatus, mesh_name: null })).toBe('connect-public-mesh')
       expect(resolveTopNavApiAccess({ ...publicStatus, mesh_name: 'Mesh-LLM' })).toBe('connect-public-mesh')
       expect(resolveTopNavApiAccess({ ...publicStatus, mesh_name: 'lab-a' })).toBe('none')
+      expect(resolveTopNavApiAccess({ ...publicStatus, mesh_name: '' })).toBe('none')
+      expect(resolveTopNavApiAccess({ ...publicStatus, mesh_name: ' mesh-llm ' })).toBe('none')
+    })
+
+    it('offers mesh-specific commands for a named public listing', () => {
+      const { topNavJoinCommands } = resolveLiveTopNavData({ ...publicStatus, mesh_name: 'lab-a' })
+      expect(topNavJoinCommands.map(({ value }) => value)).toEqual([
+        'mesh-llm serve --discover=lab-a',
+        'mesh-llm client --discover=lab-a'
+      ])
+    })
+
+    it('uses the invite for names that cannot be copied into a shell command as-is', () => {
+      const { topNavJoinCommands } = resolveLiveTopNavData({
+        ...publicStatus,
+        mesh_name: 'lab & staging',
+        token: 'test-invite'
+      })
+      expect(topNavJoinCommands.map(({ value }) => value)).toContain('mesh-llm client --join test-invite')
     })
 
     it('keeps API access for local Consoles on any mesh', () => {

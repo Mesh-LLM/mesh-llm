@@ -7,3 +7,18 @@ export function isPublicMesh(payload: MeshVisibilityFields): boolean {
   if (payload.publication_state === 'publish_failed') return false
   return payload.nostr_discovery === true
 }
+
+type MeshDiscoveryFields = MeshVisibilityFields & Pick<StatusPayload, 'mesh_name'>
+
+// Match the host runtime's is_auto_eligible predicate for public listings.
+export function isCommunityPublicMesh(payload: MeshDiscoveryFields): boolean {
+  const name = payload.mesh_name
+  return isPublicMesh(payload) && (name == null || name.toLowerCase() === 'mesh-llm')
+}
+
+export function publicMeshJoinFlag(payload: MeshDiscoveryFields): string | null {
+  if (isCommunityPublicMesh(payload)) return '--auto'
+  const name = payload.mesh_name
+  // Only generate copyable commands for names safe to pass verbatim to a shell.
+  return isPublicMesh(payload) && name && /^[a-zA-Z0-9_.-]+$/.test(name) ? `--discover=${name}` : null
+}

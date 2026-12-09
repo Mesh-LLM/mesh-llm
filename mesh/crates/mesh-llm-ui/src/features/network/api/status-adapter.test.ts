@@ -68,6 +68,16 @@ describe('adaptStatusToDashboard', () => {
     expect(dashboard.connect.runCommand).toBe('mesh-llm --auto')
   })
 
+  it('shows visitors how to join the named mesh they are viewing', () => {
+    const dashboard = adaptStatusToDashboard({
+      ...PUBLIC_STATUS_PAYLOAD,
+      publication_state: 'public',
+      mesh_name: 'lab-a'
+    })
+    expect(dashboard.hero.title).toBe('lab-a')
+    expect(dashboard.connect.runCommand).toBe('mesh-llm serve --discover=lab-a')
+  })
+
   it('keeps publish failures private even when nostr_discovery is enabled', () => {
     const dashboard = adaptStatusToDashboard({
       ...PUBLIC_STATUS_PAYLOAD,
