@@ -1246,14 +1246,10 @@ mod tests {
 
     #[tokio::test]
     async fn download_hf_repo_file_matches_cache_file_case_insensitively() {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let cached_file = std::env::temp_dir()
-            .join(format!("mesh-llm-hf-case-repo-{unique}"))
+        let cache_dir = tempfile::tempdir().unwrap();
+        let cached_file = cache_dir
+            .path()
             .join("qwen2.5-coder-7b-instruct-q4_k_m.gguf");
-        std::fs::create_dir_all(cached_file.parent().unwrap()).unwrap();
         std::fs::write(&cached_file, b"gguf").unwrap();
 
         {
@@ -1296,12 +1292,9 @@ mod tests {
 
     #[tokio::test]
     async fn download_hf_repo_file_matches_nested_cache_path_case_insensitively() {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let cached_file = std::env::temp_dir()
-            .join(format!("mesh-llm-hf-nested-repo-{unique}"))
+        let cache_dir = tempfile::tempdir().unwrap();
+        let cached_file = cache_dir
+            .path()
             .join("nested")
             .join("Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf");
         std::fs::create_dir_all(cached_file.parent().unwrap()).unwrap();
@@ -1611,15 +1604,10 @@ mod tests {
 
     #[tokio::test]
     async fn download_hf_repo_file_returns_all_split_primary_paths() {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let cache_dir = std::env::temp_dir().join(format!("mesh-llm-hf-split-repo-{unique}"));
-        let shard_one = cache_dir.join("model-00001-of-00003.gguf");
-        let shard_two = cache_dir.join("model-00002-of-00003.gguf");
-        let shard_three = cache_dir.join("model-00003-of-00003.gguf");
-        std::fs::create_dir_all(&cache_dir).unwrap();
+        let cache_dir = tempfile::tempdir().unwrap();
+        let shard_one = cache_dir.path().join("model-00001-of-00003.gguf");
+        let shard_two = cache_dir.path().join("model-00002-of-00003.gguf");
+        let shard_three = cache_dir.path().join("model-00003-of-00003.gguf");
         std::fs::write(&shard_one, b"gguf").unwrap();
         std::fs::write(&shard_two, b"gguf").unwrap();
         std::fs::write(&shard_three, b"gguf").unwrap();

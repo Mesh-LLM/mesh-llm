@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { isLocalConsole, resolveOpenAIBaseUrl } from '@/app/layout/shell-adapter'
+import {
+  isLocalConsole,
+  resolveLiveTopNavData,
+  resolveOpenAIBaseUrl,
+  resolveTopNavApiAccess
+} from '@/app/layout/shell-adapter'
 import { env } from '@/lib/env'
 import type { StatusPayload } from '@/lib/api/types'
 
@@ -62,5 +67,50 @@ describe('Console inference endpoint instructions', () => {
     vi.stubGlobal('location', new URL('http://localhost:3131'))
     expect(resolveOpenAIBaseUrl({ api_port: 9447 } as StatusPayload)).toBe('http://127.0.0.1:9447/v1')
     expect(isLocalConsole()).toBe(true)
+  })
+
+  describe('API access mode', () => {
+    const publicStatus = { api_port: 9337, publication_state: 'public' } as StatusPayload
+    const privateStatus = { api_port: 9337, publication_state: 'private' } as StatusPayload
+
+    it('swaps API access for the connect bar on a hosted public Console', () => {
+      vi.stubGlobal('location', new URL('https://public.meshllm.cloud'))
+      expect(resolveTopNavApiAccess({ ...publicStatus, api_listen_all: true })).toBe('connect-public-mesh')
+      expect(resolveLiveTopNavData(publicStatus)).toMatchObject({
+        apiAccess: 'connect-public-mesh',
+        apiUrl: 'http://127.0.0.1:9337/v1'
+      })
+    })
+
+    it('treats nostr discovery without a publication state as public', () => {
+      vi.stubGlobal('location', new URL('https://console.example.com'))
+      expect(resolveTopNavApiAccess({ api_port: 9337, nostr_discovery: true } as StatusPayload)).toBe(
+        'connect-public-mesh'
+      )
+    })
+
+    it('keeps API access for a local Console on a public mesh', () => {
+      vi.stubGlobal('location', new URL('http://localhost:3131'))
+      expect(resolveTopNavApiAccess(publicStatus)).toBe('endpoint')
+    })
+
+    it('keeps API access for a public mesh Console reached over LAN HTTP with the listener exposed', () => {
+      vi.stubGlobal('location', new URL('http://gpubox.local:3131'))
+      expect(resolveTopNavApiAccess({ ...publicStatus, api_listen_all: true })).toBe('endpoint')
+      expect(resolveTopNavApiAccess({ ...publicStatus, api_listen_all: false })).toBe('connect-public-mesh')
+    })
+
+    it('keeps API access when a native endpoint is configured', () => {
+      vi.stubGlobal('location', new URL('https://public.meshllm.cloud'))
+      env.apiUrl = 'https://inference.example.com'
+      env.apiUrlConfigured = true
+      expect(resolveTopNavApiAccess(publicStatus)).toBe('endpoint')
+    })
+
+    it('keeps API access for private meshes and before status loads', () => {
+      vi.stubGlobal('location', new URL('https://console.example.com'))
+      expect(resolveTopNavApiAccess(privateStatus)).toBe('endpoint')
+      expect(resolveTopNavApiAccess(undefined)).toBe('endpoint')
+    })
   })
 })

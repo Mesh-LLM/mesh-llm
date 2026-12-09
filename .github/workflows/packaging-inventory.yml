@@ -1,0 +1,65 @@
+name: Prepare a packaging inventory fixture
+
+on:
+  workflow_dispatch:
+    inputs:
+      mesh_ref:
+        description: Published MeshLLM tag without a release asset inventory
+        required: true
+        type: string
+      expected_mesh_sha:
+        description: Full commit SHA the release tag must resolve to
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the trusted workflow ref
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" || "$GITHUB_REPOSITORY" != "Mesh-LLM/mesh-llm" ]]; then
+            echo "Generate packaging fixtures from Mesh-LLM/mesh-llm main." >&2
+            exit 1
+          fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Snapshot the published release assets
+        id: fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESH_REF: ${{ inputs.mesh_ref }}
+          EXPECTED_MESH_SHA: ${{ inputs.expected_mesh_sha }}
+        run: scripts/prepare-packaging-inventory-fixture.sh "$MESH_REF" "$EXPECTED_MESH_SHA" "$RUNNER_TEMP/packaging-inventory"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        id: upload
+        with:
+          name: mesh-packaging-inventory
+          path: ${{ runner.temp }}/packaging-inventory/release-assets.sha256
+          if-no-files-found: error
+      - name: Report inputs for the packaging dry run
+        env:
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+          MESH_REF: ${{ steps.fixture.outputs.mesh_ref }}
+          EXPECTED_MESH_SHA: ${{ steps.fixture.outputs.expected_mesh_sha }}
+          EXPECTED_MESH_ASSETS_SHA256: ${{ steps.fixture.outputs.expected_mesh_assets_sha256 }}
+          SKIPPY_RELEASE: ${{ steps.fixture.outputs.skippy_release }}
+          EXPECTED_SKIPPY_CATALOG_SHA256: ${{ steps.fixture.outputs.expected_skippy_catalog_sha256 }}
+        run: |
+          {
+            echo 'Use these inputs for a mesh-packaging manual dry run.'
+            echo
+            echo '```text'
+            printf '%s\n' "mesh_ref=$MESH_REF" "expected_mesh_sha=$EXPECTED_MESH_SHA" \
+              "mesh_version=${MESH_REF#v}" \
+              "expected_mesh_inventory_artifact_id=$ARTIFACT_ID" \
+              "expected_mesh_assets_sha256=$EXPECTED_MESH_ASSETS_SHA256" \
+              "skippy_release=$SKIPPY_RELEASE" "expected_skippy_catalog_sha256=$EXPECTED_SKIPPY_CATALOG_SHA256" \
+              dry_run=true validate_native=true validate_homebrew=true validate_npm=true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
