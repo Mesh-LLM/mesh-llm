@@ -54,12 +54,24 @@ pub(super) fn tray_step(env: &UninstallEnvironment) -> UninstallStep {
     }
 }
 
-/// The record `install.ps1` writes, the icon's file name, and the value the
-/// icon's Start with Windows sets under the user's Run key.
+/// The record `install.ps1` writes, and the icon's file name.
 const TRAY_RECORD: &str = "mesh-llm-tray.path";
 const TRAY_EXE: &str = "mesh-llm-tray.exe";
-const TRAY_RUN_VALUE: &str = "MeshLLM tray";
-const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+
+/// The variable that hands the icon's path to [`STOP_TRAY_SCRIPT`], so the
+/// path is never quoted into the script.
+const TRAY_PATH_ENV: &str = "MESH_LLM_UNINSTALL_TRAY_PATH";
+
+/// Stops the icon running from the path in [`TRAY_PATH_ENV`], then deletes the
+/// `MeshLLM tray` value its Start with Windows sets under the user's Run key
+/// when that value starts this copy. PowerShell reads the value as a string,
+/// which `reg query` output in the console code page would not give for a
+/// non-ASCII profile path.
+const STOP_TRAY_SCRIPT: &str = r#"$tray = $env:MESH_LLM_UNINSTALL_TRAY_PATH
+Get-Process -Name mesh-llm-tray -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $tray } | Stop-Process -Force
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$runValue = (Get-ItemProperty -LiteralPath $runKey -ErrorAction SilentlyContinue).'MeshLLM tray'
+if ($runValue -and $runValue.Trim().Trim('"') -ieq $tray) { Remove-ItemProperty -LiteralPath $runKey -Name 'MeshLLM tray' }"#;
 
 /// Remove the icon this installation's record names: stop it, drop its Start
 /// with Windows value when that value starts it, then delete it, its folder
@@ -87,7 +99,6 @@ pub(super) fn remove_tray(record: &Path, outcome: &mut UninstallOutcome) -> std:
     }
     if cfg!(windows) {
         stop_tray(&tray, outcome);
-        remove_tray_run_value(&tray, outcome);
     }
     remove_released_file(&tray, outcome)?;
     if let Some(dir) = tray.parent()
@@ -101,46 +112,21 @@ pub(super) fn remove_tray(record: &Path, outcome: &mut UninstallOutcome) -> std:
     Ok(())
 }
 
-/// Stop the icon running from `tray`; another copy is left running.
+/// Stop the icon running from `tray`, and drop its Start with Windows value
+/// when that value starts it. Another copy, and a value that starts another
+/// copy, are left.
 fn stop_tray(tray: &Path, outcome: &mut UninstallOutcome) {
-    let path = tray.to_string_lossy().replace('\'', "''");
     run_best_effort(
-        Command::new("powershell").args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            &format!(
-                "Get-Process -Name mesh-llm-tray -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -ieq '{path}' }} | Stop-Process -Force"
-            ),
-        ]),
+        Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                STOP_TRAY_SCRIPT,
+            ])
+            .env(TRAY_PATH_ENV, tray),
         outcome,
     );
-}
-
-/// Delete the Start with Windows value only when it starts `tray`.
-fn remove_tray_run_value(tray: &Path, outcome: &mut UninstallOutcome) {
-    let Ok(output) = Command::new("reg")
-        .args(["query", RUN_KEY, "/v", TRAY_RUN_VALUE])
-        .output()
-    else {
-        return;
-    };
-    if output.status.success() && run_value_starts(&String::from_utf8_lossy(&output.stdout), tray) {
-        run_best_effort(
-            Command::new("reg").args(["delete", RUN_KEY, "/v", TRAY_RUN_VALUE, "/f"]),
-            outcome,
-        );
-    }
-}
-
-/// Whether `reg query` output shows a Run value that starts `tray`, quoted or
-/// not, ignoring case as Windows paths do.
-fn run_value_starts(listing: &str, tray: &Path) -> bool {
-    let wanted = tray.to_string_lossy().to_lowercase();
-    listing
-        .lines()
-        .filter_map(|line| line.split_once("REG_SZ").map(|(_, value)| value))
-        .any(|value| value.trim().trim_matches('"').to_lowercase() == wanted)
 }
 
 /// Delete `path`, retrying briefly while a process that was just stopped
@@ -595,18 +581,6 @@ mod tests {
         remove_tray(&record, &mut outcome).unwrap();
 
         assert_eq!(outcome.already_absent, vec![record]);
-    }
-
-    #[test]
-    fn only_a_run_value_that_starts_the_icon_counts() {
-        let tray =
-            Path::new(r"C:\Users\Jane\AppData\Local\Programs\MeshLLM Tray\mesh-llm-tray.exe");
-        let quoted = "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\r\n    MeshLLM tray    REG_SZ    \"C:\\Users\\Jane\\AppData\\Local\\Programs\\MeshLLM Tray\\mesh-llm-tray.exe\"\r\n";
-        assert!(run_value_starts(quoted, tray));
-        assert!(run_value_starts(&quoted.to_uppercase(), tray));
-        let elsewhere =
-            "    MeshLLM tray    REG_SZ    C:\\dev\\target\\debug\\mesh-llm-tray.exe\r\n";
-        assert!(!run_value_starts(elsewhere, tray));
     }
 
     /// A launcher as `install.ps1` writes it, recording `shortcut`.

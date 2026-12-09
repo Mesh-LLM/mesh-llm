@@ -329,8 +329,14 @@ where
                 .with_context(|| format!("failed to remove {}", launcher.display()))?;
         }
         UninstallStep::RemoveTray { record } => {
-            windows_task::remove_tray(record, outcome)
-                .with_context(|| format!("failed to remove the icon {}", record.display()))?;
+            // The icon is a convenience: a failure here must not stop the
+            // removal of config, cache and the binary.
+            if let Err(error) = windows_task::remove_tray(record, outcome) {
+                outcome.warnings.push(format!(
+                    "could not remove the MeshLLM icon recorded in {}: {error}",
+                    record.display()
+                ));
+            }
         }
         UninstallStep::RemoveBinary { path } => remove_binary(path, outcome)
             .with_context(|| format!("failed to remove {}", path.display()))?,

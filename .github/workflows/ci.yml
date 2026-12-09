@@ -129,6 +129,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: scripts/tests/windows-release-zip-test.ps1
+      - name: Check the installer's notification-area icon steps
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/tests/windows-install-tray-test.ps1
       - run: just test-rust --locked --no-fail-fast
 
   ui:
