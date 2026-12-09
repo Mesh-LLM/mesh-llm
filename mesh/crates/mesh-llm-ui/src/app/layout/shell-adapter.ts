@@ -2,7 +2,12 @@ import { SHELL_HARNESS } from '@/features/app-tabs/data'
 import type { LinkItem, ShellHarnessData, TopNavApiAccess, TopNavJoinCommand } from '@/features/app-tabs/types'
 import type { StatusPayload } from '@/lib/api/types'
 import { env } from '@/lib/env'
-import { isCommunityPublicMesh, publicMeshJoinFlag } from '@/lib/api/mesh-visibility'
+import {
+  isCommunityPublicMesh,
+  publicMeshJoinFlag,
+  publicMeshServeCommand,
+  resolveInviteToken
+} from '@/lib/api/mesh-visibility'
 
 export type TopNavShellData = {
   apiUrl: string
@@ -61,10 +66,6 @@ export function resolveTopNavApiAccess(status?: StatusPayload): TopNavApiAccess 
   return status && isCommunityPublicMesh(status) ? 'connect-public-mesh' : 'none'
 }
 
-function resolveInviteToken(status?: StatusPayload) {
-  return status?.token?.trim() || null
-}
-
 function buildAvailableJoinCommands(inviteToken: string): TopNavJoinCommand[] {
   return [
     {
@@ -87,7 +88,7 @@ function buildPublicJoinCommands(joinFlag: string): TopNavJoinCommand[] {
   return [
     {
       label: 'Public mesh command',
-      value: `mesh-llm serve ${joinFlag}`,
+      value: publicMeshServeCommand(joinFlag),
       prefix: '$',
       hint: 'Join public discovery, auto-select a model, and serve the local API.'
     },

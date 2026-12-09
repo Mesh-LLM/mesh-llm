@@ -22,3 +22,12 @@ export function publicMeshJoinFlag(payload: MeshDiscoveryFields): string | null 
   // Only generate copyable commands for names safe to pass verbatim to a shell.
   return isPublicMesh(payload) && name && /^[a-zA-Z0-9_.-]+$/.test(name) ? `--discover=${name}` : null
 }
+
+export function publicMeshServeCommand(joinFlag: string): string {
+  return joinFlag === '--auto' ? 'mesh-llm serve --auto' : `mesh-llm serve --auto ${joinFlag}`
+}
+
+export function resolveInviteToken(status?: Pick<StatusPayload, 'token'>): string | null {
+  const token = status?.token?.trim()
+  return token && /^[a-zA-Z0-9_-]+$/.test(token) ? token : null
+}

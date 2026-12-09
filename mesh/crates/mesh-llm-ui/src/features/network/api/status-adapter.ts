@@ -1,6 +1,12 @@
 import { DASHBOARD_HARNESS } from '@/features/app-tabs/data'
 import type { StatusPayload, PeerInfo, ServingModelEntry } from '@/lib/api/types'
-import { isCommunityPublicMesh, isPublicMesh, publicMeshJoinFlag } from '@/lib/api/mesh-visibility'
+import {
+  isCommunityPublicMesh,
+  isPublicMesh,
+  publicMeshJoinFlag,
+  publicMeshServeCommand,
+  resolveInviteToken
+} from '@/lib/api/mesh-visibility'
 import {
   isClientPeer,
   memoryBreakdownGB,
@@ -47,9 +53,11 @@ function adaptHero(payload: StatusPayload): DashboardHarnessData['hero'] {
 function adaptConnect(payload: StatusPayload): DashboardConnectData {
   if (isCommunityPublicMesh(payload)) return PUBLIC_MESH_CONNECT
   const joinFlag = publicMeshJoinFlag(payload)
-  return joinFlag
-    ? { ...DASHBOARD_HARNESS.connect, runCommand: `mesh-llm serve ${joinFlag}`, description: 'join this mesh' }
-    : DASHBOARD_HARNESS.connect
+  if (joinFlag) {
+    return { ...DASHBOARD_HARNESS.connect, runCommand: publicMeshServeCommand(joinFlag), description: 'join this mesh' }
+  }
+  const token = resolveInviteToken(payload)
+  return { ...DASHBOARD_HARNESS.connect, runCommand: token ? `mesh-llm --auto --join ${token}` : null }
 }
 
 type NodeState = NonNullable<Peer['nodeState']>

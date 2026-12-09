@@ -354,7 +354,7 @@ for (const width of [1440, 390]) {
     await expect(connect.getByRole('paragraph').getByText('http://127.0.0.1:9337/v1', { exact: true })).toBeVisible()
     await expect(connect.getByText('configured target', { exact: true })).toBeVisible()
     await expect(page.getByText(/The Console URL serves browser Chat, not the inference API/)).toBeVisible()
-    await expect(connect.getByText('mesh-llm serve --discover=lab-a', { exact: true })).toBeVisible()
+    await expect(connect.getByText('mesh-llm serve --auto --discover=lab-a', { exact: true })).toBeVisible()
     if (width >= 1024) {
       await expect(page.getByRole('button', { name: 'API target instructions' })).toHaveCount(0)
       await page.getByRole('button', { name: 'Mesh join and invite instructions' }).click()

@@ -196,7 +196,12 @@ export type ThreadMessage = {
   inspectMessage?: TransparencyMessage
   inspectLabel?: string
 }
-export type DashboardConnectData = { installHref: string; apiStatus: string; runCommand: string; description: string }
+export type DashboardConnectData = {
+  installHref: string
+  apiStatus: string
+  runCommand: string | null
+  description: string
+}
 export type ShellHarnessData = {
   productName: string
   brand: { primary: string; accent: string }
