@@ -592,11 +592,14 @@ the installed archive, extracted files, and local plugin metadata.
 `capsules` is a reviewed plugin that keeps a signed record of each request this
 node serves, on the node's own disk. By default it keeps SHA-256 digests of the
 request and response, never their text; it sees no OpenAI exchange text.
-From capsules v0.1.26 the `witness` setting defaults to off: the plugin makes no
-network calls unless the operator names a witness. A witness receives the
+By default it sends its record of a completed exchange to the other node of that
+exchange (see the capsules
+[sharing policy](https://github.com/Mesh-LLM/capsules/blob/main/docs/SHARING-POLICY.md)).
+From capsules v0.1.26 the `witness` setting defaults to off: the plugin contacts
+no witness unless the operator names one. A witness receives the
 signed checkpoint only (log size, root commitment, the previous one, a timestamp
 and the log's identity; never prompts, outputs or request contents). Capsules
-v0.1.25 and earlier sent checkpoints to Action State's hosted witness when
+v0.1.24 and v0.1.25 sent checkpoints to Action State's hosted witness when
 `witness` was unset, so `mesh-llm setup`, which installs it without asking,
 installs only v0.1.26 or newer. To name a witness, set `witness` in the plugin's
 settings (Configuration tab, or `[plugin.settings]` in `config.toml`).

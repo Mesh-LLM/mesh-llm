@@ -23,10 +23,11 @@ pub struct DefaultPlugin {
     pub name: &'static str,
     /// The only repository the plugin is installed from.
     pub github_url: &'static str,
-    /// The oldest release setup installs. Capsules before v0.1.26 send signed
-    /// checkpoints to Action State's hosted witness unless the operator turns
-    /// that off, and setup installs without asking, so it waits for a catalog
-    /// pin whose default is off instead of changing the plugin's settings.
+    /// The oldest release setup installs. Capsules v0.1.24 and v0.1.25 send
+    /// signed checkpoints to Action State's hosted witness unless the operator
+    /// turns that off, and setup installs without asking, so it waits for a
+    /// catalog pin whose default is off instead of changing the plugin's
+    /// settings.
     pub min_version: &'static str,
 }
 
@@ -207,7 +208,7 @@ async fn attempt_plugin(
         && !at_least(version, plugin.min_version)
     {
         let reason = format!(
-            "the plugin catalog pins {version}, older than {} (older releases send checkpoints to a hosted witness by default); setup installs it once the catalog pins a newer release",
+            "the plugin catalog pins {version}, older than {} (v0.1.24 and v0.1.25 send checkpoints to a hosted witness by default); setup installs it once the catalog pins a newer release",
             plugin.min_version
         );
         return attempt.unavailable.push((name, reason));
