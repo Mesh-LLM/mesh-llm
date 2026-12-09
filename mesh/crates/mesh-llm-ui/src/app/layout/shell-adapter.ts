@@ -56,9 +56,16 @@ export function resolveOpenAIBaseUrl(status?: StatusPayload) {
   return resolveOpenAIEndpoint(status).url
 }
 
+// `mesh-llm --auto` joins only the community mesh: an unnamed listing or the
+// name "mesh-llm" (`is_auto_eligible` in the host runtime).
+function isCommunityPublicMesh(status: StatusPayload) {
+  const name = status.mesh_name?.trim().toLowerCase()
+  return isPublicMesh(status) && (!name || name === 'mesh-llm')
+}
+
 export function resolveTopNavApiAccess(status?: StatusPayload): TopNavApiAccess {
-  if (!status || !isPublicMesh(status)) return 'endpoint'
-  return resolveOpenAIEndpoint(status).reachableFromConsole ? 'endpoint' : 'connect-public-mesh'
+  if (!status || resolveOpenAIEndpoint(status).reachableFromConsole) return 'endpoint'
+  return isCommunityPublicMesh(status) ? 'connect-public-mesh' : 'none'
 }
 
 function resolveInviteToken(status?: StatusPayload) {

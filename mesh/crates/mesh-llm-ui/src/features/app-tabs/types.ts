@@ -140,8 +140,9 @@ export type TomlValidationWarning = { kind: 'ok' | 'warn' | 'info'; text: string
  * `endpoint`: this browser can reach an OpenAI-compatible endpoint, so the header shows API access.
  * `connect-public-mesh`: a remote Console on a public mesh, which does not serve `/v1`. The header
  * invites visitors to run their own node and use its loopback endpoint instead.
+ * `none`: any other remote Console without a reachable endpoint. The header shows no API access.
  */
-export type TopNavApiAccess = 'endpoint' | 'connect-public-mesh'
+export type TopNavApiAccess = 'endpoint' | 'connect-public-mesh' | 'none'
 
 export type TopNavJoinCommand = {
   label: string

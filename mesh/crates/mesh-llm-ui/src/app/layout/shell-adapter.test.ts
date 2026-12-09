@@ -107,10 +107,23 @@ describe('Console inference endpoint instructions', () => {
       expect(resolveTopNavApiAccess(publicStatus)).toBe('endpoint')
     })
 
-    it('keeps API access for private meshes and before status loads', () => {
+    it('shows nothing for a remote Console on a private mesh', () => {
       vi.stubGlobal('location', new URL('https://console.example.com'))
-      expect(resolveTopNavApiAccess(privateStatus)).toBe('endpoint')
+      expect(resolveTopNavApiAccess(privateStatus)).toBe('none')
       expect(resolveTopNavApiAccess(undefined)).toBe('endpoint')
+    })
+
+    it('shows the call to action only for the community public mesh', () => {
+      vi.stubGlobal('location', new URL('https://console.example.com'))
+      expect(resolveTopNavApiAccess({ ...publicStatus, mesh_name: null })).toBe('connect-public-mesh')
+      expect(resolveTopNavApiAccess({ ...publicStatus, mesh_name: 'Mesh-LLM' })).toBe('connect-public-mesh')
+      expect(resolveTopNavApiAccess({ ...publicStatus, mesh_name: 'lab-a' })).toBe('none')
+    })
+
+    it('keeps API access for local Consoles on any mesh', () => {
+      vi.stubGlobal('location', new URL('http://localhost:3131'))
+      expect(resolveTopNavApiAccess(privateStatus)).toBe('endpoint')
+      expect(resolveTopNavApiAccess({ ...publicStatus, mesh_name: 'lab-a' })).toBe('endpoint')
     })
   })
 })

@@ -561,6 +561,19 @@ describe('TopNav', () => {
     expect(within(menu).getByRole('button', { name: /Join mesh/ })).toBeInTheDocument()
   })
 
+  it('shows neither API access nor the connect bar when access is none', async () => {
+    const user = userEvent.setup()
+    renderTopNav({ apiAccess: 'none' }, 'live')
+
+    expect(screen.queryByRole('button', { name: 'API target instructions' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open API instructions' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Connect to the public mesh' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Open navigation actions' }))
+    const menu = await screen.findByRole('dialog', { name: 'Navigation actions' })
+    expect(within(menu).queryByRole('button', { name: /API access/ })).not.toBeInTheDocument()
+  })
+
   it('keeps API access and omits the connect bar when the endpoint is reachable', () => {
     renderTopNav({}, 'live')
 
