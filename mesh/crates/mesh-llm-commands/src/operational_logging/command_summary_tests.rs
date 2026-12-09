@@ -288,8 +288,11 @@ fn fleet_status_summary_keeps_local_and_remote_forms_distinct() {
             "status",
             "--endpoint",
             "owner-token",
+            "--port",
+            "41731",
+            "--json",
         ]),
-        "mesh-llm runtime fleet status --endpoint [REDACTED]"
+        "mesh-llm runtime fleet status --json --port 41731 --endpoint [REDACTED]"
     );
 }
 

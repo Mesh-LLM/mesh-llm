@@ -189,7 +189,7 @@ impl Node {
             .inference_models()
             .await
             .unwrap_or_else(|error| {
-                tracing::debug!(%error, "failed to collect plugin inference models for gossip");
+                tracing::debug!(%error, "failed to collect plugin inference models");
                 Vec::new()
             })
     }

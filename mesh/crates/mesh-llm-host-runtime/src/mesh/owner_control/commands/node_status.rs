@@ -153,7 +153,11 @@ pub(crate) async fn collect_node_status(
         crate::mesh::NodeRole::Client => Some("Client".to_string()),
     };
 
-    let serving = node.serving_models.lock().await.clone();
+    let mut serving = node.serving_models().await;
+    crate::models::append_external_inference_models(
+        &mut serving,
+        &node.plugin_inference_models().await,
+    );
     let inflight = node.inflight_requests.load(Ordering::Relaxed) as u32;
     // Include the signed ownership certificate so the caller can verify the
     // reported owner and node identity without a separate round trip.

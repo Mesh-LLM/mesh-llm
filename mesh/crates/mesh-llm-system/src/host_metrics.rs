@@ -173,6 +173,37 @@ fn parse_meminfo_kb(s: &str) -> Option<u64> {
 // ── macOS platform probes ────────────────────────────────────────────────────
 
 #[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn mach_host_self() -> libc::mach_port_t;
+    fn mach_task_self() -> libc::mach_port_t;
+    fn mach_port_deallocate(
+        task: libc::mach_port_t,
+        name: libc::mach_port_t,
+    ) -> libc::kern_return_t;
+}
+
+#[cfg(target_os = "macos")]
+struct MachHostPort(libc::mach_port_t);
+
+#[cfg(target_os = "macos")]
+impl MachHostPort {
+    fn acquire() -> Self {
+        // SAFETY: This takes a send right in the current task's port namespace.
+        Self(unsafe { mach_host_self() })
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for MachHostPort {
+    fn drop(&mut self) {
+        if self.0 != 0 {
+            // SAFETY: The guard owns the send right returned by mach_host_self.
+            unsafe { mach_port_deallocate(mach_task_self(), self.0) };
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
 fn read_cpu_logical_count_macos() -> Option<u32> {
     use std::mem;
     let mut count: libc::c_int = 0;
@@ -201,7 +232,6 @@ fn sample_cpu_utilization_macos() -> Option<f64> {
     use std::mem;
 
     unsafe extern "C" {
-        fn mach_host_self() -> libc::mach_port_t;
         fn host_processor_info(
             host: libc::mach_port_t,
             flavor: libc::c_int,
@@ -214,7 +244,6 @@ fn sample_cpu_utilization_macos() -> Option<f64> {
             address: libc::vm_address_t,
             size: libc::vm_size_t,
         ) -> libc::kern_return_t;
-        fn mach_task_self() -> libc::mach_port_t;
     }
 
     // PROCESSOR_CPU_LOAD_INFO = 2, each CPU has 4 u32 fields (user, sys, idle, nice)
@@ -265,10 +294,10 @@ fn sample_cpu_utilization_macos() -> Option<f64> {
         Some((total, idle))
     };
 
-    let host = unsafe { mach_host_self() };
-    let (t1, i1) = snapshot(host)?;
+    let host = MachHostPort::acquire();
+    let (t1, i1) = snapshot(host.0)?;
     std::thread::sleep(std::time::Duration::from_millis(100));
-    let (t2, i2) = snapshot(host)?;
+    let (t2, i2) = snapshot(host.0)?;
 
     let total_delta = t2.saturating_sub(t1);
     let idle_delta = i2.saturating_sub(i1);
@@ -299,19 +328,14 @@ fn read_memory_macos() -> Option<(u64, u64)> {
         return None;
     }
 
-    // Used memory via vm_stat (host_statistics64)
-    unsafe extern "C" {
-        fn mach_host_self() -> libc::mach_port_t;
-    }
-
     // SAFETY: The statistics struct contains only integer counters.
     let mut vm_stat = unsafe { mem::zeroed::<libc::vm_statistics64>() };
     let mut count = libc::HOST_VM_INFO64_COUNT;
-    let host = unsafe { mach_host_self() };
+    let host = MachHostPort::acquire();
     // SAFETY: The buffer and count describe the ABI's HOST_VM_INFO64 record.
     let kr = unsafe {
         libc::host_statistics64(
-            host,
+            host.0,
             libc::HOST_VM_INFO64,
             (&mut vm_stat as *mut libc::vm_statistics64).cast(),
             &mut count,
@@ -401,7 +425,13 @@ fn read_cpu_logical_count_windows() -> Option<u32> {
 #[cfg(windows)]
 fn read_cpu_snapshot_windows() -> Option<CpuSnapshot> {
     use windows_sys::Win32::Foundation::{FALSE, FILETIME};
-    use windows_sys::Win32::System::Threading::GetSystemTimes;
+    use windows_sys::Win32::System::Threading::{GetActiveProcessorGroupCount, GetSystemTimes};
+
+    // GetSystemTimes can report only the calling thread's group on multi-group hosts.
+    // SAFETY: GetActiveProcessorGroupCount takes no arguments.
+    if unsafe { GetActiveProcessorGroupCount() } != 1 {
+        return None;
+    }
 
     let (mut idle, mut kernel, mut user) = (
         FILETIME::default(),
