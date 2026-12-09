@@ -2,7 +2,7 @@ use super::*;
 #[test]
 fn runtime_config_diagnostics_transport() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&config_path).expect("load");
     let invalid: MeshConfig = toml::from_str(
         r#"version = 1
@@ -43,8 +43,6 @@ reasoning_format = "mystery"
         }
         other => panic!("expected ValidationError, got {other:?}"),
     }
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -57,7 +55,7 @@ fn runtime_config_success_preserves_warning_diagnostics() {
         )],
         || {
             let dir = test_dir();
-            let config_path = dir.join("config.toml");
+            let config_path = dir.path().join("config.toml");
             let mut state = ConfigState::load(&config_path).expect("load");
             let config: MeshConfig = toml::from_str(
                 r#"
@@ -94,8 +92,6 @@ arbitrary = "kept"
                 }
                 other => panic!("expected Applied with warning diagnostics, got {other:?}"),
             }
-
-            std::fs::remove_dir_all(&dir).ok();
         },
     );
 }
@@ -110,7 +106,7 @@ fn runtime_config_apply_legacy_plugin_schema_keeps_unknown_settings_but_rejects_
         )],
         || {
             let dir = test_dir();
-            let config_path = dir.join("config.toml");
+            let config_path = dir.path().join("config.toml");
             let mut state = ConfigState::load(&config_path).expect("load");
             let config: MeshConfig = toml::from_str(
                 r#"
@@ -173,8 +169,6 @@ unknown = true
                 }
                 other => panic!("expected ValidationError, got {other:?}"),
             }
-
-            std::fs::remove_dir_all(&dir).ok();
         },
     );
 }
@@ -182,7 +176,7 @@ unknown = true
 #[test]
 fn runtime_config_apply_accepts_schema_driven_valid_fixture() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&config_path).expect("load");
     let valid: MeshConfig =
         toml::from_str(CONTROL_FIXTURE_VALID).expect("valid fixture should deserialize");
@@ -191,14 +185,12 @@ fn runtime_config_apply_accepts_schema_driven_valid_fixture() {
         ApplyResult::Applied { diagnostics, .. } => assert!(diagnostics.is_empty()),
         other => panic!("expected Applied, got {other:?}"),
     }
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn runtime_config_apply_matches_validator_signatures_for_schema_driven_invalid_fixture() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&config_path).expect("load");
     let invalid: MeshConfig =
         toml::from_str(CONTROL_FIXTURE_INVALID).expect("invalid fixture should deserialize");
@@ -210,14 +202,12 @@ fn runtime_config_apply_matches_validator_signatures_for_schema_driven_invalid_f
         }
         other => panic!("expected ValidationError, got {other:?}"),
     }
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn unavailable_provider_is_rejected_without_persisting() {
     let dir = test_dir();
-    let path = dir.join("config.toml");
+    let path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&path).unwrap();
     let config: MeshConfig =
         toml::from_str("[[models]]\nmodel='owner/model@pin'\nprovider='blobstore'").unwrap();
@@ -227,23 +217,19 @@ fn unavailable_provider_is_rejected_without_persisting() {
     ));
     assert!(!path.exists());
     assert_eq!(state.revision(), 0);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn applied_provider_source_uses_receiving_config_directory() {
     let dir = test_dir();
-    let path = dir.join("config.toml");
+    let path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&path).unwrap();
     let config: MeshConfig = toml::from_str("[[plugin]]\nname='onnx'\ncommand='/opt/onnx'\n[[models]]\nmodel='owner/model@pin'\nprovider='onnx'\n[models.source]\nlocal_dir='weights'").unwrap();
     assert!(matches!(
         state.apply(config, 0),
         ApplyResult::Applied { .. }
     ));
-    assert_eq!(
-        state.config().source_directory.as_deref(),
-        Some(dir.as_path())
-    );
+    assert_eq!(state.config().source_directory.as_deref(), Some(dir.path()));
     assert_eq!(
         state.config().models[0].source.local_dir.as_deref(),
         Some(std::path::Path::new("weights"))
@@ -253,5 +239,4 @@ fn applied_provider_source_uses_receiving_config_directory() {
             .unwrap()
             .contains("local_dir = \"weights\"")
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
