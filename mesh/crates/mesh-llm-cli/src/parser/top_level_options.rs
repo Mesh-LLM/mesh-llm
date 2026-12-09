@@ -412,20 +412,12 @@ pub struct KvCacheOptions {
     pub kv_cache_min_free: Option<String>,
 }
 
-/// Owner attestation, the owner-control listener and peer trust.
+/// Owner attestation and peer trust.
 #[derive(Args, Debug)]
 pub struct OwnerOptions {
     /// Path to the owner keystore used to attest this node.
     #[arg(long)]
     pub owner_key: Option<PathBuf>,
-
-    /// Bind address for the owner-control listener. Defaults to 127.0.0.1:0 when owner identity is configured.
-    #[arg(long, hide = true)]
-    pub control_bind: Option<std::net::SocketAddr>,
-
-    /// Advertised owner-control address encoded into the local-only bootstrap token.
-    #[arg(long, hide = true)]
-    pub control_advertise_addr: Option<std::net::SocketAddr>,
 
     /// Fail startup if owner attestation cannot be loaded or signed.
     #[arg(long)]

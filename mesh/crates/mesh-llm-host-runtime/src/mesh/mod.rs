@@ -88,6 +88,7 @@ mod direct_rescue;
 mod gossip;
 pub(crate) mod heartbeat;
 mod host_role_claims;
+mod local_inventory;
 pub(crate) mod model_identity;
 mod model_requirements;
 mod native_inference;
@@ -95,9 +96,6 @@ mod node;
 mod node_identity;
 mod node_requirements;
 mod operational_logging;
-mod owner_control;
-mod owner_control_response;
-mod owner_lifecycle_cache;
 pub(crate) mod peer_evidence;
 mod peer_state;
 mod plugin_config;
@@ -109,6 +107,7 @@ pub(crate) mod private_nodes;
 mod private_scope;
 pub(crate) mod request_tier;
 pub mod requirements;
+pub(crate) mod runtime_config;
 mod signed_records;
 mod stage_artifacts;
 mod stage_proto;
@@ -136,8 +135,6 @@ use operational_logging::{
     MeshPolicyRejectionReason, MeshQuicInboundOutcome, mesh_peer_operational_context,
     record_mesh_operational_event, record_mesh_operational_event_with_context,
 };
-use owner_control::*;
-use owner_lifecycle_cache::*;
 use peer_state::*;
 #[cfg(test)]
 use plugin_mesh::*;
@@ -185,9 +182,9 @@ pub(crate) use node::{
     membership_token_endpoint, peer_down_endpoint_id,
 };
 pub(crate) use peer_state::{
-    ClaimedLogHead, ControlListenerLifecycle, DEAD_PEER_TTL, PEER_STALE_SECS, http_routable_models,
-    peer_has_observed_liveness, public_model_id_for_routable_model, resolve_peer_leaving,
-    routable_models, routes_http_model, routes_model,
+    ClaimedLogHead, DEAD_PEER_TTL, PEER_STALE_SECS, endpoint_id_hex, http_routable_models,
+    new_plugin_message_id, peer_has_observed_liveness, public_model_id_for_routable_model,
+    resolve_peer_leaving, routable_models, routes_http_model, routes_model,
 };
 #[expect(
     unused_imports,

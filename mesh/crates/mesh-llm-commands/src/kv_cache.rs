@@ -8,30 +8,21 @@ const KV_CACHE_HTTP_TIMEOUT_SECS: u64 = 60;
 
 pub async fn dispatch_kv_cache_command(command: &KvCacheCommand) -> Result<()> {
     match command {
-        KvCacheCommand::Status {
-            endpoints,
-            port,
-            json,
-        } => {
-            let value = if endpoints.is_empty() {
-                request(
-                    *port,
-                    reqwest::Method::GET,
-                    "/api/runtime/kv-cache",
-                    None,
-                    false,
-                )
-                .await?
-            } else {
-                remote_request(*port, endpoints, "status", None, None).await?
-            };
+        KvCacheCommand::Status { port, json } => {
+            let value = request(
+                *port,
+                reqwest::Method::GET,
+                "/api/runtime/kv-cache",
+                None,
+                false,
+            )
+            .await?;
             print_response(&value, *json)
         }
         KvCacheCommand::Prune {
             target,
             model_identity,
             yes,
-            endpoints,
             port,
             json: json_output,
         } => {
@@ -45,72 +36,34 @@ pub async fn dispatch_kv_cache_command(command: &KvCacheCommand) -> Result<()> {
                 "target_bytes": target_bytes,
                 "model_identity": model_identity,
             });
-            let value = if endpoints.is_empty() {
-                request(
-                    *port,
-                    reqwest::Method::POST,
-                    "/api/runtime/kv-cache/prune",
-                    Some(body),
-                    true,
-                )
-                .await?
-            } else {
-                remote_request(
-                    *port,
-                    endpoints,
-                    "prune",
-                    target_bytes,
-                    model_identity.clone(),
-                )
-                .await?
-            };
+            let value = request(
+                *port,
+                reqwest::Method::POST,
+                "/api/runtime/kv-cache/prune",
+                Some(body),
+                true,
+            )
+            .await?;
             print_response(&value, *json_output)
         }
         KvCacheCommand::Clear {
             model_identity,
             yes,
-            endpoints,
             port,
             json: json_output,
         } => {
             confirm_destructive("clear inactive disk prompt-cache entries", *yes)?;
-            let value = if endpoints.is_empty() {
-                request(
-                    *port,
-                    reqwest::Method::DELETE,
-                    "/api/runtime/kv-cache",
-                    Some(json!({ "model_identity": model_identity })),
-                    true,
-                )
-                .await?
-            } else {
-                remote_request(*port, endpoints, "clear", None, model_identity.clone()).await?
-            };
+            let value = request(
+                *port,
+                reqwest::Method::DELETE,
+                "/api/runtime/kv-cache",
+                Some(json!({ "model_identity": model_identity })),
+                true,
+            )
+            .await?;
             print_response(&value, *json_output)
         }
     }
-}
-
-async fn remote_request(
-    port: u16,
-    endpoints: &[String],
-    operation: &str,
-    target_bytes: Option<u64>,
-    model_identity: Option<String>,
-) -> Result<Value> {
-    request(
-        port,
-        reqwest::Method::POST,
-        "/api/runtime/control/kv-cache",
-        Some(json!({
-            "endpoints": endpoints,
-            "operation": operation,
-            "target_bytes": target_bytes,
-            "model_identity": model_identity,
-        })),
-        true,
-    )
-    .await
 }
 
 /// Issues a loopback management request. Owner-control routes additionally
@@ -183,35 +136,6 @@ fn print_response(value: &Value, json_output: bool) -> Result<()> {
         return Ok(());
     }
     let mut err = mesh_llm_events::console_err();
-    if let Some(results) = value.get("results").and_then(Value::as_array) {
-        for result in results {
-            let node = result
-                .get("target_node_id")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown");
-            if let Some(error) = result.get("error").filter(|value| !value.is_null()) {
-                writeln!(
-                    err,
-                    "Node {node}: error: {}",
-                    error
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .unwrap_or("unknown error")
-                )?;
-            } else if let Some(freed) = result.get("freed_bytes").and_then(Value::as_u64) {
-                writeln!(err, "Node {node}: freed {freed} bytes")?;
-            } else {
-                let state = result
-                    .get("status")
-                    .and_then(|status| status.get("effective"))
-                    .and_then(|effective| effective.get("state"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown");
-                writeln!(err, "Node {node}: {state}")?;
-            }
-        }
-        return Ok(());
-    }
     if let Some(freed) = value.get("freed_bytes").and_then(Value::as_u64) {
         writeln!(err, "Freed {freed} bytes")?;
         return Ok(());
@@ -260,7 +184,6 @@ mod tests {
             target: None,
             model_identity: None,
             yes: true,
-            endpoints: Vec::new(),
             port: stub.port,
             json: true,
         };
@@ -283,7 +206,6 @@ mod tests {
         let command = KvCacheCommand::Clear {
             model_identity: None,
             yes: true,
-            endpoints: Vec::new(),
             port: stub.port,
             json: true,
         };
@@ -304,7 +226,6 @@ mod tests {
     async fn status_does_not_present_owner_control_credential() {
         let stub = serve_in_order(vec![(200, r#"{"activity":{}}"#.to_string())]);
         let command = KvCacheCommand::Status {
-            endpoints: Vec::new(),
             port: stub.port,
             json: true,
         };

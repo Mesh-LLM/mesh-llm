@@ -144,7 +144,6 @@ async fn build_demo_plugin_mesh_api() -> MeshApi {
         model_name: "test-model".to_string(),
         api_port: 3131,
         model_size_bytes: 0,
-        owner_key_path: None,
         plugin_manager,
         affinity_router: crate::network::affinity::AffinityRouter::default(),
         runtime_data_collector,

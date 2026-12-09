@@ -1,7 +1,6 @@
 use super::*;
 use crate::logging::OperationalAuditContext;
 
-mod control;
 mod stage;
 
 impl Node {
@@ -79,49 +78,6 @@ impl Node {
         }
 
         self.dispatch_streams(conn, remote).await;
-        Ok(())
-    }
-
-    pub(crate) async fn handle_control_incoming(
-        &self,
-        incoming: iroh::endpoint::Incoming,
-    ) -> Result<()> {
-        let started = std::time::Instant::now();
-        let mut accepting = incoming.accept().inspect_err(|_| {
-            record_mesh_operational_event_with_context(
-                MeshOperationalEvent::ControlHandlerFailed(
-                    MeshHandlerFailureBoundary::AcceptSetup.failure_class(),
-                ),
-                OperationalAuditContext::new().duration_ms(elapsed_ms_u64(started.elapsed())),
-            );
-        })?;
-        let alpn = accepting.alpn().await.inspect_err(|_| {
-            record_mesh_operational_event_with_context(
-                MeshOperationalEvent::ControlHandlerFailed(
-                    MeshHandlerFailureBoundary::AlpnRead.failure_class(),
-                ),
-                OperationalAuditContext::new().duration_ms(elapsed_ms_u64(started.elapsed())),
-            );
-        })?;
-        if alpn.as_slice() != ALPN_CONTROL_V2 {
-            record_mesh_operational_event(MeshOperationalEvent::ControlAlpnRejected);
-            anyhow::bail!("unsupported control-plane ALPN");
-        }
-        let conn = accepting.await.inspect_err(|_| {
-            record_mesh_operational_event_with_context(
-                MeshOperationalEvent::ControlHandlerFailed(
-                    MeshHandlerFailureBoundary::Handshake.failure_class(),
-                ),
-                OperationalAuditContext::new().duration_ms(elapsed_ms_u64(started.elapsed())),
-            );
-        })?;
-        let remote = conn.remote_id();
-        record_mesh_operational_event_with_context(
-            MeshOperationalEvent::ControlConnectionAccepted,
-            mesh_peer_operational_context(remote, selected_path_observation(&conn))
-                .numeric_summary("protocol_gen", u64::from(NODE_PROTOCOL_GENERATION)),
-        );
-        self.dispatch_control_streams(conn, remote).await;
         Ok(())
     }
 

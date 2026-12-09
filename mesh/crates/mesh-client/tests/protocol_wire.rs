@@ -3,21 +3,15 @@
 
 use mesh_client::proto::node::{
     DirectNodeAdmissionProof, GossipFrame, MeshGenesisPolicy, MeshRequirements, MeshSubprotocol,
-    MeshSubprotocolOpen, NodeRole, NodeVersionBounds, OwnerControlEnvelope, OwnerControlErrorCode,
-    OwnerControlGetConfigRequest, OwnerControlRequest, PeerAnnouncement, PeerDown, PeerLeaving,
+    MeshSubprotocolOpen, NodeRole, NodeVersionBounds, PeerAnnouncement, PeerDown, PeerLeaving,
     ProtocolGenerationBounds, ReleaseAttestationRequirement, ReleaseBuildAttestation, RouteTable,
     RouteTableRequest, SignedMeshGenesisPolicy,
 };
 use mesh_client::protocol::{
-    ALPN_CONTROL_V2, ALPN_V0, ALPN_V1, ControlFrameError, ControlProtocol, MAX_CONTROL_FRAME_BYTES,
+    ALPN_V0, ALPN_V1, ControlFrameError, ControlProtocol, MAX_CONTROL_FRAME_BYTES,
     NODE_PROTOCOL_GENERATION, STREAM_CONFIG_PUSH, STREAM_CONFIG_SUBSCRIBE, STREAM_GOSSIP,
     STREAM_PEER_DOWN, STREAM_PEER_LEAVING, STREAM_ROUTE_REQUEST, STREAM_SUBPROTOCOL,
-    STREAM_TUNNEL_MAP, decode_control_frame, decode_legacy_tunnel_map_frame,
-    decode_owner_control_envelope, encode_control_frame, encode_owner_control_envelope,
-    owner_control_rejection_envelope,
-};
-use mesh_client::{
-    ConfigTransportSelection, ControlPlaneBootstrapOptions, ControlPlaneRetryPolicy,
+    STREAM_TUNNEL_MAP, decode_control_frame, decode_legacy_tunnel_map_frame, encode_control_frame,
 };
 use prost::Message;
 
@@ -31,11 +25,6 @@ fn alpn_v0_is_correct() {
 #[test]
 fn alpn_v1_is_correct() {
     assert_eq!(ALPN_V1, b"mesh-llm/1");
-}
-
-#[test]
-fn control_alpn_is_correct() {
-    assert_eq!(ALPN_CONTROL_V2, b"mesh-llm-control/2");
 }
 
 // ── ControlProtocol ─────────────────────────────────────────────────────────
@@ -95,32 +84,6 @@ fn config_stream_constants_remain_stable() {
     assert_eq!(STREAM_CONFIG_SUBSCRIBE, 0x0b);
     assert_eq!(STREAM_CONFIG_PUSH, 0x0c);
     assert_eq!(STREAM_SUBPROTOCOL, 0x0d);
-}
-
-#[test]
-fn control_plane_bootstrap_requires_explicit_endpoint_by_default() {
-    let err = ControlPlaneBootstrapOptions::new()
-        .select_transport()
-        .expect_err("new config clients should require explicit owner-control endpoints");
-
-    assert_eq!(err.code, OwnerControlErrorCode::ControlEndpointRequired);
-    assert!(!err.legacy_retry_allowed);
-}
-
-#[test]
-fn control_plane_bootstrap_uses_explicit_control_endpoint() {
-    let selection = ControlPlaneBootstrapOptions::new()
-        .with_control_endpoint("https://control.example.test")
-        .select_transport()
-        .expect("configured control endpoint should stay on owner-control lane");
-
-    assert_eq!(
-        selection,
-        ConfigTransportSelection::OwnerControl {
-            endpoint: "https://control.example.test".to_string(),
-            retry_policy: ControlPlaneRetryPolicy::NoSilentLegacyDowngrade,
-        }
-    );
 }
 
 // ── Control frame encode / decode roundtrip ──────────────────────────────────
@@ -549,80 +512,4 @@ fn control_frame_error_display_bad_generation() {
 fn control_frame_error_implements_std_error() {
     let err: Box<dyn std::error::Error> = Box::new(ControlFrameError::BadGeneration { got: 0 });
     assert!(err.to_string().contains("0"));
-}
-
-#[test]
-fn owner_control_envelope_roundtrip() {
-    let envelope = OwnerControlEnvelope {
-        r#gen: NODE_PROTOCOL_GENERATION,
-        handshake: None,
-        request: Some(OwnerControlRequest {
-            request_id: 5,
-            get_config: Some(OwnerControlGetConfigRequest {
-                requester_node_id: vec![0x10; 32],
-                target_node_id: vec![0x20; 32],
-            }),
-            watch_config: None,
-            apply_config: None,
-            refresh_inventory: None,
-            load_model: None,
-            unload_model: None,
-            ensure_model: None,
-            drain_model: None,
-            kv_cache: None,
-        }),
-        response: None,
-        error: None,
-    };
-    let decoded = decode_owner_control_envelope(&encode_owner_control_envelope(&envelope))
-        .expect("valid owner-control envelope must decode");
-    assert_eq!(decoded.request.unwrap().request_id, 5);
-}
-
-#[test]
-fn owner_control_unknown_command_rejects_with_structured_error() {
-    let envelope = OwnerControlEnvelope {
-        r#gen: NODE_PROTOCOL_GENERATION,
-        handshake: None,
-        request: Some(OwnerControlRequest {
-            request_id: 6,
-            get_config: None,
-            watch_config: None,
-            apply_config: None,
-            refresh_inventory: None,
-            load_model: None,
-            unload_model: None,
-            ensure_model: None,
-            drain_model: None,
-            kv_cache: None,
-        }),
-        response: None,
-        error: None,
-    };
-    let bytes = encode_owner_control_envelope(&envelope);
-    let err = decode_owner_control_envelope(&bytes)
-        .expect_err("missing command variant must be rejected");
-    let rejection = owner_control_rejection_envelope(&bytes, Some(6), &err);
-    let error = rejection
-        .error
-        .expect("structured rejection must carry an error");
-    assert_eq!(
-        OwnerControlErrorCode::try_from(error.code).unwrap(),
-        OwnerControlErrorCode::UnknownCommand
-    );
-}
-
-#[test]
-fn owner_control_legacy_json_rejects_with_structured_error() {
-    let legacy_json = br#"{"request_id":6,"command":"GetConfig"}"#;
-    let err = decode_owner_control_envelope(legacy_json)
-        .expect_err("legacy json must be rejected on protobuf-only control plane");
-    let rejection = owner_control_rejection_envelope(legacy_json, Some(6), &err);
-    let error = rejection
-        .error
-        .expect("structured rejection must carry an error");
-    assert_eq!(
-        OwnerControlErrorCode::try_from(error.code).unwrap(),
-        OwnerControlErrorCode::LegacyJsonUnsupported
-    );
 }

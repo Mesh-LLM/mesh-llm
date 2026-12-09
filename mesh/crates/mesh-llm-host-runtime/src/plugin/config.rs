@@ -12,16 +12,13 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 #[cfg(test)]
-pub use mesh_llm_config::{
-    BoolOrAuto, HardwareConfig, IntegerOrString, ModelFitConfig, ReasoningBudget,
-    RequestDefaultsConfig, ThroughputConfig,
-};
+pub use mesh_llm_config::{BoolOrAuto, HardwareConfig, IntegerOrString, ReasoningBudget};
 pub use mesh_llm_config::{
     ConfigDiagnostic, ConfigEditor, ConfigStore, GpuAssignment, GpuConfig, LocalServingNodeConfig,
     MeshConfig, MeshRequirementsConfig, ModelConfigDefaults, ModelConfigEditor, ModelConfigEntry,
-    ModelDefaultsEditor, ModelRuntimeKind, OwnerControlConfig, PluginConfigEditor,
-    PluginConfigEntry, PluginStartupConfig, PluginWebUiPreference, SkippyConfig, SpeculativeConfig,
-    TelemetryConfig, TelemetryMetricsConfig, apply_env_overrides, config_path, config_to_toml,
+    ModelDefaultsEditor, ModelRuntimeKind, PluginConfigEditor, PluginConfigEntry,
+    PluginStartupConfig, PluginWebUiPreference, SkippyConfig, SpeculativeConfig, TelemetryConfig,
+    TelemetryMetricsConfig, apply_env_overrides, config_path, config_to_toml,
     parse_config_toml as base_parse_config_toml, validate_config_with_plugin_schemas,
 };
 use mesh_llm_plugin::MeshVisibility;
@@ -160,20 +157,6 @@ pub(crate) fn mesh_requirements_config_to_runtime(
             required: config.require_release_attestation,
             allowed_signer_keys: config.release_signer_keys.clone(),
         },
-    }
-}
-
-pub(crate) fn mesh_requirements_config_from_runtime(
-    requirements: &MeshRequirements,
-) -> MeshRequirementsConfig {
-    MeshRequirementsConfig {
-        require_signed_gossip: requirements.require_signed_gossip,
-        min_node_version: requirements.node_version.min.clone(),
-        max_node_version: requirements.node_version.max.clone(),
-        min_protocol_version: requirements.protocol_generation.min,
-        max_protocol_version: requirements.protocol_generation.max,
-        require_release_attestation: requirements.release_attestation.required,
-        release_signer_keys: requirements.release_attestation.allowed_signer_keys.clone(),
     }
 }
 

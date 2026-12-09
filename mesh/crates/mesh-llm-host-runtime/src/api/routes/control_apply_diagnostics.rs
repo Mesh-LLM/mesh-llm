@@ -16,24 +16,6 @@ pub(super) struct LocalControlApplyDiagnosticPayload {
     help: Option<String>,
 }
 
-pub(super) fn local_control_apply_diagnostic_payload(
-    diagnostic: &mesh_client::proto::node::ConfigDiagnostic,
-) -> LocalControlApplyDiagnosticPayload {
-    let diagnostic = crate::protocol::convert::proto_config_diagnostic_to_local(diagnostic);
-    LocalControlApplyDiagnosticPayload {
-        code: control_diagnostic_code_label(diagnostic.code),
-        severity: control_diagnostic_severity_label(diagnostic.severity),
-        source: control_diagnostic_source_label(diagnostic.source),
-        schema_source: diagnostic
-            .schema_source
-            .map(control_diagnostic_schema_source_label),
-        path: diagnostic.path.map(|path| path.render()),
-        canonical_path: diagnostic.canonical_path.map(|path| path.render()),
-        message: diagnostic.message,
-        help: diagnostic.help,
-    }
-}
-
 pub(super) fn local_control_apply_diagnostic_payload_from_local(
     diagnostic: &mesh_llm_config::ConfigDiagnostic,
 ) -> LocalControlApplyDiagnosticPayload {

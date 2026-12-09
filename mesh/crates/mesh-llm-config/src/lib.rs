@@ -589,7 +589,6 @@ ctx_size = 4096
                     device: Some("metal:0".into()),
                     context_size: Some(8192),
                     parallel: Some(2),
-                    owner_control_bind: Some("127.0.0.1:0".parse().unwrap()),
                     gpu_assignment: Some(GpuAssignment::Pinned),
                     ..LocalServingNodeConfig::default()
                 })?;
@@ -827,14 +826,6 @@ gpu_id = "pci:0000:65:00.0"
             ("ConfigEditor::set_gpu_assignment", vec!["gpu.assignment"]),
             ("ConfigEditor::set_gpu_parallel", vec!["gpu.parallel"]),
             (
-                "ConfigEditor::set_owner_control_bind",
-                vec!["owner_control.bind"],
-            ),
-            (
-                "ConfigEditor::set_owner_control_advertise_addr",
-                vec!["owner_control.advertise_addr"],
-            ),
-            (
                 "ConfigEditor::set_default_runtime",
                 vec!["defaults.hardware.model_runtime"],
             ),
@@ -859,8 +850,6 @@ gpu_id = "pci:0000:65:00.0"
                 vec![
                     "version",
                     "gpu.assignment",
-                    "owner_control.bind",
-                    "owner_control.advertise_addr",
                     "models.<model-ref>.hardware.device",
                     "models.<model-ref>.model_fit.ctx_size",
                     "models.<model-ref>.throughput.parallel",

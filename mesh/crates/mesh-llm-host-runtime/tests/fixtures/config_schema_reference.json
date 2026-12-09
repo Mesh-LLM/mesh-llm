@@ -12,8 +12,7 @@
       },
       "support": "supported",
       "control_surfaces": [
-        "api",
-        "owner_control"
+        "api"
       ],
       "apply_mode": "dynamic_apply",
       "restart_scope": "none",
@@ -611,93 +610,6 @@
       }
     },
     {
-      "canonical_path": "owner_control.advertise_addr",
-      "owner": "built_in",
-      "source": {
-        "kind": "built_in"
-      },
-      "value_schema": {
-        "kind": "socket_addr"
-      },
-      "support": "supported",
-      "control_surfaces": [
-        "config_file",
-        "owner_control"
-      ],
-      "apply_mode": "dynamic_apply",
-      "restart_scope": "process_restart",
-      "visibility": "user",
-      "constraints": [
-        {
-          "kind": "requires",
-          "path": {
-            "segments": [
-              {
-                "kind": "field",
-                "name": "owner_control"
-              },
-              {
-                "kind": "field",
-                "name": "bind"
-              }
-            ]
-          }
-        }
-      ],
-      "description": "Concrete address encoded into local owner-control bootstrap payloads. Requires owner-control bind to listen on the same port.",
-      "presentation": {
-        "label": "Advertised control address",
-        "help": "Concrete address encoded into local owner-control bootstrap payloads. Requires owner-control bind to listen on the same port.",
-        "category_id": "network",
-        "category_label": "Network",
-        "category_summary": "Owner-control listener and advertised control endpoint settings",
-        "category_order": 20,
-        "setting_order": 20,
-        "placeholder": "127.0.0.1:7447",
-        "control_hint": "text"
-      },
-      "control_behavior": {
-        "enable_when": [
-          {
-            "path": {
-              "segments": [
-                {
-                  "kind": "field",
-                  "name": "owner_control"
-                },
-                {
-                  "kind": "field",
-                  "name": "bind"
-                }
-              ]
-            },
-            "operator": "present"
-          }
-        ],
-        "disable_when": [
-          {
-            "condition": {
-              "path": {
-                "segments": [
-                  {
-                    "kind": "field",
-                    "name": "owner_control"
-                  },
-                  {
-                    "kind": "field",
-                    "name": "bind"
-                  }
-                ]
-              },
-              "operator": "absent"
-            },
-            "reason": "owner_control.advertise_addr requires owner_control.bind so the advertised port is actually listening",
-            "write_policy": "omit_when_disabled"
-          }
-        ]
-      }
-    },
-    {
       "canonical_path": "plugin.<plugin-name>.startup.connect_timeout_secs",
       "owner": "built_in",
       "source": {
@@ -748,7 +660,7 @@
       "support": "supported",
       "control_surfaces": [
         "config_file",
-        "owner_control",
+        "api",
         "plugin_manifest"
       ],
       "apply_mode": "dynamic_apply",
@@ -773,7 +685,7 @@
       "support": "supported",
       "control_surfaces": [
         "config_file",
-        "owner_control",
+        "api",
         "plugin_manifest"
       ],
       "apply_mode": "dynamic_apply",
@@ -798,7 +710,7 @@
       "support": "supported",
       "control_surfaces": [
         "config_file",
-        "owner_control",
+        "api",
         "plugin_manifest"
       ],
       "apply_mode": "dynamic_apply",
@@ -913,7 +825,7 @@
         "help": "Bind the OpenAI-compatible API and web console listeners to 0.0.0.0 instead of 127.0.0.1. This matches --listen-all and is useful for containers or exposed LAN hosts.",
         "category_id": "network",
         "category_label": "Network",
-        "category_summary": "Owner-control listener and advertised control endpoint settings",
+        "category_summary": "Local listener settings",
         "category_order": 20,
         "setting_order": 30,
         "control_hint": "toggle"

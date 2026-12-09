@@ -1,4 +1,3 @@
-mod batch_runner;
 pub(super) mod chat;
 mod control_apply_diagnostics;
 mod diagnostics;
@@ -94,21 +93,13 @@ pub(super) const DISPATCH_REQUEST: DispatchRequestFn =
                 | ("GET", "/api/runtime/processes")
                 | ("GET", "/api/runtime/stages")
                 | ("GET", "/api/runtime/config-schema")
+                | ("GET" | "PUT", "/api/runtime/config")
+                | ("POST", "/api/runtime/inventory/scan" | "/api/runtime/model-intents")
                 | ("GET", "/api/runtime/config-control-state")
                 | ("GET", "/api/runtime/kv-cache")
-                | ("GET", "/api/runtime/control-bootstrap")
                 | ("GET", "/api/runtime/control/owner-control-token")
                 | ("GET", "/api/runtime/intents")
                 | ("GET", "/api/runtime/activity")
-                | ("POST", "/api/runtime/control/get-config")
-                | ("POST", "/api/runtime/control/scan-refresh")
-                | ("POST", "/api/runtime/control/refresh-inventory")
-                | ("POST", "/api/runtime/control/apply-config")
-                | ("POST", "/api/runtime/control/kv-cache")
-                | ("POST", "/api/runtime/control/load-model")
-                | ("POST", "/api/runtime/control/unload-model")
-                | ("POST", "/api/runtime/control/ensure-model")
-                | ("POST", "/api/runtime/control/drain-model")
                 | ("POST", "/api/runtime/config/validate")
                 | ("POST", "/api/runtime/mesh-guardrails")
                 | ("POST", "/api/runtime/models")

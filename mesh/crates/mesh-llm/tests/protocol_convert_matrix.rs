@@ -1,19 +1,13 @@
 //! Protocol Conversion Matrix Tests
 //!
 //! Covers the v0↔v1 conversion paths exposed by `mesh-client::protocol`:
-//! `canonical_config_hash`, frame encode/decode round-trips, frame validation,
+//! frame encode/decode round-trips, frame validation,
 //! and the v0 legacy tunnel-map decode path.
 
-use mesh_client::proto::node::{
-    GossipFrame, NodeConfigSnapshot, NodeGpuConfig, NodeModelEntry, OwnerControlEnvelope,
-    OwnerControlGetConfigRequest, OwnerControlRequest, PeerAnnouncement,
-};
-use mesh_client::protocol::convert::canonical_config_hash;
+use mesh_client::proto::node::{GossipFrame, PeerAnnouncement};
 use mesh_client::protocol::{
     ControlFrameError, MAX_CONTROL_FRAME_BYTES, NODE_PROTOCOL_GENERATION, STREAM_GOSSIP,
-    STREAM_TUNNEL_MAP, decode_control_frame, decode_legacy_tunnel_map_frame,
-    decode_owner_control_envelope, encode_control_frame, encode_owner_control_envelope,
-    owner_control_rejection_envelope,
+    STREAM_TUNNEL_MAP, decode_control_frame, decode_legacy_tunnel_map_frame, encode_control_frame,
 };
 use mesh_llm_host_runtime::{
     BootstrapStatus, DirectPeerProofStatus, MeshGenesisPolicy, MeshRequirementDecision,
@@ -98,27 +92,6 @@ fn signed_policy_and_owner() -> (SignedMeshGenesisPolicy, OwnerKeypair) {
     (signed, owner)
 }
 
-fn minimal_config() -> NodeConfigSnapshot {
-    NodeConfigSnapshot {
-        version: 1,
-        gpu: Some(NodeGpuConfig {
-            assignment: mesh_client::proto::node::GpuAssignment::Auto as i32,
-        }),
-        models: vec![NodeModelEntry {
-            model: "Qwen3-8B".to_string(),
-            mmproj: None,
-            ctx_size: None,
-            gpu_id: None,
-            model_ref: None,
-            mmproj_ref: None,
-        }],
-        plugins: vec![],
-        config_toml: None,
-        mesh_requirements: None,
-        lifecycle_log_parser: None,
-    }
-}
-
 fn valid_gossip_frame() -> GossipFrame {
     GossipFrame {
         signed_records: Vec::new(),
@@ -134,39 +107,6 @@ fn valid_gossip_frame() -> GossipFrame {
 }
 
 // ── canonical_config_hash ─────────────────────────────────────────────────────
-
-#[test]
-fn canonical_config_hash_output_is_32_bytes() {
-    let hash = canonical_config_hash(&minimal_config());
-    assert_eq!(hash.len(), 32);
-}
-
-#[test]
-fn canonical_config_hash_is_deterministic() {
-    let a = canonical_config_hash(&minimal_config());
-    let b = canonical_config_hash(&minimal_config());
-    assert_eq!(a, b);
-}
-
-#[test]
-fn canonical_config_hash_differs_for_different_configs() {
-    let config_a = minimal_config();
-    let mut config_b = minimal_config();
-    config_b.models.push(NodeModelEntry {
-        model: "GLM-4.7-Flash".to_string(),
-        mmproj: None,
-        ctx_size: None,
-        gpu_id: None,
-        model_ref: None,
-        mmproj_ref: None,
-    });
-    assert_ne!(
-        canonical_config_hash(&config_a),
-        canonical_config_hash(&config_b)
-    );
-}
-
-// ── encode_control_frame + decode_control_frame round-trips ──────────────────
 
 #[test]
 fn gossip_frame_encodes_and_decodes_intact() {
@@ -262,82 +202,6 @@ fn gossip_frame_with_wrong_generation_is_rejected() {
     let err = decode_control_frame::<GossipFrame>(STREAM_GOSSIP, &encoded)
         .expect_err("gossip frame with gen=0 must be rejected");
     assert!(matches!(err, ControlFrameError::BadGeneration { got: 0 }));
-}
-
-#[test]
-fn owner_control_get_config_roundtrip_works() {
-    let envelope = OwnerControlEnvelope {
-        r#gen: NODE_PROTOCOL_GENERATION,
-        handshake: None,
-        request: Some(OwnerControlRequest {
-            request_id: 77,
-            get_config: Some(OwnerControlGetConfigRequest {
-                requester_node_id: vec![0x11; 32],
-                target_node_id: vec![0x22; 32],
-            }),
-            watch_config: None,
-            apply_config: None,
-            refresh_inventory: None,
-            load_model: None,
-            unload_model: None,
-            ensure_model: None,
-            drain_model: None,
-            kv_cache: None,
-        }),
-        response: None,
-        error: None,
-    };
-    let decoded = decode_owner_control_envelope(&encode_owner_control_envelope(&envelope))
-        .expect("valid owner control envelope must decode");
-    assert_eq!(decoded.request.unwrap().request_id, 77);
-}
-
-#[test]
-fn owner_control_unknown_command_maps_to_structured_error() {
-    let envelope = OwnerControlEnvelope {
-        r#gen: NODE_PROTOCOL_GENERATION,
-        handshake: None,
-        request: Some(OwnerControlRequest {
-            request_id: 88,
-            get_config: None,
-            watch_config: None,
-            apply_config: None,
-            refresh_inventory: None,
-            load_model: None,
-            unload_model: None,
-            ensure_model: None,
-            drain_model: None,
-            kv_cache: None,
-        }),
-        response: None,
-        error: None,
-    };
-    let bytes = encode_owner_control_envelope(&envelope);
-    let err = decode_owner_control_envelope(&bytes)
-        .expect_err("missing command variant must fail validation");
-    let rejection = owner_control_rejection_envelope(&bytes, Some(88), &err);
-    let error = rejection
-        .error
-        .expect("rejection must carry structured error");
-    assert_eq!(
-        mesh_client::proto::node::OwnerControlErrorCode::try_from(error.code).unwrap(),
-        mesh_client::proto::node::OwnerControlErrorCode::UnknownCommand
-    );
-}
-
-#[test]
-fn owner_control_legacy_json_maps_to_structured_error() {
-    let legacy_json = br#"{"request_id":99,"command":"GetConfig"}"#;
-    let err = decode_owner_control_envelope(legacy_json)
-        .expect_err("legacy json must be rejected by protobuf-only owner-control lane");
-    let rejection = owner_control_rejection_envelope(legacy_json, Some(99), &err);
-    let error = rejection
-        .error
-        .expect("rejection must carry structured error");
-    assert_eq!(
-        mesh_client::proto::node::OwnerControlErrorCode::try_from(error.code).unwrap(),
-        mesh_client::proto::node::OwnerControlErrorCode::LegacyJsonUnsupported
-    );
 }
 
 #[test]

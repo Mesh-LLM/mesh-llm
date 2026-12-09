@@ -4,29 +4,22 @@ use super::super::{
     status::decode_runtime_model_path,
 };
 use super::control_apply_diagnostics::{
-    LocalControlApplyDiagnosticPayload, local_control_apply_diagnostic_payload,
-    local_control_apply_diagnostic_payload_from_local,
+    LocalControlApplyDiagnosticPayload, local_control_apply_diagnostic_payload_from_local,
 };
 use super::runtime_control_state::collect_runtime_config_control_state_payload;
+mod local_config;
+mod local_operations;
 mod owner_control_credential;
-mod plugin_approval;
 use super::runtime_load_request::parse_runtime_load_request;
 use crate::config_schema::{EngineConfigSchemaDescriptor, export_runtime_config_schema_reference};
-use crate::crypto::{
-    OwnerKeychainLoadError, keystore_metadata, load_keystore, load_owner_keypair_from_keychain,
-};
+use crate::mesh::runtime_config::plugin_command_approval::PluginCommandApproval;
 use crate::plugin::validate_config_diagnostics_with_installed_plugin_schemas;
-use mesh_client::{
-    ClientBuilder, ControlPlaneBootstrapOptions, ControlPlaneClientError, ControlPlaneConnection,
-    InviteToken, OwnerControlRemoteError, client::control_plane::OwnerControlScanRefreshResult,
-};
+use mesh_llm_config::ConfigDiagnosticSeverity;
 use mesh_llm_config::{
     ConfigConditionValue, ConfigControlAvailabilitySource, ConfigDisabledWritePolicy,
     ConfigOptionsSource,
 };
-use mesh_llm_config::{ConfigDiagnosticSeverity, legacy_validation_error_text};
 use mesh_llm_node::serving::{UnloadOptions, UnloadTarget};
-use plugin_approval::RawPluginCommandApproval;
 use serde::{Deserialize, Serialize};
 use skippy_inference_api::GuardrailMode;
 use std::collections::BTreeMap;
@@ -34,9 +27,7 @@ use std::net::SocketAddr;
 
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
-use zeroize::Zeroizing;
 
-const CONTROL_KV_CACHE_BATCH_TIMEOUT_SECS: u64 = 45;
 /// A route future that is already on the heap.
 ///
 /// In a debug build, a `match` whose arms each await an `async fn` reserves one
@@ -71,22 +62,16 @@ pub(super) async fn handle(
     }
 }
 
-/// Owner-control routes make the host act as the owner on the caller's
-/// behalf, so they require the owner-control bearer credential on top of
-/// loopback reachability. Reads that expose no secret material (bootstrap,
-/// schema, control-state, validate, kv-cache status) stay loopback-only.
+/// Reads that disclose local configuration and writes that change runtime
+/// state require the management credential in addition to loopback access.
 fn requires_owner_control_credential(method: &str, path_only: &str) -> bool {
     matches!(
         (method, path_only),
-        ("POST", "/api/runtime/control/get-config")
-            | ("POST", "/api/runtime/control/scan-refresh")
-            | ("POST", "/api/runtime/control/refresh-inventory")
-            | ("POST", "/api/runtime/control/apply-config")
-            | ("POST", "/api/runtime/control/kv-cache")
-            | ("POST", "/api/runtime/control/load-model")
-            | ("POST", "/api/runtime/control/unload-model")
-            | ("POST", "/api/runtime/control/ensure-model")
-            | ("POST", "/api/runtime/control/drain-model")
+        ("GET" | "PUT", "/api/runtime/config")
+            | (
+                "POST",
+                "/api/runtime/inventory/scan" | "/api/runtime/model-intents"
+            )
             | ("POST", "/api/runtime/models")
             | ("POST", "/api/runtime/kv-cache/prune")
             | ("POST", "/api/runtime/mesh-guardrails")
@@ -111,11 +96,11 @@ async fn handle_get(
         "/api/runtime/processes" => handle_runtime_processes(stream, state).await,
         "/api/runtime/stages" => handle_runtime_stages(stream, state).await,
         "/api/runtime/config-schema" => handle_runtime_config_schema(stream).await,
+        "/api/runtime/config" => Box::pin(local_config::get(stream, state)).await,
         "/api/runtime/config-control-state" => {
             handle_runtime_config_control_state(stream, state).await
         }
         "/api/runtime/kv-cache" => super::kv_cache::handle_status(stream).await,
-        "/api/runtime/control-bootstrap" => handle_control_bootstrap(stream, state).await,
         "/api/runtime/control/owner-control-token" => {
             owner_control_credential::reject_token_disclosure(stream).await
         }
@@ -133,25 +118,12 @@ async fn handle_post(
     body: &str,
 ) -> anyhow::Result<()> {
     match path_only {
-        "/api/runtime/control/get-config" => handle_control_get_config(stream, state, body).await,
-        "/api/runtime/control/scan-refresh" => {
-            handle_control_scan_refresh(stream, state, body).await
+        "/api/runtime/inventory/scan" => {
+            Box::pin(local_operations::scan_inventory(stream, state)).await
         }
-        "/api/runtime/control/refresh-inventory" => {
-            handle_control_refresh_inventory(stream, state, body).await
+        "/api/runtime/model-intents" => {
+            Box::pin(local_operations::submit_intent(stream, state, body)).await
         }
-        "/api/runtime/control/apply-config" => {
-            handle_control_apply_config(stream, state, body).await
-        }
-        "/api/runtime/control/kv-cache" => handle_control_kv_cache(stream, state, body).await,
-        "/api/runtime/control/load-model" => handle_control_load_model(stream, state, body).await,
-        "/api/runtime/control/unload-model" => {
-            handle_control_unload_model(stream, state, body).await
-        }
-        "/api/runtime/control/ensure-model" => {
-            handle_control_ensure_model(stream, state, body).await
-        }
-        "/api/runtime/control/drain-model" => handle_control_drain_model(stream, state, body).await,
         "/api/runtime/config/validate" => handle_runtime_config_validate(stream, body).await,
         "/api/runtime/mesh-guardrails" => handle_set_mesh_guardrails(stream, state, body).await,
         "/api/runtime/models" => handle_load_model(stream, state, body).await,
@@ -167,6 +139,7 @@ async fn handle_put(
     body: &str,
 ) -> anyhow::Result<()> {
     match path_only {
+        "/api/runtime/config" => Box::pin(local_config::apply(stream, state, body)).await,
         "/api/runtime/activity/override" => {
             super::runtime_activity::handle_put(stream, state, body).await
         }
@@ -191,23 +164,6 @@ async fn handle_delete(
         p if p.starts_with("/api/runtime/models/") => handle_unload_model(stream, state, p).await,
         _ => Ok(()),
     }
-}
-
-fn handle_control_bootstrap<'a>(
-    stream: &'a mut TcpStream,
-    state: &'a MeshApi,
-) -> BoxedRouteFuture<'a> {
-    Box::pin(handle_control_bootstrap_inner(stream, state))
-}
-
-async fn handle_control_bootstrap_inner(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-) -> anyhow::Result<()> {
-    if !ensure_loopback_control_caller(stream).await? {
-        return Ok(());
-    }
-    respond_json(stream, 200, &state.control_bootstrap().await).await
 }
 
 fn handle_runtime_config_schema<'a>(stream: &'a mut TcpStream) -> BoxedRouteFuture<'a> {
@@ -250,36 +206,6 @@ async fn handle_runtime_config_control_state_inner(
 }
 
 #[derive(Debug, Deserialize)]
-struct ControlEndpointRequest {
-    endpoint: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct ApplyConfigRequest {
-    endpoint: Option<String>,
-    expected_revision: u64,
-    config: crate::plugin::MeshConfig,
-    plugin_command_approvals: Vec<RawPluginCommandApproval>,
-}
-
-#[derive(Debug, Deserialize)]
-struct RawApplyConfigRequest {
-    endpoint: Option<String>,
-    expected_revision: u64,
-    config: serde_json::Value,
-    #[serde(default)]
-    plugin_command_approvals: Vec<RawPluginCommandApproval>,
-}
-
-#[derive(Debug, Deserialize)]
-struct ControlKvCacheRequest {
-    endpoints: Vec<String>,
-    operation: String,
-    target_bytes: Option<u64>,
-    model_identity: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
 struct ValidateConfigRequest {
     toml: String,
     path: Option<String>,
@@ -290,28 +216,6 @@ struct OpenAiGuardrailsModeRequest {
     mode: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct ControlLifecycleModelRequest {
-    endpoint: Option<String>,
-    model: Option<String>,
-    instance_id: Option<String>,
-    profile: Option<String>,
-}
-
-#[derive(Clone, Copy)]
-enum ControlLifecycleOperation {
-    Load,
-    Unload,
-    Ensure,
-    Drain,
-}
-
-struct ControlLifecycleTarget {
-    model: String,
-    instance_id: Option<String>,
-    profile: Option<String>,
-}
-
 #[derive(Debug, Serialize)]
 struct LocalControlSnapshotPayload {
     node_id: String,
@@ -320,13 +224,6 @@ struct LocalControlSnapshotPayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     hostname: Option<String>,
     config: crate::plugin::MeshConfig,
-}
-
-#[derive(Debug, Serialize)]
-struct LocalControlScanRefreshPayload {
-    target_node_id: String,
-    disposition: Option<String>,
-    inventory: Option<Vec<LocalControlInventoryEntryPayload>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -392,34 +289,6 @@ struct LocalConfigValidatePayload {
     diagnostics: Vec<LocalControlApplyDiagnosticPayload>,
 }
 
-#[derive(Debug, Serialize)]
-struct LocalControlErrorPayload {
-    code: String,
-    message: String,
-    legacy_retry_allowed: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    current_revision: Option<u64>,
-}
-
-#[derive(Debug, Serialize)]
-struct LocalControlKvCachePayload {
-    results: Vec<LocalControlKvCacheResult>,
-}
-
-#[derive(Debug, Serialize)]
-struct LocalControlKvCacheResult {
-    endpoint: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    target_node_id: Option<String>,
-    operation: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    freed_bytes: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    status: Option<serde_json::Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<LocalControlErrorPayload>,
-}
-
 #[derive(Clone, Debug, Default, Serialize)]
 pub(crate) struct ConfigControlStatePayload {
     #[serde(default)]
@@ -450,466 +319,6 @@ pub(crate) struct ConfigControlOption {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) reason: Option<String>,
     pub(crate) source: ConfigOptionsSource,
-}
-
-async fn handle_control_get_config(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-    body: &str,
-) -> anyhow::Result<()> {
-    if !ensure_loopback_control_caller(stream).await? {
-        return Ok(());
-    }
-    let request: ControlEndpointRequest = match serde_json::from_str(body) {
-        Ok(request) => request,
-        Err(_) => return respond_error(stream, 400, "Invalid JSON body").await,
-    };
-    let endpoint = match required_control_endpoint(request.endpoint) {
-        Ok(endpoint) => endpoint,
-        Err(error) => return respond_control_error(stream, error).await,
-    };
-    match connect_owner_control_client(state, &endpoint).await {
-        Ok(client) => {
-            let result = client.get_config().await;
-            client.close().await;
-            match result {
-                Ok(snapshot) => respond_json(
-                    stream,
-                    200,
-                    &serde_json::json!({ "snapshot": local_control_snapshot_payload(snapshot) }),
-                )
-                .await,
-                Err(error) => respond_control_error(stream, control_error_from_client(error)).await,
-            }
-        }
-        Err(error) => respond_control_error(stream, error).await,
-    }
-}
-
-async fn handle_control_refresh_inventory(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-    body: &str,
-) -> anyhow::Result<()> {
-    if !ensure_loopback_control_caller(stream).await? {
-        return Ok(());
-    }
-    let request: ControlEndpointRequest = match serde_json::from_str(body) {
-        Ok(request) => request,
-        Err(_) => return respond_error(stream, 400, "Invalid JSON body").await,
-    };
-    let endpoint = match required_control_endpoint(request.endpoint) {
-        Ok(endpoint) => endpoint,
-        Err(error) => return respond_control_error(stream, error).await,
-    };
-    match connect_owner_control_client(state, &endpoint).await {
-        Ok(client) => {
-            let result = client.refresh_inventory().await;
-            client.close().await;
-            match result {
-                Ok(snapshot) => respond_json(
-                    stream,
-                    200,
-                    &serde_json::json!({ "snapshot": local_control_snapshot_payload(snapshot) }),
-                )
-                .await,
-                Err(error) => respond_control_error(stream, control_error_from_client(error)).await,
-            }
-        }
-        Err(error) => respond_control_error(stream, error).await,
-    }
-}
-
-async fn handle_control_scan_refresh(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-    body: &str,
-) -> anyhow::Result<()> {
-    if !ensure_loopback_control_caller(stream).await? {
-        return Ok(());
-    }
-    let request: ControlEndpointRequest = match serde_json::from_str(body) {
-        Ok(request) => request,
-        Err(_) => return respond_error(stream, 400, "Invalid JSON body").await,
-    };
-    let endpoint = match required_control_endpoint(request.endpoint) {
-        Ok(endpoint) => endpoint,
-        Err(error) => return respond_control_error(stream, error).await,
-    };
-    match connect_owner_control_client(state, &endpoint).await {
-        Ok(client) => {
-            let result = client.scan_refresh().await;
-            client.close().await;
-            match result {
-                Ok(response) => {
-                    respond_json(stream, 200, &local_control_scan_refresh_payload(response)).await
-                }
-                Err(error) => respond_control_error(stream, control_error_from_client(error)).await,
-            }
-        }
-        Err(error) => respond_control_error(stream, error).await,
-    }
-}
-
-async fn handle_control_apply_config(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-    body: &str,
-) -> anyhow::Result<()> {
-    if !ensure_loopback_control_caller(stream).await? {
-        return Ok(());
-    }
-    let raw_request: RawApplyConfigRequest = match serde_json::from_str(body) {
-        Ok(request) => request,
-        Err(_) => return respond_error(stream, 400, "Invalid JSON body").await,
-    };
-    let raw_config_toml = toml::to_string(&raw_request.config).ok();
-    let request = ApplyConfigRequest {
-        endpoint: raw_request.endpoint,
-        expected_revision: raw_request.expected_revision,
-        config: match serde_json::from_value(raw_request.config) {
-            Ok(config) => config,
-            Err(_) => return respond_error(stream, 400, "Invalid JSON body").await,
-        },
-        plugin_command_approvals: raw_request.plugin_command_approvals,
-    };
-    let endpoint = match required_control_endpoint(request.endpoint) {
-        Ok(endpoint) => endpoint,
-        Err(error) => return respond_control_error(stream, error).await,
-    };
-    let diagnostics = validate_config_diagnostics_with_installed_plugin_schemas(
-        &request.config,
-        raw_config_toml.as_deref(),
-    );
-    if diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.severity == ConfigDiagnosticSeverity::Error)
-    {
-        return respond_json(
-            stream,
-            200,
-            &LocalControlApplyPayload {
-                success: false,
-                current_revision: request.expected_revision,
-                config_hash: hex::encode(crate::protocol::convert::canonical_config_hash(
-                    &crate::protocol::convert::mesh_config_to_proto(&request.config),
-                )),
-                apply_mode: "unspecified".to_string(),
-                error: Some(legacy_validation_error_text(&diagnostics)),
-                diagnostics: diagnostics
-                    .iter()
-                    .map(local_control_apply_diagnostic_payload_from_local)
-                    .collect(),
-            },
-        )
-        .await;
-    }
-    match connect_owner_control_client(state, &endpoint).await {
-        Ok(client) => {
-            let result = client
-                .apply_config(
-                    request.expected_revision,
-                    crate::protocol::convert::mesh_config_to_proto(&request.config),
-                    request
-                        .plugin_command_approvals
-                        .iter()
-                        .map(RawPluginCommandApproval::to_proto)
-                        .collect(),
-                )
-                .await;
-            client.close().await;
-            match result {
-                Ok(response) => {
-                    respond_json(
-                        stream,
-                        200,
-                        &LocalControlApplyPayload {
-                            success: response.success,
-                            current_revision: response.current_revision,
-                            config_hash: hex::encode(response.config_hash),
-                            apply_mode: control_apply_mode_label(response.apply_mode),
-                            error: response.error,
-                            diagnostics: response
-                                .diagnostics
-                                .iter()
-                                .map(local_control_apply_diagnostic_payload)
-                                .collect(),
-                        },
-                    )
-                    .await
-                }
-                Err(error) => respond_control_error(stream, control_error_from_client(error)).await,
-            }
-        }
-        Err(error) => respond_control_error(stream, error).await,
-    }
-}
-
-async fn handle_control_kv_cache(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-    body: &str,
-) -> anyhow::Result<()> {
-    if !ensure_loopback_control_caller(stream).await? {
-        return Ok(());
-    }
-    let request: ControlKvCacheRequest = match serde_json::from_str(body) {
-        Ok(request) => request,
-        Err(_) => return respond_error(stream, 400, "Invalid JSON body").await,
-    };
-    if request.endpoints.is_empty() {
-        return respond_error(
-            stream,
-            400,
-            "at least one owner-control endpoint is required",
-        )
-        .await;
-    }
-    if request.endpoints.len() > super::batch_runner::MAX_TARGETS {
-        return respond_error(
-            stream,
-            400,
-            "at most 256 owner-control endpoints are allowed",
-        )
-        .await;
-    }
-    let operation = match request.operation.as_str() {
-        "status" => mesh_client::proto::node::OwnerControlKvCacheOperation::Status,
-        "prune" => mesh_client::proto::node::OwnerControlKvCacheOperation::Prune,
-        "clear" => mesh_client::proto::node::OwnerControlKvCacheOperation::Clear,
-        _ => return respond_error(stream, 400, "unknown kv-cache operation").await,
-    };
-    let operation_label = request.operation.clone();
-    let results = super::batch_runner::run(
-        request.endpoints,
-        std::time::Duration::from_secs(CONTROL_KV_CACHE_BATCH_TIMEOUT_SECS),
-        |endpoint| {
-            execute_control_kv_cache_target(
-                state,
-                endpoint,
-                request.operation.clone(),
-                operation,
-                request.target_bytes,
-                request.model_identity.clone(),
-            )
-        },
-        |endpoint| LocalControlKvCacheResult {
-            endpoint,
-            target_node_id: None,
-            operation: operation_label.clone(),
-            freed_bytes: None,
-            status: None,
-            error: Some(LocalControlErrorPayload {
-                code: "control_timeout".to_string(),
-                message: format!(
-                    "kv-cache batch exceeded its {CONTROL_KV_CACHE_BATCH_TIMEOUT_SECS}-second deadline before a receipt was returned"
-                ),
-                legacy_retry_allowed: false,
-                current_revision: None,
-            }),
-        },
-    )
-    .await;
-    respond_json(stream, 200, &LocalControlKvCachePayload { results }).await
-}
-
-async fn execute_control_kv_cache_target(
-    state: &MeshApi,
-    endpoint: String,
-    operation_label: String,
-    operation: mesh_client::proto::node::OwnerControlKvCacheOperation,
-    target_bytes: Option<u64>,
-    model_identity: Option<String>,
-) -> LocalControlKvCacheResult {
-    let mut result = LocalControlKvCacheResult {
-        endpoint: endpoint.clone(),
-        target_node_id: None,
-        operation: operation_label,
-        freed_bytes: None,
-        status: None,
-        error: None,
-    };
-    match connect_owner_control_client(state, &endpoint).await {
-        Ok(client) => {
-            result.target_node_id = Some(hex::encode(client.target_node_id()));
-            let response = client
-                .kv_cache(operation, target_bytes, model_identity)
-                .await;
-            client.close().await;
-            match response {
-                Ok(response) => {
-                    result.freed_bytes = response.freed_bytes;
-                    match serde_json::from_slice(&response.status_json) {
-                        Ok(status) => result.status = Some(status),
-                        Err(error) => {
-                            result.error = Some(control_error_from_anyhow(anyhow::anyhow!(
-                                "invalid kv-cache status from target: {error}"
-                            )));
-                        }
-                    }
-                }
-                Err(error) => result.error = Some(control_error_from_client(error)),
-            }
-        }
-        Err(error) => result.error = Some(error),
-    }
-    result
-}
-
-async fn handle_control_load_model(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-    body: &str,
-) -> anyhow::Result<()> {
-    handle_control_lifecycle_model(stream, state, body, ControlLifecycleOperation::Load).await
-}
-
-async fn handle_control_unload_model(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-    body: &str,
-) -> anyhow::Result<()> {
-    handle_control_lifecycle_model(stream, state, body, ControlLifecycleOperation::Unload).await
-}
-
-async fn handle_control_ensure_model(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-    body: &str,
-) -> anyhow::Result<()> {
-    handle_control_lifecycle_model(stream, state, body, ControlLifecycleOperation::Ensure).await
-}
-
-async fn handle_control_drain_model(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-    body: &str,
-) -> anyhow::Result<()> {
-    handle_control_lifecycle_model(stream, state, body, ControlLifecycleOperation::Drain).await
-}
-
-async fn handle_control_lifecycle_model(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-    body: &str,
-    operation: ControlLifecycleOperation,
-) -> anyhow::Result<()> {
-    if !ensure_loopback_control_caller(stream).await? {
-        return Ok(());
-    }
-    let request: ControlLifecycleModelRequest = match serde_json::from_str(body) {
-        Ok(request) => request,
-        Err(_) => return respond_error(stream, 400, "Invalid JSON body").await,
-    };
-    let endpoint = request.endpoint.clone();
-    let target = match validate_control_lifecycle_target(operation, request) {
-        Ok(target) => target,
-        Err(message) => return respond_error(stream, 400, message).await,
-    };
-    let endpoint = match required_control_endpoint(endpoint) {
-        Ok(endpoint) => endpoint,
-        Err(error) => return respond_control_error(stream, error).await,
-    };
-    match connect_owner_control_client(state, &endpoint).await {
-        Ok(client) => {
-            let result = invoke_control_lifecycle(&client, operation, target).await;
-            client.close().await;
-            match result {
-                Ok(response) => respond_json(stream, 200, &response).await,
-                Err(error) => respond_control_error(stream, control_error_from_client(error)).await,
-            }
-        }
-        Err(error) => respond_control_error(stream, error).await,
-    }
-}
-
-fn validate_control_lifecycle_target(
-    operation: ControlLifecycleOperation,
-    request: ControlLifecycleModelRequest,
-) -> Result<ControlLifecycleTarget, &'static str> {
-    let ControlLifecycleModelRequest {
-        model,
-        instance_id,
-        profile,
-        ..
-    } = request;
-    match operation {
-        ControlLifecycleOperation::Load | ControlLifecycleOperation::Ensure => {
-            match (model, instance_id) {
-                (Some(model), None) if !model.trim().is_empty() => Ok(ControlLifecycleTarget {
-                    model,
-                    instance_id: None,
-                    profile,
-                }),
-                _ if matches!(operation, ControlLifecycleOperation::Load) => {
-                    Err("load-model requires a model reference and does not accept an instance id")
-                }
-                _ => Err(
-                    "ensure-model requires a model reference and does not accept an instance id",
-                ),
-            }
-        }
-        ControlLifecycleOperation::Unload | ControlLifecycleOperation::Drain => {
-            let target = match (model, instance_id, profile) {
-                (Some(model), None, None) if !model.trim().is_empty() => {
-                    Some(ControlLifecycleTarget {
-                        model,
-                        instance_id: None,
-                        profile: None,
-                    })
-                }
-                (None, Some(instance_id), None) if !instance_id.trim().is_empty() => {
-                    Some(ControlLifecycleTarget {
-                        model: String::new(),
-                        instance_id: Some(instance_id),
-                        profile: None,
-                    })
-                }
-                _ => None,
-            };
-            target.ok_or({
-                if matches!(operation, ControlLifecycleOperation::Unload) {
-                    "unload-model requires exactly one model reference or instance id"
-                } else {
-                    "drain-model requires exactly one model reference or instance id"
-                }
-            })
-        }
-    }
-}
-
-async fn invoke_control_lifecycle(
-    client: &mesh_client::OwnerControlClient,
-    operation: ControlLifecycleOperation,
-    target: ControlLifecycleTarget,
-) -> Result<serde_json::Value, ControlPlaneClientError> {
-    let (intent_id, accepted_state, response_target) = match operation {
-        ControlLifecycleOperation::Load => {
-            let response = client.load_model(target.model, target.profile).await?;
-            (response.intent_id, response.accepted_state, response.target)
-        }
-        ControlLifecycleOperation::Unload => {
-            let response = client
-                .unload_model(target.model, target.instance_id)
-                .await?;
-            (response.intent_id, response.accepted_state, response.target)
-        }
-        ControlLifecycleOperation::Ensure => {
-            let response = client.ensure_model(target.model, target.profile).await?;
-            (response.intent_id, response.accepted_state, response.target)
-        }
-        ControlLifecycleOperation::Drain => {
-            let response = client.drain_model(target.model, target.instance_id).await?;
-            (response.intent_id, response.accepted_state, response.target)
-        }
-    };
-    Ok(serde_json::json!({
-        "accepted": true,
-        "intent_id": intent_id,
-        "accepted_state": accepted_state,
-        "model": response_target.as_ref().map(|target| &target.canonical_model_ref),
-        "instance_id": response_target.as_ref().and_then(|target| target.instance_id.as_deref()),
-    }))
 }
 
 async fn handle_runtime_config_validate(stream: &mut TcpStream, body: &str) -> anyhow::Result<()> {
@@ -958,39 +367,6 @@ async fn handle_runtime_config_validate(stream: &mut TcpStream, body: &str) -> a
         },
     )
     .await
-}
-
-async fn connect_owner_control_client(
-    state: &MeshApi,
-    endpoint: &str,
-) -> Result<mesh_client::OwnerControlClient, LocalControlErrorPayload> {
-    let owner_key_path = state.owner_key_path().await;
-    let owner_keypair =
-        load_local_owner_keypair(owner_key_path.as_deref()).map_err(control_error_from_anyhow)?;
-    let client = ClientBuilder::new(owner_keypair, InviteToken("local-control".to_string()))
-        .build()
-        .map_err(|error| control_error_from_anyhow(anyhow::anyhow!(error.to_string())))?;
-    let connection = client
-        .connect_control_plane(ControlPlaneBootstrapOptions::new().with_control_endpoint(endpoint))
-        .await
-        .map_err(control_error_from_client)?;
-    match connection {
-        ControlPlaneConnection::OwnerControl(client) => Ok(*client),
-    }
-}
-
-fn required_control_endpoint(endpoint: Option<String>) -> Result<String, LocalControlErrorPayload> {
-    match endpoint.map(|value| value.trim().to_string()) {
-        Some(endpoint) if !endpoint.is_empty() => Ok(endpoint),
-        _ => Err(LocalControlErrorPayload {
-            code: "control_endpoint_required".to_string(),
-            message:
-                "owner-control endpoint must be supplied explicitly; no gossip or peer inference is used"
-                    .to_string(),
-            legacy_retry_allowed: false,
-            current_revision: None,
-        }),
-    }
 }
 
 pub(super) async fn ensure_loopback_control_caller(stream: &mut TcpStream) -> anyhow::Result<bool> {
@@ -1085,63 +461,8 @@ async fn ensure_owner_control_local_user(stream: &mut TcpStream) -> anyhow::Resu
     }
 }
 
-fn local_control_snapshot_payload(
-    snapshot: mesh_client::proto::node::OwnerControlConfigSnapshot,
-) -> LocalControlSnapshotPayload {
-    let mut config = snapshot
-        .config
-        .as_ref()
-        .map(crate::protocol::convert::proto_config_to_mesh)
-        .unwrap_or_default();
-    crate::protocol::config_redaction::redact_telemetry_headers(&mut config);
-    LocalControlSnapshotPayload {
-        node_id: hex::encode(snapshot.node_id),
-        revision: snapshot.revision,
-        config_hash: hex::encode(snapshot.config_hash),
-        hostname: snapshot.hostname,
-        config,
-    }
-}
-
-fn local_control_scan_refresh_payload(
-    response: OwnerControlScanRefreshResult,
-) -> LocalControlScanRefreshPayload {
-    let target_node_id = hex::encode(&response.snapshot.node_id);
-    let (disposition, inventory) = match response.inventory {
-        Some(inventory) => (
-            Some(control_scan_disposition_label(inventory.disposition)),
-            Some(
-                inventory
-                    .entries
-                    .into_iter()
-                    .map(local_control_inventory_entry_payload)
-                    .collect(),
-            ),
-        ),
-        None => (None, None),
-    };
-    LocalControlScanRefreshPayload {
-        target_node_id,
-        disposition,
-        inventory,
-    }
-}
-
-fn control_scan_disposition_label(value: i32) -> String {
-    match mesh_client::proto::node::OwnerControlRefreshInventoryDisposition::try_from(value) {
-        Ok(mesh_client::proto::node::OwnerControlRefreshInventoryDisposition::Executed) => {
-            "executed"
-        }
-        Ok(mesh_client::proto::node::OwnerControlRefreshInventoryDisposition::Coalesced) => {
-            "coalesced"
-        }
-        _ => "unspecified",
-    }
-    .to_string()
-}
-
 fn local_control_inventory_entry_payload(
-    entry: mesh_client::proto::node::OwnerControlInventoryEntry,
+    entry: crate::runtime_data::LocalInventoryEntry,
 ) -> LocalControlInventoryEntryPayload {
     LocalControlInventoryEntryPayload {
         canonical_model_ref: entry.canonical_model_ref,
@@ -1183,151 +504,6 @@ fn local_control_model_metadata_payload(
         kv_head_count: metadata.kv_head_count,
         parameter_size: metadata.parameter_size,
     }
-}
-
-fn control_apply_mode_label(value: i32) -> String {
-    match mesh_client::proto::node::ConfigApplyMode::try_from(value) {
-        Ok(mesh_client::proto::node::ConfigApplyMode::Staged) => "staged".to_string(),
-        Ok(mesh_client::proto::node::ConfigApplyMode::Live) => "live".to_string(),
-        Ok(mesh_client::proto::node::ConfigApplyMode::Noop) => "noop".to_string(),
-        Ok(mesh_client::proto::node::ConfigApplyMode::Unspecified) => "unspecified".to_string(),
-        _ => "unspecified".to_string(),
-    }
-}
-
-fn load_local_owner_keypair(
-    path: Option<&std::path::Path>,
-) -> anyhow::Result<crate::crypto::OwnerKeypair> {
-    let path =
-        path.ok_or_else(|| anyhow::anyhow!("local owner keystore unavailable for this runtime"))?;
-    let info = keystore_metadata(path)?;
-    if info.encrypted && std::env::var("MESH_LLM_OWNER_PASSPHRASE").is_err() {
-        match load_owner_keypair_from_keychain(path) {
-            Ok(keypair) => return Ok(keypair),
-            Err(OwnerKeychainLoadError::NoEntry)
-            | Err(OwnerKeychainLoadError::Crypto(crate::crypto::CryptoError::DecryptionFailed))
-            | Err(OwnerKeychainLoadError::Crypto(
-                crate::crypto::CryptoError::KeychainUnavailable { .. },
-            ))
-            | Err(OwnerKeychainLoadError::Crypto(
-                crate::crypto::CryptoError::KeychainAccessDenied { .. },
-            )) => {}
-            Err(OwnerKeychainLoadError::Crypto(err)) => {
-                let error: anyhow::Error = err.into();
-                return Err(
-                    error.context(format!("Failed to load owner keystore {}", path.display()))
-                );
-            }
-        }
-    }
-    let passphrase = resolve_owner_passphrase(path)?;
-    load_keystore(path, passphrase.as_deref().map(|value| value.as_str()))
-        .map_err(Into::into)
-        .map_err(|error: anyhow::Error| {
-            error.context(format!("Failed to load owner keystore {}", path.display()))
-        })
-}
-
-fn resolve_owner_passphrase(path: &std::path::Path) -> anyhow::Result<Option<Zeroizing<String>>> {
-    if let Ok(passphrase) = std::env::var("MESH_LLM_OWNER_PASSPHRASE") {
-        return Ok(Some(Zeroizing::new(passphrase)));
-    }
-    let info = keystore_metadata(path)?;
-    if !info.encrypted {
-        return Ok(None);
-    }
-    Err(crate::crypto::CryptoError::MissingPassphrase.into())
-}
-
-fn control_error_from_client(error: ControlPlaneClientError) -> LocalControlErrorPayload {
-    match error {
-        ControlPlaneClientError::Negotiation(error) => LocalControlErrorPayload {
-            code: owner_control_error_code_label(error.code),
-            message: error.message,
-            legacy_retry_allowed: error.legacy_retry_allowed,
-            current_revision: None,
-        },
-        ControlPlaneClientError::Remote(error) => control_error_from_remote(error),
-        ControlPlaneClientError::Transport(message) => LocalControlErrorPayload {
-            code: "control_unavailable".to_string(),
-            message,
-            legacy_retry_allowed: false,
-            current_revision: None,
-        },
-        ControlPlaneClientError::Protocol(message) => LocalControlErrorPayload {
-            code: "control_protocol_error".to_string(),
-            message,
-            legacy_retry_allowed: false,
-            current_revision: None,
-        },
-    }
-}
-
-fn control_error_from_remote(error: OwnerControlRemoteError) -> LocalControlErrorPayload {
-    LocalControlErrorPayload {
-        code: owner_control_error_code_label(error.code),
-        message: error.message,
-        legacy_retry_allowed: false,
-        current_revision: error.current_revision,
-    }
-}
-
-fn control_error_from_anyhow(error: anyhow::Error) -> LocalControlErrorPayload {
-    LocalControlErrorPayload {
-        code: "control_unavailable".to_string(),
-        message: error.to_string(),
-        legacy_retry_allowed: false,
-        current_revision: None,
-    }
-}
-
-fn owner_control_error_code_label(code: mesh_client::proto::node::OwnerControlErrorCode) -> String {
-    match code {
-        mesh_client::proto::node::OwnerControlErrorCode::Unspecified => "unspecified",
-        mesh_client::proto::node::OwnerControlErrorCode::ControlEndpointRequired => {
-            "control_endpoint_required"
-        }
-        mesh_client::proto::node::OwnerControlErrorCode::ControlUnavailable => {
-            "control_unavailable"
-        }
-        mesh_client::proto::node::OwnerControlErrorCode::ControlUnsupported => {
-            "control_unsupported"
-        }
-        mesh_client::proto::node::OwnerControlErrorCode::Unauthorized => "unauthorized",
-        mesh_client::proto::node::OwnerControlErrorCode::TargetNodeMismatch => {
-            "target_node_mismatch"
-        }
-        mesh_client::proto::node::OwnerControlErrorCode::RevisionConflict => "revision_conflict",
-        mesh_client::proto::node::OwnerControlErrorCode::InvalidHandshake => "invalid_handshake",
-        mesh_client::proto::node::OwnerControlErrorCode::LegacyJsonUnsupported => {
-            "legacy_json_unsupported"
-        }
-        mesh_client::proto::node::OwnerControlErrorCode::UnknownCommand => "unknown_command",
-        mesh_client::proto::node::OwnerControlErrorCode::BadRequest => "bad_request",
-    }
-    .to_string()
-}
-
-fn control_error_status_code(error: &LocalControlErrorPayload) -> u16 {
-    match error.code.as_str() {
-        "control_endpoint_required" | "bad_request" | "target_node_mismatch" => 400,
-        "unauthorized" => 403,
-        "revision_conflict" => 409,
-        "control_unavailable" | "control_unsupported" => 503,
-        _ => 502,
-    }
-}
-
-async fn respond_control_error(
-    stream: &mut TcpStream,
-    error: LocalControlErrorPayload,
-) -> anyhow::Result<()> {
-    respond_json(
-        stream,
-        control_error_status_code(&error),
-        &serde_json::json!({ "error": error }),
-    )
-    .await
 }
 
 fn handle_runtime_stages<'a>(
@@ -1834,11 +1010,7 @@ async fn handle_get_intents_inner(stream: &mut TcpStream, state: &MeshApi) -> an
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        GuardrailMode, is_loopback_control_caller, local_control_scan_refresh_payload,
-        parse_guardrail_mode,
-    };
-    use mesh_client::client::control_plane::OwnerControlScanRefreshResult;
+    use super::{GuardrailMode, is_loopback_control_caller, parse_guardrail_mode};
 
     #[test]
     fn loopback_control_caller_accepts_localhost_only() {
@@ -1875,64 +1047,5 @@ mod tests {
     fn parse_guardrail_mode_rejects_unknown_labels() {
         assert_eq!(parse_guardrail_mode(""), None);
         assert_eq!(parse_guardrail_mode("strict"), None);
-    }
-
-    #[test]
-    fn scan_refresh_payload_preserves_snapshot_only_compatibility() {
-        let payload = local_control_scan_refresh_payload(OwnerControlScanRefreshResult {
-            snapshot: mesh_client::proto::node::OwnerControlConfigSnapshot {
-                node_id: vec![0xab, 0xcd],
-                ..Default::default()
-            },
-            inventory: None,
-        });
-
-        assert_eq!(
-            serde_json::to_value(payload).unwrap(),
-            serde_json::json!({
-                "target_node_id": "abcd",
-                "disposition": null,
-                "inventory": null,
-            })
-        );
-    }
-
-    #[test]
-    fn scan_refresh_payload_maps_sorted_inventory_and_metadata_explicitly() {
-        let payload = local_control_scan_refresh_payload(OwnerControlScanRefreshResult {
-            snapshot: mesh_client::proto::node::OwnerControlConfigSnapshot {
-                node_id: vec![1],
-                ..Default::default()
-            },
-            inventory: Some(mesh_client::proto::node::OwnerControlRefreshInventory {
-                entries: vec![mesh_client::proto::node::OwnerControlInventoryEntry {
-                    canonical_model_ref: "a/model".to_string(),
-                    display_name: Some("Model A".to_string()),
-                    total_size_bytes: 42,
-                    metadata: Some(mesh_client::proto::node::CompactModelMetadata {
-                        model_key: "a/model".to_string(),
-                        architecture: "llama".to_string(),
-                        special_tokens: vec![mesh_client::proto::node::SpecialToken {
-                            name: "bos".to_string(),
-                            token_id: 1,
-                        }],
-                        ..Default::default()
-                    }),
-                }],
-                disposition:
-                    mesh_client::proto::node::OwnerControlRefreshInventoryDisposition::Executed
-                        as i32,
-            }),
-        });
-
-        let value = serde_json::to_value(payload).unwrap();
-        assert_eq!(value["target_node_id"], "01");
-        assert_eq!(value["disposition"], "executed");
-        assert_eq!(value["inventory"][0]["canonical_model_ref"], "a/model");
-        assert_eq!(value["inventory"][0]["metadata"]["architecture"], "llama");
-        assert_eq!(
-            value["inventory"][0]["metadata"]["special_tokens"][0]["name"],
-            "bos"
-        );
     }
 }

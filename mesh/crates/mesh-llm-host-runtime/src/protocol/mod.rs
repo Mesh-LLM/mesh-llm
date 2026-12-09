@@ -6,7 +6,6 @@ use crate::mesh::ClaimedLogHead;
 use crate::mesh::NodeRole;
 use crate::mesh::PeerAnnouncement;
 
-pub(crate) mod config_diagnostic;
 pub(crate) mod config_redaction;
 pub(crate) mod convert;
 pub(crate) mod node_record;
@@ -25,9 +24,6 @@ pub(crate) use mesh_llm_protocol::protocol::{
 pub(crate) use mesh_llm_protocol::protocol::{STREAM_CONFIG_PUSH, STREAM_CONFIG_SUBSCRIBE};
 use prost::Message;
 
-#[cfg(test)]
-mod config_tests;
-pub use mesh_llm_protocol::ALPN_CONTROL_V2;
 pub const ALPN_V1: &[u8] = b"mesh-llm/1";
 #[cfg(test)]
 pub const ALPN: &[u8] = ALPN_V1;

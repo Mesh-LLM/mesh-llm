@@ -4,10 +4,6 @@ version = 1
 assignment = "pinned"
 parallel = 2
 
-[owner_control]
-bind = "127.0.0.1:7447"
-advertise_addr = "203.0.113.10:7447"
-
 [defaults.model_fit]
 ctx_size = 8192
 batch = 512

@@ -13,7 +13,6 @@ use crate::plugin::{
     ConfigStore, MeshConfig, config_to_toml, load_config,
     validate_config_diagnostics_with_plugin_command_manifests,
 };
-use crate::protocol::convert::{canonical_config_hash, mesh_config_to_proto};
 
 use super::live_request_defaults::{
     self, AppliedRequestDefaults, LiveRequestDefaults, RequestDefaultsBackends,
@@ -554,8 +553,7 @@ fn kv_disk_dynamic_limits_changed(old: &KvDiskTierConfig, new: &KvDiskTierConfig
 impl Default for ConfigState {
     fn default() -> Self {
         let config = crate::plugin::MeshConfig::default();
-        let proto = mesh_config_to_proto(&config);
-        let config_hash = canonical_config_hash(&proto);
+        let config_hash = local_config_write_hash(&config);
         Self {
             revision: 0,
             config_hash,
@@ -572,8 +570,7 @@ impl ConfigState {
     pub(crate) fn load(path: &Path) -> Result<Self> {
         let config = load_config(Some(path))?;
         let revision = read_revision(&revision_sidecar_path(path));
-        let proto = mesh_config_to_proto(&config);
-        let config_hash = canonical_config_hash(&proto);
+        let config_hash = local_config_write_hash(&config);
         let last_write_config_hash = if path.exists() {
             local_config_write_hash(&config)
         } else {
@@ -706,9 +703,8 @@ impl ConfigState {
             });
         }
 
-        let proto = mesh_config_to_proto(&new_config);
-        let new_hash = canonical_config_hash(&proto);
-        let new_write_hash = local_config_write_hash(&new_config);
+        let new_hash = local_config_write_hash(&new_config);
+        let new_write_hash = new_hash;
 
         if new_write_hash == self.last_write_config_hash {
             record_config_operational_event(ConfigOperationalEvent::ApplyAccepted);

@@ -9,11 +9,6 @@ import { TopNav } from '@/features/shell/components/TopNav'
 import type { TopNavPluginPageItem } from '@/features/shell/components/TopNavPluginPages'
 import { PreferencesPanel } from '@/features/shell/components/PreferencesPanel'
 import { PluginContributionsProvider } from '@/features/plugins/web-ui/PluginContributionSlot'
-import {
-  getEnabledConfigurationTabIds,
-  isConfigurationTabId,
-  type ConfigurationTabId
-} from '@/features/configuration/components/configuration-tab-ids'
 import { DEFAULT_DEVELOPER_PLAYGROUND_TAB } from '@/features/developer/playground/developer-playground-tabs'
 import { useStatusQuery } from '@/features/network/api/use-status-query'
 import {
@@ -48,18 +43,6 @@ function tabToPath(tab: Exclude<AppTab, 'configuration'>): '/' | '/chat' | '/res
   return '/'
 }
 
-function pathToConfigurationTab(
-  pathname: string,
-  enabledTabs: readonly ConfigurationTabId[] = CONFIGURATION_TAB_IDS_FALLBACK
-): ConfigurationTabId | null {
-  const [, section, configurationTab] = pathname.split('/')
-  if (section !== 'configuration' || !isConfigurationTabId(configurationTab) || !enabledTabs.includes(configurationTab))
-    return null
-  return configurationTab
-}
-
-const CONFIGURATION_TAB_IDS_FALLBACK = getEnabledConfigurationTabIds()
-
 type RootLayoutProps = { data?: ShellHarnessData }
 
 function resolveApiTargetLiveness(statusQuery: ReturnType<typeof useStatusQuery>, liveMode: boolean) {
@@ -83,10 +66,6 @@ export function RootLayout({ data = SHELL_HARNESS }: RootLayoutProps = {}) {
   const newConfigurationPageEnabled = useBooleanFeatureFlag('global/newConfigurationPage')
   const newReservesPageEnabled = useBooleanFeatureFlag('global/newReservesPage')
   const logsPageEnabled = useBooleanFeatureFlag('global/logsPage')
-  const signingAttestationEnabled = useBooleanFeatureFlag('configuration/signingAttestation')
-  const integrationsEnabled = useBooleanFeatureFlag('configuration/integrations')
-  const wakePolicyConfigurationEnabled = useBooleanFeatureFlag('configuration/wakePolicyConfiguration')
-  const logsSettingsEnabled = useBooleanFeatureFlag('configuration/logsSettings')
   const activeTab = pathToTab(pathname)
   const [preferencesOpen, setPreferencesOpen] = useState(false)
   const topNavData = useMemo(
@@ -95,30 +74,18 @@ export function RootLayout({ data = SHELL_HARNESS }: RootLayoutProps = {}) {
   )
   const displayVersion = liveMode ? (statusQuery.data?.version ?? env.appVersion) : env.appVersion
   const apiTargetLiveness = resolveApiTargetLiveness(statusQuery, liveMode)
-  const enabledConfigurationTabs = useMemo(
-    () =>
-      getEnabledConfigurationTabIds({
-        pluginsEnabled: integrationsEnabled,
-        signingAttestationEnabled,
-        wakePolicyEnabled: wakePolicyConfigurationEnabled,
-        logsSettingsEnabled
-      }),
-    [integrationsEnabled, signingAttestationEnabled, wakePolicyConfigurationEnabled, logsSettingsEnabled]
-  )
   const tabHrefs = useMemo(
     () => ({
       network: hrefWithBasePath('/'),
       reserves: hrefWithBasePath('/reserves'),
       logs: hrefWithBasePath('/logs'),
       chat: hrefWithBasePath('/chat'),
-      configuration: hrefWithBasePath(
-        `/configuration/${pathToConfigurationTab(pathname, enabledConfigurationTabs) ?? 'general'}`
-      )
+      configuration: hrefWithBasePath('/configuration/plugins')
     }),
-    [enabledConfigurationTabs, pathname]
+    []
   )
   const visibleActiveTab =
-    activeTab === 'configuration' && (!newConfigurationPageEnabled || clientOnlyNode)
+    activeTab === 'configuration' && !newConfigurationPageEnabled
       ? null
       : activeTab === 'reserves' && !newReservesPageEnabled
         ? null
@@ -131,25 +98,17 @@ export function RootLayout({ data = SHELL_HARNESS }: RootLayoutProps = {}) {
     (tab: AppTab | null) => {
       if (tab === 'logs' && (!logsPageEnabled || clientOnlyNode)) return
       if (tab === 'reserves' && !newReservesPageEnabled) return
-      if (tab === 'configuration' && (!newConfigurationPageEnabled || clientOnlyNode)) return
+      if (tab === 'configuration' && !newConfigurationPageEnabled) return
       if (tab === 'configuration') {
         void router.navigate({
           to: '/configuration/$configurationTab',
-          params: { configurationTab: pathToConfigurationTab(pathname, enabledConfigurationTabs) ?? 'general' }
+          params: { configurationTab: 'plugins' }
         })
         return
       }
       void router.navigate({ to: tabToPath(tab!) })
     },
-    [
-      router,
-      pathname,
-      enabledConfigurationTabs,
-      newConfigurationPageEnabled,
-      newReservesPageEnabled,
-      logsPageEnabled,
-      clientOnlyNode
-    ]
+    [router, newConfigurationPageEnabled, newReservesPageEnabled, logsPageEnabled, clientOnlyNode]
   )
 
   const onTogglePreferences = useCallback(() => setPreferencesOpen((value) => !value), [])
@@ -162,9 +121,10 @@ export function RootLayout({ data = SHELL_HARNESS }: RootLayoutProps = {}) {
 
   const enabledTabs = useMemo(
     () => ({
+      network: false,
       reserves: newReservesPageEnabled,
       logs: logsPageEnabled && !clientOnlyNode,
-      configuration: newConfigurationPageEnabled && !clientOnlyNode
+      configuration: newConfigurationPageEnabled
     }),
     [newConfigurationPageEnabled, newReservesPageEnabled, logsPageEnabled, clientOnlyNode]
   )

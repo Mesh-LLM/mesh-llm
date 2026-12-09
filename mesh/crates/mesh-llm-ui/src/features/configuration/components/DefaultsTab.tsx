@@ -106,7 +106,6 @@ const defaultsSectionOrder: readonly ConfigurationTomlSectionId[] = [
   'telemetry',
   'telemetry.metrics',
   'runtime',
-  'owner_control',
   'mesh_requirements',
   'logging',
   'defaults',
@@ -293,7 +292,7 @@ function sectionSubtitle(category: ConfigurationDefaultsCategory) {
   if (category.id === 'telemetry') return 'Opt-in metrics export and queue settings'
   if (category.id === 'logging') return 'Event history, retention, and redaction settings'
   if (category.id === 'runtime-policy') return 'Runtime reconciliation behavior'
-  if (category.id === 'network') return 'Owner-control listener settings'
+  if (category.id === 'network') return 'Local listener settings'
   if (category.id === 'attestation') return 'Peer admission and signed-gossip requirements'
   if (category.id === 'memory') return 'VRAM accounting and KV cache precision'
   if (category.id === 'speculative-decoding') return 'Speculative draft policy defaults'

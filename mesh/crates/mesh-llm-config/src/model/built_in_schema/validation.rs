@@ -351,9 +351,8 @@ fn built_in_schema_disables_duplicate_multimodal_projector_controls_with_preserv
 }
 
 #[test]
-fn built_in_schema_exports_telemetry_owner_control_attestation_and_plugin_timeout_controls() {
+fn built_in_schema_exports_telemetry_attestation_and_plugin_timeout_controls() {
     let telemetry_interval = schema_setting("telemetry.export_interval_secs");
-    let advertise_addr = schema_setting("owner_control.advertise_addr");
     let signer_keys = schema_setting("mesh_requirements.release_signer_keys");
     let plugin_timeout = schema_setting("plugin.<plugin-name>.startup.connect_timeout_secs");
 
@@ -361,18 +360,6 @@ fn built_in_schema_exports_telemetry_owner_control_attestation_and_plugin_timeou
     assert_eq!(
         numeric_control(&telemetry_interval).unit.as_deref(),
         Some("sec")
-    );
-
-    assert_eq!(
-        control_behavior(&advertise_addr).enable_when,
-        vec![present_condition("owner_control.bind")]
-    );
-    assert_eq!(
-        control_behavior(&advertise_addr).disable_when,
-        vec![dependency_disable(
-            absent_condition("owner_control.bind"),
-            "owner_control.advertise_addr requires owner_control.bind so the advertised port is actually listening",
-        )]
     );
 
     assert_eq!(
@@ -532,22 +519,6 @@ fn not_in_condition(path: &str, values: &[ConfigConditionValue]) -> ConfigContro
         path: schema_path(path),
         operator: ConfigConditionOperator::NotIn,
         values: values.to_vec(),
-    }
-}
-
-fn present_condition(path: &str) -> ConfigControlCondition {
-    ConfigControlCondition {
-        path: schema_path(path),
-        operator: ConfigConditionOperator::Present,
-        values: Vec::new(),
-    }
-}
-
-fn absent_condition(path: &str) -> ConfigControlCondition {
-    ConfigControlCondition {
-        path: schema_path(path),
-        operator: ConfigConditionOperator::Absent,
-        values: Vec::new(),
     }
 }
 
