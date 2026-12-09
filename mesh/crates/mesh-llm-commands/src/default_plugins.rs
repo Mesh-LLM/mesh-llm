@@ -127,10 +127,14 @@ fn same_repository(left: &str, right: &str) -> bool {
 /// `mesh-llm plugins install` would not fix it: an explicit install trusts the
 /// same entry.
 const REFUSED_REASON: &str = "the plugin catalog points it at";
+/// A failure that begins with this left the package installed but could not
+/// record the offer: an explicit install would replace the package without
+/// recording it, so the operator fixes the write problem and reruns setup.
+const UNRECORDED_REASON: &str = "installed, but setup could not record it as offered";
 
 /// Whether retrying the install of a plugin that failed with `reason` helps.
 pub fn retry_helps(reason: &str) -> bool {
-    !reason.starts_with(REFUSED_REASON)
+    !reason.starts_with(REFUSED_REASON) && !reason.starts_with(UNRECORDED_REASON)
 }
 
 /// Whether release tag `version` (such as `v0.1.26`) is `minimum` or newer,
@@ -146,7 +150,8 @@ fn at_least(version: &str, minimum: &str) -> bool {
             .collect()
     }
     match (parts(version), parts(minimum)) {
-        (Some(version), Some(minimum)) => version >= minimum,
+        // `v1` is not a release of `v0.1.26`'s kind: the same number of parts.
+        (Some(version), Some(minimum)) => version.len() >= minimum.len() && version >= minimum,
         _ => false,
     }
 }
@@ -214,7 +219,19 @@ async fn attempt_plugin(
         // run: theirs stands, and the commit recorded it.
         Ok(_) => {}
         Err(error) if error.is::<OfferedMeanwhile>() => {}
-        Err(error) => attempt.failed.push((name, format!("{error:#}"))),
+        Err(error) => {
+            // The package may have landed before the offer record failed.
+            let landed = matches!(
+                PluginStore::new(&options.store_root).load_optional(plugin.name),
+                Ok(Some(_))
+            );
+            let reason = if landed {
+                format!("{UNRECORDED_REASON} ({error:#}); fix the write problem, then rerun setup")
+            } else {
+                format!("{error:#}")
+            };
+            attempt.failed.push((name, reason));
+        }
     }
 }
 
@@ -466,6 +483,7 @@ mod tests {
     #[test]
     fn a_retry_command_is_not_offered_for_a_refused_catalog_entry() {
         assert!(retry_helps("could not download"));
+        assert!(!retry_helps(&format!("{UNRECORDED_REASON} (disk full)")));
         assert!(!retry_helps(&format!(
             "{REFUSED_REASON} https://x, not at y"
         )));
@@ -544,6 +562,7 @@ mod tests {
         // Not plain dotted numbers: setup waits for a plain release.
         assert!(!at_least("v0.2.0-rc.1", "v0.1.26"));
         assert!(!at_least("latest", "v0.1.26"));
+        assert!(!at_least("v1", "v0.1.26"));
     }
 
     /// Setup installs without asking, so a pin older than the plugin's
