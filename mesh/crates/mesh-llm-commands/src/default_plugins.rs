@@ -146,7 +146,13 @@ fn at_least(version: &str, minimum: &str) -> bool {
             .strip_prefix('v')
             .unwrap_or(version)
             .split('.')
-            .map(|part| part.parse().ok())
+            .map(|part| {
+                // `u64::parse` also takes a leading `+`.
+                part.bytes()
+                    .all(|byte| byte.is_ascii_digit())
+                    .then(|| part.parse().ok())
+                    .flatten()
+            })
             .collect()
     }
     match (parts(version), parts(minimum)) {
@@ -563,6 +569,8 @@ mod tests {
         assert!(!at_least("v0.2.0-rc.1", "v0.1.26"));
         assert!(!at_least("latest", "v0.1.26"));
         assert!(!at_least("v1", "v0.1.26"));
+        assert!(!at_least("v0.1.+26", "v0.1.26"));
+        assert!(!at_least("v0.1.", "v0.1.26"));
     }
 
     /// Setup installs without asking, so a pin older than the plugin's
