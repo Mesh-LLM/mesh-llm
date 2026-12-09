@@ -201,6 +201,12 @@ mod tests {
     }
 
     #[cfg(unix)]
+    fn sh_quote(path: &std::path::Path) -> String {
+        let raw = path.to_str().expect("tempdir path is UTF-8");
+        format!("'{}'", raw.replace('\'', "'\\''"))
+    }
+
+    #[cfg(unix)]
     #[test]
     fn loads_manifest_from_executable_and_rejects_invalid_or_oversized_output() {
         use super::PACKAGE_MANIFEST_MAX_BYTES;
@@ -241,27 +247,29 @@ mod tests {
             .expect("chmod failing script");
         assert!(load_package_manifest_from_command(failing_script.to_str().unwrap()).is_none());
 
-        let exact_limit_payload = dir.path().join("exact-limit.json");
+        let payload_dir = dir.path().join("payload ' $HOME");
+        std::fs::create_dir(&payload_dir).expect("create payload dir");
+        let exact_limit_payload = payload_dir.join("exact-limit.json");
         let mut exact_bytes = manifest_json.as_bytes().to_vec();
         exact_bytes.resize(PACKAGE_MANIFEST_MAX_BYTES, b' ');
         std::fs::write(&exact_limit_payload, &exact_bytes).expect("write exact-limit payload");
         let exact_limit_script = dir.path().join("exact-limit-plugin.sh");
         std::fs::write(
             &exact_limit_script,
-            format!("#!/bin/sh\n/bin/cat {:?}\n", exact_limit_payload.display()),
+            format!("#!/bin/sh\ncat < {}\n", sh_quote(&exact_limit_payload)),
         )
         .expect("write exact-limit script");
         std::fs::set_permissions(&exact_limit_script, std::fs::Permissions::from_mode(0o755))
             .expect("chmod exact-limit script");
         assert!(load_package_manifest_from_command(exact_limit_script.to_str().unwrap()).is_some());
 
-        let oversized_payload = dir.path().join("oversized.json");
+        let oversized_payload = payload_dir.join("oversized.json");
         exact_bytes.push(b' ');
         std::fs::write(&oversized_payload, &exact_bytes).expect("write oversized payload");
         let oversized_script = dir.path().join("oversized-plugin.sh");
         std::fs::write(
             &oversized_script,
-            format!("#!/bin/sh\n/bin/cat {:?}\n", oversized_payload.display()),
+            format!("#!/bin/sh\ncat < {}\n", sh_quote(&oversized_payload)),
         )
         .expect("write oversized script");
         std::fs::set_permissions(&oversized_script, std::fs::Permissions::from_mode(0o755))
@@ -270,19 +278,29 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn is_process_running(pid: libc::pid_t) -> bool {
+    fn probe_pid_alive(pid: libc::pid_t) -> bool {
         // SAFETY: `kill(pid, 0)` only probes process existence without sending a signal.
-        if unsafe { libc::kill(pid, 0) } != 0 {
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+
+    #[cfg(all(unix, not(target_os = "linux")))]
+    fn is_process_running(pid: libc::pid_t) -> bool {
+        probe_pid_alive(pid)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn is_process_running(pid: libc::pid_t) -> bool {
+        if !probe_pid_alive(pid) {
             return false;
         }
-        #[cfg(target_os = "linux")]
-        if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            && let Some((_, rest)) = stat.rsplit_once(") ")
-            && rest.starts_with('Z')
-        {
-            return false;
+        match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Ok(stat) => !stat
+                .rsplit_once(") ")
+                .is_some_and(|(_, rest)| rest.starts_with('Z') || rest.starts_with('X')),
+            // A child reaped after the first probe fails this one; a missing
+            // `/proc` must not count a live child as exited.
+            Err(_) => probe_pid_alive(pid),
         }
-        true
     }
 
     #[cfg(unix)]
@@ -293,13 +311,15 @@ mod tests {
         use std::time::{Duration, Instant};
 
         let dir = tempfile::tempdir().expect("tempdir");
-        let hanging_pid_file = dir.path().join("hanging-grandchild.pid");
+        let pid_dir = dir.path().join("pids ' $HOME");
+        std::fs::create_dir(&pid_dir).expect("create pid dir");
+        let hanging_pid_file = pid_dir.join("hanging-grandchild.pid");
         let hanging_script = dir.path().join("hanging-plugin.sh");
         std::fs::write(
             &hanging_script,
             format!(
-                "#!/bin/sh\n/bin/sleep 20 &\necho $! > {:?}\nwait\n",
-                hanging_pid_file.display()
+                "#!/bin/sh\nsleep 20 &\necho $! > {}\nwait\n",
+                sh_quote(&hanging_pid_file)
             ),
         )
         .expect("write hanging script");
@@ -314,18 +334,22 @@ mod tests {
         let elapsed = start.elapsed();
         assert!(result.is_none());
         assert!(
+            elapsed >= Duration::from_millis(1800),
+            "probe returned before timeout ({elapsed:?}); sleep likely failed to start"
+        );
+        assert!(
             elapsed < Duration::from_secs(6),
             "timeout took too long: {elapsed:?}"
         );
         assert_fixture_child_exited(&hanging_pid_file);
 
-        let detached_pid_file = dir.path().join("detached-grandchild.pid");
+        let detached_pid_file = pid_dir.join("detached-grandchild.pid");
         let detached_child_script = dir.path().join("detached-child.sh");
         std::fs::write(
             &detached_child_script,
             format!(
-                "#!/bin/sh\n/bin/sleep 20 &\necho $! > {:?}\nprintf '{{}}'\n",
-                detached_pid_file.display()
+                "#!/bin/sh\nsleep 20 &\necho $! > {}\nprintf '{{}}'\n",
+                sh_quote(&detached_pid_file)
             ),
         )
         .expect("write detached child script");
@@ -343,6 +367,10 @@ mod tests {
         let elapsed = start.elapsed();
         assert!(result.is_none());
         assert!(
+            elapsed >= Duration::from_millis(1800),
+            "probe returned before timeout ({elapsed:?}); sleep likely failed to start"
+        );
+        assert!(
             elapsed < Duration::from_secs(6),
             "detached grandchild delayed return: {elapsed:?}"
         );
@@ -351,19 +379,20 @@ mod tests {
 
     #[cfg(unix)]
     fn assert_fixture_child_exited(path: &std::path::Path) {
-        let pid = std::fs::read_to_string(path)
+        let pid: libc::pid_t = std::fs::read_to_string(path)
             .expect("fixture recorded its child's PID")
             .trim()
             .parse()
             .expect("fixture recorded a valid PID");
+        assert!(pid > 1, "fixture recorded non-child PID {pid}");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
-        while is_process_running(pid) && std::time::Instant::now() < deadline {
+        while is_process_running(pid) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "fixture grandchild {pid} survived timeout"
+            );
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        assert!(
-            !is_process_running(pid),
-            "fixture grandchild {pid} survived timeout"
-        );
     }
 
     #[cfg(windows)]
