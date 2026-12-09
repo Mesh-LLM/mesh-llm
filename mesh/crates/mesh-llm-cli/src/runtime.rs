@@ -263,7 +263,7 @@ pub enum RuntimeCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Fleet node management commands (spec #3246-B3).
+    /// Inspect fleet nodes.
     Fleet {
         #[command(subcommand)]
         command: FleetCommand,
@@ -275,8 +275,7 @@ pub enum RuntimeCommand {
 pub enum FleetCommand {
     /// Show node status for a local or remote fleet node via owner-control.
     ///
-    /// Uses the NodeStatus owner-control protocol (spec #3246-B2+B3).
-    /// Metrics include CPU, RAM, GPU utilisation, and runtime summary.
+    /// The JSON payload includes the available hardware metrics and runtime summary.
     /// Remote queries are authenticated with the owner keypair.
     Status {
         /// Explicit owner-control endpoint token for the target node (omit for local node).

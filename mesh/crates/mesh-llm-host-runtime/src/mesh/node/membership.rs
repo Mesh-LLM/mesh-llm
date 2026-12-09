@@ -418,6 +418,7 @@ impl Node {
             host_ram_capacity_bytes: self.host_ram_capacity_bytes,
             host_ram_offload_gain_bytes: self.host_ram_offload_gain_bytes,
             inflight_requests: self.inflight_requests.clone(),
+            status_hardware_sample: self.status_hardware_sample.clone(),
             inflight_change_tx: self.inflight_change_tx.clone(),
             routing_metrics: self.routing_metrics.clone(),
             routing_telemetry: self.routing_telemetry.clone(),
@@ -447,9 +448,6 @@ impl Node {
             peer_stage_source_fetch: self.peer_stage_source_fetch,
             runtime_intents: self.runtime_intents.clone(),
             runtime_instance_lifecycles: self.runtime_instance_lifecycles.clone(),
-            usage_requests: self.usage_requests.clone(),
-            usage_input_tokens: self.usage_input_tokens.clone(),
-            usage_output_tokens: self.usage_output_tokens.clone(),
         };
         // The mesh ID is set before the first peer can offer its own.
         if let Err(error) = node

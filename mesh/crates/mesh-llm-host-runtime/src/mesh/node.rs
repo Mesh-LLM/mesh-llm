@@ -168,10 +168,9 @@ pub struct Node {
     pub(crate) peer_change_tx: watch::Sender<usize>,
     pub peer_change_rx: watch::Receiver<usize>,
     pub(crate) inflight_requests: Arc<std::sync::atomic::AtomicUsize>,
+    pub(crate) status_hardware_sample:
+        Arc<Mutex<Option<super::owner_control::commands::node_status::StatusHardwareSample>>>,
     pub(crate) inflight_change_tx: watch::Sender<u64>,
-    pub(crate) usage_requests: Arc<std::sync::atomic::AtomicU64>,
-    pub(crate) usage_input_tokens: Arc<std::sync::atomic::AtomicU64>,
-    pub(crate) usage_output_tokens: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) routing_metrics: crate::network::metrics::RoutingMetrics,
     pub(crate) routing_telemetry:
         Arc<std::sync::Mutex<Option<Arc<dyn crate::network::metrics::RoutingTelemetrySink>>>>,
@@ -828,10 +827,8 @@ impl Node {
             peer_change_tx,
             peer_change_rx,
             inflight_requests: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            status_hardware_sample: Default::default(),
             inflight_change_tx,
-            usage_requests: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            usage_input_tokens: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            usage_output_tokens: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             routing_metrics: crate::network::metrics::RoutingMetrics::default(),
             routing_telemetry: Arc::new(std::sync::Mutex::new(None)),
             cache_affinity_inventory: Arc::new(std::sync::Mutex::new(
@@ -920,11 +917,6 @@ impl Node {
         if self.full_model_only || self.local_verified_owner_id().await.is_none() {
             return Ok(());
         }
-
-        // Initialize the process start timestamp before the owner-control and status
-        // endpoints accept requests so that the first status frame always reports
-        // the real startup time and not the time of the first request.
-        process_start_unix_ms();
 
         // The owner-control listener deliberately shares the node's secret key
         // (and therefore its iroh endpoint id) with the main mesh endpoint: the

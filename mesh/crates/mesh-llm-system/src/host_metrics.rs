@@ -1,5 +1,7 @@
 //! Host and GPU metrics sampling for node status reporting.
 
+use std::path::Path;
+
 #[derive(Debug, Default)]
 pub struct HostMetricsSample {
     pub cpu_logical_count: Option<u32>,
@@ -28,19 +30,14 @@ pub struct GpuMetricsSample {
     pub temperature_celsius: Option<f64>,
 }
 
-/// Sample host metrics. `state_path` is the resolved node state directory
-/// (used as the "state" filesystem probe target); pass `None` to skip that probe.
-pub fn sample_host_metrics() -> HostMetricsSample {
-    sample_host_metrics_with_state(None)
-}
-
-pub fn sample_host_metrics_with_state(state_path: Option<&std::path::Path>) -> HostMetricsSample {
+/// Sample host metrics using the node's resolved state and model directories.
+pub fn sample_host_metrics(state_path: Option<&Path>, models_path: &Path) -> HostMetricsSample {
     let mut sample = HostMetricsSample::default();
 
     #[cfg(target_os = "linux")]
     {
         sample.cpu_logical_count = read_cpu_logical_count();
-        sample.cpu_utilization = sample_cpu_utilization();
+        sample.cpu_utilization = sample_cpu_utilization(read_cpu_snapshot);
         if let Some((limit, used)) = read_memory_linux() {
             sample.memory_limit_bytes = Some(limit);
             sample.memory_used_bytes = Some(used);
@@ -57,14 +54,19 @@ pub fn sample_host_metrics_with_state(state_path: Option<&std::path::Path>) -> H
         }
     }
 
-    #[cfg(unix)]
-    {
-        sample.filesystems = sample_filesystems(state_path);
-    }
-
     #[cfg(windows)]
     {
-        sample.filesystems = sample_filesystems_windows(state_path);
+        sample.cpu_logical_count = read_cpu_logical_count_windows();
+        sample.cpu_utilization = sample_cpu_utilization(read_cpu_snapshot_windows);
+        if let Some((limit, used)) = read_memory_windows() {
+            sample.memory_limit_bytes = Some(limit);
+            sample.memory_used_bytes = Some(used);
+        }
+    }
+
+    #[cfg(any(unix, windows))]
+    {
+        sample.filesystems = sample_filesystems(state_path, models_path);
     }
 
     sample
@@ -90,11 +92,11 @@ fn read_cpu_logical_count() -> Option<u32> {
     if count > 0 { Some(count as u32) } else { None }
 }
 
-#[cfg(target_os = "linux")]
-fn sample_cpu_utilization() -> Option<f64> {
-    let first = read_cpu_snapshot()?;
+#[cfg(any(target_os = "linux", windows))]
+fn sample_cpu_utilization(read: fn() -> Option<CpuSnapshot>) -> Option<f64> {
+    let first = read()?;
     std::thread::sleep(std::time::Duration::from_millis(100));
-    let second = read_cpu_snapshot()?;
+    let second = read()?;
 
     let total_delta = second.total.saturating_sub(first.total);
     let idle_delta = second.idle.saturating_sub(first.idle);
@@ -107,7 +109,7 @@ fn sample_cpu_utilization() -> Option<f64> {
     Some(active_delta as f64 / total_delta as f64)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 struct CpuSnapshot {
     total: u64,
     idle: u64,
@@ -120,6 +122,11 @@ struct CpuSnapshot {
 fn read_cpu_snapshot() -> Option<CpuSnapshot> {
     let stat = std::fs::read_to_string("/proc/stat").ok()?;
     let line = stat.lines().find(|l| l.starts_with("cpu "))?;
+    parse_cpu_snapshot(line)
+}
+
+#[cfg(target_os = "linux")]
+fn parse_cpu_snapshot(line: &str) -> Option<CpuSnapshot> {
     let values: Vec<u64> = line
         .split_whitespace()
         .skip(1)
@@ -190,10 +197,10 @@ fn read_cpu_logical_count_macos() -> Option<u32> {
 #[cfg(target_os = "macos")]
 fn sample_cpu_utilization_macos() -> Option<f64> {
     // Use host_processor_info to get per-CPU tick counts.
-    use libc::{c_int, c_uint, natural_t};
+    use libc::natural_t;
     use std::mem;
 
-    extern "C" {
+    unsafe extern "C" {
         fn mach_host_self() -> libc::mach_port_t;
         fn host_processor_info(
             host: libc::mach_port_t,
@@ -293,28 +300,20 @@ fn read_memory_macos() -> Option<(u64, u64)> {
     }
 
     // Used memory via vm_stat (host_statistics64)
-    extern "C" {
+    unsafe extern "C" {
         fn mach_host_self() -> libc::mach_port_t;
-        fn host_statistics64(
-            host: libc::mach_port_t,
-            flavor: libc::c_int,
-            host_info_out: *mut libc::integer_t,
-            host_info_out_count: *mut libc::mach_msg_type_number_t,
-        ) -> libc::kern_return_t;
     }
 
-    // HOST_VM_INFO64 = 4, struct vm_statistics64 has 38 u64/u32 fields
-    const HOST_VM_INFO64: libc::c_int = 4;
-    const HOST_VM_INFO64_COUNT: libc::mach_msg_type_number_t = 38 * 2; // conservative upper bound
-
-    let mut vm_stat = [0i32; 76];
-    let mut count: libc::mach_msg_type_number_t = HOST_VM_INFO64_COUNT;
+    // SAFETY: The statistics struct contains only integer counters.
+    let mut vm_stat = unsafe { mem::zeroed::<libc::vm_statistics64>() };
+    let mut count = libc::HOST_VM_INFO64_COUNT;
     let host = unsafe { mach_host_self() };
+    // SAFETY: The buffer and count describe the ABI's HOST_VM_INFO64 record.
     let kr = unsafe {
-        host_statistics64(
+        libc::host_statistics64(
             host,
-            HOST_VM_INFO64,
-            vm_stat.as_mut_ptr() as *mut libc::integer_t,
+            libc::HOST_VM_INFO64,
+            (&mut vm_stat as *mut libc::vm_statistics64).cast(),
             &mut count,
         )
     };
@@ -341,50 +340,35 @@ fn read_memory_macos() -> Option<(u64, u64)> {
         4096
     };
 
-    // vm_statistics64: free_count is field 0 (u32), speculative_count is field 4 (u32)
-    // Wire pages (wired_count) is field 6 (u32), inactive_count field 3 (u32)
-    // For a rough used estimate: total - (free + speculative)
-    // Fields are packed as u32 pairs in vm_stat (host_statistics64 returns 32-bit halves).
-    // Simply read free_count from offset 0 (two i32 halves for a u64 value).
-    let free_pages = {
-        // vm_statistics64.free_count at offset 0 as uint64
-        let lo = vm_stat[0] as u32 as u64;
-        let hi = vm_stat[1] as u32 as u64;
-        lo | (hi << 32)
-    };
-    let speculative_pages = {
-        let lo = vm_stat[8] as u32 as u64;
-        let hi = vm_stat[9] as u32 as u64;
-        lo | (hi << 32)
-    };
-    let available_bytes = (free_pages + speculative_pages) * page_size;
+    // XNU includes speculative pages in free_count.
+    let available_bytes = u64::from(vm_stat.free_count).saturating_mul(page_size);
     let used_bytes = total_bytes.saturating_sub(available_bytes);
     Some((total_bytes, used_bytes))
 }
 
-// ── Unix filesystem probes ───────────────────────────────────────────────────
+// ── Filesystem probes ────────────────────────────────────────────────────────
 
-#[cfg(unix)]
-fn sample_filesystems(state_path: Option<&std::path::Path>) -> Vec<FilesystemSample> {
-    let mut samples = Vec::new();
-    // State directory probe: use the resolved path when available, skip otherwise.
-    if let Some(path) = state_path {
-        if let Some(path_str) = path.to_str() {
-            if let Some(s) = statvfs_sample("state", path_str) {
-                samples.push(s);
-            }
-        }
-    }
-    if let Some(s) = statvfs_sample("tmp", "/tmp") {
-        samples.push(s);
-    }
-    samples
+#[cfg(any(unix, windows))]
+fn sample_filesystems(state_path: Option<&Path>, models_path: &Path) -> Vec<FilesystemSample> {
+    let tmp_path = std::env::temp_dir();
+    [
+        ("state", state_path),
+        ("models", Some(models_path)),
+        ("tmp", Some(tmp_path.as_path())),
+    ]
+    .into_iter()
+    .filter_map(|(role, path)| {
+        let directory = path?.ancestors().find(|candidate| candidate.is_dir())?;
+        filesystem_sample(role, directory)
+    })
+    .collect()
 }
 
 #[cfg(unix)]
-fn statvfs_sample(role: &str, path: &str) -> Option<FilesystemSample> {
+fn filesystem_sample(role: &str, path: &Path) -> Option<FilesystemSample> {
     use std::ffi::CString;
-    let cpath = CString::new(path).ok()?;
+    use std::os::unix::ffi::OsStrExt;
+    let cpath = CString::new(path.as_os_str().as_bytes()).ok()?;
     let mut buf: libc::statvfs = unsafe { std::mem::zeroed() };
     let ret = unsafe { libc::statvfs(cpath.as_ptr(), &mut buf) };
     if ret != 0 {
@@ -405,26 +389,60 @@ fn statvfs_sample(role: &str, path: &str) -> Option<FilesystemSample> {
     })
 }
 
-// ── Windows filesystem probes ────────────────────────────────────────────────
-
 #[cfg(windows)]
-fn sample_filesystems_windows(state_path: Option<&std::path::Path>) -> Vec<FilesystemSample> {
-    let mut samples = Vec::new();
-    if let Some(path) = state_path {
-        if let Some(s) = disk_free_windows("state", path) {
-            samples.push(s);
-        }
-    }
-    // Temp directory
-    let tmp_path = std::env::temp_dir();
-    if let Some(s) = disk_free_windows("tmp", &tmp_path) {
-        samples.push(s);
-    }
-    samples
+fn read_cpu_logical_count_windows() -> Option<u32> {
+    use windows_sys::Win32::System::Threading::{ALL_PROCESSOR_GROUPS, GetActiveProcessorCount};
+
+    // SAFETY: ALL_PROCESSOR_GROUPS is a documented group selector.
+    let count = unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) };
+    (count > 0).then_some(count)
 }
 
 #[cfg(windows)]
-fn disk_free_windows(role: &str, path: &std::path::Path) -> Option<FilesystemSample> {
+fn read_cpu_snapshot_windows() -> Option<CpuSnapshot> {
+    use windows_sys::Win32::Foundation::{FALSE, FILETIME};
+    use windows_sys::Win32::System::Threading::GetSystemTimes;
+
+    let (mut idle, mut kernel, mut user) = (
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+    );
+    // SAFETY: Each output points to a distinct initialized FILETIME.
+    if unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } == FALSE {
+        return None;
+    }
+    let ticks =
+        |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+    // GetSystemTimes already includes idle ticks in kernel time.
+    Some(CpuSnapshot {
+        total: ticks(kernel).saturating_add(ticks(user)),
+        idle: ticks(idle),
+    })
+}
+
+#[cfg(windows)]
+fn read_memory_windows() -> Option<(u64, u64)> {
+    use windows_sys::Win32::Foundation::FALSE;
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+
+    let mut memory = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: The initialized structure has the length required by the API.
+    if unsafe { GlobalMemoryStatusEx(&mut memory) } == FALSE || memory.ullTotalPhys == 0 {
+        return None;
+    }
+    Some((
+        memory.ullTotalPhys,
+        memory.ullTotalPhys.saturating_sub(memory.ullAvailPhys),
+    ))
+}
+
+#[cfg(windows)]
+fn filesystem_sample(role: &str, path: &Path) -> Option<FilesystemSample> {
+    use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::FALSE;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 
@@ -435,19 +453,18 @@ fn disk_free_windows(role: &str, path: &std::path::Path) -> Option<FilesystemSam
         .collect();
     let mut free_bytes_to_caller: u64 = 0;
     let mut total_bytes: u64 = 0;
-    let mut total_free_bytes: u64 = 0;
     let ok = unsafe {
         GetDiskFreeSpaceExW(
             wide.as_ptr(),
             &mut free_bytes_to_caller,
             &mut total_bytes,
-            &mut total_free_bytes,
+            std::ptr::null_mut(),
         )
     };
     if ok == FALSE || total_bytes == 0 {
         return None;
     }
-    let used_bytes = total_bytes.saturating_sub(total_free_bytes);
+    let used_bytes = total_bytes.saturating_sub(free_bytes_to_caller);
     Some(FilesystemSample {
         role: role.to_string(),
         limit_bytes: Some(total_bytes),
@@ -637,43 +654,18 @@ mod linux_nvml {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::read_cpu_snapshot;
+    use super::parse_cpu_snapshot;
 
     /// Fixture with guest/guest_nice columns (columns 9 and 10).
     /// The parser must only sum columns 1-8 (user, nice, system, idle, iowait,
     /// irq, softirq, steal) and must NOT add guest (500) or guest_nice (200)
     /// a second time.
-    #[cfg(target_os = "linux")]
     #[test]
     fn cpu_snapshot_excludes_guest_columns() {
-        // Real /proc/stat line format:
-        // cpu  user nice system idle iowait irq softirq steal guest guest_nice
-        //       100  50    80    400   20    10    5      0    500    200
-        // total without guest = 100+50+80+400+20+10+5+0 = 665
-        // idle = 400+20 = 420
-        // If we summed all 10 columns we would get 665+500+200 = 1365 (wrong).
-
-        // We test the internal function indirectly via a temp file swap — but
-        // since read_cpu_snapshot reads /proc/stat directly, we just validate
-        // the column-count trimming logic here.
-        let values: Vec<u64> = vec![
-            100, // user
-            50,  // nice
-            80,  // system
-            400, // idle
-            20,  // iowait
-            10,  // irq
-            5,   // softirq
-            0,   // steal
-            500, // guest (must be excluded)
-            200, // guest_nice (must be excluded)
-        ];
-        let total: u64 = values.iter().take(8).sum();
-        let idle = values[3] + values[4];
-        assert_eq!(total, 665, "total must exclude guest columns");
-        assert_eq!(idle, 420);
-        assert!(total < 1365, "summing guest columns must be excluded");
+        let snapshot = parse_cpu_snapshot("cpu  100 50 80 400 20 10 5 0 500 200").unwrap();
+        assert_eq!(snapshot.total, 665);
+        assert_eq!(snapshot.idle, 420);
     }
 }

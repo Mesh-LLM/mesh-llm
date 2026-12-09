@@ -275,6 +275,25 @@ fn command_summary_uses_guardrail_mode_contract_tokens() {
 }
 
 #[test]
+fn fleet_status_summary_keeps_local_and_remote_forms_distinct() {
+    assert_eq!(
+        parsed_summary(&["mesh-llm", "runtime", "fleet", "status"]),
+        "mesh-llm runtime fleet status"
+    );
+    assert_eq!(
+        parsed_summary(&[
+            "mesh-llm",
+            "runtime",
+            "fleet",
+            "status",
+            "--endpoint",
+            "owner-token",
+        ]),
+        "mesh-llm runtime fleet status --endpoint [REDACTED]"
+    );
+}
+
+#[test]
 fn command_summary_deduplicates_parent_and_child_json_flags() {
     assert_eq!(
         parsed_summary(&[

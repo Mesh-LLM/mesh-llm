@@ -75,23 +75,13 @@ pub(crate) async fn dispatch_runtime_command(
             mesh_version,
             cache_dir,
             json,
-        }) => {
-            let selector = if mesh_version.is_none() {
-                native_runtime_config_selector(config_path)?
-            } else {
-                None
-            };
-            mesh_llm_commands::runtime_native::run_native_runtime_prune(
-                *active_only,
-                mesh_version.as_deref().or_else(|| {
-                    selector
-                        .as_ref()
-                        .and_then(|selector| selector.mesh_version.as_deref())
-                }),
-                cache_dir.as_deref(),
-                *json,
-            )
-        }
+        }) => run_runtime_prune(
+            *active_only,
+            mesh_version.as_deref(),
+            cache_dir.as_deref(),
+            *json,
+            config_path,
+        ),
         Some(RuntimeCommand::Status { port }) => run_status(*port, false).await,
         Some(RuntimeCommand::Bootstrap { port, json }) => run_control_bootstrap(*port, *json).await,
         Some(RuntimeCommand::GetConfig {
@@ -172,14 +162,42 @@ pub(crate) async fn dispatch_runtime_command(
         Some(RuntimeCommand::Guardrails { mode, port, json }) => {
             run_set_mesh_guardrails(*mode, *port, *json).await
         }
-        Some(RuntimeCommand::Fleet { command }) => match command {
-            FleetCommand::Status {
-                endpoint,
-                port,
-                json,
-            } => run_fleet_status(endpoint.as_deref(), *port, *json).await,
-        },
+        Some(RuntimeCommand::Fleet { command }) => run_fleet_command(command).await,
         None => run_status(3131, false).await,
+    }
+}
+
+fn run_runtime_prune(
+    active_only: bool,
+    mesh_version: Option<&str>,
+    cache_dir: Option<&Path>,
+    json_output: bool,
+    config_path: Option<&Path>,
+) -> Result<()> {
+    let selector = if mesh_version.is_none() {
+        native_runtime_config_selector(config_path)?
+    } else {
+        None
+    };
+    mesh_llm_commands::runtime_native::run_native_runtime_prune(
+        active_only,
+        mesh_version.or_else(|| {
+            selector
+                .as_ref()
+                .and_then(|selector| selector.mesh_version.as_deref())
+        }),
+        cache_dir,
+        json_output,
+    )
+}
+
+async fn run_fleet_command(command: &FleetCommand) -> Result<()> {
+    match command {
+        FleetCommand::Status {
+            endpoint,
+            port,
+            json,
+        } => run_fleet_status(endpoint.as_deref(), *port, *json).await,
     }
 }
 

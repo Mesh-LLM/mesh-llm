@@ -146,9 +146,13 @@ pub(super) fn format_runtime(
             use mesh_llm_cli::runtime::FleetCommand;
             assembly.command.push_str(" fleet");
             match command {
-                FleetCommand::Status { port, json, .. } => {
+                FleetCommand::Status {
+                    endpoint,
+                    port,
+                    json,
+                } => {
                     assembly.command.push_str(" status");
-                    assembly.redact("--endpoint", true);
+                    assembly.redact("--endpoint", endpoint.is_some());
                     assembly.port(*port, DEFAULT_LOCAL_PORT);
                     assembly.flag("json", *json);
                 }

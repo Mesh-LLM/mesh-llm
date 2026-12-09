@@ -1,42 +1,35 @@
 use crate::mesh::Node;
+use crate::mesh::owner_control::owner_control_error_envelope;
 use crate::proto::node::{
     FilesystemMetrics, GpuMetrics, HostMetrics, NodeStatus, OwnerControlEnvelope,
-    OwnerControlGetStatusRequest, OwnerControlGetStatusResponse, OwnerControlResponse,
-    OwnerControlWatchAccepted, OwnerControlWatchStatusRequest, OwnerControlWatchStatusResponse,
-    RuntimeSummary,
+    OwnerControlErrorCode, OwnerControlGetStatusRequest, OwnerControlGetStatusResponse,
+    OwnerControlResponse, OwnerControlWatchAccepted, OwnerControlWatchStatusRequest,
+    OwnerControlWatchStatusResponse, RuntimeSummary,
 };
-use crate::protocol::{NODE_PROTOCOL_GENERATION, read_len_prefixed};
+use crate::protocol::NODE_PROTOCOL_GENERATION;
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 const DEFAULT_STATUS_INTERVAL_MS: u32 = 10_000;
 const MIN_STATUS_INTERVAL_MS: u32 = 2_000;
 const MAX_STATUS_INTERVAL_MS: u32 = 60_000;
+const HARDWARE_SAMPLE_TTL: Duration = Duration::from_secs(1);
+
+pub(crate) struct StatusHardwareSample {
+    sampled_at: Instant,
+    host: HostMetrics,
+    gpus: Vec<GpuMetrics>,
+}
 
 pub(crate) async fn execute_get_status(
     node: &Node,
     request_id: u64,
     _request: OwnerControlGetStatusRequest,
 ) -> OwnerControlEnvelope {
-    let status = collect_node_status(node, 1, 0).await.unwrap_or_else(|_| {
-        // Return a minimal status on probe failure rather than dropping the frame.
-        NodeStatus {
-            node_id: node.endpoint.id().as_bytes().to_vec(),
-            sequence: 1,
-            observed_at_unix_ms: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as u64,
-            process_start_unix_ms: crate::mesh::node::process_start_unix_ms(),
-            interval_ms: 0,
-            ownership: None,
-            hostname: node.hostname.clone(),
-            version: env!("CARGO_PKG_VERSION").to_string(),
-            host: None,
-            gpus: Vec::new(),
-            runtime: None,
-            usage: None,
-        }
-    });
+    let status = match collect_node_status(node, 1, 0).await {
+        Ok(status) => status,
+        Err(error) => return status_sample_error(request_id, &error),
+    };
     OwnerControlEnvelope {
         r#gen: NODE_PROTOCOL_GENERATION,
         handshake: None,
@@ -50,6 +43,16 @@ pub(crate) async fn execute_get_status(
         }),
         error: None,
     }
+}
+
+fn status_sample_error(request_id: u64, error: &anyhow::Error) -> OwnerControlEnvelope {
+    tracing::debug!(request_id, %error, "owner-control node status sampling failed");
+    owner_control_error_envelope(
+        OwnerControlErrorCode::ControlUnavailable,
+        Some(request_id),
+        None,
+        "could not sample node status",
+    )
 }
 
 pub(crate) async fn execute_watch_status(
@@ -88,15 +91,29 @@ pub(crate) async fn execute_watch_status(
         .await?;
 
     let mut sequence: u64 = 1;
-    // Use a fixed-cadence interval timer to avoid wall-clock drift.
+    // Keep ticks aligned with the original cadence if a sample runs long.
     let mut ticker = tokio::time::interval(interval);
-    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    // Consume the first immediate tick.
-    ticker.tick().await;
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut inbound = [0];
 
     loop {
-        // Collect status; on blocking-task failure propagate via the existing error path.
-        let status = collect_node_status(node, sequence, interval_ms).await?;
+        tokio::select! {
+            biased;
+            // EOF, a read error, or any further request bytes end this watch.
+            _ = recv.read(&mut inbound) => break,
+            _ = ticker.tick() => {}
+        }
+        let status = match collect_node_status(node, sequence, interval_ms).await {
+            Ok(status) => status,
+            Err(error) => {
+                return node
+                    .send_owner_control_terminal_envelope(
+                        send,
+                        status_sample_error(request_id, &error),
+                    )
+                    .await;
+            }
+        };
         sequence += 1;
         let update_envelope = OwnerControlEnvelope {
             r#gen: NODE_PROTOCOL_GENERATION,
@@ -114,14 +131,6 @@ pub(crate) async fn execute_watch_status(
         };
         node.send_owner_control_envelope(send, update_envelope)
             .await?;
-
-        tokio::select! {
-            _ = ticker.tick() => {}
-            result = read_len_prefixed(recv) => {
-                let _ = result;
-                break;
-            }
-        }
     }
     Ok(())
 }
@@ -131,6 +140,7 @@ pub(crate) async fn collect_node_status(
     sequence: u64,
     interval_ms: u32,
 ) -> anyhow::Result<NodeStatus> {
+    let process_start_unix_ms = crate::mesh::node::process_start_unix_ms();
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -151,18 +161,16 @@ pub(crate) async fn collect_node_status(
         .owner_attestation
         .lock()
         .await
-        .clone()
-        .and_then(|id| identity_ownership_to_proto(&id));
+        .as_ref()
+        .and_then(crate::protocol::convert::local_owner_attestation_to_proto);
 
-    let (host_metrics, gpu_metrics) = tokio::task::spawn_blocking(collect_host_and_gpu_metrics)
-        .await
-        .map_err(|e| anyhow::anyhow!("host metrics blocking task failed: {e}"))?;
+    let (host_metrics, gpu_metrics) = status_hardware_metrics(node).await?;
 
     Ok(NodeStatus {
         node_id: node.endpoint.id().as_bytes().to_vec(),
         sequence,
         observed_at_unix_ms: now_ms,
-        process_start_unix_ms: crate::mesh::node::process_start_unix_ms(),
+        process_start_unix_ms,
         interval_ms,
         ownership,
         hostname: node.hostname.clone(),
@@ -180,32 +188,37 @@ pub(crate) async fn collect_node_status(
     })
 }
 
-/// Convert an identity-crate `SignedNodeOwnership` (with hex-encoded binary
-/// fields) into the equivalent proto message used on the wire.  Returns `None`
-/// if any hex field is malformed so that a decode failure degrades gracefully
-/// instead of panicking.
-fn identity_ownership_to_proto(
-    id: &mesh_llm_identity::SignedNodeOwnership,
-) -> Option<crate::proto::node::SignedNodeOwnership> {
-    let owner_sign_public_key = hex::decode(&id.claim.owner_sign_public_key).ok()?;
-    let node_endpoint_id = hex::decode(&id.claim.node_endpoint_id).ok()?;
-    let signature = hex::decode(&id.signature).ok()?;
-    Some(crate::proto::node::SignedNodeOwnership {
-        version: id.claim.version,
-        cert_id: id.claim.cert_id.clone(),
-        owner_id: id.claim.owner_id.clone(),
-        owner_sign_public_key,
-        node_endpoint_id,
-        issued_at_unix_ms: id.claim.issued_at_unix_ms,
-        expires_at_unix_ms: id.claim.expires_at_unix_ms,
-        node_label: id.claim.node_label.clone(),
-        hostname_hint: id.claim.hostname_hint.clone(),
-        signature,
+async fn status_hardware_metrics(node: &Node) -> anyhow::Result<(HostMetrics, Vec<GpuMetrics>)> {
+    let mut sample = node.status_hardware_sample.lock().await;
+    if let Some(sample) = sample.as_ref()
+        && sample.sampled_at.elapsed() < HARDWARE_SAMPLE_TTL
+    {
+        return Ok((sample.host.clone(), sample.gpus.clone()));
+    }
+
+    let state_path = node.identity_state_dir.clone().or_else(|| {
+        let config = mesh_llm_config::config_path(None).ok()?;
+        config.parent().map(std::path::Path::to_owned)
+    });
+    let models_path = crate::models::catalog::models_dir();
+    let (host, gpus) = tokio::task::spawn_blocking(move || {
+        collect_host_and_gpu_metrics(state_path.as_deref(), &models_path)
     })
+    .await
+    .map_err(|error| anyhow::anyhow!("host metrics blocking task failed: {error}"))?;
+    *sample = Some(StatusHardwareSample {
+        sampled_at: Instant::now(),
+        host: host.clone(),
+        gpus: gpus.clone(),
+    });
+    Ok((host, gpus))
 }
 
-fn collect_host_and_gpu_metrics() -> (HostMetrics, Vec<GpuMetrics>) {
-    let host_sample = mesh_llm_system::host_metrics::sample_host_metrics();
+fn collect_host_and_gpu_metrics(
+    state_path: Option<&std::path::Path>,
+    models_path: &std::path::Path,
+) -> (HostMetrics, Vec<GpuMetrics>) {
+    let host_sample = mesh_llm_system::host_metrics::sample_host_metrics(state_path, models_path);
     let gpu_samples = mesh_llm_system::host_metrics::sample_gpu_metrics();
 
     let host = HostMetrics {
@@ -239,4 +252,18 @@ fn collect_host_and_gpu_metrics() -> (HostMetrics, Vec<GpuMetrics>) {
         .collect();
 
     (host, gpus)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_sample_returns_unavailable_for_the_request() {
+        let envelope = status_sample_error(42, &anyhow::anyhow!("probe failed"));
+        assert!(envelope.response.is_none());
+        let error = envelope.error.expect("status error envelope");
+        assert_eq!(error.code, OwnerControlErrorCode::ControlUnavailable as i32);
+        assert_eq!(error.request_id, Some(42));
+    }
 }

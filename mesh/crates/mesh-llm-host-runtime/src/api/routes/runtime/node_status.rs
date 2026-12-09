@@ -15,8 +15,12 @@ pub(super) async fn handle_node_status(
         return Ok(());
     }
     let node = state.node().await;
-    let status = node.collect_status(1).await?;
-    respond_json(stream, 200, &node_status_payload(status)).await
+    match node.collect_status(1).await {
+        Ok(status) => respond_json(stream, 200, &node_status_payload(status)).await,
+        Err(error) => {
+            super::respond_control_error(stream, super::control_error_from_anyhow(error)).await
+        }
+    }
 }
 
 pub(super) async fn handle_fleet_status(
@@ -101,6 +105,8 @@ pub(super) fn node_status_payload(s: crate::proto::node::NodeStatus) -> serde_js
         "sequence": s.sequence,
         "observed_at_unix_ms": s.observed_at_unix_ms,
         "process_start_unix_ms": s.process_start_unix_ms,
+        "interval_ms": s.interval_ms,
+        "ownership": s.ownership.as_ref().map(crate::crypto::proto_signed_node_ownership_to_local),
         "hostname": s.hostname,
         "version": s.version,
         "host": host,
