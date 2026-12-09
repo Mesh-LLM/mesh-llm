@@ -10,7 +10,7 @@ kotlin {
 }
 
 group = "ai.meshllm.example"
-version = "0.81.0-rc.1"
+version = "0.81.0-rc.2"
 
 repositories {
     mavenCentral()
