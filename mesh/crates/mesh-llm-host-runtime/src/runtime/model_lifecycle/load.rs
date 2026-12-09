@@ -288,6 +288,8 @@ async fn resolve_runtime_model_source(
             .map(|model| models::remote_catalog_model_ref(&model))
             .unwrap_or_else(|| models::model_ref_for_path(&model_path))
     };
+    let runtime_model_name =
+        super::super::model_presentation::onnx_model_id(&runtime_model_name, &model_path);
     // Once strict identity is known, register it before the first await. The
     // serving assignment is gossiped and stage-control requests can arrive
     // while a large GGUF is still being hashed and indexed.
@@ -640,16 +642,23 @@ pub(crate) async fn run_auto_load_runtime_model(
     let requested_model = spec.clone();
     let sizing = plan_runtime_model_sizing(&model_path, &requested_model).await;
     let model_bytes = sizing.model_bytes;
-    let admission_bytes = audit_runtime_model_load_result(
-        super::configured_load::model_and_projector_bytes(model_bytes, mmproj_path),
-        runtime_model_audit_context(Some(&runtime_model_name), &instance_id),
-        load_started,
-    )?;
-    // Configured preflight must succeed before publishing its source policy.
-    skippy::register_local_source_policy(&runtime_model_name, &profile, local_source_required);
     let device_override =
         resolve_runtime_device_override(sizing.compact_meta.as_ref(), device_override, pinned_gpu);
-    let cpu_onnx = cpu_onnx_uses_cpu(&sizing, device_override.as_deref(), pinned_gpu)?;
+    let preflight = super::configured_load::model_and_projector_bytes(model_bytes, mmproj_path)
+        .and_then(|admission_bytes| {
+            let cpu_onnx = cpu_onnx_uses_cpu(&sizing, device_override.as_deref(), pinned_gpu)?;
+            Ok((admission_bytes, cpu_onnx))
+        });
+    let (admission_bytes, cpu_onnx) = audit_runtime_model_load_result(
+        preflight,
+        runtime_model_audit_context(Some(&runtime_model_name), &instance_id),
+        load_started,
+    )
+    .inspect_err(|_| {
+        super::unload::unregister_local_source_policy_if_unused(ctx, &runtime_model_name, &profile);
+    })?;
+    // Configured preflight must succeed before publishing its source policy.
+    skippy::register_local_source_policy(&runtime_model_name, &profile, local_source_required);
     let capacity_target = RuntimeCapacityTarget {
         compact_meta: sizing.compact_meta.as_ref(),
         pinned_gpu,

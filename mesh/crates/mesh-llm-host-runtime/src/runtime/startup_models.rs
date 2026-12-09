@@ -1071,6 +1071,7 @@ pub(super) async fn resolve_local_model_only_startup_models(
             .declared_ref
             .clone()
             .unwrap_or_else(|| models::model_ref_for_path(&resolved_path));
+        let declared_ref = super::model_presentation::onnx_model_id(&declared_ref, &resolved_path);
         remember_served_gguf_path(&declared_ref, &resolved_path);
         plans.push(StartupModelPlan {
             model_source: crate::runtime::model_presentation::launch_source(&spec.model_ref),
@@ -1240,6 +1241,7 @@ async fn resolve_startup_models_with_package_discovery(
                     }
                 })
         };
+        let declared_ref = super::model_presentation::onnx_model_id(&declared_ref, &resolved_path);
         remember_served_gguf_path(&declared_ref, &resolved_path);
         plans.push(StartupModelPlan {
             model_source: crate::runtime::model_presentation::launch_source(&spec.model_ref),

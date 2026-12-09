@@ -43,6 +43,8 @@ pub(super) fn resolve_local_required_startup_model(
             spec.model_ref.display()
         )
     })?;
+    let declared_ref =
+        super::super::model_presentation::onnx_model_id(&declared_ref, &resolved_path);
     let mmproj_path = spec
         .mmproj_ref
         .as_ref()

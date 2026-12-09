@@ -238,16 +238,9 @@ async fn download_exact_ref_with_progress_direct(
     }
 }
 
-pub(crate) fn is_onnx_ref(reference: &str) -> bool {
-    use skippy_model_artifact::onnx::is_onnx_selector;
+mod onnx;
 
-    skippy_model_ref::ModelRef::parse(reference)
-        .ok()
-        .and_then(|reference| reference.selector)
-        .is_some_and(|selector| is_onnx_selector(&selector))
-        || skippy_model_artifact::parse_hf_resolve_url_parts(reference)
-            .is_some_and(|(_, _, file)| is_onnx_selector(file))
-}
+pub(crate) use onnx::{is_onnx_ref, parse_onnx_model_ref};
 
 pub async fn resolve_model_spec(input: &Path) -> Result<PathBuf> {
     resolve_model_spec_with_progress(input, true).await
@@ -258,16 +251,10 @@ pub async fn resolve_model_spec_with_progress(input: &Path, progress: bool) -> R
 
     let mut err = mesh_llm_events::console_err();
     let raw = input.to_string_lossy();
-    if !input.exists() && is_onnx_ref(&raw) {
-        let repository = skippy_model_hf::HfModelRepository::from_env()?;
-        let artifact = skippy_model_artifact::resolve_model_artifact_ref(&raw, &repository).await?;
-        let paths = repository.download_artifact_files(&artifact).await?;
-        let path = paths
-            .into_iter()
-            .find(|path| path.ends_with(&artifact.primary_file))
-            .context("downloaded ONNX bundle is missing its primary graph")?;
-        record_resolved_model_usage(&path, Some(&raw));
-        return Ok(path);
+    if !input.exists()
+        && let Some(reference) = parse_onnx_model_ref(&raw)
+    {
+        return onnx::resolve_onnx_bundle(&reference).await;
     }
     match skippy_model_hf::startup::resolve_startup_model_source(input).await? {
         StartupModelSource::Passthrough(path) => Ok(path),
