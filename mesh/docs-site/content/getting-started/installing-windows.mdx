@@ -27,6 +27,19 @@ mesh-llm --version
 
 The installer downloads the `mesh-llm` executable and adds `%LOCALAPPDATA%\mesh-llm\bin` to your user `PATH` when needed. In an interactive PowerShell session it then runs `mesh-llm.exe setup` itself, which installs the recommended runtime and asks whether to install the background service (default Yes). Otherwise, or with `-NoSetup`, it prints the setup command to run next.
 
+It also adds a **MeshLLM** Start menu shortcut, which opens the console and
+starts the node when it is not running, and installs the MeshLLM
+notification-area icon from
+[Mesh-LLM/mesh-llm-tray](https://github.com/Mesh-LLM/mesh-llm-tray). The icon
+is a separate executable: the installer downloads the release pinned in the
+script to `%LOCALAPPDATA%\Programs\MeshLLM Tray`, runs it only when its
+SHA-256 matches the pinned one, and starts it after setup. It shows whether
+the node is up, opens the console, and can start and stop the node; tick
+**Start with Windows** in its menu to keep it. Both are added only when the
+installed `mesh-llm` can remove them on uninstall. To skip them, run a saved
+copy of the script with `-NoShortcut` or `-NoTray`, or set
+`MESH_LLM_INSTALL_NO_SHORTCUT=1` or `MESH_LLM_INSTALL_NO_TRAY=1` first.
+
 `mesh-llm serve` is a foreground process attached to the current terminal.
 When setup installs the optional background service, a per-user scheduled task
 named `mesh-llm` starts it at your logon, with no console window and no
@@ -61,8 +74,10 @@ mesh-llm.exe uninstall --yes
 ```
 
 On Windows, uninstall ends and deletes the `mesh-llm` scheduled task when
-present, removes its definition and logs, and removes the native-runtime cache
-and the executable. It preserves `%USERPROFILE%\.mesh-llm` unless you pass
+present, removes its definition and logs, removes the Start menu shortcut and the
+notification-area icon the installer added (stopping the icon and removing its
+Start with Windows entry), and removes the native-runtime cache and the
+executable. It preserves `%USERPROFILE%\.mesh-llm` unless you pass
 `--purge-config`.
 
 ## Advanced install
