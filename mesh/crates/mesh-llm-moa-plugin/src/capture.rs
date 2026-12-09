@@ -978,6 +978,16 @@ mod tests {
 
         holder.unlock().expect("holder releases");
         lock_capture_file(&waiter, Duration::from_millis(100)).expect("free lock is taken");
+        waiter.unlock().expect("waiter releases");
+
+        // A lock released partway through the wait is picked up, not dropped.
+        holder.lock().expect("holder locks again");
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            holder.unlock().expect("holder releases mid-wait");
+        });
+        lock_capture_file(&waiter, Duration::from_secs(5)).expect("lock freed mid-wait is taken");
+        release.join().expect("release thread");
     }
 
     #[test]
