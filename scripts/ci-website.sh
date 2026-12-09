@@ -14,4 +14,4 @@ npm run build
     exit 1
 }
 
-node scripts/version-static-assets.mjs --check
+npm run check:static-assets

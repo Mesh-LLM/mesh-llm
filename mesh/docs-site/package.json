@@ -15,7 +15,8 @@
     "test:website-data": "node ./scripts/test-website-data.mjs",
     "clean": "node ./scripts/clean.mjs",
     "test:catalog-filters": "node ./scripts/test-catalog-filters.mjs",
-    "test:static-assets": "node --test ./scripts/version-static-assets.test.mjs"
+    "test:static-assets": "node --test ./scripts/version-static-assets.test.mjs",
+    "check:static-assets": "node ./scripts/version-static-assets.mjs --check"
   },
   "dependencies": {
     "next": "16.4.6",
