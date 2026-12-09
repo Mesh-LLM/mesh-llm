@@ -907,20 +907,11 @@ pub(super) fn register_pre_accept_local_source_policies(
         .iter()
         .filter(|model| model.provider.is_none())
     {
-        let mut model_ids = BTreeSet::from([model.model.clone()]);
         let configured_path = model
             .hardware
             .as_ref()
             .and_then(|hardware| hardware.model_path.as_deref())
             .or(default_model_path);
-        if let Some(path) = configured_path {
-            let path = PathBuf::from(path);
-            model_ids.insert(path.to_string_lossy().into_owned());
-            if path.is_absolute() {
-                let canonical = path.canonicalize().unwrap_or(path);
-                model_ids.insert(models::model_ref_for_path(&canonical));
-            }
-        }
         let required = super::startup_models::skippy_local_source_required(
             model.skippy.as_ref(),
             default_skippy,
@@ -928,30 +919,55 @@ pub(super) fn register_pre_accept_local_source_policies(
         let runtime_profile = model
             .with_profile_defaults(config.defaults.as_ref())
             .derived_profile();
-        for model_id in model_ids {
-            skippy::register_local_source_policy(&model_id, &runtime_profile, required);
-        }
+        let alias = super::startup_models::configured_server_alias(model, config.defaults.as_ref());
+        register_pre_accept_source_policy(
+            &model.model,
+            Some(alias.as_deref().unwrap_or(&model.model)),
+            configured_path.map(Path::new),
+            &runtime_profile,
+            required,
+        );
     }
     for spec in startup_specs {
-        let mut model_ids = BTreeSet::new();
-        if let Some(declared_ref) = spec.declared_ref.as_deref() {
-            model_ids.insert(declared_ref.to_string());
-        }
-        model_ids.insert(spec.model_ref.to_string_lossy().into_owned());
-        if spec.model_ref.is_absolute() {
-            let canonical = spec
-                .model_ref
-                .canonicalize()
-                .unwrap_or_else(|_| spec.model_ref.clone());
+        let model_ref = spec.model_ref.to_string_lossy();
+        let declared_ref = spec.declared_ref.as_deref().unwrap_or(&model_ref);
+        register_pre_accept_source_policy(
+            declared_ref,
+            spec.declared_ref.as_deref(),
+            Some(&spec.model_ref),
+            &spec.profile,
+            spec.local_source_required,
+        );
+    }
+}
+
+fn register_pre_accept_source_policy(
+    configured_id: &str,
+    declared_ref: Option<&str>,
+    path: Option<&Path>,
+    profile: &str,
+    required: bool,
+) {
+    let mut model_ids = BTreeSet::from([configured_id.to_owned()]);
+    if let Some(path) = path {
+        model_ids.insert(path.to_string_lossy().into_owned());
+        if path.is_absolute() {
+            let canonical = path.canonicalize().unwrap_or_else(|_| path.to_owned());
             model_ids.insert(models::model_ref_for_path(&canonical));
+            if let Some(declared_ref) = declared_ref
+                && super::local_onnx::bundle(&canonical).is_ok_and(|bundle| bundle.is_some())
+            {
+                let public_id = super::model_presentation::onnx_model_id(declared_ref, &canonical);
+                for model_id in model_ids {
+                    skippy::register_local_source_policy_alias(&model_id, &public_id, profile);
+                }
+                skippy::register_local_source_policy(&public_id, profile, required);
+                return;
+            }
         }
-        for model_id in model_ids {
-            skippy::register_local_source_policy(
-                &model_id,
-                &spec.profile,
-                spec.local_source_required,
-            );
-        }
+    }
+    for model_id in model_ids {
+        skippy::register_local_source_policy(&model_id, profile, required);
     }
 }
 

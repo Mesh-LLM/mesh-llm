@@ -464,6 +464,7 @@ async fn prepare_configured_runtime_load(
     ctx: &RunAutoRuntimeLoopContext<'_>,
     model_overrides: Option<&plugin::ModelConfigEntry>,
     config_model_id: Option<&str>,
+    profile: &str,
     instance_id: &str,
     load_started: Instant,
 ) -> Result<Option<super::configured_load::ConfiguredLoadPlan>> {
@@ -472,7 +473,7 @@ async fn prepare_configured_runtime_load(
             && model.lifecycle.load == mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand
     }) {
         Some(model) => Ok(Some(audit_runtime_model_load_result(
-            super::configured_load::prepare(ctx, model).await,
+            super::configured_load::prepare(ctx, model, profile).await,
             runtime_model_audit_context(None, instance_id),
             load_started,
         )?)),
@@ -599,6 +600,7 @@ pub(crate) async fn run_auto_load_runtime_model(
         ctx,
         model_overrides,
         config_model_id.as_deref(),
+        &profile,
         &instance_id,
         load_started,
     )
@@ -656,7 +658,7 @@ pub(crate) async fn run_auto_load_runtime_model(
     .inspect_err(|_| {
         super::unload::unregister_local_source_policy_if_unused(ctx, &runtime_model_name, &profile);
     })?;
-    // Configured preflight must succeed before publishing its source policy.
+    // Publish the resolved policy before advertising the serving assignment.
     skippy::register_local_source_policy(&runtime_model_name, &profile, local_source_required);
     let capacity_target = RuntimeCapacityTarget {
         compact_meta: sizing.compact_meta.as_ref(),
