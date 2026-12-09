@@ -1,6 +1,6 @@
 use super::prompt::confirm_yes_no;
 use super::service_paths::ServiceInstallContext;
-use super::service_plugin_store::{service_config_file, service_plugin_store};
+use super::service_plugin_store::service_plugin_store;
 use super::service_runner::{CliServiceCommandRunner, ServiceCommandRunner};
 use super::summary::{
     print_runtime_install_result, print_service_install_result, print_setup_summary,
@@ -212,14 +212,14 @@ impl<'a> CliSetupActions<'a> {
     /// Install the default plugins. Never fails setup: what went wrong is
     /// printed with the command that retries it, and kept for the summary.
     async fn install_plugins(&mut self, store: SetupPluginStore) -> Result<()> {
-        let (options, retry, config_file) = match self.plugin_options.clone() {
-            Some(options) => (Ok(options), RetryStore::Invoking, None),
+        let (options, retry) = match self.plugin_options.clone() {
+            Some(options) => (Ok(options), RetryStore::Invoking),
             None => match self.plugin_install_options(store) {
-                Ok((options, retry, config_file)) => (Ok(options), retry, config_file),
+                Ok((options, retry)) => (Ok(options), retry),
                 Err(error) if store == SetupPluginStore::Service => {
-                    (Err(error), RetryStore::UnknownService, None)
+                    (Err(error), RetryStore::UnknownService)
                 }
-                Err(error) => (Err(error), RetryStore::Invoking, None),
+                Err(error) => (Err(error), RetryStore::Invoking),
             },
         };
         let mut pending = DEFAULT_PLUGINS.to_vec();
@@ -233,13 +233,7 @@ impl<'a> CliSetupActions<'a> {
                     pending = offered_pending;
                     announce_default_plugins(&pending);
                     let mut progress = crate::plugin::CliPluginProgress::default();
-                    let outcome = install_default_plugins(
-                        &pending,
-                        &options,
-                        config_file.as_deref(),
-                        &mut progress,
-                    )
-                    .await;
+                    let outcome = install_default_plugins(&pending, &options, &mut progress).await;
                     progress.finish();
                     outcome
                 }
@@ -253,21 +247,18 @@ impl<'a> CliSetupActions<'a> {
 
     /// Install into the store the node will read: the invoking shell's, or,
     /// when setup also installs and starts the service, the service's. Also
-    /// returns where a retry has to install, and the service's config file
-    /// when the node does not read the invoking shell's.
+    /// returns where a retry has to install.
     fn plugin_install_options(
         &self,
         store: SetupPluginStore,
-    ) -> Result<(PluginInstallOptions, RetryStore, Option<PathBuf>)> {
+    ) -> Result<(PluginInstallOptions, RetryStore)> {
         let mut options = PluginInstallOptions::from_env()?;
         let mut retry = RetryStore::Invoking;
-        let mut config_file = None;
         if store == SetupPluginStore::Service {
             let context = match self.service_context.clone() {
                 Some(context) => context,
                 None => ServiceInstallContext::detect(self.environment.platform, true)?,
             };
-            config_file = Some(service_config_file(&context)?);
             let root = service_plugin_store(&context)?;
             if root != options.store_root {
                 options.install_root = root.join("installed");
@@ -282,7 +273,7 @@ impl<'a> CliSetupActions<'a> {
                 options.store_root.display()
             );
         }
-        Ok((options, retry, config_file))
+        Ok((options, retry))
     }
 
     fn install_service(&mut self) -> Result<()> {
@@ -403,10 +394,7 @@ fn print_plugins_warnings(
             ..
         } => {
             for (name, reason) in unavailable {
-                let _ = writeln!(
-                    err,
-                    "warning: plugin {name} is not available on this platform: {reason}"
-                );
+                let _ = writeln!(err, "warning: plugin {name} was not installed: {reason}");
             }
             for (name, reason) in failed {
                 let _ = writeln!(err, "warning: could not install plugin {name}: {reason}");

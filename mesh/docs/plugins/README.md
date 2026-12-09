@@ -323,9 +323,10 @@ line may be written `export KEY=value`; on Linux systemd does not read
 shell syntax is reported instead of guessed. An install problem prints a
 warning and the retry command `mesh-llm plugins install capsules` (prefixed
 with `MESH_LLM_PLUGIN_DIR=` when setup installed into the service's store),
-setup still succeeds, and the next setup run retries a plugin that failed. When
-setup installs capsules it also writes `witness = "off"` for it (see
-Capsules below); if that cannot be written, capsules is left disabled.
+setup still succeeds, and the next setup run retries a plugin that failed. Setup
+installs capsules only at a release that keeps checkpoint delivery off by default
+(v0.1.26 or newer; see Capsules below): while the catalog pins an older one, it
+warns that capsules was not installed and tries again on the next run.
 
 Install multiple independent plugins in one command using catalog names,
 GitHub `owner/repo` references, or GitHub URLs:
@@ -596,11 +597,9 @@ network calls unless the operator names a witness. A witness receives the
 signed checkpoint only (log size, root commitment, the previous one, a timestamp
 and the log's identity; never prompts, outputs or request contents). Capsules
 v0.1.25 and earlier sent checkpoints to Action State's hosted witness when
-`witness` was unset, so installing capsules through `mesh-llm setup` also writes `witness = "off"` into
-its `[plugin.settings]` in `config.toml`: a node whose operator never chose it
-keeps its checkpoints local whichever release it gets, until the operator sets a
-witness (Configuration tab, or `witness` under `[plugin.settings]`). A `witness`
-the operator already set is left alone.
+`witness` was unset, so `mesh-llm setup`, which installs it without asking,
+installs only v0.1.26 or newer. To name a witness, set `witness` in the plugin's
+settings (Configuration tab, or `[plugin.settings]` in `config.toml`).
 Install it like any plugin:
 
 ```bash

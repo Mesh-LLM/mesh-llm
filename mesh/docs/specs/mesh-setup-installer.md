@@ -109,8 +109,7 @@ offered once.
 When setup also installs the service on Linux or macOS, the store is the one
 that service reads: `MESH_LLM_PLUGIN_DIR` from its `service.env` (a relative
 value under the home directory, where the service starts), otherwise the
-default store, not the invoking shell's; the same holds for `MESH_LLM_CONFIG`,
-the config file that receives the witness setting below. systemd reads `$`
+default store, not the invoking shell's. systemd reads `$`
 literally while the macOS runner's bash expands it, so a value with variables,
 a leading `~`, backslashes, mixed quoting or other shell syntax is reported as
 a plugin warning rather than guessed, and the retry command names the
@@ -127,13 +126,13 @@ other recorded. A record that cannot be parsed counts as none, so the next setup
 the plugins again; one that cannot be read at all ends the plugin step with a
 warning.
 
-Right after setup installs the `capsules` plugin, it writes `witness = "off"`
-under that plugin's `[plugin.settings]` in the config file the node reads,
-unless a `witness` is already set (if the file cannot be written, capsules is
-left installed but disabled and setup says how to finish), so a node whose operator never chose
-capsules does not send checkpoints to a witness, whichever release the catalog
-pins (capsules v0.1.26 and later default to off; v0.1.25 and earlier defaulted
-to Action State's hosted witness); the operator opts in by setting a witness. A
+Each default plugin carries the oldest release setup installs (`capsules`:
+v0.1.26). Capsules before v0.1.26 send signed checkpoints to Action State's
+hosted witness unless the operator turns that off, and setup installs without
+asking, so a catalog that pins an older release (or a version that is not
+plain dotted numbers) installs nothing: setup warns that the plugin was not
+installed, does not record it as offered, and installs it on a later run once
+the catalog pins a newer release. Setup never edits the plugin's settings. A
 direct `plugins install capsules` keeps the plugin's own default.
 
 Plugin install is optional and never fails setup: an unreachable or slow
