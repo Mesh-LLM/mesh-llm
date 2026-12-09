@@ -8,7 +8,6 @@ pub const MESH_SERVICE_KIND: u16 = 31990;
 /// Default public relays.
 pub const DEFAULT_RELAYS: &[&str] = &[
     "wss://relay.damus.io",
-    "wss://nos.lol",
     "wss://relay.ditto.pub",
     "wss://relay.primal.net",
     "wss://relay.nostr.net",

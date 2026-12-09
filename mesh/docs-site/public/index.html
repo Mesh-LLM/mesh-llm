@@ -63,7 +63,7 @@
 
 </a>
     <div class="nav-links ml-auto flex min-w-0 items-center gap-2 text-sm text-muted sm:gap-4">
-      <a class="hidden whitespace-nowrap transition-colors hover:text-fg md:inline-flex" href="https://public.meshllm.cloud">Public Mesh</a>
+      <a class="nav-try hidden items-center gap-1.5 whitespace-nowrap transition-colors hover:text-fg md:inline-flex" href="https://public.meshllm.cloud">Public Mesh <span class="nav-try-cta inline-flex items-center gap-0.5">Try it<i data-lucide="arrow-up-right" aria-hidden="true"></i></span></a>
       <a class="inline-flex min-h-11 items-center whitespace-nowrap transition-colors hover:text-fg" href="/showcase/">Showcase</a>
       <a class="hidden whitespace-nowrap transition-colors hover:text-fg sm:inline-flex" href="/catalog/">Catalog</a>
       <a class="hidden whitespace-nowrap transition-colors hover:text-fg sm:inline-flex" href="/docs/">Docs</a>
@@ -139,7 +139,7 @@
     </div>
 
     <div class="hero-title-loop shell">
-      <h1 class="hero-title-heading">Distributed<br>Model Inference</h1>
+      <h1 class="hero-title-heading">Distributed<br>AI</h1>
       <p class="hero-title-subtitle">
         <span class="hero-subtitle-copy"><span class="hero-subtitle-prefix"></span><span class="hero-subtitle-animated"><span class="hero-subtitle-dynamic"></span><span class="hero-subtitle-dot">.</span></span></span>
       </p>
@@ -1434,6 +1434,12 @@
   </div>
 </section>
 
+  <section class="sec pb-12 sm:pb-16" id="community" style="padding-top: 0;">
+    <div class="shell">
+      <p class="community-line">Questions, or want to help build Mesh LLM? <a href="https://meshllm.communities.buzz.xyz/invite/v2.Hi6cjyEaXDZxpLKOsEahlaFiS6y3Or6aaxXOrYSa1ss">Join us on Buzz <span aria-hidden="true">&#8599;</span></a></p>
+    </div>
+  </section>
+
   <script>
 (function () {
   var searchInput = document.getElementById('catalog-search');
@@ -1610,6 +1616,11 @@
 
     <div class="footer-grid">
       <div class="footer-sponsors">
+        <h2 id="footer-sponsors-title">Project sponsors</h2>
+        <nav class="footer-sponsor-logos" aria-labelledby="footer-sponsors-title">
+          <a class="footer-sponsor" href="https://spiral.xyz"><img class="footer-sponsor-mark" src="/assets/images/sponsors/spiral-logo.svg" width="155" height="180" alt="Spiral" decoding="async"></a>
+          <a class="footer-sponsor" href="https://generalinference.xyz"><img class="footer-sponsor-wordmark" src="/assets/images/sponsors/general-inference-logo-white.svg" width="236" height="37" alt="General Inference" decoding="async"></a>
+        </nav>
 
         <div class="footer-brand-block">
           <a class="brand" href="/" aria-label="Mesh LLM home"><img
@@ -1681,6 +1692,20 @@
 </a>
 
 
+<a class="footer-row" href="https://meshllm.communities.buzz.xyz/invite/v2.Hi6cjyEaXDZxpLKOsEahlaFiS6y3Or6aaxXOrYSa1ss">
+
+  <span>Collaborate on Buzz</span>
+  <i data-lucide="arrow-up-right" aria-hidden="true"></i>
+</a>
+
+
+<a class="footer-row" href="https://discord.gg/goose-oss">
+
+  <span>#mesh-llm on Discord</span>
+  <i data-lucide="arrow-up-right" aria-hidden="true"></i>
+</a>
+
+
 <a class="footer-row" href="https://public.meshllm.cloud">
 
   <span>Public Mesh</span>
@@ -1703,38 +1728,6 @@
 
           </nav>
         </section>
-
-        <form class="footer-subscribe" id="footer-subscribe-form" novalidate>
-          <label for="footer-email">Stay in the loop</label>
-          <div class="footer-subscribe-row">
-            <input id="footer-email" name="email" type="email" autocomplete="email" placeholder="Enter your email" required>
-            <button type="submit" id="footer-subscribe-btn">Subscribe</button>
-          </div>
-        </form>
-
-<script>
-(function () {
-  var form = document.getElementById('footer-subscribe-form');
-  if (!form) return;
-  form.addEventListener('submit', function (e) {
-    e.preventDefault();
-    var email = document.getElementById('footer-email');
-    var btn = document.getElementById('footer-subscribe-btn');
-    if (!email || !btn) return;
-    if (!email.value || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value)) {
-      email.focus();
-      return;
-    }
-    btn.disabled = true;
-    btn.textContent = 'Subscribed ✓';
-    email.value = '';
-    setTimeout(function () {
-      btn.disabled = false;
-      btn.textContent = 'Subscribe';
-    }, 3000);
-  });
-})();
-</script>
       </div>
     </div>
   </div>

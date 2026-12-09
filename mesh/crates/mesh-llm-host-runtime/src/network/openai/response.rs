@@ -1,11 +1,13 @@
 mod body_reader;
 mod cache_cost;
 mod cancellation;
+mod captured_responses;
 mod chat_stream;
 mod common;
 mod dispatch;
 mod external_endpoint;
 mod json_adaptation;
+mod local_upstream;
 mod models;
 pub(crate) mod prepared_dispatch;
 mod probe;
@@ -15,9 +17,12 @@ mod relay;
 mod routing;
 mod send;
 mod served_model_headers;
+mod shared_responses_stream;
+mod sse_frames;
 mod stream_translation;
 
 pub(super) use cache_cost::CacheCostObservation;
+pub(crate) use captured_responses::{CapturedResponsesOutcome, capture_responses_events};
 pub(crate) use common::{PeerServedModelSink, ServedByNodeIdSink};
 pub(super) use common::{
     ReceiptAuditAttempt, ResponseRetryPolicy, RouteAttemptLoggingContext, RouteAttemptResult,
@@ -30,7 +35,7 @@ pub(crate) use models::{error_response as model_error_response, models_response}
 pub(super) use routing::{route_local_attempt, route_remote_attempt};
 pub(crate) use send::{
     append_safe_header, is_valid_header_name, send_400, send_400_observed, send_409_observed,
-    send_503, send_503_observed, send_error, send_error_observed,
+    send_503, send_503_observed, send_503_with_code_observed, send_error, send_error_observed,
     send_json_with_status_and_headers_observed, send_model_not_ready_observed,
     send_route_not_found_observed,
 };

@@ -59,7 +59,7 @@ pub(crate) enum LocalStream {
 
 pub(crate) enum LocalListener {
     #[cfg(unix)]
-    Unix(tokio::net::UnixListener, PathBuf),
+    Unix(tokio::net::UnixListener, UnixSocketFile),
     #[cfg(windows)]
     Pipe(String, tokio::net::windows::named_pipe::NamedPipeServer),
 }
@@ -332,9 +332,9 @@ impl LocalListener {
     pub(crate) async fn accept(self) -> Result<LocalStream> {
         match self {
             #[cfg(unix)]
-            LocalListener::Unix(listener, path) => {
+            LocalListener::Unix(listener, socket_file) => {
                 let (stream, _) = listener.accept().await?;
-                let _ = std::fs::remove_file(path);
+                drop(socket_file);
                 Ok(LocalStream::Unix(stream))
             }
             #[cfg(windows)]
@@ -348,7 +348,7 @@ impl LocalListener {
     pub(crate) fn endpoint(&self) -> String {
         match self {
             #[cfg(unix)]
-            LocalListener::Unix(_, path) => path.display().to_string(),
+            LocalListener::Unix(_, socket_file) => socket_file.0.display().to_string(),
             #[cfg(windows)]
             LocalListener::Pipe(name, _) => name.clone(),
         }
@@ -484,7 +484,7 @@ pub(crate) async fn bind_local_listener(instance_id: &str, name: &str) -> Result
         }
         let listener = tokio::net::UnixListener::bind(&path)
             .with_context(|| format!("Failed to bind plugin socket {}", path.display()))?;
-        Ok(LocalListener::Unix(listener, path))
+        Ok(LocalListener::Unix(listener, UnixSocketFile(path)))
     }
     #[cfg(windows)]
     {
@@ -522,8 +522,24 @@ pub(crate) async fn connect_side_stream(
     }
 }
 
+/// A bound plugin socket's file, unlinked on drop, so a plugin that fails to
+/// spawn or never connects does not leave its socket behind.
+#[cfg(unix)]
+pub(crate) struct UnixSocketFile(pub(crate) PathBuf);
+
+#[cfg(unix)]
+impl Drop for UnixSocketFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 #[cfg(unix)]
 fn runtime_dir() -> Result<PathBuf> {
+    // Unit tests must not write to the developer's home; instance ids keep names unique.
+    if cfg!(test) {
+        return Ok(std::env::temp_dir());
+    }
     let home = dirs::home_dir().context("Cannot determine home directory")?;
     Ok(home.join(".mesh-llm").join("run").join("plugins"))
 }
@@ -567,8 +583,7 @@ fn unix_socket_path_fits(path: &Path) -> bool {
 /// Pick a bindable socket path, preferring the durable runtime directory.
 ///
 /// The runtime directory is rooted at `$HOME`, so a deeply nested home is
-/// enough to push the path past the limit. Fall back to a short directory the
-/// way `mesh_llm_plugin::bind_side_stream` already does for side streams --
+/// enough to push the path past the limit. Fall back to a short directory:
 /// the bound path is handed to the plugin process verbatim, so relocating it
 /// costs nothing as long as it stays unique per instance.
 ///

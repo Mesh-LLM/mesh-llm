@@ -531,6 +531,43 @@ describe('TopNav', () => {
     expect(screen.queryByRole('dialog', { name: 'Navigation actions' })).not.toBeInTheDocument()
   })
 
+  it('replaces API access with a public mesh connect bar for a hosted public Console', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+    installClipboard(writeText)
+
+    renderTopNav({ apiAccess: 'connect-public-mesh' }, 'live')
+
+    expect(screen.queryByRole('button', { name: 'API target instructions' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open API instructions' })).not.toBeInTheDocument()
+
+    const bar = screen.getByRole('region', { name: 'Connect to the public mesh' })
+    expect(within(bar).getByText('Connect your compute to the public mesh')).toBeInTheDocument()
+    expect(within(bar).getByText('http://127.0.0.1:9337/v1')).toBeInTheDocument()
+
+    const serveCopy = within(bar).getByRole('button', { name: 'Copy public mesh serve command' })
+    await user.click(serveCopy)
+    expect(writeText).toHaveBeenCalledWith('mesh-llm serve --auto')
+    expect(serveCopy).toHaveTextContent('Copied')
+
+    const clientCopy = within(bar).getByRole('button', { name: 'Copy public mesh client command' })
+    await user.click(clientCopy)
+    expect(writeText).toHaveBeenCalledWith('mesh-llm client --auto')
+    expect(within(bar).getByText('Copied mesh-llm client --auto')).toHaveAttribute('role', 'status')
+
+    await user.click(screen.getByRole('button', { name: 'Open navigation actions' }))
+    const menu = await screen.findByRole('dialog', { name: 'Navigation actions' })
+    expect(within(menu).queryByRole('button', { name: /API access/ })).not.toBeInTheDocument()
+    expect(within(menu).getByRole('button', { name: /Join mesh/ })).toBeInTheDocument()
+  })
+
+  it('keeps API access and omits the connect bar when the endpoint is reachable', () => {
+    renderTopNav({}, 'live')
+
+    expect(screen.getByRole('button', { name: 'API target instructions' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Connect to the public mesh' })).not.toBeInTheDocument()
+  })
+
   it('hides disabled primary tabs while keeping enabled tabs available', () => {
     renderTopNav({ enabledTabs: { reserves: false, configuration: false, logs: false } })
 

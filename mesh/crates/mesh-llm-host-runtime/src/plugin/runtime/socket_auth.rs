@@ -165,7 +165,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn real_wrong_process_first_connection_is_rejected_before_runtime_installation() {
-        use super::super::super::transport::LocalListener;
+        use super::super::super::transport::{LocalListener, UnixSocketFile};
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("control.sock");
         let listener = tokio::net::UnixListener::bind(&path).unwrap();
@@ -176,7 +176,10 @@ mod tests {
             .spawn_child_process(path.to_str().unwrap(), "unix")
             .unwrap();
         let error = plugin
-            .await_plugin_connection(LocalListener::Unix(listener, path), child.id())
+            .await_plugin_connection(
+                LocalListener::Unix(listener, UnixSocketFile(path)),
+                child.id(),
+            )
             .await
             .err()
             .expect("wrong peer must fail");
@@ -192,7 +195,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn real_launched_child_is_verified_even_without_initial_grants() {
-        use super::super::super::transport::LocalListener;
+        use super::super::super::transport::{LocalListener, UnixSocketFile};
         use tokio::io::AsyncReadExt;
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("control.sock");
@@ -208,7 +211,10 @@ mod tests {
             .spawn_child_process(path.to_str().unwrap(), "unix")
             .unwrap();
         let mut stream = plugin
-            .await_plugin_connection(LocalListener::Unix(listener, path), child.id())
+            .await_plugin_connection(
+                LocalListener::Unix(listener, UnixSocketFile(path)),
+                child.id(),
+            )
             .await
             .unwrap();
         let LocalStream::Unix(ref mut socket) = stream else {

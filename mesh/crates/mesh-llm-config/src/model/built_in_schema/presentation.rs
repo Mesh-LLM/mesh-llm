@@ -382,7 +382,7 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
             ATTESTATION_CATEGORY,
             20,
         )
-        .placeholder("0.81.0-rc.1")
+        .placeholder("0.81.0-rc.2")
         .hint("text")),
         "mesh_requirements.min_protocol_version" => Some(sp(
             "Minimum protocol generation",
@@ -958,6 +958,15 @@ fn model_and_plugin_presentation(rendered: &str) -> Option<SettingPresentation> 
                 "Let the plugin follow what this node executes: requests, timing and token counts, never prompts or answers. Off unless turned on.",
                 PLUGIN_HOST_CATEGORY,
                 18,
+            )
+            .hint("toggle"),
+        ),
+        "plugin.<plugin-name>.exclusive_gpu" => Some(
+            sp(
+                "Exclusive GPU handoff",
+                "Unload on-demand native models and hold exclusive GPU residency while forwarding inference requests to this plugin. Off unless turned on.",
+                PLUGIN_HOST_CATEGORY,
+                19,
             )
             .hint("toggle"),
         ),

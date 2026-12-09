@@ -26,6 +26,8 @@ env:
   CARGO_TERM_COLOR: always
   MODEL_URL: https://huggingface.co/unsloth/SmolLM2-135M-Instruct-GGUF/resolve/9e6855bc4be717fca1ef21360a1db4b29d5c559a/SmolLM2-135M-Instruct-Q8_0.gguf
   MODEL_SHA256: c4a3dd037301b6ecea31d6da37f5cd793ead920dd5ddfe6d589294628d6ce66a
+  # A published layer package, pinned, for the two-node split smoke.
+  SPLIT_MODEL: meshllm/Llama-3.2-1B-Instruct-Q4_K_M-layers@0d6f65863c57efa6fdd59d827eedd4f50e22cb27
 
 jobs:
   skippy:
@@ -256,6 +258,20 @@ jobs:
         env:
           MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR: ${{ github.workspace }}/skippy-runtime
         run: scripts/ci-two-node-client-serving-smoke.sh target/debug/mesh-llm target/debug smoke-model.gguf
+
+      - name: Restore the split layer package
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: split-hf
+          key: split-package-${{ env.SPLIT_MODEL }}
+
+      # Two serving nodes split one published layer package. It passes only
+      # when the seed's runtime places stages on both nodes and a request to
+      # the package comes back.
+      - name: Split a model across two serving nodes
+        env:
+          MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR: ${{ github.workspace }}/skippy-runtime
+        run: python3 scripts/ci-two-node-split-smoke.py target/debug/mesh-llm "$SPLIT_MODEL" --device CPU --hf-home split-hf
 
       - name: Run the tests that need a runtime
         run: just test-with-runtime skippy-runtime --locked
