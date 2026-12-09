@@ -124,10 +124,7 @@ describe('Console inference endpoint instructions', () => {
 
     it('offers mesh-specific commands for a named public listing', () => {
       const { topNavJoinCommands } = resolveLiveTopNavData({ ...publicStatus, mesh_name: 'lab-a' })
-      expect(topNavJoinCommands.map(({ value }) => value)).toEqual([
-        'mesh-llm serve --auto --discover=lab-a',
-        'mesh-llm client --discover=lab-a'
-      ])
+      expect(topNavJoinCommands.map(({ value }) => value)).toEqual(['mesh-llm serve --auto --discover=lab-a'])
     })
 
     it('uses the invite for names that cannot be copied into a shell command as-is', () => {

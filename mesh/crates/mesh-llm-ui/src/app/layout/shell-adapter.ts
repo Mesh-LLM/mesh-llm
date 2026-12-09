@@ -91,8 +91,7 @@ function buildPublicJoinCommands(joinFlag: string): TopNavJoinCommand[] {
       value: publicMeshServeCommand(joinFlag),
       prefix: '$',
       hint: 'Join public discovery, auto-select a model, and serve the local API.'
-    },
-    { label: 'Client-only join command', value: `mesh-llm client ${joinFlag}`, prefix: '$' }
+    }
   ]
 }
 

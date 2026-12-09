@@ -21,11 +21,10 @@ Browser ──────HTTPS──→ Fly    │  mesh-llm --client      │
 Exposes `:3131` for the dashboard, browser Chat, and topology. Browser Chat uses
 `/api/responses` (or `/api/chat`) to reach mesh GPU nodes. The Console does not
 expose the native inference routes (`/v1/*`, `/models*`, `/mesh/v1/*`).
-OpenAI-compatible clients should run their own `mesh-llm client --auto` and use
+OpenAI-compatible clients should run their own `mesh-llm serve --auto` and use
 `http://127.0.0.1:9337/v1`, or use a separately exposed native inference listener.
-On the community Console, the header's `mesh-llm serve --auto` command is for
-operators who want to contribute compute. The Join mesh menu includes
-`mesh-llm client --auto` for client-only access.
+On the community Console, the header and Join mesh menu offer only
+`mesh-llm serve --auto`, so new nodes contribute compute.
 The Fly service publishes the Console port. Its browser inference routes,
 `POST /api/chat` and `POST /api/responses`, are reachable by any HTTP client
 that can reach the Console, subject to the same request rules as browser Chat.
