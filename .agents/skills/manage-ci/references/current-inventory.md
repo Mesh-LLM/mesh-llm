@@ -104,8 +104,8 @@ Every other checkout sets `persist-credentials: false`, including the two
 
 `.github/actions/setup` installs stable Rust with `rustfmt`, `clippy` and
 `llvm-tools-preview`, sccache v0.16.0, `just`, the Linux build packages
-(including `mold`, `lld`, `jq`), and `lld` on macOS. Windows ARM64
-uses the native Just package and verifies the Rust host target.
+(including `mold`, `lld`, `jq`), and `lld` on macOS. Windows uses the pinned
+Just package for its architecture. Windows ARM64 also verifies the Rust host target.
 
 ## Secrets and variables
 
