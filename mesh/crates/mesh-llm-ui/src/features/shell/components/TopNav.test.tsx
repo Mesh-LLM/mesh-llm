@@ -550,10 +550,8 @@ describe('TopNav', () => {
     expect(writeText).toHaveBeenCalledWith('mesh-llm serve --auto')
     expect(serveCopy).toHaveTextContent('Copied')
 
-    const clientCopy = within(bar).getByRole('button', { name: 'Copy public mesh client command' })
-    await user.click(clientCopy)
-    expect(writeText).toHaveBeenCalledWith('mesh-llm client --auto')
-    expect(within(bar).getByText('Copied mesh-llm client --auto')).toHaveAttribute('role', 'status')
+    expect(within(bar).getByText('Copied mesh-llm serve --auto')).toHaveAttribute('role', 'status')
+    expect(within(bar).queryByText(/client --auto/)).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Open navigation actions' }))
     const menu = await screen.findByRole('dialog', { name: 'Navigation actions' })
