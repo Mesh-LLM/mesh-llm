@@ -127,8 +127,8 @@ the plugins again; one that cannot be read at all ends the plugin step with a
 warning.
 
 Each default plugin carries the oldest release setup installs (`capsules`:
-v0.1.26). Capsules before v0.1.26 send signed checkpoints to Action State's
-hosted witness unless the operator turns that off, and setup installs without
+v0.1.26). Capsules v0.1.24 and v0.1.25 send signed checkpoints to Action
+State's hosted witness unless the operator turns that off, and setup installs without
 asking, so a catalog that pins an older release (or a version that is not
 plain dotted numbers) installs nothing: setup warns that the plugin was not
 installed, does not record it as offered, and installs it on a later run once

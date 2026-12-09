@@ -202,8 +202,9 @@ mesh-llm setup
 ```
 
 Setup also installs and enables the default plugins (today `capsules`, which
-keeps a signed record of each request on the node's own disk and sends nothing
-off the machine until the operator names a witness), with no prompt, unless
+keeps a signed record of each exchange on the node's own disk, sends that
+record to the other node of the exchange, and contacts no witness until the
+operator names one), with no prompt, unless
 `--skip-plugin-install` is passed. Tell the user this before running setup, and
 add `--skip-plugin-install` if they decline it. `install.sh` and `install.ps1`
 run `mesh-llm setup` themselves after an interactive install; pass
