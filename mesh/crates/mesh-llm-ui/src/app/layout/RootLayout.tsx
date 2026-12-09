@@ -221,6 +221,7 @@ export function RootLayout({ data = SHELL_HARNESS }: RootLayoutProps = {}) {
           onTabChange={onTabChange}
           apiUrl={topNavData.apiUrl}
           apiAccess={topNavData.apiAccess}
+          publicMeshCommands={topNavData.publicMeshCommands}
           apiTargetLiveness={apiTargetLiveness}
           version={displayVersion}
           theme={theme}

@@ -561,6 +561,21 @@ describe('TopNav', () => {
     expect(within(menu).getByRole('button', { name: /Join mesh/ })).toBeInTheDocument()
   })
 
+  it('offers the commands for the mesh this Console shows', () => {
+    renderTopNav(
+      {
+        apiAccess: 'connect-public-mesh',
+        publicMeshCommands: { serve: 'mesh-llm serve --discover=lab-a', client: 'mesh-llm client --discover=lab-a' }
+      },
+      'live'
+    )
+
+    const bar = screen.getByRole('region', { name: 'Connect to the public mesh' })
+    expect(within(bar).getByText(/mesh-llm serve --discover=lab-a/)).toBeInTheDocument()
+    expect(within(bar).getByText(/mesh-llm client --discover=lab-a/)).toBeInTheDocument()
+    expect(within(bar).queryByText(/--auto/)).not.toBeInTheDocument()
+  })
+
   it('keeps API access and omits the connect bar when the endpoint is reachable', () => {
     renderTopNav({}, 'live')
 

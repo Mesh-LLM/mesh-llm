@@ -1,5 +1,11 @@
 import { SHELL_HARNESS } from '@/features/app-tabs/data'
-import type { LinkItem, ShellHarnessData, TopNavApiAccess, TopNavJoinCommand } from '@/features/app-tabs/types'
+import type {
+  LinkItem,
+  PublicMeshCommands,
+  ShellHarnessData,
+  TopNavApiAccess,
+  TopNavJoinCommand
+} from '@/features/app-tabs/types'
 import type { StatusPayload } from '@/lib/api/types'
 import { env } from '@/lib/env'
 import { isPublicMesh } from '@/lib/api/mesh-visibility'
@@ -7,6 +13,7 @@ import { isPublicMesh } from '@/lib/api/mesh-visibility'
 export type TopNavShellData = {
   apiUrl: string
   apiAccess: TopNavApiAccess
+  publicMeshCommands: PublicMeshCommands
   topNavApiAccessLinks: LinkItem[]
   topNavJoinCommands: TopNavJoinCommand[]
   topNavJoinLinks: LinkItem[]
@@ -83,11 +90,29 @@ function buildAvailableJoinCommands(inviteToken: string): TopNavJoinCommand[] {
   ]
 }
 
-function buildPublicJoinCommands(): TopNavJoinCommand[] {
+// `--auto` only considers the community mesh: unnamed listings and the name
+// "mesh-llm" (see `is_auto_eligible` in the host runtime). Any other published
+// name has to be targeted with `--discover=<name>`.
+const COMMUNITY_MESH_NAME = 'mesh-llm'
+
+function shellQuote(value: string) {
+  return /^[A-Za-z0-9._-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`
+}
+
+export function resolvePublicMeshCommands(status?: StatusPayload): PublicMeshCommands {
+  const name = status?.mesh_name?.trim()
+  if (!name || name.toLowerCase() === COMMUNITY_MESH_NAME) {
+    return { serve: 'mesh-llm serve --auto', client: 'mesh-llm client --auto' }
+  }
+  const target = `--discover=${shellQuote(name)}`
+  return { serve: `mesh-llm serve ${target}`, client: `mesh-llm client ${target}` }
+}
+
+function buildPublicJoinCommands(status: StatusPayload): TopNavJoinCommand[] {
   return [
     {
       label: 'Public mesh command',
-      value: 'mesh-llm serve --auto',
+      value: resolvePublicMeshCommands(status).serve,
       prefix: '$',
       hint: 'Join public discovery, auto-select a model, and serve the local API.'
     }
@@ -124,6 +149,7 @@ export function resolveHarnessTopNavData(data: ShellHarnessData): TopNavShellDat
   return {
     apiUrl: env.apiUrl,
     apiAccess: 'endpoint',
+    publicMeshCommands: resolvePublicMeshCommands(),
     topNavApiAccessLinks: data.topNavApiAccessLinks,
     topNavJoinCommands: data.topNavJoinCommands,
     topNavJoinLinks: data.topNavJoinLinks
@@ -134,7 +160,7 @@ export function resolveLiveTopNavData(status?: StatusPayload): TopNavShellData {
   const inviteToken = resolveInviteToken(status)
   const topNavJoinCommands =
     status && isPublicMesh(status)
-      ? buildPublicJoinCommands()
+      ? buildPublicJoinCommands(status)
       : inviteToken
         ? buildAvailableJoinCommands(inviteToken)
         : buildUnavailableJoinCommands()
@@ -142,6 +168,7 @@ export function resolveLiveTopNavData(status?: StatusPayload): TopNavShellData {
   return {
     apiUrl: resolveOpenAIBaseUrl(status),
     apiAccess: resolveTopNavApiAccess(status),
+    publicMeshCommands: resolvePublicMeshCommands(status),
     topNavApiAccessLinks: SHELL_HARNESS.topNavApiAccessLinks,
     topNavJoinCommands,
     topNavJoinLinks: SHELL_HARNESS.topNavJoinLinks

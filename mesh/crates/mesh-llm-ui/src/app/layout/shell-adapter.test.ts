@@ -3,6 +3,7 @@ import {
   isLocalConsole,
   resolveLiveTopNavData,
   resolveOpenAIBaseUrl,
+  resolvePublicMeshCommands,
   resolveTopNavApiAccess
 } from '@/app/layout/shell-adapter'
 import { env } from '@/lib/env'
@@ -111,6 +112,37 @@ describe('Console inference endpoint instructions', () => {
       vi.stubGlobal('location', new URL('https://console.example.com'))
       expect(resolveTopNavApiAccess(privateStatus)).toBe('endpoint')
       expect(resolveTopNavApiAccess(undefined)).toBe('endpoint')
+    })
+  })
+
+  describe('public mesh commands', () => {
+    it.each([undefined, null, '', '  ', 'mesh-llm', 'Mesh-LLM'])(
+      'uses plain --auto for the community mesh (%s)',
+      (name) => {
+        expect(resolvePublicMeshCommands({ mesh_name: name } as StatusPayload)).toEqual({
+          serve: 'mesh-llm serve --auto',
+          client: 'mesh-llm client --auto'
+        })
+      }
+    )
+
+    it('targets a named public mesh, which --auto would skip', () => {
+      expect(resolvePublicMeshCommands({ mesh_name: 'lab-a' } as StatusPayload)).toEqual({
+        serve: 'mesh-llm serve --discover=lab-a',
+        client: 'mesh-llm client --discover=lab-a'
+      })
+      expect(resolveLiveTopNavData({ mesh_name: 'lab-a', publication_state: 'public' } as StatusPayload)).toMatchObject(
+        {
+          publicMeshCommands: { serve: 'mesh-llm serve --discover=lab-a' },
+          topNavJoinCommands: [{ value: 'mesh-llm serve --discover=lab-a' }]
+        }
+      )
+    })
+
+    it('shell-quotes mesh names with spaces or quotes', () => {
+      expect(resolvePublicMeshCommands({ mesh_name: "Bob's lab" } as StatusPayload).serve).toBe(
+        "mesh-llm serve --discover='Bob'\\''s lab'"
+      )
     })
   })
 })

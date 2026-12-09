@@ -143,6 +143,9 @@ export type TomlValidationWarning = { kind: 'ok' | 'warn' | 'info'; text: string
  */
 export type TopNavApiAccess = 'endpoint' | 'connect-public-mesh'
 
+/** Commands that join the public mesh this Console shows, as a serving node or an API-only client. */
+export type PublicMeshCommands = { serve: string; client: string }
+
 export type TopNavJoinCommand = {
   label: string
   value: string

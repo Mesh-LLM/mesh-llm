@@ -23,7 +23,14 @@ import {
 import { HeaderHoverCard } from '@/features/shell/components/HeaderHoverCard'
 import { TopNavPluginPages, type TopNavPluginPageItem } from '@/features/shell/components/TopNavPluginPages'
 import { CopyInstructionRow } from '@/components/ui/CopyInstructionRow'
-import type { LinkItem, TopNavApiAccess, TopNavJoinCommand, Theme, AppTab } from '@/features/app-tabs/types'
+import type {
+  LinkItem,
+  PublicMeshCommands,
+  TopNavApiAccess,
+  TopNavJoinCommand,
+  Theme,
+  AppTab
+} from '@/features/app-tabs/types'
 import { cn } from '@/lib/cn'
 import { copyStateLabel } from '@/lib/copyStateLabel'
 import { useDataMode, type DataMode } from '@/lib/data-mode'
@@ -39,6 +46,8 @@ type TopNavProps = {
   apiUrl: string
   /** Defaults to `endpoint`. `connect-public-mesh` replaces API access with a connect bar. */
   apiAccess?: TopNavApiAccess
+  /** Commands the public mesh connect bar offers. Defaults to `serve --auto` and `client --auto`. */
+  publicMeshCommands?: PublicMeshCommands
   apiTargetLiveness?: ApiTargetLiveness
   version: string
   theme: Theme
@@ -414,8 +423,10 @@ function JoinInviteContent({ commands, links }: { commands?: TopNavJoinCommand[]
   )
 }
 
-export const PUBLIC_MESH_SERVE_COMMAND = 'mesh-llm serve --auto'
-export const PUBLIC_MESH_CLIENT_COMMAND = 'mesh-llm client --auto'
+const DEFAULT_PUBLIC_MESH_COMMANDS: PublicMeshCommands = {
+  serve: 'mesh-llm serve --auto',
+  client: 'mesh-llm client --auto'
+}
 
 function InlineCopyCommand({ command, label }: { command: string; label: string }) {
   const { copyState, copyText } = useClipboardCopy()
@@ -441,7 +452,7 @@ function InlineCopyCommand({ command, label }: { command: string; label: string 
   )
 }
 
-function PublicMeshConnectBar({ apiUrl }: { apiUrl: string }) {
+function PublicMeshConnectBar({ apiUrl, commands }: { apiUrl: string; commands: PublicMeshCommands }) {
   return (
     <section
       aria-label="Connect to the public mesh"
@@ -449,10 +460,10 @@ function PublicMeshConnectBar({ apiUrl }: { apiUrl: string }) {
     >
       <Plug className="size-[13px] shrink-0 text-accent" aria-hidden="true" />
       <span className="font-medium text-foreground">Connect your compute to the public mesh</span>
-      <InlineCopyCommand command={PUBLIC_MESH_SERVE_COMMAND} label="Copy public mesh serve command" />
+      <InlineCopyCommand command={commands.serve} label="Copy public mesh serve command" />
       <span className="inline-flex flex-wrap items-center gap-1.5">
         or API only
-        <InlineCopyCommand command={PUBLIC_MESH_CLIENT_COMMAND} label="Copy public mesh client command" />
+        <InlineCopyCommand command={commands.client} label="Copy public mesh client command" />
       </span>
       <span>
         then point OpenAI-compatible apps at <code className="font-mono text-foreground">{apiUrl}</code> on your
@@ -868,7 +879,12 @@ export function TopNav(props: TopNavProps) {
         ) : null}
         <UtilityActions {...props} apiAccess={apiAccess} />
       </header>
-      {apiAccess === 'connect-public-mesh' ? <PublicMeshConnectBar apiUrl={props.apiUrl} /> : null}
+      {apiAccess === 'connect-public-mesh' ? (
+        <PublicMeshConnectBar
+          apiUrl={props.apiUrl}
+          commands={props.publicMeshCommands ?? DEFAULT_PUBLIC_MESH_COMMANDS}
+        />
+      ) : null}
     </>
   )
 }
