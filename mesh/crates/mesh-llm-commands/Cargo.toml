@@ -26,19 +26,19 @@ iroh = { version = "1.6.0", default-features = false, features = ["metrics", "fa
 json5 = "1.3.1"
 nix = { version = "0.31", default-features = false, features = ["fs", "signal"] }
 mesh-llm-build-info.workspace = true
-mesh-llm-analytics = { path = "../mesh-llm-analytics", version = "0.81.0-rc.2" }
-mesh-llm-cli = { path = "../mesh-llm-cli", version = "0.81.0-rc.2" }
+mesh-llm-analytics = { path = "../mesh-llm-analytics", version = "0.81.0" }
+mesh-llm-cli = { path = "../mesh-llm-cli", version = "0.81.0" }
 skippy-hardware-profile = { workspace = true }
 skippy-config = { workspace = true }
-mesh-llm-config = { path = "../mesh-llm-config", version = "0.81.0-rc.2" }
-mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0-rc.2" }
+mesh-llm-config = { path = "../mesh-llm-config", version = "0.81.0" }
+mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0" }
 skippy-native-runtime = { workspace = true }
-mesh-llm-plugin-manager = { path = "../mesh-llm-plugin-manager", version = "0.81.0-rc.2" }
-mesh-llm-identity = { path = "../mesh-llm-identity", version = "0.81.0-rc.2", features = ["host-io"] }
+mesh-llm-plugin-manager = { path = "../mesh-llm-plugin-manager", version = "0.81.0" }
+mesh-llm-identity = { path = "../mesh-llm-identity", version = "0.81.0", features = ["host-io"] }
 skippy-runtime-install = { workspace = true }
 skippy-ffi = { workspace = true }
-mesh-llm-system = { path = "../mesh-llm-system", version = "0.81.0-rc.2", features = ["dynamic-native-runtime"] }
-mesh-llm-tui = { path = "../mesh-llm-tui", version = "0.81.0-rc.2" }
+mesh-llm-system = { path = "../mesh-llm-system", version = "0.81.0", features = ["dynamic-native-runtime"] }
+mesh-llm-tui = { path = "../mesh-llm-tui", version = "0.81.0" }
 skippy-model-artifact = { workspace = true }
 skippy-model-hf = { workspace = true }
 skippy-model-ref = { workspace = true }
@@ -60,7 +60,7 @@ libc = "0.2"
 [dev-dependencies]
 skippy-coordinator = { workspace = true }
 # rerun_without_bundle_env! for the runtime discovery tests.
-mesh-llm-system = { path = "../mesh-llm-system", version = "0.81.0-rc.2", features = ["test-support"] }
+mesh-llm-system = { path = "../mesh-llm-system", version = "0.81.0", features = ["test-support"] }
 clap.workspace = true
 rand = "0.10"
 serial_test = "4"
