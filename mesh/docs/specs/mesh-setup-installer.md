@@ -138,8 +138,11 @@ direct `plugins install capsules` keeps the plugin's own default.
 
 Plugin install is optional and never fails setup: an unreachable or slow
 catalog (reads are bounded), a plugin the catalog does not list or points at
-another repository, or one that fails to install prints a warning with the
-retry command `mesh-llm plugins install <name>` and setup finishes; a plugin
+another repository, or one that fails to install prints a warning and setup
+finishes. A failure that a retry can fix also prints the retry command
+`mesh-llm plugins install <name>`; a catalog entry setup refused (it points at
+another repository) is fixed in the catalog and setup rerun, never by an
+explicit install, which would trust the same entry; a plugin
 with no release for this platform prints a warning only. A plugin that is already
 installed is left alone, including a disabled one. Each installed package's
 granted access is disclosed as it lands, as for `plugins install`.
