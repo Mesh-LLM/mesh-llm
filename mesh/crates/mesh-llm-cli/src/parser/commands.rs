@@ -1053,40 +1053,11 @@ mod tests {
         }
     }
 
-    /// The job-inspection modes are mutually exclusive and exclude the submit
-    /// path: `--list --confirm --status X` used to parse and run an arbitrary
-    /// subset.
-    #[test]
-    fn model_prepare_modes_conflict_with_each_other_and_the_submit_path() {
-        use clap::error::ErrorKind;
-        for args in [
-            vec!["mesh-llm", "model-prepare", "--status", "job-1", "--list"],
-            vec![
-                "mesh-llm",
-                "model-prepare",
-                "--status",
-                "job-1",
-                "--confirm",
-            ],
-            vec!["mesh-llm", "model-prepare", "--cancel", "job-1", "--follow"],
-            vec!["mesh-llm", "model-prepare", "--list", "--dry-run"],
-            vec!["mesh-llm", "model-prepare", "--confirm", "--dry-run"],
-        ] {
-            let error = Cli::try_parse_from(&args)
-                .expect_err(&format!("{args:?} combines exclusive modes"));
-            assert_eq!(error.kind(), ErrorKind::ArgumentConflict, "{args:?}");
-        }
-        Cli::parse_from(["mesh-llm", "model-prepare", "--status", "job-1"]);
-        Cli::parse_from(["mesh-llm", "model-prepare", "--confirm", "--follow"]);
-    }
-
-    /// Every declared relation is exercised: the full combination matrix over
-    /// the seven job modes plus --dry-run, so dropping one token from any
-    /// conflicts_with_all chain fails here instead of silently.
     #[test]
     fn model_prepare_mode_matrix_matches_the_declared_relations() {
-        use clap::error::ErrorKind;
+        let source = "owner/model";
         let modes: &[&[&str]] = &[
+            &[source],
             &["--status", "job-1"],
             &["--logs", "job-1"],
             &["--cancel", "job-1"],
@@ -1096,32 +1067,28 @@ mod tests {
             &["--dry-run"],
             &["--follow"],
         ];
-        // Pairs that must PARSE: --confirm --follow is the one allowed
-        // composition, and every mode alone parses.
-        let allowed_pairs: &[usize] = &[5, 7]; // indices of --confirm, --follow
-        for (i, mode_a) in modes.iter().enumerate() {
-            let single = [
-                vec!["mesh-llm".to_string(), "model-prepare".to_string()],
-                mode_a.iter().map(|s| s.to_string()).collect(),
-            ]
-            .concat();
-            Cli::try_parse_from(&single)
-                .unwrap_or_else(|e| panic!("single mode {mode_a:?} must parse, got: {e}"));
-            for (j, mode_b) in modes.iter().enumerate() {
-                if i == j {
+        let command = ["mesh-llm", "model-prepare"];
+        for &mode_a in modes {
+            Cli::try_parse_from(command.into_iter().chain(mode_a.iter().copied()))
+                .unwrap_or_else(|error| panic!("single mode {mode_a:?} must parse, got: {error}"));
+            for &mode_b in modes {
+                if mode_a == mode_b {
                     continue;
                 }
-                let args = [
-                    vec!["mesh-llm".to_string(), "model-prepare".to_string()],
-                    mode_a.iter().map(|s| s.to_string()).collect(),
-                    mode_b.iter().map(|s| s.to_string()).collect(),
-                ]
-                .concat();
-                let pair = [i, j];
-                let result = Cli::try_parse_from(&args);
-                if allowed_pairs.contains(&i) && allowed_pairs.contains(&j) {
-                    result.unwrap_or_else(|e| {
-                        panic!("--confirm --follow must stay composable, got: {e}")
+                let result = Cli::try_parse_from(
+                    command
+                        .into_iter()
+                        .chain(mode_a.iter().copied())
+                        .chain(mode_b.iter().copied()),
+                );
+                let planning_flags = ["--confirm", "--dry-run", "--follow"];
+                let pair = [mode_a[0], mode_b[0]];
+                let allowed = (pair.contains(&"--confirm") && pair.contains(&"--follow"))
+                    || (pair.contains(&source)
+                        && pair.iter().any(|flag| planning_flags.contains(flag)));
+                if allowed {
+                    result.unwrap_or_else(|error| {
+                        panic!("{mode_a:?} + {mode_b:?} must parse, got: {error}")
                     });
                 } else {
                     let error =
@@ -1132,7 +1099,6 @@ mod tests {
                         "{mode_a:?} + {mode_b:?}"
                     );
                 }
-                let _ = pair;
             }
         }
     }

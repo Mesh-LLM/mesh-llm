@@ -14,6 +14,7 @@ use super::commands::MeshDiscoveryMode;
 #[derive(Args, Debug)]
 pub struct ModelPrepareArgs {
     /// Source HuggingFace model ref (e.g. unsloth/Qwen3-235B-A22B-GGUF:UD-Q4_K_XL).
+    #[arg(conflicts_with_all = ["status", "logs", "cancel", "list", "update_script"])]
     pub source_repo: Option<String>,
 
     /// Quantization variant (deprecated; prefer source refs like repo:Q4_K_M).
