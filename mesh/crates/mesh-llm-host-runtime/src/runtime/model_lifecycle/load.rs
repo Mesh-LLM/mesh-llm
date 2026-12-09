@@ -549,16 +549,19 @@ fn resolve_runtime_load_sizing(
     (ctx_size, parallel)
 }
 
-fn cpu_onnx_uses_cpu(
+fn admission_sizing(
     sizing: &RuntimeModelSizing,
+    mmproj_path: Option<&Path>,
     device_override: Option<&str>,
     pinned_gpu: Option<&crate::runtime::StartupPinnedGpuTarget>,
-) -> Result<bool> {
+) -> Result<(u64, bool)> {
+    let bytes = super::configured_load::model_and_projector_bytes(sizing.model_bytes, mmproj_path)?;
     if !sizing.is_onnx {
-        return Ok(false);
+        return Ok((bytes, false));
     }
     let selection = super::super::local_onnx::device_selection(device_override, pinned_gpu)?;
-    super::super::local_onnx::is_cpu_execution(selection)
+    let uses_cpu = super::super::local_onnx::is_cpu_execution(selection)?;
+    Ok((bytes, uses_cpu))
 }
 
 /// Run auto-load for a runtime model.
@@ -644,11 +647,7 @@ pub(crate) async fn run_auto_load_runtime_model(
     let model_bytes = sizing.model_bytes;
     let device_override =
         resolve_runtime_device_override(sizing.compact_meta.as_ref(), device_override, pinned_gpu);
-    let preflight = super::configured_load::model_and_projector_bytes(model_bytes, mmproj_path)
-        .and_then(|admission_bytes| {
-            let cpu_onnx = cpu_onnx_uses_cpu(&sizing, device_override.as_deref(), pinned_gpu)?;
-            Ok((admission_bytes, cpu_onnx))
-        });
+    let preflight = admission_sizing(&sizing, mmproj_path, device_override.as_deref(), pinned_gpu);
     let (admission_bytes, cpu_onnx) = audit_runtime_model_load_result(
         preflight,
         runtime_model_audit_context(Some(&runtime_model_name), &instance_id),

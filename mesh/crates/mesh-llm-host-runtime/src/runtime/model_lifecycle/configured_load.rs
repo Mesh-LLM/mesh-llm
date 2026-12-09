@@ -28,10 +28,8 @@ pub(super) async fn prepare(
         None,
     )?;
     let mut plan = plans.remove(0);
-    // Logical IDs must not collapse onto the same filename-derived backend name.
     plan.declared_ref =
-        startup_models::configured_server_alias(model, ctx.config.defaults.as_ref())
-            .unwrap_or_else(|| model.model.clone());
+        configured_model_id(model, ctx.config.defaults.as_ref(), &plan.resolved_path);
     let capacity_bytes = plan
         .pinned_gpu
         .as_ref()
@@ -41,6 +39,19 @@ pub(super) async fn prepare(
         plan,
         capacity_bytes,
     })
+}
+
+fn configured_model_id(
+    model: &plugin::ModelConfigEntry,
+    defaults: Option<&plugin::ModelConfigDefaults>,
+    resolved_path: &Path,
+) -> String {
+    // Preserve the configured logical ID for models with the same local filename.
+    let alias = startup_models::configured_server_alias(model, defaults);
+    super::super::model_presentation::onnx_model_id(
+        alias.as_deref().unwrap_or(&model.model),
+        resolved_path,
+    )
 }
 
 /// Include explicitly resolved projector storage in the same device admission pool.
@@ -56,6 +67,22 @@ pub(super) fn model_and_projector_bytes(weights: u64, projector: Option<&Path>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn configured_onnx_id_uses_the_resolved_artifact() {
+        let model = plugin::ModelConfigEntry {
+            model: "https://huggingface.co/example/encoder/resolve/main/onnx/model.onnx?download=1#graph"
+                .into(),
+            ..Default::default()
+        };
+        let path = Path::new("models--example--encoder/snapshots/01234567/onnx/model.onnx");
+
+        assert_eq!(
+            configured_model_id(&model, None, path),
+            "example/encoder@01234567:onnx/model.onnx"
+        );
+    }
+
     #[test]
     fn configured_projector_is_included_in_device_admission() {
         let file = tempfile::NamedTempFile::new().unwrap();
