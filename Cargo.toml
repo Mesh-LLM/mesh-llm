@@ -80,6 +80,7 @@ mesh-llm-skills = { path = "mesh/crates/mesh-llm-skills", version = "0.81.0-rc.2
 # Pinned to Skippy release v0.80.13. It has no request tiers (Mesh-LLM/skippy#113):
 # see mesh/docs/specs/request-tiers.md.
 hf_hub = { package = "skippy-hf-hub", version = "=0.80.13", default-features = false }
+skippy-analytics = { version = "=0.80.13" }
 skippy-api = { version = "=0.80.13", features = ["dynamic-native-runtime"] }
 skippy-cache = { version = "=0.80.13" }
 skippy-commands = { version = "=0.80.13", features = ["dynamic-native-runtime"] }

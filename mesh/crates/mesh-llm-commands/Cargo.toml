@@ -27,6 +27,7 @@ json5 = "1.3.1"
 nix = { version = "0.31", default-features = false, features = ["fs", "signal"] }
 mesh-llm-build-info.workspace = true
 mesh-llm-analytics = { path = "../mesh-llm-analytics", version = "0.81.0-rc.2" }
+skippy-analytics.workspace = true
 mesh-llm-cli = { path = "../mesh-llm-cli", version = "0.81.0-rc.2" }
 skippy-hardware-profile = { workspace = true }
 skippy-config = { workspace = true }

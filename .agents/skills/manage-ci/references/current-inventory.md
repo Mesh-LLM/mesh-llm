@@ -114,6 +114,7 @@ uses the native Just package and verifies the Rust host target.
 | `MESH_RELEASE_ATTESTATION_SIGNING_KEY_FILE` | secret | `release.yml` |
 | `MESH_RELEASE_ATTESTATION_PUBLIC_KEY_FILE` | secret | `release.yml` |
 | `MESH_LLM_POSTHOG_KEY` | secret | `release.yml` (compiled into release binaries) |
+| `SKIPPY_POSTHOG_KEY` | secret | Release host build only |
 | `MESH_AGENT_IMAGES_DISPATCH_TOKEN` | secret | `release.yml` (Contents write and Actions read on `Mesh-LLM/mesh-packaging`) |
 | `GITHUB_TOKEN` | built in | `release.yml` |
 | `FLY_API_TOKEN` | secret | `fly-deploy-console.yml` |
