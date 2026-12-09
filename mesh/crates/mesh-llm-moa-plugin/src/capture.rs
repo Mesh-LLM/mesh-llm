@@ -11,8 +11,9 @@
 //! files inherit their DACL from the parent directory). Records are appended as
 //! JSON lines, raw and unredacted, to that regular file only: on Unix the file
 //! is opened with `O_NOFOLLOW | O_NONBLOCK`, created with mode `0600`, and
-//! rejected on the opened handle if it is not a regular file or grants any
-//! group or world permissions (`mode & 0o077 != 0`); on Windows reparse points
+//! rejected on the opened handle if it is not a regular file, is owned by
+//! another user, or grants any group or world permissions
+//! (`mode & 0o077 != 0`); on Windows reparse points
 //! and non-regular handles are rejected; and every append holds an exclusive OS
 //! file lock across length measurement, write, and partial-write rollback.
 //! Nothing is gossiped or sent to a peer; redaction and filtering belong to
@@ -26,7 +27,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Environment variable naming the local JSONL file for opt-in turn capture.
 pub const CAPTURE_PATH_ENV: &str = "MESH_MOA_CAPTURE_PATH";
@@ -35,7 +36,15 @@ pub const CAPTURE_PATH_ENV: &str = "MESH_MOA_CAPTURE_PATH";
 /// blocking pool (needed by model loading and other host work).
 const MAX_PENDING_CAPTURES: usize = 32;
 
+/// How long an append waits for another process to release the capture file
+/// before dropping the turn, so a foreign lock holder can't pin blocking-pool
+/// threads or stall runtime shutdown.
+const CAPTURE_LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// Queues this process's writers in order; the bounded `try_lock` poll alone
+/// would let them race each other and drop turns nobody else is blocking.
 static CAPTURE_WRITE_LOCK: Mutex<()> = Mutex::new(());
+
 static PENDING_CAPTURES: AtomicUsize = AtomicUsize::new(0);
 
 struct PendingCaptureGuard;
@@ -72,8 +81,19 @@ fn parse_capture_path(raw: Option<OsString>) -> Option<PathBuf> {
 
 fn capture_path() -> Option<&'static Path> {
     static PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
-    PATH.get_or_init(|| parse_capture_path(std::env::var_os(CAPTURE_PATH_ENV)))
-        .as_deref()
+    PATH.get_or_init(|| {
+        let path = parse_capture_path(std::env::var_os(CAPTURE_PATH_ENV));
+        if let Some(path) = &path {
+            // A variable left in a service environment would otherwise record
+            // raw prompts silently until an append fails.
+            tracing::warn!(
+                path = %path.display(),
+                "moa capture: recording raw synthesized turns"
+            );
+        }
+        path
+    })
+    .as_deref()
 }
 
 fn eligible_final_message(result: &moa::TurnResult) -> Option<&Value> {
@@ -118,6 +138,7 @@ pub(crate) fn take_record(request: &mut Value, result: &mut moa::TurnResult) -> 
                 "model": draft.model,
                 "role": draft.role.label(),
                 "confidence": draft.confidence,
+                "truncated": draft.truncated,
                 "text": draft.text,
             })
         })
@@ -212,7 +233,10 @@ fn validate_open_capture_handle(file: &File) -> std::io::Result<std::fs::Metadat
     }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        // SAFETY: `geteuid` has no preconditions and cannot fail.
+        let euid = unsafe { libc::geteuid() };
+        check_capture_owner(metadata.uid(), euid)?;
         let mode = metadata.permissions().mode() & 0o777;
         if mode & 0o077 != 0 {
             return Err(std::io::Error::new(
@@ -224,6 +248,19 @@ fn validate_open_capture_handle(file: &File) -> std::io::Result<std::fs::Metadat
         }
     }
     Ok(metadata)
+}
+
+/// A root node with the capture path in a shared directory must not append
+/// to a `0600` file another local user planted there.
+#[cfg(unix)]
+fn check_capture_owner(file_uid: u32, euid: u32) -> std::io::Result<()> {
+    if file_uid == euid {
+        return Ok(());
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        format!("capture file is owned by uid {file_uid}, not this process (uid {euid})"),
+    ))
 }
 
 fn open_capture_file(path: &Path) -> std::io::Result<File> {
@@ -292,6 +329,25 @@ fn write_locked_record(
     Ok(())
 }
 
+fn lock_capture_file(file: &File, wait: Duration) -> std::io::Result<()> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::WouldBlock,
+                    "capture file stayed locked by another process; dropping this turn",
+                ));
+            }
+            Err(std::fs::TryLockError::Error(error)) => return Err(error),
+        }
+    }
+}
+
 fn append_line(path: &Path, entry: &Value) -> std::io::Result<()> {
     let mut line = serde_json::to_vec(entry)?;
     line.push(b'\n');
@@ -299,7 +355,7 @@ fn append_line(path: &Path, entry: &Value) -> std::io::Result<()> {
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
     let mut file = open_capture_file(path)?;
-    file.lock()?;
+    lock_capture_file(&file, CAPTURE_LOCK_WAIT)?;
     write_locked_record(&mut file, path, line, Write::write_all)
 }
 
@@ -311,8 +367,8 @@ mod tests {
         Draft, GatewayConfig, ModelBackend, ModelEntry, ReferencePolicy, RefinementPolicy,
         SamplingParams, TurnKind, TurnResult, WorkerSummary,
     };
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex, PoisonError};
     use std::time::Duration;
 
     fn turn(drafts: Vec<Draft>, synthesized: bool) -> TurnResult {
@@ -445,6 +501,7 @@ mod tests {
                 role: moa::WorkerRole::Generalist,
                 text: "draft".into(),
                 confidence: 0.5,
+                truncated: false,
             }],
             true,
         );
@@ -460,6 +517,51 @@ mod tests {
         assert!(result.drafts.is_empty(), "drafts moved out");
     }
 
+    #[tokio::test]
+    async fn token_limited_worker_drafts_are_marked_truncated_in_the_record() {
+        let first = ScriptedBackend::with_finish_reasons(vec![
+            Ok(("Draft A explains ownership but stops mid-".into(), "length")),
+            Ok(("Synthesized final answer on ownership.".into(), "stop")),
+        ]);
+        let second = ScriptedBackend::with_finish_reasons(vec![Ok((
+            "Draft B explains borrowing.".into(),
+            "stop",
+        ))]);
+        let config = two_worker_config(first, second, RefinementPolicy::Never);
+        let mut request = json!({"messages": [{"role": "user", "content": "Explain Rust."}]});
+
+        let mut result = moa::handle_turn(&config, &request).await;
+        assert!(result.synthesized);
+        let entry = take_record(&mut request, &mut result).expect("synthesized turn must capture");
+        let flags: Vec<(String, bool)> = entry["drafts"]
+            .as_array()
+            .expect("drafts array")
+            .iter()
+            .map(|draft| {
+                (
+                    draft["text"].as_str().unwrap_or_default().to_owned(),
+                    draft["truncated"].as_bool().expect("truncated is a bool"),
+                )
+            })
+            .collect();
+        assert!(
+            flags.contains(&("Draft A explains ownership but stops mid-".to_owned(), true)),
+            "token-limited draft must be marked truncated: {flags:?}"
+        );
+        assert!(
+            flags.contains(&("Draft B explains borrowing.".to_owned(), false)),
+            "complete draft must not be marked truncated: {flags:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn capture_file_owned_by_another_user_is_refused() {
+        assert!(check_capture_owner(1000, 1000).is_ok());
+        let err = check_capture_owner(1001, 0).expect_err("root must not append to a planted file");
+        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+    }
+
     #[test]
     fn turns_without_drafts_or_synthesis_are_skipped() {
         let mut request = json!({"messages": []});
@@ -470,6 +572,7 @@ mod tests {
                 role: moa::WorkerRole::Generalist,
                 text: "raw survivor".into(),
                 confidence: 0.5,
+                truncated: false,
             }],
             false,
         );
@@ -485,6 +588,7 @@ mod tests {
                 role: moa::WorkerRole::Generalist,
                 text: "draft".into(),
                 confidence: 0.5,
+                truncated: false,
             }],
             true,
         );
@@ -566,6 +670,7 @@ mod tests {
                     role: moa::WorkerRole::Generalist,
                     text: "draft".into(),
                     confidence: 0.7,
+                    truncated: false,
                 }],
                 true,
             );
@@ -779,6 +884,7 @@ mod tests {
                 role: moa::WorkerRole::Generalist,
                 text: "draft".into(),
                 confidence: 0.8,
+                truncated: false,
             }],
             true,
         );
@@ -852,6 +958,29 @@ mod tests {
     }
 
     #[test]
+    fn lock_wait_is_bounded_when_another_handle_holds_the_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("held.jsonl");
+        append_line(&path, &json!({"turn": 1})).expect("seed");
+
+        let holder = open_capture_file(&path).expect("open holder");
+        holder.lock().expect("holder takes the lock");
+        let waiter = open_capture_file(&path).expect("open waiter");
+        let started = std::time::Instant::now();
+        let err = lock_capture_file(&waiter, Duration::from_millis(100))
+            .expect_err("a held lock must time out");
+        assert_eq!(err.kind(), std::io::ErrorKind::WouldBlock);
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "waited {:?}",
+            started.elapsed()
+        );
+
+        holder.unlock().expect("holder releases");
+        lock_capture_file(&waiter, Duration::from_millis(100)).expect("free lock is taken");
+    }
+
+    #[test]
     fn disabled_or_unsynthesized_capture_never_spawns_work() {
         let _serial = PENDING_CAPTURES_TEST_LOCK
             .lock()
@@ -861,6 +990,7 @@ mod tests {
             role: moa::WorkerRole::Generalist,
             text: "draft".into(),
             confidence: 0.7,
+            truncated: false,
         };
 
         let mut req_disabled = json!({"messages": [{"role": "user", "content": "hi"}]});

@@ -69,6 +69,9 @@ pub struct Draft {
     pub role: WorkerRole,
     pub text: String,
     pub confidence: f32,
+    /// True when the backend cut this draft off at the token limit
+    /// (`finish_reason == "length"`), so consumers can drop incomplete drafts.
+    pub truncated: bool,
 }
 
 impl Draft {
@@ -79,6 +82,7 @@ impl Draft {
             role: output.role,
             text: output.payload,
             confidence: output.confidence,
+            truncated: output.truncated,
         }
     }
 }
