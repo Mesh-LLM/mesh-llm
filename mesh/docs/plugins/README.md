@@ -324,8 +324,8 @@ shell syntax is reported instead of guessed. An install problem prints a
 warning and the retry command `mesh-llm plugins install capsules` (prefixed
 with `MESH_LLM_PLUGIN_DIR=` when setup installed into the service's store),
 setup still succeeds, and the next setup run retries a plugin that failed. When
-setup installs capsules it also writes `witness = "off"` for it (see Capsules
-below).
+setup installs capsules it first writes `witness = "off"` for it (see
+Capsules below); if that cannot be written, capsules is not installed.
 
 Install multiple independent plugins in one command using catalog names,
 GitHub `owner/repo` references, or GitHub URLs:

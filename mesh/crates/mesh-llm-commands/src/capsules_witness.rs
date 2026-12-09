@@ -16,34 +16,25 @@ use anyhow::{Context, Result};
 use mesh_llm_config::ConfigStore;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 
-const CAPSULES: &str = "capsules";
+pub const CAPSULES: &str = "capsules";
 const WITNESS_SETTING: &str = "witness";
 
-/// If capsules was newly installed, keep its checkpoints local in
-/// `config_file`, or in the invoking shell's config when `None`. Never fails
-/// the install: a config that cannot be written is reported with how to set
-/// it by hand.
-pub fn keep_installed_capsules_local(installed: &[String], config_file: Option<&Path>) {
-    if !installed.iter().any(|name| name == CAPSULES) {
-        return;
-    }
-    let mut err = mesh_llm_events::console_err();
+/// Keep capsules' checkpoints local in `config_file`, or in the invoking
+/// shell's config when `None`. Setup does this before it places the package,
+/// so the plugin is never loaded without the setting, and refuses the install
+/// when the config cannot be written.
+pub fn keep_checkpoints_local(config_file: Option<&Path>) -> Result<()> {
     let store = match config_file {
-        Some(path) => Ok(ConfigStore::open(path)),
-        None => ConfigStore::default_path(),
+        Some(path) => ConfigStore::open(path),
+        None => ConfigStore::default_path()?,
     };
-    let outcome = store.and_then(|store| keep_witness_off(&store));
-    let _ = match outcome {
-        Ok(true) => writeln!(
-            err,
+    if keep_witness_off(&store)? {
+        let _ = writeln!(
+            mesh_llm_events::console_err(),
             "Capsules keeps its checkpoints on this node: its witness is set to off. To send them to a witness, set `witness` in the capsules plugin settings (Configuration tab or `[plugin.settings]` in config.toml)."
-        ),
-        Ok(false) => Ok(()),
-        Err(error) => writeln!(
-            err,
-            "⚠️ Could not set the capsules witness to off ({error:#}). Until `witness = \"off\"` is set under `[plugin.settings]` for `capsules`, a capsules release before v0.1.26 sends signed checkpoints to Action State's hosted witness."
-        ),
-    };
+        );
+    }
+    Ok(())
 }
 
 /// Set `[[plugin]] name = "capsules"` `settings.witness = "off"` unless the
@@ -148,18 +139,20 @@ mod tests {
     fn an_explicit_config_file_receives_the_setting() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("service.toml");
-        keep_installed_capsules_local(&["capsules".to_string()], Some(&path));
+        keep_checkpoints_local(Some(&path)).unwrap();
         let config =
             mesh_llm_config::parse_config_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(config.plugins[0].settings["witness"].as_str(), Some("off"));
     }
 
+    /// A config that cannot be written is an error, so setup does not install.
     #[test]
-    fn another_plugin_installing_leaves_the_config_alone() {
+    fn an_unwritable_config_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("service.toml");
-        keep_installed_capsules_local(&["other".to_string()], Some(&path));
-        assert!(!path.exists());
+        // A directory where the file goes.
+        let path = dir.path().join("config.toml");
+        std::fs::create_dir(&path).unwrap();
+        assert!(keep_checkpoints_local(Some(&path)).is_err());
     }
 
     #[test]

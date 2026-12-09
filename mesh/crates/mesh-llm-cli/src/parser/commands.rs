@@ -914,8 +914,6 @@ pub enum ConfigCommand {
 
 #[derive(Subcommand, Debug)]
 pub enum PluginCommand {
-    /// Install the default plugins from this release's bundled copy (no download).
-    /// A node also does this when it starts.
     /// Install native plugins in order, or install one local release archive.
     Install {
         /// Plugin catalog names, GitHub owner/repo references, or GitHub URLs.

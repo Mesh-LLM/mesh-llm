@@ -137,6 +137,7 @@ async fn attempt_plugin(
     plugin: &DefaultPlugin,
     catalog: &PluginCatalog,
     options: &PluginInstallOptions,
+    config_file: Option<&std::path::Path>,
     progress: &mut impl PluginProgressReporter,
     attempt: &mut Attempt,
 ) {
@@ -168,6 +169,16 @@ async fn attempt_plugin(
         attempt.to_record.push(name.clone());
         return attempt.unavailable.push((name, reason));
     }
+    // Capsules releases before v0.1.26 send checkpoints to a hosted witness
+    // unless told not to: the setting goes in before the package can load.
+    if plugin.name == crate::capsules_witness::CAPSULES
+        && let Err(error) = crate::capsules_witness::keep_checkpoints_local(config_file)
+    {
+        let reason = format!(
+            "not installed, because its witness could not be set to off ({error:#}); set `witness = \"off\"` under `[plugin.settings]` for `capsules` in the config the node reads, then retry"
+        );
+        return attempt.failed.push((name, reason));
+    }
     match install_catalog_entry_unless_offered(entry, options, progress).await {
         Ok(outcome) if outcome.changed => attempt.installed.push(name),
         // Installed meanwhile by someone else, or offered by another setup
@@ -193,9 +204,16 @@ async fn install_pending(
         };
         let mut attempt = Attempt::default();
         for plugin in pending {
-            attempt_plugin(plugin, &catalog, options, progress, &mut attempt).await;
+            attempt_plugin(
+                plugin,
+                &catalog,
+                options,
+                config_file,
+                progress,
+                &mut attempt,
+            )
+            .await;
         }
-        crate::capsules_witness::keep_installed_capsules_local(&attempt.installed, config_file);
         let record_error = record_offered(&options.store_root, &attempt.to_record)
             .err()
             .map(|error| format!("{error:#}"));
@@ -480,5 +498,56 @@ mod tests {
         assert_eq!(unavailable.len(), 1);
         assert!(record_error.is_some());
         assert!(read_offered(temp.path()).unwrap().is_empty());
+    }
+
+    /// Capsules is not installed when its witness cannot be set to off first:
+    /// an older release would otherwise send checkpoints to a hosted witness.
+    #[tokio::test]
+    async fn capsules_is_not_installed_when_its_witness_cannot_be_set_off() {
+        let temp = TempDir::new().unwrap();
+        let triple = mesh_llm_plugin_manager::PluginTarget::current().unwrap();
+        let capsules = DEFAULT_PLUGINS[0];
+        let line = catalog_line(capsules.github_url, triple.triple()).replacen(
+            "\"alpha\"",
+            "\"capsules\"",
+            1,
+        );
+        let base = serve(Box::leak(Box::new([(
+            "/plugins.jsonl",
+            &*Box::leak(line.into_boxed_str()),
+        )])));
+        // A directory where the config file goes makes the write fail.
+        let config = temp.path().join("config.toml");
+        std::fs::create_dir(&config).unwrap();
+        let outcome = install_pending(
+            &[capsules],
+            &options(format!("{base}/plugins.jsonl"), temp.path()),
+            Some(&config),
+            &mut |_| {},
+            CATALOG_TIMEOUT,
+            SETUP_INSTALL_TIMEOUT,
+        )
+        .await;
+        let SetupPluginsOutcome::Finished {
+            installed, failed, ..
+        } = outcome
+        else {
+            panic!("expected Finished, got {outcome:?}");
+        };
+        assert!(installed.is_empty());
+        assert!(
+            failed[0].1.contains("witness could not be set to off"),
+            "{failed:?}"
+        );
+        assert!(
+            PluginStore::new(temp.path())
+                .load_optional("capsules")
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            pending_among(&[capsules], temp.path()).unwrap(),
+            vec![capsules]
+        );
     }
 }

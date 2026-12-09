@@ -305,7 +305,7 @@ impl<'a> CliSetupActions<'a> {
     }
 }
 
-/// Where the printed retry command has to install the set: `plugins install`
+/// Where the printed retry command has to install: `plugins install`
 /// uses the invoking shell's store, which is not always the one setup chose.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RetryStore {
@@ -319,23 +319,42 @@ pub(crate) enum RetryStore {
 impl RetryStore {
     /// How to retry `plugins`: `mesh-llm plugins install` takes their names.
     pub(crate) fn hint(&self, plugins: &[String]) -> String {
+        self.hint_for(plugins, cfg!(windows))
+    }
+
+    /// `hint` in PowerShell syntax when `powershell`, else POSIX shell.
+    pub(crate) fn hint_for(&self, plugins: &[String], powershell: bool) -> String {
         let opt_out = "or pass --skip-plugin-install to setup to opt out.";
         let install = format!("mesh-llm plugins install {}", plugins.join(" "));
+        let with_store = |store: &str| {
+            if powershell {
+                format!(
+                    "$env:MESH_LLM_PLUGIN_DIR = '{}'; {install}",
+                    store.replace('\'', "''")
+                )
+            } else {
+                format!("MESH_LLM_PLUGIN_DIR={} {install}", shell_quote(store))
+            }
+        };
         match self {
             Self::Invoking => format!("Retry with `{install}`, {opt_out}"),
             Self::Service(root) => format!(
-                "Retry with `MESH_LLM_PLUGIN_DIR={} {install}` to install into the store the service reads, {opt_out}",
-                shell_quote(&root.to_string_lossy())
+                "Retry with `{}` to install into the store the service reads, {opt_out}",
+                with_store(&root.to_string_lossy())
             ),
             Self::UnknownService => format!(
-                "Once the service's plugin store can be read, retry with `MESH_LLM_PLUGIN_DIR=<that store> {install}`, {opt_out}"
+                "Once the service's plugin store can be read, retry with `{}`, {opt_out}",
+                if powershell {
+                    format!("$env:MESH_LLM_PLUGIN_DIR = '<that store>'; {install}")
+                } else {
+                    format!("MESH_LLM_PLUGIN_DIR=<that store> {install}")
+                }
             ),
         }
     }
 }
 
-/// `value` as one POSIX shell word. The service store is only chosen on Linux
-/// and macOS, where the retry runs in a POSIX shell.
+/// `value` as one POSIX shell word.
 fn shell_quote(value: &str) -> String {
     if !value.is_empty()
         && value
