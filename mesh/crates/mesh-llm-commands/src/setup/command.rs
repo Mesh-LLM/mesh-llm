@@ -15,7 +15,7 @@ use super::{
 };
 use crate::default_plugins::{
     DEFAULT_PLUGINS, DefaultPlugin, SetupPluginsOutcome, install_default_plugins,
-    pending_default_plugins,
+    pending_default_plugins, retry_helps,
 };
 use crate::runtime_native::{
     NativeRuntimeConfigSelection, SetupNativeRuntimeOptions, SetupNativeRuntimeOutcome,
@@ -411,10 +411,13 @@ fn print_plugins_warnings(
             for (name, reason) in failed {
                 let _ = writeln!(err, "warning: could not install plugin {name}: {reason}");
             }
-            if !failed.is_empty() {
-                let failed_names: Vec<String> =
-                    failed.iter().map(|(name, _)| name.clone()).collect();
-                let _ = writeln!(err, "{}", retry.hint(&failed_names));
+            let retryable: Vec<String> = failed
+                .iter()
+                .filter(|(_, reason)| retry_helps(reason))
+                .map(|(name, _)| name.clone())
+                .collect();
+            if !retryable.is_empty() {
+                let _ = writeln!(err, "{}", retry.hint(&retryable));
             }
             if let Some(error) = record_error {
                 let _ = writeln!(

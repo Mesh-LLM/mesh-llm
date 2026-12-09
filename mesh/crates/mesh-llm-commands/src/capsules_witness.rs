@@ -20,9 +20,8 @@ pub const CAPSULES: &str = "capsules";
 const WITNESS_SETTING: &str = "witness";
 
 /// Keep capsules' checkpoints local in `config_file`, or in the invoking
-/// shell's config when `None`. Setup does this before it places the package,
-/// so the plugin is never loaded without the setting, and refuses the install
-/// when the config cannot be written.
+/// shell's config when `None`. Setup does this right after installing
+/// capsules, and disables the plugin when the config cannot be written.
 pub fn keep_checkpoints_local(config_file: Option<&Path>) -> Result<()> {
     let store = match config_file {
         Some(path) => ConfigStore::open(path),
@@ -145,7 +144,7 @@ mod tests {
         assert_eq!(config.plugins[0].settings["witness"].as_str(), Some("off"));
     }
 
-    /// A config that cannot be written is an error, so setup does not install.
+    /// A config that cannot be written is an error, so setup disables the plugin.
     #[test]
     fn an_unwritable_config_is_an_error() {
         let dir = tempfile::tempdir().unwrap();

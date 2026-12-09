@@ -122,6 +122,18 @@ fn same_repository(left: &str, right: &str) -> bool {
     normalize(left) == normalize(right)
 }
 
+/// Failure reasons that begin with these are not fixed by running
+/// `mesh-llm plugins install`: the first is a catalog entry setup refused, which
+/// an explicit install would trust, and the second is a plugin that is already
+/// installed but needs the operator to finish.
+const REFUSED_REASON: &str = "the plugin catalog points it at";
+const FINISH_BY_HAND_REASON: &str = "installed";
+
+/// Whether retrying the install of a plugin that failed with `reason` helps.
+pub fn retry_helps(reason: &str) -> bool {
+    !reason.starts_with(REFUSED_REASON) && !reason.starts_with(FINISH_BY_HAND_REASON)
+}
+
 /// What happened to each plugin of one setup run.
 #[derive(Default)]
 struct Attempt {
@@ -157,7 +169,7 @@ async fn attempt_plugin(
     };
     if !same_repository(&entry.github_url, plugin.github_url) {
         let reason = format!(
-            "the plugin catalog points it at {}, not at {}; refusing the install",
+            "{REFUSED_REASON} {}, not at {}; refusing the install; fix the catalog entry, then rerun setup",
             entry.github_url, plugin.github_url
         );
         return attempt.failed.push((name, reason));
@@ -169,24 +181,42 @@ async fn attempt_plugin(
         attempt.to_record.push(name.clone());
         return attempt.unavailable.push((name, reason));
     }
-    // Capsules releases before v0.1.26 send checkpoints to a hosted witness
-    // unless told not to: the setting goes in before the package can load.
-    if plugin.name == crate::capsules_witness::CAPSULES
-        && let Err(error) = crate::capsules_witness::keep_checkpoints_local(config_file)
-    {
-        let reason = format!(
-            "not installed, because its witness could not be set to off ({error:#}); set `witness = \"off\"` under `[plugin.settings]` for `capsules` in the config the node reads, then retry"
-        );
-        return attempt.failed.push((name, reason));
-    }
     match install_catalog_entry_unless_offered(entry, options, progress).await {
-        Ok(outcome) if outcome.changed => attempt.installed.push(name),
+        Ok(outcome) if outcome.changed => {
+            match keep_capsules_checkpoints_local(plugin, options, config_file) {
+                None => attempt.installed.push(name),
+                Some(reason) => attempt.failed.push((name, reason)),
+            }
+        }
         // Installed meanwhile by someone else, or offered by another setup
         // run: theirs stands, and the commit recorded it.
         Ok(_) => {}
         Err(error) if error.is::<OfferedMeanwhile>() => {}
         Err(error) => attempt.failed.push((name, format!("{error:#}"))),
     }
+}
+
+/// Capsules releases before v0.1.26 send checkpoints to a hosted witness
+/// unless told not to, so setup sets the witness off in the config the node
+/// reads right after installing capsules, before any node can load it. When
+/// that fails the plugin is left installed but disabled, and the reason says
+/// how to finish. `None` when nothing is wrong.
+fn keep_capsules_checkpoints_local(
+    plugin: &DefaultPlugin,
+    options: &PluginInstallOptions,
+    config_file: Option<&std::path::Path>,
+) -> Option<String> {
+    if plugin.name != crate::capsules_witness::CAPSULES {
+        return None;
+    }
+    let error = crate::capsules_witness::keep_checkpoints_local(config_file).err()?;
+    let disabled = PluginStore::new(&options.store_root)
+        .set_enabled(plugin.name, false)
+        .is_ok();
+    Some(format!(
+        "{FINISH_BY_HAND_REASON}{}, but its witness could not be set to off ({error:#}); set `witness = \"off\"` under `[plugin.settings]` for `capsules` in the config the node reads, then run `mesh-llm plugins enable capsules`",
+        if disabled { " and disabled" } else { "" }
+    ))
 }
 
 async fn install_pending(
@@ -439,6 +469,17 @@ mod tests {
     }
 
     #[test]
+    fn a_retry_command_is_not_offered_for_a_refused_or_half_finished_plugin() {
+        assert!(retry_helps("could not download"));
+        assert!(!retry_helps(&format!(
+            "{REFUSED_REASON} https://x, not at y"
+        )));
+        assert!(!retry_helps(
+            "installed and disabled, but its witness could not be set to off"
+        ));
+    }
+
+    #[test]
     fn the_repository_comparison_ignores_case_slashes_and_git_suffix() {
         assert!(same_repository(
             "https://github.com/Mesh-LLM/capsules/",
@@ -500,54 +541,43 @@ mod tests {
         assert!(read_offered(temp.path()).unwrap().is_empty());
     }
 
-    /// Capsules is not installed when its witness cannot be set to off first:
-    /// an older release would otherwise send checkpoints to a hosted witness.
-    #[tokio::test]
-    async fn capsules_is_not_installed_when_its_witness_cannot_be_set_off() {
+    /// Capsules is left disabled when its witness cannot be set to off: an
+    /// older release would otherwise send checkpoints to a hosted witness.
+    #[test]
+    fn capsules_is_disabled_when_its_witness_cannot_be_set_off() {
         let temp = TempDir::new().unwrap();
-        let triple = mesh_llm_plugin_manager::PluginTarget::current().unwrap();
-        let capsules = DEFAULT_PLUGINS[0];
-        let line = catalog_line(capsules.github_url, triple.triple()).replacen(
-            "\"alpha\"",
-            "\"capsules\"",
-            1,
-        );
-        let base = serve(Box::leak(Box::new([(
-            "/plugins.jsonl",
-            &*Box::leak(line.into_boxed_str()),
-        )])));
+        let options = options("unused".to_string(), temp.path());
+        let store = PluginStore::new(temp.path());
+        store
+            .save(&mesh_llm_plugin_manager::InstalledPluginMetadata {
+                name: "capsules".into(),
+                source_repository: DEFAULT_PLUGINS[0].github_url.into(),
+                installed_version: "v0.1.18".into(),
+                target_triple: options.target.triple().into(),
+                downloaded_asset_name: "capsules.tar.gz".into(),
+                install_path: temp.path().join("installed/capsules"),
+                enabled: true,
+                verified_sha256: None,
+                manifest: None,
+                last_protocol_version: None,
+                last_status: None,
+                last_error: None,
+            })
+            .unwrap();
         // A directory where the config file goes makes the write fail.
         let config = temp.path().join("config.toml");
         std::fs::create_dir(&config).unwrap();
-        let outcome = install_pending(
-            &[capsules],
-            &options(format!("{base}/plugins.jsonl"), temp.path()),
-            Some(&config),
-            &mut |_| {},
-            CATALOG_TIMEOUT,
-            SETUP_INSTALL_TIMEOUT,
-        )
-        .await;
-        let SetupPluginsOutcome::Finished {
-            installed, failed, ..
-        } = outcome
-        else {
-            panic!("expected Finished, got {outcome:?}");
-        };
-        assert!(installed.is_empty());
-        assert!(
-            failed[0].1.contains("witness could not be set to off"),
-            "{failed:?}"
-        );
-        assert!(
-            PluginStore::new(temp.path())
-                .load_optional("capsules")
-                .unwrap()
-                .is_none()
-        );
+
+        let reason =
+            keep_capsules_checkpoints_local(&DEFAULT_PLUGINS[0], &options, Some(&config)).unwrap();
+        assert!(reason.contains("installed and disabled"), "{reason}");
+        assert!(!store.load("capsules").unwrap().enabled);
+
+        let fine = temp.path().join("fine.toml");
         assert_eq!(
-            pending_among(&[capsules], temp.path()).unwrap(),
-            vec![capsules]
+            keep_capsules_checkpoints_local(&DEFAULT_PLUGINS[0], &options, Some(&fine)),
+            None
         );
+        assert!(fine.exists());
     }
 }

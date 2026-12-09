@@ -149,24 +149,24 @@ fn the_retry_hint_names_the_store_setup_installed_into() {
     let capsules = ["capsules".to_string()];
     assert!(
         RetryStore::Invoking
-            .hint(&capsules)
+            .hint_for(&capsules, false)
             .starts_with("Retry with `mesh-llm plugins install capsules`")
     );
     assert!(
         RetryStore::Service(PathBuf::from("/srv/mesh/plugins"))
-            .hint(&capsules)
+            .hint_for(&capsules, false)
             .starts_with(
                 "Retry with `MESH_LLM_PLUGIN_DIR=/srv/mesh/plugins mesh-llm plugins install capsules`"
             )
     );
     assert!(
         RetryStore::Service(PathBuf::from("/Users/a b/it's"))
-            .hint(&capsules)
+            .hint_for(&capsules, false)
             .contains("`MESH_LLM_PLUGIN_DIR='/Users/a b/it'\\''s' mesh-llm")
     );
     assert!(
         RetryStore::UnknownService
-            .hint(&capsules)
+            .hint_for(&capsules, false)
             .contains("MESH_LLM_PLUGIN_DIR=<that store>")
     );
 }
