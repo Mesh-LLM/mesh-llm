@@ -24,8 +24,8 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub(super) const MIN_STAGE_SOURCE_LOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-const STAGE_SOURCE_LOAD_ALLOWANCE: Duration = Duration::from_secs(10 * 60);
+pub(in crate::runtime) const MIN_STAGE_SOURCE_LOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+pub(in crate::runtime) const STAGE_SOURCE_LOAD_ALLOWANCE: Duration = Duration::from_secs(10 * 60);
 const STAGE_SOURCE_MIN_BYTES_PER_SEC: u64 = 16 * 1024 * 1024;
 const DEFAULT_STAGE_STARTUP_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 pub(super) const DEFAULT_STAGE_HEALTH_INTERVAL: Duration = Duration::from_secs(30);

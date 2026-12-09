@@ -21,6 +21,7 @@ use mesh_llm_runtime_event_contracts::{
     RuntimeEventIngress, RuntimeFact, UnknownReasonCode,
 };
 
+use super::local_split::{MIN_STAGE_SOURCE_LOAD_TIMEOUT, STAGE_SOURCE_LOAD_ALLOWANCE};
 use crate::runtime::tracing_writer::stable_message_id;
 use crate::runtime_events::reducer::WARNING_CORRELATION_KEY;
 
@@ -31,9 +32,12 @@ const SPLIT_START_FAILED_REASON: &str = "split_start_failed";
 const SPLIT_STANDBY_STALLED_REASON: &str = "split_standby_stalled";
 
 /// How long a participant waits on one coordinator before it reports the
-/// split as stalled. A healthy coordinator assigns stages well within this,
-/// even when it downloads layer packages first.
-pub(super) const SPLIT_STANDBY_STALL_AFTER: Duration = Duration::from_secs(5 * 60);
+/// split as stalled: the shortest budget the coordinator gives one stage
+/// load. A participant shows no stage until its own load is accepted and its
+/// package is fetched, and the coordinator loads stages one at a time, so a
+/// shorter wait fires on large splits that are still forming.
+pub(super) const SPLIT_STANDBY_STALL_AFTER: Duration =
+    MIN_STAGE_SOURCE_LOAD_TIMEOUT.saturating_add(STAGE_SOURCE_LOAD_ALLOWANCE);
 
 /// `HumanSummary` refuses longer text, which would drop the explanation.
 const MAX_SUMMARY_BYTES: usize = 512;
@@ -44,8 +48,8 @@ const MAX_MODEL_REF_BYTES: usize = 160;
 
 fn failed_summary(model_ref: &str, error: &str) -> String {
     format!(
-        "Split start for {model_ref} stopped: {error}. Participants waiting on this node \
-         stay on standby until the cause is fixed and this node restarts the model."
+        "Split start for {model_ref} stopped: {error}. Fix the cause, then restart \
+         mesh-llm on this node."
     )
 }
 
@@ -62,8 +66,7 @@ fn bounded_failed_summary(model_ref: &str, error: &str) -> String {
 fn stalled_summary(model_ref: &str, coordinator: &str, waited: Duration) -> String {
     format!(
         "Split for {model_ref} has waited {} min on coordinator {coordinator} with no \
-         stage assignment. The cause is in that node's log, on the line that starts \
-         with `Split start for`.",
+         stage assignment. Check that node's active warnings and log.",
         waited.as_secs() / 60
     )
 }
@@ -100,7 +103,6 @@ pub(super) fn report_split_start_failed(
     other_names: &[&str],
     error: &str,
 ) {
-    tracing::warn!("{}", failed_summary(model_ref, error));
     let mut names = vec![model_ref.to_string()];
     for name in other_names {
         if !name.is_empty() && !names.iter().any(|known| known == name) {
@@ -508,7 +510,7 @@ mod tests {
         assert_eq!(reasons(&warnings), [SPLIT_STANDBY_STALLED_REASON]);
         let summary = warnings[0]["summary"].as_str().unwrap_or_default();
         assert!(summary.contains(MODEL), "{summary}");
-        assert!(summary.contains("that node's log"), "{summary}");
+        assert!(summary.contains("active warnings and log"), "{summary}");
 
         clear_runtime_event_engine();
     }
@@ -536,7 +538,10 @@ mod tests {
         }
         let failed = bounded_failed_summary(&alias, &error);
         assert!(failed.contains("é..."), "{failed}");
-        assert!(failed.ends_with("restarts the model."), "{failed}");
+        assert!(
+            failed.ends_with("restart mesh-llm on this node."),
+            "{failed}"
+        );
 
         clear_runtime_event_engine();
     }
