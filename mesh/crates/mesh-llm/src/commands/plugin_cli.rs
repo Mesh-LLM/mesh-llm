@@ -2,6 +2,7 @@ use std::ffi::OsString;
 use std::io::Write;
 
 use anyhow::{Context, Result, bail};
+use clap::CommandFactory;
 use mesh_llm_plugin_manager::{PluginStore, default_store_root};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -112,7 +113,54 @@ fn resolve_required_cli_plugin(cli: &Cli, command: &str) -> Result<plugin::Exter
     if let Some(spec) = resolve_installed_cli_plugin(command)? {
         return Ok(spec);
     }
-    bail!("Unknown command '{command}'. Run `mesh-llm --help` to see available commands.");
+    bail!("{}", unknown_command_error(cli, command));
+}
+
+/// The bail message for a token that fell through to the external-plugin
+/// catch-all. clap's own "did you mean" machinery never sees these tokens —
+/// `external_subcommand` swallows them before the subcommand matcher runs —
+/// so the same close-match pass clap uses (`all_subcommand_names()`, jaro
+/// similarity above 0.7) runs here.
+///
+/// The `--discover` hint fires only for the bare form: the name is
+/// `require_equals`, so the word after a bare `--discover` is not taken as
+/// the mesh name and lands here as an unknown command instead. A non-empty
+/// name means the caller already attached one (`--discover=mesh`) and the
+/// unknown token is an ordinary mistake — no hint.
+fn unknown_command_error(cli: &Cli, command: &str) -> String {
+    let mut message = format!("Unknown command '{command}'.");
+    if let Some(suggestion) = most_similar_command(command) {
+        message.push_str(&format!(" Did you mean '{suggestion}'?"));
+    }
+    if cli.joining.discover.as_deref() == Some("") {
+        message.push_str(&format!(
+            " If you meant to discover and join a mesh named '{command}', attach the name with `=`: `--discover={command}`."
+        ));
+    }
+    message.push_str(" Run `mesh-llm --help` to see available commands.");
+    message
+}
+
+/// The closest known command to `command`, mirroring clap's suggestion pass:
+/// every subcommand name and alias (hidden ones included, like
+/// `all_subcommand_names()`), jaro confidence above 0.7, best match wins.
+/// `build()` first, so clap's auto-added `help` subcommand is a candidate
+/// the way it is for clap's own parse-time errors.
+fn most_similar_command(command: &str) -> Option<String> {
+    let mut cli = Cli::command();
+    cli.build();
+    let mut best: Option<(f64, String)> = None;
+    for subcommand in cli.get_subcommands() {
+        let mut names: Vec<String> = vec![subcommand.get_name().to_owned()];
+        names.extend(subcommand.get_all_aliases().map(str::to_owned));
+        for name in &names {
+            let confidence = strsim::jaro(command, name);
+            if confidence > 0.7 && best.as_ref().is_none_or(|(top, _)| confidence >= *top) {
+                best = Some((confidence, name.clone()));
+            }
+        }
+    }
+    best.map(|(_, name)| name)
 }
 
 fn resolve_configured_cli_plugin(
@@ -376,5 +424,89 @@ mod tests {
 
             assert!(err.to_string().contains("installed but not runnable"));
         });
+    }
+
+    #[test]
+    fn unknown_command_error_suggests_the_closest_command() {
+        let cli = Cli::parse_from(["mesh-llm"]);
+        let error = unknown_command_error(&cli, "serv");
+        assert!(
+            error.contains("Did you mean 'serve'?"),
+            "serv should suggest serve, got: {error}"
+        );
+        let error = unknown_command_error(&cli, "modelss");
+        assert!(
+            error.contains("Did you mean 'models'?"),
+            "modelss should suggest models, got: {error}"
+        );
+    }
+
+    #[test]
+    fn unknown_command_error_suggests_aliases_too() {
+        let cli = Cli::parse_from(["mesh-llm"]);
+        // `drop` is a hidden alias of `unload`.
+        let error = unknown_command_error(&cli, "dropp");
+        assert!(
+            error.contains("Did you mean 'drop'?"),
+            "dropp should suggest the drop alias, got: {error}"
+        );
+    }
+
+    #[test]
+    fn unknown_command_error_suggests_built_in_help() {
+        let cli = Cli::parse_from(["mesh-llm"]);
+        // `help` is auto-added by clap at build time; a built command's
+        // suggestion set includes it, so ours must too.
+        let error = unknown_command_error(&cli, "helo");
+        assert!(
+            error.contains("Did you mean 'help'?"),
+            "helo should suggest help, got: {error}"
+        );
+    }
+
+    #[test]
+    fn unknown_command_error_stays_quiet_for_far_tokens() {
+        let cli = Cli::parse_from(["mesh-llm"]);
+        let error = unknown_command_error(&cli, "defnotacommand");
+        assert!(
+            !error.contains("Did you mean"),
+            "a token unlike every command should not suggest, got: {error}"
+        );
+        assert!(error.contains("Run `mesh-llm --help`"));
+    }
+
+    #[test]
+    fn unknown_command_after_bare_discover_hints_the_attached_name() {
+        // `--discover lab` keeps the flag bare (require_equals) and 'lab'
+        // lands on the external dispatch, exactly like the parser regression
+        // test documents.
+        let cli = Cli::parse_from(["mesh-llm", "--discover", "lab"]);
+        let error = unknown_command_error(&cli, "lab");
+        assert!(
+            error.contains("`--discover=lab`"),
+            "the bare discover form should hint the attached name, got: {error}"
+        );
+    }
+
+    #[test]
+    fn unknown_command_with_attached_discover_name_gets_no_hint() {
+        // `--discover=MyMesh lab`: a mesh name is already attached, so 'lab'
+        // is an ordinary unknown command, not a swallowed mesh name.
+        let cli = Cli::parse_from(["mesh-llm", "--discover=MyMesh", "lab"]);
+        let error = unknown_command_error(&cli, "lab");
+        assert!(
+            !error.contains("--discover=lab"),
+            "an attached mesh name must not trigger the discover hint, got: {error}"
+        );
+    }
+
+    #[test]
+    fn unknown_command_without_discover_gets_no_hint() {
+        let cli = Cli::parse_from(["mesh-llm"]);
+        let error = unknown_command_error(&cli, "lab");
+        assert!(
+            !error.contains("discover and join"),
+            "no discover flag, no discover hint, got: {error}"
+        );
     }
 }

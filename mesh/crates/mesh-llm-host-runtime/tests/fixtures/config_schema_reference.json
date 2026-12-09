@@ -975,7 +975,7 @@
       "name": "blobstore",
       "enabled": true,
       "source_repository": "built-in",
-      "installed_version": "0.81.0-rc.1",
+      "installed_version": "0.81.0-rc.2",
       "last_status": "built-in",
       "has_config_schema": false,
       "allow_unvalidated_config": false

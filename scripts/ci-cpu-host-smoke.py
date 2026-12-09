@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -111,12 +112,23 @@ def stop(process: subprocess.Popen) -> None:
             process.wait(timeout=10)
 
 
+def retry_read_only_file(remove, path, exc_info) -> None:
+    error = exc_info[1]
+    if remove is not os.unlink or not isinstance(error, PermissionError):
+        raise error
+    mode = os.lstat(path).st_mode
+    if not stat.S_ISREG(mode) or mode & stat.S_IWRITE:
+        raise error
+    os.chmod(path, mode | stat.S_IWRITE)
+    remove(path)
+
+
 def remove_tree(path: str) -> None:
     # Windows can keep the copied host locked for a moment after it exits.
     deadline = time.monotonic() + 30
     while True:
         try:
-            shutil.rmtree(path)
+            shutil.rmtree(path, onerror=retry_read_only_file if os.name == "nt" else None)
             return
         except PermissionError:
             if time.monotonic() > deadline:

@@ -449,10 +449,10 @@ fn plugin_web_ui_contribution_from_installed(
 
 #[cfg(test)]
 pub(super) fn installed_metadata_with_web_ui(
+    install_path: std::path::PathBuf,
     validation: InstalledPluginWebUiValidationStatus,
     asset_root: Option<&str>,
 ) -> InstalledPluginMetadata {
-    let install_path = std::env::temp_dir().join("mesh-llm-demo-plugin");
     if let Some(asset_root) = asset_root {
         std::fs::create_dir_all(install_path.join(asset_root)).unwrap();
     }
@@ -548,7 +548,9 @@ mod tests {
 
     #[test]
     fn plugin_web_ui_state_is_ready_for_enabled_valid_running_plugin() {
+        let install_dir = tempfile::tempdir().unwrap();
         let metadata = installed_metadata_with_web_ui(
+            install_dir.path().to_path_buf(),
             InstalledPluginWebUiValidationStatus::Valid,
             Some("web"),
         );
@@ -571,16 +573,23 @@ mod tests {
 
     #[test]
     fn plugin_web_ui_state_covers_none_disabled_invalid_and_not_running() {
+        let install_dir = tempfile::tempdir().unwrap();
+        let install_path = install_dir.path().to_path_buf();
         let valid = installed_metadata_with_web_ui(
+            install_path.clone(),
             InstalledPluginWebUiValidationStatus::Valid,
             Some("web"),
         );
         let invalid = installed_metadata_with_web_ui(
+            install_path.clone(),
             InstalledPluginWebUiValidationStatus::Invalid,
             Some("web"),
         );
-        let missing_bundle =
-            installed_metadata_with_web_ui(InstalledPluginWebUiValidationStatus::Valid, None);
+        let missing_bundle = installed_metadata_with_web_ui(
+            install_path,
+            InstalledPluginWebUiValidationStatus::Valid,
+            None,
+        );
 
         let none = plugin_web_ui_state_for_test(None, None, true);
         let disabled = plugin_web_ui_state_for_test(Some(&valid), Some(false), true);

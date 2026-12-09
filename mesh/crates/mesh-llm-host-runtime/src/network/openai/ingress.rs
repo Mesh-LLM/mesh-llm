@@ -25,6 +25,7 @@ mod lifecycle_prepared_dispatch_live_tests;
 #[path = "ingress/typed_frontend_live_tests.rs"]
 mod lifecycle_typed_frontend_live_tests;
 mod missing_model;
+pub(super) mod plugin_gpu_handoff;
 #[cfg(test)]
 #[path = "ingress/private_scope_tests.rs"]
 mod private_scope_tests;
@@ -33,6 +34,7 @@ mod rejection_telemetry;
 #[cfg(test)]
 #[path = "ingress/request_tier_tests.rs"]
 mod request_tier_tests;
+pub(in crate::network::openai) mod responses_websocket;
 mod routing_headers;
 mod trust_routing;
 mod unnamed_model;
@@ -858,18 +860,17 @@ async fn finish_plugin_response(
     outcome: proxy::RouteDispatchOutcome,
 ) -> (proxy::RouteDispatchOutcome, Option<ClientStream>) {
     if !outcome.response_written() && !matches!(outcome, proxy::RouteDispatchOutcome::Dropped(_)) {
-        (
-            response_outcome(
-                503,
-                proxy::send_503_observed(
-                    stream,
-                    &format!("plugin endpoint for model '{model_name}' failed"),
-                    observer,
-                )
-                .await,
-            ),
-            None,
-        )
+        let write_result = if plugin_gpu_handoff::is_handoff_failure(&outcome) {
+            plugin_gpu_handoff::send_handoff_failed(stream, model_name, observer).await
+        } else {
+            proxy::send_503_observed(
+                stream,
+                &format!("plugin endpoint for model '{model_name}' failed"),
+                observer,
+            )
+            .await
+        };
+        (response_outcome(503, write_result), None)
     } else {
         (outcome, Some(stream))
     }
@@ -1442,6 +1443,7 @@ async fn try_handle_virtual_model_intercept(
         candidate_models,
         decision.required_tokens,
         request.response_adapter,
+        request.responses_turn.clone(),
         route_observer,
         request.exchange_observation_id.as_deref(),
         request.exchange_id(),
@@ -1474,9 +1476,28 @@ fn handle_api_proxy_connection(
         node,
         tcp_stream,
         targets,
+        None,
         affinity,
         ingress_type,
         requested_by,
+    ))
+}
+
+fn handle_api_proxy_connection_with_target_refresh(
+    node: mesh::Node,
+    tcp_stream: ClientStream,
+    targets: election::ModelTargets,
+    target_rx: tokio::sync::watch::Receiver<election::ModelTargets>,
+    affinity: affinity::AffinityRouter,
+) -> impl std::future::Future<Output = ()> + Send {
+    Box::pin(handle_api_proxy_connection_inner(
+        node,
+        tcp_stream,
+        targets,
+        Some(target_rx),
+        affinity,
+        crate::runtime::IngressType::LocalOpenAi,
+        None,
     ))
 }
 
@@ -1484,6 +1505,7 @@ async fn handle_api_proxy_connection_inner(
     node: mesh::Node,
     mut tcp_stream: ClientStream,
     targets: election::ModelTargets,
+    target_rx: Option<tokio::sync::watch::Receiver<election::ModelTargets>>,
     affinity: affinity::AffinityRouter,
     ingress_type: crate::runtime::IngressType,
     requested_by: Option<iroh::EndpointId>,
@@ -1505,6 +1527,7 @@ async fn handle_api_proxy_connection_inner(
         &mut tcp_stream,
         plugin_manager.as_ref(),
         transforms,
+        affinity.response_store(),
     )
     .await
     {
@@ -1532,6 +1555,7 @@ async fn handle_api_proxy_connection_inner(
     let tier = node
         .ingress_request_tier(&request.raw, ingress_type, requested_by)
         .await;
+    let responses_scope = scope.clone();
     // Boxed: the dispatch future is large, and the scope wrapper would
     // otherwise move it across another stack frame.
     let dispatch = Box::pin(async move {
@@ -1547,6 +1571,36 @@ async fn handle_api_proxy_connection_inner(
             requested_by.is_some(),
         ))
         .await;
+        if responses_websocket::is_upgrade(&request) {
+            if ingress_type == crate::runtime::IngressType::RemoteQuicHttp {
+                let _ = crate::network::openai::response::send_400(
+                    tcp_stream,
+                    "Responses WebSocket upgrades are accepted only at local Mesh ingress",
+                )
+                .await;
+                return;
+            }
+            let target_rx = target_rx.unwrap_or_else(|| {
+                let (_, receiver) = tokio::sync::watch::channel(targets.clone());
+                receiver
+            });
+            let Some(tcp_stream) =
+                Box::pin(trust_policy::admit_session(tcp_stream, &request, decided)).await
+            else {
+                return;
+            };
+            Box::pin(responses_websocket::serve(
+                node,
+                tcp_stream,
+                request,
+                affinity,
+                target_rx,
+                responses_scope,
+                source_addr,
+            ))
+            .await;
+            return;
+        }
         if realtime_relay::is_realtime_upgrade(&request) {
             let admitted =
                 Box::pin(trust_policy::admit_session(tcp_stream, &request, decided)).await;
@@ -1640,17 +1694,17 @@ pub(crate) async fn api_proxy(
         let _ = tcp_stream.set_nodelay(true);
 
         let targets = target_rx.borrow().clone();
+        let connection_target_rx = target_rx.clone();
         let node = node.clone();
         let affinity = affinity.clone();
         tokio::spawn(async move {
             let _slot = slot;
-            handle_api_proxy_connection(
+            handle_api_proxy_connection_with_target_refresh(
                 node,
                 tcp_stream.into(),
                 targets,
+                connection_target_rx,
                 affinity,
-                crate::runtime::IngressType::LocalOpenAi,
-                None, // local API: no requesting mesh node
             )
             .await;
         });
@@ -1790,3 +1844,7 @@ mod exchange_id_join;
 #[cfg(test)]
 #[path = "ingress_tests/unknown_path.rs"]
 mod unknown_path;
+
+#[cfg(test)]
+#[path = "ingress_tests/exclusive_gpu.rs"]
+mod exclusive_gpu;
