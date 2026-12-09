@@ -763,7 +763,14 @@ pub(super) async fn start_runtime_local_model(
     LocalRuntimeModelHandle,
     tokio::sync::oneshot::Receiver<()>,
 )> {
-    let policy_model_id = spec.config_model_id.unwrap_or(runtime_model_name);
+    let is_onnx = super::local_onnx::bundle(spec.model_path)?.is_some();
+    let policy_model_id = if is_onnx {
+        // ONNX has no split package to index. Use the same public ID the
+        // runtime lifecycle releases on launch failure or unload.
+        runtime_model_name
+    } else {
+        spec.config_model_id.unwrap_or(runtime_model_name)
+    };
     // Register the effective policy before the first await. Hashing a large
     // strict-local GGUF can take minutes; an inbound legacy stage request must
     // fail closed throughout that indexing window, not only after it.
@@ -772,7 +779,6 @@ pub(super) async fn start_runtime_local_model(
         spec.runtime_profile,
         spec.local_source_required,
     );
-    let is_onnx = super::local_onnx::bundle(spec.model_path)?.is_some();
     if spec.local_source_required && !is_onnx {
         // Locally-fit strict models are still eligible workers for another
         // node's split topology. Index their complete GGUF before advertising
@@ -1665,15 +1671,8 @@ mod descriptor_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        LocalRuntimeModelStartSpec, RuntimeResourcePlanningProfile, openai_guardrail_policy_handle,
-        unix_nanos_to_unix_ms,
-    };
-    use crate::inference::skippy;
+    use super::unix_nanos_to_unix_ms;
     use crate::mesh;
-    use crate::plugin;
-    use crate::runtime::survey;
-    use skippy_protocol::FlashAttentionType;
 
     #[test]
     fn unix_nanos_to_unix_ms_converts_a_real_capture_time() {
@@ -1916,75 +1915,8 @@ mod tests {
             None
         ));
     }
-
-    /// A failed `start_runtime_local_model` must not leave behind a
-    /// served-model descriptor advertising a weights digest -- `gossip.rs`
-    /// includes `served_model_descriptors` in every announcement, so a
-    /// descriptor committed before the model actually started serving would
-    /// let a failed launch advertise a digest for a model no one is serving.
-    /// The capacity budget is set far below the real on-disk file size so
-    /// `start_local_openai_model`'s own vram-fit check fails fast, exercising
-    /// the full function without needing a real skippy/native model load.
-    #[tokio::test]
-    async fn failed_local_model_start_leaves_no_served_model_descriptor() {
-        let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
-            .await
-            .unwrap();
-        let model_name = "test-model-failed-start";
-
-        let dir = std::env::temp_dir().join(format!(
-            "weights-digest-start-fail-test-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).expect("mk temp dir");
-        let model_path = dir.join("oversized.gguf");
-        std::fs::write(&model_path, vec![0_u8; 10_000_000]).expect("write temp model file");
-
-        let mesh_config = plugin::MeshConfig::default();
-        let spec = LocalRuntimeModelStartSpec {
-            node: &node,
-            mesh_config: &mesh_config,
-            config_model_id: None,
-            runtime_profile: "",
-            model_path: &model_path,
-            preindexed_split_package: None,
-            model_bytes: 10_000_000,
-            mmproj_override: None,
-            ctx_size_override: None,
-            pinned_gpu: None,
-            device_override: None,
-            capacity_budget_bytes: Some(1),
-            cache_type_k_override: None,
-            cache_type_v_override: None,
-            n_batch_override: None,
-            n_ubatch_override: None,
-            flash_attention_override: FlashAttentionType::Auto,
-            parallel_override: None,
-            local_source_required: false,
-            split_topology_lock: None,
-            placement: Default::default(),
-            planning_profile: RuntimeResourcePlanningProfile::DedicatedLocal,
-            openai_guardrail_policy: openai_guardrail_policy_handle(
-                skippy_inference_api::GuardrailMode::Disabled,
-            ),
-            skippy_telemetry: skippy::SkippyTelemetryOptions::off(),
-            survey_telemetry: survey::SurveyTelemetry::disabled(),
-        };
-
-        let result = super::start_runtime_local_model(spec, model_name, None).await;
-        assert!(
-            result.is_err(),
-            "test setup: an undersized capacity budget must fail the start"
-        );
-
-        let descriptors = node.served_model_descriptors().await;
-        assert!(
-            descriptors
-                .iter()
-                .all(|descriptor| descriptor.identity.model_name != model_name),
-            "a failed local model start must not leave a served-model descriptor behind"
-        );
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }
+
+#[cfg(test)]
+#[path = "local_start_tests.rs"]
+mod local_start_tests;
