@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 use prost::Message;
 #[cfg(unix)]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::{PROTOCOL_VERSION, proto};
@@ -187,20 +187,26 @@ pub async fn connect_side_stream(endpoint: &str, transport_kind: i32) -> Result<
     }
 }
 
+/// `sockaddr_un::sun_path` holds 104 bytes on macOS and the BSDs, 108 elsewhere,
+/// including the NUL terminator.
+#[cfg(unix)]
+const MAX_SOCKET_PATH_BYTES: usize = if cfg!(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+)) {
+    103
+} else {
+    107
+};
+
 pub async fn bind_side_stream(plugin_id: &str, stream_id: &str) -> Result<LocalListener> {
     #[cfg(unix)]
     {
-        let path = std::env::temp_dir().join(format!(
-            "mesh-llm-side-{}-{}.sock",
-            sanitize_component(plugin_id),
-            sanitize_component(stream_id)
-        ));
-        if path.exists() {
-            let _ = std::fs::remove_file(&path);
-        }
-        let listener = tokio::net::UnixListener::bind(&path)
-            .with_context(|| format!("Failed to bind side stream socket {}", path.display()))?;
-        Ok(LocalListener::Unix(listener, path))
+        bind_side_stream_in(&std::env::temp_dir(), plugin_id, stream_id)
     }
     #[cfg(windows)]
     {
@@ -214,6 +220,37 @@ pub async fn bind_side_stream(plugin_id: &str, stream_id: &str) -> Result<LocalL
             .with_context(|| format!("Failed to create side stream pipe {endpoint}"))?;
         Ok(LocalListener::Pipe(endpoint, server))
     }
+}
+
+#[cfg(unix)]
+fn bind_side_stream_in(dir: &Path, plugin_id: &str, stream_id: &str) -> Result<LocalListener> {
+    let path = side_stream_path(dir, plugin_id, stream_id);
+    if path.exists() {
+        let _ = std::fs::remove_file(&path);
+    }
+    let listener = tokio::net::UnixListener::bind(&path)
+        .with_context(|| format!("Failed to bind side stream socket {}", path.display()))?;
+    Ok(LocalListener::Unix(listener, path))
+}
+
+/// macOS temp directories take about 50 of the 103 usable bytes, so a UUID
+/// stream id doesn't fit. The host gets the bound path verbatim, so a hashed
+/// name works the same.
+#[cfg(unix)]
+fn side_stream_path(dir: &Path, plugin_id: &str, stream_id: &str) -> PathBuf {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let readable = dir.join(format!(
+        "mesh-llm-side-{}-{}.sock",
+        sanitize_component(plugin_id),
+        sanitize_component(stream_id)
+    ));
+    if readable.as_os_str().len() <= MAX_SOCKET_PATH_BYTES {
+        return readable;
+    }
+    let mut hasher = DefaultHasher::new();
+    (plugin_id, stream_id).hash(&mut hasher);
+    dir.join(format!("mesh-llm-side-{:016x}.sock", hasher.finish()))
 }
 
 pub async fn write_envelope_to<W>(stream: &mut W, envelope: &proto::Envelope) -> Result<()>
@@ -318,4 +355,72 @@ fn sanitize_component(value: &str) -> String {
             }
         })
         .collect()
+}
+
+#[cfg(all(test, unix))]
+mod side_stream_path_tests {
+    use super::*;
+
+    const UUID: &str = "0b9f6c1e-3d2a-4c8e-9f71-5a6b7c8d9e0f";
+
+    /// A directory as long as a macOS `$TMPDIR` plus some margin.
+    fn long_dir() -> PathBuf {
+        PathBuf::from(format!("/{}", "d".repeat(63)))
+    }
+
+    fn is_hashed(path: &Path) -> bool {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        name.strip_prefix("mesh-llm-side-")
+            .and_then(|rest| rest.strip_suffix(".sock"))
+            .is_some_and(|hash| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+    }
+
+    #[test]
+    fn short_paths_keep_the_readable_name() {
+        let path = side_stream_path(Path::new("/tmp"), "demo", UUID);
+        assert_eq!(
+            path,
+            Path::new("/tmp").join(format!("mesh-llm-side-demo-{UUID}.sock"))
+        );
+    }
+
+    #[test]
+    fn long_paths_are_hashed_below_the_limit() {
+        let dir = long_dir();
+        let path = side_stream_path(&dir, "demo", UUID);
+        assert!(is_hashed(&path), "{}", path.display());
+        assert!(
+            path.as_os_str().len() <= MAX_SOCKET_PATH_BYTES,
+            "{}",
+            path.display()
+        );
+        assert_eq!(path.parent(), Some(dir.as_path()));
+        assert_ne!(
+            path,
+            side_stream_path(&dir, "demo", "0b9f6c1e-3d2a-4c8e-9f71-5a6b7c8d9e10")
+        );
+        assert_ne!(path, side_stream_path(&dir, "other", UUID));
+    }
+
+    #[tokio::test]
+    async fn binds_a_uuid_stream_in_a_long_temp_dir() {
+        // Build a 60-byte dir: too long for the readable name, short enough for
+        // the hashed one. Sandboxed builds can have a long $TMPDIR; /tmp is short.
+        let root = std::env::temp_dir();
+        let root = if root.as_os_str().len() <= 40 {
+            root
+        } else {
+            PathBuf::from("/tmp")
+        };
+        let base = root.join(format!("s{}", std::process::id()));
+        let pad = 60 - base.as_os_str().len() - 1;
+        let dir = base.join("d".repeat(pad));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let listener = bind_side_stream_in(&dir, "demo", UUID);
+
+        let _ = std::fs::remove_dir_all(&base);
+        let listener = listener.unwrap();
+        assert!(is_hashed(Path::new(&listener.endpoint())));
+    }
 }

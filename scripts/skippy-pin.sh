@@ -6,8 +6,8 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pin_url="https://github.com/Mesh-LLM/skippy"
-pin_rev="48624ec1b5af81627d3db8602380a7b88a0a436f"
-pin_version="0.80.11"
+pin_rev="01c1e339279e595f30b25e30be6af93a6be16e2c"
+pin_version="0.80.13"
 if [[ ! -f "$REPO_ROOT/.cargo/skippy-local.toml" ]]; then
     manifest_version="$(sed -n 's/^skippy-ffi = .*version = "=\([0-9][0-9.]*\)".*/\1/p' "$REPO_ROOT/Cargo.toml")"
     [[ "$manifest_version" == "$pin_version" ]] || {
