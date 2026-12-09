@@ -1,4 +1,6 @@
-use std::{fs, io::Write, path::PathBuf};
+#[cfg(test)]
+use std::fs;
+use std::{io::Write, path::PathBuf};
 
 use anyhow::{Context, Result, bail};
 use futures_util::StreamExt;
@@ -6,18 +8,21 @@ use reqwest::Client;
 use sha2::Digest;
 
 mod package;
+mod replacement;
 
-use package::{
-    build_installed_metadata, compatibility_from_package, extract_for_install,
-    retained_remote_install, retained_surfaces, unchanged_install,
+#[cfg(test)]
+use package::build_installed_metadata;
+use package::{compatibility_from_package, retained_surfaces, stage_for_install};
+use replacement::install_resolved_plugin;
+pub(crate) use replacement::{
+    PlacementWithMetadata, PreparedPluginReplacement, prepare_pinned_repair,
 };
 
 use crate::{
     catalog::{CatalogEntry, PluginCatalog},
     catalog_pin::CatalogPin,
     compatibility::{self as compat, HostCompatibility},
-    github::{GitHubReleaseAsset, GitHubReleaseClient},
-    infer_plugin_asset, select_plugin_asset,
+    github::GitHubReleaseAsset,
     source_ref::{
         GitHubPluginSource, PluginInstallRef, PluginVersion, is_valid_name, parse_install_ref,
     },
@@ -172,8 +177,7 @@ pub fn install_plugin_archive(
         asset: asset_name.clone(),
     });
     let store = PluginStore::new(&options.store_root);
-    let current = store.load_optional(name)?;
-    let extracted = extract_for_install(
+    let staged = stage_for_install(
         &archive_path,
         archive_ext,
         name,
@@ -181,6 +185,9 @@ pub fn install_plugin_archive(
         None,
         &options.host_version,
     )?;
+    let lock = store.lock_mutations()?;
+    let current = store.load_optional(name)?;
+    let (extracted, placement) = staged.place()?;
     let metadata = InstalledPluginMetadata {
         name: name.to_string(),
         source_repository: format!("local:{}", archive_path.display()),
@@ -198,7 +205,9 @@ pub fn install_plugin_archive(
         last_error: None,
         verified_sha256: None,
     };
-    store.save(&metadata)?;
+    let placed = PlacementWithMetadata::save(&store, metadata.clone(), current, placement)?;
+    drop(lock);
+    placed.finish_archive();
     progress.report(PluginProgressEvent::Installed {
         installed: Box::new(metadata.clone()),
     });
@@ -472,125 +481,6 @@ async fn resolve_install_source(
             compatibility: None,
         }),
     }
-}
-
-async fn install_resolved_plugin(
-    resolved: ResolvedInstallSource,
-    host_version: &str,
-    options: &PluginInstallOptions,
-    progress: &mut impl PluginProgressReporter,
-    current: Option<InstalledPluginMetadata>,
-) -> Result<InstallOutcome> {
-    let release_client = GitHubReleaseClient::new()?;
-    progress.report(PluginProgressEvent::ResolvingGitHub {
-        repo: resolved.source.repo_slug(),
-    });
-    let release = release_client
-        .resolve_release(&resolved.source, resolved.version.as_ref())
-        .await?;
-
-    if let Some(pin) = resolved.pin.as_ref() {
-        pin.ensure_release_is_pinned(&release.tag_name)?;
-    }
-    if let Some(outcome) = unchanged_install(current.as_ref(), &release.tag_name, host_version)? {
-        progress.report(PluginProgressEvent::AlreadyCurrent {
-            name: outcome.metadata.name.clone(),
-            version: outcome.metadata.installed_version.clone(),
-        });
-        return Ok(outcome);
-    }
-
-    progress.report(PluginProgressEvent::SelectingAsset {
-        target: options.target.triple().to_string(),
-    });
-    let asset_names = release.asset_names();
-    let release_version = PluginVersion::new(release.tag_name.clone())?;
-    let mut resolved = resolved;
-    let selected = match select_plugin_asset(
-        &resolved.plugin_name,
-        Some(&release_version),
-        &options.target,
-        &asset_names,
-    ) {
-        Ok(selected) => selected,
-        // A direct GitHub reference names a repository, and repositories are
-        // conventionally `<name>-plugin`. When the release assets carry a
-        // different plugin name, take that name from the assets. Catalog and
-        // update installs already know the plugin name, so they never infer.
-        Err(error) if resolved.pin.is_none() && current.is_none() => {
-            let Some((name, selected)) =
-                infer_plugin_asset(&release_version, &options.target, &asset_names)
-            else {
-                return Err(error);
-            };
-            resolved.plugin_name = name;
-            selected
-        }
-        Err(error) => return Err(error),
-    };
-    let current = match current {
-        Some(metadata) => Some(metadata),
-        None => retained_remote_install(
-            &PluginStore::new(&options.store_root),
-            &resolved.plugin_name,
-            &resolved.source,
-        )?,
-    };
-    let asset = release
-        .asset_by_name(&selected.name)
-        .with_context(|| format!("selected asset '{}' missing from release", selected.name))?;
-    if let Some(pin) = resolved.pin.as_ref() {
-        pin.ensure_reported_digest_agrees(&asset.name, reported_asset_sha256(asset)?.as_deref())?;
-    }
-    let (archive_path, verified_sha256) = download_asset(
-        release_client.http_client(),
-        asset,
-        resolved.pin.as_ref(),
-        progress,
-    )
-    .await?;
-
-    progress.report(PluginProgressEvent::Extracting {
-        asset: asset.name.clone(),
-    });
-    let extracted = extract_for_install(
-        &archive_path,
-        options.target.archive_ext(),
-        &resolved.plugin_name,
-        options,
-        resolved.compatibility.as_ref(),
-        host_version,
-    );
-    let _ = fs::remove_file(&archive_path);
-    let extracted = extracted?;
-
-    let metadata = build_installed_metadata(
-        &resolved,
-        &release.tag_name,
-        asset,
-        &options.target,
-        extracted,
-        current.as_ref(),
-        Some(verified_sha256),
-    );
-    PluginStore::new(&options.store_root).save(&metadata)?;
-
-    if let Some(current) = current {
-        progress.report(PluginProgressEvent::Updated {
-            installed: Box::new(metadata.clone()),
-            from: current.installed_version.clone(),
-            previous: Box::new(current),
-        });
-    } else {
-        progress.report(PluginProgressEvent::Installed {
-            installed: Box::new(metadata.clone()),
-        });
-    }
-
-    Ok(InstallOutcome {
-        metadata,
-        changed: true,
-    })
 }
 
 /// Download the asset and verify it against the catalog pin when there is one,

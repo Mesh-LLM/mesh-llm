@@ -17,7 +17,10 @@ use anyhow::{Context, Result};
 use crate::catalog::{CatalogEntry, PluginCatalog};
 use crate::catalog_pin::CatalogPin;
 use crate::compatibility::{self as compat, Verdict};
-use crate::install::{InstallOutcome, PluginInstallOptions, PluginProgressReporter};
+use crate::install::{
+    InstallOutcome, PlacementWithMetadata, PluginInstallOptions, PluginProgressReporter,
+    PreparedPluginReplacement, prepare_pinned_repair,
+};
 use crate::store::{InstalledPluginMetadata, PluginStore};
 
 /// What an upgrade can do with one installed plugin.
@@ -350,8 +353,8 @@ fn check_plugin(
 pub struct RepairOutcome {
     /// Plugins replaced with their verified compatible catalog release.
     pub repaired: Vec<(String, InstallOutcome)>,
-    /// Plugins that could not be repaired, with the per-plugin reason. Every
-    /// repair is attempted, so one failure never hides another blocker.
+    /// Per-plugin preparation errors, or a placement error and any failures
+    /// encountered while restoring the previous packages.
     pub failed: Vec<(String, String)>,
 }
 
@@ -363,9 +366,8 @@ impl RepairOutcome {
 
 /// Apply every planned repair: replace each incompatible managed plugin with
 /// its verified compatible catalog release, preserving settings, data, and
-/// enabled state. One plugin's failure does not stop the others — every
-/// repair is attempted so the caller can show every blocker — but any
-/// failure means the managed upgrade must not continue.
+/// enabled state. All downloads and validations complete before any package
+/// is placed. If placement fails, restore packages placed in this batch.
 pub async fn repair_incompatible_plugins(
     plan: &PluginUpgradePlan,
     target_host_version: &str,
@@ -377,6 +379,7 @@ pub async fn repair_incompatible_plugins(
         repaired: Vec::new(),
         failed: Vec::new(),
     };
+    let mut staged = Vec::new();
     for check in plan.required_repairs() {
         let PluginUpgradeVerdict::Repair { to, .. } = &check.verdict else {
             continue;
@@ -407,24 +410,8 @@ pub async fn repair_incompatible_plugins(
                 continue;
             }
         };
-        match crate::install::install_pinned_entry(
-            &current,
-            entry,
-            target_host_version,
-            options,
-            progress,
-        )
-        .await
-        {
-            Ok(installed) if installed.changed => {
-                outcome.repaired.push((check.name.clone(), installed));
-            }
-            Ok(_) => {
-                outcome.failed.push((
-                    check.name.clone(),
-                    format!("release {to} is unchanged; no compatible replacement was installed"),
-                ));
-            }
+        match prepare_pinned_repair(current, entry, target_host_version, options, progress).await {
+            Ok(replacement) => staged.push((check.name.clone(), replacement)),
             Err(error) => {
                 outcome
                     .failed
@@ -432,7 +419,42 @@ pub async fn repair_incompatible_plugins(
             }
         }
     }
+    if outcome.failed.is_empty() && !staged.is_empty() {
+        commit_repair_batch(&store, staged, &mut outcome, progress)?;
+    }
     Ok(outcome)
+}
+
+pub(crate) fn commit_repair_batch(
+    store: &PluginStore,
+    staged: Vec<(String, Box<PreparedPluginReplacement>)>,
+    outcome: &mut RepairOutcome,
+    progress: &mut impl PluginProgressReporter,
+) -> Result<()> {
+    let lock = store.lock_mutations()?;
+    let mut placed: Vec<(String, PlacementWithMetadata)> = Vec::new();
+    for (name, package) in staged {
+        match package.place(store) {
+            Ok(replacement) => placed.push((name, replacement)),
+            Err(error) => {
+                outcome.failed.push((name, format!("{error:#}")));
+                for (name, replacement) in placed.into_iter().rev() {
+                    if let Err(rollback_error) = replacement.rollback(store) {
+                        outcome
+                            .failed
+                            .push((name, format!("rollback failed: {rollback_error:#}")));
+                    }
+                }
+                return Ok(());
+            }
+        }
+    }
+    drop(lock);
+    outcome.repaired = placed
+        .into_iter()
+        .map(|(name, replacement)| (name, replacement.finish(progress)))
+        .collect();
+    Ok(())
 }
 
 #[cfg(test)]

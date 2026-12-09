@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use flate2::read::GzDecoder;
 
 use crate::{
-    placement::{reject_escaping_links, replace_plugin_dir},
+    placement::{PluginPlacement, place_plugin_dir, reject_escaping_links},
     plugin_toml::{PluginToml, read_plugin_toml},
     source_ref::is_valid_name,
     store::{
@@ -51,17 +51,27 @@ impl StagedPluginArchive {
     }
 
     /// Put the staged package in place of any installed one.
+    #[cfg(test)]
     pub fn commit(self) -> Result<ExtractedPluginArchive> {
+        let (archive, placed) = self.place()?;
+        placed.finish();
+        Ok(archive)
+    }
+
+    pub(crate) fn place(self) -> Result<(ExtractedPluginArchive, PluginPlacement)> {
         let final_dir = self.install_dir.join(&self.plugin_name);
         fs::create_dir_all(&self.install_dir)
             .with_context(|| format!("create plugin install dir {}", self.install_dir.display()))?;
-        replace_plugin_dir(&self.extracted_root, &final_dir, &self.plugin_name)?;
+        let placed = place_plugin_dir(&self.extracted_root, &final_dir, &self.plugin_name)?;
         drop(self.staging);
-        Ok(ExtractedPluginArchive {
-            install_path: final_dir,
-            manifest: self.manifest,
-            plugin_toml: self.plugin_toml,
-        })
+        Ok((
+            ExtractedPluginArchive {
+                install_path: final_dir,
+                manifest: self.manifest,
+                plugin_toml: self.plugin_toml,
+            },
+            placed,
+        ))
     }
 }
 
@@ -106,8 +116,8 @@ pub fn stage_plugin_archive(
 }
 
 /// Stage and commit in one step: extract, validate, and put in place. Product
-/// code goes through `install::package::extract_for_install`, which checks
-/// the staged package's host compatibility before committing it.
+/// code goes through `install::package::stage_for_install`, which checks the
+/// staged package's host compatibility before the caller commits it.
 #[cfg(test)]
 pub fn extract_plugin_archive(
     archive_path: &Path,

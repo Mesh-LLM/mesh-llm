@@ -1,10 +1,10 @@
 //! The package-validation boundary before an install replaces executable files.
 
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 
 use super::ResolvedInstallSource;
 use crate::{
-    archive::{ExtractedPluginArchive, stage_plugin_archive},
+    archive::{ExtractedPluginArchive, StagedPluginArchive, stage_plugin_archive},
     compatibility::{self as compat, HostCompatibility},
     github::GitHubReleaseAsset,
     install::{InstallOutcome, PluginInstallOptions},
@@ -16,14 +16,14 @@ use crate::{
 
 /// Every install checks the archive's effective host bounds before committing
 /// it, so catalog metadata cannot hide an incompatible packaged release.
-pub(super) fn extract_for_install(
+pub(super) fn stage_for_install(
     archive_path: &std::path::Path,
     archive_ext: ArchiveExt,
     name: &str,
     options: &PluginInstallOptions,
     catalog_compatibility: Option<&HostCompatibility>,
     host_version: &str,
-) -> Result<ExtractedPluginArchive> {
+) -> Result<StagedPluginArchive> {
     let staged = stage_plugin_archive(
         archive_path,
         archive_ext,
@@ -37,7 +37,34 @@ pub(super) fn extract_for_install(
     {
         bail!("plugin '{name}' does not support MeshLLM {host_version}: {reason}");
     }
-    staged.commit()
+    Ok(staged)
+}
+
+/// Check that the installation still matches the release being replaced, then
+/// use the fresh operator state. The caller holds the store mutation lock.
+pub(super) fn refresh_install(
+    store: &PluginStore,
+    name: &str,
+    expected: Option<&InstalledPluginMetadata>,
+) -> Result<Option<InstalledPluginMetadata>> {
+    let latest = store.load_optional(name)?;
+    let same_release = match (expected, latest.as_ref()) {
+        (None, None) => true,
+        (Some(before), Some(after)) => {
+            before.source_repository == after.source_repository
+                && before.installed_version == after.installed_version
+                && before.target_triple == after.target_triple
+                && before.install_path == after.install_path
+                && before.downloaded_asset_name == after.downloaded_asset_name
+                && before.verified_sha256 == after.verified_sha256
+        }
+        _ => false,
+    };
+    ensure!(
+        same_release,
+        "installation for '{name}' changed while preparing the replacement; retry"
+    );
+    Ok(latest)
 }
 
 /// A remote reinstall keeps operator state only for the same repository.

@@ -367,6 +367,30 @@ impl PluginStore {
 
     pub fn save(&self, metadata: &InstalledPluginMetadata) -> Result<()> {
         validate_plugin_name(&metadata.name)?;
+        let _lock = self.lock_mutations()?;
+        self.save_locked(metadata)
+    }
+
+    /// Serialize package placement and metadata changes across processes.
+    pub(crate) fn lock_mutations(&self) -> Result<fs::File> {
+        fs::create_dir_all(&self.root)
+            .with_context(|| format!("create plugin store {}", self.root.display()))?;
+        let path = self.root.join(".mutations.lock");
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .with_context(|| format!("open plugin store lock {}", path.display()))?;
+        lock.lock()
+            .with_context(|| format!("lock plugin store {}", self.root.display()))?;
+        Ok(lock)
+    }
+
+    /// Write metadata with the mutation lock held by the caller.
+    pub(crate) fn save_locked(&self, metadata: &InstalledPluginMetadata) -> Result<()> {
+        validate_plugin_name(&metadata.name)?;
         let plugin_dir = self.plugin_dir(&metadata.name);
         fs::create_dir_all(&plugin_dir).with_context(|| {
             format!("create plugin metadata directory {}", plugin_dir.display())
@@ -438,9 +462,14 @@ impl PluginStore {
     }
 
     pub fn set_enabled(&self, name: &str, enabled: bool) -> Result<InstalledPluginMetadata> {
+        validate_plugin_name(name)?;
+        if !self.root.exists() {
+            bail!("plugin '{name}' is not installed");
+        }
+        let _lock = self.lock_mutations()?;
         let mut metadata = self.load(name)?;
         metadata.enabled = enabled;
-        self.save(&metadata)?;
+        self.save_locked(&metadata)?;
         Ok(metadata)
     }
 
@@ -452,24 +481,40 @@ impl PluginStore {
     /// Never expands grants and never enables or disables anything. Returns
     /// the names that were migrated; empty once nothing is left to migrate.
     pub fn migrate_legacy_defaults(&self) -> Result<Vec<String>> {
+        let legacy_names: Vec<_> = self
+            .list()?
+            .into_iter()
+            .filter(|metadata| metadata.default_managed)
+            .map(|metadata| metadata.name)
+            .collect();
+        if legacy_names.is_empty() {
+            return Ok(legacy_names);
+        }
+        let _lock = self.lock_mutations()?;
         let mut migrated = Vec::new();
-        for metadata in self.list()? {
-            if !metadata.default_managed {
+        for name in legacy_names {
+            let Some(mut metadata) = self
+                .try_load(&name)?
+                .filter(|metadata| metadata.default_managed)
+            else {
                 continue;
-            }
-            let mut migrated_metadata = metadata.clone();
-            migrated_metadata.default_managed = false;
-            migrated_metadata.allowed_surfaces.get_or_insert_with(|| {
-                crate::legacy_defaults::migrated_allows_keys(&metadata.name)
-            });
-            self.save(&migrated_metadata)?;
-            migrated.push(metadata.name);
+            };
+            metadata.default_managed = false;
+            metadata
+                .allowed_surfaces
+                .get_or_insert_with(|| crate::legacy_defaults::migrated_allows_keys(&name));
+            self.save_locked(&metadata)?;
+            migrated.push(name);
         }
         Ok(migrated)
     }
 
     pub fn delete(&self, name: &str) -> Result<()> {
         validate_plugin_name(name)?;
+        if !self.root.exists() {
+            return Ok(());
+        }
+        let _lock = self.lock_mutations()?;
         let metadata = self.load(name).ok();
         if let Some(metadata) = metadata
             && metadata.install_path.exists()
@@ -492,6 +537,10 @@ impl PluginStore {
     /// default, and `plugins disable` leaves it for a default not installed.
     pub fn set_default_turned_off(&self, name: &str, off: bool) -> Result<()> {
         validate_plugin_name(name)?;
+        if !off && !self.root.exists() {
+            return Ok(());
+        }
+        let _lock = self.lock_mutations()?;
         let marker = self.plugin_dir(name).join(DEFAULT_OFF_FILE);
         if off {
             let plugin_dir = self.plugin_dir(name);

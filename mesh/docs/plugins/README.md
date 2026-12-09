@@ -618,12 +618,12 @@ membership or origin (`mesh_llm_plugin_manager::upgrade_gate`):
 | Incompatible, no usable update | Report failed repair; do not activate the plugin | Same; never prompt |
 | Compatibility unknown | Report unknown status and apply existing checks | Same |
 
-Automatic repair uses only verified catalog pins: platform checksum,
-package identity, and target-host compatibility are checked before anything
-is replaced, and settings, data, and enabled state are preserved (a repaired
-disabled plugin stays disabled). A required repair that cannot be made stops
-the managed upgrade before the new host is activated. Compatible plugins are
-never updated automatically — attended upgrades list them with
+Automatic repair stages and checks every required catalog-pinned archive
+before replacing any package. If package placement fails, the installer
+restores any packages already replaced in the batch. Repairs keep settings,
+data, surface grants, and the current enabled state. A required repair that
+cannot be made stops the managed upgrade before the new host is activated.
+Compatible plugins stay at their installed versions. Attended upgrades list them with
 `mesh-llm plugins update NAME`. If the catalog is unavailable, an upgrade
 continues only when compatibility is established locally from what the
 installed records retain; otherwise it stays unapplied with an explanation.

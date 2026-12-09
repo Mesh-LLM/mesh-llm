@@ -5,7 +5,7 @@
 use std::{
     ffi::OsString,
     fs,
-    path::{Component, Path},
+    path::{Component, Path, PathBuf},
 };
 
 use anyhow::{Context, Result, bail};
@@ -145,12 +145,57 @@ fn package_path(root: &Path, relative: &[OsString]) -> std::path::PathBuf {
 /// aside first and put back if the new one cannot be placed; whenever the
 /// copy moved aside is the only complete one left, it is kept and the error
 /// says where.
+#[cfg(test)]
 pub(crate) fn replace_plugin_dir(from: &Path, to: &Path, plugin_name: &str) -> Result<()> {
+    place_plugin_dir(from, to, plugin_name)?.finish();
+    Ok(())
+}
+
+/// A placed package whose previous tree is retained until its metadata and
+/// any other package replacements have succeeded.
+pub(crate) struct PluginPlacement {
+    installed: PathBuf,
+    backup: Option<tempfile::TempDir>,
+}
+
+impl PluginPlacement {
+    pub(crate) fn finish(self) {
+        if let Some(backup) = self.backup {
+            discard_backup(backup);
+        }
+    }
+
+    pub(crate) fn rollback(self) -> Result<()> {
+        let Some(backup) = self.backup else {
+            return remove_tree(&self.installed)
+                .with_context(|| format!("remove new install {}", self.installed.display()));
+        };
+        let plugin_name = self.installed.file_name().context("plugin install name")?;
+        if let Err(error) =
+            restore_previous_install(&backup.path().join(plugin_name), &self.installed)
+        {
+            let kept = backup.keep().join(plugin_name);
+            return Err(error.context(format!("previous install is kept at {}", kept.display())));
+        }
+        discard_backup(backup);
+        Ok(())
+    }
+}
+
+pub(crate) fn place_plugin_dir(
+    from: &Path,
+    to: &Path,
+    plugin_name: &str,
+) -> Result<PluginPlacement> {
     let install_parent = to.parent().unwrap_or_else(|| Path::new("."));
     remove_stale_backups(install_parent, plugin_name);
     if !to.exists() {
-        return place_staged_tree(from, to)
-            .with_context(|| format!("install plugin to {}", to.display()));
+        place_staged_tree(from, to)
+            .with_context(|| format!("install plugin to {}", to.display()))?;
+        return Ok(PluginPlacement {
+            installed: to.to_path_buf(),
+            backup: None,
+        });
     }
     // A fixed prefix: a long plugin name plus a prefix and random suffix
     // could exceed the file name limit.
@@ -185,9 +230,10 @@ pub(crate) fn replace_plugin_dir(from: &Path, to: &Path, plugin_name: &str) -> R
         discard_backup(backup_parent);
         return Err(error);
     }
-    // The previous install is no longer needed.
-    discard_backup(backup_parent);
-    Ok(())
+    Ok(PluginPlacement {
+        installed: to.to_path_buf(),
+        backup: Some(backup_parent),
+    })
 }
 
 const BACKUP_PREFIX: &str = ".previous-";

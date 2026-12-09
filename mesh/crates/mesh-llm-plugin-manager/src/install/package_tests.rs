@@ -3,7 +3,11 @@ use std::{fs, path::Path};
 use flate2::{Compression, write::GzEncoder};
 
 use super::*;
-use crate::{PluginStore, install::install_plugin_archive, source_ref::GitHubPluginSource};
+use crate::{
+    PluginStore,
+    install::{PlacementWithMetadata, install_plugin_archive},
+    source_ref::GitHubPluginSource,
+};
 
 fn options(root: &Path) -> PluginInstallOptions {
     PluginInstallOptions {
@@ -82,7 +86,7 @@ fn packaged_bounds_override_the_catalog_before_files_are_replaced() {
         max: None,
     };
 
-    let error = extract_for_install(
+    let error = stage_for_install(
         &archive,
         ArchiveExt::TarGz,
         "demo",
@@ -90,7 +94,8 @@ fn packaged_bounds_override_the_catalog_before_files_are_replaced() {
         Some(&catalog),
         "0.80.0",
     )
-    .unwrap_err();
+    .err()
+    .expect("the target host exceeds the packaged maximum");
 
     assert!(error.to_string().contains("0.79.0 or older"), "{error:#}");
     assert_eq!(fs::read(old_dir.join("demo")).unwrap(), b"old executable");
@@ -103,7 +108,7 @@ fn staging_uses_the_explicit_target_host_not_the_running_host() {
     let options = options(root.path());
     let archive = archive(root.path(), "name = 'demo'\nmin_host_version = '0.80.0'\n");
 
-    let extracted = extract_for_install(
+    let extracted = stage_for_install(
         &archive,
         ArchiveExt::TarGz,
         "demo",
@@ -111,6 +116,8 @@ fn staging_uses_the_explicit_target_host_not_the_running_host() {
         None,
         "0.80.0",
     )
+    .unwrap()
+    .commit()
     .unwrap();
 
     assert_eq!(
@@ -154,6 +161,81 @@ fn replacement_keeps_grants_and_disabled_state_but_not_old_binary_status() {
             Some("0.80.0")
         );
     }
+}
+
+#[test]
+fn refresh_preserves_operator_changes_made_while_preparing_a_replacement() {
+    let root = tempfile::tempdir().unwrap();
+    let store = PluginStore::new(root.path());
+    let before = replacement(None, PluginToml::default());
+    store.save(&before).unwrap();
+
+    let mut after = store.set_enabled("demo", false).unwrap();
+    after.allowed_surfaces = Some(vec!["web_ui".into()]);
+    store.save(&after).unwrap();
+
+    let _lock = store.lock_mutations().unwrap();
+    let latest = refresh_install(&store, "demo", Some(&before)).unwrap();
+    let installed = replacement(latest.as_ref(), PluginToml::default());
+    assert!(!installed.enabled);
+    assert_eq!(installed.allowed_surfaces, after.allowed_surfaces);
+}
+
+#[test]
+fn refresh_rejects_a_new_package_at_the_same_version() {
+    let root = tempfile::tempdir().unwrap();
+    let store = PluginStore::new(root.path());
+    let before = replacement(None, PluginToml::default());
+    let mut after = before.clone();
+    after.verified_sha256 = Some("cd".repeat(32));
+    store.save(&after).unwrap();
+
+    let _lock = store.lock_mutations().unwrap();
+    let error = refresh_install(&store, "demo", Some(&before)).unwrap_err();
+    assert!(error.to_string().contains("changed while preparing"));
+    assert_eq!(store.load("demo").unwrap(), after);
+}
+
+#[test]
+fn rolling_back_a_placed_repair_restores_the_previous_files_and_metadata() {
+    let root = tempfile::tempdir().unwrap();
+    let options = options(root.path());
+    let store = PluginStore::new(&options.store_root);
+    let mut previous = replacement(None, PluginToml::default());
+    previous.install_path = options.install_root.join("demo");
+    fs::create_dir_all(&previous.install_path).unwrap();
+    fs::write(previous.install_path.join("demo"), b"old executable").unwrap();
+    store.save(&previous).unwrap();
+    let archive = archive(root.path(), "name = 'demo'\n");
+    let stage = stage_for_install(
+        &archive,
+        ArchiveExt::TarGz,
+        "demo",
+        &options,
+        None,
+        &options.host_version,
+    )
+    .unwrap();
+
+    let _lock = store.lock_mutations().unwrap();
+    let (installed, placement) = stage.place().unwrap();
+    let mut current = previous.clone();
+    current.installed_version = "v2.0.0".into();
+    let committed =
+        PlacementWithMetadata::save(&store, current.clone(), Some(previous.clone()), placement)
+            .unwrap();
+    assert_eq!(store.load("demo").unwrap(), current);
+    assert_eq!(
+        fs::read(installed.install_path.join("demo")).unwrap(),
+        b"new executable"
+    );
+
+    committed.rollback(&store).unwrap();
+    assert_eq!(store.load("demo").unwrap(), previous);
+    assert_eq!(
+        fs::read(installed.install_path.join("demo")).unwrap(),
+        b"old executable"
+    );
 }
 
 #[test]
