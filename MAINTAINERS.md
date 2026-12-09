@@ -7,6 +7,7 @@ Mesh is maintained by:
 - [Ivan Golovach (@IvGolovach)](https://github.com/IvGolovach)
 - [James Dumay (@i386)](https://github.com/i386)
 - [Jared Wyles (@jaredwy)](https://github.com/jaredwy)
+- [Martin Kleinberger (@kleinbem)](https://github.com/kleinbem)
 - [Mic Neale (@michaelneale)](https://github.com/michaelneale), [@micspiral](https://github.com/micspiral)
 - [Nick DiZazzo (@ndizazzo)](https://github.com/ndizazzo)
 - [Steven Mih (@StevenMih)](https://github.com/StevenMih)
