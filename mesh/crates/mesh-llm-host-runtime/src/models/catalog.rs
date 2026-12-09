@@ -280,7 +280,8 @@ async fn download_hf_assets(
             });
         }
     }
-    download_hf_assets_async(&label, assets, progress).await
+    let api = super::build_hf_tokio_api(false)?;
+    download_hf_assets_async(&api, &label, assets, progress).await
 }
 
 #[derive(Debug)]
@@ -549,13 +550,13 @@ fn emit_or_print_model_progress(
 }
 
 async fn download_hf_assets_async(
+    api: &hf_hub::HFClient,
     label: &str,
     assets: Vec<HfAsset>,
     progress: bool,
 ) -> Result<HfAssetsDownload> {
     let mut console = mesh_llm_events::console_err();
-    let api = super::build_hf_tokio_api(false)?;
-    let download_plan = download_plan_for_assets(&api, assets).await?;
+    let download_plan = download_plan_for_assets(api, assets).await?;
     if progress {
         emit_or_print_model_progress(
             label,
@@ -904,14 +905,14 @@ fn initial_download_plan_for_assets(
     }
 
     for (repo, revision) in config_repos {
-        download_plan.insert((
-            false,
-            HfAsset {
-                repo,
-                revision,
-                file: "config.json".to_string(),
-            },
-        ));
+        let config = HfAsset {
+            repo,
+            revision,
+            file: "config.json".to_string(),
+        };
+        if !download_plan.contains(&(true, config.clone())) {
+            download_plan.insert((false, config));
+        }
     }
 
     Ok(download_plan)
@@ -1083,7 +1084,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn asset_download_stops_when_hub_retry_after_exceeds_budget() {
+    async fn required_config_download_stops_when_hub_retry_after_exceeds_budget() {
         use axum::response::IntoResponse;
         use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1110,9 +1111,14 @@ mod tests {
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let server = tokio::spawn(async move { axum::serve(listener, app).await });
         let cache = tempfile::tempdir().unwrap();
+        const TEST_USER_AGENT: &str = "mesh-llm-catalog-test";
         let client = hf_hub::HFClient::builder()
             .endpoint(endpoint)
             .token("")
+            .user_agent(TEST_USER_AGENT)
+            .client_builder(|| {
+                mesh_llm_system::local_http::local_http_client_builder().user_agent(TEST_USER_AGENT)
+            })
             .cache_dir(cache.path())
             .retry_max_attempts(1)
             .retry_base_delay(std::time::Duration::from_millis(1))
@@ -1126,7 +1132,7 @@ mod tests {
 
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            ensure_cached_hf_asset(&client, &asset),
+            download_hf_assets_async(&client, "required-config", vec![asset], false),
         )
         .await;
         server.abort();
