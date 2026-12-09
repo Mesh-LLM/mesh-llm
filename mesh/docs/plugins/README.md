@@ -1415,7 +1415,7 @@ runs at most one verifier; it must start eagerly from an OS-authenticated
 process, and a restart must declare the same namespace and handler.
 
 The plugin publishes this node's own evidence with the `PublishPeerEvidence`
-host request: `{"evidence": ...}` puts a JSON value of at most 2,048 encoded
+host request: `{"evidence": ...}` puts a JSON value of at most 1,024 encoded
 bytes into the node's signed record under the declared namespace, and
 `{"evidence": null}` stops publishing it. A request sent before the node is
 ready fails and is not queued, so a plugin sends it again until it succeeds.

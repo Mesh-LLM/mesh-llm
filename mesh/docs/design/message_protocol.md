@@ -391,7 +391,7 @@ refusal, and the owner, genesis-policy and release attestations. It leaves out:
 - data that only goes to direct peers (`demand`, `claimed_log_head`,
   `direct_admission_proof`), which stays on the sender's own unsigned entry.
 
-`NodeRecord.peer_evidence` (protobuf field 27) carries up to eight opaque evidence references, each with a nonempty namespace of at most 64 bytes and a value of at most 2,048 bytes. The origin signature covers these references together with provider claims; local verifier plugins decide eligibility.
+`NodeRecord.peer_evidence` (protobuf field 27) carries up to eight opaque evidence references, each with a nonempty namespace of at most 64 bytes. Receivers accept values up to 2,048 bytes. Mesh hosts publish values up to 1,024 bytes during the rollout so older peers can still accept their signed records. The origin signature covers these references together with provider claims; local verifier plugins decide eligibility.
 
 Receivers apply these rules to every kind:
 
