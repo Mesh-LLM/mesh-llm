@@ -6,6 +6,11 @@ the default Skippy runtime for its platform, downloaded from the Skippy release
 this source pins, and the host downloads a GPU runtime from Skippy when a
 machine needs one.
 
+Install plugin binaries from [catalog plugin sets](mesh/docs/plugins/README.md).
+Setup and update can offer the `recommended` set. Catalog installs verify the
+entry's pinned version and per-platform SHA-256. Direct GitHub installs verify
+the digest GitHub reports. A local `--archive` install has no catalog pin.
+
 | Platform | Archive | Bundled runtime |
 |---|---|---|
 | macOS arm64 | `mesh-llm-aarch64-apple-darwin.tar.gz` | Metal |
