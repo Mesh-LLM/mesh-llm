@@ -100,6 +100,11 @@ async fn run_cli_entrypoint() -> anyhow::Result<()> {
     if cli.print_build_contract {
         return mesh_llm_commands::runtime_native::print_build_contract();
     }
+    // Sourced from a shell profile on every startup, so it must not set up
+    // durable logging or report usage the way the one-shot commands below do.
+    if let Some(mesh_llm_cli::Command::Completions { shell }) = cli.command.as_ref() {
+        return commands::print_shell_completions(*shell);
+    }
     mesh_llm_commands::usage_reporting::init_for_cli(&cli);
     let warning = mesh_llm_cli::legacy_runtime_surface_warning(
         &cli,

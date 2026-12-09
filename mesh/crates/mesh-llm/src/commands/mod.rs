@@ -288,7 +288,7 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
 
 /// Completion scripts are piped into pagers and `head` constantly; a consumer
 /// that closes the pipe early is not an error.
-fn print_shell_completions(shell: clap_complete::Shell) -> Result<()> {
+pub(crate) fn print_shell_completions(shell: clap_complete::Shell) -> Result<()> {
     let mut out = mesh_llm_events::console_out();
     print_shell_completions_into(shell, &mut out)
 }
