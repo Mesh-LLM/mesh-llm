@@ -883,7 +883,35 @@ Subcommands:
 - `plugins info <NAME>`: show source, version, target, path, and latest known
   status for an installed or configured plugin.
 - `plugins search [QUERY]`: search the configured plugin catalog.
-- `plugins list`: list installed, auto-registered, and configured plugins.
+- `plugins list`: list installed, auto-registered, and configured plugins. Each
+  row starts with the plugin name. Installed rows carry `version=`, `state=`, and
+  `source=`; `state=` is the store's own enabled flag. `kind=runtime` rows are
+  plugins the node itself serves or launches: a non-empty `command=` is the
+  command mesh-llm would launch for the plugin (built-ins such as blobstore
+  re-execute mesh-llm itself; a built-in served in process, such as mesh-moa,
+  shows empty `command=` and `args=`). Inactive plugins show `kind=installed`
+  (store package) or `kind=external` (an optional `[[plugin]]` entry with no
+  command and no installed package to run) with `state=` and `error=` instead.
+  When any row printed, a short legend on stderr follows the rows.
+  `plugins info <name>` prints per-plugin detail. Example (`stderr` shown after
+  the `stdout` rows):
+
+  ```text
+  $ mesh-llm plugins list
+  blobstore	kind=runtime	command=/Users/me/.local/bin/mesh-llm	args=--log-format json --plugin blobstore
+  image-tools	kind=external	state=missing	error=optional plugin not loaded: Plugin 'image-tools' is external. Run `mesh-llm plugins install image-tools` or set `command` to the plugin binary.
+
+      Each row starts with the plugin name.
+      Rows with version= and source= are packages in the plugin store; state=
+      says whether the store has that package enabled.
+      Rows with kind=runtime are plugins the node itself serves or launches.
+      Inactive plugins show kind=installed (store package) or kind=external
+      (an optional `[[plugin]]` entry with no command and no installed
+      package to run) instead, with state=/error= giving the reason.
+      A non-empty command= is the command mesh-llm would launch for the plugin.
+
+      Run `plugins info <name>` for per-plugin detail.
+  ```
 
 Local archives are for authoring and validation. Rebuild and reinstall them;
 `plugins update` remains a GitHub release workflow.

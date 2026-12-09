@@ -1,8 +1,8 @@
 # Packaging handoff (draft)
 
-**Status: proposed, not in force.** The dispatch in `release.yml` is off.
-`Mesh-LLM/mesh-packaging` has not agreed to or implemented this. Nothing here
-has run against it.
+The MeshLLM producer writes the inventory and can send the request from a
+stable release. Keep `MESH_PACKAGING_DISPATCH` off until the receiver passes
+the two-repository dry run.
 
 ## Why the old contract no longer fits
 
@@ -27,7 +27,7 @@ The dispatch (`repository_dispatch`, type `mesh-llm-release`) carries:
 
 | Field | Meaning |
 |---|---|
-| `repository`, `ref`, `version` | The MeshLLM repository, release tag and version. |
+| `ref`, `version` | The release tag and version. The receiver defaults to the fixed upstream repository, `Mesh-LLM/mesh-llm`. |
 | `expected_mesh_sha` | The commit the tag points at. |
 | `expected_mesh_assets_sha256` | SHA-256 of the bytes of the release asset `release-assets.sha256`, defined below. |
 | `skippy.repository`, `skippy.release` | The Skippy release this MeshLLM was built against. |
@@ -62,8 +62,27 @@ of whatever the release holds later.
 The digest of this file is bound together with the tag commit and the Skippy
 catalog digest. None of the three stands in for another.
 
-MeshLLM does not write or publish this file yet. It has to before the dispatch
-is turned on.
+The release publish job writes this inventory after all MeshLLM assets have
+been staged and verified. It uploads the inventory alongside those assets.
+
+### Rehearse with a published release
+
+For a published release that predates the inventory, run **Prepare a
+packaging inventory fixture** from MeshLLM `main`. Supply the release tag and
+its full tag commit SHA. The workflow checks the tag, snapshots the published
+asset digests, and resolves the Skippy release and runtime catalog from the
+tagged MeshLLM pin. The resulting Actions artifact contains only
+`release-assets.sha256`. The release remains untouched.
+
+Supply the run summary's inputs to the manual mesh-packaging workflow.
+Enable validation for native packages and images, Homebrew, and npm.
+Keep dry run enabled and all publication inputs disabled. The receiver needs
+Actions read access to fetch the MeshLLM fixture by artifact ID. If its token
+lacks access, download the fixture as an authorized maintainer and supply its
+base64-encoded bytes in `mesh_inventory_fixture_base64` with the same
+inventory digest. Leave the artifact ID empty in that case. For a newer
+release with its own inventory, use its published inventory and digest
+directly.
 
 ## What mesh-packaging must check
 
@@ -122,3 +141,5 @@ the dispatch.
 - It gives up after two hours.
 
 `scripts/tests/wait-packaging-receipt-test.sh` covers these with a stub `gh`.
+`scripts/tests/packaging-handoff-test.sh` covers the inventory, rehearsal
+fixture, and production dispatch payload using stubbed GitHub responses.

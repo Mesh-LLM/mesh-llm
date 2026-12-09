@@ -14,7 +14,8 @@
     "test:cli-explorer": "node ./scripts/test-cli-explorer.mjs",
     "test:website-data": "node ./scripts/test-website-data.mjs",
     "clean": "node ./scripts/clean.mjs",
-    "test:catalog-filters": "node ./scripts/test-catalog-filters.mjs"
+    "test:catalog-filters": "node ./scripts/test-catalog-filters.mjs",
+    "test:static-assets": "node --test ./scripts/version-static-assets.test.mjs"
   },
   "dependencies": {
     "next": "16.4.6",

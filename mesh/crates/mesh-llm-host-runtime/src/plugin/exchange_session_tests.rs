@@ -75,11 +75,12 @@ fn delayed_observer(denied: bool, received: tokio::sync::mpsc::Sender<Vec<u8>>) 
                 // Each operation fits its budget; their combined latency does not.
                 tokio::time::sleep(Duration::from_millis(700)).await;
                 let id = uuid::Uuid::new_v4().simple().to_string();
-                let listener = mesh_llm_plugin::bind_side_stream("bd", &id[..16])
-                    .await
-                    .map_err(|error| {
-                        mesh_llm_plugin::PluginError::invalid_request(error.to_string())
-                    })?;
+                let listener =
+                    mesh_llm_plugin::bind_side_stream("bd", &id)
+                        .await
+                        .map_err(|error| {
+                            mesh_llm_plugin::PluginError::invalid_request(error.to_string())
+                        })?;
                 let mut response = listener.open_stream_response(&request);
                 let token = uuid::Uuid::new_v4().to_string();
                 response.token = Some(token.clone());
