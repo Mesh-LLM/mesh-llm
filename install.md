@@ -201,6 +201,16 @@ Run machine setup if it has not completed:
 mesh-llm setup
 ```
 
+Setup also installs and enables the default plugins (today `capsules`, which
+keeps a signed record of each request on the node's own disk and sends nothing
+off the machine until the operator names a witness), with no prompt, unless
+`--skip-plugin-install` is passed. Tell the user this before running setup, and
+add `--skip-plugin-install` if they decline it. `install.sh` and `install.ps1`
+run `mesh-llm setup` themselves after an interactive install; pass
+`--skip-plugin-install` to `install.sh` (`-SkipPluginInstall` to
+`install.ps1`) to forward the flag, or `--no-setup` (`-NoSetup`) to run setup
+yourself.
+
 For an assistant-controlled, temporary experiment, prefer explicit
 non-service setup after approval:
 
@@ -333,6 +343,10 @@ The other machine does not need an agent and the main machine does not need
 direct access to it. Generate one copy/paste block containing install, setup,
 and join. Substitute the exact invite and a unique node name. Quote values for
 the target shell and never use placeholders in the final block.
+
+The setup line in each block installs and enables the default plugin
+(`capsules`) on that machine; add `--skip-plugin-install` to the setup line if
+the user declines it.
 
 For macOS or Linux:
 

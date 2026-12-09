@@ -269,9 +269,9 @@ fn plugin_steps(options: SetupOptions, interactive: bool) -> (Vec<SetupStep>, us
     (plan.core_steps, prompter.prompts.len())
 }
 
-/// The recommended set installs by default, attended or not, and never asks.
+/// The default plugins install by default, attended or not, and never ask.
 #[test]
-fn the_default_plugin_set_installs_without_a_prompt_in_every_mode() {
+fn the_default_plugins_install_without_a_prompt_in_every_mode() {
     let base = SetupOptions {
         skip_runtime: true,
         no_service: true,

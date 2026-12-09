@@ -49,12 +49,12 @@ pub fn plan_setup<P: SetupPrompter>(
     } else {
         SetupRuntimePlan::InstallAndPrune
     };
-    // The default set installs in attended and unattended setup alike, with
+    // The default plugins install in attended and unattended setup alike, with
     // no prompt; `--skip-plugin-install` is the opt-out.
     let plugins = if options.skip_plugin_install {
         SetupPluginsPlan::Skip
     } else {
-        SetupPluginsPlan::InstallDefaultSet
+        SetupPluginsPlan::InstallDefaults
     };
     let service = plan_service(options, environment, prompter);
     let github_star = plan_github_star(options, environment);

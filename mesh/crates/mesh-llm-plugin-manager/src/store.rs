@@ -13,7 +13,7 @@ mod exchange_access;
 mod write_lock;
 
 pub use exchange_access::InstalledOpenAiExchangeAccess;
-pub use write_lock::StoreWriteLock;
+use write_lock::StoreWriteLock;
 
 pub use control_behavior::{
     InstalledPluginConditionOperator, InstalledPluginConditionValue,
@@ -351,7 +351,7 @@ impl PluginStore {
     /// Wait until no other writer is changing this store, and keep it that
     /// way until the guard drops. `save` does not take it itself, so an
     /// install can check, place its package and save under one lock.
-    pub fn lock_writes(&self) -> Result<StoreWriteLock> {
+    pub(crate) fn lock_writes(&self) -> Result<StoreWriteLock> {
         StoreWriteLock::acquire(&self.root)
     }
 

@@ -1,6 +1,6 @@
 use super::prompt::confirm_yes_no;
 use super::service_paths::ServiceInstallContext;
-use super::service_plugin_store::service_plugin_store;
+use super::service_plugin_store::{service_config_file, service_plugin_store};
 use super::service_runner::{CliServiceCommandRunner, ServiceCommandRunner};
 use super::summary::{
     print_runtime_install_result, print_service_install_result, print_setup_summary,
@@ -13,7 +13,10 @@ use super::{
     plan_setup,
     service::{ServiceInstallReport, install_service},
 };
-use crate::plugin_sets::{DEFAULT_SET, SetupPluginsOutcome, install_default_set_for_setup};
+use crate::default_plugins::{
+    DEFAULT_PLUGINS, DefaultPlugin, SetupPluginsOutcome, install_default_plugins,
+    pending_default_plugins,
+};
 use crate::runtime_native::{
     NativeRuntimeConfigSelection, SetupNativeRuntimeOptions, SetupNativeRuntimeOutcome,
     SetupNativeRuntimePruneResult, install_and_prune_native_runtime_for_setup,
@@ -206,47 +209,65 @@ impl<'a> CliSetupActions<'a> {
         Ok(())
     }
 
-    /// Install the default plugin set. Never fails setup: what went wrong is
+    /// Install the default plugins. Never fails setup: what went wrong is
     /// printed with the command that retries it, and kept for the summary.
     async fn install_plugins(&mut self, store: SetupPluginStore) -> Result<()> {
-        let (options, retry) = match self.plugin_options.clone() {
-            Some(options) => (Ok(options), RetryStore::Invoking),
+        let (options, retry, config_file) = match self.plugin_options.clone() {
+            Some(options) => (Ok(options), RetryStore::Invoking, None),
             None => match self.plugin_install_options(store) {
-                Ok((options, retry)) => (Ok(options), retry),
+                Ok((options, retry, config_file)) => (Ok(options), retry, config_file),
                 Err(error) if store == SetupPluginStore::Service => {
-                    (Err(error), RetryStore::UnknownService)
+                    (Err(error), RetryStore::UnknownService, None)
                 }
-                Err(error) => (Err(error), RetryStore::Invoking),
+                Err(error) => (Err(error), RetryStore::Invoking, None),
             },
         };
+        let mut pending = DEFAULT_PLUGINS.to_vec();
         let outcome = match options {
-            Ok(options) => {
-                let mut progress = crate::plugin::CliPluginProgress::default();
-                let outcome = install_default_set_for_setup(&options, &mut progress).await;
-                progress.finish();
-                outcome
-            }
+            Ok(options) => match pending_default_plugins(&options.store_root) {
+                Err(error) => SetupPluginsOutcome::Unavailable(format!("{error:#}")),
+                Ok(offered_pending) if offered_pending.is_empty() => {
+                    SetupPluginsOutcome::AlreadyOffered
+                }
+                Ok(offered_pending) => {
+                    pending = offered_pending;
+                    announce_default_plugins(&pending);
+                    let mut progress = crate::plugin::CliPluginProgress::default();
+                    let outcome = install_default_plugins(
+                        &pending,
+                        &options,
+                        config_file.as_deref(),
+                        &mut progress,
+                    )
+                    .await;
+                    progress.finish();
+                    outcome
+                }
+            },
             Err(error) => SetupPluginsOutcome::Unavailable(format!("{error:#}")),
         };
-        print_plugins_warnings(&outcome, &retry);
+        print_plugins_warnings(&outcome, &retry, &pending);
         self.plugins_outcome = outcome;
         Ok(())
     }
 
     /// Install into the store the node will read: the invoking shell's, or,
     /// when setup also installs and starts the service, the service's. Also
-    /// returns where a retry has to install.
+    /// returns where a retry has to install, and the service's config file
+    /// when the node does not read the invoking shell's.
     fn plugin_install_options(
         &self,
         store: SetupPluginStore,
-    ) -> Result<(PluginInstallOptions, RetryStore)> {
+    ) -> Result<(PluginInstallOptions, RetryStore, Option<PathBuf>)> {
         let mut options = PluginInstallOptions::from_env()?;
         let mut retry = RetryStore::Invoking;
+        let mut config_file = None;
         if store == SetupPluginStore::Service {
             let context = match self.service_context.clone() {
                 Some(context) => context,
                 None => ServiceInstallContext::detect(self.environment.platform, true)?,
             };
+            config_file = Some(service_config_file(&context)?);
             let root = service_plugin_store(&context)?;
             if root != options.store_root {
                 options.install_root = root.join("installed");
@@ -261,7 +282,7 @@ impl<'a> CliSetupActions<'a> {
                 options.store_root.display()
             );
         }
-        Ok((options, retry))
+        Ok((options, retry, config_file))
     }
 
     fn install_service(&mut self) -> Result<()> {
@@ -296,18 +317,18 @@ pub(crate) enum RetryStore {
 }
 
 impl RetryStore {
-    pub(crate) fn hint(&self) -> String {
+    /// How to retry `plugins`: `mesh-llm plugins install` takes their names.
+    pub(crate) fn hint(&self, plugins: &[String]) -> String {
         let opt_out = "or pass --skip-plugin-install to setup to opt out.";
+        let install = format!("mesh-llm plugins install {}", plugins.join(" "));
         match self {
-            Self::Invoking => {
-                format!("Retry with `mesh-llm plugins install --set {DEFAULT_SET}`, {opt_out}")
-            }
+            Self::Invoking => format!("Retry with `{install}`, {opt_out}"),
             Self::Service(root) => format!(
-                "Retry with `MESH_LLM_PLUGIN_DIR={} mesh-llm plugins install --set {DEFAULT_SET}` to install into the store the service reads, {opt_out}",
+                "Retry with `MESH_LLM_PLUGIN_DIR={} {install}` to install into the store the service reads, {opt_out}",
                 shell_quote(&root.to_string_lossy())
             ),
             Self::UnknownService => format!(
-                "Once the service's plugin store can be read, retry with `MESH_LLM_PLUGIN_DIR=<that store> mesh-llm plugins install --set {DEFAULT_SET}`, {opt_out}"
+                "Once the service's plugin store can be read, retry with `MESH_LLM_PLUGIN_DIR=<that store> {install}`, {opt_out}"
             ),
         }
     }
@@ -326,14 +347,34 @@ fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
-fn print_plugins_warnings(outcome: &SetupPluginsOutcome, retry: &RetryStore) {
+/// Setup installs and enables these without a prompt, so say so before the
+/// catalog is read and anything downloads.
+fn announce_default_plugins(pending: &[DefaultPlugin]) {
+    let names: Vec<&str> = pending.iter().map(|plugin| plugin.name).collect();
+    let _ = writeln!(
+        mesh_llm_events::console_err(),
+        "Installing the default plugins ({}) from the plugin catalog; pass --skip-plugin-install to skip this.",
+        names.join(", ")
+    );
+}
+
+fn print_plugins_warnings(
+    outcome: &SetupPluginsOutcome,
+    retry: &RetryStore,
+    pending: &[DefaultPlugin],
+) {
     let mut err = mesh_llm_events::console_err();
-    let retry = retry.hint();
+    let pending: Vec<String> = pending
+        .iter()
+        .map(|plugin| plugin.name.to_string())
+        .collect();
     match outcome {
         SetupPluginsOutcome::Unavailable(reason) => {
             let _ = writeln!(
                 err,
-                "warning: could not install the `{DEFAULT_SET}` plugin set: {reason}. {retry}"
+                "warning: could not install the default plugins ({}): {reason}. {}",
+                pending.join(", "),
+                retry.hint(&pending)
             );
         }
         SetupPluginsOutcome::Finished {
@@ -352,12 +393,14 @@ fn print_plugins_warnings(outcome: &SetupPluginsOutcome, retry: &RetryStore) {
                 let _ = writeln!(err, "warning: could not install plugin {name}: {reason}");
             }
             if !failed.is_empty() {
-                let _ = writeln!(err, "{retry}");
+                let failed_names: Vec<String> =
+                    failed.iter().map(|(name, _)| name.clone()).collect();
+                let _ = writeln!(err, "{}", retry.hint(&failed_names));
             }
             if let Some(error) = record_error {
                 let _ = writeln!(
                     err,
-                    "warning: could not record that setup offered the `{DEFAULT_SET}` plugin set, so the next setup offers it again: {error}"
+                    "warning: could not record that setup offered the default plugins, so the next setup offers them again: {error}"
                 );
             }
         }

@@ -162,10 +162,8 @@ pub async fn run_plugin_command(
     runtime_rows: Option<&PluginListRows>,
 ) -> Result<bool> {
     match command {
-        PluginCommand::Install { set: Some(set), .. } => install_set_by_name(set).await?,
         PluginCommand::Install {
             reference,
-            set: None,
             archive,
             name,
             version,
@@ -250,47 +248,6 @@ async fn install(
         )?;
     }
     Ok(())
-}
-
-/// `plugins install --set NAME`: install the set's missing members from one
-/// catalog snapshot, then fail if any member failed.
-async fn install_set_by_name(set: &str) -> Result<()> {
-    let options = PluginInstallOptions::from_env()?;
-    let mut progress = CliPluginProgress::default();
-    let result = crate::plugin_sets::install_set_command(set, &options, &mut progress).await;
-    progress.finish();
-    let result = result?;
-    crate::capsules_witness::keep_installed_capsules_local(
-        &result
-            .installed
-            .iter()
-            .map(|outcome| outcome.metadata.name.clone())
-            .collect::<Vec<_>>(),
-    );
-    let mut err = mesh_llm_events::console_err();
-    for outcome in &result.installed {
-        writeln!(
-            err,
-            "✅ Installed {} {}",
-            outcome.metadata.name, outcome.metadata.installed_version
-        )?;
-    }
-    for name in &result.already_installed {
-        writeln!(err, "Already installed {name}")?;
-    }
-    for (name, reason) in &result.unavailable {
-        writeln!(err, "Unavailable on this platform: {name}: {reason}")?;
-    }
-    if result.failed.is_empty() {
-        return Ok(());
-    }
-    for (name, reason) in &result.failed {
-        writeln!(err, "Failed {name}: {reason}")?;
-    }
-    bail!(
-        "{} of the plugins in set '{set}' failed to install; rerun the same `mesh-llm plugins install --set` command to retry the rest",
-        result.failed.len()
-    )
 }
 
 async fn update(name: &str) -> Result<()> {

@@ -1,15 +1,16 @@
-//! Keeps checkpoint delivery off for a capsules install made through a plugin
-//! set.
+//! Keeps checkpoint delivery off for a capsules install made by setup's
+//! default plugins.
 //!
 //! Capsules v0.1.25 and earlier send signed checkpoints to Action State's
 //! hosted witness when the `witness` setting is unset; v0.1.26 and later
-//! default to off. A plugin set installs capsules without the operator
-//! choosing it (`mesh-llm setup` installs the `recommended` set with no
-//! prompt), so a set install writes `witness = "off"` into the plugin's
-//! settings whichever release the catalog pins, and an operator who wants a
-//! witness sets it. Agreed on Mesh-LLM/mesh-llm#3219.
+//! default to off. Setup installs capsules without the operator choosing it
+//! (it is a default plugin, installed with no prompt), so setup writes
+//! `witness = "off"` into the plugin's settings whichever release the catalog
+//! pins, and an operator who wants a witness sets it. The write goes to the
+//! config file the node reads: the service's when setup installs the service.
+//! Agreed on Mesh-LLM/mesh-llm#3219.
 
-use std::io::Write;
+use std::{io::Write, path::Path};
 
 use anyhow::{Context, Result};
 use mesh_llm_config::ConfigStore;
@@ -18,15 +19,20 @@ use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 const CAPSULES: &str = "capsules";
 const WITNESS_SETTING: &str = "witness";
 
-/// For each newly installed set member that is capsules, keep its checkpoints
-/// local. Never fails the install: a config that cannot be written is
-/// reported with how to set it by hand.
-pub fn keep_installed_capsules_local(installed: &[String]) {
+/// If capsules was newly installed, keep its checkpoints local in
+/// `config_file`, or in the invoking shell's config when `None`. Never fails
+/// the install: a config that cannot be written is reported with how to set
+/// it by hand.
+pub fn keep_installed_capsules_local(installed: &[String], config_file: Option<&Path>) {
     if !installed.iter().any(|name| name == CAPSULES) {
         return;
     }
     let mut err = mesh_llm_events::console_err();
-    let outcome = ConfigStore::default_path().and_then(|store| keep_witness_off(&store));
+    let store = match config_file {
+        Some(path) => Ok(ConfigStore::open(path)),
+        None => ConfigStore::default_path(),
+    };
+    let outcome = store.and_then(|store| keep_witness_off(&store));
     let _ = match outcome {
         Ok(true) => writeln!(
             err,
@@ -135,6 +141,25 @@ mod tests {
             Some("off")
         );
         assert!(config.plugins[0].settings.is_empty());
+    }
+
+    /// Setup passes the service's config file, and the write goes there.
+    #[test]
+    fn an_explicit_config_file_receives_the_setting() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("service.toml");
+        keep_installed_capsules_local(&["capsules".to_string()], Some(&path));
+        let config =
+            mesh_llm_config::parse_config_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(config.plugins[0].settings["witness"].as_str(), Some("off"));
+    }
+
+    #[test]
+    fn another_plugin_installing_leaves_the_config_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("service.toml");
+        keep_installed_capsules_local(&["other".to_string()], Some(&path));
+        assert!(!path.exists());
     }
 
     #[test]
