@@ -344,7 +344,9 @@ for (const width of [1440, 390]) {
       upstream.hostname = localUrl.hostname
       await route.fulfill({ response: await route.fetch({ url: upstream.toString() }) })
     })
-    await installLiveBackend(page, { statusPayload: { ...LIVE_STATUS, api_port: 9447 } })
+    await installLiveBackend(page, {
+      statusPayload: { ...LIVE_STATUS, api_port: 9447, publication_state: 'public', mesh_name: 'lab-a' }
+    })
     await page.setViewportSize({ width, height: 960 })
     await page.goto(`${remoteOrigin}/`)
 
@@ -352,14 +354,20 @@ for (const width of [1440, 390]) {
     await expect(connect.getByRole('paragraph').getByText('http://127.0.0.1:9337/v1', { exact: true })).toBeVisible()
     await expect(connect.getByText('configured target', { exact: true })).toBeVisible()
     await expect(page.getByText(/The Console URL serves browser Chat, not the inference API/)).toBeVisible()
-    if (width >= 1024) {
-      await page.getByRole('button', { name: 'API target instructions' }).click()
+    await expect(connect.getByText('mesh-llm serve --auto --discover=lab-a', { exact: true })).toBeVisible()
+    const desktop = width >= 1024
+    if (desktop) {
+      await expect(page.getByRole('button', { name: 'API target instructions' })).toHaveCount(0)
+      await page.getByRole('button', { name: 'Mesh join and invite instructions' }).click()
     } else {
       await page.getByRole('button', { name: 'Open navigation actions' }).click()
-      await page.getByRole('button', { name: /^API access/ }).click()
+      await expect(page.getByRole('button', { name: /^API access/ })).toHaveCount(0)
+      await page.getByRole('button', { name: /^Join mesh/ }).click()
     }
-    await expect(page.getByText(/Use the separate inference listener, not the Console URL/)).toBeVisible()
-    await expect(page.getByText('OPENAI_BASE_URL=http://127.0.0.1:9337/v1', { exact: true })).toBeVisible()
+    const joinMenu = page.getByRole('dialog', { name: desktop ? 'Join or invite' : 'Navigation actions' })
+    await expect(joinMenu.getByText('mesh-llm serve --auto --discover=lab-a', { exact: true })).toBeVisible()
+    await expect(joinMenu.getByRole('button', { name: 'Copy Public mesh command' })).toBeEnabled()
+    await expect(joinMenu.getByRole('button', { name: 'Copy Client-only join command' })).toHaveCount(0)
     await expect(page.getByText(`${remoteOrigin}/v1`, { exact: true })).toHaveCount(0)
     await expect(page.getByText('http://127.0.0.1:9447/v1', { exact: true })).toHaveCount(0)
     await page.screenshot({ path: testInfo.outputPath(`console-api-${width}.png`), fullPage: true })

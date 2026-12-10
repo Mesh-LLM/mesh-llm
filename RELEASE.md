@@ -28,14 +28,6 @@ An entry is removed in the same change that closes it.
   until a two-repository dry run verifies the release inventory, pinned
   Skippy catalog and downstream packaging. See
   [Packaging handoff](mesh/docs/design/PACKAGING_HANDOFF.md).
-- **GPU smoke.** On a representative AMD machine, the MeshLLM host has not
-  yet downloaded and loaded the ROCm runtime from the pinned Skippy release and
-  answered a short request. On Windows that needs a GPU the ROCm runtime
-  lists (gfx1100 to gfx1102, gfx1151, gfx1200, gfx1201). NVIDIA is done: on
-  Windows with an RTX 4070 Ti, the host downloaded the CUDA 13 runtime of
-  Skippy 0.80.5 and answered on the GPU. This checks the MeshLLM integration;
-  Skippy qualifies its own runtimes. Catalog selection has unit tests, and
-  Metal has been exercised on a Mac.
 
 The release workflow also checks the packaged hosts and pinned runtime before
 publication:
@@ -53,6 +45,29 @@ publication:
   when it cannot.
 - **`runtime_download_gate`** runs the runtime download tests, including the
   check that refuses an archive whose runtime differs from its catalog entry.
+
+### GPU host smokes
+
+On Windows with an RTX 4070 Ti, the host downloaded the CUDA 13 runtime of Skippy
+0.80.5 and answered on the GPU. The Windows ROCm runtime lists gfx1100 to gfx1102,
+gfx1151, gfx1200, and gfx1201. Catalog selection has unit tests, and Metal has
+been exercised on a Mac. Skippy qualifies its own runtimes.
+
+#### ROCm smoke receipt
+
+The December 9, 2026 smoke passed on Linux x86_64 with a Radeon 8060S (`gfx1151`)
+and ROCm 7.2.4. The lab built [MeshLLM commit `36b1978054cc10fb58c0cc16495869ed677318a7`](https://github.com/Mesh-LLM/mesh-llm/commit/36b1978054cc10fb58c0cc16495869ed677318a7)
+using `just mesh` and installed the [published Skippy v0.80.13 ROCm archive](https://github.com/Mesh-LLM/skippy/releases/download/v0.80.13/skippy-v0.80.13-linux-x86_64-rocm.tar.gz)
+into an empty runtime cache. The [Skippy pin upgrade](https://github.com/Mesh-LLM/mesh-llm/pull/3327)
+landed on `main` with the same Skippy release. The archive digest matches the
+[published checksum](https://github.com/Mesh-LLM/skippy/releases/download/v0.80.13/skippy-v0.80.13-linux-x86_64-rocm.tar.gz.sha256).
+
+| Evidence | Result |
+| --- | --- |
+| SHA-256 of the tested MeshLLM binary | `785db61c30bbcbd5a5461dc8414940fd53f2e43800e08b5e674468537472d067` |
+| SHA-256 of the Skippy ROCm archive | `638914782897090ef1b901ea1067a0564b37ef34b460c34014a4a20834b9269c` |
+| AMD GPU use | The serving process mapped the installed `libggml-hip.so` and `libamdhip64.so` and held open the AMD compute and render devices. |
+| Completion | One successful chat completion with nonempty text and 12 generated tokens. |
 
 ## Dispatch
 
@@ -222,6 +237,11 @@ whether a key was present (never the key itself), so a release log confirms
 it. A build without the secret is valid and reports nothing unless someone sets
 `MESH_LLM_POSTHOG_KEY` in the environment at run time, which is the documented
 self-hosting path.
+
+Skippy's engine events (`generation`, `model_load`, `host_profile`) go to
+Skippy's own analytics project, keyed the same way by `SKIPPY_POSTHOG_KEY`
+from the `SKIPPY_POSTHOG_KEY` repository secret. They are sent only when
+mesh-llm's own reporting is on, under its consent and install identifier.
 
 Forks build without the secret and therefore never report. See
 `mesh/docs-site/content/reference/analytics.mdx` for the collected surface and the

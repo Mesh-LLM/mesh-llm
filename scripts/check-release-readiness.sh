@@ -14,7 +14,6 @@ prerelease=false
 
 missing=(
     "Docker images and npm: the mesh-packaging handoff needs a successful two-repository rehearsal before stable packaging can be enabled."
-    "GPU smoke: a MeshLLM host has not yet downloaded and loaded the pinned Skippy release's ROCm runtime on a representative AMD machine. CUDA is done on NVIDIA."
 )
 
 severity=error
