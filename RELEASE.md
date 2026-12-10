@@ -19,15 +19,18 @@ Every archive is also published under a versioned name
 
 ## Stable release readiness
 
-`release.yml` stops stable releases in its first job, `release_readiness`,
-while any of the following is open. Prereleases and canaries report these
-items as warnings and continue through the build and verification jobs.
-An entry is removed in the same change that closes it.
+`release.yml` validates the requested version in its first job, `release_readiness`.
 
-- **Docker images and npm.** The handoff to `Mesh-LLM/mesh-packaging` stays off
-  until a two-repository dry run verifies the release inventory, pinned
-  Skippy catalog and downstream packaging. See
-  [Packaging handoff](mesh/docs/design/PACKAGING_HANDOFF.md).
+- **Docker images and npm.** The December 10, 2026 rehearsal sent an authenticated
+  repository dispatch from MeshLLM `main` to `mesh-packaging` using the published
+  `v0.81.0-rc.2` assets and the Skippy `v0.80.11` catalog. The receiver passed
+  44 validation jobs, including native packages, Docker images, Homebrew and
+  npm install and startup checks. All publication jobs were skipped. The
+  receipt binds the RC2 asset inventory and Skippy catalog digests to both runs
+  via correlation ID `mesh-48476917841-1`.
+  [Producer run](https://github.com/Mesh-LLM/mesh-llm/actions/runs/48476917841) ·
+  [Receiver run](https://github.com/Mesh-LLM/mesh-packaging/actions/runs/48476970914) ·
+  [Receipt](https://github.com/Mesh-LLM/mesh-packaging/actions/runs/48476970914/artifacts/16370261474)
 
 The release workflow also checks the packaged hosts and pinned runtime before
 publication:
