@@ -13,6 +13,7 @@ use skippy_inference_api::wire_bytes::{WireBytesCommitment, WireBytesObserver, c
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
+use super::exchange_denial::DenySource;
 use super::{PluginManager, proto};
 #[path = "exchange_metadata.rs"]
 mod exchange_metadata;
@@ -42,6 +43,10 @@ pub(crate) struct PhaseResult {
     /// The denying plugin's status when it asked for one other than 403.
     /// Validated to `402` by [`valid_decision`]; a 403 deny leaves it unset.
     pub deny_status: Option<u16>,
+    /// The deny whose reason answers the caller ([`Self::deny_message`]).
+    pub deny_source: Option<DenySource>,
+    /// The request came from a mesh peer, as its session was told.
+    pub peer_caller: bool,
     pub required_failure: bool,
     pub incomplete: bool,
     pub evidence_unavailable: bool,
@@ -57,6 +62,8 @@ impl PhaseResult {
             other.denied.then_some(other.deny_status),
         );
         self.denied |= other.denied;
+        self.deny_source = DenySource::merge(self.deny_source.take(), other.deny_source);
+        self.peer_caller |= other.peer_caller;
         self.required_failure |= other.required_failure;
         self.incomplete |= other.incomplete;
         self.evidence_unavailable |= other.evidence_unavailable;
@@ -73,6 +80,16 @@ impl PhaseResult {
     /// else (a required-hook failure) makes the whole request fail closed.
     pub(crate) fn is_candidate_deny(&self) -> bool {
         self.denied && !self.required_failure
+    }
+    /// The text a denied caller reads: the denying plugin's reason on this
+    /// node's own callers, `fallback` for a mesh peer or a plugin that gave
+    /// none.
+    pub(crate) fn deny_message<'a>(&'a self, caller_is_peer: bool, fallback: &'a str) -> &'a str {
+        self.deny_source
+            .as_ref()
+            .filter(|_| !caller_is_peer)
+            .and_then(|source| source.reason.as_deref())
+            .unwrap_or(fallback)
     }
     pub(crate) fn error_status(&self) -> Option<u16> {
         if self.denied {
@@ -260,7 +277,7 @@ impl PluginManager {
                 ..Default::default()
             };
         };
-        let tier = {
+        let (tier, peer_caller) = {
             let state = state.lock().unwrap();
             // A dispatch names its own exchange (a model re-pick is a new
             // exchange of the same session); only an event that carries no id
@@ -274,7 +291,7 @@ impl PluginManager {
             if !state.request_id.is_empty() {
                 event["request_id"] = json!(state.request_id);
             }
-            state.tier
+            (state.tier, state.peer_caller)
         };
         event["observation_id"] = json!(observation_id);
         if let Some(id) = event["backend_exchange_id"].as_str() {
@@ -301,6 +318,7 @@ impl PluginManager {
             crate::mesh::request_tier::with_request_tier(tier, self.exchange_phase(event.clone()))
                 .await,
         );
+        result.peer_caller = peer_caller;
         let mut state = state.lock().unwrap();
         let skipped = more_candidates && result.is_candidate_deny();
         // A hook that failed to observe the skipped attempt still leaves the
@@ -690,9 +708,11 @@ fn valid_decision(
 
 fn phase_result(name: &str, decision: OpenAiExchangeDecision) -> PhaseResult {
     let prefix = annotation_prefix(name);
+    let denied = decision.decision == OpenAiAdmissionDecision::Deny;
     PhaseResult {
-        denied: decision.decision == OpenAiAdmissionDecision::Deny,
+        denied,
         deny_status: decision.status.filter(|status| *status != 403),
+        deny_source: denied.then(|| DenySource::new(name, decision.status, decision.reason)),
         headers: decision.response_headers,
         annotations: decision
             .annotations
@@ -745,6 +765,9 @@ struct EmissionState {
     /// The exchange's request tier: a phase reached from the backend runs on
     /// the backend's task, not the request's.
     tier: crate::mesh::request_tier::InferenceRequestTier,
+    /// A mesh peer sent the request, so a later phase's deny keeps its
+    /// plugin's reason from the caller.
+    peer_caller: bool,
 }
 
 const MAX_DEFERRED_AUDIT_TERMINALS: usize = 256;
@@ -836,6 +859,10 @@ impl ExchangeSession {
             _ => "backend_error",
         }
     }
+    /// Record that a mesh peer sent this exchange's request.
+    pub(crate) fn mark_peer_caller(&self) {
+        self.emission.lock().unwrap().peer_caller = true;
+    }
     pub(crate) async fn begin(manager: &PluginManager, mut event: Value) -> (Self, PhaseResult) {
         let started = Instant::now();
         let budget = Duration::from_millis(
@@ -898,6 +925,7 @@ impl ExchangeSession {
             evidence_unavailable: result.evidence_unavailable,
             internal_hook_failure: result.internal_hook_failure,
             tier,
+            peer_caller: false,
             ..Default::default()
         }));
         manager

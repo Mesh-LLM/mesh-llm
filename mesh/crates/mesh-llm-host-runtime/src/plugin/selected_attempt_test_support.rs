@@ -47,6 +47,29 @@ pub(crate) async fn attempt_policy_probe(
     deny_through: Option<u64>,
     fail: bool,
 ) -> (AttemptProbe, SeenSelections) {
+    policy_probe(deny_through, fail, PolicyDeny::default()).await
+}
+
+/// What the plugin's denies say. `at_received` denies the request on arrival
+/// instead of at `backend_selected`.
+#[derive(Clone, Default)]
+pub(crate) struct PolicyDeny {
+    pub(crate) at_received: bool,
+    pub(crate) status: Option<u16>,
+    pub(crate) reason: Option<String>,
+}
+
+/// A plugin that denies every request, or every dispatch, as `deny` says.
+pub(crate) async fn denying_policy_manager(deny: PolicyDeny) -> PluginManager {
+    let deny_through = (!deny.at_received).then_some(u64::MAX);
+    policy_probe(deny_through, false, deny).await.0.manager
+}
+
+async fn policy_probe(
+    deny_through: Option<u64>,
+    fail: bool,
+    deny: PolicyDeny,
+) -> (AttemptProbe, SeenSelections) {
     let seen: SeenSelections = Arc::default();
     let terminals: SeenTerminals = Arc::default();
     let lifecycle: SeenJson = Arc::default();
@@ -79,6 +102,7 @@ pub(crate) async fn attempt_policy_probe(
         let terminal_sink = terminal_sink.clone();
         let lifecycle_sink = lifecycle_sink.clone();
         let channel_sink = channel_sink.clone();
+        let deny = deny.clone();
         let plugin = SimplePlugin::new(metadata)
             .on_channel_message(move |message, _| {
                 let channel_sink = channel_sink.clone();
@@ -94,6 +118,7 @@ pub(crate) async fn attempt_policy_probe(
                 let sink = sink.clone();
                 let terminal_sink = terminal_sink.clone();
                 let lifecycle_sink = lifecycle_sink.clone();
+                let deny = deny.clone();
                 Box::pin(async move {
                     lifecycle_sink.lock().unwrap().push(event.clone());
                     let mut response_headers = Vec::new();
@@ -115,6 +140,7 @@ pub(crate) async fn attempt_policy_probe(
                                 OpenAiAdmissionDecision::Allow
                             }
                         }
+                        "request_received" if deny.at_received => OpenAiAdmissionDecision::Deny,
                         "request_received" => OpenAiAdmissionDecision::Allow,
                         "exchange_finished" => {
                             terminal_sink.lock().unwrap().push(event);
@@ -122,10 +148,11 @@ pub(crate) async fn attempt_policy_probe(
                         }
                         _ => OpenAiAdmissionDecision::Abstain,
                     };
+                    let denied = decision == OpenAiAdmissionDecision::Deny;
                     Ok(OpenAiExchangeDecision {
                         decision,
-                        status: None,
-                        reason: None,
+                        status: deny.status.filter(|_| denied),
+                        reason: deny.reason.clone().filter(|_| denied),
                         annotations: Vec::new(),
                         response_headers,
                     })

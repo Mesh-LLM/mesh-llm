@@ -267,6 +267,28 @@ pub(crate) fn mark_private_for_local_server(raw: &[u8], scope: &PrivateScope) ->
     raw
 }
 
+/// Names, on the loopback hop to this node's own server, a request a mesh peer
+/// sent: its hooks keep a plugin's deny reason from that caller. A client that
+/// sends it itself only hides its own reason.
+const MESH_PEER_CALLER_HEADER: &str = "x-mesh-peer-caller";
+
+/// `raw` marked as a mesh peer's request.
+pub(crate) fn mark_peer_caller_for_local_server(raw: &[u8]) -> Vec<u8> {
+    let mut raw = raw.to_vec();
+    let request_line_end = raw
+        .windows(2)
+        .position(|pair| pair == b"\r\n")
+        .map_or(0, |at| at + 2);
+    let marker = format!("{MESH_PEER_CALLER_HEADER}: 1\r\n");
+    raw.splice(request_line_end..request_line_end, marker.into_bytes());
+    raw
+}
+
+/// Whether [`mark_peer_caller_for_local_server`] marked this request.
+pub(crate) fn is_peer_caller_on_local_server(headers: &axum::http::HeaderMap) -> bool {
+    headers.contains_key(MESH_PEER_CALLER_HEADER)
+}
+
 /// The scope a request reached this node's local server in, from
 /// [`mark_private_for_local_server`]. Any scope header makes it private,
 /// limited to the nodes every node limit names; none of them, no nodes.

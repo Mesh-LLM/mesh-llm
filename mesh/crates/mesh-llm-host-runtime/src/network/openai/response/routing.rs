@@ -58,6 +58,10 @@ pub(in crate::network::openai) async fn route_local_attempt(
     // Skippy orders, evicts and partitions its caches by the request's class.
     let classified = mesh::request_tier::mark_class_for_local_server(prefetched, private);
     let prefetched = classified.as_deref().unwrap_or(prefetched);
+    let peer_marked = tcp_stream.is_mesh_peer().then(|| {
+        crate::network::openai::routing_scope::mark_peer_caller_for_local_server(prefetched)
+    });
+    let prefetched = peer_marked.as_deref().unwrap_or(prefetched);
     let Ok(mut local_upstream) = acquire_local_attempt_upstream(node, port, model).await else {
         return RouteAttemptResult::RetryableUnavailable;
     };

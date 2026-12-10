@@ -75,7 +75,10 @@ impl NodeExchangePolicy {
         match result.error_status() {
             Some(status @ (402 | 403)) => Err(policy_denial(
                 status,
-                "OpenAI plugin policy denied the selected backend",
+                result.deny_message(
+                    result.peer_caller,
+                    "OpenAI plugin policy denied the selected backend",
+                ),
             )),
             Some(_) => Err(hook_unavailable(
                 "required OpenAI plugin admission unavailable",
@@ -258,8 +261,16 @@ impl HttpExchangePolicy for NodeExchangePolicy {
             ),
         )
         .await;
+        let caller_is_peer =
+            crate::network::openai::routing_scope::is_peer_caller_on_local_server(headers);
+        if caller_is_peer {
+            session.mark_peer_caller();
+        }
         let denial = result.error_status().map(|status| match status {
-            402 | 403 => policy_denial(status, "OpenAI plugin policy denied the exchange"),
+            402 | 403 => policy_denial(
+                status,
+                result.deny_message(caller_is_peer, "OpenAI plugin policy denied the exchange"),
+            ),
             _ => hook_unavailable("required OpenAI plugin admission unavailable"),
         });
         HttpExchangeAdmission {
