@@ -10,9 +10,7 @@ const cargoArgs = [
   '--locked',
   '-p',
   'mesh-llm-nodejs',
-  '--no-default-features',
-  '--features',
-  'embedded-runtime'
+  '--no-default-features'
 ]
 if (profile === 'release') cargoArgs.push('--release')
 if (profile === 'release' && process.platform === 'darwin') {

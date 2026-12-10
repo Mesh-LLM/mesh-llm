@@ -133,8 +133,7 @@ val buildNativeLibs by tasks.registering {
                     "build",
                     "--release",
                     "-p", "mesh-llm-ffi",
-                    "--no-default-features",
-                    "--features", "embedded-runtime"
+                    "--no-default-features"
                 )
             }
 
