@@ -158,13 +158,6 @@ impl ReceiptAuditOutcome {
             peer_action: None,
         }
     }
-
-    pub(crate) fn no_audit(status: ReceiptAuditStatus, reason: NoAuditReason) -> Self {
-        Self {
-            no_audit_reason: Some(reason),
-            ..Self::status_only(status)
-        }
-    }
 }
 
 /// A turn this node watches for a receipt to audit.

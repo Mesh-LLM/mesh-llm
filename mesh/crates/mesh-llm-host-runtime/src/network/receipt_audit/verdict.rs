@@ -294,7 +294,7 @@ mod tests {
             outcome: Outcome::NoAudit,
             pass: false,
             receipt_id: "r".into(),
-            reason: "no rounding profiles for backend Abacus yet".into(),
+            reason: "the audit backend Abacus did not start".into(),
         };
         let verdict = Verdict::of(TurnAudit::NoAudit(output), None);
         let Verdict::NoAudit(NoAuditReason::ChecksCouldNotRun, why) = verdict else {

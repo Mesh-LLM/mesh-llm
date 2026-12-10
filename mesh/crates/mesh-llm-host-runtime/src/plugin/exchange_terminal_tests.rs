@@ -234,6 +234,21 @@ async fn receipt_verdict_is_bound_to_the_selected_attempt_and_completed_delivery
             "unverified",
         ),
         (None, "completed", true, true, "unverified"),
+        // another attempt's or peer's reason and action reach no event
+        (
+            Some(ReceiptAuditStatus::NotAudited),
+            "completed",
+            false,
+            true,
+            "unverified",
+        ),
+        (
+            Some(ReceiptAuditStatus::Failed),
+            "completed",
+            true,
+            false,
+            "unverified",
+        ),
     ] {
         let (mut session, _) = ExchangeSession::begin(
             &manager,
@@ -497,7 +512,7 @@ async fn audited_exchange(
         Default::default(),
         false,
     );
-    let (mut session, _) = ExchangeSession::begin(manager, event).await;
+    let (session, _) = ExchangeSession::begin(manager, event).await;
     let attempt = uuid::Uuid::new_v4();
     let selected = json!({
         "phase": "backend_selected", "attempt": 2,
@@ -511,25 +526,9 @@ async fn audited_exchange(
     (session, attempt)
 }
 
-async fn test_manager() -> PluginManager {
-    let (mesh_tx, _mesh_rx) = tokio::sync::mpsc::channel(4);
-    PluginManager::start(
-        &ResolvedPlugins {
-            externals: Vec::new(),
-            inactive: Vec::new(),
-        },
-        PluginHostMode {
-            mesh_visibility: mesh_llm_plugin::MeshVisibility::Private,
-        },
-        mesh_tx,
-    )
-    .await
-    .unwrap()
-}
-
 #[tokio::test]
 async fn a_failure_reports_an_expiry_only_with_a_timed_block() {
-    let manager = test_manager().await;
+    let manager = empty_manager().await;
     let peer = iroh::SecretKey::from_bytes(&[3; 32]).public();
     for (action, code, until_ms) in [
         (PeerAction::Strike, "strike", None),
@@ -573,7 +572,7 @@ async fn a_watched_turn_without_a_receipt_reports_why_it_was_not_audited() {
     let node = crate::mesh::Node::new_for_tests(crate::mesh::NodeRole::Client)
         .await
         .expect("a test node");
-    let manager = test_manager().await;
+    let manager = empty_manager().await;
     let peer = iroh::SecretKey::from_bytes(&[7; 32]).public();
     let (mut session, attempt) = audited_exchange(&manager, peer).await;
     let body = r#"{"model":"m","messages":[{"role":"user","content":"hi"}]}"#;

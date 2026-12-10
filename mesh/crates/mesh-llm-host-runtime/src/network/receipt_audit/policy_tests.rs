@@ -7,11 +7,14 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use ed25519_dalek::SigningKey;
+
 use skippy_receipt_audit::claimed_file::{HfFile, NoSuchFile, NotOnBranch};
 use skippy_receipt_audit::claimed_model::{CacheTypes, ClaimedModel};
 use skippy_receipt_audit::turn_audit::ClaimedSetup;
 use skippy_receipts::glue::GlueEvaluator;
 use skippy_receipts::sampler_request::RequestedSampling;
+use skippy_receipts::turn::BindingRequest;
 
 use super::Asked;
 use super::auditability::Auditability;
@@ -368,12 +371,35 @@ fn an_audit_this_node_could_not_run_is_no_audit() {
     let peer = ToyPeer::new(turn, Answers::Honest);
     let open = |_: &HfFile| Ok(toy_setup(state.path()));
     let verdict = audit_with(&peer, &asked, &reply(&peer.turn), open);
-    let Verdict::Unauditable { reason, model, .. } = verdict else {
+    let Verdict::Unauditable {
+        code,
+        reason,
+        model,
+    } = verdict
+    else {
         panic!("not unauditable: {verdict:?}");
     };
+    assert_eq!(code, NoAuditReason::ReceiptNotAuditable);
     assert!(reason.to_string().contains("Abacus"), "{reason}");
     assert_eq!(model, asked.model);
     assert!(peer.asked.borrow().is_empty());
+    // a runtime this node does not run is the same: the receipt says so
+    let mut turn = toy_turn(&asked.key);
+    let request = BindingRequest {
+        client_key: asked.key.public(),
+        parent: None,
+        runtime: "skippy-abi 0.0.0".to_owned(),
+        sampler: skippy_receipts::turn::GREEDY.to_owned(),
+    };
+    let peer_key = SigningKey::from_bytes(&[5; 32]);
+    skippy_receipts::turn::bind(&mut turn.receipt, &request, &peer_key);
+    let peer = ToyPeer::new(turn, Answers::Honest);
+    let verdict = audit_with(&peer, &asked, &reply(&peer.turn), open);
+    assert_eq!(
+        verdict.no_audit_reason(),
+        Some(NoAuditReason::ReceiptNotAuditable),
+        "{verdict:?}"
+    );
 }
 
 /// A commit that is not on the branch the request named is a model the
