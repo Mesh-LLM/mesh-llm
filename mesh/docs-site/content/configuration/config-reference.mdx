@@ -36,6 +36,7 @@ built-in runtime default.
 | `MESH_LLM_NO_RUNTIME_DOWNLOAD` | Overrides `runtime.native_runtime.download`; `1` turns runtime downloads at startup off, `0` on |
 | `MESH_LLM_JOIN` | Join token for a published or unpublished mesh; equivalent to one `--join` |
 | `MESH_LLM_JOIN_FILE` | Path to a file holding the invite token; equivalent to `--join-file`, and re-read on every rejoin attempt |
+| `MESH_MOA_CAPTURE_PATH` | File the `mesh-moa` plugin appends synthesized committee turns to, one JSON line each and best effort (turns can be skipped); unset or empty records nothing. Records are raw and unredacted, so keep the file in a `0700` directory. See [Capturing committee turns](/docs/capabilities/automatic-routing/#capturing-committee-turns) |
 | `MESH_LLM_OPENAI_FIRST_BYTE_TIMEOUT_SECS` | Whole seconds the local proxy waits for the first byte of a local model response; `0` removes this local deadline. Defaults to 600. The frontend independently applies `MESH_OPENAI_BACKEND_TIMEOUT_SECS` (also 600 by default), so raising only the proxy timeout does not extend the frontend deadline. A non-streaming request's first byte is its whole completion. For long prefills, raise the backend timeout to the required duration; with this local setting unset, a longer configured backend timeout gets a one-second margin. If setting the local timeout explicitly, set it longer than the backend timeout |
 
 When neither `--join-file` nor `MESH_LLM_JOIN_FILE` names a file, an

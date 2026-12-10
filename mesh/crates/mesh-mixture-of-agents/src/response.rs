@@ -112,6 +112,10 @@ fn usage_for_content(content: &str) -> Value {
 }
 
 pub(crate) fn chat_response(content: &str) -> Value {
+    chat_response_with_finish_reason(content, "stop")
+}
+
+pub(crate) fn chat_response_with_finish_reason(content: &str, finish_reason: &str) -> Value {
     json!({
         "id": format!("chatcmpl-moa-{}", short_id()),
         "object": "chat.completion",
@@ -119,7 +123,7 @@ pub(crate) fn chat_response(content: &str) -> Value {
         "choices": [{
             "index": 0,
             "message": { "role": "assistant", "content": content },
-            "finish_reason": "stop"
+            "finish_reason": finish_reason
         }],
         "usage": usage_for_content(content)
     })
@@ -479,7 +483,7 @@ mod response_builder_tests {
         };
         let selected_tool_names = ["lookup_probe_fact".to_string()];
         let allowed_tools = ["lookup_probe_fact".to_string()];
-        let (resp, reducer_used, attempts) = resolve_decision(
+        let resolved = resolve_decision(
             &config,
             DecisionResolution {
                 session: &session,
@@ -493,8 +497,10 @@ mod response_builder_tests {
         )
         .await;
 
-        assert!(!reducer_used);
-        assert_eq!(attempts, 0);
+        assert!(!resolved.reducer_used);
+        assert!(!resolved.synthesized);
+        assert_eq!(resolved.reducer_attempts, 0);
+        let resp = resolved.response_body;
         assert_eq!(
             resp.pointer("/choices/0/finish_reason")
                 .and_then(Value::as_str),

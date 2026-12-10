@@ -63,6 +63,25 @@ plugin answers from one model and sends no `x-moa-*` headers. Streaming,
 image/audio/file requests and named models still use a single model. See
 `mesh/evals/moa-openrouter/RESULTS.md` for when a committee helps.
 
+### Capturing committee turns
+
+Set `MESH_MOA_CAPTURE_PATH` to a file path on the node running the committee
+to record synthesized turns (the request messages, the worker drafts and the
+final answer) as JSON lines, for example as distillation data. Unset or empty
+records nothing, and the plugin logs one warning with the path when capture is
+on. Capture is best effort: answers cut off at the token limit are never
+recorded, and a turn is skipped with a warning when writes back up or an append
+fails, so the file can have gaps.
+
+Records are raw and unredacted, and they cover every client of this node's
+API, including `@private` and `@incognito` requests. Keep the file in a `0700`
+directory owned by the service account: on Unix an existing file that grants
+group or other permissions, or belongs to another user, is refused. Every
+record repeats the full conversation, so the file grows quickly. Rotate it by
+renaming it, and wait a few seconds before archiving or deleting the renamed
+file, since an append already in progress finishes there. The record format is described in the
+[`mesh-llm-moa-plugin` README](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/crates/mesh-llm-moa-plugin/README.md).
+
 ## Discovering what is available
 
 `mesh` appears in `/v1/models` whenever the node can serve anything, so you can
