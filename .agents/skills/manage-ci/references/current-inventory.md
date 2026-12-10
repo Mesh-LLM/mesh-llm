@@ -10,7 +10,7 @@ runners.
 |---|---|---|
 | `ci.yml` | pull request (opened, synchronize, reopened, edited), push to `main`, manual with optional `skippy_ref` | Lint, Rust tests, dependency advisories, console and public website checks, CPU host smokes on Linux, macOS and Windows |
 | `release.yml` | manual with `version` and `canary` | Builds, signs, checks and publishes a release |
-| `packaging-inventory.yml` | manual with a published Mesh tag and full tag commit | Uploads an immutable inventory fixture for a packaging dry run |
+| `packaging-inventory.yml` | manual with a published Mesh tag and full tag commit | Uploads an immutable inventory fixture and can dispatch a no-publish rehearsal for a prerelease |
 | `website-pages.yml` | push to `main` touching `mesh/docs-site`, installers, crates or build files; manual | Builds the Nextra docs site (`mesh/docs-site`), retains recently replaced fingerprinted assets from the deployed manifest, adds the crate API docs and deploys it to GitHub Pages |
 | `fly-deploy-console.yml` | manual with optional `ref` | Deploys the console app to Fly |
 | `docker.yml` | manual | Checks `mesh/deploy/docker/Dockerfile.client` with `docker buildx build --check` |
@@ -117,7 +117,7 @@ Just package for its architecture. Windows ARM64 also verifies the Rust host tar
 | `MESH_RELEASE_ATTESTATION_PUBLIC_KEY_FILE` | secret | `release.yml` |
 | `MESH_LLM_POSTHOG_KEY` | secret | `release.yml` (compiled into release binaries) |
 | `SKIPPY_POSTHOG_KEY` | secret | Release host build only |
-| `MESH_AGENT_IMAGES_DISPATCH_TOKEN` | secret | `release.yml` (Contents write and Actions read on `Mesh-LLM/mesh-packaging`) |
+| `MESH_AGENT_IMAGES_DISPATCH_TOKEN` | secret | `release.yml`, optional dispatch in `packaging-inventory.yml` (Contents write and Actions read on `Mesh-LLM/mesh-packaging`) |
 | `GITHUB_TOKEN` | built in | `release.yml` |
 | `FLY_API_TOKEN` | secret | `fly-deploy-console.yml` |
 | `MESH_PACKAGING_DISPATCH` | variable | `release.yml` (keep off until the two-repository dry run passes) |
