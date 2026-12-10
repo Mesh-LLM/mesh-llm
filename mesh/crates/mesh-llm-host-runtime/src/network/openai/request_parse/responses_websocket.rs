@@ -169,6 +169,8 @@ fn build_raw_turn(
             websocket_upgrade: false,
             strip_websocket_headers: true,
             ensure_json_content_type: true,
+            // Upgrades are accepted from local clients only.
+            mesh_peer: false,
         },
     )
 }

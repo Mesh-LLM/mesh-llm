@@ -4,6 +4,9 @@ mod automatic_dispatch_tests;
 mod native_residency;
 use native_residency::route_request;
 mod buffered_exchange;
+#[cfg(test)]
+#[path = "ingress/deny_message_tests.rs"]
+mod deny_message_tests;
 mod exchange_events;
 mod execution;
 #[cfg(all(test, unix))]
@@ -1448,6 +1451,7 @@ async fn try_handle_virtual_model_intercept(
         request.exchange_observation_id.as_deref(),
         request.exchange_id(),
         request.request_id.as_uuid().to_string(),
+        crate::network::openai::routing_scope::is_peer_caller(&request.raw),
     )
     .await
     {

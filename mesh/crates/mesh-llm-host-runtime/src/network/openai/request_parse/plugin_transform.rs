@@ -253,6 +253,7 @@ mod tests {
                 RequestTransforms::Apply,
                 None,
                 None,
+                false,
             )
             .await
             .map_err(super::super::OpenAiRequestReadError::into_error)
@@ -301,6 +302,7 @@ mod tests {
             transforms,
             None,
             None,
+            false,
         )
         .await
         .map_err(super::super::OpenAiRequestReadError::into_error)
@@ -621,6 +623,7 @@ mod tests {
             RequestTransforms::Apply,
             None,
             None,
+            false,
         )
         .await
         .map_err(super::super::OpenAiRequestReadError::into_error)
@@ -649,6 +652,7 @@ mod tests {
             RequestTransforms::Apply,
             None,
             None,
+            false,
         )
         .await
         .map_err(super::super::OpenAiRequestReadError::into_error)

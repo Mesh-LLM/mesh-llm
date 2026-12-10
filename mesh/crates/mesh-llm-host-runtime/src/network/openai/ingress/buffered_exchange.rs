@@ -376,14 +376,21 @@ async fn begin_exchange(
     });
     let (mut session, result) = crate::plugin::ExchangeSession::begin(manager, event).await;
     request.exchange_observation_id = Some(session.observation_id().to_owned());
+    let caller_is_peer = crate::network::openai::routing_scope::is_peer_caller(&request.raw);
+    if caller_is_peer {
+        session.mark_peer_caller();
+    }
     let stream = stream
         .with_wire_bytes_observer(session.observer())
         .with_response_metadata(result.headers.clone());
     if let Some(status) = result.error_status() {
-        let written = proxy::send_error_observed(
+        let written = proxy::send_plugin_denial_observed(
             stream,
             status,
-            "OpenAI plugin admission rejected the exchange",
+            result.deny_message(
+                caller_is_peer,
+                "OpenAI plugin admission rejected the exchange",
+            ),
             lifecycle.route_observer(),
         )
         .await;

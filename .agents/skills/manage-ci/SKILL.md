@@ -34,6 +34,9 @@ skill and the inventory in the same change.
   Windows x86_64 and ARM64. Skippy owns backend qualification.
 - The remaining workflows deploy the website and the Fly console, check the
   client Dockerfile, assign pull requests and close stale ones.
+- The Pages build retains recently replaced fingerprinted CSS and JavaScript
+  using the deployed site's asset manifest. PR validation checks the exported
+  asset bytes and runs an offline fixture for two successive deployments.
 
 ## Rules
 

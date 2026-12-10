@@ -11,6 +11,7 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::time::Instant;
 
+mod engine_reporting;
 mod hardware_probe;
 pub use hardware_probe::HardwareReport;
 
@@ -61,7 +62,9 @@ pub fn init_for_cli(cli: &Cli) {
     {
         return;
     }
-    mesh_llm_analytics::init(crate::analytics::config_preference(cli.config.as_deref()));
+    let status =
+        mesh_llm_analytics::init(crate::analytics::config_preference(cli.config.as_deref()));
+    engine_reporting::start(&status);
 }
 
 /// Start reporting when the CLI failed to parse, so install and version
@@ -290,16 +293,66 @@ pub fn report_hardware_profile() -> HardwareReport {
             Metric::GpuCount,
             Metric::IsSoc,
         ]);
-        let flavors = skippy_hardware_profile::host_runtime_profile().available_flavors;
+        let profile = skippy_hardware_profile::host_runtime_profile();
         if skippy_hardware_profile::probe::is_cancelled() {
             return;
         }
-        mesh_llm_analytics::set_serving_hardware(serving_hardware(&survey, &flavors));
+        let flavors = &profile.available_flavors;
         mesh_llm_analytics::capture(
             Event::HardwareProfile,
-            hardware_properties(&survey, &flavors),
+            hardware_properties(&survey, flavors),
         );
+        // Skippy's engine events carry the machine class, and Skippy's
+        // project gets `host_profile`, both from this one survey.
+        let hardware = serving_hardware(&survey, flavors);
+        skippy_analytics::capture(
+            skippy_analytics::Event::HostProfile,
+            skippy_host_profile(&profile, &survey, &hardware),
+        );
+        skippy_analytics::set_serving_hardware(hardware);
     })
+}
+
+/// Skippy's `host_profile`, with every GPU field taken from mesh's survey.
+///
+/// Skippy's own probe sees less than the survey on some machines: on a
+/// Windows iGPU it finds the name but no device, no memory, and no unified
+/// memory, and falls back to ranking ROCm first. Overwriting those fields with
+/// the survey's keeps `host_profile` and `generation` describing the machine
+/// the same way. Backend availability and system RAM still come from the
+/// probe and survey as before.
+fn skippy_host_profile(
+    profile: &skippy_native_runtime::HostRuntimeProfile,
+    survey: &mesh_llm_system::hardware::HardwareSurvey,
+    hardware: &skippy_analytics::ServingHardware,
+) -> skippy_analytics::Properties {
+    let gpu_model = match gpu_model(survey) {
+        mesh_llm_analytics::Value::Text(label) => {
+            skippy_analytics::Label::sanitize_or_redact(label.as_str()).into()
+        }
+        mesh_llm_analytics::Value::Static(text) => skippy_analytics::Value::from(text),
+        _ => skippy_analytics::Value::from("unreported"),
+    };
+    // Use the probe's backend capabilities. All GPU facts come from the survey,
+    // including the absence of measured accelerator memory.
+    let capabilities = skippy_native_runtime::HostRuntimeProfile {
+        gpus: Vec::new(),
+        ..profile.clone()
+    };
+    let properties =
+        skippy_analytics::host_profile::properties(&capabilities, survey.system_ram_bytes)
+            .with("gpu_model", gpu_model)
+            .with("gpu_family", hardware.gpu_family.clone())
+            .with(
+                "gpu_count",
+                skippy_analytics::bucket_count(u64::from(survey.gpu_count)),
+            )
+            .with("unified_memory", survey.is_soc)
+            .with("backend", hardware.backend);
+    match hardware.vram_gb {
+        Some(vram_gb) => properties.with("vram_gb", vram_gb),
+        None => properties,
+    }
 }
 
 /// Build hardware properties from a survey and the detected backends.
@@ -389,18 +442,21 @@ fn gpu_model(survey: &mesh_llm_system::hardware::HardwareSurvey) -> mesh_llm_ana
     }
 }
 
-/// The machine class `inference_request` carries: backend, GPU family, and
-/// VRAM, from the same survey `hardware_profile` reports.
+/// The machine class Skippy's `generation` events carry: backend, GPU
+/// family, and VRAM, from the same survey `hardware_profile` reports.
 fn serving_hardware(
     survey: &mesh_llm_system::hardware::HardwareSurvey,
     flavors: &std::collections::BTreeSet<skippy_native_runtime::NativeRuntimeBackendKind>,
-) -> mesh_llm_analytics::ServingHardware {
+) -> skippy_analytics::ServingHardware {
     let gpu_family = match gpu_model(survey) {
-        mesh_llm_analytics::Value::Text(label) => gpu_family(label.as_str())
-            .map_or_else(|| mesh_llm_analytics::Value::from("unreported"), Into::into),
-        other => other,
+        mesh_llm_analytics::Value::Text(label) => gpu_family(label.as_str()).map_or_else(
+            || skippy_analytics::Value::from("unreported"),
+            |family| skippy_analytics::Label::sanitize_or_redact(family.as_str()).into(),
+        ),
+        mesh_llm_analytics::Value::Static(text) => skippy_analytics::Value::from(text),
+        _ => skippy_analytics::Value::from("unreported"),
     };
-    mesh_llm_analytics::ServingHardware {
+    skippy_analytics::ServingHardware {
         backend: serving_backend(survey, flavors),
         gpu_family,
         vram_gb: accelerator_memory_gb(survey),
@@ -419,7 +475,7 @@ fn accelerator_memory_gb(survey: &mesh_llm_system::hardware::HardwareSurvey) -> 
 ///
 /// The loaded runtime names its devices (`CUDA0`, `MTL0`, `Vulkan0`,
 /// `ROCm0`). When the survey ran before a runtime loaded, the best backend
-/// this machine can run stands in. `inference_request` replaces this with the
+/// this machine can run stands in. `generation` replaces this with the
 /// loaded runtime's own devices once it is serving, so a configured selection
 /// such as Vulkan on a CUDA host is reported as what ran.
 fn serving_backend(
@@ -432,7 +488,7 @@ fn serving_backend(
         .gpus
         .iter()
         .filter_map(|gpu| gpu.backend_device.as_deref())
-        .find_map(mesh_llm_analytics::backend_of_device);
+        .find_map(skippy_analytics::backend_of_device);
     if let Some(backend) = device_backend {
         return backend;
     }
@@ -508,7 +564,7 @@ pub fn record_model_download(model_ref: &str, succeeded: bool) {
 
 /// Deliver anything still queued, within the crate's shutdown budget.
 pub async fn shutdown() {
-    mesh_llm_analytics::shutdown().await;
+    tokio::join!(mesh_llm_analytics::shutdown(), skippy_analytics::shutdown());
 }
 
 #[cfg(test)]
@@ -720,6 +776,71 @@ mod tests {
         std::collections::BTreeSet::from([skippy_native_runtime::NativeRuntimeBackendKind::Metal])
     }
 
+    /// A Windows laptop iGPU served on Vulkan: Skippy's probe finds the name
+    /// but no device or memory, and would rank ROCm first. `host_profile`
+    /// must describe it as `generation` does, from the survey.
+    #[test]
+    fn skippy_host_profile_takes_the_machine_class_from_the_survey() {
+        use skippy_native_runtime::{HostGpuProfile, HostRuntimeProfile, NativeRuntimeBackendKind};
+
+        let mut survey = survey(Some("AMD Radeon 780M Graphics"), 1, 8 << 30, true);
+        survey.gpus = vec![mesh_llm_system::hardware::GpuFacts {
+            backend_device: Some("Vulkan0".to_string()),
+            ..Default::default()
+        }];
+        let mut profile = HostRuntimeProfile {
+            os: "windows".to_owned(),
+            arch: "x86_64".to_owned(),
+            target_triple: None,
+            glibc_version: None,
+            available_flavors: [
+                NativeRuntimeBackendKind::Cpu,
+                NativeRuntimeBackendKind::Rocm,
+                NativeRuntimeBackendKind::Vulkan,
+            ]
+            .into_iter()
+            .collect(),
+            gpus: vec![HostGpuProfile {
+                display_name: "AMD Radeon 780M Graphics".to_owned(),
+                backend_device: None,
+                stable_id: None,
+                vram_bytes: None,
+                unified_memory: false,
+                probe: None,
+                cuda_sm: None,
+                rocm_gfx: None,
+            }],
+            cuda: None,
+            rocm: None,
+            vulkan: None,
+        };
+        let hardware = serving_hardware(&survey, &profile.available_flavors);
+        let properties = skippy_host_profile(&profile, &survey, &hardware);
+
+        assert_eq!(
+            properties.get("backend"),
+            Some(&skippy_analytics::Value::Static("vulkan"))
+        );
+        assert_eq!(
+            properties.get("vram_gb"),
+            Some(&skippy_analytics::Value::Int(8))
+        );
+        assert_eq!(
+            properties.get("unified_memory"),
+            Some(&skippy_analytics::Value::Bool(true))
+        );
+
+        // A probe may see memory even when the survey measured none.
+        profile.gpus[0].vram_bytes = Some(8 << 30);
+        survey.vram_bytes = 0;
+        let hardware = serving_hardware(&survey, &profile.available_flavors);
+        assert_eq!(hardware.vram_gb, None);
+        assert_eq!(
+            skippy_host_profile(&profile, &survey, &hardware).get("vram_gb"),
+            None
+        );
+    }
+
     #[test]
     fn hardware_properties_slug_the_device_and_report_whole_gib() {
         const GB: u64 = 1024 * 1024 * 1024;
@@ -781,7 +902,7 @@ mod tests {
         assert_eq!(hardware.backend, "cuda");
         assert_eq!(
             hardware.gpu_family,
-            mesh_llm_analytics::Value::from(mesh_llm_analytics::Label::sanitize("gb10").unwrap())
+            skippy_analytics::Value::from(skippy_analytics::Label::sanitize("gb10").unwrap())
         );
         assert_eq!(hardware.vram_gb, Some(120));
     }
@@ -795,7 +916,7 @@ mod tests {
             "cpu"
         );
         let none = serving_hardware(&survey, &metal_only());
-        assert_eq!(none.gpu_family, mesh_llm_analytics::Value::from("none"));
+        assert_eq!(none.gpu_family, skippy_analytics::Value::from("none"));
         assert_eq!(none.vram_gb, None);
     }
 

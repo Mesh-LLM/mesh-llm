@@ -478,7 +478,33 @@ fn list(runtime_rows: &PluginListRows) -> Result<()> {
     let store = PluginStore::new(default_store_root()?);
     let mut out = mesh_llm_events::console_out();
     let installed = store.list()?;
-    for metadata in &installed {
+    let mut err = mesh_llm_events::console_err();
+    list_rows_into(&mut out, &mut err, &installed, runtime_rows)
+}
+
+/// Legend for the row shapes, printed to stderr after the rows. Lines are
+/// broken by hand so a continuation keeps the indent (a terminal's own wrap
+/// starts at column 0); keep each line within 80 columns.
+const LIST_ROW_HINT: [&str; 10] = [
+    "Each row starts with the plugin name.",
+    "Rows with version= and source= are packages in the plugin store; state=",
+    "says whether the store has that package enabled.",
+    "Rows with kind=runtime are plugins the node itself serves or launches.",
+    "Inactive plugins show kind=installed (store package) or kind=external",
+    "(an optional `[[plugin]]` entry with no command and no installed",
+    "package to run) instead, with state=/error= giving the reason.",
+    "A non-empty command= is the command mesh-llm would launch for the plugin.",
+    "",
+    "Run `plugins info <name>` for per-plugin detail.",
+];
+
+fn list_rows_into(
+    out: &mut impl Write,
+    err: &mut impl Write,
+    installed: &[InstalledPluginMetadata],
+    runtime_rows: &PluginListRows,
+) -> Result<()> {
+    for metadata in installed {
         let state = if metadata.enabled {
             "enabled"
         } else {
@@ -490,8 +516,7 @@ fn list(runtime_rows: &PluginListRows) -> Result<()> {
             metadata.name, metadata.installed_version, state, metadata.source_repository
         )?;
     }
-    let mut err = mesh_llm_events::console_err();
-    for warning in unresolvable_capability_grants(&installed, runtime_rows.providers.as_deref()) {
+    for warning in unresolvable_capability_grants(installed, runtime_rows.providers.as_deref()) {
         writeln!(err, "⚠️  {warning}")?;
     }
 
@@ -513,6 +538,21 @@ fn list(runtime_rows: &PluginListRows) -> Result<()> {
             summary.status,
             summary.error.clone().unwrap_or_default()
         )?;
+    }
+    if !installed.is_empty()
+        || !runtime_rows.externals.is_empty()
+        || !runtime_rows.inactive.is_empty()
+    {
+        // Best-effort: the rows on stdout are the result, so a stderr that
+        // cannot take the legend (its reader is gone) must not fail the list.
+        let _ = writeln!(err);
+        for line in LIST_ROW_HINT {
+            if line.is_empty() {
+                let _ = writeln!(err);
+            } else {
+                let _ = writeln!(err, "    {line}");
+            }
+        }
     }
     Ok(())
 }
@@ -656,6 +696,141 @@ impl PluginProgressReporter for CliPluginProgress {
 mod tests {
     use super::*;
 
+    fn runtime_row(name: &str, command: &str) -> RuntimePluginRow {
+        RuntimePluginRow {
+            name: name.to_string(),
+            command: command.to_string(),
+            args: vec!["--log-format".to_string(), "json".to_string()],
+        }
+    }
+
+    fn inactive_row(name: &str, kind: &str) -> InactivePluginRow {
+        InactivePluginRow {
+            name: name.to_string(),
+            kind: kind.to_string(),
+            status: "missing".to_string(),
+            error: Some("command not found".to_string()),
+        }
+    }
+
+    /// The exact stderr block `plugins list` prints once any row printed: a
+    /// blank line, the legend, a blank line, then the pointer to `plugins info`.
+    fn expected_hint() -> String {
+        [
+            "",
+            "    Each row starts with the plugin name.",
+            "    Rows with version= and source= are packages in the plugin store; state=",
+            "    says whether the store has that package enabled.",
+            "    Rows with kind=runtime are plugins the node itself serves or launches.",
+            "    Inactive plugins show kind=installed (store package) or kind=external",
+            "    (an optional `[[plugin]]` entry with no command and no installed",
+            "    package to run) instead, with state=/error= giving the reason.",
+            "    A non-empty command= is the command mesh-llm would launch for the plugin.",
+            "",
+            "    Run `plugins info <name>` for per-plugin detail.",
+            "",
+        ]
+        .join("\n")
+    }
+
+    #[test]
+    fn runtime_rows_print_then_the_hint_follows_on_stderr() {
+        let rows = PluginListRows {
+            externals: vec![runtime_row("blobstore", "/path/to/mesh-llm")],
+            inactive: Vec::new(),
+            providers: None,
+        };
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        list_rows_into(&mut out, &mut err, &[], &rows).expect("list rows succeed");
+        let out = String::from_utf8(out).unwrap();
+        let err = String::from_utf8(err).unwrap();
+        assert_eq!(
+            out,
+            "blobstore\tkind=runtime\tcommand=/path/to/mesh-llm\targs=--log-format json\n"
+        );
+        assert_eq!(err, expected_hint());
+    }
+
+    #[test]
+    fn inactive_only_output_still_carries_the_hint() {
+        let rows = PluginListRows {
+            externals: Vec::new(),
+            inactive: vec![inactive_row("image-tools", "external")],
+            providers: None,
+        };
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        list_rows_into(&mut out, &mut err, &[], &rows).expect("list rows succeed");
+        let out = String::from_utf8(out).unwrap();
+        let err = String::from_utf8(err).unwrap();
+        assert_eq!(
+            out,
+            "image-tools\tkind=external\tstate=missing\terror=command not found\n"
+        );
+        assert_eq!(err, expected_hint());
+    }
+
+    #[test]
+    fn empty_runtime_rows_print_no_hint_and_no_blank_line() {
+        let rows = PluginListRows::default();
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        list_rows_into(&mut out, &mut err, &[], &rows).expect("list rows succeed");
+        assert!(out.is_empty());
+        assert!(err.is_empty());
+    }
+
+    #[test]
+    fn installed_rows_alone_still_get_the_hint() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = PluginStore::new(temp.path());
+        let mut metadata = installed_plugin(&store, "mine");
+        metadata.enabled = false;
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        list_rows_into(&mut out, &mut err, &[metadata], &PluginListRows::default())
+            .expect("list rows succeed");
+        let out = String::from_utf8(out).unwrap();
+        let err = String::from_utf8(err).unwrap();
+        assert_eq!(
+            out,
+            "mine\tversion=v0.1.0\tstate=disabled\tsource=https://github.com/Mesh-LLM/mine\n"
+        );
+        assert_eq!(err, expected_hint());
+    }
+
+    /// Stands in for a stderr whose reader is gone: every write fails.
+    struct ClosedPipe;
+
+    impl Write for ClosedPipe {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("broken pipe"))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::Error::other("broken pipe"))
+        }
+    }
+
+    #[test]
+    fn a_stderr_that_cannot_be_written_does_not_fail_the_listing() {
+        let rows = PluginListRows {
+            externals: vec![runtime_row("blobstore", "/path/to/mesh-llm")],
+            inactive: vec![inactive_row("image-tools", "external")],
+            providers: None,
+        };
+        let mut out = Vec::new();
+        list_rows_into(&mut out, &mut ClosedPipe, &[], &rows)
+            .expect("the rows on stdout are still the result");
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(
+            out,
+            "blobstore\tkind=runtime\tcommand=/path/to/mesh-llm\targs=--log-format json\n\
+             image-tools\tkind=external\tstate=missing\terror=command not found\n"
+        );
+    }
+
     #[tokio::test]
     async fn reference_installs_run_in_order_and_keep_duplicates() {
         let references = vec!["first".into(), "second".into(), "first".into()];
@@ -722,7 +897,7 @@ mod tests {
         let row = InactivePluginRow {
             name: "image-tools".to_string(),
             kind: "external".to_string(),
-            status: "inactive".to_string(),
+            status: "missing".to_string(),
             error: Some("command not found".to_string()),
         };
 
@@ -731,7 +906,7 @@ mod tests {
             vec![
                 "name\timage-tools".to_string(),
                 "kind\texternal".to_string(),
-                "status\tinactive".to_string(),
+                "status\tmissing".to_string(),
                 "error\tcommand not found".to_string(),
             ]
         );
