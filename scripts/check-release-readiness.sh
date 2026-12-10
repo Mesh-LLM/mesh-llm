@@ -14,7 +14,6 @@ prerelease=false
 
 missing=(
     "Docker images and npm: the mesh-packaging handoff needs a successful two-repository rehearsal before stable packaging can be enabled."
-    "Updating from 0.80.0 on Windows: the step that swaps in the new runtime and manifest is a PowerShell script that no automated test runs; it has run by hand. The Unix path is covered."
 )
 
 severity=error
