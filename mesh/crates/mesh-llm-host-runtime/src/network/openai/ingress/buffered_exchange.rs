@@ -376,7 +376,8 @@ async fn begin_exchange(
     });
     let (mut session, result) = crate::plugin::ExchangeSession::begin(manager, event).await;
     request.exchange_observation_id = Some(session.observation_id().to_owned());
-    let caller_is_peer = stream.is_mesh_peer();
+    let caller_is_peer = stream.is_mesh_peer()
+        || crate::network::openai::routing_scope::is_peer_caller_in_raw(&request.raw);
     if caller_is_peer {
         session.mark_peer_caller();
     }

@@ -31,7 +31,7 @@ pub(super) async fn admit_invocation(
         let _ = stream.add_response_metadata(result.headers.clone());
         if let Some(status) = result.error_status() {
             let message = result.deny_message(
-                stream.is_mesh_peer(),
+                result.peer_caller || stream.is_mesh_peer(),
                 "OpenAI plugin policy rejected virtual model dispatch",
             );
             let written =

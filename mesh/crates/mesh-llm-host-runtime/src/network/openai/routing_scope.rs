@@ -290,6 +290,13 @@ pub(crate) fn mark_peer_caller_for_local_server(
     raw.into()
 }
 
+/// Whether the raw request `raw` carries that mark: a mesh peer's request that
+/// a local endpoint sent back into this node's proxy.
+pub(crate) fn is_peer_caller_in_raw(raw: &[u8]) -> bool {
+    super::request_parse::header_values_from_parsed_raw(raw, MESH_PEER_CALLER_HEADER)
+        .is_ok_and(|values| !values.is_empty())
+}
+
 /// Whether [`mark_peer_caller_for_local_server`] marked this request.
 pub(crate) fn is_peer_caller_on_local_server(headers: &axum::http::HeaderMap) -> bool {
     headers.contains_key(MESH_PEER_CALLER_HEADER)

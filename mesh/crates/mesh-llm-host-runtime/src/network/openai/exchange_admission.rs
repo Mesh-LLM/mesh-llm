@@ -188,7 +188,7 @@ async fn apply_selected_route_policy(
     match result.error_status() {
         Some(status) => {
             let message = result.deny_message(
-                stream.is_mesh_peer(),
+                result.peer_caller || stream.is_mesh_peer(),
                 "OpenAI plugin admission rejected the selected route",
             );
             SelectedRouteAdmission::Rejected(

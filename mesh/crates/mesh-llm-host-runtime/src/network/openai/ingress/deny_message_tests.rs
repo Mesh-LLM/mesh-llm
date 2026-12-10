@@ -298,3 +298,36 @@ async fn a_typed_deny_behind_the_ingress_still_keeps_the_reason_from_a_peer() {
     server.abort();
     node.endpoint.close().await;
 }
+
+/// An endpoint that leads back into this node's proxy sends the peer marker
+/// with the request, so neither admission phase there says why.
+#[tokio::test]
+async fn a_marked_request_back_into_the_proxy_keeps_the_reason() {
+    for (deny_through, at_received, fixed) in [
+        (None, true, "OpenAI plugin admission rejected the exchange"),
+        (
+            Some(u64::MAX),
+            false,
+            "OpenAI plugin admission rejected the selected route",
+        ),
+    ] {
+        let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+            .await
+            .unwrap();
+        let deny = PolicyDeny {
+            at_received,
+            reason: Some(REASON.into()),
+            ..Default::default()
+        };
+        node.set_plugin_manager(denying_policy_manager_through(deny_through, deny).await)
+            .await;
+        let marked = crate::network::openai::routing_scope::mark_peer_caller_for_local_server(
+            &raw_request(),
+            true,
+        )
+        .into_owned();
+        let (code, body) = local_caller_with(&node, marked, targets()).await;
+        assert_eq!((code, &body["error"]["message"]), (403, &json!(fixed)));
+        node.endpoint.close().await;
+    }
+}
