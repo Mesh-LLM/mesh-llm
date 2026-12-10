@@ -92,7 +92,14 @@ pub(super) async fn admit_selected_candidate(
         Err(error) => {
             tracing::warn!(%error, "cannot observe effective OpenAI request entity");
             stream.record_exchange_outcome("internal_hook_failure");
-            return SelectedRouteAdmission::Rejected(send_selected_route_denial(stream, 503).await);
+            return SelectedRouteAdmission::Rejected(
+                send_selected_route_denial(
+                    stream,
+                    503,
+                    "OpenAI plugin admission rejected the selected route",
+                )
+                .await,
+            );
         }
     };
     if event.get("target_peer_id").is_some()
@@ -180,7 +187,13 @@ async fn apply_selected_route_policy(
     }
     match result.error_status() {
         Some(status) => {
-            SelectedRouteAdmission::Rejected(send_selected_route_denial(stream, status).await)
+            let message = result.deny_message(
+                crate::network::openai::routing_scope::is_peer_caller(&request.raw),
+                "OpenAI plugin admission rejected the selected route",
+            );
+            SelectedRouteAdmission::Rejected(
+                send_selected_route_denial(stream, status, message).await,
+            )
         }
         None => SelectedRouteAdmission::Proceed {
             receipt_audit_attempt_id,
@@ -249,9 +262,10 @@ fn selected_route_event(
 async fn send_selected_route_denial(
     stream: &mut ClientStream,
     status: u16,
+    message: &str,
 ) -> transport::RouteDispatchOutcome {
     let denied = matches!(status, 402 | 403);
-    let body = json!({"error":{"message":"OpenAI plugin admission rejected the selected route",
+    let body = json!({"error":{"message":message,
         "type": if denied { "permission_error" } else { "service_unavailable" },
         "code": if denied { "plugin_policy_denied" } else { "plugin_hook_unavailable" }}})
     .to_string();

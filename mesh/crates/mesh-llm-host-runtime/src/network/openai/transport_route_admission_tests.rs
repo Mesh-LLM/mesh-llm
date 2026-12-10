@@ -1,6 +1,8 @@
 //! A plugin admission NO at `backend_selected` skips to the next candidate.
 use super::*;
-use crate::plugin::selected_attempt_test_support::{DENY_HEADER, attempt_policy_manager};
+use crate::plugin::selected_attempt_test_support::{
+    DENY_HEADER, PolicyDeny, attempt_policy_manager, denying_policy_manager,
+};
 use mesh_llm_events::logging::identifiers::RequestId;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -10,7 +12,7 @@ const MODEL: &str = "qwen";
 /// attempts `<= deny_through` (or fails). Returns the client's raw response,
 /// how many backends were contacted, and the plugin's `(target, attempt)` log.
 async fn route(deny_through: u64, fail: bool) -> (String, usize, Vec<(String, u64)>) {
-    route_observed(deny_through, fail, false).await.0
+    route_observed(deny_through, fail, false, None).await.0
 }
 
 /// `route`, optionally inside a real `ExchangeSession`; also returns the
@@ -19,6 +21,7 @@ async fn route_observed(
     deny_through: u64,
     fail: bool,
     observed: bool,
+    deny: Option<PolicyDeny>,
 ) -> ((String, usize, Vec<(String, u64)>), Vec<serde_json::Value>) {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -66,7 +69,10 @@ async fn route_observed(
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Client)
         .await
         .unwrap();
-    let (manager, seen, terminals) = attempt_policy_manager(deny_through, fail).await;
+    let (mut manager, seen, terminals) = attempt_policy_manager(deny_through, fail).await;
+    if let Some(deny) = deny {
+        manager = denying_policy_manager(deny).await;
+    }
     let mut session = None;
     let mut observation_id = None;
     if observed {
@@ -211,7 +217,7 @@ async fn a_failed_admission_hook_does_not_skip_to_the_next_peer() {
 
 #[tokio::test]
 async fn a_skipped_peers_deny_is_recorded_but_does_not_mark_the_admitted_exchange() {
-    let ((response, contacted, seen), terminals) = route_observed(1, false, true).await;
+    let ((response, contacted, seen), terminals) = route_observed(1, false, true, None).await;
     assert!(response.starts_with("HTTP/1.1 200"), "got: {response}");
     assert!(
         !response.to_ascii_lowercase().contains(DENY_HEADER),
@@ -225,4 +231,27 @@ async fn a_skipped_peers_deny_is_recorded_but_does_not_mark_the_admitted_exchang
     assert_eq!(history.len(), 2);
     assert_eq!(history[0]["admission_denied"], true);
     assert!(history[1].get("admission_denied").is_none());
+}
+
+#[tokio::test]
+async fn the_last_candidates_reason_is_the_message_a_local_caller_reads() {
+    for (status, line) in [(None, "HTTP/1.1 403"), (Some(402), "HTTP/1.1 402")] {
+        let deny = PolicyDeny {
+            status,
+            reason: Some("Not paid: over your ceiling.".into()),
+            ..Default::default()
+        };
+        let ((response, contacted, _), _) =
+            route_observed(u64::MAX, false, false, Some(deny)).await;
+        assert!(response.starts_with(line), "got: {response}");
+        let body: serde_json::Value =
+            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({"error":{
+                "message":"Not paid: over your ceiling.",
+                "type":"permission_error","code":"plugin_policy_denied"}})
+        );
+        assert_eq!(contacted, 0);
+    }
 }
