@@ -9,6 +9,8 @@
 mod bus;
 mod cleanup;
 pub mod foundation;
+#[cfg(any(target_os = "macos", all(test, unix)))]
+pub(crate) mod launchd_log_bound;
 mod lifecycle;
 mod limits;
 mod management_lifecycle;
