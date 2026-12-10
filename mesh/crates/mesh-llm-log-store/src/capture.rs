@@ -221,6 +221,17 @@ impl FailOpenArtifactCapture {
         }
     }
 
+    /// Remove one batch's files and their emptied directories, leaving the
+    /// sweep of the whole root to [`Self::delete_cascade_artifact_files`].
+    ///
+    /// Returns whether every pointer left the deletion queue.
+    pub fn remove_cascade_artifact_files(&self, pointers: &[CascadeArtifactPointer]) -> bool {
+        let state = self.state.lock().expect("capture state mutex poisoned");
+        // As above, a failure keeps the queued pointers for a later pass.
+        matches!(&*state, CaptureState::Available(store)
+            if store.remove_artifact_files(pointers).is_ok())
+    }
+
     /// Execute a receipt-backed cleanup through the confined artifact owner.
     /// Receipts expose only IDs and counts; they never expose artifact paths.
     pub fn execute_cleanup(

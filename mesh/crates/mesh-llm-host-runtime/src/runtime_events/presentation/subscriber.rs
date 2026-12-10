@@ -153,7 +153,7 @@ pub async fn drive_presentation_subscriber(
     sink: Arc<dyn PresentationSink>,
 ) {
     let coalescer = ProgressCoalescer::new();
-    let mut health_gate = HealthDeliveryGate::new();
+    let mut health_gate = HealthDeliveryGate::for_log_line();
     let mut tick = tokio::time::interval(TUI_RENDER_TICK);
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     loop {
