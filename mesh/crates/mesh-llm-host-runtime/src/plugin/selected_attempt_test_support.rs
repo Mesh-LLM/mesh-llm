@@ -62,6 +62,15 @@ pub(crate) struct PolicyDeny {
 /// A plugin that denies every request, or every dispatch, as `deny` says.
 pub(crate) async fn denying_policy_manager(deny: PolicyDeny) -> PluginManager {
     let deny_through = (!deny.at_received).then_some(u64::MAX);
+    denying_policy_manager_through(deny_through, deny).await
+}
+
+/// A plugin that denies dispatches numbered `<= deny_through` as `deny` says.
+/// `Some(0)` denies only the typed backend's own attempt, past the ingress.
+pub(crate) async fn denying_policy_manager_through(
+    deny_through: Option<u64>,
+    deny: PolicyDeny,
+) -> PluginManager {
     policy_probe(deny_through, false, deny).await.0.manager
 }
 

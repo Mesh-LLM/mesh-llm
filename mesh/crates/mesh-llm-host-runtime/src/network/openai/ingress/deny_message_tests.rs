@@ -3,7 +3,9 @@
 use super::lifecycle_typed_frontend_live_tests::TypedBackend;
 use super::{affinity, election, handle_api_proxy_connection, handle_remote_http_stream, mesh};
 use crate::network::openai::client_stream::ClientStream;
-use crate::plugin::selected_attempt_test_support::{PolicyDeny, denying_policy_manager};
+use crate::plugin::selected_attempt_test_support::{
+    PolicyDeny, denying_policy_manager, denying_policy_manager_through,
+};
 use serde_json::{Value, json};
 use skippy_inference_api::HookedInferenceBackend;
 use std::sync::Arc;
@@ -58,6 +60,14 @@ fn parse(response: &str) -> (u16, Value) {
 }
 
 async fn local_caller(node: &mesh::Node) -> (u16, Value) {
+    local_caller_with(node, raw_request(), targets()).await
+}
+
+async fn local_caller_with(
+    node: &mesh::Node,
+    request: Vec<u8>,
+    targets: election::ModelTargets,
+) -> (u16, Value) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let node = node.clone();
@@ -66,7 +76,7 @@ async fn local_caller(node: &mesh::Node) -> (u16, Value) {
         handle_api_proxy_connection(
             node,
             stream.into(),
-            targets(),
+            targets,
             affinity::AffinityRouter::new(),
             crate::runtime::IngressType::LocalOpenAi,
             None,
@@ -74,7 +84,7 @@ async fn local_caller(node: &mesh::Node) -> (u16, Value) {
         .await;
     });
     let mut client = TcpStream::connect(address).await.unwrap();
-    client.write_all(&raw_request()).await.unwrap();
+    client.write_all(&request).await.unwrap();
     let mut response = String::new();
     tokio::time::timeout(
         Duration::from_secs(20),
@@ -101,6 +111,14 @@ async fn endpoint(alpns: Vec<Vec<u8>>) -> iroh::Endpoint {
 
 /// The same request over an authenticated QUIC stream, as a mesh peer sends it.
 async fn peer_caller(node: &mesh::Node) -> (u16, Value) {
+    peer_caller_with(node, raw_request(), targets()).await
+}
+
+async fn peer_caller_with(
+    node: &mesh::Node,
+    request: Vec<u8>,
+    targets: election::ModelTargets,
+) -> (u16, Value) {
     let server = endpoint(vec![ALPN.to_vec()]).await;
     let client = endpoint(Vec::new()).await;
     let accepting = {
@@ -115,14 +133,14 @@ async fn peer_caller(node: &mesh::Node) -> (u16, Value) {
     let (mut request_send, mut response_recv) = connection.open_bi().await.unwrap();
     request_send.write_all(b"x").await.unwrap();
     let (_accepted, send, recv) = accepting.await.unwrap();
-    let stream = ClientStream::from_quic_with_prefix(recv, send, raw_request());
+    let stream = ClientStream::from_quic_with_prefix(recv, send, request);
     let node = node.clone();
     let remote = client.id();
     let ingress = tokio::spawn(async move {
         handle_remote_http_stream(
             node,
             stream,
-            targets(),
+            targets,
             affinity::AffinityRouter::new(),
             remote,
         )
@@ -225,4 +243,58 @@ async fn the_typed_frontend_answers_both_phases_the_same_way() {
             node.endpoint.close().await;
         }
     }
+}
+
+/// The ingress admits the request and this node's own typed server, reached
+/// over loopback, refuses it: the peer marker on that hop keeps the reason.
+#[tokio::test]
+async fn a_typed_deny_behind_the_ingress_still_keeps_the_reason_from_a_peer() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .unwrap();
+    let deny = PolicyDeny {
+        reason: Some(REASON.into()),
+        ..Default::default()
+    };
+    node.set_plugin_manager(denying_policy_manager_through(Some(0), deny).await)
+        .await;
+    let hooks = crate::plugin::exchange_policy::compose_node_hooks(node.clone());
+    let backend = Arc::new(HookedInferenceBackend::new(
+        Arc::new(TypedBackend {
+            calls: Arc::new(AtomicUsize::new(0)),
+            hooks: hooks.clone(),
+        }),
+        hooks,
+    ));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, skippy_inference_api::router(backend))
+            .await
+            .unwrap();
+    });
+    let mut targets = election::ModelTargets::default();
+    targets.targets.insert(
+        "allowed-model".into(),
+        vec![election::InferenceTarget::Local(port)],
+    );
+    let body = r#"{"model":"allowed-model","prompt":"hi"}"#;
+    let request = format!(
+        "POST /v1/completions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .into_bytes();
+
+    let (code, answer) = local_caller_with(&node, request.clone(), targets.clone()).await;
+    assert_eq!((code, &answer["error"]["message"]), (403, &json!(REASON)));
+    let (code, answer) = peer_caller_with(&node, request, targets).await;
+    assert_eq!(
+        (code, &answer["error"]["message"]),
+        (
+            403,
+            &json!("OpenAI plugin policy denied the selected backend")
+        )
+    );
+    server.abort();
+    node.endpoint.close().await;
 }

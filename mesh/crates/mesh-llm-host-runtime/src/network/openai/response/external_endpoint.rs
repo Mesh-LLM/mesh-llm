@@ -43,7 +43,12 @@ pub(in crate::network::openai) async fn route_http_endpoint_attempt(
         trust: _,
         receipt_audit: _,
     } = logging;
-    let target = match build_external_endpoint_target(base_url, request_path, prefetched) {
+    // An endpoint can lead back to this node's own typed server.
+    let prefetched = crate::network::openai::routing_scope::mark_peer_caller_for_local_server(
+        prefetched,
+        tcp_stream.is_mesh_peer(),
+    );
+    let target = match build_external_endpoint_target(base_url, request_path, &prefetched) {
         Ok(target) => target,
         Err(()) => return RouteAttemptResult::RetryableUnavailable,
     };

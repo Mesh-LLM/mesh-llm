@@ -272,8 +272,14 @@ pub(crate) fn mark_private_for_local_server(raw: &[u8], scope: &PrivateScope) ->
 /// sends it itself only hides its own reason.
 const MESH_PEER_CALLER_HEADER: &str = "x-mesh-peer-caller";
 
-/// `raw` marked as a mesh peer's request.
-pub(crate) fn mark_peer_caller_for_local_server(raw: &[u8]) -> Vec<u8> {
+/// `raw` marked as a mesh peer's request, or as it came for a local caller.
+pub(crate) fn mark_peer_caller_for_local_server(
+    raw: &[u8],
+    caller_is_peer: bool,
+) -> std::borrow::Cow<'_, [u8]> {
+    if !caller_is_peer {
+        return raw.into();
+    }
     let mut raw = raw.to_vec();
     let request_line_end = raw
         .windows(2)
@@ -281,7 +287,7 @@ pub(crate) fn mark_peer_caller_for_local_server(raw: &[u8]) -> Vec<u8> {
         .map_or(0, |at| at + 2);
     let marker = format!("{MESH_PEER_CALLER_HEADER}: 1\r\n");
     raw.splice(request_line_end..request_line_end, marker.into_bytes());
-    raw
+    raw.into()
 }
 
 /// Whether [`mark_peer_caller_for_local_server`] marked this request.

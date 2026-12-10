@@ -40,10 +40,7 @@ pub(super) struct ExchangeHealth {
 #[derive(Debug, Default)]
 pub(crate) struct PhaseResult {
     pub denied: bool,
-    /// The denying plugin's status when it asked for one other than 403.
-    /// Validated to `402` by [`valid_decision`]; a 403 deny leaves it unset.
-    pub deny_status: Option<u16>,
-    /// The deny whose reason answers the caller ([`Self::deny_message`]).
+    /// The deny that answers the caller: its status and its reason.
     pub deny_source: Option<DenySource>,
     /// The request came from a mesh peer, as its session was told.
     pub peer_caller: bool,
@@ -57,10 +54,6 @@ pub(crate) struct PhaseResult {
 
 impl PhaseResult {
     fn merge(&mut self, other: Self) {
-        self.deny_status = merged_deny_status(
-            self.denied.then_some(self.deny_status),
-            other.denied.then_some(other.deny_status),
-        );
         self.denied |= other.denied;
         self.deny_source = DenySource::merge(self.deny_source.take(), other.deny_source);
         self.peer_caller |= other.peer_caller;
@@ -93,24 +86,16 @@ impl PhaseResult {
     }
     pub(crate) fn error_status(&self) -> Option<u16> {
         if self.denied {
-            Some(self.deny_status.unwrap_or(403))
+            Some(
+                self.deny_source
+                    .as_ref()
+                    .map_or(403, |source| source.status),
+            )
         } else if self.required_failure {
             Some(503)
         } else {
             None
         }
-    }
-}
-
-/// Each side is `None` when that plugin did not deny, `Some(None)` for a
-/// plain 403 deny and `Some(Some(402))` for a satisfiable one. A hard 403
-/// from any plugin outranks a satisfiable 402 from another: the caller
-/// cannot buy its way past the stricter gate.
-fn merged_deny_status(mine: Option<Option<u16>>, theirs: Option<Option<u16>>) -> Option<u16> {
-    match (mine, theirs) {
-        (Some(None), _) | (_, Some(None)) | (None, None) => None,
-        (Some(Some(a)), Some(Some(b))) => Some(a.min(b)),
-        (Some(Some(status)), None) | (None, Some(Some(status))) => Some(status),
     }
 }
 
@@ -711,7 +696,6 @@ fn phase_result(name: &str, decision: OpenAiExchangeDecision) -> PhaseResult {
     let denied = decision.decision == OpenAiAdmissionDecision::Deny;
     PhaseResult {
         denied,
-        deny_status: decision.status.filter(|status| *status != 403),
         deny_source: denied.then(|| DenySource::new(name, decision.status, decision.reason)),
         headers: decision.response_headers,
         annotations: decision
