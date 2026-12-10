@@ -262,7 +262,7 @@ impl HttpExchangePolicy for NodeExchangePolicy {
         )
         .await;
         let caller_is_peer =
-            crate::network::openai::routing_scope::is_peer_caller_on_local_server(headers);
+            crate::network::openai::routing_scope::is_peer_caller_in_headers(headers);
         if caller_is_peer {
             session.mark_peer_caller();
         }

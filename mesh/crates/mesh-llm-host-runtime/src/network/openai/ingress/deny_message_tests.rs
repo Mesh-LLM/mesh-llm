@@ -40,6 +40,14 @@ fn raw_request() -> Vec<u8> {
     .into_bytes()
 }
 
+/// `request` with `headers` added after its request line.
+fn with_headers(request: &[u8], headers: &str) -> Vec<u8> {
+    let mut request = request.to_vec();
+    let at = request.windows(2).position(|pair| pair == b"\r\n").unwrap() + 2;
+    request.splice(at..at, headers.bytes());
+    request
+}
+
 fn targets() -> election::ModelTargets {
     // The deny comes before dispatch, so nothing listens on this port.
     let mut targets = election::ModelTargets::default();
@@ -287,14 +295,21 @@ async fn a_typed_deny_behind_the_ingress_still_keeps_the_reason_from_a_peer() {
 
     let (code, answer) = local_caller_with(&node, request.clone(), targets.clone()).await;
     assert_eq!((code, &answer["error"]["message"]), (403, &json!(REASON)));
-    let (code, answer) = peer_caller_with(&node, request, targets).await;
-    assert_eq!(
-        (code, &answer["error"]["message"]),
-        (
-            403,
-            &json!("OpenAI plugin policy denied the selected backend")
-        )
+    // A peer's own marks, whatever they say, are replaced by this node's.
+    let spoofed = with_headers(
+        &request,
+        "x-mesh-peer-caller: no\r\nX-Mesh-Peer-Caller: \r\n",
     );
+    for request in [request, spoofed] {
+        let (code, answer) = peer_caller_with(&node, request, targets.clone()).await;
+        assert_eq!(
+            (code, &answer["error"]["message"]),
+            (
+                403,
+                &json!("OpenAI plugin policy denied the selected backend")
+            )
+        );
+    }
     server.abort();
     node.endpoint.close().await;
 }
@@ -321,13 +336,27 @@ async fn a_marked_request_back_into_the_proxy_keeps_the_reason() {
         };
         node.set_plugin_manager(denying_policy_manager_through(deny_through, deny).await)
             .await;
-        let marked = crate::network::openai::routing_scope::mark_peer_caller_for_local_server(
-            &raw_request(),
-            true,
-        )
-        .into_owned();
+        let mut marked = raw_request();
+        crate::network::openai::routing_scope::mark_peer_caller(&mut marked);
         let (code, body) = local_caller_with(&node, marked, targets()).await;
         assert_eq!((code, &body["error"]["message"]), (403, &json!(fixed)));
         node.endpoint.close().await;
     }
+}
+
+#[test]
+fn the_peer_mark_replaces_any_other_and_unreadable_headers_count_as_a_peer() {
+    use crate::network::openai::routing_scope::{is_peer_caller, mark_peer_caller};
+
+    let mut raw = with_headers(
+        &raw_request(),
+        "x-mesh-peer-caller: no\r\nX-MESH-PEER-CALLER: 0\r\n",
+    );
+    assert!(is_peer_caller(&raw), "any mark counts, whatever its value");
+    mark_peer_caller(&mut raw);
+    let head = String::from_utf8(raw).unwrap().to_ascii_lowercase();
+    assert_eq!(head.matches("x-mesh-peer-caller").count(), 1, "{head}");
+    assert!(head.contains("x-mesh-peer-caller: 1\r\n"), "{head}");
+    assert!(!is_peer_caller(&raw_request()));
+    assert!(is_peer_caller(b"not http\r\n"));
 }

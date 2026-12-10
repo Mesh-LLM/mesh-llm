@@ -267,38 +267,46 @@ pub(crate) fn mark_private_for_local_server(raw: &[u8], scope: &PrivateScope) ->
     raw
 }
 
-/// Names, on the loopback hop to this node's own server, a request a mesh peer
-/// sent: its hooks keep a plugin's deny reason from that caller. A client that
-/// sends it itself only hides its own reason.
+/// Marks a request a mesh peer sent, put on it once where it enters this node,
+/// so every later hop, the loopback ones included, knows to keep a plugin's
+/// deny reason from that caller. A client that sends it only hides its own.
 const MESH_PEER_CALLER_HEADER: &str = "x-mesh-peer-caller";
 
-/// `raw` marked as a mesh peer's request, or as it came for a local caller.
-pub(crate) fn mark_peer_caller_for_local_server(
-    raw: &[u8],
-    caller_is_peer: bool,
-) -> std::borrow::Cow<'_, [u8]> {
-    if !caller_is_peer {
-        return raw.into();
+/// Mark `raw` as a mesh peer's request, replacing any mark the peer sent.
+pub(crate) fn mark_peer_caller(raw: &mut Vec<u8>) {
+    let head_end = raw
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .map_or(raw.len(), |at| at + 2);
+    let mut marked = Vec::with_capacity(raw.len() + MESH_PEER_CALLER_HEADER.len() + 5);
+    for (index, line) in raw[..head_end]
+        .split_inclusive(|&byte| byte == b'\n')
+        .enumerate()
+    {
+        let name = line.split(|&byte| byte == b':').next().unwrap_or_default();
+        if index == 0 {
+            marked.extend_from_slice(line);
+            marked.extend_from_slice(format!("{MESH_PEER_CALLER_HEADER}: 1\r\n").as_bytes());
+        } else if !name
+            .trim_ascii()
+            .eq_ignore_ascii_case(MESH_PEER_CALLER_HEADER.as_bytes())
+        {
+            marked.extend_from_slice(line);
+        }
     }
-    let mut raw = raw.to_vec();
-    let request_line_end = raw
-        .windows(2)
-        .position(|pair| pair == b"\r\n")
-        .map_or(0, |at| at + 2);
-    let marker = format!("{MESH_PEER_CALLER_HEADER}: 1\r\n");
-    raw.splice(request_line_end..request_line_end, marker.into_bytes());
-    raw.into()
+    marked.extend_from_slice(&raw[head_end..]);
+    *raw = marked;
 }
 
-/// Whether the raw request `raw` carries that mark: a mesh peer's request that
-/// a local endpoint sent back into this node's proxy.
-pub(crate) fn is_peer_caller_in_raw(raw: &[u8]) -> bool {
+/// Whether the raw request `raw` is a mesh peer's. Headers that cannot be read
+/// count as one: the reason stays with this node.
+pub(crate) fn is_peer_caller(raw: &[u8]) -> bool {
     super::request_parse::header_values_from_parsed_raw(raw, MESH_PEER_CALLER_HEADER)
-        .is_ok_and(|values| !values.is_empty())
+        .map_or(true, |values| !values.is_empty())
 }
 
-/// Whether [`mark_peer_caller_for_local_server`] marked this request.
-pub(crate) fn is_peer_caller_on_local_server(headers: &axum::http::HeaderMap) -> bool {
+/// [`is_peer_caller`] for a request this node's typed server parsed.
+pub(crate) fn is_peer_caller_in_headers(headers: &axum::http::HeaderMap) -> bool {
     headers.contains_key(MESH_PEER_CALLER_HEADER)
 }
 

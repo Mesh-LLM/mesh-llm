@@ -26,12 +26,13 @@ pub(super) async fn admit_invocation(
     mut stream: ClientStream,
     dispatch: PreparedSubdispatch<'_>,
     route_observer: OpenAiRouteObserver<'_>,
+    caller_is_peer: bool,
 ) -> Result<ClientStream, Box<proxy::RouteDispatchOutcome>> {
     if let Some(result) = admit(node, dispatch).await {
         let _ = stream.add_response_metadata(result.headers.clone());
         if let Some(status) = result.error_status() {
             let message = result.deny_message(
-                result.peer_caller || stream.is_mesh_peer(),
+                caller_is_peer,
                 "OpenAI plugin policy rejected virtual model dispatch",
             );
             let written =
@@ -53,7 +54,11 @@ mod tests {
     use serde_json::Value;
     use tokio::io::AsyncReadExt;
 
-    async fn rejection(status: Option<u16>, reason: Option<&str>) -> (String, Value) {
+    async fn rejection(
+        status: Option<u16>,
+        reason: Option<&str>,
+        caller_is_peer: bool,
+    ) -> (String, Value) {
         let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
             .await
             .unwrap();
@@ -90,6 +95,7 @@ mod tests {
             downstream.into(),
             dispatch,
             OpenAiRouteObserver::default(),
+            caller_is_peer,
         )
         .await;
         assert!(outcome.is_err(), "the dispatch is refused");
@@ -113,12 +119,21 @@ mod tests {
                 (Some("over your ceiling"), "over your ceiling"),
                 (None, "OpenAI plugin policy rejected virtual model dispatch"),
             ] {
-                let (head, body) = rejection(status, reason).await;
+                let (head, body) = rejection(status, reason, false).await;
                 assert!(head.starts_with(line), "got: {head}");
                 assert_eq!(body["error"]["message"], message);
                 assert_eq!(body["error"]["type"], "permission_error");
                 assert_eq!(body["error"]["code"], "plugin_policy_denied");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_virtual_model_deny_keeps_the_reason_from_a_peer_with_no_session() {
+        let (_, body) = rejection(None, Some("over your ceiling"), true).await;
+        assert_eq!(
+            body["error"]["message"],
+            "OpenAI plugin policy rejected virtual model dispatch"
+        );
     }
 }
