@@ -372,6 +372,19 @@ pub struct OpenAiExchangeEvent {
     /// `peer_blocks_receipts.json`, when the host kept evidence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receipt_evidence_digest: Option<String>,
+    /// On `not_audited` and `unverified`, the host's code for why there was
+    /// no audit, one per "No audit" reason in `docs/RECEIPTS.md`. Absent when
+    /// no verdict named one. A string, so a newer host can add codes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt_no_audit_reason: Option<String>,
+    /// On `failed`, what this node did to the peer: `strike`, `blocked` or
+    /// `not_blocked`. This node's own local action, not a judgement of the
+    /// peer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt_peer_action: Option<String>,
+    /// With `blocked`, when this node's block ends, in Unix milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt_block_until_ms: Option<u64>,
     /// Authenticated remote endpoint for the selected inference attempt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_peer_id: Option<String>,
@@ -483,5 +496,39 @@ mod event_tests {
                 phase == "backend_selected"
             );
         }
+    }
+
+    #[test]
+    fn the_receipt_audit_detail_is_optional_on_the_typed_event() {
+        let old = serde_json::json!({
+            "phase": "exchange_finished", "exchange_id": "e",
+            "endpoint": "chat_completions", "method": "POST", "path": "/v1/chat/completions", "observation_point": "client_egress",
+        });
+        let event: OpenAiExchangeEvent = serde_json::from_value(old).unwrap();
+        assert_eq!(event.receipt_no_audit_reason, None);
+        assert_eq!(event.receipt_peer_action, None);
+        assert_eq!(event.receipt_block_until_ms, None);
+        let written = serde_json::to_value(&event).unwrap();
+        for field in [
+            "receipt_no_audit_reason",
+            "receipt_peer_action",
+            "receipt_block_until_ms",
+        ] {
+            assert!(written.get(field).is_none(), "{field}: {written}");
+        }
+        let new = serde_json::json!({
+            "phase": "exchange_finished", "exchange_id": "e",
+            "endpoint": "chat_completions", "method": "POST", "path": "/v1/chat/completions", "observation_point": "client_egress",
+            "receipt_no_audit_reason": "workers_busy",
+            "receipt_peer_action": "blocked",
+            "receipt_block_until_ms": 7,
+        });
+        let event: OpenAiExchangeEvent = serde_json::from_value(new).unwrap();
+        assert_eq!(
+            event.receipt_no_audit_reason.as_deref(),
+            Some("workers_busy")
+        );
+        assert_eq!(event.receipt_peer_action.as_deref(), Some("blocked"));
+        assert_eq!(event.receipt_block_until_ms, Some(7));
     }
 }

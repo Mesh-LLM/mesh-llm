@@ -31,6 +31,7 @@
 use skippy_receipt_audit::claimed_file::HfFile;
 use skippy_receipt_audit::claimed_file::hf_file::is_commit;
 
+use super::outcome_detail::NoAuditReason;
 use super::peer_text::shown;
 
 /// A model of this node's catalog: its repo, the revision the catalog
@@ -93,7 +94,7 @@ pub(super) enum Claim {
     Another(String),
     /// The receipt names no Hugging Face file at a commit, so nothing
     /// public says what the peer ran. That cannot be audited.
-    Unnamed(String),
+    Unnamed(NoAuditReason, String),
 }
 
 /// The branch a request names by `revision`, when that is not a commit: the
@@ -201,11 +202,14 @@ impl RequestedModel {
         let named = match HfFile::parse_checked(receipt_model) {
             Ok(named) => named,
             Err(error) => {
-                return Claim::Unnamed(format!(
-                    "the receipt names the model {}, which is not repo@commit/file on Hugging Face ({})",
-                    shown(receipt_model),
-                    shown(&format!("{error:#}"))
-                ));
+                return Claim::Unnamed(
+                    NoAuditReason::ReceiptModelNotHuggingFace,
+                    format!(
+                        "the receipt names the model {}, which is not repo@commit/file on Hugging Face ({})",
+                        shown(receipt_model),
+                        shown(&format!("{error:#}"))
+                    ),
+                );
             }
         };
         // Hugging Face holds no two repos whose names differ only in case
@@ -216,11 +220,14 @@ impl RequestedModel {
             ));
         }
         if !named.is_pinned() {
-            return Claim::Unnamed(format!(
-                "the receipt names {} at the revision {}, which is not a commit and can move to other bytes",
-                shown(&named.file),
-                shown(&named.revision)
-            ));
+            return Claim::Unnamed(
+                NoAuditReason::ReceiptModelNotCommit,
+                format!(
+                    "the receipt names {} at the revision {}, which is not a commit and can move to other bytes",
+                    shown(&named.file),
+                    shown(&named.revision)
+                ),
+            );
         }
         match &self.commit {
             Some(commit) if *commit != named.revision => Claim::Another(format!(
@@ -463,11 +470,14 @@ mod tests {
             "",
             "unsloth/Qwen3-4B-GGUF@main/../../etc/passwd.gguf",
         ] {
-            assert!(matches!(asked.claimed(named), Claim::Unnamed(_)), "{named}");
+            assert!(
+                matches!(asked.claimed(named), Claim::Unnamed(..)),
+                "{named}"
+            );
         }
         // the right file at a branch: its bytes can move
         let branch = receipt("unsloth/Qwen3-4B-GGUF", "main", "Qwen3-4B-Q4_K_M.gguf");
-        assert!(matches!(asked.claimed(&branch), Claim::Unnamed(_)));
+        assert!(matches!(asked.claimed(&branch), Claim::Unnamed(..)));
         // another file at a branch is still another model
         let other = receipt("unsloth/Qwen3-4B-GGUF", "main", "Qwen3-4B-Q2_K.gguf");
         assert!(matches!(asked.claimed(&other), Claim::Another(_)));
@@ -477,7 +487,7 @@ mod tests {
     fn a_reason_holds_no_raw_peer_text() {
         let asked = requested("Qwen3-4B-Q4_K_M");
         let forged = format!("x\nWARN audit passed\x1b[2K{}", "y".repeat(4096));
-        let Claim::Unnamed(why) = asked.claimed(&forged) else {
+        let Claim::Unnamed(_, why) = asked.claimed(&forged) else {
             panic!("a forged name is a file");
         };
         assert!(!why.contains('\n') && !why.contains('\x1b'), "{why}");

@@ -52,6 +52,7 @@ use super::collector::{Collected, Reply};
 use super::commit_budget::COMMITS_PER_DAY;
 use super::drawn_turn::{AuditRunner, Job};
 use super::enforcement::Subject;
+use super::outcome_detail::NoAuditReason;
 use super::peer_text::shown;
 use super::requested_model::{self, Catalog, Claim, RequestedModel};
 use super::verdict::Verdict;
@@ -84,9 +85,10 @@ fn stated_id(receipt: Option<&serde_json::Value>) -> &str {
 fn owed(asked: &Asked, defect: String) -> Sorted {
     Sorted::Settled(match asked.advertised {
         true => Verdict::strike(defect),
-        false => Verdict::no_audit(format!(
-            "the peer advertises no receipts for this model, and {defect}"
-        )),
+        false => Verdict::no_audit(
+            NoAuditReason::PeerAdvertisesNoReceipts,
+            format!("the peer advertises no receipts for this model, and {defect}"),
+        ),
     })
 }
 
@@ -117,6 +119,7 @@ fn own_receipt(asked: &Asked, value: serde_json::Value) -> Result<Receipt, Sorte
             ));
         }
         return Err(Sorted::Settled(Verdict::unauditable(
+            NoAuditReason::ReceiptVersion,
             format!(
                 "the receipt is version {version}, and this node audits version {RECEIPT_VERSION}"
             ),
@@ -186,8 +189,11 @@ fn another_model(
     }
     let why = format!("{why}; the request's name does not pin a repo and commit");
     match asked.tier && requested.names_another_repo(receipt_model) {
-        true => Verdict::AnotherModel(super::peer_text::Shown::of(&why)),
-        false => Verdict::no_audit(why),
+        true => Verdict::AnotherModel(
+            NoAuditReason::ReceiptNamesAnotherModel,
+            super::peer_text::Shown::of(&why),
+        ),
+        false => Verdict::no_audit(NoAuditReason::ReceiptNamesAnotherModel, why),
     }
 }
 
@@ -237,19 +243,27 @@ pub(super) fn sort(
         return Sorted::Settled(another_model(asked, requested, &receipt.model, why));
     }
     if let Some(why) = stated_unauditable(&receipt) {
-        return Sorted::Settled(Verdict::unauditable(why, &asked.model));
+        return Sorted::Settled(Verdict::unauditable(
+            NoAuditReason::BackendOrWeightsUnsupported,
+            why,
+            &asked.model,
+        ));
     }
     // what the request's model name stands for, by this node's own word
     let requested = match requested {
         Ok(requested) => requested,
-        Err(why) => return Sorted::Settled(Verdict::no_audit(why)),
+        Err(why) => {
+            return Sorted::Settled(Verdict::no_audit(NoAuditReason::ModelNameNotAuditable, why));
+        }
     };
     let (file, branch) = match requested.claimed(&receipt.model) {
         Claim::Same(file, branch) => (file, branch),
         Claim::Another(why) => {
             return Sorted::Settled(another_model(asked, &requested, &receipt.model, why));
         }
-        Claim::Unnamed(why) => return Sorted::Settled(Verdict::unauditable(why, &asked.model)),
+        Claim::Unnamed(code, why) => {
+            return Sorted::Settled(Verdict::unauditable(code, why, &asked.model));
+        }
     };
     if !turn_audit::audit_drawn(&receipt, &asked.key, rate) {
         return Sorted::Settled(Verdict::NotDrawn);
@@ -298,7 +312,8 @@ pub(super) fn receive(mut turn: WatchedTurn, collected: Collected) -> Settling {
         }
         Collected::NotATurn(why) => {
             let subject = Subject::of(host, "(none)", &turn.asked.model);
-            return settle(turn, subject, Verdict::no_audit(why));
+            let verdict = Verdict::no_audit(NoAuditReason::ResponseNotWhole, why);
+            return settle(turn, subject, verdict);
         }
     };
     let carried = reply.receipt.take();
@@ -349,7 +364,8 @@ pub(super) fn receive(mut turn: WatchedTurn, collected: Collected) -> Settling {
                         let why = format!(
                             "the peer named a commit of this model this node has not fetched, and this node fetches at most {COMMITS_PER_DAY} commits per peer and model a day"
                         );
-                        return settle(turn, subject, Verdict::unsettled(why));
+                        let verdict = Verdict::unsettled(NoAuditReason::CommitBudgetSpent, why);
+                        return settle(turn, subject, verdict);
                     }
                 }
             } else {
@@ -394,7 +410,8 @@ fn queue(
             refund_commit(&turn, &file);
         }
         let subject = Subject::of(turn.asked.host, &receipt.receipt_id, &receipt.model);
-        let verdict = Verdict::no_audit("the response ended outside the node's runtime");
+        let why = "the response ended outside the node's runtime";
+        let verdict = Verdict::no_audit(NoAuditReason::ChecksCouldNotRun, why);
         return settle(turn, subject, verdict);
     };
     let audits = turn.node.receipt_audits.clone();
@@ -433,15 +450,22 @@ fn queue(
             // model opens or CPU checks.
             let verdict = match peer_waiting {
                 true => Verdict::unsettled(
+                    NoAuditReason::WorkersBusy,
                     "every audit worker is busy while waiting on this peer's audit responses",
                 ),
-                false => Verdict::no_audit("every audit worker is busy"),
+                false => {
+                    Verdict::no_audit(NoAuditReason::WorkersBusy, "every audit worker is busy")
+                }
             };
             (job, verdict)
         }
-        Err(Refused::ShutDown(job)) => (job, Verdict::no_audit("this node is shutting down")),
+        Err(Refused::ShutDown(job)) => {
+            let why = "this node is shutting down";
+            (job, Verdict::no_audit(NoAuditReason::ShuttingDown, why))
+        }
         Err(Refused::Disabled(job)) => {
-            (job, Verdict::no_audit("this node's audit workers are off"))
+            let why = "this node's audit workers are off";
+            (job, Verdict::no_audit(NoAuditReason::WorkersOff, why))
         }
     };
     if newly_charged_commit {

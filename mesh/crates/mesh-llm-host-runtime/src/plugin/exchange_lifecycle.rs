@@ -1043,8 +1043,18 @@ impl ExchangeSession {
                 {
                     audit.outcome().await
                 }
-                _ => crate::network::receipt_audit::ReceiptAuditOutcome::status_only(
+                // No receiver: the selected attempt never got one, or the
+                // deferred limit dropped it. Nothing names a reason.
+                None if event["execution_outcome"] == "completed"
+                    && matches!(event["status"].as_u64(), Some(200..=299)) =>
+                {
+                    crate::network::receipt_audit::ReceiptAuditOutcome::status_only(
+                        ReceiptAuditStatus::Unverified,
+                    )
+                }
+                _ => crate::network::receipt_audit::ReceiptAuditOutcome::no_audit(
                     ReceiptAuditStatus::Unverified,
+                    crate::network::receipt_audit::NoAuditReason::ResponseNotWhole,
                 ),
             };
             event["receipt_audit"] = json!(outcome.status);
@@ -1056,6 +1066,15 @@ impl ExchangeSession {
             }
             if let Some(evidence_digest) = outcome.receipt_evidence_digest {
                 event["receipt_evidence_digest"] = json!(evidence_digest);
+            }
+            if let Some(reason) = outcome.no_audit_reason {
+                event["receipt_no_audit_reason"] = json!(reason.code());
+            }
+            if let Some(action) = outcome.peer_action {
+                event["receipt_peer_action"] = json!(action.code());
+                if let Some(until_ms) = action.blocked_until_ms() {
+                    event["receipt_block_until_ms"] = json!(until_ms);
+                }
             }
         }
         event

@@ -1,5 +1,6 @@
 //! Receipt completion gates the final cancellation snapshot.
 use super::*;
+use crate::network::receipt_audit::{NoAuditReason, PeerAction};
 use crate::plugin::{
     config::{PluginHostMode, ResolvedPlugins},
     transport::LocalStream,
@@ -276,6 +277,10 @@ async fn receipt_verdict_is_bound_to_the_selected_attempt_and_completed_delivery
                 receipt_version: Some(7),
                 receipt_evidence_digest: (verdict == ReceiptAuditStatus::Failed)
                     .then(|| "cd".repeat(32)),
+                no_audit_reason: (verdict == ReceiptAuditStatus::NotAudited)
+                    .then_some(NoAuditReason::WorkersBusy),
+                peer_action: (verdict == ReceiptAuditStatus::Failed)
+                    .then_some(PeerAction::Blocked { until_ms: Some(7) }),
             };
             assert_eq!(
                 sender.send(outcome_payload).is_ok(),
@@ -307,6 +312,29 @@ async fn receipt_verdict_is_bound_to_the_selected_attempt_and_completed_delivery
             (expect_identity && verdict == Some(ReceiptAuditStatus::Failed))
                 .then_some("cd".repeat(32))
                 .as_deref()
+        );
+        let reason = if outcome != "completed" {
+            Some("response_not_whole")
+        } else {
+            (expect_identity && verdict == Some(ReceiptAuditStatus::NotAudited))
+                .then_some("workers_busy")
+        };
+        assert_eq!(
+            terminal
+                .get("receipt_no_audit_reason")
+                .and_then(|v| v.as_str()),
+            reason
+        );
+        let blocked = expect_identity && verdict == Some(ReceiptAuditStatus::Failed);
+        assert_eq!(
+            terminal.get("receipt_peer_action").and_then(|v| v.as_str()),
+            blocked.then_some("blocked")
+        );
+        assert_eq!(
+            terminal
+                .get("receipt_block_until_ms")
+                .and_then(|v| v.as_u64()),
+            blocked.then_some(7)
         );
         session.finish(outcome).await;
     }
@@ -457,4 +485,52 @@ async fn partial_raw_denial_write_keeps_actual_prefix_and_transport_failure() {
         session.finish("policy_denied").await;
         manager.shutdown().await;
     }
+}
+
+/// A verdict the audit itself reaches, from the watch of a response to the
+/// terminal event: a peer that advertises no receipts sends none.
+#[tokio::test]
+async fn a_watched_turn_without_a_receipt_reports_why_it_was_not_audited() {
+    use crate::network::request_trust::RequestTrust;
+    use skippy_inference_api::wire_bytes::WireBytesCommitment;
+
+    let node = crate::mesh::Node::new_for_tests(crate::mesh::NodeRole::Client)
+        .await
+        .expect("a test node");
+    let peer = iroh::SecretKey::from_bytes(&[7; 32]).public();
+    let body = r#"{"model":"m","messages":[{"role":"user","content":"hi"}]}"#;
+    let request = format!(
+        "POST /v1/chat/completions HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let watch = crate::network::receipt_audit::watch(
+        &node,
+        peer,
+        request.as_bytes(),
+        RequestTrust::Any { audit: true },
+        true,
+    )
+    .await
+    .expect("watched")
+    .expect("a watch");
+    let answer = br#"{"choices":[{"message":{"content":"yo"}}]}"#;
+    watch.observer.response_status(200);
+    assert!(watch.observer.try_chunk(0, answer));
+    watch.observer.finish(WireBytesCommitment {
+        sha256: String::new(),
+        byte_count: answer.len() as u64,
+        incomplete: None,
+        side_stream_complete: true,
+    });
+    let outcome = watch
+        .verdict
+        .expect("a verdict is wanted")
+        .await
+        .expect("a verdict");
+    assert_eq!(outcome.status, ReceiptAuditStatus::Unverified);
+    assert_eq!(
+        outcome.no_audit_reason,
+        Some(NoAuditReason::PeerAdvertisesNoReceipts)
+    );
+    assert_eq!(outcome.peer_action, None);
 }
