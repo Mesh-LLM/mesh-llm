@@ -77,7 +77,9 @@ from the pinned Skippy release.
 The build matrix runs short CPU host smokes on Linux x86_64, macOS and Windows.
 Linux arm64 validates its archive without repeating inference. The macOS and
 Windows smokes install the pinned Skippy CPU package into a private cache.
-Representative CUDA and ROCm host smokes remain a release-readiness item;
+The [GPU host smoke results](../../../../RELEASE.md#gpu-host-smokes) include
+the passing CUDA test and the [ROCm receipt for Skippy v0.80.13](../../../../RELEASE.md#rocm-smoke-receipt),
+the version pinned on `main` by [MeshLLM #3327](https://github.com/Mesh-LLM/mesh-llm/pull/3327).
 Skippy owns runtime backend qualification.
 
 Runs of this workflow do not cancel each other. See `RELEASE.md` for the steps
