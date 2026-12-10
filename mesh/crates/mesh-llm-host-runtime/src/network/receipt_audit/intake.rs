@@ -244,7 +244,7 @@ pub(super) fn sort(
     }
     if let Some(why) = stated_unauditable(&receipt) {
         return Sorted::Settled(Verdict::unauditable(
-            NoAuditReason::BackendOrWeightsUnsupported,
+            NoAuditReason::ReceiptNotAuditable,
             why,
             &asked.model,
         ));

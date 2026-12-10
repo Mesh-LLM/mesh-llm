@@ -1043,18 +1043,9 @@ impl ExchangeSession {
                 {
                     audit.outcome().await
                 }
-                // No receiver: the selected attempt never got one, or the
-                // deferred limit dropped it. Nothing names a reason.
-                None if event["execution_outcome"] == "completed"
-                    && matches!(event["status"].as_u64(), Some(200..=299)) =>
-                {
-                    crate::network::receipt_audit::ReceiptAuditOutcome::status_only(
-                        ReceiptAuditStatus::Unverified,
-                    )
-                }
-                _ => crate::network::receipt_audit::ReceiptAuditOutcome::no_audit(
+                // No verdict was read, so nothing gives a no-audit reason.
+                _ => crate::network::receipt_audit::ReceiptAuditOutcome::status_only(
                     ReceiptAuditStatus::Unverified,
-                    crate::network::receipt_audit::NoAuditReason::ResponseNotWhole,
                 ),
             };
             event["receipt_audit"] = json!(outcome.status);

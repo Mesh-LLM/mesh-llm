@@ -178,9 +178,9 @@ did to the peer on a failure, in optional, additive fields:
 | `receipt_block_until_ms` | With `blocked`, when this node's block ends, in Unix milliseconds |
 
 `receipt_no_audit_reason` is absent on `passed`, `not_drawn` and `failed`, and
-when no audit verdict exists to give a reason: the selected attempt had no
-audit, the deferred-terminal queue was full, or no verdict arrived in time. A
-response that did not complete with a 2xx status reports `response_not_whole`.
+when the host read no audit verdict: the selected attempt had no audit, the
+response did not complete with a 2xx status, the deferred-terminal queue was
+full, or no verdict arrived in time.
 
 A block made by an audit is also published once, best effort, on the
 [`routing.choice.v1` channel](README.md#peer-routing-blocks), with `until_ms`

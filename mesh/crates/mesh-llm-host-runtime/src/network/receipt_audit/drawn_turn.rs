@@ -215,11 +215,7 @@ fn audit_against(
     let runtime = setup.model.runtime();
     if let Some(why) = coverage::unauditable(turn.receipt, &setup.weights, &runtime) {
         return (
-            Verdict::unauditable(
-                NoAuditReason::BackendOrWeightsUnsupported,
-                why,
-                &turn.asked.model,
-            ),
+            Verdict::unauditable(NoAuditReason::ReceiptNotAuditable, why, &turn.asked.model),
             false,
         );
     }

@@ -313,12 +313,8 @@ async fn receipt_verdict_is_bound_to_the_selected_attempt_and_completed_delivery
                 .then_some("cd".repeat(32))
                 .as_deref()
         );
-        let reason = if outcome != "completed" {
-            Some("response_not_whole")
-        } else {
-            (expect_identity && verdict == Some(ReceiptAuditStatus::NotAudited))
-                .then_some("workers_busy")
-        };
+        let reason = (expect_identity && verdict == Some(ReceiptAuditStatus::NotAudited))
+            .then_some("workers_busy");
         assert_eq!(
             terminal
                 .get("receipt_no_audit_reason")
@@ -487,6 +483,86 @@ async fn partial_raw_denial_write_keeps_actual_prefix_and_transport_failure() {
     }
 }
 
+/// A buyer exchange whose selected attempt on `peer` waits for an audit.
+async fn audited_exchange(
+    manager: &PluginManager,
+    peer: iroh::EndpointId,
+) -> (ExchangeSession, uuid::Uuid) {
+    let event = request_event(
+        "buyer-exchange".into(),
+        "chat_completions",
+        "POST",
+        "/v1/chat/completions",
+        b"{}",
+        Default::default(),
+        false,
+    );
+    let (mut session, _) = ExchangeSession::begin(manager, event).await;
+    let attempt = uuid::Uuid::new_v4();
+    let selected = json!({
+        "phase": "backend_selected", "attempt": 2,
+        "target_peer_id": hex::encode(peer.as_bytes()),
+        "receipt_audit": "pending", "receipt_audit_attempt_id": attempt,
+    });
+    manager
+        .selected_exchange_phase(session.observation_id(), selected)
+        .await;
+    session.observer().response_status(200);
+    (session, attempt)
+}
+
+async fn test_manager() -> PluginManager {
+    let (mesh_tx, _mesh_rx) = tokio::sync::mpsc::channel(4);
+    PluginManager::start(
+        &ResolvedPlugins {
+            externals: Vec::new(),
+            inactive: Vec::new(),
+        },
+        PluginHostMode {
+            mesh_visibility: mesh_llm_plugin::MeshVisibility::Private,
+        },
+        mesh_tx,
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_failure_reports_an_expiry_only_with_a_timed_block() {
+    let manager = test_manager().await;
+    let peer = iroh::SecretKey::from_bytes(&[3; 32]).public();
+    for (action, code, until_ms) in [
+        (PeerAction::Strike, "strike", None),
+        (PeerAction::NotBlocked, "not_blocked", None),
+        (PeerAction::Blocked { until_ms: None }, "blocked", None),
+        (
+            PeerAction::Blocked { until_ms: Some(9) },
+            "blocked",
+            Some(9),
+        ),
+    ] {
+        let (mut session, attempt) = audited_exchange(&manager, peer).await;
+        let (sender, receiver) = oneshot::channel();
+        manager.record_receipt_audit(session.observation_id(), attempt, peer, receiver);
+        let mut verdict = crate::network::receipt_audit::ReceiptAuditOutcome::status_only(
+            ReceiptAuditStatus::Failed,
+        );
+        verdict.peer_action = Some(action);
+        sender.send(verdict).unwrap();
+        let terminal = session.final_terminal_event("completed").await;
+        assert_eq!(terminal["receipt_peer_action"], code);
+        assert_eq!(
+            terminal
+                .get("receipt_block_until_ms")
+                .and_then(|v| v.as_u64()),
+            until_ms
+        );
+        assert!(terminal.get("receipt_no_audit_reason").is_none());
+        session.finish("completed").await;
+    }
+    manager.shutdown().await;
+}
+
 /// A verdict the audit itself reaches, from the watch of a response to the
 /// terminal event: a peer that advertises no receipts sends none.
 #[tokio::test]
@@ -497,7 +573,9 @@ async fn a_watched_turn_without_a_receipt_reports_why_it_was_not_audited() {
     let node = crate::mesh::Node::new_for_tests(crate::mesh::NodeRole::Client)
         .await
         .expect("a test node");
+    let manager = test_manager().await;
     let peer = iroh::SecretKey::from_bytes(&[7; 32]).public();
+    let (mut session, attempt) = audited_exchange(&manager, peer).await;
     let body = r#"{"model":"m","messages":[{"role":"user","content":"hi"}]}"#;
     let request = format!(
         "POST /v1/chat/completions HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}",
@@ -513,6 +591,12 @@ async fn a_watched_turn_without_a_receipt_reports_why_it_was_not_audited() {
     .await
     .expect("watched")
     .expect("a watch");
+    manager.record_receipt_audit(
+        session.observation_id(),
+        attempt,
+        peer,
+        watch.verdict.expect("a verdict is wanted"),
+    );
     let answer = br#"{"choices":[{"message":{"content":"yo"}}]}"#;
     watch.observer.response_status(200);
     assert!(watch.observer.try_chunk(0, answer));
@@ -522,15 +606,13 @@ async fn a_watched_turn_without_a_receipt_reports_why_it_was_not_audited() {
         incomplete: None,
         side_stream_complete: true,
     });
-    let outcome = watch
-        .verdict
-        .expect("a verdict is wanted")
-        .await
-        .expect("a verdict");
-    assert_eq!(outcome.status, ReceiptAuditStatus::Unverified);
+    let terminal = session.final_terminal_event("completed").await;
+    assert_eq!(terminal["receipt_audit"], "unverified");
     assert_eq!(
-        outcome.no_audit_reason,
-        Some(NoAuditReason::PeerAdvertisesNoReceipts)
+        terminal["receipt_no_audit_reason"],
+        "peer_advertises_no_receipts"
     );
-    assert_eq!(outcome.peer_action, None);
+    assert!(terminal.get("receipt_peer_action").is_none());
+    session.finish("completed").await;
+    manager.shutdown().await;
 }

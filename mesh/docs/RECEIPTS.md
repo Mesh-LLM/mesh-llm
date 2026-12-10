@@ -269,7 +269,7 @@ plugin reads in `receipt_no_audit_reason` (see the
 | `which is not repo@commit/file on Hugging Face` | `receipt_model_not_hugging_face` | The receipt names a bare name or a local path |
 | `which is not a commit and can move to other bytes` | `receipt_model_not_commit` | The receipt names a branch or a tag |
 | `the receipt is version` | `receipt_version` | The peer runs another release |
-| `which no audit covers`, `whose rounding no audit models`, or what the claimed model rules out | `backend_or_weights_unsupported` | The backend, cache type or weights of the turn cannot be audited |
+| `which no audit covers`, `whose rounding`, `no rounding profiles for backend`, `the node ran`, `output weights` | `receipt_not_auditable` | This node cannot audit the runtime, backend, cache type or weights that the receipt states |
 | `at most` ... `commits per peer and model a day` | `commit_budget_spent` | The peer named more new commits of the model than the node fetches in a day |
 | `every audit worker is busy` | `workers_busy` | Every worker audits a turn and has eight more in its queue. Set `[receipts] audit_threads` higher, or `audit_one_in` higher |
 | `this node's audit workers are off` | `workers_off` | The workers ended too many times, or their threads did not start. Start the node again |
@@ -278,8 +278,8 @@ plugin reads in `receipt_no_audit_reason` (see the
 | `the node no longer held the turn` | `turn_no_longer_held` | The node sent the challenge more than 8 s after the receipt, and the peer had needed the room the turn took. A peer keeps a turn for sure for 12 s from its commit, and then while it has room |
 | `the attention rows were not checked` | `attention_rows_not_checked` | The node was ready to ask for the rows later than 28 s after the challenge |
 | `this node could not open the claimed model` | `claimed_model_not_opened` | Hugging Face is out of reach, or the file is over a limit |
-| `checks could not run here`, `no rounding profiles for backend`, `the node ran`, or another failure of the audit on this node | `checks_could_not_run` | A check was not able to run on this machine. See [NO AUDIT causes](https://github.com/Mesh-LLM/skippy/blob/main/docs/RECEIPTS.md#no-audit-causes) |
-| `the response did not end whole`, `the peer answered with status`, `the peer's answer reported an error` | `response_not_whole` | The response was not a whole turn |
+| `checks could not run here`, or another failure of the audit on this node | `checks_could_not_run` | A check was not able to run on this machine. See [NO AUDIT causes](https://github.com/Mesh-LLM/skippy/blob/main/docs/RECEIPTS.md#no-audit-causes) |
+| `the response did not end whole`, `the peer answered with status` | `response_not_whole` | The response was not a whole turn |
 
 **Evidence.** After a failure, the node keeps the evidence under
 `receipt-evidence/` in its identity state directory.

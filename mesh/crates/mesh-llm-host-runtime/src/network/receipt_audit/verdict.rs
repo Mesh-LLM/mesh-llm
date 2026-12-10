@@ -231,7 +231,7 @@ mod tests {
         use ReceiptAuditStatus::{Failed, NotAudited, NotDrawn, Passed, Unverified};
         let unauditable = || {
             Verdict::unauditable(
-                NoAuditReason::BackendOrWeightsUnsupported,
+                NoAuditReason::ReceiptNotAuditable,
                 "a quantized KV cache",
                 "toy",
             )
@@ -267,7 +267,9 @@ mod tests {
     #[test]
     fn a_request_this_node_was_late_with_is_no_audit() {
         let late_challenge = Late::Challenge(Duration::from_secs(12));
-        let Verdict::NoAudit(_, why) = Verdict::of(unanswered("open"), Some(late_challenge)) else {
+        let Verdict::NoAudit(NoAuditReason::ChallengeWindowPassed, why) =
+            Verdict::of(unanswered("open"), Some(late_challenge))
+        else {
             panic!("this node's lateness is held against the peer");
         };
         assert!(
@@ -276,7 +278,9 @@ mod tests {
         );
         // the opening was checked and held; the rows were asked for too late
         let late_rows = Late::Rows(Duration::from_secs(45));
-        let Verdict::NoAudit(_, why) = Verdict::of(unanswered("rows"), Some(late_rows)) else {
+        let Verdict::NoAudit(NoAuditReason::AttentionRowsNotChecked, why) =
+            Verdict::of(unanswered("rows"), Some(late_rows))
+        else {
             panic!("this node's lateness is held against the peer");
         };
         let why = why.to_string();

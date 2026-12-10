@@ -471,13 +471,19 @@ mod tests {
             "unsloth/Qwen3-4B-GGUF@main/../../etc/passwd.gguf",
         ] {
             assert!(
-                matches!(asked.claimed(named), Claim::Unnamed(..)),
+                matches!(
+                    asked.claimed(named),
+                    Claim::Unnamed(NoAuditReason::ReceiptModelNotHuggingFace, _)
+                ),
                 "{named}"
             );
         }
         // the right file at a branch: its bytes can move
         let branch = receipt("unsloth/Qwen3-4B-GGUF", "main", "Qwen3-4B-Q4_K_M.gguf");
-        assert!(matches!(asked.claimed(&branch), Claim::Unnamed(..)));
+        assert!(matches!(
+            asked.claimed(&branch),
+            Claim::Unnamed(NoAuditReason::ReceiptModelNotCommit, _)
+        ));
         // another file at a branch is still another model
         let other = receipt("unsloth/Qwen3-4B-GGUF", "main", "Qwen3-4B-Q2_K.gguf");
         assert!(matches!(asked.claimed(&other), Claim::Another(_)));
