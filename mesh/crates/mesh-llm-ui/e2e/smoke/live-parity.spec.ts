@@ -355,7 +355,8 @@ for (const width of [1440, 390]) {
     await expect(connect.getByText('configured target', { exact: true })).toBeVisible()
     await expect(page.getByText(/The Console URL serves browser Chat, not the inference API/)).toBeVisible()
     await expect(connect.getByText('mesh-llm serve --auto --discover=lab-a', { exact: true })).toBeVisible()
-    if (width >= 1024) {
+    const desktop = width >= 1024
+    if (desktop) {
       await expect(page.getByRole('button', { name: 'API target instructions' })).toHaveCount(0)
       await page.getByRole('button', { name: 'Mesh join and invite instructions' }).click()
     } else {
@@ -363,7 +364,10 @@ for (const width of [1440, 390]) {
       await expect(page.getByRole('button', { name: /^API access/ })).toHaveCount(0)
       await page.getByRole('button', { name: /^Join mesh/ }).click()
     }
-    await expect(page.getByText('mesh-llm client --discover=lab-a', { exact: true })).toBeVisible()
+    const joinMenu = page.getByRole('dialog', { name: desktop ? 'Join or invite' : 'Navigation actions' })
+    await expect(joinMenu.getByText('mesh-llm serve --auto --discover=lab-a', { exact: true })).toBeVisible()
+    await expect(joinMenu.getByRole('button', { name: 'Copy Public mesh command' })).toBeEnabled()
+    await expect(joinMenu.getByRole('button', { name: 'Copy Client-only join command' })).toHaveCount(0)
     await expect(page.getByText(`${remoteOrigin}/v1`, { exact: true })).toHaveCount(0)
     await expect(page.getByText('http://127.0.0.1:9447/v1', { exact: true })).toHaveCount(0)
     await page.screenshot({ path: testInfo.outputPath(`console-api-${width}.png`), fullPage: true })
