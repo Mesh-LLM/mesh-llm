@@ -127,19 +127,50 @@ mod tests {
     }
 
     #[test]
-    fn max_vram_caps_mesh_and_local_runtime_capacities() {
+    fn max_vram_caps_the_device_share_and_host_ram_offload_adds_ram_on_top() {
+        // 40 GB card, 451 GB RAM credit, capped at 32 GB: the mesh sees 32 GB,
+        // and with host-RAM offload the local fit plans on the 32 GB of
+        // device plus the whole RAM credit, not on 32 GB in total (#3179).
         let hw = HardwareSurvey {
             vram_bytes: 491_000_000_000,
             gpu_vram: vec![40_000_000_000],
             gpu_reserved: vec![Some(1_000_000_000)],
             gpus: vec![gpu(40_000_000_000, Some(1_000_000_000), false)],
+            ram_offload_bytes: 451_000_000_000,
             ..HardwareSurvey::default()
         };
 
-        let snapshot = hardware_snapshot_for_start(hw, &NodeRole::Worker, Some(32.0), 0, true);
+        let offload =
+            hardware_snapshot_for_start(hw.clone(), &NodeRole::Worker, Some(32.0), 0, true);
+        assert_eq!(offload.vram_bytes, 32_000_000_000);
+        assert_eq!(offload.local_runtime_capacity_bytes, 483_000_000_000);
+        assert_eq!(offload.memory.ram_offload_bytes, 451_000_000_000);
+        assert_eq!(offload.host_ram_offload_gain_bytes, 0);
 
-        assert_eq!(snapshot.vram_bytes, 32_000_000_000);
-        assert_eq!(snapshot.local_runtime_capacity_bytes, 32_000_000_000);
+        let device_only = hardware_snapshot_for_start(hw, &NodeRole::Worker, Some(32.0), 0, false);
+        assert_eq!(device_only.vram_bytes, 32_000_000_000);
+        assert_eq!(device_only.local_runtime_capacity_bytes, 32_000_000_000);
+        // What the fallback message offers under the cap: the whole credit.
+        assert_eq!(device_only.host_ram_offload_gain_bytes, 451_000_000_000);
+    }
+
+    #[test]
+    fn a_zero_cap_leaves_no_local_budget_even_with_host_ram_offload() {
+        // Clients and nodes without a native runtime start with a 0 GB cap.
+        let hw = HardwareSurvey {
+            vram_bytes: 491_000_000_000,
+            gpu_vram: vec![40_000_000_000],
+            gpu_reserved: vec![Some(1_000_000_000)],
+            gpus: vec![gpu(40_000_000_000, Some(1_000_000_000), false)],
+            ram_offload_bytes: 451_000_000_000,
+            ..HardwareSurvey::default()
+        };
+
+        let snapshot = hardware_snapshot_for_start(hw, &NodeRole::Worker, Some(0.0), 0, true);
+
+        assert_eq!(snapshot.vram_bytes, 0);
+        assert_eq!(snapshot.local_runtime_capacity_bytes, 0);
+        assert_eq!(snapshot.memory.ram_offload_bytes, 0);
     }
 
     #[test]
