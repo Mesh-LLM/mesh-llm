@@ -482,6 +482,7 @@ pub(crate) async fn read_http_request_with_plugin_manager_with_context(
     response_store: Option<Arc<skippy_inference_api::responses::ResponseStore>>,
 ) -> std::result::Result<BufferedHttpRequest, OpenAiRequestReadError> {
     let response_peer = stream.peer_addr().ok().map(|address| address.ip());
+    let mesh_peer = stream.is_mesh_peer();
     let result = read_http_request_with_limits_with_context(
         stream,
         HTTP_READ_LIMITS,
@@ -489,6 +490,7 @@ pub(crate) async fn read_http_request_with_plugin_manager_with_context(
         transforms,
         response_store,
         response_peer,
+        mesh_peer,
     )
     .await;
     match &result {
@@ -517,6 +519,7 @@ where
         RequestTransforms::Skip,
         None,
         None,
+        false,
     )
     .await
     .map_err(OpenAiRequestReadError::into_error)
@@ -529,6 +532,7 @@ async fn read_http_request_with_limits_with_context<S>(
     transforms: RequestTransforms,
     response_store: Option<Arc<skippy_inference_api::responses::ResponseStore>>,
     response_peer: Option<std::net::IpAddr>,
+    mesh_peer: bool,
 ) -> std::result::Result<BufferedHttpRequest, OpenAiRequestReadError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -674,6 +678,7 @@ where
             websocket_upgrade: parsed.is_websocket_upgrade,
             strip_websocket_headers: false,
             ensure_json_content_type: false,
+            mesh_peer,
         },
     )
     .map_err(|error| OpenAiRequestReadError::after_headers(error, &parsed))?;
@@ -1069,6 +1074,8 @@ struct ForwardedRequestRewrite<'a> {
     websocket_upgrade: bool,
     strip_websocket_headers: bool,
     ensure_json_content_type: bool,
+    /// A mesh peer sent this request: mark it so ([`super::routing_scope::MESH_PEER_CALLER_HEADER`]).
+    mesh_peer: bool,
 }
 
 fn finalize_forwarded_request(
@@ -1086,6 +1093,7 @@ fn finalize_forwarded_request(
         websocket_upgrade,
         strip_websocket_headers,
         ensure_json_content_type,
+        mesh_peer,
     } = rewrite;
     let original_body = raw.split_off(header_end);
     // Re-parse with httparse so we iterate over validated header structs.
@@ -1122,6 +1130,10 @@ fn finalize_forwarded_request(
             continue;
         }
         if name.eq_ignore_ascii_case("x-request-id") {
+            continue;
+        }
+        // The node's own mark replaces any a peer sent.
+        if mesh_peer && name.eq_ignore_ascii_case(super::routing_scope::MESH_PEER_CALLER_HEADER) {
             continue;
         }
         // Strip every inbound capsule nonce header on every ingress path. A
@@ -1174,6 +1186,11 @@ fn finalize_forwarded_request(
         rebuilt.extend_from_slice(b"Content-Type: application/json\r\n");
     }
     rebuilt.extend_from_slice(format!("x-request-id: {}\r\n", request_id.as_uuid()).as_bytes());
+    if mesh_peer {
+        rebuilt.extend_from_slice(
+            format!("{}: 1\r\n", super::routing_scope::MESH_PEER_CALLER_HEADER).as_bytes(),
+        );
+    }
     if private_base {
         rebuilt.extend_from_slice(super::routing_scope::private_scope_header_line().as_bytes());
     }

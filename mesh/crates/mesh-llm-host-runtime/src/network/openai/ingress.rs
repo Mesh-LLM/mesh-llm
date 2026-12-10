@@ -1527,7 +1527,7 @@ async fn handle_api_proxy_connection_inner(
     } else {
         super::request_parse::RequestTransforms::Apply
     };
-    let mut request = match proxy::read_http_request_with_plugin_manager_with_context(
+    let request = match proxy::read_http_request_with_plugin_manager_with_context(
         &mut tcp_stream,
         plugin_manager.as_ref(),
         transforms,
@@ -1541,9 +1541,6 @@ async fn handle_api_proxy_connection_inner(
             return;
         }
     };
-    if tcp_stream.is_mesh_peer() {
-        super::routing_scope::mark_peer_caller(&mut request.raw);
-    }
     let Some((tcp_stream, request, scope)) = super::routing_scope::resolve_at_ingress(
         &node,
         tcp_stream,

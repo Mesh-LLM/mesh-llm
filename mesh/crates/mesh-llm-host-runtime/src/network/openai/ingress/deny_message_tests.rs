@@ -336,8 +336,7 @@ async fn a_marked_request_back_into_the_proxy_keeps_the_reason() {
         };
         node.set_plugin_manager(denying_policy_manager_through(deny_through, deny).await)
             .await;
-        let mut marked = raw_request();
-        crate::network::openai::routing_scope::mark_peer_caller(&mut marked);
+        let marked = with_headers(&raw_request(), "x-mesh-peer-caller: 1\r\n");
         let (code, body) = local_caller_with(&node, marked, targets()).await;
         assert_eq!((code, &body["error"]["message"]), (403, &json!(fixed)));
         node.endpoint.close().await;
@@ -345,18 +344,14 @@ async fn a_marked_request_back_into_the_proxy_keeps_the_reason() {
 }
 
 #[test]
-fn the_peer_mark_replaces_any_other_and_unreadable_headers_count_as_a_peer() {
-    use crate::network::openai::routing_scope::{is_peer_caller, mark_peer_caller};
+fn any_mark_or_unreadable_headers_count_as_a_peer() {
+    use crate::network::openai::routing_scope::is_peer_caller;
 
-    let mut raw = with_headers(
-        &raw_request(),
-        "x-mesh-peer-caller: no\r\nX-MESH-PEER-CALLER: 0\r\n",
+    let marked = with_headers(&raw_request(), "X-MESH-PEER-CALLER: no\r\n");
+    assert!(
+        is_peer_caller(&marked),
+        "any mark counts, whatever its value"
     );
-    assert!(is_peer_caller(&raw), "any mark counts, whatever its value");
-    mark_peer_caller(&mut raw);
-    let head = String::from_utf8(raw).unwrap().to_ascii_lowercase();
-    assert_eq!(head.matches("x-mesh-peer-caller").count(), 1, "{head}");
-    assert!(head.contains("x-mesh-peer-caller: 1\r\n"), "{head}");
     assert!(!is_peer_caller(&raw_request()));
     assert!(is_peer_caller(b"not http\r\n"));
 }
