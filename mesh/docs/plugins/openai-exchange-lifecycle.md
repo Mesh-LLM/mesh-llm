@@ -229,6 +229,7 @@ the operator does not reach another node. A deny with no reason keeps the fixed
 text too. When several plugins deny, the answer takes the status and reason of
 one of them: a 403 before a 402, then a deny with a reason, then the plugin name.
 A candidate that was skipped contributes nothing to the answer.
+A reason is shown to a caller, so put no secrets or internal detail in it.
 
 Host fan-out shares one absolute deadline across plugins. Deny wins over allow;
 a required unavailable policy produces a stable OpenAI 503 hook error, while a
