@@ -7,7 +7,7 @@ use crate::plugin::selected_attempt_test_support::{
     PolicyDeny, denying_policy_manager, denying_policy_manager_through,
 };
 use serde_json::{Value, json};
-use skippy_inference_api::{HookedInferenceBackend, InferenceHookPolicy as _};
+use skippy_inference_api::HookedInferenceBackend;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
