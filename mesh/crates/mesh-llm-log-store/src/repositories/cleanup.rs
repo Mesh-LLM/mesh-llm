@@ -916,6 +916,9 @@ impl LogStore {
         id_column: &str,
         max_rows: i64,
     ) -> Result<i64, LogStoreError> {
+        if max_rows == i64::MAX {
+            return Ok(0);
+        }
         let boundary = tx
             .query_row(
                 &format!(

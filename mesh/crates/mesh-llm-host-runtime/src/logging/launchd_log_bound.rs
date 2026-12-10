@@ -8,8 +8,8 @@
 //! so a file can pass it by what one interval writes.
 
 use std::ffi::OsStr;
-use std::fs::{File, OpenOptions};
-use std::io::{self, Seek, SeekFrom};
+use std::fs::OpenOptions;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::os::fd::RawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
@@ -51,11 +51,16 @@ fn bound_logs(service: Option<&OsStr>, log_dir: &Path, targets: &[(RawFd, &str)]
 
 /// Keep the newest `max_bytes` of an oversized log in `<name>.1` and empty it.
 fn bound_log(fd: RawFd, path: &Path, max_bytes: u64) -> io::Result<()> {
-    let Ok(mut source) = File::open(path) else {
+    // Never block or follow a link: something else may sit at the log path.
+    let Ok(mut source) = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)
+    else {
         return Ok(());
     };
     let metadata = source.metadata()?;
-    if metadata.len() <= max_bytes || !is_same_file(fd, &metadata)? {
+    if !metadata.is_file() || metadata.len() <= max_bytes || !is_same_file(fd, &metadata)? {
         return Ok(());
     }
     // Without O_APPEND the next write would land at the old offset and leave
@@ -65,17 +70,21 @@ fn bound_log(fd: RawFd, path: &Path, max_bytes: u64) -> io::Result<()> {
     let mut backup = path.as_os_str().to_owned();
     backup.push(".1");
     let mut staging = backup.clone();
-    staging.push(format!(".tmp-{}", std::process::id()));
+    staging.push(".tmp");
     let staging = Path::new(&staging);
     source.seek(SeekFrom::Start(metadata.len() - max_bytes))?;
     // A fresh file renamed into place: a link at the backup path is replaced,
     // never written through.
+    // A fixed staging name, so one a killed process left behind is reclaimed.
+    let _ = std::fs::remove_file(staging);
     let mut copy = OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(staging)?;
-    let saved = io::copy(&mut source, &mut copy).and_then(|_| std::fs::rename(staging, &backup));
+    // `take` bounds the copy when the log grows while it is read.
+    let saved = io::copy(&mut source.take(max_bytes), &mut copy)
+        .and_then(|_| std::fs::rename(staging, &backup));
     if let Err(error) = saved {
         let _ = std::fs::remove_file(staging);
         return Err(error);

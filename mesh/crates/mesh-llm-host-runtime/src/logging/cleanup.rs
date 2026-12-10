@@ -10,8 +10,8 @@ use std::time::Duration;
 use chrono::{DateTime, SecondsFormat, Utc};
 use mesh_llm_events::logging::identifiers::EventId;
 use mesh_llm_log_store::{
-    CascadeArtifactPointer, FailOpenArtifactCapture, LogStore, RetentionPolicy,
-    RetentionTableResult,
+    CascadeArtifactPointer, FailOpenArtifactCapture, LogStore, RetentionPolicy, RetentionTable,
+    RetentionTablePolicy, RetentionTableResult,
 };
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -28,6 +28,8 @@ const CATCH_UP_MAX_CONSECUTIVE_FAILURES: u32 = 50;
 const CATCH_UP_FAILURE_BACKOFF: Duration = Duration::from_millis(200);
 /// Rewrite the database only when at least this much of it is free.
 const RECLAIM_MIN_FREE_BYTES: u64 = 64 * 1024 * 1024;
+/// Do not rewrite a database holding more live data than this while serving.
+const RECLAIM_MAX_LIVE_BYTES: u64 = 1024 * 1024 * 1024;
 const CLEANUP_COMPLETED_AUDIT: &str = "logging_cleanup_completed";
 const CLEANUP_FAILED_AUDIT: &str = "logging_cleanup_failed";
 
@@ -273,7 +275,9 @@ impl CleanupWorker {
                 return;
             }
 
-            if has_more {
+            // A failed first batch is usually a busy store, which the
+            // catch-up retries, so it does not wait for the next tick.
+            if has_more || startup == CleanupOutcome::Failed {
                 let (outcome, _) = run_cleanup_once_with_cancellation(
                     Arc::clone(&task_cancellation),
                     artifact_capture.clone(),
@@ -629,17 +633,47 @@ fn execute_retention_cleanup(
     // Receipts themselves are subject to the same bounded policy.  A second
     // no-op-style pass after commit records them only while preserving the
     // configured cleanup_runs cap (including a deliberately tiny cap).
-    let receipt_trim = store
-        .apply_retention_policy_map(&policy)
-        .map_err(|error| error.to_string())?;
+    trim_cleanup_receipts(store, &cutoff_before, retention_max_rows)?;
     check_cancelled(&cancellation)?;
-    delete_selected_artifact_files(artifact_capture.as_deref(), &receipt_trim.artifact_pointers);
     if depth == CleanupDepth::CatchUp {
         reclaim_disk_space(&cancellation, store)?;
     }
     // Receipt trimming is bookkeeping, not an operator-visible deletion of
     // retained logging data.
     Ok((batches.deleted_count, batches.has_more))
+}
+
+/// Apply the retention limits to `cleanup_runs` alone: the receipts just
+/// written must not push it past its cap, and trimming any other table here
+/// would run a second batch that startup readiness waits for.
+fn trim_cleanup_receipts(
+    store: &LogStore,
+    cutoff_before: &str,
+    retention_max_rows: u64,
+) -> Result<(), String> {
+    let untouched = RetentionTablePolicy {
+        cutoff_occurred_at: "1970-01-01T00:00:00Z".to_string(),
+        max_rows: i64::MAX as u64,
+    };
+    let table_policies = RetentionTable::ALL
+        .into_iter()
+        .map(|table| {
+            let policy = if table == RetentionTable::CleanupRuns {
+                RetentionTablePolicy {
+                    cutoff_occurred_at: cutoff_before.to_string(),
+                    max_rows: retention_max_rows,
+                }
+            } else {
+                untouched.clone()
+            };
+            (table, policy)
+        })
+        .collect();
+    let policy = RetentionPolicy::new(table_policies).map_err(|error| error.to_string())?;
+    store
+        .apply_retention_policy_map(&policy)
+        .map_err(|error| error.to_string())?;
+    Ok(())
 }
 
 /// Accumulated result of the retention batches of one attempt.
@@ -718,7 +752,7 @@ fn truncate_write_ahead_log(store: &LogStore) {
 /// Best effort: a busy store keeps its free pages until the next attempt.
 fn reclaim_disk_space(cancellation: &CleanupCancellation, store: &LogStore) -> Result<(), String> {
     check_cancelled(cancellation)?;
-    if let Err(error) = store.reclaim_free_space(RECLAIM_MIN_FREE_BYTES) {
+    if let Err(error) = store.reclaim_free_space(RECLAIM_MIN_FREE_BYTES, RECLAIM_MAX_LIVE_BYTES) {
         tracing::debug!("logging store space reclaim deferred: {error}");
     }
     check_cancelled(cancellation)?;
@@ -753,7 +787,11 @@ fn delete_selected_artifact_files(
     artifact_capture: Option<&FailOpenArtifactCapture>,
     pointers: &[CascadeArtifactPointer],
 ) {
-    if let Some(artifact_capture) = artifact_capture {
+    // The file pass also walks the whole artifact root, so skip it for batches
+    // that selected nothing.
+    if let Some(artifact_capture) = artifact_capture
+        && !pointers.is_empty()
+    {
         artifact_capture.delete_cascade_artifact_files(pointers);
     }
 }

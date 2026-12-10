@@ -188,7 +188,16 @@ fn reclaim_shrinks_new_and_legacy_stores_after_a_catch_up() {
         assert!(store.truncate_write_ahead_log().expect("checkpoint"));
         let before = file_len(&store);
 
-        assert!(store.reclaim_free_space(1024 * 1024).expect("reclaim"));
+        assert!(
+            !store
+                .reclaim_free_space(1024 * 1024, 0)
+                .expect("too much live data to rewrite online")
+        );
+        assert!(
+            store
+                .reclaim_free_space(1024 * 1024, u64::MAX)
+                .expect("reclaim")
+        );
         assert!(store.truncate_write_ahead_log().expect("checkpoint"));
 
         assert!(
@@ -204,7 +213,11 @@ fn reclaim_shrinks_new_and_legacy_stores_after_a_catch_up() {
 fn reclaim_leaves_a_mostly_live_or_small_free_list_alone() {
     let (store, _directory) = open_store();
     insert_expired_audit_entry(&store);
-    assert!(!store.reclaim_free_space(1024 * 1024).expect("no-op"));
+    assert!(
+        !store
+            .reclaim_free_space(1024 * 1024, u64::MAX)
+            .expect("no-op")
+    );
 }
 
 #[test]

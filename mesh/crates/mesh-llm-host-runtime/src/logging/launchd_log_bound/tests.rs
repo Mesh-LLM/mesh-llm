@@ -1,3 +1,4 @@
+use std::fs::File;
 use std::io::Write;
 use std::os::fd::AsRawFd;
 
@@ -119,4 +120,24 @@ fn keeps_the_log_when_the_backup_cannot_be_written() {
         2,
         "no staging file is left behind"
     );
+}
+
+#[test]
+fn does_not_block_on_a_pipe_at_the_log_path() {
+    let dir = tempfile::tempdir().expect("log dir");
+    let log = oversized_log(dir.path(), 5_000, "x");
+    let path = dir.path().join("stdout.log");
+    std::fs::remove_file(&path).expect("replace log");
+    let name = std::ffi::CString::new(path.into_os_string().into_encoded_bytes()).expect("path");
+    // SAFETY: `name` is a valid NUL-terminated path.
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+
+    bound_logs(
+        service(),
+        dir.path(),
+        &[(log.as_raw_fd(), "stdout.log")],
+        CAP,
+    );
+
+    assert!(!dir.path().join("stdout.log.1").exists());
 }

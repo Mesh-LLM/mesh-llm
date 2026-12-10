@@ -667,10 +667,12 @@ async fn default_retention_drains_a_backlog_after_startup_without_delaying_it() 
     );
 
     let worker = start_with_defaults(&store, &service);
-    worker.wait_for_startup().await;
-    assert!(
-        audit_rows(&store) > cap + 10_000,
-        "startup runs one bounded batch, not the whole backlog"
+    assert_eq!(
+        worker.wait_for_startup().await,
+        CleanupOutcome::Completed {
+            deleted_count: 2_000
+        },
+        "startup runs one batch per rule, not the whole backlog"
     );
     tokio::time::timeout(Duration::from_secs(120), async {
         while audit_rows(&store) > cap {
@@ -699,6 +701,14 @@ async fn shutdown_stops_a_running_catch_up() {
 
     let worker = start_with_defaults(&store, &service);
     worker.wait_for_startup().await;
+    let after_startup = audit_rows(&store);
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while audit_rows(&store) >= after_startup {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("catch-up is running");
     assert!(worker.shutdown().await, "catch-up must stop on shutdown");
     let remaining = audit_rows(&store);
     assert!(
@@ -707,4 +717,31 @@ async fn shutdown_stops_a_running_catch_up() {
     );
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(audit_rows(&store), remaining);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_busy_store_at_startup_is_caught_up_without_waiting_for_a_tick() {
+    let (_root, store, _capture, service) = setup("2026-08-03T12:00:00Z", 3_600, 100);
+    insert_audit_rows(&store, 1_500, "2026-08-01T00:00:00Z", "expired");
+    let writer = store.reopen_for_background_worker().expect("other writer");
+    writer
+        .conn()
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("hold the write lock");
+
+    let worker = start_with_defaults(&store, &service);
+    assert_eq!(worker.wait_for_startup().await, CleanupOutcome::Failed);
+    writer
+        .conn()
+        .execute_batch("ROLLBACK")
+        .expect("release the lock");
+
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while audit_rows(&store) > 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the catch-up drains the backlog");
+    assert!(worker.shutdown().await);
 }

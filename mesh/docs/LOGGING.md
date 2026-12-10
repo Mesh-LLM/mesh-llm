@@ -176,7 +176,8 @@ second copy of the remaining records.
 
 ### Process output
 
-The `event_system_health` line is written at most once every five minutes, and
+The `event_system_health` line is written at most once every five minutes by
+each of its two producers, so at most twice, and
 per-peer round-trip and inbound-gossip lines are debug output
 (`RUST_LOG=...=debug`). Where the output goes decides who bounds it:
 
