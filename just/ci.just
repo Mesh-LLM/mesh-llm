@@ -19,6 +19,7 @@ lint *ARGS:
     scripts/tests/install-asset-test.sh
     scripts/tests/check-host-imports-test.sh
     scripts/tests/check-release-readiness-test.sh
+    scripts/tests/packaging-handoff-test.sh
     scripts/tests/wait-packaging-receipt-test.sh
     scripts/tests/package-runtime-platform-test.sh
     if command -v powershell >/dev/null 2>&1; then \

@@ -2,7 +2,7 @@ use super::*;
 #[test]
 fn retention_and_replay_logging_changes_remain_staged_without_restart() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&config_path).expect("load");
 
     // Apply baseline config first.
@@ -36,8 +36,6 @@ fn retention_and_replay_logging_changes_remain_staged_without_restart() {
         }
         other => panic!("expected staged apply for dynamic change, got {other:?}"),
     }
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -139,7 +137,7 @@ fn dynamic_limit_change_combined_with_static_change_stays_restart_required() {
 #[test]
 fn dynamic_logging_change_does_not_mask_later_nested_static_change() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&config_path).expect("load");
 
     let base_config = minimal_valid_config();
@@ -160,14 +158,12 @@ fn dynamic_logging_change_does_not_mask_later_nested_static_change() {
             "expected AppliedWithRestartRequired when dynamic and nested static fields change, got {other:?}"
         ),
     }
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn static_logging_changes_return_restart_required_from_config_state() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&config_path).expect("load");
 
     // Apply baseline config first.
@@ -213,6 +209,4 @@ fn static_logging_changes_return_restart_required_from_config_state() {
             }
         }
     }
-
-    std::fs::remove_dir_all(&dir).ok();
 }

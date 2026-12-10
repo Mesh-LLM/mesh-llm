@@ -647,6 +647,8 @@ async fn resolve_model_accepts_short_catalog_name_from_hf_cache() {
     let _hub_cache = EnvVarGuard::set_path("HF_HUB_CACHE", &cache_root);
     let _hf_home = EnvVarGuard::remove("HF_HOME");
     let _xdg_cache_home = EnvVarGuard::remove("XDG_CACHE_HOME");
+    // Resolving records model usage in the mesh cache, which lives under HOME.
+    let _home = EnvVarGuard::set_path("HOME", &cache_root.join("home"));
 
     let repo_id = "bartowski/Llama-3.2-1B-Instruct-GGUF";
     let repo_dir = cache_root.join(huggingface_repo_folder_name(repo_id, RepoTypeModel));
@@ -680,6 +682,8 @@ async fn resolve_model_accepts_non_catalog_name_from_hf_cache() {
     let _hub_cache = EnvVarGuard::set_path("HF_HUB_CACHE", &cache_root);
     let _hf_home = EnvVarGuard::remove("HF_HOME");
     let _xdg_cache_home = EnvVarGuard::remove("XDG_CACHE_HOME");
+    // Resolving records model usage in the mesh cache, which lives under HOME.
+    let _home = EnvVarGuard::set_path("HOME", &cache_root.join("home"));
 
     let repo_id = "someone/Custom-GGUF";
     let repo_dir = cache_root.join(huggingface_repo_folder_name(repo_id, RepoTypeModel));
@@ -719,6 +723,8 @@ async fn cached_hf_gguf_is_preindexed_for_split_standby_inventory() {
     let _hub_cache = EnvVarGuard::set_path("HF_HUB_CACHE", &cache_root);
     let _hf_home = EnvVarGuard::remove("HF_HOME");
     let _xdg_cache_home = EnvVarGuard::remove("XDG_CACHE_HOME");
+    // Resolving records model usage in the mesh cache, which lives under HOME.
+    let _home = EnvVarGuard::set_path("HOME", &cache_root.join("home"));
 
     let repo_id = "someone/Standby-Inventory-GGUF";
     let revision = "b".repeat(40);
@@ -781,6 +787,8 @@ async fn cached_hf_gguf_keeps_the_requested_identity_as_its_declared_ref() {
     let _hub_cache = EnvVarGuard::set_path("HF_HUB_CACHE", &cache_root);
     let _hf_home = EnvVarGuard::remove("HF_HOME");
     let _xdg_cache_home = EnvVarGuard::remove("XDG_CACHE_HOME");
+    // Resolving records model usage in the mesh cache, which lives under HOME.
+    let _home = EnvVarGuard::set_path("HOME", &cache_root.join("home"));
 
     let repo_id = "someone/Declared-Identity-GGUF";
     let revision = "c".repeat(40);
@@ -835,6 +843,8 @@ async fn cached_hf_multipart_gguf_uses_ordered_blob_identities() {
     let _hub_cache = EnvVarGuard::set_path("HF_HUB_CACHE", &cache_root);
     let _hf_home = EnvVarGuard::remove("HF_HOME");
     let _xdg_cache_home = EnvVarGuard::remove("XDG_CACHE_HOME");
+    // Resolving records model usage in the mesh cache, which lives under HOME.
+    let _home = EnvVarGuard::set_path("HOME", &cache_root.join("home"));
 
     let repo_id = "someone/Standby-Multipart-GGUF";
     let revision = "d".repeat(40);
@@ -904,6 +914,8 @@ async fn cached_hf_safetensors_is_refused_with_skippy_conversion_guidance() {
     let _hub_cache = EnvVarGuard::set_path("HF_HUB_CACHE", &cache_root);
     let _hf_home = EnvVarGuard::remove("HF_HOME");
     let _xdg_cache_home = EnvVarGuard::remove("XDG_CACHE_HOME");
+    // Resolving records model usage in the mesh cache, which lives under HOME.
+    let _home = EnvVarGuard::set_path("HOME", &cache_root.join("home"));
 
     let repo_id = "someone/Standby-Inventory-MLX";
     let repo_dir = cache_root.join(huggingface_repo_folder_name(repo_id, RepoTypeModel));
