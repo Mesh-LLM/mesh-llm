@@ -25,6 +25,7 @@ fn len(dir: &Path, name: &str) -> u64 {
 }
 
 #[test]
+#[serial_test::serial(launchd_log_bound)]
 fn rotates_the_service_log_and_keeps_the_newest_bytes() {
     let dir = tempfile::tempdir().expect("log dir");
     let mut log = oversized_log(dir.path(), 5_000, "newest");
@@ -56,6 +57,7 @@ fn rotates_the_service_log_and_keeps_the_newest_bytes() {
 }
 
 #[test]
+#[serial_test::serial(launchd_log_bound)]
 fn leaves_files_of_other_runs_and_small_logs_alone() {
     let dir = tempfile::tempdir().expect("log dir");
     let log = oversized_log(dir.path(), 5_000, "x");
@@ -82,6 +84,7 @@ fn leaves_files_of_other_runs_and_small_logs_alone() {
 }
 
 #[test]
+#[serial_test::serial(launchd_log_bound)]
 fn replaces_a_linked_backup_without_writing_through_it() {
     let dir = tempfile::tempdir().expect("log dir");
     let log = oversized_log(dir.path(), 5_000, "x");
@@ -101,6 +104,7 @@ fn replaces_a_linked_backup_without_writing_through_it() {
 }
 
 #[test]
+#[serial_test::serial(launchd_log_bound)]
 fn keeps_the_log_when_the_backup_cannot_be_written() {
     let dir = tempfile::tempdir().expect("log dir");
     let log = oversized_log(dir.path(), 5_000, "x");
@@ -123,6 +127,7 @@ fn keeps_the_log_when_the_backup_cannot_be_written() {
 }
 
 #[test]
+#[serial_test::serial(launchd_log_bound)]
 fn does_not_block_on_a_pipe_at_the_log_path() {
     let dir = tempfile::tempdir().expect("log dir");
     let log = oversized_log(dir.path(), 5_000, "x");
@@ -140,4 +145,22 @@ fn does_not_block_on_a_pipe_at_the_log_path() {
     );
 
     assert!(!dir.path().join("stdout.log.1").exists());
+}
+
+#[test]
+#[serial_test::serial(launchd_log_bound)]
+fn skips_while_another_rotation_runs() {
+    let dir = tempfile::tempdir().expect("log dir");
+    let log = oversized_log(dir.path(), 5_000, "x");
+
+    let running = ROTATING.lock().expect("rotation guard");
+    bound_logs(
+        service(),
+        dir.path(),
+        &[(log.as_raw_fd(), "stdout.log")],
+        CAP,
+    );
+    drop(running);
+
+    assert_eq!(len(dir.path(), "stdout.log"), 5_000);
 }

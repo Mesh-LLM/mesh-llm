@@ -649,7 +649,43 @@ fn start_with_defaults(store: &Arc<LogStore>, service: &Arc<LoggingService>) -> 
     )
 }
 
-#[tokio::test(flavor = "multi_thread")]
+/// Start a worker whose catch-up stops before its batch number `at`. Returns
+/// the signal that it got there and the sender that lets it go on.
+fn start_held_at_batch(
+    store: &Arc<LogStore>,
+    service: &Arc<LoggingService>,
+    at: usize,
+) -> (
+    CleanupWorker,
+    std::sync::mpsc::Receiver<()>,
+    std::sync::mpsc::SyncSender<()>,
+) {
+    let (entered_tx, entered_rx) = std::sync::mpsc::sync_channel(1);
+    let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
+    let worker = start_with_defaults(store, service);
+    // The test runtime is single-threaded, so the worker task has not run yet.
+    assert!(
+        worker
+            .cancellation
+            .batch_gate
+            .set(BatchGate {
+                at,
+                entered: entered_tx,
+                release: Mutex::new(release_rx),
+            })
+            .is_ok()
+    );
+    (worker, entered_rx, release_tx)
+}
+
+async fn wait_for(entered: std::sync::mpsc::Receiver<()>) {
+    tokio::task::spawn_blocking(move || entered.recv_timeout(Duration::from_secs(60)))
+        .await
+        .expect("wait task")
+        .expect("catch-up reaches the gate");
+}
+
+#[tokio::test]
 async fn default_retention_drains_a_backlog_after_startup_without_delaying_it() {
     let defaults = mesh_llm_config::LoggingConfig::default();
     let (_root, store, _capture, service) = setup(
@@ -657,7 +693,7 @@ async fn default_retention_drains_a_backlog_after_startup_without_delaying_it() 
         defaults.retention_ttl_secs,
         defaults.retention_max_rows,
     );
-    insert_audit_rows(&store, 40_000, "2026-08-01T00:00:00Z", "expired");
+    insert_audit_rows(&store, 5_000, "2026-08-01T00:00:00Z", "expired");
     let cap = defaults.retention_max_rows;
     insert_audit_rows(
         &store,
@@ -666,14 +702,16 @@ async fn default_retention_drains_a_backlog_after_startup_without_delaying_it() 
         "burst",
     );
 
-    let worker = start_with_defaults(&store, &service);
+    let (worker, entered, release) = start_held_at_batch(&store, &service, 0);
+    worker.wait_for_startup().await;
+    wait_for(entered).await;
     assert_eq!(
-        worker.wait_for_startup().await,
-        CleanupOutcome::Completed {
-            deleted_count: 2_000
-        },
+        audit_rows(&store),
+        cap + 5_000,
         "startup runs one batch per rule, not the whole backlog"
     );
+    release.send(()).expect("release the catch-up");
+
     tokio::time::timeout(Duration::from_secs(120), async {
         while audit_rows(&store) > cap {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -694,29 +732,19 @@ async fn default_retention_drains_a_backlog_after_startup_without_delaying_it() 
     assert_eq!(expired, 0);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn shutdown_stops_a_running_catch_up() {
     let (_root, store, _capture, service) = setup("2026-08-03T12:00:00Z", 3_600, 100);
-    insert_audit_rows(&store, 60_000, "2026-08-01T00:00:00Z", "expired");
+    insert_audit_rows(&store, 10_000, "2026-08-01T00:00:00Z", "expired");
 
-    let worker = start_with_defaults(&store, &service);
-    worker.wait_for_startup().await;
-    let after_startup = audit_rows(&store);
-    tokio::time::timeout(Duration::from_secs(60), async {
-        while audit_rows(&store) >= after_startup {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .expect("catch-up is running");
+    let (worker, entered, release) = start_held_at_batch(&store, &service, 1);
+    wait_for(entered).await;
+    // One startup batch and one catch-up batch are committed.
+    assert_eq!(audit_rows(&store), 8_000);
+    worker.cancellation.cancel();
+    release.send(()).expect("release the catch-up");
     assert!(worker.shutdown().await, "catch-up must stop on shutdown");
-    let remaining = audit_rows(&store);
-    assert!(
-        remaining > 0,
-        "shutdown interrupted before the backlog drained"
-    );
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(audit_rows(&store), remaining);
+    assert_eq!(audit_rows(&store), 8_000);
 }
 
 #[tokio::test(flavor = "multi_thread")]

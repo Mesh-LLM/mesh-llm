@@ -367,6 +367,31 @@ impl LogStore {
         Ok(result)
     }
 
+    /// Apply the TTL and row cap to `cleanup_runs` alone, one bounded batch
+    /// each, so writing receipts never runs a second pass over logged data.
+    pub fn trim_cleanup_runs(
+        &self,
+        cutoff_occurred_at: &str,
+        max_rows: u64,
+    ) -> Result<(), LogStoreError> {
+        let policy = RetentionTablePolicy {
+            cutoff_occurred_at: canonical_comparison_timestamp(cutoff_occurred_at)?,
+            max_rows,
+        };
+        self.txn(|tx| {
+            let mut results = BTreeMap::from([(
+                RetentionTable::CleanupRuns,
+                RetentionTableResult {
+                    table: RetentionTable::CleanupRuns,
+                    ttl_deleted_count: 0,
+                    max_rows_deleted_count: 0,
+                },
+            )]);
+            Self::apply_standalone_ttl(tx, RetentionTable::CleanupRuns, &policy, &mut results)?;
+            Self::apply_standalone_cap(tx, RetentionTable::CleanupRuns, &policy, &mut results)
+        })
+    }
+
     fn apply_summary_owner_ttl(
         tx: &Transaction,
         policy: &RetentionTablePolicy,
@@ -916,9 +941,6 @@ impl LogStore {
         id_column: &str,
         max_rows: i64,
     ) -> Result<i64, LogStoreError> {
-        if max_rows == i64::MAX {
-            return Ok(0);
-        }
         let boundary = tx
             .query_row(
                 &format!(

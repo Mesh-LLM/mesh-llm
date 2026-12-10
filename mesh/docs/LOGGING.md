@@ -172,7 +172,9 @@ in the background in further batches, and each periodic run does the same. When
 more than a quarter of the database file (and at least 64 MiB) is free
 afterwards, the file is rewritten with `VACUUM` to return the space to the
 filesystem, which also shrinks older stores. `VACUUM` needs free space for a
-second copy of the remaining records.
+second copy of the remaining records. A file that still holds more than 1 GiB
+of data is not rewritten, so that logging is not stalled; its free pages are
+reused instead.
 
 ### Process output
 

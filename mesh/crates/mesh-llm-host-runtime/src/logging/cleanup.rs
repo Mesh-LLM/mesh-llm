@@ -10,8 +10,8 @@ use std::time::Duration;
 use chrono::{DateTime, SecondsFormat, Utc};
 use mesh_llm_events::logging::identifiers::EventId;
 use mesh_llm_log_store::{
-    CascadeArtifactPointer, FailOpenArtifactCapture, LogStore, RetentionPolicy, RetentionTable,
-    RetentionTablePolicy, RetentionTableResult,
+    CascadeArtifactPointer, FailOpenArtifactCapture, LogStore, RetentionPolicy,
+    RetentionTableResult,
 };
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -38,6 +38,16 @@ const CLEANUP_FAILED_AUDIT: &str = "logging_cleanup_failed";
 struct CleanupCancellation {
     cancelled: AtomicBool,
     store: Option<Arc<LogStore>>,
+    #[cfg(test)]
+    batch_gate: std::sync::OnceLock<BatchGate>,
+}
+
+/// A test-only seam that holds a catch-up before its batch number `at`.
+#[cfg(test)]
+struct BatchGate {
+    at: usize,
+    entered: std::sync::mpsc::SyncSender<()>,
+    release: Mutex<std::sync::mpsc::Receiver<()>>,
 }
 
 impl CleanupCancellation {
@@ -45,6 +55,8 @@ impl CleanupCancellation {
         Self {
             cancelled: AtomicBool::new(false),
             store: Some(store),
+            #[cfg(test)]
+            batch_gate: std::sync::OnceLock::new(),
         }
     }
 
@@ -52,6 +64,16 @@ impl CleanupCancellation {
         Self {
             cancelled: AtomicBool::new(false),
             store: None,
+            #[cfg(test)]
+            batch_gate: std::sync::OnceLock::new(),
+        }
+    }
+
+    #[cfg(test)]
+    fn hold_at_batch(&self, batch: usize) {
+        if let Some(gate) = self.batch_gate.get().filter(|gate| gate.at == batch) {
+            let _ = gate.entered.send(());
+            let _ = gate.release.lock().expect("batch gate").recv();
         }
     }
 
@@ -587,6 +609,9 @@ fn execute_retention_cleanup(
         &policy,
         depth,
     )?;
+    check_cancelled(&cancellation)?;
+    // Removes empty request directories, which failed captures can leave.
+    delete_selected_artifact_files(artifact_capture.as_deref(), &[]);
     let maintenance_deleted = cleanup_maintenance_receipts_if_active(
         &cancellation,
         store,
@@ -633,7 +658,9 @@ fn execute_retention_cleanup(
     // Receipts themselves are subject to the same bounded policy.  A second
     // no-op-style pass after commit records them only while preserving the
     // configured cleanup_runs cap (including a deliberately tiny cap).
-    trim_cleanup_receipts(store, &cutoff_before, retention_max_rows)?;
+    store
+        .trim_cleanup_runs(&cutoff_before, retention_max_rows)
+        .map_err(|error| error.to_string())?;
     check_cancelled(&cancellation)?;
     if depth == CleanupDepth::CatchUp {
         reclaim_disk_space(&cancellation, store)?;
@@ -641,39 +668,6 @@ fn execute_retention_cleanup(
     // Receipt trimming is bookkeeping, not an operator-visible deletion of
     // retained logging data.
     Ok((batches.deleted_count, batches.has_more))
-}
-
-/// Apply the retention limits to `cleanup_runs` alone: the receipts just
-/// written must not push it past its cap, and trimming any other table here
-/// would run a second batch that startup readiness waits for.
-fn trim_cleanup_receipts(
-    store: &LogStore,
-    cutoff_before: &str,
-    retention_max_rows: u64,
-) -> Result<(), String> {
-    let untouched = RetentionTablePolicy {
-        cutoff_occurred_at: "1970-01-01T00:00:00Z".to_string(),
-        max_rows: i64::MAX as u64,
-    };
-    let table_policies = RetentionTable::ALL
-        .into_iter()
-        .map(|table| {
-            let policy = if table == RetentionTable::CleanupRuns {
-                RetentionTablePolicy {
-                    cutoff_occurred_at: cutoff_before.to_string(),
-                    max_rows: retention_max_rows,
-                }
-            } else {
-                untouched.clone()
-            };
-            (table, policy)
-        })
-        .collect();
-    let policy = RetentionPolicy::new(table_policies).map_err(|error| error.to_string())?;
-    store
-        .apply_retention_policy_map(&policy)
-        .map_err(|error| error.to_string())?;
-    Ok(())
 }
 
 /// Accumulated result of the retention batches of one attempt.
@@ -697,7 +691,14 @@ fn apply_retention_batches(
         tables: Vec::new(),
     };
     let mut consecutive_failures = 0;
+    #[cfg(test)]
+    let mut batch_number = 0;
     loop {
+        #[cfg(test)]
+        if depth == CleanupDepth::CatchUp {
+            cancellation.hold_at_batch(batch_number);
+            batch_number += 1;
+        }
         check_cancelled(cancellation)?;
         let result = match store.apply_retention_policy_map(policy) {
             Ok(result) => result,
@@ -714,7 +715,11 @@ fn apply_retention_batches(
         };
         consecutive_failures = 0;
         check_cancelled(cancellation)?;
-        delete_selected_artifact_files(artifact_capture, &result.artifact_pointers);
+        // The file pass also walks the whole artifact root, so batches that
+        // selected nothing skip it; the attempt sweeps once at its end.
+        if !result.artifact_pointers.is_empty() {
+            delete_selected_artifact_files(artifact_capture, &result.artifact_pointers);
+        }
         batches.deleted_count +=
             (result.ttl_deleted_count + result.max_rows_deleted_count).max(0) as u64;
         accumulate_table_results(&mut batches.tables, result.table_results);
@@ -787,11 +792,7 @@ fn delete_selected_artifact_files(
     artifact_capture: Option<&FailOpenArtifactCapture>,
     pointers: &[CascadeArtifactPointer],
 ) {
-    // The file pass also walks the whole artifact root, so skip it for batches
-    // that selected nothing.
-    if let Some(artifact_capture) = artifact_capture
-        && !pointers.is_empty()
-    {
+    if let Some(artifact_capture) = artifact_capture {
         artifact_capture.delete_cascade_artifact_files(pointers);
     }
 }

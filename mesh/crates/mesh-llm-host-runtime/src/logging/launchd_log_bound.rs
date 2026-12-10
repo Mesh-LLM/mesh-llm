@@ -13,6 +13,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::os::fd::RawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
+use std::sync::{Mutex, TryLockError};
 
 /// The service label `mesh-llm setup` registers; launchd passes it to the
 /// processes it starts in `XPC_SERVICE_NAME`.
@@ -38,10 +39,19 @@ pub(crate) fn bound_service_logs() {
     );
 }
 
+/// One rotation at a time: a second would reuse the staging file of a first
+/// that is still stuck in disk I/O.
+static ROTATING: Mutex<()> = Mutex::new(());
+
 fn bound_logs(service: Option<&OsStr>, log_dir: &Path, targets: &[(RawFd, &str)], max_bytes: u64) {
     if service != Some(OsStr::new(SERVICE_LABEL)) {
         return;
     }
+    let _rotating = match ROTATING.try_lock() {
+        Ok(guard) => guard,
+        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+        Err(TryLockError::WouldBlock) => return,
+    };
     for (fd, name) in targets {
         if let Err(error) = bound_log(*fd, &log_dir.join(name), max_bytes) {
             tracing::debug!("could not rotate service log {name}: {error}");
