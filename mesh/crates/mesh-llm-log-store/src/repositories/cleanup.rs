@@ -374,10 +374,9 @@ impl LogStore {
         cutoff_occurred_at: &str,
         max_rows: u64,
     ) -> Result<(), LogStoreError> {
-        let policy = RetentionTablePolicy {
-            cutoff_occurred_at: canonical_comparison_timestamp(cutoff_occurred_at)?,
-            max_rows,
-        };
+        // Validates the pair, rejecting a zero cap before anything is deleted.
+        let validated = RetentionPolicy::uniform(cutoff_occurred_at, max_rows)?;
+        let policy = validated.table(RetentionTable::CleanupRuns).clone();
         self.txn(|tx| {
             let mut results = BTreeMap::from([(
                 RetentionTable::CleanupRuns,
@@ -941,6 +940,10 @@ impl LogStore {
         id_column: &str,
         max_rows: i64,
     ) -> Result<i64, LogStoreError> {
+        // The TTL-only entry points disable the cap this way.
+        if max_rows == i64::MAX {
+            return Ok(0);
+        }
         let boundary = tx
             .query_row(
                 &format!(

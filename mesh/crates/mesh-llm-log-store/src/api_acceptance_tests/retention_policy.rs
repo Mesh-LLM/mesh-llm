@@ -703,3 +703,22 @@ fn deletes_by_another_connection_never_cut_into_the_row_cap() {
 
     assert_eq!(store.count_table("audit_entries").unwrap(), 100);
 }
+
+#[test]
+fn receipt_trim_rejects_a_zero_cap_and_leaves_other_tables_alone() {
+    let (store, _clock, _tmp) = open_store();
+    insert_audit_backlog(&store, 3, "2025-01-01T00:00:00Z", "old");
+    for run in ["a", "b", "c"] {
+        store
+            .insert_cleanup_run(run, "2025-06-02T00:00:00Z", "ttl:audit", "x", 0, None)
+            .expect("insert receipt");
+    }
+
+    assert!(store.trim_cleanup_runs("2025-06-01T00:00:00Z", 0).is_err());
+    store
+        .trim_cleanup_runs("2025-06-01T00:00:00Z", 1)
+        .expect("trim receipts");
+
+    assert_eq!(store.count_table("cleanup_runs").unwrap(), 1);
+    assert_eq!(store.count_table("audit_entries").unwrap(), 3);
+}

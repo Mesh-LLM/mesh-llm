@@ -715,10 +715,10 @@ fn apply_retention_batches(
         };
         consecutive_failures = 0;
         check_cancelled(cancellation)?;
-        // The file pass also walks the whole artifact root, so batches that
-        // selected nothing skip it; the attempt sweeps once at its end.
-        if !result.artifact_pointers.is_empty() {
-            delete_selected_artifact_files(artifact_capture, &result.artifact_pointers);
+        // Batches skip the walk of the whole artifact root; the attempt
+        // sweeps once at its end.
+        if let Some(artifact_capture) = artifact_capture {
+            artifact_capture.remove_cascade_artifact_files(&result.artifact_pointers);
         }
         batches.deleted_count +=
             (result.ttl_deleted_count + result.max_rows_deleted_count).max(0) as u64;
