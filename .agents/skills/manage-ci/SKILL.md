@@ -34,6 +34,9 @@ skill and the inventory in the same change.
   Windows x86_64 and ARM64. Skippy owns backend qualification.
 - The remaining workflows deploy the website and the Fly console, check the
   client Dockerfile, assign pull requests and close stale ones.
+- The Pages build retains recently replaced fingerprinted CSS and JavaScript
+  using the deployed site's asset manifest. PR validation checks the exported
+  asset bytes and runs an offline fixture for two successive deployments.
 
 ## Rules
 
@@ -120,9 +123,10 @@ commands.
 - Never dispatch `release.yml`, push a tag, publish a release or deploy without
   a maintainer asking for exactly that. A canary (`canary: true`) builds and
   checks everything and publishes nothing, but still needs to be asked for.
-- The handoff to `Mesh-LLM/mesh-packaging` is off. `release.yml`'s last job
-  fails on purpose if `MESH_PACKAGING_DISPATCH` is turned on. The proposed
-  contract is `mesh/docs/design/PACKAGING_HANDOFF.md`.
+- The handoff to `Mesh-LLM/mesh-packaging` is opt-in. Keep
+  `MESH_PACKAGING_DISPATCH` off until the receiver passes the two-repository
+  dry run. The contract and fixture workflow are documented in
+  `mesh/docs/design/PACKAGING_HANDOFF.md`.
 - Release signing keys are secrets. Never print them, and never add a step
   that uploads them.
 

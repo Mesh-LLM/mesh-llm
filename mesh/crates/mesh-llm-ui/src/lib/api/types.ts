@@ -191,6 +191,7 @@ export interface LoggingStatus {
 
 export interface StatusPayload {
   node_id: string
+  mesh_name?: string | null
   node_state: 'client' | 'standby' | 'loading' | 'serving'
   is_client?: boolean
   model_name: string
@@ -341,7 +342,7 @@ export interface ChatSSEDeltaEvent {
 }
 
 export interface ChatSSEReasoningDeltaEvent {
-  type: 'response.reasoning_text.delta'
+  type: 'response.reasoning.delta' | 'response.reasoning_text.delta'
   delta: string
   response_id?: string
   output_index?: number

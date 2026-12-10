@@ -237,6 +237,8 @@ jobs:
           echo "MESH_LLM_NATIVE_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
 
       - name: Build the host
+        env:
+          SKIPPY_POSTHOG_KEY: ${{ secrets.SKIPPY_POSTHOG_KEY }}
         run: just release-build ${{ matrix.target == 'aarch64-pc-windows-msvc' && 'arm64' || '' }}
 
       - name: Select the Windows ARM64 build output
@@ -514,6 +516,9 @@ jobs:
       contents: write
     outputs:
       tag_commit: ${{ steps.tag.outputs.commit }}
+      assets_sha256: ${{ steps.inventory.outputs.assets_sha256 }}
+      skippy_release: ${{ steps.packaging.outputs.skippy_release }}
+      skippy_catalog_sha256: ${{ steps.packaging.outputs.skippy_catalog_sha256 }}
     env:
       RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
     steps:
@@ -575,6 +580,24 @@ jobs:
           done
           cp ./* ../release-artifacts/
           cp ../sdk-swift/assets/MeshLLMFFI.xcframework.zip ../release-artifacts/
+      - name: Write the release asset inventory
+        id: inventory
+        run: |
+          set -euo pipefail
+          scripts/write-release-asset-inventory.sh release-artifacts
+          digest="$(sha256sum <release-artifacts/release-assets.sha256)"
+          echo "assets_sha256=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - name: Verify the pinned Skippy runtime catalog for packaging
+        id: packaging
+        if: ${{ vars.MESH_PACKAGING_DISPATCH == 'true' && needs.metadata.outputs.prerelease != 'true' }}
+        run: |
+          set -euo pipefail
+          identity="$(scripts/identify-packaging-skippy-release.sh)"
+          read -r skippy_release skippy_catalog_sha256 <<< "$identity"
+          {
+            echo "skippy_release=$skippy_release"
+            echo "skippy_catalog_sha256=$skippy_catalog_sha256"
+          } >> "$GITHUB_OUTPUT"
       # Swift Package Manager and the SDK packages read these files from the
       # tagged source, so the tag is one commit past main: main plus the
       # Package.swift for this XCFramework, its binding, and the console assets.
@@ -608,29 +631,67 @@ jobs:
           overwrite_files: false
           files: release-artifacts/*
 
-  # Mesh-LLM/mesh-packaging publishes the container images, the npm package
-  # and the Homebrew assets from a MeshLLM release.
-  #
-  # OFF until mesh-packaging is updated: its images-release.yml downloads
-  # native-runtimes.json from the MeshLLM release and plans GPU images from
-  # the GPU archives listed there. MeshLLM no longer publishes either (they
-  # are Skippy's), so a dispatch today fails on the mesh-packaging side. Set
-  # the repository variable MESH_PACKAGING_DISPATCH=true once it reads the
-  # runtime catalog from the Skippy release.
+  # Enable the dispatch only after a two-repository dry run verifies the
+  # contract in mesh/docs/design/PACKAGING_HANDOFF.md.
   dispatch_packaging_release:
     name: Dispatch package and image publishing
     needs: [metadata, publish]
-    if: ${{ vars.MESH_PACKAGING_DISPATCH == 'true' && needs.metadata.outputs.prerelease != 'true' }}
+    if: ${{ !inputs.canary && vars.MESH_PACKAGING_DISPATCH == 'true' && needs.metadata.outputs.prerelease != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      correlation_id: ${{ steps.dispatch.outputs.correlation_id }}
     steps:
-      # The old payload named MeshLLM's own runtime catalog, which no longer
-      # exists. Sending it without that identity would publish packages that
-      # nothing ties to this release, so turning the variable on is an error
-      # until the contract in mesh/docs/design/PACKAGING_HANDOFF.md is in
-      # force on both sides and this job sends it and waits with
-      # scripts/wait-packaging-receipt.sh.
-      - name: Refuse to dispatch without the new contract
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.metadata.outputs.source_sha }}
+          persist-credentials: false
+      - name: Dispatch the verified release to mesh-packaging
+        id: dispatch
+        env:
+          GH_TOKEN: ${{ secrets.MESH_AGENT_IMAGES_DISPATCH_TOKEN }}
+          RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
+          TAG_COMMIT: ${{ needs.publish.outputs.tag_commit }}
+          ASSETS_SHA256: ${{ needs.publish.outputs.assets_sha256 }}
+          SKIPPY_RELEASE: ${{ needs.publish.outputs.skippy_release }}
+          SKIPPY_CATALOG_SHA256: ${{ needs.publish.outputs.skippy_catalog_sha256 }}
         run: |
-          echo "The mesh-packaging handoff is not wired. See mesh/docs/design/PACKAGING_HANDOFF.md." >&2
-          exit 1
+          scripts/dispatch-packaging-release.sh "$RELEASE_TAG" "$TAG_COMMIT" "$ASSETS_SHA256" \
+            "$SKIPPY_RELEASE" "$SKIPPY_CATALOG_SHA256"
+
+  await_packaging_release:
+    name: Verify package and image publishing
+    needs: [metadata, publish, dispatch_packaging_release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 125
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.metadata.outputs.source_sha }}
+          persist-credentials: false
+      - name: Resolve the Mesh release run start time
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          started="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)"
+          [[ "$started" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]
+          echo "created_at=$started" >> "$GITHUB_OUTPUT"
+      - name: Wait for a successful receipt bound to this release
+        env:
+          GH_TOKEN: ${{ secrets.MESH_AGENT_IMAGES_DISPATCH_TOKEN }}
+          RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
+          TAG_COMMIT: ${{ needs.publish.outputs.tag_commit }}
+          ASSETS_SHA256: ${{ needs.publish.outputs.assets_sha256 }}
+          SKIPPY_RELEASE: ${{ needs.publish.outputs.skippy_release }}
+          SKIPPY_CATALOG_SHA256: ${{ needs.publish.outputs.skippy_catalog_sha256 }}
+          CORRELATION_ID: ${{ needs.dispatch_packaging_release.outputs.correlation_id }}
+          CREATED_AT: ${{ steps.start.outputs.created_at }}
+        run: |
+          scripts/wait-packaging-receipt.sh --tag "$RELEASE_TAG" --sha "$TAG_COMMIT" --assets "$ASSETS_SHA256" \
+            --skippy-release "$SKIPPY_RELEASE" --skippy-catalog "$SKIPPY_CATALOG_SHA256" \
+            --correlation "$CORRELATION_ID" --since "$CREATED_AT"

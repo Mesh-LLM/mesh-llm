@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "ai.meshllm"
-version = "0.81.0-rc.1"
+version = "0.81.0"
 
 val androidArtifactId = "meshllm-android"
 
