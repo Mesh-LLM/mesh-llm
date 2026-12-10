@@ -280,7 +280,8 @@ async fn download_hf_assets(
             });
         }
     }
-    download_hf_assets_async(&label, assets, progress).await
+    let api = super::build_hf_tokio_api(false)?;
+    download_hf_assets_async(&api, &label, assets, progress).await
 }
 
 #[derive(Debug)]
@@ -549,13 +550,13 @@ fn emit_or_print_model_progress(
 }
 
 async fn download_hf_assets_async(
+    api: &hf_hub::HFClient,
     label: &str,
     assets: Vec<HfAsset>,
     progress: bool,
 ) -> Result<HfAssetsDownload> {
     let mut console = mesh_llm_events::console_err();
-    let api = super::build_hf_tokio_api(false)?;
-    let download_plan = download_plan_for_assets(&api, assets).await?;
+    let download_plan = download_plan_for_assets(api, assets).await?;
     if progress {
         emit_or_print_model_progress(
             label,
@@ -904,14 +905,14 @@ fn initial_download_plan_for_assets(
     }
 
     for (repo, revision) in config_repos {
-        download_plan.insert((
-            false,
-            HfAsset {
-                repo,
-                revision,
-                file: "config.json".to_string(),
-            },
-        ));
+        let config = HfAsset {
+            repo,
+            revision,
+            file: "config.json".to_string(),
+        };
+        if !download_plan.contains(&(true, config.clone())) {
+            download_plan.insert((false, config));
+        }
     }
 
     Ok(download_plan)
@@ -1081,6 +1082,70 @@ fn path_suffix_matches_ignore_case(path: &Path, expected: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn required_config_download_stops_when_hub_retry_after_exceeds_budget() {
+        use axum::response::IntoResponse;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let requests = Arc::new(AtomicUsize::new(0));
+        let hub_requests = Arc::clone(&requests);
+        let app = axum::Router::new().route(
+            "/owner/model/resolve/main/config.json",
+            axum::routing::head(move || {
+                let count = hub_requests.fetch_add(1, Ordering::Relaxed);
+                async move {
+                    if count == 0 {
+                        (
+                            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                            [(axum::http::header::RETRY_AFTER, "3600")],
+                        )
+                            .into_response()
+                    } else {
+                        axum::http::StatusCode::NOT_FOUND.into_response()
+                    }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+        let cache = tempfile::tempdir().unwrap();
+        const TEST_USER_AGENT: &str = "mesh-llm-catalog-test";
+        let client = hf_hub::HFClient::builder()
+            .endpoint(endpoint)
+            .token("")
+            .user_agent(TEST_USER_AGENT)
+            .client_builder(|| {
+                mesh_llm_system::local_http::local_http_client_builder().user_agent(TEST_USER_AGENT)
+            })
+            .cache_dir(cache.path())
+            .retry_max_attempts(1)
+            .retry_base_delay(std::time::Duration::from_millis(1))
+            .build()
+            .unwrap();
+        let asset = HfAsset {
+            repo: "owner/model".into(),
+            revision: "main".into(),
+            file: "config.json".into(),
+        };
+
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            download_hf_assets_async(&client, "required-config", vec![asset], false),
+        )
+        .await;
+        server.abort();
+
+        let error = result.unwrap().unwrap_err();
+        assert!(
+            matches!(error.downcast_ref::<hf_hub::HFError>(),
+                Some(hf_hub::HFError::Http { context }) if context.status.as_u16() == 503),
+            "{error:#}"
+        );
+        assert_eq!(requests.load(Ordering::Relaxed), 1);
+        assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
+    }
 
     #[test]
     fn test_split_gguf_detection() {
