@@ -70,7 +70,13 @@ impl NodeExchangePolicy {
                     event.as_object_mut().unwrap().remove("exchange_id");
                     manager.selected_exchange_phase(&id, event).await
                 }
-                None => manager.exchange_phase(event).await,
+                // No HTTP exchange says who is calling (a mesh peer's native
+                // chat comes this way), so the plugin's reason is not given.
+                None => {
+                    let mut result = manager.exchange_phase(event).await;
+                    result.peer_caller = true;
+                    result
+                }
             };
         match result.error_status() {
             Some(status @ (402 | 403)) => Err(policy_denial(

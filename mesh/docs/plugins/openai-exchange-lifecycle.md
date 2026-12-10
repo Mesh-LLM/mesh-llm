@@ -225,7 +225,8 @@ A denied caller reads the reason as the OpenAI error `message`, with `code:
 plugin_policy_denied`, on a request that entered this node from its own client:
 any client of this node's API, remote ones included when `listen_all` is on.
 A request a mesh peer sent keeps the host's fixed text, so a reason written for
-the operator does not reach another node. A deny with no reason keeps the fixed
+the operator does not reach another node. So does a backend call that did not
+arrive over HTTP, such as native chat. A deny with no reason keeps the fixed
 text too. When several plugins deny, the answer takes the status and reason of
 one of them: a 403 before a 402, then a deny with a reason, then the plugin name.
 A candidate that was skipped contributes nothing to the answer.

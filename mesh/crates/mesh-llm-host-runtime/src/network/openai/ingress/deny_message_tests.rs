@@ -7,7 +7,7 @@ use crate::plugin::selected_attempt_test_support::{
     PolicyDeny, denying_policy_manager, denying_policy_manager_through,
 };
 use serde_json::{Value, json};
-use skippy_inference_api::HookedInferenceBackend;
+use skippy_inference_api::{HookedInferenceBackend, InferenceHookPolicy as _};
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
@@ -218,7 +218,11 @@ async fn typed_completion(node: &mesh::Node, peer: bool) -> (u16, Value) {
             .await
             .unwrap();
     });
-    let mut request = reqwest::Client::new()
+    // The builder of a clean test environment may set a proxy.
+    let mut request = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .unwrap()
         .post(url)
         .json(&json!({"model":"allowed-model","prompt":"hi"}));
     if peer {
@@ -354,4 +358,23 @@ fn any_mark_or_unreadable_headers_count_as_a_peer() {
     );
     assert!(!is_peer_caller(&raw_request()));
     assert!(is_peer_caller(b"not http\r\n"));
+}
+
+/// A backend called with no HTTP exchange, as a mesh peer's native chat does,
+/// cannot tell who is calling.
+#[tokio::test]
+async fn a_backend_call_outside_an_http_exchange_keeps_the_reason() {
+    let node = denying_node(false, None, Some(REASON)).await;
+    let hooks = crate::plugin::exchange_policy::compose_node_hooks(node.clone());
+    let request: skippy_inference_api::CompletionRequest =
+        serde_json::from_value(json!({"model":"allowed-model","prompt":"hi"})).unwrap();
+    let denial = hooks
+        .admit_effective_completion(&request, "native-call")
+        .await
+        .expect_err("the plugin denies the dispatch");
+    assert_eq!(
+        denial.message(),
+        "OpenAI plugin policy denied the selected backend"
+    );
+    node.endpoint.close().await;
 }
