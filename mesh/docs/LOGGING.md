@@ -168,10 +168,13 @@ by the running host instead of copying values between hosts.
 
 Retention keeps the ledger within these limits without manual work. Startup
 runs one bounded batch, so a backlog does not delay readiness; the rest drains
-in the background in further batches, and each periodic run does the same. When
-more than a quarter of the database file (and at least 64 MiB) is free
-afterwards, the file is rewritten with `VACUUM` to return the space to the
-filesystem, which also shrinks older stores. `VACUUM` needs free space for a
+in the background in further batches, and each periodic run does the same.
+Receipts of manual cleanup operations are the exception: each run removes at
+most 1,000 of them. At the end of a background or periodic run (not the startup
+batch), if more than a quarter of the database file (and at least 64 MiB) is
+free, the file is rewritten with `VACUUM` to return the space to the
+filesystem, which also shrinks older stores. A busy database defers this to the
+next run. `VACUUM` needs free space for a
 second copy of the remaining records. A file that still holds more than 1 GiB
 of data is not rewritten, so that logging is not stalled; its free pages are
 reused instead.
@@ -186,7 +189,9 @@ per-peer round-trip and inbound-gossip lines are debug output
 - The macOS launchd service created by `mesh-llm setup` keeps
   `~/Library/Logs/mesh-llm/stdout.log` and `stderr.log` near 10 MiB each: the
   node checks them every minute and moves the newest 10 MiB to `stdout.log.1`
-  or `stderr.log.1`. This applies only to the process launchd started.
+  or `stderr.log.1`. This applies only to the process launchd started. Lines
+  written between that copy and the emptying of the file are lost, so do not
+  treat the backup as a complete record.
 - The Windows service host rotates its own log at 10 MiB, and the systemd
   service logs to the journal, which applies its own limits.
 - A shell redirect is your file; mesh-llm never truncates it. Bound it with

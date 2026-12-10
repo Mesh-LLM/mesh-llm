@@ -610,8 +610,11 @@ fn execute_retention_cleanup(
         depth,
     )?;
     check_cancelled(&cancellation)?;
-    // Removes empty request directories, which failed captures can leave.
-    delete_selected_artifact_files(artifact_capture.as_deref(), &[]);
+    // Removes empty request directories, which failed captures can leave. It
+    // walks the whole artifact root, so startup readiness does not wait for it.
+    if depth == CleanupDepth::CatchUp {
+        delete_selected_artifact_files(artifact_capture.as_deref(), &[]);
+    }
     let maintenance_deleted = cleanup_maintenance_receipts_if_active(
         &cancellation,
         store,
@@ -717,14 +720,17 @@ fn apply_retention_batches(
         check_cancelled(cancellation)?;
         // Batches skip the walk of the whole artifact root; the attempt
         // sweeps once at its end.
-        if let Some(artifact_capture) = artifact_capture {
-            artifact_capture.remove_cascade_artifact_files(&result.artifact_pointers);
-        }
+        // The queue hands out one bounded batch of files at a time, so more
+        // may wait even when no row is left to delete.
+        let removed_files = !result.artifact_pointers.is_empty()
+            && artifact_capture.is_some_and(|capture| {
+                capture.remove_cascade_artifact_files(&result.artifact_pointers)
+            });
         batches.deleted_count +=
             (result.ttl_deleted_count + result.max_rows_deleted_count).max(0) as u64;
         accumulate_table_results(&mut batches.tables, result.table_results);
-        batches.has_more = result.has_more;
-        if !result.has_more || depth == CleanupDepth::OneBatch {
+        batches.has_more = result.has_more || removed_files;
+        if !batches.has_more || depth == CleanupDepth::OneBatch {
             return Ok(batches);
         }
         std::thread::sleep(CATCH_UP_PAUSE);

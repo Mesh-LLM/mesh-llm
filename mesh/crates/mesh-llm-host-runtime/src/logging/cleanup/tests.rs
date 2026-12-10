@@ -773,3 +773,41 @@ async fn a_busy_store_at_startup_is_caught_up_without_waiting_for_a_tick() {
     .expect("the catch-up drains the backlog");
     assert!(worker.shutdown().await);
 }
+
+#[tokio::test]
+async fn catch_up_drains_queued_artifact_files_with_no_rows_left_to_delete() {
+    let (_root, store, capture, service) = setup("2026-08-03T12:00:00Z", 3_600, 100);
+    for index in 0..2_500 {
+        store
+            .conn()
+            .execute(
+                "INSERT INTO pending_artifact_deletions (artifact_id, request_id) \
+                 VALUES (?1, ?2)",
+                [
+                    format!("artifact-{index:04}"),
+                    format!("request-{index:04}"),
+                ],
+            )
+            .expect("queue artifact deletion");
+    }
+
+    run_cleanup_once_with_cancellation(
+        Arc::new(CleanupCancellation::new(Arc::clone(&store))),
+        Some(capture),
+        service,
+        100,
+        3_600,
+        CleanupDepth::CatchUp,
+    )
+    .await;
+
+    let queued: u64 = store
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM pending_artifact_deletions",
+            [],
+            |row| row.get(0),
+        )
+        .expect("count queued deletions");
+    assert_eq!(queued, 0);
+}
