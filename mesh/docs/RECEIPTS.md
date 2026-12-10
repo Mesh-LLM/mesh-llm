@@ -268,7 +268,7 @@ plugin reads in `receipt_no_audit_reason` (see the
 | `the request's name does not pin a repo and commit` | `receipt_names_another_model` | The receipt names another model than the request, which did not pin the bytes |
 | `which is not repo@commit/file on Hugging Face` | `receipt_model_not_hugging_face` | The receipt names a bare name or a local path |
 | `which is not a commit and can move to other bytes` | `receipt_model_not_commit` | The receipt names a branch or a tag |
-| `the receipt is version` | `receipt_version` | The peer runs another release |
+| `the receipt is version` | `receipt_version_unsupported` | The peer runs another release |
 | `which no audit covers`, `whose rounding`, `no rounding profiles for backend`, `the node ran`, `output weights` | `receipt_not_auditable` | This node cannot audit the runtime, backend, cache type or weights that the receipt states |
 | `at most` ... `commits per peer and model a day` | `commit_budget_spent` | The peer named more new commits of the model than the node fetches in a day |
 | `every audit worker is busy` | `workers_busy` | Every worker audits a turn and has eight more in its queue. Set `[receipts] audit_threads` higher, or `audit_one_in` higher |
@@ -279,7 +279,7 @@ plugin reads in `receipt_no_audit_reason` (see the
 | `the attention rows were not checked` | `attention_rows_not_checked` | The node was ready to ask for the rows later than 28 s after the challenge |
 | `this node could not open the claimed model` | `claimed_model_not_opened` | Hugging Face is out of reach, or the file is over a limit |
 | `checks could not run here`, or another failure of the audit on this node | `checks_could_not_run` | A check was not able to run on this machine. See [NO AUDIT causes](https://github.com/Mesh-LLM/skippy/blob/main/docs/RECEIPTS.md#no-audit-causes) |
-| `the response did not end whole`, `the peer answered with status` | `response_not_whole` | The response was not a whole turn |
+| `the response did not end whole`, `the response had no body`, `the response had no status`, `this node did not read the whole response`, `the peer answered with status` | `response_not_whole` | The response was not a whole turn. A plugin gets a reason only for a response that completed with a 2xx status, so a refused or failed response carries no code |
 
 **Evidence.** After a failure, the node keeps the evidence under
 `receipt-evidence/` in its identity state directory.

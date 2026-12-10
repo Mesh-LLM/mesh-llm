@@ -35,7 +35,7 @@ impl NoAuditReason {
             Self::ReceiptNamesAnotherModel => "receipt_names_another_model",
             Self::ReceiptModelNotHuggingFace => "receipt_model_not_hugging_face",
             Self::ReceiptModelNotCommit => "receipt_model_not_commit",
-            Self::ReceiptVersion => "receipt_version",
+            Self::ReceiptVersion => "receipt_version_unsupported",
             Self::ReceiptNotAuditable => "receipt_not_auditable",
             Self::CommitBudgetSpent => "commit_budget_spent",
             Self::WorkersBusy => "workers_busy",
