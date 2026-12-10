@@ -170,7 +170,7 @@ Retention keeps the ledger within these limits without manual work. Startup
 runs one bounded batch, so a backlog does not delay readiness; the rest drains
 in the background in further batches, and each periodic run does the same.
 Receipts of manual cleanup operations are the exception: each run removes at
-most 1,000 of them. At the end of a background or periodic run (not the startup
+most 1,000 expired ones and another 1,000 beyond the row limit. At the end of a background or periodic run (not the startup
 batch), if more than a quarter of the database file (and at least 64 MiB) is
 free, the file is rewritten with `VACUUM` to return the space to the
 filesystem, which also shrinks older stores. A busy database defers this to the
