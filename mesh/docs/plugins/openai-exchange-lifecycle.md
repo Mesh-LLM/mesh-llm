@@ -222,7 +222,8 @@ validation or another policy's denial. Admission permission is required for a
 denial before dispatch. A terminal response cannot deny completed inference.
 
 A denied caller reads the reason as the OpenAI error `message`, with `code:
-plugin_policy_denied`, on a request that entered this node from its own client.
+plugin_policy_denied`, on a request that entered this node from its own client:
+any client of this node's API, remote ones included when `listen_all` is on.
 A request a mesh peer sent keeps the host's fixed text, so a reason written for
 the operator does not reach another node. A deny with no reason keeps the fixed
 text too. When several plugins deny, the answer takes the status and reason of
