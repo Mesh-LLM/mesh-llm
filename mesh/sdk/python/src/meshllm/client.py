@@ -8,6 +8,7 @@ from threading import Lock
 from typing import Any, TypeVar
 
 from ._binding import native
+from .models import Models
 from .types import (
     LaneCapacity,
     Model,
@@ -259,6 +260,7 @@ class Node:
     def __init__(self, handle: object) -> None:
         self._handle = handle
         self.inference = Inference(handle)
+        self.models = Models(handle)
 
     @classmethod
     def create(
