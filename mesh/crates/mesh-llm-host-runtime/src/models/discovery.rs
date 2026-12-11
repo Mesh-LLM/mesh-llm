@@ -57,7 +57,8 @@ async fn collect_local(node: &mesh::Node, catalog: &mut BTreeMap<String, MeshMod
     let descriptors = node.served_model_descriptors().await;
     let runtimes = node.model_runtime_descriptors.lock().await.clone();
     let hosted = node.hosted_models().await;
-    let endpoints = match node.plugin_manager().await {
+    let plugin_manager = node.plugin_manager().await;
+    let endpoints = match &plugin_manager {
         Some(manager) => manager.inference_endpoints().await?,
         None => Vec::new(),
     };
@@ -113,6 +114,15 @@ async fn collect_local(node: &mesh::Node, catalog: &mut BTreeMap<String, MeshMod
             } else {
                 ModelWorkloadClass::CausalGeneration
             };
+            // As the plugin descriptors: the size the endpoint states, if any.
+            let parameter_counts_b = match &plugin_manager {
+                Some(manager) => {
+                    manager
+                        .endpoint_parameter_counts_b(&endpoint.plugin_name, &endpoint.endpoint_id)
+                        .await
+                }
+                None => BTreeMap::new(),
+            };
             for name in endpoint.models {
                 let descriptor = ServedModelDescriptor {
                     identity: mesh::ServedModelIdentity {
@@ -121,6 +131,7 @@ async fn collect_local(node: &mesh::Node, catalog: &mut BTreeMap<String, MeshMod
                     },
                     metadata: Some(mesh::ServedModelMetadata {
                         workload_class: Some(class),
+                        parameter_count_b: parameter_counts_b.get(&name).copied(),
                         ..Default::default()
                     }),
                     ..Default::default()
