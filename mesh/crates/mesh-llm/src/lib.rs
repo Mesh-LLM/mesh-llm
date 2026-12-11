@@ -48,6 +48,35 @@ pub fn run_build_contract_if_requested() -> Option<i32> {
     })
 }
 
+/// Print a shell completion script and exit, before any process-wide
+/// bootstrap.
+///
+/// A shell profile sources the completion script on every shell startup, so
+/// the request must not prepare model download directories, configure the
+/// Metal pipeline cache, or set up logging and reporting the way ordinary
+/// commands do. `main` calls this before its bootstrap steps; the same
+/// dispatch stays in `run_cli_entrypoint` for callers that enter through
+/// `run_main` directly.
+pub fn run_completions_if_requested() -> Option<i32> {
+    let args: Vec<_> = std::env::args_os().collect();
+    if !args.iter().any(|arg| arg == "completions") {
+        return None;
+    }
+    let Ok(cli) = mesh_llm_cli::Cli::try_parse_from(args) else {
+        return None;
+    };
+    let Some(mesh_llm_cli::Command::Completions { shell }) = cli.command else {
+        return None;
+    };
+    Some(match commands::print_shell_completions(shell) {
+        Ok(()) => 0,
+        Err(error) => {
+            let _ = writeln!(mesh_llm_events::console_err(), "{error:#}");
+            1
+        }
+    })
+}
+
 pub async fn run_main() -> i32 {
     match run_cli_entrypoint().await {
         Ok(()) => 0,
@@ -103,6 +132,8 @@ async fn run_cli_entrypoint() -> anyhow::Result<()> {
     }
     // Sourced from a shell profile on every startup, so it must not set up
     // durable logging or report usage the way the one-shot commands below do.
+    // `main` already answered this before the process bootstrap; this arm
+    // covers callers that enter through `run_main` without one.
     if let Some(mesh_llm_cli::Command::Completions { shell }) = cli.command.as_ref() {
         return commands::print_shell_completions(*shell);
     }

@@ -138,6 +138,10 @@ if [ "${#COMPREPLY[@]}" -gt 0 ]; then printf '%s\n' "${COMPREPLY[@]}"; fi
                 HARNESS,
                 "mesh-llm-completion-test",
             ])
+            // A noninteractive Bash reads `BASH_ENV` even with `--noprofile
+            // --norc`; a startup message in the inherited file would land in
+            // the candidates and fail the exact assertions.
+            .env_remove("BASH_ENV")
             .args(words)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

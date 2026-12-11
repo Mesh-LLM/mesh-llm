@@ -34,6 +34,12 @@ fn completions_set_up_no_logging_and_report_no_usage() {
     let output = command
         .env("HOME", home.path())
         .env("USERPROFILE", home.path())
+        // The process bootstrap writes its Metal pipeline cache under the
+        // cache directory; a temporary one keeps that check platform-neutral.
+        .env("XDG_CACHE_HOME", home.path().join("cache"))
+        .env("LOCALAPPDATA", home.path().join("cache"))
+        // An inherited value would stop the bootstrap from creating its own.
+        .env_remove("GGML_METAL_PIPELINE_CACHE_DIR")
         // The startup check of these prints a warning to stderr when an
         // inherited path is not writable.
         .env("HF_HUB_CACHE", home.path().join("hf-hub-cache"))
@@ -67,6 +73,19 @@ fn completions_set_up_no_logging_and_report_no_usage() {
     assert!(
         !home.path().join("data").exists(),
         "completions must not set up its data directory"
+    );
+    // The bootstrap steps in `main` run before argument dispatch, and they
+    // create directories: the Metal pipeline cache under the platform cache
+    // directory, and the Hugging Face download directories. A `completions`
+    // sourced from a shell profile must leave the home directory untouched,
+    // whatever directory this platform resolves its caches to.
+    let leftovers: Vec<_> = std::fs::read_dir(home.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert!(
+        leftovers.is_empty(),
+        "completions wrote into HOME, so it ran the process bootstrap: {leftovers:?}"
     );
     match reports.accept() {
         Ok((mut connection, _)) => {
