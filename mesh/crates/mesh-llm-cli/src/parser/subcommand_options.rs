@@ -125,7 +125,7 @@ pub struct SetupArgs {
     /// Skip downloading or configuring the native runtime.
     #[arg(long = "skip-runtime")]
     pub skip_runtime: bool,
-    /// Do not install the default plugins (capsules).
+    /// Do not install the default plugins.
     #[arg(long = "skip-plugin-install")]
     pub skip_plugin_install: bool,
     /// Show what setup will install (description, pin, source, privacy
