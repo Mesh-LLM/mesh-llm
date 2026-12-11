@@ -153,6 +153,18 @@ pub(crate) async fn collect_node_status(
         crate::mesh::NodeRole::Client => Some("Client".to_string()),
     };
 
+    let activity_state = Some(
+        match node.activity_policy_guard.effective_state() {
+            crate::runtime::activity_policy::ActivityPolicyState::Accepting => "accepting",
+            crate::runtime::activity_policy::ActivityPolicyState::AcceptingDeprioritized => {
+                "accepting_deprioritized"
+            }
+            crate::runtime::activity_policy::ActivityPolicyState::RemotePaused => "remote_paused",
+            crate::runtime::activity_policy::ActivityPolicyState::AllPaused => "all_paused",
+        }
+        .to_string(),
+    );
+
     let mut serving = node.serving_models().await;
     crate::models::append_external_inference_models(
         &mut serving,
@@ -184,7 +196,7 @@ pub(crate) async fn collect_node_status(
         runtime: Some(RuntimeSummary {
             serving_models: serving,
             inflight_requests: inflight,
-            activity_state: None,
+            activity_state,
             role: role_str,
         }),
         // Report None until inference accounting is wired to real counters.

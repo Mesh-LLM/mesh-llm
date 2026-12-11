@@ -26,11 +26,10 @@ pub(crate) async fn dispatch_runtime_command(
             cache_dir,
             json,
         }) => {
-            let selector = if *available {
-                native_runtime_config_selector(config_path)?
-            } else {
-                None
-            };
+            let selector = available
+                .then(|| native_runtime_config_selector(config_path))
+                .transpose()?
+                .flatten();
             mesh_llm_commands::runtime_native::run_native_runtime_list(
                 *available,
                 manifest.as_deref(),
@@ -319,10 +318,20 @@ pub(crate) async fn run_fleet_status(
         .await?;
         print_control_response("Fleet node status", &body, json_output)
     } else {
+        let token = mesh_llm_commands::owner_control::owner_control_token(port).await?;
         let client = local_http_client_builder()
             .timeout(std::time::Duration::from_secs(5))
             .build()?;
-        let body = fetch_runtime_payload(&client, port, "/api/runtime/node-status").await?;
+        let url = format!("http://127.0.0.1:{port}/api/runtime/node-status");
+        let response = client
+            .get(&url)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"))
+            .send()
+            .await
+            .with_context(|| {
+                format!("Can't connect to mesh-llm on port {port}. Is it running?")
+            })?;
+        let body = response.error_for_status()?.json::<serde_json::Value>().await?;
         if json_output {
             let mut out = mesh_llm_events::machine_out();
             writeln!(out, "{}", serde_json::to_string_pretty(&body)?)?;
@@ -1177,6 +1186,51 @@ mod tests {
         assert_eq!(body.get("ok"), Some(&json!(true)));
         let auth = seen.lock().expect("auth lock").clone();
         assert_eq!(auth, vec!["Bearer ax-secret".to_string()]);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn local_fleet_status_sends_owner_control_credential() {
+        use axum::{Router, routing::get};
+        use std::sync::{Arc, Mutex as StdMutex};
+        use tokio::net::TcpListener as TokioTcpListener;
+
+        let seen = Arc::new(StdMutex::new(Vec::<String>::new()));
+        let seen_app = seen.clone();
+        let app = Router::new().route(
+            "/api/runtime/node-status",
+            get(move |headers: axum::http::HeaderMap| async move {
+                seen_app.lock().expect("auth lock").push(
+                    headers
+                        .get("authorization")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or_default()
+                        .to_string(),
+                );
+                axum::Json(serde_json::json!({
+                    "node_id": "aabbcc",
+                    "version": "0.0.0",
+                    "runtime": {"role": "Worker", "serving_models": []},
+                }))
+            }),
+        );
+        let listener = TokioTcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind loopback");
+        let port = listener.local_addr().expect("addr").port();
+        let server =
+            tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+
+        mesh_llm_commands::owner_control::tests::TEST_TOKEN
+            .scope("fleet-secret".to_string(), async move {
+                super::run_fleet_status(None, port, false)
+                    .await
+                    .expect("fleet status local");
+            })
+            .await;
+
+        let auth = seen.lock().expect("auth lock").clone();
+        assert_eq!(auth, vec!["Bearer fleet-secret".to_string()]);
         server.abort();
     }
 

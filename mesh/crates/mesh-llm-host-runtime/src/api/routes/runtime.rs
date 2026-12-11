@@ -79,7 +79,8 @@ pub(super) async fn handle(
 fn requires_owner_control_credential(method: &str, path_only: &str) -> bool {
     matches!(
         (method, path_only),
-        ("POST", "/api/runtime/control/get-config")
+        ("GET", "/api/runtime/node-status")
+            | ("POST", "/api/runtime/control/get-config")
             | ("POST", "/api/runtime/control/scan-refresh")
             | ("POST", "/api/runtime/control/refresh-inventory")
             | ("POST", "/api/runtime/control/apply-config")

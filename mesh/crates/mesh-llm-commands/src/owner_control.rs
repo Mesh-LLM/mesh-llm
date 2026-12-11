@@ -35,24 +35,24 @@ fn read_token(path: &std::path::Path) -> Result<String> {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+pub mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
 
     tokio::task_local! {
-        pub(crate) static TEST_TOKEN: String;
+        pub static TEST_TOKEN: String;
     }
 
     /// A loopback stub that serves `replies` in order and records every
     /// header line of each request.
-    pub(crate) struct Stub {
-        pub(crate) port: u16,
+    pub struct Stub {
+        pub port: u16,
         requests: Arc<Mutex<Vec<Vec<String>>>>,
     }
 
-    pub(crate) fn serve_in_order(replies: Vec<(u16, String)>) -> Stub {
+    pub fn serve_in_order(replies: Vec<(u16, String)>) -> Stub {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
         let port = listener.local_addr().expect("addr").port();
         let requests = Arc::new(Mutex::new(Vec::new()));
@@ -95,7 +95,7 @@ pub(crate) mod tests {
 
     impl Stub {
         /// All header lines (request line included) of each recorded request.
-        pub(crate) fn request_heads(&self) -> Vec<Vec<String>> {
+        pub fn request_heads(&self) -> Vec<Vec<String>> {
             self.requests.lock().expect("requests lock").clone()
         }
     }
