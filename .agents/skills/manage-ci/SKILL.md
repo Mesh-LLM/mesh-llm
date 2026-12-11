@@ -24,7 +24,7 @@ skill and the inventory in the same change.
 - `ci.yml` runs on every pull request and on pushes to `main`: `just lint`,
   `just test-rust --locked --no-fail-fast` on Linux, macOS and Windows, `just test-ui`,
   `just deny` (RustSec advisories, policy in `deny.toml`), and
-  Linux CPU inference, mesh routing and two-node split smokes plus short CPU host smokes on
+  Linux CPU inference, mesh routing, host-loss and two-node split smokes plus short CPU host smokes on
   macOS and both Windows architectures. Each host smoke installs the published
   Skippy CPU runtime and makes one request. Windows ARM64 also runs the normal
   build and serves from the runtime beside the executable with an empty cache.
