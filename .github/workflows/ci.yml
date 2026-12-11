@@ -259,6 +259,15 @@ jobs:
           MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR: ${{ github.workspace }}/skippy-runtime
         run: scripts/ci-two-node-client-serving-smoke.sh target/debug/mesh-llm target/debug smoke-model.gguf
 
+      # Two hosts serve the model and a client joins them. The host serving a
+      # streamed answer is killed mid-stream: the caller's stream must end
+      # without a [DONE] for the cut answer and a follow-up request must
+      # succeed on the other host.
+      - name: Lose the serving host in the middle of a streamed answer
+        env:
+          MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR: ${{ github.workspace }}/skippy-runtime
+        run: python3 scripts/ci-host-loss-smoke.py target/debug/mesh-llm smoke-model.gguf --device CPU
+
       - name: Restore the split layer package
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
