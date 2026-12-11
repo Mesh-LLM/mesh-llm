@@ -7,11 +7,14 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use ed25519_dalek::SigningKey;
+
 use skippy_receipt_audit::claimed_file::{HfFile, NoSuchFile, NotOnBranch};
 use skippy_receipt_audit::claimed_model::{CacheTypes, ClaimedModel};
 use skippy_receipt_audit::turn_audit::ClaimedSetup;
 use skippy_receipts::glue::GlueEvaluator;
 use skippy_receipts::sampler_request::RequestedSampling;
+use skippy_receipts::turn::BindingRequest;
 
 use super::Asked;
 use super::auditability::Auditability;
@@ -21,13 +24,14 @@ use super::drawn_turn::{DrawnTurn, audit};
 use super::enforcement::{Concluded, Enforcement, Level, Subject};
 use super::evidence_store::EvidenceStore;
 use super::opener::{CHALLENGE_WINDOW, OPEN_WAIT};
+use super::outcome_detail::{NoAuditReason, PeerAction};
 use super::strikes::{STRIKE_LIMIT, Strikes};
 use super::test_support::{
     ASKED_ID, Answers, TOY_MODEL, ToyClaimed, ToyPeer, asked, client_key, peer, reply, toy_peer,
     toy_setup, toy_turn, toy_turn_with,
 };
 use super::verdict::{Proof, Verdict};
-use crate::network::peer_blocks::{PeerBlocks, TIMED_BLOCK_MS, peer_key};
+use crate::network::peer_blocks::{BlockLength, PeerBlocks, Requester, TIMED_BLOCK_MS, peer_key};
 
 const HOUR_MS: u64 = 60 * 60 * 1000;
 /// A time of day for the first verdict of a test.
@@ -74,7 +78,7 @@ fn strike(verdict: &Verdict) -> String {
 
 fn no_audit(verdict: &Verdict) -> String {
     match verdict {
-        Verdict::NoAudit(why) => why.to_string(),
+        Verdict::NoAudit(_, why) => why.to_string(),
         other => panic!("not no audit: {other:?}"),
     }
 }
@@ -82,7 +86,7 @@ fn no_audit(verdict: &Verdict) -> String {
 /// No audit, for a reason a peer can cause.
 fn unsettled(verdict: &Verdict) -> String {
     match verdict {
-        Verdict::Unsettled(why) => why.to_string(),
+        Verdict::Unsettled(_, why) => why.to_string(),
         other => panic!("not unsettled: {other:?}"),
     }
 }
@@ -367,12 +371,35 @@ fn an_audit_this_node_could_not_run_is_no_audit() {
     let peer = ToyPeer::new(turn, Answers::Honest);
     let open = |_: &HfFile| Ok(toy_setup(state.path()));
     let verdict = audit_with(&peer, &asked, &reply(&peer.turn), open);
-    let Verdict::Unauditable { reason, model } = verdict else {
+    let Verdict::Unauditable {
+        code,
+        reason,
+        model,
+    } = verdict
+    else {
         panic!("not unauditable: {verdict:?}");
     };
+    assert_eq!(code, NoAuditReason::ReceiptNotAuditable);
     assert!(reason.to_string().contains("Abacus"), "{reason}");
     assert_eq!(model, asked.model);
     assert!(peer.asked.borrow().is_empty());
+    // a runtime this node does not run is the same: the receipt says so
+    let mut turn = toy_turn(&asked.key);
+    let request = BindingRequest {
+        client_key: asked.key.public(),
+        parent: None,
+        runtime: "skippy-abi 0.0.0".to_owned(),
+        sampler: skippy_receipts::turn::GREEDY.to_owned(),
+    };
+    let peer_key = SigningKey::from_bytes(&[5; 32]);
+    skippy_receipts::turn::bind(&mut turn.receipt, &request, &peer_key);
+    let peer = ToyPeer::new(turn, Answers::Honest);
+    let verdict = audit_with(&peer, &asked, &reply(&peer.turn), open);
+    assert_eq!(
+        verdict.no_audit_reason(),
+        Some(NoAuditReason::ReceiptNotAuditable),
+        "{verdict:?}"
+    );
 }
 
 /// A commit that is not on the branch the request named is a model the
@@ -585,7 +612,13 @@ fn a_pass_and_no_audit_log_and_do_nothing() {
         "{:?}",
         passed.lines
     );
-    let skipped = node.concludes(Verdict::no_audit("the VRF did not draw the turn"), NOW_MS);
+    let skipped = node.concludes(
+        Verdict::no_audit(
+            NoAuditReason::ChecksCouldNotRun,
+            "the VRF did not draw the turn",
+        ),
+        NOW_MS,
+    );
     assert_eq!(levels(&skipped), [Level::Info]);
     assert!(
         skipped.lines[0]
@@ -659,7 +692,10 @@ fn a_pass_clears_no_strike() {
     // a peer that answers one audit in two is still not answering
     for at in 2..10 {
         node.concludes(Verdict::Passed, NOW_MS + at);
-        node.concludes(Verdict::no_audit("not drawn"), NOW_MS + at);
+        node.concludes(
+            Verdict::no_audit(NoAuditReason::ChecksCouldNotRun, "not drawn"),
+            NOW_MS + at,
+        );
     }
     assert!(!node.blocked(NOW_MS + 10));
     node.concludes(Verdict::strike("three"), NOW_MS + 10);
@@ -797,7 +833,7 @@ fn log_lines_and_block_reasons_hold_no_raw_peer_text() {
     let verdicts = || {
         [
             Verdict::Passed,
-            Verdict::no_audit(&forged),
+            Verdict::no_audit(NoAuditReason::ChecksCouldNotRun, &forged),
             Verdict::strike(&forged),
             Verdict::strike(&forged),
             Verdict::strike(&forged),
@@ -830,4 +866,58 @@ fn log_lines_and_block_reasons_hold_no_raw_peer_text() {
     assert_eq!(files.len(), 1);
     let name = files[0].file_name().unwrap().to_string_lossy().into_owned();
     assert!(name.len() < 64 && !name.contains('x'), "{name}");
+}
+
+fn refused_proof() -> Verdict {
+    Verdict::Failed {
+        failures: Vec::new(),
+        proof: Proof::RefusedReceipt(Box::new(toy_turn(&client_key()).receipt)),
+    }
+}
+
+/// What a plugin is told this node did: a strike, then the third strike's
+/// block with its expiry.
+#[test]
+fn a_strike_and_the_block_the_third_makes_are_told_apart() {
+    let node = Node::new();
+    for at in 0..2 {
+        let counted = node.concludes(Verdict::strike("no answer"), NOW_MS + at);
+        assert_eq!(counted.peer_action, Some(PeerAction::Strike));
+    }
+    let third = node.concludes(Verdict::strike("no answer"), NOW_MS + 2);
+    let until_ms = Some(NOW_MS + 2 + TIMED_BLOCK_MS);
+    assert_eq!(third.peer_action, Some(PeerAction::Blocked { until_ms }));
+}
+
+#[test]
+fn a_failure_reports_the_block_or_that_none_was_applied() {
+    let node = Node::new();
+    let failed = node.concludes(refused_proof(), NOW_MS);
+    let until_ms = Some(NOW_MS + TIMED_BLOCK_MS);
+    assert_eq!(failed.peer_action, Some(PeerAction::Blocked { until_ms }));
+
+    // the operator's own block stands, and this audit applies none
+    let node = Node::new();
+    node.blocks
+        .block(
+            &toy_peer(),
+            BlockLength::UntilUndone,
+            Requester::Operator,
+            None,
+            0,
+        )
+        .unwrap();
+    let failed = node.concludes(refused_proof(), NOW_MS);
+    assert_eq!(failed.peer_action, Some(PeerAction::NotBlocked));
+
+    // a block that cannot be saved is not applied
+    let mut node = Node::new();
+    let saved = node.state.path().join("blocks");
+    std::fs::create_dir(&saved).unwrap();
+    node.blocks = PeerBlocks::load(&saved);
+    std::fs::remove_dir(&saved).unwrap();
+    std::fs::write(&saved, b"").unwrap();
+    let failed = node.concludes(refused_proof(), NOW_MS);
+    assert_eq!(failed.peer_action, Some(PeerAction::NotBlocked));
+    assert!(!node.blocked(NOW_MS + 1));
 }
