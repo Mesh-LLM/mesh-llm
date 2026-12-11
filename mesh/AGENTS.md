@@ -91,7 +91,11 @@ SDK and API surface:
 - `mesh-llm-sdk/` — Rust SDK facade for clients and embedded serving.
 - `mesh-llm-api-server/`, `mesh-llm-api-client/` — public Rust SDK APIs for embedding nodes / client-only use.
 - `mesh-llm-ffi/`, `mesh-llm-nodejs/` — FFI bindings and Node.js native addon.
-- `mesh-mixture-of-agents/` — Mixture-of-Agents fan-out/arbitration engine.
+
+The Mixture-of-Agents committee (fan-out/arbitration/reducer) lives in the
+external plugin repo [Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin)
+(`crates/mesh-mixture-of-agents`, `crates/mesh-llm-moa-plugin`); this repo no
+longer carries its source.
 
 Tools and benchmarks:
 

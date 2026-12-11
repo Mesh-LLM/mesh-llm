@@ -44,10 +44,12 @@ machine disappears mid-answer, the response is cut short.
 
 ## Mixture-of-Agents plugin (opt-in)
 
-Mesh ships a built-in Mixture-of-Agents (MoA) plugin: several placements
+The Mixture-of-Agents (MoA) plugin is external: several placements
 (machines serving a model, possibly the same model) answer,
-and one synthesises the result. It is **off by default**. Enable it in
-`~/.mesh-llm/config.toml`:
+and one synthesises the result. It is **off by default**. Install it with
+`mesh-llm plugins install mesh-moa` (source:
+[Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin)), then enable
+it in `~/.mesh-llm/config.toml`:
 
 ```toml
 [[plugin]]
@@ -80,7 +82,7 @@ group or other permissions, or belongs to another user, is refused. Every
 record repeats the full conversation, so the file grows quickly. Rotate it by
 renaming it, and wait a few seconds before archiving or deleting the renamed
 file, since an append already in progress finishes there. The record format is described in the
-[`mesh-llm-moa-plugin` README](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/crates/mesh-llm-moa-plugin/README.md).
+[`mesh-llm-moa-plugin` README](https://github.com/Mesh-LLM/moa-plugin/blob/main/crates/mesh-llm-moa-plugin/README.md).
 
 ## Discovering what is available
 

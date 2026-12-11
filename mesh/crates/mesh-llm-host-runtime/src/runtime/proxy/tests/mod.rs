@@ -146,30 +146,6 @@ async fn spawn_api_proxy_test_harness_with_plugin_manager_and_contexts(
     (addr, handle)
 }
 
-async fn spawn_api_proxy_test_harness_with_plugin_manager_and_params(
-    targets: election::ModelTargets,
-    plugin_manager: plugin::PluginManager,
-    parameter_counts_b: &[(&str, f64)],
-) -> (SocketAddr, tokio::task::JoinHandle<()>) {
-    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
-        .await
-        .unwrap();
-    advertise_test_targets_with_params(&node, &targets, parameter_counts_b).await;
-    node.set_plugin_manager(plugin_manager).await;
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let (_target_tx, target_rx) = watch::channel(targets);
-    let handle = tokio::spawn(api_proxy(
-        node,
-        addr.port(),
-        target_rx,
-        Some(listener.into()),
-        false,
-        affinity::AffinityRouter::default(),
-    ));
-    (addr, handle)
-}
-
 #[derive(Clone)]
 struct BlobstoreTestBridge {
     plugin_name: String,
@@ -687,7 +663,7 @@ fn responses_sse_events(response: &str) -> Vec<serde_json::Value> {
 
 /// A manifest-declared virtual model that answers with a canned chat
 /// completion. It lets a streamed virtual-model request run end to end without
-/// a worker, a candidate snapshot, or the built-in MoA plugin — and without the
+/// a worker, a candidate snapshot, or an installed MoA plugin — and without the
 /// automatic directive, which resolves to single-model routing when a client
 /// asks for `stream: true`.
 pub(crate) fn standalone_virtual_model_plugin(
@@ -859,63 +835,7 @@ include!("basic.rs");
 include!("virtual_models.rs");
 include!("nested_single_model.rs");
 include!("automatic_spill.rs");
-include!("builtin_moa.rs");
 include!("routing.rs");
 
 #[cfg(feature = "claude-code-integration")]
 include!("anthropic_agent.rs");
-
-async fn start_moa_plugin_manager() -> plugin::PluginManager {
-    let mut spec = plugin::in_process_builtin_spec(plugin::MOA_PLUGIN_ID);
-    spec.startup.optional = false;
-    let specs = plugin::ResolvedPlugins {
-        externals: vec![spec],
-        inactive: Vec::new(),
-    };
-    let (mesh_tx, mut mesh_rx) = tokio::sync::mpsc::channel(8);
-    tokio::spawn(async move { while mesh_rx.recv().await.is_some() {} });
-    let runner: plugin::InProcessPluginRunner =
-        Arc::new(|stream| Box::pin(mesh_llm_moa_plugin::run(stream)));
-    plugin::PluginManager::start_with_in_process(
-        &specs,
-        plugin::PluginHostMode {
-            mesh_visibility: mesh_llm_plugin::MeshVisibility::Private,
-        },
-        mesh_tx,
-        plugin::InProcessPlugins::default().with(plugin::MOA_PLUGIN_ID, runner),
-    )
-    .await
-    .expect("start built-in MoA plugin")
-}
-
-async fn spawn_repeating_upstream(
-    response_body: &str,
-) -> (
-    u16,
-    Arc<std::sync::atomic::AtomicUsize>,
-    tokio::task::JoinHandle<()>,
-) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let response = response_body.to_string();
-    let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let request_count = Arc::clone(&requests);
-    let handle = tokio::spawn(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            let response = response.clone();
-            let request_count = Arc::clone(&request_count);
-            tokio::spawn(async move {
-                let _ = read_raw_http_request(&mut stream).await;
-                request_count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let reply = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    response.len(),
-                    response
-                );
-                let _ = stream.write_all(reply.as_bytes()).await;
-                let _ = stream.shutdown().await;
-            });
-        }
-    });
-    (port, requests, handle)
-}

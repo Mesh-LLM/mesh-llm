@@ -4,9 +4,9 @@ Fan out requests to multiple heterogeneous LLM endpoints in parallel,
 arbitrate responses with deterministic logic, manage tool call lifecycles,
 and return one coherent OpenAI-compatible response.
 
-**Crate:** `mesh/crates/mesh-mixture-of-agents/`
+**Crate:** [Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin) `crates/mesh-mixture-of-agents/` (extracted from `mesh/crates/`)
 **Automatic directive:** `model: "mesh"` (`auto` is a deprecated alias; advertised when a model is available)
-**Plugin:** `mesh/crates/mesh-llm-moa-plugin/`, off by default; enable with `[[plugin]] name = "mesh-moa"` (see [Integration](#integration))
+**Plugin:** [Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin) `crates/mesh-llm-moa-plugin/`, off by default; install with `mesh-llm plugins install mesh-moa` and enable with `[[plugin]] name = "mesh-moa"` (see [Integration](#integration))
 **Status:** Opt-in virtual-model plugin, live-tested with mesh peers
 
 ---
@@ -298,8 +298,9 @@ stripped throughout the pipeline.
 
 ## Integration
 
-MoA is the built-in `mesh-moa` virtual-model plugin
-(`crates/mesh-llm-moa-plugin`). It ships in the `mesh-llm` binary but is
+MoA is the external `mesh-moa` virtual-model plugin
+([Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin)). Install it
+with `mesh-llm plugins install mesh-moa`; it is
 **off by default**. Turn it on in `~/.mesh-llm/config.toml` (or the file passed
 with `--config`):
 

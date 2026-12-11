@@ -3,7 +3,9 @@
 The research scripts moved to the local `mesh-llm-research` repository, under
 `moa-openrouter/`. This directory retains captured JSONL and results cited by
 native Mesh tests and source documentation. The checked Rust fixture remains
-`mesh/crates/mesh-mixture-of-agents/tests/fixtures/real_traces.json`.
+`real_traces.json` in the Mixture-of-Agents crate's tests, which moved to
+[Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin)
+(`crates/mesh-mixture-of-agents/tests/fixtures/`).
 
 Run external fixture conversion only with an explicit `--output` destination;
 it never infers a Mesh checkout path. Recording requires explicit credentials

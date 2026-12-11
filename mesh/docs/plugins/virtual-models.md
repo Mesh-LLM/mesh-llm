@@ -203,8 +203,10 @@ async fn handle_mesh_agent(
 }
 ```
 
-The built-in Mixture-of-Agents plugin in `crates/mesh-llm-moa-plugin/src/lib.rs`
-is the complete conformance example. It is compiled into `mesh-llm` but
+The Mixture-of-Agents plugin
+([Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin),
+`crates/mesh-llm-moa-plugin/src/lib.rs`) is the complete conformance example.
+Install it with `mesh-llm plugins install mesh-moa`; it is
 **not registered by default**: core advertises `mesh` as an automatic
 single-model directive independently of any plugin. Operators opt in with
 
@@ -213,7 +215,7 @@ single-model directive independently of any plugin. Operators opt in with
 name = "mesh-moa"
 ```
 
-in `~/.mesh-llm/config.toml` (or the file passed with `--config`; only `enabled` may be set on this entry, as for `blobstore`);
+in `~/.mesh-llm/config.toml` (or the file passed with `--config`);
 the committee then overrides non-streaming text chat to `mesh`, while
 streaming and media keep core routing. With a single eligible model, or when
 every eligible model is under 10B parameters or of unknown size, the plugin
@@ -322,7 +324,8 @@ transitive propagation requires an explicitly reviewed schema and bound.
 
 ## Optional MoA plugin
 
-The Mixture-of-Agents plugin ships inside the `mesh-llm` binary and is off by
+The Mixture-of-Agents plugin ships from
+[Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin) and is off by
 default; the `[[plugin]] name = "mesh-moa"` entry above turns it on. A healthy
 plugin registration can override the core `mesh` directive only for eligible
 non-streaming text chat requests.
