@@ -1,10 +1,10 @@
 //! The `--plugin-disclosure` presentation: what setup will install, shown
 //! before anything downloads, in the style of the `npx skills` picker.
 //!
-//! The block is plain text so it reads the same in a pipe as on a TTY. The
-//! trust statements (source, privacy) come from the compiled-in
-//! [`DefaultPlugin`]s, never from the catalog; the catalog supplies only the
-//! pin the block displays.
+//! The block is plain text so it reads the same in a pipe as on a TTY. Each
+//! plugin gets one line pair — name, version, description — kept deliberately
+//! simple; the version comes from the catalog pin, the description from the
+//! compiled-in [`DefaultPlugin`].
 
 use std::path::Path;
 
@@ -12,8 +12,9 @@ use super::{SetupEnvironment, SetupOptions};
 use crate::default_plugins::DefaultPlugin;
 use mesh_llm_plugin_manager::{CatalogEntry, PluginCatalog};
 
-/// Where setup's disclosure sits: one confirm in attended setup, a printed
-/// note in unattended setup (`--no-interactive`, `--yes`, no terminal).
+/// Where setup's disclosure sits: one confirm per plugin in attended setup, a
+/// printed note in unattended setup (`--no-interactive`, `--yes`, no
+/// terminal).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum PluginDisclosurePlan {
     #[default]
@@ -22,17 +23,9 @@ pub(crate) enum PluginDisclosurePlan {
     Unattended,
 }
 
-/// `https://github.com/Mesh-LLM/capsules` as `github.com/Mesh-LLM/capsules`.
-fn display_source(github_url: &str) -> &str {
-    github_url
-        .strip_prefix("https://")
-        .or_else(|| github_url.strip_prefix("http://"))
-        .unwrap_or(github_url)
-}
-
 /// Whether setup shows the disclosure, and with which follow-up: attended
-/// setup confirms once; `--no-interactive`, `--yes` and piped output install
-/// after the printed disclosure.
+/// setup confirms each plugin; `--no-interactive`, `--yes` and piped output
+/// install after the printed disclosure.
 pub(crate) fn plan(
     options: SetupOptions,
     environment: SetupEnvironment,
@@ -48,28 +41,21 @@ pub(crate) fn plan(
     }
 }
 
-/// One plugin's lines inside the block. `entry` is the catalog pin, when the
-/// catalog lists the plugin at all.
+/// One plugin's lines inside the block: name, version, description. `entry`
+/// is the catalog pin, when the catalog lists the plugin at all.
 fn render_plugin(plugin: &DefaultPlugin, entry: Option<&CatalogEntry>) -> String {
     let version = entry
         .and_then(|entry| entry.version.as_deref())
         .unwrap_or("version unknown (not in the catalog yet)");
-    let mut lines = vec![format!(
-        "│  ● {}  {version}                    pinned release, checksummed",
-        plugin.name
-    )];
-    lines.push(format!("│    {}", plugin.description));
-    lines.push(format!(
-        "│    from {} — trusted source compiled into mesh-llm; the catalog cannot redirect it",
-        display_source(plugin.github_url)
-    ));
-    lines.push(format!("│    privacy: {}", plugin.privacy));
-    lines.join("\n")
+    format!(
+        "│  ● {}  {version}\n│    {}",
+        plugin.name, plugin.description
+    )
 }
 
 /// The block setup prints before downloading the default plugins: every
-/// pending plugin with its pin, description, source and privacy default, and
-/// where it will land.
+/// pending plugin with its name, version and description, and where it will
+/// land.
 pub(crate) fn render(
     pending: &[DefaultPlugin],
     catalog: &PluginCatalog,
@@ -110,7 +96,7 @@ mod tests {
     }
 
     #[test]
-    fn the_block_names_the_pin_source_description_and_privacy_before_downloading() {
+    fn the_block_names_the_plugin_version_and_description_before_downloading() {
         let text = render(
             DEFAULT_PLUGINS,
             &catalog_with(Some("v0.1.26")),
@@ -122,10 +108,44 @@ mod tests {
             text.contains("Keeps a signed, digest-only record"),
             "{text}"
         );
-        assert!(text.contains("from github.com/Mesh-LLM/capsules"), "{text}");
-        assert!(text.contains("privacy: witness off"), "{text}");
         assert!(
             text.contains("Install location: /home/u/.mesh-llm/plugins/installed"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_block_stays_simple_and_skips_source_and_privacy_lines() {
+        let text = render(
+            DEFAULT_PLUGINS,
+            &catalog_with(Some("v0.1.26")),
+            Path::new("/home/u/.mesh-llm/plugins"),
+        );
+        assert!(!text.contains("privacy:"), "{text}");
+        assert!(!text.contains("from github.com"), "{text}");
+        assert!(!text.contains("pinned release"), "{text}");
+    }
+
+    #[test]
+    fn each_plugin_gets_its_own_lines_in_the_block() {
+        let extra = DefaultPlugin {
+            name: "flash-moe",
+            github_url: "https://github.com/Mesh-LLM/flash-moe",
+            min_version: "v0.1.2",
+            description: "Spreads a request across mesh peers.",
+        };
+        let plugins = [DEFAULT_PLUGINS[0], extra];
+        let text = render(
+            &plugins,
+            &catalog_with(Some("v0.1.26")),
+            Path::new("/home/u/.mesh-llm/plugins"),
+        );
+        assert!(text.contains("Plugins setup will install (2)"), "{text}");
+        assert_eq!(text.matches("● ").count(), 2, "{text}");
+        assert!(text.contains("● capsules  v0.1.26"), "{text}");
+        assert!(text.contains("● flash-moe  version unknown"), "{text}");
+        assert!(
+            text.contains("Install later with `mesh-llm plugins install capsules flash-moe`."),
             "{text}"
         );
     }

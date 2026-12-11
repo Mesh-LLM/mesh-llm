@@ -268,8 +268,8 @@ impl<'a> CliSetupActions<'a> {
     }
 
     /// `--plugin-disclosure`: read the catalog first so the disclosure shows
-    /// the concrete pin, show what will install, confirm once in attended
-    /// setup, then install. Never fails setup.
+    /// the concrete pin, show what will install, ask per plugin in attended
+    /// setup, then install what was accepted. Never fails setup.
     async fn disclosed_install(
         &self,
         pending: &[DefaultPlugin],
@@ -281,42 +281,47 @@ impl<'a> CliSetupActions<'a> {
             Err(error) => return SetupPluginsOutcome::Unavailable(format!("{error:#}")),
         };
         let _ = writeln!(err, "{}", render(pending, &catalog, &options.store_root));
-        if !self.confirm_disclosed_plugins(pending) {
+        let selected = self.select_disclosed_plugins(pending);
+        if selected.is_empty() {
+            let _ = writeln!(
+                err,
+                "◇ Skipped the default plugins. Install later with `mesh-llm plugins install {}`.",
+                default_plugin_names(pending)
+            );
             return SetupPluginsOutcome::NotRequested;
         }
         let mut progress = crate::plugin::CliPluginProgress::default();
         let outcome =
-            install_default_plugins_from_catalog(pending, &catalog, options, &mut progress).await;
+            install_default_plugins_from_catalog(&selected, &catalog, options, &mut progress).await;
         progress.finish();
         self.print_disclosed_install_paths(&outcome, options);
         outcome
     }
 
-    /// The disclosure's follow-up: attended setup asks once; unattended setup
-    /// says it is installing without prompting. Declining skips this run
-    /// without recording offers, so a later setup offers again.
-    fn confirm_disclosed_plugins(&self, pending: &[DefaultPlugin]) -> bool {
+    /// The per-plugin choice behind the disclosure: attended setup asks for
+    /// each plugin by name; unattended setup installs all of them and says
+    /// so. Declined plugins are not recorded as offered, so a later setup
+    /// offers them again.
+    fn select_disclosed_plugins(&self, pending: &[DefaultPlugin]) -> Vec<DefaultPlugin> {
         let mut err = mesh_llm_events::console_err();
-        let accepted = match self.plugin_disclosure {
+        match self.plugin_disclosure {
             PluginDisclosurePlan::Attended => {
-                confirm_yes_no(&install_question(pending)).unwrap_or(false)
+                let mut selected = Vec::new();
+                for plugin in pending {
+                    if confirm_yes_no(&format!("Install {}?", plugin.name)).unwrap_or(false) {
+                        selected.push(*plugin);
+                    }
+                }
+                selected
             }
             _ => {
                 let _ = writeln!(
                     err,
                     "◇ Installing without prompting. Skip: --skip-plugin-install"
                 );
-                true
+                pending.to_vec()
             }
-        };
-        if !accepted {
-            let _ = writeln!(
-                err,
-                "◇ Skipped the default plugins. Install later with `mesh-llm plugins install {}`.",
-                default_plugin_names(pending)
-            );
         }
-        accepted
     }
 
     /// Where each installed plugin landed, closing the disclosure's story.
@@ -451,14 +456,6 @@ fn shell_quote(value: &str) -> String {
         return value.to_string();
     }
     format!("'{}'", value.replace('\'', "'\\''"))
-}
-
-/// One question line for the disclosure's confirm.
-fn install_question(pending: &[DefaultPlugin]) -> String {
-    match pending.len() {
-        1 => "Install 1 plugin?".to_string(),
-        count => format!("Install {count} plugins?"),
-    }
 }
 
 /// The pending plugins' names, space-separated, for retry hints.

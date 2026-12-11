@@ -30,11 +30,9 @@ pub struct DefaultPlugin {
     /// settings.
     pub min_version: &'static str,
     /// One-line description shown by setup's `--plugin-disclosure` block.
-    /// Compiled in, like the trust statements, so catalog write access cannot
-    /// change what setup tells the operator about the code it installs.
+    /// Compiled in, so catalog write access cannot change what setup tells
+    /// the operator about the code it installs.
     pub description: &'static str,
-    /// What the plugin does by default, shown by setup's disclosure.
-    pub privacy: &'static str,
 }
 
 /// Plugins offered once per plugin store: setup never puts one back that the
@@ -45,7 +43,6 @@ pub const DEFAULT_PLUGINS: &[DefaultPlugin] = &[DefaultPlugin {
     github_url: "https://github.com/Mesh-LLM/capsules",
     min_version: "v0.1.26",
     description: "Keeps a signed, digest-only record of each request this node serves, on the node's own disk.",
-    privacy: "witness off — contacts nothing unless you name a witness later",
 }];
 
 /// Bound on reading the catalog: setup must not hang on a catalog host that
@@ -345,7 +342,6 @@ mod tests {
         github_url: "https://github.com/acme/alpha",
         min_version: "v1.0.0",
         description: "A test plugin.",
-        privacy: "does nothing by default",
     };
     const DIGEST: &str = "abababababababababababababababababababababababababababababababab";
 
@@ -435,7 +431,6 @@ mod tests {
                 github_url: "https://github.com/Mesh-LLM/capsules",
                 min_version: "v0.1.26",
                 description: "Keeps a signed, digest-only record of each request this node serves, on the node's own disk.",
-                privacy: "witness off — contacts nothing unless you name a witness later",
             }]
         );
     }
