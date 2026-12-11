@@ -20,6 +20,7 @@ dynamic-native-runtime = ["skippy-commands/dynamic-native-runtime"]
 skippy-commands = { workspace = true }
 anyhow.workspace = true
 clap.workspace = true
+clap_complete.workspace = true
 mesh-llm-build-info.workspace = true
 mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0" }
 serde.workspace = true

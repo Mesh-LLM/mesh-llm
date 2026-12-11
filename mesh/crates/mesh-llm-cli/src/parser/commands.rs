@@ -795,6 +795,13 @@ pub enum Command {
     /// Run a CLI command contributed by a configured plugin.
     #[command(external_subcommand)]
     ExternalPlugin(Vec<OsString>),
+    /// Print a shell completion script for this CLI to stdout.
+    #[command(hide = true)]
+    Completions {
+        /// Shell to generate the completion script for.
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
 }
 
 /// Anonymous usage reporting controls.
