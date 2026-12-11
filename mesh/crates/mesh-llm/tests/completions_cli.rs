@@ -163,3 +163,35 @@ fn advanced_help_wins_over_a_completion_request() {
         &stdout[..stdout.len().min(400)]
     );
 }
+
+/// `--plugin-arg` takes hyphenated values, so `--help-advanced` can reach the
+/// process as a value rather than as the flag. The help prescan matches the raw
+/// token, so advanced help still wins over the completion script.
+#[test]
+fn advanced_help_wins_when_a_value_consumes_the_token() {
+    let home = tempfile::tempdir().unwrap();
+    let output = isolated_binary(home.path())
+        .args([
+            "--plugin",
+            "blobstore",
+            "--plugin-arg",
+            "--help-advanced",
+            "completions",
+            "bash",
+        ])
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(
+        !stdout.starts_with("_mesh__llm() {"),
+        "advanced help must not be replaced by a completion script"
+    );
+    assert!(
+        stdout.contains("--print-build-contract"),
+        "advanced help reveals hidden options, got: {}",
+        &stdout[..stdout.len().min(400)]
+    );
+}

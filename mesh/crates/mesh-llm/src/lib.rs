@@ -77,12 +77,18 @@ pub fn run_completions_if_requested() -> Option<i32> {
 /// entrypoint, so this early return never accepts an argument list it would
 /// reject.
 fn requested_completions(args: Vec<OsString>) -> Option<clap_complete::Shell> {
+    // The help prescan matches the raw token, not the parsed flag: an argument
+    // that takes hyphenated values (`--plugin-arg --help-advanced`) consumes it
+    // as its value, and the normal path still prints advanced help.
+    if args.iter().any(|arg| arg == "--help-advanced") {
+        return None;
+    }
     if !args.iter().any(|arg| arg == "completions") {
         return None;
     }
     let normalized = mesh_llm_cli::normalize_runtime_surface_args(args);
     let cli = mesh_llm_cli::Cli::try_parse_from(normalized.normalized.clone()).ok()?;
-    if cli.help_advanced || mesh_llm_cli::memberships::validate_launch(&cli, &normalized).is_err() {
+    if mesh_llm_cli::memberships::validate_launch(&cli, &normalized).is_err() {
         return None;
     }
     match cli.command {
@@ -841,6 +847,25 @@ mod completions_prescan_tests {
         assert_eq!(
             requested_completions(args(&[
                 "mesh-llm",
+                "--help-advanced",
+                "completions",
+                "bash"
+            ])),
+            None
+        );
+    }
+
+    /// `--plugin-arg` takes hyphenated values, so that raw token can be a value
+    /// rather than the flag: the parsed `help_advanced` is false, and the help
+    /// prescan still answers advanced help.
+    #[test]
+    fn advanced_help_wins_when_a_value_variant_consumes_the_token() {
+        assert_eq!(
+            requested_completions(args(&[
+                "mesh-llm",
+                "--plugin",
+                "blobstore",
+                "--plugin-arg",
                 "--help-advanced",
                 "completions",
                 "bash"
