@@ -33,7 +33,11 @@ pub(crate) fn multi_select(message: &str, rows: &[String]) -> Option<Vec<bool>> 
     crossterm::terminal::enable_raw_mode().ok()?;
     let mut err = mesh_llm_events::console_err();
     let _ = crossterm::execute!(err, crossterm::cursor::Hide);
-    let _ = draw(&mut err, &render_frame(message, rows, &checks, cursor), 0);
+    let _ = draw_frame(
+        &mut err,
+        &render_frame(message, rows, &checks, cursor),
+        true,
+    );
     let picked = loop {
         let Ok(Event::Key(key)) = event::read() else {
             continue;
@@ -49,15 +53,15 @@ pub(crate) fn multi_select(message: &str, rows: &[String]) -> Option<Vec<bool>> 
             (KeyCode::Enter, _) => break Some(std::mem::take(&mut checks)),
             _ => continue,
         }
-        let _ = draw(
+        let _ = draw_frame(
             &mut err,
             &render_frame(message, rows, &checks, cursor),
-            rows.len() + 1,
+            false,
         );
     };
+    let _ = clear_frame(&mut err);
     let _ = crossterm::terminal::disable_raw_mode();
     let _ = crossterm::execute!(err, crossterm::cursor::Show);
-    let _ = erase(&mut err, rows.len() + 1);
     picked
 }
 
@@ -74,24 +78,27 @@ fn render_frame(message: &str, rows: &[String], checks: &[bool], cursor: usize) 
     lines.join("\r\n")
 }
 
-/// Clear `line_count` lines upward and write `frame` at the top of them.
-fn draw(err: &mut impl Write, frame: &str, line_count: usize) -> io::Result<()> {
-    erase(err, line_count)?;
+/// Draw the picker at its anchor. The first frame saves the cursor position
+/// (DECSC); every later frame restores it (DECRC) and erases to the end of
+/// the screen (ED 0) before writing, so a row that wraps onto several
+/// terminal rows is cleared whole. Counting logical lines instead would
+/// undercount the wrapped rows and march the frame down the screen on every
+/// keypress.
+fn draw_frame(err: &mut impl Write, frame: &str, first: bool) -> io::Result<()> {
+    if first {
+        write!(err, "\x1b7")?;
+    } else {
+        write!(err, "\x1b8\x1b[0J")?;
+    }
     write!(err, "{frame}")?;
     err.flush()
 }
 
-/// Move the cursor to the start of a block of `line_count` lines, clearing
-/// each one.
-fn erase(err: &mut impl Write, line_count: usize) -> io::Result<()> {
-    write!(err, "\r\x1b[2K")?;
-    for _ in 1..line_count {
-        write!(err, "\x1b[1A\x1b[2K")?;
-    }
-    if line_count > 0 {
-        err.flush()?;
-    }
-    Ok(())
+/// Remove the picker: back to the anchor, erase the frame whatever its
+/// wrapped height was.
+fn clear_frame(err: &mut impl Write) -> io::Result<()> {
+    write!(err, "\x1b8\x1b[0J")?;
+    err.flush()
 }
 
 #[cfg(test)]
@@ -138,5 +145,22 @@ mod tests {
             lines[2],
             "│    ◉ flash-moe  v0.1.2   Connects mesh-llm to a Flash-MoE endpoint."
         );
+    }
+
+    #[test]
+    fn the_first_frame_saves_an_anchor_and_a_redraw_clears_below_it() {
+        let mut buf = Vec::new();
+        draw_frame(&mut buf, "frame", true).unwrap();
+        assert!(buf.starts_with(b"\x1b7"), "{buf:?}");
+        assert!(buf.ends_with(b"frame"), "{buf:?}");
+
+        let mut buf = Vec::new();
+        draw_frame(&mut buf, "frame", false).unwrap();
+        assert!(buf.starts_with(b"\x1b8\x1b[0J"), "{buf:?}");
+        assert!(buf.ends_with(b"frame"), "{buf:?}");
+
+        let mut buf = Vec::new();
+        clear_frame(&mut buf).unwrap();
+        assert_eq!(buf, b"\x1b8\x1b[0J");
     }
 }
