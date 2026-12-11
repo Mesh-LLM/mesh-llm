@@ -1,4 +1,4 @@
-//! The attended plugin picker behind `--plugin-disclosure`: one multi-select
+//! Setup's attended plugin picker: one multi-select
 //! instead of a question per plugin. Every disclosed plugin starts checked —
 //! installing them is the default — and space toggles, enter confirms.
 //!

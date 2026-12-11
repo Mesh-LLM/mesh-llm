@@ -16,8 +16,8 @@ use super::{
     service::{ServiceInstallReport, install_service},
 };
 use crate::default_plugins::{
-    DEFAULT_PLUGINS, DefaultPlugin, SetupPluginsOutcome, install_default_plugins,
-    install_default_plugins_from_catalog, pending_default_plugins, read_setup_catalog, retry_helps,
+    DEFAULT_PLUGINS, DefaultPlugin, SetupPluginsOutcome, install_default_plugins_from_catalog,
+    pending_default_plugins, read_setup_catalog, retry_helps,
 };
 use crate::runtime_native::{
     NativeRuntimeConfigSelection, SetupNativeRuntimeOptions, SetupNativeRuntimeOutcome,
@@ -35,9 +35,6 @@ pub struct SetupCommandArgs<'a> {
     pub options: SetupOptions,
     pub environment: SetupEnvironment,
     pub configured: NativeRuntimeConfigSelection<'a>,
-    /// Experimental `--plugin-disclosure`: show what setup will install
-    /// before the default plugins download.
-    pub plugin_disclosure: bool,
 }
 
 pub async fn run_setup<P, A>(
@@ -68,7 +65,7 @@ pub async fn run_setup_command(args: SetupCommandArgs<'_>) -> Result<()> {
         args.environment,
         args.configured,
         args.options.verbose,
-        plan(args.options, args.environment, args.plugin_disclosure),
+        plan(args.options, args.environment),
     );
     let plan = run_setup(args.options, args.environment, &mut prompter, &mut actions).await?;
     print_setup_summary(&plan, &actions, args.options.verbose);
@@ -96,7 +93,8 @@ pub(crate) struct CliSetupActions<'a> {
     pub(crate) service_outcome: SetupServiceOutcome,
     pub(crate) github_outcome: SetupGitHubOutcome,
     verbose: bool,
-    /// `--plugin-disclosure` plan; `Off` keeps today's behavior.
+    /// How setup's plugin disclosure follows up: attended picks from one
+    /// multi-select, unattended installs after the printed disclosure.
     plugin_disclosure: PluginDisclosurePlan,
 }
 
@@ -159,7 +157,7 @@ impl<'a> CliSetupActions<'a> {
             service_runner,
             github_runner,
             false,
-            PluginDisclosurePlan::Off,
+            PluginDisclosurePlan::Unattended,
         );
         // A refused loopback port: the plugin step fails at once and tests
         // never reach the network or a real plugin store.
@@ -249,16 +247,7 @@ impl<'a> CliSetupActions<'a> {
                 }
                 Ok(offered_pending) => {
                     pending = offered_pending;
-                    if self.plugin_disclosure == PluginDisclosurePlan::Off {
-                        announce_default_plugins(&pending);
-                        let mut progress = crate::plugin::CliPluginProgress::default();
-                        let outcome =
-                            install_default_plugins(&pending, &options, &mut progress).await;
-                        progress.finish();
-                        outcome
-                    } else {
-                        self.disclosed_install(&pending, &options).await
-                    }
+                    self.disclosed_install(&pending, &options).await
                 }
             },
             Err(error) => SetupPluginsOutcome::Unavailable(format!("{error:#}")),
@@ -268,7 +257,7 @@ impl<'a> CliSetupActions<'a> {
         Ok(())
     }
 
-    /// `--plugin-disclosure`: read the catalog first so the disclosure shows
+    /// Read the catalog first so the disclosure shows
     /// the concrete pin, show what will install, pick from one multi-select
     /// in attended setup, then install what was kept. Unchecked plugins are
     /// not recorded as offered, so a later setup offers them again. Never
@@ -445,17 +434,6 @@ fn default_plugin_names(pending: &[DefaultPlugin]) -> String {
         .map(|plugin| plugin.name)
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-/// Setup installs and enables these without a prompt, so say so before the
-/// catalog is read and anything downloads.
-fn announce_default_plugins(pending: &[DefaultPlugin]) {
-    let names: Vec<&str> = pending.iter().map(|plugin| plugin.name).collect();
-    let _ = writeln!(
-        mesh_llm_events::console_err(),
-        "Installing the default plugins ({}) from the plugin catalog; pass --skip-plugin-install to skip this.",
-        names.join(", ")
-    );
 }
 
 fn print_plugins_warnings(

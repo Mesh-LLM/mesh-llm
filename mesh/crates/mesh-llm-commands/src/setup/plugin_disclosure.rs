@@ -1,4 +1,4 @@
-//! The `--plugin-disclosure` presentation: what setup will install, shown
+//! Setup's plugin disclosure: what setup will install, shown
 //! before anything downloads — one line per plugin with its name, version and
 //! description, in the shape of the `npx skills` picker.
 //!
@@ -15,22 +15,14 @@ use mesh_llm_plugin_manager::PluginCatalog;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum PluginDisclosurePlan {
     #[default]
-    Off,
-    Attended,
     Unattended,
+    Attended,
 }
 
-/// Whether setup shows the disclosure, and with which follow-up: attended
-/// setup picks from one multi-select; `--no-interactive`, `--yes` and piped
-/// output install after the printed disclosure.
-pub(crate) fn plan(
-    options: SetupOptions,
-    environment: SetupEnvironment,
-    requested: bool,
-) -> PluginDisclosurePlan {
-    if !requested {
-        return PluginDisclosurePlan::Off;
-    }
+/// Which follow-up the disclosure gets: attended setup picks from one
+/// multi-select; `--no-interactive`, `--yes` and piped output install after
+/// the printed disclosure.
+pub(crate) fn plan(options: SetupOptions, environment: SetupEnvironment) -> PluginDisclosurePlan {
     if environment.prompts_visible(options) {
         PluginDisclosurePlan::Attended
     } else {
@@ -214,17 +206,8 @@ mod tests {
             platform: crate::setup::SetupPlatform::MacOs,
             interactive: true,
         };
-        let options = SetupOptions {
-            verbose: true,
-            ..Default::default()
-        };
         assert_eq!(
-            plan(options, environment, false),
-            PluginDisclosurePlan::Off,
-            "without the flag nothing changes"
-        );
-        assert_eq!(
-            plan(options, environment, true),
+            plan(SetupOptions::default(), environment),
             PluginDisclosurePlan::Attended
         );
         assert_eq!(
@@ -233,8 +216,7 @@ mod tests {
                     no_interactive: true,
                     ..Default::default()
                 },
-                environment,
-                true
+                environment
             ),
             PluginDisclosurePlan::Unattended,
             "--no-interactive suppresses prompts like the service prompt"
@@ -245,8 +227,7 @@ mod tests {
                     yes: true,
                     ..Default::default()
                 },
-                environment,
-                true
+                environment
             ),
             PluginDisclosurePlan::Unattended,
             "--yes suppresses prompts like the service prompt"
@@ -255,6 +236,9 @@ mod tests {
             platform: crate::setup::SetupPlatform::MacOs,
             interactive: false,
         };
-        assert_eq!(plan(options, piped, true), PluginDisclosurePlan::Unattended);
+        assert_eq!(
+            plan(SetupOptions::default(), piped),
+            PluginDisclosurePlan::Unattended
+        );
     }
 }
