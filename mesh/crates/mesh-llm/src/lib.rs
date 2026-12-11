@@ -78,14 +78,16 @@ pub fn run_completions_if_requested() -> Option<i32> {
 /// entrypoint, so this early return never accepts an argument list it would
 /// reject or replaces a template it would print.
 fn requested_completions(args: Vec<OsString>) -> Option<clap_complete::Shell> {
+    // Every invocation passes through here, so the cheap token check comes
+    // first: answering the help question builds the clap command tree.
+    if !args.iter().any(|arg| arg == "completions") {
+        return None;
+    }
     // Whatever the help prescan answers must stay with the normal entrypoint,
     // so ask it instead of repeating part of its rule here. It matches raw
     // tokens: an argument that takes hyphenated values (`--plugin-arg -h`)
     // consumes one as its value, and the normal path still prints help.
     if help_prescan::claims_help_request(&args) {
-        return None;
-    }
-    if !args.iter().any(|arg| arg == "completions") {
         return None;
     }
     let normalized = mesh_llm_cli::normalize_runtime_surface_args(args);
