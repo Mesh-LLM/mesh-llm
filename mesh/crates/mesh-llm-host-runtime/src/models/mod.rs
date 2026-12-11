@@ -5,12 +5,14 @@ pub mod delete;
 pub mod discovery;
 pub use delete::DeleteResult;
 mod download_parts;
+pub mod download_policy;
 mod download_transfer;
 mod external_inference;
 pub mod gguf;
 pub mod inventory;
 pub mod local;
 mod maintenance;
+pub(crate) mod plugin_cache;
 mod profile;
 pub mod remote_catalog;
 pub mod resolve;
@@ -42,16 +44,17 @@ pub use maintenance::{run_update, warn_about_updates_for_paths};
 pub(crate) use profile::{served_model_metadata_for_model, served_model_metadata_for_path};
 pub use resolve::{
     ModelDetails, ShowVariantsProgress, canonicalize_interest_model_ref,
-    download_model_ref_with_progress_details, download_model_ref_with_progress_details_direct,
-    find_loaded_remote_catalog_model_exact, find_remote_catalog_model_exact,
-    installed_model_capabilities, installed_model_display_name, installed_model_huggingface_ref,
-    loaded_remote_catalog_display_name, remote_catalog_model_draft_ref, remote_catalog_model_ref,
-    resolve_model_spec, resolve_model_spec_with_progress, show_exact_model,
+    download_direct_uri_with_file, download_model_ref_with_progress_details,
+    download_model_ref_with_progress_details_direct, find_loaded_remote_catalog_model_exact,
+    find_remote_catalog_model_exact, installed_model_capabilities, installed_model_display_name,
+    installed_model_huggingface_ref, loaded_remote_catalog_display_name,
+    remote_catalog_model_draft_ref, remote_catalog_model_ref, resolve_model_spec,
+    resolve_model_spec_for_peer, resolve_model_spec_with_progress, show_exact_model,
     show_model_variants_with_progress,
 };
 pub use search::{
-    search_catalog_json_payload, search_catalog_models, search_huggingface,
-    search_huggingface_json_payload,
+    annotate_search_payload_with_model_sources, search_catalog_json_payload, search_catalog_models,
+    search_huggingface, search_huggingface_json_payload,
 };
 pub use skippy_model_hf::search::{SearchArtifactFilter, SearchHit, SearchProgress, SearchSort};
 pub use topology::{ModelMoeInfo, ModelTopology, infer_local_model_topology};

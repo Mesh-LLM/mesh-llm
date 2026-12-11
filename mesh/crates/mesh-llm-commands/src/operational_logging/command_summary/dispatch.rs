@@ -38,10 +38,17 @@ pub(super) fn format_command(command: &Command, assembly: &mut SummaryAssembly) 
             administration::format_doctor(command.as_ref(), *json, assembly);
         }
         Command::Skills { command } => administration::format_skills(command, assembly),
-        Command::Download { name, draft } => {
+        Command::Download {
+            name,
+            draft,
+            download_source,
+            file,
+        } => {
             assembly.command.push_str(" download");
             assembly.redact("name", name.is_some());
             assembly.flag("draft", *draft);
+            assembly.redact("--download-source", download_source.is_some());
+            assembly.redact("--file", file.is_some());
         }
         Command::Update {
             version,

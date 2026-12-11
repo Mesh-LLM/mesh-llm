@@ -54,6 +54,9 @@ pub(crate) use outcome_detail::{NoAuditReason, PeerAction};
 mod answer_limits;
 mod auditability;
 mod chat_request;
+#[cfg(test)]
+pub(crate) mod claimed_models;
+#[cfg(not(test))]
 mod claimed_models;
 mod collector;
 mod commit_budget;

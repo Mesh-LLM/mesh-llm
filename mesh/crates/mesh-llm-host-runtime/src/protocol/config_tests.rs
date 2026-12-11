@@ -68,6 +68,7 @@ fn config_sync_full_config_roundtrip() {
             audit_one_in: Some(3),
             audit_threads: Some(4),
         },
+        downloads: Default::default(),
         extra: Default::default(),
     };
     let snapshot = mesh_config_to_proto(&config);

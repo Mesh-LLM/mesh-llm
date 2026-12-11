@@ -242,11 +242,46 @@ pub async fn resolve_model_spec(input: &Path) -> Result<PathBuf> {
     resolve_model_spec_with_progress(input, true).await
 }
 
+/// Resolve a model specification requested by a remote mesh peer (split stage
+/// load). Direct plugin URI schemes (`bt://`, `magnet:?`, `ipfs://`, etc.) are
+/// unconditionally refused on this path so a peer can never trigger a direct
+/// plugin download on a node.
+pub async fn resolve_model_spec_for_peer(input: &Path) -> Result<PathBuf> {
+    resolve_model_spec_inner(input, true, false).await
+}
+
 pub async fn resolve_model_spec_with_progress(input: &Path, progress: bool) -> Result<PathBuf> {
+    resolve_model_spec_inner(input, progress, true).await
+}
+
+/// Resolve and fetch a local direct plugin URI (for example `bt://...` or
+/// `magnet:?...`) with an optional file/quant selector.
+pub async fn download_direct_uri_with_file(
+    uri: &str,
+    file_selector: Option<&str>,
+) -> Result<PathBuf> {
+    let (committed, _) =
+        source_chain::download_direct_uri_via_plugin(uri, file_selector, Some(uri)).await?;
+    Ok(committed.primary_path)
+}
+
+async fn resolve_model_spec_inner(
+    input: &Path,
+    progress: bool,
+    allow_direct_uri: bool,
+) -> Result<PathBuf> {
     use skippy_model_resolver::startup::StartupModelSource;
 
     let mut err = mesh_llm_events::console_err();
     let raw = input.to_string_lossy();
+    if super::download_policy::parse_direct_uri_scheme(&raw).is_some() {
+        if !allow_direct_uri {
+            bail!("Direct model source URIs are not permitted on peer stage-fetch paths: {raw}");
+        }
+        let (committed, _) =
+            source_chain::download_direct_uri_via_plugin(&raw, None, Some(raw.as_ref())).await?;
+        return Ok(committed.primary_path);
+    }
     match skippy_model_hf::startup::resolve_startup_model_source(input).await? {
         StartupModelSource::Passthrough(path) => Ok(path),
         StartupModelSource::Existing(path) => {
@@ -309,6 +344,9 @@ pub async fn resolve_model_spec_with_progress(input: &Path, progress: bool) -> R
 }
 
 mod downloaded_path;
+pub(crate) mod source_chain;
+#[cfg(test)]
+mod source_chain_tests;
 
 use downloaded_path::{canonicalize_cached_hf_path, canonicalize_hf_download_path};
 
@@ -961,6 +999,45 @@ async fn fetch_repo_sibling_entries(
         }
     }
 
+    let sources = super::download_policy::effective_sources_for_model(None);
+    let mut last_error: Option<anyhow::Error> = None;
+
+    for source in &sources {
+        if super::download_policy::is_huggingface_source(source) {
+            match fetch_repo_sibling_entries_from_hf(repo, revision).await {
+                Ok(entries) => return Ok(entries),
+                Err(err) => {
+                    if !source_chain::should_fallback_hf_error_to_plugin(&err) {
+                        return Err(err);
+                    }
+                    last_error = Some(err);
+                }
+            }
+        } else {
+            match source_chain::describe_repo_siblings_via_plugins(
+                repo,
+                Some(revision),
+                std::slice::from_ref(source),
+            )
+            .await
+            {
+                Ok(entries) => return Ok(entries),
+                Err(err) => {
+                    last_error = Some(err);
+                }
+            }
+        }
+    }
+
+    Err(last_error.unwrap_or_else(|| {
+        anyhow::anyhow!("No configured download source could inspect repository {repo}@{revision}")
+    }))
+}
+
+async fn fetch_repo_sibling_entries_from_hf(
+    repo: &str,
+    revision: &str,
+) -> Result<Vec<(String, Option<u64>)>> {
     let api = super::build_hf_tokio_api(false)?;
     let (owner, name) = repo.split_once('/').unwrap_or(("", repo));
     let detail = api

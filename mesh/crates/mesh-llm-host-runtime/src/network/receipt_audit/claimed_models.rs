@@ -12,11 +12,11 @@
 //! the branch the request named, which is checked on every audit, before a
 //! file at a new commit is opened.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
-use skippy_receipt_audit::claimed_file::{self, HfFile};
+use anyhow::{Context, Result, bail};
+use skippy_receipt_audit::claimed_file::{self, HfFile, NotOnBranch};
 use skippy_receipt_audit::native_model::load_claimed_model;
 use skippy_receipt_audit::turn_audit::ClaimedSetup;
 
@@ -35,14 +35,161 @@ const MAX_BRANCH_VERIFICATIONS: usize = 256;
 pub(super) type Opener = fn(&HfFile) -> Result<ClaimedSetup>;
 
 pub(super) fn open_from_hub(file: &HfFile) -> Result<ClaimedSetup> {
-    let claimed = claimed_file::open_remote(file, &claimed_file::default_cache_root()?)?;
-    let setup = ClaimedSetup::from_file(claimed, &load_claimed_model)?;
-    // a node that cannot load the model here cannot check it
-    setup
-        .model
-        .detokenize(&[])
-        .context("load the claimed model here")?;
-    Ok(setup)
+    let cache_root = claimed_file::default_cache_root()?;
+    let sources = crate::models::download_policy::effective_sources_for_model(None);
+    let mut last_error: Option<anyhow::Error> = None;
+
+    for source in &sources {
+        let opened = if crate::models::download_policy::is_huggingface_source(source) {
+            match claimed_file::open_remote(file, &cache_root) {
+                Ok(claimed) => Ok(claimed),
+                Err(err) => {
+                    if !crate::models::resolve::source_chain::should_fallback_hf_error_to_plugin(
+                        &err,
+                    ) {
+                        return Err(err);
+                    }
+                    Err(err)
+                }
+            }
+        } else {
+            open_from_model_source_plugin(source, file, &cache_root)
+        };
+
+        match opened {
+            Ok(claimed) => {
+                let setup = ClaimedSetup::from_file(claimed, &load_claimed_model)?;
+                // a node that cannot load the model here cannot check it
+                setup
+                    .model
+                    .detokenize(&[])
+                    .context("load the claimed model here")?;
+                return Ok(setup);
+            }
+            Err(err) => {
+                last_error = Some(err);
+            }
+        }
+    }
+
+    Err(last_error
+        .unwrap_or_else(|| anyhow::anyhow!("No configured download source could open {file}")))
+}
+
+fn open_from_model_source_plugin(
+    plugin_name: &str,
+    file: &HfFile,
+    cache_root: &std::path::Path,
+) -> Result<claimed_file::ClaimedFile> {
+    file.check()
+        .with_context(|| format!("{file} names no file on Hugging Face"))?;
+    if !file.is_pinned() {
+        bail!(
+            "the receipt names {file}, and the revision {:?} is not a 40-digit commit",
+            file.revision
+        );
+    }
+    let (_, handle) = crate::models::download_policy::active_plugin_manager_and_handle()
+        .with_context(|| {
+            format!(
+                "Model source plugin '{plugin_name}' is configured for receipt audit but no plugin runtime is active"
+            )
+        })?;
+    let (committed, _) = handle.block_on(
+        crate::models::resolve::source_chain::fetch_repo_files_via_plugin(
+            plugin_name,
+            &file.repo,
+            Some(&file.revision),
+            std::slice::from_ref(&file.file),
+            &BTreeMap::new(),
+        ),
+    )?;
+    let rel = crate::models::plugin_cache::validate_relative_path(&file.file)?;
+    let local_path = committed.files.get(&rel).with_context(|| {
+        format!("Model source plugin '{plugin_name}' did not commit requested audit file {file}")
+    })?;
+    let mut claimed = claimed_file::open(local_path, cache_root)?;
+    claimed.identity = file.to_string();
+    claimed.pinned = Some(file.clone());
+    Ok(claimed)
+}
+
+/// Checks commit membership on `branch` following `[downloads].sources`.
+///
+/// A definitive negative (`NotOnBranch` from Hugging Face, or
+/// `branch_contains_commit == Some(false)` from a plugin) fails closed
+/// immediately and never falls back to another source.
+pub(crate) fn check_on_branch_via_sources(file: &HfFile, branch: &str) -> Result<()> {
+    let sources = crate::models::download_policy::effective_sources_for_model(None);
+    let mut last_error: Option<anyhow::Error> = None;
+
+    for source in &sources {
+        if crate::models::download_policy::is_huggingface_source(source) {
+            match claimed_file::check_on_branch(file, branch) {
+                Ok(()) => return Ok(()),
+                Err(err) => {
+                    if NotOnBranch::caused(&err)
+                        || !crate::models::resolve::source_chain::should_fallback_hf_error_to_plugin(
+                            &err,
+                        )
+                    {
+                        return Err(err);
+                    }
+                    last_error = Some(err);
+                }
+            }
+        } else {
+            match check_on_branch_via_plugin(source, file, branch) {
+                Ok(()) => return Ok(()),
+                Err(err) => {
+                    if NotOnBranch::caused(&err) {
+                        return Err(err);
+                    }
+                    last_error = Some(err);
+                }
+            }
+        }
+    }
+
+    Err(last_error.unwrap_or_else(|| {
+        anyhow::anyhow!("No configured download source could verify {file} on branch {branch}")
+    }))
+}
+
+fn check_on_branch_via_plugin(plugin_name: &str, file: &HfFile, branch: &str) -> Result<()> {
+    file.check()
+        .with_context(|| format!("{file} names no file on Hugging Face"))?;
+    if !file.is_pinned() {
+        bail!(
+            "the receipt names {file}, and the revision {:?} is not a 40-digit commit",
+            file.revision
+        );
+    }
+    let (manager, handle) = crate::models::download_policy::active_plugin_manager_and_handle()
+        .with_context(|| {
+            format!(
+                "Model source plugin '{plugin_name}' is configured for receipt audit but no plugin runtime is active"
+            )
+        })?;
+    let description = handle.block_on(manager.model_source_describe(
+        plugin_name,
+        &file.repo,
+        Some(&file.revision),
+        Some(branch),
+        crate::plugin::model_source::MODEL_SOURCE_METADATA_TIMEOUT,
+    ))?;
+    match description.branch_contains_commit {
+        Some(true) => Ok(()),
+        Some(false) => Err(NotOnBranch::new(format!(
+            "model source plugin '{plugin_name}' reported commit {} of {} is not on branch {branch}",
+            file.revision, file.repo
+        ))
+        .into()),
+        None => bail!(
+            "Model source plugin '{plugin_name}' could not verify whether {} is in history of branch {branch}",
+            file.revision
+        ),
+    }
 }
 
 struct Kept {
@@ -66,9 +213,9 @@ pub(super) struct ClaimedModels<O> {
 }
 
 impl<O: Fn(&HfFile) -> Result<ClaimedSetup>> ClaimedModels<O> {
-    /// Models `open` opens, whose commits Hugging Face places on a branch.
+    /// Models `open` opens, whose commits configured model sources place on a branch.
     pub(super) fn opened_by(open: O) -> Self {
-        Self::checked_by(open, claimed_file::check_on_branch)
+        Self::checked_by(open, check_on_branch_via_sources)
     }
 
     pub(super) fn checked_by(open: O, on_branch: OnBranch) -> Self {

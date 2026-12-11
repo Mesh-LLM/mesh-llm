@@ -91,3 +91,111 @@ fn add_command_hints(payload: &mut Value) {
         result["download"] = format!("mesh-llm models download {model_ref}").into();
     }
 }
+
+/// Best-effort annotation of search results with availability metadata from
+/// configured and active `model_source.v1` plugins (for example seeder counts,
+/// infohashes, or license-gate flags).
+///
+/// When no `model_source.v1` plugins are configured or active (the default),
+/// this is a no-op and leaves `payload` untouched. Plugin errors or timeouts
+/// are ignored so search never fails because of an external model source.
+pub async fn annotate_search_payload_with_model_sources(payload: &mut Value) {
+    let configured_plugins = super::download_policy::configured_plugin_sources(None);
+    if configured_plugins.is_empty() {
+        return;
+    }
+    let Some(manager) = super::download_policy::active_plugin_manager() else {
+        return;
+    };
+    let Ok(installed) = manager.model_source_plugins().await else {
+        return;
+    };
+    let active_sources: Vec<String> = configured_plugins
+        .into_iter()
+        .filter_map(|configured| {
+            installed
+                .iter()
+                .find(|plugin| {
+                    plugin.available && plugin.plugin_name.eq_ignore_ascii_case(&configured)
+                })
+                .map(|plugin| plugin.plugin_name.clone())
+        })
+        .collect();
+    if active_sources.is_empty() {
+        return;
+    }
+
+    let Some(results) = payload["results"].as_array_mut() else {
+        return;
+    };
+
+    let targets: Vec<(usize, String, Option<String>)> = results
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, item)| {
+            let repo = extract_search_result_repo(item)?;
+            let file = item.get("file").and_then(Value::as_str).map(str::to_string);
+            Some((idx, repo, file))
+        })
+        .collect();
+    if targets.is_empty() {
+        return;
+    }
+
+    let mut tasks = tokio::task::JoinSet::new();
+    for (idx, repo, file) in targets {
+        for source_name in &active_sources {
+            let manager = manager.clone();
+            let source_name = source_name.clone();
+            let repo = repo.clone();
+            let file = file.clone();
+            tasks.spawn(async move {
+                let availability = manager
+                    .model_source_availability(
+                        &source_name,
+                        &repo,
+                        None,
+                        file.as_deref(),
+                        crate::plugin::model_source::MODEL_SOURCE_SEARCH_TIMEOUT,
+                    )
+                    .await
+                    .ok()?;
+                let value = serde_json::to_value(availability).ok()?;
+                Some((idx, source_name, value))
+            });
+        }
+    }
+
+    while let Some(joined) = tasks.join_next().await {
+        if let Ok(Some((idx, source_name, value))) = joined
+            && let Some(item) = results.get_mut(idx)
+            && let Some(obj) = item.as_object_mut()
+        {
+            let sources_entry = obj
+                .entry("sources")
+                .or_insert_with(|| Value::Object(serde_json::Map::new()));
+            if let Some(sources_map) = sources_entry.as_object_mut() {
+                sources_map.insert(source_name, value);
+            }
+        }
+    }
+}
+
+fn extract_search_result_repo(item: &Value) -> Option<String> {
+    if let Some(repo) = item.get("repo").and_then(Value::as_str)
+        && repo.contains('/')
+    {
+        return Some(repo.to_string());
+    }
+    let model_ref = item.get("ref").and_then(Value::as_str)?;
+    let before_selector = model_ref.split(':').next().unwrap_or(model_ref);
+    let before_rev = before_selector.split('@').next().unwrap_or(before_selector);
+    let mut parts = before_rev.split('/');
+    let (Some(org), Some(name)) = (parts.next(), parts.next()) else {
+        return None;
+    };
+    if org.is_empty() || name.is_empty() {
+        return None;
+    }
+    Some(format!("{org}/{name}"))
+}

@@ -1,8 +1,9 @@
 use super::super::http::{respond_error, respond_json};
 use crate::models::search::fit_budget_bytes;
 use crate::models::{
-    SearchArtifactFilter, SearchSort, remote_catalog, search_catalog_json_payload,
-    search_catalog_models, search_huggingface, search_huggingface_json_payload,
+    SearchArtifactFilter, SearchSort, annotate_search_payload_with_model_sources, remote_catalog,
+    search_catalog_json_payload, search_catalog_models, search_huggingface,
+    search_huggingface_json_payload,
 };
 use url::form_urlencoded;
 
@@ -34,13 +35,14 @@ pub(super) async fn handle(stream: &mut tokio::net::TcpStream, path: &str) -> an
                 return respond_error(stream, 502, &format!("Catalog search failed: {err}")).await;
             }
         };
-        let response = search_catalog_json_payload(
+        let mut response = search_catalog_json_payload(
             &request.query,
             request.artifact,
             request.sort,
             &results,
             request.limit,
         );
+        annotate_search_payload_with_model_sources(&mut response).await;
         return respond_json(stream, 200, &response).await;
     }
 
@@ -55,13 +57,14 @@ pub(super) async fn handle(stream: &mut tokio::net::TcpStream, path: &str) -> an
     .await
     {
         Ok(results) => {
-            let response = search_huggingface_json_payload(
+            let mut response = search_huggingface_json_payload(
                 &request.query,
                 request.artifact,
                 request.sort,
                 &results,
                 fit_budget,
             );
+            annotate_search_payload_with_model_sources(&mut response).await;
             respond_json(stream, 200, &response).await
         }
         Err(err) => respond_error(stream, 502, &format!("Search failed: {err}")).await,

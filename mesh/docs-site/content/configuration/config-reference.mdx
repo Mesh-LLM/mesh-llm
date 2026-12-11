@@ -99,6 +99,7 @@ produces a clear startup error rather than a partial start.
 | `receipts.offline` | boolean | `false`; experimental. `true` never audits a receipt, whatever `receipts.audit`, `receipts.require` or `x-mesh-trust` ask, so the node never contacts Hugging Face and keeps no model data for an audit. No peer then counts as serving with receipts: a request that requires them is served by this node's own runtime or fails with `trust_policy_unsatisfied`. Read for every request | node-level | applies dynamically | wired | none |
 | `receipts.audit_one_in` | integer | unset, which audits one in 10; experimental. Audits one in this many of the receipted turns peers serve this node's clients, from 1 (every turn) to 10,000. The VRF of each turn still decides which turns, with one in this many as its threshold, so a peer cannot tell which. A value outside the range is a configuration error. Read for every request | node-level | applies dynamically | wired | none |
 | `receipts.audit_threads` | integer | unset, which audits on 2 threads; experimental. The threads this node audits drawn turns on, from 1 to 16. Each audits one turn at a time and keeps the claimed models it audited against open, so more threads audit more turns at once and hold more model data. A drawn turn that waits longer than 10 minutes for a thread is not audited. A value outside the range is a configuration error. Read for every request | node-level | applies dynamically | wired | none |
+| `downloads.sources` | array of string | `["huggingface"]`; ordered model download sources. `"huggingface"` uses the built-in Hugging Face transport; any other entry names an installed `model_source.v1` plugin | node-level | process restart | wired | `--download-source` |
 | `telemetry.enabled` | boolean | `false` | node-level | process restart | wired | none |
 | `telemetry.service_name` | string | `mesh-llm` | node-level | process restart | wired | none |
 | `telemetry.endpoint` | URL | unset | node-level | process restart | wired | none |
@@ -205,6 +206,7 @@ normal warnings in every mode.
 | `options` | object | empty; typed and validated by the selected provider | `[[models]]` only | model reload | wired | none |
 | `request_defaults` | object | empty provider-specific request defaults | `[[models]]` only | model reload | wired | none |
 | `source` | object | model reference; optional local_dir or repo/revision override | `[[models]]` only | model reload | wired | none |
+| `download_sources` | array of string | inherits `downloads.sources`; per-model ordered list of model download sources (`"huggingface"` or installed `model_source.v1` plugin names) | `[[models]]` only | model reload | wired | `--download-source` |
 | `hardware.model_path` | path | unset | both | model reload | wired | `--gguf` sets it for the ad-hoc single-model path |
 | `hardware.hf_repo`<br />`hardware.hf_file` | string | unset | both | model reload | wired | none |
 | `model_fit.ctx_size` | integer | `0` = auto | both | model reload | wired | `--ctx-size` on the ad-hoc single-model path |

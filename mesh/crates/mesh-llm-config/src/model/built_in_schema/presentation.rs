@@ -886,6 +886,18 @@ fn model_and_plugin_presentation(rendered: &str) -> Option<SettingPresentation> 
             )
             .renderer("model-placement-model"),
         ),
+        "downloads.sources" => Some(sp(
+            "Model download sources",
+            "Ordered list of model download sources (default [\"huggingface\"]). Any other entry names an installed model_source.v1 plugin.",
+            RUNTIME_POLICY_CATEGORY,
+            35,
+        )),
+        "models.<model-ref>.download_sources" => Some(sp(
+            "Download sources",
+            "Per-model override for the ordered list of model download sources.",
+            RUNTIME_CATEGORY,
+            15,
+        )),
         "models.<model-ref>.model_fit.ctx_size" => Some(
             sp(
                 "Context window size",
@@ -1183,6 +1195,9 @@ fn fallback_category_for_path(rendered: &str) -> Option<CategoryPresentation> {
     }
     if rendered.starts_with("receipts.") {
         return Some(RECEIPTS_CATEGORY);
+    }
+    if rendered.starts_with("downloads.") {
+        return Some(RUNTIME_POLICY_CATEGORY);
     }
     if rendered.starts_with("mesh_requirements.") {
         return Some(ATTESTATION_CATEGORY);

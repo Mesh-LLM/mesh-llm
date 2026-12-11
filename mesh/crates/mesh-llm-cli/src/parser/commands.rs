@@ -565,6 +565,11 @@ pub struct Cli {
     #[arg(long)]
     pub no_peer_model_downloads: bool,
 
+    /// Override the model download source for this run ("auto", "huggingface",
+    /// or the name of an installed `model_source.v1` plugin).
+    #[arg(long, value_name = "SOURCE")]
+    pub download_source: Option<String>,
+
     #[command(flatten)]
     pub owner: OwnerOptions,
 
@@ -584,13 +589,21 @@ pub enum Command {
         #[command(subcommand)]
         command: models::ModelsCommand,
     },
-    /// Download a model from the remote catalog or Hugging Face
+    /// Download a model from the remote catalog, Hugging Face, or a configured
+    /// `model_source.v1` plugin
     Download {
-        /// Model name (e.g. "Qwen2.5-32B-Instruct-Q4_K_M" or just "32b")
+        /// Model name, Hugging Face ref, or plugin direct URI
         name: Option<String>,
         /// Also download the recommended draft model for speculative decoding
         #[arg(long)]
         draft: bool,
+        /// Override the download source for this command ("auto", "huggingface",
+        /// or an installed `model_source.v1` plugin name)
+        #[arg(long, value_name = "SOURCE")]
+        download_source: Option<String>,
+        /// Select a specific file or quant when downloading a multi-file direct URI
+        #[arg(long, value_name = "SELECTOR")]
+        file: Option<String>,
     },
     /// Update mesh-llm to a bundled release and exit.
     Update {
