@@ -3,6 +3,7 @@ mod command;
 mod environment;
 mod github;
 mod github_runner;
+mod picker;
 mod plan;
 mod planner;
 mod plugin_disclosure;

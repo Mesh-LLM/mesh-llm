@@ -3945,6 +3945,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "clap",
+ "crossterm",
  "dirs",
  "fs2",
  "hex",

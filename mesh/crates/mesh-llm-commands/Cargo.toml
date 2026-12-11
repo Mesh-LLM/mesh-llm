@@ -18,6 +18,7 @@ workspace = true
 skippy-commands = { workspace = true }
 anyhow.workspace = true
 chrono = { version = "0.4", features = ["serde"] }
+crossterm = "0.29"
 dirs = "6.0.0"
 fs2 = "0.4"
 hf_hub = { workspace = true, features = ["blocking"] }
