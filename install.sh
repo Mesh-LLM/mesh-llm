@@ -581,6 +581,23 @@ shell_is_interactive() {
     [[ -t 0 && -t 1 ]]
 }
 
+# This script can be newer than the release it installs. A mesh-llm whose
+# `setup --help` does not list --skip-plugin-install rejects the flag, and its
+# setup installs no plugins, so there is nothing to skip. If the help cannot be
+# read, the flag stays: never drop an opt-out on a guess.
+drop_unsupported_setup_args() {
+    local binary="$1"
+    local help arg
+    local -a kept=()
+    [[ " ${SETUP_ARGS[*]:-} " == *" --skip-plugin-install "* ]] || return 0
+    help="$("$binary" setup --help 2>/dev/null)" || return 0
+    [[ "$help" == *--skip-plugin-install* ]] && return 0
+    for arg in "${SETUP_ARGS[@]}"; do
+        [[ "$arg" == "--skip-plugin-install" ]] || kept+=("$arg")
+    done
+    SETUP_ARGS=(${kept[@]+"${kept[@]}"})
+}
+
 setup_command_string() {
     local -a command=("$INSTALL_DIR/mesh-llm" setup)
     local token
@@ -597,6 +614,7 @@ setup_command_string() {
 run_or_print_setup() {
     local binary="$INSTALL_DIR/mesh-llm"
     local command
+    drop_unsupported_setup_args "$binary"
     command="$(setup_command_string)"
 
     if (( AUTO_SETUP == 1 )) && shell_is_interactive; then

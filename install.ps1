@@ -814,9 +814,22 @@ function Test-InteractiveSession {
     return -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected
 }
 
-function Format-SetupCommand {
+# This script can be newer than the release it installs. A mesh-llm whose
+# `setup --help` does not list --skip-plugin-install rejects the flag, and its
+# setup installs no plugins, so there is nothing to skip. If the help cannot be
+# read, the flag stays: never drop an opt-out on a guess.
+function Test-PassSkipPluginInstall {
     param([string]$MeshBinary)
-    if ($SkipPluginInstall) {
+    if (-not $SkipPluginInstall) {
+        return $false
+    }
+    $help = & $MeshBinary setup --help | Out-String
+    return ($LASTEXITCODE -ne 0) -or $help.Contains("--skip-plugin-install")
+}
+
+function Format-SetupCommand {
+    param([string]$MeshBinary, [bool]$Skip)
+    if ($Skip) {
         return "& `"$MeshBinary`" setup --skip-plugin-install"
     }
     return "& `"$MeshBinary`" setup"
@@ -825,7 +838,8 @@ function Format-SetupCommand {
 function Invoke-SetupOrPrint {
     param([string]$MeshBinary)
 
-    $setupCommand = Format-SetupCommand -MeshBinary $MeshBinary
+    $skip = Test-PassSkipPluginInstall -MeshBinary $MeshBinary
+    $setupCommand = Format-SetupCommand -MeshBinary $MeshBinary -Skip $skip
     if ($NoSetup -or -not (Test-InteractiveSession)) {
         Write-Host "Run this next:"
         Write-Host $setupCommand
@@ -833,7 +847,7 @@ function Invoke-SetupOrPrint {
     }
 
     Write-Host "Running: $setupCommand"
-    if ($SkipPluginInstall) {
+    if ($skip) {
         & $MeshBinary setup --skip-plugin-install
     } else {
         & $MeshBinary setup
