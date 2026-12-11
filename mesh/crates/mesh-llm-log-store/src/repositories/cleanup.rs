@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::Transaction;
+use rusqlite::{OptionalExtension, Transaction};
 
 use super::{CascadeArtifactPointer, LogStore, LogStoreError};
 use crate::SQLiteSpaceMaintenance;
@@ -160,6 +160,8 @@ pub struct RetentionCleanupResult {
     pub max_rows_deleted_count: i64,
     pub artifact_pointers: Vec<CascadeArtifactPointer>,
     pub table_results: Vec<RetentionTableResult>,
+    /// Some rule filled its batch, so another pass may find more to delete.
+    pub has_more: bool,
 }
 
 impl LogStore {
@@ -347,7 +349,12 @@ impl LogStore {
                 .iter()
                 .map(|result| result.max_rows_deleted_count)
                 .sum();
+            let has_more = table_results.iter().any(|result| {
+                result.ttl_deleted_count >= MAX_SUMMARIES_PER_CAP_PRUNE
+                    || result.max_rows_deleted_count >= MAX_SUMMARIES_PER_CAP_PRUNE
+            });
             Ok(RetentionCleanupResult {
+                has_more,
                 ttl_deleted_count,
                 max_rows_deleted_count,
                 artifact_pointers,
@@ -358,6 +365,30 @@ impl LogStore {
             return preserve_cleanup_result(Ok(result), self.maintain_space_after_cleanup());
         }
         Ok(result)
+    }
+
+    /// Apply the TTL and row cap to `cleanup_runs` alone, one bounded batch
+    /// each, so writing receipts never runs a second pass over logged data.
+    pub fn trim_cleanup_runs(
+        &self,
+        cutoff_occurred_at: &str,
+        max_rows: u64,
+    ) -> Result<(), LogStoreError> {
+        // Validates the pair, rejecting a zero cap before anything is deleted.
+        let validated = RetentionPolicy::uniform(cutoff_occurred_at, max_rows)?;
+        let policy = validated.table(RetentionTable::CleanupRuns).clone();
+        self.txn(|tx| {
+            let mut results = BTreeMap::from([(
+                RetentionTable::CleanupRuns,
+                RetentionTableResult {
+                    table: RetentionTable::CleanupRuns,
+                    ttl_deleted_count: 0,
+                    max_rows_deleted_count: 0,
+                },
+            )]);
+            Self::apply_standalone_ttl(tx, RetentionTable::CleanupRuns, &policy, &mut results)?;
+            Self::apply_standalone_cap(tx, RetentionTable::CleanupRuns, &policy, &mut results)
+        })
     }
 
     fn apply_summary_owner_ttl(
@@ -897,32 +928,48 @@ impl LogStore {
         Ok(deleted as i64)
     }
 
+    /// Delete up to one batch of the oldest rows beyond the newest `max_rows`.
+    ///
+    /// The boundary is the newest row that is past the cap, found by walking the
+    /// `(occurred_at, id)` order. Unlike a `COUNT(*)`, it costs the cap rather
+    /// than the backlog, and rows deleted by another connection between batches
+    /// can never make a batch cut into the newest `max_rows`.
     fn delete_rows_to_max(
         tx: &Transaction,
         table: &str,
         id_column: &str,
         max_rows: i64,
     ) -> Result<i64, LogStoreError> {
-        let count: i64 = tx
-            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })
-            .map_err(LogStoreError::Sqlite)?;
-        let prune_count = count
-            .saturating_sub(max_rows)
-            .clamp(0, MAX_SUMMARIES_PER_CAP_PRUNE);
-        if prune_count == 0 {
+        // The TTL-only entry points disable the cap this way.
+        if max_rows == i64::MAX {
             return Ok(0);
         }
+        let boundary = tx
+            .query_row(
+                &format!(
+                    "SELECT occurred_at, {id_column} FROM {table}\n\
+                     ORDER BY occurred_at DESC, {id_column} DESC\n\
+                     LIMIT 1 OFFSET ?1"
+                ),
+                rusqlite::params![max_rows],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()
+            .map_err(LogStoreError::Sqlite)?;
+        let Some((occurred_at, id)) = boundary else {
+            return Ok(0);
+        };
         let deleted = tx
             .execute(
                 &format!(
                     "DELETE FROM {table} WHERE {id_column} IN (\n\
                      SELECT {id_column} FROM {table}\n\
+                     WHERE (occurred_at, {id_column}) <= (?1, ?2)\n\
                      ORDER BY occurred_at ASC, {id_column} ASC\n\
-                     LIMIT ?1)"
+                     LIMIT {MAX_SUMMARIES_PER_CAP_PRUNE}\n\
+                     )"
                 ),
-                rusqlite::params![prune_count],
+                rusqlite::params![occurred_at, id],
             )
             .map_err(LogStoreError::Sqlite)?;
         Ok(deleted as i64)

@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mesh_llm_log_store::{Clock as StoreClock, FailOpenArtifactCapture, LogStore};
@@ -329,6 +329,7 @@ async fn shutdown_interrupts_locked_retention_without_late_file_or_audit_mutatio
         Arc::clone(&service),
         100,
         3_600,
+        CleanupDepth::OneBatch,
     ));
     // Give the spawned scheduler its deterministic executor turn; no wall
     // clock delay is used. The held write transaction makes its retention
@@ -341,7 +342,7 @@ async fn shutdown_interrupts_locked_retention_without_late_file_or_audit_mutatio
         .await
         .expect("sqlite interrupt bounds shutdown");
     assert_eq!(
-        outcome.expect("cleanup task joins"),
+        outcome.expect("cleanup task joins").0,
         CleanupOutcome::SkippedUnavailable
     );
     release_tx.send(()).expect("release sqlite lock");
@@ -611,4 +612,202 @@ async fn invalid_max_row_policy_fails_open_and_records_a_bounded_audit() {
         CleanupOutcome::Failed
     );
     assert_eq!(service.pump_sync().await, 1);
+}
+
+fn insert_audit_rows(store: &LogStore, count: usize, occurred_at: &str, prefix: &str) {
+    let mut connection = store.conn();
+    let transaction = connection.transaction().expect("backlog transaction");
+    for index in 0..count {
+        transaction
+            .execute(
+                "INSERT INTO audit_entries (entry_id, occurred_at, actor, action) \
+                 VALUES (?1, ?2, 'system', 'burst')",
+                [format!("{prefix}-{index:06}"), occurred_at.to_string()],
+            )
+            .expect("insert audit backlog");
+    }
+    transaction.commit().expect("commit backlog");
+}
+
+fn audit_rows(store: &LogStore) -> u64 {
+    store
+        .conn()
+        .query_row("SELECT COUNT(*) FROM audit_entries", [], |row| row.get(0))
+        .expect("count audit entries")
+}
+
+fn start_with_defaults(store: &Arc<LogStore>, service: &Arc<LoggingService>) -> CleanupWorker {
+    let defaults = mesh_llm_config::LoggingConfig::default();
+    CleanupWorker::start(
+        Arc::clone(store),
+        None,
+        Arc::clone(service),
+        defaults.retention_max_rows,
+        defaults.webhook.dead_letter_retention_secs,
+        Duration::from_secs(defaults.cleanup_cadence_secs),
+        Arc::new(Mutex::new(CleanupWorkerStatus::default())),
+    )
+}
+
+/// Start a worker whose catch-up stops before its batch number `at`. Returns
+/// the signal that it got there and the sender that lets it go on.
+fn start_held_at_batch(
+    store: &Arc<LogStore>,
+    service: &Arc<LoggingService>,
+    at: usize,
+) -> (
+    CleanupWorker,
+    std::sync::mpsc::Receiver<()>,
+    std::sync::mpsc::SyncSender<()>,
+) {
+    let (entered_tx, entered_rx) = std::sync::mpsc::sync_channel(1);
+    let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
+    let worker = start_with_defaults(store, service);
+    // The test runtime is single-threaded, so the worker task has not run yet.
+    assert!(
+        worker
+            .cancellation
+            .batch_gate
+            .set(BatchGate {
+                at,
+                entered: entered_tx,
+                release: Mutex::new(release_rx),
+            })
+            .is_ok()
+    );
+    (worker, entered_rx, release_tx)
+}
+
+async fn wait_for(entered: std::sync::mpsc::Receiver<()>) {
+    tokio::task::spawn_blocking(move || entered.recv_timeout(Duration::from_secs(60)))
+        .await
+        .expect("wait task")
+        .expect("catch-up reaches the gate");
+}
+
+#[tokio::test]
+async fn default_retention_drains_a_backlog_after_startup_without_delaying_it() {
+    let defaults = mesh_llm_config::LoggingConfig::default();
+    let (_root, store, _capture, service) = setup(
+        "2026-08-03T12:00:00Z",
+        defaults.retention_ttl_secs,
+        defaults.retention_max_rows,
+    );
+    insert_audit_rows(&store, 5_000, "2026-08-01T00:00:00Z", "expired");
+    let cap = defaults.retention_max_rows;
+    insert_audit_rows(
+        &store,
+        cap as usize + 2_000,
+        "2026-08-03T11:00:00Z",
+        "burst",
+    );
+
+    let (worker, entered, release) = start_held_at_batch(&store, &service, 0);
+    worker.wait_for_startup().await;
+    wait_for(entered).await;
+    assert_eq!(
+        audit_rows(&store),
+        cap + 5_000,
+        "startup runs one batch per rule, not the whole backlog"
+    );
+    release.send(()).expect("release the catch-up");
+
+    tokio::time::timeout(Duration::from_secs(120), async {
+        while audit_rows(&store) > cap {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("background catch-up reaches the row cap");
+    assert!(worker.shutdown().await);
+
+    let expired: u64 = store
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM audit_entries WHERE entry_id LIKE 'expired-%'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("count expired entries");
+    assert_eq!(expired, 0);
+}
+
+#[tokio::test]
+async fn shutdown_stops_a_running_catch_up() {
+    let (_root, store, _capture, service) = setup("2026-08-03T12:00:00Z", 3_600, 100);
+    insert_audit_rows(&store, 10_000, "2026-08-01T00:00:00Z", "expired");
+
+    let (worker, entered, release) = start_held_at_batch(&store, &service, 1);
+    wait_for(entered).await;
+    // One startup batch and one catch-up batch are committed.
+    assert_eq!(audit_rows(&store), 8_000);
+    worker.cancellation.cancel();
+    release.send(()).expect("release the catch-up");
+    assert!(worker.shutdown().await, "catch-up must stop on shutdown");
+    assert_eq!(audit_rows(&store), 8_000);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_busy_store_at_startup_is_caught_up_without_waiting_for_a_tick() {
+    let (_root, store, _capture, service) = setup("2026-08-03T12:00:00Z", 3_600, 100);
+    insert_audit_rows(&store, 1_500, "2026-08-01T00:00:00Z", "expired");
+    let writer = store.reopen_for_background_worker().expect("other writer");
+    writer
+        .conn()
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("hold the write lock");
+
+    let worker = start_with_defaults(&store, &service);
+    assert_eq!(worker.wait_for_startup().await, CleanupOutcome::Failed);
+    writer
+        .conn()
+        .execute_batch("ROLLBACK")
+        .expect("release the lock");
+
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while audit_rows(&store) > 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the catch-up drains the backlog");
+    assert!(worker.shutdown().await);
+}
+
+#[tokio::test]
+async fn catch_up_drains_queued_artifact_files_with_no_rows_left_to_delete() {
+    let (_root, store, capture, service) = setup("2026-08-03T12:00:00Z", 3_600, 100);
+    for index in 0..2_500 {
+        store
+            .conn()
+            .execute(
+                "INSERT INTO pending_artifact_deletions (artifact_id, request_id) \
+                 VALUES (?1, ?2)",
+                [
+                    format!("artifact-{index:04}"),
+                    format!("request-{index:04}"),
+                ],
+            )
+            .expect("queue artifact deletion");
+    }
+
+    run_cleanup_once_with_cancellation(
+        Arc::new(CleanupCancellation::new(Arc::clone(&store))),
+        Some(capture),
+        service,
+        100,
+        3_600,
+        CleanupDepth::CatchUp,
+    )
+    .await;
+
+    let queued: u64 = store
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM pending_artifact_deletions",
+            [],
+            |row| row.get(0),
+        )
+        .expect("count queued deletions");
+    assert_eq!(queued, 0);
 }

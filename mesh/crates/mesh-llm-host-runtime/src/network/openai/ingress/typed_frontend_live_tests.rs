@@ -14,9 +14,9 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-struct TypedBackend {
-    calls: Arc<AtomicUsize>,
-    hooks: Arc<dyn InferenceHookPolicy>,
+pub(super) struct TypedBackend {
+    pub(super) calls: Arc<AtomicUsize>,
+    pub(super) hooks: Arc<dyn InferenceHookPolicy>,
 }
 
 #[async_trait]

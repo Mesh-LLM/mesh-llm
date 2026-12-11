@@ -59,13 +59,15 @@ pub use config::{GatewayConfig, ReferencePolicy, RefinementPolicy};
 pub use gateway::handle_turn;
 pub(crate) use gateway::tool_names_for_turn;
 pub(crate) use response::{
-    chat_response, error_response, fallback_worker_response, tool_call_response,
+    chat_response_with_finish_reason, error_response, fallback_worker_response, tool_call_response,
     tool_proposal_response,
 };
 pub(crate) use tool_guard::enforce_tool_call_contract;
 pub(crate) use turn::ForcedToolChoice;
-pub use turn::{TurnKind, TurnResult, WorkerSummary};
-pub use worker::{SMALL_TIER_MAX_B, entry_is_small_tier, strip_thinking, truncate_chars};
+pub use turn::{Draft, TurnKind, TurnResult, WorkerSummary};
+pub use worker::{
+    SMALL_TIER_MAX_B, WorkerRole, entry_is_small_tier, strip_thinking, truncate_chars,
+};
 
 /// The virtual model name that triggers MoA routing.
 pub const VIRTUAL_MODEL_NAME: &str = "mesh";

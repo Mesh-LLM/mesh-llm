@@ -4,7 +4,7 @@ use crate::config::GatewayConfig;
 use crate::context;
 use crate::normalize;
 use crate::reducer::{self, hedged_reducer_call, reducer_candidates};
-use crate::response::{chat_response, error_response, tool_proposal_response};
+use crate::response::{chat_response_with_finish_reason, error_response, tool_proposal_response};
 use crate::session::Session;
 use crate::tool_guard::enforce_tool_call_contract;
 use crate::tool_names_for_turn;
@@ -66,10 +66,12 @@ pub(crate) async fn handle_tool_result(
         Ok(reducer::HedgedReducerOk {
             winner,
             text,
+            truncated,
             attempts: spawned,
         }) => {
             let mut reduced =
                 normalize::normalize_worker_output(&text, &winner, WorkerRole::Reducer, 0);
+            reduced.truncated = truncated;
             enforce_tool_call_contract(&mut reduced, allowed_tools, session.tools(), &winner);
             (spawned, Some((winner, reduced)))
         }
@@ -100,7 +102,13 @@ pub(crate) async fn handle_tool_result(
                     "MoA reducer returned no usable answer",
                     MOA_ERR_NO_USABLE_ANSWER,
                 ),
-                _ => chat_response(&repair_tool_result_answer(session, &reduced.payload)),
+                _ => {
+                    let finish_reason = if reduced.truncated { "length" } else { "stop" };
+                    chat_response_with_finish_reason(
+                        &repair_tool_result_answer(session, &reduced.payload),
+                        finish_reason,
+                    )
+                }
             };
             (name, true, body)
         }
@@ -132,6 +140,9 @@ pub(crate) async fn handle_tool_result(
         reducer_attempts: attempts,
         turn_kind: TurnKind::ToolResult,
         elapsed_ms: start.elapsed().as_millis() as u64,
+        synthesized: false,
+        refined: false,
+        drafts: Vec::new(),
     }
 }
 

@@ -22,6 +22,6 @@ anyhow.workspace = true
 clap.workspace = true
 clap_complete.workspace = true
 mesh-llm-build-info.workspace = true
-mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0-rc.2" }
+mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0" }
 serde.workspace = true
 serde_json.workspace = true
