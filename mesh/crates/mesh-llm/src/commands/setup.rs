@@ -29,7 +29,6 @@ fn setup_command_args<'a>(
         no_service,
         skip_runtime,
         skip_plugin_install,
-        plugin_disclosure,
         verbose,
     }) = cmd
     else {
@@ -51,7 +50,6 @@ fn setup_command_args<'a>(
             interactive: std::io::stdin().is_terminal() && std::io::stderr().is_terminal(),
         },
         configured,
-        plugin_disclosure: *plugin_disclosure,
     })
 }
 
@@ -82,14 +80,12 @@ mod tests {
                 no_service: false,
                 skip_runtime: true,
                 skip_plugin_install: true,
-                plugin_disclosure: true,
                 verbose: true,
             }),
             mesh_llm_commands::runtime_native::NativeRuntimeConfigSelection::default(),
         )
         .expect("setup args should build");
 
-        assert!(args.plugin_disclosure);
         assert_eq!(
             args.options,
             SetupOptions {

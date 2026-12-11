@@ -29,7 +29,7 @@ pub struct DefaultPlugin {
     /// catalog pin whose default is off instead of changing the plugin's
     /// settings.
     pub min_version: &'static str,
-    /// One-line description shown by setup's `--plugin-disclosure` block.
+    /// One-line description shown by setup's disclosure block.
     /// Compiled in, so catalog write access cannot change what setup tells
     /// the operator about the code it installs.
     pub description: &'static str,
@@ -118,7 +118,7 @@ pub async fn install_default_plugins(
     .await
 }
 
-/// The bounded catalog read for setup's `--plugin-disclosure` flow, which
+/// The bounded catalog read for setup's disclosure flow, which
 /// shows the concrete pin before downloading anything.
 pub async fn read_setup_catalog(options: &PluginInstallOptions) -> Result<PluginCatalog> {
     read_catalog(options, CATALOG_TIMEOUT).await

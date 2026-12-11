@@ -21,7 +21,6 @@ fn setup_command_parses_without_plugin_fallback() {
             no_service,
             skip_runtime,
             skip_plugin_install,
-            plugin_disclosure,
             verbose,
         }) => {
             assert!(yes);
@@ -30,7 +29,6 @@ fn setup_command_parses_without_plugin_fallback() {
             assert!(!no_service);
             assert!(skip_runtime);
             assert!(skip_plugin_install);
-            assert!(!plugin_disclosure);
             assert!(verbose);
         }
         other => panic!("unexpected command: {other:?}"),
