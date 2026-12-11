@@ -321,6 +321,123 @@ async fn test_builtin_moa_uses_plugin_inference_model_as_its_only_candidate() {
 }
 
 #[tokio::test]
+async fn test_builtin_moa_convenes_plugin_models_that_state_their_size() {
+    let draft_a = json!({
+        "id": "chatcmpl-plugin-a-draft",
+        "object": "chat.completion",
+        "model": "plugin-large-a",
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": "Draft from plugin A."},
+            "finish_reason": "stop"
+        }],
+        "usage": {"prompt_tokens": 6, "completion_tokens": 5, "total_tokens": 11}
+    })
+    .to_string();
+    let synthesized = json!({
+        "id": "chatcmpl-plugin-a-synth",
+        "object": "chat.completion",
+        "model": "plugin-large-a",
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": "Synthesized answer from both plugin models."},
+            "finish_reason": "stop"
+        }],
+        "usage": {"prompt_tokens": 24, "completion_tokens": 7, "total_tokens": 31}
+    })
+    .to_string();
+    let draft_b = json!({
+        "id": "chatcmpl-plugin-b-draft",
+        "object": "chat.completion",
+        "model": "plugin-large-b",
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": "Draft from plugin B."},
+            "finish_reason": "stop"
+        }],
+        "usage": {"prompt_tokens": 6, "completion_tokens": 5, "total_tokens": 11}
+    })
+    .to_string();
+    let (port_a, requests_a, handle_a) =
+        spawn_reducer_aware_upstream(&draft_a, &synthesized, "Draft from plugin B.").await;
+    let (port_b, requests_b, handle_b) = spawn_repeating_upstream(&draft_b).await;
+
+    let plugin_manager = start_moa_plugin_manager().await;
+    let mut routes = Vec::new();
+    for (endpoint_id, model, port, size) in [
+        ("large-a", "plugin-large-a", port_a, 32.0),
+        ("large-b", "plugin-large-b", port_b, 14.0),
+    ] {
+        routes.push(plugin::InferenceEndpointRoute {
+            plugin_name: "endpoint-plugin".into(),
+            endpoint_id: endpoint_id.into(),
+            protocol: None,
+            address: format!("http://127.0.0.1:{port}/api/v1"),
+            observe_local_inference: false,
+            models: vec![model.into()],
+        });
+        // The only size evidence: what the endpoint's /v1/models stated.
+        plugin_manager
+            .set_test_endpoint_parameter_counts_b(
+                "endpoint-plugin",
+                endpoint_id,
+                std::collections::BTreeMap::from([(model.to_string(), size)]),
+            )
+            .await;
+    }
+    plugin_manager.set_test_inference_endpoints(routes).await;
+    let (proxy_addr, proxy_handle) = spawn_api_proxy_test_harness_with_plugin_manager(
+        local_targets(&[]),
+        plugin_manager.clone(),
+    )
+    .await;
+    crate::network::openai::virtual_model::install_inference_bridge(
+        &plugin_manager,
+        proxy_addr.port(),
+    )
+    .await;
+
+    let body = json!({
+        "model": "mesh",
+        "messages": [{"role": "user", "content": "Explain ownership in Rust."}],
+        "stream": false,
+    })
+    .to_string();
+    let request = format!(
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    let response = send_request_and_read_response(proxy_addr, vec![request.into_bytes()]).await;
+
+    assert!(
+        response.starts_with("HTTP/1.1 200 OK"),
+        "unexpected committee response: {response}"
+    );
+    let lower = response.to_ascii_lowercase();
+    assert!(
+        lower.contains("x-moa-turn: fanout") && lower.contains("x-moa-reducer: true"),
+        "sized plugin models must convene a committee, not the all-small direct route: {response}"
+    );
+    assert!(
+        response.contains("Synthesized answer from both plugin models."),
+        "expected the reducer's answer: {response}"
+    );
+    assert!(
+        requests_a.load(std::sync::atomic::Ordering::Relaxed) >= 2,
+        "the 32B plugin model should draft and reduce"
+    );
+    assert!(
+        requests_b.load(std::sync::atomic::Ordering::Relaxed) >= 1,
+        "the 14B plugin model should draft"
+    );
+
+    proxy_handle.abort();
+    handle_a.abort();
+    handle_b.abort();
+}
+
+#[tokio::test]
 async fn test_builtin_moa_single_model_preserves_small_context_request() {
     let worker_response = json!({
         "id": "chatcmpl-worker",

@@ -61,7 +61,9 @@ only one placement is eligible, or every eligible one is small (under 10B) or
 of unknown size, the
 plugin answers from one model and sends no `x-moa-*` headers. Streaming,
 image/audio/file requests and named models still use a single model. See
-`mesh/evals/moa-openrouter/RESULTS.md` for when a committee helps.
+`mesh/evals/moa-openrouter/RESULTS.md` for when a committee helps. A model served
+through a plugin has a known size only when its endpoint's `/v1/models` entry
+states `parameter_count_b` ([Developing plugins](/docs/plugins/developing-plugins/)).
 
 ### Capturing committee turns
 

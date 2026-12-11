@@ -210,39 +210,44 @@ impl Node {
         let Ok(endpoints) = plugin_manager.inference_endpoints().await else {
             return Vec::new();
         };
-        endpoints
-            .into_iter()
-            .flat_map(|endpoint| {
-                let workload_class = crate::plugin::inference_routing::endpoint_workload_class(
-                    endpoint.protocol.as_deref(),
-                );
-                endpoint
-                    .models
-                    .into_iter()
-                    .map(move |model_name| ServedModelDescriptor {
-                        identity: ServedModelIdentity {
-                            model_name,
-                            ..Default::default()
-                        },
-                        capabilities_known: true,
-                        capabilities: crate::models::ModelCapabilities {
-                            audio: if workload_class
-                                == crate::mesh::ModelWorkloadClass::SpeechRecognition
-                            {
-                                crate::models::CapabilityLevel::Supported
-                            } else {
-                                crate::models::CapabilityLevel::None
-                            },
-                            ..Default::default()
-                        },
-                        metadata: Some(ServedModelMetadata {
-                            workload_class: Some(workload_class),
-                            ..Default::default()
-                        }),
+        let mut descriptors = Vec::new();
+        for endpoint in endpoints {
+            let workload_class = crate::plugin::inference_routing::endpoint_workload_class(
+                endpoint.protocol.as_deref(),
+            );
+            // With no weights to measure, a size is known only when the
+            // endpoint states it; MoA counts an unknown size as small.
+            let sizes_b = plugin_manager
+                .endpoint_parameter_counts_b(&endpoint.plugin_name, &endpoint.endpoint_id)
+                .await;
+            descriptors.extend(endpoint.models.into_iter().map(|model_name| {
+                let parameter_count_b = sizes_b.get(&model_name).copied();
+                ServedModelDescriptor {
+                    identity: ServedModelIdentity {
+                        model_name,
                         ..Default::default()
-                    })
-            })
-            .collect()
+                    },
+                    capabilities_known: true,
+                    capabilities: crate::models::ModelCapabilities {
+                        audio: if workload_class
+                            == crate::mesh::ModelWorkloadClass::SpeechRecognition
+                        {
+                            crate::models::CapabilityLevel::Supported
+                        } else {
+                            crate::models::CapabilityLevel::None
+                        },
+                        ..Default::default()
+                    },
+                    metadata: Some(ServedModelMetadata {
+                        workload_class: Some(workload_class),
+                        parameter_count_b,
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }
+            }));
+        }
+        descriptors
     }
 
     pub(crate) async fn local_descriptors_with_plugins(&self) -> Vec<ServedModelDescriptor> {
