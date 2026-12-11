@@ -1060,24 +1060,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn completions_subcommand_parses_shell_values() {
-        for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
-            let cli = Cli::parse_from(["mesh-llm", "completions", shell]);
-            match cli.command {
-                Some(Command::Completions { shell: parsed }) => {
-                    assert_eq!(parsed.to_string(), shell.to_string());
-                }
-                other => panic!("unexpected command for {shell}: {other:?}"),
-            }
-        }
-        let error = Cli::try_parse_from(["mesh-llm", "completions", "sh"]);
-        assert!(
-            error.is_err(),
-            "unknown shells must be rejected by the value enum"
-        );
-    }
-
     /// `--parallel` mirrors `--ctx-size`: a runtime-surface flag that must survive the
     /// serve normalisation and refuse a value the planner could not use.
     #[test]

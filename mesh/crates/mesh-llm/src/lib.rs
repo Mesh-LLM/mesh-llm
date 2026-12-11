@@ -72,15 +72,17 @@ pub fn run_completions_if_requested() -> Option<i32> {
 /// the normal entrypoint would answer with a script.
 ///
 /// Anything else stays with `run_cli_entrypoint`: a command line clap or the
-/// launch surface rejects must keep producing its error, and `--help-advanced`
-/// must keep printing the full option surface. The checks mirror that
+/// launch surface rejects must keep producing its error, and any command line
+/// the help prescan answers (`-h`, `--help`, `--help-advanced`, and the
+/// runtime surface help forms) must keep printing help. The checks mirror that
 /// entrypoint, so this early return never accepts an argument list it would
-/// reject.
+/// reject or replaces a template it would print.
 fn requested_completions(args: Vec<OsString>) -> Option<clap_complete::Shell> {
-    // The help prescan matches the raw token, not the parsed flag: an argument
-    // that takes hyphenated values (`--plugin-arg --help-advanced`) consumes it
-    // as its value, and the normal path still prints advanced help.
-    if args.iter().any(|arg| arg == "--help-advanced") {
+    // Whatever the help prescan answers must stay with the normal entrypoint,
+    // so ask it instead of repeating part of its rule here. It matches raw
+    // tokens: an argument that takes hyphenated values (`--plugin-arg -h`)
+    // consumes one as its value, and the normal path still prints help.
+    if help_prescan::claims_help_request(&args) {
         return None;
     }
     if !args.iter().any(|arg| arg == "completions") {
@@ -867,6 +869,37 @@ mod completions_prescan_tests {
                 "blobstore",
                 "--plugin-arg",
                 "--help-advanced",
+                "completions",
+                "bash"
+            ])),
+            None
+        );
+    }
+
+    /// The help prescan also claims raw `-h`/`--help` on the runtime surfaces,
+    /// including one that a value-taking option consumes as its value. The
+    /// early return must defer there too, or the same command line prints a
+    /// script from a shell profile and help from a terminal.
+    #[test]
+    fn runtime_surface_help_wins_over_a_completion_request() {
+        assert_eq!(
+            requested_completions(args(&[
+                "mesh-llm",
+                "serve",
+                "--help",
+                "completions",
+                "bash"
+            ])),
+            None
+        );
+        assert_eq!(
+            requested_completions(args(&[
+                "mesh-llm",
+                "serve",
+                "--plugin",
+                "blobstore",
+                "--plugin-arg",
+                "-h",
                 "completions",
                 "bash"
             ])),

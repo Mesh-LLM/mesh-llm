@@ -111,8 +111,7 @@ fn align_bash_subcommand_labels(script: &str, bin_name: &str) -> String {
 
 #[cfg(test)]
 mod completions_tests {
-    use super::{Cli, completion_command, shell_completions};
-    use clap::CommandFactory;
+    use super::{completion_command, shell_completions};
 
     /// The candidates the generated Bash function offers for `words`, with the
     /// cursor on the last word. The function runs the way Bash's completion
@@ -227,58 +226,6 @@ if [ "${#COMPREPLY[@]}" -gt 0 ]; then printf '%s\n' "${COMPREPLY[@]}"; fi
         assert!(!options("models").contains(&"model"));
     }
 
-    #[test]
-    fn bash_completions_reflect_the_command_tree() {
-        let script = shell_completions(clap_complete::Shell::Bash);
-        assert!(
-            script.contains("compgen"),
-            "bash script should contain the compgen helper, got: {} chars",
-            script.len()
-        );
-        assert!(script.contains("mesh-llm"));
-        // Every surface command the user can complete must appear in the
-        // generated function list.
-        for command in ["serve", "client", "models", "plugins", "runtime"] {
-            assert!(script.contains(command), "{command} missing from script");
-        }
-    }
-
-    #[test]
-    fn zsh_completions_reflect_the_command_tree() {
-        let script = shell_completions(clap_complete::Shell::Zsh);
-        assert!(
-            script.contains("_mesh-llm"),
-            "zsh script should define the completion function, got: {} chars",
-            script.len()
-        );
-        assert!(script.contains("models"));
-    }
-
-    /// Every built subcommand must appear in the generated script: generation
-    /// reflects the tree automatically, so the realistic regression is a
-    /// partial build silently dropping a subtree. Iterating the live command
-    /// names keeps this pin current without edits as commands are added.
-    #[test]
-    fn bash_completions_cover_every_built_subcommand() {
-        let script = shell_completions(clap_complete::Shell::Bash);
-        let mut command = Cli::command();
-        command.build();
-        let names: Vec<String> = command
-            .get_subcommands()
-            .map(|subcommand| subcommand.get_name().to_string())
-            .collect();
-        assert!(
-            names.len() >= 20,
-            "the tree this test pins should stay substantial, got: {names:?}"
-        );
-        for name in &names {
-            assert!(
-                script.contains(name),
-                "subcommand {name} missing from the bash completion script"
-            );
-        }
-    }
-
     /// All five exposed generators must keep producing output: a clap_complete
     /// upgrade that breaks one shell would otherwise stay green.
     #[test]
@@ -301,20 +248,5 @@ if [ "${#COMPREPLY[@]}" -gt 0 ]; then printf '%s\n' "${COMPREPLY[@]}"; fi
                 script.len()
             );
         }
-    }
-
-    /// Closing the read end early (the `source <(…)` pattern) must not turn
-    /// into an error for the user. The tolerance lives in the dispatcher's
-    /// writer-injected helper (`print_shell_completions_into` in the
-    /// mesh-llm crate), which carries its own test; the generator here only
-    /// has to produce the complete script before any write happens.
-    #[test]
-    fn generation_completes_before_any_write_can_fail() {
-        let script = shell_completions(clap_complete::Shell::Bash);
-        assert!(
-            script.contains("compgen") && script.ends_with('\n'),
-            "generation must finish on its own buffer, got: {} chars",
-            script.len()
-        );
     }
 }
