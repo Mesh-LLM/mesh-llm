@@ -38,12 +38,20 @@ pub struct DefaultPlugin {
 /// Plugins offered once per plugin store: setup never puts one back that the
 /// operator removed, and a plugin a later release adds to this list is offered
 /// once on the next setup.
-pub const DEFAULT_PLUGINS: &[DefaultPlugin] = &[DefaultPlugin {
-    name: "capsules",
-    github_url: "https://github.com/Mesh-LLM/capsules",
-    min_version: "v0.1.26",
-    description: "Keeps a signed, digest-only record of each request this node serves, on the node's own disk.",
-}];
+pub const DEFAULT_PLUGINS: &[DefaultPlugin] = &[
+    DefaultPlugin {
+        name: "capsules",
+        github_url: "https://github.com/Mesh-LLM/capsules",
+        min_version: "v0.1.26",
+        description: "Keeps a signed, digest-only record of each request this node serves, on the node's own disk.",
+    },
+    DefaultPlugin {
+        name: "openai-endpoint",
+        github_url: "https://github.com/Mesh-LLM/openai-endpoint-plugin",
+        min_version: "v0.3.0",
+        description: "Routes mesh-llm inference to an external OpenAI-compatible endpoint such as llama.cpp, vLLM, TGI, Ollama, or Lemonade Server.",
+    },
+];
 
 /// Bound on reading the catalog: setup must not hang on a catalog host that
 /// accepts a connection and never answers.
@@ -426,12 +434,20 @@ mod tests {
     fn the_compiled_in_list_names_capsules_from_the_mesh_llm_repository() {
         assert_eq!(
             DEFAULT_PLUGINS,
-            &[DefaultPlugin {
-                name: "capsules",
-                github_url: "https://github.com/Mesh-LLM/capsules",
-                min_version: "v0.1.26",
-                description: "Keeps a signed, digest-only record of each request this node serves, on the node's own disk.",
-            }]
+            &[
+                DefaultPlugin {
+                    name: "capsules",
+                    github_url: "https://github.com/Mesh-LLM/capsules",
+                    min_version: "v0.1.26",
+                    description: "Keeps a signed, digest-only record of each request this node serves, on the node's own disk.",
+                },
+                DefaultPlugin {
+                    name: "openai-endpoint",
+                    github_url: "https://github.com/Mesh-LLM/openai-endpoint-plugin",
+                    min_version: "v0.3.0",
+                    description: "Routes mesh-llm inference to an external OpenAI-compatible endpoint such as llama.cpp, vLLM, TGI, Ollama, or Lemonade Server.",
+                },
+            ]
         );
     }
 
