@@ -1273,7 +1273,7 @@ impl Node {
             }
         };
         if let Some(peer) = updated_peer {
-            tracing::info!("Peer {} RTT: {}ms", id.fmt_short(), rtt_ms);
+            tracing::debug!("Peer {} RTT: {}ms", id.fmt_short(), rtt_ms);
             self.emit_plugin_mesh_event(
                 crate::plugin::proto::mesh_event::Kind::PeerUpdated,
                 Some(&peer),

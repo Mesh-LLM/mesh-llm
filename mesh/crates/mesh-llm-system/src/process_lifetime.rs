@@ -32,6 +32,19 @@ use windows_sys::Win32::System::Threading::{
 /// would end this process as well, since it is in the job. The handle is not
 /// inheritable, so no child keeps the job open after this process.
 pub fn end_children_with_current_process() -> io::Result<()> {
+    let job = kill_on_close_job()?;
+    // SAFETY: the job handle is owned and valid; the current-process
+    // pseudo-handle needs no closing.
+    if unsafe { AssignProcessToJobObject(job.as_raw_handle() as HANDLE, GetCurrentProcess()) } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    // Left to the process exit to close, as documented above.
+    let _ = job.into_raw_handle();
+    Ok(())
+}
+
+pub(crate) fn kill_on_close_job() -> io::Result<OwnedHandle> {
     // SAFETY: null attributes and name create an unnamed, non-inheritable job;
     // the null return is checked before use.
     let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
@@ -56,15 +69,7 @@ pub fn end_children_with_current_process() -> io::Result<()> {
     if set == 0 {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: the job handle is owned and valid; the current-process
-    // pseudo-handle needs no closing.
-    if unsafe { AssignProcessToJobObject(job.as_raw_handle() as HANDLE, GetCurrentProcess()) } == 0
-    {
-        return Err(io::Error::last_os_error());
-    }
-    // Left to the process exit to close, as documented above.
-    let _ = job.into_raw_handle();
-    Ok(())
+    Ok(job)
 }
 
 /// The process that started the current one.

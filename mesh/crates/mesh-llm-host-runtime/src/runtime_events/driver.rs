@@ -55,6 +55,8 @@ use std::time::Instant;
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
+#[cfg(target_os = "macos")]
+use super::config::SERVICE_LOG_CHECK_INTERVAL;
 use super::config::{SHUTDOWN_DRAIN_DEADLINE, TUI_RENDER_TICK};
 use super::engine::RuntimeEventEngine;
 use super::health::HealthDeliveryGate;
@@ -157,12 +159,14 @@ async fn drive_engine(engine: Arc<RuntimeEventEngine>) {
     // serving mode INCLUDING `--local-model-only`, which never spawns a
     // presentation subscriber at all (see `presentation::subscriber`'s
     // module doc), so it is the only way the log line reaches that mode.
-    let mut health_gate = HealthDeliveryGate::new();
+    let mut health_gate = HealthDeliveryGate::for_log_line();
     // Issue #1167: the driver is also the one producer of
     // `EventSystemHealth` facts, so `runtime_state.node.event_system`
     // reflects engine health in every serving mode. Its facts are drained
     // by the next pass, woken by their own accepted submission.
     let mut health_facts = HealthFactProducer::new();
+    #[cfg(target_os = "macos")]
+    let mut log_check_at = Instant::now();
     loop {
         tokio::select! {
             () = engine.notified() => {}
@@ -172,6 +176,12 @@ async fn drive_engine(engine: Arc<RuntimeEventEngine>) {
         engine.drain();
         maybe_emit_health_log_line(&engine, &mut health_gate);
         health_facts.observe(&engine, Instant::now());
+        // This loop runs in every serving mode. The file work stays off it.
+        #[cfg(target_os = "macos")]
+        if Instant::now() >= log_check_at {
+            log_check_at = Instant::now() + SERVICE_LOG_CHECK_INTERVAL;
+            tokio::task::spawn_blocking(crate::logging::launchd_log_bound::bound_service_logs);
+        }
     }
 }
 
@@ -595,6 +605,8 @@ mod tests {
     #[tokio::test(start_paused = true)]
     #[serial_test::serial]
     async fn driver_health_log_line_delivers_again_after_a_real_change_past_the_cadence() {
+        crate::runtime_events::health::LOG_LINE_INTERVAL_OVERRIDE
+            .set(Some(std::time::Duration::from_secs(1)));
         clear_output_sink();
         let sink = std::sync::Arc::new(RecordingOutputSink::default());
         set_output_sink(sink.clone());

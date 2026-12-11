@@ -7,21 +7,19 @@ use crate::context;
 use crate::normalize;
 use crate::reducer::{self, hedged_reducer_call, reducer_candidates};
 use crate::response::{
-    chat_response, error_response, fallback_worker_response, tool_call_response,
-    tool_proposal_response,
+    chat_response, chat_response_with_finish_reason, error_response, fallback_worker_response,
+    tool_call_response, tool_proposal_response,
 };
 use crate::tool_guard::enforce_tool_call_contract;
-use crate::turn::DecisionResolution;
+use crate::turn::{DecisionResolution, ResolvedDecision};
 use crate::worker::WorkerRole;
-use serde_json::Value;
 
 // ─── Decision resolution ─────────────────────────────────────────────
 
-/// Returns (response body, reducer_used, reducer_attempts).
 pub(crate) async fn resolve_decision(
     config: &GatewayConfig,
     request: DecisionResolution<'_>,
-) -> (Value, bool, u32) {
+) -> ResolvedDecision {
     let DecisionResolution {
         session,
         decision,
@@ -34,28 +32,32 @@ pub(crate) async fn resolve_decision(
 
     match decision {
         arbiter::Decision::Answer(text) => {
-            if let Some(tool) = forced_tool.filter(|_| has_tools) {
-                (
-                    tool_call_response(&tool.name, &tool.fallback_arguments),
-                    false,
-                    0,
-                )
+            let response_body = if let Some(tool) = forced_tool.filter(|_| has_tools) {
+                tool_call_response(&tool.name, &tool.fallback_arguments)
             } else {
-                (chat_response(&text), false, 0)
+                chat_response(&text)
+            };
+            ResolvedDecision {
+                response_body,
+                reducer_used: false,
+                reducer_attempts: 0,
+                synthesized: false,
             }
         }
         arbiter::Decision::ToolCall { name, arguments } => {
-            if has_tools {
-                (tool_call_response(&name, &arguments), false, 0)
+            let response_body = if has_tools {
+                tool_call_response(&name, &arguments)
             } else {
-                (
-                    error_response(
-                        "MoA selected a tool call, but tools are disabled for this turn",
-                        MOA_ERR_NO_USABLE_ANSWER,
-                    ),
-                    false,
-                    0,
+                error_response(
+                    "MoA selected a tool call, but tools are disabled for this turn",
+                    MOA_ERR_NO_USABLE_ANSWER,
                 )
+            };
+            ResolvedDecision {
+                response_body,
+                reducer_used: false,
+                reducer_attempts: 0,
+                synthesized: false,
             }
         }
         arbiter::Decision::NeedsReducer { reason } => {
@@ -85,10 +87,12 @@ pub(crate) async fn resolve_decision(
                 Ok(reducer::HedgedReducerOk {
                     winner,
                     text,
+                    truncated,
                     attempts: spawned,
                 }) => {
                     let mut reduced =
                         normalize::normalize_worker_output(&text, &winner, WorkerRole::Reducer, 0);
+                    reduced.truncated = truncated;
                     enforce_tool_call_contract(
                         &mut reduced,
                         allowed_tools,
@@ -105,57 +109,258 @@ pub(crate) async fn resolve_decision(
 
             match chosen {
                 Some(reduced) => match reduced.kind {
-                    normalize::OutputKind::ToolProposal => {
-                        // See the matching block in `handle_tool_result`:
-                        // emit `tool_calls` whenever `tool_name` is present,
-                        // defaulting `arguments` to `{}` via
-                        // `tool_call_response`. Agent harnesses key on
-                        // `tool_calls` rather than scanning prose, so the
-                        // previous "both name AND args required" gate would
-                        // silently fall back to a chat_response and break
-                        // the calling agent's tool loop.
-                        (tool_proposal_response(&reduced, has_tools), true, attempts)
-                    }
+                    normalize::OutputKind::ToolProposal => ResolvedDecision {
+                        // Emit `tool_calls` whenever `tool_name` is present so
+                        // agent harnesses stay in their tool loop.
+                        response_body: tool_proposal_response(&reduced, has_tools),
+                        reducer_used: true,
+                        reducer_attempts: attempts,
+                        synthesized: false,
+                    },
                     normalize::OutputKind::Uncertainty => {
-                        if let Some(tool) = forced_tool.filter(|_| has_tools) {
-                            (
-                                tool_call_response(&tool.name, &tool.fallback_arguments),
-                                true,
-                                attempts,
-                            )
+                        let response_body = if let Some(tool) = forced_tool.filter(|_| has_tools) {
+                            tool_call_response(&tool.name, &tool.fallback_arguments)
                         } else {
-                            (fallback_worker_response(outputs), true, attempts)
+                            fallback_worker_response(outputs)
+                        };
+                        ResolvedDecision {
+                            response_body,
+                            reducer_used: true,
+                            reducer_attempts: attempts,
+                            synthesized: false,
                         }
                     }
                     _ => {
                         if let Some(tool) = forced_tool.filter(|_| has_tools) {
-                            (
-                                tool_call_response(&tool.name, &tool.fallback_arguments),
-                                true,
-                                attempts,
-                            )
+                            ResolvedDecision {
+                                response_body: tool_call_response(
+                                    &tool.name,
+                                    &tool.fallback_arguments,
+                                ),
+                                reducer_used: true,
+                                reducer_attempts: attempts,
+                                synthesized: false,
+                            }
                         } else {
-                            (chat_response(&reduced.payload), true, attempts)
+                            let finish_reason = if reduced.truncated { "length" } else { "stop" };
+                            ResolvedDecision {
+                                response_body: chat_response_with_finish_reason(
+                                    &reduced.payload,
+                                    finish_reason,
+                                ),
+                                reducer_used: true,
+                                reducer_attempts: attempts,
+                                synthesized: true,
+                            }
                         }
                     }
                 },
                 None => {
                     tracing::warn!("moa: all reducer candidates failed, using best worker");
-                    // reducer_used=false here because the reducer did NOT
-                    // produce the output we're returning — we fell back to
-                    // a worker. attempts still reflects what was spawned so
-                    // observability can see "we tried N times and all failed".
-                    if let Some(tool) = forced_tool.filter(|_| has_tools) {
-                        (
-                            tool_call_response(&tool.name, &tool.fallback_arguments),
-                            false,
-                            attempts,
-                        )
+                    // reducer_used=false because the reducer did NOT produce
+                    // the returned output; attempts still records how many
+                    // reducer candidates were spawned.
+                    let response_body = if let Some(tool) = forced_tool.filter(|_| has_tools) {
+                        tool_call_response(&tool.name, &tool.fallback_arguments)
                     } else {
-                        (fallback_worker_response(outputs), false, attempts)
+                        fallback_worker_response(outputs)
+                    };
+                    ResolvedDecision {
+                        response_body,
+                        reducer_used: false,
+                        reducer_attempts: attempts,
+                        synthesized: false,
                     }
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::{ModelBackend, ModelEntry, SamplingParams};
+    use crate::session::Session;
+    use serde_json::{Value, json};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    struct StaticReducerBackend {
+        content: String,
+        finish_reason: &'static str,
+    }
+
+    #[async_trait::async_trait]
+    impl ModelBackend for StaticReducerBackend {
+        async fn chat_completion(
+            &self,
+            _model: &str,
+            _messages: &[Value],
+            _tools: Option<&Value>,
+            _max_tokens: u32,
+            _timeout: Duration,
+            _sampling: SamplingParams,
+        ) -> Result<Value, String> {
+            Ok(json!({
+                "choices": [{
+                    "message": { "role": "assistant", "content": self.content },
+                    "finish_reason": self.finish_reason
+                }]
+            }))
+        }
+    }
+
+    fn reducer_config_with_finish(content: &str, finish_reason: &'static str) -> GatewayConfig {
+        GatewayConfig {
+            backends: vec![Arc::new(StaticReducerBackend {
+                content: content.to_string(),
+                finish_reason,
+            })],
+            models: vec![ModelEntry::new("reducer-big", 0).with_parameter_count_b(Some(27.0))],
+            worker_timeout: Duration::from_secs(1),
+            reducer_timeout: Duration::from_secs(1),
+            hedge_delay: Duration::from_millis(10),
+            first_answer_grace: Duration::ZERO,
+            strong_patience: Duration::ZERO,
+            enable_thinking: Some(false),
+            actor_candidates: Vec::new(),
+            reference_policy: Default::default(),
+            refinement_policy: Default::default(),
+        }
+    }
+
+    fn reducer_config(content: &str) -> GatewayConfig {
+        reducer_config_with_finish(content, "stop")
+    }
+
+    #[tokio::test]
+    async fn reducer_tool_proposal_is_not_synthesized() {
+        let mut session = Session::new();
+        session.ingest(
+            &[json!({"role": "user", "content": "Look up primary"})],
+            &Some(json!([{
+                "type": "function",
+                "function": {"name": "lookup_probe_fact"}
+            }])),
+        );
+        let config = reducer_config(
+            r#"{"kind":"tool_proposal","confidence":0.9,"tool":"lookup_probe_fact","arguments":{"key":"primary"},"payload":""}"#,
+        );
+        let allowed_tools = ["lookup_probe_fact".to_string()];
+
+        let resolved = resolve_decision(
+            &config,
+            DecisionResolution {
+                session: &session,
+                decision: arbiter::Decision::NeedsReducer {
+                    reason: "tool conflict".to_string(),
+                },
+                outputs: &[],
+                has_tools: true,
+                selected_tool_names: &allowed_tools,
+                forced_tool: None,
+                allowed_tools: &allowed_tools,
+            },
+        )
+        .await;
+
+        assert!(resolved.reducer_used);
+        assert!(!resolved.synthesized);
+        assert_eq!(resolved.reducer_attempts, 1);
+        assert_eq!(
+            resolved
+                .response_body
+                .pointer("/choices/0/finish_reason")
+                .and_then(Value::as_str),
+            Some("tool_calls")
+        );
+        assert_eq!(
+            resolved
+                .response_body
+                .pointer("/choices/0/message/tool_calls/0/function/name")
+                .and_then(Value::as_str),
+            Some("lookup_probe_fact")
+        );
+    }
+
+    #[tokio::test]
+    async fn reducer_uncertainty_falls_back_to_worker_and_is_not_synthesized() {
+        let mut session = Session::new();
+        session.ingest(&[json!({"role": "user", "content": "Explain X"})], &None);
+        let config = reducer_config(
+            r#"{"kind":"uncertainty","confidence":0.1,"payload":"cannot determine"}"#,
+        );
+        let outputs = [normalize::WorkerOutput {
+            kind: normalize::OutputKind::Answer,
+            confidence: 0.85,
+            tool_name: None,
+            tool_arguments: None,
+            payload: "fallback worker answer".to_string(),
+            model: "worker-a".to_string(),
+            role: WorkerRole::Strong,
+            elapsed_ms: 10,
+            truncated: false,
+        }];
+
+        let resolved = resolve_decision(
+            &config,
+            DecisionResolution {
+                session: &session,
+                decision: arbiter::Decision::NeedsReducer {
+                    reason: "disagreement".to_string(),
+                },
+                outputs: &outputs,
+                has_tools: false,
+                selected_tool_names: &[],
+                forced_tool: None,
+                allowed_tools: &[],
+            },
+        )
+        .await;
+
+        assert!(resolved.reducer_used);
+        assert!(!resolved.synthesized);
+        assert_eq!(resolved.reducer_attempts, 1);
+        assert_eq!(
+            resolved
+                .response_body
+                .pointer("/choices/0/message/content")
+                .and_then(Value::as_str),
+            Some("fallback worker answer")
+        );
+    }
+
+    #[tokio::test]
+    async fn reducer_truncation_preserves_length_finish_reason() {
+        let mut session = Session::new();
+        session.ingest(&[json!({"role": "user", "content": "Explain X"})], &None);
+        let config = reducer_config_with_finish("Cut off mid-sentence", "length");
+
+        let resolved = resolve_decision(
+            &config,
+            DecisionResolution {
+                session: &session,
+                decision: arbiter::Decision::NeedsReducer {
+                    reason: "2 drafts to synthesize".to_string(),
+                },
+                outputs: &[],
+                has_tools: false,
+                selected_tool_names: &[],
+                forced_tool: None,
+                allowed_tools: &[],
+            },
+        )
+        .await;
+
+        assert!(resolved.reducer_used);
+        assert!(resolved.synthesized);
+        assert_eq!(
+            resolved
+                .response_body
+                .pointer("/choices/0/finish_reason")
+                .and_then(Value::as_str),
+            Some("length")
+        );
     }
 }

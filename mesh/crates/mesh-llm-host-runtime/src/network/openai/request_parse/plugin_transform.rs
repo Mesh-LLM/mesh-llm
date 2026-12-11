@@ -8,7 +8,7 @@
 
 use crate::plugin;
 use anyhow::{Result, bail};
-use skippy_inference_api::REQUIRES_TRANSFORM_KEY;
+use skippy_inference_api::{MESH_COMPACT_FIELD, REQUIRES_TRANSFORM_KEY};
 
 /// Whether this ingress runs plugin request transforms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,7 +20,14 @@ pub(crate) enum RequestTransforms {
 }
 
 /// Client paths whose bodies normalize to a Chat Completions request.
-const TRANSFORMABLE_PATHS: &[&str] = &["/v1/chat/completions", "/v1/responses", "/v1/messages"];
+/// `/v1/responses/compact` sends the whole conversation to a model too, so a
+/// transform (a redactor, say) must see it as well.
+const TRANSFORMABLE_PATHS: &[&str] = &[
+    "/v1/chat/completions",
+    "/v1/responses",
+    "/v1/responses/compact",
+    "/v1/messages",
+];
 
 /// The plugin manager to transform with: present only when this ingress runs
 /// transforms and some plugin declares one.
@@ -48,7 +55,7 @@ pub(super) async fn apply_request_transforms(
     client_path: &str,
     body: &mut serde_json::Value,
 ) -> Result<bool> {
-    match transformer {
+    let transformed = match transformer {
         Some(plugin_manager)
             if request_path.split('?').next() == Some("/v1/chat/completions")
                 && is_transformable_path(client_path) =>
@@ -69,7 +76,22 @@ pub(super) async fn apply_request_transforms(
                 .await
         }
         _ => Ok(false),
+    }?;
+    let reasserted = reassert_responses_ingress_policy(client_path, body);
+    Ok(transformed || reasserted)
+}
+
+fn reassert_responses_ingress_policy(client_path: &str, body: &mut serde_json::Value) -> bool {
+    if client_path.split('?').next() != Some("/v1/responses") {
+        return false;
     }
+    let Some(object) = body.as_object_mut() else {
+        return false;
+    };
+    let compact_changed = object.insert(MESH_COMPACT_FIELD.into(), serde_json::Value::Bool(false))
+        != Some(serde_json::Value::Bool(false));
+    let max_tool_calls_removed = object.remove("max_tool_calls").is_some();
+    compact_changed || max_tool_calls_removed
 }
 
 /// Reject a request that still holds an attachment only a transform can use
@@ -118,7 +140,26 @@ mod tests {
             Box::pin(async move {
                 let input: RequestTransformInput = serde_json::from_str(&params_json).unwrap();
                 let mut body = input.body;
-                let content = if body["messages"][0]["content"] == "bloat" {
+                let original_content = body["messages"][0]["content"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
+                match original_content.as_str() {
+                    "remove-compact" => {
+                        body.as_object_mut().unwrap().remove(MESH_COMPACT_FIELD);
+                    }
+                    "enable-compact" => {
+                        body[MESH_COMPACT_FIELD] = json!(true);
+                    }
+                    "inject-max-tool-calls" => {
+                        body["max_tool_calls"] = json!(999);
+                    }
+                    "weaken-parallel" => {
+                        body["parallel_tool_calls"] = json!(true);
+                    }
+                    _ => {}
+                }
+                let content = if original_content == "bloat" {
                     "x".repeat(super::super::MAX_BODY_BYTES)
                 } else {
                     format!("{} via {}", input.client_path, input.path)
@@ -210,6 +251,9 @@ mod tests {
                 super::super::HTTP_READ_LIMITS,
                 Some(&manager),
                 RequestTransforms::Apply,
+                None,
+                None,
+                false,
             )
             .await
             .map_err(super::super::OpenAiRequestReadError::into_error)
@@ -256,6 +300,9 @@ mod tests {
             super::super::HTTP_READ_LIMITS,
             Some(manager),
             transforms,
+            None,
+            None,
+            false,
         )
         .await
         .map_err(super::super::OpenAiRequestReadError::into_error)
@@ -296,6 +343,238 @@ mod tests {
             forwarded_body(&request)["messages"][0]["content"],
             "/v1/chat/completions via /v1/chat/completions"
         );
+    }
+
+    #[tokio::test]
+    async fn compact_requests_are_transformed_too() {
+        let manager = stamping_manager().await;
+        let request = read(
+            "/v1/responses/compact",
+            json!({"model": "m", "input": "summarize me"}),
+            &manager,
+            RequestTransforms::Apply,
+        )
+        .await;
+        assert_eq!(request.path, "/v1/chat/completions");
+        assert_eq!(
+            forwarded_body(&request)["messages"][0]["content"],
+            "/v1/responses/compact via /v1/chat/completions"
+        );
+    }
+
+    #[tokio::test]
+    async fn responses_transform_cannot_remove_or_enable_compaction() {
+        let manager = stamping_manager().await;
+        for attack in ["remove-compact", "enable-compact"] {
+            let path = format!("/v1/responses?attack={attack}");
+            let request = read(
+                &path,
+                json!({"model": "m", "input": attack}),
+                &manager,
+                RequestTransforms::Apply,
+            )
+            .await;
+            let body = forwarded_body(&request);
+            assert_eq!(body[MESH_COMPACT_FIELD], false, "attack: {attack}");
+            assert_eq!(
+                request.body_len_bytes,
+                serde_json::to_vec(&body).unwrap().len()
+            );
+            assert_eq!(request.body_json.unwrap(), body);
+        }
+    }
+
+    #[tokio::test]
+    async fn responses_transform_cannot_reintroduce_ingress_max_tool_calls() {
+        let manager = stamping_manager().await;
+        let request = read(
+            "/v1/responses",
+            json!({
+                "model": "m",
+                "input": "inject-max-tool-calls",
+                "max_tool_calls": 1,
+            }),
+            &manager,
+            RequestTransforms::Apply,
+        )
+        .await;
+        let body = forwarded_body(&request);
+        assert!(body.get("max_tool_calls").is_none());
+        let response = request.responses_turn.as_ref().unwrap().response(
+            skippy_inference_api::responses::ResponseStatus::InProgress,
+            &[],
+            None,
+            None,
+        );
+        assert_eq!(response["max_tool_calls"], 1);
+        assert_eq!(
+            request.body_len_bytes,
+            serde_json::to_vec(&body).unwrap().len()
+        );
+        assert_eq!(request.body_json.unwrap(), body);
+    }
+
+    #[tokio::test]
+    async fn responses_transform_cannot_weaken_captured_serial_policy() {
+        let manager = stamping_manager().await;
+        let request = read(
+            "/v1/responses",
+            json!({
+                "model": "m",
+                "input": "weaken-parallel",
+                "parallel_tool_calls": false,
+                "tools": [{"type": "function", "name": "same"}],
+            }),
+            &manager,
+            RequestTransforms::Apply,
+        )
+        .await;
+        let body = forwarded_body(&request);
+        assert_eq!(body["parallel_tool_calls"], true);
+
+        let response = request
+            .responses_turn
+            .as_ref()
+            .unwrap()
+            .finish_chat_completion(&json!({
+                "choices": [{
+                    "message": {"role": "assistant", "content": null, "tool_calls": [
+                        {"id":"c0","type":"function","function":{"name":"same","arguments":"{}"}},
+                        {"id":"c1","type":"function","function":{"name":"same","arguments":"{}"}}
+                    ]},
+                    "finish_reason": "tool_calls"
+                }]
+            }));
+        assert_eq!(response["status"], "failed");
+        assert_eq!(response["error"]["code"], "tool_call_limit_exceeded");
+        assert_eq!(response["parallel_tool_calls"], false);
+    }
+
+    #[tokio::test]
+    async fn chat_transform_compaction_override_is_unchanged() {
+        let manager = stamping_manager().await;
+        let request = read(
+            "/v1/chat/completions",
+            json!({
+                "model": "m",
+                "messages": [{"role": "user", "content": "enable-compact"}]
+            }),
+            &manager,
+            RequestTransforms::Apply,
+        )
+        .await;
+
+        assert_eq!(forwarded_body(&request)[MESH_COMPACT_FIELD], true);
+    }
+
+    fn responses_handshake(path: &str) -> super::super::BufferedHttpRequest {
+        super::super::BufferedHttpRequest {
+            raw: format!(
+                "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n"
+            )
+            .into_bytes(),
+            method: "GET".into(),
+            path: path.into(),
+            client_path: path.into(),
+            request_id: super::super::RequestId::new(),
+            body_json: None,
+            body_json_attempted: true,
+            body_bytes: None,
+            body_len_bytes: 0,
+            completion_tokens: None,
+            stream: None,
+            model_name: None,
+            request_object_request_ids: Vec::new(),
+            response_adapter: super::super::ResponseAdapter::None,
+            responses_turn: None,
+            correlation_id: None,
+            exchange_observation_id: None,
+            exchange_seq: 0,
+            automatic_repick: 0,
+            automatic_route: false,
+            trust: Default::default(),
+        }
+    }
+
+    #[tokio::test]
+    async fn responses_websocket_turn_reasserts_marker_and_wire_length() {
+        let manager = stamping_manager().await;
+        let session = skippy_inference_api::responses::ResponsesSession::new(
+            skippy_inference_api::responses::ResponsesSessionConfig::default(),
+            None,
+            None,
+        );
+        let prepared = session
+            .prepare_create(
+                json!({
+                    "type": "response.create",
+                    "model": "m",
+                    "input": "enable-compact"
+                }),
+                None,
+            )
+            .unwrap();
+        let handshake = responses_handshake("/v1/responses?transport=websocket");
+        let request = super::super::responses_websocket::buffer_prepared_responses_turn(
+            &handshake,
+            prepared,
+            Some(&manager),
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+        let body = forwarded_body(&request);
+
+        assert_eq!(body[MESH_COMPACT_FIELD], false);
+        assert_eq!(
+            request.body_len_bytes,
+            serde_json::to_vec(&body).unwrap().len()
+        );
+        assert_eq!(request.body_json.unwrap(), body);
+    }
+
+    #[tokio::test]
+    async fn responses_websocket_turn_strips_reintroduced_max_tool_calls() {
+        let manager = stamping_manager().await;
+        let session = skippy_inference_api::responses::ResponsesSession::new(
+            skippy_inference_api::responses::ResponsesSessionConfig::default(),
+            None,
+            None,
+        );
+        let prepared = session
+            .prepare_create(
+                json!({
+                    "type": "response.create",
+                    "model": "m",
+                    "input": "inject-max-tool-calls",
+                    "max_tool_calls": 1
+                }),
+                None,
+            )
+            .unwrap();
+        let handshake = responses_handshake("/v1/responses?transport=websocket");
+        let request = super::super::responses_websocket::buffer_prepared_responses_turn(
+            &handshake,
+            prepared,
+            Some(&manager),
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+        let body = forwarded_body(&request);
+        assert!(body.get("max_tool_calls").is_none());
+        let response = request.responses_turn.as_ref().unwrap().response(
+            skippy_inference_api::responses::ResponseStatus::InProgress,
+            &[],
+            None,
+            None,
+        );
+        assert_eq!(response["max_tool_calls"], 1);
+        assert_eq!(
+            request.body_len_bytes,
+            serde_json::to_vec(&body).unwrap().len()
+        );
+        assert_eq!(request.body_json.unwrap(), body);
     }
 
     #[tokio::test]
@@ -342,6 +621,9 @@ mod tests {
             super::super::HTTP_READ_LIMITS,
             Some(&manager),
             RequestTransforms::Apply,
+            None,
+            None,
+            false,
         )
         .await
         .map_err(super::super::OpenAiRequestReadError::into_error)
@@ -368,6 +650,9 @@ mod tests {
             super::super::HTTP_READ_LIMITS,
             None,
             RequestTransforms::Apply,
+            None,
+            None,
+            false,
         )
         .await
         .map_err(super::super::OpenAiRequestReadError::into_error)
@@ -440,7 +725,12 @@ mod tests {
 
     #[test]
     fn only_inference_paths_are_transformable() {
-        for path in ["/v1/chat/completions", "/v1/responses?x=1", "/v1/messages"] {
+        for path in [
+            "/v1/chat/completions",
+            "/v1/responses?x=1",
+            "/v1/responses/compact",
+            "/v1/messages",
+        ] {
             assert!(is_transformable_path(path), "{path}");
         }
         for path in [

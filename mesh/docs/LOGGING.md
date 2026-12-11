@@ -166,6 +166,48 @@ retention TTL, a terminal-summary cap, and bounded persistence, replay, export,
 and artifact budgets. Check the configuration UI for the constraints accepted
 by the running host instead of copying values between hosts.
 
+Retention keeps the ledger within these limits without manual work. Startup
+runs one bounded batch, so a backlog does not delay readiness; the rest drains
+in the background in further batches, and each periodic run does the same.
+Receipts of manual cleanup operations are the exception: each run removes at
+most 1,000 expired ones and another 1,000 beyond the row limit. At the end of a background or periodic run (not the startup
+batch), if more than a quarter of the database file (and at least 64 MiB) is
+free, the file is rewritten with `VACUUM` to return the space to the
+filesystem, which also shrinks older stores. A busy database defers this to the
+next run. `VACUUM` needs free space for a
+second copy of the remaining records. A file that still holds more than 1 GiB
+of data is not rewritten, so that logging is not stalled; its free pages are
+reused instead.
+
+### Process output
+
+The `event_system_health` line is written at most once every five minutes by
+each of its two producers, so at most twice, and
+per-peer round-trip and inbound-gossip lines are debug output
+(`RUST_LOG=...=debug`). Where the output goes decides who bounds it:
+
+- The macOS launchd service created by `mesh-llm setup` keeps
+  `~/Library/Logs/mesh-llm/stdout.log` and `stderr.log` near 10 MiB each: the
+  node checks them every minute and moves the newest 10 MiB to `stdout.log.1`
+  or `stderr.log.1`. This applies only to the process launchd started. Lines
+  written between that copy and the emptying of the file are lost, so do not
+  treat the backup as a complete record.
+- The Windows service host rotates its own log at 10 MiB, and the systemd
+  service logs to the journal, which applies its own limits.
+- A shell redirect is your file; mesh-llm never truncates it. Bound it with
+  your log rotator, for example `logrotate` with `copytruncate`, and redirect
+  with `>>` so writes continue at the start of the emptied file:
+
+  ```text
+  /path/to/mesh-llm.log {
+      size 10M
+      rotate 3
+      copytruncate
+      compress
+      missingok
+  }
+  ```
+
 The durable ledger shown by the Logs page is distinct from the rotating
 `[logging.audit]` file sink and the CLI `--audit-log-path`, `--audit-log-format`,
 and `--audit-log-level` flags. File-sink controls do not turn ledger capture on

@@ -1,9 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="mesh/docs/mesh-llm-wordmark.png">
-    <source media="(prefers-color-scheme: light)" srcset="mesh/docs/mesh-llm-wordmark-light.png">
-    <img src="mesh/docs/mesh-llm-wordmark-light.png" alt="Mesh LLM" width="420">
-  </picture>
+  <img src="mesh/docs/mesh-llm-wordmark.png" alt="Mesh LLM" width="420">
 </p>
 
 ![Mesh LLM web console](mesh.png)

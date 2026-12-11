@@ -145,3 +145,99 @@ fn legacy_auto_vacuum_none_cleanup_remains_correct_without_full_vacuum() {
         0
     );
 }
+
+fn fill_and_delete(store: &LogStore) {
+    let detail = "x".repeat(32 * 1024);
+    let mut connection = store.conn();
+    let transaction = connection.transaction().expect("bulk insert transaction");
+    for index in 0..128 {
+        transaction
+            .execute(
+                "INSERT INTO audit_entries (entry_id, occurred_at, actor, action, detail_json) \
+                 VALUES (?, '2024-01-01T00:00:00Z', 'system', 'cleanup', ?)",
+                rusqlite::params![format!("bulk-{index}"), detail],
+            )
+            .expect("insert bulk audit entry");
+    }
+    transaction.commit().expect("commit bulk rows");
+    connection
+        .execute("DELETE FROM audit_entries", [])
+        .expect("delete bulk rows");
+}
+
+fn file_len(store: &LogStore) -> u64 {
+    std::fs::metadata(store.db_path())
+        .expect("database file")
+        .len()
+}
+
+#[test]
+fn reclaim_shrinks_new_and_legacy_stores_after_a_catch_up() {
+    for legacy in [false, true] {
+        let directory = tempfile::tempdir().expect("temporary log store root");
+        if legacy {
+            let connection = rusqlite::Connection::open(directory.path().join("log_store.db"))
+                .expect("create legacy database");
+            connection
+                .execute_batch("PRAGMA auto_vacuum = NONE;")
+                .expect("set legacy auto-vacuum mode");
+        }
+        let clock: Arc<dyn Clock> = Arc::new(TestClock::default());
+        let store = LogStore::open(directory.path(), clock).expect("open store");
+        fill_and_delete(&store);
+        assert!(store.truncate_write_ahead_log().expect("checkpoint"));
+        let before = file_len(&store);
+
+        assert!(
+            !store
+                .reclaim_free_space(1024 * 1024, 0)
+                .expect("too much live data to rewrite online")
+        );
+        assert!(
+            store
+                .reclaim_free_space(1024 * 1024, u64::MAX)
+                .expect("reclaim")
+        );
+        assert!(store.truncate_write_ahead_log().expect("checkpoint"));
+
+        assert!(
+            file_len(&store) < before / 4,
+            "legacy={legacy}: {} -> {}",
+            before,
+            file_len(&store)
+        );
+    }
+}
+
+#[test]
+fn reclaim_leaves_a_mostly_live_or_small_free_list_alone() {
+    let (store, _directory) = open_store();
+    insert_expired_audit_entry(&store);
+    assert!(
+        !store
+            .reclaim_free_space(1024 * 1024, u64::MAX)
+            .expect("no-op")
+    );
+}
+
+#[test]
+fn truncating_checkpoint_reports_a_reader_as_incomplete_then_completes() {
+    let (store, _directory) = open_store();
+    insert_expired_audit_entry(&store);
+    store
+        .conn()
+        .busy_timeout(std::time::Duration::from_millis(10))
+        .expect("short busy timeout");
+    let reader = rusqlite::Connection::open(store.db_path()).expect("reader connection");
+    reader
+        .execute_batch("BEGIN; SELECT COUNT(*) FROM audit_entries;")
+        .expect("hold a read transaction");
+    store
+        .conn()
+        .execute("DELETE FROM audit_entries", [])
+        .expect("write past the reader snapshot");
+
+    assert!(!store.truncate_write_ahead_log().expect("busy checkpoint"));
+    reader.execute_batch("COMMIT;").expect("release reader");
+    assert!(store.truncate_write_ahead_log().expect("checkpoint"));
+}
