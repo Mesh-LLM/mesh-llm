@@ -6,6 +6,15 @@ use anyhow::{Context, Result};
 
 use super::{PostInstallAction, UPDATE_RECOVERY_MARKER, UPDATE_SCRIPT_PID_FILE, mesh_binary_name};
 
+const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
+
+/// Windows PowerShell 5.1 reads a script without a byte order mark in the
+/// ANSI code page, which garbles non-ASCII install paths.
+fn write_script(path: &Path, body: &str) -> Result<()> {
+    std::fs::write(path, [UTF8_BOM.as_slice(), body.as_bytes()].concat())
+        .with_context(|| format!("Failed to write {}", path.display()))
+}
+
 pub(super) struct WindowsUpdate<'a> {
     pub(super) exe: &'a Path,
     pub(super) install_dir: &'a Path,
@@ -18,9 +27,7 @@ pub(super) struct WindowsUpdate<'a> {
 impl WindowsUpdate<'_> {
     pub(super) fn launch(&self, action: PostInstallAction, wait_pid: u32) -> Result<Child> {
         let script = self.workspace.join("apply-update.ps1");
-        let script_body = self.script(action, wait_pid)?;
-        std::fs::write(&script, script_body)
-            .with_context(|| format!("Failed to write {}", script.display()))?;
+        write_script(&script, &self.script(action, wait_pid)?)?;
 
         let pid_file = self.workspace.join(UPDATE_SCRIPT_PID_FILE);
         // An empty owner record protects the workspace across a failed PID write.
