@@ -341,7 +341,8 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
     let new_context_length = next_handle.context_length;
     state.handle = Some(next_handle);
     state.death_rx = next_death_rx;
-    state.split_event_rx = None;
+    // Keep listening: the coordinator asks for a split relaunch once the
+    // lost peers are back.
     let _ = event.ack.send(SplitCoordinatorAck::Accepted);
     let _ = emit_event(OutputEvent::Warning {
         message: format!(
@@ -507,6 +508,17 @@ pub(in crate::runtime) async fn startup_handle_split_event(
                     withdrew_topology,
                     unavailable_stage_nodes
                 )),
+            });
+            let _ = event.ack.send(SplitCoordinatorAck::Accepted);
+            StartupLoopControl::RelaunchSplit
+        }
+        SplitCoordinatorEvent::ReturnToSplit(event) => {
+            let _ = emit_event(OutputEvent::Info {
+                message: format!(
+                    "Split peers for model '{}' are back; relaunching the split",
+                    state.loaded_name
+                ),
+                context: Some(format!("reason={}", event.reason)),
             });
             let _ = event.ack.send(SplitCoordinatorAck::Accepted);
             StartupLoopControl::RelaunchSplit
