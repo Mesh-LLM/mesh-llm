@@ -47,6 +47,16 @@ class HostLossVerdict(unittest.TestCase):
         problems = SMOKE.check(result(), args(require_resume=True))
         self.assertEqual(problems, ["the cut answer did not continue on the surviving host"])
 
+    def test_numbers_buffered_before_the_kill_are_not_a_resume(self):
+        # The dead host's last frames arrive after the kill: more numbers, but no [DONE].
+        self.assertFalse(SMOKE.resumed([1, 2, 3, 4, 5], 3, done=False))
+
+    def test_a_gap_free_answer_that_ends_with_done_is_a_resume(self):
+        self.assertTrue(SMOKE.resumed(list(range(1, 97)), 10, done=True))
+
+    def test_a_gap_is_not_a_resume(self):
+        self.assertFalse(SMOKE.resumed([1, 2, 3, 5, 6], 2, done=True))
+
     def test_numbers_reads_one_number_per_line(self):
         self.assertEqual(SMOKE.numbers("Sure!\n\n1  \n2\n 3\nfour\n10"), [1, 2, 3, 10])
 

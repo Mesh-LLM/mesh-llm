@@ -201,9 +201,16 @@ def cut_stream(nodes: dict[str, subprocess.Popen], work: Path, model_id: str, cu
     result["end_after_kill_s"] = round(time.monotonic() - kill_time, 2)
     counted = numbers(text)
     result["last_number"] = counted[-1] if counted else None
-    gaps = [b for a, b in zip(counted, counted[1:]) if b != a + 1]
-    result["resumed"] = bool(counted) and counted[-1] > result["numbers_before_kill"] and not gaps
+    result["resumed"] = resumed(counted, result["numbers_before_kill"], result["done"])
     return result
+
+
+def resumed(counted: list[int], before_kill: int, done: bool) -> bool:
+    """Whether the cut answer continued on another host. Frames the killed host had already
+    sent can still arrive after the kill and add numbers, so they prove nothing; only the
+    terminal [DONE], which a dead host can no longer send, over a gap-free count does."""
+    gaps = [b for a, b in zip(counted, counted[1:]) if b != a + 1]
+    return done and bool(counted) and len(counted) > before_kill and not gaps
 
 
 def follow_up(model_id: str) -> tuple[str, float]:
