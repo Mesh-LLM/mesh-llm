@@ -1,3 +1,4 @@
+use super::picker::{PICKER_MESSAGE, multi_select};
 use super::prompt::confirm_yes_no;
 use super::service_paths::ServiceInstallContext;
 use super::service_plugin_store::service_plugin_store;
@@ -11,7 +12,7 @@ use super::{
     github::{SetupGitHubOutcome, execute_github_star_plan},
     github_runner::{GhCommandRunner, ProcessGhCommandRunner},
     plan_setup,
-    plugin_disclosure::{PluginDisclosurePlan, plan, render},
+    plugin_disclosure::{PluginDisclosurePlan, plan, plugin_rows, render, render_record},
     service::{ServiceInstallReport, install_service},
 };
 use crate::default_plugins::{
@@ -268,8 +269,10 @@ impl<'a> CliSetupActions<'a> {
     }
 
     /// `--plugin-disclosure`: read the catalog first so the disclosure shows
-    /// the concrete pin, show what will install, ask per plugin in attended
-    /// setup, then install what was accepted. Never fails setup.
+    /// the concrete pin, show what will install, pick from one multi-select
+    /// in attended setup, then install what was kept. Unchecked plugins are
+    /// not recorded as offered, so a later setup offers them again. Never
+    /// fails setup.
     async fn disclosed_install(
         &self,
         pending: &[DefaultPlugin],
@@ -280,70 +283,47 @@ impl<'a> CliSetupActions<'a> {
             Ok(catalog) => catalog,
             Err(error) => return SetupPluginsOutcome::Unavailable(format!("{error:#}")),
         };
-        let _ = writeln!(err, "{}", render(pending, &catalog, &options.store_root));
-        let selected = self.select_disclosed_plugins(pending);
-        if selected.is_empty() {
-            let _ = writeln!(
-                err,
-                "◇ Skipped the default plugins. Install later with `mesh-llm plugins install {}`.",
-                default_plugin_names(pending)
-            );
-            return SetupPluginsOutcome::NotRequested;
-        }
-        let mut progress = crate::plugin::CliPluginProgress::default();
-        let outcome =
-            install_default_plugins_from_catalog(&selected, &catalog, options, &mut progress).await;
-        progress.finish();
-        self.print_disclosed_install_paths(&outcome, options);
-        outcome
-    }
-
-    /// The per-plugin choice behind the disclosure: attended setup asks for
-    /// each plugin by name; unattended setup installs all of them and says
-    /// so. Declined plugins are not recorded as offered, so a later setup
-    /// offers them again.
-    fn select_disclosed_plugins(&self, pending: &[DefaultPlugin]) -> Vec<DefaultPlugin> {
-        let mut err = mesh_llm_events::console_err();
-        match self.plugin_disclosure {
+        let selected = match self.plugin_disclosure {
             PluginDisclosurePlan::Attended => {
-                let mut selected = Vec::new();
-                for plugin in pending {
-                    if confirm_yes_no(&format!("Install {}?", plugin.name)).unwrap_or(false) {
-                        selected.push(*plugin);
-                    }
+                let checks = multi_select(PICKER_MESSAGE, &plugin_rows(pending, &catalog))
+                    .unwrap_or_else(|| vec![false; pending.len()]);
+                let _ = writeln!(err, "{}", render_record(pending, &catalog, &checks));
+                let selected: Vec<DefaultPlugin> = pending
+                    .iter()
+                    .zip(&checks)
+                    .filter(|(_, check)| **check)
+                    .map(|(plugin, _)| *plugin)
+                    .collect();
+                if selected.is_empty() {
+                    let _ = writeln!(
+                        err,
+                        "◇ Skipped the default plugins. Install later with `mesh-llm plugins install {}`.",
+                        default_plugin_names(pending)
+                    );
+                    return SetupPluginsOutcome::NotRequested;
                 }
                 selected
             }
             _ => {
-                let _ = writeln!(
-                    err,
-                    "◇ Installing without prompting. Skip: --skip-plugin-install"
-                );
+                let _ = writeln!(err, "{}", render(pending, &catalog));
                 pending.to_vec()
             }
-        }
-    }
-
-    /// Where each installed plugin landed, closing the disclosure's story.
-    fn print_disclosed_install_paths(
-        &self,
-        outcome: &SetupPluginsOutcome,
-        options: &PluginInstallOptions,
-    ) {
-        let SetupPluginsOutcome::Finished { installed, .. } = outcome else {
-            return;
         };
-        if installed.is_empty() {
-            return;
-        }
-        let mut err = mesh_llm_events::console_err();
-        for name in installed {
-            let _ = writeln!(
-                err,
-                "   → {}",
-                options.store_root.join("installed").join(name).display()
-            );
-        }
+        let _ = writeln!(
+            err,
+            "◇ Installing {} → {} (checksums verified)",
+            selected
+                .iter()
+                .map(|plugin| plugin.name)
+                .collect::<Vec<_>>()
+                .join(", "),
+            options.store_root.join("installed").display()
+        );
+        let mut progress = crate::plugin::QuietPluginProgress::default();
+        let outcome =
+            install_default_plugins_from_catalog(&selected, &catalog, options, &mut progress).await;
+        progress.finish();
+        outcome
     }
 
     /// Install into the store the node will read: the invoking shell's, or,

@@ -1,20 +1,17 @@
 //! The `--plugin-disclosure` presentation: what setup will install, shown
-//! before anything downloads, in the style of the `npx skills` picker.
+//! before anything downloads — one line per plugin with its name, version and
+//! description, in the shape of the `npx skills` picker.
 //!
-//! The block is plain text so it reads the same in a pipe as on a TTY. Each
-//! plugin gets one line pair — name, version, description — kept deliberately
-//! simple; the version comes from the catalog pin, the description from the
-//! compiled-in [`DefaultPlugin`].
-
-use std::path::Path;
+//! The block is plain text so it reads the same in a pipe as on a TTY. The
+//! version comes from the catalog pin, the description from the compiled-in
+//! [`DefaultPlugin`]; nothing about a plugin is fetched to render it.
 
 use super::{SetupEnvironment, SetupOptions};
 use crate::default_plugins::DefaultPlugin;
-use mesh_llm_plugin_manager::{CatalogEntry, PluginCatalog};
+use mesh_llm_plugin_manager::PluginCatalog;
 
-/// Where setup's disclosure sits: one confirm per plugin in attended setup, a
-/// printed note in unattended setup (`--no-interactive`, `--yes`, no
-/// terminal).
+/// Where setup's disclosure sits: one picker in attended setup, a printed
+/// note in unattended setup (`--no-interactive`, `--yes`, no terminal).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum PluginDisclosurePlan {
     #[default]
@@ -24,8 +21,8 @@ pub(crate) enum PluginDisclosurePlan {
 }
 
 /// Whether setup shows the disclosure, and with which follow-up: attended
-/// setup confirms each plugin; `--no-interactive`, `--yes` and piped output
-/// install after the printed disclosure.
+/// setup picks from one multi-select; `--no-interactive`, `--yes` and piped
+/// output install after the printed disclosure.
 pub(crate) fn plan(
     options: SetupOptions,
     environment: SetupEnvironment,
@@ -41,126 +38,174 @@ pub(crate) fn plan(
     }
 }
 
-/// One plugin's lines inside the block: name, version, description. `entry`
-/// is the catalog pin, when the catalog lists the plugin at all.
-fn render_plugin(plugin: &DefaultPlugin, entry: Option<&CatalogEntry>) -> String {
-    let version = entry
-        .and_then(|entry| entry.version.as_deref())
-        .unwrap_or("version unknown (not in the catalog yet)");
-    format!(
-        "│  ● {}  {version}\n│    {}",
-        plugin.name, plugin.description
-    )
+/// The rows every shape of the disclosure shares: one line per plugin, its
+/// name and version padded so the descriptions line up in a column.
+pub(crate) fn plugin_rows(pending: &[DefaultPlugin], catalog: &PluginCatalog) -> Vec<String> {
+    let versions: Vec<&str> = pending
+        .iter()
+        .map(|plugin| version_of(plugin, catalog))
+        .collect();
+    let name_width = pending.iter().map(|p| p.name.len()).max().unwrap_or(0);
+    let version_width = versions.iter().map(|v| v.len()).max().unwrap_or(0);
+    pending
+        .iter()
+        .zip(versions)
+        .map(|(plugin, version)| {
+            format!(
+                "{:<name_width$}  {:<version_width$}  {}",
+                plugin.name, version, plugin.description
+            )
+        })
+        .collect()
 }
 
-/// The block setup prints before downloading the default plugins: every
-/// pending plugin with its name, version and description, and where it will
-/// land.
-pub(crate) fn render(
+/// The pin setup will install, when the catalog lists the plugin at all.
+fn version_of<'a>(plugin: &DefaultPlugin, catalog: &'a PluginCatalog) -> &'a str {
+    const UNKNOWN: &str = "version unknown (not in the catalog)";
+    catalog
+        .find_exact(plugin.name)
+        .and_then(|entry| entry.version.as_deref())
+        .unwrap_or(UNKNOWN)
+}
+
+/// What unattended setup prints: the disclosure, then it installs everything
+/// listed. The header carries the opt-out so no second note is needed.
+pub(crate) fn render(pending: &[DefaultPlugin], catalog: &PluginCatalog) -> String {
+    let mut block = vec![format!(
+        "◆  Recommended plugins ({}) — skip all: --skip-plugin-install",
+        pending.len()
+    )];
+    for row in plugin_rows(pending, catalog) {
+        block.push(format!("│  {row}"));
+    }
+    block.join("\n")
+}
+
+/// What attended setup prints once the picker closes: the same lines with the
+/// operator's choice marked, kept on screen and in the log as the record.
+pub(crate) fn render_record(
     pending: &[DefaultPlugin],
     catalog: &PluginCatalog,
-    store_root: &Path,
+    checks: &[bool],
 ) -> String {
-    let mut block = vec![format!("◆  Plugins setup will install ({})", pending.len())];
-    block.push("│".to_string());
-    for plugin in pending {
-        block.push(render_plugin(plugin, catalog.find_exact(plugin.name)));
-        block.push("│".to_string());
+    let mut block = vec![format!("◆  Recommended plugins ({})", pending.len())];
+    for (row, check) in plugin_rows(pending, catalog).into_iter().zip(checks) {
+        let checkbox = if *check { "◉" } else { "◯" };
+        block.push(format!("│  {checkbox} {row}"));
     }
-    let names: Vec<&str> = pending.iter().map(|plugin| plugin.name).collect();
-    block.push(format!(
-        "│  Install location: {}",
-        store_root.join("installed").display()
-    ));
-    block.push(format!(
-        "│  Install later with `mesh-llm plugins install {}`.",
-        names.join(" ")
-    ));
-    block.push("│".to_string());
     block.join("\n")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::default_plugins::DEFAULT_PLUGINS;
 
-    fn catalog_with(version: Option<&str>) -> PluginCatalog {
-        match version {
-            None => PluginCatalog::parse_jsonl("").unwrap(),
-            Some(pin) => PluginCatalog::parse_jsonl(&format!(
-                r#"{{"name":"capsules","description":"","github_url":"https://github.com/Mesh-LLM/capsules","author_email":"","author_name":"","version":"{pin}"}}"#
-            ))
-            .unwrap(),
-        }
+    /// A stable three-plugin fixture, independent of the compiled-in
+    /// `DEFAULT_PLUGINS` list.
+    fn demo_plugins() -> Vec<DefaultPlugin> {
+        vec![
+            DefaultPlugin {
+                name: "capsules",
+                github_url: "https://github.com/Mesh-LLM/capsules",
+                min_version: "v0.1.26",
+                description: "Keeps a signed, digest-only record of each request this node serves.",
+            },
+            DefaultPlugin {
+                name: "flash-moe",
+                github_url: "https://github.com/Mesh-LLM/flash-moe-plugin",
+                min_version: "v0.1.2",
+                description: "Connects mesh-llm to a Flash-MoE endpoint.",
+            },
+            DefaultPlugin {
+                name: "blackboard",
+                github_url: "https://github.com/Mesh-LLM/blackboard-plugin",
+                min_version: "v0.1.4",
+                description: "Shared mesh blackboard for agent coordination.",
+            },
+        ]
+    }
+
+    fn catalog_with(pins: &[(&str, &str)]) -> PluginCatalog {
+        let lines: Vec<String> = pins
+            .iter()
+            .map(|(name, pin)| {
+                format!(
+                    r#"{{"name":"{name}","description":"","github_url":"https://github.com/Mesh-LLM/{name}","author_email":"","author_name":"","version":"{pin}"}}"#
+                )
+            })
+            .collect();
+        PluginCatalog::parse_jsonl(&lines.join("\n")).unwrap()
+    }
+
+    fn catalog_all_pinned() -> PluginCatalog {
+        catalog_with(&[
+            ("capsules", "v0.1.26"),
+            ("flash-moe", "v0.1.2"),
+            ("blackboard", "v0.1.4"),
+        ])
     }
 
     #[test]
-    fn the_block_names_the_plugin_version_and_description_before_downloading() {
-        let text = render(
-            DEFAULT_PLUGINS,
-            &catalog_with(Some("v0.1.26")),
-            Path::new("/home/u/.mesh-llm/plugins"),
+    fn the_disclosure_gives_each_plugin_one_line() {
+        let text = render(&demo_plugins(), &catalog_all_pinned());
+        let lines: Vec<&str> = text.split('\n').collect();
+        assert_eq!(lines.len(), 4, "{text}");
+        assert_eq!(
+            lines[0],
+            "◆  Recommended plugins (3) — skip all: --skip-plugin-install"
         );
-        assert!(text.contains("Plugins setup will install (1)"), "{text}");
-        assert!(text.contains("● capsules  v0.1.26"), "{text}");
-        assert!(
-            text.contains("Keeps a signed, digest-only record"),
-            "{text}"
+        assert_eq!(
+            lines[1],
+            "│  capsules    v0.1.26  Keeps a signed, digest-only record of each request this node serves."
         );
-        assert!(
-            text.contains("Install location: /home/u/.mesh-llm/plugins/installed"),
-            "{text}"
+    }
+
+    #[test]
+    fn descriptions_line_up_across_plugins() {
+        let rows = plugin_rows(&demo_plugins(), &catalog_all_pinned());
+        assert_eq!(
+            rows[0],
+            "capsules    v0.1.26  Keeps a signed, digest-only record of each request this node serves."
+        );
+        assert_eq!(
+            rows[1],
+            "flash-moe   v0.1.2   Connects mesh-llm to a Flash-MoE endpoint."
+        );
+        assert_eq!(
+            rows[2],
+            "blackboard  v0.1.4   Shared mesh blackboard for agent coordination."
         );
     }
 
     #[test]
     fn the_block_stays_simple_and_skips_source_and_privacy_lines() {
-        let text = render(
-            DEFAULT_PLUGINS,
-            &catalog_with(Some("v0.1.26")),
-            Path::new("/home/u/.mesh-llm/plugins"),
-        );
+        let text = render(&demo_plugins(), &catalog_all_pinned());
         assert!(!text.contains("privacy:"), "{text}");
         assert!(!text.contains("from github.com"), "{text}");
         assert!(!text.contains("pinned release"), "{text}");
-    }
-
-    #[test]
-    fn each_plugin_gets_its_own_lines_in_the_block() {
-        let extra = DefaultPlugin {
-            name: "flash-moe",
-            github_url: "https://github.com/Mesh-LLM/flash-moe",
-            min_version: "v0.1.2",
-            description: "Spreads a request across mesh peers.",
-        };
-        let plugins = [DEFAULT_PLUGINS[0], extra];
-        let text = render(
-            &plugins,
-            &catalog_with(Some("v0.1.26")),
-            Path::new("/home/u/.mesh-llm/plugins"),
-        );
-        assert!(text.contains("Plugins setup will install (2)"), "{text}");
-        assert_eq!(text.matches("● ").count(), 2, "{text}");
-        assert!(text.contains("● capsules  v0.1.26"), "{text}");
-        assert!(text.contains("● flash-moe  version unknown"), "{text}");
-        assert!(
-            text.contains("Install later with `mesh-llm plugins install capsules flash-moe`."),
-            "{text}"
-        );
+        assert!(!text.contains("Install location"), "{text}");
+        assert!(!text.contains("Install later with"), "{text}");
     }
 
     #[test]
     fn a_plugin_the_catalog_does_not_list_shows_version_unknown() {
-        let text = render(
-            DEFAULT_PLUGINS,
-            &catalog_with(None),
-            Path::new("/home/u/.mesh-llm/plugins"),
-        );
+        let text = render(&demo_plugins(), &catalog_with(&[]));
         assert!(
-            text.contains("version unknown (not in the catalog yet)"),
+            text.contains("version unknown (not in the catalog)"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn the_record_marks_what_the_operator_kept() {
+        let catalog = catalog_with(&[("capsules", "v0.1.26")]);
+        let text = render_record(&demo_plugins(), &catalog, &[true, false, true]);
+        let lines: Vec<&str> = text.split('\n').collect();
+        assert_eq!(lines.len(), 4, "{text}");
+        assert_eq!(lines[0], "◆  Recommended plugins (3)");
+        assert!(lines[1].starts_with("│  ◉ capsules"), "{text}");
+        assert!(lines[2].starts_with("│  ◯ flash-moe"), "{text}");
+        assert!(lines[3].starts_with("│  ◉ blackboard"), "{text}");
     }
 
     #[test]
@@ -191,7 +236,8 @@ mod tests {
                 environment,
                 true
             ),
-            PluginDisclosurePlan::Unattended
+            PluginDisclosurePlan::Unattended,
+            "--no-interactive suppresses prompts like the service prompt"
         );
         assert_eq!(
             plan(

@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{self, IsTerminal, Write};
 
 use anyhow::{Context, Result, bail};
 use mesh_llm_plugin_manager::InstalledPluginMetadata;
@@ -626,6 +626,94 @@ impl CliPluginProgress {
             let mut err = mesh_llm_events::console_err();
             let _ = write!(err, "\r\x1b[2K{gauge}");
             let _ = err.flush();
+        }
+    }
+}
+
+/// Setup's quiet install reporter behind the disclosure: a spinner while
+/// resolving and extracting, a download gauge on a terminal, and nothing
+/// when a package lands — the disclosure's record line and setup's summary
+/// carry the outcome, so a three-plugin install does not print a ledger of
+/// its own.
+#[derive(Default)]
+pub(crate) struct QuietPluginProgress {
+    spinner: Option<SpinnerHandle>,
+    active_download: Option<String>,
+    last_percent: Option<u64>,
+}
+
+impl QuietPluginProgress {
+    pub(crate) fn finish(&mut self) {
+        if let Some(mut spinner) = self.spinner.take() {
+            spinner.finish();
+        }
+        if self.active_download.take().is_some() {
+            let _ = clear_stderr_line();
+        }
+    }
+
+    fn spinner(&mut self, message: String) {
+        self.finish();
+        self.spinner = Some(start_spinner(&message));
+    }
+
+    fn download_progress(&mut self, downloaded: u64, total: Option<u64>) {
+        let Some(asset) = self.active_download.as_deref() else {
+            return;
+        };
+        let Some(total) = total.filter(|total| *total > 0) else {
+            return;
+        };
+        let percent = downloaded.saturating_mul(100) / total;
+        if self.last_percent == Some(percent) {
+            return;
+        }
+        self.last_percent = Some(percent);
+        if !io::stderr().is_terminal() {
+            return;
+        }
+        let gauge = render_inline_gauge(
+            ratio_complete_u64(downloaded, total),
+            &format!(
+                "⬇️  {asset} {} / {}",
+                human_bytes(downloaded),
+                human_bytes(total)
+            ),
+        );
+        let mut err = mesh_llm_events::console_err();
+        let _ = write!(err, "\r\x1b[2K{gauge}");
+        let _ = err.flush();
+    }
+}
+
+impl PluginProgressReporter for QuietPluginProgress {
+    fn report(&mut self, event: PluginProgressEvent) {
+        match event {
+            PluginProgressEvent::ResolvingCatalog { name } => {
+                self.spinner(format!("Looking up {name} in the plugin catalog"));
+            }
+            PluginProgressEvent::ResolvingGitHub { repo } => {
+                self.spinner(format!("Checking GitHub releases for {repo}"));
+            }
+            PluginProgressEvent::SelectingAsset { target } => {
+                self.spinner(format!("Finding compatible plugin asset for {target}"));
+            }
+            PluginProgressEvent::DownloadStarted { asset, .. } => {
+                self.finish();
+                self.active_download = Some(asset);
+                self.last_percent = None;
+            }
+            PluginProgressEvent::DownloadProgress {
+                downloaded_bytes,
+                total_bytes,
+            } => self.download_progress(downloaded_bytes, total_bytes),
+            PluginProgressEvent::DownloadFinished { .. } => self.finish(),
+            PluginProgressEvent::Extracting { asset } => {
+                self.spinner(format!("Installing {asset}"));
+            }
+            PluginProgressEvent::Installed { .. }
+            | PluginProgressEvent::Updated { .. }
+            | PluginProgressEvent::AlreadyCurrent { .. } => self.finish(),
         }
     }
 }
