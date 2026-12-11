@@ -1525,6 +1525,7 @@ fn legacy_proto_config_to_mesh(
         telemetry: Default::default(),
         analytics: Default::default(),
         network: Default::default(),
+        downloads: Default::default(),
         updates: Default::default(),
         defaults: None,
         runtime: Default::default(),

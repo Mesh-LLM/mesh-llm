@@ -1,0 +1,30 @@
+[package]
+name = "mesh-llm-torrent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Vendor-neutral BitTorrent model downloader and pluggable torrent index resolvers"
+repository = "https://github.com/Mesh-LLM/mesh-llm"
+homepage = "https://github.com/Mesh-LLM/mesh-llm"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait = "0.1"
+hex = "0.4.3"
+librqbit = { version = "9.1.0", default-features = false, features = ["rust-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
+tracing = "0.1"
+url = "2"
+urlencoding = "2"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["full"] }

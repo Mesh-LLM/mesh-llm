@@ -211,6 +211,7 @@ impl Node {
             mesh_config.private = state.config().private.clone();
             mesh_config.request_tiers = state.config().request_tiers.clone();
             mesh_config.network = state.config().network.clone();
+            mesh_config.downloads = state.config().downloads.clone();
             mesh_config.receipts = state.config().receipts.clone();
             for plugin in &mut mesh_config.plugins {
                 if let Some(existing) = state

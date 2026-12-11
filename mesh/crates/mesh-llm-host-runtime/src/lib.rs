@@ -215,6 +215,7 @@ async fn initialize_host_runtime_with_config_and_flavor(
     llama_flavor: Option<mesh_llm_system::backend::BinaryFlavor>,
 ) -> Result<()> {
     let config = plugin::load_config(config_path)?;
+    models::set_active_downloads_config(config.downloads.clone());
 
     // Logging config is validated as part of config loading and must be resolved
     // before native runtime setup. Foundation failures remain fail-open so they

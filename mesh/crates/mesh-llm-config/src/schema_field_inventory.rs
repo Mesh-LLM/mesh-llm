@@ -53,6 +53,7 @@ fn canonical_public_field_count() -> usize {
         source_runtime,
         include_str!("model/receipts.rs"),
         include_str!("model/request_tiers.rs"),
+        include_str!("model/downloads.rs"),
     ];
     let occurrences = [
         ("MeshConfig", 1usize),
@@ -85,6 +86,8 @@ fn canonical_public_field_count() -> usize {
         ("LoggingArtifactConfig", 1),
         ("LoggingWebhookConfig", 1),
         ("RequestTiersConfig", 1),
+        ("DownloadsConfig", 1),
+        ("BitTorrentDownloadsConfig", 1),
     ];
     let nested = [
         "RequestTiersConfig",
@@ -120,6 +123,8 @@ fn canonical_public_field_count() -> usize {
         "LoggingConfig",
         "LoggingArtifactConfig",
         "LoggingWebhookConfig",
+        "DownloadsConfig",
+        "BitTorrentDownloadsConfig",
     ];
     let ignored = [
         "extra",

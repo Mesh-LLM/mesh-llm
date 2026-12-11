@@ -41,6 +41,7 @@ members = [
     "mesh/crates/mesh-llm-ffi",
     "mesh/crates/mesh-llm-nodejs",
     "mesh/crates/mesh-llm-test-harness",
+    "mesh/crates/mesh-llm-torrent",
     "mesh/crates/mesh-mixture-of-agents",
     "mesh/crates/mesh-llm-moa-plugin",
 ]

@@ -24,6 +24,24 @@ fn config_sync_full_config_roundtrip() {
             ..Default::default()
         },
         network: Default::default(),
+        downloads: mesh_llm_config::DownloadsConfig {
+            sources: vec![
+                mesh_llm_config::DownloadSourceKind::Bittorrent,
+                mesh_llm_config::DownloadSourceKind::Huggingface,
+            ],
+            bittorrent: mesh_llm_config::BitTorrentDownloadsConfig {
+                enabled: true,
+                enable_dht: Some(true),
+                max_upload_bytes_per_sec: Some(1_048_576),
+                stall_timeout_secs: Some(45),
+                indexes: vec![mesh_llm_config::TorrentIndexConfig {
+                    name: Some("corp-mirror".to_string()),
+                    kind: mesh_llm_config::TorrentIndexKind::JsonIndex,
+                    enabled: true,
+                    url: Some("https://mirror.example.com/torrents.json".to_string()),
+                }],
+            },
+        },
         defaults: None,
         runtime: Default::default(),
         models: vec![ModelConfigEntry {
@@ -73,6 +91,7 @@ fn config_sync_full_config_roundtrip() {
     let snapshot = mesh_config_to_proto(&config);
     let restored = proto_config_to_mesh(&snapshot);
     assert_eq!(restored.receipts, config.receipts);
+    assert_eq!(restored.downloads, config.downloads);
     assert_eq!(restored.updates.check, Some(false));
     assert_eq!(restored.version, config.version);
     assert_eq!(restored.models.len(), 1);

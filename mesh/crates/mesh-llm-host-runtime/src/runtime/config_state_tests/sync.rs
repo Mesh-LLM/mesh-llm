@@ -259,6 +259,7 @@ fn config_sync_state_revision_monotonic() {
         analytics: Default::default(),
         updates: Default::default(),
         network: Default::default(),
+        downloads: Default::default(),
         defaults: None,
         runtime: Default::default(),
         models: vec![crate::plugin::ModelConfigEntry {
@@ -312,6 +313,7 @@ fn config_sync_state_hash_changes_on_different_config() {
         analytics: Default::default(),
         updates: Default::default(),
         network: Default::default(),
+        downloads: Default::default(),
         defaults: None,
         runtime: Default::default(),
         models: vec![crate::plugin::ModelConfigEntry {

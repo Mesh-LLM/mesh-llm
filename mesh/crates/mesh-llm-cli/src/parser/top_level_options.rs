@@ -12,8 +12,8 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 
 use super::commands::{
-    BinaryFlavor, MeshDiscoveryMode, ServingStrategyCli, SpeculativeNgramFallbackCli,
-    SpeculativeNgramProposerCli, TrustPolicy, parse_relay_auth_pair,
+    BinaryFlavor, DownloadSourceArg, MeshDiscoveryMode, ServingStrategyCli,
+    SpeculativeNgramFallbackCli, SpeculativeNgramProposerCli, TrustPolicy, parse_relay_auth_pair,
 };
 use mesh_llm_events::LogFormat;
 use mesh_llm_events::audit::{AuditLevel, AuditLogFormat};
@@ -92,6 +92,10 @@ pub struct ServingOptions {
     /// Raw local GGUF file to serve directly (repeatable).
     #[arg(long)]
     pub gguf: Vec<PathBuf>,
+
+    /// Override model download transport source (auto, huggingface, bittorrent).
+    #[arg(long = "download-source", value_enum)]
+    pub download_source: Option<DownloadSourceArg>,
 
     /// Local memberships TOML: serve one GGUF to independent meshes with shared capacity.
     #[arg(long)]

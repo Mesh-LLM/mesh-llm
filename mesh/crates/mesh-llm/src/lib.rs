@@ -351,6 +351,7 @@ fn runtime_options_from_cli(cli: mesh_llm_cli::Cli) -> mesh_llm_host_runtime::Ru
         mesh_discovery_mode: map_mesh_discovery_mode(cli.joining.mesh_discovery_mode),
         model: cli.serving.model,
         gguf: cli.serving.gguf,
+        download_source: map_download_source(cli.serving.download_source),
         memberships_config: cli.serving.memberships_config,
         mmproj: cli.serving.mmproj,
         port: cli.serving.port,
@@ -421,6 +422,22 @@ fn runtime_options_from_cli(cli: mesh_llm_cli::Cli) -> mesh_llm_host_runtime::Ru
         audit_log_level: cli.logging.audit_log_level,
         audit_max_file_size: 100 * 1024 * 1024,
         audit_max_files: 10,
+    }
+}
+
+pub(crate) fn map_download_source(
+    arg: Option<mesh_llm_cli::DownloadSourceArg>,
+) -> mesh_llm_host_runtime::models::DownloadSourceOverride {
+    match arg {
+        None | Some(mesh_llm_cli::DownloadSourceArg::Auto) => {
+            mesh_llm_host_runtime::models::DownloadSourceOverride::Auto
+        }
+        Some(mesh_llm_cli::DownloadSourceArg::Huggingface) => {
+            mesh_llm_host_runtime::models::DownloadSourceOverride::Huggingface
+        }
+        Some(mesh_llm_cli::DownloadSourceArg::Bittorrent) => {
+            mesh_llm_host_runtime::models::DownloadSourceOverride::Bittorrent
+        }
     }
 }
 

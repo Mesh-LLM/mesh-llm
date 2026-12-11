@@ -116,15 +116,15 @@ async fn load_installed_native_runtime(cli: &Cli) {
 }
 
 /// Model and download commands size and select models for this host with the
-/// same local fit budget as `serve`, so they honour `gpu.host_ram_offload`
-/// from the config. An absent config leaves the default, off; an unreadable or
-/// invalid one fails the command, as it fails `serve`, rather than selecting
-/// against a budget the owner did not ask for.
-fn apply_config_host_ram_offload(config_path: Option<&std::path::Path>) -> Result<()> {
+/// same local fit budget and download-source policy as `serve`, so they honour
+/// `gpu.host_ram_offload` and `[downloads]` from config. An absent config leaves
+/// defaults; an unreadable or invalid one fails the command, as it fails `serve`.
+fn apply_cli_model_config(config_path: Option<&std::path::Path>) -> Result<()> {
     let config = mesh_llm_host_runtime::command_support::plugin::load_config(config_path)?;
     mesh_llm_system::capacity::set_process_host_ram_offload(
         config.gpu.host_ram_offload.unwrap_or(false),
     );
+    mesh_llm_host_runtime::models::set_active_downloads_config(config.downloads.clone());
     Ok(())
 }
 
@@ -165,17 +165,30 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
     match cmd {
         Command::Serve | Command::Client => Ok(()),
         Command::Models { command } => {
-            apply_config_host_ram_offload(cli.config.as_deref())?;
+            apply_cli_model_config(cli.config.as_deref())?;
             if models_command_reads_fit_budget(command) {
                 load_installed_native_runtime(cli).await;
             }
             dispatch_models_command(command).await?;
             Ok(())
         }
-        Command::Download { name, draft } => {
-            apply_config_host_ram_offload(cli.config.as_deref())?;
+        Command::Download {
+            name,
+            draft,
+            download_source,
+            torrent,
+            file,
+        } => {
+            apply_cli_model_config(cli.config.as_deref())?;
             load_installed_native_runtime(cli).await;
-            dispatch_download_command(name.as_deref(), *draft).await
+            dispatch_download_command(
+                name.as_deref(),
+                *draft,
+                *download_source,
+                torrent.as_deref(),
+                file.as_deref(),
+            )
+            .await
         }
         Command::Update { .. } => mesh_llm_commands::update::run_update(cli).await,
         Command::Gpus { json, command } => dispatch_gpus(cli, *json, command.as_ref()).await,

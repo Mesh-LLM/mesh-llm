@@ -302,6 +302,7 @@ pub(super) async fn run_runtime_cli(
     super::shutdown_signal::install_shutdown_signals()?;
 
     options.validate_discovery_mode_args()?;
+    crate::models::set_active_download_source_override(options.download_source);
 
     if let Some(warning) = legacy_warning {
         let _ = emit_event(OutputEvent::Warning {
@@ -340,6 +341,7 @@ pub(super) async fn run_runtime_cli(
     .await?;
 
     let mut config = plugin::load_config(options.config.as_deref())?;
+    crate::models::set_active_downloads_config(config.downloads.clone());
 
     super::startup_update_check::announce_newer_release(&options, checked_updates, &config).await;
 

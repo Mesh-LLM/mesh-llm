@@ -1243,3 +1243,166 @@ async fn exact_whisper_model_files_resolve_without_gguf_selection() {
         "{missing}"
     );
 }
+
+#[tokio::test]
+#[serial]
+async fn resolve_model_spec_requires_bittorrent_opt_in_and_peer_refuses_direct_refs() {
+    struct DownloadsConfigGuard(mesh_llm_config::DownloadsConfig);
+    impl Drop for DownloadsConfigGuard {
+        fn drop(&mut self) {
+            crate::models::set_active_downloads_config(self.0.clone());
+            crate::models::set_active_download_source_override(
+                crate::models::DownloadSourceOverride::Auto,
+            );
+        }
+    }
+
+    let prev = crate::models::active_downloads_config();
+    let _guard = DownloadsConfigGuard(prev);
+
+    let magnet =
+        "magnet:?xt=urn:btih:018f47fc28a3b1adec4295351b4f15415b9ebdb5&tr=http://attacker.invalid";
+    let bt_uri = "bt://018f47fc28a3b1adec4295351b4f15415b9ebdb5/model.gguf";
+
+    // Default config has BitTorrent disabled: direct refs must fail closed.
+    crate::models::set_active_downloads_config(mesh_llm_config::DownloadsConfig::default());
+    crate::models::set_active_download_source_override(crate::models::DownloadSourceOverride::Auto);
+    for raw in [magnet, bt_uri] {
+        let err = resolve_model_spec_with_progress(Path::new(raw), false)
+            .await
+            .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("BitTorrent downloads are disabled"),
+            "expected disabled error for {raw}, got: {err:#}"
+        );
+    }
+
+    // Even when BitTorrent is explicitly enabled locally, peer resolution must refuse direct refs.
+    let mut enabled_cfg = mesh_llm_config::DownloadsConfig::default();
+    enabled_cfg.bittorrent.enabled = true;
+    crate::models::set_active_downloads_config(enabled_cfg);
+    for raw in [magnet, bt_uri, "/tmp/demo.torrent"] {
+        let err = resolve_model_spec_for_peer(Path::new(raw))
+            .await
+            .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("Peer stage loads may not use direct BitTorrent"),
+            "expected peer refusal for {raw}, got: {err:#}"
+        );
+    }
+}
+
+#[tokio::test]
+#[serial]
+async fn bittorrent_only_mode_makes_zero_huggingface_requests() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::AsyncWriteExt;
+
+    struct CleanupGuard {
+        prev_cfg: mesh_llm_config::DownloadsConfig,
+        prev_hf_endpoint: Option<String>,
+        prev_hf_home: Option<String>,
+    }
+    impl Drop for CleanupGuard {
+        fn drop(&mut self) {
+            crate::models::set_active_downloads_config(self.prev_cfg.clone());
+            crate::models::set_active_download_source_override(
+                crate::models::DownloadSourceOverride::Auto,
+            );
+            // SAFETY: serialized via `#[serial]` across resolve tests.
+            unsafe {
+                match &self.prev_hf_endpoint {
+                    Some(v) => std::env::set_var("HF_ENDPOINT", v),
+                    None => std::env::remove_var("HF_ENDPOINT"),
+                }
+                match &self.prev_hf_home {
+                    Some(v) => std::env::set_var("HF_HOME", v),
+                    None => std::env::remove_var("HF_HOME"),
+                }
+            }
+        }
+    }
+
+    let isolated_hf_home = tempfile::tempdir().unwrap();
+    let hf_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let hf_addr = hf_listener.local_addr().unwrap();
+    let hf_hits = Arc::new(AtomicUsize::new(0));
+    let hf_hits_server = Arc::clone(&hf_hits);
+    let hf_server = tokio::spawn(async move {
+        while let Ok((mut sock, _)) = hf_listener.accept().await {
+            hf_hits_server.fetch_add(1, Ordering::SeqCst);
+            let _ = sock
+                .write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n")
+                .await;
+        }
+    });
+
+    // Local mock JSON index returning an empty list so the BT lookup finishes fast and offline.
+    let index_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let index_addr = index_listener.local_addr().unwrap();
+    let index_hits = Arc::new(AtomicUsize::new(0));
+    let index_hits_server = Arc::clone(&index_hits);
+    let index_server = tokio::spawn(async move {
+        while let Ok((mut sock, _)) = index_listener.accept().await {
+            index_hits_server.fetch_add(1, Ordering::SeqCst);
+            let body = r#"{"torrents":[]}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = sock.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let _guard = CleanupGuard {
+        prev_cfg: crate::models::active_downloads_config(),
+        prev_hf_endpoint: std::env::var("HF_ENDPOINT").ok(),
+        prev_hf_home: std::env::var("HF_HOME").ok(),
+    };
+    // SAFETY: serialized via `#[serial]` across resolve tests.
+    unsafe {
+        std::env::set_var("HF_ENDPOINT", format!("http://{hf_addr}"));
+        std::env::set_var("HF_HOME", isolated_hf_home.path());
+    }
+
+    let cfg = mesh_llm_config::DownloadsConfig {
+        sources: vec![mesh_llm_config::DownloadSourceKind::Bittorrent],
+        bittorrent: mesh_llm_config::BitTorrentDownloadsConfig {
+            enabled: true,
+            indexes: vec![mesh_llm_config::TorrentIndexConfig {
+                name: Some("local-mock".to_string()),
+                kind: mesh_llm_config::TorrentIndexKind::JsonIndex,
+                enabled: true,
+                url: Some(format!("http://{index_addr}")),
+            }],
+            ..Default::default()
+        },
+    };
+    crate::models::set_active_downloads_config(cfg);
+
+    let err = download_model_ref_with_source(
+        "org/never-hit-hf:Q4_K_M",
+        false,
+        crate::models::DownloadSourceOverride::Bittorrent,
+    )
+    .await
+    .err()
+    .expect("empty local index should report no swarms");
+
+    hf_server.abort();
+    index_server.abort();
+    assert!(
+        index_hits.load(Ordering::SeqCst) >= 1,
+        "expected BitTorrent index to be queried, got 0 hits (err: {err:#})"
+    );
+    assert!(
+        format!("{err:#}").contains("No approved BitTorrent swarms"),
+        "expected empty-index error, got: {err:#}"
+    );
+    assert_eq!(
+        hf_hits.load(Ordering::SeqCst),
+        0,
+        "BitTorrent-only mode must not send any requests to Hugging Face"
+    );
+}

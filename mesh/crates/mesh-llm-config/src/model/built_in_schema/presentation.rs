@@ -225,6 +225,52 @@ fn gpu_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
     }
 }
 
+fn downloads_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
+    match rendered {
+        "downloads.sources" => Some(sp(
+            "Download sources",
+            "Ordered list of model download transports (`huggingface`, `bittorrent`). Defaults to `[\"huggingface\"]`.",
+            MESHLLM_CATEGORY,
+            60,
+        )),
+        "downloads.bittorrent.enabled" => Some(sp(
+            "Enable BitTorrent downloads",
+            "Opt into BitTorrent as an optional model download transport. Public BitTorrent swarms expose this host's IP to trackers and peers.",
+            MESHLLM_CATEGORY,
+            61,
+        )
+        .hint("toggle")),
+        "downloads.bittorrent.enable_dht" => Some(sp(
+            "BitTorrent DHT",
+            "Enable Mainline DHT peer discovery during BitTorrent model downloads.",
+            MESHLLM_CATEGORY,
+            62,
+        )
+        .hint("toggle")),
+        "downloads.bittorrent.max_upload_bytes_per_sec" => Some(sp(
+            "BitTorrent upload limit",
+            "Maximum upload rate in bytes/sec during active BitTorrent downloads (`0` = unlimited).",
+            MESHLLM_CATEGORY,
+            64,
+        )
+        .unit("bytes/s")),
+        "downloads.bittorrent.stall_timeout_secs" => Some(sp(
+            "BitTorrent stall timeout",
+            "Cancel a stalled BitTorrent download and fall back to the next source after this many seconds with zero progress.",
+            MESHLLM_CATEGORY,
+            65,
+        )
+        .unit("s")),
+        "downloads.bittorrent.indexes" => Some(sp(
+            "BitTorrent torrent indexes",
+            "Ordered list of pluggable torrent index providers (`gossip`, `pirateface`, `json_index`). When omitted and BitTorrent is enabled, `gossip` and `pirateface` are enabled automatically.",
+            MESHLLM_CATEGORY,
+            66,
+        )),
+        _ => None,
+    }
+}
+
 fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
     match rendered {
         "analytics.enabled" => Some(sp(
@@ -247,6 +293,7 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
             MESHLLM_CATEGORY,
             50,
         )),
+        path if path.starts_with("downloads.") => downloads_setting_presentation(path),
         "telemetry.enabled" => Some(sp(
             "Telemetry export",
             "Enable opt-in metrics export. Ambient OTel environment variables do not enable export by themselves.",

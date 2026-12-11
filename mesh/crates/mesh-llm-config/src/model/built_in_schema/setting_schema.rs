@@ -90,6 +90,51 @@ fn network_setting(path: &str, value_schema: ConfigValueSchema) -> ConfigSetting
     setting
 }
 
+/// Model download transport & index settings: local node decision, config file only.
+fn downloads_setting(path: &str, value_schema: ConfigValueSchema) -> ConfigSettingSchema {
+    let mut setting = basic_setting(path, value_schema);
+    setting.control_surfaces = vec![ConfigControlSurface::ConfigFile];
+    setting.apply_mode = ConfigApplyMode::StaticOnLoad;
+    setting.restart_scope = ConfigRestartScope::ProcessRestart;
+    if path == "downloads.bittorrent.stall_timeout_secs" {
+        setting.constraints.push(ConfigConstraint::Range {
+            min: Some("1".to_string()),
+            max: None,
+        });
+    }
+    setting
+}
+
+fn downloads_settings() -> Vec<ConfigSettingSchema> {
+    vec![
+        downloads_setting(
+            "downloads.sources",
+            ConfigValueSchema::Array {
+                items: Box::new(string_enum(["huggingface", "bittorrent"])),
+            },
+        ),
+        downloads_setting("downloads.bittorrent.enabled", ConfigValueSchema::Boolean),
+        downloads_setting(
+            "downloads.bittorrent.enable_dht",
+            ConfigValueSchema::Boolean,
+        ),
+        downloads_setting(
+            "downloads.bittorrent.max_upload_bytes_per_sec",
+            ConfigValueSchema::Integer,
+        ),
+        downloads_setting(
+            "downloads.bittorrent.stall_timeout_secs",
+            ConfigValueSchema::Integer,
+        ),
+        downloads_setting(
+            "downloads.bittorrent.indexes",
+            ConfigValueSchema::Array {
+                items: Box::new(ConfigValueSchema::object()),
+            },
+        ),
+    ]
+}
+
 fn logging_audit_setting(path: &str, value_schema: ConfigValueSchema) -> ConfigSettingSchema {
     let mut setting = basic_setting(path, value_schema);
     setting.control_surfaces = vec![ConfigControlSurface::ConfigFile, ConfigControlSurface::Api];

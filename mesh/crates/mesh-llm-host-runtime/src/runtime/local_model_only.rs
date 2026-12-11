@@ -183,6 +183,7 @@ async fn run_local_model_only_inner(
     crate::system::native_runtime_requirement::emit_unused_gpu_warnings();
     let serving_hooks_factory = native_serving_plugin_factory(&options)?;
     let mut config = plugin::load_config(options.config.as_deref())?;
+    crate::models::set_active_downloads_config(config.downloads.clone());
     // Composed first, so it only fills gaps: the explicit CLI overrides below
     // run after and win, and anything already in the config file is already
     // present and therefore left alone.

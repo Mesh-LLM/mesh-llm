@@ -1,5 +1,6 @@
 mod authoring;
 mod diagnostic;
+mod downloads_validation;
 mod env_overrides;
 mod hardware_validation;
 mod local_model_path;

@@ -104,6 +104,7 @@ pub(super) fn minimal_valid_config() -> MeshConfig {
         analytics: Default::default(),
         updates: Default::default(),
         network: Default::default(),
+        downloads: Default::default(),
         defaults: None,
         runtime: Default::default(),
         models: vec![],

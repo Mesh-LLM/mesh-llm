@@ -573,6 +573,16 @@ pub struct Cli {
     pub nostr_discovery: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+pub enum DownloadSourceArg {
+    /// Follow `[downloads].sources` from config.toml (default: huggingface).
+    Auto,
+    /// Download from Hugging Face only.
+    Huggingface,
+    /// Download via BitTorrent only (no Hugging Face requests).
+    Bittorrent,
+}
+
 #[derive(Subcommand, Debug)]
 pub enum Command {
     /// Serve local models and join or publish a mesh.
@@ -584,13 +594,22 @@ pub enum Command {
         #[command(subcommand)]
         command: models::ModelsCommand,
     },
-    /// Download a model from the remote catalog or Hugging Face
+    /// Download a model from the remote catalog, Hugging Face, or BitTorrent
     Download {
-        /// Model name (e.g. "Qwen2.5-32B-Instruct-Q4_K_M" or just "32b")
+        /// Model name, Hugging Face ref, or BitTorrent URI (e.g. "Qwen3-8B-Q4_K_M", "org/repo:Q4_K_M", "bt://<infohash>/<file>", or "magnet:?...")
         name: Option<String>,
         /// Also download the recommended draft model for speculative decoding
         #[arg(long)]
         draft: bool,
+        /// Override download transport source (auto, huggingface, bittorrent)
+        #[arg(long = "download-source", value_enum)]
+        download_source: Option<DownloadSourceArg>,
+        /// Path to a local .torrent metainfo file to download
+        #[arg(long, conflicts_with_all = ["name", "draft"])]
+        torrent: Option<PathBuf>,
+        /// Specific relative file path or quant selector inside a multi-file torrent
+        #[arg(long)]
+        file: Option<String>,
     },
     /// Update mesh-llm to a bundled release and exit.
     Update {
@@ -1738,6 +1757,59 @@ mod tests {
         assert!(help_text.contains("Serve local models and join or publish a mesh"));
         assert!(help_text.contains("client"));
         assert!(help_text.contains("Run as a client-only mesh node with no local model required"));
+    }
+
+    #[test]
+    fn download_torrent_flag_conflicts_with_name_and_draft() {
+        assert!(
+            Cli::try_parse_from([
+                "mesh-llm",
+                "download",
+                "org/model",
+                "--torrent",
+                "x.torrent"
+            ])
+            .is_err()
+        );
+        assert!(
+            Cli::try_parse_from(["mesh-llm", "download", "--torrent", "x.torrent", "--draft"])
+                .is_err()
+        );
+        let ok = Cli::try_parse_from([
+            "mesh-llm",
+            "download",
+            "--torrent",
+            "x.torrent",
+            "--file",
+            "Q4_K_M",
+        ])
+        .expect("torrent + file should parse");
+        assert!(matches!(
+            ok.command,
+            Some(Command::Download {
+                name: None,
+                torrent: Some(_),
+                file: Some(_),
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn serve_parses_download_source_and_survives_normalizer() {
+        let normalized = crate::parser::normalize_runtime_surface_args([
+            "mesh-llm",
+            "serve",
+            "--download-source",
+            "bittorrent",
+            "--model",
+            "org/model:Q4_K_M",
+        ]);
+        let cli = Cli::try_parse_from(normalized.normalized).expect("clap parse");
+        assert_eq!(
+            cli.serving.download_source,
+            Some(DownloadSourceArg::Bittorrent)
+        );
     }
 }
 

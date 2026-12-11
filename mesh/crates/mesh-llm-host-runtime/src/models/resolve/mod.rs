@@ -47,7 +47,7 @@ pub enum ShowVariantsProgress {
 }
 
 #[derive(Clone, Debug)]
-enum ExactModelRef {
+pub(super) enum ExactModelRef {
     Catalog(Box<remote_catalog::RemoteCatalogModel>),
     HuggingFace {
         repo: String,
@@ -163,19 +163,58 @@ pub async fn download_model_ref_with_progress_details_direct(
     progress: bool,
     direct: bool,
 ) -> Result<ModelDownload> {
-    let details = if progress {
-        let mut spinner = start_spinner(&format!("Resolving {input}"));
-        let details = show_exact_model(input).await.ok();
-        spinner.finish();
-        details
+    download_model_ref_with_source_inner(
+        input,
+        progress,
+        direct,
+        super::DownloadSourceOverride::Auto,
+    )
+    .await
+}
+
+/// Download a model reference honoring an explicit CLI/caller source override
+/// (`Auto`, `Huggingface`, or `Bittorrent`).
+pub async fn download_model_ref_with_source(
+    input: &str,
+    progress: bool,
+    source_override: super::DownloadSourceOverride,
+) -> Result<ModelDownload> {
+    download_model_ref_with_source_inner(input, progress, false, source_override).await
+}
+
+async fn download_model_ref_with_source_inner(
+    input: &str,
+    progress: bool,
+    direct: bool,
+    source_override: super::DownloadSourceOverride,
+) -> Result<ModelDownload> {
+    let config = super::active_downloads_config();
+    let sources = super::download_policy::effective_sources_with_override(&config, source_override);
+    let allow_hf_lookup = sources.contains(&mesh_llm_config::DownloadSourceKind::Huggingface)
+        && !super::is_direct_torrent_input(input);
+    let details = if allow_hf_lookup {
+        if progress {
+            let mut spinner = start_spinner(&format!("Resolving {input}"));
+            let details = show_exact_model(input).await.ok();
+            spinner.finish();
+            details
+        } else {
+            show_exact_model(input).await.ok()
+        }
     } else {
-        show_exact_model(input).await.ok()
+        None
     };
     let download_ref = details
         .as_ref()
         .map(|detail| detail.download_url.as_str())
         .unwrap_or(input);
-    let download = download_exact_ref_with_progress_direct(download_ref, progress, direct).await?;
+    let download = source_chain::download_exact_ref_across_sources(
+        download_ref,
+        progress,
+        direct,
+        source_override,
+    )
+    .await?;
     Ok(ModelDownload {
         path: download.path,
         paths: download.paths,
@@ -204,38 +243,13 @@ async fn download_exact_ref_with_progress_direct(
     progress: bool,
     direct: bool,
 ) -> Result<catalog::HfDownload> {
-    let mut err = mesh_llm_events::console_err();
-    let input = canonicalize_model_ref_input(input).await?;
-    match parse_exact_model_ref(&input)? {
-        ExactModelRef::Catalog(model) => download_remote_catalog_model(&model, progress).await,
-        ExactModelRef::HuggingFace {
-            repo,
-            revision,
-            file,
-        } => {
-            let file = resolve_huggingface_file(&repo, revision.as_deref(), &file).await?;
-            if !direct
-                && let Some(model) = matching_remote_catalog_primary_for_huggingface(
-                    &repo,
-                    revision.as_deref(),
-                    &file,
-                )
-            {
-                if progress {
-                    writeln!(err, "ℹ Using repackaged model from catalog: {}", model.name)?;
-                }
-                return download_remote_catalog_model(&model, progress).await;
-            }
-            catalog::download_hf_repo_file_with_progress_label(
-                &repo,
-                revision.as_deref(),
-                &file,
-                &input,
-                progress,
-            )
-            .await
-        }
-    }
+    source_chain::download_exact_ref_across_sources(
+        input,
+        progress,
+        direct,
+        super::DownloadSourceOverride::Auto,
+    )
+    .await
 }
 
 pub async fn resolve_model_spec(input: &Path) -> Result<PathBuf> {
@@ -243,10 +257,46 @@ pub async fn resolve_model_spec(input: &Path) -> Result<PathBuf> {
 }
 
 pub async fn resolve_model_spec_with_progress(input: &Path, progress: bool) -> Result<PathBuf> {
+    resolve_model_spec_inner(input, progress, true).await
+}
+
+/// Resolve a model spec requested by a mesh peer (split stage loading).
+///
+/// Peer requests may never trigger direct BitTorrent references (`magnet:?`,
+/// `bt://`, or `.torrent` paths) and still respect the node's local
+/// `[downloads]` configuration.
+pub async fn resolve_model_spec_for_peer(input: &Path) -> Result<PathBuf> {
+    resolve_model_spec_inner(input, false, false).await
+}
+
+async fn resolve_model_spec_inner(
+    input: &Path,
+    progress: bool,
+    allow_direct_torrent: bool,
+) -> Result<PathBuf> {
     use skippy_model_resolver::startup::StartupModelSource;
 
     let mut err = mesh_llm_events::console_err();
     let raw = input.to_string_lossy();
+    let trimmed = raw.trim();
+    if !allow_direct_torrent
+        && (super::is_direct_torrent_input(trimmed) || trimmed.ends_with(".torrent"))
+    {
+        bail!("Peer stage loads may not use direct BitTorrent references");
+    }
+    if super::is_direct_torrent_input(trimmed) {
+        let config = super::active_downloads_config();
+        let download = super::download_direct_torrent_ref(
+            trimmed,
+            None,
+            &config,
+            super::DownloadSourceOverride::Auto,
+            progress,
+        )
+        .await
+        .context("Resolve direct BitTorrent model spec")?;
+        return Ok(download.path);
+    }
     match skippy_model_hf::startup::resolve_startup_model_source(input).await? {
         StartupModelSource::Passthrough(path) => Ok(path),
         StartupModelSource::Existing(path) => {
@@ -264,15 +314,26 @@ pub async fn resolve_model_spec_with_progress(input: &Path, progress: bool) -> R
             if progress {
                 writeln!(err, "📥 Found in remote catalog: {}", hf_ref.name)?;
             }
-            catalog::download_hf_repo_file_with_progress_label(
-                &hf_ref.repo,
-                hf_ref.revision.as_deref(),
-                &hf_ref.file,
-                &hf_ref.name,
+            let config = super::active_downloads_config();
+            let sources = super::download_policy::effective_sources_with_override(
+                &config,
+                super::DownloadSourceOverride::Auto,
+            );
+            let req = source_chain::SourceDownloadRequest {
+                repo: &hf_ref.repo,
+                revision: hf_ref.revision.as_deref(),
+                file_or_selector: &hf_ref.file,
+                label: &hf_ref.name,
+                catalog_model: None,
+                direct: true,
+                file_already_resolved: true,
+                config: &config,
+                sources: &sources,
                 progress,
-            )
-            .await
-            .and_then(|download| canonicalize_hf_download_path(download.path))
+            };
+            source_chain::download_repo_across_sources(&req)
+                .await
+                .and_then(|download| canonicalize_hf_download_path(download.path))
         }
         StartupModelSource::Installed(path) => {
             let model_ref = if raw.contains('/') {
@@ -309,6 +370,7 @@ pub async fn resolve_model_spec_with_progress(input: &Path, progress: bool) -> R
 }
 
 mod downloaded_path;
+mod source_chain;
 
 use downloaded_path::{canonicalize_cached_hf_path, canonicalize_hf_download_path};
 

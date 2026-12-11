@@ -1040,6 +1040,7 @@ mod tests {
             telemetry: Default::default(),
             analytics: Default::default(),
             network: Default::default(),
+            downloads: Default::default(),
             updates: Default::default(),
             logging: Default::default(),
             defaults: None,

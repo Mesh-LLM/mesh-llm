@@ -173,6 +173,7 @@ fn build_built_in_config_schema() -> ConfigSchema {
         ),
     ];
 
+    settings.extend(downloads_settings());
     settings.extend(logging_settings());
 
     settings.extend(model_defaults_settings());

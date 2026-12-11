@@ -1,4 +1,5 @@
 mod built_in_schema;
+mod downloads;
 mod multimodal;
 mod network;
 mod private;
@@ -13,6 +14,10 @@ pub use built_in_schema::{
     BuiltInConfigPathResolution, built_in_config_schema_descriptor, built_in_config_settings,
     canonicalize_built_in_config_identifier, canonicalize_built_in_config_path,
     resolve_built_in_config_identifier, resolve_built_in_config_path,
+};
+pub use downloads::{
+    BitTorrentDownloadsConfig, DEFAULT_BITTORRENT_STALL_TIMEOUT_SECS, DEFAULT_PIRATEFACE_INDEX_URL,
+    DownloadSourceKind, DownloadsConfig, TorrentIndexConfig, TorrentIndexKind,
 };
 pub use multimodal::MultimodalConfig;
 pub(crate) use multimodal::merge_multimodal;
@@ -63,6 +68,8 @@ pub struct MeshConfig {
     pub updates: UpdatesConfig,
     #[serde(default)]
     pub network: NetworkConfig,
+    #[serde(default, skip_serializing_if = "DownloadsConfig::is_default")]
+    pub downloads: DownloadsConfig,
     #[serde(default)]
     pub logging: LoggingConfig,
     #[serde(default)]
@@ -1254,6 +1261,8 @@ struct RawMeshConfig {
     #[serde(default)]
     network: NetworkConfig,
     #[serde(default)]
+    downloads: DownloadsConfig,
+    #[serde(default)]
     logging: LoggingConfig,
     #[serde(default)]
     defaults: Option<ModelConfigDefaults>,
@@ -1383,6 +1392,7 @@ impl<'de> Deserialize<'de> for MeshConfig {
             analytics: raw.analytics,
             updates: raw.updates,
             network: raw.network,
+            downloads: raw.downloads,
             logging: raw.logging,
             defaults: raw.defaults,
             runtime: raw.runtime,

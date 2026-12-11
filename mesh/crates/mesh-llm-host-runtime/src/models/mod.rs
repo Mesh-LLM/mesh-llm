@@ -3,6 +3,7 @@ pub mod capabilities;
 pub mod catalog;
 pub mod delete;
 pub mod discovery;
+pub mod download_policy;
 pub use delete::DeleteResult;
 mod download_parts;
 mod download_transfer;
@@ -19,6 +20,7 @@ pub use resolve::ResolvedModel;
 mod delete_tests;
 pub mod search;
 pub mod topology;
+pub mod torrent;
 mod usage;
 
 use anyhow::{Context, Result};
@@ -27,6 +29,11 @@ use hf_hub::{HFClient, HFClientBuilder, HFClientSync};
 pub use capabilities::{
     CapabilityLevel, ModelCapabilities, RuntimeMediaCapabilityEvidence,
     runtime_media_capability_evidence, runtime_verified_model_capabilities,
+};
+pub use download_policy::{
+    DownloadSourceOverride, active_download_source_override, active_downloads_config,
+    ensure_bittorrent_opted_in, is_direct_torrent_input, set_active_download_source_override,
+    set_active_downloads_config,
 };
 pub use download_transfer::DownloadTransferStats;
 pub(crate) use external_inference::append_external_inference_models;
@@ -43,10 +50,11 @@ pub(crate) use profile::{served_model_metadata_for_model, served_model_metadata_
 pub use resolve::{
     ModelDetails, ShowVariantsProgress, canonicalize_interest_model_ref,
     download_model_ref_with_progress_details, download_model_ref_with_progress_details_direct,
-    find_loaded_remote_catalog_model_exact, find_remote_catalog_model_exact,
-    installed_model_capabilities, installed_model_display_name, installed_model_huggingface_ref,
-    loaded_remote_catalog_display_name, remote_catalog_model_draft_ref, remote_catalog_model_ref,
-    resolve_model_spec, resolve_model_spec_with_progress, show_exact_model,
+    download_model_ref_with_source, find_loaded_remote_catalog_model_exact,
+    find_remote_catalog_model_exact, installed_model_capabilities, installed_model_display_name,
+    installed_model_huggingface_ref, loaded_remote_catalog_display_name,
+    remote_catalog_model_draft_ref, remote_catalog_model_ref, resolve_model_spec,
+    resolve_model_spec_for_peer, resolve_model_spec_with_progress, show_exact_model,
     show_model_variants_with_progress,
 };
 pub use search::{
@@ -55,6 +63,7 @@ pub use search::{
 };
 pub use skippy_model_hf::search::{SearchArtifactFilter, SearchHit, SearchProgress, SearchSort};
 pub use topology::{ModelMoeInfo, ModelTopology, infer_local_model_topology};
+pub use torrent::download_direct_torrent_ref;
 pub use usage::{
     ModelCleanupPlan, ModelCleanupResult, execute_model_cleanup, load_model_usage_record_for_path,
     model_usage_cache_dir, plan_model_cleanup, track_managed_model_usage, track_model_usage,

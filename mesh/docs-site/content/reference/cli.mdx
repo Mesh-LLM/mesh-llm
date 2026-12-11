@@ -281,6 +281,7 @@ Switches:
 - `--auto`: auto-join the best discovered mesh.
 - `--model <MODEL>`: model to serve (catalog id from `models recommended`, HF ref/URL, or path).
 - `--gguf <GGUF>`: serve a specific local GGUF file directly (repeatable).
+- `--download-source <auto|huggingface|bittorrent>`: override `[downloads].sources` for model downloads triggered by `serve`.
 - `--port <PORT>`: API port (default `9337`).
 - `--client`: API-only mode (no GPU/model serving).
 - `--console <CONSOLE>`: console/API management port (default `3131`).
@@ -555,7 +556,7 @@ review the current confirmation and selection options.
 
 ### `download`
 
-Use this to quickly download by built-in catalog ID or shorthand.
+Use this to quickly download by built-in catalog ID, Hugging Face ref, or BitTorrent URI / `.torrent` file.
 
 Usage:
 
@@ -563,11 +564,17 @@ Usage:
 mesh-llm download
 mesh-llm download 32b
 mesh-llm download Qwen3-0.6B-Q4_K_M --draft
+mesh-llm download Qwen/Qwen3-8B-GGUF:Q4_K_M --download-source bittorrent
+mesh-llm download "bt://<40-hex-infohash>/model-Q4_K_M.gguf" --download-source bittorrent
+mesh-llm download --torrent ./model.torrent --file Q4_K_M --download-source bittorrent
 ```
 
 Switches:
 
 - `--draft`: download recommended draft model too.
+- `--download-source <auto|huggingface|bittorrent>`: override `[downloads].sources` for this command. Direct BitTorrent refs (`--torrent`, `bt://`, `magnet:?`) require `[downloads.bittorrent].enabled = true` in config or `--download-source bittorrent`.
+- `--torrent <PATH>`: download directly from a local `.torrent` metainfo file (conflicts with positional model name and `--draft`).
+- `--file <PATH_OR_QUANT>`: select a specific relative path or quant inside a multi-file torrent (valid only with `--torrent` or a direct `bt://` / `magnet:?` URI).
 
 ### `update`
 

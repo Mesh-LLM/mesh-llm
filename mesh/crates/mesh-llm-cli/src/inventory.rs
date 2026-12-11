@@ -486,6 +486,7 @@ fn client_excluded_arg(id: &str) -> bool {
         id,
         "model"
             | "gguf"
+            | "download_source"
             | "memberships_config"
             | "mmproj"
             | "local_model_only"

@@ -45,11 +45,20 @@ impl StageSourceFetch {
 
     /// Resolve a stage's model id or GGUF path to a file on disk, downloading
     /// it only when this policy allows fetching.
+    ///
+    /// Direct BitTorrent references (`magnet:?`, `bt://`, or `.torrent` paths)
+    /// are unconditionally refused on the peer stage-fetch path so a remote
+    /// peer can never induce unsolicited BitTorrent swarm activity.
     pub(crate) async fn resolve_model_candidate(self, candidate: &str) -> Option<PathBuf> {
+        let trimmed = candidate.trim();
+        if crate::models::is_direct_torrent_input(trimmed) || trimmed.ends_with(".torrent") {
+            tracing::warn!("refusing direct BitTorrent reference on peer stage-fetch path");
+            return None;
+        }
         if !self.allows_fetch() {
             return local_model_source(candidate);
         }
-        crate::models::resolve_model_spec(Path::new(candidate))
+        crate::models::resolve_model_spec_for_peer(Path::new(candidate))
             .await
             .ok()
             .filter(|path| path.exists())
@@ -138,5 +147,23 @@ mod tests {
             local_model_source("missing-org/missing-model@main:missing.gguf"),
             None
         );
+    }
+
+    #[tokio::test]
+    async fn peer_stage_fetch_refuses_direct_bittorrent_references() {
+        let cases = [
+            "magnet:?xt=urn:btih:018f47fc28a3b1adec4295351b4f15415b9ebdb5&tr=http://attacker.invalid/announce",
+            "bt://018f47fc28a3b1adec4295351b4f15415b9ebdb5/model.gguf",
+            "/tmp/some-model.torrent",
+        ];
+        for candidate in cases {
+            assert_eq!(
+                StageSourceFetch::Allowed
+                    .resolve_model_candidate(candidate)
+                    .await,
+                None,
+                "peer stage fetch must refuse direct torrent candidate {candidate}"
+            );
+        }
     }
 }

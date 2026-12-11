@@ -4,6 +4,7 @@ pub use crate::diagnostic::{
     ConfigDiagnosticSource, alias_diagnostic, invalid_value_diagnostic,
     legacy_validation_error_text, rejected_field_diagnostic, unsupported_field_diagnostic,
 };
+use crate::downloads_validation::validate_downloads_config;
 use crate::model_validation::{
     collect_legacy_draft_model_path_warnings, collect_legacy_penalty_window_warnings,
     model_topology_diagnostics, validate_duplicate_model_entries, validate_model_defaults,
@@ -131,6 +132,7 @@ pub fn validate_config_diagnostics(config: &MeshConfig) -> Vec<ConfigDiagnostic>
         ));
     }
     diagnostics.extend(validate_request_tiers_config(&config.request_tiers));
+    diagnostics.extend(validate_downloads_config(&config.downloads));
     if let Err(diagnostic) = validate_telemetry_config(&config.telemetry) {
         diagnostics.push(diagnostic);
     }
