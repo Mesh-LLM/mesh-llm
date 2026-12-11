@@ -10,10 +10,10 @@ use super::recovery::{
 use super::{
     OpenAiGuardrailPolicyHandle, RuntimeSliceStagePlan, SPLIT_PARTICIPANT_STABLE_FOR,
     SplitCoordinatorAck, SplitCoordinatorEvent, SplitCoordinatorLocalFallbackEvent,
-    SplitCoordinatorReplaceEvent, SplitCoordinatorWithdrawEvent, SplitGenerationLoadSpec,
-    SplitParticipant, SplitParticipantExclusion, SplitTopologyResourceInputs,
-    collect_split_participants, load_split_runtime_generation, model_fits_runtime_capacity,
-    now_unix_nanos, plan_runtime_slice_topology_with_resources,
+    SplitCoordinatorReplaceEvent, SplitCoordinatorReturnEvent, SplitCoordinatorWithdrawEvent,
+    SplitGenerationLoadSpec, SplitParticipant, SplitParticipantExclusion,
+    SplitTopologyResourceInputs, collect_split_participants, load_split_runtime_generation,
+    model_fits_runtime_capacity, now_unix_nanos, plan_runtime_slice_topology_with_resources,
     split_coordinator_lease_until_unix_ms, split_participant_exclusion_labels,
     split_participant_labels, split_participants_for_stages, split_stage_plan_labels,
 };
@@ -170,6 +170,10 @@ pub(super) struct SplitTopologyCoordinator {
     /// `--auto-balance` closed-loop rebalancing; `None` when off or the
     /// topology is locked.
     pub(super) auto_balance: Option<super::auto_balance::AutoBalanceController>,
+    /// Set once a stage loss made this node serve the whole model locally.
+    /// The coordinator then only watches for enough eligible peers to plan a
+    /// split again, and asks the runtime loop to relaunch it.
+    pub(super) fallen_back: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -209,7 +213,9 @@ impl SplitTopologyCoordinator {
                     if !self.evaluate_replan("periodic_check").await {
                         break;
                     }
-                    self.evaluate_auto_balance().await;
+                    if !self.fallen_back {
+                        self.evaluate_auto_balance().await;
+                    }
                 }
             }
         }
@@ -258,6 +264,13 @@ impl SplitTopologyCoordinator {
     }
 
     async fn evaluate_replan(&mut self, reason: &'static str) -> bool {
+        if self.fallen_back {
+            return self.evaluate_return_to_split(reason).await;
+        }
+        self.evaluate_split_replan(reason).await
+    }
+
+    async fn evaluate_split_replan(&mut self, reason: &'static str) -> bool {
         if let Some(should_continue) = self.withdraw_if_superseded(reason).await {
             return should_continue;
         }
@@ -694,7 +707,55 @@ impl SplitTopologyCoordinator {
                 );
                 true
             }
-            _ => false,
+            // Keep running: the model now serves locally, and this coordinator
+            // brings the split back once enough peers return.
+            _ => {
+                self.fallen_back = true;
+                true
+            }
+        }
+    }
+
+    /// After a local fallback, relaunch the split as soon as the eligible peers
+    /// can carry a full plan again. The relaunch starts a new coordinator, so
+    /// this one ends once the runtime loop accepts the request.
+    async fn evaluate_return_to_split(&mut self, reason: &'static str) -> bool {
+        let local_capacity_override = split_replan_local_capacity_override(
+            self.capacity_budget_bytes,
+            self.pinned_gpu
+                .as_ref()
+                .map(|gpu| gpu.allocatable_vram_bytes()),
+        );
+        let snapshot = collect_split_participants(
+            &self.node,
+            &self.model_name,
+            &self.model_ref,
+            &self.runtime_profile,
+            &self.package,
+            local_capacity_override,
+            self.local_source_required,
+        )
+        .await;
+        if self.replan_candidate(reason, &snapshot, &[]).is_none() {
+            return true;
+        }
+        tracing::info!(
+            model_ref = self.model_ref,
+            reason,
+            participants = ?split_participant_labels(&snapshot.participants),
+            "split peers are back after a local fallback; requesting split relaunch"
+        );
+        match self.request_return_to_split(reason).await {
+            Ok(()) => false,
+            Err(err) => {
+                tracing::warn!(
+                    model_ref = self.model_ref,
+                    reason,
+                    error = %err,
+                    "failed to publish split relaunch request"
+                );
+                true
+            }
         }
     }
 
@@ -913,6 +974,21 @@ impl SplitTopologyCoordinator {
         match ack_rx.await {
             Ok(SplitCoordinatorAck::Accepted) => Ok(()),
             Err(_) => anyhow::bail!("runtime loop dropped split topology local fallback ack"),
+        }
+    }
+
+    async fn request_return_to_split(&mut self, reason: &'static str) -> Result<()> {
+        let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
+        let event = SplitCoordinatorEvent::ReturnToSplit(SplitCoordinatorReturnEvent {
+            reason,
+            ack: ack_tx,
+        });
+        if self.event_tx.send(event).await.is_err() {
+            anyhow::bail!("publish split relaunch to runtime loop: receiver closed");
+        }
+        match ack_rx.await {
+            Ok(SplitCoordinatorAck::Accepted) => Ok(()),
+            Err(_) => anyhow::bail!("runtime loop dropped split relaunch ack"),
         }
     }
 
