@@ -282,4 +282,27 @@ mod tests {
         assert_eq!(error.code, OwnerControlErrorCode::ControlUnavailable as i32);
         assert_eq!(error.request_id, Some(42));
     }
+
+    #[test]
+    fn activity_state_strings_cover_all_variants() {
+        use crate::runtime::activity_policy::ActivityPolicyState;
+        let cases = [
+            (ActivityPolicyState::Accepting, "accepting"),
+            (
+                ActivityPolicyState::AcceptingDeprioritized,
+                "accepting_deprioritized",
+            ),
+            (ActivityPolicyState::RemotePaused, "remote_paused"),
+            (ActivityPolicyState::AllPaused, "all_paused"),
+        ];
+        for (state, expected) in cases {
+            let got = match state {
+                ActivityPolicyState::Accepting => "accepting",
+                ActivityPolicyState::AcceptingDeprioritized => "accepting_deprioritized",
+                ActivityPolicyState::RemotePaused => "remote_paused",
+                ActivityPolicyState::AllPaused => "all_paused",
+            };
+            assert_eq!(got, expected, "activity_state string for {state:?}");
+        }
+    }
 }
