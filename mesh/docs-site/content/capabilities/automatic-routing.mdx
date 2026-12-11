@@ -42,21 +42,18 @@ fails with `422` rather than quietly answering the text part of your question.
 Once a streamed response has started, it cannot be retried elsewhere — if that
 machine disappears mid-answer, the response is cut short.
 
-## Mixture-of-Agents plugin (opt-in)
+## Mixture-of-Agents plugin
 
 The Mixture-of-Agents (MoA) plugin is external: several placements
 (machines serving a model, possibly the same model) answer,
-and one synthesises the result. It is **off by default**. Install it with
-`mesh-llm plugins install mesh-moa` (source:
-[Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin)), then enable
-it in `~/.mesh-llm/config.toml`:
+and one synthesises the result. Install it with
+`mesh-llm plugins install Mesh-LLM/moa-plugin` (source:
+[Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin)); the installed
+copy starts with the host. A `[[plugin]]` entry named `mesh-moa` in
+`~/.mesh-llm/config.toml` is an override — `enabled = false` in it stops the
+installed copy from starting.
 
-```toml
-[[plugin]]
-name = "mesh-moa"
-```
-
-With it enabled, non-streaming text chat sent to `mesh` is answered by the
+Once installed, non-streaming text chat sent to `mesh` is answered by the
 committee (responses carry `x-moa-*` headers) when at least two placements are
 eligible and at least one has a known size of 10B parameters or more. When
 only one placement is eligible, or every eligible one is small (under 10B) or

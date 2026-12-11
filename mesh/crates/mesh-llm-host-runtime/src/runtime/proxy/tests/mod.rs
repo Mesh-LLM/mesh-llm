@@ -712,7 +712,70 @@ pub(crate) fn standalone_virtual_model_plugin(
     .with_virtual_model_router(router)
 }
 
+/// A manifest-declared virtual model that answers with a canned chat
+/// completion and records the model ids of every candidate snapshot the host
+/// hands it. `requires_candidates` is under test control so a test can cover
+/// the discovery gating and the snapshot assembly the MoA plugin used to
+/// exercise, without an installed MoA plugin.
+pub(crate) fn candidate_gated_virtual_model_plugin(
+    model_id: &'static str,
+    requires_candidates: bool,
+    response: serde_json::Value,
+    seen_candidates: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+) -> mesh_llm_plugin::SimplePlugin {
+    use mesh_llm_plugin as sdk;
+
+    let manifest = sdk::plugin_manifest![
+        sdk::virtual_model(model_id, "chat").requires_candidates(requires_candidates)
+    ];
+    let mut router = sdk::VirtualModelRouter::new();
+    router.add_raw(
+        sdk::operation_with_schema(
+            "chat",
+            "Record the candidate snapshot, then answer with a canned chat completion",
+            serde_json::Map::new(),
+        ),
+        move |request, _context| {
+            let response = response.clone();
+            let seen_candidates = seen_candidates.clone();
+            Box::pin(async move {
+                if let Ok(invocation) = request.arguments::<sdk::VirtualModelInvocation>() {
+                    let mut seen = seen_candidates.lock().expect("candidate sink");
+                    seen.extend(
+                        invocation
+                            .candidates
+                            .into_iter()
+                            .map(|candidate| candidate.model_id),
+                    );
+                }
+                sdk::structured_tool_result(sdk::VirtualModelResponse {
+                    status_code: 200,
+                    body: response,
+                    headers: Vec::new(),
+                    event_stream: false,
+                })
+            })
+        },
+    );
+    let plugin_id = CANDIDATE_GATED_VIRTUAL_MODEL_ID;
+    sdk::SimplePlugin::new(sdk::PluginMetadata::new(
+        plugin_id,
+        env!("CARGO_PKG_VERSION"),
+        sdk::plugin_server_info(
+            plugin_id,
+            env!("CARGO_PKG_VERSION"),
+            "Candidate-gated virtual model",
+            "Test double for candidate-backed virtual-model contracts",
+            None::<String>,
+        ),
+    ))
+    .with_manifest(manifest)
+    .with_virtual_model_router(router)
+}
+
 pub(crate) const STANDALONE_VIRTUAL_MODEL_PLUGIN_ID: &str = "test-standalone-virtual-model";
+
+pub(crate) const CANDIDATE_GATED_VIRTUAL_MODEL_ID: &str = "test-candidate-gated-virtual-model";
 
 /// The progress line [`dripping_virtual_model_plugin`] declares. The host
 /// drips it verbatim while a turn is still running.
@@ -793,6 +856,26 @@ pub(crate) async fn start_standalone_virtual_model_plugin_manager(
 ) -> plugin::PluginManager {
     start_in_process_plugin_manager(
         standalone_virtual_model_plugin(model_id, response),
+        mesh_llm_plugin::MeshVisibility::Private,
+    )
+    .await
+}
+
+/// Start an in-process plugin manager whose only plugin is
+/// [`candidate_gated_virtual_model_plugin`].
+pub(crate) async fn start_candidate_gated_virtual_model_plugin_manager(
+    model_id: &'static str,
+    requires_candidates: bool,
+    response: serde_json::Value,
+    seen_candidates: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+) -> plugin::PluginManager {
+    start_in_process_plugin_manager(
+        candidate_gated_virtual_model_plugin(
+            model_id,
+            requires_candidates,
+            response,
+            seen_candidates,
+        ),
         mesh_llm_plugin::MeshVisibility::Private,
     )
     .await

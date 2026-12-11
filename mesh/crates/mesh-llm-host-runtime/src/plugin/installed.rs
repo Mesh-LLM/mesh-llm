@@ -207,7 +207,7 @@ fn installed_plugin_command_for_name(name: &str) -> Result<String> {
         .load_optional(name)?
         .with_context(|| {
             format!(
-                "Plugin '{name}' is external. Run `mesh-llm plugins install {name}` or set `command` to the plugin binary."
+                "Plugin '{name}' is external. Run `mesh-llm plugins install {name}` (a name resolves from the plugin catalog; `mesh-llm plugins install OWNER/REPO` installs from a GitHub repository) or set `command` to the plugin binary."
             )
         })?;
     let command = installed_plugin_command(&metadata);

@@ -206,18 +206,13 @@ async fn handle_mesh_agent(
 The Mixture-of-Agents plugin
 ([Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin),
 `crates/mesh-llm-moa-plugin/src/lib.rs`) is the complete conformance example.
-Install it with `mesh-llm plugins install mesh-moa`; it is
-**not registered by default**: core advertises `mesh` as an automatic
-single-model directive independently of any plugin. Operators opt in with
-
-```toml
-[[plugin]]
-name = "mesh-moa"
-```
-
-in `~/.mesh-llm/config.toml` (or the file passed with `--config`);
-the committee then overrides non-streaming text chat to `mesh`, while
-streaming and media keep core routing. With a single eligible model, or when
+Install it with `mesh-llm plugins install Mesh-LLM/moa-plugin` (the `mesh-moa`
+short name resolves once the plugin catalog lists it); the installed copy
+starts with the host, and the committee then overrides non-streaming text
+chat to `mesh`, while streaming and media keep core routing. A `[[plugin]]`
+entry named `mesh-moa` in `~/.mesh-llm/config.toml` (or the file passed with
+`--config`) is an override — `enabled = false` in it keeps the installed
+copy from starting. With a single eligible model, or when
 every eligible model is under 10B parameters or of unknown size, the plugin
 answers from one model and sets no `x-moa-*` headers. Operator-blocked peers are omitted
 from candidate snapshots.

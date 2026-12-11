@@ -152,9 +152,12 @@ async function startupControls(hostEnv, endpointConfig) {
   assert.match(nonInferenceLog, /fixture protocol-3 non-inference initialize response sent/);
   assert.doesNotMatch(nonInferenceLog, /identified itself as|uses protocol|failed initialize|invalid server_info_json/);
   // mesh-moa ships from Mesh-LLM/moa-plugin now: without the plugin installed,
-  // a bare entry fails with the not-installed guidance, not a native-runtime warning.
+  // a bare entry fails with the not-installed guidance, not a native-runtime
+  // warning. The guidance names both install paths — the short name (catalog)
+  // and the GitHub repository, which works while the catalog entry is pending.
   const uninstalledMoa = '[[plugin]]\nname = "mesh-moa"\nenabled = true\n';
-  const uninstalledMoaLog = await failureControl('uninstalled-moa', uninstalledMoa, hostEnv, [], /plugins install mesh-moa|set `command`/i);
+  const uninstalledMoaLog = await failureControl('uninstalled-moa', uninstalledMoa, hostEnv, [], /plugins install OWNER\/REPO|set `command`/i);
+  assert.match(uninstalledMoaLog, /plugins install mesh-moa/i);
   assert.doesNotMatch(uninstalledMoaLog, /Serving external plugin inference without a native runtime/);
   await failureControl('blank-endpoint', endpointConfig.replace(/url = .*\n/, 'url = " "\n'), hostEnv, [], /expected a valid absolute URL/i);
   for (const [name, args] of [
