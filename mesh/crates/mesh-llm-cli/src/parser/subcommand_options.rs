@@ -128,6 +128,11 @@ pub struct SetupArgs {
     /// Do not install the default plugins (capsules).
     #[arg(long = "skip-plugin-install")]
     pub skip_plugin_install: bool,
+    /// Show what setup will install (description, pin, source, privacy
+    /// default) before the default plugins download, and confirm once in
+    /// attended setup. Experimental.
+    #[arg(long = "plugin-disclosure")]
+    pub plugin_disclosure: bool,
     /// Print detailed setup paths, commands, and follow-up guidance.
     #[arg(long)]
     pub verbose: bool,

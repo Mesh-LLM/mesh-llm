@@ -333,6 +333,7 @@ mod tests {
             },
             NativeRuntimeConfigSelection::default(),
             false,
+            crate::setup::plugin_disclosure::PluginDisclosurePlan::Off,
         );
         actions.github_outcome = github_outcome;
         actions

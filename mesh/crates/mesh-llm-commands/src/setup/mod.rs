@@ -5,6 +5,7 @@ mod github;
 mod github_runner;
 mod plan;
 mod planner;
+mod plugin_disclosure;
 mod prompt;
 mod service;
 mod service_binary;
