@@ -58,16 +58,7 @@ pub fn run_build_contract_if_requested() -> Option<i32> {
 /// dispatch stays in `run_cli_entrypoint` for callers that enter through
 /// `run_main` directly.
 pub fn run_completions_if_requested() -> Option<i32> {
-    let args: Vec<_> = std::env::args_os().collect();
-    if !args.iter().any(|arg| arg == "completions") {
-        return None;
-    }
-    let Ok(cli) = mesh_llm_cli::Cli::try_parse_from(args) else {
-        return None;
-    };
-    let Some(mesh_llm_cli::Command::Completions { shell }) = cli.command else {
-        return None;
-    };
+    let shell = requested_completions(std::env::args_os().collect())?;
     Some(match commands::print_shell_completions(shell) {
         Ok(()) => 0,
         Err(error) => {
@@ -75,6 +66,29 @@ pub fn run_completions_if_requested() -> Option<i32> {
             1
         }
     })
+}
+
+/// The shell whose completion script `args` asks for, when the request is one
+/// the normal entrypoint would answer with a script.
+///
+/// Anything else stays with `run_cli_entrypoint`: a command line clap or the
+/// launch surface rejects must keep producing its error, and `--help-advanced`
+/// must keep printing the full option surface. The checks mirror that
+/// entrypoint, so this early return never accepts an argument list it would
+/// reject.
+fn requested_completions(args: Vec<OsString>) -> Option<clap_complete::Shell> {
+    if !args.iter().any(|arg| arg == "completions") {
+        return None;
+    }
+    let normalized = mesh_llm_cli::normalize_runtime_surface_args(args);
+    let cli = mesh_llm_cli::Cli::try_parse_from(normalized.normalized.clone()).ok()?;
+    if cli.help_advanced || mesh_llm_cli::memberships::validate_launch(&cli, &normalized).is_err() {
+        return None;
+    }
+    match cli.command {
+        Some(mesh_llm_cli::Command::Completions { shell }) => Some(shell),
+        _ => None,
+    }
 }
 
 pub async fn run_main() -> i32 {
@@ -786,5 +800,68 @@ mod cli_entrypoint_tests {
         let cli = parse(&["--draft", "drafts/small.gguf"]);
         let config = super::speculative_overrides_from_cli(&cli).expect("override");
         assert_eq!(config.draft_max_tokens, None);
+    }
+}
+
+#[cfg(test)]
+mod completions_prescan_tests {
+    use super::requested_completions;
+    use std::ffi::OsString;
+
+    fn args(values: &[&str]) -> Vec<OsString> {
+        values.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn an_ordinary_completion_request_names_its_shell() {
+        assert_eq!(
+            requested_completions(args(&["mesh-llm", "completions", "bash"])),
+            Some(clap_complete::Shell::Bash)
+        );
+        assert_eq!(
+            requested_completions(args(&["mesh-llm", "completions", "zsh"])),
+            Some(clap_complete::Shell::Zsh)
+        );
+    }
+
+    #[test]
+    fn other_commands_stay_with_the_normal_entrypoint() {
+        assert_eq!(requested_completions(args(&["mesh-llm", "gpus"])), None);
+        assert_eq!(
+            requested_completions(args(&["mesh-llm", "completions"])),
+            None,
+            "a missing shell is a parse error, not a script"
+        );
+    }
+
+    /// The help prescan answers this before clap parses anything, so the early
+    /// return must not claim it.
+    #[test]
+    fn advanced_help_wins_over_a_completion_request() {
+        assert_eq!(
+            requested_completions(args(&[
+                "mesh-llm",
+                "--help-advanced",
+                "completions",
+                "bash"
+            ])),
+            None
+        );
+    }
+
+    /// `--memberships-config` requires the explicit `serve` surface; the early
+    /// return must let the normal entrypoint keep rejecting it.
+    #[test]
+    fn a_rejected_launch_surface_stays_with_the_normal_entrypoint() {
+        assert_eq!(
+            requested_completions(args(&[
+                "mesh-llm",
+                "--memberships-config",
+                "memberships.toml",
+                "completions",
+                "bash"
+            ])),
+            None
+        );
     }
 }

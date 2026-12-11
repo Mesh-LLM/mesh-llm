@@ -16,6 +16,35 @@ const PROXIES: &[&str] = &[
     "all_proxy",
 ];
 
+/// The shipped binary with the ambient environment neutralized: no inherited
+/// `MESH_LLM_*` setting, no proxy that would receive a usage report, and every
+/// directory it could write to pointed inside `home`.
+fn isolated_binary(home: &std::path::Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mesh-llm"));
+    for (key, _) in std::env::vars_os() {
+        let key = key.to_string_lossy();
+        if key.starts_with("MESH_LLM_") || PROXIES.contains(&key.as_ref()) {
+            command.env_remove(key.into_owned());
+        }
+    }
+    command
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        // The process bootstrap writes its Metal pipeline cache under the
+        // cache directory; a temporary one keeps that check platform-neutral.
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("LOCALAPPDATA", home.join("cache"))
+        // An inherited value would stop the bootstrap from creating its own.
+        .env_remove("GGML_METAL_PIPELINE_CACHE_DIR")
+        // The startup check of these prints a warning to stderr when an
+        // inherited path is not writable.
+        .env("HF_HUB_CACHE", home.join("hf-hub-cache"))
+        .env("HF_XET_CACHE", home.join("hf-xet-cache"))
+        // Durable logging keeps its store under the data directory.
+        .env("MESH_LLM_DATA_DIR", home.join("data"));
+    command
+}
+
 #[test]
 fn completions_set_up_no_logging_and_report_no_usage() {
     let home = tempfile::tempdir().unwrap();
@@ -23,29 +52,9 @@ fn completions_set_up_no_logging_and_report_no_usage() {
     let reports = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     reports.set_nonblocking(true).unwrap();
 
-    let mut command = Command::new(env!("CARGO_BIN_EXE_mesh-llm"));
+    let mut command = isolated_binary(home.path());
     command.args(["completions", "bash"]);
-    for (key, _) in std::env::vars_os() {
-        let key = key.to_string_lossy();
-        if key.starts_with("MESH_LLM_") || PROXIES.contains(&key.as_ref()) {
-            command.env_remove(key.into_owned());
-        }
-    }
     let output = command
-        .env("HOME", home.path())
-        .env("USERPROFILE", home.path())
-        // The process bootstrap writes its Metal pipeline cache under the
-        // cache directory; a temporary one keeps that check platform-neutral.
-        .env("XDG_CACHE_HOME", home.path().join("cache"))
-        .env("LOCALAPPDATA", home.path().join("cache"))
-        // An inherited value would stop the bootstrap from creating its own.
-        .env_remove("GGML_METAL_PIPELINE_CACHE_DIR")
-        // The startup check of these prints a warning to stderr when an
-        // inherited path is not writable.
-        .env("HF_HUB_CACHE", home.path().join("hf-hub-cache"))
-        .env("HF_XET_CACHE", home.path().join("hf-xet-cache"))
-        // Durable logging keeps its store under the data directory.
-        .env("MESH_LLM_DATA_DIR", home.path().join("data"))
         // Reporting on, with somewhere to send to: a report becomes visible.
         .env("MESH_LLM_ANALYTICS", "1")
         .env("MESH_LLM_POSTHOG_KEY", "completions-test-key")
@@ -102,4 +111,55 @@ fn completions_set_up_no_logging_and_report_no_usage() {
             "unexpected error on the report listener: {error}"
         ),
     }
+}
+
+/// Completion generation must not accept a command line the normal entrypoint
+/// rejects. `--memberships-config` requires the explicit `serve` surface.
+#[test]
+fn completions_keep_the_launch_surface_validation() {
+    let home = tempfile::tempdir().unwrap();
+    let output = isolated_binary(home.path())
+        .args([
+            "--memberships-config",
+            "memberships.toml",
+            "completions",
+            "bash",
+        ])
+        .output()
+        .unwrap();
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("--memberships-config requires the explicit `serve` command"),
+        "expected the launch surface rejection, got: {stderr}"
+    );
+    assert!(
+        !output.stdout.starts_with(b"_mesh__llm() {"),
+        "a rejected command line must not print a completion script"
+    );
+}
+
+/// The help prescan answers `--help-advanced` before clap parses, so it wins
+/// over a completion request in the same command line.
+#[test]
+fn advanced_help_wins_over_a_completion_request() {
+    let home = tempfile::tempdir().unwrap();
+    let output = isolated_binary(home.path())
+        .args(["--help-advanced", "completions", "bash"])
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(
+        !stdout.starts_with("_mesh__llm() {"),
+        "advanced help must not be replaced by a completion script"
+    );
+    assert!(
+        stdout.contains("--print-build-contract"),
+        "advanced help reveals hidden options, got: {}",
+        &stdout[..stdout.len().min(400)]
+    );
 }
