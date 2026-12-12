@@ -383,6 +383,16 @@ impl SplitTopologyCoordinator {
                     failures,
                     "split stage stopped answering status requests; treating it as lost"
                 );
+                // Cut the lanes into the lost stage now: a generation in flight
+                // would otherwise hold the split until the runtime's reply
+                // timeout, and the fallback waits for it to end.
+                self.node
+                    .stop_stage_transport_bridge(
+                        &self.active.topology_id,
+                        &self.active.run_id,
+                        &stage.stage_id,
+                    )
+                    .await;
                 newly_unreachable = true;
             }
         }
