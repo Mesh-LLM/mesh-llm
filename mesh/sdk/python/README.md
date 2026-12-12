@@ -9,6 +9,33 @@ The `serve` role serves local models; `combined` also permits mesh inference.
 Client mode starts no native serving runtime. Supply a Mesh LLM owner keystore
 path through `ownerKeyPath`/`owner_key_path` if owner identity is required.
 
+## Discover every advertised workload
+
+`node.models` reads this node's primary mesh inventory in process, including
+local and remote non-LLM models. `node.inference.list_models()` remains the
+LLM-only compatibility list.
+
+```python
+page = await node.models.list()
+ocr = await node.models.list(workload_class="document_ocr", available=True)
+details = await node.models.get("org/model@revision#profile")
+if page.next_cursor is not None:
+    following = await node.models.list(cursor=page.next_cursor)
+```
+
+Filters combine with AND. Supplied filters are sent verbatim, so preserving them
+while continuing a cursor keeps the page consistent; restart the list without a
+cursor when the native snapshot expires. Unrecognized workloads arrive as
+`"unknown"`, and `kind`/`availability`/`workload_class` stay plain strings so an
+advertisement from a newer peer survives.
+
+Results are `MeshModelPage`, `MeshModel`, and `MeshModelProvider` dataclasses.
+Provider `capabilities`, `metadata`, `thinking`, and `requires` stay decoded
+JSON: the SDK does not interpret them, and absent facts remain `None` rather
+than defaults. `metadata` carries the runtime-reported facts, including
+`artifact_format`, `operations`, `input_modalities`, and `output_modalities`
+for ONNX task models.
+
 ## Local runtime capacity
 
 For a started serving node and an exact local serving ID:
