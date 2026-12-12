@@ -7,9 +7,12 @@
 //! cursor addressing, wrap-aware rows) and nothing here hand-rolls erase
 //! math. Keys come from crossterm: arrows (or j/k) move, space toggles,
 //! enter submits, Esc and Ctrl-C abort. A terminal that cannot go raw, a
-//! piped stdin, or a JSON sink that owns the console return `None`; the
-//! caller treats that as "install nothing", the same as today's declined
-//! prompts, and setup offers the plugins again later.
+//! piped stdin, a JSON sink that owns the console, or a terminal that never
+//! answers the inline viewport's cursor-position query report
+//! [`PickerOutcome::Unavailable`]; the caller then falls back to the
+//! unattended shape — disclose, install what setup recommends — rather than
+//! reading a terminal's limits as the operator declining. An abort keeps
+//! nothing, and either way setup offers the plugins again later.
 
 use std::io::{self, IsTerminal};
 
@@ -31,35 +34,54 @@ pub(crate) fn initial_checks(row_count: usize) -> Vec<bool> {
     vec![true; row_count]
 }
 
+/// What the operator's turn at the picker produced. "Nothing kept" and "no
+/// picker could run here" are deliberately different: the first is a choice
+/// setup records, the second is a terminal setup has to work around.
+pub(crate) enum PickerOutcome {
+    /// The checked state per row, in the order given.
+    Kept(Vec<bool>),
+    /// The operator backed out (Esc or Ctrl-C): keep nothing.
+    Aborted,
+    /// No picker could run here — no terminal, a JSON sink, an active
+    /// dashboard, a terminal that cannot go raw, or one that never answered
+    /// the cursor-position query the inline viewport needs.
+    Unavailable,
+}
+
 /// Ask which rows to keep. Returns the checked state per row in the order
-/// given, or `None` when the operator aborted or no terminal is attached.
-pub(crate) fn multi_select(message: &str, rows: &[String]) -> Option<Vec<bool>> {
+/// given, or why there is none.
+pub(crate) fn multi_select(message: &str, rows: &[String]) -> PickerOutcome {
     if rows.is_empty()
         || !io::stdin().is_terminal()
         || !io::stderr().is_terminal()
         || mesh_llm_events::json_mode_enabled()
         || mesh_llm_events::interactive_tui_active()
     {
-        return None;
+        return PickerOutcome::Unavailable;
     }
-    crossterm::terminal::enable_raw_mode().ok()?;
+    if crossterm::terminal::enable_raw_mode().is_err() {
+        return PickerOutcome::Unavailable;
+    }
     let picked = run_picker(message, rows);
     let _ = crossterm::terminal::disable_raw_mode();
     picked
 }
 
-fn run_picker(message: &str, rows: &[String]) -> Option<Vec<bool>> {
+fn run_picker(message: &str, rows: &[String]) -> PickerOutcome {
     let mut checks = initial_checks(rows.len());
     let mut cursor = 0usize;
     let height = viewport_height(message, rows, terminal_columns());
     let backend = CrosstermBackend::new(mesh_llm_events::console_err());
-    let mut terminal = Terminal::with_options(
+    let Ok(mut terminal) = Terminal::with_options(
         backend,
         TerminalOptions {
             viewport: Viewport::Inline(height),
         },
-    )
-    .ok()?;
+    ) else {
+        // The inline viewport asks the terminal for its cursor position and
+        // gives up when nothing answers; there is nothing to draw into then.
+        return PickerOutcome::Unavailable;
+    };
 
     let _ = terminal.draw(|frame| render(frame, message, rows, &checks, cursor));
     let picked = loop {
@@ -70,11 +92,11 @@ fn run_picker(message: &str, rows: &[String]) -> Option<Vec<bool>> {
             continue;
         }
         match (key.code, key.modifiers.contains(KeyModifiers::CONTROL)) {
-            (KeyCode::Char('c'), true) | (KeyCode::Esc, _) => break None,
+            (KeyCode::Char('c'), true) | (KeyCode::Esc, _) => break PickerOutcome::Aborted,
             (KeyCode::Up | KeyCode::Char('k'), _) if cursor > 0 => cursor -= 1,
             (KeyCode::Down | KeyCode::Char('j'), _) if cursor + 1 < rows.len() => cursor += 1,
             (KeyCode::Char(' '), _) => checks[cursor] = !checks[cursor],
-            (KeyCode::Enter, _) => break Some(std::mem::take(&mut checks)),
+            (KeyCode::Enter, _) => break PickerOutcome::Kept(std::mem::take(&mut checks)),
             _ => continue,
         }
         let _ = terminal.draw(|frame| render(frame, message, rows, &checks, cursor));

@@ -248,3 +248,47 @@ fn github_summary_reports_nonfatal_star_request_failure() {
         "not starred; GitHub star request failed: timed out running `gh api`"
     );
 }
+
+/// The checked state the picker returns decides exactly which plugins the
+/// install step is handed, in the order the disclosure listed them.
+#[test]
+fn the_checked_rows_decide_which_plugins_setup_installs() {
+    use crate::default_plugins::DEFAULT_PLUGINS;
+    use crate::setup::command::kept_plugins;
+
+    assert_eq!(
+        kept_plugins(DEFAULT_PLUGINS, &[true, false]),
+        vec![DEFAULT_PLUGINS[0]]
+    );
+    assert_eq!(
+        kept_plugins(DEFAULT_PLUGINS, &[false, true]),
+        vec![DEFAULT_PLUGINS[1]]
+    );
+    assert_eq!(
+        kept_plugins(DEFAULT_PLUGINS, &[true, true]),
+        DEFAULT_PLUGINS.to_vec()
+    );
+    assert!(kept_plugins(DEFAULT_PLUGINS, &[false, false]).is_empty());
+}
+
+/// The service answer moves the plugin store: a node the service starts has
+/// to find the plugins setup promised it, so an accepted service installs
+/// into the service's store rather than the invoking shell's.
+#[test]
+fn an_accepted_service_moves_the_plugin_install_into_the_service_store() {
+    use crate::setup::command::plugin_store_for;
+
+    assert_eq!(
+        plugin_store_for(SetupServicePlan::Install),
+        super::SetupPluginStore::Service
+    );
+    assert_eq!(
+        plugin_store_for(SetupServicePlan::Skip),
+        super::SetupPluginStore::Invoking
+    );
+    assert_eq!(
+        plugin_store_for(SetupServicePlan::Ask),
+        super::SetupPluginStore::Invoking,
+        "an unanswered plan never installs into a service that is not coming"
+    );
+}
