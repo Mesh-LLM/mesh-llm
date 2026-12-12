@@ -29,6 +29,7 @@ mod model_lifecycle;
 mod model_presentation;
 pub(crate) mod model_reconciliation;
 pub(crate) mod native_model_lifecycle;
+mod network_config;
 mod node_lifecycle_events;
 mod operational_logging;
 mod options;
@@ -125,7 +126,7 @@ pub use self::auto_join::console_session_mode_for_runtime_surface;
 use self::auto_join::*;
 use self::control_loop::*;
 use self::dashboard::*;
-pub use self::discovery::nostr_relays;
+pub use self::discovery::{discover_relays, nostr_relays};
 pub(crate) use self::embedded_readiness::EmbeddedRuntimeReadiness;
 use self::model_lifecycle::*;
 pub(crate) use self::operational_logging::{

@@ -18,7 +18,7 @@ pub mod discovery {
     pub use crate::runtime::instance::{
         RuntimeProcessTarget, collect_runtime_stop_targets, runtime_root,
     };
-    pub use crate::runtime::nostr_relays;
+    pub use crate::runtime::{discover_relays, nostr_relays};
 }
 
 pub mod models {
@@ -67,6 +67,10 @@ pub mod plugin {
 
 pub mod config {
     pub use crate::plugin::{config_path, validate_config_file};
+    /// Loads and validates the config without running plugin commands, for
+    /// read-only commands such as `discover`. `plugin::load_config` also
+    /// checks plugin settings, which runs each configured plugin command.
+    pub use mesh_llm_config::load_config;
     pub use mesh_llm_config::{
         ConfigDiagnostic, ConfigDiagnosticCode, ConfigDiagnosticSchemaSource,
         ConfigDiagnosticSeverity, ConfigDiagnosticSource, ConfigPath,

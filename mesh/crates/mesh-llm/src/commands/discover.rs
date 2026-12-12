@@ -2,6 +2,7 @@ use std::io::Write;
 
 use anyhow::Result;
 
+use mesh_llm_host_runtime::command_support::config::load_config;
 use mesh_llm_host_runtime::command_support::discovery::{self, nostr};
 use mesh_llm_system::backend;
 
@@ -12,6 +13,7 @@ pub(crate) struct DiscoverOptions {
     pub(crate) region: Option<String>,
     pub(crate) auto_join: bool,
     pub(crate) relays: Vec<String>,
+    pub(crate) config_path: Option<std::path::PathBuf>,
     pub(crate) discovery_mode: mesh_llm_cli::MeshDiscoveryMode,
     pub(crate) supplied_join_tokens: Vec<String>,
 }
@@ -32,7 +34,10 @@ pub(crate) async fn run_discover(options: DiscoverOptions) -> Result<()> {
 
     match options.discovery_mode {
         mesh_llm_cli::MeshDiscoveryMode::Nostr => {
-            run_nostr_discover(filter, options.auto_join, options.relays).await
+            let relays = discovery::discover_relays(options.relays, || {
+                load_config(options.config_path.as_deref())
+            })?;
+            run_nostr_discover(filter, options.auto_join, relays).await
         }
         mesh_llm_cli::MeshDiscoveryMode::Mdns => {
             run_lan_discover(filter, options.auto_join, options.supplied_join_tokens).await
@@ -47,8 +52,6 @@ async fn run_nostr_discover(
     auto_join: bool,
     relays: Vec<String>,
 ) -> Result<()> {
-    let relays = discovery::nostr_relays(&relays);
-
     let mut err = mesh_llm_events::console_err();
     writeln!(err, "🔍 Searching Nostr relays for mesh-llm meshes...")?;
     let (meshes, health) = nostr::discover_with_health(&relays, &filter, None).await?;

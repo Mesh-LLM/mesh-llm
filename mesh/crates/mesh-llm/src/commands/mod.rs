@@ -259,6 +259,7 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
                 region: region.clone(),
                 auto_join: *auto,
                 relays: relay.clone(),
+                config_path: cli.config.clone(),
                 discovery_mode: cli.effective_mesh_discovery_mode(),
                 supplied_join_tokens: cli.joining.join.clone(),
             })

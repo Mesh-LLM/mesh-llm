@@ -144,6 +144,13 @@ pub fn validate_config_diagnostics(config: &MeshConfig) -> Vec<ConfigDiagnostic>
     diagnostics.extend(validate_audit_config(&config.logging.audit));
 
     diagnostics.extend(validate_runtime_config(&config.runtime));
+    diagnostics.extend(
+        config
+            .network
+            .relay_url_problems()
+            .into_iter()
+            .map(|(path, message)| validation_diagnostic(&path, message)),
+    );
     if let Err(diagnostic) = validate_plugin_entries(&config.plugins) {
         diagnostics.push(diagnostic);
     }
@@ -844,6 +851,23 @@ max_files = 0
                 "logging.audit.max_files".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn bad_relay_entries_reach_the_config_diagnostics() {
+        let config: MeshConfig = toml::from_str(
+            r#"
+[network]
+nostr_relays = ["https://nostr.example"]
+"#,
+        )
+        .expect("config should parse before validation");
+
+        let paths = validate_config_diagnostics(&config)
+            .iter()
+            .filter_map(|diagnostic| diagnostic.path.as_ref().map(ConfigPath::render))
+            .collect::<Vec<_>>();
+        assert_eq!(paths, vec!["network.nostr_relays[0]".to_string()]);
     }
 
     #[test]
