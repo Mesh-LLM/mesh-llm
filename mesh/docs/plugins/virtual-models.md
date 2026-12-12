@@ -320,8 +320,10 @@ transitive propagation requires an explicitly reviewed schema and bound.
 ## Optional MoA plugin
 
 The Mixture-of-Agents plugin ships from
-[Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin). Installing it
-enables it at startup, and configuration can override startup: a
+[Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin). A fresh install
+enables it at startup; reinstalling the same release preserves an existing
+install's enabled state, so run `mesh-llm plugins enable mesh-moa` to re-enable
+a copy disabled earlier. Configuration can also override startup: a
 `[[plugin]] name = "mesh-moa"` entry with `enabled = false` keeps the installed
 copy from starting. A healthy plugin registration can override the core
 `mesh` directive only for eligible non-streaming text chat requests.
