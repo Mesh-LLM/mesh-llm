@@ -19,6 +19,7 @@ pub mod plugin_status;
 pub mod request_transform;
 mod runtime;
 mod simple_plugin;
+pub mod stage_session;
 mod virtual_model;
 
 pub use async_trait::async_trait;
@@ -131,6 +132,8 @@ pub mod host_capabilities {
     /// The host calls request transforms on inference requests at ingress
     /// (see [`crate::request_transform`]).
     pub const REQUEST_TRANSFORM: &str = crate::request_transform::REQUEST_TRANSFORM_CAPABILITY;
+    /// The host can call operator-selected stage session handlers.
+    pub const STAGE_SESSION: &str = crate::stage_session::CAPABILITY;
 
     /// Why a plugin with `manifest` cannot run on this host: a capability its
     /// manifest requires that the host does not list.
@@ -177,6 +180,14 @@ pub mod host_capabilities {
             && !host_supports(REQUEST_TRANSFORM)
         {
             return Some("host does not support required request_transform.v1 transforms");
+        }
+        if manifest
+            .capabilities
+            .iter()
+            .any(|capability| capability == STAGE_SESSION)
+            && !host_supports(STAGE_SESSION)
+        {
+            return Some("host does not support required stage_session.v1 events");
         }
         None
     }

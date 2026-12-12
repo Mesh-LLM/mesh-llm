@@ -823,6 +823,7 @@ pub(super) async fn start_run_auto_node_and_plugins(
         NodeRole::Worker
     };
     let owner_config = owner_runtime_config(options, config)?;
+    let session_plugin = mesh::stage_sessions::selected_plugin()?;
     if !options.headless && owner_config.keypair.is_none() {
         emit_configuration_ui_read_only_hint();
     }
@@ -855,9 +856,10 @@ pub(super) async fn start_run_auto_node_and_plugins(
     node.set_swarm_capture_recorder(swarm_capture);
     release_attestation::attach_to_node(&node, release_attestation::load_for_current_binary())
         .await;
-    node.set_stage_control_handle(skippy::spawn_stage_control_loop(skippy_telemetry_options(
-        options,
-    )))
+    node.set_stage_control_handle(skippy::spawn_stage_control_with_sessions(
+        skippy_telemetry_options(options),
+        session_plugin.map(|name| mesh::stage_sessions::SessionRegistry::new(node.id(), name)),
+    ))
     .await;
     node.set_display_name(node_display_name(options, &node))
         .await;

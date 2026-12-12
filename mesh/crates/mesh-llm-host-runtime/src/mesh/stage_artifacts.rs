@@ -36,6 +36,9 @@ impl Node {
         open.validate_frame()
             .map_err(|error| anyhow::anyhow!("MeshSubprotocolOpen validation error: {error}"))?;
         match (open.name.as_str(), open.major) {
+            (super::stage_sessions::PROTOCOL, super::stage_sessions::MAJOR) => {
+                self.handle_stage_session(remote, send, recv).await
+            }
             (skippy_protocol::STAGE_SUBPROTOCOL_NAME, skippy_protocol::STAGE_SUBPROTOCOL_MAJOR) => {
                 self.handle_skippy_stage_subprotocol_stream(remote, send, recv)
                     .await

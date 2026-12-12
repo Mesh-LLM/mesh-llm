@@ -581,6 +581,8 @@ enum ServiceKind {
   // Host-private request transform (request_transform.v1), never projected
   // as MCP or plugin HTTP.
   SERVICE_KIND_REQUEST_TRANSFORM = 7;
+  // Host-private stage authorization and terminal reports (stage_session.v1).
+  SERVICE_KIND_STAGE_SESSION = 8;
 }
 
 message InvokeServiceRequest {
