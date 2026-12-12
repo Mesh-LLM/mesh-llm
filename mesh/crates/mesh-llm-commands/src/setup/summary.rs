@@ -83,7 +83,14 @@ fn plugins_summary(plan: &SetupPlan, actions: &CliSetupActions<'_>) -> String {
 fn plugins_line(plan: super::SetupPluginsPlan, outcome: &SetupPluginsOutcome) -> String {
     match (plan, outcome) {
         (super::SetupPluginsPlan::Skip, _) => "skipped by --skip-plugin-install".to_string(),
-        (_, SetupPluginsOutcome::NotRequested) => "not recorded".to_string(),
+        (_, SetupPluginsOutcome::Skipped(names)) if names.is_empty() => {
+            "skipped at setup".to_string()
+        }
+        (_, SetupPluginsOutcome::Skipped(names)) => format!(
+            "skipped at setup; install later with `mesh-llm plugins install {}`",
+            names.join(" ")
+        ),
+        (_, SetupPluginsOutcome::NotRequested) => "not attempted".to_string(),
         (_, SetupPluginsOutcome::AlreadyOffered) => {
             "default plugins already offered for this plugin store; plugins left as they are"
                 .to_string()
@@ -254,7 +261,14 @@ fn runtime_brief(plan: &SetupPlan, actions: &CliSetupActions<'_>) -> String {
 }
 
 fn service_brief(plan: &SetupPlan, actions: &CliSetupActions<'_>) -> String {
-    match plan.service {
+    // `Ask` is the plan's "decide during the run": the resolved decision the
+    // actions carry is what actually happened.
+    let resolved = match plan.service {
+        super::SetupServicePlan::Ask => actions.service_plan,
+        other => other,
+    };
+    match resolved {
+        super::SetupServicePlan::Ask => style_muted("not recorded"),
         super::SetupServicePlan::Skip => style_muted("not installed"),
         super::SetupServicePlan::Install => match actions.service_outcome {
             SetupServiceOutcome::Installed(ref report) => match report.status {
@@ -297,7 +311,14 @@ fn github_brief(actions: &CliSetupActions<'_>) -> Option<String> {
 }
 
 pub(crate) fn service_summary(plan: &SetupPlan, actions: &CliSetupActions<'_>) -> String {
-    match plan.service {
+    // `Ask` is the plan's "decide during the run": the resolved decision the
+    // actions carry is what actually happened.
+    let resolved = match plan.service {
+        super::SetupServicePlan::Ask => actions.service_plan,
+        other => other,
+    };
+    match resolved {
+        super::SetupServicePlan::Ask => "not recorded".to_string(),
         super::SetupServicePlan::Skip => "not requested".to_string(),
         super::SetupServicePlan::Install => match actions.service_outcome {
             SetupServiceOutcome::Installed(ref report) => report.summary.clone(),
@@ -322,6 +343,7 @@ mod tests {
     use crate::runtime_native::NativeRuntimeConfigSelection;
     use crate::setup::SetupEnvironment;
     use crate::setup::SetupPlatform;
+    use crate::setup::SetupServicePlan;
     use crate::setup::github::SetupGitHubOutcome;
     use crate::terminal::strip_ansi_styles;
 
@@ -333,6 +355,7 @@ mod tests {
             },
             NativeRuntimeConfigSelection::default(),
             false,
+            SetupServicePlan::Skip,
             crate::setup::plugin_disclosure::PluginDisclosurePlan::Unattended,
         );
         actions.github_outcome = github_outcome;
@@ -428,6 +451,20 @@ mod tests {
         assert_eq!(
             plugins_line(Skip, &SetupPluginsOutcome::NotRequested),
             "skipped by --skip-plugin-install"
+        );
+        assert_eq!(
+            plugins_line(
+                InstallDefaults,
+                &SetupPluginsOutcome::Skipped(vec![
+                    "capsules".to_string(),
+                    "openai-endpoint".to_string()
+                ])
+            ),
+            "skipped at setup; install later with `mesh-llm plugins install capsules openai-endpoint`"
+        );
+        assert_eq!(
+            plugins_line(InstallDefaults, &SetupPluginsOutcome::NotRequested),
+            "not attempted"
         );
         assert_eq!(
             plugins_line(InstallDefaults, &finished(&["capsules"], 0, 0)),

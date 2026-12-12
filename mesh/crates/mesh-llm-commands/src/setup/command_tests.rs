@@ -1,4 +1,3 @@
-use super::SetupPluginStore;
 use super::service_paths::ServiceInstallContext;
 use super::service_runner::{ServiceCommand, ServiceCommandRunner};
 use super::{
@@ -50,7 +49,11 @@ impl SetupActions for FakeActions {
     where
         Self: 'a;
 
-    fn run_step(&mut self, step: SetupStep) -> Self::StepFuture<'_> {
+    fn run_step(
+        &mut self,
+        step: SetupStep,
+        _prompter: &mut dyn SetupPrompter,
+    ) -> Self::StepFuture<'_> {
         self.steps.push(step);
         ready(Ok(()))
     }
@@ -102,13 +105,16 @@ async fn run_setup_executes_planned_steps_and_github_star_action() {
         .await
         .expect("setup should execute");
 
-    assert_eq!(plan.service, SetupServicePlan::Skip);
+    assert_eq!(plan.service, SetupServicePlan::Ask);
     assert_eq!(
         actions.steps,
         vec![
             SetupStep::InstallRuntime,
             SetupStep::PruneInactiveRuntimes,
-            SetupStep::InstallPlugins(SetupPluginStore::Invoking),
+            SetupStep::RecommendPlugins,
+            SetupStep::DecideService,
+            SetupStep::InstallPlugins,
+            SetupStep::InstallService,
         ]
     );
     assert_eq!(actions.github, vec![SetupGitHubStarPlan::PromptIfEligible]);
@@ -215,7 +221,7 @@ async fn service_summary_reports_real_service_installation() {
         Box::new(NoopGhRunner),
     );
     actions
-        .run_step(SetupStep::InstallService)
+        .run_step(SetupStep::InstallService, &mut FakePrompter::default())
         .await
         .expect("service install should execute");
 

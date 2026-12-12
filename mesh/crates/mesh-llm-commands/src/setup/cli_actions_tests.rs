@@ -1,4 +1,3 @@
-use super::SetupPluginStore;
 use super::command::{CliSetupActions, SetupServiceOutcome};
 use super::github::SetupGitHubOutcome;
 use super::github_runner::{GhCommand, GhCommandError};
@@ -30,7 +29,10 @@ async fn cli_setup_actions_treat_runtime_prune_warning_as_non_fatal() {
     });
 
     actions
-        .run_step(SetupStep::PruneInactiveRuntimes)
+        .run_step(
+            SetupStep::PruneInactiveRuntimes,
+            &mut FakePrompter::default(),
+        )
         .await
         .expect("prune warnings should stay non-fatal");
 
@@ -93,6 +95,38 @@ async fn run_setup_with_cli_actions_records_nonfatal_github_failure() {
     );
 }
 
+/// The service question resolves the plan during the run, after the plugin
+/// recommendation, so the answer can select the plugin store.
+#[tokio::test]
+async fn the_service_question_resolves_the_undecided_plan_during_the_run() {
+    let (_temp, context) = service_context_fixture();
+    let mut actions = CliSetupActions::with_service_support(
+        SetupEnvironment {
+            platform: SetupPlatform::Linux,
+            interactive: false,
+        },
+        NativeRuntimeConfigSelection::default(),
+        context,
+        Box::new(FakeServiceRunner),
+        Box::new(SharedGhRunner::new([]).0),
+    );
+    let mut prompter = FakePrompter::with_replies([Some(false), Some(true)]);
+
+    actions
+        .run_step(SetupStep::DecideService, &mut prompter)
+        .await
+        .expect("a declined service answer should not fail");
+    assert_eq!(actions.service_plan, super::SetupServicePlan::Skip);
+    assert_eq!(prompter.prompts.len(), 1);
+
+    actions
+        .run_step(SetupStep::DecideService, &mut prompter)
+        .await
+        .expect("an accepted service answer should not fail");
+    assert_eq!(actions.service_plan, super::SetupServicePlan::Install);
+    assert_eq!(prompter.prompts.len(), 2);
+}
+
 /// The plugin step is optional: with the catalog unreachable it records why
 /// and setup carries on, with the later steps still run.
 #[tokio::test]
@@ -130,7 +164,7 @@ async fn a_failing_plugin_install_never_fails_setup() {
 
     assert_eq!(
         plan.core_steps,
-        vec![SetupStep::InstallPlugins(SetupPluginStore::Invoking)]
+        vec![SetupStep::RecommendPlugins, SetupStep::InstallPlugins]
     );
     assert!(matches!(
         actions.plugins_outcome,

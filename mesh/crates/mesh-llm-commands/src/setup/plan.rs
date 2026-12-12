@@ -40,6 +40,9 @@ pub enum SetupPluginsPlan {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SetupServicePlan {
+    /// No decision yet: the question waits until the run, after the plugin
+    /// recommendation, and the answer selects the plugin store.
+    Ask,
     Install,
     Skip,
     PrintGuidance,
@@ -72,7 +75,17 @@ pub enum SetupStep {
     InstallRuntime,
     PruneInactiveRuntimes,
     /// Non-fatal: the action reports a failure and setup carries on.
-    InstallPlugins(SetupPluginStore),
+    /// Show what the default plugins do and, attended, pick from one
+    /// multi-select. Nothing installs here: the store the plugins land in is
+    /// only known once the service question is answered, so the install is
+    /// its own later step.
+    RecommendPlugins,
+    /// Ask about the background service, when the plan left it undecided so
+    /// the question could follow the plugin recommendation.
+    DecideService,
+    /// Install the plugins the recommendation kept, into the store the
+    /// service decision selected, so a node the service starts finds them.
+    InstallPlugins,
     InstallService,
     PrintServiceGuidance,
 }
@@ -87,19 +100,39 @@ fn build_core_steps(
         steps.push(SetupStep::InstallRuntime);
         steps.push(SetupStep::PruneInactiveRuntimes);
     }
-    // Before the service so a node it starts already finds the plugins.
+    // Recommend before the service question, because that is the order the
+    // operator answers in; install after it, because the answer selects the
+    // store the plugins land in — before the service starts, so its node
+    // already finds them.
     if matches!(plugins, SetupPluginsPlan::InstallDefaults) {
-        let store = if matches!(service, SetupServicePlan::Install) {
-            SetupPluginStore::Service
-        } else {
-            SetupPluginStore::Invoking
-        };
-        steps.push(SetupStep::InstallPlugins(store));
+        steps.push(SetupStep::RecommendPlugins);
     }
+    let install_plugins = matches!(plugins, SetupPluginsPlan::InstallDefaults);
     match service {
-        SetupServicePlan::Install => steps.push(SetupStep::InstallService),
-        SetupServicePlan::PrintGuidance => steps.push(SetupStep::PrintServiceGuidance),
-        SetupServicePlan::Skip => {}
+        SetupServicePlan::Ask => {
+            if install_plugins {
+                steps.push(SetupStep::DecideService);
+                steps.push(SetupStep::InstallPlugins);
+            }
+            steps.push(SetupStep::InstallService);
+        }
+        SetupServicePlan::Install => {
+            if install_plugins {
+                steps.push(SetupStep::InstallPlugins);
+            }
+            steps.push(SetupStep::InstallService);
+        }
+        SetupServicePlan::Skip => {
+            if install_plugins {
+                steps.push(SetupStep::InstallPlugins);
+            }
+        }
+        SetupServicePlan::PrintGuidance => {
+            if install_plugins {
+                steps.push(SetupStep::InstallPlugins);
+            }
+            steps.push(SetupStep::PrintServiceGuidance);
+        }
     }
     steps
 }

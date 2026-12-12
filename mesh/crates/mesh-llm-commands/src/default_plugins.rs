@@ -65,6 +65,10 @@ const SETUP_INSTALL_TIMEOUT: Duration = Duration::from_secs(600);
 pub enum SetupPluginsOutcome {
     #[default]
     NotRequested,
+    /// The operator saw the disclosure and kept nothing, in attended setup:
+    /// they unchecked every plugin or aborted the picker. The names are what
+    /// was offered, so the summary can point at the install command.
+    Skipped(Vec<String>),
     /// Setup already offered every default plugin in this plugin store, so
     /// nothing is attempted, reinstalled or warned about.
     AlreadyOffered,
