@@ -47,11 +47,18 @@ struct SmallNodeAutoTier {
 
 /// The current model needs about 0.91 GB including its largest-read reserve
 /// and fit headroom. Keep the fit bounds with the model when updating this tier.
+///
+/// The fit budget is in decimal GB, but an "8 GB" card has 8 GiB of device
+/// memory, which reads as about 8.59 GB. The upper bound is 8 GiB so that card
+/// stays in the tier it is named for.
 const SMALL_NODE_AUTO_TIER: SmallNodeAutoTier = SmallNodeAutoTier {
     model_ref: "meshllm/laya-multilingual-F16-GGUF",
     min_fit_gb: 1.0,
-    max_fit_gb: 8.0,
+    max_fit_gb: EIGHT_GIB_IN_GB,
 };
+
+/// 8 GiB expressed in decimal GB (8 * 2^30 / 1e9).
+const EIGHT_GIB_IN_GB: f64 = 8.0 * 1_073_741_824.0 / 1e9;
 
 pub(crate) fn small_node_default_model(capacity_gb: f64) -> Option<&'static str> {
     (SMALL_NODE_AUTO_TIER.min_fit_gb..=SMALL_NODE_AUTO_TIER.max_fit_gb)
@@ -246,7 +253,20 @@ mod auto_pack_tests {
             small_node_default_model(8.0),
             Some(SMALL_NODE_AUTO_TIER.model_ref)
         );
-        assert_eq!(small_node_default_model(8.01), None);
+        assert_eq!(small_node_default_model(8.6), None);
+    }
+
+    #[test]
+    fn an_8_gib_card_is_a_small_node() {
+        // An 8 GiB RX 6600 XT with no driver reserve reports 8,589,934,592
+        // bytes of device memory (#3336).
+        let eight_gib_card_gb = 8_589_934_592_f64 / 1e9;
+        assert_eq!(
+            small_node_default_model(eight_gib_card_gb),
+            Some(SMALL_NODE_AUTO_TIER.model_ref)
+        );
+        let pack = test_auto_model_pack(eight_gib_card_gb);
+        assert_single_pack_model(&pack, SMALL_NODE_AUTO_TIER.model_ref);
     }
 
     #[test]
