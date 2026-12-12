@@ -3,11 +3,16 @@
 # library into.
 #
 # `ort-sys` links ONNX Runtime dynamically and, while its build script runs,
-# places the runtime library next to the binaries that will load it: the
-# profile directory, plus `examples/` and `deps/` under it. It writes into all
-# three unconditionally and fails when one is still missing, which a clean build
-# tree does not have for `examples/`. Creating them first keeps a first build of
-# a fresh checkout from failing inside a dependency we do not own.
+# places the runtime library next to the binaries that will load it. It derives
+# that location as `ancestors().nth(3)` of its own `OUT_DIR`, then writes into
+# it plus `examples/` and `deps/` beneath it. Cargo's current build directory
+# layout is `<target>/<profile>/build/<package>/<hash>/out`, so that location is
+# `<target>/<profile>/build` — not the profile directory. The older
+# `<target>/<profile>/build/<package>-<hash>/out` layout resolves one level up.
+# Either way the build script writes into all three directories unconditionally
+# and fails when one is missing, which a clean build tree does not have for
+# `examples/`. Creating them first keeps a first build of a fresh checkout from
+# failing inside a dependency we do not own.
 #
 # Usage: scripts/prepare-ort-build-dirs.sh [profile...]
 #
@@ -36,7 +41,11 @@ done
 
 for root in "${roots[@]}"; do
     for profile in "${profiles[@]}"; do
-        mkdir -p "$root/$profile/examples" "$root/$profile/deps"
+        mkdir -p \
+            "$root/$profile/examples" \
+            "$root/$profile/deps" \
+            "$root/$profile/build/examples" \
+            "$root/$profile/build/deps"
     done
 done
 

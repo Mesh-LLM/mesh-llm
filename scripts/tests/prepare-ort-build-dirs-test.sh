@@ -13,7 +13,12 @@ expect_dirs() { # <target dir> <profile...>
     shift
     local profile
     for profile in "$@"; do
-        for directory in "$target/$profile" "$target/$profile/examples" "$target/$profile/deps"; do
+        for directory in \
+            "$target/$profile" \
+            "$target/$profile/examples" \
+            "$target/$profile/deps" \
+            "$target/$profile/build/examples" \
+            "$target/$profile/build/deps"; do
             [[ -d "$directory" ]] || { echo "FAIL: $directory was not created" >&2; fail=1; }
         done
     done

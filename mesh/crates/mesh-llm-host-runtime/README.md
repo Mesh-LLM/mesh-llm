@@ -21,8 +21,10 @@ model reference fails with an error naming the feature. The `mesh-llm` binary
 enables it by default; SDK and embedding crates leave it off so their graphs
 stay free of `ort-sys` and its native libraries.
 
-Builds with the feature also need the profile directory plus its `examples/`
-and `deps/` siblings, which Cargo does not create and `ort-sys` writes into.
+Builds with the feature also need directories Cargo does not create and the
+`ort-sys` build script writes into: `examples/` and `deps/` under the profile
+directory, plus the same two under `<profile>/build`, which is where its own
+build-script output places them.
 [`scripts/prepare-ort-build-dirs.sh`](../../../scripts/prepare-ort-build-dirs.sh)
 creates them for the plain and per-target directories; the shared
 [setup action](../../../.github/actions/setup/action.yml), `mesh/scripts/build-host.sh`

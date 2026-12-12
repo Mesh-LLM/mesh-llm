@@ -502,17 +502,26 @@ function Ensure-MsvcArm64Toolchain {
     }
 }
 
-# `ort-sys` writes its dynamic library into the profile directory and the
-# `examples`/`deps` directories beneath it, and fails when one is missing. The
-# Bash counterpart is scripts/prepare-ort-build-dirs.sh; this script resolves
-# the target directory itself, so it creates the directories itself.
+# `ort-sys` writes its dynamic library beside its own build-script output and
+# into `examples`/`deps` at that level, and fails when one is missing. The Bash
+# counterpart is scripts/prepare-ort-build-dirs.sh; this script resolves the
+# target directory itself, so it creates the directories itself.
 function Ensure-OrtBuildDirectories {
     $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repoRoot "target" }
     if (-not [System.IO.Path]::IsPathRooted($targetDir)) {
         $targetDir = Join-Path $repoRoot $targetDir
     }
     $profileDir = if ($cargoTarget) { Join-Path $targetDir "$cargoTarget\$outputProfile" } else { Join-Path $targetDir $outputProfile }
-    foreach ($directory in @($profileDir, (Join-Path $profileDir "examples"), (Join-Path $profileDir "deps"))) {
+    # `ort-sys` writes next to its own build-script output, which Cargo's current
+    # layout places under `<profile>/build`, and into `examples/` and `deps/`
+    # beneath that. The profile directory itself covers the older layout.
+    $buildDir = Join-Path $profileDir "build"
+    foreach ($directory in @(
+            $profileDir,
+            (Join-Path $profileDir "examples"),
+            (Join-Path $profileDir "deps"),
+            (Join-Path $buildDir "examples"),
+            (Join-Path $buildDir "deps"))) {
         New-Item -ItemType Directory -Force -Path $directory | Out-Null
     }
     # Keep the ONNX Runtime download cache on the build volume.
