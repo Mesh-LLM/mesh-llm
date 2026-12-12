@@ -162,7 +162,7 @@ fn join_optional_csv(values: &[Option<String>]) -> Option<String> {
     )
 }
 
-fn local_owner_attestation_to_proto(
+pub(crate) fn local_owner_attestation_to_proto(
     attestation: &crate::crypto::SignedNodeOwnership,
 ) -> Option<crate::proto::node::SignedNodeOwnership> {
     let owner_sign_public_key = decode_local_owner_attestation_hex(

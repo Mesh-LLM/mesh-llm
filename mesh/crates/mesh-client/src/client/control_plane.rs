@@ -1,17 +1,18 @@
 use crate::client::builder::MeshClient;
 use crate::crypto::OwnerKeypair;
 use crate::proto::node::{
-    NodeConfigSnapshot, OwnerControlApplyConfigRequest, OwnerControlApplyConfigResponse,
-    OwnerControlConfigSnapshot, OwnerControlConfigUpdate, OwnerControlDrainModelRequest,
-    OwnerControlDrainModelResponse, OwnerControlEnsureModelRequest,
+    NodeConfigSnapshot, NodeStatus, OwnerControlApplyConfigRequest,
+    OwnerControlApplyConfigResponse, OwnerControlConfigSnapshot, OwnerControlConfigUpdate,
+    OwnerControlDrainModelRequest, OwnerControlDrainModelResponse, OwnerControlEnsureModelRequest,
     OwnerControlEnsureModelResponse, OwnerControlEnvelope, OwnerControlError,
-    OwnerControlErrorCode, OwnerControlGetConfigRequest, OwnerControlHandshake,
-    OwnerControlKvCacheOperation, OwnerControlKvCacheRequest, OwnerControlKvCacheResponse,
-    OwnerControlLoadModelRequest, OwnerControlLoadModelResponse, OwnerControlModelRef,
-    OwnerControlPluginCommandApproval, OwnerControlRefreshInventory,
+    OwnerControlErrorCode, OwnerControlGetConfigRequest, OwnerControlGetStatusRequest,
+    OwnerControlHandshake, OwnerControlKvCacheOperation, OwnerControlKvCacheRequest,
+    OwnerControlKvCacheResponse, OwnerControlLoadModelRequest, OwnerControlLoadModelResponse,
+    OwnerControlModelRef, OwnerControlPluginCommandApproval, OwnerControlRefreshInventory,
     OwnerControlRefreshInventoryRequest, OwnerControlRequest, OwnerControlResponse,
     OwnerControlUnloadModelRequest, OwnerControlUnloadModelResponse, OwnerControlWatchAccepted,
-    OwnerControlWatchConfigRequest, OwnerControlWatchConfigResponse, SignedNodeOwnership,
+    OwnerControlWatchConfigRequest, OwnerControlWatchConfigResponse,
+    OwnerControlWatchStatusRequest, SignedNodeOwnership,
 };
 use crate::protocol::{
     ALPN_CONTROL_V2, ALPN_V1, NODE_PROTOCOL_GENERATION, decode_owner_control_envelope,
@@ -19,6 +20,7 @@ use crate::protocol::{
 };
 use anyhow::Context;
 use base64::Engine;
+use ed25519_dalek::{Signature, VerifyingKey};
 use iroh::{Endpoint, EndpointAddr};
 use prost::Message;
 use std::fmt;
@@ -245,6 +247,49 @@ pub struct OwnerControlScanRefreshResult {
     pub inventory: Option<OwnerControlRefreshInventory>,
 }
 
+pub struct OwnerControlStatusWatchStream {
+    send: iroh::endpoint::SendStream,
+    recv: iroh::endpoint::RecvStream,
+    request_id: u64,
+    expected_node_id: [u8; 32],
+    owner_verifying_key: VerifyingKey,
+}
+
+impl OwnerControlStatusWatchStream {
+    pub fn request_id(&self) -> u64 {
+        self.request_id
+    }
+
+    async fn next_accepted(&mut self) -> Result<(), ControlPlaneClientError> {
+        let envelope = read_owner_control_message(&mut self.recv).await?;
+        let response = decode_response_envelope(self.request_id, envelope)?;
+        if response.watch_status.and_then(|r| r.accepted).is_none() {
+            return Err(ControlPlaneClientError::Protocol(
+                "watch_status: accepted frame missing accepted field".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub async fn next(&mut self) -> Result<NodeStatus, ControlPlaneClientError> {
+        let envelope = read_owner_control_message(&mut self.recv).await?;
+        let response = decode_response_envelope(self.request_id, envelope)?;
+        let status = response
+            .watch_status
+            .and_then(|r| r.update)
+            .ok_or_else(|| {
+                ControlPlaneClientError::Protocol(
+                    "watch_status: update frame missing status payload".to_string(),
+                )
+            })?;
+        verify_status_responder(status, &self.expected_node_id, &self.owner_verifying_key)
+    }
+
+    pub async fn close(&mut self) {
+        let _ = self.send.finish();
+    }
+}
+
 impl MeshClient {
     /// Bootstrap config transport using the explicit owner-control endpoint policy.
     ///
@@ -320,7 +365,10 @@ fn map_legacy_lifecycle_unsupported(
     }
 }
 
-fn map_kv_cache_unsupported(error: ControlPlaneClientError) -> ControlPlaneClientError {
+fn map_unknown_control_unsupported(
+    operation: &str,
+    error: ControlPlaneClientError,
+) -> ControlPlaneClientError {
     const LEGACY_UNKNOWN_COMMAND_MESSAGE: &str =
         "owner control request requires exactly one command variant";
     match error {
@@ -333,8 +381,7 @@ fn map_kv_cache_unsupported(error: ControlPlaneClientError) -> ControlPlaneClien
                     && remote.message == LEGACY_UNKNOWN_COMMAND_MESSAGE) =>
         {
             remote.code = OwnerControlErrorCode::ControlUnsupported;
-            remote.message =
-                "remote owner-control endpoint does not support kv-cache operations".to_string();
+            remote.message = format!("remote owner-control endpoint does not support {operation}");
             ControlPlaneClientError::Remote(remote)
         }
         other => other,
@@ -468,6 +515,8 @@ impl OwnerControlClient {
                     ensure_model: None,
                     drain_model: None,
                     kv_cache: None,
+                    get_status: None,
+                    watch_status: None,
                 },
             )
             .await?;
@@ -507,6 +556,8 @@ impl OwnerControlClient {
                     ensure_model: None,
                     drain_model: None,
                     kv_cache: None,
+                    get_status: None,
+                    watch_status: None,
                 },
             )
             .await?;
@@ -543,6 +594,8 @@ impl OwnerControlClient {
                     ensure_model: None,
                     drain_model: None,
                     kv_cache: None,
+                    get_status: None,
+                    watch_status: None,
                 },
             )
             .await?;
@@ -584,7 +637,7 @@ impl OwnerControlClient {
                 },
             )
             .await
-            .map_err(map_kv_cache_unsupported)?;
+            .map_err(|error| map_unknown_control_unsupported("kv-cache operations", error))?;
         let response = response.kv_cache.ok_or_else(|| {
             ControlPlaneClientError::Protocol(
                 "owner-control kv_cache response missing payload".to_string(),
@@ -596,6 +649,77 @@ impl OwnerControlClient {
             ))
         })?;
         Ok(response)
+    }
+
+    pub async fn get_status(&self) -> Result<NodeStatus, ControlPlaneClientError> {
+        let response = self
+            .send_unary_request(
+                std::time::Duration::from_secs(OWNER_CONTROL_UNARY_RESPONSE_TIMEOUT_SECS),
+                |request_id, requester_node_id, target_node_id| OwnerControlRequest {
+                    request_id,
+                    get_status: Some(OwnerControlGetStatusRequest {
+                        requester_node_id,
+                        target_node_id,
+                    }),
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(|error| map_unknown_control_unsupported("node status", error))?;
+        let status = response.get_status.and_then(|r| r.status).ok_or_else(|| {
+            ControlPlaneClientError::Protocol(
+                "owner-control get_status response missing payload".to_string(),
+            )
+        })?;
+        verify_status_responder(
+            status,
+            self.connection.remote_id().as_bytes(),
+            &self.owner_keypair.verifying_key(),
+        )
+    }
+
+    pub async fn watch_status(
+        &self,
+        interval_ms: u32,
+    ) -> Result<OwnerControlStatusWatchStream, ControlPlaneClientError> {
+        let request_id = self.next_request_id();
+        let (mut send, recv) = self.open_authenticated_stream().await?;
+        let envelope = OwnerControlEnvelope {
+            r#gen: NODE_PROTOCOL_GENERATION,
+            handshake: None,
+            request: Some(OwnerControlRequest {
+                request_id,
+                watch_status: Some(OwnerControlWatchStatusRequest {
+                    requester_node_id: self.endpoint.id().as_bytes().to_vec(),
+                    target_node_id: self.connection.remote_id().as_bytes().to_vec(),
+                    interval_ms,
+                }),
+                ..Default::default()
+            }),
+            response: None,
+            error: None,
+        };
+        write_owner_control_request(&mut send, &envelope).await?;
+        let mut stream = OwnerControlStatusWatchStream {
+            send,
+            recv,
+            request_id,
+            expected_node_id: *self.connection.remote_id().as_bytes(),
+            owner_verifying_key: self.owner_keypair.verifying_key(),
+        };
+        // As with watch_config, only acceptance has a deadline.
+        tokio::time::timeout(
+            std::time::Duration::from_secs(OWNER_CONTROL_WATCH_ACCEPT_TIMEOUT_SECS),
+            stream.next_accepted(),
+        )
+        .await
+        .map_err(|_| {
+            ControlPlaneClientError::Transport(format!(
+                "owner-control status watch accept timed out after {OWNER_CONTROL_WATCH_ACCEPT_TIMEOUT_SECS}s"
+            ))
+        })?
+        .map_err(|error| map_unknown_control_unsupported("node status watch", error))?;
+        Ok(stream)
     }
 
     pub async fn load_model(
@@ -772,6 +896,8 @@ impl OwnerControlClient {
                 ensure_model: None,
                 drain_model: None,
                 kv_cache: None,
+                get_status: None,
+                watch_status: None,
             }),
             response: None,
             error: None,
@@ -1192,6 +1318,50 @@ fn relay_map_from_endpoint_addr(addr: &EndpointAddr) -> Option<iroh::RelayMap> {
     }
 }
 
+fn verify_status_responder(
+    status: NodeStatus,
+    expected_node_id: &[u8; 32],
+    owner_verifying_key: &VerifyingKey,
+) -> Result<NodeStatus, ControlPlaneClientError> {
+    let Some(certificate) = status.ownership.as_ref() else {
+        return Err(ControlPlaneClientError::Protocol(
+            "owner-control status response is missing the responder certificate".into(),
+        ));
+    };
+    let expected_owner_id = mesh_llm_identity::owner_id_from_verifying_key(owner_verifying_key);
+    let mismatch = || {
+        ControlPlaneClientError::Protocol(
+            "owner-control status response did not verify for the expected node and owner".into(),
+        )
+    };
+    if status.node_id.as_slice() != expected_node_id
+        || certificate.node_endpoint_id.as_slice() != expected_node_id
+        || certificate.owner_sign_public_key.as_slice() != owner_verifying_key.as_bytes()
+        || certificate.owner_id != expected_owner_id
+        || certificate.version != NODE_OWNERSHIP_VERSION
+        || certificate.expires_at_unix_ms <= current_time_unix_ms()
+    {
+        return Err(mismatch());
+    }
+    let payload = canonical_claim_bytes(CanonicalClaim {
+        version: certificate.version,
+        cert_id: &certificate.cert_id,
+        owner_id: &certificate.owner_id,
+        owner_sign_public_key: &certificate.owner_sign_public_key,
+        node_endpoint_id: expected_node_id,
+        issued_at_unix_ms: certificate.issued_at_unix_ms,
+        expires_at_unix_ms: certificate.expires_at_unix_ms,
+        node_label: certificate.node_label.as_deref(),
+        hostname_hint: certificate.hostname_hint.as_deref(),
+    });
+    let signature =
+        Signature::try_from(certificate.signature.as_slice()).map_err(|_| mismatch())?;
+    owner_verifying_key
+        .verify_strict(&payload, &signature)
+        .map_err(|_| mismatch())?;
+    Ok(status)
+}
+
 fn sign_node_ownership_proto(
     owner: &OwnerKeypair,
     node_endpoint_id: &[u8; 32],
@@ -1278,6 +1448,24 @@ fn current_time_unix_ms() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn status_responder_requires_an_owner_certificate() {
+        let owner = crate::crypto::OwnerKeypair::generate();
+        let node_id = [12; 32];
+        let status = super::NodeStatus {
+            node_id: node_id.to_vec(),
+            ownership: Some(super::sign_node_ownership_proto(&owner, &node_id)),
+            ..Default::default()
+        };
+        let key = owner.verifying_key();
+        assert!(super::verify_status_responder(status, &node_id, &key).is_ok());
+        let uncertified = super::NodeStatus {
+            node_id: node_id.to_vec(),
+            ..Default::default()
+        };
+        assert!(super::verify_status_responder(uncertified, &node_id, &key).is_err());
+    }
+
     use super::*;
     use std::str::FromStr;
 

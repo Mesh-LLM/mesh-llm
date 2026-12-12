@@ -3,7 +3,7 @@ use serde_json::json;
 use std::io::Write;
 use std::path::Path;
 
-use mesh_llm_cli::runtime::RuntimeCommand;
+use mesh_llm_cli::runtime::{FleetCommand, RuntimeCommand};
 use mesh_llm_cli::{BinaryFlavor, MeshGuardrailCliMode};
 use mesh_llm_commands::runtime_native::NativeRuntimeConfigSelection;
 use mesh_llm_host_runtime::command_support::plugin::{MeshConfig, load_config};
@@ -26,11 +26,10 @@ pub(crate) async fn dispatch_runtime_command(
             cache_dir,
             json,
         }) => {
-            let selector = if *available {
-                native_runtime_config_selector(config_path)?
-            } else {
-                None
-            };
+            let selector = available
+                .then(|| native_runtime_config_selector(config_path))
+                .transpose()?
+                .flatten();
             mesh_llm_commands::runtime_native::run_native_runtime_list(
                 *available,
                 manifest.as_deref(),
@@ -75,23 +74,13 @@ pub(crate) async fn dispatch_runtime_command(
             mesh_version,
             cache_dir,
             json,
-        }) => {
-            let selector = if mesh_version.is_none() {
-                native_runtime_config_selector(config_path)?
-            } else {
-                None
-            };
-            mesh_llm_commands::runtime_native::run_native_runtime_prune(
-                *active_only,
-                mesh_version.as_deref().or_else(|| {
-                    selector
-                        .as_ref()
-                        .and_then(|selector| selector.mesh_version.as_deref())
-                }),
-                cache_dir.as_deref(),
-                *json,
-            )
-        }
+        }) => run_runtime_prune(
+            *active_only,
+            mesh_version.as_deref(),
+            cache_dir.as_deref(),
+            *json,
+            config_path,
+        ),
         Some(RuntimeCommand::Status { port }) => run_status(*port, false).await,
         Some(RuntimeCommand::Bootstrap { port, json }) => run_control_bootstrap(*port, *json).await,
         Some(RuntimeCommand::GetConfig {
@@ -172,7 +161,42 @@ pub(crate) async fn dispatch_runtime_command(
         Some(RuntimeCommand::Guardrails { mode, port, json }) => {
             run_set_mesh_guardrails(*mode, *port, *json).await
         }
+        Some(RuntimeCommand::Fleet { command }) => run_fleet_command(command).await,
         None => run_status(3131, false).await,
+    }
+}
+
+fn run_runtime_prune(
+    active_only: bool,
+    mesh_version: Option<&str>,
+    cache_dir: Option<&Path>,
+    json_output: bool,
+    config_path: Option<&Path>,
+) -> Result<()> {
+    let selector = if mesh_version.is_none() {
+        native_runtime_config_selector(config_path)?
+    } else {
+        None
+    };
+    mesh_llm_commands::runtime_native::run_native_runtime_prune(
+        active_only,
+        mesh_version.or_else(|| {
+            selector
+                .as_ref()
+                .and_then(|selector| selector.mesh_version.as_deref())
+        }),
+        cache_dir,
+        json_output,
+    )
+}
+
+async fn run_fleet_command(command: &FleetCommand) -> Result<()> {
+    match command {
+        FleetCommand::Status {
+            endpoint,
+            port,
+            json,
+        } => run_fleet_status(endpoint.as_deref(), *port, *json).await,
     }
 }
 
@@ -278,6 +302,64 @@ pub(crate) async fn run_control_scan_refresh(
         writeln!(out, "{line}")?;
     }
     Ok(())
+}
+
+pub(crate) async fn run_fleet_status(
+    endpoint: Option<&str>,
+    port: u16,
+    json_output: bool,
+) -> Result<()> {
+    if let Some(endpoint) = endpoint {
+        let body = post_runtime_payload(
+            port,
+            "/api/runtime/control/fleet-status",
+            &build_control_endpoint_request(endpoint),
+        )
+        .await?;
+        print_control_response("Fleet node status", &body, json_output)
+    } else {
+        let token = mesh_llm_commands::owner_control::owner_control_token(port).await?;
+        let client = local_http_client_builder()
+            .timeout(std::time::Duration::from_secs(5))
+            .build()?;
+        let url = format!("http://127.0.0.1:{port}/api/runtime/node-status");
+        let response = client
+            .get(&url)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"))
+            .send()
+            .await
+            .with_context(|| {
+                format!("Can't connect to mesh-llm on port {port}. Is it running?")
+            })?;
+        let body = response.error_for_status()?.json::<serde_json::Value>().await?;
+        if json_output {
+            let mut out = mesh_llm_events::machine_out();
+            writeln!(out, "{}", serde_json::to_string_pretty(&body)?)?;
+        } else {
+            let mut out = mesh_llm_events::console_out();
+            writeln!(out, "Node: {}", body["node_id"].as_str().unwrap_or("?"))?;
+            writeln!(out, "Version: {}", body["version"].as_str().unwrap_or("?"))?;
+            if let Some(hostname) = body["hostname"].as_str() {
+                writeln!(out, "Hostname: {hostname}")?;
+            }
+            if let Some(role) = body["runtime"]["role"].as_str() {
+                writeln!(out, "Role: {role}")?;
+            }
+            let serving = body["runtime"]["serving_models"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default();
+            if !serving.is_empty() {
+                writeln!(out, "Serving: {serving}")?;
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(crate) async fn run_control_load_model(
@@ -1104,6 +1186,51 @@ mod tests {
         assert_eq!(body.get("ok"), Some(&json!(true)));
         let auth = seen.lock().expect("auth lock").clone();
         assert_eq!(auth, vec!["Bearer ax-secret".to_string()]);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn local_fleet_status_sends_owner_control_credential() {
+        use axum::{Router, routing::get};
+        use std::sync::{Arc, Mutex as StdMutex};
+        use tokio::net::TcpListener as TokioTcpListener;
+
+        let seen = Arc::new(StdMutex::new(Vec::<String>::new()));
+        let seen_app = seen.clone();
+        let app = Router::new().route(
+            "/api/runtime/node-status",
+            get(move |headers: axum::http::HeaderMap| async move {
+                seen_app.lock().expect("auth lock").push(
+                    headers
+                        .get("authorization")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or_default()
+                        .to_string(),
+                );
+                axum::Json(serde_json::json!({
+                    "node_id": "aabbcc",
+                    "version": "0.0.0",
+                    "runtime": {"role": "Worker", "serving_models": []},
+                }))
+            }),
+        );
+        let listener = TokioTcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind loopback");
+        let port = listener.local_addr().expect("addr").port();
+        let server =
+            tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+
+        mesh_llm_commands::owner_control::tests::TEST_TOKEN
+            .scope("fleet-secret".to_string(), async move {
+                super::run_fleet_status(None, port, false)
+                    .await
+                    .expect("fleet status local");
+            })
+            .await;
+
+        let auth = seen.lock().expect("auth lock").clone();
+        assert_eq!(auth, vec!["Bearer fleet-secret".to_string()]);
         server.abort();
     }
 

@@ -74,6 +74,8 @@ fn matches_port_prefix(prefix: &[&str]) -> bool {
             | ["mesh-llm", "doctor", "network", "--json"]
             | ["mesh-llm", "doctor", "network", "--json", "--json"]
             | ["mesh-llm", "runtime", "status"]
+            | ["mesh-llm", "runtime", "fleet", "status"]
+            | ["mesh-llm", "runtime", "fleet", "status", "--json"]
             | ["mesh-llm", "runtime", "load"]
             | ["mesh-llm", "runtime", "unload"]
             | ["mesh-llm", "runtime", "guardrails", "--mode", "disabled"]

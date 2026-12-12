@@ -263,4 +263,29 @@ pub enum RuntimeCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Inspect fleet nodes.
+    Fleet {
+        #[command(subcommand)]
+        command: FleetCommand,
+    },
+}
+
+/// Subcommands for `mesh-llm runtime fleet`.
+#[derive(Subcommand, Debug)]
+pub enum FleetCommand {
+    /// Show node status for a local or remote fleet node via owner-control.
+    ///
+    /// The JSON payload includes the available hardware metrics and runtime summary.
+    /// Remote queries are authenticated with the owner keypair.
+    Status {
+        /// Explicit owner-control endpoint token for the target node (omit for local node).
+        #[arg(long)]
+        endpoint: Option<String>,
+        /// Console/API port of the local mesh-llm instance (default: 3131)
+        #[arg(long, default_value = "3131")]
+        port: u16,
+        /// Print the raw JSON payload.
+        #[arg(long)]
+        json: bool,
+    },
 }

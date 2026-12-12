@@ -3917,6 +3917,7 @@ version = "0.81.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
+ "ed25519-dalek",
  "hex",
  "httparse",
  "iroh",
