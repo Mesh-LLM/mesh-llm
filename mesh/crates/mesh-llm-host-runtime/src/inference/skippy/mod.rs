@@ -27,6 +27,8 @@ mod package;
 mod projector;
 #[cfg(test)]
 mod resolver_host_tests;
+#[cfg(test)]
+mod shutdown_grace_tests;
 pub(crate) use dflash_draft::{
     default_dflash_draft_cached, materialize_default_dflash_draft, materialize_split_dflash_draft,
     plan_split_dflash_draft, refresh_dflash_pairing_index,
@@ -314,6 +316,38 @@ impl SkippyHttpHandle {
 
     pub(crate) async fn shutdown(self) -> Result<()> {
         self.server.shutdown().await
+    }
+
+    /// Stop accepting requests and wait at most `grace` for open ones.
+    ///
+    /// A graceful shutdown waits for every open connection, including a
+    /// stream whose downstream stage is gone and that only ends at Skippy's
+    /// stage reply timeout. Returns `Ok(None)` when the server stopped in
+    /// time, or the still-draining handle otherwise: its open requests keep
+    /// being served (aborting the server would leave their response bodies
+    /// undrained and delay the error their callers are owed), and the
+    /// caller decides how long to let them finish with [`Self::finish_within`].
+    pub(crate) async fn shutdown_within(
+        mut self,
+        grace: std::time::Duration,
+    ) -> Result<Option<Self>> {
+        self.server.request_shutdown();
+        match tokio::time::timeout(grace, self.server.join()).await {
+            Ok(result) => result.map(|()| None),
+            Err(_) => Ok(Some(self)),
+        }
+    }
+
+    /// Let a draining server finish its open requests for at most `linger`,
+    /// then abort it. Returns whether it had to be aborted.
+    pub(crate) async fn finish_within(mut self, linger: std::time::Duration) -> bool {
+        match tokio::time::timeout(linger, self.server.join()).await {
+            Ok(_) => false,
+            Err(_) => {
+                self.server.abort();
+                true
+            }
+        }
     }
 }
 

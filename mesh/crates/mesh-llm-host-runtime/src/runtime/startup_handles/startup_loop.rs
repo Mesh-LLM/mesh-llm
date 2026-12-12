@@ -2,6 +2,14 @@ use super::*;
 use crate::runtime::RuntimeEvent;
 use crate::runtime::model_lifecycle::LoadOperation;
 
+/// How long a local fallback after a lost split stage waits for requests
+/// still open on the old stage before it stops waiting for them.
+const SPLIT_STAGE_LOSS_SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How long the old stage's runtime may outlive its HTTP server while a
+/// request left open still runs on it: past Skippy's 30 s stage reply timeout.
+const SPLIT_STAGE_LOSS_RUNTIME_LINGER: std::time::Duration = std::time::Duration::from_secs(40);
+
 pub(in crate::runtime) struct StartupLoopContext<'a> {
     pub(super) node: &'a mesh::Node,
     pub(super) config: &'a plugin::MeshConfig,
@@ -216,11 +224,47 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
     remove_runtime_local_target(ctx.target_tx, &old_loaded_name, old_port);
     remove_dashboard_context_usage(ctx.dashboard_context_usage, &old_loaded_name, &old_handle)
         .await;
-    old_handle.shutdown().await;
+    let draining = if event.unavailable_stage_nodes.is_empty() {
+        old_handle.shutdown().await;
+        None
+    } else {
+        // A request streaming through the lost stage only ends at Skippy's
+        // stage reply timeout (30 s); serving locally should not wait for it.
+        old_handle
+            .shutdown_within(
+                SPLIT_STAGE_LOSS_SHUTDOWN_GRACE,
+                SPLIT_STAGE_LOSS_RUNTIME_LINGER,
+            )
+            .await
+    };
     ctx.survey_telemetry
         .record_unload(&state.survey_loaded_model);
     if let Some(cleanup) = state.split_cleanup.take() {
-        stop_split_generation_cleanup(ctx.node, cleanup, event.generation.saturating_add(1)).await;
+        // The peers that triggered the fallback cannot ack a stop; skipping
+        // them keeps the local model from waiting out the control timeout.
+        let shutdown_generation = event.generation.saturating_add(1);
+        let unreachable = event.unavailable_stage_nodes.clone();
+        match draining {
+            None => {
+                stop_split_generation_cleanup(ctx.node, cleanup, shutdown_generation, &unreachable)
+                    .await;
+            }
+            // The open request still talks to the old stage's transport;
+            // tearing it down under that request delays its error.
+            Some(draining) => {
+                let node = ctx.node.clone();
+                tokio::spawn(async move {
+                    let _ = draining.await;
+                    stop_split_generation_cleanup(
+                        &node,
+                        cleanup,
+                        shutdown_generation,
+                        &unreachable,
+                    )
+                    .await;
+                });
+            }
+        }
     }
 
     let launch_started = Instant::now();
@@ -341,7 +385,8 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
     let new_context_length = next_handle.context_length;
     state.handle = Some(next_handle);
     state.death_rx = next_death_rx;
-    state.split_event_rx = None;
+    // Keep listening: the coordinator asks for a split relaunch once the
+    // lost peers are back.
     let _ = event.ack.send(SplitCoordinatorAck::Accepted);
     let _ = emit_event(OutputEvent::Warning {
         message: format!(
@@ -511,6 +556,17 @@ pub(in crate::runtime) async fn startup_handle_split_event(
             let _ = event.ack.send(SplitCoordinatorAck::Accepted);
             StartupLoopControl::RelaunchSplit
         }
+        SplitCoordinatorEvent::ReturnToSplit(event) => {
+            let _ = emit_event(OutputEvent::Info {
+                message: format!(
+                    "Split peers for model '{}' are back; relaunching the split",
+                    state.loaded_name
+                ),
+                context: Some(format!("reason={}", event.reason)),
+            });
+            let _ = event.ack.send(SplitCoordinatorAck::Accepted);
+            StartupLoopControl::RelaunchSplit
+        }
     }
 }
 
@@ -557,7 +613,7 @@ pub(in crate::runtime) async fn startup_shutdown_local_model_loop(
     handle.shutdown().await;
     drop(state.capacity_reservation.take());
     if let Some(cleanup) = state.split_cleanup.take() {
-        stop_split_generation_cleanup(ctx.node, cleanup, u64::MAX).await;
+        stop_split_generation_cleanup(ctx.node, cleanup, u64::MAX, &[]).await;
     }
     remove_dashboard_process(ctx.dashboard_processes, ctx.instance_id).await;
     if let Some(cs) = ctx.console_state {
