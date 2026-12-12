@@ -1025,8 +1025,8 @@ Subcommands:
   `source=`; `state=` is the store's own enabled flag. `kind=runtime` rows are
   plugins the node itself serves or launches: a non-empty `command=` is the
   command mesh-llm would launch for the plugin (built-ins such as blobstore
-  re-execute mesh-llm itself; a built-in served in process, such as mesh-moa,
-  shows empty `command=` and `args=`). Inactive plugins show `kind=installed`
+  re-execute mesh-llm itself; plugins served in process show empty
+  `command=` and `args=`). Inactive plugins show `kind=installed`
   (store package) or `kind=external` (an optional `[[plugin]]` entry with no
   command and no installed package to run) with `state=` and `error=` instead.
   When any row printed, a short legend on stderr follows the rows.
