@@ -378,6 +378,12 @@ mesh-llm serve --model meshllm/GLM-4.7-Flash-MTP-GGUF:Q4_K_M --split --no-draft 
 
 ## Commands
 
+### `completions`
+
+`mesh-llm completions <SHELL>` prints a shell completion script to stdout for `bash`, `zsh`, `fish`, `powershell`, or `elvish`. The command is hidden from `--help` and shows up under `--help-advanced`.
+
+Source the script in your shell profile, for example `source <(mesh-llm completions bash)` for bash. The other shells use their own equivalent forms: zsh also accepts `source <(mesh-llm completions zsh)` after `compinit` has run (the script calls `compdef`, which `compinit` defines), or save the output on `fpath` as `_mesh-llm` before `compinit` runs; fish: `mesh-llm completions fish | source`; PowerShell: `mesh-llm completions powershell | Out-String | Invoke-Expression`; elvish: save the output on its module search path, for example `mesh-llm completions elvish > ~/.local/share/elvish/lib/mesh-llm.elv`, and `use mesh-llm` in your `rc.elv`.
+
 ### `models`
 
 Start with `models` when you’re working with models: finding them, checking details, downloading them, or checking update state.
