@@ -23,6 +23,7 @@
 <link rel="icon" href="/mesh-llm-logo.svg" type="image/svg+xml">
 
 <link rel="stylesheet" href="/assets/site.generated.css">
+<style>body nav.top,.js body.home-intro nav.top,body.is-stage2-active:not(.is-stage2-complete) nav.top{opacity:1!important;pointer-events:auto!important;transform:none!important}</style>
 
 
   <script>
@@ -112,7 +113,7 @@
   <div class="hero-inference">
     <div class="inference-head">
       <span class="inference-dot"></span>
-      <span>BigModel V3 XL</span>
+      <span>Laguna S 2.1 · split</span>
     </div>
     <div class="inference-stream">
       <span class="stream-token">routing</span>
@@ -130,14 +131,14 @@
 
     <div class="stage2-final-hook shell" aria-hidden="true">
       <p>
-        <span data-stage2-final-line>Run bigger models</span>
-        <span data-stage2-final-line>without buying</span>
-        <span data-stage2-final-line>bigger GPUs.</span>
+        <span data-stage2-final-line>Laptops, Macs, GPU boxes.</span>
+        <span data-stage2-final-line>Run models none of them</span>
+        <span data-stage2-final-line>could run alone.</span>
       </p>
     </div>
 
     <div class="hero-title-loop shell">
-      <h1 class="hero-title-heading">Distributed<br>AI</h1>
+      <h1 class="hero-title-heading">Pool your<br>compute.</h1>
       <p class="hero-title-subtitle">
         <span class="hero-subtitle-copy"><span class="hero-subtitle-prefix"></span><span class="hero-subtitle-animated"><span class="hero-subtitle-dynamic"></span><span class="hero-subtitle-dot">.</span></span></span>
       </p>
@@ -458,179 +459,115 @@
 
 <section class="sec py-14 sm:py-20" id="topology">
   <div class="shell">
-
-<div class="sec-head grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,34rem)] xl:items-end xl:gap-8">
-  <div>
-    <h2 class="title max-w-4xl text-balance font-display text-[clamp(2rem,7vw,4rem)] leading-[0.98] tracking-normal text-fg xl:text-[clamp(2.75rem,5vw,4.25rem)] xl:leading-[0.96]">Model routing</h2>
-  </div>
-  <p class="sec-copy max-w-[42rem] text-pretty text-base leading-7 text-muted sm:text-lg">Point tools at localhost while Mesh routes by model or splits one large model across nearby GPUs.</p>
-</div>
-
-
-    <div class="topology" data-topology-switcher>
-      <div class="topology-command">
-        <div class="min-w-0">
-          <span class="topology-command__label">OpenAI ingress</span>
-          <code class="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap">OPENAI_BASE_URL=http://localhost:9337/v1</code>
-        </div>
-        <div class="topology-mode-tabs" role="tablist" aria-label="Topology mode">
-          <button class="topology-mode-tab is-active" type="button" role="tab" id="topology-tab-route" aria-label="Run many models" aria-selected="true" aria-controls="topology-panel-route" data-topology-mode="route">
-            <span class="topology-mode-tab__full">Run many models</span>
-            <span class="topology-mode-tab__short" aria-hidden="true">Many</span>
-            <small>route by model</small>
-          </button>
-          <button class="topology-mode-tab" type="button" role="tab" id="topology-tab-split" aria-label="Split one large model" aria-selected="false" aria-controls="topology-panel-split" data-topology-mode="split">
-            <span class="topology-mode-tab__full">Split one large model</span>
-            <span class="topology-mode-tab__short" aria-hidden="true">Split</span>
-            <small>place layer stages</small>
-          </button>
-        </div>
+    <div class="sec-head grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,34rem)] xl:items-end xl:gap-8">
+      <div>
+        <h2 class="title max-w-4xl text-balance font-display text-[clamp(2rem,7vw,4rem)] leading-[0.98] tracking-normal text-fg xl:text-[clamp(2.75rem,5vw,4.25rem)] xl:leading-[0.96]">Pool compute in one line</h2>
       </div>
+      <p class="sec-copy max-w-[42rem] text-pretty text-base leading-7 text-muted sm:text-lg">Install, run one command, and your machine joins a mesh: the public one, or a private one for your team. You get one OpenAI-compatible endpoint at <span class="mono">localhost:9337</span>, and Mesh either routes each request or splits a big model.</p>
+    </div>
 
-      <div class="topology-stage">
-        <div class="topology-mode-panel is-active" role="tabpanel" id="topology-panel-route" aria-labelledby="topology-tab-route" data-topology-panel="route">
-          <p class="topology-kicker">Router mode</p>
-          <h3>The model field selects a host.</h3>
-          <div class="topology-terminal" aria-label="Route many models example">
-<span class="muted">GET /v1/models</span>
-<code class="topology-json"><span class="json-punctuation">{</span>
-  <span class="json-key">"data"</span><span class="json-punctuation">:</span> <span class="json-punctuation">[</span>
-    <span class="json-punctuation">{</span> <span class="json-key">"id"</span><span class="json-punctuation">:</span> <span class="json-string">"llama-3.2-1b"</span> <span class="json-punctuation">}</span><span class="json-punctuation">,</span>
-    <span class="json-punctuation">{</span> <span class="json-key">"id"</span><span class="json-punctuation">:</span> <span class="json-string">"qwen3-4b"</span> <span class="json-punctuation">}</span>
-  <span class="json-punctuation">]</span>
-<span class="json-punctuation">}</span></code>
-<span class="muted">POST /v1/chat/completions</span>
-<code class="topology-json"><span class="json-punctuation">{</span>
-  <span class="json-key">"model"</span><span class="json-punctuation">:</span> <span class="json-string">"qwen3-4b"</span><span class="json-punctuation">,</span>
-  <span class="json-key">"messages"</span><span class="json-punctuation">:</span> <span class="json-punctuation">[</span><span class="json-string">"..."</span><span class="json-punctuation">]</span>
-<span class="json-punctuation">}</span></code>
+    <div class="mx-run"><div class="mx-inst"><p class="mx-kicker">Install</p><code>curl -fsSL https://meshllm.cloud/install.sh | bash</code></div><div><p class="mx-kicker">Join the public mesh</p><code>mesh-llm serve --auto</code><small>Use models others serve, and serve your own.</small></div><div><p class="mx-kicker">Keep it private</p><code>mesh-llm serve --model Qwen3-8B-Q4_K_M</code><small>Your machines only. Nothing gets published.</small></div><div><p class="mx-kicker">Invite your team</p><code>mesh-llm serve --join &lt;token&gt;</code><small>Share a token; their machines join your pool.</small></div><div><p class="mx-kicker">Just use it</p><code>mesh-llm client --auto</code><small>No GPU needed. Get the API, the mesh does the work.</small></div></div>
+<style>.mx-run{display:grid;gap:12px;margin-top:24px}@media(min-width:900px){.mx-run{grid-template-columns:repeat(4,1fr)}.mx-inst{grid-column:1/-1}}}.mx-run>div{border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:14px;background:#0b0f17}.mx-run code{color:#e4e4e7;font-size:.85rem;word-break:break-all}.mx-run small{display:block;color:#a1a1aa;margin-top:6px}.mx-run .mx-kicker{font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:#86efac;margin:0 0 6px}</style>
+    <div class="mx-grid">
+      <!-- ROUTER -->
+      <article class="mx-card mx-route">
+        <p class="mx-kicker">Router · many models</p>
+        <h3>Every request finds the right model</h3>
+        <p class="mx-body">Mesh picks a model by task, context length and which machines are free right now. Small questions go to small models; hard ones go big.</p>
+        <div class="mx-route-viz" aria-hidden="true">
+          <div class="mx-req"><span class="mx-dot"></span>“refactor this 90k-token repo”</div>
+          <div class="mx-checks">
+            <span class="mx-chip c1">task: code</span>
+            <span class="mx-chip c2">context: 90k</span>
+            <span class="mx-chip c3">free: mac-studio</span>
+          </div>
+          <div class="mx-models">
+            <div class="mx-m lose"><b>laptop</b><small>Gemma 4 E4B · chat</small><em>context too short</em></div>
+            <div class="mx-m win"><b>mac-studio</b><small>Qwen3.8 27B · code</small><em>selected</em></div>
+            <div class="mx-m lose"><b>gpu-box</b><small>Qwen3-VL 30B · vision</small><em>busy</em></div>
           </div>
         </div>
+        <div class="mx-mix">
+          <b>Mix</b> Plugins and harnesses can send one question to several models and combine the answers. Add a model and the mesh gets smarter, not just bigger.
+        </div>
+      </article>
 
-        <div class="topology-mode-panel" role="tabpanel" id="topology-panel-split" aria-labelledby="topology-tab-split" data-topology-panel="split" hidden>
-          <p class="topology-kicker">Split mode</p>
-          <h3>Layer ranges become a pipeline.</h3>
-          <div class="topology-terminal" aria-label="Split one large model example">
-<span class="muted">POST /v1/chat/completions</span>
-<code class="topology-json"><span class="json-punctuation">{</span>
-  <span class="json-key">"model"</span><span class="json-punctuation">:</span> <span class="json-string">"glm-4.5-air"</span><span class="json-punctuation">,</span>
-  <span class="json-key">"messages"</span><span class="json-punctuation">:</span> <span class="json-punctuation">[</span><span class="json-string">"..."</span><span class="json-punctuation">]</span>
-<span class="json-punctuation">}</span></code>
-<span class="muted">mesh planner</span>
-<span>L0-26 → L27-52 → L53-78</span>
+      <!-- PIPELINE -->
+      <article class="mx-card mx-split">
+        <p class="mx-kicker">Split · one big model</p>
+        <h3>Too big for one machine? Split it across several.</h3>
+        <p class="mx-body">Each machine holds a slice of the layers. A small draft model guesses ahead, so each network hop brings back several tokens instead of one, and the delay mostly disappears.</p>
+        <div class="mx-split-viz" aria-hidden="true">
+          <div class="mx-stages">
+            <div class="mx-st"><b>Mac mini</b><small>layers 0–20</small></div>
+            <div class="mx-st"><b>Linux box · RTX 3090</b><small>layers 21–40</small></div>
+            <div class="mx-st"><b>MacBook Pro</b><small>layers 41–61</small></div>
+            <i class="mx-r ra"></i><i class="mx-r rb"></i><i class="mx-r rc"></i>
+          </div>
+          <div class="mx-legend"><span><i class="ra"></i>request A</span><span><i class="rb"></i>request B</span><span><i class="rc"></i>request C</span> <span class="mx-note">batched, all in flight at once</span></div>
+          <div class="mx-spec">
+            <span class="mx-tok ok">The</span><span class="mx-tok ok">mesh</span><span class="mx-tok ok">pools</span><span class="mx-tok ok">every</span><span class="mx-tok ghost g1">machine</span><span class="mx-tok ghost g2">you</span><span class="mx-tok ghost g3">have</span><span class="mx-tok ghost g4">.</span>
+            <span class="mx-count">1 hop → 4 tokens</span>
           </div>
         </div>
+      </article>
+    </div>
 
-        <div class="topology-visual">
-          <div class="topology-map topology-map--route is-active" data-topology-map="route" aria-label="Run many models topology">
-            <svg class="topology-links topology-links--desktop-route" viewBox="0 0 960 460" preserveAspectRatio="none" aria-hidden="true">
-              <path class="topology-edge topology-edge--active" d="M 178 230 H 438" />
-              <path class="topology-edge topology-edge--warm" d="M 522 230 H 610 Q 620 230 620 220 V 122 Q 620 112 630 112 H 758" />
-              <path class="topology-edge topology-edge--active" d="M 522 230 H 758" />
-              <path class="topology-edge topology-edge--warm" d="M 522 230 H 610 Q 620 230 620 240 V 338 Q 620 348 630 348 H 758" />
-            </svg>
-            <svg class="topology-links topology-links--mobile-route" viewBox="0 0 270 308" preserveAspectRatio="none" aria-hidden="true">
-              <path class="topology-edge topology-edge--active topology-edge--mobile-flow" d="M 135 56 V 78" />
-              <path class="topology-edge topology-edge--active topology-edge--mobile-flow" d="M 135 152 V 158 Q 135 164 129 164 H 74 Q 68 164 68 170 V 176" />
-              <path class="topology-edge topology-edge--active topology-edge--mobile-flow" d="M 135 152 V 158 Q 135 164 141 164 H 196 Q 202 164 202 170 V 176" />
-              <path class="topology-edge topology-edge--warm topology-edge--mobile-flow" d="M 135 152 V 244" />
-            </svg>
-
-            <div class="mesh-node mesh-node--client route-client">
-              <span class="mesh-node__role">client</span>
-              <strong>your-computer</strong>
-              <small>localhost:9337</small>
-              <code>model=qwen3-4b</code>
-            </div>
-
-            <div class="mesh-core route-core" aria-label="Mesh router">
-              <span></span>
-              <i data-lucide="network" aria-hidden="true"></i>
-              <small>inventory + route</small>
-            </div>
-
-            <div class="mesh-node mesh-node--model route-model route-model--llama is-serving">
-              <span class="mesh-node__role">warm</span>
-              <strong>node-01</strong>
-              <small>llama-3.2-1b</small>
-            </div>
-            <div class="mesh-node mesh-node--model route-model route-model--qwen is-active-route">
-              <span class="mesh-node__role">selected</span>
-              <strong>node-02</strong>
-              <small>qwen3-4b</small>
-            </div>
-            <div class="mesh-node mesh-node--model route-model route-model--glm is-serving">
-              <span class="mesh-node__role">warm</span>
-              <strong>node-03</strong>
-              <small>glm-4.5-air</small>
-            </div>
-          </div>
-
-          <div class="topology-map topology-map--split" data-topology-map="split" aria-label="Split one large model topology" hidden>
-            <svg class="topology-links topology-links--desktop-split" viewBox="0 0 960 460" preserveAspectRatio="none" aria-hidden="true">
-              <path class="topology-edge topology-edge--active" d="M 190 230 H 272" />
-              <path class="topology-edge topology-edge--active" d="M 343 230 H 414" />
-              <path class="topology-edge topology-edge--active" d="M 546 230 H 587" />
-              <path class="topology-edge topology-edge--active" d="M 719 230 H 770" />
-              <path class="topology-edge topology-edge--idle topology-edge--return" d="M 835 270 V 332 Q 835 342 825 342 H 135 Q 125 342 125 332 V 270" />
-            </svg>
-            <svg class="topology-links topology-links--tablet-split" viewBox="0 0 960 460" preserveAspectRatio="none" aria-hidden="true">
-              <path class="topology-edge topology-edge--active" d="M 179 230 H 243" />
-              <path class="topology-edge topology-edge--active" d="M 333 230 H 394" />
-              <path class="topology-edge topology-edge--active" d="M 531 230 H 590" />
-              <path class="topology-edge topology-edge--active" d="M 726 230 H 781" />
-              <path class="topology-edge topology-edge--idle topology-edge--return" d="M 822 270 V 332 Q 822 342 812 342 H 148 Q 138 342 138 332 V 270" />
-            </svg>
-            <svg class="topology-links topology-links--mobile-split" viewBox="0 0 320 420" preserveAspectRatio="none" aria-hidden="true">
-              <path class="topology-edge topology-edge--active topology-edge--mobile-flow" d="M 160 55 V 84" />
-              <path class="topology-edge topology-edge--active topology-edge--mobile-flow" d="M 160 156 V 182" />
-              <path class="topology-edge topology-edge--active topology-edge--mobile-flow" d="M 160 236 V 250" />
-              <path class="topology-edge topology-edge--active topology-edge--mobile-flow" d="M 160 305 V 318" />
-              <path class="topology-edge topology-edge--return topology-edge--mobile-return" d="M 224 346 H 250 Q 256 346 256 340 V 34 Q 256 28 250 28 H 218" />
-            </svg>
-
-            <div class="mesh-node mesh-node--client split-client">
-              <span class="mesh-node__role">client</span>
-              <strong>your-computer</strong>
-              <small>same /v1 call</small>
-            </div>
-
-            <div class="mesh-core split-core" aria-label="Split coordinator">
-              <span></span>
-              <i data-lucide="network" aria-hidden="true"></i>
-            </div>
-
-            <div class="split-stage split-stage--host split-stage--one">
-              <span>L0-26</span>
-              <strong>M3 Ultra</strong>
-              <small>prompt ingest · 4 ms</small>
-            </div>
-            <div class="split-stage split-stage--two">
-              <span>L27-52</span>
-              <strong>RX 7800 XT</strong>
-              <small>activations · 11 ms</small>
-            </div>
-            <div class="split-stage split-stage--three">
-              <span>L53-78</span>
-              <strong>RTX 3090</strong>
-              <small>tokens return</small>
-            </div>
-
-            <div class="split-callout split-callout--weights">weights stay local</div>
-            <div class="split-callout split-callout--activations">activations over QUIC</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="topology-legend" aria-label="Topology legend">
-        <span><i class="topology-legend__active"></i>active request path</span>
-        <span><i class="topology-legend__warm"></i>warm model</span>
-        <span class="topology-legend__status">3 nodes · 168 GB mesh</span>
-      </div>
+    <div class="mx-smooth">
+      <div><b>Pool more than GPUs.</b> Apple Silicon unified memory, NVIDIA, AMD, Vulkan and plain CPU machines all add capacity.</div>
+      <div><b>Smooth by default.</b> Machines find each other with no cluster config. Add one and it joins; take one away and requests carry on.</div>
+      <div><b>Not just chat models.</b> 72 certified families: dense, mixture-of-experts, recurrent (Mamba, RWKV, LFM2), vision and OCR. All can be routed to or split.</div>
     </div>
   </div>
+<style>
+.mx-grid{display:grid;grid-template-columns:1fr;gap:20px;margin-top:28px}
+@media(min-width:1000px){.mx-grid{grid-template-columns:1fr 1fr}}
+.mx-card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:24px;background:rgba(255,255,255,.02)}
+.mx-route{border-top:3px solid #3b82f6}.mx-split{border-top:3px solid #22c55e}
+.mx-kicker{font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:#93c5fd;margin:0 0 6px}
+.mx-split .mx-kicker{color:#86efac}
+.mx-card h3{font-size:1.4rem;margin:0 0 8px;color:#fff}
+.mx-body{color:#a1a1aa;margin:0 0 18px;line-height:1.55}
+.mx-route-viz,.mx-split-viz{border-radius:10px;background:#0b0f17;padding:16px;font-size:.85rem}
+.mx-req{display:inline-flex;gap:8px;align-items:center;padding:6px 10px;border-radius:8px;background:#172033;color:#dbeafe}
+.mx-dot{width:8px;height:8px;border-radius:50%;background:#60a5fa;animation:mxp 1.6s infinite}
+.mx-checks{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.mx-chip{padding:4px 9px;border-radius:999px;border:1px solid #3b82f6;color:#bfdbfe;opacity:0;animation:mxin 6s infinite}
+.mx-chip.c2{animation-delay:.5s}.mx-chip.c3{animation-delay:1s}
+.mx-models{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.mx-m{padding:10px;border-radius:8px;border:1px solid #27272a;display:flex;flex-direction:column;gap:2px;color:#e4e4e7}
+.mx-m small{color:#a1a1aa}.mx-m em{font-style:normal;font-size:.75rem;color:#71717a}
+.mx-m.win{animation:mxwin 6s infinite}.mx-m.win em{color:#93c5fd}
+.mx-m.lose{animation:mxlose 6s infinite}
+.mx-mix{margin-top:14px;padding:12px;border-radius:10px;border:1px dashed #3b82f6;color:#cbd5e1;font-size:.9rem}
+.mx-mix b{color:#93c5fd;margin-right:6px}
+.mx-stages{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding-bottom:22px}
+.mx-st{padding:10px;border-radius:8px;border:1px solid #14532d;background:#0d1a12;color:#e4e4e7;display:flex;flex-direction:column}
+.mx-st small{color:#86efac}
+.mx-r{position:absolute;bottom:4px;width:30%;height:10px;border-radius:5px;animation:mxflow 3s linear infinite}
+.ra,.mx-legend i.ra{background:#f59e0b}.rb,.mx-legend i.rb{background:#a78bfa}.rc,.mx-legend i.rc{background:#38bdf8}
+.mx-r.rb{animation-delay:-1s}.mx-r.rc{animation-delay:-2s}
+.mx-legend{display:flex;gap:12px;flex-wrap:wrap;color:#a1a1aa;font-size:.78rem;margin:8px 0 14px}
+.mx-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.mx-note{color:#86efac}
+.mx-spec{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.mx-tok{padding:3px 7px;border-radius:6px;background:#14532d;color:#dcfce7}
+.mx-tok.ghost{background:transparent;border:1px dashed #4ade80;color:#4ade80;animation:mxghost 4s infinite}
+.g2{animation-delay:.15s!important}.g3{animation-delay:.3s!important}.g4{animation-delay:.45s!important}
+.mx-count{margin-left:auto;color:#86efac;font-weight:600}
+.mx-smooth{display:grid;grid-template-columns:1fr;gap:12px;margin-top:20px;color:#a1a1aa}
+@media(min-width:900px){.mx-smooth{grid-template-columns:repeat(3,1fr)}}
+.mx-smooth div{padding:14px;border-radius:10px;border:1px solid rgba(255,255,255,.08)}
+.mx-smooth b{color:#fff;display:block;margin-bottom:4px}
+@keyframes mxp{50%{opacity:.3}}
+@keyframes mxin{0%{opacity:0}10%,85%{opacity:1}100%{opacity:0}}
+@keyframes mxwin{0%,25%{border-color:#27272a}35%,90%{border-color:#3b82f6;background:#172033;box-shadow:0 0 18px rgba(59,130,246,.35)}}
+@keyframes mxlose{0%,25%{opacity:1}35%,90%{opacity:.45}}
+@keyframes mxflow{0%{left:0}100%{left:70%}}
+@keyframes mxghost{0%,40%{opacity:.5}60%,100%{background:#14532d;color:#dcfce7;border-color:#14532d;opacity:1}}
+@media(prefers-reduced-motion:reduce){.mx-card *{animation:none!important;opacity:1!important}}
+</style>
 </section>
-
 
 
 <section class="sec" id="plugins" style="padding-top: 56px;">
@@ -790,10 +727,16 @@
   <div>
     <h2 class="title max-w-4xl text-balance font-display text-[clamp(2rem,7vw,4rem)] leading-[0.98] tracking-normal text-fg xl:text-[clamp(2.75rem,5vw,4.25rem)] xl:leading-[0.96]">Model catalog</h2>
   </div>
-  <p class="sec-copy max-w-[42rem] text-pretty text-base leading-7 text-muted sm:text-lg">Copy Hugging Face model references in <span class="mono" style="color: var(--blue-3);">org/repo:quant</span> format and find layer packages for running models across machines.</p>
+  <p class="sec-copy max-w-[42rem] text-pretty text-base leading-7 text-muted sm:text-lg">Start with what fits on your machine. Add machines to go bigger.</p>
 </div>
 
 
+<div class="mx-tiers">
+  <div><p class="mx-kicker">Runs on one machine</p><ul><li>Gemma 4 E4B</li><li>Gemma 4 26B-A4B · 31B</li><li>Qwen3.8 27B</li><li>Qwen3 30B-A3B Thinking</li><li>Nemotron 3.5 Lightning 30B-A3B</li><li>GLM-4.7 Flash (MTP)</li></ul></div>
+  <div><p class="mx-kicker">Split across 2–3 machines</p><ul><li>Laguna S 2.1 · 128K, tools, reviewed</li><li>Nemotron 3 Super 120B-A12B</li><li>Qwen3 235B-A22B</li><li>Qwen3.8 Flash Next</li></ul></div>
+  <div class="exp"><p class="mx-kicker">Needs a fast mesh · experimental</p><ul><li>DeepSeek V4 Flash / Pro</li><li>GLM-5.3</li><li>Kimi K3</li><li>Nemotron 3 Ultra 550B</li><li>Qwen3.8 2.4T-A95B</li></ul></div>
+</div>
+<style>.mx-tiers{display:grid;gap:14px;margin:18px 0 24px}@media(min-width:900px){.mx-tiers{grid-template-columns:repeat(3,1fr)}}.mx-tiers>div{border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:16px}.mx-tiers ul{margin:0;padding-left:18px;color:#d4d4d8;line-height:1.7}.mx-tiers .exp{opacity:.75;border-style:dashed}.mx-tiers .mx-kicker{font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:#93c5fd;margin:0 0 8px}</style>
     <div class="toolbar" id="catalog-toolbar">
       <label class="control control-search">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
