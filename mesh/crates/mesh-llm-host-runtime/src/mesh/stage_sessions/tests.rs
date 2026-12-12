@@ -1,0 +1,606 @@
+use super::*;
+use crate::inference::skippy::spawn_stage_control_with_sessions;
+use crate::mesh::{
+    NodeRole,
+    tests::{make_test_node, stage_load_request, wait_for_peer},
+};
+use crate::plugin::stage_session::test_stage_session_manager;
+use base64::Engine as _;
+use mesh_llm_plugin::stage_session::{StageOutcome, StageSessionEvent as Event};
+use skippy_serving::{
+    stage_coordinator::{StageCoordinator, StageOutcome as Outcome},
+    stage_session::{StageSessions, StageWork},
+};
+use tokio::sync::mpsc::UnboundedReceiver;
+use wire::{Open, Reply, Update};
+
+const ID: StageAttempt = StageAttempt {
+    request_id: 17,
+    session_id: 42,
+};
+
+struct Peer {
+    node: Node,
+    registry: SessionRegistry,
+    events: UnboundedReceiver<Event>,
+}
+
+impl Peer {
+    fn register(
+        &self,
+        load: &StageLoadRequest,
+        buyer: EndpointId,
+    ) -> Result<Arc<dyn StageSessions>> {
+        Ok(self.registry.register(self.registry.prepare(load, buyer)?))
+    }
+
+    async fn start(limit: u64) -> Result<Self> {
+        let node = make_test_node(NodeRole::Worker).await?;
+        node.set_mesh_id("stage-session-test".into()).await;
+        let (manager, events) = test_stage_session_manager(limit).await;
+        node.set_plugin_manager(manager).await;
+        let registry = SessionRegistry::new(node.id(), "stage-session".into());
+        node.set_stage_control_handle(spawn_stage_control_with_sessions(
+            Default::default(),
+            Some(registry.clone()),
+        ))
+        .await;
+        node.start_accepting();
+        Ok(Self {
+            node,
+            registry,
+            events,
+        })
+    }
+
+    async fn join(&self, other: &Peer) -> Result<()> {
+        let invite = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(serde_json::to_vec(&other.node.endpoint.addr())?);
+        tokio::time::timeout(Duration::from_secs(15), self.node.join(&invite)).await??;
+        wait_for_peer(&self.node, other.node.id()).await;
+        wait_for_peer(&other.node, self.node.id()).await;
+        Ok(())
+    }
+
+    async fn shutdown(self) {
+        self.node.shutdown_control_listener().await;
+        self.node.plugin_manager().await.unwrap().shutdown().await;
+        self.node.close_endpoint().await;
+    }
+}
+
+fn load(nodes: &[&Peer], index: usize) -> StageLoadRequest {
+    let mut load = stage_load_request();
+    load.manifest_sha256 = "a5".repeat(32);
+    load.coordinator_id = Some(nodes[0].node.id());
+    load.topology_stages = nodes
+        .iter()
+        .enumerate()
+        .map(|(i, peer)| {
+            let stage_index = u32::try_from(i).unwrap();
+            StageTopologyStageDescriptor {
+                stage_id: format!("stage-{i}"),
+                stage_index,
+                node_id: peer.node.id(),
+                layer_start: 4 * stage_index,
+                layer_end: 4 * (stage_index + 1),
+                bind_addr: String::new(),
+            }
+        })
+        .collect();
+    let stage = &load.topology_stages[index];
+    load.stage_id.clone_from(&stage.stage_id);
+    load.stage_index = stage.stage_index;
+    load.layer_start = stage.layer_start;
+    load.layer_end = stage.layer_end;
+    load
+}
+
+fn assert_worker_report(
+    peer: &mut Peer,
+    buyer: EndpointId,
+    expected: StageUsage,
+    outcome: StageOutcome,
+) {
+    let report = peer.events.try_recv().unwrap();
+    let Event::Finish {
+        session,
+        usage,
+        outcome: actual,
+    } = report
+    else {
+        panic!("expected terminal report")
+    };
+    assert_eq!(session.role, StageRole::Worker);
+    assert_eq!(session.buyer_id, buyer.to_string());
+    assert_eq!(session.worker_id, peer.node.id().to_string());
+    assert_eq!(actual, outcome);
+    assert_eq!(usage, Some(expected));
+    assert!(peer.events.try_recv().is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_worker_must_extend_and_settles_its_own_partial_work() -> Result<()> {
+    let mut buyer = Peer::start(512).await?;
+    let mut middle = Peer::start(512).await?;
+    let mut last = Peer::start(256).await?;
+    middle.join(&buyer).await?;
+    last.join(&buyer).await?;
+    let nodes = [&buyer, &middle, &last];
+    let buyer_id = buyer.node.id();
+    let coordinator = coordinator::Coordinator::new(
+        buyer.node.clone(),
+        buyer.registry.clone(),
+        &load(&nodes, 0),
+    )?;
+    let stage1 = middle.register(&load(&nodes, 1), buyer_id)?;
+    let stage2 = last.register(&load(&nodes, 2), buyer_id)?;
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        let attempt = coordinator.begin(ID, None)?;
+        let first = attempt.authorize(0)?;
+        assert!(Arc::ptr_eq(&first, &attempt.authorize(256)?));
+        first.reserve(StageWork::Prefill(256))?.complete();
+        stage1
+            .session(ID)?
+            .reserve(StageWork::Prefill(240))?
+            .complete();
+        stage2
+            .session(ID)?
+            .reserve(StageWork::Decode(1))?
+            .complete();
+        assert!(attempt.authorize(257).is_err());
+        assert!(attempt.authorize(1).is_err());
+        attempt.finish(Outcome::Failed);
+        assert!(first.reserve(StageWork::Decode(1)).is_err());
+        assert!(stage1.session(ID).is_err() && stage2.session(ID).is_err());
+        Ok(())
+    })
+    .await??;
+    let usage1 = StageUsage {
+        prefill_tokens: 240,
+        ..Default::default()
+    };
+    let usage2 = StageUsage {
+        decode_tokens: 1,
+        ..Default::default()
+    };
+    for (peer, usage) in [(&mut middle, usage1), (&mut last, usage2)] {
+        for limit in [256, 512] {
+            assert!(
+                matches!(peer.events.try_recv()?, Event::Authorize { work_limit, .. } if work_limit == limit)
+            );
+        }
+        assert_worker_report(peer, buyer_id, usage, StageOutcome::Failed);
+    }
+    let reports: Vec<_> = std::iter::from_fn(|| buyer.events.try_recv().ok())
+        .filter_map(|event| match event {
+            Event::Finish {
+                session,
+                usage,
+                outcome: StageOutcome::Failed,
+            } => Some((session.role, usage)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reports.len(), 3);
+    assert!(reports.contains(&(StageRole::Buyer, Some(usage1))));
+    assert!(reports.contains(&(StageRole::Buyer, Some(usage2))));
+    assert!(reports.contains(&(
+        StageRole::Worker,
+        Some(StageUsage {
+            prefill_tokens: 256,
+            ..Default::default()
+        })
+    )));
+    tokio::join!(buyer.shutdown(), middle.shutdown(), last.shutdown());
+    Ok(())
+}
+
+#[tokio::test]
+async fn loaded_stage_checks_authenticated_buyer_revision_run_and_layers() -> Result<()> {
+    let buyer = Peer::start(512).await?;
+    let mut worker = Peer::start(512).await?;
+    let load = load(&[&buyer, &worker], 1);
+    let buyer_id = buyer.node.id();
+    let stage = worker.register(&load, buyer_id)?;
+    let mut open = Open {
+        binding: Binding::new(&load, &load.topology_stages[1])?,
+        request_id: ID.request_id,
+        session_id: ID.session_id,
+        work_limit: 5,
+    };
+    assert!(worker.registry.claim(worker.node.id(), &open).is_err());
+    for change in [
+        |b: &mut Binding| b.model_revision.push('x'),
+        |b: &mut Binding| b.run_id.push('x'),
+        |b: &mut Binding| b.topology_id.push('x'),
+        |b: &mut Binding| b.stage_id.push('x'),
+        |b: &mut Binding| b.layer_start += 1,
+        |b: &mut Binding| b.layer_end += 1,
+    ] {
+        let original = open.binding.clone();
+        change(&mut open.binding);
+        assert!(worker.registry.claim(buyer_id, &open).is_err());
+        open.binding = original;
+    }
+    let claim = worker.registry.claim(buyer_id, &open)?;
+    assert!(worker.registry.claim(buyer_id, &open).is_err());
+    assert!(stage.session(ID)?.reserve(StageWork::Decode(1)).is_err());
+    drop(claim);
+    assert!(worker.registry.claim(buyer_id, &open).is_err());
+    assert!(worker.events.try_recv().is_err());
+    tokio::join!(buyer.shutdown(), worker.shutdown());
+    Ok(())
+}
+
+#[tokio::test]
+async fn duplicate_and_stale_grants_do_not_add_credit_and_close_waits_for_inflight_work()
+-> Result<()> {
+    let buyer = Peer::start(512).await?;
+    let mut worker = Peer::start(512).await?;
+    worker.join(&buyer).await?;
+    let load = load(&[&buyer, &worker], 1);
+    let stage = worker.register(&load, buyer.node.id())?;
+    let (mut send, mut recv) = open_attempt(&buyer, &worker, &load, ID, 1).await?;
+    let allowance = stage.session(ID)?;
+    allowance.reserve(StageWork::Decode(1))?.complete();
+    for limit in [2, 2, 1] {
+        wire::send(&mut send, &Update::Extend { work_limit: limit }).await?;
+        assert!(matches!(
+            wire::read(&mut recv).await?,
+            Reply::Granted { work_limit: 2 }
+        ));
+    }
+    let pending = allowance.reserve(StageWork::Verify(1))?;
+    assert!(allowance.reserve(StageWork::Decode(1)).is_err());
+    wire::send(
+        &mut send,
+        &Update::Finish {
+            outcome: StageOutcome::Cancelled,
+        },
+    )
+    .await?;
+    for limit in [1, 2] {
+        assert!(
+            matches!(worker.events.try_recv()?, Event::Authorize{work_limit, ..} if work_limit==limit)
+        );
+    }
+    let reply = wire::read(&mut recv);
+    tokio::pin!(reply);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), &mut reply)
+            .await
+            .is_err()
+    );
+    pending.complete();
+    let expected = StageUsage {
+        decode_tokens: 1,
+        verify_tokens: 1,
+        prefill_tokens: 0,
+    };
+    assert!(
+        matches!(reply.await?, Reply::Finished {usage, outcome: StageOutcome::Cancelled} if usage == expected)
+    );
+    assert_worker_report(
+        &mut worker,
+        buyer.node.id(),
+        expected,
+        StageOutcome::Cancelled,
+    );
+    tokio::join!(buyer.shutdown(), worker.shutdown());
+    Ok(())
+}
+
+type TestStream = (iroh::endpoint::SendStream, iroh::endpoint::RecvStream);
+
+async fn open_attempt(
+    buyer: &Peer,
+    worker: &Peer,
+    load: &StageLoadRequest,
+    id: StageAttempt,
+    work_limit: u64,
+) -> Result<TestStream> {
+    let (mut send, mut recv) = buyer
+        .node
+        .open_mesh_subprotocol_stream(worker.node.id(), PROTOCOL, MAJOR)
+        .await?;
+    wire::send(
+        &mut send,
+        &Open {
+            binding: Binding::new(load, &load.topology_stages[1])?,
+            request_id: id.request_id,
+            session_id: id.session_id,
+            work_limit,
+        },
+    )
+    .await?;
+    assert!(matches!(
+        wire::read(&mut recv).await?,
+        Reply::Granted { work_limit: actual } if actual == work_limit
+    ));
+    Ok((send, recv))
+}
+
+async fn complete_decode((mut send, mut recv): TestStream, count: u64) -> Result<()> {
+    wire::send(
+        &mut send,
+        &Update::Finish {
+            outcome: StageOutcome::Completed,
+        },
+    )
+    .await?;
+    let Reply::Finished { usage, outcome } = wire::read(&mut recv).await? else {
+        panic!("expected terminal usage");
+    };
+    assert_eq!(outcome, StageOutcome::Completed);
+    assert_eq!(usage.decode_tokens, count);
+    Ok(())
+}
+
+#[tokio::test]
+async fn losing_control_stream_isolates_concurrent_work_and_the_retry() -> Result<()> {
+    let buyer = Peer::start(512).await?;
+    let mut worker = Peer::start(512).await?;
+    worker.join(&buyer).await?;
+    let load = load(&[&buyer, &worker], 1);
+    let stage = worker.register(&load, buyer.node.id())?;
+    let other = StageAttempt {
+        request_id: 18,
+        session_id: 43,
+    };
+    let retry = StageAttempt {
+        request_id: 19,
+        ..ID
+    };
+    let ((mut send, mut recv), sibling) = tokio::try_join!(
+        open_attempt(&buyer, &worker, &load, ID, 4),
+        open_attempt(&buyer, &worker, &load, other, 2),
+    )?;
+    let pending = stage.session(other)?.reserve(StageWork::Decode(1))?;
+    let lost = stage.session(ID)?;
+    lost.reserve(StageWork::Prefill(4))?.complete();
+    for _ in 0..2 {
+        wire::send(&mut send, &Update::Extend { work_limit: 5 }).await?;
+        assert!(matches!(
+            wire::read(&mut recv).await?,
+            Reply::Granted { work_limit: 5 }
+        ));
+    }
+    lost.reserve(StageWork::Prefill(1))?.complete();
+    assert!(lost.reserve(StageWork::Decode(1)).is_err());
+    drop((send, recv));
+
+    // Two opens, one effective extension, and exactly one failure report.
+    let mut grants = Vec::new();
+    let failed = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match worker.events.recv().await.unwrap() {
+                Event::Authorize { work_limit, .. } => grants.push(work_limit),
+                Event::Finish {
+                    session,
+                    usage,
+                    outcome,
+                } => {
+                    assert_eq!(outcome, StageOutcome::Failed);
+                    assert_eq!(usage.unwrap().prefill_tokens, 5);
+                    break session.attempt_id;
+                }
+            }
+        }
+    })
+    .await?;
+    grants.sort_unstable();
+    assert_eq!(grants, [2, 4, 5]);
+    assert!(lost.reserve(StageWork::Decode(1)).is_err());
+
+    // A new request may reuse the same runtime session, never its grant.
+    let fresh = open_attempt(&buyer, &worker, &load, retry, 1).await?;
+    assert!(lost.extend(6).is_err());
+    let replacement = stage.session(retry)?;
+    replacement.reserve(StageWork::Decode(1))?.complete();
+    assert!(replacement.reserve(StageWork::Decode(1)).is_err());
+    pending.complete();
+    stage
+        .session(other)?
+        .reserve(StageWork::Decode(1))?
+        .complete();
+    tokio::try_join!(complete_decode(sibling, 2), complete_decode(fresh, 1))?;
+
+    assert!(matches!(
+        worker.events.try_recv()?,
+        Event::Authorize { work_limit: 1, .. }
+    ));
+    let mut attempts = std::collections::HashSet::from([failed]);
+    for _ in 0..2 {
+        let Event::Finish {
+            session,
+            outcome: StageOutcome::Completed,
+            ..
+        } = worker.events.try_recv()?
+        else {
+            panic!("expected completion for sibling or retry");
+        };
+        assert!(attempts.insert(session.attempt_id));
+    }
+    assert!(worker.events.try_recv().is_err());
+    tokio::join!(buyer.shutdown(), worker.shutdown());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn co_located_worker_requires_approval_and_settles_once_without_a_network_hop() -> Result<()>
+{
+    let mut buyer = Peer::start(512).await?;
+    let nodes = [&buyer, &buyer];
+    let stage = buyer.register(&load(&nodes, 1), buyer.node.id())?;
+    let coordinator = coordinator::Coordinator::new(
+        buyer.node.clone(),
+        buyer.registry.clone(),
+        &load(&nodes, 0),
+    )?;
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        let attempt = coordinator.begin(ID, None)?;
+        attempt.authorize(0)?;
+        attempt
+            .authorize(257)?
+            .reserve(StageWork::Prefill(257))?
+            .complete();
+        stage
+            .session(ID)?
+            .reserve(StageWork::Prefill(250))?
+            .complete();
+        attempt.finish(Outcome::Completed);
+        attempt.finish(Outcome::Failed);
+        assert!(attempt.authorize(258).is_err());
+        assert!(stage.session(ID).is_err());
+        Ok(())
+    })
+    .await??;
+    let mut counts = Vec::new();
+    while let Ok(event) = buyer.events.try_recv() {
+        if let Event::Finish {
+            session,
+            usage,
+            outcome,
+        } = event
+        {
+            assert_eq!(session.role, StageRole::Worker);
+            assert_eq!(outcome, StageOutcome::Completed);
+            counts.push(usage.unwrap().prefill_tokens);
+        }
+    }
+    counts.sort_unstable();
+    assert_eq!(counts, [250, 257]);
+    buyer.shutdown().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn worker_shutdown_waits_for_usage_and_keeps_a_half_closed_report() -> Result<()> {
+    let buyer = Peer::start(8).await?;
+    let mut worker = Peer::start(8).await?;
+    worker.join(&buyer).await?;
+    let load = load(&[&buyer, &worker], 1);
+    let stage = worker.register(&load, buyer.node.id())?;
+    let stream = open_attempt(&buyer, &worker, &load, ID, 2).await?;
+    assert!(matches!(worker.events.try_recv()?, Event::Authorize { .. }));
+    let allowance = stage.session(ID)?;
+    let pending = allowance.reserve(StageWork::Decode(1))?;
+    let node = worker.node.clone();
+    let stopping = node.shutdown_control_listener();
+    tokio::pin!(stopping);
+    // Wait for admission to close without relying on scheduling delays.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::select! {
+            _ = &mut stopping => panic!("shutdown raced the pending decode"),
+            _ = async {
+                while allowance.extend(2).is_ok() {
+                    tokio::task::yield_now().await;
+                }
+            } => {}
+        }
+    })
+    .await?;
+    assert!(worker.registry.track().is_err());
+    assert!(node.stage_session_hooks(&load, None).await.is_err());
+    pending.complete();
+    tokio::time::timeout(Duration::from_secs(5), stopping).await?;
+    let usage = StageUsage {
+        decode_tokens: 1,
+        ..Default::default()
+    };
+    assert_worker_report(&mut worker, buyer.node.id(), usage, StageOutcome::Failed);
+    // The worker has already sent Finished and stopped reading. The buyer
+    // must still collect that usage even though it cannot write Finish.
+    tokio::time::timeout(Duration::from_secs(5), stream.0.stopped()).await??;
+    let report = tokio::time::timeout(
+        Duration::from_secs(5),
+        coordinator::finish_stream(stream, StageOutcome::Cancelled),
+    )
+    .await??;
+    assert_eq!(report, (usage, StageOutcome::Failed));
+    tokio::join!(buyer.shutdown(), worker.shutdown());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn coordinator_shutdown_waits_for_its_terminal_call_and_rejects_more_work() -> Result<()> {
+    let mut buyer = Peer::start(256).await?;
+    let nodes = [&buyer, &buyer];
+    let _stage = buyer.register(&load(&nodes, 1), buyer.node.id())?;
+    let coordinator = coordinator::Coordinator::new(
+        buyer.node.clone(),
+        buyer.registry.clone(),
+        &load(&nodes, 0),
+    )?;
+    let attempt = tokio::task::spawn_blocking(move || -> Result<_> {
+        let attempt = coordinator.begin(ID, None)?;
+        attempt
+            .authorize(1)?
+            .reserve(StageWork::Decode(1))?
+            .complete();
+        Ok(attempt)
+    })
+    .await??;
+    let mut draining = buyer.registry.track()?;
+    let node = buyer.node.clone();
+    let stopped = tokio::spawn(async move { node.shutdown_control_listener().await });
+    tokio::time::timeout(Duration::from_secs(5), draining.changed()).await??;
+    drop(draining);
+    tokio::task::spawn_blocking(move || {
+        assert!(attempt.authorize(2).is_err());
+        attempt.finish(Outcome::Cancelled);
+    })
+    .await?;
+    tokio::time::timeout(Duration::from_secs(5), stopped).await??;
+    let mut counts = std::iter::from_fn(|| buyer.events.try_recv().ok())
+        .filter_map(|event| match event {
+            Event::Finish {
+                outcome: StageOutcome::Cancelled,
+                usage: Some(usage),
+                ..
+            } => Some(usage.decode_tokens),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    counts.sort_unstable();
+    assert_eq!(counts, [0, 1]);
+    buyer.shutdown().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn session_free_nodes_keep_their_existing_serving_hooks() -> Result<()> {
+    let node = Node::new_for_tests(NodeRole::Worker).await?;
+    node.set_stage_control_handle(spawn_stage_control_with_sessions(Default::default(), None))
+        .await;
+    assert!(
+        node.stage_session_hooks(&stage_load_request(), None)
+            .await?
+            .is_none()
+    );
+    node.shutdown_control_listener().await;
+    node.close_endpoint().await;
+    Ok(())
+}
+
+#[test]
+fn buyer_rejects_inconsistent_or_overflowing_worker_reports() {
+    use StageOutcome::{Cancelled, Completed, Failed, Unknown};
+    use coordinator::validate_report;
+    let usage = StageUsage {
+        prefill_tokens: 250,
+        decode_tokens: 4,
+        verify_tokens: 2,
+    };
+    assert!(validate_report(256, Completed, usage, Completed).is_ok());
+    assert!(validate_report(255, Completed, usage, Completed).is_err());
+    assert!(validate_report(256, Cancelled, usage, Completed).is_err());
+    assert!(validate_report(256, Completed, usage, Failed).is_ok());
+    assert!(validate_report(256, Completed, usage, Unknown).is_err());
+    let overflowing = StageUsage {
+        prefill_tokens: u64::MAX,
+        ..usage
+    };
+    assert!(validate_report(u64::MAX, Completed, overflowing, Completed).is_err());
+}

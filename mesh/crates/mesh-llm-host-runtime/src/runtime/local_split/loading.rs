@@ -10,7 +10,6 @@ use crate::inference::skippy;
 use crate::mesh;
 use crate::models;
 use crate::plugin;
-use crate::runtime::local::skippy_native_model_open_events;
 use crate::runtime::local_package::{
     split_node_labels, split_participant_set_hash, split_topology_hash,
 };
@@ -23,6 +22,8 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+mod stage0;
 
 pub(super) const MIN_STAGE_SOURCE_LOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const STAGE_SOURCE_LOAD_ALLOWANCE: Duration = Duration::from_secs(10 * 60);
@@ -420,43 +421,8 @@ pub(super) async fn load_split_runtime_generation_inner(
             .map(std::path::PathBuf::from),
     )
     .await;
-    let node_for_hook = spec.node.clone();
     let model_ref = spec.model_ref.to_string();
-    let live_defaults_generation = settings.live_defaults_generation;
-    let reporter_model_ref = model_ref.clone();
-    let skippy_telemetry = spec.skippy_telemetry.clone();
-    let guardrail_telemetry = spec.survey_telemetry.clone();
-    let serving_hooks_factory = spec.serving_hooks_factory.clone();
-    let openai_guardrails =
-        skippy::skippy_openai_guardrails_for_policy_handle(spec.openai_guardrail_policy.clone());
-    let _ = emit_event(OutputEvent::ModelLoading {
-        model: model_ref.clone(),
-        source: None,
-    });
-    let handle = tokio::task::spawn_blocking(move || {
-        skippy::SkippyModelHandle::load_stage0_runtime_options_with_openai_args_and_open_events(
-            runtime_options,
-            settings.embedded_openai.clone(),
-            Some(crate::plugin::exchange_policy::compose_node_hooks(
-                node_for_hook,
-            )),
-            skippy_telemetry,
-            // Split downstream loads have no `LoadOperation` reservation of
-            // their own (event-system-fixes deferral D2 scopes
-            // `ModelLoadProgress` to the single-node runtime-load path) --
-            // degrade rather than fabricate an uncorrelated root.
-            Some(skippy_native_model_open_events(reporter_model_ref, None)),
-            skippy::SkippyOpenAiGuardrailOptions::new(Some(openai_guardrails), guardrail_telemetry),
-            serving_hooks_factory,
-        )
-    })
-    .await
-    .context("join load skippy stage0 config task")??;
-    spec.node.live_request_defaults.sync_after_load(
-        &model_ref,
-        live_defaults_generation,
-        &spec.node.live_request_defaults.serving_backends(),
-    );
+    let handle = stage0::load(spec, &settings, runtime_options, &stage0_status_load).await?;
     let stage0_output = handle
         .output_activation_boundary()
         .context("stage 0 graph did not expose its output activation boundary")?;

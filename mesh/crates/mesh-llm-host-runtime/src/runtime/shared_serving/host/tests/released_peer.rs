@@ -33,7 +33,6 @@ pub(super) async fn exercise(binary: &Path, directory: &Path) -> Result<()> {
             "--console",
             &console_port.to_string(),
             "--headless",
-            "--no-default-plugins",
             "--disable-iroh-relays",
             "--mesh-discovery-mode",
             "mdns",
