@@ -100,18 +100,21 @@ mod tests {
                 name: "capsules",
                 github_url: "https://github.com/Mesh-LLM/capsules",
                 min_version: "v0.1.26",
+                min_version_reason: None,
                 description: "Keeps a signed, digest-only record of each request this node serves.",
             },
             DefaultPlugin {
                 name: "flash-moe",
                 github_url: "https://github.com/Mesh-LLM/flash-moe-plugin",
                 min_version: "v0.1.2",
+                min_version_reason: None,
                 description: "Connects mesh-llm to a Flash-MoE endpoint.",
             },
             DefaultPlugin {
                 name: "blackboard",
                 github_url: "https://github.com/Mesh-LLM/blackboard-plugin",
                 min_version: "v0.1.4",
+                min_version_reason: None,
                 description: "Shared mesh blackboard for agent coordination.",
             },
         ]

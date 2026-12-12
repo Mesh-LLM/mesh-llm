@@ -300,11 +300,15 @@ handlers for pages and config sections.
 - use the exemplar's self-contained `bundle/host-contract.d.ts` for author
   types; do not import private types from `mesh/crates/mesh-llm-ui`
 
-`mesh-llm setup` installs and enables the default plugins, today `capsules`,
-with no prompt in attended and unattended runs alike; `--skip-plugin-install`
-opts out. Setup says what it is about to install before it reads the plugin
-catalog. The list is compiled into mesh-llm together with the GitHub
-repository each plugin comes from (`Mesh-LLM/capsules`). The plugin catalog
+`mesh-llm setup` recommends the default plugins, today `capsules` and
+`openai-endpoint`, and installs the ones you keep; `--skip-plugin-install`
+opts out of the step (the background-service question still runs). An
+interactive terminal shows one check-list where space toggles a plugin, Enter
+installs the checked ones and Esc keeps none; `--yes`, `--no-interactive` and a
+run with no terminal print the same list and install it without asking. Setup
+says what it is about to install before it reads the plugin catalog. The list is
+compiled into mesh-llm together with the GitHub repository each plugin comes from
+(`Mesh-LLM/capsules`, `Mesh-LLM/openai-endpoint-plugin`). The plugin catalog
 supplies only the pinned release version and checksums, so write access to the
 catalog never decides which code a fresh setup installs, and setup refuses a
 catalog entry that points a default plugin at another repository.
@@ -323,10 +327,12 @@ line may be written `export KEY=value`; on Linux systemd does not read
 shell syntax is reported instead of guessed. An install problem prints a
 warning and the retry command `mesh-llm plugins install capsules` (prefixed
 with `MESH_LLM_PLUGIN_DIR=` when setup installed into the service's store),
-setup still succeeds, and the next setup run retries a plugin that failed. Setup
-installs capsules only at a release that keeps checkpoint delivery off by default
-(v0.1.26 or newer; see Capsules below): while the catalog pins an older one, it
-warns that capsules was not installed and tries again on the next run.
+setup still succeeds, and the next setup run retries a plugin that failed. Each
+default plugin carries its own oldest usable release: `capsules` installs only
+at a release that keeps checkpoint delivery off by default (v0.1.26 or newer;
+see Capsules below), and `openai-endpoint` at v0.3.0 or newer. While the catalog
+pins an older one, setup warns that the plugin was not installed, gives that
+plugin's own reason when it has one, and tries again on the next run.
 
 Install multiple independent plugins in one command using catalog names,
 GitHub `owner/repo` references, or GitHub URLs:

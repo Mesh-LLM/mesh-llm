@@ -18,7 +18,7 @@ use super::{
 };
 use crate::default_plugins::{
     DEFAULT_PLUGINS, DefaultPlugin, SetupPluginsOutcome, install_default_plugins_from_catalog,
-    pending_default_plugins, read_setup_catalog, retry_helps,
+    pending_default_plugins, pending_default_plugins_across, read_setup_catalog, retry_helps,
 };
 use crate::runtime_native::{
     NativeRuntimeConfigSelection, SetupNativeRuntimeOptions, SetupNativeRuntimeOutcome,
@@ -261,6 +261,43 @@ impl<'a> CliSetupActions<'a> {
         Ok(())
     }
 
+    /// The default plugins still pending in a store setup might install into.
+    ///
+    /// The install store is only chosen by the service question, which comes
+    /// after this recommendation, so a plugin offered in the invoking shell's
+    /// store but never in the service's must still be offered here — otherwise
+    /// the service store never receives it. The install step filters the
+    /// selection against the store actually chosen, so a plugin offered in the
+    /// selected store is still left alone.
+    fn pending_default_plugins_for_setup(
+        &self,
+        invoking: &PluginInstallOptions,
+    ) -> Result<Vec<DefaultPlugin>> {
+        // Tests pin one store: there is no second candidate to consider.
+        if self.plugin_options.is_some() {
+            return pending_default_plugins(&invoking.store_root);
+        }
+        let mut roots = vec![invoking.store_root.clone()];
+        if let Some(service_root) = self.service_plugin_store_root()
+            && service_root != invoking.store_root
+        {
+            roots.push(service_root);
+        }
+        let roots: Vec<&std::path::Path> = roots.iter().map(std::path::PathBuf::as_path).collect();
+        pending_default_plugins_across(&roots)
+    }
+
+    /// The store the service installs and starts would read, or `None` when
+    /// this platform's service store cannot be determined (the install step
+    /// then reports it if the service is actually chosen).
+    fn service_plugin_store_root(&self) -> Option<PathBuf> {
+        let context = match self.service_context.clone() {
+            Some(context) => context,
+            None => ServiceInstallContext::detect(self.environment.platform, true).ok()?,
+        };
+        service_plugin_store(&context).ok()
+    }
+
     /// Show what the default plugins do and let the operator keep or drop
     /// each one. Nothing installs here: the store the plugins land in is
     /// only known once the service question is answered. Never fails setup.
@@ -274,7 +311,7 @@ impl<'a> CliSetupActions<'a> {
         };
         let mut pending = DEFAULT_PLUGINS.to_vec();
         let final_outcome: Option<SetupPluginsOutcome> = match options {
-            Ok(options) => match pending_default_plugins(&options.store_root) {
+            Ok(options) => match self.pending_default_plugins_for_setup(&options) {
                 Err(error) => Some(SetupPluginsOutcome::Unavailable(format!("{error:#}"))),
                 Ok(offered_pending) if offered_pending.is_empty() => {
                     Some(SetupPluginsOutcome::AlreadyOffered)

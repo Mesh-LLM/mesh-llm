@@ -110,8 +110,12 @@ fn build_core_steps(
     let install_plugins = matches!(plugins, SetupPluginsPlan::InstallDefaults);
     match service {
         SetupServicePlan::Ask => {
+            // Ask whether or not plugins install: with --skip-plugin-install
+            // the service plan would otherwise stay `Ask`, no DecideService
+            // step would run, and the service step would silently skip the
+            // question the operator must still be shown.
+            steps.push(SetupStep::DecideService);
             if install_plugins {
-                steps.push(SetupStep::DecideService);
                 steps.push(SetupStep::InstallPlugins);
             }
             steps.push(SetupStep::InstallService);

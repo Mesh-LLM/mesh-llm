@@ -73,7 +73,7 @@ Options:
   --no-setup                 Do not run \
                              \
 mesh-llm setup automatically after install.
-                             Setup installs and enables the default plugins (capsules) unless told not to.
+                             Setup recommends and installs the default plugins (capsules, openai-endpoint) unless told not to.
   --skip-plugin-install      Pass --skip-plugin-install through to mesh-llm setup, so it does not install the default plugins.
   --service                  Legacy compatibility flag. Passes --service through to \
                              \

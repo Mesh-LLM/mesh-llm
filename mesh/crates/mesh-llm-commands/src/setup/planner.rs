@@ -47,8 +47,10 @@ pub fn plan_setup(
     } else {
         SetupRuntimePlan::InstallAndPrune
     };
-    // The default plugins install in attended and unattended setup alike, with
-    // no prompt; `--skip-plugin-install` is the opt-out.
+    // Setup recommends the default plugins in every mode and installs what an
+    // interactive operator keeps (all of them unattended); the picker itself
+    // runs during the run, after the runtime steps. `--skip-plugin-install`
+    // is the opt-out and does not touch the service question.
     let plugins = if options.skip_plugin_install {
         SetupPluginsPlan::Skip
     } else {

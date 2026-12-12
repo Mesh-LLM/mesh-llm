@@ -288,6 +288,26 @@ fn skip_plugin_install_opts_out_in_every_mode() {
     }
 }
 
+/// `--skip-plugin-install` is only about plugins: an attended run still asks
+/// about the background service, which the plan must not leave undecided
+/// without a place to ask.
+#[test]
+fn skip_plugin_install_still_asks_the_service_question_when_attended() {
+    let steps = plugin_steps(
+        SetupOptions {
+            skip_runtime: true,
+            skip_plugin_install: true,
+            ..SetupOptions::default()
+        },
+        true,
+    );
+    assert_eq!(
+        steps,
+        vec![SetupStep::DecideService, SetupStep::InstallService],
+        "the service question must run even with the plugin install skipped"
+    );
+}
+
 /// Plugins recommend before the service question, install after it, and the
 /// service installs last, so its node finds the plugins.
 #[test]

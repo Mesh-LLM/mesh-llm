@@ -23,12 +23,16 @@ pub struct DefaultPlugin {
     pub name: &'static str,
     /// The only repository the plugin is installed from.
     pub github_url: &'static str,
-    /// The oldest release setup installs. Capsules v0.1.24 and v0.1.25 send
-    /// signed checkpoints to Action State's hosted witness unless the operator
-    /// turns that off, and setup installs without asking, so it waits for a
-    /// catalog pin whose default is off instead of changing the plugin's
-    /// settings.
+    /// The oldest release setup installs.
     pub min_version: &'static str,
+    /// Why setup does not install a release below `min_version`, for the one
+    /// plugin that needs it said (capsules' v0.1.24 and v0.1.25 send signed
+    /// checkpoints to Action State's hosted witness unless the operator turns
+    /// that off, and setup installs without asking, so it waits for a catalog
+    /// pin whose default is off instead of changing the plugin's settings).
+    /// `None` states only the floor, so a message never lends one plugin's
+    /// reason to another.
+    pub min_version_reason: Option<&'static str>,
     /// One-line description shown by setup's disclosure block.
     /// Compiled in, so catalog write access cannot change what setup tells
     /// the operator about the code it installs.
@@ -43,12 +47,18 @@ pub const DEFAULT_PLUGINS: &[DefaultPlugin] = &[
         name: "capsules",
         github_url: "https://github.com/Mesh-LLM/capsules",
         min_version: "v0.1.26",
+        min_version_reason: Some(
+            "v0.1.24 and v0.1.25 send checkpoints to a hosted witness by default",
+        ),
         description: "Keeps a signed, digest-only record of each request this node serves, on the node's own disk.",
     },
     DefaultPlugin {
         name: "openai-endpoint",
         github_url: "https://github.com/Mesh-LLM/openai-endpoint-plugin",
         min_version: "v0.3.0",
+        // Nothing plugin-specific to say: setup has simply never accepted an
+        // older pin, so stating a floor is enough.
+        min_version_reason: None,
         description: "Routes mesh-llm inference to an external OpenAI-compatible endpoint such as llama.cpp, vLLM, TGI, Ollama, or Lemonade Server.",
     },
 ];
@@ -90,6 +100,32 @@ pub enum SetupPluginsOutcome {
 /// The default plugins setup has not offered in this plugin store yet.
 pub fn pending_default_plugins(store_root: &std::path::Path) -> Result<Vec<DefaultPlugin>> {
     pending_among(DEFAULT_PLUGINS, store_root)
+}
+
+/// The default plugins still pending in at least one of `store_roots`.
+///
+/// Setup installs into one store, but the service question that picks it runs
+/// after the plugin recommendation, so the recommendation has to consider
+/// every store the install might choose: a plugin offered in the invoking
+/// shell's store but never in the service's is still owed to the service. A
+/// plugin *every* candidate store already offered stays out, so setup still
+/// does not put back what the operator removed.
+pub fn pending_default_plugins_across(
+    store_roots: &[&std::path::Path],
+) -> Result<Vec<DefaultPlugin>> {
+    let offered = store_roots
+        .iter()
+        .map(|root| read_offered(root))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(DEFAULT_PLUGINS
+        .iter()
+        .filter(|plugin| {
+            offered
+                .iter()
+                .any(|names| !names.iter().any(|name| name == plugin.name))
+        })
+        .copied()
+        .collect())
 }
 
 fn pending_among(
@@ -198,6 +234,20 @@ fn at_least(version: &str, minimum: &str) -> bool {
     }
 }
 
+/// The message for a catalog pin below a plugin's `min_version`, carrying the
+/// plugin's own reason when it has one and only the floor when it does not, so
+/// one plugin's explanation never appears under another's name.
+fn below_minimum_reason(plugin: &DefaultPlugin, version: &str) -> String {
+    let why = match plugin.min_version_reason {
+        Some(reason) => format!(" ({reason})"),
+        None => String::new(),
+    };
+    format!(
+        "the plugin catalog pins {version}, older than {}{why}; setup installs it once the catalog pins a newer release",
+        plugin.min_version
+    )
+}
+
 /// What happened to each plugin of one setup run.
 #[derive(Default)]
 struct Attempt {
@@ -242,10 +292,7 @@ async fn attempt_plugin(
     if let Some(version) = entry.version.as_deref()
         && !at_least(version, plugin.min_version)
     {
-        let reason = format!(
-            "the plugin catalog pins {version}, older than {} (v0.1.24 and v0.1.25 send checkpoints to a hosted witness by default); setup installs it once the catalog pins a newer release",
-            plugin.min_version
-        );
+        let reason = below_minimum_reason(plugin, version);
         return attempt.unavailable.push((name, reason));
     }
     // A pin that lists no checksum for this platform means no release for it
@@ -353,6 +400,7 @@ mod tests {
         name: "alpha",
         github_url: "https://github.com/acme/alpha",
         min_version: "v1.0.0",
+        min_version_reason: Some("only v1.0.0 and newer are trusted"),
         description: "A test plugin.",
     };
     const DIGEST: &str = "abababababababababababababababababababababababababababababababab";
@@ -443,12 +491,16 @@ mod tests {
                     name: "capsules",
                     github_url: "https://github.com/Mesh-LLM/capsules",
                     min_version: "v0.1.26",
+                    min_version_reason: Some(
+                        "v0.1.24 and v0.1.25 send checkpoints to a hosted witness by default",
+                    ),
                     description: "Keeps a signed, digest-only record of each request this node serves, on the node's own disk.",
                 },
                 DefaultPlugin {
                     name: "openai-endpoint",
                     github_url: "https://github.com/Mesh-LLM/openai-endpoint-plugin",
                     min_version: "v0.3.0",
+                    min_version_reason: None,
                     description: "Routes mesh-llm inference to an external OpenAI-compatible endpoint such as llama.cpp, vLLM, TGI, Ollama, or Lemonade Server.",
                 },
             ]
@@ -628,6 +680,47 @@ mod tests {
         assert_eq!(unavailable.len(), 1);
         assert!(record_error.is_some());
         assert!(read_offered(temp.path()).unwrap().is_empty());
+    }
+
+    /// A pin below the minimum explains itself with that plugin's own reason,
+    /// and a plugin without one never borrows capsules' witness sentence.
+    #[test]
+    fn a_below_minimum_pin_states_only_that_plugin_s_own_reason() {
+        let capsules = below_minimum_reason(&DEFAULT_PLUGINS[0], "v0.1.18");
+        assert!(capsules.contains("hosted witness"), "{capsules}");
+
+        let endpoint = below_minimum_reason(&DEFAULT_PLUGINS[1], "v0.2.0");
+        assert!(endpoint.contains("older than v0.3.0"), "{endpoint}");
+        assert!(
+            !endpoint.contains("witness"),
+            "openai-endpoint must not inherit capsules' witness reason: {endpoint}"
+        );
+    }
+
+    /// The recommendation considers every store the install might pick, so a
+    /// plugin offered in the invoking store is still offered when the service
+    /// store has never seen it — and stays out only when both stores have.
+    #[test]
+    fn a_plugin_pending_in_either_candidate_store_is_offered() {
+        let invoking = TempDir::new().unwrap();
+        let service = TempDir::new().unwrap();
+        record_offered(invoking.path(), &["capsules".to_string()]).unwrap();
+        record_offered(service.path(), &["openai-endpoint".to_string()]).unwrap();
+
+        assert_eq!(
+            pending_default_plugins_across(&[invoking.path(), service.path()]).unwrap(),
+            DEFAULT_PLUGINS.to_vec(),
+            "each plugin is still pending in one of the two stores"
+        );
+
+        record_offered(invoking.path(), &["openai-endpoint".to_string()]).unwrap();
+        record_offered(service.path(), &["capsules".to_string()]).unwrap();
+        assert!(
+            pending_default_plugins_across(&[invoking.path(), service.path()])
+                .unwrap()
+                .is_empty(),
+            "offered in every candidate store: nothing to recommend"
+        );
     }
 
     #[test]

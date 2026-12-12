@@ -67,26 +67,66 @@ pub(crate) fn multi_select(message: &str, rows: &[String]) -> PickerOutcome {
     picked
 }
 
-fn run_picker(message: &str, rows: &[String]) -> PickerOutcome {
-    let mut checks = initial_checks(rows.len());
-    let mut cursor = 0usize;
-    let height = viewport_height(message, rows, terminal_columns());
-    let backend = CrosstermBackend::new(mesh_llm_events::console_err());
-    let Ok(mut terminal) = Terminal::with_options(
-        backend,
+/// The picker's terminal: ratatui's inline viewport over crossterm on the
+/// dashboard's own console writer.
+type PickerTerminal = Terminal<CrosstermBackend<mesh_llm_events::ConsoleWriter>>;
+
+/// Open the inline viewport at `height`. The inline viewport asks the terminal
+/// for its cursor position and gives up when nothing answers, leaving nothing
+/// to draw into; the caller reports that as [`PickerOutcome::Unavailable`].
+fn open_picker_terminal(height: u16) -> io::Result<PickerTerminal> {
+    Terminal::with_options(
+        CrosstermBackend::new(mesh_llm_events::console_err()),
         TerminalOptions {
             viewport: Viewport::Inline(height),
         },
-    ) else {
-        // The inline viewport asks the terminal for its cursor position and
-        // gives up when nothing answers; there is nothing to draw into then.
+    )
+}
+
+fn run_picker(message: &str, rows: &[String]) -> PickerOutcome {
+    let mut checks = initial_checks(rows.len());
+    let mut cursor = 0usize;
+    let mut columns = terminal_columns();
+    let Ok(mut terminal) = open_picker_terminal(viewport_height(message, rows, columns)) else {
         return PickerOutcome::Unavailable;
     };
+    if terminal
+        .draw(|frame| render(frame, message, rows, &checks, cursor))
+        .is_err()
+    {
+        return PickerOutcome::Unavailable;
+    }
 
-    let _ = terminal.draw(|frame| render(frame, message, rows, &checks, cursor));
     let picked = loop {
-        let Ok(Event::Key(key)) = event::read() else {
-            continue;
+        let key = match event::read() {
+            Ok(Event::Key(key)) => key,
+            Ok(Event::Resize(next_columns, _)) => {
+                if next_columns.max(1) != columns {
+                    columns = next_columns.max(1);
+                    // The viewport height was sized for the old width; a
+                    // narrower terminal wraps the same rows into more of them
+                    // and the fixed inline height would clip the tail. Rebuild
+                    // at the new width so ratatui re-wraps into a viewport that
+                    // still fits, carrying the selection across.
+                    if !rebuild_picker_terminal(
+                        &mut terminal,
+                        message,
+                        rows,
+                        &checks,
+                        cursor,
+                        columns,
+                    ) {
+                        break PickerOutcome::Unavailable;
+                    }
+                }
+                continue;
+            }
+            // Focus, mouse and paste events carry nothing for the picker.
+            Ok(_) => continue,
+            // The terminal went away (hangup, a closed pty): `event::read`
+            // keeps returning the same error, so retrying would spin at full
+            // CPU. Report that there is no picker rather than looping.
+            Err(_) => break PickerOutcome::Unavailable,
         };
         if key.kind != KeyEventKind::Press {
             continue;
@@ -99,19 +139,51 @@ fn run_picker(message: &str, rows: &[String]) -> PickerOutcome {
             (KeyCode::Enter, _) => break PickerOutcome::Kept(std::mem::take(&mut checks)),
             _ => continue,
         }
-        let _ = terminal.draw(|frame| render(frame, message, rows, &checks, cursor));
+        if terminal
+            .draw(|frame| render(frame, message, rows, &checks, cursor))
+            .is_err()
+        {
+            break PickerOutcome::Unavailable;
+        }
     };
-    // Blank the viewport out and park the cursor at its first row, where the
-    // caller prints the record. ratatui addresses every cell absolutely, so
-    // this erases exactly the rows the picker occupied — wrapping included —
-    // with no line counting of our own. `Frame::set_cursor_position` is
-    // absolute on the backend, so anchor to the viewport's own origin rather
-    // than Position::ORIGIN, which is the top of the screen.
+    close_picker_terminal(&mut terminal);
+    picked
+}
+
+/// Replace the inline viewport with one sized for `columns`, after erasing and
+/// parking the cursor at the current viewport's origin so the new viewport
+/// anchors where the old one was. Returns whether the picker may continue.
+fn rebuild_picker_terminal(
+    terminal: &mut PickerTerminal,
+    message: &str,
+    rows: &[String],
+    checks: &[bool],
+    cursor: usize,
+    columns: u16,
+) -> bool {
+    close_picker_terminal(terminal);
+    match open_picker_terminal(viewport_height(message, rows, columns)) {
+        Ok(next) => {
+            *terminal = next;
+            terminal
+                .draw(|frame| render(frame, message, rows, checks, cursor))
+                .is_ok()
+        }
+        Err(_) => false,
+    }
+}
+
+/// Blank the viewport out and park the cursor at its first row, where the
+/// caller prints the record. ratatui addresses every cell absolutely, so this
+/// erases exactly the rows the picker occupied — wrapping included — with no
+/// line counting of our own. `Frame::set_cursor_position` is absolute on the
+/// backend, so anchor to the viewport's own origin rather than Position::ORIGIN,
+/// which is the top of the screen.
+fn close_picker_terminal(terminal: &mut PickerTerminal) {
     let _ = terminal.draw(|frame| {
         Clear.render(frame.area(), frame.buffer_mut());
         frame.set_cursor_position(frame.area().as_position());
     });
-    picked
 }
 
 /// Draw one frame of the picker: the question, then each row with its cursor

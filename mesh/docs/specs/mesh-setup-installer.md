@@ -87,14 +87,24 @@ usable.
 
 ## Plugin Setup
 
-Unless `--skip-plugin-install` is passed, setup installs the default plugins,
-today `capsules`, with and without prompts. Before it reads the plugin catalog
-it prints which plugins it is about to install and how to skip them. The list
-is compiled into mesh-llm together with the GitHub repository each plugin comes
-from (`Mesh-LLM/capsules`). The plugin catalog supplies only each plugin's
-pinned release version and checksums; a catalog entry that points a default
-plugin at another repository is refused, so write access to the catalog does
-not decide which code setup installs.
+Unless `--skip-plugin-install` is passed, setup offers the default plugins,
+today `capsules` and `openai-endpoint`, and installs the ones the operator
+keeps. Setup introduces mesh-llm and runs the runtime steps first, then offers
+the plugins, then asks about the background service; the service answer selects
+the store the plugins install into, so the offer only collects a selection and
+the install runs after that question. Before it reads the plugin catalog setup
+prints which plugins it is about to install and how to skip them. An interactive
+terminal shows one check-list where space toggles a plugin, Enter installs the
+checked ones and Esc keeps none; checked rows install in disclosure order.
+`--yes`, `--no-interactive` and a run with no usable terminal install the full
+list after the same disclosure, and a terminal that cannot run the check-list
+says so instead of reporting a skip. `--skip-plugin-install` omits only this
+step and leaves the service question as it is. The list is compiled into
+mesh-llm together with the GitHub repository each plugin comes from
+(`Mesh-LLM/capsules`, `Mesh-LLM/openai-endpoint-plugin`). The plugin catalog
+supplies only each plugin's pinned release version and checksums; a catalog
+entry that points a default plugin at another repository is refused, so write
+access to the catalog does not decide which code setup installs.
 
 Each default plugin is offered once per plugin store (recorded in that store,
 `MESH_LLM_PLUGIN_DIR` or by default `~/.mesh-llm/plugins`, as
@@ -104,7 +114,11 @@ a catalog that could not be read, are not recorded and are tried again by the
 next setup run. Setup runs after the runtime and before the service, so a node
 the service starts finds the plugins. A plugin the operator removed is not
 reinstalled by later setup runs; a plugin a later release adds to the list is
-offered once.
+offered once. The offer is decided across the stores this run might install
+into, the invoking store and, when a service may be installed, the service's
+store: a plugin one store already recorded is still offered while the other has
+not seen it, and a plugin both already recorded stays out, so a removal is never
+taken back.
 
 When setup also installs the service on Linux or macOS, the store is the one
 that service reads: `MESH_LLM_PLUGIN_DIR` from its `service.env` (a relative
@@ -127,13 +141,16 @@ the plugins again; one that cannot be read at all ends the plugin step with a
 warning.
 
 Each default plugin carries the oldest release setup installs (`capsules`:
-v0.1.26). Capsules v0.1.24 and v0.1.25 send signed checkpoints to Action
-State's hosted witness unless the operator turns that off, and setup installs without
-asking, so a catalog that pins an older release (or a version that is not
-plain dotted numbers) installs nothing: setup warns that the plugin was not
-installed, does not record it as offered, and installs it on a later run once
-the catalog pins a newer release. Setup never edits the plugin's settings. A
-direct `plugins install capsules` keeps the plugin's own default.
+v0.1.26, `openai-endpoint`: v0.3.0). Capsules v0.1.24 and v0.1.25 send signed
+checkpoints to Action State's hosted witness unless the operator turns that off,
+and setup installs without asking, so capsules' warning states that reason; a
+plugin with nothing plugin-specific to say states its floor alone, so one
+plugin's reason is never lent to another. A catalog that pins an older release
+(or a version that is not plain dotted numbers) installs nothing: setup warns
+that the plugin was not installed, does not record it as offered, and installs
+it on a later run once the catalog pins a newer release. Setup never edits the
+plugin's settings. A direct `plugins install capsules` keeps the plugin's own
+default.
 
 Plugin install is optional and never fails setup: an unreachable or slow
 catalog (reads are bounded), a plugin the catalog does not list or points at
