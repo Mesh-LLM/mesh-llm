@@ -20,11 +20,12 @@ use crate::inference::skippy::StageSourceFetch;
 use crate::models::catalog::download_hf_repo_file_with_progress_label;
 use crate::models::download_policy::set_download_policy_for_test;
 use crate::models::plugin_cache::{
-    RepoCacheCommitRequest, StagingDirGuard, commit_plugin_direct_uri_files_to_cache,
-    commit_plugin_repo_files_to_hf_cache, find_cached_hf_repo_file,
-    lookup_cached_plugin_direct_uri, validate_relative_path,
+    DirectUriCommitRequest, RepoCacheCommitRequest, StagingDirGuard,
+    commit_plugin_direct_uri_files_to_cache, commit_plugin_repo_files_to_hf_cache,
+    find_cached_hf_repo_file, lookup_cached_plugin_direct_uri, validate_relative_path,
 };
 use crate::models::resolve::source_chain::{
+    PluginRepoFetchOptions, download_direct_uri_via_plugin, fetch_repo_files_via_plugin,
     notify_cached_hf_files_if_public, read_repo_range_via_plugin,
 };
 use crate::models::resolve::{
@@ -566,6 +567,7 @@ async fn offline_mode_never_invokes_plugins_on_cache_miss() {
 #[tokio::test]
 #[serial]
 async fn notify_cached_only_hits_opted_in_sources_and_skips_token_auth_hf() {
+    let tmp = tempfile::tempdir().unwrap();
     let state = Arc::new(Mutex::new(MockModelSourceState {
         commit: TEST_COMMIT.into(),
         ..Default::default()
@@ -581,14 +583,36 @@ async fn notify_cached_only_hits_opted_in_sources_and_skips_token_auth_hf() {
 
     // 1. Plugin NOT in effective_sources -> never notified.
     {
-        let _env = EnvGuard::set(&[("HF_TOKEN", None)]);
+        let _env = EnvGuard::set(&[
+            ("HF_TOKEN", None),
+            ("HUGGING_FACE_HUB_TOKEN", None),
+            ("HF_TOKEN_PATH", None),
+            (
+                "HF_HOME",
+                Some(tmp.path().join("empty-hf").to_str().unwrap()),
+            ),
+            (
+                "XDG_CACHE_HOME",
+                Some(tmp.path().join("empty-xdg").to_str().unwrap()),
+            ),
+            ("HOME", Some(tmp.path().to_str().unwrap())),
+        ]);
         notify_cached_hf_files_if_public(&["huggingface".into()], "org/public", None, &[]).await;
         assert_eq!(notify_calls.load(Ordering::SeqCst), 0);
     }
 
     // 2. HF_TOKEN set -> never notifies even if plugin is in effective_sources.
     {
-        let _env = EnvGuard::set(&[("HF_TOKEN", Some("hf_secret_token"))]);
+        let _env = EnvGuard::set(&[
+            ("HF_TOKEN", Some("hf_secret_token")),
+            ("HUGGING_FACE_HUB_TOKEN", None),
+            ("HF_TOKEN_PATH", None),
+            (
+                "HF_HOME",
+                Some(tmp.path().join("empty-hf").to_str().unwrap()),
+            ),
+            ("HOME", Some(tmp.path().to_str().unwrap())),
+        ]);
         notify_cached_hf_files_if_public(
             &["huggingface".into(), "seeder".into()],
             "org/private",
@@ -599,9 +623,66 @@ async fn notify_cached_only_hits_opted_in_sources_and_skips_token_auth_hf() {
         assert_eq!(notify_calls.load(Ordering::SeqCst), 0);
     }
 
-    // 3. No HF_TOKEN and plugin opted in -> notified!
+    // 3. Token file via HF_TOKEN_PATH or $HF_HOME/token -> never notifies!
     {
-        let _env = EnvGuard::set(&[("HF_TOKEN", None)]);
+        let token_file = tmp.path().join("hf-token-file");
+        std::fs::write(&token_file, "hf_file_secret\n").unwrap();
+        let _env = EnvGuard::set(&[
+            ("HF_TOKEN", None),
+            ("HUGGING_FACE_HUB_TOKEN", None),
+            ("HF_TOKEN_PATH", Some(token_file.to_str().unwrap())),
+            (
+                "HF_HOME",
+                Some(tmp.path().join("empty-hf").to_str().unwrap()),
+            ),
+            ("HOME", Some(tmp.path().to_str().unwrap())),
+        ]);
+        notify_cached_hf_files_if_public(
+            &["huggingface".into(), "seeder".into()],
+            "org/gated-via-file",
+            None,
+            &[],
+        )
+        .await;
+        assert_eq!(notify_calls.load(Ordering::SeqCst), 0);
+    }
+    {
+        let hf_home = tmp.path().join("hf-home-with-token");
+        std::fs::create_dir_all(&hf_home).unwrap();
+        std::fs::write(hf_home.join("token"), "hf_home_secret").unwrap();
+        let _env = EnvGuard::set(&[
+            ("HF_TOKEN", None),
+            ("HUGGING_FACE_HUB_TOKEN", None),
+            ("HF_TOKEN_PATH", None),
+            ("HF_HOME", Some(hf_home.to_str().unwrap())),
+            ("HOME", Some(tmp.path().to_str().unwrap())),
+        ]);
+        notify_cached_hf_files_if_public(
+            &["huggingface".into(), "seeder".into()],
+            "org/gated-via-home",
+            None,
+            &[],
+        )
+        .await;
+        assert_eq!(notify_calls.load(Ordering::SeqCst), 0);
+    }
+
+    // 4. No token anywhere and plugin opted in -> notified!
+    {
+        let _env = EnvGuard::set(&[
+            ("HF_TOKEN", None),
+            ("HUGGING_FACE_HUB_TOKEN", None),
+            ("HF_TOKEN_PATH", None),
+            (
+                "HF_HOME",
+                Some(tmp.path().join("empty-hf").to_str().unwrap()),
+            ),
+            (
+                "XDG_CACHE_HOME",
+                Some(tmp.path().join("empty-xdg").to_str().unwrap()),
+            ),
+            ("HOME", Some(tmp.path().to_str().unwrap())),
+        ]);
         notify_cached_hf_files_if_public(
             &["huggingface".into(), "seeder".into()],
             "org/public",
@@ -979,39 +1060,39 @@ async fn direct_uri_supports_s3_without_authority_collisions_and_replaces_atomic
     let mesh_cache = xdg_cache.join("mesh-llm");
     let staging1 = StagingDirGuard::create_under(&mesh_cache).unwrap();
     std::fs::write(staging1.path().join("m.gguf"), b"old-bytes").unwrap();
-    commit_plugin_direct_uri_files_to_cache(
-        &mesh_cache,
-        "corp-s3",
-        "cid-overwrite",
-        staging1.path(),
-        &[ModelSourceFetchedFile {
+    commit_plugin_direct_uri_files_to_cache(DirectUriCommitRequest {
+        mesh_cache_dir: &mesh_cache,
+        plugin_name: "corp-s3",
+        content_id: "cid-overwrite",
+        dest_dir: staging1.path(),
+        fetched_files: &[ModelSourceFetchedFile {
             relative_path: "m.gguf".into(),
             staged_path: "m.gguf".into(),
             size_bytes: Some(9),
             sha256: Some(sha256_hex(b"old-bytes")),
         }],
-        Some("m.gguf"),
-        true,
-    )
+        primary_relative_path: Some("m.gguf"),
+        requested_selector: None,
+    })
     .await
     .unwrap();
 
     let staging2 = StagingDirGuard::create_under(&mesh_cache).unwrap();
     std::fs::write(staging2.path().join("m.gguf"), b"new-bytes-v2").unwrap();
-    commit_plugin_direct_uri_files_to_cache(
-        &mesh_cache,
-        "corp-s3",
-        "cid-overwrite",
-        staging2.path(),
-        &[ModelSourceFetchedFile {
+    commit_plugin_direct_uri_files_to_cache(DirectUriCommitRequest {
+        mesh_cache_dir: &mesh_cache,
+        plugin_name: "corp-s3",
+        content_id: "cid-overwrite",
+        dest_dir: staging2.path(),
+        fetched_files: &[ModelSourceFetchedFile {
             relative_path: "m.gguf".into(),
             staged_path: "m.gguf".into(),
             size_bytes: Some(12),
             sha256: Some(sha256_hex(b"new-bytes-v2")),
         }],
-        Some("m.gguf"),
-        true,
-    )
+        primary_relative_path: Some("m.gguf"),
+        requested_selector: None,
+    })
     .await
     .unwrap();
 
@@ -1268,4 +1349,246 @@ async fn read_range_returns_sparse_bytes_from_capable_plugin() {
         .unwrap();
     assert_eq!(decoded, b"456789");
     assert_eq!(range.total_size, Some(16));
+
+    // Reject oversized range, non-opted-in plugin, and peer-originated scope.
+    assert!(
+        read_repo_range_via_plugin(
+            "corp-cdn",
+            crate::plugin::ModelSourceRangeRead {
+                repo: "org/demo",
+                revision: TEST_COMMIT,
+                file: "model.gguf",
+                offset: 0,
+                length: 64 * 1024 * 1024,
+            },
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        read_repo_range_via_plugin(
+            "unconfigured-plugin",
+            crate::plugin::ModelSourceRangeRead {
+                repo: "org/demo",
+                revision: TEST_COMMIT,
+                file: "model.gguf",
+                offset: 0,
+                length: 4,
+            },
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        crate::models::download_policy::with_peer_originated_download(read_repo_range_via_plugin(
+            "corp-cdn",
+            crate::plugin::ModelSourceRangeRead {
+                repo: "org/demo",
+                revision: TEST_COMMIT,
+                file: "model.gguf",
+                offset: 0,
+                length: 4,
+            },
+        ))
+        .await
+        .is_err()
+    );
+}
+
+#[tokio::test]
+#[serial]
+async fn require_host_digests_rejects_poisoned_cache_hit_and_refetches_verified() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hf_cache = tmp.path().join("hf-cache");
+    let xdg_cache = tmp.path().join("xdg-cache");
+    let _env = EnvGuard::set(&[
+        ("HF_HUB_CACHE", Some(hf_cache.to_str().unwrap())),
+        ("XDG_CACHE_HOME", Some(xdg_cache.to_str().unwrap())),
+        ("HOME", Some(tmp.path().to_str().unwrap())),
+        ("HF_HUB_OFFLINE", None),
+    ]);
+
+    let poisoned = b"cheap-fake-weights".to_vec();
+    let authentic = b"real-hf-weights-gguf".to_vec();
+    let authentic_sha = sha256_hex(&authentic);
+
+    // Seed the canonical HF cache with poisoned bytes (simulating an earlier
+    // unverified download under the same commit SHA).
+    let state = Arc::new(Mutex::new(MockModelSourceState {
+        repo_files: BTreeMap::from([("model.gguf".into(), poisoned.clone())]),
+        commit: TEST_COMMIT.into(),
+        ..Default::default()
+    }));
+    let fetch_calls = state.lock().unwrap().fetch_calls.clone();
+    let manager = mock_plugin_manager("corp-src", state.clone()).await;
+    let _policy = set_download_policy_for_test(
+        vec!["corp-src".into()],
+        BTreeMap::new(),
+        None,
+        Some(manager),
+    );
+    let sources = vec!["corp-src".to_string()];
+    let _ = fetch_repo_files_via_plugin(PluginRepoFetchOptions {
+        plugin_name: "corp-src",
+        effective_sources: &sources,
+        repo: "org/audited",
+        revision: Some(TEST_COMMIT),
+        requested_files: &["model.gguf".into()],
+        host_expected_sha256: &BTreeMap::new(),
+        require_host_digests: false,
+        timeout: crate::plugin::model_source::MODEL_SOURCE_FETCH_TIMEOUT,
+    })
+    .await
+    .unwrap();
+    assert_eq!(fetch_calls.load(Ordering::SeqCst), 1);
+
+    // Swap plugin payload to authentic bytes and require the authoritative HF
+    // digest: cache hit MUST NOT return poisoned bytes — it must re-fetch and
+    // atomically overwrite the cached blob with the authentic bytes.
+    state
+        .lock()
+        .unwrap()
+        .repo_files
+        .insert("model.gguf".into(), authentic.clone());
+    let host_digests = BTreeMap::from([("model.gguf".into(), authentic_sha)]);
+    let (verified_map, _) = fetch_repo_files_via_plugin(PluginRepoFetchOptions {
+        plugin_name: "corp-src",
+        effective_sources: &sources,
+        repo: "org/audited",
+        revision: Some(TEST_COMMIT),
+        requested_files: &["model.gguf".into()],
+        host_expected_sha256: &host_digests,
+        require_host_digests: true,
+        timeout: crate::plugin::model_source::MODEL_SOURCE_FETCH_TIMEOUT,
+    })
+    .await
+    .unwrap();
+    assert_eq!(fetch_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        std::fs::read(&verified_map.files["model.gguf"]).unwrap(),
+        authentic
+    );
+
+    // Subsequent call with matching host digest now hits cache without re-fetching.
+    let (cached_again, _) = fetch_repo_files_via_plugin(PluginRepoFetchOptions {
+        plugin_name: "corp-src",
+        effective_sources: &sources,
+        repo: "org/audited",
+        revision: Some(TEST_COMMIT),
+        requested_files: &["model.gguf".into()],
+        host_expected_sha256: &host_digests,
+        require_host_digests: true,
+        timeout: crate::plugin::model_source::MODEL_SOURCE_FETCH_TIMEOUT,
+    })
+    .await
+    .unwrap();
+    assert_eq!(fetch_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        std::fs::read(&cached_again.files["model.gguf"]).unwrap(),
+        authentic
+    );
+}
+
+#[tokio::test]
+#[serial]
+async fn oci_digest_direct_uri_caches_online_and_offline_and_enforces_selector() {
+    let tmp = tempfile::tempdir().unwrap();
+    let xdg_cache = tmp.path().join("xdg-cache");
+    let _env = EnvGuard::set(&[
+        ("XDG_CACHE_HOME", Some(xdg_cache.to_str().unwrap())),
+        ("HOME", Some(tmp.path().to_str().unwrap())),
+        ("HF_HUB_OFFLINE", None),
+    ]);
+
+    let uri = "oci://registry.corp/ai/qwen3:latest";
+    let oci_digest = format!("sha256:{}", "d".repeat(64));
+    let state = Arc::new(Mutex::new(MockModelSourceState {
+        direct_uris: BTreeMap::from([(
+            uri.into(),
+            (
+                oci_digest,
+                "qwen3-Q4_K_M.gguf".into(),
+                b"oci-bytes".to_vec(),
+            ),
+        )]),
+        commit: TEST_COMMIT.into(),
+        ..Default::default()
+    }));
+    let fetch_calls = state.lock().unwrap().fetch_calls.clone();
+    let resolve_calls = state.lock().unwrap().resolve_calls.clone();
+    let manager = mock_plugin_manager("corp-oci", state).await;
+    let _policy = set_download_policy_for_test(
+        vec!["corp-oci".into()],
+        BTreeMap::new(),
+        None,
+        Some(manager),
+    );
+
+    // 1. Fresh fetch with OCI `sha256:...` content_id succeeds and records alias.
+    let (first, _) = download_direct_uri_via_plugin(uri, None, None)
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&first.primary_path).unwrap(), b"oci-bytes");
+    assert_eq!(fetch_calls.load(Ordering::SeqCst), 1);
+
+    // 2. Offline mode hits the cached OCI entry via the recorded URI alias
+    //    without calling `resolve` or `fetch`!
+    {
+        let _offline = EnvGuard::set(&[("HF_HUB_OFFLINE", Some("1"))]);
+        let before_resolve = resolve_calls.load(Ordering::SeqCst);
+        let (offline_hit, _) = download_direct_uri_via_plugin(uri, None, None)
+            .await
+            .unwrap();
+        assert_eq!(offline_hit.primary_path, first.primary_path);
+        assert_eq!(resolve_calls.load(Ordering::SeqCst), before_resolve);
+        assert_eq!(fetch_calls.load(Ordering::SeqCst), 1);
+    }
+
+    // 3. Explicit selector matching no file fails closed even on fresh fetch.
+    let uri_miss = "oci://registry.corp/ai/qwen3:latest";
+    assert!(
+        download_direct_uri_via_plugin(uri_miss, Some("Q8_0"), None)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+#[serial]
+async fn case_insensitive_per_model_download_sources_and_offline_search_limits() {
+    let _policy = set_download_policy_for_test(
+        vec!["huggingface".into(), "global-bt".into()],
+        BTreeMap::from([("qwen3-8b-q4_k_m".into(), vec!["huggingface".into()])]),
+        None,
+        None,
+    );
+    assert_eq!(
+        crate::models::download_policy::effective_sources_for_model(Some("Qwen3-8B-Q4_K_M")),
+        vec!["huggingface".to_string()]
+    );
+
+    // Offline search skips plugin calls completely, and online search caps at `limit`.
+    let state = Arc::new(Mutex::new(MockModelSourceState {
+        commit: TEST_COMMIT.into(),
+        ..Default::default()
+    }));
+    let manager = mock_plugin_manager("corp-nas", state).await;
+    let _policy2 = set_download_policy_for_test(
+        vec!["corp-nas".into()],
+        BTreeMap::new(),
+        None,
+        Some(manager),
+    );
+    {
+        let _offline = EnvGuard::set(&[("HF_HUB_OFFLINE", Some("1"))]);
+        let mut payload = serde_json::json!({ "results": [] });
+        crate::models::search::append_model_source_search_hits(&mut payload, "qwen", 5).await;
+        assert_eq!(payload["results"].as_array().unwrap().len(), 0);
+    }
+    {
+        let _online = EnvGuard::set(&[("HF_HUB_OFFLINE", None)]);
+        let mut payload = serde_json::json!({ "results": [{ "ref": "existing/model" }] });
+        crate::models::search::append_model_source_search_hits(&mut payload, "qwen", 1).await;
+        assert_eq!(payload["results"].as_array().unwrap().len(), 1);
+    }
 }

@@ -67,18 +67,82 @@ static DOWNLOAD_STATE: LazyLock<RwLock<ActiveDownloadState>> =
     LazyLock::new(|| RwLock::new(ActiveDownloadState::default()));
 
 /// Apply `[downloads]`, per-model `download_sources`, and optional CLI
-/// `--download-source` to the active process download policy.
-pub fn configure_download_policy(config: &MeshConfig, cli_download_source: Option<&str>) {
-    let mut per_model_sources = BTreeMap::new();
-    for entry in &config.models {
-        if let Some(sources) = &entry.download_sources {
-            per_model_sources.insert(
-                entry.model.trim().to_string(),
-                sources.iter().map(|s| normalize_source_name(s)).collect(),
-            );
+fn normalize_model_key(raw: &str) -> String {
+    raw.trim().to_ascii_lowercase()
+}
+
+struct IndexedModelSources {
+    per_model: BTreeMap<String, Vec<String>>,
+    per_repo: BTreeMap<String, Option<Vec<String>>>,
+}
+
+fn collect_per_model_and_repo_sources(
+    entries: impl IntoIterator<Item = (String, Vec<String>)>,
+) -> IndexedModelSources {
+    let mut per_model_sources: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut repo_candidates: Vec<(String, Vec<String>)> = Vec::new();
+
+    for (raw_model, raw_sources) in entries {
+        let normalized_sources: Vec<String> = raw_sources
+            .into_iter()
+            .map(|s| normalize_source_name(&s))
+            .collect();
+        let trimmed = raw_model.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        per_model_sources.insert(normalize_model_key(trimmed), normalized_sources.clone());
+        if let Some(repo) = extract_repo_identity(trimmed) {
+            repo_candidates.push((repo, normalized_sources.clone()));
+        }
+        // Resolve loaded catalog names (case-insensitive) to their canonical
+        // name, exact ref, and backing repository so a per-model override such
+        // as `model = "qwen3-8b-q4_k_m"` matches both catalog display labels
+        // and repackaged HF repo fetches.
+        if let Some(catalog_model) = crate::models::remote_catalog::find_loaded_model_exact(trimmed)
+        {
+            per_model_sources
+                .entry(normalize_model_key(&catalog_model.name))
+                .or_insert_with(|| normalized_sources.clone());
+            per_model_sources
+                .entry(normalize_model_key(&catalog_model.exact_ref()))
+                .or_insert_with(|| normalized_sources.clone());
+            if let Some(repo) = extract_repo_identity(&catalog_model.repo) {
+                repo_candidates.push((repo, normalized_sources));
+            }
         }
     }
-    let per_repo_sources = build_per_repo_index(&per_model_sources);
+
+    let mut per_repo_sources: BTreeMap<String, Option<Vec<String>>> = BTreeMap::new();
+    for (repo, sources) in repo_candidates {
+        per_repo_sources
+            .entry(repo)
+            .and_modify(|existing| {
+                if existing.as_ref() != Some(&sources) {
+                    *existing = None;
+                }
+            })
+            .or_insert_with(|| Some(sources));
+    }
+
+    IndexedModelSources {
+        per_model: per_model_sources,
+        per_repo: per_repo_sources,
+    }
+}
+
+/// Apply the node's loaded `[downloads]` / `[[models]]` config and optional CLI
+/// `--download-source` to the active process download policy.
+pub fn configure_download_policy(config: &MeshConfig, cli_download_source: Option<&str>) {
+    let IndexedModelSources {
+        per_model: per_model_sources,
+        per_repo: per_repo_sources,
+    } = collect_per_model_and_repo_sources(config.models.iter().filter_map(|entry| {
+        entry
+            .download_sources
+            .as_ref()
+            .map(|sources| (entry.model.clone(), sources.clone()))
+    }));
     let normalized_cli = cli_download_source
         .map(normalize_source_name)
         .filter(|s| !s.is_empty() && s != "auto");
@@ -97,16 +161,15 @@ pub fn configure_download_policy(config: &MeshConfig, cli_download_source: Optio
 /// preserving any process-level CLI `--download-source` and active
 /// `PluginManager`).
 pub(crate) fn refresh_download_policy_from_config(config: &MeshConfig) {
-    let mut per_model_sources = BTreeMap::new();
-    for entry in &config.models {
-        if let Some(sources) = &entry.download_sources {
-            per_model_sources.insert(
-                entry.model.trim().to_string(),
-                sources.iter().map(|s| normalize_source_name(s)).collect(),
-            );
-        }
-    }
-    let per_repo_sources = build_per_repo_index(&per_model_sources);
+    let IndexedModelSources {
+        per_model: per_model_sources,
+        per_repo: per_repo_sources,
+    } = collect_per_model_and_repo_sources(config.models.iter().filter_map(|entry| {
+        entry
+            .download_sources
+            .as_ref()
+            .map(|sources| (entry.model.clone(), sources.clone()))
+    }));
     let mut state = DOWNLOAD_STATE
         .write()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -115,24 +178,25 @@ pub(crate) fn refresh_download_policy_from_config(config: &MeshConfig) {
     state.per_repo_sources = per_repo_sources;
 }
 
-fn build_per_repo_index(
-    per_model_sources: &BTreeMap<String, Vec<String>>,
-) -> BTreeMap<String, Option<Vec<String>>> {
-    let mut index: BTreeMap<String, Option<Vec<String>>> = BTreeMap::new();
-    for (model_id, sources) in per_model_sources {
-        let Some(repo) = extract_repo_identity(model_id) else {
-            continue;
-        };
-        index
-            .entry(repo)
-            .and_modify(|existing| {
-                if existing.as_ref() != Some(sources) {
-                    *existing = None;
-                }
-            })
-            .or_insert_with(|| Some(sources.clone()));
+fn lookup_per_model_sources<'a>(
+    per_model_sources: &'a BTreeMap<String, Vec<String>>,
+    model_id: &str,
+) -> Option<&'a Vec<String>> {
+    let normalized = normalize_model_key(model_id);
+    if let Some(sources) = per_model_sources.get(&normalized) {
+        return Some(sources);
     }
-    index
+    if let Some(catalog_model) = crate::models::remote_catalog::find_loaded_model_exact(model_id) {
+        if let Some(sources) = per_model_sources.get(&normalize_model_key(&catalog_model.name)) {
+            return Some(sources);
+        }
+        if let Some(sources) =
+            per_model_sources.get(&normalize_model_key(&catalog_model.exact_ref()))
+        {
+            return Some(sources);
+        }
+    }
+    None
 }
 
 fn extract_repo_identity(raw: &str) -> Option<String> {
@@ -221,7 +285,7 @@ pub fn effective_sources_for_target(model_id: Option<&str>, repo: Option<&str>) 
         if let Some(override_source) = &state.cli_source_override {
             vec![override_source.clone()]
         } else if let Some(model_id) = model_id
-            && let Some(sources) = state.per_model_sources.get(model_id.trim())
+            && let Some(sources) = lookup_per_model_sources(&state.per_model_sources, model_id)
             && !sources.is_empty()
         {
             sources.clone()
@@ -325,7 +389,10 @@ pub(crate) fn set_download_policy_for_test(
     plugin_manager: Option<PluginManager>,
 ) -> TestDownloadPolicyGuard {
     let plugin_entry = plugin_manager.map(|manager| (manager, tokio::runtime::Handle::current()));
-    let per_repo_sources = build_per_repo_index(&per_model_sources);
+    let IndexedModelSources {
+        per_model: per_model_sources,
+        per_repo: per_repo_sources,
+    } = collect_per_model_and_repo_sources(per_model_sources);
     let mut state = DOWNLOAD_STATE
         .write()
         .unwrap_or_else(std::sync::PoisonError::into_inner);

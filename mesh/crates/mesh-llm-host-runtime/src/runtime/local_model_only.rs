@@ -208,11 +208,13 @@ async fn run_local_model_only_inner(
     apply_runtime_config_options(&mut options, &config);
     let host_ram_offload = config.gpu.host_ram_offload.unwrap_or(false);
     mesh_llm_system::capacity::set_process_host_ram_offload(host_ram_offload);
-    // `--local-model-only` never starts plugins, so force built-in Hugging Face
-    // rather than inheriting a plugin-only `[downloads].sources` config.
+    // Respect the operator's `[downloads].sources` config (never forcing
+    // Hugging Face over an explicit plugin-only configuration). Because
+    // `--local-model-only` does not start plugins, uncached plugin-only models
+    // fail closed rather than silently contacting Hugging Face.
     crate::models::download_policy::configure_download_policy(
         &config,
-        Some(mesh_llm_config::BUILTIN_HUGGINGFACE_SOURCE),
+        options.download_source.as_deref(),
     );
     // Task 16: same OTLP-specific runtime-event telemetry consumer as the
     // mesh-serve path in `run_auto.rs`; a disabled or failed exporter

@@ -222,7 +222,7 @@ impl PluginManager {
             file: file.map(str::to_string),
         };
         match self
-            .invoke_model_source(plugin_name, &request, Some(timeout), true)
+            .invoke_model_source(plugin_name, &request, Some(timeout))
             .await?
         {
             ModelSourceResponse::Availability(availability) => Ok(availability),
@@ -245,7 +245,7 @@ impl PluginManager {
             file: file.map(str::to_string),
         };
         match self
-            .invoke_model_source(plugin_name, &request, Some(timeout), true)
+            .invoke_model_source(plugin_name, &request, Some(timeout))
             .await?
         {
             ModelSourceResponse::Resolve(resolved) => Ok(resolved),
@@ -268,7 +268,7 @@ impl PluginManager {
             limit,
         };
         match self
-            .invoke_model_source(plugin_name, &request, Some(timeout), true)
+            .invoke_model_source(plugin_name, &request, Some(timeout))
             .await?
         {
             ModelSourceResponse::Search(results) => Ok(results),
@@ -293,7 +293,7 @@ impl PluginManager {
             branch: branch.map(str::to_string),
         };
         match self
-            .invoke_model_source(plugin_name, &request, Some(timeout), true)
+            .invoke_model_source(plugin_name, &request, Some(timeout))
             .await?
         {
             ModelSourceResponse::Describe(description) => Ok(description),
@@ -312,7 +312,7 @@ impl PluginManager {
     ) -> Result<ModelSourceFetchResult> {
         let request = ModelSourceRequest::Fetch(fetch);
         match self
-            .invoke_model_source(plugin_name, &request, Some(timeout), false)
+            .invoke_model_source(plugin_name, &request, Some(timeout))
             .await?
         {
             ModelSourceResponse::Fetch(result) => Ok(result),
@@ -328,12 +328,7 @@ impl PluginManager {
             fetch_id: fetch_id.to_string(),
         };
         if let Err(err) = self
-            .invoke_model_source(
-                plugin_name,
-                &request,
-                Some(MODEL_SOURCE_NOTIFY_TIMEOUT),
-                true,
-            )
+            .invoke_model_source(plugin_name, &request, Some(MODEL_SOURCE_NOTIFY_TIMEOUT))
             .await
         {
             tracing::debug!(
@@ -360,7 +355,7 @@ impl PluginManager {
             length: range.length,
         };
         match self
-            .invoke_model_source(plugin_name, &request, Some(timeout), true)
+            .invoke_model_source(plugin_name, &request, Some(timeout))
             .await?
         {
             ModelSourceResponse::ReadRange(range) => Ok(range),
@@ -409,12 +404,7 @@ impl PluginManager {
         };
         for plugin_name in targets {
             if let Err(err) = self
-                .invoke_model_source(
-                    &plugin_name,
-                    &request,
-                    Some(MODEL_SOURCE_NOTIFY_TIMEOUT),
-                    true,
-                )
+                .invoke_model_source(&plugin_name, &request, Some(MODEL_SOURCE_NOTIFY_TIMEOUT))
                 .await
             {
                 tracing::debug!(
@@ -426,19 +416,19 @@ impl PluginManager {
         }
     }
 
-    /// Invoke a `model_source.v1` request.
+    /// Invoke a `model_source.v1` request with a request-local timeout.
     ///
-    /// When `request_local_timeout` is `true`, the deadline is enforced locally
-    /// via `tokio::time::timeout` instead of passing it into `invoke_service`'s
-    /// runtime-fatal timeout path, so a slow search availability check or
-    /// `notify_cached` call never tears down the plugin process or interrupts
-    /// an in-flight `fetch`.
+    /// Deadlines are enforced via `tokio::time::timeout` around
+    /// `invoke_service(..., None)` rather than `invoke_service`'s runtime-fatal
+    /// timeout path so a timed-out `fetch`, `search`, `availability`, or
+    /// `notify_cached` call never tears down the plugin process or aborts
+    /// unrelated concurrent transfers, and a subsequent `cancel(fetch_id)`
+    /// reaches the live plugin.
     async fn invoke_model_source(
         &self,
         plugin_name: &str,
         request: &ModelSourceRequest,
         timeout: Option<Duration>,
-        request_local_timeout: bool,
     ) -> Result<ModelSourceResponse> {
         let input_json = serde_json::to_string(request)?;
         if input_json.len() > MAX_INPUT_BYTES {
@@ -467,39 +457,28 @@ impl PluginManager {
             .plugins
             .get(plugin_name)
             .with_context(|| format!("Unknown model source plugin '{plugin_name}'"))?;
-        let response = if request_local_timeout {
-            match timeout {
-                Some(duration) => tokio::time::timeout(
-                    duration,
-                    plugin.invoke_service(
+        let response = match timeout {
+            Some(duration) => tokio::time::timeout(
+                duration,
+                plugin.invoke_service(
+                    proto::ServiceKind::ModelSource,
+                    MODEL_SOURCE_SERVICE_NAME,
+                    &input_json,
+                    None,
+                ),
+            )
+            .await
+            .with_context(|| format!("model source plugin '{plugin_name}' timed out"))??,
+            None => {
+                plugin
+                    .invoke_service(
                         proto::ServiceKind::ModelSource,
                         MODEL_SOURCE_SERVICE_NAME,
                         &input_json,
                         None,
-                    ),
-                )
-                .await
-                .with_context(|| format!("model source plugin '{plugin_name}' timed out"))??,
-                None => {
-                    plugin
-                        .invoke_service(
-                            proto::ServiceKind::ModelSource,
-                            MODEL_SOURCE_SERVICE_NAME,
-                            &input_json,
-                            None,
-                        )
-                        .await?
-                }
+                    )
+                    .await?
             }
-        } else {
-            plugin
-                .invoke_service(
-                    proto::ServiceKind::ModelSource,
-                    MODEL_SOURCE_SERVICE_NAME,
-                    &input_json,
-                    timeout,
-                )
-                .await?
         };
         if response.is_error {
             bail!(

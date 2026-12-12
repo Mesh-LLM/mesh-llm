@@ -48,6 +48,26 @@ pub(super) async fn handle(stream: &mut tokio::net::TcpStream, path: &str) -> an
     }
 
     let fit_budget = tokio::task::spawn_blocking(fit_budget_bytes).await?;
+    let effective_sources = crate::models::download_policy::effective_sources_for_model(None);
+    let hf_configured = effective_sources
+        .iter()
+        .any(|source| crate::models::download_policy::is_huggingface_source(source));
+    let has_plugin_sources = effective_sources
+        .iter()
+        .any(|source| !crate::models::download_policy::is_huggingface_source(source));
+
+    if !hf_configured {
+        let mut response = search_huggingface_json_payload(
+            &request.query,
+            request.artifact,
+            request.sort,
+            &[],
+            fit_budget,
+        );
+        append_model_source_search_hits(&mut response, &request.query, request.limit).await;
+        return respond_json(stream, 200, &response).await;
+    }
+
     match search_huggingface(
         &request.query,
         request.limit,
@@ -69,7 +89,25 @@ pub(super) async fn handle(stream: &mut tokio::net::TcpStream, path: &str) -> an
             append_model_source_search_hits(&mut response, &request.query, request.limit).await;
             respond_json(stream, 200, &response).await
         }
-        Err(err) => respond_error(stream, 502, &format!("Search failed: {err}")).await,
+        Err(err) => {
+            if has_plugin_sources {
+                let mut fallback = search_huggingface_json_payload(
+                    &request.query,
+                    request.artifact,
+                    request.sort,
+                    &[],
+                    fit_budget,
+                );
+                append_model_source_search_hits(&mut fallback, &request.query, request.limit).await;
+                if fallback["results"]
+                    .as_array()
+                    .is_some_and(|items| !items.is_empty())
+                {
+                    return respond_json(stream, 200, &fallback).await;
+                }
+            }
+            respond_error(stream, 502, &format!("Search failed: {err}")).await
+        }
     }
 }
 

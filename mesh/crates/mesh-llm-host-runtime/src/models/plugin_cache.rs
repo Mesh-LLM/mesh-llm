@@ -429,6 +429,7 @@ pub(crate) async fn commit_plugin_repo_files_to_hf_cache(
     let snapshot_dir = repo_dir.join("snapshots").join(&commit);
     std::fs::create_dir_all(&blobs_dir)?;
     std::fs::create_dir_all(&snapshot_dir)?;
+    sweep_stale_verify_temps(&blobs_dir);
 
     // Phase 1b: copy every staged file into a host-owned temp inode inside
     // `blobs/` and verify SHA-256 on blocking worker threads before installing
@@ -556,20 +557,117 @@ struct DirectUriCachedEntry {
     size_bytes: u64,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct DirectUriAliasRecord {
+    content_id: String,
+}
+
+fn direct_uri_plugin_dir(mesh_cache_dir: &Path, plugin_name: &str) -> Result<PathBuf> {
+    let safe_plugin = plugin_name.trim().to_ascii_lowercase();
+    if !is_safe_segment(&safe_plugin) {
+        bail!("Invalid plugin direct-URI cache plugin name ({plugin_name:?})");
+    }
+    Ok(mesh_cache_dir.join("plugin-sources").join(safe_plugin))
+}
+
+fn hash_cache_key_segment(prefix: &str, value: &str) -> String {
+    let digest = Sha256::digest(value.as_bytes());
+    format!("{prefix}-{}", hex::encode(digest))
+}
+
 fn direct_uri_cache_dir(
     mesh_cache_dir: &Path,
     plugin_name: &str,
     content_id: &str,
 ) -> Result<PathBuf> {
-    let safe_plugin = plugin_name.trim().to_ascii_lowercase();
-    let safe_id = content_id.trim();
-    if !is_safe_segment(&safe_plugin) || !is_safe_segment(safe_id) {
-        bail!("Invalid plugin direct-URI cache key ({plugin_name:?}, {content_id:?})");
+    let trimmed = content_id.trim();
+    if trimmed.is_empty() {
+        bail!("Invalid empty plugin direct-URI content_id for '{plugin_name}'");
     }
-    Ok(mesh_cache_dir
-        .join("plugin-sources")
-        .join(safe_plugin)
-        .join(safe_id))
+    // Hash the content_id so arbitrary provider identifiers (OCI `sha256:...`
+    // digests, S3 ETags with quotes/slashes, BT infohashes, NAS paths) are
+    // always valid, collision-free directory names on every OS.
+    let dir_name = hash_cache_key_segment("id", trimmed);
+    Ok(direct_uri_plugin_dir(mesh_cache_dir, plugin_name)?.join(dir_name))
+}
+
+/// Record a persistent pointer from `uri_key` to `content_id` so subsequent
+/// lookups (including offline mode and plugins without `supports_resolve`)
+/// find the entry committed under `content_id`.
+pub(crate) fn record_direct_uri_alias(
+    mesh_cache_dir: &Path,
+    plugin_name: &str,
+    uri_key: &str,
+    content_id: &str,
+) -> Result<()> {
+    let plugin_dir = direct_uri_plugin_dir(mesh_cache_dir, plugin_name)?;
+    std::fs::create_dir_all(&plugin_dir)?;
+    let alias_path = plugin_dir.join(format!(
+        "{}.ref.json",
+        hash_cache_key_segment("uri", uri_key)
+    ));
+    let payload = serde_json::to_vec_pretty(&DirectUriAliasRecord {
+        content_id: content_id.trim().to_string(),
+    })?;
+    write_file_atomically(&alias_path, &payload)
+}
+
+/// Resolve a previously recorded `uri_key -> content_id` alias if present.
+pub(crate) fn resolve_direct_uri_alias(
+    mesh_cache_dir: &Path,
+    plugin_name: &str,
+    uri_key: &str,
+) -> Option<String> {
+    let plugin_dir = direct_uri_plugin_dir(mesh_cache_dir, plugin_name).ok()?;
+    let alias_path = plugin_dir.join(format!(
+        "{}.ref.json",
+        hash_cache_key_segment("uri", uri_key)
+    ));
+    let raw = std::fs::read_to_string(alias_path).ok()?;
+    let record: DirectUriAliasRecord = serde_json::from_str(&raw).ok()?;
+    let trimmed = record.content_id.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
+fn sweep_stale_verify_temps(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if !name_str.starts_with(".verify-") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let age = meta
+            .modified()
+            .ok()
+            .and_then(|mtime| now.duration_since(mtime).ok())
+            .unwrap_or(Duration::ZERO);
+        if age >= STALE_STAGING_AGE {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Input parameters for committing a direct-URI plugin fetch into the cache.
+pub(crate) struct DirectUriCommitRequest<'a> {
+    pub mesh_cache_dir: &'a Path,
+    pub plugin_name: &'a str,
+    pub content_id: &'a str,
+    pub dest_dir: &'a Path,
+    pub fetched_files: &'a [ModelSourceFetchedFile],
+    pub primary_relative_path: Option<&'a str>,
+    pub requested_selector: Option<&'a str>,
 }
 
 /// Commit a local direct-URI plugin fetch into the provider-scoped cache,
@@ -577,20 +675,25 @@ fn direct_uri_cache_dir(
 /// atomically (never leaving stale bytes next to updated metadata), and
 /// merging `source-meta.json` atomically.
 pub(crate) async fn commit_plugin_direct_uri_files_to_cache(
-    mesh_cache_dir: &Path,
-    plugin_name: &str,
-    content_id: &str,
-    dest_dir: &Path,
-    fetched_files: &[ModelSourceFetchedFile],
-    primary_relative_path: Option<&str>,
-    record_as_default: bool,
+    request: DirectUriCommitRequest<'_>,
 ) -> Result<CommittedDirectUriFiles> {
+    let DirectUriCommitRequest {
+        mesh_cache_dir,
+        plugin_name,
+        content_id,
+        dest_dir,
+        fetched_files,
+        primary_relative_path,
+        requested_selector,
+    } = request;
+    let record_as_default = requested_selector.is_none();
     if fetched_files.is_empty() {
         bail!("Model source plugin '{plugin_name}' returned zero files");
     }
     let entry_dir = direct_uri_cache_dir(mesh_cache_dir, plugin_name, content_id)?;
     let files_dir = entry_dir.join("files");
     std::fs::create_dir_all(&files_dir)?;
+    sweep_stale_verify_temps(&files_dir);
 
     let mut validated = Vec::with_capacity(fetched_files.len());
     let mut seen = BTreeSet::new();
@@ -648,50 +751,95 @@ pub(crate) async fn commit_plugin_direct_uri_files_to_cache(
     }
 
     temp_guard.disarm();
-    let plugin_lower = plugin_name.to_ascii_lowercase();
-    let content_id_owned = content_id.to_string();
-    let primary_opt = primary_relative_path.map(str::to_string);
-    let plan: Vec<(String, PathBuf, String, u64)> = validated
-        .into_iter()
-        .zip(verified)
-        .map(|((rel, _, _), (temp_target, sha, size))| (rel, temp_target, sha, size))
-        .collect();
+    let install_plan = DirectUriInstallPlan {
+        entry_dir,
+        files_dir,
+        plugin_lower: plugin_name.to_ascii_lowercase(),
+        content_id: content_id.to_string(),
+        plan: validated
+            .into_iter()
+            .zip(verified)
+            .map(|((rel, _, _), (temp_target, sha, size))| (rel, temp_target, sha, size))
+            .collect(),
+        primary_relative_path: primary_relative_path.map(str::to_string),
+        requested_selector: requested_selector.map(str::to_string),
+        record_as_default,
+    };
 
-    tokio::task::spawn_blocking(move || {
-        install_verified_direct_uri_files(
-            &entry_dir,
-            &files_dir,
-            &plugin_lower,
-            &content_id_owned,
-            plan,
-            primary_opt.as_deref(),
-            record_as_default,
-        )
-    })
-    .await
-    .context("Direct-URI cache commit task panicked")?
+    tokio::task::spawn_blocking(move || install_verified_direct_uri_files(install_plan))
+        .await
+        .context("Direct-URI cache commit task panicked")?
+}
+
+struct DirectUriInstallPlan {
+    entry_dir: PathBuf,
+    files_dir: PathBuf,
+    plugin_lower: String,
+    content_id: String,
+    plan: Vec<(String, PathBuf, String, u64)>,
+    primary_relative_path: Option<String>,
+    requested_selector: Option<String>,
+    record_as_default: bool,
 }
 
 fn install_verified_direct_uri_files(
-    entry_dir: &Path,
-    files_dir: &Path,
-    plugin_lower: &str,
-    content_id: &str,
-    plan: Vec<(String, PathBuf, String, u64)>,
-    primary_relative_path: Option<&str>,
-    record_as_default: bool,
+    install: DirectUriInstallPlan,
 ) -> Result<CommittedDirectUriFiles> {
+    let DirectUriInstallPlan {
+        entry_dir,
+        files_dir,
+        plugin_lower,
+        content_id,
+        plan,
+        primary_relative_path,
+        requested_selector,
+        record_as_default,
+    } = install;
     let meta_path = entry_dir.join("source-meta.json");
     let mut meta: DirectUriCacheMeta = std::fs::read_to_string(&meta_path)
         .ok()
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_else(|| DirectUriCacheMeta {
-            plugin: plugin_lower.to_string(),
-            content_id: content_id.to_string(),
+            plugin: plugin_lower.clone(),
+            content_id: content_id.clone(),
             default_primary_path: None,
             files: BTreeMap::new(),
         });
     meta.files.retain(|rel, _| files_dir.join(rel).is_file());
+
+    // Validate selector against the freshly fetched files before installing so
+    // an explicit `--file` / quant selector can never silently fall back to an
+    // unrelated file.
+    let selector_match = if let Some(selector) = requested_selector.as_deref() {
+        let fetched_keys: BTreeMap<String, DirectUriCachedEntry> = plan
+            .iter()
+            .map(|(rel, _, sha, size)| {
+                (
+                    rel.clone(),
+                    DirectUriCachedEntry {
+                        sha256: sha.clone(),
+                        size_bytes: *size,
+                    },
+                )
+            })
+            .collect();
+        let probe_meta = DirectUriCacheMeta {
+            plugin: plugin_lower,
+            content_id,
+            default_primary_path: None,
+            files: fetched_keys,
+        };
+        let matched = select_cached_file_key(&probe_meta, Some(selector));
+        if matched.is_none() {
+            for (_, temp_target, _, _) in &plan {
+                let _ = std::fs::remove_file(temp_target);
+            }
+            bail!("Model source plugin returned no file matching requested selector {selector:?}");
+        }
+        matched
+    } else {
+        None
+    };
 
     let mut installed_paths = Vec::with_capacity(plan.len());
     let mut cached_records = Vec::with_capacity(plan.len());
@@ -718,9 +866,13 @@ fn install_verified_direct_uri_files(
         installed_paths.push(target);
     }
 
-    let resolved_primary_rel = primary_relative_path
-        .and_then(|raw| validate_relative_path(raw).ok())
-        .filter(|rel| files_dir.join(rel).is_file())
+    let resolved_primary_rel = selector_match
+        .or_else(|| {
+            primary_relative_path
+                .as_deref()
+                .and_then(|raw| validate_relative_path(raw).ok())
+                .filter(|rel| files_dir.join(rel).is_file())
+        })
         .or_else(|| {
             cached_records
                 .first()

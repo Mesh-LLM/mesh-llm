@@ -32,35 +32,46 @@ The **host** owns every policy, trust, and storage boundary:
   plugin name in `[downloads].sources`, per-model
   `[[models]].download_sources`, or `--download-source <source>`.
 - **Integrity & cache commits:** the host creates a unique staging directory
-  per attempt (and sweeps stale staging directories left by crashes), verifies
-  every staged file canonicalizes strictly inside `dest_dir`, verifies the exact
-  requested file set (rejecting missing or unrequested extra files) and pinned
-  40-hex commit SHA before installing any file, copies each file to a host-owned
-  temporary inode before SHA-256 verification (eliminating TOCTOU against open
-  file descriptors or hardlinks), commits atomically into the canonical local
-  cache, sends best-effort `cancel` on timeout, and deletes the staging
-  directory on both success and failure.
-- **Offline mode:** when `HF_HUB_OFFLINE=1`, the host never falls back to
-  `model_source.v1` plugins on a local cache miss.
+  per attempt (and sweeps stale staging directories and `.verify-*` temp blobs
+  left by crashes), verifies every staged file canonicalizes strictly inside
+  `dest_dir`, verifies the exact requested file set (rejecting missing or
+  unrequested extra files) and pinned 40-hex commit SHA before installing any
+  file, copies each file to a host-owned temporary inode before SHA-256
+  verification (eliminating TOCTOU against open file descriptors or hardlinks),
+  commits atomically into the canonical local cache, sends best-effort `cancel`
+  to the live plugin on request-local timeout or caller cancellation (without
+  tearing down unrelated concurrent fetches), and deletes the staging directory
+  on both success and failure.
+- **Offline mode:** when `HF_HUB_OFFLINE=1`, the host never calls
+  `model_source.v1` plugins for fetch, resolve, describe, search, availability,
+  or range reads; already-cached direct URIs remain resolvable offline via
+  their recorded cache alias.
 - **License gates / auth errors:** HTTP `401` (`AuthRequired`) and `403`
   (`Forbidden`) responses from Hugging Face never fall back to a plugin. Note
   that listing a plugin *before* `"huggingface"` consults the plugin first; if a
   node must enforce Hugging Face auth/license gates for a repository, keep
   `"huggingface"` ahead of plugins or set `download_sources = ["huggingface"]`
   on that `[[models]]` entry.
-- **Peer stage-fetch isolation:** remote peers' split-stage loads never invoke
-  `model_source.v1` plugins — neither for direct URI schemes nor for
-  repo-addressed fallback.
-- **Receipt audit trust model:** when `"huggingface"` is in
-  `[downloads].sources`, receipt audits always verify branch membership against
-  Hugging Face and require expected LFS SHA-256 digests from Hugging Face before
-  accepting plugin-fetched bytes. In explicit plugin-only mode (`"huggingface"`
-  omitted, such as an air-gapped private corporate registry or local NAS), the
-  configured plugin's `describe(branch)` and digests act as the operator's trust
-  root (still failing closed unless `branch_contains_commit == Some(true)`).
-- **`notify_cached` scoping:** only opted-in plugins listed in effective sources
-  receive `notify_cached`, and Hugging Face downloads performed with an auth
-  token never emit `notify_cached`.
+- **Peer stage-fetch isolation:** split-stage loads (including peer-supplied
+  DFlash drafts and split-coordination stage resolution) run under a
+  peer-originated scope that unconditionally excludes `model_source.v1`
+  plugins — neither direct URI schemes nor repo-addressed fallback are invoked.
+  Plugin-only meshes should pre-stage models locally on participating nodes.
+- **Receipt audit trust model:** when `"huggingface"` is in the effective
+  sources for the repository (from CLI `--download-source`, per-model
+  `[[models]].download_sources`, or `[downloads].sources`), receipt audits
+  always verify branch membership against Hugging Face and require expected LFS
+  SHA-256 digests from Hugging Face before accepting plugin-fetched or cached
+  bytes. In explicit plugin-only mode (`"huggingface"` omitted, such as an
+  air-gapped private corporate registry or local NAS), the configured plugin's
+  `describe(branch)` and digests act as the operator's trust root (still
+  failing closed unless `branch_contains_commit == Some(true)`).
+- **`notify_cached` scoping:** files fetched from a `model_source.v1` plugin
+  notify only that supplying plugin (never leaking across unrelated plugins in
+  the source list). Files fetched from Hugging Face notify opted-in plugins in
+  effective sources only when no Hugging Face auth token is configured (via
+  `HF_TOKEN`, `HUGGING_FACE_HUB_TOKEN`, `HF_TOKEN_PATH`, `$HF_HOME/token`,
+  `$XDG_CACHE_HOME/huggingface/token`, or `~/.cache/huggingface/token`).
 - **Admission decoupling:** model admission never depends on a `model_source.v1`
   plugin's availability.
 
@@ -126,9 +137,9 @@ initialize on a host that does not list `model_source.v1` in
 | `search` | Surface private or local-only models not listed on Hugging Face | Best-effort; merged into `/api/search` when `supports_search = true` |
 | `describe` | Return immutable 40-hex `revision`, `files`, and optional `branch_contains_commit` | Used for HF-less quant resolution and plugin-only receipt audit branch verification |
 | `fetch` | Write requested files into host-owned `dest_dir` | Host validates exact file set, pinned commit, path containment, copies to host-owned temp inodes, verifies SHA-256 before install, commits atomically, and cleans up `dest_dir` |
-| `cancel` | Best-effort cancellation of an in-flight `fetch_id` | Sent when a fetch times out or is cancelled |
-| `read_range` | Sparse byte-range read for random-access sources (CDN, S3, NAS, mirror) | Optional capability for sparse consumers |
-| `notify_cached` | Inform opted-in plugins that the host committed verified model files | Best-effort fan-out to opted-in plugins declaring `supports_notify_cached`; skipped for token-authenticated HF downloads |
+| `cancel` | Best-effort cancellation of an in-flight `fetch_id` | Sent to the live plugin on request-local timeout or caller cancellation without tearing down unrelated fetches |
+| `read_range` | Sparse byte-range read for random-access sources (CDN, S3, NAS, mirror) | Optional capability gated by opt-in sources, offline/peer isolation, and a 16 MiB per-read cap |
+| `notify_cached` | Inform opted-in plugins that the host committed verified model files | Plugin fetches notify only the supplying plugin; unauthenticated HF fetches notify opted-in plugins declaring `supports_notify_cached` |
 
 ## Peer gossip and seeding
 

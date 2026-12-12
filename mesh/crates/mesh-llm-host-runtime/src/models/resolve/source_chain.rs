@@ -30,18 +30,63 @@ use sha2::{Digest, Sha256};
 use crate::models::catalog::HfDownload;
 use crate::models::download_policy::{
     active_plugin_manager, effective_sources_for_target, is_huggingface_source, is_offline_mode,
-    parse_direct_uri_scheme,
+    is_peer_originated_download, parse_direct_uri_scheme,
 };
 use crate::models::plugin_cache::{
-    CommittedDirectUriFiles, CommittedRepoFiles, RepoCacheCommitRequest, StagingDirGuard,
-    commit_plugin_direct_uri_files_to_cache, commit_plugin_repo_files_to_hf_cache,
+    CommittedDirectUriFiles, CommittedRepoFiles, DirectUriCommitRequest, RepoCacheCommitRequest,
+    StagingDirGuard, commit_plugin_direct_uri_files_to_cache, commit_plugin_repo_files_to_hf_cache,
     find_cached_hf_repo_file, is_valid_commit_sha, is_valid_sha256_hex,
-    lookup_cached_plugin_direct_uri, validate_relative_path,
+    lookup_cached_plugin_direct_uri, record_direct_uri_alias, resolve_direct_uri_alias,
+    validate_relative_path,
 };
 use crate::models::{
     DownloadTransferStats, huggingface_hub_cache_dir, mesh_llm_cache_dir, track_managed_model_usage,
 };
+use crate::plugin::PluginManager;
 use crate::plugin::model_source::{MODEL_SOURCE_FETCH_TIMEOUT, MODEL_SOURCE_METADATA_TIMEOUT};
+
+/// Maximum single sparse range-read request size (`16 MiB`).
+const MAX_PLUGIN_RANGE_READ_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Best-effort cancellation guard that sends `model_source.v1` `cancel(fetch_id)`
+/// if the awaiting future is dropped mid-fetch before [`Self::disarm`] is called.
+struct FetchCancelGuard {
+    manager: PluginManager,
+    plugin_name: String,
+    fetch_id: String,
+    armed: bool,
+}
+
+impl FetchCancelGuard {
+    fn new(manager: PluginManager, plugin_name: String, fetch_id: String) -> Self {
+        Self {
+            manager,
+            plugin_name,
+            fetch_id,
+            armed: true,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for FetchCancelGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let manager = self.manager.clone();
+        let plugin_name = self.plugin_name.clone();
+        let fetch_id = self.fetch_id.clone();
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                manager.model_source_cancel(&plugin_name, &fetch_id).await;
+            });
+        }
+    }
+}
 
 /// Whether a Hugging Face failure may fall back to a subsequent configured
 /// `model_source.v1` plugin.
@@ -228,10 +273,15 @@ pub(crate) async fn fetch_repo_files_via_plugin(
     let expected_relative_set: BTreeSet<String> = normalized_requested.iter().cloned().collect();
     let hf_cache_dir = huggingface_hub_cache_dir();
 
-    // Check canonical HF cache first so re-running with a plugin before HF
-    // hits local cache instead of re-downloading.
-    if let Some(cached) =
-        try_cached_repo_files(&hf_cache_dir, repo, revision, &normalized_requested)
+    if let Some(cached) = try_verified_cached_repo_files(
+        &hf_cache_dir,
+        repo,
+        revision,
+        &normalized_requested,
+        host_expected_sha256,
+        require_host_digests,
+    )
+    .await?
     {
         return Ok((cached, None));
     }
@@ -323,12 +373,21 @@ pub(crate) async fn fetch_repo_files_via_plugin(
         timeout_ms: Some(timeout.as_millis().min(u128::from(u64::MAX)) as u64),
     };
 
+    let mut cancel_guard = FetchCancelGuard::new(
+        manager.clone(),
+        plugin.plugin_name.clone(),
+        fetch_id.clone(),
+    );
     let fetch_result = match manager
         .model_source_fetch(&plugin.plugin_name, fetch_request, timeout)
         .await
     {
-        Ok(result) => result,
+        Ok(result) => {
+            cancel_guard.disarm();
+            result
+        }
         Err(err) => {
+            cancel_guard.disarm();
             manager
                 .model_source_cancel(&plugin.plugin_name, &fetch_id)
                 .await;
@@ -365,10 +424,13 @@ pub(crate) async fn fetch_repo_files_via_plugin(
     })
     .await?;
 
-    // Best-effort notify_cached strictly to opted-in plugins in effective_sources.
+    // Notify ONLY the plugin that supplied these bytes so private-source
+    // downloads are never leaked to unrelated plugins in `effective_sources`.
+    let _ = effective_sources;
+    let source_only = [plugin.plugin_name.clone()];
     manager
         .model_source_notify_cached(
-            effective_sources,
+            &source_only,
             Some(repo),
             Some(&committed.revision),
             None,
@@ -441,6 +503,29 @@ pub async fn read_repo_range_via_plugin(
     plugin_name: &str,
     range: crate::plugin::ModelSourceRangeRead<'_>,
 ) -> Result<ModelSourceRangeResult> {
+    if is_offline_mode() {
+        bail!("Cannot read remote range from model source plugin '{plugin_name}' in offline mode");
+    }
+    if is_peer_originated_download() {
+        bail!("Peer-originated requests may not invoke model_source.v1 read_range");
+    }
+    if range.length == 0 || range.length > MAX_PLUGIN_RANGE_READ_BYTES {
+        bail!(
+            "Invalid read_range length {} (must be 1..={MAX_PLUGIN_RANGE_READ_BYTES})",
+            range.length
+        );
+    }
+    let _ = validate_relative_path(range.file)?;
+    let sources = effective_sources_for_target(None, Some(range.repo));
+    if !sources
+        .iter()
+        .any(|source| source.eq_ignore_ascii_case(plugin_name))
+    {
+        bail!(
+            "Model source plugin '{plugin_name}' is not opted in for repository '{}'",
+            range.repo
+        );
+    }
     let manager = active_plugin_manager().with_context(|| {
         format!("Model source plugin '{plugin_name}' is not available for read_range")
     })?;
@@ -467,6 +552,67 @@ fn transfer_stats_from_fetch(bytes: u64, elapsed_ms: u64) -> Option<DownloadTran
         elapsed,
         bytes_per_sec,
     })
+}
+
+async fn try_verified_cached_repo_files(
+    hf_cache_dir: &Path,
+    repo: &str,
+    revision: Option<&str>,
+    normalized_requested: &[String],
+    host_expected_sha256: &BTreeMap<String, String>,
+    require_host_digests: bool,
+) -> Result<Option<CommittedRepoFiles>> {
+    if require_host_digests {
+        for rel in normalized_requested {
+            if !host_expected_sha256.contains_key(rel) {
+                bail!(
+                    "Missing host-authoritative SHA-256 digest for {repo}/{rel}; refusing unverified plugin/cache bytes"
+                );
+            }
+        }
+    }
+    let Some(cached) = try_cached_repo_files(hf_cache_dir, repo, revision, normalized_requested)
+    else {
+        return Ok(None);
+    };
+    if !require_host_digests {
+        return Ok(Some(cached));
+    }
+    if verify_cached_files_against_digests(&cached.files, host_expected_sha256).await? {
+        return Ok(Some(cached));
+    }
+    tracing::warn!(
+        repo,
+        revision = revision.unwrap_or("main"),
+        "cached files failed host-authoritative SHA-256 check; re-fetching from plugin"
+    );
+    Ok(None)
+}
+
+async fn verify_cached_files_against_digests(
+    cached: &BTreeMap<String, PathBuf>,
+    expected_sha256: &BTreeMap<String, String>,
+) -> Result<bool> {
+    let pairs: Vec<(PathBuf, String)> = cached
+        .iter()
+        .map(|(rel, path)| {
+            let expected = expected_sha256
+                .get(rel)
+                .with_context(|| format!("missing host-authoritative SHA-256 for {rel}"))?;
+            Ok((path.clone(), expected.clone()))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    tokio::task::spawn_blocking(move || {
+        for (path, expected) in pairs {
+            let actual = crate::models::artifact_transfer::file_sha256_hex(&path)?;
+            if !actual.eq_ignore_ascii_case(&expected) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    })
+    .await
+    .context("join cached digest verification task")?
 }
 
 fn try_cached_repo_files(
@@ -597,33 +743,17 @@ pub(crate) async fn download_direct_uri_via_plugin(
         })?;
 
     let mesh_cache = mesh_llm_cache_dir();
-
-    // Ask the plugin to resolve the URI to a stable content_id (ETag, OCI
-    // digest, infohash, etc.) when supported; otherwise key on the SHA-256 of
-    // the full URI so two paths under the same S3 bucket or NAS host never
-    // collide.
-    let resolved_hint_id = if plugin.supports_resolve && !is_offline_mode() {
-        manager
-            .model_source_resolve(
-                &plugin.plugin_name,
-                uri,
-                file_selector,
-                MODEL_SOURCE_METADATA_TIMEOUT,
-            )
-            .await
-            .ok()
-            .map(|res| res.content_id.trim().to_string())
-            .filter(|id| !id.is_empty())
-    } else {
-        None
-    };
-    let lookup_id = resolved_hint_id
-        .clone()
-        .unwrap_or_else(|| full_uri_cache_key(uri));
-
-    if let Some(cached) =
-        lookup_cached_plugin_direct_uri(&mesh_cache, &plugin.plugin_name, &lookup_id, file_selector)
-    {
+    let uri_key = full_uri_cache_key(uri);
+    let (resolved_hint_id, cached) = resolve_and_lookup_cached_direct_uri(
+        &manager,
+        &plugin,
+        &mesh_cache,
+        uri,
+        &uri_key,
+        file_selector,
+    )
+    .await?;
+    if let Some(cached) = cached {
         return Ok((cached, None));
     }
     if is_offline_mode() {
@@ -643,6 +773,11 @@ pub(crate) async fn download_direct_uri_via_plugin(
         expected_files: Vec::new(),
         timeout_ms: Some(MODEL_SOURCE_FETCH_TIMEOUT.as_millis() as u64),
     };
+    let mut cancel_guard = FetchCancelGuard::new(
+        manager.clone(),
+        plugin.plugin_name.clone(),
+        fetch_id.clone(),
+    );
     let fetch_result = match manager
         .model_source_fetch(
             &plugin.plugin_name,
@@ -651,8 +786,12 @@ pub(crate) async fn download_direct_uri_via_plugin(
         )
         .await
     {
-        Ok(result) => result,
+        Ok(result) => {
+            cancel_guard.disarm();
+            result
+        }
         Err(err) => {
+            cancel_guard.disarm();
             manager
                 .model_source_cancel(&plugin.plugin_name, &fetch_id)
                 .await;
@@ -672,30 +811,65 @@ pub(crate) async fn download_direct_uri_via_plugin(
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .or(resolved_hint_id)
-        .unwrap_or_else(|| full_uri_cache_key(uri));
+        .unwrap_or_else(|| uri_key.clone());
 
-    let committed = commit_plugin_direct_uri_files_to_cache(
+    let committed = commit_plugin_direct_uri_files_to_cache(DirectUriCommitRequest {
+        mesh_cache_dir: &mesh_cache,
+        plugin_name: &plugin.plugin_name,
+        content_id: &content_id,
+        dest_dir: staging.path(),
+        fetched_files: &fetch_result.files,
+        primary_relative_path: fetch_result.primary_relative_path.as_deref(),
+        requested_selector: file_selector,
+    })
+    .await?;
+
+    record_direct_uri_post_commit(
+        &manager,
         &mesh_cache,
         &plugin.plugin_name,
+        uri,
+        &uri_key,
         &content_id,
-        staging.path(),
-        &fetch_result.files,
-        fetch_result.primary_relative_path.as_deref(),
-        file_selector.is_none(),
+        &committed,
     )
-    .await?;
+    .await;
+
+    let stats = transfer_stats_from_fetch(fetch_result.total_bytes, fetch_result.elapsed_ms);
+    Ok((committed, stats))
+}
+
+async fn record_direct_uri_post_commit(
+    manager: &PluginManager,
+    mesh_cache: &Path,
+    plugin_name: &str,
+    uri: &str,
+    uri_key: &str,
+    content_id: &str,
+    committed: &CommittedDirectUriFiles,
+) {
+    if content_id != uri_key
+        && let Err(err) = record_direct_uri_alias(mesh_cache, plugin_name, uri_key, content_id)
+    {
+        tracing::warn!(
+            plugin = plugin_name,
+            uri,
+            error = %err,
+            "failed to record direct-URI cache alias"
+        );
+    }
 
     let display_name = committed
         .primary_path
         .file_name()
         .and_then(|v| v.to_str())
-        .unwrap_or(&content_id);
+        .unwrap_or(content_id);
     if let Err(err) = track_managed_model_usage(
         &committed.primary_path,
         &committed.paths,
         display_name,
         Some(uri),
-        &plugin.plugin_name,
+        plugin_name,
     ) {
         tracing::warn!(
             path = %committed.primary_path.display(),
@@ -704,23 +878,79 @@ pub(crate) async fn download_direct_uri_via_plugin(
         );
     }
 
+    // Notify ONLY the plugin that supplied these bytes so private-source
+    // downloads are never leaked to unrelated plugins in `sources`.
+    let source_only = [plugin_name.to_string()];
     manager
         .model_source_notify_cached(
-            &sources,
+            &source_only,
             None,
             None,
             Some(uri),
             committed.cached_records.clone(),
         )
         .await;
-
-    let stats = transfer_stats_from_fetch(fetch_result.total_bytes, fetch_result.elapsed_ms);
-    Ok((committed, stats))
 }
 
-/// Deterministic SHA-256 cache key over the full trimmed URI, ensuring two
-/// different objects on the same S3 bucket, NAS host, or OCI registry never
-/// collide in the provider-scoped cache.
+async fn resolve_and_lookup_cached_direct_uri(
+    manager: &PluginManager,
+    plugin: &crate::plugin::model_source::ModelSourcePluginInfo,
+    mesh_cache: &Path,
+    uri: &str,
+    uri_key: &str,
+    file_selector: Option<&str>,
+) -> Result<(Option<String>, Option<CommittedDirectUriFiles>)> {
+    let resolved_hint_id = if plugin.supports_resolve && !is_offline_mode() {
+        let resolved = manager
+            .model_source_resolve(
+                &plugin.plugin_name,
+                uri,
+                file_selector,
+                MODEL_SOURCE_METADATA_TIMEOUT,
+            )
+            .await
+            .with_context(|| {
+                format!(
+                    "Model source plugin '{}' failed to resolve direct URI {uri:?}",
+                    plugin.plugin_name
+                )
+            })?;
+        let trimmed = resolved.content_id.trim();
+        if trimmed.is_empty() {
+            bail!(
+                "Model source plugin '{}' returned an empty content_id when resolving {uri:?}",
+                plugin.plugin_name
+            );
+        }
+        Some(trimmed.to_string())
+    } else {
+        None
+    };
+
+    let cached = if let Some(ref resolved_id) = resolved_hint_id {
+        lookup_cached_plugin_direct_uri(mesh_cache, &plugin.plugin_name, resolved_id, file_selector)
+    } else {
+        resolve_direct_uri_alias(mesh_cache, &plugin.plugin_name, uri_key)
+            .and_then(|aliased_id| {
+                lookup_cached_plugin_direct_uri(
+                    mesh_cache,
+                    &plugin.plugin_name,
+                    &aliased_id,
+                    file_selector,
+                )
+            })
+            .or_else(|| {
+                lookup_cached_plugin_direct_uri(
+                    mesh_cache,
+                    &plugin.plugin_name,
+                    uri_key,
+                    file_selector,
+                )
+            })
+    };
+    Ok((resolved_hint_id, cached))
+}
+
 fn full_uri_cache_key(uri: &str) -> String {
     format!("uri-{}", hex::encode(Sha256::digest(uri.trim().as_bytes())))
 }
@@ -737,7 +967,7 @@ pub(crate) async fn notify_cached_hf_files_if_public(
     revision: Option<&str>,
     paths: &[PathBuf],
 ) {
-    if crate::models::hf_token_override().is_some() {
+    if crate::models::hf_has_configured_token() {
         return;
     }
     let Some(manager) = active_plugin_manager() else {

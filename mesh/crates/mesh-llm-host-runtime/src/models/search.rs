@@ -94,15 +94,21 @@ fn add_command_hints(payload: &mut Value) {
 
 /// Maximum concurrent availability lookups per search request.
 const SEARCH_AVAILABILITY_MAX_CONCURRENCY: usize = 8;
+/// Overall wall-clock budget for annotating search results with plugin availability.
+const SEARCH_AVAILABILITY_OVERALL_DEADLINE: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Best-effort annotation of search results with availability metadata from
 /// configured and active `model_source.v1` plugins (for example CDN region,
 /// NAS mount status, or BitTorrent seeder counts in `metadata`).
 ///
 /// When no `model_source.v1` plugins are configured or active (the default),
-/// this is a no-op and leaves `payload` untouched. Plugin errors or timeouts
-/// are ignored so search never fails because of an external model source.
+/// or when `HF_HUB_OFFLINE=1`, this is a no-op and leaves `payload` untouched.
+/// Plugin errors or timeouts are ignored so search never fails because of an
+/// external model source.
 pub async fn annotate_search_payload_with_model_sources(payload: &mut Value) {
+    if super::download_policy::is_offline_mode() {
+        return;
+    }
     let configured_plugins = super::download_policy::configured_plugin_sources(None);
     if configured_plugins.is_empty() {
         return;
@@ -174,25 +180,32 @@ pub async fn annotate_search_payload_with_model_sources(payload: &mut Value) {
         }
     }
 
-    while let Some(joined) = tasks.join_next().await {
-        if let Ok(Some((idx, source_name, value))) = joined
-            && let Some(item) = results.get_mut(idx)
-            && let Some(obj) = item.as_object_mut()
-        {
-            let sources_entry = obj
-                .entry("sources")
-                .or_insert_with(|| Value::Object(serde_json::Map::new()));
-            if let Some(sources_map) = sources_entry.as_object_mut() {
-                sources_map.insert(source_name, value);
+    let _ = tokio::time::timeout(SEARCH_AVAILABILITY_OVERALL_DEADLINE, async {
+        while let Some(joined) = tasks.join_next().await {
+            if let Ok(Some((idx, source_name, value))) = joined
+                && let Some(item) = results.get_mut(idx)
+                && let Some(obj) = item.as_object_mut()
+            {
+                let sources_entry = obj
+                    .entry("sources")
+                    .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                if let Some(sources_map) = sources_entry.as_object_mut() {
+                    sources_map.insert(source_name, value);
+                }
             }
         }
-    }
+    })
+    .await;
+    tasks.abort_all();
 }
 
 /// Best-effort discovery of private/non-Hugging-Face models from opted-in
 /// `model_source.v1` plugins that declare `supports_search = true` (for
 /// example private corporate registries, S3 buckets, or local NAS shares).
 pub async fn append_model_source_search_hits(payload: &mut Value, query: &str, limit: usize) {
+    if super::download_policy::is_offline_mode() {
+        return;
+    }
     let configured_plugins = super::download_policy::configured_plugin_sources(None);
     if configured_plugins.is_empty() || limit == 0 {
         return;
@@ -249,8 +262,14 @@ pub async fn append_model_source_search_hits(payload: &mut Value, query: &str, l
         .collect();
 
     while let Some(joined) = tasks.join_next().await {
+        if results.len() >= limit {
+            break;
+        }
         if let Ok(Some((plugin_name, hits))) = joined {
             for hit in hits {
+                if results.len() >= limit {
+                    break;
+                }
                 let model_ref = hit.model_ref.trim();
                 if model_ref.is_empty() || !existing_refs.insert(model_ref.to_string()) {
                     continue;

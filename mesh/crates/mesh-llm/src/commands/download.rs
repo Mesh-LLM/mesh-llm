@@ -44,10 +44,18 @@ pub(crate) async fn dispatch_download_command(
         canonical_catalog_ref(query)
     };
     let effective_sources = download_policy::effective_sources_for_model(Some(&resolved_ref));
-    let has_model_plugins =
-        !download_policy::configured_plugin_sources(Some(&resolved_ref)).is_empty();
-    let has_draft_plugins = draft && !download_policy::configured_plugin_sources(None).is_empty();
-    let uses_plugin_sources = has_model_plugins || has_draft_plugins || is_direct_uri;
+    let mut plugin_names = download_policy::configured_plugin_sources(Some(&resolved_ref));
+    if draft {
+        for source in download_policy::configured_plugin_sources(None) {
+            if !plugin_names
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(&source))
+            {
+                plugin_names.push(source);
+            }
+        }
+    }
+    let uses_plugin_sources = !plugin_names.is_empty() || is_direct_uri;
     let hf_is_primary = effective_sources
         .first()
         .is_some_and(|source| source.eq_ignore_ascii_case("huggingface"));
@@ -55,17 +63,27 @@ pub(crate) async fn dispatch_download_command(
     let mut scoped_manager: Option<(
         plugin::PluginManager,
         download_policy::ActivePluginManagerGuard,
+        tokio::task::JoinHandle<()>,
     )> = None;
-    if uses_plugin_sources {
+    if uses_plugin_sources && !plugin_names.is_empty() {
         let options = mesh_llm_host_runtime::RuntimeOptions {
             config: cli.config.clone(),
             publish: cli.mesh_policy.publish,
             nostr_discovery: cli.nostr_discovery,
             ..mesh_llm_host_runtime::RuntimeOptions::default()
         };
-        let resolved = plugin::load_resolved_plugins(&options)?;
+        let mut resolved = plugin::load_resolved_plugins(&options)?;
+        // Only start external plugins actually opted into the active download
+        // source list so one-shot CLI downloads do not spawn unrelated plugins.
+        resolved.externals.retain(|spec| {
+            plugin_names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(&spec.name))
+        });
         if !resolved.externals.is_empty() {
-            let (plugin_mesh_tx, _plugin_mesh_rx) = mpsc::channel(1);
+            let (plugin_mesh_tx, mut plugin_mesh_rx) = mpsc::channel(64);
+            let mesh_drain =
+                tokio::spawn(async move { while plugin_mesh_rx.recv().await.is_some() {} });
             let host_mode = plugin::PluginHostMode {
                 mesh_visibility: if cli.mesh_policy.publish || cli.nostr_discovery {
                     mesh_llm_plugin::MeshVisibility::Public
@@ -76,15 +94,19 @@ pub(crate) async fn dispatch_download_command(
             match plugin::PluginManager::start(&resolved, host_mode, plugin_mesh_tx).await {
                 Ok(manager) => {
                     let guard = download_policy::install_active_plugin_manager(manager.clone());
-                    scoped_manager = Some((manager, guard));
+                    scoped_manager = Some((manager, guard, mesh_drain));
                 }
                 Err(err) if hf_is_primary && !is_direct_uri => {
+                    mesh_drain.abort();
                     let _ = writeln!(
                         mesh_llm_events::console_err(),
                         "⚠️  Failed to start fallback model_source.v1 plugins ({err}); continuing with Hugging Face"
                     );
                 }
-                Err(err) => return Err(err),
+                Err(err) => {
+                    mesh_drain.abort();
+                    return Err(err);
+                }
             }
         }
     }
@@ -99,9 +121,10 @@ pub(crate) async fn dispatch_download_command(
     )
     .await;
 
-    if let Some((manager, guard)) = scoped_manager {
+    if let Some((manager, guard, mesh_drain)) = scoped_manager {
         drop(guard);
         manager.shutdown().await;
+        mesh_drain.abort();
     }
 
     outcome
