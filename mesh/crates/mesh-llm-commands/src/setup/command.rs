@@ -8,7 +8,8 @@ use super::summary::{
 };
 use super::{
     SetupActions, SetupConfirmPrompt, SetupEnvironment, SetupGitHubStarPlan, SetupOptions,
-    SetupPlan, SetupPluginStore, SetupPrompter, SetupStep,
+    SetupPlan, SetupPluginStore, SetupPromptDefault, SetupPromptKind, SetupPrompter,
+    SetupServicePlan, SetupStep,
     github::{SetupGitHubOutcome, execute_github_star_plan},
     github_runner::{GhCommandRunner, ProcessGhCommandRunner},
     plan_setup,
@@ -24,7 +25,7 @@ use crate::runtime_native::{
     SetupNativeRuntimePruneResult, install_and_prune_native_runtime_for_setup,
 };
 use anyhow::{Result, anyhow};
-use mesh_llm_plugin_manager::PluginInstallOptions;
+use mesh_llm_plugin_manager::{PluginCatalog, PluginInstallOptions};
 use std::future::Future;
 use std::io::Write;
 use std::path::PathBuf;
@@ -48,9 +49,9 @@ where
     A: SetupActions,
     A::Error: Into<anyhow::Error>,
 {
-    let plan = plan_setup(options, environment, prompter).map_err(anyhow::Error::new)?;
+    let plan = plan_setup(options, environment).map_err(anyhow::Error::new)?;
     for step in plan.core_steps.iter().copied() {
-        actions.run_step(step).await.map_err(Into::into)?;
+        actions.run_step(step, prompter).await.map_err(Into::into)?;
     }
     actions
         .handle_github_star(plan.github_star, prompter)
@@ -60,16 +61,33 @@ where
 }
 
 pub async fn run_setup_command(args: SetupCommandArgs<'_>) -> Result<()> {
+    let planned = plan_setup(args.options, args.environment).map_err(anyhow::Error::new)?;
+    print_setup_intro();
     let mut prompter = CliSetupPrompter;
     let mut actions = CliSetupActions::new(
         args.environment,
         args.configured,
         args.options.verbose,
+        planned.service,
         plan(args.options, args.environment),
     );
     let plan = run_setup(args.options, args.environment, &mut prompter, &mut actions).await?;
     print_setup_summary(&plan, &actions, args.options.verbose);
     Ok(())
+}
+
+/// Setup's introduction, printed before anything else: what mesh-llm is
+/// and what this run will do, in the order the prompts arrive.
+pub(crate) fn print_setup_intro() {
+    let mut err = mesh_llm_events::console_err();
+    let _ = writeln!(
+        err,
+        "◆  Welcome to mesh-llm — setup gets this machine ready to join a mesh."
+    );
+    let _ = writeln!(
+        err,
+        "│  It installs what a node needs, recommends plugins, and can install the background service."
+    );
 }
 
 struct CliSetupPrompter;
@@ -93,6 +111,15 @@ pub(crate) struct CliSetupActions<'a> {
     pub(crate) service_outcome: SetupServiceOutcome,
     pub(crate) github_outcome: SetupGitHubOutcome,
     verbose: bool,
+    /// The plan's service decision; `DecideService` resolves `Ask` to
+    /// `Install` or `Skip` during the run, and the plugin store follows it.
+    pub(crate) service_plan: SetupServicePlan,
+    /// The plugins the disclosure kept, waiting for the install step that
+    /// runs after the service question.
+    plugin_selection: Option<Vec<DefaultPlugin>>,
+    /// The catalog the recommendation read, reused by the install step so
+    /// the disclosure and the install agree on the same pins.
+    setup_catalog: Option<PluginCatalog>,
     /// How setup's plugin disclosure follows up: attended picks from one
     /// multi-select, unattended installs after the printed disclosure.
     plugin_disclosure: PluginDisclosurePlan,
@@ -103,6 +130,7 @@ impl<'a> CliSetupActions<'a> {
         environment: SetupEnvironment,
         configured: NativeRuntimeConfigSelection<'a>,
         verbose: bool,
+        service_plan: SetupServicePlan,
         plugin_disclosure: PluginDisclosurePlan,
     ) -> Self {
         Self::with_support(
@@ -112,6 +140,7 @@ impl<'a> CliSetupActions<'a> {
             Box::new(CliServiceCommandRunner),
             Box::new(ProcessGhCommandRunner::default()),
             verbose,
+            service_plan,
             plugin_disclosure,
         )
     }
@@ -124,6 +153,7 @@ impl<'a> CliSetupActions<'a> {
         service_runner: Box<dyn ServiceCommandRunner>,
         github_runner: Box<dyn GhCommandRunner>,
         verbose: bool,
+        service_plan: SetupServicePlan,
         plugin_disclosure: PluginDisclosurePlan,
     ) -> Self {
         Self {
@@ -138,6 +168,9 @@ impl<'a> CliSetupActions<'a> {
             service_outcome: SetupServiceOutcome::NotRequested,
             github_outcome: SetupGitHubOutcome::NotEvaluated,
             verbose,
+            service_plan,
+            plugin_selection: None,
+            setup_catalog: None,
             plugin_disclosure,
         }
     }
@@ -157,6 +190,9 @@ impl<'a> CliSetupActions<'a> {
             service_runner,
             github_runner,
             false,
+            // Tests drive the steps they name directly; a real run resolves
+            // this through DecideService.
+            SetupServicePlan::Install,
             PluginDisclosurePlan::Unattended,
         );
         // A refused loopback port: the plugin step fails at once and tests
@@ -225,9 +261,103 @@ impl<'a> CliSetupActions<'a> {
         Ok(())
     }
 
-    /// Install the default plugins. Never fails setup: what went wrong is
-    /// printed with the command that retries it, and kept for the summary.
-    async fn install_plugins(&mut self, store: SetupPluginStore) -> Result<()> {
+    /// Show what the default plugins do and let the operator keep or drop
+    /// each one. Nothing installs here: the store the plugins land in is
+    /// only known once the service question is answered. Never fails setup.
+    async fn recommend_plugins(&mut self) -> Result<()> {
+        let (options, retry) = match self.plugin_options.clone() {
+            Some(options) => (Ok(options), RetryStore::Invoking),
+            None => match self.plugin_install_options(SetupPluginStore::Invoking) {
+                Ok((options, retry)) => (Ok(options), retry),
+                Err(error) => (Err(error), RetryStore::Invoking),
+            },
+        };
+        let mut pending = DEFAULT_PLUGINS.to_vec();
+        let final_outcome: Option<SetupPluginsOutcome> = match options {
+            Ok(options) => match pending_default_plugins(&options.store_root) {
+                Err(error) => Some(SetupPluginsOutcome::Unavailable(format!("{error:#}"))),
+                Ok(offered_pending) if offered_pending.is_empty() => {
+                    Some(SetupPluginsOutcome::AlreadyOffered)
+                }
+                Ok(offered_pending) => {
+                    pending = offered_pending;
+                    // `None` leaves the outcome to the install step, which
+                    // runs once the service question has been answered.
+                    self.collect_plugin_selection(&pending, &options).await
+                }
+            },
+            Err(error) => Some(SetupPluginsOutcome::Unavailable(format!("{error:#}"))),
+        };
+        if let Some(outcome) = final_outcome {
+            print_plugins_warnings(&outcome, &retry, &pending);
+            self.plugins_outcome = outcome;
+        }
+        Ok(())
+    }
+
+    /// Read the catalog so the disclosure shows the concrete pin, show what
+    /// will install and, attended, pick from one multi-select. Returns the
+    /// final outcome when nothing was kept; `None` stores a selection for
+    /// the install step. Unchecked plugins are not recorded as offered, so
+    /// a later setup offers them again.
+    async fn collect_plugin_selection(
+        &mut self,
+        pending: &[DefaultPlugin],
+        options: &PluginInstallOptions,
+    ) -> Option<SetupPluginsOutcome> {
+        let mut err = mesh_llm_events::console_err();
+        let catalog = match read_setup_catalog(options).await {
+            Ok(catalog) => catalog,
+            Err(error) => return Some(SetupPluginsOutcome::Unavailable(format!("{error:#}"))),
+        };
+        let selected: Vec<DefaultPlugin> = match self.plugin_disclosure {
+            PluginDisclosurePlan::Attended => {
+                let checks = multi_select(PICKER_MESSAGE, &plugin_rows(pending, &catalog))
+                    .unwrap_or_else(|| vec![false; pending.len()]);
+                let _ = writeln!(err, "{}", render_record(pending, &catalog, &checks));
+                pending
+                    .iter()
+                    .zip(&checks)
+                    .filter(|(_, check)| **check)
+                    .map(|(plugin, _)| *plugin)
+                    .collect()
+            }
+            _ => {
+                let _ = writeln!(err, "{}", render(pending, &catalog));
+                pending.to_vec()
+            }
+        };
+        if selected.is_empty() {
+            let _ = writeln!(
+                err,
+                "◇ Skipped the default plugins. Install later with `mesh-llm plugins install {}`.",
+                default_plugin_names(pending)
+            );
+            return Some(SetupPluginsOutcome::Skipped(
+                pending
+                    .iter()
+                    .map(|plugin| plugin.name.to_string())
+                    .collect(),
+            ));
+        }
+        self.setup_catalog = Some(catalog);
+        self.plugin_selection = Some(selected);
+        None
+    }
+
+    /// Install the plugins the recommendation kept, into the store the
+    /// service decision selected, so a node the service starts finds them.
+    /// Never fails setup.
+    async fn install_plugins(&mut self) -> Result<()> {
+        let Some(selection) = self.plugin_selection.take() else {
+            // The recommend step already recorded why nothing was offered or
+            // kept; keep its outcome for the summary.
+            return Ok(());
+        };
+        let store = match self.service_plan {
+            SetupServicePlan::Install => SetupPluginStore::Service,
+            _ => SetupPluginStore::Invoking,
+        };
         let (options, retry) = match self.plugin_options.clone() {
             Some(options) => (Ok(options), RetryStore::Invoking),
             None => match self.plugin_install_options(store) {
@@ -238,81 +368,58 @@ impl<'a> CliSetupActions<'a> {
                 Err(error) => (Err(error), RetryStore::Invoking),
             },
         };
-        let mut pending = DEFAULT_PLUGINS.to_vec();
-        let outcome = match options {
-            Ok(options) => match pending_default_plugins(&options.store_root) {
-                Err(error) => SetupPluginsOutcome::Unavailable(format!("{error:#}")),
-                Ok(offered_pending) if offered_pending.is_empty() => {
-                    SetupPluginsOutcome::AlreadyOffered
-                }
-                Ok(offered_pending) => {
-                    pending = offered_pending;
-                    self.disclosed_install(&pending, &options).await
+        let mut err = mesh_llm_events::console_err();
+        let (outcome, attempted) = match (options, self.setup_catalog.take()) {
+            (Ok(options), Some(catalog)) => match pending_default_plugins(&options.store_root) {
+                Err(error) => (
+                    SetupPluginsOutcome::Unavailable(format!("{error:#}")),
+                    DEFAULT_PLUGINS.to_vec(),
+                ),
+                Ok(pending) => {
+                    let selected: Vec<DefaultPlugin> = selection
+                        .into_iter()
+                        .filter(|plugin| pending.iter().any(|p| p.name == plugin.name))
+                        .collect();
+                    if selected.is_empty() {
+                        (SetupPluginsOutcome::AlreadyOffered, selected)
+                    } else {
+                        let _ = writeln!(
+                            err,
+                            "◇ Installing {} → {} (checksums verified)",
+                            selected
+                                .iter()
+                                .map(|plugin| plugin.name)
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                            options.store_root.join("installed").display()
+                        );
+                        let mut progress = crate::plugin::QuietPluginProgress::default();
+                        let outcome = install_default_plugins_from_catalog(
+                            &selected,
+                            &catalog,
+                            &options,
+                            &mut progress,
+                        )
+                        .await;
+                        progress.finish();
+                        (outcome, selected)
+                    }
                 }
             },
-            Err(error) => SetupPluginsOutcome::Unavailable(format!("{error:#}")),
+            (Ok(_), None) => (
+                SetupPluginsOutcome::Unavailable(
+                    "the plugin catalog was not read; run setup again".to_string(),
+                ),
+                DEFAULT_PLUGINS.to_vec(),
+            ),
+            (Err(error), _) => (
+                SetupPluginsOutcome::Unavailable(format!("{error:#}")),
+                DEFAULT_PLUGINS.to_vec(),
+            ),
         };
-        print_plugins_warnings(&outcome, &retry, &pending);
+        print_plugins_warnings(&outcome, &retry, &attempted);
         self.plugins_outcome = outcome;
         Ok(())
-    }
-
-    /// Read the catalog first so the disclosure shows
-    /// the concrete pin, show what will install, pick from one multi-select
-    /// in attended setup, then install what was kept. Unchecked plugins are
-    /// not recorded as offered, so a later setup offers them again. Never
-    /// fails setup.
-    async fn disclosed_install(
-        &self,
-        pending: &[DefaultPlugin],
-        options: &PluginInstallOptions,
-    ) -> SetupPluginsOutcome {
-        let mut err = mesh_llm_events::console_err();
-        let catalog = match read_setup_catalog(options).await {
-            Ok(catalog) => catalog,
-            Err(error) => return SetupPluginsOutcome::Unavailable(format!("{error:#}")),
-        };
-        let selected = match self.plugin_disclosure {
-            PluginDisclosurePlan::Attended => {
-                let checks = multi_select(PICKER_MESSAGE, &plugin_rows(pending, &catalog))
-                    .unwrap_or_else(|| vec![false; pending.len()]);
-                let _ = writeln!(err, "{}", render_record(pending, &catalog, &checks));
-                let selected: Vec<DefaultPlugin> = pending
-                    .iter()
-                    .zip(&checks)
-                    .filter(|(_, check)| **check)
-                    .map(|(plugin, _)| *plugin)
-                    .collect();
-                if selected.is_empty() {
-                    let _ = writeln!(
-                        err,
-                        "◇ Skipped the default plugins. Install later with `mesh-llm plugins install {}`.",
-                        default_plugin_names(pending)
-                    );
-                    return SetupPluginsOutcome::NotRequested;
-                }
-                selected
-            }
-            _ => {
-                let _ = writeln!(err, "{}", render(pending, &catalog));
-                pending.to_vec()
-            }
-        };
-        let _ = writeln!(
-            err,
-            "◇ Installing {} → {} (checksums verified)",
-            selected
-                .iter()
-                .map(|plugin| plugin.name)
-                .collect::<Vec<_>>()
-                .join(", "),
-            options.store_root.join("installed").display()
-        );
-        let mut progress = crate::plugin::QuietPluginProgress::default();
-        let outcome =
-            install_default_plugins_from_catalog(&selected, &catalog, options, &mut progress).await;
-        progress.finish();
-        outcome
     }
 
     /// Install into the store the node will read: the invoking shell's, or,
@@ -346,7 +453,30 @@ impl<'a> CliSetupActions<'a> {
         Ok((options, retry))
     }
 
+    /// Resolve the service plan the run left undecided (`Ask`): ask the
+    /// operator now, after the plugin recommendation, so the answer can
+    /// select the store the plugins install into.
+    fn decide_service(&mut self, prompter: &mut dyn super::SetupPrompter) -> Result<()> {
+        let prompt = SetupConfirmPrompt {
+            kind: SetupPromptKind::InstallService,
+            message: "Install the background service?",
+            default: SetupPromptDefault::Yes,
+        };
+        let accepted = prompt.default.resolve(prompter.confirm(prompt));
+        self.service_plan = if accepted {
+            SetupServicePlan::Install
+        } else {
+            SetupServicePlan::Skip
+        };
+        Ok(())
+    }
+
     fn install_service(&mut self) -> Result<()> {
+        if self.service_plan != SetupServicePlan::Install {
+            // The operator declined the service question (or the plan never
+            // installs one); the summary reads the resolved plan.
+            return Ok(());
+        }
         let context = match self.service_context.clone() {
             Some(context) => context,
             None => ServiceInstallContext::detect(self.environment.platform, true)?,
@@ -455,6 +585,7 @@ fn print_plugins_warnings(
                 retry.hint(&pending)
             );
         }
+        SetupPluginsOutcome::Skipped(_) => {}
         SetupPluginsOutcome::Finished {
             unavailable,
             failed,
@@ -504,12 +635,18 @@ impl SetupActions for CliSetupActions<'_> {
     where
         Self: 'a;
 
-    fn run_step(&mut self, step: SetupStep) -> Self::StepFuture<'_> {
+    fn run_step<'a>(
+        &'a mut self,
+        step: SetupStep,
+        prompter: &'a mut dyn super::SetupPrompter,
+    ) -> Self::StepFuture<'a> {
         Box::pin(async move {
             match step {
                 SetupStep::InstallRuntime => self.install_runtime().await,
                 SetupStep::PruneInactiveRuntimes => self.report_runtime_prune(),
-                SetupStep::InstallPlugins(store) => self.install_plugins(store).await,
+                SetupStep::RecommendPlugins => self.recommend_plugins().await,
+                SetupStep::DecideService => self.decide_service(prompter),
+                SetupStep::InstallPlugins => self.install_plugins().await,
                 SetupStep::InstallService => self.install_service(),
                 SetupStep::PrintServiceGuidance => {
                     self.service_outcome = SetupServiceOutcome::PrintedGuidance;

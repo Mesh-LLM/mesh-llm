@@ -1,7 +1,6 @@
 use super::{
-    SetupConfirmPrompt, SetupEnvironment, SetupGitHubStarPlan, SetupGitHubStarSkipReason,
-    SetupOptions, SetupPlan, SetupPlatform, SetupPluginsPlan, SetupPromptDefault, SetupPromptKind,
-    SetupPrompter, SetupRuntimePlan, SetupServicePlan,
+    SetupEnvironment, SetupGitHubStarPlan, SetupGitHubStarSkipReason, SetupOptions, SetupPlan,
+    SetupPlatform, SetupPluginsPlan, SetupRuntimePlan, SetupServicePlan,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -29,10 +28,9 @@ impl Display for SetupPlanError {
 
 impl Error for SetupPlanError {}
 
-pub fn plan_setup<P: SetupPrompter>(
+pub fn plan_setup(
     options: SetupOptions,
     environment: SetupEnvironment,
-    prompter: &mut P,
 ) -> Result<SetupPlan, SetupPlanError> {
     if options.service && options.no_service {
         return Err(SetupPlanError::ConflictingServiceFlags);
@@ -56,21 +54,16 @@ pub fn plan_setup<P: SetupPrompter>(
     } else {
         SetupPluginsPlan::InstallDefaults
     };
-    let service = plan_service(options, environment, prompter);
+    let service = plan_service(options, environment);
     let github_star = plan_github_star(options, environment);
     Ok(SetupPlan::new(runtime, plugins, service, github_star))
 }
 
-fn plan_service<P: SetupPrompter>(
-    options: SetupOptions,
-    environment: SetupEnvironment,
-    prompter: &mut P,
-) -> SetupServicePlan {
-    if !environment.platform.supports_service() {
-        return SetupServicePlan::Skip;
-    }
-
-    if options.no_service {
+/// Decide what setup does about the background service without asking:
+/// the question is asked during the run, after the plugin recommendation,
+/// so the plugins land in the store the answer selects.
+fn plan_service(options: SetupOptions, environment: SetupEnvironment) -> SetupServicePlan {
+    if !environment.platform.supports_service() || options.no_service {
         return SetupServicePlan::Skip;
     }
 
@@ -82,17 +75,7 @@ fn plan_service<P: SetupPrompter>(
         return SetupServicePlan::PrintGuidance;
     }
 
-    let prompt = SetupConfirmPrompt {
-        kind: SetupPromptKind::InstallService,
-        message: "Install the background service?",
-        default: SetupPromptDefault::Yes,
-    };
-    let accepted = prompt.default.resolve(prompter.confirm(prompt));
-    if accepted {
-        SetupServicePlan::Install
-    } else {
-        SetupServicePlan::Skip
-    }
+    SetupServicePlan::Ask
 }
 
 fn plan_github_star(options: SetupOptions, environment: SetupEnvironment) -> SetupGitHubStarPlan {
