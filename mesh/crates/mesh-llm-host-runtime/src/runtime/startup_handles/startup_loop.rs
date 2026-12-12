@@ -220,7 +220,15 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
     ctx.survey_telemetry
         .record_unload(&state.survey_loaded_model);
     if let Some(cleanup) = state.split_cleanup.take() {
-        stop_split_generation_cleanup(ctx.node, cleanup, event.generation.saturating_add(1)).await;
+        // The peers that triggered the fallback cannot ack a stop; skipping
+        // them keeps the local model from waiting out the control timeout.
+        stop_split_generation_cleanup(
+            ctx.node,
+            cleanup,
+            event.generation.saturating_add(1),
+            &event.unavailable_stage_nodes,
+        )
+        .await;
     }
 
     let launch_started = Instant::now();
@@ -341,7 +349,8 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
     let new_context_length = next_handle.context_length;
     state.handle = Some(next_handle);
     state.death_rx = next_death_rx;
-    state.split_event_rx = None;
+    // Keep listening: the coordinator asks for a split relaunch once the
+    // lost peers are back.
     let _ = event.ack.send(SplitCoordinatorAck::Accepted);
     let _ = emit_event(OutputEvent::Warning {
         message: format!(
@@ -511,6 +520,17 @@ pub(in crate::runtime) async fn startup_handle_split_event(
             let _ = event.ack.send(SplitCoordinatorAck::Accepted);
             StartupLoopControl::RelaunchSplit
         }
+        SplitCoordinatorEvent::ReturnToSplit(event) => {
+            let _ = emit_event(OutputEvent::Info {
+                message: format!(
+                    "Split peers for model '{}' are back; relaunching the split",
+                    state.loaded_name
+                ),
+                context: Some(format!("reason={}", event.reason)),
+            });
+            let _ = event.ack.send(SplitCoordinatorAck::Accepted);
+            StartupLoopControl::RelaunchSplit
+        }
     }
 }
 
@@ -557,7 +577,7 @@ pub(in crate::runtime) async fn startup_shutdown_local_model_loop(
     handle.shutdown().await;
     drop(state.capacity_reservation.take());
     if let Some(cleanup) = state.split_cleanup.take() {
-        stop_split_generation_cleanup(ctx.node, cleanup, u64::MAX).await;
+        stop_split_generation_cleanup(ctx.node, cleanup, u64::MAX, &[]).await;
     }
     remove_dashboard_process(ctx.dashboard_processes, ctx.instance_id).await;
     if let Some(cs) = ctx.console_state {
