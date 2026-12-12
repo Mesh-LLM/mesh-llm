@@ -631,6 +631,33 @@ pub(super) async fn collect_split_participants(
     local_vram_override: Option<u64>,
     local_source_required: bool,
 ) -> SplitParticipantSnapshot {
+    collect_split_participants_excluding(
+        node,
+        model_name,
+        model_ref,
+        runtime_profile,
+        package,
+        local_vram_override,
+        local_source_required,
+        &[],
+    )
+    .await
+}
+
+/// Like `collect_split_participants`, but `unreachable` peers are excluded
+/// without asking for their inventory: that request waits out its full
+/// 30 s stage control timeout on a dead peer.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn collect_split_participants_excluding(
+    node: &mesh::Node,
+    model_name: &str,
+    model_ref: &str,
+    runtime_profile: &str,
+    package: &skippy::SkippyPackageIdentity,
+    local_vram_override: Option<u64>,
+    local_source_required: bool,
+    unreachable: &[iroh::EndpointId],
+) -> SplitParticipantSnapshot {
     let local_bandwidth = node.gpu_mem_bandwidth_gbps.lock().await.clone();
     let mut participants = vec![
         SplitParticipant::local_package(
@@ -646,6 +673,13 @@ pub(super) async fn collect_split_participants(
     let mut excluded = Vec::new();
     let blocked_now_ms = crate::network::peer_blocks::now_ms();
     for peer in node.peers().await {
+        if unreachable.contains(&peer.id) {
+            excluded.push(SplitParticipantExclusion {
+                node_id: peer.id,
+                reason: SplitParticipantExclusionReason::StageControlUnreachable,
+            });
+            continue;
+        }
         if node.peer_blocks.is_blocked(&peer.id, blocked_now_ms) {
             excluded.push(SplitParticipantExclusion {
                 node_id: peer.id,

@@ -1158,7 +1158,13 @@ impl Node {
             // permanently failing accept cannot warn every 100ms forever;
             // each successful accept restores the fast retry.
             let mut accept_backoff = std::time::Duration::from_millis(100);
+            // The relays live in a set owned by this task, so aborting the
+            // bridge (a lost downstream stage) also drops every open lane and
+            // its local socket. Detached relays would keep stage 0 waiting on
+            // a dead peer until the runtime's own reply timeout.
+            let mut relays = tokio::task::JoinSet::new();
             loop {
+                while relays.try_join_next().is_some() {}
                 // An accept error (EMFILE under load, an aborted handshake)
                 // must not end the bridge: once this loop exits the local
                 // listener closes and every stage-0 lane to this peer is
@@ -1185,7 +1191,7 @@ impl Node {
                 let topology_id = topology_for_task.clone();
                 let run_id = run_for_task.clone();
                 let stage_id = stage_for_task.clone();
-                tokio::spawn(async move {
+                relays.spawn(async move {
                     if let Err(err) = async {
                         tcp_stream.set_nodelay(true)?;
                         let (send, recv) = node

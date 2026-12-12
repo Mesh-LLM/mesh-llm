@@ -20,8 +20,8 @@ use super::local::{
 };
 use super::local_package::{
     SplitParticipant, SplitParticipantExclusion, SplitParticipantSnapshot,
-    collect_split_participants, resolve_split_runtime_package, split_runtime_compact_meta,
-    split_runtime_kv_bytes_per_token,
+    collect_split_participants, collect_split_participants_excluding,
+    resolve_split_runtime_package, split_runtime_compact_meta, split_runtime_kv_bytes_per_token,
 };
 use super::split_participant_settle::{
     SplitParticipantWaitRequest, wait_for_split_membership, wait_for_split_participants,
@@ -50,7 +50,7 @@ const SPLIT_COORDINATOR_LEASE_SECS: u64 = 4 * 60 * 60;
 use activation_codec::SplitActivationCodec;
 use coordinator::{
     SplitTopologyCoordinator, SplitTopologyGeneration, spawn_split_topology_coordinator,
-    stop_split_generation,
+    stop_split_generation, stop_split_generation_except,
 };
 use recovery::split_stages_meet_minimum;
 
@@ -99,6 +99,9 @@ pub(super) enum SplitCoordinatorEvent {
     Replace(Box<SplitCoordinatorReplaceEvent>),
     LocalFallback(SplitCoordinatorLocalFallbackEvent),
     Withdraw(SplitCoordinatorWithdrawEvent),
+    /// Enough peers are back after a local fallback: tear the local runtime
+    /// down and relaunch the split.
+    ReturnToSplit(SplitCoordinatorReturnEvent),
 }
 
 pub(super) struct SplitCoordinatorDrainEvent {
@@ -136,6 +139,11 @@ pub(super) struct SplitCoordinatorWithdrawEvent {
     pub(super) ack: tokio::sync::oneshot::Sender<SplitCoordinatorAck>,
 }
 
+pub(super) struct SplitCoordinatorReturnEvent {
+    pub(super) reason: &'static str,
+    pub(super) ack: tokio::sync::oneshot::Sender<SplitCoordinatorAck>,
+}
+
 pub(super) enum SplitCoordinatorAck {
     Accepted,
 }
@@ -149,8 +157,9 @@ pub(super) async fn stop_split_generation_cleanup(
     node: &mesh::Node,
     cleanup: SplitGenerationCleanup,
     shutdown_generation: u64,
+    unreachable: &[iroh::EndpointId],
 ) {
-    stop_split_generation(node, &cleanup.generation, shutdown_generation).await;
+    stop_split_generation_except(node, &cleanup.generation, shutdown_generation, unreachable).await;
 }
 
 pub(super) fn startup_runtime_plan(
@@ -348,6 +357,8 @@ pub(super) async fn start_runtime_split_model(
         event_tx: coordinator_tx,
         stage_loss_first_seen: None,
         previously_unavailable_stage_nodes: Vec::new(),
+        fallen_back: false,
+        stage_liveness: coordinator::StageLiveness::default(),
         auto_balance: (spec.placement.closed_loop && !topology_locked).then(|| {
             auto_balance::AutoBalanceController::new(
                 auto_balance::AutoBalanceControllerConfig::from_env(),

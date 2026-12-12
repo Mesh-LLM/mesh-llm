@@ -30,6 +30,10 @@ pub async fn relay_bidirectional(
         tokio::spawn(
             async move { relay_quic_to_tcp(quic_recv, tcp_write, first_byte_timeout).await },
         );
+    // The two directions own the TCP halves. Abandoning this relay (a stage
+    // bridge stopped because its peer is gone) must close them, or the local
+    // side keeps a socket to a dead peer open until its own timeout.
+    let _abort_on_drop = AbortRelayOnDrop([t1.abort_handle(), t2.abort_handle()]);
     // Either direction may finish first:
     //   - tcp→quic finishes when the TCP side closes after responding
     //   - quic→tcp finishes when the QUIC side closes (e.g. request fully delivered)
@@ -38,6 +42,18 @@ pub async fn relay_bidirectional(
     tokio::select! {
         r1 = &mut t1 => finish_relay_pair(r1, t2, "tcp→quic", "quic→tcp").await,
         r2 = &mut t2 => finish_relay_pair(r2, t1, "quic→tcp", "tcp→quic").await,
+    }
+}
+
+/// Aborts both relay directions when `relay_bidirectional` is dropped before
+/// they finish. Aborting a task that already finished does nothing.
+struct AbortRelayOnDrop([tokio::task::AbortHandle; 2]);
+
+impl Drop for AbortRelayOnDrop {
+    fn drop(&mut self) {
+        for task in &self.0 {
+            task.abort();
+        }
     }
 }
 
