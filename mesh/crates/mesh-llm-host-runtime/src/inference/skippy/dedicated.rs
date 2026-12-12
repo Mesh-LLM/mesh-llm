@@ -73,6 +73,7 @@ pub(crate) fn start_speech_recognition_http_on(
     }
 }
 
+#[cfg(feature = "onnx-task-runtime")]
 pub(crate) fn start_onnx_http_on(
     models: &skippy_api::serving::managed::ManagedModels,
     bind_addr: std::net::SocketAddr,

@@ -129,22 +129,6 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: scripts/tests/windows-release-zip-test.ps1
-      - name: Keep the ONNX Runtime cache on the build volume
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ortCache = Join-Path $env:RUNNER_TEMP "ort-cache"
-          Add-Content -Path $env:GITHUB_ENV -Value "ORT_CACHE_DIR=$ortCache"
-      - name: Prepare ONNX Runtime Windows test output directories
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ortBuildOutput = Join-Path $env:GITHUB_WORKSPACE "target\debug\build"
-          $ortOutputDirectories = @(
-            (Join-Path $ortBuildOutput "examples")
-            (Join-Path $ortBuildOutput "deps")
-          )
-          New-Item -ItemType Directory -Force -Path $ortOutputDirectories | Out-Null
       - run: just test-rust --locked --no-fail-fast
 
   ui:

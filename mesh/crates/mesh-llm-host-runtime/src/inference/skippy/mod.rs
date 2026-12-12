@@ -8,8 +8,10 @@ use std::path::PathBuf;
 mod certification;
 mod dedicated;
 mod deployment;
+#[cfg(feature = "onnx-task-runtime")]
+pub(crate) use dedicated::start_onnx_http_on;
 pub(crate) use dedicated::{
-    load_laya_model, load_speech_recognition_model, start_laya_http_on, start_onnx_http_on,
+    load_laya_model, load_speech_recognition_model, start_laya_http_on,
     start_speech_recognition_http_on,
 };
 mod dflash_draft;

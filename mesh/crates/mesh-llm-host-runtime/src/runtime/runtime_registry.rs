@@ -612,7 +612,8 @@ mod tests {
 
         assert_eq!(request.pool, RuntimeCapacityPool::HostRam);
         assert_eq!(request.capacity_bytes, 18_000);
-        assert_eq!(request.required_bytes, 800);
+        // 700 bytes of bundle plus the 10% admission headroom.
+        assert_eq!(request.required_bytes, 770);
 
         // Where the node budget already is the RAM budget (unified memory, or
         // no accelerator memory), CPU execution keeps using it.

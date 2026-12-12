@@ -261,7 +261,7 @@ pub async fn resolve_model_spec_with_progress(input: &Path, progress: bool) -> R
         StartupModelSource::Existing(path) => {
             // Multipart Hugging Face GGUFs keep their snapshot filename until
             // the packaging path enumerates the complete sibling set.
-            let resolved = if skippy_api::serving::onnx::ModelBundle::from_path(&path).is_some() {
+            let resolved = if crate::runtime::local_onnx::is_bundle_path(&path) {
                 path
             } else if huggingface_identity_for_path(&path).is_some() {
                 canonicalize_cached_hf_path(&path)?

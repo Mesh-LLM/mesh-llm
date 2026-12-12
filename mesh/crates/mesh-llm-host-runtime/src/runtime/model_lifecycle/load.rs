@@ -565,6 +565,31 @@ fn admission_sizing(
     Ok((bytes, uses_cpu))
 }
 
+/// Record the survey row for a runtime model that failed to launch.
+fn record_runtime_model_launch_failure_survey(
+    ctx: &mut RunAutoRuntimeLoopContext<'_>,
+    err: &anyhow::Error,
+    requested_model: &str,
+    config_model_id: Option<&str>,
+    model_path: &Path,
+    ctx_size_override: Option<u32>,
+    launch_started: Instant,
+) {
+    ctx.survey_telemetry.record_launch_failure(
+        survey::SurveyModelSpec {
+            model: requested_model,
+            configured_model_selector: config_model_id,
+            model_path: Some(model_path),
+            launch_kind: survey::SurveyLaunchKind::RuntimeLoad,
+            pinned_gpu: None,
+            backend: None,
+            context_length: ctx_size_override.map(u64::from),
+        },
+        launch_started.elapsed(),
+        survey::classify_launch_failure(err),
+    );
+}
+
 /// Run auto-load for a runtime model.
 pub(crate) async fn run_auto_load_runtime_model(
     ctx: &mut RunAutoRuntimeLoopContext<'_>,
@@ -737,18 +762,14 @@ pub(crate) async fn run_auto_load_runtime_model(
                 &runtime_model_name,
                 &profile,
             );
-            ctx.survey_telemetry.record_launch_failure(
-                survey::SurveyModelSpec {
-                    model: &requested_model,
-                    configured_model_selector: config_model_id.as_deref(),
-                    model_path: Some(&model_path),
-                    launch_kind: survey::SurveyLaunchKind::RuntimeLoad,
-                    pinned_gpu: None,
-                    backend: None,
-                    context_length: ctx_size_override.map(u64::from),
-                },
-                launch_started.elapsed(),
-                survey::classify_launch_failure(&err),
+            record_runtime_model_launch_failure_survey(
+                ctx,
+                &err,
+                &requested_model,
+                config_model_id.as_deref(),
+                &model_path,
+                ctx_size_override,
+                launch_started,
             );
             record_runtime_model_load_terminal(
                 RuntimeOperationalEvent::ModelLoadFailed,

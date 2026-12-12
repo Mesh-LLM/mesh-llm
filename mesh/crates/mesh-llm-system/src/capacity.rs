@@ -658,10 +658,7 @@ mod tests {
             ram_offload_bytes: 18_548_836_761,
             ..HardwareSurvey::default()
         };
-        assert_eq!(
-            cpu_onnx_capacity_bytes(&discrete, None),
-            18_548_836_761
-        );
+        assert_eq!(cpu_onnx_capacity_bytes(&discrete, None), 18_548_836_761);
         assert_eq!(cpu_onnx_capacity_bytes(&discrete, Some(6.0)), 6_000_000_000);
 
         // A CPU-only host and a unified-memory host already answer with the

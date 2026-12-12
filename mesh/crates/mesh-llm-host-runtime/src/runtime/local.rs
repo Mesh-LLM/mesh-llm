@@ -117,6 +117,9 @@ pub(super) enum LocalRuntimeBackendHandle {
 pub(super) enum DedicatedModel {
     Laya(Arc<skippy_runtime::LayaModel>),
     Speech(Arc<skippy_runtime::SpeechRecognitionModel>),
+    /// An ONNX task model, held by the Skippy managed-model registry that also
+    /// backs its HTTP router. Absent in builds without the ONNX runtime.
+    #[cfg(feature = "onnx-task-runtime")]
     Onnx {
         models: skippy_api::serving::managed::ManagedModels,
         id: String,
@@ -246,6 +249,7 @@ impl LocalRuntimeModelHandle {
                 model.shutdown();
             }
             LocalRuntimeBackendHandle::Dedicated { model, http, .. } => {
+                #[cfg(feature = "onnx-task-runtime")]
                 if let DedicatedModel::Onnx { models, id } = &model
                     && let Err(error) = models
                         .drain(id, None, std::time::Duration::from_secs(30))
@@ -259,6 +263,7 @@ impl LocalRuntimeModelHandle {
                 match model {
                     DedicatedModel::Laya(model) => drop(model),
                     DedicatedModel::Speech(model) => drop(model),
+                    #[cfg(feature = "onnx-task-runtime")]
                     DedicatedModel::Onnx { .. } => {}
                 }
             }

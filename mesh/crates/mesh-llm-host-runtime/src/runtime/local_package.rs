@@ -51,9 +51,9 @@ pub(super) struct RuntimeModelSizing {
 }
 
 pub(super) fn runtime_model_sizing(model_path: &Path) -> Result<RuntimeModelSizing> {
-    if let Some(bundle) = super::local_onnx::bundle(model_path)? {
+    if let Some(model_bytes) = super::local_onnx::bundle_bytes(model_path)? {
         return Ok(RuntimeModelSizing {
-            model_bytes: bundle.asset_bytes()?,
+            model_bytes,
             compact_meta: None,
             is_onnx: true,
         });
