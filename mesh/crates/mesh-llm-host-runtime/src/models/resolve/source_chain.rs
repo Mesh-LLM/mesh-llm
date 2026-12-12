@@ -146,12 +146,10 @@ where
                 }
             }
         } else {
-            if is_offline_mode() {
-                last_error = Some(anyhow::anyhow!(
-                    "Model asset {repo}/{file} is not cached in offline mode (HF_HUB_OFFLINE=1)"
-                ));
-                continue;
-            }
+            // Let `fetch_hf_repo_file_from_plugin` check the local HF cache
+            // first so previously downloaded plugin-only repos still load in
+            // offline mode; its own offline guard rejects misses before any
+            // plugin dispatch.
             match fetch_hf_repo_file_from_plugin(
                 source,
                 &sources,

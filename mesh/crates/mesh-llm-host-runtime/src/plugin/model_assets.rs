@@ -171,13 +171,9 @@ async fn prepare_huggingface(plan: &AssetPlan) -> Result<PreparedModelAssets> {
                 }
             }
         } else {
-            if crate::models::download_policy::is_offline_mode() {
-                last_error = Some(anyhow::anyhow!(
-                    "model assets for {} are not cached in offline mode (HF_HUB_OFFLINE=1)",
-                    plan.model
-                ));
-                continue;
-            }
+            // `fetch_repo_files_via_plugin` checks the local HF cache first and
+            // enforces `HF_HUB_OFFLINE=1` before touching any plugin, allowing
+            // previously cached plugin-only assets to load offline.
             match crate::models::resolve::source_chain::fetch_repo_files_via_plugin(
                 crate::models::resolve::source_chain::PluginRepoFetchOptions {
                     plugin_name: source,

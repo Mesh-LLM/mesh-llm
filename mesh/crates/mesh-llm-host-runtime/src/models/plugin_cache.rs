@@ -259,28 +259,29 @@ fn read_valid_ref_commit(repo_dir: &Path, ref_name: &str) -> Option<String> {
 
 /// Guard ensuring temporary host-owned `.verify-*` files are deleted if
 /// verification or commit aborts partway through.
-struct TempFileListGuard {
-    paths: Vec<PathBuf>,
+struct TempFileGuard {
+    path: PathBuf,
+    armed: bool,
 }
 
-impl TempFileListGuard {
-    fn new() -> Self {
-        Self { paths: Vec::new() }
+impl TempFileGuard {
+    fn new(path: PathBuf) -> Self {
+        Self { path, armed: true }
     }
 
-    fn track(&mut self, path: PathBuf) {
-        self.paths.push(path);
+    fn path(&self) -> &Path {
+        &self.path
     }
 
     fn disarm(&mut self) {
-        self.paths.clear();
+        self.armed = false;
     }
 }
 
-impl Drop for TempFileListGuard {
+impl Drop for TempFileGuard {
     fn drop(&mut self) {
-        for path in &self.paths {
-            let _ = std::fs::remove_file(path);
+        if self.armed {
+            let _ = std::fs::remove_file(&self.path);
         }
     }
 }
@@ -433,29 +434,28 @@ pub(crate) async fn commit_plugin_repo_files_to_hf_cache(
 
     // Phase 1b: copy every staged file into a host-owned temp inode inside
     // `blobs/` and verify SHA-256 on blocking worker threads before installing
-    // any blob or snapshot symlink.
-    let mut temp_guard = TempFileListGuard::new();
+    // any blob or snapshot symlink. Each temp file is owned by a per-file
+    // `TempFileGuard` until its rename succeeds.
     let mut verify_tasks = tokio::task::JoinSet::new();
     for (idx, (rel, staged, expected_sha)) in staged_entries.iter().enumerate() {
         let temp_blob = blobs_dir.join(format!(".verify-{}", uuid::Uuid::new_v4()));
-        temp_guard.track(temp_blob.clone());
         let rel = rel.clone();
         let staged = staged.clone();
         let expected_sha = expected_sha.clone();
-        verify_tasks.spawn_blocking(move || -> Result<(usize, PathBuf, u64)> {
-            let (actual, size_bytes) = copy_to_host_temp_and_hash(&staged, &temp_blob)?;
+        verify_tasks.spawn_blocking(move || -> Result<(usize, TempFileGuard, u64)> {
+            let guard = TempFileGuard::new(temp_blob);
+            let (actual, size_bytes) = copy_to_host_temp_and_hash(&staged, guard.path())?;
             if actual != expected_sha {
-                let _ = std::fs::remove_file(&temp_blob);
                 bail!("SHA-256 mismatch for {rel}: expected {expected_sha}, got {actual}");
             }
-            Ok((idx, temp_blob, size_bytes))
+            Ok((idx, guard, size_bytes))
         });
     }
-    let mut verified_blobs = vec![(PathBuf::new(), 0u64); staged_entries.len()];
+    let mut verified_blobs: Vec<Option<(TempFileGuard, u64)>> =
+        (0..staged_entries.len()).map(|_| None).collect();
     while let Some(joined) = verify_tasks.join_next().await {
-        let (idx, temp_blob, size_bytes) =
-            joined.context("SHA-256 verification task panicked")??;
-        verified_blobs[idx] = (temp_blob, size_bytes);
+        let (idx, guard, size_bytes) = joined.context("SHA-256 verification task panicked")??;
+        verified_blobs[idx] = Some((guard, size_bytes));
     }
 
     // Phase 2: all host-owned temp blobs are verified — install blobs +
@@ -465,13 +465,15 @@ pub(crate) async fn commit_plugin_repo_files_to_hf_cache(
     let blobs_dir_clone = blobs_dir.clone();
     let snapshot_dir_clone = snapshot_dir.clone();
     let commit_clone = commit.clone();
-    let install_plan: Vec<(String, PathBuf, String, u64)> = staged_entries
+    let install_plan: Vec<(String, TempFileGuard, String, u64)> = staged_entries
         .into_iter()
         .zip(verified_blobs)
-        .map(|((rel, _staged, sha), (temp_blob, size))| (rel, temp_blob, sha, size))
+        .map(|((rel, _staged, sha), verified)| {
+            let (guard, size) = verified.expect("all verification tasks completed");
+            (rel, guard, sha, size)
+        })
         .collect();
 
-    temp_guard.disarm();
     let (committed_files, cached_records) = tokio::task::spawn_blocking(move || {
         install_verified_hf_blobs(
             &repo_dir_clone,
@@ -499,16 +501,15 @@ fn install_verified_hf_blobs(
     snapshot_dir: &Path,
     commit: &str,
     requested_ref: &str,
-    install_plan: Vec<(String, PathBuf, String, u64)>,
+    install_plan: Vec<(String, TempFileGuard, String, u64)>,
 ) -> Result<(BTreeMap<String, PathBuf>, Vec<ModelSourceCachedFile>)> {
     let mut committed_files = BTreeMap::new();
     let mut cached_records = Vec::with_capacity(install_plan.len());
-    for (rel, temp_blob, expected_sha, size_bytes) in install_plan {
+    for (rel, mut temp_guard, expected_sha, size_bytes) in install_plan {
         let blob_path = blobs_dir.join(&expected_sha);
-        if let Err(err) = std::fs::rename(&temp_blob, &blob_path) {
-            let _ = std::fs::remove_file(&temp_blob);
-            return Err(err).with_context(|| format!("Install blob {}", blob_path.display()));
-        }
+        std::fs::rename(temp_guard.path(), &blob_path)
+            .with_context(|| format!("Install blob {}", blob_path.display()))?;
+        temp_guard.disarm();
 
         let snapshot_path = snapshot_dir.join(&rel);
         if let Some(parent) = snapshot_path.parent() {
@@ -692,8 +693,13 @@ pub(crate) async fn commit_plugin_direct_uri_files_to_cache(
     }
     let entry_dir = direct_uri_cache_dir(mesh_cache_dir, plugin_name, content_id)?;
     let files_dir = entry_dir.join("files");
+    // Keep verification temps in a dedicated sibling directory on the same
+    // filesystem — strictly outside `files/` — so crash sweeps cover nested
+    // paths and can never delete a committed file named `.verify-*`.
+    let verify_dir = entry_dir.join(".verify");
     std::fs::create_dir_all(&files_dir)?;
-    sweep_stale_verify_temps(&files_dir);
+    std::fs::create_dir_all(&verify_dir)?;
+    sweep_stale_verify_temps(&verify_dir);
 
     let mut validated = Vec::with_capacity(fetched_files.len());
     let mut seen = BTreeSet::new();
@@ -717,40 +723,35 @@ pub(crate) async fn commit_plugin_direct_uri_files_to_cache(
     }
 
     // Copy to host-owned temps & hash on blocking workers before replacing anything.
-    let mut temp_guard = TempFileListGuard::new();
     let mut verify_tasks = tokio::task::JoinSet::new();
     for (idx, (rel, staged, expected_sha)) in validated.iter().enumerate() {
         let target = files_dir.join(rel);
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let temp_target = target
-            .parent()
-            .context("target has no parent")?
-            .join(format!(".verify-{}", uuid::Uuid::new_v4()));
-        temp_guard.track(temp_target.clone());
+        let temp_target = verify_dir.join(format!(".verify-{}", uuid::Uuid::new_v4()));
         let rel = rel.clone();
         let staged = staged.clone();
         let expected_sha = expected_sha.clone();
-        verify_tasks.spawn_blocking(move || -> Result<(usize, PathBuf, String, u64)> {
-            let (actual, size_bytes) = copy_to_host_temp_and_hash(&staged, &temp_target)?;
+        verify_tasks.spawn_blocking(move || -> Result<(usize, TempFileGuard, String, u64)> {
+            let guard = TempFileGuard::new(temp_target);
+            let (actual, size_bytes) = copy_to_host_temp_and_hash(&staged, guard.path())?;
             if let Some(expected) = expected_sha
                 && actual != expected
             {
-                let _ = std::fs::remove_file(&temp_target);
                 bail!("SHA-256 mismatch for {rel}: expected {expected}, got {actual}");
             }
-            Ok((idx, temp_target, actual, size_bytes))
+            Ok((idx, guard, actual, size_bytes))
         });
     }
 
-    let mut verified = vec![(PathBuf::new(), String::new(), 0u64); validated.len()];
+    let mut verified: Vec<Option<(TempFileGuard, String, u64)>> =
+        (0..validated.len()).map(|_| None).collect();
     while let Some(joined) = verify_tasks.join_next().await {
-        let (idx, temp_target, sha, size_bytes) = joined.context("SHA-256 task panicked")??;
-        verified[idx] = (temp_target, sha, size_bytes);
+        let (idx, guard, sha, size_bytes) = joined.context("SHA-256 task panicked")??;
+        verified[idx] = Some((guard, sha, size_bytes));
     }
 
-    temp_guard.disarm();
     let install_plan = DirectUriInstallPlan {
         entry_dir,
         files_dir,
@@ -759,7 +760,10 @@ pub(crate) async fn commit_plugin_direct_uri_files_to_cache(
         plan: validated
             .into_iter()
             .zip(verified)
-            .map(|((rel, _, _), (temp_target, sha, size))| (rel, temp_target, sha, size))
+            .map(|((rel, _, _), item)| {
+                let (guard, sha, size) = item.expect("all verification tasks completed");
+                (rel, guard, sha, size)
+            })
             .collect(),
         primary_relative_path: primary_relative_path.map(str::to_string),
         requested_selector: requested_selector.map(str::to_string),
@@ -776,7 +780,7 @@ struct DirectUriInstallPlan {
     files_dir: PathBuf,
     plugin_lower: String,
     content_id: String,
-    plan: Vec<(String, PathBuf, String, u64)>,
+    plan: Vec<(String, TempFileGuard, String, u64)>,
     primary_relative_path: Option<String>,
     requested_selector: Option<String>,
     record_as_default: bool,
@@ -807,6 +811,19 @@ fn install_verified_direct_uri_files(
         });
     meta.files.retain(|rel, _| files_dir.join(rel).is_file());
 
+    // Pre-validate every target path before renaming any file so a conflict
+    // (such as an existing directory at a later target) never leaves partial
+    // replacements behind.
+    for (rel, _, _, _) in &plan {
+        let target = files_dir.join(rel);
+        if target.is_dir() {
+            bail!(
+                "Cannot install direct-URI file {rel:?}: target {} is a directory",
+                target.display()
+            );
+        }
+    }
+
     // Validate selector against the freshly fetched files before installing so
     // an explicit `--file` / quant selector can never silently fall back to an
     // unrelated file.
@@ -831,9 +848,6 @@ fn install_verified_direct_uri_files(
         };
         let matched = select_cached_file_key(&probe_meta, Some(selector));
         if matched.is_none() {
-            for (_, temp_target, _, _) in &plan {
-                let _ = std::fs::remove_file(temp_target);
-            }
             bail!("Model source plugin returned no file matching requested selector {selector:?}");
         }
         matched
@@ -843,13 +857,11 @@ fn install_verified_direct_uri_files(
 
     let mut installed_paths = Vec::with_capacity(plan.len());
     let mut cached_records = Vec::with_capacity(plan.len());
-    for (rel, temp_target, sha, size_bytes) in plan {
+    for (rel, mut temp_guard, sha, size_bytes) in plan {
         let target = files_dir.join(&rel);
-        if let Err(err) = std::fs::rename(&temp_target, &target) {
-            let _ = std::fs::remove_file(&temp_target);
-            return Err(err)
-                .with_context(|| format!("Install direct-URI file {}", target.display()));
-        }
+        std::fs::rename(temp_guard.path(), &target)
+            .with_context(|| format!("Install direct-URI file {}", target.display()))?;
+        temp_guard.disarm();
         meta.files.insert(
             rel.clone(),
             DirectUriCachedEntry {

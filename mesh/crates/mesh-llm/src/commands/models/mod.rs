@@ -152,27 +152,71 @@ async fn run_models_download_with_plugins(
     }
 
     let outcome = async {
-        let primary_path = if is_direct_uri {
-            download_direct_uri_with_file(raw_model, None).await?
-        } else {
-            let download =
-                download_model_ref_with_progress_details_direct(model_ref, !json, direct).await?;
-            if draft
-                && let Some(draft_name) = download.details.as_ref().and_then(|d| d.draft.as_deref())
-            {
-                let draft_ref = canonical_catalog_ref(draft_name);
-                let _ = download_model_ref_with_progress_details(&draft_ref, !json).await?;
+        if is_direct_uri {
+            let primary_path = download_direct_uri_with_file(raw_model, None).await?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "requested_ref": raw_model,
+                        "path": primary_path,
+                        "type": "gguf",
+                        "resolved_ref": raw_model,
+                    }))?
+                );
             }
-            download.path
-        };
+            return Ok::<(), anyhow::Error>(());
+        }
+
+        let download =
+            download_model_ref_with_progress_details_direct(model_ref, !json, direct).await?;
+        let mut draft_result: Option<(String, std::path::PathBuf)> = None;
+        if draft
+            && let Some(draft_name) = download.details.as_ref().and_then(|d| d.draft.as_deref())
+        {
+            let draft_ref = canonical_catalog_ref(draft_name);
+            let draft_download =
+                download_model_ref_with_progress_details(&draft_ref, !json).await?;
+            draft_result = Some((draft_name.to_string(), draft_download.path));
+        }
         if json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&serde_json::json!({
-                    "ref": raw_model,
-                    "path": primary_path.display().to_string(),
-                }))?
-            );
+            let kind = download.details.as_ref().map(|d| {
+                if d.kind.contains("MLX") {
+                    "mlx"
+                } else {
+                    "gguf"
+                }
+            });
+            let mut payload = serde_json::json!({
+                "requested_ref": raw_model,
+                "path": download.path,
+                "type": kind,
+                "resolved_ref": download.details.as_ref().map(|d| d.exact_ref.clone()),
+            });
+            if download.paths.len() > 1 {
+                payload["part_count"] = serde_json::json!(download.paths.len());
+                payload["paths"] = serde_json::json!(download.paths);
+            }
+            if let Some(stats) = download.transfer_stats {
+                let elapsed = stats.elapsed.as_secs_f64();
+                payload["download"] = serde_json::json!({
+                    "bytes": stats.bytes,
+                    "elapsed_seconds": elapsed,
+                    "bytes_per_second": stats.bytes_per_sec,
+                    "avg_bytes_per_second": (elapsed > 0.0)
+                        .then(|| (stats.bytes as f64 / elapsed).round() as u64),
+                });
+            }
+            if draft {
+                payload["draft"] = match draft_result {
+                    Some((name, path)) => serde_json::json!({
+                        "name": name,
+                        "path": path,
+                    }),
+                    None => serde_json::Value::Null,
+                };
+            }
+            println!("{}", serde_json::to_string_pretty(&payload)?);
         }
         Ok::<(), anyhow::Error>(())
     }

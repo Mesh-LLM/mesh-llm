@@ -491,6 +491,10 @@ where
         total,
     });
 
+    let allow_hf_size_probe = !super::download_policy::is_offline_mode()
+        && super::download_policy::effective_sources_for_target(Some(input.as_str()), Some(&repo))
+            .iter()
+            .any(|source| source.eq_ignore_ascii_case(mesh_llm_config::BUILTIN_HUGGINGFACE_SOURCE));
     let mut seen_refs = HashSet::new();
     let mut out = Vec::new();
     for (idx, (file, size_bytes)) in quant_variants.into_iter().enumerate() {
@@ -504,9 +508,15 @@ where
         }
         let size_label = match size_bytes {
             Some(bytes) => Some(format_size_bytes(bytes)),
-            None => {
-                remote_size_label(&huggingface_resolve_url(&repo, revision.as_deref(), &file)).await
+            None if allow_hf_size_probe => {
+                let probe_url = huggingface_probe_url(&huggingface_resolve_url(
+                    &repo,
+                    revision.as_deref(),
+                    &file,
+                ));
+                remote_size_label(&probe_url).await
             }
+            None => None,
         };
         out.push(ModelDetails {
             display_name: Path::new(&file)
@@ -945,19 +955,28 @@ async fn select_default_hf_file_fit_aware(
         return gguf_candidates.first().map(|(f, _)| f.clone());
     }
 
-    // Prefer API-provided sizes; only fall back to HEAD for files missing a size.
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(300))
-        .connect_timeout(std::time::Duration::from_secs(30))
-        .user_agent(format!("mesh-llm/{}", crate::VERSION))
-        .build()
-        .ok();
+    let allow_hf_size_probe = !super::download_policy::is_offline_mode()
+        && super::download_policy::effective_sources_for_target(None, Some(repo))
+            .iter()
+            .any(|source| source.eq_ignore_ascii_case(mesh_llm_config::BUILTIN_HUGGINGFACE_SOURCE));
+    // Prefer API-provided sizes; only fall back to HEAD for files missing a size
+    // when Hugging Face probing is permitted by the active download policy.
+    let client = if allow_hf_size_probe {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(300))
+            .connect_timeout(std::time::Duration::from_secs(30))
+            .user_agent(format!("mesh-llm/{}", crate::VERSION))
+            .build()
+            .ok()
+    } else {
+        None
+    };
     let mut scored: Vec<(String, Option<u64>)> = Vec::with_capacity(gguf_candidates.len());
     for (file, api_size) in gguf_candidates {
         let size = if api_size.is_some() {
             api_size
         } else if let Some(ref c) = client {
-            let url = huggingface_resolve_url(repo, revision, &file);
+            let url = huggingface_probe_url(&huggingface_resolve_url(repo, revision, &file));
             c.head(&url)
                 .send()
                 .await

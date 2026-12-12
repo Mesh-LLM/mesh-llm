@@ -43,7 +43,6 @@ pub(super) async fn handle(stream: &mut tokio::net::TcpStream, path: &str) -> an
             request.limit,
         );
         annotate_search_payload_with_model_sources(&mut response).await;
-        append_model_source_search_hits(&mut response, &request.query, request.limit).await;
         return respond_json(stream, 200, &response).await;
     }
 
