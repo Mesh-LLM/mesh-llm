@@ -9,7 +9,11 @@ use crate::setup::service_host::parse_service_host_record;
 use crate::setup::service_paths::{
     WINDOWS_SERVICE_HOST_RECORD, WINDOWS_TASK_DEFINITION_FILE, windows_service_log_dir,
 };
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 /// The step that ends and deletes the task. It runs first: ending the task
 /// stops its service host, which would otherwise restart the node that the
@@ -37,6 +41,114 @@ pub(super) fn start_menu_step(env: &UninstallEnvironment) -> UninstallStep {
     UninstallStep::RemoveStartMenuEntry {
         launcher: install_dir.join(CONSOLE_LAUNCHER),
     }
+}
+
+/// The notification-area icon `install.ps1` installs: the record it writes
+/// beside the binary naming the icon's path. Without this step the icon would
+/// outlive the binary and still start at sign-in.
+pub(super) fn tray_step(env: &UninstallEnvironment) -> UninstallStep {
+    let binary = std::path::absolute(&env.binary_path).unwrap_or_else(|_| env.binary_path.clone());
+    let install_dir = binary.parent().map(Path::to_path_buf).unwrap_or_default();
+    UninstallStep::RemoveTray {
+        record: install_dir.join(TRAY_RECORD),
+    }
+}
+
+/// The record `install.ps1` writes, and the icon's file name.
+const TRAY_RECORD: &str = "mesh-llm-tray.path";
+const TRAY_EXE: &str = "mesh-llm-tray.exe";
+
+/// The variable that hands the icon's path to [`STOP_TRAY_SCRIPT`], so the
+/// path is never quoted into the script.
+const TRAY_PATH_ENV: &str = "MESH_LLM_UNINSTALL_TRAY_PATH";
+
+/// Stops the icon running from the path in [`TRAY_PATH_ENV`], then deletes the
+/// `MeshLLM tray` value its Start with Windows sets under the user's Run key
+/// when that value starts this copy. PowerShell reads the value as a string,
+/// which `reg query` output in the console code page would not give for a
+/// non-ASCII profile path.
+const STOP_TRAY_SCRIPT: &str = r#"$tray = $env:MESH_LLM_UNINSTALL_TRAY_PATH
+Get-Process -Name mesh-llm-tray -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $tray } | Stop-Process -Force
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$runValue = (Get-ItemProperty -LiteralPath $runKey -ErrorAction SilentlyContinue).'MeshLLM tray'
+if ($runValue -and $runValue.Trim().Trim('"') -ieq $tray) { Remove-ItemProperty -LiteralPath $runKey -Name 'MeshLLM tray' }"#;
+
+/// Remove the icon this installation's record names: stop it, drop its Start
+/// with Windows value when that value starts it, then delete it, its folder
+/// once empty, and the record. A record that names anything but an absolute
+/// `mesh-llm-tray.exe` is left alone.
+pub(super) fn remove_tray(record: &Path, outcome: &mut UninstallOutcome) -> std::io::Result<()> {
+    let contents = match fs::read_to_string(record) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            outcome.already_absent.push(record.to_path_buf());
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
+    let tray = PathBuf::from(contents.trim_start_matches('\u{feff}').trim());
+    let names_the_icon = tray
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case(TRAY_EXE));
+    if !tray.is_absolute() || !names_the_icon {
+        outcome.warnings.push(format!(
+            "leaving {}: it does not name the MeshLLM icon",
+            record.display()
+        ));
+        return Ok(());
+    }
+    if cfg!(windows) {
+        stop_tray(&tray, outcome);
+    }
+    remove_released_file(&tray, outcome)?;
+    if let Some(dir) = tray.parent()
+        && fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_none())
+        && fs::remove_dir(dir).is_ok()
+    {
+        outcome.removed.push(dir.to_path_buf());
+    }
+    fs::remove_file(record)?;
+    outcome.removed.push(record.to_path_buf());
+    Ok(())
+}
+
+/// Stop the icon running from `tray`, and drop its Start with Windows value
+/// when that value starts it. Another copy, and a value that starts another
+/// copy, are left.
+fn stop_tray(tray: &Path, outcome: &mut UninstallOutcome) {
+    run_best_effort(
+        Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                STOP_TRAY_SCRIPT,
+            ])
+            .env(TRAY_PATH_ENV, tray),
+        outcome,
+    );
+}
+
+/// Delete `path`, retrying briefly while a process that was just stopped
+/// still holds it.
+fn remove_released_file(path: &Path, outcome: &mut UninstallOutcome) -> std::io::Result<()> {
+    for attempt in 0..20 {
+        match fs::remove_file(path) {
+            Ok(()) => {
+                outcome.removed.push(path.to_path_buf());
+                return Ok(());
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                outcome.already_absent.push(path.to_path_buf());
+                return Ok(());
+            }
+            Err(error) if attempt < 19 && error.kind() == std::io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 /// The name `install.ps1` gives the launcher, and the line in it that records
@@ -401,6 +513,74 @@ mod tests {
                     .any(|step| matches!(step, UninstallStep::RemoveStartMenuEntry { .. }))
             );
         }
+    }
+
+    #[test]
+    fn windows_plan_removes_the_recorded_tray_icon() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let windows = env(temp.path(), UninstallPlatform::Windows);
+        let plan = plan_uninstall(&options(), &windows);
+        let install_dir = windows
+            .binary_path
+            .parent()
+            .expect("binary has a directory");
+        assert!(plan.steps.contains(&UninstallStep::RemoveTray {
+            record: install_dir.join("mesh-llm-tray.path"),
+        }));
+        for platform in [UninstallPlatform::Linux, UninstallPlatform::MacOs] {
+            let plan = plan_uninstall(&options(), &env(temp.path(), platform));
+            assert!(
+                !plan
+                    .steps
+                    .iter()
+                    .any(|step| matches!(step, UninstallStep::RemoveTray { .. }))
+            );
+        }
+    }
+
+    #[test]
+    fn the_recorded_icon_its_empty_folder_and_the_record_are_removed() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let tray_dir = temp.path().join("MeshLLM Tray");
+        fs::create_dir_all(&tray_dir).unwrap();
+        let tray = tray_dir.join("mesh-llm-tray.exe");
+        fs::write(&tray, b"icon").unwrap();
+        let record = temp.path().join("mesh-llm-tray.path");
+        // As install.ps1 writes it, with a byte-order mark the reader drops.
+        fs::write(&record, format!("\u{feff}{}\r\n", tray.display())).unwrap();
+        let mut outcome = outcome();
+
+        remove_tray(&record, &mut outcome).unwrap();
+
+        assert!(!tray.exists() && !tray_dir.exists() && !record.exists());
+        assert!(outcome.removed.contains(&tray));
+        assert!(outcome.removed.contains(&record));
+    }
+
+    #[test]
+    fn a_record_naming_another_file_is_left_alone() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let other = temp.path().join("notes.txt");
+        fs::write(&other, b"keep me").unwrap();
+        let record = temp.path().join("mesh-llm-tray.path");
+        fs::write(&record, other.display().to_string()).unwrap();
+        let mut outcome = outcome();
+
+        remove_tray(&record, &mut outcome).unwrap();
+
+        assert!(other.exists() && record.exists());
+        assert_eq!(outcome.warnings.len(), 1);
+    }
+
+    #[test]
+    fn a_missing_record_means_no_icon_was_installed() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let record = temp.path().join("mesh-llm-tray.path");
+        let mut outcome = outcome();
+
+        remove_tray(&record, &mut outcome).unwrap();
+
+        assert_eq!(outcome.already_absent, vec![record]);
     }
 
     /// A launcher as `install.ps1` writes it, recording `shortcut`.
