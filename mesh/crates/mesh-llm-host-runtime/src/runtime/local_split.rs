@@ -99,6 +99,9 @@ pub(super) enum SplitCoordinatorEvent {
     Replace(Box<SplitCoordinatorReplaceEvent>),
     LocalFallback(SplitCoordinatorLocalFallbackEvent),
     Withdraw(SplitCoordinatorWithdrawEvent),
+    /// Enough peers are back after a local fallback: tear the local runtime
+    /// down and relaunch the split.
+    ReturnToSplit(SplitCoordinatorReturnEvent),
 }
 
 pub(super) struct SplitCoordinatorDrainEvent {
@@ -136,8 +139,16 @@ pub(super) struct SplitCoordinatorWithdrawEvent {
     pub(super) ack: tokio::sync::oneshot::Sender<SplitCoordinatorAck>,
 }
 
+pub(super) struct SplitCoordinatorReturnEvent {
+    pub(super) reason: &'static str,
+    pub(super) ack: tokio::sync::oneshot::Sender<SplitCoordinatorAck>,
+}
+
 pub(super) enum SplitCoordinatorAck {
     Accepted,
+    /// The runtime loop could not carry the request out and has ended: the
+    /// coordinator has nothing left to coordinate.
+    Failed,
 }
 
 #[derive(Clone, Debug)]
@@ -348,6 +359,7 @@ pub(super) async fn start_runtime_split_model(
         event_tx: coordinator_tx,
         stage_loss_first_seen: None,
         previously_unavailable_stage_nodes: Vec::new(),
+        fallen_back: false,
         auto_balance: (spec.placement.closed_loop && !topology_locked).then(|| {
             auto_balance::AutoBalanceController::new(
                 auto_balance::AutoBalanceControllerConfig::from_env(),
