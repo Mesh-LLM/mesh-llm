@@ -179,9 +179,12 @@ pub async fn initialize_host_runtime() -> Result<()> {
 ///
 /// One-shot commands must be auditable, but they must not load a native
 /// runtime, require a model, or start serving infrastructure just to emit the
-/// static command lifecycle record.
+/// static command lifecycle record. Logging reads only `[logging]`, so the
+/// config is loaded without checking it against plugin manifests: that check
+/// runs every configured plugin's executable, which a command like `gpus` or
+/// `--version` has no reason to start.
 pub async fn initialize_logging_for_cli(config_path: Option<&Path>) -> Result<()> {
-    let config = plugin::load_config(config_path)?;
+    let config = mesh_llm_config::load_config(config_path)?;
     initialize_logging_foundation(&config.logging).await;
     Ok(())
 }
@@ -260,6 +263,9 @@ async fn initialize_host_runtime_with_config_and_flavor(
 /// nothing into the runtime cache. Without the `dynamic-native-runtime`
 /// feature there is nothing to load and this does nothing.
 ///
+/// Only `[runtime]` is read, so the config is not checked against plugin
+/// manifests: that check runs every configured plugin's executable.
+///
 /// `Ok(())` covers both outcomes that are not an error: a runtime was loaded,
 /// or one was already loaded (the loader returns early then).
 pub async fn load_installed_native_runtime_for_cli(
@@ -268,7 +274,7 @@ pub async fn load_installed_native_runtime_for_cli(
 ) -> Result<()> {
     #[cfg(feature = "dynamic-native-runtime")]
     {
-        let config = plugin::load_config(config_path)?;
+        let config = mesh_llm_config::load_config(config_path)?;
         let startup_selection =
             system::native_runtime::NativeRuntimeStartupSelection::for_read_only_command(
                 config.runtime.native_runtime,
@@ -473,6 +479,36 @@ async fn logging_only_cli_initialization_is_inert_when_logging_is_disabled() {
             .metadata_available,
         "no store or serving runtime is initialized for disabled logging"
     );
+    assert!(!shutdown_logging_for_one_shot_cli().await);
+}
+
+#[cfg(test)]
+#[tokio::test]
+#[serial_test::serial]
+async fn logging_only_cli_initialization_does_not_run_configured_plugins() {
+    // A configured plugin whose executable does not exist: checking the
+    // config against plugin manifests has to run it, so the serving loader
+    // rejects this config. Logging reads only `[logging]` and must still come
+    // up, without starting the plugin.
+    let temporary_directory = tempfile::tempdir().expect("temporary logging root");
+    let config_path = temporary_directory.path().join("config.toml");
+    let missing_plugin = temporary_directory.path().join("missing-plugin.exe");
+    std::fs::write(
+        &config_path,
+        format!(
+            "[logging]\nenabled = false\n\n[[plugin]]\nname = \"probe\"\ncommand = {:?}\n\n[plugin.settings]\nurl = \"http://127.0.0.1:9\"\n",
+            missing_plugin.to_string_lossy()
+        ),
+    )
+    .expect("write config with an unstartable plugin");
+
+    assert!(
+        plugin::load_config(Some(&config_path)).is_err(),
+        "the serving loader checks plugin manifests and must reject this config"
+    );
+    initialize_logging_for_cli(Some(&config_path))
+        .await
+        .expect("logging-only CLI initialization does not check plugin manifests");
     assert!(!shutdown_logging_for_one_shot_cli().await);
 }
 
