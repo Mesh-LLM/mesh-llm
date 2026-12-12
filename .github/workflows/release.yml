@@ -482,16 +482,8 @@ jobs:
           addon="mesh/sdk/node/native/$NODE_SDK_TARGET/mesh_llm_nodejs.node"
           test -s "$addon"
 
-          # Install the packed SDK as a consumer would and ask the addon its version.
-          smoke="$(mktemp -d)"
-          mkdir -p "$smoke/tarball" "$smoke/consumer"
-          (cd mesh/sdk/node && npm pack --pack-destination "$smoke/tarball")
-          tarball="$(find "$smoke/tarball" -maxdepth 1 -type f -name '*.tgz' -print -quit)"
-          (cd "$smoke/consumer" && npm init --yes >/dev/null && npm install "$tarball")
-          (cd "$smoke/consumer" && node -e "
-            const actual = require('@mesh-llm/sdk').currentMeshVersion()
-            if (actual !== process.argv[1]) throw new Error('addon reports ' + actual + ', expected ' + process.argv[1])
-          " "$version")
+          npm run build:client --prefix mesh/sdk/node
+          bash scripts/check-node-sdk-packages.sh
 
           mkdir -p "stage/$NODE_SDK_TARGET" sdk-node
           cp "$addon" "stage/$NODE_SDK_TARGET/mesh_llm_nodejs.node"

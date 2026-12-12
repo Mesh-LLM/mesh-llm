@@ -1,6 +1,54 @@
 //! Public model names shared by listing, descriptor lookup and request resolution.
 use crate::mesh;
 
+/// Translate an exact artifact for a peer that only accepts its advertised runtime name.
+pub(super) async fn peer_wire_model(
+    node: &mesh::Node,
+    peer_id: iroh::EndpointId,
+    model: &str,
+    path: &str,
+) -> Option<String> {
+    let artifact = model.split('#').next()?;
+    if !artifact.ends_with(".gguf") {
+        return None;
+    }
+    let peers = node.routable_peers().await;
+    let peer = peers.iter().find(|peer| peer.id == peer_id)?;
+    let names = mesh::peer_models::runtime_names(peer);
+    if names.iter().any(|name| name == model) {
+        return None;
+    }
+    names
+        .iter()
+        .find(|name| {
+            let base = name.split('#').next().unwrap_or(name);
+            let described = if peer
+                .served_model_descriptors
+                .iter()
+                .any(|d| d.identity.model_name == **name)
+            {
+                name.as_str()
+            } else {
+                base
+            };
+            !matches!(base, "auto" | "mesh")
+                && !base.ends_with("@private")
+                && !base.ends_with("@incognito")
+                && mesh_llm_types::models::discovery::query::validate_id(name).is_ok()
+                && mesh::public_model_id_for_routable_model(peer, name) == model
+                && !peer
+                    .served_model_runtime
+                    .iter()
+                    .any(|runtime| runtime.model_name == **name && !runtime.ready)
+                && super::workload_routing::model_satisfies_request(
+                    described,
+                    path,
+                    &peer.served_model_descriptors,
+                )
+        })
+        .cloned()
+}
+
 pub(crate) fn public_model_id(
     model_name: &str,
     descriptor: Option<&mesh::ServedModelDescriptor>,
@@ -15,38 +63,15 @@ pub(crate) fn public_model_id(
     // the on-disk file (authoritative for local models), and finally the
     // internal model_name (which always carries the quant suffix our
     // resolver knows how to route).
-    let base_id = if let Some(descriptor) = descriptor
-        && descriptor_can_produce_lossless_id(&descriptor.identity)
-        && let Some(id) = mesh::public_model_id_from_identity(&descriptor.identity)
-    {
-        id
-    } else if let Some(id) = public_model_id_from_local_path(model_name) {
-        id
-    } else {
-        model_name.to_string()
-    };
+    let base_id = mesh_llm_types::mesh::model_names::advertised_id(descriptor)
+        .or_else(|| public_model_id_from_local_path(model_name))
+        .unwrap_or_else(|| model_name.to_string());
 
     // Append profile suffix for non-default profiles
     if profile.is_empty() {
         base_id
     } else {
         format!("{}#{}", base_id, profile)
-    }
-}
-
-/// A descriptor identity carries enough information for
-/// `public_model_id_from_identity` to produce an ID that round-trips
-/// to the same model. For HuggingFace that means the `artifact` field
-/// (the GGUF file name) is present so the quant selector can be
-/// derived. Catalog identities always carry a `canonical_ref` with the
-/// selector baked in.
-fn descriptor_can_produce_lossless_id(identity: &mesh::ServedModelIdentity) -> bool {
-    match identity.source_kind {
-        mesh::ModelSourceKind::HuggingFace => identity.artifact.is_some(),
-        mesh::ModelSourceKind::Catalog => identity.canonical_ref.is_some(),
-        mesh::ModelSourceKind::LocalGguf
-        | mesh::ModelSourceKind::DirectUrl
-        | mesh::ModelSourceKind::Unknown => false,
     }
 }
 

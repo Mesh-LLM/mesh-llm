@@ -306,8 +306,9 @@ async fn requirement_attaches_by_public_model_id() {
     node.set_hosted_models(vec!["local-gguf/sha256-adc287a9".into()])
         .await;
     let mut requirement = request(vec![42]);
-    assert_eq!(public_id, "unsloth/Qwen3-0.6B-GGUF:Q4_K_M");
-    requirement.model = public_id.clone();
+    assert_eq!(public_id, "unsloth/Qwen3-0.6B-GGUF:Qwen3-0.6B-Q4_K_M.gguf");
+    let quant_alias = "unsloth/Qwen3-0.6B-GGUF:Q4_K_M";
+    requirement.model = quant_alias.into();
     node.apply_model_requirement("gate", requirement)
         .await
         .unwrap();
@@ -323,6 +324,7 @@ async fn requirement_attaches_by_public_model_id() {
     let mut projected = vec![peer.clone()];
     *node.plugin_manager.lock().await = None;
     assert!(node.model_channels_unavailable(&peer, &public_id).await);
+    assert!(node.model_channels_unavailable(&peer, quant_alias).await);
     node.filter_model_requirements(&mut projected).await;
     assert!(projected[0].served_model_descriptors.is_empty());
     assert!(projected[0].hosted_models.is_empty());
@@ -363,5 +365,51 @@ async fn unmatched_requirement_warning_resets_after_match_or_withdrawal() {
     .unwrap();
     node.descriptors_with_requirements(&[]).await;
     assert!(node.unmatched_model_requirements.lock().await.is_empty());
+    node.close_endpoint().await;
+}
+
+#[tokio::test]
+async fn profiled_gate_preserves_the_other_hosted_route() {
+    use crate::proto::node::LegacyModelGate;
+    use mesh_llm_membership::model_descriptors::restore_legacy_gates;
+    use prost::Message;
+
+    let node = super::make_test_node(NodeRole::Worker).await.unwrap();
+    let mut peer = super::make_test_peer_info(node.id());
+    peer.hosted_models_known = true;
+    peer.hosted_models = vec!["runtime#small".into(), "runtime#large".into()];
+    peer.serving_models = peer.hosted_models.clone();
+    peer.served_model_descriptors = vec![ServedModelDescriptor {
+        identity: ServedModelIdentity {
+            model_name: "runtime".into(),
+            source_kind: ModelSourceKind::HuggingFace,
+            repository: Some("org/model".into()),
+            artifact: Some("model-Q4_K_M.gguf".into()),
+            ..Default::default()
+        },
+        ..Default::default()
+    }];
+    let gate = LegacyModelGate {
+        model: "org/model:Q4_K_M#small".into(),
+    }
+    .encode_to_vec();
+    restore_legacy_gates(&[gate], &mut peer.served_model_descriptors).unwrap();
+    for base in ["runtime", "org/model:model-Q4_K_M.gguf", "org/model:Q4_K_M"] {
+        assert!(!node.model_channels_unavailable(&peer, base).await);
+        assert!(
+            node.model_channels_unavailable(&peer, &format!("{base}#small"))
+                .await
+        );
+        assert!(
+            !node
+                .model_channels_unavailable(&peer, &format!("{base}#large"))
+                .await
+        );
+    }
+    node.filter_model_requirements(std::slice::from_mut(&mut peer))
+        .await;
+    assert_eq!(peer.hosted_models, ["runtime#large"]);
+    assert!(routes_model(&peer, "org/model:model-Q4_K_M.gguf#large"));
+    assert!(!routes_model(&peer, "org/model:model-Q4_K_M.gguf#small"));
     node.close_endpoint().await;
 }

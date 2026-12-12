@@ -957,6 +957,7 @@ async fn route_mesh_request_attempts(
             node,
             &mut tcp_stream,
             *target_host,
+            effective_model,
             &request.raw,
             retry_policy,
             RouteAttemptLoggingContext {
@@ -1625,6 +1626,7 @@ async fn route_attempt_for_target(
                 node,
                 tcp_stream,
                 *host_id,
+                model,
                 prefetched,
                 retry_policy,
                 logging,
@@ -1676,10 +1678,18 @@ async fn route_remote_attempt_with_retry(
     node: &mesh::Node,
     tcp_stream: &mut ClientStream,
     host_id: iroh::EndpointId,
+    model: Option<&str>,
     prefetched: &[u8],
     retry_policy: ResponseRetryPolicy,
     logging: RouteAttemptLoggingContext<'_>,
 ) -> RouteAttemptResult {
+    let rewritten = match model {
+        Some(model) => {
+            super::request_parse::request_for_peer(node, host_id, model, prefetched).await
+        }
+        None => None,
+    };
+    let prefetched = rewritten.as_deref().unwrap_or(prefetched);
     let mut result = route_remote_transport_attempt(
         node,
         tcp_stream,

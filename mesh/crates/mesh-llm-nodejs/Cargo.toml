@@ -13,16 +13,18 @@ crate-type = ["cdylib"]
 
 [features]
 default = ["embedded-runtime"]
-embedded-runtime = []
+embedded-runtime = ["dep:mesh-llm-sdk", "mesh-llm-sdk/serving", "dep:reqwest", "dep:uuid"]
+client-only = ["dep:mesh-llm-client"]
 
 [dependencies]
-mesh-llm-sdk = { path = "../mesh-llm-sdk", version = "0.81.0", default-features = false, features = ["serving"] }
+mesh-llm-sdk = { path = "../mesh-llm-sdk", version = "0.81.0", default-features = false, optional = true }
+mesh-llm-client = { path = "../mesh-client", version = "0.81.0", optional = true }
 napi = { version = "3.12.2", features = ["napi6", "tokio_rt"] }
 napi-derive = "3.6.3"
-reqwest = "0.13"
+reqwest = { version = "0.13", optional = true }
 serde_json.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread"] }
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4"], optional = true }
 
 [build-dependencies]
 napi-build = "2.4.1"

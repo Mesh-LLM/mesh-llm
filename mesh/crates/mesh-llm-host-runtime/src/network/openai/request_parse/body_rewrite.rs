@@ -9,11 +9,22 @@ mod tests;
 
 struct BodyHeaders<'a> {
     end: usize,
+    path: &'a str,
     content_type: Option<&'a str>,
     chunked: bool,
 }
 
 impl BodyHeaders<'_> {
+    fn body<'a>(&self, raw: &'a [u8]) -> Option<std::borrow::Cow<'a, [u8]>> {
+        let body = &raw[self.end..];
+        if self.chunked {
+            let (_, decoded) = try_decode_chunked_body(body, MAX_BODY_BYTES).ok()??;
+            Some(decoded.into())
+        } else {
+            Some(body.into())
+        }
+    }
+
     /// Allow JSON rewriting only for an absent or application/json media type.
     fn permits_json(&self) -> bool {
         self.content_type.is_none_or(|value| {
@@ -49,6 +60,7 @@ fn body_headers(raw: &[u8]) -> Option<BodyHeaders<'_>> {
         .iter()
         .any(|header| header.name.eq_ignore_ascii_case("transfer-encoding"));
     Some(BodyHeaders {
+        path: parsed.path?,
         end,
         content_type,
         chunked,
@@ -56,9 +68,9 @@ fn body_headers(raw: &[u8]) -> Option<BodyHeaders<'_>> {
 }
 
 /// Replace framing with one Content-Length, preserving all other header bytes.
-fn replace_body(raw: &mut Vec<u8>, header_end: usize, body: &[u8]) {
-    let mut rebuilt = Vec::with_capacity(header_end + body.len());
-    for line in raw[..header_end].split_inclusive(|byte| *byte == b'\n') {
+fn with_body(head: &[u8], body: &[u8]) -> Vec<u8> {
+    let mut rebuilt = Vec::with_capacity(head.len() + body.len());
+    for line in head.split_inclusive(|byte| *byte == b'\n') {
         let name = line.split(|byte| *byte == b':').next().unwrap_or_default();
         if line == b"\r\n"
             || line == b"\n"
@@ -72,7 +84,7 @@ fn replace_body(raw: &mut Vec<u8>, header_end: usize, body: &[u8]) {
     }
     rebuilt.extend_from_slice(format!("Content-Length: {}\r\n\r\n", body.len()).as_bytes());
     rebuilt.extend_from_slice(body);
-    *raw = rebuilt;
+    rebuilt
 }
 
 /// Set the hook flag only on an actual JSON object. Multipart and binary
@@ -84,18 +96,10 @@ pub fn inject_skippy_hooks_flag(raw: &mut Vec<u8>, enabled: bool) {
     if !headers.permits_json() {
         return;
     }
-    let decoded;
-    let body = if headers.chunked {
-        let Ok(Some((_, bytes))) = try_decode_chunked_body(&raw[headers.end..], MAX_BODY_BYTES)
-        else {
-            return;
-        };
-        decoded = bytes;
-        &decoded[..]
-    } else {
-        &raw[headers.end..]
+    let Some(body) = headers.body(raw) else {
+        return;
     };
-    let Ok(mut json) = serde_json::from_slice::<serde_json::Value>(body) else {
+    let Ok(mut json) = serde_json::from_slice::<serde_json::Value>(&body) else {
         return;
     };
     let Some(object) = json.as_object_mut() else {
@@ -107,8 +111,7 @@ pub fn inject_skippy_hooks_flag(raw: &mut Vec<u8>, enabled: bool) {
     let Ok(body) = serde_json::to_vec(&json) else {
         return;
     };
-    let end = headers.end;
-    replace_body(raw, end, &body);
+    *raw = with_body(&raw[..headers.end], &body);
 }
 
 /// Replace request framing and parsed body state together after a JSON rewrite.
@@ -119,7 +122,7 @@ fn rebuild_request_body(
     json: Option<serde_json::Value>,
     model: &str,
 ) {
-    replace_body(&mut request.raw, header_end, &body);
+    request.raw = with_body(&request.raw[..header_end], &body);
     request.body_len_bytes = body.len();
     request.body_bytes = Some(body);
     request.body_json = json;
@@ -141,31 +144,46 @@ pub fn rewrite_model_field(request: &mut BufferedHttpRequest, model: &str) {
     } else {
         &request.raw[headers.end..]
     };
-    if headers.permits_json() {
-        let Ok(mut json) = serde_json::from_slice::<serde_json::Value>(original) else {
-            return;
-        };
-        let Some(object) = json.as_object_mut() else {
-            return;
-        };
-        object.insert("model".into(), model.into());
-        let Ok(body) = serde_json::to_vec(&json) else {
-            return;
-        };
-        let end = headers.end;
-        rebuild_request_body(request, end, body, Some(json), model);
-        return;
+    if let Some((body, json)) = model_body(&headers, original, model) {
+        rebuild_request_body(request, headers.end, body, json, model);
     }
-    let Some(content_type) = headers.content_type else {
-        return;
-    };
-    let Ok(Some(range)) = multipart_model_value_range(content_type, original) else {
-        return;
-    };
+}
+
+fn model_body(
+    headers: &BodyHeaders<'_>,
+    original: &[u8],
+    model: &str,
+) -> Option<(Vec<u8>, Option<serde_json::Value>)> {
+    if headers.permits_json() {
+        let mut json: serde_json::Value = serde_json::from_slice(original).ok()?;
+        json.as_object_mut()?.insert("model".into(), model.into());
+        return Some((serde_json::to_vec(&json).ok()?, Some(json)));
+    }
+    let range = multipart_model_value_range(headers.content_type?, original).ok()??;
     let mut body = Vec::with_capacity(original.len() - range.len() + model.len());
     body.extend_from_slice(&original[..range.start]);
     body.extend_from_slice(model.as_bytes());
     body.extend_from_slice(&original[range.end..]);
-    let end = headers.end;
-    rebuild_request_body(request, end, body, None, model);
+    Some((body, None))
+}
+
+/// Build one peer's wire request without changing the request used for retries.
+pub(in crate::network::openai) async fn request_for_peer(
+    node: &crate::mesh::Node,
+    peer: iroh::EndpointId,
+    model: &str,
+    raw: &[u8],
+) -> Option<Vec<u8>> {
+    if !model.contains(".gguf") {
+        return None;
+    }
+    let headers = body_headers(raw)?;
+    let runtime =
+        super::super::model_names::peer_wire_model(node, peer, model, headers.path).await?;
+    peer_model_request(raw, &headers, &runtime)
+}
+
+fn peer_model_request(raw: &[u8], headers: &BodyHeaders<'_>, model: &str) -> Option<Vec<u8>> {
+    let (body, _) = model_body(headers, &headers.body(raw)?, model)?;
+    Some(with_body(&raw[..headers.end], &body))
 }

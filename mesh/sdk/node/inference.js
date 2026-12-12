@@ -29,10 +29,11 @@ class AsyncEventQueue {
     this._values = []
     this._waiters = []
     this._overflow = null
+    this._cancelled = false
   }
 
   push(value) {
-    if (this._overflow) return false
+    if (this._overflow || this._cancelled) return false
     const waiter = this._waiters.shift()
     if (waiter) {
       waiter(value)
@@ -47,6 +48,13 @@ class AsyncEventQueue {
     return true
   }
 
+  cancel() {
+    this._values.length = 0
+    this._overflow = null
+    this.push({ type: 'failed', error: 'stream cancelled' })
+    this._cancelled = true
+  }
+
   next() {
     if (this._overflow) return Promise.reject(this._overflow)
     const value = this._values.shift()
@@ -55,9 +63,10 @@ class AsyncEventQueue {
   }
 }
 
-class Inference {
+class ClientInference {
   constructor(handle) {
     this._handle = handle
+    this._streams = new Map()
   }
 
   async listModels() {
@@ -88,25 +97,6 @@ class Inference {
     return (await this.request('/v1/responses', { ...body, stream: false })).json()
   }
 
-  async documentOcr(file, options, requestOptions = {}) {
-    const { contentType, responseFormat, maxPages, ...rest } = options
-    const wire = { ...rest }
-    if (contentType !== undefined) wire.content_type = contentType
-    if (responseFormat !== undefined) wire.response_format = responseFormat
-    if (maxPages !== undefined) wire.max_pages = maxPages
-    const response = parse(await this._handle.documentOcrJson(Buffer.from(file), JSON.stringify(wire)))
-    const result = {
-      statusCode: response.statusCode,
-      contentType: response.contentType,
-      body: response.body,
-      json() { return parse(response.body) }
-    }
-    if (requestOptions.raiseForStatus !== false && (result.statusCode < 200 || result.statusCode >= 300)) {
-      throw new OpenAIRequestError(result.statusCode, result.body)
-    }
-    return result
-  }
-
   async *stream(path, body) {
     const queue = new AsyncEventQueue()
     const requestId = await this._handle.openaiStream(
@@ -124,6 +114,7 @@ class Inference {
         return queue.push(parse(eventJson))
       }
     )
+    this._streams.set(requestId, queue)
     let finished = false
     try {
       while (true) {
@@ -145,6 +136,7 @@ class Inference {
         yield event
       }
     } finally {
+      this._streams.delete(requestId)
       if (!finished) await this._handle.cancel(requestId)
     }
   }
@@ -158,7 +150,30 @@ class Inference {
   }
 
   cancel(requestId) {
+    this._streams.get(requestId)?.cancel()
+    this._streams.delete(requestId)
     return this._handle.cancel(requestId)
+  }
+}
+
+class Inference extends ClientInference {
+  async documentOcr(file, options, requestOptions = {}) {
+    const { contentType, responseFormat, maxPages, ...rest } = options
+    const wire = { ...rest }
+    if (contentType !== undefined) wire.content_type = contentType
+    if (responseFormat !== undefined) wire.response_format = responseFormat
+    if (maxPages !== undefined) wire.max_pages = maxPages
+    const response = parse(await this._handle.documentOcrJson(Buffer.from(file), JSON.stringify(wire)))
+    const result = {
+      statusCode: response.statusCode,
+      contentType: response.contentType,
+      body: response.body,
+      json() { return parse(response.body) }
+    }
+    if (requestOptions.raiseForStatus !== false && (result.statusCode < 200 || result.statusCode >= 300)) {
+      throw new OpenAIRequestError(result.statusCode, result.body)
+    }
+    return result
   }
 }
 
@@ -166,4 +181,4 @@ function parse(json) {
   return JSON.parse(json)
 }
 
-module.exports = { Inference, OpenAIRequestError }
+module.exports = { ClientInference, Inference, OpenAIRequestError }

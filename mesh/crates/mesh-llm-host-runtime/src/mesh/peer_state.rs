@@ -151,80 +151,7 @@ pub(crate) struct ControlListenerLifecycle {
     pub(crate) task: tokio::task::JoinHandle<()>,
 }
 
-/// Host-owned serving-routing projections over the neutral membership
-/// `PeerInfo`.
-///
-/// Resolving a peer's advertised raw model ids to the mesh's public model ids
-/// needs `skippy_model_ref` and the host model catalog, so these stay in the
-/// host as free functions over `&PeerInfo` instead of methods on the
-/// membership type.
-pub(crate) fn routable_models(peer: &PeerInfo) -> Vec<String> {
-    let raw = if peer.hosted_models_known {
-        &peer.hosted_models
-    } else {
-        &peer.serving_models
-    };
-    let mut models = raw
-        .iter()
-        .map(|model| public_model_id_for_routable_model(peer, model))
-        .collect::<Vec<_>>();
-    models.sort();
-    models.dedup();
-    models
-}
-
-pub(crate) fn routes_model(peer: &PeerInfo, model: &str) -> bool {
-    let raw = if peer.hosted_models_known {
-        &peer.hosted_models
-    } else {
-        &peer.serving_models
-    };
-    raw.iter().any(|candidate| {
-        candidate == model || public_model_id_for_routable_model(peer, candidate) == model
-    })
-}
-
-pub(crate) fn http_routable_models(peer: &PeerInfo) -> Vec<String> {
-    if peer.accepts_http_inference() {
-        routable_models(peer)
-    } else {
-        Vec::new()
-    }
-}
-
-pub(crate) fn routes_http_model(peer: &PeerInfo, model: &str) -> bool {
-    peer.accepts_http_inference() && routes_model(peer, model)
-}
-
-pub(crate) fn public_model_id_for_routable_model(peer: &PeerInfo, model: &str) -> String {
-    peer.served_model_descriptors
-        .iter()
-        .find(|descriptor| descriptor.identity.model_name == model)
-        .and_then(|descriptor| public_model_id_from_identity(&descriptor.identity))
-        .unwrap_or_else(|| canonical_demand_model_ref(model))
-}
-
-pub(crate) fn advertised_context_length(peer: &PeerInfo, model: &str) -> Option<u32> {
-    advertised_context_length_for_runtime_model(peer, model).or_else(|| {
-        peer.served_model_descriptors
-            .iter()
-            .filter(|descriptor| {
-                let runtime_name = descriptor.identity.model_name.as_str();
-                runtime_name != model
-                    && public_model_id_for_routable_model(peer, runtime_name) == model
-            })
-            .find_map(|descriptor| {
-                advertised_context_length_for_runtime_model(peer, &descriptor.identity.model_name)
-            })
-    })
-}
-
-fn advertised_context_length_for_runtime_model(peer: &PeerInfo, model: &str) -> Option<u32> {
-    peer.served_model_runtime
-        .iter()
-        .find(|runtime| runtime.model_name == model)
-        .and_then(ModelRuntimeDescriptor::advertised_context_length)
-}
+use super::peer_models::hosts_serving;
 
 /// Returns `true` if the given peer has completed gossip validation and is
 /// a full mesh member. Inbound unadmitted peers may be in `state.connections`
@@ -562,9 +489,8 @@ impl Node {
         models
             .iter()
             .map(|model| {
-                let mut remote: Vec<EndpointId> = serving
-                    .iter()
-                    .filter(|p| routes_http_model(p, model))
+                let mut remote: Vec<EndpointId> = hosts_serving(&serving, model)
+                    .into_iter()
                     .map(|p| p.id)
                     .collect();
                 self.peer_blocks.retain_unblocked(&mut remote, now_ms);
@@ -609,19 +535,27 @@ impl Node {
     pub async fn hosts_for_model(&self, model: &str) -> Vec<EndpointId> {
         let peers = self.routable_peers().await;
         let state = self.state.lock().await;
-        let mut hosts: Vec<(EndpointId, bool)> = peers
+        use crate::proto::node::InferenceAdmissionState;
+        let eligible: Vec<_> = peers
             .iter()
             .filter(|p| is_routing_eligible(p, &state))
-            .filter(|p| routes_http_model(p, model))
-            .filter_map(|p| {
-                use crate::proto::node::InferenceAdmissionState;
-                match p.inference_admission_state {
+            .filter(|p| {
+                !matches!(
+                    p.inference_admission_state,
                     Some(
-                        InferenceAdmissionState::RemotePaused | InferenceAdmissionState::AllPaused,
-                    ) => None,
-                    Some(InferenceAdmissionState::AcceptingDeprioritized) => Some((p.id, true)),
-                    _ => Some((p.id, false)),
-                }
+                        InferenceAdmissionState::RemotePaused | InferenceAdmissionState::AllPaused
+                    )
+                )
+            })
+            .collect();
+        let mut hosts: Vec<_> = hosts_serving(&eligible, model)
+            .into_iter()
+            .map(|p| {
+                (
+                    p.id,
+                    p.inference_admission_state
+                        == Some(InferenceAdmissionState::AcceptingDeprioritized),
+                )
             })
             .collect();
         hosts.sort_by_key(|(id, _)| *id);

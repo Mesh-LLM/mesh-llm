@@ -27,7 +27,11 @@
   ],
   "scripts": {
     "build:native": "node scripts/build-native.mjs",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "build:client": "node scripts/build-native.mjs --client-only",
+    "pack:client": "npm pack ../../../target/node-sdk-client",
+    "check:client-deps": "node scripts/check-client-deps.mjs",
+    "test:client": "node --test client/peer.test.cjs"
   },
   "engines": {
     "node": ">=24"
