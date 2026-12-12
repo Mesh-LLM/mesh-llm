@@ -1277,3 +1277,121 @@ async fn stage_transport_only_admits_assigned_edges_of_the_target_stage() -> Res
 
     Ok(())
 }
+
+/// Stopping a stage bridge closes the lanes already open through it, so the
+/// local stage holding one sees EOF instead of waiting on a peer that is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[serial]
+async fn stopping_a_stage_bridge_closes_its_open_lanes() -> Result<()> {
+    use base64::Engine as _;
+    use std::collections::HashMap;
+    use std::net::{IpAddr, Ipv4Addr};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let relay_urls = Vec::new();
+    let relay_auths = HashMap::new();
+    let config_dir = tempfile::tempdir().expect("isolated payment config");
+    let (stage1, channels) = Node::start(
+        super::NodeRole::Client,
+        super::RelayConfig {
+            urls: &relay_urls,
+            auths: &relay_auths,
+            policy: super::RelayPolicy::Disabled,
+        },
+        super::QuicBindSelection {
+            ip: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+            port: Some(0),
+        },
+        Some(0.0),
+        false,
+        None,
+        None,
+        crate::MeshRequirements::unrestricted(),
+    )
+    .await
+    .expect("start stage-1 node");
+    *stage1.config_state.lock().await =
+        crate::runtime::config_state::ConfigState::load(&config_dir.path().join("config.toml"))
+            .expect("isolated config state");
+    let stage0 = make_test_node(super::NodeRole::Worker).await?;
+    let stage1_id = stage1.id();
+    let stage0_id = stage0.id();
+
+    let (stage1_bind, _stage1_captured) = spawn_stage_echo_listener().await;
+    let assignment = |stage_id: &str, stage_index: u32, node_id: EndpointId| StageAssignment {
+        stage_id: stage_id.to_string(),
+        stage_index,
+        node_id,
+        layer_start: stage_index,
+        layer_end: stage_index + 1,
+        endpoint: StageEndpoint {
+            bind_addr: String::new(),
+        },
+    };
+    let topology = StageTopologyInstance {
+        topology_id: "topology-cut".to_string(),
+        run_id: "run-cut".to_string(),
+        model_id: "skippy-model-cut".to_string(),
+        package_ref: String::new(),
+        manifest_sha256: String::new(),
+        admissions: Default::default(),
+        stages: vec![
+            assignment("stage-0", 0, stage0_id),
+            assignment("stage-1", 1, stage1_id),
+        ],
+    };
+    let mesh_id = "stage-bridge-cut-mesh".to_string();
+    stage1.set_mesh_id(mesh_id.clone()).await;
+    stage0.set_mesh_id(mesh_id).await;
+    stage1.start_accepting();
+    stage0.start_accepting();
+    let invite = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(serde_json::to_vec(&stage1.endpoint.addr())?);
+    stage0.join(&invite).await?;
+    wait_for_peer(&stage0, stage1_id).await;
+    wait_for_peer(&stage1, stage0_id).await;
+    stage1
+        .register_stage_transport_alias("topology-cut", "run-cut", "stage-1", &stage1_bind)
+        .await;
+    stage1.record_stage_topology(topology).await;
+    let tunnel = crate::network::tunnel::Manager::start(
+        stage1.clone(),
+        channels.rpc,
+        channels.http,
+        channels.stage,
+    )
+    .await
+    .expect("start tunnel manager");
+    drop(tunnel);
+
+    // A lane through stage 0's bridge into stage 1, proven live by an echo.
+    let bridge = stage0
+        .ensure_stage_transport_bridge(stage1_id, "topology-cut", "run-cut", "stage-1")
+        .await?;
+    let mut lane = tokio::net::TcpStream::connect(&bridge).await?;
+    lane.write_all(b"lane-probe").await?;
+    let mut echoed = [0u8; 10];
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        lane.read_exact(&mut echoed),
+    )
+    .await
+    .expect("echo through the bridge")?;
+    assert_eq!(&echoed, b"lane-probe");
+
+    stage0
+        .stop_stage_transport_bridge("topology-cut", "run-cut", "stage-1")
+        .await;
+
+    // The far side is still up and echoing: only the bridge closing the
+    // lane can end this read.
+    let mut rest = [0u8; 16];
+    let read = tokio::time::timeout(std::time::Duration::from_secs(5), lane.read(&mut rest))
+        .await
+        .expect("an open lane survived its bridge being stopped");
+    assert!(
+        matches!(read, Ok(0) | Err(_)),
+        "the lane still carried data after its bridge stopped: {read:?}"
+    );
+    Ok(())
+}
