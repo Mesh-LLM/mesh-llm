@@ -132,6 +132,9 @@ where
     /// budget. Zero when it is already on or cannot change anything here, in
     /// which case the capacity fallback does not name the setting.
     host_ram_offload_gain_bytes: u64,
+    /// Hand the first start failure back instead of waiting or giving up, so
+    /// the caller can restore the local runtime this split replaced.
+    restore_local_on_failure: bool,
 }
 
 pub(super) struct StartupLocalRuntimeOnceParams<'a, F>
@@ -226,7 +229,7 @@ pub(super) async fn startup_emit_launch_failure(
 
 pub(super) async fn startup_start_split_runtime_loop<'a, F, G>(
     params: StartupSplitRuntimeLoopParams<'a, F, G>,
-) -> Option<(StartupLaunchHandles, Instant)>
+) -> anyhow::Result<Option<(StartupLaunchHandles, Instant)>>
 where
     F: Fn() -> LocalRuntimeModelStartSpec<'a>,
     G: Fn() -> survey::SurveyModelSpec<'a> + Copy,
@@ -244,6 +247,7 @@ where
         make_survey_spec,
         announce_capacity_fallback,
         host_ram_offload_gain_bytes,
+        restore_local_on_failure,
     } = params;
     let StartupLaunchFailureContext {
         target_tx,
@@ -276,7 +280,7 @@ where
             Ok(SplitRuntimeStart::Started(loaded)) => {
                 drop(startup_load_guard);
                 let mut loaded = *loaded;
-                return Some((
+                return Ok(Some((
                     StartupLaunchHandles {
                         loaded_name: loaded.loaded_name,
                         handle: loaded.handle,
@@ -287,7 +291,7 @@ where
                         capacity_reservation: None,
                     },
                     launch_started,
-                ));
+                )));
             }
             Ok(SplitRuntimeStart::Standby { coordinator }) => {
                 drop(startup_load_guard);
@@ -299,6 +303,10 @@ where
                     context: Some(format!("model={model_ref}")),
                 });
                 startup_reset_model_target(target_tx, model_name, console_state).await;
+            }
+            Err(err) if restore_local_on_failure => {
+                drop(startup_load_guard);
+                return Err(err);
             }
             Err(err) => {
                 drop(startup_load_guard);
@@ -327,7 +335,7 @@ where
                             console_state,
                         )
                         .await;
-                        return None;
+                        return Ok(None);
                     }
                 }
             }
@@ -336,13 +344,13 @@ where
         tokio::select! {
             result = peer_rx.changed() => {
                 if result.is_err() {
-                    return None;
+                    return Ok(None);
                 }
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_secs(2)) => {}
                     result = stop_rx.changed() => {
                         if result.is_err() || *stop_rx.borrow() {
-                            return None;
+                            return Ok(None);
                         }
                     }
                 }
@@ -350,7 +358,7 @@ where
             _ = tokio::time::sleep(SPLIT_STANDBY_RETRY_INTERVAL) => {}
             result = stop_rx.changed() => {
                 if result.is_err() || *stop_rx.borrow() {
-                    return None;
+                    return Ok(None);
                 }
             }
         }
@@ -863,6 +871,7 @@ pub(super) async fn startup_launch_runtime(
         cpu_onnx,
         runtime_plan,
         launch_kind,
+        restore_local_on_split_failure,
     } = ctx;
     let make_start_spec = || LocalRuntimeModelStartSpec {
         node,
@@ -900,10 +909,34 @@ pub(super) async fn startup_launch_runtime(
         backend: None,
         context_length: ctx_size.map(u64::from),
     };
+    let start_local_once = || {
+        startup_start_local_runtime_once(StartupLocalRuntimeOnceParams {
+            make_start_spec: make_start_spec(),
+            runtime_capacity_ledger,
+            instance_id,
+            model_name,
+            pinned_gpu,
+            device_override: device_override.as_deref(),
+            compact_meta,
+            cpu_onnx,
+            local_capacity,
+            host_ram_capacity_bytes: node.host_ram_capacity_bytes,
+            cpu_onnx_capacity_bytes: node.cpu_onnx_capacity_bytes,
+            model_bytes,
+            startup_load_gate,
+            launch_failure: StartupLaunchFailureContext {
+                target_tx,
+                console_state,
+                survey_telemetry,
+            },
+            make_survey_spec: make_launch_failure_spec,
+            model_ref,
+        })
+    };
     match runtime_plan {
         StartupRuntimePlan::Split { reason } => {
-            startup_start_split_runtime_loop(StartupSplitRuntimeLoopParams {
-                make_start_spec,
+            let split = startup_start_split_runtime_loop(StartupSplitRuntimeLoopParams {
+                make_start_spec: &make_start_spec,
                 model_ref,
                 model_name,
                 local_capacity,
@@ -919,34 +952,23 @@ pub(super) async fn startup_launch_runtime(
                 make_survey_spec: make_launch_failure_spec,
                 announce_capacity_fallback: reason == SplitRuntimeReason::LocalCapacity,
                 host_ram_offload_gain_bytes: node.host_ram_offload_gain_bytes,
+                restore_local_on_failure: restore_local_on_split_failure,
             })
-            .await
+            .await;
+            match split {
+                Ok(started) => started,
+                Err(err) => {
+                    let _ = emit_event(OutputEvent::Warning {
+                        message: format!(
+                            "Split relaunch for model '{model_name}' failed; serving it locally again"
+                        ),
+                        context: Some(format!("error={err:#}")),
+                    });
+                    start_local_once().await
+                }
+            }
         }
-        StartupRuntimePlan::Local => {
-            startup_start_local_runtime_once(StartupLocalRuntimeOnceParams {
-                make_start_spec: make_start_spec(),
-                runtime_capacity_ledger,
-                instance_id,
-                model_name,
-                pinned_gpu,
-                device_override: device_override.as_deref(),
-                compact_meta,
-                cpu_onnx,
-                local_capacity,
-                host_ram_capacity_bytes: node.host_ram_capacity_bytes,
-                cpu_onnx_capacity_bytes: node.cpu_onnx_capacity_bytes,
-                model_bytes,
-                startup_load_gate,
-                launch_failure: StartupLaunchFailureContext {
-                    target_tx,
-                    console_state,
-                    survey_telemetry,
-                },
-                make_survey_spec: make_launch_failure_spec,
-                model_ref,
-            })
-            .await
-        }
+        StartupRuntimePlan::Local => start_local_once().await,
     }
 }
 
