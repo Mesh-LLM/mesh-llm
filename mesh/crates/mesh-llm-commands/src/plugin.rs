@@ -558,14 +558,14 @@ fn list_rows_into(
 }
 
 #[derive(Default)]
-struct CliPluginProgress {
+pub(crate) struct CliPluginProgress {
     spinner: Option<SpinnerHandle>,
     active_download: Option<String>,
     last_percent: Option<u64>,
 }
 
 impl CliPluginProgress {
-    fn finish(&mut self) {
+    pub(crate) fn finish(&mut self) {
         if let Some(mut spinner) = self.spinner.take() {
             spinner.finish();
         }

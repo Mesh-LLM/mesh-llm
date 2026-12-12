@@ -65,7 +65,7 @@ path_contains_install_dir() {
 
 usage() {
     cat <<EOF
-Usage: install.sh [--pre-release] [--install-dir DIR] [--no-setup] [--verbose]
+Usage: install.sh [--pre-release] [--install-dir DIR] [--no-setup] [--skip-plugin-install] [--verbose]
 
 Options:
   --pre-release              Install the latest published GitHub prerelease instead of the latest stable release.
@@ -73,6 +73,8 @@ Options:
   --no-setup                 Do not run \
                              \
 mesh-llm setup automatically after install.
+                             Setup installs and enables the default plugins (capsules) unless told not to.
+  --skip-plugin-install      Pass --skip-plugin-install through to mesh-llm setup, so it does not install the default plugins.
   --service                  Legacy compatibility flag. Passes --service through to \
                              \
 mesh-llm setup instead of installing services in shell.
@@ -120,6 +122,9 @@ parse_args() {
                 ;;
             --no-setup)
                 AUTO_SETUP=0
+                ;;
+            --skip-plugin-install)
+                add_setup_arg "--skip-plugin-install"
                 ;;
             --verbose)
                 INSTALL_VERBOSE=1
@@ -576,6 +581,23 @@ shell_is_interactive() {
     [[ -t 0 && -t 1 ]]
 }
 
+# This script can be newer than the release it installs. A mesh-llm whose
+# `setup --help` does not list --skip-plugin-install rejects the flag, and its
+# setup installs no plugins, so there is nothing to skip. If the help cannot be
+# read, the flag stays: never drop an opt-out on a guess.
+drop_unsupported_setup_args() {
+    local binary="$1"
+    local help arg
+    local -a kept=()
+    [[ " ${SETUP_ARGS[*]:-} " == *" --skip-plugin-install "* ]] || return 0
+    help="$("$binary" setup --help 2>/dev/null)" || return 0
+    [[ "$help" == *--skip-plugin-install* ]] && return 0
+    for arg in "${SETUP_ARGS[@]}"; do
+        [[ "$arg" == "--skip-plugin-install" ]] || kept+=("$arg")
+    done
+    SETUP_ARGS=(${kept[@]+"${kept[@]}"})
+}
+
 setup_command_string() {
     local -a command=("$INSTALL_DIR/mesh-llm" setup)
     local token
@@ -592,6 +614,7 @@ setup_command_string() {
 run_or_print_setup() {
     local binary="$INSTALL_DIR/mesh-llm"
     local command
+    drop_unsupported_setup_args "$binary"
     command="$(setup_command_string)"
 
     if (( AUTO_SETUP == 1 )) && shell_is_interactive; then

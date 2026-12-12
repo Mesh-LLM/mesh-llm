@@ -1,3 +1,4 @@
+use super::SetupPluginStore;
 use super::command::{CliSetupActions, SetupServiceOutcome};
 use super::github::SetupGitHubOutcome;
 use super::github_runner::{GhCommand, GhCommandError};
@@ -58,6 +59,7 @@ async fn run_setup_with_cli_actions_records_nonfatal_github_failure() {
     let mut prompter = FakePrompter::with_replies([None]);
     let options = SetupOptions {
         skip_runtime: true,
+        skip_plugin_install: true,
         no_service: true,
         ..SetupOptions::default()
     };
@@ -88,5 +90,106 @@ async fn run_setup_with_cli_actions_records_nonfatal_github_failure() {
             GhCommand::CheckViewerHasStarred,
             GhCommand::StarRepository,
         ]
+    );
+}
+
+/// The plugin step is optional: with the catalog unreachable it records why
+/// and setup carries on, with the later steps still run.
+#[tokio::test]
+async fn a_failing_plugin_install_never_fails_setup() {
+    let (_temp, context) = service_context_fixture();
+    let mut actions = CliSetupActions::with_service_support(
+        SetupEnvironment {
+            platform: SetupPlatform::Linux,
+            interactive: false,
+        },
+        NativeRuntimeConfigSelection::default(),
+        context,
+        Box::new(FakeServiceRunner),
+        Box::new(SharedGhRunner::new([]).0),
+    );
+    let mut prompter = FakePrompter::default();
+    let options = SetupOptions {
+        skip_runtime: true,
+        no_service: true,
+        no_interactive: true,
+        ..SetupOptions::default()
+    };
+
+    let plan = run_setup(
+        options,
+        SetupEnvironment {
+            platform: SetupPlatform::Linux,
+            interactive: false,
+        },
+        &mut prompter,
+        &mut actions,
+    )
+    .await
+    .expect("an unreachable plugin catalog must not fail setup");
+
+    assert_eq!(
+        plan.core_steps,
+        vec![SetupStep::InstallPlugins(SetupPluginStore::Invoking)]
+    );
+    assert!(matches!(
+        actions.plugins_outcome,
+        crate::default_plugins::SetupPluginsOutcome::Unavailable(_)
+    ));
+    assert!(prompter.prompts.is_empty());
+}
+
+/// `plugins install` uses the invoking shell's store, so when setup installed
+/// into the service's store the retry command names that store.
+#[test]
+fn the_retry_hint_names_the_store_setup_installed_into() {
+    use super::command::RetryStore;
+    use std::path::PathBuf;
+
+    let capsules = ["capsules".to_string()];
+    assert!(
+        RetryStore::Invoking
+            .hint_for(&capsules, false)
+            .starts_with("Retry with `mesh-llm plugins install capsules`")
+    );
+    assert!(
+        RetryStore::Service(PathBuf::from("/srv/mesh/plugins"))
+            .hint_for(&capsules, false)
+            .starts_with(
+                "Retry with `MESH_LLM_PLUGIN_DIR=/srv/mesh/plugins mesh-llm plugins install capsules`"
+            )
+    );
+    assert!(
+        RetryStore::Service(PathBuf::from("/Users/a b/it's"))
+            .hint_for(&capsules, false)
+            .contains("`MESH_LLM_PLUGIN_DIR='/Users/a b/it'\\''s' mesh-llm")
+    );
+    assert!(
+        RetryStore::UnknownService
+            .hint_for(&capsules, false)
+            .contains("MESH_LLM_PLUGIN_DIR=<that store>")
+    );
+}
+
+/// On Windows the retry runs in PowerShell, which has no `VAR=value cmd` form.
+#[test]
+fn the_retry_hint_uses_powershell_syntax_on_windows() {
+    use super::command::RetryStore;
+    use std::path::PathBuf;
+
+    let capsules = ["capsules".to_string()];
+    let hint = RetryStore::Service(PathBuf::from(r"D:\it's plugins")).hint_for(&capsules, true);
+    assert!(
+        hint.starts_with(
+            r"Retry with `$env:MESH_LLM_PLUGIN_DIR = 'D:\it''s plugins'; mesh-llm plugins install capsules`"
+        ),
+        "{hint}"
+    );
+    assert!(
+        RetryStore::UnknownService
+            .hint_for(&capsules, true)
+            .contains(
+                "$env:MESH_LLM_PLUGIN_DIR = '<that store>'; mesh-llm plugins install capsules"
+            )
     );
 }

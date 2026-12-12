@@ -5,6 +5,7 @@ mod catalog_pin;
 mod command_manifest;
 pub mod github;
 pub mod install;
+pub mod offered;
 mod package_identity;
 mod placement;
 pub mod plugin_toml;

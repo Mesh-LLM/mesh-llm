@@ -5,9 +5,14 @@ use futures_util::StreamExt;
 use reqwest::Client;
 use sha2::Digest;
 
+mod commit;
+
+pub use commit::OfferedMeanwhile;
+use commit::{CommitMode, Committed, commit_staged};
+
 use crate::{
-    archive::{ExtractedPluginArchive, stage_plugin_archive},
-    catalog::PluginCatalog,
+    archive::{ExtractedPluginArchive, StagedPluginArchive, stage_plugin_archive},
+    catalog::{CatalogEntry, PluginCatalog},
     catalog_pin::CatalogPin,
     github::{GitHubReleaseAsset, GitHubReleaseClient},
     infer_plugin_asset, select_plugin_asset,
@@ -114,7 +119,7 @@ pub async fn install_plugin(
 ) -> Result<InstallOutcome> {
     let parsed = parse_install_ref(reference)?;
     let resolved = resolve_install_source(parsed, options, progress).await?;
-    install_resolved_plugin(resolved, options, progress, None).await
+    install_resolved_plugin(resolved, options, progress, None, CommitMode::Replace).await
 }
 
 pub fn install_plugin_archive(
@@ -146,8 +151,12 @@ pub fn install_plugin_archive(
         asset: asset_name.clone(),
     });
     let store = PluginStore::new(&options.store_root);
+    let staged = stage_for_install(&archive_path, archive_ext, name, options)?;
+    // The reporter runs after the lock is released: the lock is not
+    // reentrant, and a reporter may change the store itself.
+    let lock = store.lock_writes()?;
     let current = store.load_optional(name)?;
-    let extracted = extract_for_install(&archive_path, archive_ext, name, options)?;
+    let extracted = staged.commit()?;
     let metadata = InstalledPluginMetadata {
         name: name.to_string(),
         source_repository: format!("local:{}", archive_path.display()),
@@ -163,6 +172,7 @@ pub fn install_plugin_archive(
         verified_sha256: None,
     };
     store.save(&metadata)?;
+    drop(lock);
     progress.report(PluginProgressEvent::Installed {
         installed: Box::new(metadata.clone()),
     });
@@ -174,21 +184,21 @@ pub fn install_plugin_archive(
 
 /// Every install path extracts through here, so the executable it checks is
 /// named for `options.target`, as `InstalledPluginMetadata::executable_path`
-/// names the one the host launches.
-pub(crate) fn extract_for_install(
+/// names the one the host launches. The caller commits the staged package
+/// under the store's write lock.
+pub(crate) fn stage_for_install(
     archive_path: &std::path::Path,
     archive_ext: ArchiveExt,
     name: &str,
     options: &PluginInstallOptions,
-) -> Result<ExtractedPluginArchive> {
-    let staged = stage_plugin_archive(
+) -> Result<StagedPluginArchive> {
+    stage_plugin_archive(
         archive_path,
         archive_ext,
         options.target.executable_suffix(),
         name,
         &options.install_root,
-    )?;
-    staged.commit()
+    )
 }
 
 fn local_archive_ext(path: &std::path::Path) -> Result<ArchiveExt> {
@@ -219,7 +229,14 @@ pub async fn update_plugin(
         version: None,
         pin: None,
     };
-    install_resolved_plugin(resolved, options, progress, Some(current)).await
+    install_resolved_plugin(
+        resolved,
+        options,
+        progress,
+        Some(current),
+        CommitMode::Replace,
+    )
+    .await
 }
 
 struct ResolvedInstallSource {
@@ -248,15 +265,7 @@ async fn resolve_install_source(
             let entry = catalog
                 .find_exact(&name)
                 .with_context(|| format!("plugin '{name}' was not found in the catalog"))?;
-            let source = GitHubPluginSource::from_url(&entry.github_url)?;
-            let pin = CatalogPin::for_entry(entry, options.target.triple())?;
-            pin.ensure_matches_request(version.as_ref())?;
-            Ok(ResolvedInstallSource {
-                plugin_name: entry.name.clone(),
-                source,
-                version: Some(pin.version().clone()),
-                pin: Some(pin),
-            })
+            resolve_catalog_entry(entry, version.as_ref(), options)
         }
         PluginInstallRef::GitHub { source, version } => Ok(ResolvedInstallSource {
             plugin_name: source.plugin_name().to_string(),
@@ -267,11 +276,66 @@ async fn resolve_install_source(
     }
 }
 
+fn resolve_catalog_entry(
+    entry: &CatalogEntry,
+    requested: Option<&PluginVersion>,
+    options: &PluginInstallOptions,
+) -> Result<ResolvedInstallSource> {
+    let source = GitHubPluginSource::from_url(&entry.github_url)?;
+    let pin = CatalogPin::for_entry(entry, options.target.triple())?;
+    pin.ensure_matches_request(requested)?;
+    Ok(ResolvedInstallSource {
+        plugin_name: entry.name.clone(),
+        source,
+        version: Some(pin.version().clone()),
+        pin: Some(pin),
+    })
+}
+
+/// Install `entry` at the release the catalog snapshot it came from pins,
+/// without fetching the catalog again, only if it is still not installed
+/// when the package is put in place. A caller that resolved several entries
+/// from one snapshot installs each through this, so a catalog that changes
+/// mid-operation cannot change what the operation installs. A plugin that
+/// someone else installed while this one downloaded is left exactly as it
+/// is, and the outcome is that plugin with `changed: false`.
+pub async fn install_catalog_entry(
+    entry: &CatalogEntry,
+    options: &PluginInstallOptions,
+    progress: &mut impl PluginProgressReporter,
+) -> Result<InstallOutcome> {
+    let resolved = resolve_catalog_entry(entry, None, options)?;
+    install_resolved_plugin(resolved, options, progress, None, CommitMode::CreateOnly).await
+}
+
+/// `install_catalog_entry` for setup's offer of a default plugin: also leaves
+/// the plugin out when the offer record lists it when the package is put in
+/// place (checked under the same lock as the write), and records it there.
+/// Another setup that finished while this one downloaded recorded it, and an
+/// operator who removed it since must not get it back. Fails with
+/// [`OfferedMeanwhile`] then.
+pub async fn install_catalog_entry_unless_offered(
+    entry: &CatalogEntry,
+    options: &PluginInstallOptions,
+    progress: &mut impl PluginProgressReporter,
+) -> Result<InstallOutcome> {
+    let resolved = resolve_catalog_entry(entry, None, options)?;
+    install_resolved_plugin(
+        resolved,
+        options,
+        progress,
+        None,
+        CommitMode::CreateUnlessOffered,
+    )
+    .await
+}
+
 async fn install_resolved_plugin(
     resolved: ResolvedInstallSource,
     options: &PluginInstallOptions,
     progress: &mut impl PluginProgressReporter,
     current: Option<InstalledPluginMetadata>,
+    mode: CommitMode,
 ) -> Result<InstallOutcome> {
     let release_client = GitHubReleaseClient::new()?;
     progress.report(PluginProgressEvent::ResolvingGitHub {
@@ -342,24 +406,41 @@ async fn install_resolved_plugin(
     progress.report(PluginProgressEvent::Extracting {
         asset: asset.name.clone(),
     });
-    let extracted = extract_for_install(
+    let staged = stage_for_install(
         &archive_path,
         options.target.archive_ext(),
         &resolved.plugin_name,
         options,
-    )?;
-    let _ = fs::remove_file(&archive_path);
-
-    let metadata = build_installed_metadata(
-        &resolved,
-        &release.tag_name,
-        asset,
-        &options.target,
-        extracted,
-        current.as_ref(),
-        Some(verified_sha256),
     );
-    PluginStore::new(&options.store_root).save(&metadata)?;
+    let _ = fs::remove_file(&archive_path);
+    let staged = staged?;
+
+    let store = PluginStore::new(&options.store_root);
+    let committed = commit_staged(&store, staged, &resolved.plugin_name, mode, |extracted| {
+        build_installed_metadata(
+            &resolved,
+            &release.tag_name,
+            asset,
+            &options.target,
+            extracted,
+            current.as_ref(),
+            Some(verified_sha256),
+        )
+    })?;
+    let metadata = match committed {
+        Committed::Placed(metadata) => metadata,
+        Committed::Offered => return Err(OfferedMeanwhile.into()),
+        Committed::Kept(present) => {
+            progress.report(PluginProgressEvent::AlreadyCurrent {
+                name: present.name.clone(),
+                version: present.installed_version.clone(),
+            });
+            return Ok(InstallOutcome {
+                metadata: present,
+                changed: false,
+            });
+        }
+    };
 
     if let Some(current) = current {
         progress.report(PluginProgressEvent::Updated {
@@ -949,7 +1030,7 @@ mod tests {
     }
 
     /// Options for installing for `os`/`arch`, which need not be the host.
-    fn options_for(root: &Path, os: &str, arch: &str) -> PluginInstallOptions {
+    pub(super) fn options_for(root: &Path, os: &str, arch: &str) -> PluginInstallOptions {
         PluginInstallOptions {
             store_root: root.join("store"),
             install_root: root.join("installed"),
@@ -959,7 +1040,7 @@ mod tests {
     }
 
     /// A plugin archive whose only executable is `executable`.
-    fn write_archive_with(archive_path: &Path, executable: &str) {
+    pub(super) fn write_archive_with(archive_path: &Path, executable: &str) {
         write_tar_gz(
             archive_path,
             "demo",
@@ -993,6 +1074,40 @@ mod tests {
             );
             assert!(outcome.metadata.executable_path().is_file(), "{os}/{arch}");
         }
+    }
+
+    /// The lock is not reentrant, so a reporter that changes the store when
+    /// told a plugin is installed must not run while the install holds it.
+    #[test]
+    fn a_reporter_can_change_the_store_when_told_a_plugin_is_installed() {
+        let temp = TempDir::new().unwrap();
+        let options = options_for(temp.path(), "linux", "x86_64");
+        let archive_path = temp.path().join("demo.tar.gz");
+        write_archive_with(&archive_path, "demo");
+        let (done, finished) = std::sync::mpsc::channel();
+        let install_options = options.clone();
+        std::thread::spawn(move || {
+            let store = PluginStore::new(&install_options.store_root);
+            let result = install_plugin_archive(
+                "demo",
+                "9.9.9",
+                &archive_path,
+                &install_options,
+                &mut |event| {
+                    if let PluginProgressEvent::Installed { installed } = event {
+                        store.set_enabled(&installed.name, false).unwrap();
+                    }
+                },
+            );
+            let _ = done.send(result.map(|outcome| outcome.changed));
+        });
+        let changed = finished
+            .recv_timeout(std::time::Duration::from_secs(120))
+            .expect("the install returns while its reporter changes the store")
+            .unwrap();
+        assert!(changed);
+        let store = PluginStore::new(&options.store_root);
+        assert!(!store.load("demo").unwrap().enabled);
     }
 
     #[test]

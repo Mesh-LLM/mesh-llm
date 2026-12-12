@@ -300,6 +300,34 @@ handlers for pages and config sections.
 - use the exemplar's self-contained `bundle/host-contract.d.ts` for author
   types; do not import private types from `mesh/crates/mesh-llm-ui`
 
+`mesh-llm setup` installs and enables the default plugins, today `capsules`,
+with no prompt in attended and unattended runs alike; `--skip-plugin-install`
+opts out. Setup says what it is about to install before it reads the plugin
+catalog. The list is compiled into mesh-llm together with the GitHub
+repository each plugin comes from (`Mesh-LLM/capsules`). The plugin catalog
+supplies only the pinned release version and checksums, so write access to the
+catalog never decides which code a fresh setup installs, and setup refuses a
+catalog entry that points a default plugin at another repository.
+
+Setup offers each default plugin once per plugin store (`MESH_LLM_PLUGIN_DIR`,
+by default `~/.mesh-llm/plugins`, so once per user). A plugin you remove is not
+reinstalled by later setup runs; a plugin a later release adds to the list is
+offered once on the next setup. When setup also installs the service, it
+installs into the store that service reads: `MESH_LLM_PLUGIN_DIR` in
+`service.env` on Linux and macOS, or saved in the user's or system's
+environment variables on Windows, where the scheduled task does not see the
+shell that ran setup. A relative path is resolved under the service's home
+directory, and without the variable the default store is used. On macOS the
+line may be written `export KEY=value`; on Linux systemd does not read
+`export`. A value with variables, `~`, backslashes, mixed quoting or other
+shell syntax is reported instead of guessed. An install problem prints a
+warning and the retry command `mesh-llm plugins install capsules` (prefixed
+with `MESH_LLM_PLUGIN_DIR=` when setup installed into the service's store),
+setup still succeeds, and the next setup run retries a plugin that failed. Setup
+installs capsules only at a release that keeps checkpoint delivery off by default
+(v0.1.26 or newer; see Capsules below): while the catalog pins an older one, it
+warns that capsules was not installed and tries again on the next run.
+
 Install multiple independent plugins in one command using catalog names,
 GitHub `owner/repo` references, or GitHub URLs:
 
@@ -564,7 +592,17 @@ the installed archive, extracted files, and local plugin metadata.
 `capsules` is a reviewed plugin that keeps a signed record of each request this
 node serves, on the node's own disk. By default it keeps SHA-256 digests of the
 request and response, never their text; it sees no OpenAI exchange text.
-It makes no network calls unless the operator configures a witness URL.
+By default it sends its record of a completed exchange to the other node of that
+exchange (see the capsules
+[sharing policy](https://github.com/Mesh-LLM/capsules/blob/main/docs/SHARING-POLICY.md)).
+From capsules v0.1.26 the `witness` setting defaults to off: the plugin contacts
+no witness unless the operator names one. A witness receives the
+signed checkpoint only (log size, root commitment, the previous one, a timestamp
+and the log's identity; never prompts, outputs or request contents). Capsules
+v0.1.24 and v0.1.25 sent checkpoints to Action State's hosted witness when
+`witness` was unset, so `mesh-llm setup`, which installs it without asking,
+installs only v0.1.26 or newer. To name a witness, set `witness` in the plugin's
+settings (Configuration tab, or `[plugin.settings]` in `config.toml`).
 Install it like any plugin:
 
 ```bash

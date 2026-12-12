@@ -5,6 +5,7 @@ pub mod analytics;
 pub mod auth;
 pub mod benchmark;
 pub mod config;
+pub mod default_plugins;
 pub mod doctor;
 pub mod gpus;
 pub mod kv_cache;

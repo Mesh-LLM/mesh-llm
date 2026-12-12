@@ -111,6 +111,7 @@ Switches:
 - `--service`: install and enable the background service.
 - `--no-service`: skip installing and enabling the background service.
 - `--skip-runtime`: skip downloading or configuring the native runtime.
+- `--skip-plugin-install`: do not install the default plugins (today `capsules`). Without it, setup installs and enables them once per plugin store, with no prompt, at the release the plugin catalog pins (see [Plugins](plugins/README.md)).
 - `--verbose`: print detailed service paths, commands, log locations, and setup status.
 
 On Windows, the background service is a per-user scheduled task that starts at

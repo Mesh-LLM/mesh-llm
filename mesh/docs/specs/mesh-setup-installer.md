@@ -60,6 +60,7 @@ Supported flags:
 - `--service`: request background service setup where supported.
 - `--no-service`: skip background service setup.
 - `--skip-runtime`: skip native-runtime install and prune.
+- `--skip-plugin-install`: skip installing the default plugins.
 - `--verbose`: print detailed setup paths, commands, log locations, and
   status. Default setup output is concise and formatted for interactive use.
 
@@ -83,6 +84,67 @@ duplicate native runtime candidate scoring or hardware detection.
 Runtime install failure is a core setup failure. Runtime prune failure after a
 successful install is reported as a warning because the installed runtime is
 usable.
+
+## Plugin Setup
+
+Unless `--skip-plugin-install` is passed, setup installs the default plugins,
+today `capsules`, with and without prompts. Before it reads the plugin catalog
+it prints which plugins it is about to install and how to skip them. The list
+is compiled into mesh-llm together with the GitHub repository each plugin comes
+from (`Mesh-LLM/capsules`). The plugin catalog supplies only each plugin's
+pinned release version and checksums; a catalog entry that points a default
+plugin at another repository is refused, so write access to the catalog does
+not decide which code setup installs.
+
+Each default plugin is offered once per plugin store (recorded in that store,
+`MESH_LLM_PLUGIN_DIR` or by default `~/.mesh-llm/plugins`, as
+`offered-plugins.json`). A plugin counts as offered once it is installed,
+already present, or has no release for this platform. A plugin that failed, and
+a catalog that could not be read, are not recorded and are tried again by the
+next setup run. Setup runs after the runtime and before the service, so a node
+the service starts finds the plugins. A plugin the operator removed is not
+reinstalled by later setup runs; a plugin a later release adds to the list is
+offered once.
+
+When setup also installs the service on Linux or macOS, the store is the one
+that service reads: `MESH_LLM_PLUGIN_DIR` from its `service.env` (a relative
+value under the home directory, where the service starts), otherwise the
+default store, not the invoking shell's. systemd reads `$`
+literally while the macOS runner's bash expands it, so a value with variables,
+a leading `~`, backslashes, mixed quoting or other shell syntax is reported as
+a plugin warning rather than guessed, and the retry command names the
+service's store with `MESH_LLM_PLUGIN_DIR=`.
+
+A plugin someone else installs while setup downloads it is kept as they
+installed it: every plugin store write (install, enable, disable, delete and
+the offer record) takes the store's write lock, and a default plugin is placed
+only if it is still missing and not yet offered under that lock. The offer is
+recorded in the same lock hold as the install, so a plugin that landed before a
+timeout stays recorded and is not reinstalled after the operator removes it.
+Concurrent setup runs merge their offer records, so neither takes back what the
+other recorded. A record that cannot be parsed counts as none, so the next setup offers
+the plugins again; one that cannot be read at all ends the plugin step with a
+warning.
+
+Each default plugin carries the oldest release setup installs (`capsules`:
+v0.1.26). Capsules v0.1.24 and v0.1.25 send signed checkpoints to Action
+State's hosted witness unless the operator turns that off, and setup installs without
+asking, so a catalog that pins an older release (or a version that is not
+plain dotted numbers) installs nothing: setup warns that the plugin was not
+installed, does not record it as offered, and installs it on a later run once
+the catalog pins a newer release. Setup never edits the plugin's settings. A
+direct `plugins install capsules` keeps the plugin's own default.
+
+Plugin install is optional and never fails setup: an unreachable or slow
+catalog (reads are bounded), a plugin the catalog does not list or points at
+another repository, or one that fails to install prints a warning and setup
+finishes. A failure that a retry can fix also prints the retry command
+`mesh-llm plugins install <name>`; a catalog entry setup refused (it points at
+another repository) is fixed in the catalog and setup rerun, never by an
+explicit install, which would trust the same entry; a plugin
+with no release for this platform prints a warning only. A plugin that is already
+installed is left alone, including a disabled one. Each installed package's
+granted access is disclosed as it lands, as for `plugins install`.
 
 ## Service Setup
 
