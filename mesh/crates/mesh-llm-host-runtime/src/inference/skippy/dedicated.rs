@@ -72,3 +72,41 @@ pub(crate) fn start_speech_recognition_http_on(
         server,
     }
 }
+
+#[cfg(feature = "onnx-task-runtime")]
+pub(crate) fn start_onnx_http_on(
+    models: &skippy_api::serving::managed::ManagedModels,
+    bind_addr: std::net::SocketAddr,
+) -> SkippyHttpHandle {
+    use skippy_api::serving::onnx;
+
+    let backend = models.backend();
+    let pdfium = std::env::var_os("ONNX_PDFIUM_LIBRARY")
+        .filter(|path| !path.is_empty())
+        .map(std::path::PathBuf::from);
+    let mut router = onnx::managed_router(models.clone(), pdfium, onnx::DEFAULT_MAX_BYTES);
+    for (legacy, target) in [
+        ("/mesh/v1/documents/ocr", "/v1/documents/ocr"),
+        ("/mesh/v1/images/similarity", "/skippy/v1/images/similarity"),
+        ("/mesh/v1/images/depth", "/skippy/v1/images/depth"),
+    ] {
+        let target_router = router.clone();
+        router = router.route(
+            legacy,
+            axum::routing::post(move |mut request: axum::extract::Request| async move {
+                use tower::ServiceExt;
+                *request.uri_mut() = http::Uri::from_static(target);
+                target_router
+                    .oneshot(request)
+                    .await
+                    .unwrap_or_else(|never| match never {})
+            }),
+        );
+    }
+    let server = skippy_serving::embedded::start_inference_router(bind_addr, router);
+    SkippyHttpHandle {
+        port: bind_addr.port(),
+        native_backend: Some(backend),
+        server,
+    }
+}

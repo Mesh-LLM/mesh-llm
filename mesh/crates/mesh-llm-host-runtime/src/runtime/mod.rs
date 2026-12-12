@@ -21,6 +21,7 @@ mod local_dflash_plan;
 mod local_laya;
 mod local_memory_plan;
 mod local_model_only;
+pub(crate) mod local_onnx;
 mod local_package;
 mod local_speech;
 mod local_split;

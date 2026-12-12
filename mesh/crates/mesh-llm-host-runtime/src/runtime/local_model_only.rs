@@ -8,7 +8,6 @@ use super::{
     skippy_telemetry_options, start_local_openai_model, startup_device_override,
     wait_for_shutdown_signal,
 };
-use crate::inference::election;
 use crate::plugin;
 use crate::runtime::survey;
 use crate::system::hardware;
@@ -225,23 +224,30 @@ async fn run_local_model_only_inner(
     let model = startup_models
         .pop()
         .context("local model resolution produced no startup model")?;
-    anyhow::ensure!(
-        model.resolved_path.is_file(),
-        "--local-model-only requires one complete local model file: {}",
-        model.resolved_path.display()
-    );
-
-    let model_bytes = election::total_model_bytes(&model.resolved_path);
+    let sizing = super::local_package::runtime_model_sizing(&model.resolved_path)?;
+    let model_bytes = sizing.model_bytes;
     anyhow::ensure!(
         model_bytes > 0,
         "could not determine local model size: {}",
         model.resolved_path.display()
     );
+    let device_override = startup_device_override(model.gpu_id.as_deref());
+    let cpu_onnx = if sizing.is_onnx {
+        let selection = super::local_onnx::device_selection(
+            device_override.as_deref(),
+            model.pinned_gpu.as_ref(),
+        )?;
+        super::local_onnx::is_cpu_execution(selection)?
+    } else {
+        false
+    };
+    let hardware_survey = hardware::survey();
     let local_capacity_bytes = local_capacity_bytes(
         options.max_vram,
         model.pinned_gpu.as_ref(),
-        &hardware::survey(),
+        &hardware_survey,
         host_ram_offload,
+        cpu_onnx,
     );
     let required_bytes = runtime_model_required_bytes(model_bytes);
     anyhow::ensure!(
@@ -257,7 +263,6 @@ async fn run_local_model_only_inner(
     let _native_log_forwarding = SkippyNativeLogForwardingGuard;
 
     let model_name = model.declared_ref.clone();
-    let hardware_survey = hardware::survey();
     let unified_memory = hardware_survey.is_soc;
     let survey_telemetry = survey::SurveyTelemetry::start(
         &config,
@@ -280,7 +285,7 @@ async fn run_local_model_only_inner(
         mmproj_override: model.mmproj_path.as_deref(),
         ctx_size_override: model.ctx_size,
         pinned_gpu: model.pinned_gpu.as_ref(),
-        device_override: startup_device_override(model.gpu_id.as_deref()),
+        device_override,
         capacity_budget_bytes: local_capacity_bytes,
         unified_memory,
         cache_type_k_override: model.cache_type_k.as_deref(),
@@ -346,13 +351,23 @@ fn native_serving_plugin_factory(
 /// into `gpu.host_ram_offload`. A pinned GPU adds the node's RAM-backed share
 /// to its own device memory, which is zero unless opted in. `--max-vram`
 /// caps the device memory in both cases; the RAM-backed share is added on
-/// top of the capped device memory, as it is for a mesh node.
+/// top of the capped device memory, as it is for a mesh node. A CPU ONNX task
+/// runtime has no device memory to size against, so it always uses the host's
+/// RAM-backed budget, and the cap bounds that budget.
 fn local_capacity_bytes(
     max_vram_gb: Option<f64>,
     pinned_gpu: Option<&super::StartupPinnedGpuTarget>,
     hw: &hardware::HardwareSurvey,
     host_ram_offload: bool,
+    cpu_onnx: bool,
 ) -> u64 {
+    if cpu_onnx && !hw.is_soc {
+        // A CPU ONNX task runtime executes in system RAM rather than device
+        // memory, so the host's RAM-backed budget is the one it fits against
+        // even when the model carries a GPU pin. The cap bounds that budget,
+        // as it does for a host without accelerator memory.
+        return mesh_llm_system::capacity::capped_capacity_bytes(hw.ram_offload_bytes, max_vram_gb);
+    }
     match pinned_gpu {
         Some(gpu) => mesh_llm_system::capacity::capped_capacity_bytes(
             gpu.allocatable_vram_bytes(),
@@ -728,8 +743,14 @@ mod local_capacity_tests {
     #[test]
     fn local_model_only_admits_against_the_opt_in_local_budget() {
         let hw = windows_4070_ti();
-        assert_eq!(local_capacity_bytes(None, None, &hw, false), 12_878_610_432);
-        assert_eq!(local_capacity_bytes(None, None, &hw, true), 31_427_447_193);
+        assert_eq!(
+            local_capacity_bytes(None, None, &hw, false, false),
+            12_878_610_432
+        );
+        assert_eq!(
+            local_capacity_bytes(None, None, &hw, true, false),
+            31_427_447_193
+        );
 
         let pinned = StartupPinnedGpuTarget {
             unified_memory: false,
@@ -740,12 +761,17 @@ mod local_capacity_tests {
             reserved_bytes: None,
         };
         assert_eq!(
-            local_capacity_bytes(None, Some(&pinned), &hw, false),
+            local_capacity_bytes(None, Some(&pinned), &hw, false, false),
             12_878_610_432
         );
         assert_eq!(
-            local_capacity_bytes(None, Some(&pinned), &hw, true),
+            local_capacity_bytes(None, Some(&pinned), &hw, true, false),
             31_427_447_193
+        );
+        assert_eq!(
+            local_capacity_bytes(None, Some(&pinned), &hw, false, true),
+            18_548_836_761,
+            "CPU ONNX uses host RAM even when the model has a GPU pin"
         );
     }
 
@@ -755,11 +781,11 @@ mod local_capacity_tests {
         // 18.5 GB RAM credit once host-RAM offload is on (#3179).
         let hw = windows_4070_ti();
         assert_eq!(
-            local_capacity_bytes(Some(6.0), None, &hw, false),
+            local_capacity_bytes(Some(6.0), None, &hw, false, false),
             6_000_000_000
         );
         assert_eq!(
-            local_capacity_bytes(Some(6.0), None, &hw, true),
+            local_capacity_bytes(Some(6.0), None, &hw, true, false),
             24_548_836_761
         );
 
@@ -772,12 +798,17 @@ mod local_capacity_tests {
             reserved_bytes: None,
         };
         assert_eq!(
-            local_capacity_bytes(Some(6.0), Some(&pinned), &hw, false),
+            local_capacity_bytes(Some(6.0), Some(&pinned), &hw, false, false),
             6_000_000_000
         );
         assert_eq!(
-            local_capacity_bytes(Some(6.0), Some(&pinned), &hw, true),
+            local_capacity_bytes(Some(6.0), Some(&pinned), &hw, true, false),
             24_548_836_761
+        );
+        assert_eq!(
+            local_capacity_bytes(Some(6.0), Some(&pinned), &hw, true, true),
+            6_000_000_000,
+            "the cap bounds a CPU ONNX runtime's RAM-only budget"
         );
     }
 }

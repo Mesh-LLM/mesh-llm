@@ -352,6 +352,10 @@ fn local_model_metadata_to_proto(
             }
         }),
         workload_class: metadata.workload_class.map(local_workload_class_to_proto),
+        artifact_format: metadata.artifact_format.clone(),
+        operations: metadata.operations.clone(),
+        input_modalities: metadata.input_modalities.clone(),
+        output_modalities: metadata.output_modalities.clone(),
         architecture: metadata.architecture.clone(),
         parameter_size: metadata.parameter_size.clone(),
         parameter_count_b: metadata.parameter_count_b,
@@ -381,6 +385,10 @@ fn proto_model_metadata_to_local(
         workload_class: metadata
             .workload_class
             .and_then(proto_workload_class_to_local),
+        artifact_format: metadata.artifact_format.clone(),
+        operations: metadata.operations.clone(),
+        input_modalities: metadata.input_modalities.clone(),
+        output_modalities: metadata.output_modalities.clone(),
         architecture: metadata.architecture.clone(),
         parameter_size: metadata.parameter_size.clone(),
         parameter_count_b: metadata.parameter_count_b,
@@ -412,6 +420,8 @@ fn local_workload_class_to_proto(workload: crate::mesh::ModelWorkloadClass) -> i
         Local::DocumentOcr => Proto::DocumentOcr as i32,
         Local::ImageTextSimilarity => Proto::ImageTextSimilarity as i32,
         Local::DepthEstimation => Proto::DepthEstimation as i32,
+        Local::ImageClassification => Proto::ImageClassification as i32,
+        Local::Transcription => Proto::Transcription as i32,
         // Preserve explicit denial when relaying metadata. Zero is the legacy
         // unspecified value and must not erase an unknown workload.
         Local::Unknown => -1,
@@ -434,6 +444,8 @@ fn proto_workload_class_to_local(value: i32) -> Option<crate::mesh::ModelWorkloa
         Ok(Proto::DocumentOcr) => Some(Local::DocumentOcr),
         Ok(Proto::ImageTextSimilarity) => Some(Local::ImageTextSimilarity),
         Ok(Proto::DepthEstimation) => Some(Local::DepthEstimation),
+        Ok(Proto::ImageClassification) => Some(Local::ImageClassification),
+        Ok(Proto::Transcription) => Some(Local::Transcription),
         Ok(Proto::Unspecified) => None,
         Err(_) => Some(Local::Unknown),
     }
@@ -1663,6 +1675,10 @@ mod tests {
             crate::mesh::ModelWorkloadClass::Decision,
             crate::mesh::ModelWorkloadClass::SpeechRecognition,
             crate::mesh::ModelWorkloadClass::DocumentOcr,
+            crate::mesh::ModelWorkloadClass::ImageTextSimilarity,
+            crate::mesh::ModelWorkloadClass::DepthEstimation,
+            crate::mesh::ModelWorkloadClass::ImageClassification,
+            crate::mesh::ModelWorkloadClass::Transcription,
             crate::mesh::ModelWorkloadClass::Unknown,
         ] {
             let local = crate::mesh::ServedModelMetadata {

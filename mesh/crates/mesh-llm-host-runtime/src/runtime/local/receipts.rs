@@ -371,6 +371,7 @@ mod tests {
                         port: 0,
                         capabilities: Default::default(),
                         workload_class: mesh::ModelWorkloadClass::CausalGeneration,
+                        discovery_metadata: None,
                         receipts,
                     },
                 )
@@ -541,6 +542,7 @@ mod tests {
                     port: 0,
                     capabilities: crate::models::ModelCapabilities::default(),
                     workload_class: mesh::ModelWorkloadClass::CausalGeneration,
+                    discovery_metadata: None,
                     receipts,
                 },
             )

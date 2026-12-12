@@ -10,6 +10,10 @@ from typing import Any, TypeVar
 from ._binding import native
 from .types import (
     LaneCapacity,
+    MeshModel,
+    MeshModelPage,
+    MeshModelProvider,
+    MeshModelRuntime,
     Model,
     OpenAIRequestError,
     OpenAIResponse,
@@ -70,6 +74,63 @@ def _model_from_native(model: object) -> Model:
     )
 
 
+def _json_object(value: object) -> dict[str, Any] | None:
+    """Keep an open-ended JSON object as decoded, or ``None`` when absent."""
+    return value if isinstance(value, dict) else None
+
+
+def _mesh_model_runtime_from_json(value: object) -> MeshModelRuntime | None:
+    if not isinstance(value, dict):
+        return None
+    return MeshModelRuntime(
+        model_name=value["model_name"],
+        ready=bool(value["ready"]),
+        identity_hash=value.get("identity_hash"),
+        context_length=value.get("context_length"),
+    )
+
+
+def _mesh_model_provider_from_json(value: Mapping[str, Any]) -> MeshModelProvider:
+    return MeshModelProvider(
+        provider_id=value["provider_id"],
+        local=bool(value["local"]),
+        available=bool(value["available"]),
+        operations=tuple(value.get("operations") or ()),
+        endpoint_id=value.get("endpoint_id"),
+        plugin=value.get("plugin"),
+        workload_class=value.get("workload_class"),
+        capabilities=_json_object(value.get("capabilities")),
+        metadata=_json_object(value.get("metadata")),
+        runtime=_mesh_model_runtime_from_json(value.get("runtime")),
+        thinking=value.get("thinking"),
+        requires=value.get("requires"),
+    )
+
+
+def _mesh_model_from_json(value: Mapping[str, Any]) -> MeshModel:
+    return MeshModel(
+        id=value["id"],
+        display_name=value["display_name"],
+        kind=value["kind"],
+        availability=value["availability"],
+        operations=tuple(value.get("operations") or ()),
+        providers=tuple(
+            _mesh_model_provider_from_json(provider)
+            for provider in value.get("providers") or ()
+        ),
+        workload_class=value.get("workload_class"),
+        metadata=_json_object(value.get("metadata")),
+        virtual_model=value.get("virtual_model"),
+    )
+
+
+def _mesh_model_page_from_json(value: Mapping[str, Any]) -> MeshModelPage:
+    return MeshModelPage(
+        data=tuple(_mesh_model_from_json(model) for model in value["data"]),
+        next_cursor=value.get("next_cursor"),
+    )
+
+
 class _EventSink:
     def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
@@ -123,6 +184,53 @@ class _EventSink:
                     self._available.set()
                     continue
             await self._available.wait()
+
+
+class Models:
+    """Complete advertised inventory of this node's primary mesh, read in process.
+
+    Unlike :meth:`Inference.list_models`, which keeps the LLM-only compatibility
+    list, this includes local and remote non-LLM models such as OCR, speech,
+    embedding, similarity, and depth workloads.
+    """
+
+    def __init__(self, handle: object) -> None:
+        self._handle = handle
+
+    async def list(
+        self,
+        *,
+        workload_class: str | None = None,
+        kind: str | None = None,
+        available: bool | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+    ) -> MeshModelPage:
+        """List advertised workloads; supplied filters combine with AND.
+
+        Preserve the filters while continuing a page with ``cursor``. Restart the
+        list without a cursor when the snapshot expires.
+        """
+        query = {
+            name: value
+            for name, value in (
+                ("workload_class", workload_class),
+                ("kind", kind),
+                ("available", available),
+                ("limit", limit),
+                ("cursor", cursor),
+            )
+            if value is not None
+        }
+        payload = await asyncio.to_thread(
+            self._handle.mesh_models_json, json.dumps(query)
+        )
+        return _mesh_model_page_from_json(json.loads(payload))
+
+    async def get(self, model_id: str) -> MeshModel:
+        """Look up one exact public serving ID, including its profiles."""
+        payload = await asyncio.to_thread(self._handle.mesh_model_json, model_id)
+        return _mesh_model_from_json(json.loads(payload))
 
 
 class Inference:
@@ -259,6 +367,7 @@ class Node:
     def __init__(self, handle: object) -> None:
         self._handle = handle
         self.inference = Inference(handle)
+        self.models = Models(handle)
 
     @classmethod
     def create(

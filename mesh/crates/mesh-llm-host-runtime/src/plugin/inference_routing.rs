@@ -4,11 +4,6 @@ use super::{InferenceEndpointRoute, PluginManager};
 use crate::mesh::ModelWorkloadClass;
 use anyhow::Result;
 
-/// Whether an endpoint is dedicated to the document OCR contract.
-pub(crate) fn is_document_ocr_protocol(protocol: Option<&str>) -> bool {
-    protocol == Some("document_ocr_v1")
-}
-
 /// Map a declared task contract to its workload; never classify tasks as chat.
 pub(crate) fn endpoint_workload_class(protocol: Option<&str>) -> ModelWorkloadClass {
     match protocol {
@@ -28,14 +23,21 @@ fn is_chat_protocol(protocol: Option<&str>) -> bool {
     endpoint_workload_class(protocol) == ModelWorkloadClass::CausalGeneration
 }
 
+/// Whether a declared protocol serves `path`.
+///
+/// A dedicated task contract comes from the shared task table, so a provider
+/// serves the Mesh mount and the Skippy mount of the same endpoint under the
+/// same terms; chat compatibility never covers a task endpoint, and a task
+/// contract never covers a chat one. Audio transcription additionally accepts a
+/// chat contract, which is how a chat backend with an audio encoder serves it.
 fn protocol_serves_path(protocol: Option<&str>, path: &str) -> bool {
+    if let Some(task) = crate::network::openai::workload_routing::task_workload_class(path) {
+        return endpoint_workload_class(protocol) == task;
+    }
     match path.split('?').next().unwrap_or(path) {
-        "/mesh/v1/documents/ocr" => is_document_ocr_protocol(protocol),
         "/v1/audio/transcriptions" => {
             protocol == Some("transcription_v1") || is_chat_protocol(protocol)
         }
-        "/mesh/v1/images/similarity" => protocol == Some("image_text_similarity_v1"),
-        "/mesh/v1/images/depth" => protocol == Some("depth_estimation_v1"),
         _ => is_chat_protocol(protocol),
     }
 }
@@ -200,6 +202,85 @@ mod tests {
             endpoint_workload_class(None),
             ModelWorkloadClass::CausalGeneration,
             "a protocol-less endpoint is a chat-compatible endpoint to the dispatcher"
+        );
+    }
+
+    /// A task model is listed under `/skippy/v1/models`, so it has to be
+    /// dispatchable on the Skippy mount too, and no chat provider may take a
+    /// task request that shares its model name.
+    #[test]
+    fn task_contracts_serve_both_mounts_and_never_chat_paths() {
+        for (protocol, mesh_path, skippy_path) in [
+            (
+                "document_ocr_v1",
+                "/mesh/v1/documents/ocr",
+                "/skippy/v1/documents/ocr",
+            ),
+            (
+                "image_text_similarity_v1",
+                "/mesh/v1/images/similarity",
+                "/skippy/v1/images/similarity",
+            ),
+            (
+                "depth_estimation_v1",
+                "/mesh/v1/images/depth",
+                "/skippy/v1/images/depth",
+            ),
+        ] {
+            assert!(protocol_serves_path(Some(protocol), mesh_path));
+            assert!(protocol_serves_path(Some(protocol), skippy_path));
+            assert!(!protocol_serves_path(
+                Some("openai_compatible"),
+                skippy_path
+            ));
+            assert!(!protocol_serves_path(None, skippy_path));
+        }
+        // Image classification is published on the Skippy mount alone.
+        assert!(!protocol_serves_path(
+            Some("openai_compatible"),
+            "/skippy/v1/images/classify"
+        ));
+    }
+
+    /// The endpoint a client reaches on the advertised Skippy path is the one
+    /// that declared the task contract, not a chat plugin under the same name.
+    #[tokio::test]
+    async fn skippy_task_path_dispatches_to_the_task_endpoint() {
+        let manager = PluginManager::for_test_summaries(Vec::new());
+        manager
+            .set_test_inference_endpoints(vec![
+                InferenceEndpointRoute {
+                    plugin_name: "chat".into(),
+                    endpoint_id: "chat".into(),
+                    protocol: Some("openai_compatible".into()),
+                    address: "http://127.0.0.1:1".into(),
+                    models: vec!["same-model".into()],
+                    observe_local_inference: false,
+                },
+                InferenceEndpointRoute {
+                    plugin_name: "ocr".into(),
+                    endpoint_id: "ocr".into(),
+                    protocol: Some("document_ocr_v1".into()),
+                    address: "http://127.0.0.1:2".into(),
+                    models: vec!["same-model".into()],
+                    observe_local_inference: false,
+                },
+            ])
+            .await;
+        let ocr = manager
+            .inference_endpoint_for_request("same-model", "/skippy/v1/documents/ocr")
+            .await
+            .expect("lookup")
+            .expect("OCR endpoint on the Skippy mount");
+        assert_eq!(ocr.plugin_name, "ocr");
+        let chat = manager
+            .inference_endpoint_for_request("same-model", "/skippy/v1/documents/ocr?mode=fast")
+            .await
+            .expect("lookup");
+        assert_eq!(
+            chat.map(|endpoint| endpoint.plugin_name),
+            Some("ocr".to_string()),
+            "a query string must not change dispatch"
         );
     }
 

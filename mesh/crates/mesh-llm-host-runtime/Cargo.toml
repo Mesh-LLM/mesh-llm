@@ -9,11 +9,20 @@ homepage = "https://github.com/Mesh-LLM/mesh-llm"
 readme = "README.md"
 
 [features]
-default = ["web-ui", "dynamic-native-runtime"]
+default = ["web-ui", "dynamic-native-runtime", "onnx-task-runtime"]
 # Embed the React web console into the binary. Default on; turn off for
 # lib-style / headless consumers that don't need the console assets.
 # Propagates to `mesh-llm-ui/embed-assets`.
 web-ui = ["mesh-llm-ui/embed-assets"]
+# Serve ONNX task models (OCR, image similarity, depth, classification) from a
+# local CPU or ANE runtime. On by default for the shipped host. SDK and
+# distribution builds that must not carry ONNX Runtime turn it off; they can
+# still route task requests to peers that advertise the model.
+# `onnx-coreml` adds Apple's Core ML execution provider, which lets an Apple
+# Silicon host place a task model on the ANE. The provider's sources compile
+# only on `target_os = "macos"`; other targets enable the feature but add no
+# execution provider.
+onnx-task-runtime = ["skippy-api/onnx", "skippy-api/onnx-coreml"]
 dynamic-native-runtime = [
     "mesh-llm-skippy-adapter/dynamic-native-runtime",
     "skippy-api/dynamic-native-runtime",

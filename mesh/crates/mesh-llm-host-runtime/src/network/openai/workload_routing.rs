@@ -23,7 +23,10 @@ pub(super) fn is_audio_upload_path(path: &str) -> bool {
 
 /// Recognize document OCR uploads independently of query parameters.
 pub(super) fn is_document_ocr_path(path: &str) -> bool {
-    path.split('?').next().unwrap_or(path) == "/mesh/v1/documents/ocr"
+    matches!(
+        path.split('?').next(),
+        Some("/mesh/v1/documents/ocr" | "/skippy/v1/documents/ocr")
+    )
 }
 
 /// Recognize the typed System One endpoints independently of query parameters.
@@ -68,9 +71,32 @@ pub(super) fn request_workload_class(path: &str) -> Option<ModelWorkloadClass> {
         "/v1/rerank" => Some(ModelWorkloadClass::Rerank),
         "/v1/audio/speech" => Some(ModelWorkloadClass::SpeechSynthesis),
         "/v1/realtime" => Some(ModelWorkloadClass::SpeechRecognition),
-        "/mesh/v1/documents/ocr" => Some(ModelWorkloadClass::DocumentOcr),
-        "/mesh/v1/images/similarity" => Some(ModelWorkloadClass::ImageTextSimilarity),
-        "/mesh/v1/images/depth" => Some(ModelWorkloadClass::DepthEstimation),
+        "/mesh/v1/documents/ocr" | "/skippy/v1/documents/ocr" => {
+            Some(ModelWorkloadClass::DocumentOcr)
+        }
+        "/mesh/v1/images/similarity" | "/skippy/v1/images/similarity" => {
+            Some(ModelWorkloadClass::ImageTextSimilarity)
+        }
+        "/mesh/v1/images/depth" | "/skippy/v1/images/depth" => {
+            Some(ModelWorkloadClass::DepthEstimation)
+        }
+        "/skippy/v1/images/classify" => Some(ModelWorkloadClass::ImageClassification),
+        _ => None,
+    }
+}
+
+/// The dedicated task contract a path belongs to, on either mount.
+///
+/// A task model is served by a declared task protocol, never by chat
+/// compatibility, so this is the single table both plugin dispatch and the
+/// Skippy model listing read: `/mesh/v1/...` is the Mesh mount and
+/// `/skippy/v1/...` the Skippy one, and a provider serves both or neither.
+pub(crate) fn task_workload_class(path: &str) -> Option<ModelWorkloadClass> {
+    match request_workload_class(path)? {
+        class @ (ModelWorkloadClass::DocumentOcr
+        | ModelWorkloadClass::ImageTextSimilarity
+        | ModelWorkloadClass::DepthEstimation
+        | ModelWorkloadClass::ImageClassification) => Some(class),
         _ => None,
     }
 }
@@ -288,20 +314,28 @@ pub(super) fn model_satisfies_workload_class(
 /// Require verified audio and a known audio-to-text class on the same
 /// descriptor: a generation model with an audio encoder, or a dedicated
 /// speech-recognition model.
-pub(crate) fn descriptor_supports_audio_upload(descriptor: &ServedModelDescriptor) -> bool {
-    descriptor.capabilities_known
-        && descriptor.capabilities.supports_audio_runtime()
-        && matches!(
-            descriptor
-                .metadata
-                .as_ref()
-                .and_then(|metadata| metadata.workload_class),
-            Some(
-                ModelWorkloadClass::CausalGeneration
-                    | ModelWorkloadClass::EncoderDecoder
-                    | ModelWorkloadClass::SpeechRecognition
-            )
-        )
+pub(crate) fn descriptor_supports_audio_upload(
+    descriptor: &ServedModelDescriptor,
+    path: &str,
+) -> bool {
+    if !descriptor.capabilities_known || !descriptor.capabilities.supports_audio_runtime() {
+        return false;
+    }
+    match descriptor
+        .metadata
+        .as_ref()
+        .and_then(|metadata| metadata.workload_class)
+    {
+        Some(ModelWorkloadClass::Transcription) => {
+            path.split('?').next() == Some("/v1/audio/transcriptions")
+        }
+        Some(
+            ModelWorkloadClass::CausalGeneration
+            | ModelWorkloadClass::EncoderDecoder
+            | ModelWorkloadClass::SpeechRecognition,
+        ) => true,
+        _ => false,
+    }
 }
 
 /// System One is a runtime-verified endpoint capability, independent of the
@@ -330,7 +364,7 @@ pub(super) fn model_satisfies_request_workload(
     if is_audio_upload_path(path) {
         descriptors.iter().any(|descriptor| {
             descriptor_matches_routable_name(descriptor, model)
-                && descriptor_supports_audio_upload(descriptor)
+                && descriptor_supports_audio_upload(descriptor, path)
         })
     } else {
         model_satisfies_workload_class(model, workload, descriptors)
@@ -422,10 +456,7 @@ pub(super) fn request_media(
 
 /// Multipart tasks can select an automatic model without a JSON request body.
 pub(super) fn is_binary_task_path(path: &str) -> bool {
-    matches!(
-        path.split('?').next(),
-        Some("/mesh/v1/documents/ocr" | "/mesh/v1/images/similarity" | "/mesh/v1/images/depth")
-    )
+    task_workload_class(path).is_some()
 }
 
 /// Pick metadata from a descriptor that supports this request, not whichever

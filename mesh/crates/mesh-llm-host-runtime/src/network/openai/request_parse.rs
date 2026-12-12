@@ -1060,7 +1060,13 @@ fn is_audio_upload_path(path: &str) -> bool {
 fn is_document_ocr_path(path: &str) -> bool {
     matches!(
         path.split('?').next().unwrap_or(path),
-        "/mesh/v1/documents/ocr" | "/mesh/v1/images/similarity" | "/mesh/v1/images/depth"
+        "/mesh/v1/documents/ocr"
+            | "/mesh/v1/images/similarity"
+            | "/mesh/v1/images/depth"
+            | "/skippy/v1/documents/ocr"
+            | "/skippy/v1/images/similarity"
+            | "/skippy/v1/images/depth"
+            | "/skippy/v1/images/classify"
     )
 }
 

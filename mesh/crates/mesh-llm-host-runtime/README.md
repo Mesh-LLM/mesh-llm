@@ -8,6 +8,28 @@ binary.
 This crate is being split so reusable CLI, TUI, SDK, and embeddable runtime
 surfaces can be published and consumed independently.
 
+## ONNX task models
+
+The `onnx-task-runtime` feature (in the default features) serves Skippy's ONNX
+task models — document OCR, image text similarity, depth estimation and image
+classification — from this crate. It turns on Skippy's `onnx` and `onnx-coreml`
+features, which bring ONNX Runtime into the build.
+
+A build without the feature still resolves, lists and proxies those models to a
+peer that serves them; only local execution is unavailable, and a local `.onnx`
+model reference fails with an error naming the feature. The `mesh-llm` binary
+enables it by default; SDK and embedding crates leave it off so their graphs
+stay free of `ort-sys` and its native libraries.
+
+Builds with the feature also need directories Cargo does not create and the
+`ort-sys` build script writes into: `examples/` and `deps/` under the profile
+directory, plus the same two under `<profile>/build`, which is where its own
+build-script output places them.
+[`scripts/prepare-ort-build-dirs.sh`](../../../scripts/prepare-ort-build-dirs.sh)
+creates them for the plain and per-target directories; the shared
+[setup action](../../../.github/actions/setup/action.yml), `mesh/scripts/build-host.sh`
+and `mesh/scripts/build-windows.ps1` call it before they build.
+
 ## Provider evidence
 
 A plugin becomes a peer evidence verifier by declaring a namespace and handler in its manifest; see the [plugin contract](../mesh-llm-plugin/README.md#peer-evidence-verification). Mesh registers the verifier of a plugin running when it starts, so it refuses a verifier that starts lazily, and runs at most one verifier. It accepts the declaration only from an OS-authenticated plugin process, and a restart that declares a different verifier fails. A verifier that never initializes leaves the node running without one, like any other plugin that fails to start; once its first connection has initialized, the node keeps its declaration even if that connection drops before the node starts.

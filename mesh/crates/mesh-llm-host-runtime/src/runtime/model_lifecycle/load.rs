@@ -66,6 +66,7 @@ async fn plan_runtime_model_sizing(model_path: &Path, requested_model: &str) -> 
             RuntimeModelSizing {
                 model_bytes: fallback,
                 compact_meta: None,
+                is_onnx: false,
             }
         })
 }
@@ -263,7 +264,7 @@ async fn resolve_runtime_model_source(
                     })?;
                 crate::runtime::startup_models::validate_local_required_source(&path, selector)?;
                 path.canonicalize().with_context(|| {
-                    format!("canonicalize local-required GGUF: {}", path.display())
+                    format!("canonicalize local-required model: {}", path.display())
                 })
             })(),
             runtime_model_audit_context(None, instance_id),
@@ -279,12 +280,16 @@ async fn resolve_runtime_model_source(
     let runtime_model_name = if local_source_required {
         let configured_model_id = config_model_id.or_else(|| model_overrides.map(|_| spec));
         local_required_runtime_model_name(configured_model_id, &model_path)
+    } else if models::is_onnx_ref(spec) {
+        spec.to_owned()
     } else {
         find_remote_catalog_model_exact_blocking(spec.to_string())
             .await
             .map(|model| models::remote_catalog_model_ref(&model))
             .unwrap_or_else(|| models::model_ref_for_path(&model_path))
     };
+    let runtime_model_name =
+        super::super::model_presentation::onnx_model_id(&runtime_model_name, &model_path);
     // Once strict identity is known, register it before the first await. The
     // serving assignment is gossiped and stage-control requests can arrive
     // while a large GGUF is still being hashed and indexed.
@@ -355,6 +360,7 @@ async fn finish_runtime_model_load(
             port: handle.port,
             capabilities: handle.capabilities,
             workload_class: handle.workload_class,
+            discovery_metadata: handle.discovery_metadata.as_ref(),
             receipts: handle.receipts,
         },
     )
@@ -458,6 +464,7 @@ async fn prepare_configured_runtime_load(
     ctx: &RunAutoRuntimeLoopContext<'_>,
     model_overrides: Option<&plugin::ModelConfigEntry>,
     config_model_id: Option<&str>,
+    profile: &str,
     instance_id: &str,
     load_started: Instant,
 ) -> Result<Option<super::configured_load::ConfiguredLoadPlan>> {
@@ -466,7 +473,7 @@ async fn prepare_configured_runtime_load(
             && model.lifecycle.load == mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand
     }) {
         Some(model) => Ok(Some(audit_runtime_model_load_result(
-            super::configured_load::prepare(ctx, model).await,
+            super::configured_load::prepare(ctx, model, profile).await,
             runtime_model_audit_context(None, instance_id),
             load_started,
         )?)),
@@ -543,6 +550,46 @@ fn resolve_runtime_load_sizing(
     (ctx_size, parallel)
 }
 
+fn admission_sizing(
+    sizing: &RuntimeModelSizing,
+    mmproj_path: Option<&Path>,
+    device_override: Option<&str>,
+    pinned_gpu: Option<&crate::runtime::StartupPinnedGpuTarget>,
+) -> Result<(u64, bool)> {
+    let bytes = super::configured_load::model_and_projector_bytes(sizing.model_bytes, mmproj_path)?;
+    if !sizing.is_onnx {
+        return Ok((bytes, false));
+    }
+    let selection = super::super::local_onnx::device_selection(device_override, pinned_gpu)?;
+    let uses_cpu = super::super::local_onnx::is_cpu_execution(selection)?;
+    Ok((bytes, uses_cpu))
+}
+
+/// Record the survey row for a runtime model that failed to launch.
+fn record_runtime_model_launch_failure_survey(
+    ctx: &mut RunAutoRuntimeLoopContext<'_>,
+    err: &anyhow::Error,
+    requested_model: &str,
+    config_model_id: Option<&str>,
+    model_path: &Path,
+    ctx_size_override: Option<u32>,
+    launch_started: Instant,
+) {
+    ctx.survey_telemetry.record_launch_failure(
+        survey::SurveyModelSpec {
+            model: requested_model,
+            configured_model_selector: config_model_id,
+            model_path: Some(model_path),
+            launch_kind: survey::SurveyLaunchKind::RuntimeLoad,
+            pinned_gpu: None,
+            backend: None,
+            context_length: ctx_size_override.map(u64::from),
+        },
+        launch_started.elapsed(),
+        survey::classify_launch_failure(err),
+    );
+}
+
 /// Run auto-load for a runtime model.
 pub(crate) async fn run_auto_load_runtime_model(
     ctx: &mut RunAutoRuntimeLoopContext<'_>,
@@ -578,6 +625,7 @@ pub(crate) async fn run_auto_load_runtime_model(
         ctx,
         model_overrides,
         config_model_id.as_deref(),
+        &profile,
         &instance_id,
         load_started,
     )
@@ -624,21 +672,27 @@ pub(crate) async fn run_auto_load_runtime_model(
     let requested_model = spec.clone();
     let sizing = plan_runtime_model_sizing(&model_path, &requested_model).await;
     let model_bytes = sizing.model_bytes;
-    let admission_bytes = audit_runtime_model_load_result(
-        super::configured_load::model_and_projector_bytes(model_bytes, mmproj_path),
-        runtime_model_audit_context(Some(&runtime_model_name), &instance_id),
-        load_started,
-    )?;
-    // Configured preflight must succeed before publishing its source policy.
-    skippy::register_local_source_policy(&runtime_model_name, &profile, local_source_required);
     let device_override =
         resolve_runtime_device_override(sizing.compact_meta.as_ref(), device_override, pinned_gpu);
+    let preflight = admission_sizing(&sizing, mmproj_path, device_override.as_deref(), pinned_gpu);
+    let (admission_bytes, cpu_onnx) = audit_runtime_model_load_result(
+        preflight,
+        runtime_model_audit_context(Some(&runtime_model_name), &instance_id),
+        load_started,
+    )
+    .inspect_err(|_| {
+        super::unload::unregister_local_source_policy_if_unused(ctx, &runtime_model_name, &profile);
+    })?;
+    // Publish the resolved policy before advertising the serving assignment.
+    skippy::register_local_source_policy(&runtime_model_name, &profile, local_source_required);
     let capacity_target = RuntimeCapacityTarget {
         compact_meta: sizing.compact_meta.as_ref(),
         pinned_gpu,
         device_override: device_override.as_deref(),
+        cpu_onnx,
         node_capacity_bytes: capacity_bytes,
         host_ram_capacity_bytes: ctx.node.host_ram_capacity_bytes,
+        cpu_onnx_capacity_bytes: ctx.node.cpu_onnx_capacity_bytes,
     };
     let (ctx_size_override, parallel_override) =
         resolve_runtime_load_sizing(ctx, requested, model_overrides);
@@ -708,18 +762,14 @@ pub(crate) async fn run_auto_load_runtime_model(
                 &runtime_model_name,
                 &profile,
             );
-            ctx.survey_telemetry.record_launch_failure(
-                survey::SurveyModelSpec {
-                    model: &requested_model,
-                    configured_model_selector: config_model_id.as_deref(),
-                    model_path: Some(&model_path),
-                    launch_kind: survey::SurveyLaunchKind::RuntimeLoad,
-                    pinned_gpu: None,
-                    backend: None,
-                    context_length: ctx_size_override.map(u64::from),
-                },
-                launch_started.elapsed(),
-                survey::classify_launch_failure(&err),
+            record_runtime_model_launch_failure_survey(
+                ctx,
+                &err,
+                &requested_model,
+                config_model_id.as_deref(),
+                &model_path,
+                ctx_size_override,
+                launch_started,
             );
             record_runtime_model_load_terminal(
                 RuntimeOperationalEvent::ModelLoadFailed,

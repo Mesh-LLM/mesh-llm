@@ -7,8 +7,8 @@
 
 pub use mesh_llm_system::capacity::AdvertisedMemory;
 pub(super) use mesh_llm_system::capacity::{
-    advertised_capacity_bytes, advertised_memory, host_ram_offload_gain_bytes,
-    local_fit_capacity_bytes, mesh_capacity_bytes,
+    advertised_capacity_bytes, advertised_memory, cpu_onnx_capacity_bytes,
+    host_ram_offload_gain_bytes, local_fit_capacity_bytes, mesh_capacity_bytes,
 };
 
 #[cfg(test)]

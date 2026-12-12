@@ -14,7 +14,7 @@ pub(super) enum AudioTransport {
 pub(super) enum EventTransport {
     Socket(mpsc::Receiver<LiveTranscriptionEvent>),
     Native {
-        events: TranscriptionEvents,
+        events: Box<TranscriptionEvents>,
         prefix: String,
     },
 }
@@ -49,7 +49,7 @@ impl LiveTranscription {
             },
             events: LiveTranscriptionEvents {
                 inbound: EventTransport::Native {
-                    events: session.events,
+                    events: Box::new(session.events),
                     prefix: format!("item_native_{id}"),
                 },
                 paused_turn: None,

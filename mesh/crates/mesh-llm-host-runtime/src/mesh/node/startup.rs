@@ -189,6 +189,7 @@ pub(crate) fn hardware_snapshot_for_start(
     } else {
         0
     };
+    let cpu_onnx_capacity_bytes = super::super::capacity::cpu_onnx_capacity_bytes(&hw, max_vram_gb);
     let host_ram_offload_gain_bytes =
         super::super::capacity::host_ram_offload_gain_bytes(&hw, max_vram_gb, host_ram_offload);
     let mut vram_bytes = super::super::capacity::advertised_capacity_bytes(&hw, max_vram_gb);
@@ -230,6 +231,7 @@ pub(crate) fn hardware_snapshot_for_start(
         vram_bytes,
         local_runtime_capacity_bytes,
         host_ram_capacity_bytes,
+        cpu_onnx_capacity_bytes,
         host_ram_offload_gain_bytes,
         gpu_name,
         hostname,

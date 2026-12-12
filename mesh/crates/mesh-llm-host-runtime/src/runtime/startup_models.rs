@@ -983,34 +983,35 @@ pub(super) fn build_startup_model_specs(
             .and_then(|hardware| hardware.model_path.as_ref())
             .or(default_model_path);
         let alias = configured_server_alias(model, config.defaults.as_ref());
-        let (model_ref, fallback_declared_ref) =
-            if let Some(configured_path) = configured_model_path {
-                let path = PathBuf::from(configured_path);
-                // `mesh-llm config validate` runs the same check.
-                match mesh_llm_config::check_local_model_path(&path) {
-                    Ok(()) => {}
-                    Err(mesh_llm_config::LocalModelPathError::NotAbsolute) => anyhow::bail!(
-                        "configured hardware.model_path for {} must be absolute: {}",
+        let (model_ref, fallback_declared_ref) = if let Some(configured_path) =
+            configured_model_path
+        {
+            let path = PathBuf::from(configured_path);
+            // `mesh-llm config validate` runs the same check.
+            match mesh_llm_config::check_local_model_path(&path) {
+                Ok(()) => {}
+                Err(mesh_llm_config::LocalModelPathError::NotAbsolute) => anyhow::bail!(
+                    "configured hardware.model_path for {} must be absolute: {}",
+                    model.model,
+                    path.display()
+                ),
+                Err(mesh_llm_config::LocalModelPathError::Unavailable(error)) => {
+                    return Err(anyhow::Error::new(error).context(format!(
+                        "configured hardware.model_path for {} is unavailable: {}",
                         model.model,
                         path.display()
-                    ),
-                    Err(mesh_llm_config::LocalModelPathError::Unavailable(error)) => {
-                        return Err(anyhow::Error::new(error).context(format!(
-                            "configured hardware.model_path for {} is unavailable: {}",
-                            model.model,
-                            path.display()
-                        )));
-                    }
-                    Err(mesh_llm_config::LocalModelPathError::NotRegularFile) => anyhow::bail!(
-                        "configured hardware.model_path for {} must be a non-symlink file: {}",
-                        model.model,
-                        path.display()
-                    ),
+                    )));
                 }
-                (path, Some(model.model.clone()))
-            } else {
-                (PathBuf::from(model.model.clone()), None)
-            };
+                Err(mesh_llm_config::LocalModelPathError::NotRegularFile) => anyhow::bail!(
+                    "configured hardware.model_path for {} must be a non-symlink file or complete ONNX bundle: {}",
+                    model.model,
+                    path.display()
+                ),
+            }
+            (path, Some(model.model.clone()))
+        } else {
+            (PathBuf::from(model.model.clone()), None)
+        };
         if local_source_required {
             validate_local_required_source(&model_ref, &model.model)?;
         }
@@ -1055,7 +1056,12 @@ pub(super) async fn resolve_local_model_only_startup_models(
 ) -> Result<Vec<StartupModelPlan>> {
     let mut plans = Vec::with_capacity(specs.len());
     for spec in specs {
-        let resolved_path = resolve_pinned_local_file(&spec.model_ref, "model")?;
+        let resolved_path = if super::local_onnx::bundle(&spec.model_ref)?.is_some() {
+            validate_local_required_source(&spec.model_ref, "ONNX")?;
+            spec.model_ref.canonicalize()?
+        } else {
+            resolve_pinned_local_file(&spec.model_ref, "model")?
+        };
         let mmproj_path = spec
             .mmproj_ref
             .as_ref()
@@ -1065,6 +1071,7 @@ pub(super) async fn resolve_local_model_only_startup_models(
             .declared_ref
             .clone()
             .unwrap_or_else(|| models::model_ref_for_path(&resolved_path));
+        let declared_ref = super::model_presentation::onnx_model_id(&declared_ref, &resolved_path);
         remember_served_gguf_path(&declared_ref, &resolved_path);
         plans.push(StartupModelPlan {
             model_source: crate::runtime::model_presentation::launch_source(&spec.model_ref),
@@ -1113,6 +1120,10 @@ async fn resolve_startup_models_with_package_discovery(
     for spec in specs {
         if spec.local_source_required {
             let mut plan = resolve_local_required_startup_model(spec)?;
+            if super::local_onnx::bundle(&plan.resolved_path)?.is_some() {
+                plans.push(plan);
+                continue;
+            }
             let model_id = spec
                 .config_model_id
                 .as_deref()
@@ -1145,7 +1156,10 @@ async fn resolve_startup_models_with_package_discovery(
         // later, so layer-package discovery must not depend on `--split`.
         let requested_ref_for_catalog = requested_ref.clone();
         let model_ref_for_catalog = spec.model_ref.clone();
-        let resolved_path = if let Some(package_ref) = tokio::task::spawn_blocking(move || {
+        let onnx_ref = models::is_onnx_ref(&spec.model_ref.to_string_lossy());
+        let resolved_path = if onnx_ref {
+            resolve_model(&spec.model_ref).await?
+        } else if let Some(package_ref) = tokio::task::spawn_blocking(move || {
             resolve_split_layer_package(&requested_ref_for_catalog, &model_ref_for_catalog)
         })
         .await
@@ -1195,6 +1209,8 @@ async fn resolve_startup_models_with_package_discovery(
         };
         let declared_ref = if let Some(declared_ref) = &spec.declared_ref {
             declared_ref.clone()
+        } else if onnx_ref {
+            requested_ref
         } else if spec.config_model_id.is_none()
             && direct_local_gguf
             && let Some(identity) = preindexed_split_package.as_ref()
@@ -1225,6 +1241,7 @@ async fn resolve_startup_models_with_package_discovery(
                     }
                 })
         };
+        let declared_ref = super::model_presentation::onnx_model_id(&declared_ref, &resolved_path);
         remember_served_gguf_path(&declared_ref, &resolved_path);
         plans.push(StartupModelPlan {
             model_source: crate::runtime::model_presentation::launch_source(&spec.model_ref),
