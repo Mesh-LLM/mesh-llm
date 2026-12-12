@@ -17,6 +17,7 @@ lint *ARGS:
     python3 scripts/tests/ci-cpu-host-smoke-test.py
     python3 scripts/tests/ci-two-node-split-smoke-test.py
     python3 scripts/tests/ci-host-loss-smoke-test.py
+    python3 scripts/tests/ci-split-stage-loss-smoke-test.py
     scripts/tests/install-asset-test.sh
     scripts/tests/check-host-imports-test.sh
     scripts/tests/check-release-readiness-test.sh
