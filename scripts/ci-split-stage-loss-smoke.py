@@ -57,6 +57,30 @@ def read_frames(buffer: bytes) -> tuple[list[str], bytes]:
     return payloads, buffer
 
 
+def take(result: dict, data: str) -> str:
+    """Record one SSE payload in `result` and return the content it carries.
+
+    `error_before_done` is fixed when [DONE] arrives, so an error frame sent after
+    [DONE] cannot make a stream that closed as if complete look like a reported failure."""
+    if data == "[DONE]":
+        if not result["done"]:
+            result["error_before_done"] = result["error_frames"] > 0
+        result["done"] = True
+        return ""
+    try:
+        event = json.loads(data)
+    except ValueError:
+        return ""
+    if "error" in event:
+        result["error_frames"] += 1
+    content = ""
+    for choice in event.get("choices") or []:
+        content += (choice.get("delta") or {}).get("content") or ""
+        if choice.get("finish_reason"):
+            result["finish_reasons"].append(choice["finish_reason"])
+    return content
+
+
 def cut_stream(api: int, model_id: str, cut_after: int, victim: subprocess.Popen) -> dict:
     """Stream the prompt from `api` and kill `victim` after `cut_after` content frames."""
     connection = http.client.HTTPConnection("127.0.0.1", api, timeout=300)
@@ -66,7 +90,7 @@ def cut_stream(api: int, model_id: str, cut_after: int, victim: subprocess.Popen
     response = connection.getresponse()
     if response.status != 200:
         raise RuntimeError(f"stream request failed with HTTP {response.status}")
-    result = {"done": False, "error_frames": 0, "finish_reasons": []}
+    result = {"done": False, "error_before_done": False, "error_frames": 0, "finish_reasons": []}
     text, frames, buffer, kill_time = "", 0, b"", None
     while True:
         try:
@@ -78,19 +102,10 @@ def cut_stream(api: int, model_id: str, cut_after: int, victim: subprocess.Popen
             break
         payloads, buffer = read_frames(buffer + chunk)
         for data in payloads:
-            if data == "[DONE]":
-                result["done"] = True
+            content = take(result, data)
+            if not content:
                 continue
-            try:
-                event = json.loads(data)
-            except ValueError:
-                continue
-            if "error" in event:
-                result["error_frames"] += 1
-            for choice in event.get("choices") or []:
-                text += (choice.get("delta") or {}).get("content") or ""
-                if choice.get("finish_reason"):
-                    result["finish_reasons"].append(choice["finish_reason"])
+            text += content
             frames += 1
             if kill_time is None and frames >= cut_after:
                 victim.kill()
@@ -108,14 +123,14 @@ def recover(api: int, model_id: str, kill_time: float, limit: float) -> tuple[st
     after the kill pass. Returns the reply (None if none came), the seconds from the
     kill to that reply, and the attempts made."""
     attempts = 0
-    while time.monotonic() - kill_time < limit:
+    while (left := limit - (time.monotonic() - kill_time)) > 0:
         attempts += 1
         try:
             reply = SPLIT.get_json(
                 f"http://127.0.0.1:{api}/v1/chat/completions",
                 {"model": model_id, "max_tokens": 16, "temperature": 0,
                  "messages": [{"role": "user", "content": "What is the capital of France?"}]},
-                timeout=60,
+                timeout=max(1.0, min(60.0, left)),
             )
             content = reply.get("choices", [{}])[0].get("message", {}).get("content")
             if reply.get("object") == "chat.completion" and content:
@@ -131,9 +146,9 @@ def check(result: dict, args: argparse.Namespace) -> list[str]:
     problems = []
     if result["end_after_kill_s"] > args.end_within:
         problems.append(f"the stream ended {result['end_after_kill_s']} s after the kill (limit {args.end_within} s)")
-    if result["finish_reasons"] or (result["done"] and not result["error_frames"]):
-        problems.append("the cut answer ended as if complete (a finish reason, or [DONE] without an error)")
-    if result.get("recovered") is None:
+    if result["finish_reasons"] or (result["done"] and not result["error_before_done"]):
+        problems.append("the cut answer ended as if complete (a finish reason, or [DONE] without an error before it)")
+    if result.get("recovered") is None or result["recover_after_kill_s"] > args.recover_within:
         problems.append(f"no request succeeded within {args.recover_within} s of the kill")
     return problems
 
