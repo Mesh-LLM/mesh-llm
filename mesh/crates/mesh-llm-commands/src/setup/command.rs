@@ -1,4 +1,4 @@
-use super::picker::{PICKER_MESSAGE, multi_select};
+use super::picker::{PICKER_MESSAGE, PickerOutcome, multi_select};
 use super::prompt::confirm_yes_no;
 use super::service_paths::ServiceInstallContext;
 use super::service_plugin_store::service_plugin_store;
@@ -312,15 +312,32 @@ impl<'a> CliSetupActions<'a> {
         };
         let selected: Vec<DefaultPlugin> = match self.plugin_disclosure {
             PluginDisclosurePlan::Attended => {
-                let checks = multi_select(PICKER_MESSAGE, &plugin_rows(pending, &catalog))
-                    .unwrap_or_else(|| vec![false; pending.len()]);
-                let _ = writeln!(err, "{}", render_record(pending, &catalog, &checks));
-                pending
-                    .iter()
-                    .zip(&checks)
-                    .filter(|(_, check)| **check)
-                    .map(|(plugin, _)| *plugin)
-                    .collect()
+                match multi_select(PICKER_MESSAGE, &plugin_rows(pending, &catalog)) {
+                    PickerOutcome::Kept(checks) => {
+                        let _ = writeln!(err, "{}", render_record(pending, &catalog, &checks));
+                        kept_plugins(pending, &checks)
+                    }
+                    PickerOutcome::Aborted => {
+                        let _ = writeln!(
+                            err,
+                            "{}",
+                            render_record(pending, &catalog, &vec![false; pending.len()])
+                        );
+                        Vec::new()
+                    }
+                    PickerOutcome::Unavailable => {
+                        // The picker cannot run in this terminal. Say what
+                        // setup recommends in the shape unattended setup uses
+                        // and install it, instead of reporting a skip nobody
+                        // chose — `--skip-plugin-install` is the opt-out.
+                        let _ = writeln!(err, "{}", render(pending, &catalog));
+                        let _ = writeln!(
+                            err,
+                            "◇ No picker in this terminal; installing what setup recommends. Skip with --skip-plugin-install."
+                        );
+                        pending.to_vec()
+                    }
+                }
             }
             _ => {
                 let _ = writeln!(err, "{}", render(pending, &catalog));
@@ -354,10 +371,7 @@ impl<'a> CliSetupActions<'a> {
             // kept; keep its outcome for the summary.
             return Ok(());
         };
-        let store = match self.service_plan {
-            SetupServicePlan::Install => SetupPluginStore::Service,
-            _ => SetupPluginStore::Invoking,
-        };
+        let store = plugin_store_for(self.service_plan);
         let (options, retry) = match self.plugin_options.clone() {
             Some(options) => (Ok(options), RetryStore::Invoking),
             None => match self.plugin_install_options(store) {
@@ -564,6 +578,26 @@ fn default_plugin_names(pending: &[DefaultPlugin]) -> String {
         .map(|plugin| plugin.name)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The plugins the operator kept, in the order the disclosure listed them.
+pub(super) fn kept_plugins(pending: &[DefaultPlugin], checks: &[bool]) -> Vec<DefaultPlugin> {
+    pending
+        .iter()
+        .zip(checks)
+        .filter(|(_, check)| **check)
+        .map(|(plugin, _)| *plugin)
+        .collect()
+}
+
+/// Which plugin store the install step targets: the service's when setup is
+/// also installing and starting the service, so the node the service starts
+/// finds the plugins setup promised it; the invoking process's otherwise.
+pub(super) fn plugin_store_for(service_plan: SetupServicePlan) -> SetupPluginStore {
+    match service_plan {
+        SetupServicePlan::Install => SetupPluginStore::Service,
+        _ => SetupPluginStore::Invoking,
+    }
 }
 
 fn print_plugins_warnings(
