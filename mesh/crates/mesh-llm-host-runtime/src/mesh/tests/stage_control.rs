@@ -1022,3 +1022,24 @@ async fn peer_load_without_downloads_is_refused_before_execution() -> Result<()>
     assert!(!executed.load(std::sync::atomic::Ordering::SeqCst));
     Ok(())
 }
+
+#[test]
+fn status_refresh_leaves_out_stages_on_lost_peers() {
+    use crate::inference::skippy::StageRuntimeState;
+
+    let live = SecretKey::from_bytes(&[0x51; 32]).public();
+    let lost = SecretKey::from_bytes(&[0x52; 32]).public();
+    let statuses = vec![
+        test_stage_status(live, "stage-1", 1, "127.0.0.1:1", StageRuntimeState::Ready),
+        test_stage_status(lost, "stage-2", 2, "127.0.0.1:2", StageRuntimeState::Ready),
+    ];
+
+    let all = crate::mesh::stage_transport::stage_statuses_to_refresh(statuses.clone(), &[]);
+    assert_eq!(all, statuses);
+
+    let kept = crate::mesh::stage_transport::stage_statuses_to_refresh(statuses, &[lost]);
+    assert_eq!(
+        kept.iter().map(|status| status.stage_id.as_str()).collect::<Vec<_>>(),
+        ["stage-1"]
+    );
+}
