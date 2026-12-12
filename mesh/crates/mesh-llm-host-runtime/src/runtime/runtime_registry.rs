@@ -46,6 +46,9 @@ pub(super) struct RuntimeModelRegistration<'a> {
     pub context_length: Option<u32>,
     pub thinking: Option<&'a ThinkingControls>,
     pub backend: Option<Arc<dyn skippy_inference_api::InferenceBackend>>,
+    /// The task families this instance runs outside the backend trait.
+    pub task_executor:
+        Option<Arc<dyn crate::mesh::native_inference::task_executor::NativeTaskExecutor>>,
     pub port: u16,
     pub capabilities: models::ModelCapabilities,
     pub workload_class: mesh::ModelWorkloadClass,
@@ -170,6 +173,7 @@ pub(super) async fn register_runtime_instance(
         context_length,
         thinking,
         backend,
+        task_executor,
         port,
         capabilities,
         workload_class,
@@ -182,6 +186,7 @@ pub(super) async fn register_runtime_instance(
         port,
         backend,
         thinking.map(|controls| controls.efforts.clone()),
+        task_executor,
     )
     .await;
     let (was_empty, context_changed, next_context, next_efforts, model_receipts) = {
@@ -377,6 +382,7 @@ mod tests {
                 context_length: Some(8192),
                 thinking: Some(&thinking),
                 backend: None,
+                task_executor: None,
                 port: 0,
                 capabilities: Default::default(),
                 workload_class: mesh::ModelWorkloadClass::CausalGeneration,

@@ -152,6 +152,16 @@ impl LocalRuntimeModelHandle {
         }
     }
 
+    /// The task families this model runs outside the backend trait.
+    pub(super) fn task_executor(
+        &self,
+    ) -> Option<Arc<dyn crate::mesh::native_inference::task_executor::NativeTaskExecutor>> {
+        match &self.inner {
+            LocalRuntimeBackendHandle::Skippy { .. } => None,
+            LocalRuntimeBackendHandle::Dedicated { http, .. } => http.task_executor(),
+        }
+    }
+
     pub(super) fn pid(&self) -> u32 {
         match &self.inner {
             LocalRuntimeBackendHandle::Skippy { .. }

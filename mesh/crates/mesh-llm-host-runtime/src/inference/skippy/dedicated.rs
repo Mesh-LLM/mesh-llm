@@ -24,14 +24,19 @@ pub(crate) fn start_laya_http_on(
         ),
         model_id,
     );
+    // The decision backend already answers `system_one` in process, so the
+    // typed task API reaches it without a loopback call.
+    let backend: Arc<dyn InferenceBackend> =
+        Arc::new(skippy_serving::LayaSystemOneBackend::new(model_id, model));
     let server = skippy_serving::start_openai_backend_with_lifecycle_observer(
         bind_addr,
-        Arc::new(skippy_serving::LayaSystemOneBackend::new(model_id, model)),
+        backend.clone(),
         lifecycle_observer,
     );
     SkippyHttpHandle {
         port: bind_addr.port(),
-        native_backend: None,
+        native_backend: Some(backend),
+        task_executor: None,
         server,
     }
 }
@@ -69,6 +74,7 @@ pub(crate) fn start_speech_recognition_http_on(
     SkippyHttpHandle {
         port: bind_addr.port(),
         native_backend: Some(backend),
+        task_executor: None,
         server,
     }
 }
@@ -103,10 +109,16 @@ pub(crate) fn start_onnx_http_on(
             }),
         );
     }
+    // The typed task API runs the same router, so a caller in this process and
+    // an HTTP caller reach one table with one set of upload limits.
+    let task_executor: Option<
+        Arc<dyn crate::mesh::native_inference::task_executor::NativeTaskExecutor>,
+    > = Some(Arc::new(OnnxTaskExecutor::new(router.clone())));
     let server = skippy_serving::embedded::start_inference_router(bind_addr, router);
     SkippyHttpHandle {
         port: bind_addr.port(),
         native_backend: Some(backend),
+        task_executor,
         server,
     }
 }

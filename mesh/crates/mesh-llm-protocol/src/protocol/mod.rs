@@ -43,6 +43,10 @@ pub const STREAM_SUBPROTOCOL: u8 = 0x0d;
 pub const STREAM_DIRECT_PATH_REQUEST: u8 = 0x0e;
 /// Native chat inference: bounded protobuf frames, without HTTP framing.
 pub const STREAM_NATIVE_CHAT: u8 = 0x0f;
+/// Native task inference (embeddings, rerank, speech, decisions, transcription,
+/// OCR, image similarity, depth, classification): one typed request frame and
+/// one typed response frame, without HTTP framing.
+pub const STREAM_NATIVE_TASK: u8 = 0x10;
 const _: () = {
     let _ = STREAM_CONFIG_SUBSCRIBE;
     let _ = STREAM_CONFIG_PUSH;
@@ -1124,6 +1128,9 @@ mod tests {
             [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a]
         );
         assert_eq!(STREAM_NATIVE_CHAT, 0x0f);
+        assert_eq!(STREAM_NATIVE_TASK, 0x10);
+        // Tags are permanent: a retired stream type is never reused for a
+        // different meaning, because peers on older releases still read them.
         assert_eq!(STREAM_CONFIG_SUBSCRIBE, 0x0b);
         assert_eq!(STREAM_CONFIG_PUSH, 0x0c);
         assert_eq!(STREAM_SUBPROTOCOL, 0x0d);

@@ -459,7 +459,7 @@ fn operations(class: Option<ModelWorkloadClass>) -> Vec<String> {
     names.iter().map(|name| (*name).to_string()).collect()
 }
 
-fn descriptor_operations(descriptor: Option<&ServedModelDescriptor>) -> Vec<String> {
+pub(crate) fn descriptor_operations(descriptor: Option<&ServedModelDescriptor>) -> Vec<String> {
     let metadata = descriptor.and_then(|descriptor| descriptor.metadata.as_ref());
     let class = metadata.and_then(|metadata| metadata.workload_class);
     let mut names = metadata

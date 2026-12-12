@@ -8,6 +8,14 @@ message NativeChatFrame {
   optional string error = 3;
 }
 
+// Native task request/response envelope (stream 0x10); payload_json contains
+// typed task data, never HTTP. One request frame in, one response frame out.
+message NativeTaskFrame {
+  uint32 generation = 1;
+  bytes payload_json = 2;
+  optional string error = 3;
+}
+
 // Stream 0x01 — Gossip
 message GossipFrame {
   uint32 gen = 1;

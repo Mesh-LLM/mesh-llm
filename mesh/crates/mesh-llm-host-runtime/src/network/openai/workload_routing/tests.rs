@@ -258,6 +258,46 @@ fn decision_models_are_excluded_from_every_classed_endpoint() {
 }
 
 #[test]
+/// The task table covers every task endpoint on both mounts, and only the
+/// uploaded-document ones carry a binary body.
+fn task_table_covers_every_task_endpoint_and_marks_only_uploaded_ones() {
+    use crate::mesh::ModelWorkloadClass as Class;
+    for (path, class, binary) in [
+        ("/v1/embeddings", Class::Embedding, false),
+        ("/v1/rerank", Class::Rerank, false),
+        ("/v1/audio/speech", Class::SpeechSynthesis, false),
+        ("/v1/realtime", Class::SpeechRecognition, false),
+        ("/v1/audio/transcriptions", Class::CausalGeneration, false),
+        ("/v1/decisions?trace=1", Class::Decision, false),
+        ("/v1/systemone", Class::Decision, false),
+        ("/mesh/v1/documents/ocr", Class::DocumentOcr, true),
+        ("/skippy/v1/documents/ocr", Class::DocumentOcr, true),
+        (
+            "/mesh/v1/images/similarity",
+            Class::ImageTextSimilarity,
+            true,
+        ),
+        (
+            "/skippy/v1/images/similarity",
+            Class::ImageTextSimilarity,
+            true,
+        ),
+        ("/mesh/v1/images/depth", Class::DepthEstimation, true),
+        ("/skippy/v1/images/depth", Class::DepthEstimation, true),
+        (
+            "/skippy/v1/images/classify",
+            Class::ImageClassification,
+            true,
+        ),
+    ] {
+        assert_eq!(task_workload_class(path), Some(class), "{path}");
+        assert_eq!(is_binary_task_path(path), binary, "{path}");
+    }
+    assert_eq!(task_workload_class("/v1/models"), None);
+    assert_eq!(task_workload_class("/health"), None);
+}
+
+#[test]
 /// Admit System One by its runtime capability, not by workload or architecture.
 fn system_one_requires_its_own_advertised_capability() {
     for workload in [

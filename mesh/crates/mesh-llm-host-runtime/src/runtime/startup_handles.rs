@@ -537,6 +537,7 @@ pub(super) async fn startup_register_loaded_runtime(
             context_length: Some(handle.context_length),
             thinking: handle.thinking.as_ref(),
             backend: handle.inference_backend(),
+            task_executor: handle.task_executor(),
             port: handle.port,
             capabilities: handle.capabilities,
             workload_class: handle.workload_class,

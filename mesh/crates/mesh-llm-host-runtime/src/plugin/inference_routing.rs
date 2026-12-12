@@ -27,21 +27,28 @@ fn is_chat_protocol(protocol: Option<&str>) -> bool {
 ///
 /// A dedicated task contract comes from the shared task table, so a provider
 /// serves the Mesh mount and the Skippy mount of the same endpoint under the
-/// same terms; chat compatibility never covers a task endpoint, and a task
-/// contract never covers a chat one. Audio transcription additionally accepts a
-/// chat contract, which is how a chat backend with an audio encoder serves it.
+/// same terms. An uploaded-document task endpoint is served only by the
+/// contract that declares it, and never by chat compatibility. A JSON task
+/// endpoint is served by the contract that declares it when one is declared,
+/// and otherwise by chat compatibility, which is how a chat backend already
+/// serves embeddings, rerank, speech, and audio transcription.
 fn protocol_serves_path(protocol: Option<&str>, path: &str) -> bool {
-    if let Some(task) = crate::network::openai::workload_routing::task_workload_class(path) {
-        return endpoint_workload_class(protocol) == task;
+    let path_only = path.split('?').next().unwrap_or(path);
+    if let Some(task) = crate::network::openai::workload_routing::task_workload_class(path_only) {
+        if endpoint_workload_class(protocol) == task {
+            return true;
+        }
+        if crate::network::openai::workload_routing::is_binary_task_class(task) {
+            return false;
+        }
     }
-    match path.split('?').next().unwrap_or(path) {
+    match path_only {
         "/v1/audio/transcriptions" => {
             protocol == Some("transcription_v1") || is_chat_protocol(protocol)
         }
         _ => is_chat_protocol(protocol),
     }
 }
-
 impl PluginManager {
     pub async fn inference_models(&self) -> Result<Vec<String>> {
         let mut models = Vec::new();
@@ -240,6 +247,35 @@ mod tests {
             Some("openai_compatible"),
             "/skippy/v1/images/classify"
         ));
+    }
+
+    /// Widening the shared task table to every task endpoint must not take the
+    /// JSON task endpoints away from chat-compatible providers, and a declared
+    /// task contract must not reach a JSON endpoint it does not serve.
+    #[test]
+    fn json_task_endpoints_keep_their_chat_fallback() {
+        for path in [
+            "/v1/embeddings",
+            "/v1/rerank",
+            "/v1/audio/speech",
+            "/v1/audio/transcriptions",
+            "/v1/realtime",
+            "/v1/decisions",
+        ] {
+            assert!(
+                protocol_serves_path(Some("openai_compatible"), path),
+                "{path} stays reachable through chat compatibility"
+            );
+            assert!(protocol_serves_path(None, path), "{path}");
+            assert!(
+                !protocol_serves_path(Some("document_ocr_v1"), path),
+                "{path} is not served by an OCR contract"
+            );
+            assert!(
+                !protocol_serves_path(Some("depth_estimation_v1"), path),
+                "{path} is not served by a depth contract"
+            );
+        }
     }
 
     /// The endpoint a client reaches on the advertised Skippy path is the one

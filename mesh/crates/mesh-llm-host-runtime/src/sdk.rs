@@ -34,6 +34,7 @@ mod embedded_openai;
 pub(crate) mod embedded_shutdown;
 mod embedded_startup;
 pub mod native;
+pub mod task;
 
 pub use crate::runtime::{MeshMembershipConfig, MeshMembershipStatus};
 pub use embedded_config::*;

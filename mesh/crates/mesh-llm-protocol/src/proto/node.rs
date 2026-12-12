@@ -9,6 +9,17 @@ pub struct NativeChatFrame {
     #[prost(string, optional, tag = "3")]
     pub error: ::core::option::Option<::prost::alloc::string::String>,
 }
+/// Native task request/response envelope (stream 0x10); payload_json contains
+/// typed task data, never HTTP. One request frame in, one response frame out.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NativeTaskFrame {
+    #[prost(uint32, tag = "1")]
+    pub generation: u32,
+    #[prost(bytes = "vec", tag = "2")]
+    pub payload_json: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, optional, tag = "3")]
+    pub error: ::core::option::Option<::prost::alloc::string::String>,
+}
 /// Stream 0x01 — Gossip
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GossipFrame {

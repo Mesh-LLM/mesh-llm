@@ -14,7 +14,7 @@ use crate::network::request_trust::{self, RequestTrust};
 mod tests;
 
 /// Recognize binary audio-to-text endpoints independently of query parameters.
-pub(super) fn is_audio_upload_path(path: &str) -> bool {
+pub(crate) fn is_audio_upload_path(path: &str) -> bool {
     matches!(
         path.split('?').next().unwrap_or(path),
         "/v1/audio/transcriptions" | "/v1/audio/translations"
@@ -91,14 +91,28 @@ pub(super) fn request_workload_class(path: &str) -> Option<ModelWorkloadClass> {
 /// compatibility, so this is the single table both plugin dispatch and the
 /// Skippy model listing read: `/mesh/v1/...` is the Mesh mount and
 /// `/skippy/v1/...` the Skippy one, and a provider serves both or neither.
+///
+/// Every task endpoint is listed here, not only the uploaded-document ones:
+/// the in-process task surface dispatches by operation, and a plugin may
+/// declare a contract for a JSON task such as embeddings or decisions.
 pub(crate) fn task_workload_class(path: &str) -> Option<ModelWorkloadClass> {
-    match request_workload_class(path)? {
-        class @ (ModelWorkloadClass::DocumentOcr
-        | ModelWorkloadClass::ImageTextSimilarity
-        | ModelWorkloadClass::DepthEstimation
-        | ModelWorkloadClass::ImageClassification) => Some(class),
-        _ => None,
-    }
+    required_request_workload(path)
+}
+
+/// Whether a task class carries an uploaded document or image.
+///
+/// These are the paths whose request body is a binary upload rather than JSON,
+/// so admission needs the media requirements and only the contract that
+/// declares the task may serve them. A JSON task can still be served by chat
+/// compatibility, as embeddings and speech already are.
+pub(crate) fn is_binary_task_class(class: ModelWorkloadClass) -> bool {
+    matches!(
+        class,
+        ModelWorkloadClass::DocumentOcr
+            | ModelWorkloadClass::ImageTextSimilarity
+            | ModelWorkloadClass::DepthEstimation
+            | ModelWorkloadClass::ImageClassification
+    )
 }
 
 /// Workload named in an admission error when an endpoint has no eligible model.
@@ -456,7 +470,7 @@ pub(super) fn request_media(
 
 /// Multipart tasks can select an automatic model without a JSON request body.
 pub(super) fn is_binary_task_path(path: &str) -> bool {
-    task_workload_class(path).is_some()
+    task_workload_class(path).is_some_and(is_binary_task_class)
 }
 
 /// Pick metadata from a descriptor that supports this request, not whichever

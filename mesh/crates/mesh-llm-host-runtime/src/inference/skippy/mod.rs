@@ -10,10 +10,14 @@ mod dedicated;
 mod deployment;
 #[cfg(feature = "onnx-task-runtime")]
 pub(crate) use dedicated::start_onnx_http_on;
+#[cfg(feature = "onnx-task-runtime")]
+mod onnx_task;
 pub(crate) use dedicated::{
     load_laya_model, load_speech_recognition_model, start_laya_http_on,
     start_speech_recognition_http_on,
 };
+#[cfg(feature = "onnx-task-runtime")]
+pub(crate) use onnx_task::OnnxTaskExecutor;
 mod dflash_draft;
 pub(crate) mod diagnostics;
 mod hooks;
@@ -278,6 +282,10 @@ pub(crate) struct SkippyModelHandle {
 pub(crate) struct SkippyHttpHandle {
     port: u16,
     native_backend: Option<Arc<dyn InferenceBackend>>,
+    /// The task families this server runs outside the backend trait, such as
+    /// the ONNX document and image router. Absent for chat-only servers.
+    task_executor:
+        Option<Arc<dyn crate::mesh::native_inference::task_executor::NativeTaskExecutor>>,
     server: EmbeddedServerHandle,
 }
 
@@ -305,6 +313,12 @@ impl SkippyOpenAiGuardrailOptions {
 impl SkippyHttpHandle {
     pub(crate) fn native_backend(&self) -> Option<Arc<dyn InferenceBackend>> {
         self.native_backend.clone()
+    }
+
+    pub(crate) fn task_executor(
+        &self,
+    ) -> Option<Arc<dyn crate::mesh::native_inference::task_executor::NativeTaskExecutor>> {
+        self.task_executor.clone()
     }
 
     pub(crate) fn port(&self) -> u16 {
@@ -370,6 +384,7 @@ impl SkippyModelHandle {
             port,
             server,
             native_backend: None,
+            task_executor: None,
         })
     }
 
