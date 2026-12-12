@@ -151,19 +151,16 @@ fn terminal_columns() -> u16 {
         .max(1)
 }
 
-/// How many terminal rows the picker needs: each line occupies at least
-/// `width ÷ columns` rows once the terminal wraps it. Paragraph's word wrap
-/// can only use fewer rows than that, so this is a safe upper bound — and
-/// ratatui erases the whole viewport on exit, so spare rows leave nothing
-/// behind.
+/// How many terminal rows the picker needs. It comes from ratatui's own word
+/// wrapping (`Paragraph::line_count`, the same code that draws the frame), not
+/// from a width estimate: word wrap breaks only at spaces, so a wide line with
+/// a short last word needs more rows than `width ÷ columns` suggests — sizing
+/// the viewport that way clipped the final wrapped row.
 fn viewport_height(message: &str, rows: &[String], columns: u16) -> u16 {
-    let columns = usize::from(columns.max(1));
     let checks = initial_checks(rows.len());
-    let rows_needed: usize = picker_lines(message, rows, &checks, 0)
-        .iter()
-        .map(|line| line.width().div_ceil(columns).max(1))
-        .sum();
-    u16::try_from(rows_needed).unwrap_or(u16::MAX)
+    let lines = picker_lines(message, rows, &checks, 0);
+    let paragraph = Paragraph::new(Text::from(lines)).wrap(Wrap { trim: false });
+    u16::try_from(paragraph.line_count(columns.max(1))).unwrap_or(u16::MAX)
 }
 
 #[cfg(test)]
@@ -279,30 +276,75 @@ mod tests {
         );
     }
 
+    /// Draw the picker at `columns` for as many rows as [`viewport_height`]
+    /// asks for, and return every displayed row.
+    fn render_at(columns: u16, rows: &[String]) -> Vec<String> {
+        let height = viewport_height("q", rows, columns);
+        let backend = TestBackend::new(columns, height);
+        let mut terminal = Terminal::with_options(
+            backend,
+            TerminalOptions {
+                viewport: Viewport::Fixed(Rect::new(0, 0, columns, height)),
+            },
+        )
+        .unwrap();
+        terminal
+            .draw(|frame| render(frame, "q", rows, &vec![true; rows.len()], 0))
+            .unwrap();
+        (0..height)
+            .map(|y| row_text(terminal.backend(), y))
+            .collect()
+    }
+
     #[test]
     fn the_viewport_height_counts_wrapped_rows_not_logical_lines() {
-        let rows: Vec<String> = Vec::new();
         assert_eq!(
-            viewport_height("q", &rows, 80),
+            viewport_height("q", &[], 80),
             1,
             "the question line alone occupies one row"
         );
+        assert_eq!(
+            viewport_height("q", &["short".to_string()], 80),
+            2,
+            "question + one row that fits"
+        );
+        assert!(
+            viewport_height("q", &["x".repeat(100)], 80) > 2,
+            "a row wider than the terminal needs more than one row of its own"
+        );
+        assert!(
+            viewport_height("q", &["x".repeat(100)], 1)
+                > viewport_height("q", &["x".repeat(100)], 80),
+            "narrower terminals need more rows"
+        );
+    }
 
-        let rows = vec!["x".repeat(100)];
+    /// The bug this replaced: at 80 columns this description wraps to
+    /// "…or Lemonade" plus "Server.", and sizing the viewport from
+    /// `width ÷ columns` dropped the last word. Word wrap only breaks at
+    /// spaces, so the height has to come from the renderer's own wrapping.
+    #[test]
+    fn the_last_word_of_a_wrapped_description_stays_inside_the_viewport() {
+        let rows = vec![
+            "openai-endpoint  v0.3.0   Routes mesh-llm inference to an external \
+             OpenAI-compatible endpoint such as llama.cpp, vLLM, TGI, Ollama, or \
+             Lemonade Server."
+                .to_string(),
+        ];
+        let displayed = render_at(80, &rows);
+
+        assert_eq!(displayed[0], "◆  q");
         assert_eq!(
-            viewport_height("q", &rows, 80),
-            3,
-            "prompt + 2 wrapped rows"
+            displayed.last().map(String::as_str),
+            Some("Server."),
+            "every wrapped row is inside the viewport: {displayed:#?}"
         );
-        assert_eq!(
-            viewport_height("q", &["x".repeat(153)], 80),
-            3,
-            "an exact wrap multiple: the 7-column row prefix fills 160 columns"
-        );
-        assert_eq!(
-            viewport_height("q", &["x".repeat(100)], 1),
-            111,
-            "one column: the 4-column prompt and 107-column row each take one row per column"
+        assert!(
+            displayed.contains(
+                &"OpenAI-compatible endpoint such as llama.cpp, vLLM, TGI, Ollama, or Lemonade"
+                    .to_string()
+            ),
+            "the middle wrapped row is visible: {displayed:#?}"
         );
     }
 }
