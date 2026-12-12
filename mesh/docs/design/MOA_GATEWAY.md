@@ -4,10 +4,10 @@ Fan out requests to multiple heterogeneous LLM endpoints in parallel,
 arbitrate responses with deterministic logic, manage tool call lifecycles,
 and return one coherent OpenAI-compatible response.
 
-**Crate:** `mesh/crates/mesh-mixture-of-agents/`
+**Crate:** [Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin) `crates/mesh-mixture-of-agents/` (extracted from `mesh/crates/`)
 **Automatic directive:** `model: "mesh"` (`auto` is a deprecated alias; advertised when a model is available)
-**Plugin:** `mesh/crates/mesh-llm-moa-plugin/`, off by default; enable with `[[plugin]] name = "mesh-moa"` (see [Integration](#integration))
-**Status:** Opt-in virtual-model plugin, live-tested with mesh peers
+**Plugin:** [Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin) `crates/mesh-llm-moa-plugin/`; install with `mesh-llm plugins install Mesh-LLM/moa-plugin` and the installed copy starts with the host — a `[[plugin]] name = "mesh-moa"` entry is an override (`enabled = false` stops it) (see [Integration](#integration))
+**Status:** External virtual-model plugin, live-tested with mesh peers
 
 ---
 
@@ -279,7 +279,8 @@ stripped throughout the pipeline.
 
 ## Crate structure
 
-`mesh/crates/mesh-mixture-of-agents/` — zero mesh dependency.
+`Mesh-LLM/moa-plugin` — `crates/mesh-mixture-of-agents/` (zero mesh
+dependency) and `crates/mesh-llm-moa-plugin/` (the external-plugin binary).
 
 | Module | LOC | Tests | Purpose |
 |--------|----:|------:|---------|
@@ -298,19 +299,21 @@ stripped throughout the pipeline.
 
 ## Integration
 
-MoA is the built-in `mesh-moa` virtual-model plugin
-(`crates/mesh-llm-moa-plugin`). It ships in the `mesh-llm` binary but is
-**off by default**. Turn it on in `~/.mesh-llm/config.toml` (or the file passed
-with `--config`):
+MoA is the external `mesh-moa` virtual-model plugin
+([Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin)). Install it
+with `mesh-llm plugins install Mesh-LLM/moa-plugin` (the `mesh-moa` short
+name resolves once the plugin catalog lists it); the installed copy starts
+with the host — no config entry is required. A `[[plugin]]` entry named
+`mesh-moa` in `~/.mesh-llm/config.toml` (or the file passed with `--config`)
+is an override:
 
 ```toml
 [[plugin]]
 name = "mesh-moa"
 ```
 
-Without that entry, `model=mesh` (and the deprecated alias `auto`) is core
-single-model routing: the host picks one capability-compatible model and no
-committee runs.
+A bare entry routes to the installed copy; `enabled = false` in the entry
+stops the installed copy from starting.
 
 With the plugin registered:
 
@@ -352,7 +355,7 @@ through unchanged.
 
 | System | What it does | Relationship to MoA |
 |--------|-------------|---------------------|
-| `auto` / `mesh` | Same automatic directive | Core single-model routing by default; with `mesh-moa` enabled, eligible non-streaming text chat uses MoA |
+| `auto` / `mesh` | Same automatic directive | Core single-model routing by default; with `mesh-moa` installed, eligible non-streaming text chat uses MoA |
 | Hooks (`virtual_llm.rs`) | Reactive during inference (entropy/drift/image) | MoA is proactive before inference |
 | Consult (`consult.rs`) | Single peer consultation over QUIC | MoA does parallel multi-peer |
 
@@ -365,13 +368,13 @@ never re-enters a worker call.
 
 ## Test & evaluation plan
 
-### Unit tests (run in CI)
+### Unit tests (run in the moa-plugin repo's CI)
 
 ```bash
-cargo test -p mesh-mixture-of-agents --lib
+cd path/to/moa-plugin && cargo test --workspace
 ```
 
-Currently 210 unit tests across the crate. Coverage areas:
+Coverage areas:
 
 * `arbiter` voting and decision rules.
 * `normalize` parsing across JSON, KV, and heuristic strategies
@@ -385,23 +388,17 @@ Currently 210 unit tests across the crate. Coverage areas:
 * `lib::response_builder_tests` for `best_answer` NaN safety and
   `tool_call_response` argument coercion.
 
-Integration tests under `mesh/crates/mesh-mixture-of-agents/tests/` exercise
-fan-out simulation, all-workers-fail handling, tool-result routing, and
-worker accounting.
-
-When adding tests, update this count by running
-`cargo test -p mesh-mixture-of-agents --lib` and copying the final
-`test result: ok. N passed` value here so future readers see the real
-number.
+Integration tests under `crates/mesh-mixture-of-agents/tests/` in
+Mesh-LLM/moa-plugin exercise fan-out simulation, all-workers-fail handling,
+tool-result routing, and worker accounting.
 
 ### Local smoke test
 
-Enable the plugin first, or every request below uses core single-model
-routing and never exercises MoA. Add to `~/.mesh-llm/config.toml`:
+Install the plugin first, or every request below uses core single-model
+routing and never exercises MoA:
 
-```toml
-[[plugin]]
-name = "mesh-moa"
+```bash
+mesh-llm plugins install Mesh-LLM/moa-plugin
 ```
 
 Start mesh with at least one model + discover mesh peers:
@@ -455,7 +452,7 @@ Expected: Correct "No" with valid syllogistic reasoning.
 ### Agent integration test
 
 ```bash
-# Requires [[plugin]] name = "mesh-moa"; streaming requests use core routing
+# Requires the installed mesh-moa plugin; streaming requests use core routing
 # Goose
 GOOSE_PROVIDER=mesh GOOSE_MODEL=mesh goose run
 

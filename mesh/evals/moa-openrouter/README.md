@@ -3,7 +3,9 @@
 The research scripts moved to the local `mesh-llm-research` repository, under
 `moa-openrouter/`. This directory retains captured JSONL and results cited by
 native Mesh tests and source documentation. The checked Rust fixture remains
-`mesh/crates/mesh-mixture-of-agents/tests/fixtures/real_traces.json`.
+`real_traces.json` in the Mixture-of-Agents crate's tests, which moved to
+[Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin)
+(`crates/mesh-mixture-of-agents/tests/fixtures/`).
 
 Run external fixture conversion only with an explicit `--output` destination;
 it never infers a Mesh checkout path. Recording requires explicit credentials
@@ -46,7 +48,7 @@ things the tests exist to protect:
 | `probe_tools.py` | One-off probe: fan out with tools, then aggregate Together-style to show what their design does with tool calls. Writes `fanout.jsonl`. |
 | `record.py` | Single-shot fan-out over assorted prompts incl. MT-Bench. Writes `corpus.jsonl`. |
 | `record_agentic.py` | Multi-step agentic loop: fan out → take consensus tool call → feed a canned tool result → fan out again. Writes `agentic.jsonl`. |
-| `make_fixture.py` | Merges both corpora into `mesh/crates/mesh-mixture-of-agents/tests/fixtures/real_traces.json`. |
+| `make_fixture.py` | Merges both corpora into `crates/mesh-mixture-of-agents/tests/fixtures/real_traces.json` in a checkout of [Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin) (the crate moved out of this repo). |
 
 ## Usage
 
@@ -55,8 +57,12 @@ export OPENROUTER_API_KEY=...        # required
 python3 "$MESH_PYTHON_RESEARCH_SOURCE/moa-openrouter/record.py"         # external paid capture
 python3 "$MESH_PYTHON_RESEARCH_SOURCE/moa-openrouter/record_agentic.py" # external paid capture
 python3 "$MESH_PYTHON_RESEARCH_SOURCE/moa-openrouter/make_fixture.py" \
-  --output "$PWD/mesh/crates/mesh-mixture-of-agents/tests/fixtures/real_traces.json"
+  --output "$MOA_PLUGIN_CHECKOUT/crates/mesh-mixture-of-agents/tests/fixtures/real_traces.json"
 ```
+
+`$MOA_PLUGIN_CHECKOUT` is a local checkout of
+[Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin), where the
+fixture now lives.
 
 Stdlib only, no install step. A full re-record is a few hundred calls against
 cheap open models — on the order of a couple of dollars.

@@ -146,30 +146,6 @@ async fn spawn_api_proxy_test_harness_with_plugin_manager_and_contexts(
     (addr, handle)
 }
 
-async fn spawn_api_proxy_test_harness_with_plugin_manager_and_params(
-    targets: election::ModelTargets,
-    plugin_manager: plugin::PluginManager,
-    parameter_counts_b: &[(&str, f64)],
-) -> (SocketAddr, tokio::task::JoinHandle<()>) {
-    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
-        .await
-        .unwrap();
-    advertise_test_targets_with_params(&node, &targets, parameter_counts_b).await;
-    node.set_plugin_manager(plugin_manager).await;
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let (_target_tx, target_rx) = watch::channel(targets);
-    let handle = tokio::spawn(api_proxy(
-        node,
-        addr.port(),
-        target_rx,
-        Some(listener.into()),
-        false,
-        affinity::AffinityRouter::default(),
-    ));
-    (addr, handle)
-}
-
 #[derive(Clone)]
 struct BlobstoreTestBridge {
     plugin_name: String,
@@ -687,7 +663,7 @@ fn responses_sse_events(response: &str) -> Vec<serde_json::Value> {
 
 /// A manifest-declared virtual model that answers with a canned chat
 /// completion. It lets a streamed virtual-model request run end to end without
-/// a worker, a candidate snapshot, or the built-in MoA plugin — and without the
+/// a worker, a candidate snapshot, or an installed MoA plugin — and without the
 /// automatic directive, which resolves to single-model routing when a client
 /// asks for `stream: true`.
 pub(crate) fn standalone_virtual_model_plugin(
@@ -736,7 +712,70 @@ pub(crate) fn standalone_virtual_model_plugin(
     .with_virtual_model_router(router)
 }
 
+/// A manifest-declared virtual model that answers with a canned chat
+/// completion and records the model ids of every candidate snapshot the host
+/// hands it. `requires_candidates` is under test control so a test can cover
+/// the discovery gating and the snapshot assembly the MoA plugin used to
+/// exercise, without an installed MoA plugin.
+pub(crate) fn candidate_gated_virtual_model_plugin(
+    model_id: &'static str,
+    requires_candidates: bool,
+    response: serde_json::Value,
+    seen_candidates: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+) -> mesh_llm_plugin::SimplePlugin {
+    use mesh_llm_plugin as sdk;
+
+    let manifest = sdk::plugin_manifest![
+        sdk::virtual_model(model_id, "chat").requires_candidates(requires_candidates)
+    ];
+    let mut router = sdk::VirtualModelRouter::new();
+    router.add_raw(
+        sdk::operation_with_schema(
+            "chat",
+            "Record the candidate snapshot, then answer with a canned chat completion",
+            serde_json::Map::new(),
+        ),
+        move |request, _context| {
+            let response = response.clone();
+            let seen_candidates = seen_candidates.clone();
+            Box::pin(async move {
+                if let Ok(invocation) = request.arguments::<sdk::VirtualModelInvocation>() {
+                    let mut seen = seen_candidates.lock().expect("candidate sink");
+                    seen.extend(
+                        invocation
+                            .candidates
+                            .into_iter()
+                            .map(|candidate| candidate.model_id),
+                    );
+                }
+                sdk::structured_tool_result(sdk::VirtualModelResponse {
+                    status_code: 200,
+                    body: response,
+                    headers: Vec::new(),
+                    event_stream: false,
+                })
+            })
+        },
+    );
+    let plugin_id = CANDIDATE_GATED_VIRTUAL_MODEL_ID;
+    sdk::SimplePlugin::new(sdk::PluginMetadata::new(
+        plugin_id,
+        env!("CARGO_PKG_VERSION"),
+        sdk::plugin_server_info(
+            plugin_id,
+            env!("CARGO_PKG_VERSION"),
+            "Candidate-gated virtual model",
+            "Test double for candidate-backed virtual-model contracts",
+            None::<String>,
+        ),
+    ))
+    .with_manifest(manifest)
+    .with_virtual_model_router(router)
+}
+
 pub(crate) const STANDALONE_VIRTUAL_MODEL_PLUGIN_ID: &str = "test-standalone-virtual-model";
+
+pub(crate) const CANDIDATE_GATED_VIRTUAL_MODEL_ID: &str = "test-candidate-gated-virtual-model";
 
 /// The progress line [`dripping_virtual_model_plugin`] declares. The host
 /// drips it verbatim while a turn is still running.
@@ -822,6 +861,26 @@ pub(crate) async fn start_standalone_virtual_model_plugin_manager(
     .await
 }
 
+/// Start an in-process plugin manager whose only plugin is
+/// [`candidate_gated_virtual_model_plugin`].
+pub(crate) async fn start_candidate_gated_virtual_model_plugin_manager(
+    model_id: &'static str,
+    requires_candidates: bool,
+    response: serde_json::Value,
+    seen_candidates: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+) -> plugin::PluginManager {
+    start_in_process_plugin_manager(
+        candidate_gated_virtual_model_plugin(
+            model_id,
+            requires_candidates,
+            response,
+            seen_candidates,
+        ),
+        mesh_llm_plugin::MeshVisibility::Private,
+    )
+    .await
+}
+
 /// Start an in-process plugin manager for one SDK plugin, with an explicit
 /// host mesh visibility so a test can exercise the initialize handshake.
 pub(crate) async fn start_in_process_plugin_manager(
@@ -859,63 +918,7 @@ include!("basic.rs");
 include!("virtual_models.rs");
 include!("nested_single_model.rs");
 include!("automatic_spill.rs");
-include!("builtin_moa.rs");
 include!("routing.rs");
 
 #[cfg(feature = "claude-code-integration")]
 include!("anthropic_agent.rs");
-
-async fn start_moa_plugin_manager() -> plugin::PluginManager {
-    let mut spec = plugin::in_process_builtin_spec(plugin::MOA_PLUGIN_ID);
-    spec.startup.optional = false;
-    let specs = plugin::ResolvedPlugins {
-        externals: vec![spec],
-        inactive: Vec::new(),
-    };
-    let (mesh_tx, mut mesh_rx) = tokio::sync::mpsc::channel(8);
-    tokio::spawn(async move { while mesh_rx.recv().await.is_some() {} });
-    let runner: plugin::InProcessPluginRunner =
-        Arc::new(|stream| Box::pin(mesh_llm_moa_plugin::run(stream)));
-    plugin::PluginManager::start_with_in_process(
-        &specs,
-        plugin::PluginHostMode {
-            mesh_visibility: mesh_llm_plugin::MeshVisibility::Private,
-        },
-        mesh_tx,
-        plugin::InProcessPlugins::default().with(plugin::MOA_PLUGIN_ID, runner),
-    )
-    .await
-    .expect("start built-in MoA plugin")
-}
-
-async fn spawn_repeating_upstream(
-    response_body: &str,
-) -> (
-    u16,
-    Arc<std::sync::atomic::AtomicUsize>,
-    tokio::task::JoinHandle<()>,
-) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let response = response_body.to_string();
-    let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let request_count = Arc::clone(&requests);
-    let handle = tokio::spawn(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            let response = response.clone();
-            let request_count = Arc::clone(&request_count);
-            tokio::spawn(async move {
-                let _ = read_raw_http_request(&mut stream).await;
-                request_count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let reply = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    response.len(),
-                    response
-                );
-                let _ = stream.write_all(reply.as_bytes()).await;
-                let _ = stream.shutdown().await;
-            });
-        }
-    });
-    (port, requests, handle)
-}
