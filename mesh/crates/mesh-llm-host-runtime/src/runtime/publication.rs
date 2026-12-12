@@ -15,6 +15,8 @@ pub(super) struct AutoRuntimeNodeSetup {
     pub(super) node: mesh::Node,
     pub(super) channels: mesh::TunnelChannels,
     pub(super) plugin_manager: plugin::PluginManager,
+    pub(super) _active_model_source_plugins:
+        crate::models::download_policy::ActivePluginManagerGuard,
     pub(super) survey_telemetry: survey::SurveyTelemetry,
     pub(super) lan_bootstrap_tasks: LanBootstrapTasks,
 }

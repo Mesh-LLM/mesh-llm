@@ -260,6 +260,12 @@ mod tests {
 
         assert!(!parse(&["mesh-llm", "serve"]).no_peer_model_downloads);
         assert!(parse(&["mesh-llm", "serve", "--no-peer-model-downloads"]).no_peer_model_downloads);
+        assert_eq!(
+            parse(&["mesh-llm", "serve", "--download-source", "pirateface"])
+                .download_source
+                .as_deref(),
+            Some("pirateface")
+        );
     }
 
     #[test]

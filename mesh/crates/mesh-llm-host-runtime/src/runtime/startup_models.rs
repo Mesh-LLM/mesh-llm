@@ -422,6 +422,13 @@ pub(super) fn runtime_startup_requirements(state: &StartupMeshCreationState) -> 
 }
 
 pub(super) fn validate_runtime_cli_model_options(options: &RuntimeOptions) -> Result<()> {
+    if let Some(download_source) = options.download_source.as_deref() {
+        anyhow::ensure!(
+            !options.client,
+            "--download-source cannot be used with --client"
+        );
+        mesh_llm_config::validate_cli_download_source(download_source)?;
+    }
     if options.client && (!options.model.is_empty() || !options.gguf.is_empty()) {
         anyhow::bail!("--client and --model are mutually exclusive");
     }

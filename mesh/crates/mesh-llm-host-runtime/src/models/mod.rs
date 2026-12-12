@@ -5,12 +5,14 @@ pub mod delete;
 pub mod discovery;
 pub use delete::DeleteResult;
 mod download_parts;
+pub mod download_policy;
 mod download_transfer;
 mod external_inference;
 pub mod gguf;
 pub mod inventory;
 pub mod local;
 mod maintenance;
+pub(crate) mod plugin_cache;
 mod profile;
 pub mod remote_catalog;
 pub mod resolve;
@@ -42,14 +44,16 @@ pub use maintenance::{run_update, warn_about_updates_for_paths};
 pub(crate) use profile::{served_model_metadata_for_model, served_model_metadata_for_path};
 pub use resolve::{
     ModelDetails, ShowVariantsProgress, canonicalize_interest_model_ref,
-    download_model_ref_with_progress_details, download_model_ref_with_progress_details_direct,
-    find_loaded_remote_catalog_model_exact, find_remote_catalog_model_exact,
-    installed_model_capabilities, installed_model_display_name, installed_model_huggingface_ref,
-    loaded_remote_catalog_display_name, remote_catalog_model_draft_ref, remote_catalog_model_ref,
-    resolve_model_spec, resolve_model_spec_with_progress, show_exact_model,
+    download_direct_uri_with_file, download_model_ref_with_progress_details,
+    download_model_ref_with_progress_details_direct, find_loaded_remote_catalog_model_exact,
+    find_remote_catalog_model_exact, installed_model_capabilities, installed_model_display_name,
+    installed_model_huggingface_ref, loaded_remote_catalog_display_name,
+    remote_catalog_model_draft_ref, remote_catalog_model_ref, resolve_model_spec,
+    resolve_model_spec_for_peer, resolve_model_spec_with_progress, show_exact_model,
     show_model_variants_with_progress,
 };
 pub use search::{
+    annotate_search_payload_with_model_sources, append_model_source_search_hits,
     search_catalog_json_payload, search_catalog_models, search_huggingface,
     search_huggingface_json_payload,
 };
@@ -116,6 +120,58 @@ pub(crate) fn hf_token_override() -> Option<String> {
         }
     }
     None
+}
+
+/// Returns true if Hugging Face requests may carry authentication credentials
+/// from either environment variables (`HF_TOKEN`, `HUGGING_FACE_HUB_TOKEN`) or
+/// token files (`HF_TOKEN_PATH`, `$HF_HOME/token`, `~/.cache/huggingface/token`).
+pub(crate) fn hf_has_configured_token() -> bool {
+    if hf_token_override().is_some() {
+        return true;
+    }
+    let read_non_empty = |path: std::path::PathBuf| {
+        std::fs::read_to_string(path)
+            .ok()
+            .is_some_and(|contents| !contents.trim().is_empty())
+    };
+    if let Ok(path) = std::env::var("HF_TOKEN_PATH") {
+        let trimmed = path.trim();
+        if !trimmed.is_empty() && read_non_empty(std::path::PathBuf::from(trimmed)) {
+            return true;
+        }
+    }
+    if let Ok(hf_home) = std::env::var("HF_HOME") {
+        let trimmed = hf_home.trim();
+        if !trimmed.is_empty() {
+            return read_non_empty(std::path::PathBuf::from(trimmed).join("token"));
+        }
+    }
+    if let Ok(xdg_cache) = std::env::var("XDG_CACHE_HOME") {
+        let trimmed = xdg_cache.trim();
+        if !trimmed.is_empty()
+            && read_non_empty(
+                std::path::PathBuf::from(trimmed)
+                    .join("huggingface")
+                    .join("token"),
+            )
+        {
+            return true;
+        }
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        let trimmed = home.trim();
+        if !trimmed.is_empty()
+            && read_non_empty(
+                std::path::PathBuf::from(trimmed)
+                    .join(".cache")
+                    .join("huggingface")
+                    .join("token"),
+            )
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn format_size_bytes(bytes: u64) -> String {

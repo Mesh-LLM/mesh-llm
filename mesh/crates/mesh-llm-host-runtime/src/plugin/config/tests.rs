@@ -332,6 +332,7 @@ fn test_model(name: &str) -> ModelConfigEntry {
         provider_request_defaults: BTreeMap::new(),
         lifecycle: Default::default(),
         source: Default::default(),
+        download_sources: None,
         mmproj: None,
         ctx_size: None,
         gpu_id: None,

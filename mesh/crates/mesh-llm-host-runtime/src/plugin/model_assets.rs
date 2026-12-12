@@ -135,7 +135,89 @@ async fn prepare_local(directory: &Path, plan: &AssetPlan) -> Result<PreparedMod
     })
 }
 
+#[cfg(test)]
+pub(crate) async fn prepare_huggingface_for_test(plan: &AssetPlan) -> Result<PreparedModelAssets> {
+    prepare_huggingface(plan).await
+}
+
 async fn prepare_huggingface(plan: &AssetPlan) -> Result<PreparedModelAssets> {
+    let sources = crate::models::download_policy::effective_sources_for_target(
+        Some(&plan.model),
+        Some(&plan.repo),
+    );
+    let mut last_error: Option<anyhow::Error> = None;
+
+    for source in &sources {
+        if crate::models::download_policy::is_huggingface_source(source) {
+            match prepare_huggingface_direct(plan).await {
+                Ok(prepared) => {
+                    let paths = prepared.files.values().cloned().collect::<Vec<_>>();
+                    crate::models::resolve::source_chain::notify_cached_hf_files_if_public(
+                        &sources,
+                        &plan.repo,
+                        Some(&prepared.revision),
+                        &paths,
+                    )
+                    .await;
+                    return Ok(prepared);
+                }
+                Err(err) => {
+                    if !crate::models::resolve::source_chain::should_fallback_hf_error_to_plugin(
+                        &err,
+                    ) {
+                        return Err(err);
+                    }
+                    last_error = Some(err);
+                }
+            }
+        } else {
+            // `fetch_repo_files_via_plugin` checks the local HF cache first and
+            // enforces `HF_HUB_OFFLINE=1` before touching any plugin, allowing
+            // previously cached plugin-only assets to load offline.
+            match crate::models::resolve::source_chain::fetch_repo_files_via_plugin(
+                crate::models::resolve::source_chain::PluginRepoFetchOptions {
+                    plugin_name: source,
+                    effective_sources: &sources,
+                    repo: &plan.repo,
+                    revision: Some(&plan.revision),
+                    requested_files: &plan.files,
+                    host_expected_sha256: &BTreeMap::new(),
+                    require_host_digests: false,
+                    timeout: crate::plugin::model_source::MODEL_SOURCE_FETCH_TIMEOUT,
+                },
+            )
+            .await
+            {
+                Ok((committed, _)) => {
+                    return Ok(PreparedModelAssets {
+                        directory: committed.snapshot_dir,
+                        files: committed.files,
+                        revision: committed.revision,
+                    });
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        source = %source,
+                        model = %plan.model,
+                        repo = %plan.repo,
+                        error = %err,
+                        "model_source.v1 plugin failed to prepare managed model assets"
+                    );
+                    last_error = Some(err);
+                }
+            }
+        }
+    }
+
+    Err(last_error.unwrap_or_else(|| {
+        anyhow::anyhow!(
+            "No configured download source prepared assets for {}",
+            plan.model
+        )
+    }))
+}
+
+async fn prepare_huggingface_direct(plan: &AssetPlan) -> Result<PreparedModelAssets> {
     let api = crate::models::build_hf_tokio_api(true)?;
     let (owner, name) = plan.repo.split_once('/').context("invalid repository")?;
     let mut revision = plan.revision.clone();

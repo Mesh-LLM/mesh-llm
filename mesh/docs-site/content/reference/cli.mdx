@@ -568,6 +568,8 @@ mesh-llm download Qwen3-0.6B-Q4_K_M --draft
 Switches:
 
 - `--draft`: download recommended draft model too.
+- `--download-source <SOURCE>`: override configured `[downloads].sources` for this command (`auto`, `huggingface`, or an installed `model_source.v1` plugin name).
+- `--file <SELECTOR>`: select a specific file or quant when downloading a multi-file direct URI through a `model_source.v1` plugin.
 
 ### `update`
 

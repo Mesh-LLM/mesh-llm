@@ -169,13 +169,28 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
             if models_command_reads_fit_budget(command) {
                 load_installed_native_runtime(cli).await;
             }
-            dispatch_models_command(command).await?;
+            dispatch_models_command(cli, command).await?;
             Ok(())
         }
-        Command::Download { name, draft } => {
+        Command::Download {
+            name,
+            draft,
+            download_source,
+            file,
+        } => {
             apply_config_host_ram_offload(cli.config.as_deref())?;
             load_installed_native_runtime(cli).await;
-            dispatch_download_command(name.as_deref(), *draft).await
+            let effective_source = download_source
+                .as_deref()
+                .or(cli.download_source.as_deref());
+            dispatch_download_command(
+                cli,
+                name.as_deref(),
+                *draft,
+                effective_source,
+                file.as_deref(),
+            )
+            .await
         }
         Command::Update { .. } => mesh_llm_commands::update::run_update(cli).await,
         Command::Gpus { json, command } => dispatch_gpus(cli, *json, command.as_ref()).await,

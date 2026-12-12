@@ -45,6 +45,12 @@ fn build_built_in_config_schema() -> ConfigSchema {
         receipts_request_setting("receipts.offline"),
         receipts_dynamic_setting("receipts.audit_one_in", ConfigValueSchema::Integer),
         receipts_dynamic_setting("receipts.audit_threads", ConfigValueSchema::Integer),
+        top_level_setting(
+            "downloads.sources",
+            ConfigValueSchema::Array {
+                items: Box::new(ConfigValueSchema::String),
+            },
+        ),
         private_nodes_setting(),
         request_tier_owners_setting(),
         local_kv_reserve_setting(),
@@ -259,6 +265,12 @@ fn model_entry_settings() -> Vec<ConfigSettingSchema> {
         basic_setting(
             &format!("{model_prefix}.source"),
             ConfigValueSchema::object(),
+        ),
+        basic_setting(
+            &format!("{model_prefix}.download_sources"),
+            ConfigValueSchema::Array {
+                items: Box::new(ConfigValueSchema::String),
+            },
         ),
     ]);
     settings.extend(model_fit_settings(
