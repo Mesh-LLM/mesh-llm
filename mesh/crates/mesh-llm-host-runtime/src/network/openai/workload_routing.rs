@@ -85,6 +85,22 @@ pub(super) fn request_workload_class(path: &str) -> Option<ModelWorkloadClass> {
     }
 }
 
+/// The dedicated task contract a path belongs to, on either mount.
+///
+/// A task model is served by a declared task protocol, never by chat
+/// compatibility, so this is the single table both plugin dispatch and the
+/// Skippy model listing read: `/mesh/v1/...` is the Mesh mount and
+/// `/skippy/v1/...` the Skippy one, and a provider serves both or neither.
+pub(crate) fn task_workload_class(path: &str) -> Option<ModelWorkloadClass> {
+    match request_workload_class(path)? {
+        class @ (ModelWorkloadClass::DocumentOcr
+        | ModelWorkloadClass::ImageTextSimilarity
+        | ModelWorkloadClass::DepthEstimation
+        | ModelWorkloadClass::ImageClassification) => Some(class),
+        _ => None,
+    }
+}
+
 /// Workload named in an admission error when an endpoint has no eligible model.
 /// System One remains capability-gated rather than class-gated, but uses the
 /// decision class to describe the failed request contract to clients.
@@ -440,18 +456,7 @@ pub(super) fn request_media(
 
 /// Multipart tasks can select an automatic model without a JSON request body.
 pub(super) fn is_binary_task_path(path: &str) -> bool {
-    matches!(
-        path.split('?').next(),
-        Some(
-            "/mesh/v1/documents/ocr"
-                | "/mesh/v1/images/similarity"
-                | "/mesh/v1/images/depth"
-                | "/skippy/v1/documents/ocr"
-                | "/skippy/v1/images/similarity"
-                | "/skippy/v1/images/depth"
-                | "/skippy/v1/images/classify"
-        )
-    )
+    task_workload_class(path).is_some()
 }
 
 /// Pick metadata from a descriptor that supports this request, not whichever
