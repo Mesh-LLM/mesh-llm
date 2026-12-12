@@ -461,9 +461,9 @@
   <div class="shell">
     <div class="sec-head grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,34rem)] xl:items-end xl:gap-8">
       <div>
-        <h2 class="title max-w-4xl text-balance font-display text-[clamp(2rem,7vw,4rem)] leading-[0.98] tracking-normal text-fg xl:text-[clamp(2.75rem,5vw,4.25rem)] xl:leading-[0.96]">Pool compute in one line</h2>
+        <h2 class="title max-w-4xl text-balance font-display text-[clamp(2rem,7vw,4rem)] leading-[0.98] tracking-normal text-fg xl:text-[clamp(2.75rem,5vw,4.25rem)] xl:leading-[0.96]">One network, many models</h2>
       </div>
-      <p class="sec-copy max-w-[42rem] text-pretty text-base leading-7 text-muted sm:text-lg">Install, run one command, and your machine joins a mesh: the public one, or a private one for your team. You get one OpenAI-compatible endpoint at <span class="mono">localhost:9337</span>, and Mesh either routes each request or splits a big model.</p>
+      <p class="sec-copy max-w-[42rem] text-pretty text-base leading-7 text-muted sm:text-lg">Every machine you add brings its spare compute and its models. The mesh routes each request to the best one free, splits models too big for any single machine, and keeps idle hardware busy. Install and join in two lines.</p>
     </div>
 
     <div class="mx-run"><div class="mx-inst"><p class="mx-kicker">Install</p><code>curl -fsSL https://meshllm.cloud/install.sh | bash</code></div><div><p class="mx-kicker">Join the public mesh</p><code>mesh-llm serve --auto</code><small>Use models others serve, and serve your own.</small></div><div><p class="mx-kicker">Keep it private</p><code>mesh-llm serve --model Qwen3-8B-Q4_K_M</code><small>Your machines only. Nothing gets published.</small></div><div><p class="mx-kicker">Invite your team</p><code>mesh-llm serve --join &lt;token&gt;</code><small>Share a token; their machines join your pool.</small></div><div><p class="mx-kicker">Just use it</p><code>mesh-llm client --auto</code><small>No GPU needed. Get the API, the mesh does the work.</small></div></div>
@@ -514,9 +514,9 @@
     </div>
 
     <div class="mx-smooth">
-      <div><b>Pool more than GPUs.</b> Apple Silicon unified memory, NVIDIA, AMD, Vulkan and plain CPU machines all add capacity.</div>
-      <div><b>Smooth by default.</b> Machines find each other with no cluster config. Add one and it joins; take one away and requests carry on.</div>
-      <div><b>Not just chat models.</b> 72 certified families: dense, mixture-of-experts, recurrent (Mamba, RWKV, LFM2), vision and OCR. All can be routed to or split.</div>
+      <div><b>Uses idle capacity.</b> A laptop sitting idle or a GPU between jobs both serve requests. Macs, NVIDIA, AMD, Vulkan and CPU all count.</div>
+      <div><b>Big models, spread out.</b> Models too big for one machine run in slices across several. <b style="margin-top:8px">Smooth by default.</b> Machines find each other with no cluster config. Add one and it joins; take one away and requests carry on.</div>
+      <div><b>Diverse models.</b> Different machines run different models and the mesh picks between them. 72 certified families: dense, mixture-of-experts, recurrent (Mamba, RWKV, LFM2), vision and OCR. All can be routed to or split.</div>
     </div>
   </div>
 <style>
@@ -732,9 +732,9 @@
 
 
 <div class="mx-tiers">
-  <div><p class="mx-kicker">Runs on one machine</p><ul><li>Gemma 4 E4B</li><li>Gemma 4 26B-A4B · 31B</li><li>Qwen3.8 27B</li><li>Qwen3 30B-A3B Thinking</li><li>Nemotron 3.5 Lightning 30B-A3B</li><li>GLM-4.7 Flash (MTP)</li></ul></div>
-  <div><p class="mx-kicker">Split across 2–3 machines</p><ul><li>Laguna S 2.1 · 128K, tools, reviewed</li><li>Nemotron 3 Super 120B-A12B</li><li>Qwen3 235B-A22B</li><li>Qwen3.8 Flash Next</li></ul></div>
-  <div class="exp"><p class="mx-kicker">Needs a fast mesh · experimental</p><ul><li>DeepSeek V4 Flash / Pro</li><li>GLM-5.3</li><li>Kimi K3</li><li>Nemotron 3 Ultra 550B</li><li>Qwen3.8 2.4T-A95B</li></ul></div>
+  <div><p class="mx-kicker">Served across the mesh</p><ul><li>Gemma 4 E4B</li><li>Gemma 4 26B-A4B · 31B</li><li>Qwen3.8 27B</li><li>Qwen3 30B-A3B Thinking</li><li>Nemotron 3.5 Lightning 30B-A3B</li><li>GLM-4.7 Flash (MTP)</li></ul></div>
+  <div><p class="mx-kicker">Spread across machines</p><ul><li>Laguna S 2.1 · 128K, tools, reviewed</li><li>Nemotron 3 Super 120B-A12B</li><li>Qwen3 235B-A22B</li><li>Qwen3.8 Flash Next</li></ul></div>
+  <div class="exp"><p class="mx-kicker">Frontier, on a fast mesh · experimental</p><ul><li>DeepSeek V4 Flash / Pro</li><li>GLM-5.3</li><li>Kimi K3</li><li>Nemotron 3 Ultra 550B</li><li>Qwen3.8 2.4T-A95B</li></ul></div>
 </div>
 <style>.mx-tiers{display:grid;gap:14px;margin:18px 0 24px}@media(min-width:900px){.mx-tiers{grid-template-columns:repeat(3,1fr)}}.mx-tiers>div{border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:16px}.mx-tiers ul{margin:0;padding-left:18px;color:#d4d4d8;line-height:1.7}.mx-tiers .exp{opacity:.75;border-style:dashed}.mx-tiers .mx-kicker{font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:#93c5fd;margin:0 0 8px}</style>
     <div class="toolbar" id="catalog-toolbar">
