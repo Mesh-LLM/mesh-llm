@@ -146,6 +146,9 @@ pub(super) struct SplitCoordinatorReturnEvent {
 
 pub(super) enum SplitCoordinatorAck {
     Accepted,
+    /// The runtime loop could not carry the request out and has ended: the
+    /// coordinator has nothing left to coordinate.
+    Failed,
 }
 
 #[derive(Clone, Debug)]

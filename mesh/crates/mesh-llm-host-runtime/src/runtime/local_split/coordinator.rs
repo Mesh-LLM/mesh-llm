@@ -709,10 +709,12 @@ impl SplitTopologyCoordinator {
             }
             // Keep running: the model now serves locally, and this coordinator
             // brings the split back once enough peers return.
-            _ => {
+            Ok(true) => {
                 self.fallen_back = true;
                 true
             }
+            // The local load failed and the runtime loop ended with it.
+            Ok(false) => false,
         }
     }
 
@@ -745,18 +747,16 @@ impl SplitTopologyCoordinator {
             participants = ?split_participant_labels(&snapshot.participants),
             "split peers are back after a local fallback; requesting split relaunch"
         );
-        match self.request_return_to_split(reason).await {
-            Ok(()) => false,
-            Err(err) => {
-                tracing::warn!(
-                    model_ref = self.model_ref,
-                    reason,
-                    error = %err,
-                    "failed to publish split relaunch request"
-                );
-                true
-            }
+        if let Err(err) = self.request_return_to_split(reason).await {
+            // Only a runtime loop that has ended fails this request.
+            tracing::warn!(
+                model_ref = self.model_ref,
+                reason,
+                error = %err,
+                "failed to publish split relaunch request"
+            );
         }
+        false
     }
 
     async fn publish_withdrawal(
@@ -935,6 +935,10 @@ impl SplitTopologyCoordinator {
             anyhow::bail!("publish split topology candidate to runtime loop: receiver closed");
         }
         match ack_rx.await {
+            Ok(SplitCoordinatorAck::Failed) => {
+                stop_split_generation(&self.node, &candidate, candidate.generation).await;
+                anyhow::bail!("runtime loop ended before the split topology cutover");
+            }
             Ok(SplitCoordinatorAck::Accepted) => {
                 self.active = candidate;
                 stop_split_generation(&self.node, &previous, self.active.generation).await;
@@ -958,7 +962,7 @@ impl SplitTopologyCoordinator {
         &mut self,
         reason: &'static str,
         unavailable_stage_nodes: Vec<iroh::EndpointId>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
         let event = SplitCoordinatorEvent::LocalFallback(SplitCoordinatorLocalFallbackEvent {
             reason,
@@ -972,7 +976,8 @@ impl SplitTopologyCoordinator {
             anyhow::bail!("publish split topology local fallback to runtime loop: receiver closed");
         }
         match ack_rx.await {
-            Ok(SplitCoordinatorAck::Accepted) => Ok(()),
+            Ok(SplitCoordinatorAck::Accepted) => Ok(true),
+            Ok(SplitCoordinatorAck::Failed) => Ok(false),
             Err(_) => anyhow::bail!("runtime loop dropped split topology local fallback ack"),
         }
     }
@@ -988,6 +993,9 @@ impl SplitTopologyCoordinator {
         }
         match ack_rx.await {
             Ok(SplitCoordinatorAck::Accepted) => Ok(()),
+            Ok(SplitCoordinatorAck::Failed) => {
+                anyhow::bail!("runtime loop ended before the split relaunch")
+            }
             Err(_) => anyhow::bail!("runtime loop dropped split relaunch ack"),
         }
     }
@@ -1011,6 +1019,9 @@ impl SplitTopologyCoordinator {
         }
         match ack_rx.await {
             Ok(SplitCoordinatorAck::Accepted) => Ok(()),
+            Ok(SplitCoordinatorAck::Failed) => {
+                anyhow::bail!("runtime loop ended before the split topology withdrawal")
+            }
             Err(_) => anyhow::bail!("runtime loop dropped split topology withdrawal ack"),
         }
     }
