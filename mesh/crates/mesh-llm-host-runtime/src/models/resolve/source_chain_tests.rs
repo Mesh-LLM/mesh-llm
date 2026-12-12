@@ -1592,3 +1592,13 @@ async fn case_insensitive_per_model_download_sources_and_offline_search_limits()
         assert_eq!(payload["results"].as_array().unwrap().len(), 1);
     }
 }
+
+#[tokio::test]
+#[serial]
+async fn hf_layer_package_uri_passes_through_without_invoking_plugins() {
+    let _policy =
+        set_download_policy_for_test(vec!["huggingface".into()], BTreeMap::new(), None, None);
+    let uri = "hf://owner/layer-package@main";
+    let resolved = resolve_model_spec(Path::new(uri)).await.unwrap();
+    assert_eq!(resolved, Path::new(uri));
+}

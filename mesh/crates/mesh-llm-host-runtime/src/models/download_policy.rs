@@ -182,6 +182,9 @@ fn lookup_per_model_sources<'a>(
     per_model_sources: &'a BTreeMap<String, Vec<String>>,
     model_id: &str,
 ) -> Option<&'a Vec<String>> {
+    if per_model_sources.is_empty() {
+        return None;
+    }
     let normalized = normalize_model_key(model_id);
     if let Some(sources) = per_model_sources.get(&normalized) {
         return Some(sources);
@@ -353,7 +356,10 @@ pub fn parse_direct_uri_scheme(input: &str) -> Option<String> {
         return None;
     }
     let normalized = scheme.to_ascii_lowercase();
-    if matches!(normalized.as_str(), "http" | "https" | "file") {
+    if matches!(
+        normalized.as_str(),
+        "http" | "https" | "file" | "hf" | "gguf"
+    ) {
         return None;
     }
     if scheme.contains('/') {
@@ -441,6 +447,11 @@ mod tests {
             parse_direct_uri_scheme("https://huggingface.co/org/repo"),
             None
         );
+        assert_eq!(
+            parse_direct_uri_scheme("hf://owner/layer-package@main"),
+            None
+        );
+        assert_eq!(parse_direct_uri_scheme("gguf://owner/model"), None);
         assert_eq!(
             parse_direct_uri_scheme("http://127.0.0.1:8080/a.gguf"),
             None

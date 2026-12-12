@@ -967,7 +967,7 @@ pub(crate) async fn notify_cached_hf_files_if_public(
     revision: Option<&str>,
     paths: &[PathBuf],
 ) {
-    if crate::models::hf_has_configured_token() {
+    if is_offline_mode() || crate::models::hf_has_configured_token() {
         return;
     }
     let Some(manager) = active_plugin_manager() else {

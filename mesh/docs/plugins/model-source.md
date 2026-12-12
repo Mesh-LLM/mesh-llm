@@ -133,7 +133,7 @@ initialize on a host that does not list `model_source.v1` in
 | `op` | Purpose | Host behavior |
 |---|---|---|
 | `availability` | Annotate search hits (`listed`, `revision`, `content_id`, `size_bytes`, `license_gate`, `summary`, `metadata`) | Best-effort with bounded concurrency and a short timeout; never fails search |
-| `resolve` | Map a direct URI (`s3://`, `oci://`, `nas://`, `bt://`, `magnet:?`) to a stable `content_id` before fetching | Prevents authority/bucket cache collisions and supports cache invalidation for mutable tags |
+| `resolve` | Map a direct URI (`s3://`, `oci://`, `nas://`, `bt://`, `magnet:?`) to a stable `content_id` before fetching | Prevents authority/bucket cache collisions and supports cache invalidation for mutable tags; plugins returning `content_id` from both `resolve` and `fetch` must return the same ID for the same immutable artifact |
 | `search` | Surface private or local-only models not listed on Hugging Face | Best-effort; merged into `/api/search` when `supports_search = true` |
 | `describe` | Return immutable 40-hex `revision`, `files`, and optional `branch_contains_commit` | Used for HF-less quant resolution and plugin-only receipt audit branch verification |
 | `fetch` | Write requested files into host-owned `dest_dir` | Host validates exact file set, pinned commit, path containment, copies to host-owned temp inodes, verifies SHA-256 before install, commits atomically, and cleans up `dest_dir` |
