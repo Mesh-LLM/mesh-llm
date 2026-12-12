@@ -23,7 +23,7 @@
 <link rel="icon" href="/mesh-llm-logo.svg" type="image/svg+xml">
 
 <link rel="stylesheet" href="/assets/site.generated.css">
-<style>body nav.top,.js body.home-intro nav.top,body.is-stage2-active:not(.is-stage2-complete) nav.top{opacity:1!important;pointer-events:auto!important;transform:none!important}.hero-title-loop{opacity:1!important;visibility:visible!important;transform:none!important}.hero-title-subtitle{display:none!important}.hero-title-heading,.hero-title-heading *{opacity:1!important;visibility:visible!important;transform:none!important;filter:none!important;clip-path:none!important;color:#fff!important}.mx-herosub{max-width:36rem;color:#a1a1aa;font-size:1.15rem;line-height:1.5;margin-top:14px}</style>
+<style>body nav.top,.js body.home-intro nav.top,body.is-stage2-active:not(.is-stage2-complete) nav.top{opacity:1!important;pointer-events:auto!important;transform:none!important}.hero-title-loop{opacity:1!important;visibility:visible!important;transform:none!important}.hero-title-subtitle{display:none!important}.hero-title-heading,.hero-title-heading *{opacity:1!important;visibility:visible!important;transform:none!important;filter:none!important;clip-path:none!important;color:#fff!important;text-shadow:none!important;font-family:var(--font-display,Geist),Geist,sans-serif!important;font-weight:700!important;letter-spacing:-0.02em!important}.hero-title-loop .hero-title-heading{margin-left:0!important;padding-left:0!important;left:0!important}.hero-viz,.hero-viz *{opacity:1!important;filter:none!important}.hero-title-loop{max-width:min(36rem,calc(100vw - 2rem))!important;margin-left:max(1rem,calc((100vw - 75rem)/2))!important;padding-left:0!important}.mx-herosub{max-width:min(24rem,100%);text-shadow:0 0 12px #09090b,0 0 4px #09090b;color:#a1a1aa;font-size:1.15rem;line-height:1.5;margin-top:14px}</style>
 
 
   <script>
@@ -462,12 +462,12 @@
   <div class="shell">
     <div class="sec-head grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,34rem)] xl:items-end xl:gap-8">
       <div>
-        <h2 class="title max-w-4xl text-balance font-display text-[clamp(2rem,7vw,4rem)] leading-[0.98] tracking-normal text-fg xl:text-[clamp(2.75rem,5vw,4.25rem)] xl:leading-[0.96]">Two lines to join a mesh</h2>
+        <h2 class="title max-w-4xl text-balance font-display text-[clamp(2rem,7vw,4rem)] leading-[0.98] tracking-normal text-fg xl:text-[clamp(2.75rem,5vw,4.25rem)] xl:leading-[0.96]">Four ways in</h2>
       </div>
-      <p class="sec-copy max-w-[42rem] text-pretty text-base leading-7 text-muted sm:text-lg">Every machine you add brings its spare compute and its models. The mesh routes each request to the best one free, splits models too big for any single machine, and keeps idle hardware busy. </p>
+      <p class="sec-copy max-w-[42rem] text-pretty text-base leading-7 text-muted sm:text-lg">Public or private. Share a token and your team's machines join the same pool.</p>
     </div>
 
-    <div class="mx-run"><div class="mx-inst"><p class="mx-kicker">Install</p><code>curl -fsSL https://meshllm.cloud/install.sh | bash</code></div><div><p class="mx-kicker">Join the public mesh</p><code>mesh-llm serve --auto</code><small>Use models others serve, and serve your own.</small></div><div><p class="mx-kicker">Keep it private</p><code>mesh-llm serve --model Qwen3-8B</code><small>Your machines only. Nothing gets published.</small></div><div><p class="mx-kicker">Invite your team</p><code>mesh-llm serve --join &lt;token&gt;</code><small>Share a token; their machines join your pool.</small></div><div><p class="mx-kicker">Just use it</p><code>mesh-llm client --auto</code><small>No GPU needed. Get the API, the mesh does the work.</small></div></div>
+    <div class="mx-run"><div><p class="mx-kicker">Join the public mesh</p><code>mesh-llm serve --auto</code><small>Use models others serve, and serve your own.</small></div><div><p class="mx-kicker">Keep it private</p><code>mesh-llm serve --model Qwen3-8B</code><small>Your machines only. Nothing gets published.</small></div><div><p class="mx-kicker">Invite your team</p><code>mesh-llm serve --join &lt;token&gt;</code><small>Share a token; their machines join your pool.</small></div><div><p class="mx-kicker">Just use it</p><code>mesh-llm client --auto</code><small>No GPU needed. Get the API, the mesh does the work.</small></div></div>
 <style>.mx-run{display:grid;gap:12px;margin-top:24px}@media(min-width:900px){.mx-run{grid-template-columns:repeat(4,1fr)}.mx-inst{grid-column:1/-1}}}.mx-run>div{border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:14px;background:#0b0f17}.mx-run code{white-space:nowrap;color:#e4e4e7;font-size:.85rem;word-break:break-all}.mx-run small{display:block;color:#a1a1aa;margin-top:6px}.mx-run .mx-kicker{font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:#86efac;margin:0 0 6px}</style>
     <div class="mx-grid">
       <!-- ROUTER -->
@@ -501,7 +501,7 @@
         <div class="mx-split-viz" aria-hidden="true">
           <div class="mx-stages">
             <div class="mx-st"><b>Mac mini</b><small>layers 0–20</small></div>
-            <div class="mx-st"><b>Linux box · RTX 3090</b><small>layers 21–40</small></div>
+            <div class="mx-st"><b>Linux box · RTX 4090</b><small>layers 21–40</small></div>
             <div class="mx-st"><b>MacBook Pro</b><small>layers 41–61</small></div>
             <i class="mx-r ra"></i><i class="mx-r rb"></i><i class="mx-r rc"></i>
           </div>
