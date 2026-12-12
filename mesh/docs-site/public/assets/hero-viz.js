@@ -36,12 +36,12 @@
   if (isSafari) document.documentElement.classList.add('is-safari');
 
   var nodes = [
-    { id: 'workstation', type: '96GB VRAM', label: 'workstation', x: 1128, y: 392, r: 34, color: '#60a5fa', icon: 'Monitor', primary: true },
-    { id: 'laptop', type: '24GB VRAM', label: 'laptop', x: 396, y: 168, r: 26, color: '#93c5fd', icon: 'Laptop' },
-    { id: 'server', type: '768GB VRAM', label: 'server', x: 666, y: 274, r: 42, color: '#22c55e', icon: 'Server', target: true },
-    { id: 'mini', type: '8GB VRAM', label: 'mini pc', x: 746, y: 122, r: 28, color: '#38bdf8', icon: 'Router' },
-    { id: 'gpu', type: '32GB VRAM', label: 'gpu rig', x: 210, y: 284, r: 36, color: '#86efac', icon: 'Gpu' },
-    { id: 'cloud', type: '192GB VRAM', label: 'cloud node', x: 1240, y: 214, r: 30, color: '#a5b4fc', icon: 'Cloud' },
+    { id: 'workstation', type: 'Qwen3.8 27B', label: 'Linux · RTX 4090', x: 1128, y: 392, r: 34, color: '#60a5fa', icon: 'Monitor', primary: true },
+    { id: 'laptop', type: 'idle → Gemma 4', label: 'MacBook Pro', x: 396, y: 168, r: 26, color: '#93c5fd', icon: 'Laptop' },
+    { id: 'server', type: 'Laguna S 2.1 · slice', label: 'Mac Studio', x: 666, y: 274, r: 42, color: '#22c55e', icon: 'Server', target: true },
+    { id: 'mini', type: 'Laguna · slice', label: 'Mac mini', x: 746, y: 122, r: 28, color: '#38bdf8', icon: 'Router' },
+    { id: 'gpu', type: 'Laguna · slice', label: 'RTX 3090 box', x: 210, y: 284, r: 36, color: '#86efac', icon: 'Gpu' },
+    { id: 'cloud', type: 'Qwen3-VL · vision', label: 'GPU between jobs', x: 1240, y: 214, r: 30, color: '#a5b4fc', icon: 'Cloud' },
   ];
 
   var edges = [
