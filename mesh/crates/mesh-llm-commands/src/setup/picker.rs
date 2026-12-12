@@ -1,20 +1,25 @@
-//! Setup's attended plugin picker: one multi-select
-//! instead of a question per plugin. Every disclosed plugin starts checked —
-//! installing them is the default — and space toggles, enter confirms.
+//! Setup's attended plugin picker: one multi-select instead of a question per
+//! plugin. Every disclosed plugin starts checked — installing them is the
+//! default — and space toggles, enter confirms.
 //!
-//! Raw keys come from crossterm: arrows (or j/k) move, space toggles, enter
-//! submits, Esc and Ctrl-C abort. Redraws erase the exact rows the previous
-//! frame occupied — wrapping included — with only cursor-up and erase-line,
-//! which every terminal honors; save/restore-cursor is deliberately avoided
-//! because embedded terminals often ignore it. A terminal that cannot go
-//! raw, and a piped stdin, return `None`; the caller treats that as "install
-//! nothing", the same as today's declined prompts, and setup offers the
-//! plugins again later.
+//! The frame is rendered by ratatui on an inline viewport, the same terminal
+//! stack the dashboard uses: ratatui owns the redraw (buffer diffs, absolute
+//! cursor addressing, wrap-aware rows) and nothing here hand-rolls erase
+//! math. Keys come from crossterm: arrows (or j/k) move, space toggles,
+//! enter submits, Esc and Ctrl-C abort. A terminal that cannot go raw, a
+//! piped stdin, or a JSON sink that owns the console return `None`; the
+//! caller treats that as "install nothing", the same as today's declined
+//! prompts, and setup offers the plugins again later.
 
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
 
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
-use unicode_width::UnicodeWidthStr;
+use ratatui::{
+    Frame, Terminal, TerminalOptions, Viewport,
+    backend::CrosstermBackend,
+    text::{Line, Text},
+    widgets::{Clear, Paragraph, Widget, Wrap},
+};
 
 /// The picker's question, shown above the rows while selecting.
 pub(crate) const PICKER_MESSAGE: &str =
@@ -29,17 +34,34 @@ pub(crate) fn initial_checks(row_count: usize) -> Vec<bool> {
 /// Ask which rows to keep. Returns the checked state per row in the order
 /// given, or `None` when the operator aborted or no terminal is attached.
 pub(crate) fn multi_select(message: &str, rows: &[String]) -> Option<Vec<bool>> {
-    if rows.is_empty() || !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+    if rows.is_empty()
+        || !io::stdin().is_terminal()
+        || !io::stderr().is_terminal()
+        || mesh_llm_events::json_mode_enabled()
+        || mesh_llm_events::interactive_tui_active()
+    {
         return None;
     }
+    crossterm::terminal::enable_raw_mode().ok()?;
+    let picked = run_picker(message, rows);
+    let _ = crossterm::terminal::disable_raw_mode();
+    picked
+}
+
+fn run_picker(message: &str, rows: &[String]) -> Option<Vec<bool>> {
     let mut checks = initial_checks(rows.len());
     let mut cursor = 0usize;
-    crossterm::terminal::enable_raw_mode().ok()?;
-    let mut err = mesh_llm_events::console_err();
-    let _ = crossterm::execute!(err, crossterm::cursor::Hide);
-    let frame = render_frame(message, rows, &checks, cursor);
-    let _ = write_frame(&mut err, &frame);
-    let mut drawn_rows = frame_rows(&frame, terminal_columns());
+    let height = viewport_height(message, rows, terminal_columns());
+    let backend = CrosstermBackend::new(mesh_llm_events::console_err());
+    let mut terminal = Terminal::with_options(
+        backend,
+        TerminalOptions {
+            viewport: Viewport::Inline(height),
+        },
+    )
+    .ok()?;
+
+    let _ = terminal.draw(|frame| render(frame, message, rows, &checks, cursor));
     let picked = loop {
         let Ok(Event::Key(key)) = event::read() else {
             continue;
@@ -55,78 +77,93 @@ pub(crate) fn multi_select(message: &str, rows: &[String]) -> Option<Vec<bool>> 
             (KeyCode::Enter, _) => break Some(std::mem::take(&mut checks)),
             _ => continue,
         }
-        let frame = render_frame(message, rows, &checks, cursor);
-        let _ = erase_frame(&mut err, drawn_rows);
-        let _ = write_frame(&mut err, &frame);
-        drawn_rows = frame_rows(&frame, terminal_columns());
+        let _ = terminal.draw(|frame| render(frame, message, rows, &checks, cursor));
     };
-    let _ = erase_frame(&mut err, drawn_rows);
-    let _ = crossterm::terminal::disable_raw_mode();
-    let _ = crossterm::execute!(err, crossterm::cursor::Show);
+    // Blank the viewport out and park the cursor at its first row, where the
+    // caller prints the record. ratatui addresses every cell absolutely, so
+    // this erases exactly the rows the picker occupied — wrapping included —
+    // with no line counting of our own. `Frame::set_cursor_position` is
+    // absolute on the backend, so anchor to the viewport's own origin rather
+    // than Position::ORIGIN, which is the top of the screen.
+    let _ = terminal.draw(|frame| {
+        Clear.render(frame.area(), frame.buffer_mut());
+        frame.set_cursor_position(frame.area().as_position());
+    });
     picked
 }
 
-/// One frame of the picker: the question, then each row with its cursor and
-/// checkbox. Lines join with `\r\n` because raw mode does no line ending of
-/// its own.
-fn render_frame(message: &str, rows: &[String], checks: &[bool], cursor: usize) -> String {
-    let mut lines = vec![format!("◆  {message}")];
+/// Draw one frame of the picker: the question, then each row with its cursor
+/// and checkbox. Paragraph wraps rows wider than the viewport, so no width
+/// math lives in the render path.
+fn render(frame: &mut Frame, message: &str, rows: &[String], checks: &[bool], cursor: usize) {
+    let lines: Vec<Line<'_>> = picker_lines(message, rows, checks, cursor);
+    Paragraph::new(Text::from(lines))
+        .wrap(Wrap { trim: false })
+        .render(frame.area(), frame.buffer_mut());
+}
+
+/// The picker's logical lines: the question, then each row with its cursor
+/// and checkbox. The drawn frame and the viewport height both come from this
+/// one place, so they can never disagree about what the picker contains.
+fn picker_lines<'a>(
+    message: &'a str,
+    rows: &'a [String],
+    checks: &'a [bool],
+    cursor: usize,
+) -> Vec<Line<'a>> {
+    let mut lines = vec![Line::from(format!("◆  {message}"))];
     for (index, row) in rows.iter().enumerate() {
         let pointer = if index == cursor { "❯" } else { " " };
         let checkbox = if checks[index] { "◉" } else { "◯" };
-        lines.push(format!("│  {pointer} {checkbox} {row}"));
+        lines.push(Line::from(format!("│  {pointer} {checkbox} {row}")));
     }
-    lines.join("\r\n")
+    lines
 }
 
-/// Terminal width in columns, for wrap math; 80 when it cannot be read.
-fn terminal_columns() -> usize {
+/// Terminal width in columns, for the viewport height; 80 when it cannot be
+/// read.
+fn terminal_columns() -> u16 {
     crossterm::terminal::size()
-        .map(|(columns, _)| columns as usize)
+        .map(|(columns, _)| columns)
         .unwrap_or(80)
         .max(1)
 }
 
-/// How many terminal rows `frame` occupies at `columns`: a line wider than
-/// the terminal wraps onto several rows, and a redraw has to clear every one
-/// of them. Counting logical lines instead leaves the wrapped tail behind
-/// and marches the frame down the screen on every keypress.
-fn frame_rows(frame: &str, columns: usize) -> usize {
-    frame
-        .lines()
+/// How many terminal rows the picker needs: each line occupies at least
+/// `width ÷ columns` rows once the terminal wraps it. Paragraph's word wrap
+/// can only use fewer rows than that, so this is a safe upper bound — and
+/// ratatui erases the whole viewport on exit, so spare rows leave nothing
+/// behind.
+fn viewport_height(message: &str, rows: &[String], columns: u16) -> u16 {
+    let columns = usize::from(columns.max(1));
+    let checks = initial_checks(rows.len());
+    let rows_needed: usize = picker_lines(message, rows, &checks, 0)
+        .iter()
         .map(|line| line.width().div_ceil(columns).max(1))
-        .sum()
-}
-
-/// Erase a frame of `row_count` terminal rows, ending at the frame's first
-/// row. Only cursor-up and erase-line are used: they work in every terminal,
-/// unlike save/restore-cursor, which embedded terminals often ignore.
-fn erase_frame(err: &mut impl Write, row_count: usize) -> io::Result<()> {
-    if row_count == 0 {
-        return Ok(());
-    }
-    write!(err, "\r\x1b[2K")?;
-    for _ in 1..row_count {
-        write!(err, "\x1b[1A\x1b[2K")?;
-    }
-    err.flush()
-}
-
-/// Write the frame at the cursor; the caller erases the previous frame first.
-fn write_frame(err: &mut impl Write, frame: &str) -> io::Result<()> {
-    write!(err, "{frame}")?;
-    err.flush()
+        .sum();
+    u16::try_from(rows_needed).unwrap_or(u16::MAX)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::{backend::TestBackend, layout::Rect};
 
     fn rows() -> Vec<String> {
         vec![
             "capsules   v0.1.26  Keeps a signed, digest-only record.".to_string(),
             "flash-moe  v0.1.2   Connects mesh-llm to a Flash-MoE endpoint.".to_string(),
         ]
+    }
+
+    /// The text a `TestBackend` shows on one row, trailing blanks trimmed.
+    fn row_text(backend: &TestBackend, y: u16) -> String {
+        let buffer = backend.buffer();
+        let mut line = String::new();
+        for x in 0..buffer.area().width {
+            line.push_str(buffer[(x, y)].symbol());
+        }
+        line.trim_end().to_string()
     }
 
     #[test]
@@ -136,53 +173,114 @@ mod tests {
 
     #[test]
     fn the_frame_shows_the_question_and_one_marked_row_per_plugin() {
-        let frame = render_frame(PICKER_MESSAGE, &rows(), &[true, false], 1);
-        let lines: Vec<&str> = frame.split("\r\n").collect();
-        assert_eq!(lines.len(), 3, "{frame}");
-        assert_eq!(lines[0], format!("◆  {PICKER_MESSAGE}"));
+        let backend = TestBackend::new(100, 4);
+        let mut terminal = Terminal::with_options(
+            backend,
+            TerminalOptions {
+                viewport: Viewport::Fixed(Rect::new(0, 0, 100, 4)),
+            },
+        )
+        .unwrap();
+        terminal
+            .draw(|frame| render(frame, PICKER_MESSAGE, &rows(), &[true, false], 1))
+            .unwrap();
+
         assert_eq!(
-            lines[1],
+            row_text(terminal.backend(), 0),
+            format!("◆  {PICKER_MESSAGE}")
+        );
+        assert_eq!(
+            row_text(terminal.backend(), 1),
             "│    ◉ capsules   v0.1.26  Keeps a signed, digest-only record."
         );
         assert_eq!(
-            lines[2],
+            row_text(terminal.backend(), 2),
             "│  ❯ ◯ flash-moe  v0.1.2   Connects mesh-llm to a Flash-MoE endpoint."
+        );
+        assert_eq!(
+            row_text(terminal.backend(), 3),
+            "",
+            "one spare row stays blank"
         );
     }
 
     #[test]
     fn the_cursor_and_the_checkbox_move_independently() {
-        let frame = render_frame(PICKER_MESSAGE, &rows(), &[false, true], 0);
-        let lines: Vec<&str> = frame.split("\r\n").collect();
+        let backend = TestBackend::new(100, 3);
+        let mut terminal = Terminal::with_options(
+            backend,
+            TerminalOptions {
+                viewport: Viewport::Fixed(Rect::new(0, 0, 100, 3)),
+            },
+        )
+        .unwrap();
+        terminal
+            .draw(|frame| render(frame, PICKER_MESSAGE, &rows(), &[false, true], 0))
+            .unwrap();
+
         assert_eq!(
-            lines[1],
+            row_text(terminal.backend(), 1),
             "│  ❯ ◯ capsules   v0.1.26  Keeps a signed, digest-only record."
         );
         assert_eq!(
-            lines[2],
+            row_text(terminal.backend(), 2),
             "│    ◉ flash-moe  v0.1.2   Connects mesh-llm to a Flash-MoE endpoint."
         );
     }
 
     #[test]
-    fn the_frame_counts_wrapped_rows_not_logical_lines() {
-        let fits = "x".repeat(70);
-        let wraps = "y".repeat(100);
-        let frame = format!("{fits}\r\n{wraps}\r\n{fits}");
-        assert_eq!(frame_rows(&frame, 80), 4, "1 + 2 wrapped + 1");
-        assert_eq!(frame_rows(&"z".repeat(160), 80), 2, "exact multiple");
-        assert_eq!(frame_rows("", 80), 0, "an empty frame occupies no rows");
-        assert_eq!(frame_rows(&wraps, 1), 100);
+    fn a_row_wider_than_the_terminal_wraps_inside_the_viewport() {
+        let rows = vec![format!("capsules  v0.1.26  {}", "w".repeat(80))];
+        let columns = 30;
+        let height = viewport_height("q", &rows, columns);
+        let backend = TestBackend::new(columns, height);
+        let mut terminal = Terminal::with_options(
+            backend,
+            TerminalOptions {
+                viewport: Viewport::Fixed(Rect::new(0, 0, columns, height)),
+            },
+        )
+        .unwrap();
+        terminal
+            .draw(|frame| render(frame, "q", &rows, &[true], 0))
+            .unwrap();
+
+        assert_eq!(row_text(terminal.backend(), 0), "◆  q");
+        assert!(
+            row_text(terminal.backend(), 1).starts_with("│  ❯ ◉ capsules  v0.1.26"),
+            "{}",
+            row_text(terminal.backend(), 1)
+        );
+        assert!(
+            !row_text(terminal.backend(), height - 1).is_empty(),
+            "the wrapped tail must fit inside the viewport height"
+        );
     }
 
     #[test]
-    fn the_redraw_erases_every_row_the_previous_frame_occupied() {
-        let mut buf = Vec::new();
-        erase_frame(&mut buf, 0).unwrap();
-        assert!(buf.is_empty(), "the first frame erases nothing");
+    fn the_viewport_height_counts_wrapped_rows_not_logical_lines() {
+        let rows: Vec<String> = Vec::new();
+        assert_eq!(
+            viewport_height("q", &rows, 80),
+            1,
+            "the question line alone occupies one row"
+        );
 
-        let mut buf = Vec::new();
-        erase_frame(&mut buf, 3).unwrap();
-        assert_eq!(buf, b"\r\x1b[2K\x1b[1A\x1b[2K\x1b[1A\x1b[2K");
+        let rows = vec!["x".repeat(100)];
+        assert_eq!(
+            viewport_height("q", &rows, 80),
+            3,
+            "prompt + 2 wrapped rows"
+        );
+        assert_eq!(
+            viewport_height("q", &["x".repeat(153)], 80),
+            3,
+            "an exact wrap multiple: the 7-column row prefix fills 160 columns"
+        );
+        assert_eq!(
+            viewport_height("q", &["x".repeat(100)], 1),
+            111,
+            "one column: the 4-column prompt and 107-column row each take one row per column"
+        );
     }
 }

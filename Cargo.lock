@@ -3963,6 +3963,7 @@ dependencies = [
  "mesh-llm-tui",
  "nix 0.31.3",
  "rand 0.10.2",
+ "ratatui",
  "reqwest",
  "rpassword",
  "serde",
@@ -3986,7 +3987,6 @@ dependencies = [
  "tokio",
  "toml 1.1.6+spec-1.1.0",
  "toml_edit 0.25.13+spec-1.1.0",
- "unicode-width",
  "url",
  "zeroize",
 ]
