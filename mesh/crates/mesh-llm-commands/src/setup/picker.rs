@@ -3,14 +3,18 @@
 //! installing them is the default — and space toggles, enter confirms.
 //!
 //! Raw keys come from crossterm: arrows (or j/k) move, space toggles, enter
-//! submits, Esc and Ctrl-C abort. A terminal that cannot go raw, and a piped
-//! stdin, return `None`; the caller treats that as "install nothing", the
-//! same as today's declined prompts, and setup offers the plugins again
-//! later.
+//! submits, Esc and Ctrl-C abort. Redraws erase the exact rows the previous
+//! frame occupied — wrapping included — with only cursor-up and erase-line,
+//! which every terminal honors; save/restore-cursor is deliberately avoided
+//! because embedded terminals often ignore it. A terminal that cannot go
+//! raw, and a piped stdin, return `None`; the caller treats that as "install
+//! nothing", the same as today's declined prompts, and setup offers the
+//! plugins again later.
 
 use std::io::{self, IsTerminal, Write};
 
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use unicode_width::UnicodeWidthStr;
 
 /// The picker's question, shown above the rows while selecting.
 pub(crate) const PICKER_MESSAGE: &str =
@@ -33,11 +37,9 @@ pub(crate) fn multi_select(message: &str, rows: &[String]) -> Option<Vec<bool>> 
     crossterm::terminal::enable_raw_mode().ok()?;
     let mut err = mesh_llm_events::console_err();
     let _ = crossterm::execute!(err, crossterm::cursor::Hide);
-    let _ = draw_frame(
-        &mut err,
-        &render_frame(message, rows, &checks, cursor),
-        true,
-    );
+    let frame = render_frame(message, rows, &checks, cursor);
+    let _ = write_frame(&mut err, &frame);
+    let mut drawn_rows = frame_rows(&frame, terminal_columns());
     let picked = loop {
         let Ok(Event::Key(key)) = event::read() else {
             continue;
@@ -53,13 +55,12 @@ pub(crate) fn multi_select(message: &str, rows: &[String]) -> Option<Vec<bool>> 
             (KeyCode::Enter, _) => break Some(std::mem::take(&mut checks)),
             _ => continue,
         }
-        let _ = draw_frame(
-            &mut err,
-            &render_frame(message, rows, &checks, cursor),
-            false,
-        );
+        let frame = render_frame(message, rows, &checks, cursor);
+        let _ = erase_frame(&mut err, drawn_rows);
+        let _ = write_frame(&mut err, &frame);
+        drawn_rows = frame_rows(&frame, terminal_columns());
     };
-    let _ = clear_frame(&mut err);
+    let _ = erase_frame(&mut err, drawn_rows);
     let _ = crossterm::terminal::disable_raw_mode();
     let _ = crossterm::execute!(err, crossterm::cursor::Show);
     picked
@@ -78,26 +79,42 @@ fn render_frame(message: &str, rows: &[String], checks: &[bool], cursor: usize) 
     lines.join("\r\n")
 }
 
-/// Draw the picker at its anchor. The first frame saves the cursor position
-/// (DECSC); every later frame restores it (DECRC) and erases to the end of
-/// the screen (ED 0) before writing, so a row that wraps onto several
-/// terminal rows is cleared whole. Counting logical lines instead would
-/// undercount the wrapped rows and march the frame down the screen on every
-/// keypress.
-fn draw_frame(err: &mut impl Write, frame: &str, first: bool) -> io::Result<()> {
-    if first {
-        write!(err, "\x1b7")?;
-    } else {
-        write!(err, "\x1b8\x1b[0J")?;
+/// Terminal width in columns, for wrap math; 80 when it cannot be read.
+fn terminal_columns() -> usize {
+    crossterm::terminal::size()
+        .map(|(columns, _)| columns as usize)
+        .unwrap_or(80)
+        .max(1)
+}
+
+/// How many terminal rows `frame` occupies at `columns`: a line wider than
+/// the terminal wraps onto several rows, and a redraw has to clear every one
+/// of them. Counting logical lines instead leaves the wrapped tail behind
+/// and marches the frame down the screen on every keypress.
+fn frame_rows(frame: &str, columns: usize) -> usize {
+    frame
+        .lines()
+        .map(|line| line.width().div_ceil(columns).max(1))
+        .sum()
+}
+
+/// Erase a frame of `row_count` terminal rows, ending at the frame's first
+/// row. Only cursor-up and erase-line are used: they work in every terminal,
+/// unlike save/restore-cursor, which embedded terminals often ignore.
+fn erase_frame(err: &mut impl Write, row_count: usize) -> io::Result<()> {
+    if row_count == 0 {
+        return Ok(());
     }
-    write!(err, "{frame}")?;
+    write!(err, "\r\x1b[2K")?;
+    for _ in 1..row_count {
+        write!(err, "\x1b[1A\x1b[2K")?;
+    }
     err.flush()
 }
 
-/// Remove the picker: back to the anchor, erase the frame whatever its
-/// wrapped height was.
-fn clear_frame(err: &mut impl Write) -> io::Result<()> {
-    write!(err, "\x1b8\x1b[0J")?;
+/// Write the frame at the cursor; the caller erases the previous frame first.
+fn write_frame(err: &mut impl Write, frame: &str) -> io::Result<()> {
+    write!(err, "{frame}")?;
     err.flush()
 }
 
@@ -148,19 +165,24 @@ mod tests {
     }
 
     #[test]
-    fn the_first_frame_saves_an_anchor_and_a_redraw_clears_below_it() {
+    fn the_frame_counts_wrapped_rows_not_logical_lines() {
+        let fits = "x".repeat(70);
+        let wraps = "y".repeat(100);
+        let frame = format!("{fits}\r\n{wraps}\r\n{fits}");
+        assert_eq!(frame_rows(&frame, 80), 4, "1 + 2 wrapped + 1");
+        assert_eq!(frame_rows(&"z".repeat(160), 80), 2, "exact multiple");
+        assert_eq!(frame_rows("", 80), 0, "an empty frame occupies no rows");
+        assert_eq!(frame_rows(&wraps, 1), 100);
+    }
+
+    #[test]
+    fn the_redraw_erases_every_row_the_previous_frame_occupied() {
         let mut buf = Vec::new();
-        draw_frame(&mut buf, "frame", true).unwrap();
-        assert!(buf.starts_with(b"\x1b7"), "{buf:?}");
-        assert!(buf.ends_with(b"frame"), "{buf:?}");
+        erase_frame(&mut buf, 0).unwrap();
+        assert!(buf.is_empty(), "the first frame erases nothing");
 
         let mut buf = Vec::new();
-        draw_frame(&mut buf, "frame", false).unwrap();
-        assert!(buf.starts_with(b"\x1b8\x1b[0J"), "{buf:?}");
-        assert!(buf.ends_with(b"frame"), "{buf:?}");
-
-        let mut buf = Vec::new();
-        clear_frame(&mut buf).unwrap();
-        assert_eq!(buf, b"\x1b8\x1b[0J");
+        erase_frame(&mut buf, 3).unwrap();
+        assert_eq!(buf, b"\r\x1b[2K\x1b[1A\x1b[2K\x1b[1A\x1b[2K");
     }
 }
