@@ -253,7 +253,10 @@ one of them: a 403 before a 402, then a deny with a reason, then the plugin name
 A candidate that was skipped contributes nothing to the answer.
 A reason is shown to a caller, so put no secrets or internal detail in it.
 
-Host fan-out shares one absolute deadline across plugins. Deny wins over allow;
+The host runs hooks concurrently from a common phase start. Each hook gets
+the smaller of its declared and granted `deadline_ms`. A short deadline
+cannot cut another hook's time. Opening response streams starts a new phase
+with the same per-plugin limits. Deny wins over allow;
 a required unavailable policy produces a stable OpenAI 503 hook error, while a
 policy denial produces 403, or the 402 a plugin asks for when the caller can
 satisfy its gate and retry. Best-effort observer faults mark evidence incomplete
