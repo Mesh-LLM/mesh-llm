@@ -243,11 +243,14 @@ pub async fn resolve_model_spec(input: &Path) -> Result<PathBuf> {
 }
 
 /// Resolve a model specification requested by a remote mesh peer (split stage
-/// load). Direct plugin URI schemes (`bt://`, `magnet:?`, `ipfs://`, etc.) are
-/// unconditionally refused on this path so a peer can never trigger a direct
-/// plugin download on a node.
+/// load). Peer-originated loads unconditionally exclude `model_source.v1`
+/// plugins for both direct URI schemes and repo-addressed fallback so a remote
+/// peer can never trigger a plugin download on this node.
 pub async fn resolve_model_spec_for_peer(input: &Path) -> Result<PathBuf> {
-    resolve_model_spec_inner(input, true, false).await
+    super::download_policy::with_peer_originated_download(resolve_model_spec_inner(
+        input, true, false,
+    ))
+    .await
 }
 
 pub async fn resolve_model_spec_with_progress(input: &Path, progress: bool) -> Result<PathBuf> {
@@ -345,6 +348,7 @@ async fn resolve_model_spec_inner(
 
 mod downloaded_path;
 pub(crate) mod source_chain;
+pub use source_chain::read_repo_range_via_plugin;
 #[cfg(test)]
 mod source_chain_tests;
 
@@ -383,23 +387,45 @@ pub async fn show_exact_model(input: &str) -> Result<ModelDetails> {
             let catalog =
                 matching_remote_catalog_model_for_huggingface(&repo, revision.as_deref(), &file);
             let download_url = huggingface_resolve_url(&repo, revision.as_deref(), &file);
+            let allow_hf_probe = !super::download_policy::is_offline_mode()
+                && super::download_policy::effective_sources_for_target(
+                    Some(input.as_str()),
+                    Some(&repo),
+                )
+                .iter()
+                .any(|source| {
+                    source.eq_ignore_ascii_case(mesh_llm_config::BUILTIN_HUGGINGFACE_SOURCE)
+                });
             let size_label = match catalog {
                 Some(ref model) => model.size.clone(),
-                None => remote_size_label(&download_url).await,
+                None if allow_hf_probe => {
+                    let probe_url = huggingface_probe_url(&download_url);
+                    remote_size_label(&probe_url).await
+                }
+                None => None,
             };
             let capabilities = match catalog {
                 Some(ref model) => {
                     let base = capabilities::infer_remote_catalog_capabilities(model);
-                    let remote = capabilities::infer_remote_hf_capabilities(
-                        &repo,
-                        revision.as_deref(),
-                        &file,
-                        None,
-                    )
-                    .await;
+                    let remote = if allow_hf_probe {
+                        capabilities::infer_remote_hf_capabilities(
+                            &repo,
+                            revision.as_deref(),
+                            &file,
+                            None,
+                        )
+                        .await
+                    } else {
+                        capabilities::infer_remote_hf_capabilities_with_metadata(
+                            &repo,
+                            &file,
+                            None,
+                            &[],
+                        )
+                    };
                     merge_capabilities(base, remote)
                 }
-                None => {
+                None if allow_hf_probe => {
                     capabilities::infer_remote_hf_capabilities(
                         &repo,
                         revision.as_deref(),
@@ -408,6 +434,12 @@ pub async fn show_exact_model(input: &str) -> Result<ModelDetails> {
                     )
                     .await
                 }
+                None => capabilities::infer_remote_hf_capabilities_with_metadata(
+                    &repo,
+                    &file,
+                    None,
+                    &[],
+                ),
             };
             Ok(ModelDetails {
                 display_name: Path::new(&file)
@@ -999,7 +1031,7 @@ async fn fetch_repo_sibling_entries(
         }
     }
 
-    let sources = super::download_policy::effective_sources_for_model(None);
+    let sources = super::download_policy::effective_sources_for_target(None, Some(repo));
     let mut last_error: Option<anyhow::Error> = None;
 
     for source in &sources {
@@ -1117,6 +1149,17 @@ async fn resolve_huggingface_file(
     revision: Option<&str>,
     file: &str,
 ) -> Result<String> {
+    if skippy_model_ref::is_safetensors_model_ref(file) {
+        bail!(
+            "{repo}/{file}: {}",
+            skippy_model_ref::SAFETENSORS_SERVING_GUIDANCE
+        );
+    }
+    // An explicitly named `.gguf` needs no sibling listing — allowing
+    // fetch-only `model_source.v1` plugins (without `describe`) to serve it.
+    if file.ends_with(".gguf") {
+        return Ok(file.to_string());
+    }
     let revision = revision.unwrap_or("main");
     let sibling_entries = fetch_repo_sibling_entries(repo, revision).await?;
     resolve_huggingface_file_from_sibling_entries(repo, Some(revision), file, &sibling_entries)
@@ -1125,6 +1168,23 @@ async fn resolve_huggingface_file(
 
 pub(super) fn huggingface_resolve_url(repo: &str, revision: Option<&str>, file: &str) -> String {
     skippy_model_resolver::huggingface_resolve_url(repo, revision, file)
+}
+
+fn huggingface_probe_url(download_url: &str) -> String {
+    let endpoint = std::env::var("HF_ENDPOINT")
+        .ok()
+        .map(|value| value.trim().trim_end_matches('/').to_string())
+        .filter(|value| !value.is_empty());
+    match endpoint {
+        Some(base) => {
+            if let Some(rest) = download_url.strip_prefix("https://huggingface.co") {
+                format!("{base}{rest}")
+            } else {
+                download_url.to_string()
+            }
+        }
+        None => download_url.to_string(),
+    }
 }
 
 pub(super) fn file_preference_score(file: &str) -> usize {

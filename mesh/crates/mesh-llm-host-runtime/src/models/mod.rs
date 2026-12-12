@@ -53,8 +53,9 @@ pub use resolve::{
     show_model_variants_with_progress,
 };
 pub use search::{
-    annotate_search_payload_with_model_sources, search_catalog_json_payload, search_catalog_models,
-    search_huggingface, search_huggingface_json_payload,
+    annotate_search_payload_with_model_sources, append_model_source_search_hits,
+    search_catalog_json_payload, search_catalog_models, search_huggingface,
+    search_huggingface_json_payload,
 };
 pub use skippy_model_hf::search::{SearchArtifactFilter, SearchHit, SearchProgress, SearchSort};
 pub use topology::{ModelMoeInfo, ModelTopology, infer_local_model_topology};

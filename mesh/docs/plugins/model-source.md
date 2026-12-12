@@ -3,18 +3,25 @@
 > Draft contract. It may change before it is released.
 
 A `model_source.v1` plugin provides an alternative transport for acquiring model
-files — for example a BitTorrent/Pirate Face client, a local LAN mirror, an
-enterprise artifact registry, or an IPFS gateway — without baking third-party
-protocols or dependencies into MeshLLM core.
+files — for example a private corporate registry (Artifactory, Harbor/OCI, S3,
+GCS, R2), a local NAS mirror, an enterprise CDN, an air-gapped cache,
+BitTorrent/Pirate Face, or IPFS — without baking third-party protocols or
+dependencies into MeshLLM core.
 
 ## Division of responsibilities
 
-The **plugin** owns only transport and source-specific indexing:
+The **plugin** owns transport, indexing, and source-specific credentials (via
+its own `config_schema` and `[[plugin]]` settings):
 
 - Resolving whether a repository or file is listed (`availability`)
+- Optionally resolving a direct URI (`s3://...`, `oci://...`, `nas://...`,
+  `bt://...`, `magnet:?...`) to a stable content ID / ETag / digest (`resolve`)
+- Optionally searching private/non-Hugging-Face catalogs (`search`)
 - Optionally listing repository files, immutable 40-hex commit SHA, and branch
   membership (`describe`)
-- Downloading bytes into a host-owned staging directory (`fetch`)
+- Downloading bytes into a host-owned staging directory (`fetch`) and handling
+  best-effort cancellation (`cancel`)
+- Optionally serving byte ranges (`read_range`) for sparse readers
 - Optionally reacting to verified local cache commits (`notify_cached`) for
   opt-in seeding or peer gossip over `mesh_channel`
 
@@ -25,16 +32,35 @@ The **host** owns every policy, trust, and storage boundary:
   plugin name in `[downloads].sources`, per-model
   `[[models]].download_sources`, or `--download-source <source>`.
 - **Integrity & cache commits:** the host creates a unique staging directory
-  per attempt, verifies every staged file canonicalizes strictly inside
-  `dest_dir`, verifies SHA-256 digests for all files before installing any of
-  them, fails closed when an expected SHA-256 or 40-hex commit SHA is missing,
-  atomically commits blobs and snapshot symlinks into the canonical local cache,
-  and deletes the staging directory on both success and failure.
+  per attempt (and sweeps stale staging directories left by crashes), verifies
+  every staged file canonicalizes strictly inside `dest_dir`, verifies the exact
+  requested file set (rejecting missing or unrequested extra files) and pinned
+  40-hex commit SHA before installing any file, copies each file to a host-owned
+  temporary inode before SHA-256 verification (eliminating TOCTOU against open
+  file descriptors or hardlinks), commits atomically into the canonical local
+  cache, sends best-effort `cancel` on timeout, and deletes the staging
+  directory on both success and failure.
+- **Offline mode:** when `HF_HUB_OFFLINE=1`, the host never falls back to
+  `model_source.v1` plugins on a local cache miss.
 - **License gates / auth errors:** HTTP `401` (`AuthRequired`) and `403`
-  (`Forbidden`) responses from Hugging Face never fall back to a plugin.
-- **Peer stage-fetch isolation:** direct URI schemes declared by a plugin (such
-  as `bt://` or `magnet:?`) are allowed only on local CLI/config paths when the
-  plugin is opted in, and are unconditionally refused on peer stage-fetch paths.
+  (`Forbidden`) responses from Hugging Face never fall back to a plugin. Note
+  that listing a plugin *before* `"huggingface"` consults the plugin first; if a
+  node must enforce Hugging Face auth/license gates for a repository, keep
+  `"huggingface"` ahead of plugins or set `download_sources = ["huggingface"]`
+  on that `[[models]]` entry.
+- **Peer stage-fetch isolation:** remote peers' split-stage loads never invoke
+  `model_source.v1` plugins — neither for direct URI schemes nor for
+  repo-addressed fallback.
+- **Receipt audit trust model:** when `"huggingface"` is in
+  `[downloads].sources`, receipt audits always verify branch membership against
+  Hugging Face and require expected LFS SHA-256 digests from Hugging Face before
+  accepting plugin-fetched bytes. In explicit plugin-only mode (`"huggingface"`
+  omitted, such as an air-gapped private corporate registry or local NAS), the
+  configured plugin's `describe(branch)` and digests act as the operator's trust
+  root (still failing closed unless `branch_contains_commit == Some(true)`).
+- **`notify_cached` scoping:** only opted-in plugins listed in effective sources
+  receive `notify_cached`, and Hugging Face downloads performed with an auth
+  token never emit `notify_cached`.
 - **Admission decoupling:** model admission never depends on a `model_source.v1`
   plugin's availability.
 
@@ -51,9 +77,11 @@ use mesh_llm_plugin::model_source::{
 let plugin = SimplePlugin::new(/* ... */)
     .with_manifest(plugin_manifest![
         model_source()
-            .uri_schemes(["bt", "magnet"])
+            .uri_schemes(["s3", "corp"])
+            .supports_resolve(true)
             .supports_describe(true)
-            .supports_notify_cached(true)
+            .supports_search(true)
+            .supports_range_read(true)
     ])
     .with_model_source(|request, _context| {
         Box::pin(async move {
@@ -61,11 +89,18 @@ let plugin = SimplePlugin::new(/* ... */)
                 ModelSourceRequest::Availability { repo, .. } => {
                     Ok(ModelSourceResponse::Availability(ModelSourceAvailability {
                         listed: true,
+                        summary: Some(format!("mirrored {repo} on corp S3")),
                         ..Default::default()
                     }))
                 }
-                ModelSourceRequest::Describe { .. } => { /* ... */ }
+                ModelSourceRequest::Resolve { .. } => { /* map URI -> content_id / ETag */ }
+                ModelSourceRequest::Search { .. } => { /* return private catalog hits */ }
+                ModelSourceRequest::Describe { .. } => { /* return commit + files */ }
                 ModelSourceRequest::Fetch(fetch) => { /* write files into fetch.dest_dir */ }
+                ModelSourceRequest::Cancel { .. } => {
+                    Ok(ModelSourceResponse::Cancel(ModelSourceAck { accepted: true }))
+                }
+                ModelSourceRequest::ReadRange { .. } => { /* return base64 byte range */ }
                 ModelSourceRequest::NotifyCached { .. } => {
                     Ok(ModelSourceResponse::NotifyCached(ModelSourceAck { accepted: true }))
                 }
@@ -86,10 +121,14 @@ initialize on a host that does not list `model_source.v1` in
 
 | `op` | Purpose | Host behavior |
 |---|---|---|
-| `availability` | Annotate search hits (`listed`, `seeders`, `infohash`, `license_gate`, `metadata`) | Best-effort with a short timeout; never fails search |
-| `describe` | Return immutable 40-hex `revision`, `files`, and optional `branch_contains_commit` | Used for HF-less quant resolution and receipt audit branch verification (receipt audits fail closed unless `branch_contains_commit == Some(true)`) |
-| `fetch` | Write requested files into host-owned `dest_dir` | Host checks path containment, verifies SHA-256 across all files before install, commits atomically, and cleans up `dest_dir` |
-| `notify_cached` | Inform opt-in plugins that the host committed verified model files | Best-effort fan-out to plugins declaring `supports_notify_cached`; never fails a download |
+| `availability` | Annotate search hits (`listed`, `revision`, `content_id`, `size_bytes`, `license_gate`, `summary`, `metadata`) | Best-effort with bounded concurrency and a short timeout; never fails search |
+| `resolve` | Map a direct URI (`s3://`, `oci://`, `nas://`, `bt://`, `magnet:?`) to a stable `content_id` before fetching | Prevents authority/bucket cache collisions and supports cache invalidation for mutable tags |
+| `search` | Surface private or local-only models not listed on Hugging Face | Best-effort; merged into `/api/search` when `supports_search = true` |
+| `describe` | Return immutable 40-hex `revision`, `files`, and optional `branch_contains_commit` | Used for HF-less quant resolution and plugin-only receipt audit branch verification |
+| `fetch` | Write requested files into host-owned `dest_dir` | Host validates exact file set, pinned commit, path containment, copies to host-owned temp inodes, verifies SHA-256 before install, commits atomically, and cleans up `dest_dir` |
+| `cancel` | Best-effort cancellation of an in-flight `fetch_id` | Sent when a fetch times out or is cancelled |
+| `read_range` | Sparse byte-range read for random-access sources (CDN, S3, NAS, mirror) | Optional capability for sparse consumers |
+| `notify_cached` | Inform opted-in plugins that the host committed verified model files | Best-effort fan-out to opted-in plugins declaring `supports_notify_cached`; skipped for token-authenticated HF downloads |
 
 ## Peer gossip and seeding
 

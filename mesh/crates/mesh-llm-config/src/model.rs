@@ -16,7 +16,8 @@ pub use built_in_schema::{
     resolve_built_in_config_identifier, resolve_built_in_config_path,
 };
 pub use downloads::{
-    BUILTIN_HUGGINGFACE_SOURCE, DownloadsConfig, normalize_source_name, validate_download_sources,
+    BUILTIN_HUGGINGFACE_SOURCE, DownloadsConfig, normalize_source_name,
+    validate_cli_download_source, validate_download_sources,
 };
 pub use multimodal::MultimodalConfig;
 pub(crate) use multimodal::merge_multimodal;

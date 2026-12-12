@@ -1,10 +1,165 @@
 //! Mesh console wiring for Skippy's model-command contract.
-pub async fn dispatch_models_command(
-    command: &mesh_llm_cli::models::ModelsCommand,
-) -> anyhow::Result<()> {
+//!
+//! When `mesh-llm models download <ref>` runs with non-Hugging-Face sources
+//! configured in `[downloads].sources` (or `--download-source`), or with a
+//! direct plugin URI (`s3://...`, `oci://...`, `nas://...`, `bt://...`, etc.),
+//! we spin up the configured `model_source.v1` plugin(s) and route through the
+//! host-runtime source chain so `mesh-llm models download` and `mesh-llm
+//! download` honor the exact same policy.
+
+use std::io::Write;
+
+use anyhow::Result;
+use mesh_llm_cli::Cli;
+use mesh_llm_cli::models::ModelsCommand;
+use mesh_llm_host_runtime::command_support::models::{
+    download_direct_uri_with_file, download_model_ref_with_progress_details,
+    download_model_ref_with_progress_details_direct, download_policy,
+};
+use mesh_llm_host_runtime::command_support::plugin;
+use skippy_commands::models::lifecycle::canonical_catalog_ref;
+use tokio::sync::mpsc;
+
+pub async fn dispatch_models_command(cli: &Cli, command: &ModelsCommand) -> Result<()> {
+    if let ModelsCommand::Download {
+        model,
+        draft,
+        direct,
+        json,
+    } = command
+    {
+        if let Some(source) = cli.download_source.as_deref() {
+            download_policy::validate_cli_download_source(source)?;
+        }
+        let config = plugin::load_config(cli.config.as_deref())?;
+        download_policy::configure_download_policy(&config, cli.download_source.as_deref());
+        let is_direct_uri = download_policy::parse_direct_uri_scheme(model).is_some();
+        let resolved_ref = if is_direct_uri {
+            model.clone()
+        } else {
+            canonical_catalog_ref(model)
+        };
+        let has_model_plugins =
+            !download_policy::configured_plugin_sources(Some(&resolved_ref)).is_empty();
+        let has_draft_plugins =
+            *draft && !download_policy::configured_plugin_sources(None).is_empty();
+        let uses_plugin_sources = has_model_plugins || has_draft_plugins || is_direct_uri;
+        let hf_is_primary = download_policy::effective_sources_for_model(Some(&resolved_ref))
+            .first()
+            .is_some_and(|source| source.eq_ignore_ascii_case("huggingface"));
+        if uses_plugin_sources {
+            return run_models_download_with_plugins(
+                cli,
+                ModelsDownloadPluginArgs {
+                    raw_model: model,
+                    model_ref: &resolved_ref,
+                    draft: *draft,
+                    direct: *direct,
+                    json: *json,
+                    is_direct_uri,
+                    hf_is_primary,
+                },
+            )
+            .await;
+        }
+    }
+
     skippy_commands::models::run(
         command,
         mesh_llm_commands::model_output::model_output_context(),
     )
     .await
+}
+
+struct ModelsDownloadPluginArgs<'a> {
+    raw_model: &'a str,
+    model_ref: &'a str,
+    draft: bool,
+    direct: bool,
+    json: bool,
+    is_direct_uri: bool,
+    hf_is_primary: bool,
+}
+
+async fn run_models_download_with_plugins(
+    cli: &Cli,
+    args: ModelsDownloadPluginArgs<'_>,
+) -> Result<()> {
+    let ModelsDownloadPluginArgs {
+        raw_model,
+        model_ref,
+        draft,
+        direct,
+        json,
+        is_direct_uri,
+        hf_is_primary,
+    } = args;
+    let options = mesh_llm_host_runtime::RuntimeOptions {
+        config: cli.config.clone(),
+        publish: cli.mesh_policy.publish,
+        nostr_discovery: cli.nostr_discovery,
+        ..mesh_llm_host_runtime::RuntimeOptions::default()
+    };
+    let resolved = plugin::load_resolved_plugins(&options)?;
+    let mut scoped_manager: Option<(
+        plugin::PluginManager,
+        download_policy::ActivePluginManagerGuard,
+    )> = None;
+    if !resolved.externals.is_empty() {
+        let (plugin_mesh_tx, _plugin_mesh_rx) = mpsc::channel(1);
+        let host_mode = plugin::PluginHostMode {
+            mesh_visibility: if cli.mesh_policy.publish || cli.nostr_discovery {
+                mesh_llm_plugin::MeshVisibility::Public
+            } else {
+                mesh_llm_plugin::MeshVisibility::Private
+            },
+        };
+        match plugin::PluginManager::start(&resolved, host_mode, plugin_mesh_tx).await {
+            Ok(manager) => {
+                let guard = download_policy::install_active_plugin_manager(manager.clone());
+                scoped_manager = Some((manager, guard));
+            }
+            Err(err) if hf_is_primary && !is_direct_uri => {
+                let _ = writeln!(
+                    mesh_llm_events::console_err(),
+                    "⚠️  Failed to start fallback model_source.v1 plugins ({err}); continuing with Hugging Face"
+                );
+            }
+            Err(err) => return Err(err),
+        }
+    }
+
+    let outcome = async {
+        let primary_path = if is_direct_uri {
+            download_direct_uri_with_file(raw_model, None).await?
+        } else {
+            let download =
+                download_model_ref_with_progress_details_direct(model_ref, !json, direct).await?;
+            if draft
+                && let Some(draft_name) = download.details.as_ref().and_then(|d| d.draft.as_deref())
+            {
+                let draft_ref = canonical_catalog_ref(draft_name);
+                let _ = download_model_ref_with_progress_details(&draft_ref, !json).await?;
+            }
+            download.path
+        };
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "ref": raw_model,
+                    "path": primary_path.display().to_string(),
+                }))?
+            );
+        }
+        Ok::<(), anyhow::Error>(())
+    }
+    .await;
+
+    if let Some((manager, guard)) = scoped_manager {
+        drop(guard);
+        manager.shutdown().await;
+    }
+
+    outcome
 }

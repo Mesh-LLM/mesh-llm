@@ -18,6 +18,9 @@ pub(crate) async fn dispatch_download_command(
     download_source: Option<&str>,
     file_selector: Option<&str>,
 ) -> Result<()> {
+    if let Some(source) = download_source {
+        download_policy::validate_cli_download_source(source)?;
+    }
     let config = plugin::load_config(cli.config.as_deref())?;
     download_policy::configure_download_policy(&config, download_source);
 
@@ -35,8 +38,19 @@ pub(crate) async fn dispatch_download_command(
     };
 
     let is_direct_uri = download_policy::parse_direct_uri_scheme(query).is_some();
-    let uses_plugin_sources =
-        !download_policy::configured_plugin_sources(Some(query)).is_empty() || is_direct_uri;
+    let resolved_ref = if is_direct_uri {
+        query.to_string()
+    } else {
+        canonical_catalog_ref(query)
+    };
+    let effective_sources = download_policy::effective_sources_for_model(Some(&resolved_ref));
+    let has_model_plugins =
+        !download_policy::configured_plugin_sources(Some(&resolved_ref)).is_empty();
+    let has_draft_plugins = draft && !download_policy::configured_plugin_sources(None).is_empty();
+    let uses_plugin_sources = has_model_plugins || has_draft_plugins || is_direct_uri;
+    let hf_is_primary = effective_sources
+        .first()
+        .is_some_and(|source| source.eq_ignore_ascii_case("huggingface"));
 
     let mut scoped_manager: Option<(
         plugin::PluginManager,
@@ -59,15 +73,25 @@ pub(crate) async fn dispatch_download_command(
                     mesh_llm_plugin::MeshVisibility::Private
                 },
             };
-            let manager =
-                plugin::PluginManager::start(&resolved, host_mode, plugin_mesh_tx).await?;
-            let guard = download_policy::install_active_plugin_manager(manager.clone());
-            scoped_manager = Some((manager, guard));
+            match plugin::PluginManager::start(&resolved, host_mode, plugin_mesh_tx).await {
+                Ok(manager) => {
+                    let guard = download_policy::install_active_plugin_manager(manager.clone());
+                    scoped_manager = Some((manager, guard));
+                }
+                Err(err) if hf_is_primary && !is_direct_uri => {
+                    let _ = writeln!(
+                        mesh_llm_events::console_err(),
+                        "⚠️  Failed to start fallback model_source.v1 plugins ({err}); continuing with Hugging Face"
+                    );
+                }
+                Err(err) => return Err(err),
+            }
         }
     }
 
     let outcome = run_download(
         query,
+        &resolved_ref,
         draft,
         file_selector,
         is_direct_uri,
@@ -85,6 +109,7 @@ pub(crate) async fn dispatch_download_command(
 
 async fn run_download(
     query: &str,
+    model_ref: &str,
     draft: bool,
     file_selector: Option<&str>,
     is_direct_uri: bool,
@@ -97,16 +122,15 @@ async fn run_download(
         return Ok(());
     }
 
-    let model_ref = canonical_catalog_ref(query);
     if !uses_plugin_sources {
         let download = acquire_model_ref(
-            &model_ref,
+            model_ref,
             mesh_llm_commands::model_output::model_output_context(),
         )
         .await;
         // Reported before `?` so an attempt that fails still counts: what
         // people try and cannot get is the more useful half of this.
-        mesh_llm_commands::usage_reporting::record_model_download(&model_ref, download.is_ok());
+        mesh_llm_commands::usage_reporting::record_model_download(model_ref, download.is_ok());
         let download = download?;
         if draft {
             if let Some(draft_name) = download.draft_ref.as_deref() {
@@ -129,8 +153,8 @@ async fn run_download(
         return Ok(());
     }
 
-    let download = download_model_ref_with_progress_details(&model_ref, true).await;
-    mesh_llm_commands::usage_reporting::record_model_download(&model_ref, download.is_ok());
+    let download = download_model_ref_with_progress_details(model_ref, true).await;
+    mesh_llm_commands::usage_reporting::record_model_download(model_ref, download.is_ok());
     let download = download?;
     if draft {
         if let Some(draft_name) = download.details.as_ref().and_then(|d| d.draft.as_deref()) {

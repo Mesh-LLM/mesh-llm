@@ -92,6 +92,16 @@ pub fn validate_download_sources(sources: &[String], path: &str) -> Vec<ConfigDi
             continue;
         }
         let normalized = trimmed.to_ascii_lowercase();
+        if normalized == "auto" {
+            diagnostics.push(validation_diagnostic(
+                &item_path,
+                format!(
+                    "{item_path} value {raw:?} is reserved for the CLI --download-source flag; \
+                     list explicit source names such as [\"{BUILTIN_HUGGINGFACE_SOURCE}\"]"
+                ),
+            ));
+            continue;
+        }
         if !seen.insert(normalized.clone()) {
             diagnostics.push(validation_diagnostic(
                 &item_path,
@@ -100,6 +110,24 @@ pub fn validate_download_sources(sources: &[String], path: &str) -> Vec<ConfigDi
         }
     }
     diagnostics
+}
+
+/// Validate a CLI `--download-source` override value (`"auto"`, `"huggingface"`,
+/// or a valid plugin name).
+pub fn validate_cli_download_source(raw: &str) -> anyhow::Result<()> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        anyhow::bail!("--download-source must not be empty");
+    }
+    if !trimmed
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+    {
+        anyhow::bail!(
+            "--download-source value {raw:?} must contain only ASCII letters, digits, '-', '_', or '.'"
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

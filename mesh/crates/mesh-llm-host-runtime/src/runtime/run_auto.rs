@@ -820,7 +820,12 @@ pub(super) async fn start_run_auto_node_and_plugins(
     resolved_plugins: &plugin::ResolvedPlugins,
     swarm_capture: Option<crate::capture::SwarmCaptureRecorder>,
     startup_mesh_creation_state: &StartupMeshCreationState,
-) -> Result<(mesh::Node, mesh::TunnelChannels, plugin::PluginManager)> {
+) -> Result<(
+    mesh::Node,
+    mesh::TunnelChannels,
+    plugin::PluginManager,
+    crate::models::download_policy::ActivePluginManagerGuard,
+)> {
     let role = if options.client {
         NodeRole::Client
     } else {
@@ -878,9 +883,12 @@ pub(super) async fn start_run_auto_node_and_plugins(
         Ok(manager) => manager,
         Err(error) => return Err(cleanup_failed_node_start(&node, error).await),
     };
+    let active_model_source_plugins =
+        crate::models::download_policy::install_active_plugin_manager(plugin_manager.clone());
     if let Err(error) =
         crate::system::native_runtime_requirement::confirm_external_provider(&plugin_manager).await
     {
+        drop(active_model_source_plugins);
         plugin_manager.shutdown().await;
         return Err(cleanup_failed_node_start(&node, error).await);
     }
@@ -890,7 +898,7 @@ pub(super) async fn start_run_auto_node_and_plugins(
         .await?;
     node.start_plugin_channel_forwarder(plugin_mesh_rx);
     node.start_accepting();
-    Ok((node, channels, plugin_manager))
+    Ok((node, channels, plugin_manager, active_model_source_plugins))
 }
 
 pub(super) fn register_pre_accept_local_source_policies(
@@ -1057,14 +1065,15 @@ pub(super) async fn build_run_auto_node_setup(
         models::scan_local_models()
     };
     tracing::info!("Local models on disk: {:?}", local_models);
-    let (node, channels, plugin_manager) = start_run_auto_node_and_plugins(
-        options,
-        config,
-        resolved_plugins,
-        swarm_capture,
-        startup_mesh_creation_state,
-    )
-    .await?;
+    let (node, channels, plugin_manager, active_model_source_plugins) =
+        start_run_auto_node_and_plugins(
+            options,
+            config,
+            resolved_plugins,
+            swarm_capture,
+            startup_mesh_creation_state,
+        )
+        .await?;
     let survey_hardware = run_auto_survey_hardware(is_client);
     let survey_telemetry = survey::SurveyTelemetry::start(
         config,
@@ -1104,6 +1113,7 @@ pub(super) async fn build_run_auto_node_setup(
         node,
         channels,
         plugin_manager,
+        _active_model_source_plugins: active_model_source_plugins,
         survey_telemetry,
         lan_bootstrap_tasks,
     })
@@ -1726,6 +1736,7 @@ async fn run_auto_inner(
         node,
         channels,
         plugin_manager,
+        _active_model_source_plugins,
         survey_telemetry,
         lan_bootstrap_tasks,
     } = build_run_auto_node_setup(
@@ -1737,8 +1748,6 @@ async fn run_auto_inner(
         &startup_mesh_creation_state,
     )
     .await?;
-    let _active_model_source_plugins =
-        crate::models::download_policy::install_active_plugin_manager(plugin_manager.clone());
 
     // A bare local GGUF has no stable mesh identity until its content scan
     // completes. Do not advertise its node-local path as temporary demand.

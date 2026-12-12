@@ -251,8 +251,8 @@ message PluginManifest {
 
 message ModelSourceManifest {
   // Optional direct URI schemes this plugin resolves on local opt-in
-  // (for example "bt", "magnet", "ipfs"). Never invoked on peer stage-fetch
-  // paths.
+  // (for example "s3", "oci", "nas", "bt", "magnet", "ipfs"). Never invoked
+  // on peer stage-fetch paths.
   repeated string uri_schemes = 1;
   // Whether this plugin supports `describe` (repo file list, resolved commit,
   // and optional branch membership checks for receipt audits).
@@ -263,6 +263,15 @@ message ModelSourceManifest {
   // Refuse to initialize on a host that does not list the `model_source.v1`
   // host capability.
   bool required = 4;
+  // Whether this plugin supports `resolve` (mapping a direct URI to an
+  // immutable content_id / ETag / digest before fetching).
+  bool supports_resolve = 5;
+  // Whether this plugin supports `search` (discovering models that may not
+  // exist on Hugging Face, such as private corporate repos or local NAS shares).
+  bool supports_search = 6;
+  // Whether this plugin supports `read_range` (sparse byte-range reads for
+  // CDNs, S3, NAS, or private mirrors).
+  bool supports_range_read = 7;
 }
 
 message InferenceObservationManifest {

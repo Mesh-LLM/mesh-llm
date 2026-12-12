@@ -169,7 +169,7 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
             if models_command_reads_fit_budget(command) {
                 load_installed_native_runtime(cli).await;
             }
-            dispatch_models_command(command).await?;
+            dispatch_models_command(cli, command).await?;
             Ok(())
         }
         Command::Download {

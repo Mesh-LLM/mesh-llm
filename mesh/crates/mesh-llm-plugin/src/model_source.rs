@@ -1,12 +1,13 @@
 //! Model sources (`model_source.v1`): plugins that acquire model files from
-//! alternate transports (BitTorrent/Pirate Face, local mirrors, object stores,
-//! IPFS, etc.) under host-owned ordering, verification, and cache policy.
+//! alternate transports (private corporate registries, S3/GCS/R2, local NAS,
+//! CDNs, BitTorrent/Pirate Face, IPFS, etc.) under host-owned ordering,
+//! verification, and cache policy.
 //!
 //! A plugin declares [`MODEL_SOURCE_CAPABILITY`] (via [`model_source`]) and
 //! handles calls with [`crate::SimplePlugin::with_model_source`]. The host
 //! owns source ordering (`[downloads].sources` and per-model
 //! `download_sources`), expected SHA-256 verification, atomic commits into the
-//! canonical local cache, progress/cancellation, 401/403 non-fallback, and
+//! canonical local cache, offline enforcement, 401/403 non-fallback, and
 //! peer stage-fetch isolation.
 //!
 //! See `mesh/docs/plugins/model-source.md`.
@@ -39,6 +40,9 @@ impl Default for ModelSourceBuilder {
                 supports_describe: false,
                 supports_notify_cached: false,
                 required: true,
+                supports_resolve: false,
+                supports_search: false,
+                supports_range_read: false,
             },
         }
     }
@@ -51,7 +55,7 @@ pub fn model_source() -> ModelSourceBuilder {
 
 impl ModelSourceBuilder {
     /// Declare a direct URI scheme this plugin can resolve on local opt-in
-    /// (for example `"bt"`, `"magnet"`, or `"ipfs"`).
+    /// (for example `"s3"`, `"oci"`, `"nas"`, `"bt"`, `"magnet"`, `"ipfs"`).
     pub fn uri_scheme(mut self, scheme: impl Into<String>) -> Self {
         let normalized = normalize_uri_scheme(&scheme.into());
         if !normalized.is_empty() && !self.manifest.uri_schemes.contains(&normalized) {
@@ -83,6 +87,27 @@ impl ModelSourceBuilder {
     /// after the host verifies and commits a model into local cache.
     pub fn supports_notify_cached(mut self, supported: bool) -> Self {
         self.manifest.supports_notify_cached = supported;
+        self
+    }
+
+    /// Advertise support for [`ModelSourceRequest::Resolve`] (mapping a direct
+    /// URI to an immutable `content_id` / ETag / digest before fetching).
+    pub fn supports_resolve(mut self, supported: bool) -> Self {
+        self.manifest.supports_resolve = supported;
+        self
+    }
+
+    /// Advertise support for [`ModelSourceRequest::Search`] (discovering
+    /// private corporate, CDN, or local NAS models not listed on Hugging Face).
+    pub fn supports_search(mut self, supported: bool) -> Self {
+        self.manifest.supports_search = supported;
+        self
+    }
+
+    /// Advertise support for [`ModelSourceRequest::ReadRange`] (sparse
+    /// byte-range reads for CDNs, S3, NAS, or private mirrors).
+    pub fn supports_range_read(mut self, supported: bool) -> Self {
+        self.manifest.supports_range_read = supported;
         self
     }
 
@@ -130,6 +155,22 @@ pub enum ModelSourceRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file: Option<String>,
     },
+    /// Resolve a direct URI (such as `s3://...`, `oci://...`, `nas://...`,
+    /// `bt://...`, or `magnet:?...`) to a stable content identifier (ETag,
+    /// OCI digest, file hash, or infohash) before fetching so the host can
+    /// check its local cache without authority collisions.
+    Resolve {
+        uri: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<String>,
+    },
+    /// Search models hosted by this source (for private corporate registries,
+    /// internal mirrors, or local NAS directories not listed on Hugging Face).
+    Search {
+        query: String,
+        #[serde(default = "default_search_limit")]
+        limit: u32,
+    },
     /// Resolve repository metadata: immutable 40-hex commit revision, file
     /// inventory (with optional sizes and SHA-256 digests), and optional
     /// branch-membership verification for receipt audits.
@@ -142,6 +183,18 @@ pub enum ModelSourceRequest {
     },
     /// Fetch model file(s) into the host-owned staging directory `dest_dir`.
     Fetch(ModelSourceFetchRequest),
+    /// Best-effort cancellation request sent by the host if an in-flight
+    /// `fetch` times out or is cancelled.
+    Cancel { fetch_id: String },
+    /// Sparse byte-range read for transports that support random access
+    /// (CDNs, S3/GCS/R2, local NAS, private HTTP mirrors).
+    ReadRange {
+        repo: String,
+        revision: String,
+        file: String,
+        offset: u64,
+        length: u64,
+    },
     /// Best-effort notification fired after the host verifies and commits a
     /// model into local cache (for opt-in seeding or peer gossip).
     NotifyCached {
@@ -154,6 +207,10 @@ pub enum ModelSourceRequest {
         #[serde(default)]
         files: Vec<ModelSourceCachedFile>,
     },
+}
+
+fn default_search_limit() -> u32 {
+    20
 }
 
 /// Host-supplied file expectation passed in [`ModelSourceFetchRequest`].
@@ -169,6 +226,10 @@ pub struct ModelSourceExpectedFile {
 /// Parameters for [`ModelSourceRequest::Fetch`].
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct ModelSourceFetchRequest {
+    /// Host-assigned unique ID for this fetch attempt (referenced by
+    /// [`ModelSourceRequest::Cancel`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fetch_id: Option<String>,
     /// Repository identifier (`org/repo`) for repo-addressed fetches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
@@ -178,7 +239,8 @@ pub struct ModelSourceFetchRequest {
     /// Primary requested file or quant selector.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
-    /// Direct URI (e.g. `bt://...`, `magnet:?...`) for local direct-URI fetches.
+    /// Direct URI (e.g. `s3://...`, `oci://...`, `nas://...`, `bt://...`,
+    /// `magnet:?...`) for local direct-URI fetches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub direct_uri: Option<String>,
     /// Absolute path to a unique host-owned staging directory where the plugin
@@ -191,9 +253,9 @@ pub struct ModelSourceFetchRequest {
     /// managed asset bundle).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expected_files: Vec<ModelSourceExpectedFile>,
-    /// Optional wall-clock deadline in milliseconds for this fetch attempt.
+    /// Optional wall-clock timeout duration in milliseconds for this fetch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deadline_ms: Option<u64>,
+    pub timeout_ms: Option<u64>,
 }
 
 /// A verified cached file reported to a plugin via
@@ -213,25 +275,86 @@ pub struct ModelSourceCachedFile {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum ModelSourceResponse {
     Availability(ModelSourceAvailability),
+    Resolve(ModelSourceResolvedUri),
+    Search(ModelSourceSearchResults),
     Describe(ModelSourceDescription),
     Fetch(ModelSourceFetchResult),
+    Cancel(ModelSourceAck),
+    ReadRange(ModelSourceRangeResult),
     NotifyCached(ModelSourceAck),
 }
 
-/// Result of [`ModelSourceRequest::Availability`].
+/// Transport-agnostic result of [`ModelSourceRequest::Availability`].
+///
+/// Transport-specific fields (for example `seeders`/`infohash` for BitTorrent,
+/// `region`/`storage_class`/`etag` for S3/CDN, or `mount`/`lan_cached` for a
+/// local NAS) belong in `metadata`.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct ModelSourceAvailability {
     pub listed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub seeders: Option<u64>,
+    pub content_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub infohash: Option<String>,
+    pub size_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license_gate: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub metadata: BTreeMap<String, Value>,
+}
+
+/// Result of [`ModelSourceRequest::Resolve`].
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct ModelSourceResolvedUri {
+    /// Stable content identifier (for example an ETag, OCI digest, SHA-256,
+    /// CID, or infohash) used to key the host's provider-scoped cache.
+    pub content_id: String,
+    #[serde(default)]
+    pub immutable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_relative_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub metadata: BTreeMap<String, Value>,
+}
+
+/// A single model search hit returned by [`ModelSourceRequest::Search`].
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct ModelSourceSearchHit {
+    /// Canonical model reference (for example `acme/internal-70b:Q4_K_M`,
+    /// `s3://corp-models/internal-70b.gguf`, or `nas://models/qwen.gguf`).
+    #[serde(rename = "ref")]
+    pub model_ref: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub metadata: BTreeMap<String, Value>,
+}
+
+/// Result of [`ModelSourceRequest::Search`].
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct ModelSourceSearchResults {
+    #[serde(default)]
+    pub hits: Vec<ModelSourceSearchHit>,
+}
+
+/// Result of [`ModelSourceRequest::ReadRange`].
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct ModelSourceRangeResult {
+    /// Base64-encoded bytes for `[offset .. offset + len]`.
+    pub data_base64: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_size: Option<u64>,
 }
 
 /// A file entry returned by [`ModelSourceRequest::Describe`].
@@ -283,7 +406,7 @@ pub struct ModelSourceFetchResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
     /// Immutable content identifier for direct-URI fetches (for example an
-    /// infohash or CID).
+    /// ETag, OCI digest, infohash, or CID).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_id: Option<String>,
     #[serde(default)]
@@ -296,7 +419,8 @@ pub struct ModelSourceFetchResult {
     pub elapsed_ms: u64,
 }
 
-/// Result of [`ModelSourceRequest::NotifyCached`].
+/// Result of [`ModelSourceRequest::NotifyCached`] or
+/// [`ModelSourceRequest::Cancel`].
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct ModelSourceAck {
     #[serde(default)]
@@ -319,26 +443,34 @@ pub type ModelSourceHandler = std::sync::Arc<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn manifest_builder_normalizes_uri_schemes_and_sets_capability() {
         let manifest = crate::plugin_manifest![
             model_source()
-                .uri_schemes(["BT://", "magnet:", "bt"])
+                .uri_schemes(["S3://", "oci:", "BT://", "s3"])
                 .supports_describe(true)
                 .supports_notify_cached(true)
+                .supports_resolve(true)
+                .supports_search(true)
+                .supports_range_read(true)
         ];
         assert_eq!(manifest.capabilities, vec![MODEL_SOURCE_CAPABILITY]);
         let declaration = manifest.model_source.expect("model_source manifest");
-        assert_eq!(declaration.uri_schemes, vec!["bt", "magnet"]);
+        assert_eq!(declaration.uri_schemes, vec!["s3", "oci", "bt"]);
         assert!(declaration.supports_describe);
         assert!(declaration.supports_notify_cached);
+        assert!(declaration.supports_resolve);
+        assert!(declaration.supports_search);
+        assert!(declaration.supports_range_read);
         assert!(declaration.required);
     }
 
     #[test]
     fn request_and_response_round_trip_json() {
         let request = ModelSourceRequest::Fetch(ModelSourceFetchRequest {
+            fetch_id: Some("fetch-1".into()),
             repo: Some("org/model".into()),
             revision: Some("main".into()),
             file: Some("model.gguf".into()),
@@ -350,7 +482,7 @@ mod tests {
                 expected_sha256: Some("a".repeat(64)),
                 size_bytes: Some(128),
             }],
-            deadline_ms: Some(30_000),
+            timeout_ms: Some(30_000),
         });
         let encoded = serde_json::to_string(&request).unwrap();
         let decoded: ModelSourceRequest = serde_json::from_str(&encoded).unwrap();
@@ -359,10 +491,11 @@ mod tests {
         let response = ModelSourceResponse::Availability(ModelSourceAvailability {
             listed: true,
             revision: Some("0".repeat(40)),
-            seeders: Some(12),
-            infohash: Some("deadbeef".into()),
+            content_id: Some("etag-abc".into()),
+            size_bytes: Some(4096),
             license_gate: Some(false),
-            metadata: BTreeMap::new(),
+            summary: Some("cached on corp CDN".into()),
+            metadata: BTreeMap::from([("region".into(), json!("us-east"))]),
         });
         let encoded = serde_json::to_string(&response).unwrap();
         let decoded: ModelSourceResponse = serde_json::from_str(&encoded).unwrap();

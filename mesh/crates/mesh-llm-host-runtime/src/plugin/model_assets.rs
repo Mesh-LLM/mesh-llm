@@ -141,7 +141,10 @@ pub(crate) async fn prepare_huggingface_for_test(plan: &AssetPlan) -> Result<Pre
 }
 
 async fn prepare_huggingface(plan: &AssetPlan) -> Result<PreparedModelAssets> {
-    let sources = crate::models::download_policy::effective_sources_for_model(Some(&plan.model));
+    let sources = crate::models::download_policy::effective_sources_for_target(
+        Some(&plan.model),
+        Some(&plan.repo),
+    );
     let mut last_error: Option<anyhow::Error> = None;
 
     for source in &sources {
@@ -149,7 +152,8 @@ async fn prepare_huggingface(plan: &AssetPlan) -> Result<PreparedModelAssets> {
             match prepare_huggingface_direct(plan).await {
                 Ok(prepared) => {
                     let paths = prepared.files.values().cloned().collect::<Vec<_>>();
-                    crate::models::resolve::source_chain::notify_cached_hf_files(
+                    crate::models::resolve::source_chain::notify_cached_hf_files_if_public(
+                        &sources,
                         &plan.repo,
                         Some(&prepared.revision),
                         &paths,
@@ -167,12 +171,24 @@ async fn prepare_huggingface(plan: &AssetPlan) -> Result<PreparedModelAssets> {
                 }
             }
         } else {
+            if crate::models::download_policy::is_offline_mode() {
+                last_error = Some(anyhow::anyhow!(
+                    "model assets for {} are not cached in offline mode (HF_HUB_OFFLINE=1)",
+                    plan.model
+                ));
+                continue;
+            }
             match crate::models::resolve::source_chain::fetch_repo_files_via_plugin(
-                source,
-                &plan.repo,
-                Some(&plan.revision),
-                &plan.files,
-                &BTreeMap::new(),
+                crate::models::resolve::source_chain::PluginRepoFetchOptions {
+                    plugin_name: source,
+                    effective_sources: &sources,
+                    repo: &plan.repo,
+                    revision: Some(&plan.revision),
+                    requested_files: &plan.files,
+                    host_expected_sha256: &BTreeMap::new(),
+                    require_host_digests: false,
+                    timeout: crate::plugin::model_source::MODEL_SOURCE_FETCH_TIMEOUT,
+                },
             )
             .await
             {

@@ -964,105 +964,26 @@ async fn fetch_hf_repo_file(
     label: &str,
     progress: bool,
 ) -> Result<HfDownload> {
-    let sources = super::download_policy::effective_sources_for_model(Some(label));
-    let mut last_error: Option<anyhow::Error> = None;
-
-    for source in &sources {
-        if super::download_policy::is_huggingface_source(source) {
-            match fetch_hf_repo_file_from_huggingface(repo, revision, file, label, progress).await {
-                Ok(download) => {
-                    super::resolve::source_chain::notify_cached_hf_files(
-                        repo,
-                        revision,
-                        &download.paths,
-                    )
-                    .await;
-                    return Ok(download);
-                }
-                Err(err) => {
-                    if !super::resolve::source_chain::should_fallback_hf_error_to_plugin(&err) {
-                        return Err(err);
-                    }
-                    last_error = Some(err);
-                }
-            }
-        } else {
-            match fetch_hf_repo_file_from_plugin(source, repo, revision, file).await {
-                Ok(download) => return Ok(download),
-                Err(err) => {
-                    tracing::warn!(
-                        source = %source,
-                        repo,
-                        file,
-                        error = %err,
-                        "model_source.v1 plugin fetch failed"
-                    );
-                    last_error = Some(err);
-                }
-            }
-        }
-    }
-
-    Err(last_error.unwrap_or_else(|| {
-        anyhow::anyhow!("No configured download source succeeded for {repo}/{file}")
-    }))
-}
-
-async fn fetch_hf_repo_file_from_plugin(
-    plugin_name: &str,
-    repo: &str,
-    revision: Option<&str>,
-    file: &str,
-) -> Result<HfDownload> {
     let revision_name = revision.unwrap_or("main").to_string();
     let asset = HfAsset {
         repo: repo.to_string(),
-        revision: revision_name.clone(),
+        revision: revision_name,
         file: file.to_string(),
     };
-    let plan = initial_download_plan_for_assets(vec![asset.clone()])?;
-    let required_files = plan
+    let required_files = initial_download_plan_for_assets(vec![asset])?
         .into_iter()
         .filter(|(required, _)| *required)
         .map(|(_, item)| item.file)
         .collect::<Vec<_>>();
-    let (committed, transfer_stats) = super::resolve::source_chain::fetch_repo_files_via_plugin(
-        plugin_name,
+    super::resolve::source_chain::fetch_hf_repo_file_across_sources(
         repo,
         revision,
-        &required_files,
-        &std::collections::BTreeMap::new(),
+        file,
+        label,
+        required_files,
+        || fetch_hf_repo_file_from_huggingface(repo, revision, file, label, progress),
     )
-    .await?;
-    let mut paths: Vec<PathBuf> = committed.files.values().cloned().collect();
-    paths.sort();
-    let path = paths
-        .iter()
-        .find(|path| path_suffix_matches_ignore_case(path, &asset.file))
-        .cloned()
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "Model source plugin '{plugin_name}' did not commit requested asset {repo}/{file}@{revision_name}"
-            )
-        })?;
-    let display_name = Path::new(&asset.file)
-        .file_name()
-        .and_then(|value| value.to_str())
-        .unwrap_or(&asset.file);
-    let model_ref = format!("{repo}@{}/{file}", committed.revision);
-    if let Err(err) =
-        track_managed_model_usage(&path, &paths, display_name, Some(&model_ref), plugin_name)
-    {
-        tracing::warn!(
-            "failed to record managed model usage for {}: {err}",
-            path.display()
-        );
-    }
-    Ok(HfDownload {
-        path,
-        paths,
-        transfer_stats,
-    })
+    .await
 }
 
 async fn fetch_hf_repo_file_from_huggingface(

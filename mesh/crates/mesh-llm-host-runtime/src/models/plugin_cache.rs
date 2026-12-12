@@ -1,21 +1,27 @@
-//! Host-owned staging, SHA-256 verification, and atomic cache commits for
-//! `model_source.v1` plugins.
+//! Host-owned staging, TOCTOU-safe SHA-256 verification, and atomic cache
+//! commits for `model_source.v1` plugins.
 //!
 //! Plugins never write directly to the Hugging Face cache or local model cache.
 //! The host hands each attempt a unique staging directory (`StagingDirGuard`),
 //! validates every returned path stays strictly inside that directory, verifies
-//! every file's SHA-256 before installing any file, commits atomically into the
-//! canonical cache layout, and deletes the staging directory on both success
-//! and failure.
+//! the exact requested file set and pinned commit SHA before copying, copies
+//! each file into a host-owned temporary inode while computing SHA-256 on
+//! `spawn_blocking` (preventing post-verify mutation by an open plugin fd or
+//! hardlink), commits atomically into the canonical cache layout, and deletes
+//! the staging directory on both success and failure.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, bail};
 use mesh_llm_plugin::model_source::{ModelSourceCachedFile, ModelSourceFetchedFile};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+/// Stale staging directories left behind by a hard crash are swept after 24 h.
+const STALE_STAGING_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// RAII guard for a unique per-attempt staging directory.
 /// Always deletes the staging directory when dropped so failed or cancelled
@@ -33,6 +39,7 @@ impl StagingDirGuard {
                 staging_root.display()
             )
         })?;
+        sweep_stale_staging_dirs(&staging_root);
         let path = staging_root.join(format!("attempt-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&path).with_context(|| {
             format!(
@@ -58,6 +65,31 @@ impl Drop for StagingDirGuard {
                 error = %err,
                 "failed to clean up model-source plugin staging directory"
             );
+        }
+    }
+}
+
+fn sweep_stale_staging_dirs(staging_root: &Path) {
+    let Ok(entries) = std::fs::read_dir(staging_root) else {
+        return;
+    };
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !name.starts_with("attempt-") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let Ok(modified) = meta.modified() else {
+            continue;
+        };
+        if now.duration_since(modified).unwrap_or(Duration::ZERO) >= STALE_STAGING_AGE {
+            let _ = std::fs::remove_dir_all(&path);
         }
     }
 }
@@ -92,7 +124,7 @@ pub(crate) fn hf_repo_cache_dir(hf_cache_dir: &Path, repo: &str) -> Result<PathB
     let (Some(org), Some(name), None) = (parts.next(), parts.next(), parts.next()) else {
         bail!("Invalid Hugging Face repository identifier: {repo:?}");
     };
-    if org.is_empty() || name.is_empty() || !is_safe_segment(org) || !is_safe_segment(name) {
+    if !is_safe_segment(org) || !is_safe_segment(name) {
         bail!("Invalid Hugging Face repository identifier: {repo:?}");
     }
     Ok(hf_cache_dir.join(format!("models--{org}--{name}")))
@@ -102,14 +134,24 @@ fn is_safe_segment(segment: &str) -> bool {
     !segment.is_empty()
         && segment != "."
         && segment != ".."
-        && !segment.contains(['/', '\\', '\0'])
+        && !segment.contains(['/', '\\', ':', '\0'])
         && !segment.chars().any(char::is_control)
 }
 
+/// Validate a safe single-segment git ref name (`main`, `v2`, `release-1`) for
+/// `refs/<name>` caching, rejecting path traversal, slashes, and colons.
+fn safe_ref_name(revision: &str) -> Option<&str> {
+    let trimmed = revision.trim();
+    if is_valid_commit_sha(trimmed) {
+        return None;
+    }
+    is_safe_segment(trimmed).then_some(trimmed)
+}
+
 /// Validate a repository/archive-relative path and normalize to `/`-separated
-/// form, rejecting absolute paths, `..`, backslashes, and control characters.
+/// form, rejecting absolute paths, `..`, backslashes, colons, and control chars.
 pub(crate) fn validate_relative_path(raw: &str) -> Result<String> {
-    if raw.is_empty() || raw.contains(['\\', '\0']) || raw.chars().any(char::is_control) {
+    if raw.is_empty() || raw.contains(['\\', ':', '\0']) || raw.chars().any(char::is_control) {
         bail!("Invalid relative model file path: {raw:?}");
     }
     let path = Path::new(raw);
@@ -123,8 +165,8 @@ pub(crate) fn validate_relative_path(raw: &str) -> Result<String> {
                 let text = part
                     .to_str()
                     .with_context(|| format!("Non-UTF-8 model file path: {raw:?}"))?;
-                if text.is_empty() {
-                    bail!("Invalid empty path segment in {raw:?}");
+                if !is_safe_segment(text) {
+                    bail!("Invalid path segment {text:?} in {raw:?}");
                 }
                 segments.push(text);
             }
@@ -183,9 +225,11 @@ pub(crate) fn validate_staged_file(dest_dir: &Path, raw_staged_path: &str) -> Re
 
 /// Look up an already-cached repo file in the canonical HF cache layout.
 ///
-/// Only resolves `None` / `"main"` (via `refs/main`) or an explicit 40-hex
-/// commit SHA. Moving branches or tags return `None` so stale `refs/main` bytes
-/// are never served under another revision.
+/// - For a 40-hex commit SHA: reads `snapshots/<commit>/<file>` directly.
+/// - For `None` or a safe branch/tag ref name (e.g. `"main"`, `"v2"`): reads
+///   `refs/<ref>` (which must contain a valid 40-hex commit SHA) and looks up
+///   `snapshots/<commit>/<file>`. Never falls back to `refs/main` for another
+///   branch or tag.
 pub(crate) fn find_cached_hf_repo_file(
     hf_cache_dir: &Path,
     repo: &str,
@@ -195,41 +239,118 @@ pub(crate) fn find_cached_hf_repo_file(
     let repo_dir = hf_repo_cache_dir(hf_cache_dir, repo).ok()?;
     let rel = validate_relative_path(relative_file).ok()?;
     let commit = match revision {
-        None | Some("main") => {
-            let ref_text = std::fs::read_to_string(repo_dir.join("refs").join("main")).ok()?;
-            let trimmed = ref_text.trim();
-            if !is_valid_commit_sha(trimmed) {
-                return None;
-            }
-            trimmed.to_ascii_lowercase()
-        }
         Some(rev) if is_valid_commit_sha(rev) => rev.to_ascii_lowercase(),
-        Some(_) => return None,
+        None => read_valid_ref_commit(&repo_dir, "main")?,
+        Some(rev) => {
+            let ref_name = safe_ref_name(rev)?;
+            read_valid_ref_commit(&repo_dir, ref_name)?
+        }
     };
     let candidate = repo_dir.join("snapshots").join(&commit).join(&rel);
     let canonical = std::fs::canonicalize(&candidate).ok()?;
     canonical.is_file().then_some((commit, candidate))
 }
 
-/// Two-phase SHA-256 verification and atomic commit of plugin-fetched repo
-/// files into the canonical Hugging Face cache layout.
+fn read_valid_ref_commit(repo_dir: &Path, ref_name: &str) -> Option<String> {
+    let ref_text = std::fs::read_to_string(repo_dir.join("refs").join(ref_name)).ok()?;
+    let trimmed = ref_text.trim();
+    is_valid_commit_sha(trimmed).then(|| trimmed.to_ascii_lowercase())
+}
+
+/// Guard ensuring temporary host-owned `.verify-*` files are deleted if
+/// verification or commit aborts partway through.
+struct TempFileListGuard {
+    paths: Vec<PathBuf>,
+}
+
+impl TempFileListGuard {
+    fn new() -> Self {
+        Self { paths: Vec::new() }
+    }
+
+    fn track(&mut self, path: PathBuf) {
+        self.paths.push(path);
+    }
+
+    fn disarm(&mut self) {
+        self.paths.clear();
+    }
+}
+
+impl Drop for TempFileListGuard {
+    fn drop(&mut self) {
+        for path in &self.paths {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Copy `src` into a brand-new host-owned file `dst` while computing SHA-256
+/// in one streaming pass. Because `dst` is a freshly created inode never opened
+/// by the plugin, the plugin cannot mutate its contents after verification.
+fn copy_to_host_temp_and_hash(src: &Path, dst: &Path) -> Result<(String, u64)> {
+    let mut reader = std::fs::File::open(src)
+        .with_context(|| format!("Open staged file for verification: {}", src.display()))?;
+    let mut writer = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dst)
+        .with_context(|| format!("Create host verification temp file {}", dst.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut total = 0u64;
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        writer.write_all(&buf[..n])?;
+        total += n as u64;
+    }
+    writer.sync_all()?;
+    Ok((hex::encode(hasher.finalize()), total))
+}
+
+/// Inputs for [`commit_plugin_repo_files_to_hf_cache`].
+pub(crate) struct RepoCacheCommitRequest<'a> {
+    pub hf_cache_dir: &'a Path,
+    pub repo: &'a str,
+    pub requested_revision: Option<&'a str>,
+    pub commit_revision: &'a str,
+    pub dest_dir: &'a Path,
+    pub fetched_files: &'a [ModelSourceFetchedFile],
+    pub expected_relative_files: &'a BTreeSet<String>,
+    pub host_expected_sha256: &'a BTreeMap<String, String>,
+    pub require_host_digests: bool,
+}
+
+/// Two-phase TOCTOU-safe SHA-256 verification and atomic commit of
+/// plugin-fetched repo files into the canonical Hugging Face cache layout.
 ///
 /// Fails closed if:
 /// - `commit_revision` is not a valid 40-hex commit SHA
-/// - `fetched_files` is empty or contains duplicate/invalid relative paths
+/// - `requested_revision` is a 40-hex commit SHA that differs from `commit_revision`
+/// - `fetched_files` does not match `expected_relative_files` (missing required
+///   files OR unrequested extra files)
 /// - any `staged_path` escapes `dest_dir` or is not a regular file
-/// - any file lacks an expected SHA-256 digest (host-supplied takes precedence
-///   over plugin-supplied)
+/// - any file lacks an expected SHA-256 digest (`require_host_digests` enforces
+///   that every digest comes from `host_expected_sha256`, never the plugin)
 /// - any file's computed SHA-256 differs from its expected SHA-256
 pub(crate) async fn commit_plugin_repo_files_to_hf_cache(
-    hf_cache_dir: &Path,
-    repo: &str,
-    requested_revision: Option<&str>,
-    commit_revision: &str,
-    dest_dir: &Path,
-    fetched_files: &[ModelSourceFetchedFile],
-    host_expected_sha256: &BTreeMap<String, String>,
+    request: RepoCacheCommitRequest<'_>,
 ) -> Result<CommittedRepoFiles> {
+    let RepoCacheCommitRequest {
+        hf_cache_dir,
+        repo,
+        requested_revision,
+        commit_revision,
+        dest_dir,
+        fetched_files,
+        expected_relative_files,
+        host_expected_sha256,
+        require_host_digests,
+    } = request;
     let commit = commit_revision.trim().to_ascii_lowercase();
     if !is_valid_commit_sha(&commit) {
         bail!(
@@ -237,11 +358,21 @@ pub(crate) async fn commit_plugin_repo_files_to_hf_cache(
              a 40-character commit SHA is required"
         );
     }
+    if let Some(req_rev) = requested_revision
+        && is_valid_commit_sha(req_rev)
+        && !req_rev.eq_ignore_ascii_case(&commit)
+    {
+        bail!(
+            "Model source plugin returned commit {commit} for {repo}, \
+             which does not match requested pinned commit {req_rev}"
+        );
+    }
     if fetched_files.is_empty() {
         bail!("Model source plugin returned zero files for {repo}");
     }
 
-    // Phase 1: validate every path and expected SHA-256 before hashing or writing.
+    // Phase 1: validate paths, exact requested file set, and expected SHA-256s
+    // BEFORE copying or touching the HF cache.
     let mut staged_entries = Vec::with_capacity(fetched_files.len());
     let mut seen_rel = BTreeSet::new();
     for entry in fetched_files {
@@ -249,55 +380,134 @@ pub(crate) async fn commit_plugin_repo_files_to_hf_cache(
         if !seen_rel.insert(rel.clone()) {
             bail!("Model source plugin returned duplicate file path {rel:?}");
         }
+        if !expected_relative_files.is_empty() && !expected_relative_files.contains(&rel) {
+            bail!(
+                "Model source plugin returned unrequested file {rel:?} for {repo}; \
+                 refusing to commit unexpected files"
+            );
+        }
         let staged = validate_staged_file(dest_dir, &entry.staged_path)?;
-        let expected_sha = host_expected_sha256
-            .get(&rel)
-            .or(entry.sha256.as_ref())
-            .map(|s| s.trim().to_ascii_lowercase())
-            .filter(|s| !s.is_empty())
-            .with_context(|| {
-                format!(
-                    "Refusing to commit unverified model file {repo}/{rel}: missing expected SHA-256 digest"
-                )
-            })?;
+        let expected_sha = if require_host_digests {
+            host_expected_sha256
+                .get(&rel)
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .with_context(|| {
+                    format!(
+                        "Refusing to commit {repo}/{rel}: host-authoritative SHA-256 digest is required"
+                    )
+                })?
+        } else {
+            host_expected_sha256
+                .get(&rel)
+                .or(entry.sha256.as_ref())
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .with_context(|| {
+                    format!(
+                        "Refusing to commit unverified model file {repo}/{rel}: missing expected SHA-256 digest"
+                    )
+                })?
+        };
         if !is_valid_sha256_hex(&expected_sha) {
             bail!("Invalid expected SHA-256 digest {expected_sha:?} for {repo}/{rel}");
         }
-        let size_bytes = std::fs::metadata(&staged)?.len();
-        staged_entries.push((rel, staged, expected_sha, size_bytes));
+        staged_entries.push((rel, staged, expected_sha));
     }
 
-    // Phase 1b: hash all staged files in parallel and fail closed on any mismatch
-    // before touching the HF cache.
-    let mut hash_tasks = tokio::task::JoinSet::new();
-    for (idx, (rel, staged, expected_sha, _size)) in staged_entries.iter().enumerate() {
-        let rel = rel.clone();
-        let staged = staged.clone();
-        let expected_sha = expected_sha.clone();
-        hash_tasks.spawn_blocking(move || -> Result<usize> {
-            let actual = sha256_file(&staged)?;
-            if actual != expected_sha {
-                bail!("SHA-256 mismatch for {rel}: expected {expected_sha}, got {actual}");
-            }
-            Ok(idx)
-        });
-    }
-    while let Some(joined) = hash_tasks.join_next().await {
-        joined.context("SHA-256 verification task panicked")??;
+    for required in expected_relative_files {
+        if !seen_rel.contains(required) {
+            bail!(
+                "Model source plugin omitted required file {required:?} for {repo}; \
+                 aborting before cache commit"
+            );
+        }
     }
 
-    // Phase 2: all files verified — install blobs + atomic snapshot symlinks.
     let repo_dir = hf_repo_cache_dir(hf_cache_dir, repo)?;
     let blobs_dir = repo_dir.join("blobs");
     let snapshot_dir = repo_dir.join("snapshots").join(&commit);
     std::fs::create_dir_all(&blobs_dir)?;
     std::fs::create_dir_all(&snapshot_dir)?;
 
+    // Phase 1b: copy every staged file into a host-owned temp inode inside
+    // `blobs/` and verify SHA-256 on blocking worker threads before installing
+    // any blob or snapshot symlink.
+    let mut temp_guard = TempFileListGuard::new();
+    let mut verify_tasks = tokio::task::JoinSet::new();
+    for (idx, (rel, staged, expected_sha)) in staged_entries.iter().enumerate() {
+        let temp_blob = blobs_dir.join(format!(".verify-{}", uuid::Uuid::new_v4()));
+        temp_guard.track(temp_blob.clone());
+        let rel = rel.clone();
+        let staged = staged.clone();
+        let expected_sha = expected_sha.clone();
+        verify_tasks.spawn_blocking(move || -> Result<(usize, PathBuf, u64)> {
+            let (actual, size_bytes) = copy_to_host_temp_and_hash(&staged, &temp_blob)?;
+            if actual != expected_sha {
+                let _ = std::fs::remove_file(&temp_blob);
+                bail!("SHA-256 mismatch for {rel}: expected {expected_sha}, got {actual}");
+            }
+            Ok((idx, temp_blob, size_bytes))
+        });
+    }
+    let mut verified_blobs = vec![(PathBuf::new(), 0u64); staged_entries.len()];
+    while let Some(joined) = verify_tasks.join_next().await {
+        let (idx, temp_blob, size_bytes) =
+            joined.context("SHA-256 verification task panicked")??;
+        verified_blobs[idx] = (temp_blob, size_bytes);
+    }
+
+    // Phase 2: all host-owned temp blobs are verified — install blobs +
+    // snapshot symlinks on a blocking thread so async workers never stall.
+    let requested_ref = requested_revision.unwrap_or("main").to_string();
+    let repo_dir_clone = repo_dir.clone();
+    let blobs_dir_clone = blobs_dir.clone();
+    let snapshot_dir_clone = snapshot_dir.clone();
+    let commit_clone = commit.clone();
+    let install_plan: Vec<(String, PathBuf, String, u64)> = staged_entries
+        .into_iter()
+        .zip(verified_blobs)
+        .map(|((rel, _staged, sha), (temp_blob, size))| (rel, temp_blob, sha, size))
+        .collect();
+
+    temp_guard.disarm();
+    let (committed_files, cached_records) = tokio::task::spawn_blocking(move || {
+        install_verified_hf_blobs(
+            &repo_dir_clone,
+            &blobs_dir_clone,
+            &snapshot_dir_clone,
+            &commit_clone,
+            &requested_ref,
+            install_plan,
+        )
+    })
+    .await
+    .context("HF cache install task panicked")??;
+
+    Ok(CommittedRepoFiles {
+        revision: commit,
+        snapshot_dir,
+        files: committed_files,
+        cached_records,
+    })
+}
+
+fn install_verified_hf_blobs(
+    repo_dir: &Path,
+    blobs_dir: &Path,
+    snapshot_dir: &Path,
+    commit: &str,
+    requested_ref: &str,
+    install_plan: Vec<(String, PathBuf, String, u64)>,
+) -> Result<(BTreeMap<String, PathBuf>, Vec<ModelSourceCachedFile>)> {
     let mut committed_files = BTreeMap::new();
-    let mut cached_records = Vec::with_capacity(staged_entries.len());
-    for (rel, staged, expected_sha, size_bytes) in staged_entries {
+    let mut cached_records = Vec::with_capacity(install_plan.len());
+    for (rel, temp_blob, expected_sha, size_bytes) in install_plan {
         let blob_path = blobs_dir.join(&expected_sha);
-        install_file_atomically(&staged, &blob_path)?;
+        if let Err(err) = std::fs::rename(&temp_blob, &blob_path) {
+            let _ = std::fs::remove_file(&temp_blob);
+            return Err(err).with_context(|| format!("Install blob {}", blob_path.display()));
+        }
 
         let snapshot_path = snapshot_dir.join(&rel);
         if let Some(parent) = snapshot_path.parent() {
@@ -321,18 +531,13 @@ pub(crate) async fn commit_plugin_repo_files_to_hf_cache(
         committed_files.insert(rel, snapshot_path);
     }
 
-    if matches!(requested_revision, None | Some("main")) {
+    if let Some(ref_name) = safe_ref_name(requested_ref) {
         let refs_dir = repo_dir.join("refs");
         std::fs::create_dir_all(&refs_dir)?;
-        write_file_atomically(&refs_dir.join("main"), commit.as_bytes())?;
+        write_file_atomically(&refs_dir.join(ref_name), commit.as_bytes())?;
     }
 
-    Ok(CommittedRepoFiles {
-        revision: commit,
-        snapshot_dir,
-        files: committed_files,
-        cached_records,
-    })
+    Ok((committed_files, cached_records))
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -368,8 +573,9 @@ fn direct_uri_cache_dir(
 }
 
 /// Commit a local direct-URI plugin fetch into the provider-scoped cache,
-/// merging `source-meta.json` atomically so fetching file A then file B under
-/// the same `content_id` preserves both entries.
+/// verifying host-owned copies on `spawn_blocking`, replacing target files
+/// atomically (never leaving stale bytes next to updated metadata), and
+/// merging `source-meta.json` atomically.
 pub(crate) async fn commit_plugin_direct_uri_files_to_cache(
     mesh_cache_dir: &Path,
     plugin_name: &str,
@@ -404,53 +610,98 @@ pub(crate) async fn commit_plugin_direct_uri_files_to_cache(
         {
             bail!("Invalid SHA-256 digest {sha:?} for {rel}");
         }
-        let size_bytes = std::fs::metadata(&staged)?.len();
-        validated.push((rel, staged, expected_sha, size_bytes));
+        validated.push((rel, staged, expected_sha));
     }
 
-    // Hash all files (verifying optional plugin-provided SHA-256).
-    let mut hash_tasks = tokio::task::JoinSet::new();
-    for (idx, (rel, staged, expected_sha, _size)) in validated.iter().enumerate() {
+    // Copy to host-owned temps & hash on blocking workers before replacing anything.
+    let mut temp_guard = TempFileListGuard::new();
+    let mut verify_tasks = tokio::task::JoinSet::new();
+    for (idx, (rel, staged, expected_sha)) in validated.iter().enumerate() {
+        let target = files_dir.join(rel);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let temp_target = target
+            .parent()
+            .context("target has no parent")?
+            .join(format!(".verify-{}", uuid::Uuid::new_v4()));
+        temp_guard.track(temp_target.clone());
         let rel = rel.clone();
         let staged = staged.clone();
         let expected_sha = expected_sha.clone();
-        hash_tasks.spawn_blocking(move || -> Result<(usize, String)> {
-            let actual = sha256_file(&staged)?;
+        verify_tasks.spawn_blocking(move || -> Result<(usize, PathBuf, String, u64)> {
+            let (actual, size_bytes) = copy_to_host_temp_and_hash(&staged, &temp_target)?;
             if let Some(expected) = expected_sha
                 && actual != expected
             {
+                let _ = std::fs::remove_file(&temp_target);
                 bail!("SHA-256 mismatch for {rel}: expected {expected}, got {actual}");
             }
-            Ok((idx, actual))
+            Ok((idx, temp_target, actual, size_bytes))
         });
     }
-    let mut computed_hashes = vec![String::new(); validated.len()];
-    while let Some(joined) = hash_tasks.join_next().await {
-        let (idx, sha) = joined.context("SHA-256 task panicked")??;
-        computed_hashes[idx] = sha;
+
+    let mut verified = vec![(PathBuf::new(), String::new(), 0u64); validated.len()];
+    while let Some(joined) = verify_tasks.join_next().await {
+        let (idx, temp_target, sha, size_bytes) = joined.context("SHA-256 task panicked")??;
+        verified[idx] = (temp_target, sha, size_bytes);
     }
 
+    temp_guard.disarm();
+    let plugin_lower = plugin_name.to_ascii_lowercase();
+    let content_id_owned = content_id.to_string();
+    let primary_opt = primary_relative_path.map(str::to_string);
+    let plan: Vec<(String, PathBuf, String, u64)> = validated
+        .into_iter()
+        .zip(verified)
+        .map(|((rel, _, _), (temp_target, sha, size))| (rel, temp_target, sha, size))
+        .collect();
+
+    tokio::task::spawn_blocking(move || {
+        install_verified_direct_uri_files(
+            &entry_dir,
+            &files_dir,
+            &plugin_lower,
+            &content_id_owned,
+            plan,
+            primary_opt.as_deref(),
+            record_as_default,
+        )
+    })
+    .await
+    .context("Direct-URI cache commit task panicked")?
+}
+
+fn install_verified_direct_uri_files(
+    entry_dir: &Path,
+    files_dir: &Path,
+    plugin_lower: &str,
+    content_id: &str,
+    plan: Vec<(String, PathBuf, String, u64)>,
+    primary_relative_path: Option<&str>,
+    record_as_default: bool,
+) -> Result<CommittedDirectUriFiles> {
     let meta_path = entry_dir.join("source-meta.json");
     let mut meta: DirectUriCacheMeta = std::fs::read_to_string(&meta_path)
         .ok()
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_else(|| DirectUriCacheMeta {
-            plugin: plugin_name.to_ascii_lowercase(),
+            plugin: plugin_lower.to_string(),
             content_id: content_id.to_string(),
             default_primary_path: None,
             files: BTreeMap::new(),
         });
-    // Prune stale entries no longer present on disk.
     meta.files.retain(|rel, _| files_dir.join(rel).is_file());
 
-    let mut installed_paths = Vec::with_capacity(validated.len());
-    let mut cached_records = Vec::with_capacity(validated.len());
-    for ((rel, staged, _expected, size_bytes), sha) in validated.into_iter().zip(computed_hashes) {
+    let mut installed_paths = Vec::with_capacity(plan.len());
+    let mut cached_records = Vec::with_capacity(plan.len());
+    for (rel, temp_target, sha, size_bytes) in plan {
         let target = files_dir.join(&rel);
-        if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent)?;
+        if let Err(err) = std::fs::rename(&temp_target, &target) {
+            let _ = std::fs::remove_file(&temp_target);
+            return Err(err)
+                .with_context(|| format!("Install direct-URI file {}", target.display()));
         }
-        install_file_atomically(&staged, &target)?;
         meta.files.insert(
             rel.clone(),
             DirectUriCachedEntry {
@@ -501,29 +752,7 @@ pub(crate) fn lookup_cached_plugin_direct_uri(
     let raw = std::fs::read_to_string(entry_dir.join("source-meta.json")).ok()?;
     let meta: DirectUriCacheMeta = serde_json::from_str(&raw).ok()?;
 
-    let primary_rel = match requested_file {
-        Some(selector) => {
-            let trimmed = selector.trim();
-            if trimmed.is_empty() {
-                meta.default_primary_path.clone()?
-            } else {
-                let normalized = validate_relative_path(trimmed).ok();
-                if let Some(exact) = normalized
-                    && meta.files.contains_key(&exact)
-                {
-                    exact
-                } else {
-                    let needle = trimmed.to_ascii_lowercase();
-                    meta.files
-                        .keys()
-                        .find(|rel| rel.to_ascii_lowercase().contains(&needle))?
-                        .clone()
-                }
-            }
-        }
-        None => meta.default_primary_path.clone()?,
-    };
-
+    let primary_rel = select_cached_file_key(&meta, requested_file)?;
     let primary_path = files_dir.join(&primary_rel);
     if !primary_path.is_file() {
         return None;
@@ -549,45 +778,36 @@ pub(crate) fn lookup_cached_plugin_direct_uri(
     })
 }
 
-pub(crate) fn sha256_file(path: &Path) -> Result<String> {
-    let mut file = std::fs::File::open(path)
-        .with_context(|| format!("Open file for SHA-256 verification: {}", path.display()))?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 256 * 1024];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
+fn select_cached_file_key(
+    meta: &DirectUriCacheMeta,
+    requested_file: Option<&str>,
+) -> Option<String> {
+    let Some(selector) = requested_file.map(str::trim).filter(|s| !s.is_empty()) else {
+        return meta.default_primary_path.clone();
+    };
+    if let Ok(exact) = validate_relative_path(selector)
+        && meta.files.contains_key(&exact)
+    {
+        return Some(exact);
     }
-    Ok(hex::encode(hasher.finalize()))
-}
-
-fn install_file_atomically(src: &Path, dst: &Path) -> Result<()> {
-    if dst.is_file() {
-        return Ok(());
+    // Exact case-insensitive basename match next.
+    let lower = selector.to_ascii_lowercase();
+    if let Some(found) = meta.files.keys().find(|rel| {
+        Path::new(rel)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case(&lower))
+    }) {
+        return Some(found.clone());
     }
-    let parent = dst.parent().context("destination path has no parent")?;
-    std::fs::create_dir_all(parent)?;
-    let tmp = parent.join(format!(".tmp-{}", uuid::Uuid::new_v4()));
-    if std::fs::rename(src, &tmp).is_err() {
-        std::fs::copy(src, &tmp).with_context(|| {
-            format!(
-                "Copy staged file {} into cache temp {}",
-                src.display(),
-                tmp.display()
-            )
-        })?;
+    // Exact GGUF quant selector match next (avoids Q4_K matching Q4_K_M ambiguously).
+    if let Some(found) = meta.files.keys().find(|rel| {
+        skippy_model_ref::quant_selector_from_gguf_file(rel)
+            .is_some_and(|quant| quant.eq_ignore_ascii_case(&lower))
+    }) {
+        return Some(found.clone());
     }
-    if let Err(err) = std::fs::rename(&tmp, dst) {
-        let _ = std::fs::remove_file(&tmp);
-        if dst.is_file() {
-            return Ok(());
-        }
-        return Err(err).with_context(|| format!("Install blob {}", dst.display()));
-    }
-    Ok(())
+    None
 }
 
 fn install_symlink_or_copy_atomically(
