@@ -131,6 +131,13 @@ pub mod host_capabilities {
     /// The host calls request transforms on inference requests at ingress
     /// (see [`crate::request_transform`]).
     pub const REQUEST_TRANSFORM: &str = crate::request_transform::REQUEST_TRANSFORM_CAPABILITY;
+    /// The host serves the credential-gated loopback administration resources
+    /// (`/api/runtime/config`, `/api/runtime/inventory/scan`,
+    /// `/api/runtime/model-intents` and `/api/runtime/kv-cache`) that a plugin
+    /// administers its own node through. A plugin that needs them declares
+    /// this name in its manifest capabilities, so an older host refuses it at
+    /// startup instead of answering 404 on the first call.
+    pub const LOCAL_ADMIN: &str = "local_admin.v1";
 
     /// Why a plugin with `manifest` cannot run on this host: a capability its
     /// manifest requires that the host does not list.
@@ -177,6 +184,14 @@ pub mod host_capabilities {
             && !host_supports(REQUEST_TRANSFORM)
         {
             return Some("host does not support required request_transform.v1 transforms");
+        }
+        if manifest
+            .capabilities
+            .iter()
+            .any(|capability| capability == LOCAL_ADMIN)
+            && !host_supports(LOCAL_ADMIN)
+        {
+            return Some("host does not support required local_admin.v1 administration resources");
         }
         None
     }

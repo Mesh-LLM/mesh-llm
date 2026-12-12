@@ -2034,6 +2034,28 @@ mod tests {
     }
 
     #[test]
+    fn local_administration_needs_the_host_capability() {
+        let admin = crate::plugin_manifest()
+            .item(capability(crate::host_capabilities::LOCAL_ADMIN))
+            .build();
+        let message = crate::host_capabilities::unsupported_requirement(Some(&admin), |_| false)
+            .expect("refused");
+        assert!(message.contains("local_admin.v1"), "{message}");
+        assert!(
+            crate::host_capabilities::unsupported_requirement(Some(&admin), |capability| {
+                capability == crate::host_capabilities::LOCAL_ADMIN
+            })
+            .is_none()
+        );
+        let other = crate::plugin_manifest()
+            .item(capability("notes.v1"))
+            .build();
+        assert!(
+            crate::host_capabilities::unsupported_requirement(Some(&other), |_| false).is_none()
+        );
+    }
+
+    #[test]
     fn local_channel_declares_the_channel_local_and_mesh_channel_does_not() {
         let ManifestEntry::MeshChannel(local) = local_channel("payment.lifecycle.v1") else {
             panic!("local_channel is a mesh channel entry");

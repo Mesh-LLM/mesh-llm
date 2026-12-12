@@ -996,19 +996,21 @@ Each check produces a PASS/FAIL/PREREQ record in `results.jsonl`:
 | `runtime_mode_on_demand` | On-demand mode starts idle without a model; if unsupported, records PREREQ |
 | `best_effort_startup` | Start with nonexistent model under explicit best-effort policy — daemon stays alive rather than crashing |
 | `fail_fast_startup` | Start with nonexistent model under explicit fail-fast policy — process exits promptly |
-| `runtime_load_model` | Authenticated owner-control `POST /api/runtime/control/load-model` returns an accepted intent |
-| `runtime_unload_model` | Authenticated owner-control `POST /api/runtime/control/unload-model` returns an accepted intent |
-| `runtime_ensure_model` | Authenticated owner-control `POST /api/runtime/control/ensure-model` returns an accepted intent |
-| `runtime_drain_model` | Authenticated owner-control `POST /api/runtime/control/drain-model` returns an accepted intent |
+| `runtime_load_model` | Bearer-authenticated `POST /api/runtime/model-intents` with `action: load` returns an accepted intent |
+| `runtime_unload_model` | Bearer-authenticated `POST /api/runtime/model-intents` with `action: unload` returns an accepted intent |
+| `runtime_ensure_model` | Bearer-authenticated `POST /api/runtime/model-intents` with `action: ensure` returns an accepted intent |
+| `runtime_drain_model` | Bearer-authenticated `POST /api/runtime/model-intents` with `action: drain` returns an accepted intent |
 | `activity_override` | `PUT /api/runtime/activity/override` with bare JSON string `"active"`, then `DELETE`, round-trips successfully |
 | `privacy_no_raw_data` | Assert `/api/runtime/activity` exposes exactly `effective_state`, `override_mode`, and `detector_category`, each limited to its documented coarse enum |
 | `clean_process_teardown` | After stopping, verify no leaked mesh-llm processes via tracked instance metadata or fallback pkill |
 
-The lifecycle POST checks first read `/api/runtime/control-bootstrap`, then send
-`Content-Type: application/json` requests to `/api/runtime/control/{load,unload,ensure,drain}-model`
-with body `{"endpoint":"<control-endpoint>","model":"qa.invalid/model@main:missing.gguf"}`.
-The harness expects HTTP 200, `accepted=true`, the same `model`, no `instance_id`,
-and `accepted_state` of `present`, `absent`, `present`, and `draining`, respectively.
+The lifecycle POST checks read the owner token from the local owner-only token
+file, then send `Content-Type: application/json` requests to
+`/api/runtime/model-intents` with body
+`{"action":"<load|ensure|unload|drain>","model":"qa.invalid/model@main:missing.gguf"}`.
+The harness expects HTTP 200, an `intent_id`, and `accepted_state` of `present`,
+`present`, `absent`, and `draining`, respectively. The retired
+`/api/runtime/control/*` routes answer 404.
 
 ### Print plan (side-effect-free)
 
