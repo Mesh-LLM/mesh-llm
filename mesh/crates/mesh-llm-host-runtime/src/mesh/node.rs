@@ -152,6 +152,10 @@ pub struct Node {
     /// Independent safe system-RAM budget for CPU-default models when global
     /// host-RAM offload is disabled.
     pub(crate) host_ram_capacity_bytes: u64,
+    /// Budget a CPU-only task runtime admits against: the capped host-RAM
+    /// share, independent of the offload setting; zero where the local fit
+    /// budget already answers for it.
+    pub(crate) cpu_onnx_capacity_bytes: u64,
     /// What `gpu.host_ram_offload = true` would add to the local fit budget.
     pub(crate) host_ram_offload_gain_bytes: u64,
     pub(crate) peer_change_tx: watch::Sender<usize>,
@@ -809,6 +813,7 @@ impl Node {
             vram_bytes: 0,
             local_runtime_capacity_bytes: 0,
             host_ram_capacity_bytes: 0,
+            cpu_onnx_capacity_bytes: 0,
             host_ram_offload_gain_bytes: 0,
             advertised_memory: AdvertisedMemory::default(),
             peer_change_tx,
@@ -1276,7 +1281,7 @@ impl Node {
             }
         };
         if let Some(peer) = updated_peer {
-            tracing::info!("Peer {} RTT: {}ms", id.fmt_short(), rtt_ms);
+            tracing::debug!("Peer {} RTT: {}ms", id.fmt_short(), rtt_ms);
             self.emit_plugin_mesh_event(
                 crate::plugin::proto::mesh_event::Kind::PeerUpdated,
                 Some(&peer),

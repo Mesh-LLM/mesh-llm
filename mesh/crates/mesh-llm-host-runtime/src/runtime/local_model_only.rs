@@ -349,7 +349,11 @@ fn native_serving_plugin_factory(
 /// The budget `--local-model-only` admits its model against: the same local
 /// fit budget as a mesh node, so system RAM only counts once the owner opted
 /// into `gpu.host_ram_offload`. A pinned GPU adds the node's RAM-backed share
-/// to its own device memory, which is zero unless opted in.
+/// to its own device memory, which is zero unless opted in. `--max-vram`
+/// caps the device memory in both cases; the RAM-backed share is added on
+/// top of the capped device memory, as it is for a mesh node. A CPU ONNX task
+/// runtime has no device memory to size against, so it always uses the host's
+/// RAM-backed budget, and the cap bounds that budget.
 fn local_capacity_bytes(
     max_vram_gb: Option<f64>,
     pinned_gpu: Option<&super::StartupPinnedGpuTarget>,
@@ -357,17 +361,27 @@ fn local_capacity_bytes(
     host_ram_offload: bool,
     cpu_onnx: bool,
 ) -> u64 {
-    let detected = if cpu_onnx && !hw.is_soc {
-        hw.ram_offload_bytes
-    } else {
-        match pinned_gpu {
-            Some(gpu) => gpu.allocatable_vram_bytes().saturating_add(
-                mesh_llm_system::capacity::local_ram_share_bytes(hw, None, host_ram_offload),
-            ),
-            None => mesh_llm_system::capacity::local_fit_capacity_bytes(hw, None, host_ram_offload),
+    if cpu_onnx && !hw.is_soc {
+        // A CPU ONNX task runtime executes in system RAM rather than device
+        // memory, so the host's RAM-backed budget is the one it fits against
+        // even when the model carries a GPU pin. The cap bounds that budget,
+        // as it does for a host without accelerator memory.
+        return mesh_llm_system::capacity::capped_capacity_bytes(hw.ram_offload_bytes, max_vram_gb);
+    }
+    match pinned_gpu {
+        Some(gpu) => mesh_llm_system::capacity::capped_capacity_bytes(
+            gpu.allocatable_vram_bytes(),
+            max_vram_gb,
+        )
+        .saturating_add(mesh_llm_system::capacity::local_ram_share_bytes(
+            hw,
+            None,
+            host_ram_offload,
+        )),
+        None => {
+            mesh_llm_system::capacity::local_fit_capacity_bytes(hw, max_vram_gb, host_ram_offload)
         }
-    };
-    mesh_llm_system::capacity::capped_capacity_bytes(detected, max_vram_gb)
+    }
 }
 
 fn local_openai_bind_addr(options: &RuntimeOptions) -> SocketAddr {
@@ -758,6 +772,43 @@ mod local_capacity_tests {
             local_capacity_bytes(None, Some(&pinned), &hw, false, true),
             18_548_836_761,
             "CPU ONNX uses host RAM even when the model has a GPU pin"
+        );
+    }
+
+    #[test]
+    fn max_vram_caps_the_device_and_keeps_the_ram_credit_on_top() {
+        // --max-vram 6 on the 12.9 GB card: 6 GB of device memory, plus the
+        // 18.5 GB RAM credit once host-RAM offload is on (#3179).
+        let hw = windows_4070_ti();
+        assert_eq!(
+            local_capacity_bytes(Some(6.0), None, &hw, false, false),
+            6_000_000_000
+        );
+        assert_eq!(
+            local_capacity_bytes(Some(6.0), None, &hw, true, false),
+            24_548_836_761
+        );
+
+        let pinned = StartupPinnedGpuTarget {
+            unified_memory: false,
+            index: 0,
+            stable_id: "pci:0000:01:00.0".to_string(),
+            backend_device: "CUDA0".to_string(),
+            vram_bytes: 12_878_610_432,
+            reserved_bytes: None,
+        };
+        assert_eq!(
+            local_capacity_bytes(Some(6.0), Some(&pinned), &hw, false, false),
+            6_000_000_000
+        );
+        assert_eq!(
+            local_capacity_bytes(Some(6.0), Some(&pinned), &hw, true, false),
+            24_548_836_761
+        );
+        assert_eq!(
+            local_capacity_bytes(Some(6.0), Some(&pinned), &hw, true, true),
+            6_000_000_000,
+            "the cap bounds a CPU ONNX runtime's RAM-only budget"
         );
     }
 }

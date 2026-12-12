@@ -488,6 +488,7 @@ mod tests {
                         cpu_onnx: false,
                         node_capacity_bytes: 1_000,
                         host_ram_capacity_bytes: 1_000,
+                        cpu_onnx_capacity_bytes: 0,
                     },
                     900,
                 ),
@@ -532,6 +533,7 @@ mod tests {
                 cpu_onnx: true,
                 node_capacity_bytes: 1_000,
                 host_ram_capacity_bytes: 1_000,
+                cpu_onnx_capacity_bytes: 1_000,
             },
             100,
         );
@@ -569,6 +571,7 @@ mod tests {
                 node_capacity_bytes: 1_000,
                 // A CPU-only host's RAM is represented by its Node pool.
                 host_ram_capacity_bytes: 0,
+                cpu_onnx_capacity_bytes: 0,
             },
             100,
         );
@@ -601,6 +604,7 @@ mod tests {
                 cpu_onnx: false,
                 node_capacity_bytes: 1_000,
                 host_ram_capacity_bytes: 800,
+                cpu_onnx_capacity_bytes: 0,
             },
             900,
         );

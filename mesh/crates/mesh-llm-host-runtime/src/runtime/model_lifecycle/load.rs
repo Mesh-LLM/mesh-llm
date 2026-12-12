@@ -667,6 +667,7 @@ pub(crate) async fn run_auto_load_runtime_model(
         cpu_onnx,
         node_capacity_bytes: capacity_bytes,
         host_ram_capacity_bytes: ctx.node.host_ram_capacity_bytes,
+        cpu_onnx_capacity_bytes: ctx.node.cpu_onnx_capacity_bytes,
     };
     let (ctx_size_override, parallel_override) =
         resolve_runtime_load_sizing(ctx, requested, model_overrides);

@@ -238,6 +238,7 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
             cpu_onnx: ctx.cpu_onnx,
             node_capacity_bytes: local_capacity,
             host_ram_capacity_bytes: ctx.node.host_ram_capacity_bytes,
+            cpu_onnx_capacity_bytes: ctx.node.cpu_onnx_capacity_bytes,
         },
         model_bytes,
     ) {

@@ -2,8 +2,8 @@ use super::*;
 use mesh_llm_membership::load_or_create_key;
 
 /// The budget this host plans models against, the same one the local fit
-/// uses: accelerator memory, plus system RAM only when `gpu.host_ram_offload`
-/// is set, capped by `max_vram_gb`.
+/// uses: accelerator memory capped by `max_vram_gb`, plus system RAM only
+/// when `gpu.host_ram_offload` is set.
 pub fn detect_local_fit_bytes(max_vram_gb: Option<f64>, host_ram_offload: bool) -> u64 {
     super::super::capacity::local_fit_capacity_bytes(
         &crate::system::hardware::survey(),
@@ -189,6 +189,8 @@ pub(crate) fn hardware_snapshot_for_start(
     } else {
         0
     };
+    let cpu_onnx_capacity_bytes =
+        super::super::capacity::cpu_onnx_capacity_bytes(&hw, max_vram_gb);
     let host_ram_offload_gain_bytes =
         super::super::capacity::host_ram_offload_gain_bytes(&hw, max_vram_gb, host_ram_offload);
     let mut vram_bytes = super::super::capacity::advertised_capacity_bytes(&hw, max_vram_gb);
@@ -230,6 +232,7 @@ pub(crate) fn hardware_snapshot_for_start(
         vram_bytes,
         local_runtime_capacity_bytes,
         host_ram_capacity_bytes,
+        cpu_onnx_capacity_bytes,
         host_ram_offload_gain_bytes,
         gpu_name,
         hostname,

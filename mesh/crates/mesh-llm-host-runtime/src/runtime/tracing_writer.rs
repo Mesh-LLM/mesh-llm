@@ -455,6 +455,8 @@ pub(super) fn runtime_tracing_subscriber()
                 .add_directive("skippy_serving=warn".parse()?)
                 .add_directive("mesh_native_serving_plugin_host=warn".parse()?)
                 .add_directive("skippy_runtime_install=warn".parse()?)
+                // MoA capture append failures must reach the dashboard by default.
+                .add_directive("mesh_llm_moa_plugin::capture=warn".parse()?)
                 // Telemetry export failures and the pre-existing exporter-disarm
                 // warn in this module must reach the dashboard by default.
                 .add_directive("mesh_llm_host_runtime::runtime::survey=info".parse()?),

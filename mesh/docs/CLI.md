@@ -206,7 +206,7 @@ Switches:
 - `--mesh-name <MESH_NAME>`: friendly mesh name in discovery.
 - `--region <REGION>`: region hint for discovery.
 - `--name <NAME>`: display name for this node.
-- `--max-vram <MAX_VRAM>`: cap VRAM used for planning and fit decisions.
+- `--max-vram <MAX_VRAM>`: cap VRAM used for planning and fit decisions. With `gpu.host_ram_offload = true` on a GPU host, the RAM-backed budget is added on top of the capped VRAM; on a CPU-only or unified-memory host the cap bounds the whole budget.
 - `--llama-flavor <LLAMA_FLAVOR>`: force backend binary flavor (`cpu|cuda|rocm|vulkan|metal`).
 - `--config <CONFIG>`: explicit config file path. The file applies on future
   starts or owner-control reloads, not to already running sessions.

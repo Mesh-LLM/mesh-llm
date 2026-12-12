@@ -1,0 +1,376 @@
+use std::fs;
+use std::io::{self, Read, Write};
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::{AsRawHandle, OwnedHandle};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail};
+use tempfile::TempDir;
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+    JobObjectBasicAccountingInformation, QueryInformationJobObject, TerminateJobObject,
+};
+
+use super::super::{
+    NATIVE_RUNTIMES_DIR_NAME, PRODUCT_MANIFEST_NAME, UPDATE_RECOVERY_MARKER, collect_bundle_files,
+    finish_bundle_install,
+};
+use super::{PostInstallAction, WindowsUpdate, mesh_binary_name, write_script};
+use crate::backend::BinaryFlavor;
+use crate::process_lifetime::kill_on_close_job;
+
+const OLD_VERSION: &str = "0.80.0";
+const NEW_VERSION: &str = "0.81.0";
+const HELPER_TIMEOUT: Duration = Duration::from_secs(60);
+const WAITING_MESSAGE: &str = "Waiting for MeshLLM to exit before installing the update.";
+const FIXTURE_ROOT: &str = "MESH_LLM_WINDOWS_UPDATE_FIXTURE_ROOT";
+const FIXTURE_MISSING_MANIFEST: &str = "MESH_LLM_WINDOWS_UPDATE_FIXTURE_MISSING_MANIFEST";
+
+#[test]
+fn windows_handoff_installs_the_composed_product_and_cleans_up() -> Result<()> {
+    let fixture = UpdateFixture::new()?;
+    let stderr = fixture.run_live_handoff(false)?;
+
+    assert!(stderr.is_empty(), "Windows update reported: {stderr}");
+    fixture.assert_installed_product(NEW_VERSION, OLD_VERSION)?;
+    assert!(!fixture.workspace.exists());
+    Ok(())
+}
+
+#[test]
+fn windows_handoff_installs_under_a_non_ascii_path() -> Result<()> {
+    // Windows PowerShell 5.1 garbles this path unless the script has a BOM.
+    let fixture = UpdateFixture::with_prefix("mesh update Jérôme ")?;
+    let stderr = fixture.run_live_handoff(false)?;
+
+    assert!(stderr.is_empty(), "Windows update reported: {stderr}");
+    fixture.assert_installed_product(NEW_VERSION, OLD_VERSION)?;
+    assert!(!fixture.workspace.exists());
+    Ok(())
+}
+
+#[test]
+fn windows_handoff_restores_the_previous_product_after_a_partial_swap() -> Result<()> {
+    let fixture = UpdateFixture::new()?;
+    let stderr = fixture.run_live_handoff(true)?;
+    assert_manifest_move_failed(&stderr);
+    fixture.assert_installed_product(OLD_VERSION, NEW_VERSION)?;
+    assert!(!fixture.workspace.exists());
+    Ok(())
+}
+
+#[test]
+fn windows_handoff_keeps_backups_when_restore_fails() -> Result<()> {
+    let fixture = UpdateFixture::new()?;
+    let staged = staged_files(&fixture.extracted, true)?;
+    let mut caller = UpdateChild(
+        Command::new(std::env::current_exe()?)
+            .arg("--list")
+            .stdout(Stdio::null())
+            .spawn()?,
+    );
+    assert!(caller.wait_for_exit()?.success());
+    let caller_pid = caller.0.id();
+    drop(caller);
+    let exe = fixture.install_dir.join(mesh_binary_name());
+    let backup = fixture.workspace.join("backup");
+    let update = WindowsUpdate {
+        exe: &exe,
+        install_dir: &fixture.install_dir,
+        workspace: &fixture.workspace,
+        extracted: &fixture.extracted,
+        backup: &backup,
+        staged_files: &staged,
+    };
+    // Inject a restore failure at the first attempted backup move.
+    let script = update.script(PostInstallAction::ExitAfterInstall, caller_pid)?;
+    let restore = "Move-Item -Force -LiteralPath $backupPath -Destination $dest";
+    assert_eq!(script.matches(restore).count(), 1);
+    let script = script.replace(restore, "throw 'Injected backup restore failure.'");
+    let script_path = fixture.workspace.join("apply-update.ps1");
+    write_script(&script_path, &script)?;
+    let stderr_path = fixture.root.path().join("updater.stderr");
+    let status = UpdateChild(
+        Command::new("powershell")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&script_path)
+            .stdout(Stdio::null())
+            .stderr(fs::File::create(&stderr_path)?)
+            .spawn()?,
+    )
+    .wait_for_exit()?;
+    assert!(!status.success());
+    let stderr = read_captured_stderr(&stderr_path)?;
+    assert_manifest_move_failed(&stderr);
+    assert!(
+        stderr.contains("Windows update rollback failed."),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(fixture.workspace.to_string_lossy().as_ref()),
+        "{stderr}"
+    );
+    assert!(fixture.workspace.join(UPDATE_RECOVERY_MARKER).is_file());
+    assert_eq!(
+        fs::read_to_string(backup.join(mesh_binary_name()))?,
+        format!("host {OLD_VERSION}")
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "runs in a fixture subprocess"]
+fn updater_caller() -> Result<()> {
+    let mut input = io::stdin().lock();
+    // The parent assigns this caller to the job before allowing it to spawn.
+    input.read_exact(&mut [0])?;
+    let root = PathBuf::from(std::env::var_os(FIXTURE_ROOT).context("missing fixture root")?);
+    let install_dir = root.join("install");
+    let workspace = install_dir.join(".mesh-llm-update-test");
+    let extracted = workspace.join("bundle");
+    let missing_manifest = std::env::var_os(FIXTURE_MISSING_MANIFEST).is_some();
+    let staged = staged_files(&extracted, missing_manifest)?;
+    let exe = install_dir.join(mesh_binary_name());
+    // A live executable permits reads but denies rename and deletion.
+    const FILE_SHARE_READ: u32 = 1;
+    let _installed_file = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(&exe)?;
+    finish_bundle_install(
+        &exe,
+        &install_dir,
+        &workspace,
+        &extracted,
+        &workspace.join("backup"),
+        &staged,
+        PostInstallAction::ExitAfterInstall,
+    )?;
+    // Keep the process and its file handle alive until the parent closes stdin.
+    io::copy(&mut input, &mut io::sink())?;
+    Ok(())
+}
+
+fn staged_files(extracted: &Path, missing_manifest: bool) -> Result<Vec<String>> {
+    let staged = collect_bundle_files(extracted, BinaryFlavor::Cpu)?;
+    if missing_manifest {
+        // Fail after the host and runtime tree have both moved into place.
+        assert_eq!(
+            staged.last().map(String::as_str),
+            Some(PRODUCT_MANIFEST_NAME)
+        );
+        fs::remove_file(extracted.join(PRODUCT_MANIFEST_NAME))?;
+    }
+    Ok(staged)
+}
+
+fn assert_manifest_move_failed(stderr: &str) {
+    assert!(
+        stderr.contains(&format!(
+            "Failed to move staged update entry '{PRODUCT_MANIFEST_NAME}'."
+        )),
+        "{stderr}"
+    );
+}
+
+fn read_captured_stderr(path: &Path) -> Result<String> {
+    // Windows PowerShell can emit localized diagnostics in the console code page.
+    Ok(String::from_utf8_lossy(&fs::read(path)?).into_owned())
+}
+
+struct UpdateFixture {
+    root: TempDir,
+    install_dir: PathBuf,
+    workspace: PathBuf,
+    extracted: PathBuf,
+}
+
+impl UpdateFixture {
+    fn new() -> Result<Self> {
+        // Exercise the path quoting in the generated PowerShell script.
+        Self::with_prefix("mesh windows' update ")
+    }
+
+    fn with_prefix(prefix: &str) -> Result<Self> {
+        let root = tempfile::Builder::new().prefix(prefix).tempdir()?;
+        let install_dir = root.path().join("install");
+        let workspace = install_dir.join(".mesh-llm-update-test");
+        let extracted = workspace.join("bundle");
+        write_product(&install_dir, OLD_VERSION)?;
+        write_product(&extracted, NEW_VERSION)?;
+        fs::write(install_dir.join("user-settings.txt"), "retain")?;
+        Ok(Self {
+            root,
+            install_dir,
+            workspace,
+            extracted,
+        })
+    }
+
+    fn run_live_handoff(&self, missing_manifest: bool) -> Result<String> {
+        let (_, module) = module_path!()
+            .split_once("::")
+            .context("fixture module path")?;
+        let stdout_path = self.root.path().join("caller.stdout");
+        let stderr_path = self.root.path().join("caller.stderr");
+        let mut command = Command::new(std::env::current_exe()?);
+        command
+            .args(["--ignored", "--exact", &format!("{module}::updater_caller")])
+            .env(FIXTURE_ROOT, self.root.path())
+            .env_remove(FIXTURE_MISSING_MANIFEST)
+            .stdin(Stdio::piped())
+            .stdout(fs::File::create(&stdout_path)?)
+            .stderr(fs::File::create(&stderr_path)?);
+        if missing_manifest {
+            command.env(FIXTURE_MISSING_MANIFEST, "1");
+        }
+        let mut caller = UpdateChild(command.spawn()?);
+        let job = UpdateJob::new(&caller.0)?;
+        let mut input = caller.0.stdin.take().context("fixture stdin")?;
+        input.write_all(&[1])?;
+        wait_for("updater to wait for the caller", || {
+            if let Some(status) = caller.0.try_wait()? {
+                let stderr = read_captured_stderr(&stderr_path)?;
+                bail!("caller exited before handoff with {status}: {stderr}");
+            }
+            Ok(fs::read_to_string(&stdout_path)?.contains(WAITING_MESSAGE))
+        })?;
+        let script = fs::read_to_string(self.workspace.join("apply-update.ps1"))?;
+        let expected_wait_pid = format!("$waitPid = {}", caller.0.id());
+        assert!(
+            script.lines().any(|line| line == expected_wait_pid),
+            "handoff did not wait for the process holding the installed executable"
+        );
+        self.assert_installed_product(OLD_VERSION, NEW_VERSION)?;
+        assert!(!self.workspace.join("backup").exists());
+        // The caller owns the Windows file lock until it leaves the fixture.
+        drop(input);
+        assert!(caller.wait_for_exit()?.success());
+        job.wait_for_exit()?;
+        read_captured_stderr(&stderr_path)
+    }
+
+    fn assert_installed_product(&self, present: &str, absent: &str) -> Result<()> {
+        for (relative, expected) in product_files(present) {
+            let path = self.install_dir.join(relative);
+            let bytes = fs::read_to_string(&path)
+                .with_context(|| format!("read installed fixture {}", path.display()))?;
+            assert_eq!(bytes, expected, "{}", path.display());
+        }
+        assert!(!self.install_dir.join(runtime_directory(absent)).exists());
+        assert_eq!(
+            fs::read_to_string(self.install_dir.join("user-settings.txt"))?,
+            "retain"
+        );
+        Ok(())
+    }
+}
+
+fn runtime_directory(version: &str) -> PathBuf {
+    Path::new(NATIVE_RUNTIMES_DIR_NAME).join(format!("runtime-{version}"))
+}
+
+fn product_files(version: &str) -> [(PathBuf, String); 5] {
+    let runtime = runtime_directory(version);
+    [
+        (mesh_binary_name().into(), format!("host {version}")),
+        (PRODUCT_MANIFEST_NAME.into(), format!("product {version}")),
+        ("host-imports.json".into(), format!("imports {version}")),
+        (runtime.join("manifest.json"), format!("runtime {version}")),
+        (
+            runtime.join("bin").join("ggml.dll"),
+            format!("dll {version}"),
+        ),
+    ]
+}
+
+fn write_product(directory: &Path, version: &str) -> Result<()> {
+    for (relative, contents) in product_files(version) {
+        let path = directory.join(relative);
+        fs::create_dir_all(path.parent().expect("fixture file has a parent"))?;
+        fs::write(path, contents)?;
+    }
+    Ok(())
+}
+
+struct UpdateChild(Child);
+
+struct UpdateJob(OwnedHandle);
+
+impl UpdateJob {
+    fn new(caller: &Child) -> Result<Self> {
+        let job = kill_on_close_job().context("create Windows update test job")?;
+        // SAFETY: both handles are live, and the caller is waiting for stdin.
+        if unsafe { AssignProcessToJobObject(job.as_raw_handle(), caller.as_raw_handle()) } == 0 {
+            return Err(io::Error::last_os_error()).context("assign caller to Windows update job");
+        }
+        Ok(Self(job))
+    }
+
+    fn wait_for_exit(&self) -> Result<()> {
+        wait_for("Windows update process tree to exit", || {
+            let mut accounting = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+            let size = u32::try_from(std::mem::size_of_val(&accounting))?;
+            // SAFETY: the job handle is live and the writable output matches the class.
+            let queried = unsafe {
+                QueryInformationJobObject(
+                    self.0.as_raw_handle(),
+                    JobObjectBasicAccountingInformation,
+                    (&mut accounting as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION).cast(),
+                    size,
+                    std::ptr::null_mut(),
+                )
+            };
+            if queried == 0 {
+                return Err(io::Error::last_os_error()).context("query Windows update job");
+            }
+            Ok(accounting.ActiveProcesses == 0)
+        })
+    }
+}
+
+impl Drop for UpdateJob {
+    fn drop(&mut self) {
+        // SAFETY: the handle owns this test's process tree only.
+        let _ = unsafe { TerminateJobObject(self.0.as_raw_handle(), 1) };
+        if let Err(error) = self.wait_for_exit() {
+            eprintln!("Windows update test process cleanup failed: {error:#}");
+        }
+    }
+}
+
+fn wait_for(description: &str, mut ready: impl FnMut() -> Result<bool>) -> Result<()> {
+    let deadline = Instant::now() + HELPER_TIMEOUT;
+    while !ready()? {
+        if Instant::now() >= deadline {
+            bail!("timed out waiting for {description}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(())
+}
+
+impl UpdateChild {
+    fn wait_for_exit(&mut self) -> Result<ExitStatus> {
+        let deadline = Instant::now() + HELPER_TIMEOUT;
+        loop {
+            if let Some(status) = self.0.try_wait()? {
+                return Ok(status);
+            }
+            if Instant::now() >= deadline {
+                bail!("Windows update test child {} timed out", self.0.id());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+impl Drop for UpdateChild {
+    fn drop(&mut self) {
+        if self.0.kill().is_ok() {
+            let _ = self.0.wait();
+        }
+    }
+}

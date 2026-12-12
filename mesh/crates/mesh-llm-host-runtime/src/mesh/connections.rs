@@ -13,6 +13,10 @@ pub(crate) struct NodeHardwareSnapshot {
     /// Independent safe system-RAM budget for CPU-default models when global
     /// host-RAM offload is disabled.
     pub(crate) host_ram_capacity_bytes: u64,
+    /// Budget a CPU-only task runtime admits against: the capped host-RAM
+    /// share, independent of the offload setting; zero where the local fit
+    /// budget already answers for it.
+    pub(crate) cpu_onnx_capacity_bytes: u64,
     /// What `gpu.host_ram_offload = true` would add to that budget; zero when
     /// it is already on or cannot change anything on this host.
     pub(crate) host_ram_offload_gain_bytes: u64,

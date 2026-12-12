@@ -148,6 +148,7 @@ where
     cpu_onnx: bool,
     local_capacity: u64,
     host_ram_capacity_bytes: u64,
+    cpu_onnx_capacity_bytes: u64,
     model_bytes: u64,
     startup_load_gate: &'a Arc<tokio::sync::Mutex<()>>,
     launch_failure: StartupLaunchFailureContext<'a>,
@@ -373,6 +374,7 @@ where
         cpu_onnx,
         local_capacity,
         host_ram_capacity_bytes,
+        cpu_onnx_capacity_bytes,
         model_bytes,
         startup_load_gate,
         launch_failure,
@@ -398,6 +400,7 @@ where
             cpu_onnx,
             node_capacity_bytes: local_capacity,
             host_ram_capacity_bytes,
+            cpu_onnx_capacity_bytes,
         },
         model_bytes,
     ) {
@@ -737,8 +740,10 @@ pub(super) async fn startup_prepare_launch(
         device_override.as_deref(),
         cpu_onnx,
         ctx.node.host_ram_capacity_bytes,
+        ctx.node.cpu_onnx_capacity_bytes,
     );
     let local_capacity = match capacity_pool {
+        RuntimeCapacityPool::HostRam if cpu_onnx => ctx.node.cpu_onnx_capacity_bytes,
         RuntimeCapacityPool::HostRam => ctx.node.host_ram_capacity_bytes,
         RuntimeCapacityPool::Node => ctx.node.local_runtime_capacity_bytes(),
         RuntimeCapacityPool::PinnedGpu(_) => startup_local_capacity_bytes(
@@ -928,6 +933,7 @@ pub(super) async fn startup_launch_runtime(
                 cpu_onnx,
                 local_capacity,
                 host_ram_capacity_bytes: node.host_ram_capacity_bytes,
+                cpu_onnx_capacity_bytes: node.cpu_onnx_capacity_bytes,
                 model_bytes,
                 startup_load_gate,
                 launch_failure: StartupLaunchFailureContext {

@@ -287,6 +287,7 @@ mod tests {
                 device.as_deref(),
                 false,
                 2_000,
+                0,
             ),
             crate::runtime::RuntimeCapacityPool::Node
         );

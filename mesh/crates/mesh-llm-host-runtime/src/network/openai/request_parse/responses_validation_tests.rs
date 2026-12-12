@@ -28,6 +28,7 @@ async fn parse_raw_http_request(
         RequestTransforms::Apply,
         Some(store),
         Some(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
+        false,
     )
     .await
 }

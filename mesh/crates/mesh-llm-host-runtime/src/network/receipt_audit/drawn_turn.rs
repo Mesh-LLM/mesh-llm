@@ -29,6 +29,7 @@ use super::opener::{
     BUSY_WINDOW, CHALLENGE_WINDOW, Late, ROWS_ASKED, ROWS_WAIT, Transport, TunnelTransport,
     WindowedOpener,
 };
+use super::outcome_detail::NoAuditReason;
 use super::peer_text::shown_error;
 use super::verdict::Verdict;
 use super::worker::Runner;
@@ -194,6 +195,7 @@ fn peer_overflow_verdict(turn: &DrawnTurn<'_>, setup: &ClaimedSetup) -> Option<V
         ))
     } else {
         Some(Verdict::no_audit(
+            NoAuditReason::ChecksCouldNotRun,
             turn.reply
                 .text_unavailable
                 .unwrap_or("part of the response was too large to read"),
@@ -212,11 +214,20 @@ fn audit_against(
     // asked: told apart from a plain no audit (`auditability`)
     let runtime = setup.model.runtime();
     if let Some(why) = coverage::unauditable(turn.receipt, &setup.weights, &runtime) {
-        return (Verdict::unauditable(why, &turn.asked.model), false);
+        return (
+            Verdict::unauditable(NoAuditReason::ReceiptNotAuditable, why, &turn.asked.model),
+            false,
+        );
     }
     let limits = match AnswerLimits::of(&setup.weights, turn.receipt) {
         Ok(limits) => limits,
-        Err(error) => return (Verdict::no_audit(shown_error(&error)), false),
+        Err(error) => {
+            let why = shown_error(&error);
+            return (
+                Verdict::no_audit(NoAuditReason::ChecksCouldNotRun, why),
+                false,
+            );
+        }
     };
     let asked = turn.asked;
     let opener = WindowedOpener::new(transport, &asked.model, &limits, turn.received, clock);
@@ -262,10 +273,13 @@ fn audit_against(
                 );
             }
             Err(error) => {
-                verdict = Verdict::no_audit(format!(
-                    "could not verify the prompt against the receipt's tokens: {}",
-                    shown_error(&error)
-                ));
+                verdict = Verdict::no_audit(
+                    NoAuditReason::ChecksCouldNotRun,
+                    format!(
+                        "could not verify the prompt against the receipt's tokens: {}",
+                        shown_error(&error)
+                    ),
+                );
             }
         }
     }
@@ -295,7 +309,10 @@ fn audit_with_coverage<O: Fn(&HfFile) -> Result<ClaimedSetup>>(
     let waited = clock().saturating_duration_since(turn.received);
     if waited > CHALLENGE_WINDOW {
         return (
-            Verdict::no_audit(Late::Challenge(waited).to_string()),
+            Verdict::no_audit(
+                NoAuditReason::ChallengeWindowPassed,
+                Late::Challenge(waited).to_string(),
+            ),
             false,
         );
     }
@@ -320,10 +337,13 @@ fn audit_with_coverage<O: Fn(&HfFile) -> Result<ClaimedSetup>>(
         }
         Err(error) => {
             return (
-                Verdict::no_audit(format!(
-                    "this node could not open the claimed model: {}",
-                    shown_error(&error)
-                )),
+                Verdict::no_audit(
+                    NoAuditReason::ClaimedModelNotOpened,
+                    format!(
+                        "this node could not open the claimed model: {}",
+                        shown_error(&error)
+                    ),
+                ),
                 false,
             );
         }
@@ -389,12 +409,19 @@ impl AuditRunner {
                     "receipt audit: the turn is not audited: this node has no native runtime loaded, which an audit runs on; set [receipts] audit = true so it loads at startup"
                 );
                 return (
-                    Verdict::no_audit("this node has no native runtime loaded"),
+                    Verdict::no_audit(
+                        NoAuditReason::ChecksCouldNotRun,
+                        "this node has no native runtime loaded",
+                    ),
                     false,
                 );
             }
             tracing::error!("receipt audit: the audit of a turn panicked; the turn is not audited");
-            (Verdict::no_audit("the audit panicked on this node"), false)
+            let why = "the audit panicked on this node";
+            (
+                Verdict::no_audit(NoAuditReason::ChecksCouldNotRun, why),
+                false,
+            )
         })
     }
 }
@@ -405,7 +432,8 @@ impl Runner for AuditRunner {
     fn run(&mut self, job: Job) {
         let subject = job.subject();
         let (verdict, passed_coverage) = if self.stopping.load(Ordering::Acquire) {
-            (Verdict::no_audit("this node is shutting down"), false)
+            let why = "this node is shutting down";
+            (Verdict::no_audit(NoAuditReason::ShuttingDown, why), false)
         } else {
             let transport = TunnelTransport {
                 node: job.turn.node.clone(),

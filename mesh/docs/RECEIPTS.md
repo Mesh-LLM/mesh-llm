@@ -256,26 +256,30 @@ Three strikes in 24 hours block the peer for 7 days. The node keeps
 strikes in memory, so a restart clears them. A strike ends after 24 hours.
 A pass does not clear a strike.
 
-**No audit.** These are the reasons that the log can give:
+**No audit.** These are the reasons that the log can give. The code is what a
+plugin reads in `receipt_no_audit_reason` (see the
+[exchange lifecycle](plugins/openai-exchange-lifecycle.md#receipt-audit-evidence)):
 
-| Reason contains | Cause |
-|---|---|
-| `the VRF did not draw the turn` | About nine turns in ten |
-| `the peer advertises no receipts for this model` | The peer owes no receipt |
-| `this node cannot tie the model name` or `names a repo and no file of it` | See [Name the model so that the node can audit it](#name-the-model-so-that-the-node-can-audit-it) |
-| `which is not repo@commit/file on Hugging Face` | The receipt names a bare name or a local path |
-| `which is not a commit and can move to other bytes` | The receipt names a branch or a tag |
-| `the receipt is version` | The peer runs another release |
-| `every audit worker is busy` | Every worker audits a turn and has eight more in its queue. Set `[receipts] audit_threads` higher, or `audit_one_in` higher |
-| `this node's audit workers are off` | The workers ended too many times, or their threads did not start. Start the node again |
-| `this node is shutting down` | The node stops |
-| `past the 600 s challenge window` | The turn waited more than 10 minutes for a worker or for the claimed model to open |
-| `the node no longer held the turn` | The node sent the challenge more than 8 s after the receipt, and the peer had needed the room the turn took. A peer keeps a turn for sure for 12 s from its commit, and then while it has room |
-| `the attention rows were not checked` | The node was ready to ask for the rows later than 28 s after the challenge |
-| `this node could not open the claimed model` | Hugging Face is out of reach, or the file is over a limit |
-| `checks could not run here` | A check was not able to run on this machine |
-| `the response did not end whole`, `the peer answered with status`, `the peer's answer reported an error` | The response was not a whole turn |
-| `no rounding profiles for backend`, `the node ran` | See [NO AUDIT causes](https://github.com/Mesh-LLM/skippy/blob/main/docs/RECEIPTS.md#no-audit-causes) |
+| Reason contains | Code | Cause |
+|---|---|---|
+| `the VRF did not draw the turn` | none (`not_drawn`) | About nine turns in ten |
+| `the peer advertises no receipts for this model` | `peer_advertises_no_receipts` | The peer owes no receipt |
+| `this node cannot tie the model name` or `names a repo and no file of it` | `model_name_not_auditable` | See [Name the model so that the node can audit it](#name-the-model-so-that-the-node-can-audit-it) |
+| `the request's name does not pin a repo and commit` | `receipt_names_another_model` | The receipt names another model than the request, which did not pin the bytes |
+| `which is not repo@commit/file on Hugging Face` | `receipt_model_not_hugging_face` | The receipt names a bare name or a local path |
+| `which is not a commit and can move to other bytes` | `receipt_model_not_commit` | The receipt names a branch or a tag |
+| `the receipt is version` | `receipt_version_unsupported` | The peer runs another release |
+| `which no audit covers`, `whose rounding`, `no rounding profiles for backend`, `the node ran`, `output weights` | `receipt_not_auditable` | This node cannot audit the runtime, backend, cache type or weights that the receipt states |
+| `at most` ... `commits per peer and model a day` | `commit_budget_spent` | The peer named more new commits of the model than the node fetches in a day |
+| `every audit worker is busy` | `workers_busy` | Every worker audits a turn and has eight more in its queue. Set `[receipts] audit_threads` higher, or `audit_one_in` higher |
+| `this node's audit workers are off` | `workers_off` | The workers ended too many times, or their threads did not start. Start the node again |
+| `this node is shutting down` | `shutting_down` | The node stops |
+| `past the 600 s challenge window` | `challenge_window_passed` | The turn waited more than 10 minutes for a worker or for the claimed model to open |
+| `the node no longer held the turn` | `turn_no_longer_held` | The node sent the challenge more than 8 s after the receipt, and the peer had needed the room the turn took. A peer keeps a turn for sure for 12 s from its commit, and then while it has room |
+| `the attention rows were not checked` | `attention_rows_not_checked` | The node was ready to ask for the rows later than 28 s after the challenge |
+| `this node could not open the claimed model` | `claimed_model_not_opened` | Hugging Face is out of reach, or the file is over a limit |
+| `checks could not run here`, or another failure of the audit on this node | `checks_could_not_run` | A check was not able to run on this machine. See [NO AUDIT causes](https://github.com/Mesh-LLM/skippy/blob/main/docs/RECEIPTS.md#no-audit-causes) |
+| `the response did not end whole`, `the response had no body`, `the response had no status`, `this node did not read the whole response`, `the peer answered with status` | `response_not_whole` | The response was not a whole turn. A plugin gets a reason only for a response that completed with a 2xx status, so a refused or failed response carries no code |
 
 **Evidence.** After a failure, the node keeps the evidence under
 `receipt-evidence/` in its identity state directory.

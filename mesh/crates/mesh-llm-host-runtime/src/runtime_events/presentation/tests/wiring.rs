@@ -127,6 +127,8 @@ fn distinct_state_transition_fact() -> RuntimeFact {
 ///      test fail (0 health events after priming, not 1).
 #[tokio::test(start_paused = true)]
 async fn drive_presentation_subscriber_recv_arm_delivers_health_during_a_steady_frame_stream() {
+    crate::runtime_events::health::LOG_LINE_INTERVAL_OVERRIDE
+        .set(Some(std::time::Duration::from_secs(1)));
     let engine = RuntimeEventEngine::with_capacity(1);
     let sink = Arc::new(RecordingSink::default());
     let subscription = attach(&engine).expect("attach");
