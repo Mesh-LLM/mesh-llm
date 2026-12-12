@@ -13,12 +13,15 @@ pub(super) const HEALTH_CHECK_INTERVAL_SECS: u64 = 15;
 const ENDPOINT_STARTUP_GRACE_SECS: u64 = 30;
 const ENDPOINT_FAILURE_THRESHOLD: u32 = 2;
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct EndpointHealthRecord {
     pub(super) state: String,
     pub(super) available: bool,
     pub(super) detail: Option<String>,
     pub(super) models: Vec<String>,
+    /// Sizes the endpoint's `/v1/models` entries state as `parameter_count_b`,
+    /// by model id; the host has no weights of its own to measure them from.
+    pub(super) parameter_counts_b: BTreeMap<String, f64>,
 }
 
 #[derive(Clone, Debug)]
@@ -229,6 +232,47 @@ impl PluginManager {
         }
         Ok(endpoints)
     }
+
+    /// The model sizes an endpoint's last probe found, by model id; empty when
+    /// it stated none or the endpoint isn't known.
+    pub async fn endpoint_parameter_counts_b(
+        &self,
+        plugin_name: &str,
+        endpoint_id: &str,
+    ) -> BTreeMap<String, f64> {
+        self.inner
+            .endpoint_health
+            .lock()
+            .await
+            .get(&endpoint_key(plugin_name, endpoint_id))
+            .map(|state| state.record.parameter_counts_b.clone())
+            .unwrap_or_default()
+    }
+
+    /// Records sizes for an endpoint set with `set_test_inference_endpoints`,
+    /// which bypasses the probe that would find them.
+    #[cfg(test)]
+    pub async fn set_test_endpoint_parameter_counts_b(
+        &self,
+        plugin_name: &str,
+        endpoint_id: &str,
+        parameter_counts_b: BTreeMap<String, f64>,
+    ) {
+        self.inner.endpoint_health.lock().await.insert(
+            endpoint_key(plugin_name, endpoint_id),
+            EndpointHealthState {
+                record: EndpointHealthRecord {
+                    state: "healthy".into(),
+                    available: true,
+                    detail: None,
+                    models: parameter_counts_b.keys().cloned().collect(),
+                    parameter_counts_b,
+                },
+                first_checked_at: Instant::now(),
+                consecutive_failures: 0,
+            },
+        );
+    }
 }
 
 pub(super) fn endpoint_record_from_plugin_status(summary: &PluginSummary) -> EndpointHealthRecord {
@@ -238,6 +282,7 @@ pub(super) fn endpoint_record_from_plugin_status(summary: &PluginSummary) -> End
             available: false,
             detail: summary.error.clone(),
             models: Vec::new(),
+            parameter_counts_b: BTreeMap::new(),
         };
     }
 
@@ -247,24 +292,28 @@ pub(super) fn endpoint_record_from_plugin_status(summary: &PluginSummary) -> End
             available: true,
             detail: None,
             models: Vec::new(),
+            parameter_counts_b: BTreeMap::new(),
         },
         "starting" | "restarting" => EndpointHealthRecord {
             state: "starting".into(),
             available: false,
             detail: summary.error.clone(),
             models: Vec::new(),
+            parameter_counts_b: BTreeMap::new(),
         },
         "degraded" => EndpointHealthRecord {
             state: "unhealthy".into(),
             available: false,
             detail: summary.error.clone(),
             models: Vec::new(),
+            parameter_counts_b: BTreeMap::new(),
         },
         _ => EndpointHealthRecord {
             state: "unavailable".into(),
             available: false,
             detail: summary.error.clone(),
             models: Vec::new(),
+            parameter_counts_b: BTreeMap::new(),
         },
     }
 }
@@ -319,6 +368,7 @@ async fn endpoint_health_for_summary(
             available: true,
             detail: None,
             models: Vec::new(),
+            parameter_counts_b: BTreeMap::new(),
         });
     apply_endpoint_probe(
         previous,
@@ -337,6 +387,9 @@ fn restrict_endpoint_models(
         probe
             .models
             .retain(|model| allowed_models.iter().any(|allowed| allowed == model));
+        probe
+            .parameter_counts_b
+            .retain(|model, _| allowed_models.iter().any(|allowed| allowed == model));
     }
     probe
 }
@@ -371,6 +424,7 @@ fn apply_endpoint_probe(
             available: false,
             detail: probe.detail,
             models: Vec::new(),
+            parameter_counts_b: BTreeMap::new(),
         }
     } else if was_available && failure_streak < ENDPOINT_FAILURE_THRESHOLD {
         EndpointHealthRecord {
@@ -381,6 +435,9 @@ fn apply_endpoint_probe(
             models: previous
                 .map(|state| state.record.models.clone())
                 .unwrap_or_default(),
+            parameter_counts_b: previous
+                .map(|state| state.record.parameter_counts_b.clone())
+                .unwrap_or_default(),
         }
     } else {
         EndpointHealthRecord {
@@ -388,6 +445,7 @@ fn apply_endpoint_probe(
             available: false,
             detail: probe.detail,
             models: Vec::new(),
+            parameter_counts_b: BTreeMap::new(),
         }
     };
 
@@ -486,6 +544,7 @@ async fn probe_openai_compatible_http_endpoint_for_protocol(
                 available: false,
                 detail: Some(format!("invalid endpoint address '{address}'")),
                 models: Vec::new(),
+                parameter_counts_b: BTreeMap::new(),
             };
         }
     };
@@ -498,30 +557,38 @@ async fn probe_openai_compatible_http_endpoint_for_protocol(
                 available: false,
                 detail: Some(format!("build health probe client: {err}")),
                 models: Vec::new(),
+                parameter_counts_b: BTreeMap::new(),
             };
         }
     };
 
     match client.get(models_url.clone()).send().await {
-        Ok(response) if response.status().is_success() => EndpointHealthRecord {
-            state: "healthy".into(),
-            available: true,
-            detail: Some(format!("GET {} -> {}", models_url, response.status())),
-            models: parse_models_response(response, protocol)
+        Ok(response) if response.status().is_success() => {
+            let detail = Some(format!("GET {} -> {}", models_url, response.status()));
+            let (models, parameter_counts_b) = parse_models_response(response, protocol)
                 .await
-                .unwrap_or_default(),
-        },
+                .unwrap_or_default();
+            EndpointHealthRecord {
+                state: "healthy".into(),
+                available: true,
+                detail,
+                models,
+                parameter_counts_b,
+            }
+        }
         Ok(response) => EndpointHealthRecord {
             state: "unhealthy".into(),
             available: false,
             detail: Some(format!("GET {} -> {}", models_url, response.status())),
             models: Vec::new(),
+            parameter_counts_b: BTreeMap::new(),
         },
         Err(err) => EndpointHealthRecord {
             state: "unhealthy".into(),
             available: false,
             detail: Some(format!("GET {} failed: {}", models_url, err)),
             models: Vec::new(),
+            parameter_counts_b: BTreeMap::new(),
         },
     }
 }
@@ -529,18 +596,36 @@ async fn probe_openai_compatible_http_endpoint_for_protocol(
 async fn parse_models_response(
     response: reqwest::Response,
     protocol: Option<&str>,
-) -> Result<Vec<String>> {
+) -> Result<(Vec<String>, BTreeMap<String, f64>)> {
     let body = response.json::<Value>().await?;
-    let models = body
+    let mut models = Vec::new();
+    let mut parameter_counts_b = BTreeMap::new();
+    for entry in body
         .get("data")
         .and_then(|value| value.as_array())
         .into_iter()
         .flatten()
         .filter(|entry| model_matches_protocol(entry, protocol))
-        .filter_map(|entry| entry.get("id").and_then(|id| id.as_str()))
-        .map(|id| id.to_string())
-        .collect::<Vec<_>>();
-    Ok(models)
+    {
+        let Some(id) = entry.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if let Some(count) = entry_parameter_count_b(entry) {
+            parameter_counts_b.insert(id.to_string(), count);
+        }
+        models.push(id.to_string());
+    }
+    Ok((models, parameter_counts_b))
+}
+
+/// A `/v1/models` entry's `parameter_count_b`, when it is a positive finite
+/// number. Anything else counts as unknown, as for a model without the field:
+/// `MoA` would read a NaN as large and a non-positive count as no size at all.
+fn entry_parameter_count_b(entry: &Value) -> Option<f64> {
+    entry
+        .get("parameter_count_b")
+        .and_then(Value::as_f64)
+        .filter(|count| count.is_finite() && *count > 0.0)
 }
 
 fn model_matches_protocol(entry: &Value, protocol: Option<&str>) -> bool {
@@ -655,6 +740,7 @@ mod tests {
                 available: true,
                 detail: None,
                 models: Vec::new(),
+                parameter_counts_b: BTreeMap::new(),
             }
         );
     }
@@ -673,6 +759,7 @@ mod tests {
                 available: false,
                 detail: Some("timed out".into()),
                 models: Vec::new(),
+                parameter_counts_b: BTreeMap::new(),
             }
         );
     }
@@ -687,6 +774,7 @@ mod tests {
                 available: false,
                 detail: Some("GET /models failed".into()),
                 models: Vec::new(),
+                parameter_counts_b: BTreeMap::new(),
             },
             now,
         );
@@ -704,6 +792,7 @@ mod tests {
                 available: true,
                 detail: None,
                 models: vec!["demo".into()],
+                parameter_counts_b: BTreeMap::new(),
             },
             first_checked_at: now - Duration::from_secs(ENDPOINT_STARTUP_GRACE_SECS + 1),
             consecutive_failures: 0,
@@ -716,6 +805,7 @@ mod tests {
                 available: false,
                 detail: Some("503".into()),
                 models: Vec::new(),
+                parameter_counts_b: BTreeMap::new(),
             },
             now,
         );
@@ -731,6 +821,7 @@ mod tests {
                 available: false,
                 detail: Some("503".into()),
                 models: Vec::new(),
+                parameter_counts_b: BTreeMap::new(),
             },
             now + Duration::from_secs(HEALTH_CHECK_INTERVAL_SECS),
         );
@@ -749,6 +840,7 @@ mod tests {
                 available: false,
                 detail: Some("503".into()),
                 models: Vec::new(),
+                parameter_counts_b: BTreeMap::new(),
             },
             first_checked_at: now - Duration::from_secs(ENDPOINT_STARTUP_GRACE_SECS + 1),
             consecutive_failures: ENDPOINT_FAILURE_THRESHOLD,
@@ -761,6 +853,7 @@ mod tests {
                 available: true,
                 detail: None,
                 models: vec!["demo".into()],
+                parameter_counts_b: BTreeMap::new(),
             },
             now,
         );
@@ -982,6 +1075,70 @@ mod tests {
         .await;
         assert!(nothing_allowed.record.available);
         assert!(nothing_allowed.record.models.is_empty());
+        handle.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn plugin_endpoint_keeps_stated_sizes_of_allowed_models() {
+        let (address, handle, _requests) = spawn_fake_models_server(vec![
+            (
+                "200 OK",
+                r#"{"data":[
+                    {"id":"large","parameter_count_b":32.5},
+                    {"id":"unsized"},
+                    {"id":"text","parameter_count_b":"14"},
+                    {"id":"zero","parameter_count_b":0},
+                    {"id":"negative","parameter_count_b":-3},
+                    {"id":"hidden","parameter_count_b":70}
+                ]}"#,
+            ),
+            ("503 Service Unavailable", r#"{"error":"temporary"}"#),
+            ("503 Service Unavailable", r#"{"error":"temporary"}"#),
+        ])
+        .await;
+        let endpoint = proto::EndpointManifest {
+            endpoint_id: "gateway".into(),
+            kind: proto::EndpointKind::Inference as i32,
+            transport_kind: proto::EndpointTransportKind::EndpointTransportHttp as i32,
+            protocol: Some("openai_compatible".into()),
+            address: Some(address),
+            args: Vec::new(),
+            namespace: None,
+            supports_streaming: true,
+            managed_by_plugin: false,
+        };
+        let summary = running_summary();
+        let allowed = ["large", "unsized", "text", "zero", "negative"].map(String::from);
+        let now = Instant::now();
+        let expected = BTreeMap::from([("large".to_string(), 32.5)]);
+
+        // Only a positive number counts; a model the operator hides keeps its size hidden too.
+        let healthy =
+            endpoint_health_for_summary(&summary, &endpoint, Some(&allowed), None, now).await;
+        assert_eq!(healthy.record.models, allowed);
+        assert_eq!(healthy.record.parameter_counts_b, expected);
+
+        let degraded = endpoint_health_for_summary(
+            &summary,
+            &endpoint,
+            Some(&allowed),
+            Some(&healthy),
+            now + Duration::from_secs(15),
+        )
+        .await;
+        assert_eq!(degraded.record.state, "degraded");
+        assert_eq!(degraded.record.parameter_counts_b, expected);
+
+        let unhealthy = endpoint_health_for_summary(
+            &summary,
+            &endpoint,
+            Some(&allowed),
+            Some(&degraded),
+            now + Duration::from_secs(30),
+        )
+        .await;
+        assert!(!unhealthy.record.available);
+        assert!(unhealthy.record.parameter_counts_b.is_empty());
         handle.await.unwrap();
     }
 

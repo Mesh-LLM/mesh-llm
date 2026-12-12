@@ -150,6 +150,13 @@ let plugin = plugin! {
 };
 ```
 
+Mesh reads an inference endpoint's models from its `GET /v1/models`. An entry may
+also state `parameter_count_b`, the model's total parameters in billions (for
+example `{"id": "my-model-32b", "parameter_count_b": 32.0}`). Mesh advertises it
+as the model's size, which the Mixture-of-Agents gateway uses to pick committee
+members. Without it the size is unknown, and the gateway treats the model as
+small.
+
 Keep declarations narrow. A plugin receives mesh channels and events only when it explicitly declares them. Use capabilities for stable contracts, not as a second name for the plugin itself.
 
 ## Lifecycle and host context
