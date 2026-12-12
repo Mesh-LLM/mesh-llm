@@ -1,4 +1,7 @@
 use super::model_lifecycle::runtime_model_audit_context;
+use super::split_start_diagnostics::{
+    StandbyStallTracker, clear_split_start_warnings, report_split_start_failed,
+};
 use super::startup_retry::is_retryable_split_start_failure;
 use super::status::current_time_unix_ms;
 use super::status::single_quote_shell_arg;
@@ -118,6 +121,7 @@ where
     G: Fn() -> survey::SurveyModelSpec<'a> + Copy,
 {
     make_start_spec: F,
+    instance_id: &'a str,
     model_ref: &'a str,
     model_name: &'a str,
     local_capacity: u64,
@@ -231,6 +235,7 @@ where
 {
     let StartupSplitRuntimeLoopParams {
         make_start_spec,
+        instance_id,
         model_ref,
         model_name,
         local_capacity,
@@ -267,12 +272,15 @@ where
     }
 
     let mut peer_rx = node.peer_change_rx.clone();
+    // Dropped on every return below, which clears a raised stall warning.
+    let mut standby_stall = StandbyStallTracker::new(instance_id, model_ref, model_name);
     loop {
         let startup_load_guard = startup_load_gate.lock().await;
         let launch_started = Instant::now();
         match start_runtime_split_model(make_start_spec(), model_ref).await {
             Ok(SplitRuntimeStart::Started(loaded)) => {
                 drop(startup_load_guard);
+                clear_split_start_warnings(instance_id, model_ref);
                 let mut loaded = *loaded;
                 return Some((
                     StartupLaunchHandles {
@@ -296,6 +304,7 @@ where
                     ),
                     context: Some(format!("model={model_ref}")),
                 });
+                standby_stall.record_round(node, coordinator).await;
                 startup_reset_model_target(target_tx, model_name, console_state).await;
             }
             Err(err) => {
@@ -309,12 +318,20 @@ where
                 };
                 match split_start_retry_decision(node, err, &fallback).await {
                     SplitStartRetry::Wait(err_msg) => {
+                        standby_stall.lose_coordinator();
                         let _ = emit_event(OutputEvent::Info {
                             message: format!("Split waiting to retry: {err_msg}"),
                             context: Some(format!("model={model_name}")),
                         });
                     }
                     SplitStartRetry::Stop(err) => {
+                        let config_model_id = make_start_spec().config_model_id;
+                        report_split_start_failed(
+                            instance_id,
+                            model_ref,
+                            &[model_name, config_model_id.unwrap_or_default()],
+                            &format!("{err:#}"),
+                        );
                         startup_emit_launch_failure(
                             survey_telemetry,
                             make_survey_spec(),
@@ -842,6 +859,7 @@ pub(super) async fn startup_launch_runtime(
         StartupRuntimePlan::Split { reason } => {
             startup_start_split_runtime_loop(StartupSplitRuntimeLoopParams {
                 make_start_spec,
+                instance_id,
                 model_ref,
                 model_name,
                 local_capacity,
