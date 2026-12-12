@@ -419,8 +419,13 @@ impl SplitTopologyCoordinator {
         .await;
         let mut connected_node_ids = split_connected_node_ids(&self.node).await;
         connected_node_ids.retain(|id| !self.stage_liveness.is_lost(id));
+        // A stage the liveness probe declared lost cannot answer: refreshing
+        // it would hold this replan, and the fallback, for the full timeout.
         self.node
-            .refresh_stage_runtime_statuses(Duration::from_secs(2))
+            .refresh_stage_runtime_statuses_except(
+                Duration::from_secs(2),
+                self.stage_liveness.lost(),
+            )
             .await;
         let runtime_statuses = self.node.stage_runtime_statuses().await;
         let missing_stage_nodes =
