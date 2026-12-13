@@ -72,8 +72,8 @@
           <span class="github-separator" aria-hidden="true">·</span>
           <span data-github-release>v0.80.0</span>
         </a>
-        <details class="opt-a nav-download"><summary class="btn ghost btn-sm inline-flex h-11 items-center gap-1.5 rounded-mesh border border-line px-3 text-sm">Download <i data-lucide="chevron-down"></i></summary>
-          <div class="nav-download__menu"><a href="/docs/getting-started/installing-macos/"><i data-lucide="apple"></i>macOS app</a><a href="/docs/getting-started/installing-windows/"><i data-lucide="monitor"></i>Windows app</a><a href="/docs/getting-started/installing-linux/"><i data-lucide="terminal"></i>Linux</a></div>
+        <details class="nav-download"><summary class="btn ghost btn-sm inline-flex h-11 items-center gap-1.5 rounded-mesh border border-line px-3 text-sm">Download <i data-lucide="chevron-down"></i></summary>
+          <div class="nav-download__menu"><a href="/docs/getting-started/installing-macos/"><i data-lucide="apple"></i>macOS app</a><a href="/docs/getting-started/installing-windows/"><i data-lucide="monitor"></i>Windows app</a></div>
         </details>
         <a class="btn primary btn-sm inline-flex h-11 min-h-0 items-center justify-center whitespace-nowrap rounded-mesh px-3 text-sm font-semibold sm:px-4" href="/docs/getting-started/installing-mesh/">Install</a>
       </div>
@@ -144,8 +144,8 @@
       <p class="hero-title-subtitle">
         <span class="hero-subtitle-copy"><span class="hero-subtitle-prefix"></span><span class="hero-subtitle-animated"><span class="hero-subtitle-dynamic"></span><span class="hero-subtitle-dot">.</span></span></span>
       </p>
-      <p class="hero-tagline">Pooling the compute all around you for AI: the laptop, the gaming PC, the Mac on the desk, a server, a teammate&rsquo;s GPU.</p>
-      <p class="opt-a hero-mode-chips"><a href="/docs/getting-started/">Private mesh <span>your machines, by invite</span></a><a href="https://public.meshllm.cloud">Public mesh <span>share with anyone</span></a></p>
+      <p class="hero-tagline">Pool compute that is all around you, make AI available, public or private.</p>
+      <p class="hero-mode-chips"><a href="/docs/getting-started/">Private mesh <span>your machines, by invite</span></a><a href="https://public.meshllm.cloud">Public mesh <span>share with anyone</span></a></p>
     </div>
     <p class="sr-only">Run models across machines in your homelab, in your business, or on the internet. Mesh splits large models into groups of layers and assigns them based on available GPU memory. GPUs with less memory run fewer layers.</p>
 
@@ -432,16 +432,6 @@
     }
   });
 </script>
-
-  <section class="opt-b sec modes-band" aria-label="Private or public mesh">
-    <div class="shell">
-      <div class="modes-grid">
-        <div class="mode-card"><span class="mode-card__kicker">Private</span><h3>A mesh for your own machines</h3><p>Start a mesh at home or at work. Only machines you invite can join, and traffic between them is end-to-end encrypted.</p><code><span class="prompt">$</span> mesh-llm serve --model Qwen3-8B-Q4_K_M</code><a href="/docs/getting-started/">Start a private mesh →</a></div>
-        <div class="mode-card"><span class="mode-card__kicker">Public</span><h3>Join the public mesh</h3><p>Share what you have with everyone and use what others share. Try it in the browser first, nothing to install.</p><code><span class="prompt">$</span> mesh-llm serve --auto</code><a href="https://public.meshllm.cloud">Try the public mesh →</a></div>
-      </div>
-      <div class="download-row"><span>Download</span><a href="/docs/getting-started/installing-macos/"><i data-lucide="apple"></i>macOS app</a><a href="/docs/getting-started/installing-windows/"><i data-lucide="monitor"></i>Windows app</a><a href="/docs/getting-started/installing-linux/"><i data-lucide="terminal"></i>Linux</a></div>
-    </div>
-  </section>
 
   <section class="sec grow" aria-labelledby="grow-title">
     <div class="shell">
@@ -1369,11 +1359,6 @@
 
   <section class="sec py-14 sm:py-20 lg:pb-24" id="install">
   <div class="shell">
-    <div class="opt-c"><div class="modes-grid" style="margin-bottom:16px">
-      <div class="mode-card"><span class="mode-card__kicker">Private</span><h3>Your own mesh</h3><p>Only machines you invite. End-to-end encrypted.</p><code><span class="prompt">$</span> mesh-llm serve --model Qwen3-8B-Q4_K_M</code></div>
-      <div class="mode-card"><span class="mode-card__kicker">Public</span><h3>The public mesh</h3><p>Share and use what others share. Try it in the browser first.</p><code><span class="prompt">$</span> mesh-llm serve --auto</code></div>
-    </div>
-    <div class="download-row" style="margin:0 0 20px"><span>Prefer an app?</span><a href="/docs/getting-started/installing-macos/"><i data-lucide="apple"></i>macOS app</a><a href="/docs/getting-started/installing-windows/"><i data-lucide="monitor"></i>Windows app</a></div></div>
     <div class="cta-terminal" aria-label="Mesh install and serve commands">
   <div class="cta-terminal-bar">
     <div class="cta-window-dots" aria-hidden="true">
@@ -1732,9 +1717,8 @@
   </div>
 </footer>
 
-<div class="opt-switch" aria-label="Review options"><span>Private/public + downloads:</span><button data-o="a">A · top bar</button><button data-o="b">B · band after hero</button><button data-o="c">C · install section</button></div>
 <script>
-(function(){var b=document.body,q=new URLSearchParams(location.search).get('opt')||'b';
+(function(){var b=document.body,q=new URLSearchParams(location.search).get('opt')||'a';
 function set(o){b.dataset.opt=o;document.querySelectorAll('.opt-switch button').forEach(function(x){x.classList.toggle('is-on',x.dataset.o===o)});}
 document.querySelectorAll('.opt-switch button').forEach(function(x){x.onclick=function(){set(x.dataset.o);history.replaceState(null,'','?opt='+x.dataset.o)}});set(q);
 var f=document.querySelector('.hero-footer'),h=document.querySelector('section.hero');

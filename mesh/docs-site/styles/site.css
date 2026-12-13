@@ -8726,5 +8726,5 @@ body[data-opt="b"] .modes-grid, body[data-opt="c"] .modes-grid { display: grid; 
 .topology-extras--row { grid-template-columns: repeat(4, 1fr); margin-top: 16px; }
 .hero-mode-chips { gap: 18px; margin-top: 0.6rem; }
 .hero-mode-chips a { flex-direction: row; gap: 6px; padding: 0; border: 0; background: none; color: #93c5fd; }
-.hero-tagline { font-size: 1rem; max-width: 32rem; }
+.hero-tagline { font-size: 0.875rem; max-width: 32rem; color: #a1a1aa; }
 @media (max-width: 64rem) { .topology-extras--row { grid-template-columns: 1fr 1fr; } }
