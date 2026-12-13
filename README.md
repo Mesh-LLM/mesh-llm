@@ -184,10 +184,15 @@ Hugging Face, resolve the cache symlink before passing the path:
 
 Send `model: "mesh"` (or the compatibility alias `auto`) to select one
 capability-compatible model. Streaming and non-streaming requests both use
-core single-model routing by default. The Mixture-of-Agents committee
-(`crates/mesh-llm-moa-plugin`) ships in the binary but is **off by default**;
-enable it with a `[[plugin]]` entry named `mesh-moa` in `~/.mesh-llm/config.toml`, and
-non-streaming text chat to `mesh` is then answered by the committee instead
+core single-model routing by default. The Mixture-of-Agents committee ships
+as the external plugin
+[Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin): install it
+with `mesh-llm plugins install Mesh-LLM/moa-plugin` (the `mesh-moa` short
+name resolves once the plugin catalog lists it) and the installed copy
+starts with the host. A `[[plugin]]` entry named `mesh-moa` in
+`~/.mesh-llm/config.toml` is an override — `enabled = false` in it keeps
+the installed copy from starting. Once installed, non-streaming text chat
+to `mesh` is answered by the committee instead
 (see [docs/design/MOA_GATEWAY.md](mesh/docs/design/MOA_GATEWAY.md)). Any
 installed virtual-model plugin can override `mesh` the same way.
 

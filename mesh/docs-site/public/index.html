@@ -72,6 +72,11 @@
           <span class="github-separator" aria-hidden="true">·</span>
           <span data-github-release>v0.80.0</span>
         </a>
+<!-- downloads hidden for now
+        <details class="nav-download"><summary class="btn ghost btn-sm inline-flex h-11 items-center gap-1.5 rounded-mesh border border-line px-3 text-sm">Download <i data-lucide="chevron-down"></i></summary>
+          <div class="nav-download__menu"><a href="/docs/getting-started/installing-macos/"><i data-lucide="apple"></i>macOS app</a><a href="/docs/getting-started/installing-windows/"><i data-lucide="monitor"></i>Windows app</a></div>
+        </details>
+-->
         <a class="btn primary btn-sm inline-flex h-11 min-h-0 items-center justify-center whitespace-nowrap rounded-mesh px-3 text-sm font-semibold sm:px-4" href="/docs/getting-started/installing-mesh/">Install</a>
       </div>
     </div>
@@ -130,17 +135,19 @@
 
     <div class="stage2-final-hook shell" aria-hidden="true">
       <p>
-        <span data-stage2-final-line>Run bigger models</span>
-        <span data-stage2-final-line>without buying</span>
-        <span data-stage2-final-line>bigger GPUs.</span>
+        <span data-stage2-final-line>Run models everywhere.</span>
+        <span data-stage2-final-line>Grow your own</span>
+        <span data-stage2-final-line>intelligence.</span>
       </p>
     </div>
 
     <div class="hero-title-loop shell">
-      <h1 class="hero-title-heading">Distributed<br>AI</h1>
+      <h1 class="hero-title-heading">Distributed AI</h1>
       <p class="hero-title-subtitle">
         <span class="hero-subtitle-copy"><span class="hero-subtitle-prefix"></span><span class="hero-subtitle-animated"><span class="hero-subtitle-dynamic"></span><span class="hero-subtitle-dot">.</span></span></span>
       </p>
+      <p class="hero-tagline">MeshLLM pools compute from all around you, for private use or public sharing.</p>
+      <p class="hero-mode-chips"><a href="/docs/meshes/private-meshes/#restrict-membership">Private mesh <span>your machines, by invite</span></a><a href="https://public.meshllm.cloud">Public mesh <span>share with anyone</span></a></p>
     </div>
     <p class="sr-only">Run models across machines in your homelab, in your business, or on the internet. Mesh splits large models into groups of layers and assigns them based on available GPU memory. GPUs with less memory run fewer layers.</p>
 
@@ -191,7 +198,7 @@
         </div>
         <div class="hero-sdk hero-plugins" aria-labelledby="hero-plugins-title">
           <h2 id="hero-plugins-title">Extend Mesh</h2>
-          <p><strong>15 published plugins.</strong> Inference, agent tools and payments.</p>
+          <p><strong>16 published plugins.</strong> Inference, agent tools and payments.</p>
           <a class="hero-sdk-link" href="/plugins/">Browse plugins <span aria-hidden="true">→</span></a>
         </div>
       </div>
@@ -428,6 +435,17 @@
   });
 </script>
 
+  <section class="sec grow" aria-labelledby="grow-title">
+    <div class="shell">
+      <h2 id="grow-title" class="title font-display text-fg">Many machines, many models,<br>one mesh that grows.</h2>
+      <div class="grow-grid">
+        <div><span class="grow-num">01</span><h3>Every machine contributes</h3><p>Often a whole model, sometimes part of one. A laptop runs a small model, a workstation a bigger one, and several machines can share a model too big for any one of them.</p></div>
+        <div><span class="grow-num">02</span><h3>Together they serve many people</h3><p>Requests spread across every machine serving a model. Faster machines take more of the traffic, busy ones are skipped.</p></div>
+        <div><span class="grow-num">03</span><h3>More machines, a smarter mesh</h3><p>Each node adds models and capacity. With the Mixture of Models plugin, several models work on one answer.</p></div>
+      </div>
+    </div>
+  </section>
+
   <section class="sec py-14 sm:py-20" aria-labelledby="mesh-principles-title">
     <div class="shell">
       <div class="sec-head grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,34rem)] xl:items-end xl:gap-8">
@@ -461,9 +479,9 @@
 
 <div class="sec-head grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,34rem)] xl:items-end xl:gap-8">
   <div>
-    <h2 class="title max-w-4xl text-balance font-display text-[clamp(2rem,7vw,4rem)] leading-[0.98] tracking-normal text-fg xl:text-[clamp(2.75rem,5vw,4.25rem)] xl:leading-[0.96]">Model routing</h2>
+    <h2 class="title max-w-4xl text-balance font-display text-[clamp(2rem,7vw,4rem)] leading-[0.98] tracking-normal text-fg xl:text-[clamp(2.75rem,5vw,4.25rem)] xl:leading-[0.96]">One endpoint for the whole mesh</h2>
   </div>
-  <p class="sec-copy max-w-[42rem] text-pretty text-base leading-7 text-muted sm:text-lg">Point tools at localhost while Mesh routes by model or splits one large model across nearby GPUs.</p>
+  <p class="sec-copy max-w-[42rem] text-pretty text-base leading-7 text-muted sm:text-lg">Point your tools at localhost. Pick a model or let Mesh choose one, and Mesh routes to a machine that fits, or splits one large model across several.</p>
 </div>
 
 
@@ -477,7 +495,7 @@
           <button class="topology-mode-tab is-active" type="button" role="tab" id="topology-tab-route" aria-label="Run many models" aria-selected="true" aria-controls="topology-panel-route" data-topology-mode="route">
             <span class="topology-mode-tab__full">Run many models</span>
             <span class="topology-mode-tab__short" aria-hidden="true">Many</span>
-            <small>route by model</small>
+            <small>mesh picks for you</small>
           </button>
           <button class="topology-mode-tab" type="button" role="tab" id="topology-tab-split" aria-label="Split one large model" aria-selected="false" aria-controls="topology-panel-split" data-topology-mode="split">
             <span class="topology-mode-tab__full">Split one large model</span>
@@ -489,27 +507,23 @@
 
       <div class="topology-stage">
         <div class="topology-mode-panel is-active" role="tabpanel" id="topology-panel-route" aria-labelledby="topology-tab-route" data-topology-panel="route">
-          <p class="topology-kicker">Router mode</p>
-          <h3>The model field selects a host.</h3>
-          <div class="topology-terminal" aria-label="Route many models example">
-<span class="muted">GET /v1/models</span>
-<code class="topology-json"><span class="json-punctuation">{</span>
-  <span class="json-key">"data"</span><span class="json-punctuation">:</span> <span class="json-punctuation">[</span>
-    <span class="json-punctuation">{</span> <span class="json-key">"id"</span><span class="json-punctuation">:</span> <span class="json-string">"llama-3.2-1b"</span> <span class="json-punctuation">}</span><span class="json-punctuation">,</span>
-    <span class="json-punctuation">{</span> <span class="json-key">"id"</span><span class="json-punctuation">:</span> <span class="json-string">"qwen3-4b"</span> <span class="json-punctuation">}</span>
-  <span class="json-punctuation">]</span>
-<span class="json-punctuation">}</span></code>
+          <p class="topology-kicker">Auto mode</p>
+          <h3>Auto mode: the mesh picks.</h3>
+          <div class="topology-terminal" aria-label="Auto mode example">
 <span class="muted">POST /v1/chat/completions</span>
 <code class="topology-json"><span class="json-punctuation">{</span>
-  <span class="json-key">"model"</span><span class="json-punctuation">:</span> <span class="json-string">"qwen3-4b"</span><span class="json-punctuation">,</span>
+  <span class="json-key">"model"</span><span class="json-punctuation">:</span> <span class="json-string">"mesh"</span><span class="json-punctuation">,</span>
   <span class="json-key">"messages"</span><span class="json-punctuation">:</span> <span class="json-punctuation">[</span><span class="json-string">"..."</span><span class="json-punctuation">]</span>
 <span class="json-punctuation">}</span></code>
+<span class="muted">mesh picks a model that fits the request</span>
+<span>→ qwen3-4b on node-02 (fastest, least busy)</span>
+<span class="muted">end-to-end encrypted, direct peer-to-peer where possible</span>
           </div>
         </div>
 
         <div class="topology-mode-panel" role="tabpanel" id="topology-panel-split" aria-labelledby="topology-tab-split" data-topology-panel="split" hidden>
           <p class="topology-kicker">Split mode</p>
-          <h3>Layer ranges become a pipeline.</h3>
+          <h3>One model, several machines.</h3>
           <div class="topology-terminal" aria-label="Split one large model example">
 <span class="muted">POST /v1/chat/completions</span>
 <code class="topology-json"><span class="json-punctuation">{</span>
@@ -540,7 +554,7 @@
               <span class="mesh-node__role">client</span>
               <strong>your-computer</strong>
               <small>localhost:9337</small>
-              <code>model=qwen3-4b</code>
+              <code>model=mesh</code>
             </div>
 
             <div class="mesh-core route-core" aria-label="Mesh router">
@@ -626,6 +640,12 @@
         <span><i class="topology-legend__active"></i>active request path</span>
         <span><i class="topology-legend__warm"></i>warm model</span>
         <span class="topology-legend__status">3 nodes · 168 GB mesh</span>
+      </div>
+      <div class="topology-extras topology-extras--row">
+            <a class="x-route" href="https://github.com/Mesh-LLM/moa-plugin"><strong>Mixture of Models</strong><span>Several models draft an answer, a larger one writes the final reply. A plugin.</span></a>
+            <a class="x-route" href="/plugins/"><strong>Bring your engine</strong><span>Share an Ollama, vLLM, LM Studio or MLX server through the mesh.</span></a>
+            <div class="x-split"><strong>Several tokens per round trip</strong><span>Speculative decoding drafts tokens ahead, so one pass can return more than one token. That hides network latency when a model is split over a LAN or WAN.</span></div>
+            <div class="x-split"><strong>Many users at once</strong><span>A split model serves concurrent users, not just one request at a time.</span></div>
       </div>
     </div>
   </div>
@@ -865,18 +885,6 @@
           </tr>
         </thead>
         <tbody id="catalog-rows">
-
-          <tr data-capability="" data-runtime="Multi-machine" data-hardware="20 GB+" data-source="Kimi">
-            <td class="model-cell col-model" data-label="Model"><strong>Kimi K2 Thinking</strong><br><span>Layer package for unsloth/Kimi-K2-Thinking-GGUF:UD-Q4_K_XL</span></td>
-            <td class="size-cell col-size" data-label="Size / quant">646.2 GB<br><span class="badge">UD-Q4_K_XL</span></td>
-            <td class="run-cell col-run" data-label="Run mode"><span class="run-mode run-multi">Multi-machine</span></td>
-            <td class="package-cell col-package" data-label="Layers"><span class="badge green">61 layers</span></td>
-            <td class="ref-cell col-ref" data-label="Model ref"><div class="ref ref-copy"><code>unsloth/Kimi-K2-Thinking-GGUF<span class="col">:UD-Q4_K_XL</span></code><button class="copy" title="Copy ref" type="button" aria-label="Copy model ref"><i data-lucide="clipboard-copy"></i></button></div></td>
-            <td class="links-cell col-links" data-label="Links"><div class="table-link-actions">
-              <a class="table-link-action" href="https://huggingface.co/unsloth/Kimi-K2-Thinking-GGUF" target="_blank" rel="noopener"><i data-lucide="external-link"></i></a>
-              <a class="table-link-action" href="https://huggingface.co/meshllm/kimi-k2-thinking-layer-package" target="_blank" rel="noopener"><i data-lucide="package"></i></a>
-            </div></td>
-          </tr>
 
 
           <tr data-capability="" data-runtime="Single machine" data-hardware="≤ 8 GB" data-source="Qwen">
@@ -1329,6 +1337,18 @@
           </tr>
 
 
+
+          <tr data-capability="" data-runtime="Multi-machine" data-hardware="20 GB+" data-source="Kimi">
+            <td class="model-cell col-model" data-label="Model"><strong>Kimi K2 Thinking</strong><br><span>Layer package for unsloth/Kimi-K2-Thinking-GGUF:UD-Q4_K_XL</span></td>
+            <td class="size-cell col-size" data-label="Size / quant">646.2 GB<br><span class="badge">UD-Q4_K_XL</span></td>
+            <td class="run-cell col-run" data-label="Run mode"><span class="run-mode run-multi">Multi-machine</span></td>
+            <td class="package-cell col-package" data-label="Layers"><span class="badge green">61 layers</span></td>
+            <td class="ref-cell col-ref" data-label="Model ref"><div class="ref ref-copy"><code>unsloth/Kimi-K2-Thinking-GGUF<span class="col">:UD-Q4_K_XL</span></code><button class="copy" title="Copy ref" type="button" aria-label="Copy model ref"><i data-lucide="clipboard-copy"></i></button></div></td>
+            <td class="links-cell col-links" data-label="Links"><div class="table-link-actions">
+              <a class="table-link-action" href="https://huggingface.co/unsloth/Kimi-K2-Thinking-GGUF" target="_blank" rel="noopener"><i data-lucide="external-link"></i></a>
+              <a class="table-link-action" href="https://huggingface.co/meshllm/kimi-k2-thinking-layer-package" target="_blank" rel="noopener"><i data-lucide="package"></i></a>
+            </div></td>
+          </tr>
         </tbody>
       </table>
       <div class="catalog-foot">
@@ -1418,7 +1438,7 @@
 
   if (!searchInput || !catalogCard) return;
 
-  var PAGE_SIZE = 10;
+  var PAGE_SIZE = 6;
   var currentPage = 1;
   var filteredRows = [];
 
@@ -1700,5 +1720,10 @@
   </div>
 </footer>
 
+<script>
+(function(){
+var f=document.querySelector('.hero-footer'),h=document.querySelector('section.hero');
+function m(){if(f&&h)h.style.setProperty('--hero-footer-h',f.offsetHeight+'px')}m();if(window.ResizeObserver&&f)new ResizeObserver(m).observe(f);})();
+</script>
 </body>
 </html>

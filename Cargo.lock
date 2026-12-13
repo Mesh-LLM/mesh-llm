@@ -1177,6 +1177,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "clap_complete"
+version = "4.6.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a35200383f20018d41c14d1ab19c1727c697f544492143f7d93aa39f0187848"
+dependencies = [
+ "clap",
+]
+
+[[package]]
 name = "clap_derive"
 version = "4.6.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3950,6 +3959,7 @@ dependencies = [
  "anyhow",
  "axum",
  "clap",
+ "clap_complete",
  "hex",
  "mesh-llm-cli",
  "mesh-llm-client",
@@ -4020,6 +4030,7 @@ version = "0.81.0"
 dependencies = [
  "anyhow",
  "clap",
+ "clap_complete",
  "mesh-llm-build-info",
  "mesh-llm-events",
  "serde",
@@ -4225,7 +4236,6 @@ dependencies = [
  "mesh-llm-identity",
  "mesh-llm-log-store",
  "mesh-llm-membership",
- "mesh-llm-moa-plugin",
  "mesh-llm-node",
  "mesh-llm-plugin",
  "mesh-llm-plugin-manager",
@@ -4355,21 +4365,6 @@ dependencies = [
  "serde_json",
  "serial_test",
  "sha2 0.11.0",
- "tempfile",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "mesh-llm-moa-plugin"
-version = "0.81.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "libc",
- "mesh-llm-plugin",
- "mesh-mixture-of-agents",
- "serde_json",
  "tempfile",
  "tokio",
  "tracing",
@@ -4667,19 +4662,6 @@ dependencies = [
 [[package]]
 name = "mesh-llm-wallet"
 version = "0.81.0"
-
-[[package]]
-name = "mesh-mixture-of-agents"
-version = "0.81.0"
-dependencies = [
- "async-trait",
- "reqwest",
- "serde",
- "serde_json",
- "skippy-guardrails",
- "tokio",
- "tracing",
-]
 
 [[package]]
 name = "mesh-native-serving-plugin-api"

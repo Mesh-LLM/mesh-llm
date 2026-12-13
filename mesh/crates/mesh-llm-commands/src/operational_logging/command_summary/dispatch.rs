@@ -128,6 +128,7 @@ pub(super) fn format_command(command: &Command, assembly: &mut SummaryAssembly) 
             format_client("opencode", model, host, *write, assembly);
         }
         Command::Stop => assembly.command.push_str(" stop"),
+        Command::Completions { .. } => assembly.command.push_str(" completions"),
         Command::ServiceHost => assembly.command.push_str(" service-host"),
         Command::ModelPrepare(ModelPrepareArgs {
             source_repo,

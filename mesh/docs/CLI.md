@@ -256,6 +256,12 @@ privacy boundary.
 
 ## Commands
 
+### `completions`
+
+`mesh-llm completions <SHELL>` prints a shell completion script to stdout for `bash`, `zsh`, `fish`, `powershell`, or `elvish`. The command is hidden from `--help` and shows up under `--help-advanced`.
+
+Source the script in your shell profile, for example `source <(mesh-llm completions bash)` for bash. The other shells use their own equivalent forms: zsh also accepts `source <(mesh-llm completions zsh)` after `compinit` has run (the script calls `compdef`, which `compinit` defines), or save the output on `fpath` as `_mesh-llm` before `compinit` runs; fish: `mesh-llm completions fish | source`; PowerShell: `mesh-llm completions powershell | Out-String | Invoke-Expression`; elvish: save the output on its module search path, for example `mesh-llm completions elvish > ~/.local/share/elvish/lib/mesh-llm.elv`, and `use mesh-llm` in your `rc.elv`.
+
 ### `models`
 
 Start with `models` when you’re working with models: finding them, checking details, downloading them, or checking update state.
@@ -888,8 +894,8 @@ Subcommands:
   `source=`; `state=` is the store's own enabled flag. `kind=runtime` rows are
   plugins the node itself serves or launches: a non-empty `command=` is the
   command mesh-llm would launch for the plugin (built-ins such as blobstore
-  re-execute mesh-llm itself; a built-in served in process, such as mesh-moa,
-  shows empty `command=` and `args=`). Inactive plugins show `kind=installed`
+  re-execute mesh-llm itself; plugins served in process show empty
+  `command=` and `args=`). Inactive plugins show `kind=installed`
   (store package) or `kind=external` (an optional `[[plugin]]` entry with no
   command and no installed package to run) with `state=` and `error=` instead.
   When any row printed, a short legend on stderr follows the rows.
