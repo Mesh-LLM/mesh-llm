@@ -188,6 +188,10 @@ pub(super) struct SplitTopologyCoordinator {
 const STAGE_LIVENESS_PROBE_INTERVAL: Duration = Duration::from_secs(5);
 const STAGE_LIVENESS_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const STAGE_LIVENESS_FAILURES: u32 = 2;
+/// After a stage misses one round trip, the next probe runs this soon
+/// instead of a full interval later, so a dead stage is confirmed lost in
+/// about two probe timeouts rather than a timeout plus an interval.
+const STAGE_LIVENESS_SUSPECT_REPROBE: Duration = Duration::from_millis(500);
 
 /// Consecutive failed status round trips per remote stage, and the stages
 /// that failed `STAGE_LIVENESS_FAILURES` in a row. A stage stays lost until
@@ -232,8 +236,14 @@ impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
             return None;
         }
         let failures = *failures;
+        self.failures.remove(&node);
         self.lost.push(node);
         Some(failures)
+    }
+
+    /// True while a stage has missed a round trip but is not lost yet.
+    pub(super) fn has_suspects(&self) -> bool {
+        !self.failures.is_empty()
     }
 
     pub(super) fn clear(&mut self) {
@@ -279,6 +289,9 @@ impl SplitTopologyCoordinator {
                 _ = liveness_tick.tick(), if !self.fallen_back => {
                     if !self.handle_liveness_tick().await {
                         break;
+                    }
+                    if self.stage_liveness.has_suspects() {
+                        liveness_tick.reset_after(STAGE_LIVENESS_SUSPECT_REPROBE);
                     }
                 }
             }

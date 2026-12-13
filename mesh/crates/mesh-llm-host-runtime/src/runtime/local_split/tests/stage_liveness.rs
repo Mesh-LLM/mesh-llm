@@ -40,3 +40,17 @@ fn stages_are_counted_apart_and_clear_forgets_them() {
     assert!(liveness.lost().is_empty());
     assert_eq!(liveness.record(1, false), None);
 }
+
+#[test]
+fn a_missed_round_trip_makes_a_suspect_until_answered_or_lost() {
+    let mut liveness = StageLiveness::default();
+    assert!(!liveness.has_suspects());
+    liveness.record(1u8, false);
+    assert!(liveness.has_suspects());
+    liveness.record(1, true);
+    assert!(!liveness.has_suspects());
+    liveness.record(1, false);
+    liveness.record(1, false);
+    assert_eq!(liveness.lost(), &[1]);
+    assert!(!liveness.has_suspects());
+}
