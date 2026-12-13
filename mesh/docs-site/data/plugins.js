@@ -78,7 +78,7 @@ const groups = [
         version: "v0.1.0",
         summary: "Answer model \"mesh\" requests with a committee of models on the mesh, combined into one reply.",
         platforms: "macOS arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64",
-        note: "Needs at least two model placements on the mesh (replicas of one model count), with at least one model of 10B or more; otherwise it answers from a single model. Non-streaming text chat only.",
+        note: "Needs at least two model placements on the mesh (replicas of one model count), with at least one model of 10B or more; otherwise it answers from a single model. Text chat only; streamed requests get the finished answer in one go, not token by token.",
       },
       {
         name: "blackboard",
