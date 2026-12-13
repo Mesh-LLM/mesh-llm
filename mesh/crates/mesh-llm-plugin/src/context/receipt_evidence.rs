@@ -51,6 +51,16 @@ impl PluginContext<'_> {
         let stream_id = format!("receipt-evidence-{}-{request_id_hint}", std::process::id());
         let listener = bind_side_stream(&self.plugin_id, &stream_id).await?;
         let endpoint = listener.endpoint();
+        // The host is handed the endpoint as text, so a path that is not valid
+        // UTF-8 cannot be used (and could not be removed afterwards).
+        #[cfg(unix)]
+        let socket_path = match &listener {
+            crate::io::LocalListener::Unix(_, path) if path.to_str().is_some() => path.clone(),
+            crate::io::LocalListener::Unix(_, path) => {
+                let _ = std::fs::remove_file(path);
+                bail!("receipt evidence needs a temporary directory with a UTF-8 path");
+            }
+        };
         let request = proto::ReceiptEvidenceRequest {
             digest: digest.to_owned(),
             stream_id,
@@ -63,7 +73,7 @@ impl PluginContext<'_> {
         #[cfg(unix)]
         let _socket = {
             use std::os::unix::fs::PermissionsExt;
-            let socket = SocketFile(std::path::PathBuf::from(&endpoint));
+            let socket = SocketFile(socket_path);
             std::fs::set_permissions(&socket.0, std::fs::Permissions::from_mode(0o600))?;
             socket
         };

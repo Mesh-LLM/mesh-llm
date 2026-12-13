@@ -164,6 +164,11 @@ async fn serve(
         .await?
         .map_err(|_| Stop::Failed("the plugin did not accept the evidence stream".into()))?
         .map_err(|error| Stop::Failed(format!("evidence stream: {error}")))?;
+    if !connected_to_this_account(&stream) {
+        return Err(Stop::Failed(
+            "the evidence stream is not held by this account".into(),
+        ));
+    }
     let mut file = tokio::fs::File::from_std(file);
     let mut chunk = vec![0u8; CHUNK];
     let mut sent = 0u64;
@@ -271,6 +276,20 @@ fn owned_by_this_account(path: &std::path::Path) -> Result<(), &'static str> {
     } else {
         Err("the evidence stream socket must be this account's own, and closed to others")
     }
+}
+
+/// Whether the process that accepted the side stream runs as this account,
+/// checked on the connection itself, since the path may have been swapped
+/// after it was checked.
+fn connected_to_this_account(stream: &crate::plugin::LocalStream) -> bool {
+    #[cfg(unix)]
+    if let crate::plugin::LocalStream::Unix(stream) = stream {
+        // SAFETY: geteuid takes no arguments and cannot fail.
+        let me = unsafe { libc::geteuid() };
+        return stream.peer_cred().is_ok_and(|cred| cred.uid() == me);
+    }
+    let _ = stream;
+    true
 }
 
 #[cfg(not(unix))]
@@ -485,7 +504,7 @@ mod tests {
         tokio::spawn(async move {
             // after the host is connected and its writes are blocked
             accepted_rx.await.unwrap();
-            tokio::time::sleep(Duration::from_millis(500)).await;
+            tokio::time::sleep(Duration::from_secs(1)).await;
             revoker.stop();
         });
         let started = tokio::time::Instant::now();

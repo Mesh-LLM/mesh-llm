@@ -275,6 +275,8 @@ impl EvidenceStore {
                 continue;
             }
             let mut hasher = Sha256::new();
+            let mut total = 0u64;
+            let mut grew = false;
             loop {
                 if !keep_going() {
                     return Err(LookupStop::Cancelled);
@@ -285,7 +287,16 @@ impl EvidenceStore {
                 if read == 0 {
                     break;
                 }
+                total += read as u64;
+                // appended to since it was opened: not the file that was checked
+                if total > meta.len() {
+                    grew = true;
+                    break;
+                }
                 hasher.update(&buffer[..read]);
+            }
+            if grew {
+                continue;
             }
             if hex::encode(hasher.finalize()) == digest {
                 file.seek(SeekFrom::Start(0))
