@@ -266,67 +266,32 @@ async fn installed_lifecycle_quic_backend_abort_does_not_invent_terminal_usage()
 #[tokio::test]
 #[ignore = "requires just package-openai-exchange-exemplar"]
 async fn installed_lifecycle_quic_gateway_and_server_share_exchange_identity() {
-    use crate::inference::election::InferenceTarget;
-    let seller = LiveHost::start(true, true).await;
-    let mut buyer = LiveHost::start(true, true).await;
-    let mut peer = super::tests::test_remote_peer(42, "allowed-model");
-    peer.id = seller.node.id();
-    peer.addr = seller.node.endpoint.addr();
-    buyer.node.insert_test_peer(peer).await;
-    buyer.targets.targets.insert(
-        "allowed-model".into(),
-        vec![InferenceTarget::Remote(seller.node.id())],
-    );
-    let (legacy_tx, legacy_rx) = tokio::sync::mpsc::channel(1);
-    let (http_tx, http_rx) = tokio::sync::mpsc::channel(1);
-    let (stage_tx, stage_rx) = tokio::sync::mpsc::channel(1);
-    let tunnels = Manager::start(seller.node.clone(), legacy_rx, http_rx, stage_rx)
-        .await
-        .unwrap();
-    let (_targets_tx, targets_rx) = tokio::sync::watch::channel(seller.targets.clone());
-    tunnels.set_http_ingress(targets_rx, AffinityRouter::new());
-    let serving_node = seller.node.clone();
-    let buyer_id = buyer.node.id();
-    let serving = tokio::spawn(async move {
-        let connection = serving_node.endpoint.accept().await.unwrap().await.unwrap();
-        let remote = connection.remote_id();
-        assert_eq!(remote, buyer_id);
-        let (send, mut recv) = connection.accept_bi().await.unwrap();
-        let mut marker = [0];
-        recv.read_exact(&mut marker).await.unwrap();
-        assert_eq!(marker[0], crate::protocol::STREAM_TUNNEL_HTTP);
-        http_tx.send((remote, send, recv)).await.unwrap();
-        connection
-    });
-    // Install the authenticated connection as an already-admitted peer, as the
-    // production gossip handshake does. This fixture tests exchange transport,
-    // not gossip admission.
-    let connection = buyer
-        .node
-        .endpoint
-        .connect(seller.node.endpoint.addr(), crate::protocol::ALPN_V1)
-        .await
-        .unwrap();
-    buyer
-        .node
-        .state
-        .lock()
-        .await
-        .connections
-        .insert(seller.node.id(), connection);
-    let response = buyer
-        .request(
-            "/v1/chat/completions",
-            br#"{"model":"allowed-model","messages":[{"role":"user","content":"hello"}]}"#,
-        )
-        .await;
-    assert!(
-        response.starts_with(b"HTTP/1.1 200"),
-        "{}",
-        String::from_utf8_lossy(&response)
-    );
-    let buyer_events = completed_exchange_events(&buyer, 1).await;
-    let seller_events = completed_exchange_events(&seller, 1).await;
+    gateway_and_server_exchange(false, false).await;
+}
+
+/// The gateway's and the serving host's response commitments cover the same
+/// bytes for a streamed response too.
+#[tokio::test]
+#[ignore = "requires just package-openai-exchange-exemplar"]
+async fn installed_lifecycle_quic_gateway_and_server_commit_the_same_streamed_response() {
+    gateway_and_server_exchange(true, false).await;
+}
+
+/// A stream the serving host's backend cuts short is reported incomplete by
+/// both sides, never as a whole response.
+#[tokio::test]
+#[ignore = "requires just package-openai-exchange-exemplar"]
+async fn installed_lifecycle_quic_gateway_and_server_both_report_an_interrupted_stream() {
+    gateway_and_server_exchange(true, true).await;
+}
+
+/// Each node's events share its own exchange id and the request id the
+/// request carried, and the serving host names who asked.
+fn assert_exchange_identity(
+    buyer_events: &[serde_json::Value],
+    seller_events: &[serde_json::Value],
+    buyer_id: iroh::EndpointId,
+) {
     let buyer_received = buyer_events
         .iter()
         .find(|event| event["phase"] == "request_received")
@@ -353,8 +318,8 @@ async fn installed_lifecycle_quic_gateway_and_server_share_exchange_identity() {
     // The request id travels with the request; each node's exchange id is its
     // own, shared by that node's events.
     for (events, received) in [
-        (&buyer_events, buyer_received),
-        (&seller_events, seller_received),
+        (buyer_events, buyer_received),
+        (seller_events, seller_received),
     ] {
         for event in events.iter().filter(|event| {
             event["phase"] == "request_received" || event["phase"] == "exchange_finished"
@@ -363,8 +328,161 @@ async fn installed_lifecycle_quic_gateway_and_server_share_exchange_identity() {
             assert_eq!(event["request_id"], buyer_received["request_id"]);
         }
     }
+}
+
+/// A chat request to the gateway that must answer 200.
+async fn ask_through_gateway(buyer: &LiveHost, streaming: bool) {
+    let body = serde_json::json!({
+        "model": "allowed-model",
+        "stream": streaming,
+        "messages": [{"role": "user", "content": "hello"}],
+    })
+    .to_string();
+    let response = buyer.request("/v1/chat/completions", body.as_bytes()).await;
+    assert!(
+        response.starts_with(b"HTTP/1.1 200"),
+        "{}",
+        String::from_utf8_lossy(&response)
+    );
+}
+
+/// Accepts the gateway's QUIC connection and hands its HTTP tunnel stream to
+/// the serving host's ingress.
+fn accept_tunnel(
+    serving_node: Node,
+    buyer_id: iroh::EndpointId,
+    http_tx: tokio::sync::mpsc::Sender<(
+        iroh::EndpointId,
+        iroh::endpoint::SendStream,
+        iroh::endpoint::RecvStream,
+    )>,
+) -> tokio::task::JoinHandle<iroh::endpoint::Connection> {
+    tokio::spawn(async move {
+        let connection = serving_node.endpoint.accept().await.unwrap().await.unwrap();
+        let remote = connection.remote_id();
+        assert_eq!(remote, buyer_id);
+        let (send, mut recv) = connection.accept_bi().await.unwrap();
+        let mut marker = [0];
+        recv.read_exact(&mut marker).await.unwrap();
+        assert_eq!(marker[0], crate::protocol::STREAM_TUNNEL_HTTP);
+        http_tx.send((remote, send, recv)).await.unwrap();
+        connection
+    })
+}
+
+/// When `interrupted`, points `seller` at a backend that announces a longer
+/// stream than it sends.
+async fn cut_stream_backend(
+    seller: &mut LiveHost,
+    interrupted: bool,
+) -> Option<tokio::task::JoinHandle<()>> {
+    use crate::inference::election::InferenceTarget;
+    use tokio::io::AsyncWriteExt;
+    if !interrupted {
+        return None;
+    }
+    let backend = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    seller.targets.targets.insert(
+        "allowed-model".into(),
+        vec![InferenceTarget::Local(backend.local_addr().unwrap().port())],
+    );
+    Some(tokio::spawn(async move {
+        let (mut stream, _) = backend.accept().await.unwrap();
+        super::lifecycle_live_tests::read_entity_request(&mut stream).await;
+        let prefix = b"data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n";
+        stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", prefix.len() + 100).as_bytes()).await.unwrap();
+        stream.write_all(prefix).await.unwrap();
+        stream.shutdown().await.unwrap();
+    }))
+}
+
+/// The gateway's and the serving host's terminals commit the same entity:
+/// its hash, length and whether it ended whole agree.
+fn assert_same_response_commitment(
+    buyer_events: &[serde_json::Value],
+    seller_events: &[serde_json::Value],
+    interrupted: bool,
+) {
+    let terminal = |events: &[serde_json::Value]| {
+        events
+            .iter()
+            .find(|event| event["phase"] == "exchange_finished")
+            .cloned()
+            .unwrap()
+    };
+    let (buyer, seller) = (terminal(buyer_events), terminal(seller_events));
+    for field in ["sha256", "byte_count", "incomplete"] {
+        assert_eq!(
+            buyer["response_wire_commitment"][field], seller["response_wire_commitment"][field],
+            "{field} differs\ngateway: {buyer}\nserver: {seller}"
+        );
+    }
+    assert_eq!(
+        buyer["response_wire_commitment"]["incomplete"].is_null(),
+        !interrupted,
+        "{buyer}"
+    );
+    if !interrupted {
+        assert_eq!(buyer["execution_outcome"], seller["execution_outcome"]);
+    }
+}
+
+/// One exchange from a gateway through a serving host, and what each side's
+/// `exchange_finished` says. `interrupted` makes the host's backend end a
+/// stream before the length it announced.
+async fn gateway_and_server_exchange(streaming: bool, interrupted: bool) {
+    use crate::inference::election::InferenceTarget;
+    let mut seller = LiveHost::start(true, true).await;
+    let mut buyer = LiveHost::start(true, true).await;
+    let cut_backend = cut_stream_backend(&mut seller, interrupted).await;
+    let mut peer = super::tests::test_remote_peer(42, "allowed-model");
+    peer.id = seller.node.id();
+    peer.addr = seller.node.endpoint.addr();
+    buyer.node.insert_test_peer(peer).await;
+    buyer.targets.targets.insert(
+        "allowed-model".into(),
+        vec![InferenceTarget::Remote(seller.node.id())],
+    );
+    let (legacy_tx, legacy_rx) = tokio::sync::mpsc::channel(1);
+    let (http_tx, http_rx) = tokio::sync::mpsc::channel(1);
+    let (stage_tx, stage_rx) = tokio::sync::mpsc::channel(1);
+    let tunnels = Manager::start(seller.node.clone(), legacy_rx, http_rx, stage_rx)
+        .await
+        .unwrap();
+    let (_targets_tx, targets_rx) = tokio::sync::watch::channel(seller.targets.clone());
+    tunnels.set_http_ingress(targets_rx, AffinityRouter::new());
+    let buyer_id = buyer.node.id();
+    let serving = accept_tunnel(seller.node.clone(), buyer_id, http_tx);
+    // Install the authenticated connection as an already-admitted peer, as the
+    // production gossip handshake does. This fixture tests exchange transport,
+    // not gossip admission.
+    let connection = buyer
+        .node
+        .endpoint
+        .connect(seller.node.endpoint.addr(), crate::protocol::ALPN_V1)
+        .await
+        .unwrap();
+    buyer
+        .node
+        .state
+        .lock()
+        .await
+        .connections
+        .insert(seller.node.id(), connection);
+    ask_through_gateway(&buyer, streaming).await;
+    if let Some(backend) = cut_backend {
+        backend.await.unwrap();
+    }
+    let buyer_events = completed_exchange_events(&buyer, 1).await;
+    let seller_events = completed_exchange_events(&seller, 1).await;
+    assert_exchange_identity(&buyer_events, &seller_events, buyer_id);
     assert_eq!(buyer.requests.lock().await.len(), 0);
-    assert_eq!(seller.requests.lock().await.len(), 1);
+    let expected_seller_requests = usize::from(!interrupted);
+    assert_eq!(seller.requests.lock().await.len(), expected_seller_requests);
+    // The same committed bytes: what the gateway wrote to its client and what
+    // the serving host wrote to the tunnel are one entity, so the two
+    // terminals agree on its hash, length and whether it ended whole.
+    assert_same_response_commitment(&buyer_events, &seller_events, interrupted);
     serving.await.unwrap().close(0u32.into(), b"test complete");
     drop((tunnels, legacy_tx, stage_tx));
     buyer.stop().await;

@@ -394,6 +394,7 @@ impl ExternalPlugin {
                         mesh_llm_plugin::host_capabilities::MODEL_REQUIREMENTS.to_string(),
                         mesh_llm_plugin::models::ASSET_CAPABILITY.to_string(),
                         mesh_llm_plugin::host_capabilities::PEER_BLOCKS.to_string(),
+                        mesh_llm_plugin::host_capabilities::RECEIPT_EVIDENCE.to_string(),
                         mesh_llm_plugin::host_capabilities::OPENAI_EXCHANGE.to_string(),
                         mesh_llm_plugin::host_capabilities::PLUGIN_KEYS.to_string(),
                         mesh_llm_plugin::host_capabilities::PLUGIN_STATUS.to_string(),

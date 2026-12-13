@@ -167,6 +167,16 @@ pub(crate) const CONNECTION_LOOP: ConnectionLoopFn =
                                         outbound_tx.clone(),
                                     );
                                 }
+                                Some(super::proto::envelope::Payload::ReceiptEvidenceRequest(request)) => {
+                                    // Named by the connection, never by the request.
+                                    forward_plugin_receipt_evidence_request(
+                                        plugin_name.clone(),
+                                        request_id,
+                                        request,
+                                        mesh_tx.clone(),
+                                        outbound_tx.clone(),
+                                    );
+                                }
                                 Some(super::proto::envelope::Payload::ModelRequirementRequest(request)) => {
                                     model_requirements::forward_request(
                                         plugin_name.clone(),
@@ -868,6 +878,63 @@ fn forward_plugin_peer_block_request(
         };
         let payload = match response {
             Ok(response) => super::proto::envelope::Payload::PeerBlockResponse(response),
+            Err(error) => super::proto::envelope::Payload::ErrorResponse(error),
+        };
+        let _ = outbound_tx
+            .send(super::proto::Envelope {
+                protocol_version: PROTOCOL_VERSION,
+                plugin_id: plugin_name,
+                request_id,
+                payload: Some(payload),
+            })
+            .await;
+    });
+}
+
+/// The most a receipt-evidence request may take: lookup hashing, the transfer
+/// and the answer. The handler enforces its own, shorter limits; this bounds
+/// the wait for it.
+const RECEIPT_EVIDENCE_REQUEST_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+fn forward_plugin_receipt_evidence_request(
+    plugin_name: String,
+    request_id: u64,
+    request: super::proto::ReceiptEvidenceRequest,
+    mesh_tx: mpsc::Sender<PluginMeshEvent>,
+    outbound_tx: mpsc::Sender<super::proto::Envelope>,
+) {
+    tokio::spawn(async move {
+        let (response_tx, response_rx) = oneshot::channel();
+        let queued = tokio::time::timeout(
+            PLUGIN_MESH_STREAM_RESPONSE_TIMEOUT,
+            mesh_tx.send(PluginMeshEvent::ReceiptEvidence {
+                plugin_id: plugin_name.clone(),
+                request,
+                response_tx,
+            }),
+        )
+        .await;
+        let response = match queued {
+            Ok(Ok(())) => {
+                match tokio::time::timeout(RECEIPT_EVIDENCE_REQUEST_TIMEOUT, response_rx).await {
+                    Ok(Ok(response)) => response,
+                    Ok(Err(_)) => Err(plugin_mesh_stream_error(
+                        "Receipt evidence handler dropped the response",
+                    )),
+                    Err(_) => Err(plugin_mesh_stream_error(
+                        "Receipt evidence request timed out",
+                    )),
+                }
+            }
+            Ok(Err(_)) => Err(plugin_mesh_stream_error(
+                "Receipt evidence handler is unavailable",
+            )),
+            Err(_) => Err(plugin_mesh_stream_error(
+                "Receipt evidence request timed out",
+            )),
+        };
+        let payload = match response {
+            Ok(response) => super::proto::envelope::Payload::ReceiptEvidenceResponse(response),
             Err(error) => super::proto::envelope::Payload::ErrorResponse(error),
         };
         let _ = outbound_tx

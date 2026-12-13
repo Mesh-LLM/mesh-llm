@@ -1482,6 +1482,44 @@ the operator can change or undo any block. An opted-in plugin can block any
 peer, including all of them; blocks stay local to this node and the operator
 can lift them.
 
+### Receipt evidence
+
+When a receipt audit fails, the node keeps the evidence of the audited turn
+(see [RECEIPTS.md](../RECEIPTS.md)), and `exchange_finished` names the file by
+`receipt_evidence_digest`, the SHA-256 of its bytes. A plugin may fetch that
+file with `PluginContext::request_receipt_evidence(digest, &mut out)`, so a
+third party can recheck what the plugin recorded. The evidence holds the
+audited turn's prompt token ids and activations, so the operator must opt that
+plugin in, and installing a plugin never does:
+
+```toml
+[[plugin]]
+name = "example"
+allow_receipt_evidence = true
+```
+
+- The plugin must see the `receipt_evidence.v1` host capability; on an older
+  host the call fails before anything is sent.
+- The plugin binds a side stream (`bind_side_stream`) and names it in a
+  `ReceiptEvidenceRequest`. The host connects, writes the file's bytes, closes
+  the stream and then answers with the byte count. The SDK hashes the bytes as
+  they arrive and returns an error unless they match the digest and the count.
+  A file can be up to 384 MiB: write it to a file, not to memory.
+- No path leaves the host. The host reads only files its evidence store
+  named, found by the digest of their bytes, and answers "not found" for a
+  digest that was never kept, is malformed, or was already pruned.
+- Retention does not change: the node still keeps 64 files and 1 GiB, oldest
+  removed first, so fetch right after the event.
+- The setting is read on every request and about every quarter second while
+  one runs: turning it off aborts a transfer in flight. A request also stops
+  after 10 minutes, when the plugin stops reading for 30 seconds, or when the
+  plugin disconnects. A plugin has one request at a time.
+- A `{"refused_receipt": ...}` file is returned as stored;
+  `skippy recheck-receipt --evidence` cannot read that form.
+- The grant limits what the host API hands out. Plugins run as the node's
+  operating-system account, so it is not a sandbox against a plugin that
+  reads the state directory itself.
+
 The host advertises the `peer_blocks.v1` host capability in its
 `InitializeRequest`. Against a host without it, `request_peer_block` fails at
 once with an "unsupported by host" error instead of waiting; every request is
