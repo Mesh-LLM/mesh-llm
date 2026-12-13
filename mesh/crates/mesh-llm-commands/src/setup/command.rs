@@ -380,7 +380,3 @@ impl SetupActions for CliSetupActions<'_> {
         })
     }
 }
-
-/// The prompt message for the plugin-set offer; the offer lines above it
-/// name the set.
-const PLUGIN_SET_PROMPT: &str = "Install this plugin set?";

@@ -2,26 +2,23 @@
 //!
 //! The explicit update command checks **all** installed plugins against the
 //! target host version — set membership never filters the inventory. Known
-//! incompatibilities are repaired automatically from verified catalog pins
+//! incompatibilities are repaired automatically from the catalog's plugin
 //! before the new host is activated; a repair that cannot be made stops the
 //! upgrade rather than activating a known-incompatible plugin. Compatible
-//! plugins stay at their versions, with attended notices for available
-//! updates. Optional plugin sets install only when explicitly selected or
-//! accepted at an attended prompt; unattended paths install nothing extra.
+//! plugins stay at their installed versions. Optional plugin sets install
+//! only when explicitly selected or accepted at an attended prompt;
+//! unattended paths install nothing extra.
 
 use anyhow::{Result, bail};
 use mesh_llm_cli::{BinaryFlavor, Cli, Command};
 use mesh_llm_plugin_manager::{
-    PluginInstallOptions, PluginProgressEvent, PluginProgressReporter, PluginStore,
-    default_plugins_opted_out, plan_plugin_upgrades,
+    PluginProgressEvent, PluginProgressReporter, default_plugins_opted_out,
     upgrade_gate::check_and_repair_installed_plugins,
 };
 use mesh_llm_system::{autoupdate, backend};
 use std::io::Write;
 
-use crate::plugin_sets::{
-    attended, fetch_catalog, optional_plugin_plan, render_update_notices, run_optional_plugin_phase,
-};
+use crate::plugin_sets::{attended, optional_plugin_plan, run_optional_plugin_phase};
 
 pub async fn run_update(cli: &Cli) -> Result<()> {
     let (requested_version, flavor, detect_flavor, plugin_set, skip_plugin_install, no_interactive) =
@@ -74,14 +71,8 @@ pub async fn run_update(cli: &Cli) -> Result<()> {
         is_attended,
     );
     apply_host_after_plugin_gate(&target_version, async || {
-        // Windows exits during installer handoff, so report notices and any
-        // unfinished optional work before handing control to the installer.
-        if is_attended && let Some(notices) = update_notices(&target_version).await {
-            let mut err = mesh_llm_events::console_err();
-            for line in notices {
-                let _ = writeln!(err, "{line}");
-            }
-        }
+        // Windows exits during installer handoff, so report any unfinished
+        // optional work before handing control to the installer.
         if cfg!(windows) && prepared.is_some() {
             let mut err = mesh_llm_events::console_err();
             for line in crate::plugin_sets::handoff_optional_plugin_lines(&plan) {
@@ -152,24 +143,6 @@ async fn apply_host_after_plugin_gate(
 ) -> Result<()> {
     run_plugin_upgrade_checks(target_version).await?;
     apply().await
-}
-
-/// Update notices for the attended report, resolved after required repairs
-/// and before a Windows installer handoff can exit this process.
-async fn update_notices(target_version: &str) -> Option<Vec<String>> {
-    let options = PluginInstallOptions::from_env().ok()?;
-    let catalog = fetch_catalog(&options).await.ok()?;
-    let store = PluginStore::new(&options.store_root);
-    let plan = plan_plugin_upgrades(
-        &store,
-        Some(&catalog),
-        options.target.triple(),
-        target_version,
-        mesh_llm_plugin::PROTOCOL_VERSION,
-    )
-    .ok()?;
-    let lines = render_update_notices(&plan);
-    (!lines.is_empty()).then_some(lines)
 }
 
 /// Installer handoff exits this process before it can honor a selected set.

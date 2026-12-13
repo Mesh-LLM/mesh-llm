@@ -86,7 +86,6 @@ mod tests {
                 service: true,
                 no_service: false,
                 skip_runtime: true,
-                skip_plugin_install: true,
                 verbose: true,
             }),
             mesh_llm_commands::runtime_native::NativeRuntimeConfigSelection::default(),
@@ -101,10 +100,9 @@ mod tests {
                 service: true,
                 no_service: false,
                 skip_runtime: true,
-                skip_plugin_install: true,
+                skip_plugin_install: false,
                 verbose: true,
                 plugin_set: None,
-                skip_plugin_install: false,
                 legacy_no_default_plugins: false,
             }
         );

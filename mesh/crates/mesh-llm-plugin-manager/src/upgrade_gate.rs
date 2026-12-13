@@ -4,7 +4,7 @@
 //! scripts (through `mesh-llm setup`) all replace the host binary, so they all
 //! owe the installed plugins the same treatment: check each against the
 //! target host version from one catalog snapshot, repair known
-//! incompatibilities from verified catalog pins, and refuse to proceed when a
+//! incompatibilities from their catalog entries, and refuse to proceed when a
 //! plugin's compatibility cannot be established or a repair fails. Callers
 //! differ only in how lines are rendered and in what a refusal means for
 //! them, so this module reports through callbacks and returns the verdict.
@@ -26,7 +26,7 @@ pub async fn fetch_catalog(options: &PluginInstallOptions) -> Result<PluginCatal
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .build()?;
-    let sets_url = crate::sets_url_for(&options.catalog_url);
+    let sets_url = crate::sets_index_url_for(&options.catalog_url);
     PluginCatalog::fetch_with_sets(&client, &options.catalog_url, sets_url.as_deref()).await
 }
 
@@ -131,13 +131,13 @@ pub async fn check_and_repair_with_options(
     // update and each blocker is named, whatever happens next.
     for check in &repairs {
         match &check.verdict {
-            PluginUpgradeVerdict::Repair { to, reason } => {
+            PluginUpgradeVerdict::Repair { reason } => {
                 out(&format!(
                     "⚠️  {} {} is incompatible with MeshLLM {target_version} ({reason}).",
                     check.name, check.installed_version
                 ));
                 out(&format!(
-                    "ℹ️  Required plugin update: {} {} -> {to}.",
+                    "ℹ️  Required plugin update: {} {} -> newest release.",
                     check.name, check.installed_version
                 ));
             }

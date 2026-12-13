@@ -57,12 +57,11 @@ pub fn render_set_show(
     if resolution.members.is_empty() {
         lines.push("ℹ️  This set is empty.".to_string());
     }
-    lines.push("NAME\tVERSION\tDESCRIPTION\tAVAILABILITY".to_string());
+    lines.push("NAME\tDESCRIPTION\tAVAILABILITY".to_string());
     for member in &resolution.members {
         lines.push(format!(
-            "{}\t{}\t{}\t{}",
+            "{}\t{}\t{}",
             member.name,
-            member.version.as_deref().unwrap_or("-"),
             member.description,
             match &member.availability {
                 MemberAvailability::Available => "Available".to_string(),
@@ -84,8 +83,8 @@ pub fn render_set_show(
     Ok(lines)
 }
 
-/// Describe an attended offer's set and eligible pinned members. Skip the
-/// prompt when the set is absent or nothing supports this target and host.
+/// Describe an attended offer's set and eligible members. Skip the prompt
+/// when the set is absent or nothing supports this target and host.
 pub fn offer_lines(
     catalog: &PluginCatalog,
     set_name: &str,
@@ -98,13 +97,7 @@ pub fn offer_lines(
         .members
         .iter()
         .filter(|member| member.availability == MemberAvailability::Available)
-        .map(|member| {
-            format!(
-                "  {} {}",
-                member.name,
-                member.version.as_deref().unwrap_or("-")
-            )
-        })
+        .map(|member| format!("  {}  {}", member.name, member.description))
         .collect();
     if members.is_empty() {
         return None;
@@ -478,38 +471,11 @@ async fn install_set_quiet_selected(
     .await
 }
 
-/// The attended update notices: every compatible installed plugin with an
-/// available update, showing installed and available versions and the exact
-/// command to run. Plugins inside and outside every set are listed alike.
-pub fn render_update_notices(plan: &mesh_llm_plugin_manager::PluginUpgradePlan) -> Vec<String> {
-    let notices = plan.update_notices();
-    if notices.is_empty() {
-        return Vec::new();
-    }
-    let notices = &notices[..];
-    let mut lines = vec!["⚠️  Plugin updates available:".to_string()];
-    for check in notices {
-        if let mesh_llm_plugin_manager::PluginUpgradeVerdict::UpdateAvailable { to } =
-            &check.verdict
-        {
-            lines.push(format!(
-                "  {} {} -> {}",
-                check.name, check.installed_version, to
-            ));
-        }
-    }
-    lines.push("Update when ready:".to_string());
-    for check in notices {
-        lines.push(format!("  mesh-llm plugins update {}", check.name));
-    }
-    lines
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const ENTRIES: &str = r#"{"name":"capsules","description":"Audit and provenance records","github_url":"https://github.com/Mesh-LLM/capsules","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.2.0","sha256":{"x86_64-unknown-linux-gnu":"abababababababababababababababababababababababababababababababab"}}
+    const ENTRIES: &str = r#"{"name":"capsules","description":"Audit and provenance records","github_url":"https://github.com/Mesh-LLM/capsules","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","targets":["x86_64-unknown-linux-gnu"]}
 "#;
 
     const SETS: &str = r#"{"name":"recommended","description":"Recommended plugins for MeshLLM","plugins":["capsules"]}"#;
@@ -517,7 +483,9 @@ mod tests {
     fn catalog() -> PluginCatalog {
         PluginCatalog::parse_jsonl(ENTRIES)
             .unwrap()
-            .with_sets(PluginCatalog::parse_sets_jsonl(SETS).unwrap())
+            .with_sets(vec![
+                PluginCatalog::parse_set_json(SETS, "recommended").unwrap(),
+            ])
             .unwrap()
     }
 
@@ -539,7 +507,7 @@ mod tests {
         )
         .unwrap();
         assert!(lines[0].contains("Set: recommended"), "{lines:?}");
-        assert!(lines[1].starts_with("NAME\tVERSION"), "{lines:?}");
+        assert!(lines[1].starts_with("NAME\tDESCRIPTION"), "{lines:?}");
         assert!(lines[2].contains("capsules"), "{lines:?}");
         assert!(
             lines
@@ -567,7 +535,7 @@ mod tests {
             lines[0],
             "ℹ️  recommended plugin set — Recommended plugins for MeshLLM"
         );
-        assert!(lines[1].contains("capsules v0.2.0"), "{lines:?}");
+        assert!(lines[1].contains("capsules"), "{lines:?}");
         assert!(offer_lines(&catalog(), "missing", "x86_64-unknown-linux-gnu", "0.90.0").is_none());
     }
 
@@ -575,12 +543,14 @@ mod tests {
     fn sets_with_no_platform_or_host_compatible_members_are_not_offered() {
         assert!(offer_lines(&catalog(), "recommended", "aarch64-apple-darwin", "0.90.0").is_none());
         let entries = ENTRIES.replace(
-            "\"version\":\"v0.2.0\"",
-            "\"version\":\"v0.2.0\",\"compatibility\":{\"max\":\"0.89.0\"}",
+            "\"author_name\":\"Mesh LLM\"",
+            "\"author_name\":\"Mesh LLM\",\"compatibility\":{\"max\":\"0.89.0\"}",
         );
         let catalog = PluginCatalog::parse_jsonl(&entries)
             .unwrap()
-            .with_sets(PluginCatalog::parse_sets_jsonl(SETS).unwrap())
+            .with_sets(vec![
+                PluginCatalog::parse_set_json(SETS, "recommended").unwrap(),
+            ])
             .unwrap();
         assert!(
             offer_lines(
@@ -606,12 +576,13 @@ mod tests {
     fn an_empty_set_is_not_offered() {
         let catalog = PluginCatalog::parse_jsonl(ENTRIES)
             .unwrap()
-            .with_sets(
-                PluginCatalog::parse_sets_jsonl(
+            .with_sets(vec![
+                PluginCatalog::parse_set_json(
                     r#"{"name":"empty","description":"Nothing here","plugins":[]}"#,
+                    "empty",
                 )
                 .unwrap(),
-            )
+            ])
             .unwrap();
         assert!(offer_lines(&catalog, "empty", "x86_64-unknown-linux-gnu", "0.90.0").is_none());
     }

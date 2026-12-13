@@ -1,0 +1,172 @@
+---
+title: "Publish a plugin or a plugin set"
+description: "How the plugin catalog works, and how to publish a plugin and a plugin set to it."
+---
+
+# Publish a plugin or a plugin set
+
+mesh-llm keeps no compiled-in list of plugins. It reads a catalog — a public
+Hugging Face dataset — to learn which plugins exist and which ones setup
+recommends. The catalog holds **metadata only**: the archives themselves are
+GitHub Releases, and every install downloads from the plugin's own repository.
+
+- Catalog dataset: `meshllm/plugin-catalog`
+- Plugin entries: `plugins.jsonl`, one JSON object per line
+- Plugin sets: `sets/index.json` plus one `sets/<name>.json` per set
+
+Default location:
+`https://huggingface.co/datasets/meshllm/plugin-catalog/resolve/main/plugins.jsonl`.
+Point a node somewhere else with `MESH_LLM_PLUGIN_CATALOG_URL`.
+
+To publish, open a change against that dataset — a pull request for a
+community plugin, or a direct commit if you maintain the catalog. Nothing is
+compiled into mesh-llm, so a new plugin or a new set needs no host release.
+
+## How a host uses the catalog
+
+| Moment | What the catalog decides |
+| --- | --- |
+| `mesh-llm setup` | Offers the members of the `recommended` set, once, and installs what you keep. `--skip-plugin-install` skips it. |
+| `mesh-llm plugins install <name>` | Resolves that name to its `github_url` and installs the repository's newest stable release. |
+| `mesh-llm plugins update <name>` | Same repository, newest stable release. |
+| `mesh-llm update` (host upgrade) | Repairs installed plugins that cannot run on the new host, from their catalog entries. |
+| `mesh-llm plugins sets list` / `show` / `install` | Lists sets, shows one set's members for this platform, installs one. |
+
+Two rules make this predictable:
+
+- **A set is an offer, not a subscription.** Installing a set installs the
+  members that are not installed yet, once. A member added to the set later is
+  offered at the next attended setup, never installed behind your back; a
+  member removed from the set is never uninstalled.
+- **A catalog entry names a repository, not a release.** Installs and updates
+  take that repository's newest stable GitHub release — never a pre-release and
+  never a draft. Publishing a new plugin version is how you ship it.
+
+## Publish a plugin
+
+### 1. Release native archives
+
+Build one archive per platform you support, with the plugin directory in the
+package root and the target triple in the file name. See
+[Developing Plugins](/docs/plugins/developing-plugins/) for the package layout.
+
+```text
+cool-plugin-0.1.0-aarch64-apple-darwin.tar.gz
+cool-plugin-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+cool-plugin-0.1.0-x86_64-pc-windows-msvc.zip
+```
+
+Supported targets are macOS Apple Silicon and Intel, Linux ARM64 and x86_64,
+and Windows ARM64 and x86_64.
+
+### 2. Publish a GitHub release
+
+Upload the archives to a GitHub Release and mark it as the latest stable
+release. GitHub reports a SHA-256 digest for each uploaded asset; mesh-llm
+verifies the download against that digest before extracting anything. An asset
+with no digest is refused.
+
+That digest protects the transfer, not the release: whoever controls the
+repository can replace a release and the digest it reports. A stable release
+that is still the latest is what hosts install next, so treat published assets
+as append-only and cut a new version instead of re-uploading a released one.
+
+### 3. Add the catalog entry
+
+Append one line to `plugins.jsonl`:
+
+```json
+{"name":"cool-plugin","description":"One sentence on what it does.","github_url":"https://github.com/your-org/cool-plugin","author_email":"you@example.com","author_name":"Your Name","targets":["aarch64-apple-darwin","x86_64-unknown-linux-gnu"],"compatibility":{"min":"0.81.0"}}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Unique plugin name. Match the plugin's own name and its release asset prefix. |
+| `description` | One short line, shown in search, set listings, and the setup disclosure. |
+| `github_url` | The repository the install and update resolve releases from. |
+| `author_email`, `author_name` | Who maintains the plugin. |
+| `targets` | Optional. The target triples you publish builds for. A platform not listed is reported as unavailable instead of failing at download. Omit it to claim nothing, and let asset selection decide. |
+| `compatibility` | Optional **inclusive** host-version bounds, `{"min":"0.81.0","max":"0.90.0"}`. `max: "0.90.0"` includes `0.90.0` and excludes `0.90.1`. Absent means unknown, which is not incompatible. |
+
+Unknown extra fields are ignored, so the catalog can gain fields before your
+host does. A duplicate `name`, an unsupported target triple, or a malformed
+compatibility bound makes the whole file fail to parse — validation is strict
+on what it does define.
+
+### 4. Verify the install
+
+```bash
+mesh-llm plugins search cool-plugin
+mesh-llm plugins install cool-plugin
+mesh-llm plugins list
+```
+
+A bare name goes through the catalog. `your-org/cool-plugin` and a full
+repository URL bypass it and install that repository directly. `@version`
+pins one release of it: `mesh-llm plugins install cool-plugin@0.1.0`.
+
+## Publish a plugin set
+
+A set is a named list of catalog plugin names. Setup offers the set called
+`recommended`; name others to group plugins for a task, a deployment, or a
+vertical.
+
+### 1. Add `sets/<name>.json`
+
+```json
+{
+  "name": "recommended",
+  "description": "Plugins MeshLLM recommends for a new node.",
+  "plugins": ["capsules", "openai-endpoint"]
+}
+```
+
+- The file name and its `name` field must match: `sets/recommended.json`
+  declares `"name": "recommended"`.
+- Set names use plugin-name characters — lowercase ASCII letters, digits, and
+  single `-` separators.
+- `description` is shown to people, so write a sentence, not a slug.
+- `plugins` lists catalog plugin names, each once. Sets never nest, and every
+  name must exist in `plugins.jsonl`; a set naming an unknown plugin is
+  dropped rather than offered.
+- Order does not matter: the host sorts members.
+
+### 2. List the set in `sets/index.json`
+
+```json
+{
+  "sets": ["recommended", "essential"]
+}
+```
+
+The index is what the host reads first. A `sets/<name>.json` that the index
+does not list is never offered, and a set that cannot be fetched, parsed, or
+validated is skipped — a broken set never breaks the plugin catalog or
+plugin installation.
+
+### 3. Check what people will see
+
+```bash
+mesh-llm plugins sets list
+mesh-llm plugins sets show recommended
+mesh-llm plugins sets install recommended
+```
+
+`show` renders every member with its availability on this machine: a plugin
+whose `targets` exclude this platform, or whose `compatibility` excludes this
+host version, appears as unavailable with the reason. Setup's disclosure lists
+only the members that are installable here.
+
+## Changing or retiring an entry
+
+- **Ship a new version:** publish a new release and leave the entry alone. The
+  newest stable release is what hosts install next; installed nodes keep what
+  they have until you run `mesh-llm plugins update <name>` or a host upgrade
+  repairs the plugin.
+- **Stop recommending a plugin:** remove it from the set. Installed copies stay
+  installed and are still checked and repaired on host upgrades.
+- **Retire a plugin:** remove its catalog entry and its set membership. An
+  installed copy keeps working, but it no longer appears in search or sets, and
+  a host upgrade reports that no verified update source exists for it.
+- **Raise `compatibility.min`:** only after the release that needs the newer
+  host is published, since hosts check the entry before downloading.

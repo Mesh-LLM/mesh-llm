@@ -5,12 +5,12 @@ use std::fs;
 
 use super::{
     InstallOutcome, PluginInstallOptions, PluginProgressEvent, PluginProgressReporter,
-    ResolvedInstallSource, download_asset,
+    ResolvedInstallSource, catalog_entry_source, download_asset,
     package::{
         build_installed_metadata, refresh_install, retained_remote_install, stage_for_install,
         unchanged_install,
     },
-    pinned_entry_source, reported_asset_sha256, source_matches,
+    source_matches,
 };
 use crate::{
     archive::StagedPluginArchive,
@@ -59,7 +59,7 @@ pub(crate) struct PreparedPluginReplacement {
     current: Option<InstalledPluginMetadata>,
 }
 
-pub(crate) async fn prepare_pinned_repair(
+pub(crate) async fn prepare_catalog_repair(
     current: InstalledPluginMetadata,
     entry: &CatalogEntry,
     host_version: &str,
@@ -73,7 +73,7 @@ pub(crate) async fn prepare_pinned_repair(
         current.source_repository,
         entry.github_url
     );
-    let resolved = pinned_entry_source(entry, host_version, options)?;
+    let resolved = catalog_entry_source(entry, host_version, options)?;
     match prepare_resolved_plugin(resolved, host_version, options, progress, Some(current)).await? {
         PreparedInstall::Replacement(replacement) => Ok(replacement),
         PreparedInstall::Current(outcome) => bail!(
@@ -98,9 +98,6 @@ async fn prepare_resolved_plugin(
         .resolve_release(&resolved.source, resolved.version.as_ref())
         .await?;
 
-    if let Some(pin) = resolved.pin.as_ref() {
-        pin.ensure_release_is_pinned(&release.tag_name)?;
-    }
     if let Some(outcome) = unchanged_install(current.as_ref(), &release.tag_name, host_version)? {
         progress.report(PluginProgressEvent::AlreadyCurrent {
             name: outcome.metadata.name.clone(),
@@ -126,7 +123,7 @@ async fn prepare_resolved_plugin(
         // conventionally `<name>-plugin`. When the release assets carry a
         // different plugin name, take that name from the assets. Catalog and
         // update installs already know the plugin name, so they never infer.
-        Err(error) if resolved.pin.is_none() && current.is_none() => {
+        Err(error) if !resolved.from_catalog && current.is_none() => {
             let Some((name, selected)) =
                 infer_plugin_asset(&release_version, &options.target, &asset_names)
             else {
@@ -148,16 +145,8 @@ async fn prepare_resolved_plugin(
     let asset = release
         .asset_by_name(&selected.name)
         .with_context(|| format!("selected asset '{}' missing from release", selected.name))?;
-    if let Some(pin) = resolved.pin.as_ref() {
-        pin.ensure_reported_digest_agrees(&asset.name, reported_asset_sha256(asset)?.as_deref())?;
-    }
-    let (archive_path, verified_sha256) = download_asset(
-        release_client.http_client(),
-        asset,
-        resolved.pin.as_ref(),
-        progress,
-    )
-    .await?;
+    let (archive_path, verified_sha256) =
+        download_asset(release_client.http_client(), asset, progress).await?;
 
     progress.report(PluginProgressEvent::Extracting {
         asset: asset.name.clone(),

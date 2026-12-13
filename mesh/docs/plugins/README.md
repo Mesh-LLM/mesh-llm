@@ -613,25 +613,25 @@ membership or origin (`mesh_llm_plugin_manager::upgrade_gate`):
 | Installed plugin state | Attended upgrade | Unattended upgrade |
 |---|---|---|
 | Compatible, current | Keep version | Keep version |
-| Compatible, newer release available | Keep version; show update notice and command | Keep version |
-| Incompatible, compatible update available | Automatically update; explain why | Automatically update; log why |
+| Incompatible, compatible update available | Automatically update to the newest stable release; explain why | Automatically update; log why |
 | Incompatible, no usable update | Report failed repair; do not activate the plugin | Same; never prompt |
 | Compatibility unknown | Report unknown status and apply existing checks | Same |
 
-Automatic repair stages and checks every required catalog-pinned archive
-before replacing any package. If package placement fails, the installer
+Automatic repair stages and checks every required release, resolved from the
+catalog entry, before replacing any package. If package placement fails, the installer
 restores any packages already replaced in the batch. Repairs keep settings,
 data, surface grants, and the current enabled state. A required repair that
 cannot be made stops the managed upgrade before the new host is activated.
-Compatible plugins stay at their installed versions. Attended upgrades list them with
-`mesh-llm plugins update NAME`. If the catalog is unavailable, an upgrade
+Compatible plugins stay at their installed versions: the catalog names no
+release, so an upgrade neither knows nor advertises a newer one. Run
+`mesh-llm plugins update NAME` to take the newest stable release. If the catalog is unavailable, an upgrade
 continues only when compatibility is established locally from what the
 installed records retain; otherwise it stays unapplied with an explanation.
 A node start never installs a missing set member; a plugin known to be
 incompatible with the running host is not launched and reports the reason.
 
-Release-specific compatibility metadata travels with the catalog entry (for
-the pinned release) and the packaged `plugin.toml` (`min_host_version` /
+Compatibility metadata travels with the catalog entry and the packaged
+`plugin.toml` (`min_host_version` /
 `max_host_version`), and an install retains its effective bounds. An explicit
 package bound takes precedence over the corresponding catalog bound; an
 omitted package bound keeps the catalog declaration.
@@ -658,13 +658,16 @@ It makes no network calls unless the operator configures a witness URL.
 
 ## Hugging Face Plugin Catalog
 
-`mesh-llm` may use a simple Hugging Face Dataset as the public plugin catalog.
+`mesh-llm` uses a public Hugging Face Dataset as its plugin catalog
+(`meshllm/plugin-catalog`, overridable with `MESH_LLM_PLUGIN_CATALOG_URL`).
 
-The catalog is metadata only. It helps users discover plugin GitHub
-repositories, but GitHub releases remain the source of native plugin archives
-for installs and updates.
+The catalog is metadata only. It says which plugins exist, which repository
+each one comes from, and which plugins belong to a named set. Native plugin
+archives always come from the plugin's GitHub Releases.
 
-The canonical catalog file is `plugins.jsonl`. Each line describes one plugin:
+### `plugins.jsonl`
+
+The canonical plugin file is `plugins.jsonl`. Each line describes one plugin:
 
 ```json
 {
@@ -672,7 +675,9 @@ The canonical catalog file is `plugins.jsonl`. Each line describes one plugin:
   "description": "Example plugin for mesh-llm.",
   "github_url": "https://github.com/mesh-llm/cool-plugin",
   "author_email": "dev@example.com",
-  "author_name": "Mesh LLM"
+  "author_name": "Mesh LLM",
+  "targets": ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
+  "compatibility": { "min": "0.81.0" }
 }
 ```
 
@@ -686,67 +691,59 @@ Required fields:
 | `author_email` | Plugin author or maintainer email.                                                            |
 | `author_name`  | Plugin author or maintainer display name.                                                     |
 
-Pin fields, required to install an entry by name. An entry without them stays
-searchable, but `mesh-llm plugins install <name>` refuses it:
+Optional fields:
 
-| Field             | Meaning                                                                                                    |
-| ----------------- | ---------------------------------------------------------------------------------------------------------- |
-| `version`         | The exact release tag the entry pins, such as `v0.1.0`. Every install resolves this tag.                   |
-| `sha256`          | The SHA-256 of that release's archive, as lowercase hex, keyed by target triple. Requires `version`.       |
-| `compatibility` | Optional **inclusive** `{"min": "0.81.0", "max": "0.90.0"}` bounds (either may be absent) declaring which MeshLLM host versions the pinned release works with. `max: "0.90.0"` includes `0.90.0`, but excludes `0.90.1`. Installs refuse a release that excludes the target host; upgrades retain the value with the installed record as `host_compatibility`. Absent means unknown, never incompatible. |
+| Field | Meaning |
+| --- | --- |
+| `targets` | The target triples this plugin publishes builds for. A platform not listed resolves as unavailable in `plugins sets show` and setup's disclosure instead of failing at download. Absent means the catalog claims nothing and asset selection decides. Every listed triple must be one the installer supports. |
+| `compatibility` | **Inclusive** `{"min": "0.81.0", "max": "0.90.0"}` bounds (either may be absent) declaring which MeshLLM host versions the plugin works with. `max: "0.90.0"` includes `0.90.0`, but excludes `0.90.1`. An install refuses a plugin that excludes the target host; upgrades retain the value with the installed record as `host_compatibility`. Absent means unknown, never incompatible. |
 
-```json
-{
-  "name": "cool-plugin",
-  "description": "Example plugin for mesh-llm.",
-  "github_url": "https://github.com/mesh-llm/cool-plugin",
-  "author_email": "dev@example.com",
-  "author_name": "Mesh LLM",
-  "version": "v0.1.0",
-  "sha256": {
-    "aarch64-apple-darwin": "<64 hex>",
-    "x86_64-unknown-linux-gnu": "<64 hex>",
-    "aarch64-unknown-linux-gnu": "<64 hex>"
-  },
-  "compatibility": { "min": "0.81.0", "max": "0.90.0" }
-}
+The catalog names no release. A catalog install resolves the repository's
+**newest stable release** (`releases/latest`, which GitHub already excludes
+pre-releases and drafts from) and verifies the archive against the SHA-256
+digest GitHub reports for that asset before extracting it. An asset with no
+digest is refused. That digest protects the transfer, not the release: whoever
+controls the repository can replace a release and the digest it reports, so the
+catalog grants no immutability. A new plugin version reaches operators by being
+published as a newer stable release; `@version` on a catalog name still selects
+one release explicitly, and `plugins update NAME` re-resolves the newest stable
+one.
+
+### Plugin sets: `sets/`
+
+Sets live in a `sets/` directory beside `plugins.jsonl`, one file per set, with
+an index of the names:
+
+```text
+plugins.jsonl
+sets/
+  index.json        {"sets":["recommended"]}
+  recommended.json  {"name":"recommended","description":"...","plugins":["capsules"]}
 ```
 
-Installing an entry by name installs exactly what that entry pins. The resolver
-asks GitHub for the pinned `version` tag rather than the repository's latest,
-refuses a returned release whose tag is not the pinned one, and verifies the
-downloaded archive against the entry's `sha256` for the target before anything
-is extracted. GitHub's reported digest is a cross-check, not the authority:
-whoever controls a repository can replace a release, its assets, and the digests
-it reports, so a rewritten release is refused instead of launched. An entry that
-pins no version, or no digest for your platform, installs nothing.
-
-A catalog set names plugins without pinning them: sets carry no releases or
-checksums of their own, so the entry's pin is always the authority.
-
-### Set records: `plugin-sets.jsonl`
-
-Set records live in their own file, `plugin-sets.jsonl`, next to
-`plugins.jsonl` in the same dataset directory — never inside `plugins.jsonl`,
-so hosts built before sets existed keep parsing the plugin catalog they
-already know. A host derives the sets URL by replacing the `plugins.jsonl`
-file name; a missing sets file means no sets are offered, never a failed
-catalog read.
-
 ```json
-{"name": "recommended", "description": "Recommended plugins for MeshLLM", "plugins": ["capsules"]}
+{"name": "recommended", "description": "Plugins MeshLLM recommends for a new node.", "plugins": ["capsules", "openai-endpoint"]}
 ```
+
+A host derives the index URL by replacing `plugins.jsonl` with
+`sets/index.json`, then fetches `sets/<name>.json` for each listed name. Set
+records never appear in `plugins.jsonl`, so hosts built before sets existed keep
+parsing the plugin catalog they already know.
 
 Set rules:
 
-- one set per JSONL line; `name`, `description`, and `plugins` are required
-- set names use plugin-name characters; a set name must be unique
-- `plugins` names catalog entries only (no nested sets), each unique, and
-  every referenced name must exist in `plugins.jsonl` — otherwise the whole
-  sets file is refused with an actionable error
+- the file name and the record's `name` must match: `sets/recommended.json`
+  declares `"name": "recommended"`
+- `name`, `description`, and `plugins` are required; set names use
+  plugin-name characters and must be unique within the index
+- `plugins` names catalog entries only (no nested sets), each unique, and every
+  referenced name must exist in `plugins.jsonl`
+- a set that cannot be fetched, parsed, or validated — or that names an unknown
+  plugin — is dropped, never offered; it never fails the plugin catalog or a
+  plugin install
 - membership changes need no host rebuild, and installing a set installs its
-  current members once: later membership changes never touch installed
-  machines
+  current missing members once: later membership changes never touch installed
+  machines and never uninstall anything
 
 Catalog rules:
 
@@ -757,17 +754,8 @@ Catalog rules:
 - installing a catalog result uses its `github_url` and then follows the GitHub
   native package release flow
 
-The initial public catalog entry should be `blackboard`:
-
-```json
-{
-  "name": "blackboard",
-  "description": "Shared mesh blackboard for agent status, findings, questions, answers, and searchable coordination notes.",
-  "github_url": "https://github.com/mesh-llm/blackboard",
-  "author_email": "maintainers@meshllm.cloud",
-  "author_name": "Mesh LLM"
-}
-```
+The public dataset's `recommended` set is what `mesh-llm setup` offers; it
+initially carries `capsules` and `openai-endpoint`.
 
 The CLI may resolve a bare plugin name through the catalog:
 
