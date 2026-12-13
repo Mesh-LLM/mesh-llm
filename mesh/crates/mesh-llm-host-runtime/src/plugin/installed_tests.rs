@@ -312,6 +312,62 @@ fn explicit_installed_command_keeps_its_packaged_web_ui() {
     }
 }
 
+/// A record that narrowed its grants away from the web UI must not have the
+/// packaged declaration put back: the asset route serves whatever the state
+/// declares ready.
+#[test]
+#[serial_test::serial]
+fn a_record_that_narrows_away_the_web_ui_does_not_restore_it() {
+    use mesh_llm_plugin_manager::store::{
+        InstalledPluginWebUiMetadata, InstalledPluginWebUiValidation,
+        InstalledPluginWebUiValidationStatus,
+    };
+
+    let store = tempfile::TempDir::new().expect("plugin store");
+    let mut metadata = installed_capsules(store.path(), true);
+    metadata.allowed_surfaces = Some(vec!["config".to_string()]);
+    let asset_root = metadata.install_path.join("web");
+    std::fs::create_dir_all(&asset_root).unwrap();
+    metadata.manifest.as_mut().unwrap().web_ui = Some(InstalledPluginWebUiMetadata {
+        pages: Vec::new(),
+        config_sections: Vec::new(),
+        contributions: Vec::new(),
+        bundles: Vec::new(),
+        asset_root: Some("web".into()),
+        validation: InstalledPluginWebUiValidation {
+            status: InstalledPluginWebUiValidationStatus::Valid,
+            reason: None,
+        },
+    });
+    PluginStore::new(store.path()).save(&metadata).unwrap();
+    let command = metadata.executable_path().display().to_string();
+    let resolved = with_plugin_dir(store.path(), || {
+        configured_external_plugin_spec(&capsules_entry(Some(&command)))
+    })
+    .expect("entry resolves");
+    let ConfiguredExternalPlugin::Active(spec) = resolved else {
+        panic!("the explicit installed executable must start");
+    };
+
+    let web_ui = derive_plugin_web_ui_state(super::super::PluginWebUiStateInput {
+        plugin_name: &spec.name,
+        live_manifest: None,
+        installed_metadata: spec.installed_metadata.as_ref(),
+        web_ui_enabled: Some(true),
+        web_ui_primary_tab: false,
+        runtime_available: true,
+        runtime_unavailable_reason: None,
+    });
+    assert_eq!(
+        web_ui.state,
+        super::super::PluginWebUiStateKind::None,
+        "a record that does not grant the web UI must not declare one"
+    );
+    assert!(!web_ui.declared);
+    assert!(web_ui.pages.is_empty());
+    assert_eq!(web_ui.asset_base_url, None);
+}
+
 #[test]
 #[serial_test::serial]
 fn explicit_installed_command_still_runs_when_the_store_copy_is_disabled() {

@@ -1,5 +1,26 @@
 use super::super::proto;
-use mesh_llm_plugin_manager::legacy_defaults::Surface;
+use mesh_llm_plugin_manager::InstalledPluginMetadata;
+use mesh_llm_plugin_manager::legacy_defaults::{self, Surface};
+
+/// The host surfaces an installed record grants, or `None` when it carries no
+/// allowlist and its whole package is trusted as installed (the disclosure at
+/// install time is the grant).
+///
+/// A record still carrying `default_managed` with no grants falls back to the
+/// retained legacy grants for its name: its migration failed, or a start raced
+/// one, and either way it must not widen to everything. A record that does
+/// carry a list grants exactly that list, so one naming no recognized surface
+/// grants nothing — an unreadable entry narrows a plugin rather than widening
+/// it.
+pub(crate) fn recorded_surfaces(metadata: &InstalledPluginMetadata) -> Option<Vec<Surface>> {
+    match metadata.allowed_surfaces.as_deref() {
+        Some(keys) => Some(legacy_defaults::parse_allows(keys)),
+        None if metadata.default_managed => {
+            Some(legacy_defaults::migrated_allows(&metadata.name).to_vec())
+        }
+        None => None,
+    }
+}
 
 /// Keep only what a default-managed plugin's entry allows from its initialize
 /// answer: the host surfaces in `allows`, the capability strings in
@@ -285,5 +306,97 @@ mod tests {
             .expect("the disallowed hook is removed before lifecycle validation");
 
         assert!(filtered.manifest.unwrap().openai_exchange_hook.is_none());
+    }
+
+    /// A launch whose installed record carries `allowed_surfaces`. The record's
+    /// grants are what `parse_initialize_response` enforces.
+    fn plugin_with_recorded_surfaces(
+        allowed_surfaces: Option<Vec<String>>,
+        default_managed: bool,
+    ) -> (tempfile::TempDir, super::super::ExternalPlugin) {
+        let temp = tempfile::tempdir().unwrap();
+        let mut spec = super::super::tests::plugin_spec(
+            &temp,
+            None,
+            mesh_llm_plugin_manager::store::InstalledPluginWebUiValidationStatus::Valid,
+            None,
+        );
+        {
+            let metadata = spec.installed_metadata.as_mut().unwrap();
+            metadata.allowed_surfaces = allowed_surfaces;
+            metadata.default_managed = default_managed;
+        }
+        let plugin = super::super::tests::plugin_for_spec(spec);
+        (temp, plugin)
+    }
+
+    fn initialize_response_with_surfaces() -> proto::Envelope {
+        proto::Envelope {
+            payload: Some(proto::envelope::Payload::InitializeResponse(
+                proto::InitializeResponse {
+                    plugin_id: "demo".into(),
+                    plugin_protocol_version: super::super::super::PROTOCOL_VERSION,
+                    capabilities: vec!["audit.v1".into()],
+                    manifest: Some(proto::PluginManifest {
+                        web_ui: Some(proto::PluginWebUiManifest::default()),
+                        mesh_channels: vec![proto::MeshChannelManifest::default()],
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            )),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_recorded_allowlist_that_names_no_surface_grants_nothing() {
+        // An empty list, or one whose keys are all unrecognized, is a corrupt
+        // record: it narrows the plugin instead of widening it to the legacy
+        // unlisted defaults.
+        for recorded in [Vec::new(), vec!["web_ui_typo".to_string()]] {
+            let (_temp, plugin) = plugin_with_recorded_surfaces(Some(recorded), false);
+
+            let filtered = plugin
+                .parse_initialize_response(0, initialize_response_with_surfaces())
+                .await
+                .expect("a record granting no surface still initializes");
+
+            assert!(filtered.capabilities.is_empty());
+            let manifest = filtered.manifest.expect("the manifest stays present");
+            assert!(manifest.web_ui.is_none());
+            assert!(manifest.mesh_channels.is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_record_without_grants_keeps_the_live_declaration() {
+        let (_temp, plugin) = plugin_with_recorded_surfaces(None, false);
+
+        let filtered = plugin
+            .parse_initialize_response(0, initialize_response_with_surfaces())
+            .await
+            .expect("an unrestricted record initializes");
+
+        assert_eq!(filtered.capabilities, ["audit.v1"]);
+        let manifest = filtered.manifest.expect("the manifest stays present");
+        assert!(manifest.web_ui.is_some());
+        assert_eq!(manifest.mesh_channels.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_default_managed_record_without_grants_keeps_the_retained_defaults() {
+        // Its migration failed or raced this start, so the retained grants for
+        // an unlisted default apply rather than the plugin being unrestricted.
+        let (_temp, plugin) = plugin_with_recorded_surfaces(None, true);
+
+        let filtered = plugin
+            .parse_initialize_response(0, initialize_response_with_surfaces())
+            .await
+            .expect("a legacy default initializes");
+
+        let manifest = filtered.manifest.expect("the manifest stays present");
+        assert!(manifest.web_ui.is_some());
+        assert_eq!(manifest.mesh_channels.len(), 1);
     }
 }
