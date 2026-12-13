@@ -281,28 +281,6 @@ pub async fn update_plugin(
     .await
 }
 
-/// Update (or repair) `current` from its catalog entry's repository, when the
-/// repository's newest stable release is available for the platform and the
-/// entry supports `host_version`. This is the only update source an automatic
-/// repair may use: the entry names the package, and the release's own
-/// compatibility declaration is checked before anything is downloaded.
-pub async fn update_plugin_from_catalog(
-    current: &InstalledPluginMetadata,
-    host_version: &str,
-    options: &PluginInstallOptions,
-    progress: &mut impl PluginProgressReporter,
-) -> Result<InstallOutcome> {
-    let client = catalog_client()?;
-    let catalog = PluginCatalog::fetch(&client, &options.catalog_url).await?;
-    let entry = catalog.find_exact(&current.name).with_context(|| {
-        format!(
-            "'{}' has no catalog entry, so there is no verified update source for it",
-            current.name
-        )
-    })?;
-    update_from_catalog_entry(current, entry, host_version, options, progress).await
-}
-
 /// A verified update source for this installed package, not just its name.
 /// A missing or different-source entry leaves explicit updates on their own
 /// repository; an unavailable catalog is reported separately.
