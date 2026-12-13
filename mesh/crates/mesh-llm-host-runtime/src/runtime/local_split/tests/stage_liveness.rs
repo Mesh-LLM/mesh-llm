@@ -54,3 +54,53 @@ fn a_missed_round_trip_makes_a_suspect_until_answered_or_lost() {
     assert_eq!(liveness.lost(), &[1]);
     assert!(!liveness.has_suspects());
 }
+
+/// A replan's inventory request to a peer that just died waits out its full
+/// timeout. The probe has to keep going meanwhile and drop the collection as
+/// soon as the stage is declared lost, instead of waiting for it.
+#[tokio::test(start_paused = true)]
+async fn a_stage_lost_during_a_replan_collection_drops_the_collection() {
+    let started = tokio::time::Instant::now();
+    let mut rounds = 0u32;
+    let collected = collect_unless_stage_lost(
+        std::future::pending::<()>(),
+        Duration::from_secs(5),
+        &mut rounds,
+        |rounds| {
+            Box::pin(async move {
+                *rounds += 1;
+                if *rounds == 1 {
+                    ProbeRound::Next(Duration::from_millis(500))
+                } else {
+                    ProbeRound::Lost
+                }
+            })
+        },
+    )
+    .await;
+    assert_eq!(collected, None);
+    assert_eq!(rounds, 2);
+    assert_eq!(started.elapsed(), Duration::from_millis(5_500));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_replan_collection_that_ends_first_is_kept() {
+    let mut rounds = 0u32;
+    let collected = collect_unless_stage_lost(
+        async {
+            tokio::time::sleep(Duration::from_secs(12)).await;
+            "snapshot"
+        },
+        Duration::from_secs(5),
+        &mut rounds,
+        |rounds| {
+            Box::pin(async move {
+                *rounds += 1;
+                ProbeRound::Next(Duration::from_secs(5))
+            })
+        },
+    )
+    .await;
+    assert_eq!(collected, Some("snapshot"));
+    assert_eq!(rounds, 2);
+}

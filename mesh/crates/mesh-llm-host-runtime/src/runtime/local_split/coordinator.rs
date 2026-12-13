@@ -193,6 +193,45 @@ const STAGE_LIVENESS_FAILURES: u32 = 2;
 /// about two probe timeouts rather than a timeout plus an interval.
 const STAGE_LIVENESS_SUSPECT_REPROBE: Duration = Duration::from_millis(500);
 
+/// What one liveness round found, while a replan collection is pending.
+pub(super) enum ProbeRound {
+    /// A stage crossed the failure threshold.
+    Lost,
+    /// Every stage is still counted; probe again after this delay.
+    Next(Duration),
+}
+
+/// One liveness round over `state`, boxed so the coordinator task stays `Send`.
+pub(super) type ProbeRoundFn<S> =
+    for<'a> fn(
+        &'a mut S,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ProbeRound> + Send + 'a>>;
+
+/// Runs `collect` while `probe` keeps rounds going over `state`, first after
+/// `first`. Returns `None` as soon as a round reports a lost stage, dropping
+/// the collection; the caller must only pass a collection that is safe to drop.
+pub(super) async fn collect_unless_stage_lost<S, T>(
+    collect: impl std::future::Future<Output = T>,
+    first: Duration,
+    state: &mut S,
+    probe: ProbeRoundFn<S>,
+) -> Option<T> {
+    tokio::pin!(collect);
+    let next_round = tokio::time::sleep(first);
+    tokio::pin!(next_round);
+    loop {
+        tokio::select! {
+            output = &mut collect => return Some(output),
+            () = &mut next_round => match probe(state).await {
+                ProbeRound::Lost => return None,
+                ProbeRound::Next(delay) => next_round
+                    .as_mut()
+                    .reset(tokio::time::Instant::now() + delay),
+            },
+        }
+    }
+}
+
 /// Consecutive failed status round trips per remote stage, and the stages
 /// that failed `STAGE_LIVENESS_FAILURES` in a row. A stage stays lost until
 /// the split falls back or is replaced.
@@ -404,6 +443,55 @@ impl SplitTopologyCoordinator {
         newly_unreachable
     }
 
+    /// Collects the replan participants while the liveness probe keeps
+    /// running. A peer that died since the last probe would otherwise hold
+    /// the collection for its full inventory timeout, and the probe, which
+    /// shares this loop, with it. Returns `None` when a stage is declared
+    /// lost before the collection ends; the collection only reads, so
+    /// dropping it is safe.
+    async fn collect_participants_while_probing(
+        &mut self,
+        local_capacity_override: Option<u64>,
+    ) -> Option<SplitParticipantSnapshot> {
+        let node = self.node.clone();
+        let model_name = self.model_name.clone();
+        let model_ref = self.model_ref.clone();
+        let runtime_profile = self.runtime_profile.clone();
+        let package = self.package.clone();
+        let local_source_required = self.local_source_required;
+        let lost = self.stage_liveness.lost().to_vec();
+        let collect = async move {
+            collect_split_participants_excluding(
+                &node,
+                &model_name,
+                &model_ref,
+                &runtime_profile,
+                &package,
+                local_capacity_override,
+                local_source_required,
+                &lost,
+            )
+            .await
+        };
+        collect_unless_stage_lost(
+            collect,
+            STAGE_LIVENESS_PROBE_INTERVAL,
+            self,
+            |coordinator| Box::pin(coordinator.liveness_round()),
+        )
+        .await
+    }
+
+    async fn liveness_round(&mut self) -> ProbeRound {
+        if self.probe_stage_liveness().await {
+            ProbeRound::Lost
+        } else if self.stage_liveness.has_suspects() {
+            ProbeRound::Next(STAGE_LIVENESS_SUSPECT_REPROBE)
+        } else {
+            ProbeRound::Next(STAGE_LIVENESS_PROBE_INTERVAL)
+        }
+    }
+
     async fn evaluate_replan(&mut self, reason: &'static str) -> bool {
         if self.fallen_back {
             return self.evaluate_return_to_split(reason).await;
@@ -421,17 +509,15 @@ impl SplitTopologyCoordinator {
                 .as_ref()
                 .map(|gpu| gpu.allocatable_vram_bytes()),
         );
-        let snapshot = collect_split_participants_excluding(
-            &self.node,
-            &self.model_name,
-            &self.model_ref,
-            &self.runtime_profile,
-            &self.package,
-            local_capacity_override,
-            self.local_source_required,
-            self.stage_liveness.lost(),
-        )
-        .await;
+        let Some(snapshot) = self
+            .collect_participants_while_probing(local_capacity_override)
+            .await
+        else {
+            // A stage was declared lost while its inventory was pending: plan
+            // again without it rather than act on a snapshot that still
+            // counts it.
+            return Box::pin(self.evaluate_split_replan("stage_unreachable")).await;
+        };
         let mut connected_node_ids = split_connected_node_ids(&self.node).await;
         connected_node_ids.retain(|id| !self.stage_liveness.is_lost(id));
         self.node
