@@ -20,7 +20,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
+use tokio::sync::Notify;
 
 use super::evidence_store::{EvidenceStore, LookupStop, OpenEvidence, is_digest};
 use crate::mesh;
@@ -33,6 +35,44 @@ const REQUEST_DEADLINE: Duration = Duration::from_secs(10 * 60);
 /// How long the plugin may take to accept the stream, and to take each chunk.
 const STREAM_STEP_TIMEOUT: Duration = Duration::from_secs(30);
 const CHUNK: usize = 256 * 1024;
+
+/// Raised when a request must stop: the grant was revoked, the deadline
+/// passed, or the plugin no longer waits for the answer.
+#[derive(Default)]
+struct Cancel {
+    stopped: AtomicBool,
+    wake: Notify,
+}
+
+impl Cancel {
+    fn stop(&self) {
+        self.stopped.store(true, Ordering::Relaxed);
+        self.wake.notify_waiters();
+    }
+
+    fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Relaxed)
+    }
+
+    /// Runs `work` unless the request is stopped first, so a write that is
+    /// stuck on a slow plugin ends as soon as the grant is revoked.
+    async fn unless_stopped<T>(
+        &self,
+        work: impl std::future::Future<Output = T>,
+    ) -> Result<T, Stop> {
+        let woken = self.wake.notified();
+        tokio::pin!(woken);
+        // Registered before the flag is read, so a stop in between is seen.
+        woken.as_mut().enable();
+        if self.is_stopped() {
+            return Err(Stop::Cancelled);
+        }
+        tokio::select! {
+            result = work => Ok(result),
+            () = woken => Err(Stop::Cancelled),
+        }
+    }
+}
 
 /// What a request ended with, besides the evidence being sent.
 enum Stop {
@@ -53,6 +93,9 @@ pub(crate) async fn serve_receipt_evidence(
              allow_receipt_evidence = true for it",
         ));
     }
+    if let Err(why) = check_endpoint(&request) {
+        return Err(error(why));
+    }
     if !is_digest(&request.digest) {
         return Err(error(
             "the digest must be 64 lowercase hex characters, the SHA-256 of the evidence",
@@ -66,7 +109,7 @@ pub(crate) async fn serve_receipt_evidence(
     let Some(store) = EvidenceStore::under(node.identity_state_dir.as_deref()) else {
         return Err(error("receipt evidence not found"));
     };
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(Cancel::default());
     let watcher = tokio::spawn(watch(node.clone(), plugin_id, cancel.clone()));
     let result = serve(store, request, cancel).await;
     watcher.abort();
@@ -83,12 +126,12 @@ pub(crate) async fn serve_receipt_evidence(
 async fn serve(
     store: EvidenceStore,
     request: ReceiptEvidenceRequest,
-    cancel: Arc<AtomicBool>,
+    cancel: Arc<Cancel>,
 ) -> Result<u64, Stop> {
     let lookup_cancel = cancel.clone();
     let digest = request.digest.clone();
     let found = tokio::task::spawn_blocking(move || {
-        store.open_by_digest(&digest, &|| !lookup_cancel.load(Ordering::Relaxed))
+        store.open_by_digest(&digest, &|| !lookup_cancel.is_stopped())
     })
     .await
     .map_err(|join| Stop::Failed(format!("evidence lookup failed: {join}")))?;
@@ -100,52 +143,59 @@ async fn serve(
             return Err(Stop::Failed(format!("evidence lookup failed: {message}")));
         }
     };
-    let mut stream = tokio::time::timeout(
-        STREAM_STEP_TIMEOUT,
-        crate::plugin::connect_side_stream(&request.endpoint, request.transport_kind),
-    )
-    .await
-    .map_err(|_| Stop::Failed("the plugin did not accept the evidence stream".into()))?
-    .map_err(|error| Stop::Failed(format!("evidence stream: {error}")))?;
+    let mut stream = cancel
+        .unless_stopped(tokio::time::timeout(
+            STREAM_STEP_TIMEOUT,
+            crate::plugin::connect_side_stream(&request.endpoint, request.transport_kind),
+        ))
+        .await?
+        .map_err(|_| Stop::Failed("the plugin did not accept the evidence stream".into()))?
+        .map_err(|error| Stop::Failed(format!("evidence stream: {error}")))?;
     let mut file = tokio::fs::File::from_std(file);
     let mut chunk = vec![0u8; CHUNK];
     let mut sent = 0u64;
+    // The bytes actually sent are hashed too: a file changed in place after
+    // the lookup is an error here, not a success the plugin must catch.
+    let mut hasher = Sha256::new();
     loop {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(Stop::Cancelled);
-        }
-        let read = file
-            .read(&mut chunk)
-            .await
+        let read = cancel
+            .unless_stopped(file.read(&mut chunk))
+            .await?
             .map_err(|error| Stop::Failed(format!("evidence read: {error}")))?;
         if read == 0 {
             break;
         }
-        tokio::time::timeout(STREAM_STEP_TIMEOUT, stream.write_all(&chunk[..read]))
-            .await
+        hasher.update(&chunk[..read]);
+        cancel
+            .unless_stopped(tokio::time::timeout(
+                STREAM_STEP_TIMEOUT,
+                stream.write_all(&chunk[..read]),
+            ))
+            .await?
             .map_err(|_| Stop::Failed("the plugin stopped reading the evidence".into()))?
             .map_err(|error| Stop::Failed(format!("evidence stream: {error}")))?;
         sent += read as u64;
     }
-    if sent != len {
+    if sent != len || hex::encode(hasher.finalize()) != request.digest {
         return Err(Stop::Failed(
             "the evidence file changed while it was sent".into(),
         ));
     }
-    tokio::time::timeout(STREAM_STEP_TIMEOUT, stream.shutdown())
-        .await
+    cancel
+        .unless_stopped(tokio::time::timeout(STREAM_STEP_TIMEOUT, stream.shutdown()))
+        .await?
         .map_err(|_| Stop::Failed("the plugin stopped reading the evidence".into()))?
         .map_err(|error| Stop::Failed(format!("evidence stream: {error}")))?;
     Ok(sent)
 }
 
 /// Raises `cancel` when the grant is revoked or the deadline passes.
-async fn watch(node: mesh::Node, plugin_id: String, cancel: Arc<AtomicBool>) {
+async fn watch(node: mesh::Node, plugin_id: String, cancel: Arc<Cancel>) {
     let deadline = tokio::time::Instant::now() + REQUEST_DEADLINE;
     loop {
         tokio::time::sleep(GRANT_POLL).await;
         if tokio::time::Instant::now() >= deadline || !granted(&node, &plugin_id).await {
-            cancel.store(true, Ordering::Relaxed);
+            cancel.stop();
             return;
         }
     }
@@ -162,6 +212,30 @@ fn plugin_may_fetch(config: &crate::plugin::MeshConfig, plugin_id: &str) -> bool
         .plugins
         .iter()
         .any(|plugin| plugin.name == plugin_id && plugin.receipt_evidence_allowed())
+}
+
+/// The evidence goes only to a local side stream: a Unix socket path, or a
+/// named pipe on this machine. Never to an address that could leave the node.
+fn check_endpoint(request: &ReceiptEvidenceRequest) -> Result<(), &'static str> {
+    use crate::plugin::proto::StreamTransportKind;
+    let endpoint = request.endpoint.as_str();
+    match StreamTransportKind::try_from(request.transport_kind) {
+        Ok(StreamTransportKind::StreamUnixSocket) => {
+            if std::path::Path::new(endpoint).is_absolute() {
+                Ok(())
+            } else {
+                Err("the evidence stream must be an absolute Unix socket path")
+            }
+        }
+        Ok(StreamTransportKind::StreamNamedPipe) => {
+            if endpoint.starts_with(r"\\.\pipe\") {
+                Ok(())
+            } else {
+                Err("the evidence stream must be a named pipe on this machine")
+            }
+        }
+        _ => Err("the evidence stream must be a local Unix socket or named pipe"),
+    }
 }
 
 fn error(message: impl Into<String>) -> ErrorResponse {
@@ -199,7 +273,6 @@ fn busy() -> &'static Mutex<HashSet<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest, Sha256};
 
     fn kept(state: &std::path::Path, payload: &str, time: u64) -> (EvidenceStore, String) {
         let store = EvidenceStore::under(Some(state)).unwrap();
@@ -271,7 +344,7 @@ mod tests {
             stream.read_to_end(&mut bytes).await.unwrap();
             bytes
         });
-        let sent = serve(store, request, Arc::new(AtomicBool::new(false)))
+        let sent = serve(store, request, Arc::new(Cancel::default()))
             .await
             .ok()
             .expect("served");
@@ -287,7 +360,7 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let (store, _) = kept(state.path(), "kept", 1);
         let (request, _listener) = request_for(state.path(), &"0".repeat(64)).await;
-        let stop = serve(store, request, Arc::new(AtomicBool::new(false)))
+        let stop = serve(store, request, Arc::new(Cancel::default()))
             .await
             .expect_err("not served");
         assert!(matches!(stop, Stop::Failed(message) if message.contains("not found")));
@@ -299,7 +372,8 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let (store, digest) = kept(state.path(), "kept", 1);
         let (request, _listener) = request_for(state.path(), &digest).await;
-        let cancelled = Arc::new(AtomicBool::new(true));
+        let cancelled = Arc::new(Cancel::default());
+        cancelled.stop();
         let stop = serve(store, request, cancelled).await.expect_err("stopped");
         assert!(matches!(stop, Stop::Cancelled));
     }
@@ -311,5 +385,51 @@ mod tests {
         assert!(BusyGuard::take("another-plugin").is_some());
         drop(first);
         assert!(BusyGuard::take("plugin-one-slot").is_some());
+    }
+
+    #[test]
+    fn evidence_goes_only_to_a_local_side_stream() {
+        use crate::plugin::proto::StreamTransportKind::{
+            StreamNamedPipe, StreamTcp, StreamUnixSocket,
+        };
+        let asking = |kind: crate::plugin::proto::StreamTransportKind, endpoint: &str| {
+            check_endpoint(&ReceiptEvidenceRequest {
+                digest: "a".repeat(64),
+                stream_id: "s".into(),
+                transport_kind: kind as i32,
+                endpoint: endpoint.into(),
+            })
+        };
+        assert!(asking(StreamUnixSocket, "/tmp/evidence.sock").is_ok());
+        assert!(asking(StreamUnixSocket, "evidence.sock").is_err());
+        assert!(asking(StreamNamedPipe, r"\\.\pipe\evidence").is_ok());
+        assert!(asking(StreamNamedPipe, r"\\other-host\pipe\evidence").is_err());
+        assert!(asking(StreamTcp, "127.0.0.1:9").is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_revoked_grant_ends_a_transfer_the_plugin_stopped_reading() {
+        // evidence larger than the socket buffers, to a plugin that never reads
+        let state = tempfile::tempdir().unwrap();
+        let (store, digest) = kept(state.path(), &"x".repeat(16 << 20), 1);
+        let (request, listener) = request_for(state.path(), &digest).await;
+        let _plugin = tokio::spawn(async move {
+            let (_stream, _) = listener.accept().await.unwrap();
+            tokio::time::sleep(Duration::from_secs(120)).await;
+        });
+        let cancel = Arc::new(Cancel::default());
+        let revoker = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            revoker.stop();
+        });
+        let started = tokio::time::Instant::now();
+        let stop = serve(store, request, cancel).await.expect_err("stopped");
+        assert!(matches!(stop, Stop::Cancelled));
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the revocation waited for the plugin's write timeout"
+        );
     }
 }

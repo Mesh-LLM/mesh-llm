@@ -812,8 +812,8 @@ message PeerBlockResponse {
 // only if it lists the `receipt_evidence.v1` host capability. The plugin binds a side stream
 // (`bind_side_stream`) and names it here; the host connects, writes the evidence file's bytes,
 // closes the stream, and only then answers, so the plugin checks the SHA-256 itself. An unknown,
-// malformed or already pruned digest is answered with an error ("not found"); retention is
-// unchanged. The host aborts the transfer when the grant is revoked, the plugin disconnects, or
+// malformed digest is answered with an error naming the format, and a well-formed one that was
+// never kept or is already pruned with "not found"; retention is unchanged. The host aborts the transfer when the grant is revoked, the plugin disconnects, or
 // the stream stalls.
 message ReceiptEvidenceRequest {
   // 64 lowercase hex characters: the SHA-256 of the evidence file's bytes.

@@ -213,6 +213,19 @@ fn is_evidence_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
+/// Whether both describe one file (on Unix: the same device and inode).
+fn same_file(left: &std::fs::Metadata, right: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        left.dev() == right.dev() && left.ino() == right.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        left.len() == right.len()
+    }
+}
+
 /// The most bytes read in one step, so a stop is seen within one step.
 const READ_STEP: usize = 1 << 20;
 
@@ -246,10 +259,10 @@ impl EvidenceStore {
             if !keep_going() {
                 return Err(LookupStop::Cancelled);
             }
-            let regular = std::fs::symlink_metadata(path)
-                .map(|meta| meta.file_type().is_file())
-                .unwrap_or(false);
-            if !regular {
+            let Ok(entry) = std::fs::symlink_metadata(path) else {
+                continue;
+            };
+            if !entry.file_type().is_file() {
                 continue;
             }
             // pruned between the listing and now: not a match
@@ -257,7 +270,8 @@ impl EvidenceStore {
                 continue;
             };
             let Ok(meta) = file.metadata() else { continue };
-            if !meta.is_file() || meta.len() > self.max_file_bytes {
+            // the entry checked above, not one swapped in since
+            if !meta.is_file() || !same_file(&entry, &meta) || meta.len() > self.max_file_bytes {
                 continue;
             }
             let mut hasher = Sha256::new();

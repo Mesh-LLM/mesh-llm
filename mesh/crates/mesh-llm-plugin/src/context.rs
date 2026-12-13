@@ -951,6 +951,16 @@ mod tests {
         host.await.unwrap();
         assert!(error.to_string().contains("not found"), "{error}");
         assert!(out.is_empty());
+        let sock = std::fs::read_dir(std::env::temp_dir())
+            .unwrap()
+            .flatten()
+            .any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .contains(&format!("receipt-evidence-{}", std::process::id()))
+            });
+        assert!(!sock, "the SDK left its socket file behind");
     }
 
     #[tokio::test]

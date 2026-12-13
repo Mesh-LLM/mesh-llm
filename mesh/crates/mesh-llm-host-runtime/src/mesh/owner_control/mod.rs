@@ -220,6 +220,9 @@ impl Node {
                     .find(|entry| entry.name == plugin.name)
                 {
                     plugin.exclusive_gpu = existing.exclusive_gpu;
+                    // a snapshot without `config_toml` cannot carry the
+                    // evidence grant, and must not revoke it
+                    plugin.allow_receipt_evidence = existing.allow_receipt_evidence;
                 }
             }
         }

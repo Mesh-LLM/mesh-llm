@@ -1506,8 +1506,12 @@ allow_receipt_evidence = true
   they arrive and returns an error unless they match the digest and the count.
   A file can be up to 384 MiB: write it to a file, not to memory.
 - No path leaves the host. The host reads only files its evidence store
-  named, found by the digest of their bytes, and answers "not found" for a
-  digest that was never kept, is malformed, or was already pruned.
+  named, found by the digest of their bytes, answers "not found" for a
+  well-formed digest that was never kept or was already pruned, and refuses a
+  malformed one (anything but 64 lowercase hex characters). The side stream
+  must be local: a Unix socket path or a named pipe on this machine. The
+  request also needs a plugin process the host authenticated by operating
+  system credentials, and a connection has at most two requests open.
 - Retention does not change: the node still keeps 64 files and 1 GiB, oldest
   removed first, so fetch right after the event.
 - The setting is read on every request and about every quarter second while

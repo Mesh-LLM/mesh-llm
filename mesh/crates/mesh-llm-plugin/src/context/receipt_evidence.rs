@@ -14,6 +14,9 @@ use tokio::sync::oneshot;
 /// Covers the host's own limit (10 minutes) plus a margin; only catches a host
 /// that never answers.
 const RECEIPT_EVIDENCE_TIMEOUT: Duration = Duration::from_secs(11 * 60);
+/// The largest evidence file the host keeps (384 MiB). A stream that sends
+/// more is not evidence, and is never written past this.
+const MAX_EVIDENCE_BYTES: u64 = 384 << 20;
 
 impl PluginContext<'_> {
     /// Fetches the kept evidence of a failed receipt audit, named by the
@@ -47,12 +50,16 @@ impl PluginContext<'_> {
         let request_id_hint = next_host_request_id();
         let stream_id = format!("receipt-evidence-{}-{request_id_hint}", std::process::id());
         let listener = bind_side_stream(&self.plugin_id, &stream_id).await?;
+        let endpoint = listener.endpoint();
         let request = proto::ReceiptEvidenceRequest {
             digest: digest.to_owned(),
             stream_id,
             transport_kind: listener.transport_kind(),
-            endpoint: listener.endpoint(),
+            endpoint: endpoint.clone(),
         };
+        // The socket file stays on disk unless the host connects, so it is
+        // removed on every way out of this call.
+        let _socket = SocketFile(endpoint);
 
         let request_id = next_host_request_id();
         let (tx, rx) = oneshot::channel();
@@ -75,9 +82,12 @@ impl PluginContext<'_> {
                 if count == 0 {
                     break;
                 }
+                total += count as u64;
+                if total > MAX_EVIDENCE_BYTES {
+                    bail!("receipt evidence: the stream is larger than evidence can be");
+                }
                 hasher.update(&chunk[..count]);
                 out.write_all(&chunk[..count]).await?;
-                total += count as u64;
             }
             out.flush().await?;
             let sha256: String = hasher
@@ -122,7 +132,7 @@ impl PluginContext<'_> {
             Some(proto::envelope::Payload::ErrorResponse(error)) => bail!(error.message),
             _ => bail!("Host returned an unexpected receipt evidence response"),
         };
-        if total != size_bytes {
+        if size_bytes > MAX_EVIDENCE_BYTES || total != size_bytes {
             bail!("receipt evidence: received {total} bytes, the host sent {size_bytes}");
         }
         if sha256 != digest {
@@ -137,5 +147,15 @@ fn refusal<T>(answer: proto::Envelope) -> Result<T> {
     match answer.payload {
         Some(proto::envelope::Payload::ErrorResponse(error)) => bail!(error.message),
         _ => bail!("Host returned an unexpected receipt evidence response"),
+    }
+}
+
+/// Removes a bound Unix socket's file when dropped (a no-op for a pipe).
+struct SocketFile(String);
+
+impl Drop for SocketFile {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        let _ = std::fs::remove_file(&self.0);
     }
 }
