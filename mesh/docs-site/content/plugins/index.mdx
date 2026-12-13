@@ -38,12 +38,22 @@ These are the release references checked on 2026-11-12. Pass a GitHub reference 
 
 {/* PLUGINS:RELEASES:END */}
 
-The catalog is a separate discovery source and may contain fewer entries or pin a different release. Search it before installing an unfamiliar integration:
+The catalog is a separate discovery source: it names plugins and recommended
+plugin sets, and each install takes the release and archive the catalog pins.
+Search it before installing an unfamiliar integration:
 
 ```bash
 mesh-llm plugins search
 mesh-llm plugins search database
 ```
+
+`mesh-llm setup` offers the catalog's `recommended` set: an interactive terminal
+shows a check-list and installs what you keep, while a non-interactive run
+installs nothing unless you pass `--plugin-set recommended`. List the sets with
+`mesh-llm plugins sets list`; [Plugin sets](/docs/plugins/plugin-sets/) covers
+the whole flow, including upgrades. The catalog holds metadata only — archives
+come from GitHub. To add a plugin or a set to it, see
+[Publish a plugin or a plugin set](/docs/plugins/publishing-plugins/).
 
 Read the repository, release notes and required permissions before installing. Plugins are trusted native code, **not sandboxed extensions**. An available archive is not a host/plugin compatibility guarantee.
 

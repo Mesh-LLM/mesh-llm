@@ -14,7 +14,7 @@ use crate::catalog::{CatalogEntry, CatalogSet, PluginCatalog};
 use crate::compatibility::{self as compat, Verdict};
 use crate::install::{
     InstallOutcome, PluginInstallOptions, PluginProgressReporter, install_catalog_entry,
-    install_pinned_entry,
+    update_from_catalog_entry,
 };
 use crate::store::PluginStore;
 
@@ -24,8 +24,6 @@ use crate::store::PluginStore;
 pub struct SetMemberStatus {
     pub name: String,
     pub description: String,
-    /// The release the catalog pins for this member, when it has a pin.
-    pub version: Option<String>,
     pub availability: MemberAvailability,
 }
 
@@ -90,7 +88,6 @@ fn member_status(
         return SetMemberStatus {
             name: name.to_string(),
             description: String::new(),
-            version: None,
             availability: MemberAvailability::Unavailable(
                 "no catalog entry for this name".to_string(),
             ),
@@ -99,66 +96,29 @@ fn member_status(
     let status = SetMemberStatus {
         name: entry.name.clone(),
         description: entry.description.clone(),
-        version: entry.version.clone(),
         availability: MemberAvailability::Available,
     };
-    match entry.pinned_release(target) {
-        Err(error) => SetMemberStatus {
-            availability: MemberAvailability::Unavailable(unavailable_reason(
-                &error.to_string(),
-                target,
+    if !entry.supports_target(target) {
+        return SetMemberStatus {
+            availability: MemberAvailability::Unavailable(format!(
+                "the catalog lists no build for {target}"
             )),
             ..status
-        },
-        Ok(pin) => {
-            if let Some(Verdict::Incompatible(reason)) = entry
-                .compatibility
-                .as_ref()
-                .map(|declared| compat::evaluate(Some(declared), host_version))
-            {
-                return SetMemberStatus {
-                    availability: MemberAvailability::Unavailable(format!(
-                        "release {} does not support MeshLLM {host_version} ({reason})",
-                        pin.version
-                    )),
-                    ..status
-                };
-            }
-            status
-        }
+        };
     }
-}
-
-/// The operator-facing reason a member is unavailable. A missing per-platform
-/// pin is reported as exactly that, the way the release publishing would read.
-fn unavailable_reason(error: &str, target: &str) -> String {
-    if error.contains("no sha256") {
-        format!("No release for {target}")
-    } else {
-        error.to_string()
+    if let Some(Verdict::Incompatible(reason)) = entry
+        .compatibility
+        .as_ref()
+        .map(|declared| compat::evaluate(Some(declared), host_version))
+    {
+        return SetMemberStatus {
+            availability: MemberAvailability::Unavailable(format!(
+                "does not support MeshLLM {host_version} ({reason})"
+            )),
+            ..status
+        };
     }
-}
-
-/// The one-line description an attended offer shows for a set, when the set
-/// is worth offering: members and their resolvable versions. `None` when the
-/// set is absent or has no members.
-pub fn set_offer_summary(
-    catalog: &PluginCatalog,
-    set_name: &str,
-) -> Option<(String, Vec<(String, String)>)> {
-    let set = catalog.find_set(set_name)?;
-    let members = set
-        .plugins
-        .iter()
-        .map(|member| {
-            let version = catalog
-                .find_exact(member)
-                .and_then(|entry| entry.version.clone())
-                .unwrap_or_else(|| "unversioned".to_string());
-            (member.clone(), version)
-        })
-        .collect();
-    Some((set.description.clone(), members))
+    status
 }
 
 /// The plan installing a resolved set produces: the members to fetch, and
@@ -263,7 +223,7 @@ async fn install_member(
     let store = PluginStore::new(&options.store_root);
     match store.load_optional(name)? {
         Some(existing) => {
-            install_pinned_entry(&existing, entry, host_version, options, progress).await
+            update_from_catalog_entry(&existing, entry, host_version, options, progress).await
         }
         None => install_catalog_entry(entry, host_version, options, progress).await,
     }
@@ -298,15 +258,23 @@ pub async fn install_named_set(
     options: &PluginInstallOptions,
     progress: &mut impl PluginProgressReporter,
 ) -> Result<SetInstallResult> {
-    install_named_set_selected(catalog, set_name, target, host_version, None, options, progress)
-        .await
+    install_named_set_selected(
+        catalog,
+        set_name,
+        target,
+        host_version,
+        None,
+        options,
+        progress,
+    )
+    .await
 }
 
 /// Install only the named members of a set that still need installing. Setup
 /// uses this for an attended picker, where the operator may keep a subset of
 /// the offer; every other member is reported as not selected. The name still
 /// resolves against one catalog snapshot, so a member the operator kept is
-/// installed at that snapshot's pin.
+/// installed from the repository that snapshot names.
 pub async fn install_named_set_selected(
     catalog: &PluginCatalog,
     set_name: &str,
@@ -327,10 +295,10 @@ mod tests {
     use super::*;
     use crate::store::InstalledPluginMetadata;
 
-    const ENTRIES: &str = r#"{"name":"capsules","description":"Audit and provenance records","github_url":"https://github.com/Mesh-LLM/capsules","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.2.0","sha256":{"x86_64-unknown-linux-gnu":"abababababababababababababababababababababababababababababababab"},"compatibility":{"min":"0.81.0"}}
-{"name":"blackboard","description":"Shared notes","github_url":"https://github.com/mesh-llm/blackboard","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v1.1.0","sha256":{"x86_64-unknown-linux-gnu":"abababababababababababababababababababababababababababababababab"}}
-{"name":"windows-only","description":"A plugin with no Linux build","github_url":"https://github.com/mesh-llm/windows-only","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v2.0.0","sha256":{"x86_64-pc-windows-msvc":"abababababababababababababababababababababababababababababababab"}}
-{"name":"stale","description":"A plugin the new host dropped","github_url":"https://github.com/mesh-llm/stale","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v3.0.0","sha256":{"x86_64-unknown-linux-gnu":"abababababababababababababababababababababababababababababababab"},"compatibility":{"max":"0.80.0"}}
+    const ENTRIES: &str = r#"{"name":"capsules","description":"Audit and provenance records","github_url":"https://github.com/Mesh-LLM/capsules","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.1.0","sha256":{"x86_64-unknown-linux-gnu":"abababababababababababababababababababababababababababababababab"},"compatibility":{"min":"0.81.0"}}
+{"name":"blackboard","description":"Shared notes","github_url":"https://github.com/mesh-llm/blackboard","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.1.0","sha256":{"x86_64-unknown-linux-gnu":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"}}
+{"name":"windows-only","description":"A plugin with no Linux build","github_url":"https://github.com/mesh-llm/windows-only","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.1.0","sha256":{"x86_64-pc-windows-msvc":"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"}}
+{"name":"stale","description":"A plugin the new host dropped","github_url":"https://github.com/mesh-llm/stale","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.1.0","sha256":{"x86_64-unknown-linux-gnu":"1212121212121212121212121212121212121212121212121212121212121212"},"compatibility":{"max":"0.80.0"}}
 "#;
 
     const SETS: &str = r#"{"name":"recommended","description":"Recommended plugins for MeshLLM","plugins":["capsules","blackboard","windows-only","stale"]}"#;
@@ -340,7 +308,9 @@ mod tests {
     fn catalog() -> PluginCatalog {
         PluginCatalog::parse_jsonl(ENTRIES)
             .unwrap()
-            .with_sets(PluginCatalog::parse_sets_jsonl(SETS).unwrap())
+            .with_sets(vec![
+                PluginCatalog::parse_set_json(SETS, "recommended").unwrap(),
+            ])
             .unwrap()
     }
 
@@ -360,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn members_show_versions_and_platform_availability() {
+    fn members_show_platform_and_host_availability() {
         let resolution = resolution("0.90.0");
         let find = |name: &str| {
             resolution
@@ -369,11 +339,12 @@ mod tests {
                 .find(|member| member.name == name)
                 .unwrap()
         };
-        assert_eq!(find("capsules").version.as_deref(), Some("v0.2.0"));
         assert_eq!(find("capsules").availability, MemberAvailability::Available);
         assert_eq!(
             find("windows-only").availability,
-            MemberAvailability::Unavailable("No release for x86_64-unknown-linux-gnu".into())
+            MemberAvailability::Unavailable(
+                "the catalog lists no build for x86_64-unknown-linux-gnu".into()
+            )
         );
         assert!(
             find("stale")
@@ -450,7 +421,7 @@ mod tests {
             find("blackboard")
         );
         assert!(
-            find("windows-only").contains("No release"),
+            find("windows-only").contains("no build"),
             "{}",
             find("windows-only")
         );
@@ -459,14 +430,6 @@ mod tests {
             "{}",
             find("stale")
         );
-    }
-
-    #[test]
-    fn the_offer_summary_names_the_set_members_when_worth_offering() {
-        let (description, members) = set_offer_summary(&catalog(), "recommended").unwrap();
-        assert_eq!(description, "Recommended plugins for MeshLLM");
-        assert_eq!(members[0], ("capsules".into(), "v0.2.0".into()));
-        assert!(set_offer_summary(&catalog(), "missing").is_none());
     }
 
     #[tokio::test]
@@ -483,8 +446,8 @@ mod tests {
             skipped: Vec::new(),
         };
         let catalog = PluginCatalog::parse_jsonl(
-            r#"{"name":"a","description":"A","github_url":"https://github.com/mesh-llm/a","author_email":"m@example.com","author_name":"A","version":"v1.0.0","sha256":{"x86_64-unknown-linux-gnu":"abababababababababababababababababababababababababababababababab"}}
-{"name":"b","description":"B","github_url":"https://github.com/mesh-llm/b","author_email":"m@example.com","author_name":"B","version":"v1.0.0","sha256":{"x86_64-unknown-linux-gnu":"abababababababababababababababababababababababababababababababab"}}"#,
+            r#"{"name":"a","description":"A","github_url":"https://github.com/mesh-llm/a","author_email":"m@example.com","author_name":"A","version":"v0.1.0","sha256":{"x86_64-unknown-linux-gnu":"abababababababababababababababababababababababababababababababab"}}
+{"name":"b","description":"B","github_url":"https://github.com/mesh-llm/b","author_email":"m@example.com","author_name":"B","version":"v0.1.0","sha256":{"x86_64-unknown-linux-gnu":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"}}"#,
         )
         .unwrap();
         // Both fail here (no GitHub reachable in tests); what matters is that

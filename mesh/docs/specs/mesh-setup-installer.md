@@ -67,7 +67,6 @@ Supported flags:
 - `--service`: request background service setup where supported.
 - `--no-service`: skip background service setup.
 - `--skip-runtime`: skip native-runtime install and prune.
-- `--skip-plugin-install`: skip installing the default plugins.
 - `--verbose`: print detailed setup paths, commands, log locations, and
   status. Default setup output is concise and formatted for interactive use.
 
@@ -82,14 +81,30 @@ already replaced, a refusal warns and shows the retry command
 
 ### Optional plugin set offer
 
-After the core steps succeed, and only when prompts are visible, setup offers
-the catalog's `recommended` plugin set, defaulting to No. The offer shows the
-set's members and their resolvable versions and is skipped without a prompt
-when the set is absent or empty. An accepted or explicitly selected
-installation is best-effort: it never fails core setup — a failure warns,
-shows the retry command (`mesh-llm plugins sets install recommended`), and
-reports the installation as incomplete in the summary. Bootstrap reaches this
-flow exactly once, with no duplicate prompt.
+After the core steps succeed and unless `--skip-plugin-install` is passed,
+setup resolves one catalog snapshot's plugin set — `recommended` by default,
+or the set named by `--plugin-set NAME` — against this platform and the host
+version now installed. The offer is skipped without a prompt when the set is
+absent, empty, or has no member installable here.
+
+Setup prints a disclosure of the installable members — one line each, name and
+description — and then:
+
+- on a terminal with a usable picker, shows one check-list with every member
+  kept, where space toggles a member and Enter installs the kept subset;
+- on a terminal without one, says so and installs the whole set, because a
+  terminal's limits are not a decline.
+
+A run that is not attended — `--yes`, `--no-interactive`, or no terminal on
+stdin and stderr — installs no optional plugins: it prints the set and the
+`--plugin-set`/`--skip-plugin-install` choice instead of choosing on the
+operator's behalf.
+
+An install is best-effort: it never fails core setup — a failure warns, shows
+the retry command (`mesh-llm plugins sets install <name>`), and reports the
+installation as incomplete in the summary. Installed members are left alone,
+including disabled ones; the set installs only missing members. Bootstrap
+reaches this flow exactly once, with no duplicate prompt.
 
 Unsupported in v1:
 
@@ -114,81 +129,39 @@ usable.
 
 ## Plugin Setup
 
-Unless `--skip-plugin-install` is passed, setup offers the default plugins,
-today `capsules` and `openai-endpoint`, and installs the ones the operator
-keeps. Setup introduces mesh-llm and runs the runtime steps first, then offers
-the plugins, then asks about the background service; the service answer selects
-the store the plugins install into, so the offer only collects a selection and
-the install runs after that question. Before it reads the plugin catalog setup
-prints which plugins it is about to install and how to skip them. An interactive
-terminal shows one check-list where space toggles a plugin, Enter installs the
-checked ones and Esc keeps none; checked rows install in disclosure order.
-`--yes`, `--no-interactive` and a run with no usable terminal install the full
-list after the same disclosure, and a terminal that cannot run the check-list
-says so instead of reporting a skip. `--skip-plugin-install` omits only this
-step and leaves the service question as it is. The list is compiled into
-mesh-llm together with the GitHub repository each plugin comes from
-(`Mesh-LLM/capsules`, `Mesh-LLM/openai-endpoint-plugin`). The plugin catalog
-supplies only each plugin's pinned release version and checksums; a catalog
-entry that points a default plugin at another repository is refused, so write
-access to the catalog does not decide which code setup installs.
+Unless `--skip-plugin-install` is passed, setup offers a catalog plugin set,
+`recommended` by default, and installs the members the operator keeps. Setup
+introduces mesh-llm and runs the runtime steps first, then offers the plugins,
+then asks about the background service; the service answer selects the store
+the plugins install into, so the offer only collects a selection and the
+install runs after that question. Before it reads the plugin catalog setup
+prints which plugins it is about to install and how to skip them. An
+interactive terminal shows one check-list where space toggles a plugin, Enter
+installs the kept subset and Esc keeps none; a terminal that cannot run the
+check-list says so and installs the whole set rather than reporting a skip. A
+run that is not attended (`--yes`, `--no-interactive`, or no terminal) installs
+no optional plugins unless `--plugin-set` names a set. `--skip-plugin-install`
+omits only this step and leaves the service question as it is.
 
-Each default plugin is offered once per plugin store (recorded in that store,
-`MESH_LLM_PLUGIN_DIR` or by default `~/.mesh-llm/plugins`, as
-`offered-plugins.json`). A plugin counts as offered once it is installed,
-already present, or has no release for this platform. A plugin that failed, and
-a catalog that could not be read, are not recorded and are tried again by the
-next setup run. Setup runs after the runtime and before the service, so a node
-the service starts finds the plugins. A plugin the operator removed is not
-reinstalled by later setup runs; a plugin a later release adds to the list is
-offered once. The offer is decided across the stores this run might install
-into, the invoking store and, when a service may be installed, the service's
-store: a plugin one store already recorded is still offered while the other has
-not seen it, and a plugin both already recorded stays out, so a removal is never
-taken back.
+The catalog, not the host, owns both the set membership and each plugin's
+repository: membership changes need no mesh-llm release, and setup installs
+whatever the catalog's `recommended` set names today. Each install takes the
+release and archive the catalog entry pins, verifying the digest for this
+platform before extracting it, so bytes the catalog has not pinned are never
+installed.
 
-When setup also installs the service on Linux or macOS, the store is the one
-that service reads: `MESH_LLM_PLUGIN_DIR` from its `service.env` (a relative
-value under the home directory, where the service starts), otherwise the
-default store, not the invoking shell's. systemd reads `$`
-literally while the macOS runner's bash expands it, so a value with variables,
-a leading `~`, backslashes, mixed quoting or other shell syntax is reported as
-a plugin warning rather than guessed, and the retry command names the
-service's store with `MESH_LLM_PLUGIN_DIR=`.
-
-A plugin someone else installs while setup downloads it is kept as they
-installed it: every plugin store write (install, enable, disable, delete and
-the offer record) takes the store's write lock, and a default plugin is placed
-only if it is still missing and not yet offered under that lock. The offer is
-recorded in the same lock hold as the install, so a plugin that landed before a
-timeout stays recorded and is not reinstalled after the operator removes it.
-Concurrent setup runs merge their offer records, so neither takes back what the
-other recorded. A record that cannot be parsed counts as none, so the next setup offers
-the plugins again; one that cannot be read at all ends the plugin step with a
-warning.
-
-Each default plugin carries the oldest release setup installs (`capsules`:
-v0.1.26, `openai-endpoint`: v0.3.0). Capsules v0.1.24 and v0.1.25 send signed
-checkpoints to Action State's hosted witness unless the operator turns that off,
-and setup installs without asking, so capsules' warning states that reason; a
-plugin with nothing plugin-specific to say states its floor alone, so one
-plugin's reason is never lent to another. A catalog that pins an older release
-(or a version that is not plain dotted numbers) installs nothing: setup warns
-that the plugin was not installed, does not record it as offered, and installs
-it on a later run once the catalog pins a newer release. Setup never edits the
-plugin's settings. A direct `plugins install capsules` keeps the plugin's own
-default.
+A member the catalog lists no build for on this platform, or whose
+`compatibility` bounds exclude this host, is unavailable: setup leaves it out
+of the disclosure and warns that it was not installed. Nothing is recorded
+about the offer, so a rerun offers the set again; an already installed member
+is reported as installed and skipped.
 
 Plugin install is optional and never fails setup: an unreachable or slow
-catalog (reads are bounded), a plugin the catalog does not list or points at
-another repository, or one that fails to install prints a warning and setup
-finishes. A failure that a retry can fix also prints the retry command
-`mesh-llm plugins install <name>`; a catalog entry setup refused (it points at
-another repository) is fixed in the catalog and setup rerun, never by an
-explicit install, which would trust the same entry; a plugin
-with no release for this platform prints a warning only. A plugin that is already
-installed is left alone, including a disabled one. Each installed package's
-granted access is disclosed as it lands, as for `plugins install`.
+catalog (reads are bounded), a set or member the catalog no longer lists, or a
+member that fails to install prints a warning and setup finishes. A failure a
+retry can fix also prints the retry command `mesh-llm plugins sets install
+<name>`. Each installed package's granted access is disclosed as it lands, as
+for `plugins install`.
 
 ## Service Setup
 

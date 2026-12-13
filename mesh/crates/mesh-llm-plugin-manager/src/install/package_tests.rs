@@ -47,11 +47,12 @@ fn replacement(
         plugin_name: "demo".into(),
         source: GitHubPluginSource::from_url("https://github.com/mesh-llm/demo").unwrap(),
         version: None,
-        pin: None,
+        from_catalog: false,
         compatibility: Some(HostCompatibility {
             min: Some("0.1.0".into()),
             max: None,
         }),
+        sha256: None,
     };
     build_installed_metadata(
         &resolved,

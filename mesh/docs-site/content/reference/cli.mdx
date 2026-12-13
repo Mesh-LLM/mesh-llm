@@ -217,7 +217,8 @@ Switches:
 - `--service`: install and enable the background service.
 - `--no-service`: skip installing and enabling the background service.
 - `--skip-runtime`: skip downloading or configuring the native runtime.
-- `--skip-plugin-install`: skip the plugin step. Without it, setup recommends the default plugins (today `capsules` and `openai-endpoint`) and installs the ones you keep: an interactive terminal shows a check-list (space toggles, Enter installs, Esc keeps none), while `--yes`, `--no-interactive` and a run with no terminal install them after printing what will install. Each plugin is offered once per plugin store, at the release the plugin catalog pins; the plugins guide has the details. The flag does not affect the background-service question.
+- `--plugin-set NAME`: install that catalog plugin set without prompting instead of offering the `recommended` set.
+- `--skip-plugin-install`: skip the optional plugin step. Without it, setup offers the catalog's `recommended` set (today `capsules` and `openai-endpoint`): an interactive terminal shows a check-list (space toggles, Enter installs, Esc keeps none) and installs the ones you keep, while `--yes`, `--no-interactive`, and a run with no terminal install nothing unless `--plugin-set` names a set. Each member is installed at the release the catalog pins for it; the plugins guide has the details. The flag does not affect the background-service question.
 - `--verbose`: print detailed service paths, commands, log locations, and setup status.
 
 On Windows, the background service is a per-user scheduled task that starts at

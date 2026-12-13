@@ -1,7 +1,6 @@
 mod archive;
 pub mod asset;
 pub mod catalog;
-mod catalog_pin;
 mod command_manifest;
 pub mod compatibility;
 pub mod github;
@@ -19,7 +18,7 @@ mod upgrade;
 pub mod upgrade_gate;
 
 pub use asset::{AssetMatchKind, PluginAsset, infer_plugin_asset, select_plugin_asset};
-pub use catalog::{CatalogEntry, CatalogSet, PinnedRelease, PluginCatalog, sets_url_for};
+pub use catalog::{CatalogEntry, CatalogSet, PluginCatalog, sets_index_url_for};
 pub use command_manifest::load_package_manifest_from_command;
 pub use compatibility::{
     HostCompatibility, Verdict as CompatibilityVerdict, evaluate as evaluate_compatibility,
@@ -27,7 +26,7 @@ pub use compatibility::{
 pub use github::{GitHubRelease, GitHubReleaseAsset, GitHubReleaseClient};
 pub use install::{
     InstallOutcome, PluginInstallOptions, PluginProgressEvent, PluginProgressReporter,
-    install_plugin, update_plugin, update_plugin_from_catalog,
+    install_plugin, update_plugin,
 };
 pub use legacy_defaults::{
     NO_DEFAULT_PLUGINS_ENV, Surface, UNLISTED_DEFAULT_ALLOWS, allows, default_plugins_opted_out,
@@ -40,7 +39,7 @@ pub use mesh_llm_skills::{
 pub use sets::{
     MemberAvailability, MemberInstall, SetInstallOutcome, SetInstallResult, SetMemberStatus,
     SetResolution, install_named_set, install_named_set_selected, install_set, plan_set_install,
-    resolve_set, set_offer_summary,
+    resolve_set,
 };
 pub use skills::{PluginSkillInstallOptions, discover_plugin_skills, install_available_skills};
 pub use source_ref::{GitHubPluginSource, PluginInstallRef, PluginVersion, parse_install_ref};

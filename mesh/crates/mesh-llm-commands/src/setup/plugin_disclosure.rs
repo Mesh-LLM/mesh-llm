@@ -1,12 +1,11 @@
 //! Setup's plugin disclosure: what setup will install, shown before anything
 //! downloads — one line per member of the catalog's recommended set, with its
-//! name, pinned version and description, in the shape of the `npx skills`
-//! picker.
+//! name and description, in the shape of the `npx skills` picker.
 //!
 //! The block is plain text so it reads the same in a pipe as on a TTY. Every
-//! value comes from the catalog snapshot setup resolved: the version is the
-//! pin the install will fetch, the description is the entry's own. Nothing is
-//! fetched or read from the machine to render it.
+//! value comes from the catalog snapshot setup resolved: the description is
+//! the entry's own, and each install takes that plugin's newest stable
+//! release. Nothing is fetched or read from the machine to render it.
 
 use mesh_llm_plugin_manager::{MemberAvailability, SetMemberStatus};
 
@@ -21,23 +20,12 @@ pub(crate) fn installable(members: &[SetMemberStatus]) -> Vec<SetMemberStatus> {
 }
 
 /// The rows every shape of the disclosure shares: one line per plugin, its
-/// name and version padded so the descriptions line up in a column.
+/// name padded so the descriptions line up in a column.
 pub(crate) fn plugin_rows(members: &[SetMemberStatus]) -> Vec<String> {
-    let versions: Vec<&str> = members
-        .iter()
-        .map(|member| member.version.as_deref().unwrap_or("version unknown"))
-        .collect();
     let name_width = members.iter().map(|m| m.name.len()).max().unwrap_or(0);
-    let version_width = versions.iter().map(|v| v.len()).max().unwrap_or(0);
     members
         .iter()
-        .zip(versions)
-        .map(|(member, version)| {
-            format!(
-                "{:<name_width$}  {:<version_width$}  {}",
-                member.name, version, member.description
-            )
-        })
+        .map(|member| format!("{:<name_width$}  {}", member.name, member.description))
         .collect()
 }
 
@@ -74,27 +62,20 @@ mod tests {
         vec![
             member(
                 "capsules",
-                Some("v0.1.26"),
                 "Keeps a signed, digest-only record of each request this node serves.",
             ),
-            member(
-                "flash-moe",
-                Some("v0.1.2"),
-                "Connects mesh-llm to a Flash-MoE endpoint.",
-            ),
+            member("flash-moe", "Connects mesh-llm to a Flash-MoE endpoint."),
             member(
                 "blackboard",
-                Some("v0.1.4"),
                 "Shared mesh blackboard for agent coordination.",
             ),
         ]
     }
 
-    fn member(name: &str, version: Option<&str>, description: &str) -> SetMemberStatus {
+    fn member(name: &str, description: &str) -> SetMemberStatus {
         SetMemberStatus {
             name: name.to_string(),
             description: description.to_string(),
-            version: version.map(str::to_string),
             availability: MemberAvailability::Available,
         }
     }
@@ -111,7 +92,7 @@ mod tests {
         );
         assert_eq!(
             lines[1],
-            "│  capsules    v0.1.26  Keeps a signed, digest-only record of each request this node serves."
+            "│  capsules    Keeps a signed, digest-only record of each request this node serves."
         );
     }
 
@@ -120,15 +101,15 @@ mod tests {
         let rows = plugin_rows(&demo_members());
         assert_eq!(
             rows[0],
-            "capsules    v0.1.26  Keeps a signed, digest-only record of each request this node serves."
+            "capsules    Keeps a signed, digest-only record of each request this node serves."
         );
         assert_eq!(
             rows[1],
-            "flash-moe   v0.1.2   Connects mesh-llm to a Flash-MoE endpoint."
+            "flash-moe   Connects mesh-llm to a Flash-MoE endpoint."
         );
         assert_eq!(
             rows[2],
-            "blackboard  v0.1.4   Shared mesh blackboard for agent coordination."
+            "blackboard  Shared mesh blackboard for agent coordination."
         );
     }
 
@@ -137,16 +118,9 @@ mod tests {
         let text = render(&demo_members());
         assert!(!text.contains("privacy:"), "{text}");
         assert!(!text.contains("from github.com"), "{text}");
-        assert!(!text.contains("pinned release"), "{text}");
+        assert!(!text.contains("release"), "{text}");
         assert!(!text.contains("Install location"), "{text}");
         assert!(!text.contains("Install later with"), "{text}");
-    }
-
-    #[test]
-    fn a_member_without_a_pin_says_the_version_is_unknown() {
-        let members = vec![member("capsules", None, "Keeps a record.")];
-        let text = render(&members);
-        assert!(text.contains("version unknown"), "{text}");
     }
 
     #[test]
@@ -155,8 +129,9 @@ mod tests {
         members.push(SetMemberStatus {
             name: "windows-only".to_string(),
             description: "Not for this machine.".to_string(),
-            version: Some("v1.0.0".to_string()),
-            availability: MemberAvailability::Unavailable("no release for this platform".to_string()),
+            availability: MemberAvailability::Unavailable(
+                "no release for this platform".to_string(),
+            ),
         });
         let offered = installable(&members);
         assert_eq!(offered.len(), 3, "{offered:?}");

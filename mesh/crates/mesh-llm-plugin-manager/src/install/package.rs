@@ -159,7 +159,7 @@ pub(super) fn retained_surfaces(current: Option<&InstalledPluginMetadata>) -> Op
 }
 
 /// Explicit package bounds take precedence; omitted bounds retain the catalog
-/// declaration used to admit the pinned release.
+/// declaration used to admit the release.
 pub(super) fn compatibility_from_package(
     plugin_toml: &PluginToml,
     catalog: Option<&HostCompatibility>,

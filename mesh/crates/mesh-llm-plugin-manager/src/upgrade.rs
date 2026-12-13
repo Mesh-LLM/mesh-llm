@@ -5,8 +5,10 @@
 //! repair applies no matter how the plugin was chosen. Compatibility is
 //! judged against the *target* host version from a consistent catalog
 //! snapshot, using what the installed release recorded at install time and
-//! the plugin protocol version it last negotiated; a catalog entry is the
-//! only automatic update source, because its pin and digest are immutable.
+//! the plugin protocol version it last negotiated. A catalog entry is the
+//! only automatic update source: it names the package and the host versions
+//! it supports, and a repair installs that repository's newest stable
+//! release after checking its own declaration.
 //!
 //! Unattended and attended callers share this: the plan says what must be
 //! repaired, what may be updated, and what could not be established, and the
@@ -15,27 +17,24 @@
 use anyhow::{Context, Result};
 
 use crate::catalog::{CatalogEntry, PluginCatalog};
-use crate::catalog_pin::CatalogPin;
 use crate::compatibility::{self as compat, Verdict};
 use crate::install::{
     InstallOutcome, PlacementWithMetadata, PluginInstallOptions, PluginProgressReporter,
-    PreparedPluginReplacement, prepare_pinned_repair,
+    PreparedPluginReplacement, prepare_catalog_repair,
 };
 use crate::store::{InstalledPluginMetadata, PluginStore};
 
 /// What an upgrade can do with one installed plugin.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginUpgradeVerdict {
-    /// Compatible with the target host at its installed version, and the
-    /// catalog pins nothing newer for this platform.
+    /// Compatible with the target host at its installed version, so the plan
+    /// leaves it alone. `mesh-llm plugins update NAME` takes the release the
+    /// catalog pins.
     KeepCurrent,
-    /// Compatible, and a newer catalog-pinned release exists. Never applied
-    /// automatically; the operator decides with `plugins update NAME`.
-    UpdateAvailable { to: String },
-    /// Incompatible with the target host, and a compatible catalog-pinned
-    /// release can replace it. Applied automatically on every host upgrade
-    /// path, attended or not.
-    Repair { to: String, reason: String },
+    /// Incompatible with the target host, and the catalog entry can supply a
+    /// compatible release. Applied automatically on every host upgrade path,
+    /// attended or not, installing the pinned release.
+    Repair { reason: String },
     /// Incompatible, and no verified usable update exists. The plugin must
     /// not run under the new host; the operator gets actionable guidance.
     RepairBlocked { reason: String },
@@ -75,35 +74,22 @@ pub struct PluginUpgradePlan {
     /// plans proves nothing: compatibility must then be established locally,
     /// or the upgrade stays unapplied.
     pub catalog_available: bool,
-    /// The exact release identities, pins and digests used by the plan.
+    /// The catalog snapshot every repair resolves its release from.
     catalog: Option<PluginCatalog>,
 }
 
 impl PluginUpgradePlan {
-    fn repair_entry(&self, name: &str, version: &str, target: &str) -> Result<&CatalogEntry> {
-        let entry = self
-            .catalog
+    fn repair_entry(&self, name: &str) -> Result<&CatalogEntry> {
+        self.catalog
             .as_ref()
             .and_then(|catalog| catalog.find_exact(name))
-            .with_context(|| format!("'{name}' has no catalog entry in the repair plan"))?;
-        // Refuse an inconsistent plan before downloading or replacing anything.
-        CatalogPin::for_entry(entry, target)?.ensure_release_is_pinned(version)?;
-        Ok(entry)
+            .with_context(|| format!("'{name}' has no catalog entry in the repair plan"))
     }
 
     pub fn required_repairs(&self) -> Vec<&PluginUpgradeCheck> {
         self.checks
             .iter()
             .filter(|check| check.requires_repair())
-            .collect()
-    }
-
-    /// Compatible installed plugins with a newer catalog release: the
-    /// attended notices, which list plugins inside and outside every set.
-    pub fn update_notices(&self) -> Vec<&PluginUpgradeCheck> {
-        self.checks
-            .iter()
-            .filter(|check| matches!(check.verdict, PluginUpgradeVerdict::UpdateAvailable { .. }))
             .collect()
     }
 
@@ -264,87 +250,57 @@ fn check_plugin(
         };
     }
 
-    let pin = match entry.pinned_release(platform_target) {
-        Ok(pin) => pin,
-        Err(error) => {
-            // No archive for this platform, or the entry pins nothing
-            // installable. Unavailable is unavailable, for repair and for
-            // notices alike.
-            return match retained_verdict {
-                Some(Verdict::Incompatible(reason)) => PluginUpgradeCheck {
-                    verdict: PluginUpgradeVerdict::RepairBlocked {
-                        reason: format!("{reason}; {}", error),
-                    },
-                    ..base
+    if !entry.supports_target(platform_target) {
+        // The catalog says this plugin publishes no build for this platform.
+        return match retained_verdict {
+            Some(Verdict::Incompatible(reason)) => PluginUpgradeCheck {
+                verdict: PluginUpgradeVerdict::RepairBlocked {
+                    reason: format!(
+                        "{reason}; the catalog lists no build for {platform_target}, so no \
+                         verified release can replace it"
+                    ),
                 },
-                _ => base,
-            };
-        }
-    };
+                ..base
+            },
+            _ => base,
+        };
+    }
 
-    // The catalog pin is the newest release this host can act on. Its
-    // compatibility decides whether it is a usable repair target or an
-    // update notice.
-    let release_compatible = |host: &str| {
-        entry
-            .compatibility
-            .as_ref()
-            .map(|declared| compat::evaluate(Some(declared), host))
-            .unwrap_or(Verdict::Unknown(
-                "entry declares no host compatibility".into(),
-            ))
-    };
-    let pin_compatible_with_target = matches!(
-        release_compatible(target_host_version),
+    // The entry's declared compatibility says whether the releases the
+    // catalog points at are a usable repair target.
+    let entry_compatible_with_target = matches!(
+        compat::evaluate(entry.compatibility.as_ref(), target_host_version),
         Verdict::Compatible | Verdict::Unknown(_)
     );
-    let pin_version = pin.version.to_string();
 
     match retained_verdict {
         Some(Verdict::Incompatible(reason)) => {
-            if pin_compatible_with_target {
+            if entry_compatible_with_target {
                 PluginUpgradeCheck {
-                    verdict: PluginUpgradeVerdict::Repair {
-                        to: pin_version,
-                        reason,
-                    },
+                    verdict: PluginUpgradeVerdict::Repair { reason },
                     ..base
                 }
             } else {
                 PluginUpgradeCheck {
                     verdict: PluginUpgradeVerdict::RepairBlocked {
                         reason: format!(
-                            "{reason}; the catalog's release {pin_version} does not support \
-                             MeshLLM {target_host_version}, and no other verified source exists"
+                            "{reason}; the catalog's plugin does not support MeshLLM \
+                             {target_host_version}, and no other verified source exists"
                         ),
                     },
                     ..base
                 }
             }
         }
+        // Unknown compatibility is reported and the existing runtime checks
+        // still guard the plugin: nothing speculative is installed.
         Some(Verdict::Unknown(reason)) => PluginUpgradeCheck {
-            // Report unknown status and apply the existing checks; never
-            // speculate with an automatic or advertised update.
             verdict: PluginUpgradeVerdict::Unknown { reason },
             ..base
         },
-        // Compatible with the target. A compatible newer pin is a notice,
-        // never an automatic update: the existence of a newer release is not
-        // incompatibility. Unknown compatibility is reported as unknown; its
-        // existing runtime checks still guard it, and nothing speculative is
-        // installed or advertised.
-        _ => {
-            let installed_newer_or_equal =
-                !crate::source_ref::version_string_newer(&pin_version, &metadata.installed_version);
-            if installed_newer_or_equal || !pin_compatible_with_target {
-                base
-            } else {
-                PluginUpgradeCheck {
-                    verdict: PluginUpgradeVerdict::UpdateAvailable { to: pin_version },
-                    ..base
-                }
-            }
-        }
+        // Compatible with the target at its installed version, so this plan
+        // leaves it alone.
+        _ => base,
     }
 }
 
@@ -381,9 +337,9 @@ pub async fn repair_incompatible_plugins(
     };
     let mut staged = Vec::new();
     for check in plan.required_repairs() {
-        let PluginUpgradeVerdict::Repair { to, .. } = &check.verdict else {
+        if !matches!(check.verdict, PluginUpgradeVerdict::Repair { .. }) {
             continue;
-        };
+        }
         let current = match store.load(&check.name) {
             Ok(current) => current,
             Err(error) => {
@@ -401,7 +357,7 @@ pub async fn repair_incompatible_plugins(
             ));
             continue;
         }
-        let entry = match plan.repair_entry(&check.name, to, options.target.triple()) {
+        let entry = match plan.repair_entry(&check.name) {
             Ok(entry) => entry,
             Err(error) => {
                 outcome
@@ -410,7 +366,7 @@ pub async fn repair_incompatible_plugins(
                 continue;
             }
         };
-        match prepare_pinned_repair(current, entry, target_host_version, options, progress).await {
+        match prepare_catalog_repair(current, entry, target_host_version, options, progress).await {
             Ok(replacement) => staged.push((check.name.clone(), replacement)),
             Err(error) => {
                 outcome
@@ -492,9 +448,13 @@ mod tests {
         }
     }
 
-    fn entry(name: &str, version: &str, compatibility: &str) -> String {
+    /// The archive digest every test entry pins for the test platform.
+    const PINNED_SHA256: &str = "abababababababababababababababababababababababababababababababab";
+
+    fn entry(name: &str, compatibility: &str) -> String {
         format!(
-            r#"{{"name":"{name}","description":"{name}","github_url":"https://github.com/mesh-llm/{name}","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"{version}","sha256":{{"{TARGET}":"abababababababababababababababababababababababababababababababab"}}{compatibility}}}"#
+            r#"{{"name":"{name}","description":"{name}","github_url":"https://github.com/mesh-llm/{name}","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.1.0","sha256":{{"{TARGET}":"{PinnedDigest}"}}{compatibility}}}"#,
+            PinnedDigest = PINNED_SHA256,
         )
     }
 
@@ -510,7 +470,7 @@ mod tests {
     }
 
     #[test]
-    fn an_incompatible_plugin_with_a_compatible_pin_is_a_repair() {
+    fn an_incompatible_plugin_with_a_compatible_entry_is_a_repair() {
         let temp = tempfile::tempdir().unwrap();
         let store = PluginStore::new(temp.path());
         let mut plugin = installed(&store, "blackboard", "v0.9.0");
@@ -518,11 +478,7 @@ mod tests {
         store.save(&plugin).unwrap();
         let catalog = catalog(&format!(
             "{}\n",
-            entry(
-                "blackboard",
-                "v1.1.0",
-                r#","compatibility":{"min":"0.1.0"}"#
-            )
+            entry("blackboard", r#","compatibility":{"min":"0.1.0"}"#)
         ));
         let plan =
             plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.81.0", PROTOCOL).unwrap();
@@ -530,7 +486,6 @@ mod tests {
         assert_eq!(
             plan.checks[0].verdict,
             PluginUpgradeVerdict::Repair {
-                to: "v1.1.0".into(),
                 reason: "requires MeshLLM 1.0.0 or newer (host is 0.81.0)".into(),
             }
         );
@@ -551,7 +506,7 @@ mod tests {
         store.save(&plugin).unwrap();
         let catalog = catalog(&format!(
             "{}\n",
-            entry("oldwire", "v3.0.0", r#","compatibility":{"min":"0.1.0"}"#)
+            entry("oldwire", r#","compatibility":{"min":"0.1.0"}"#)
         ));
         let plan =
             plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.90.0", PROTOCOL).unwrap();
@@ -562,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn a_compatible_plugin_with_a_newer_pin_is_a_notice_not_a_repair() {
+    fn a_compatible_plugin_stays_put_whatever_release_the_catalog_pins() {
         let temp = tempfile::tempdir().unwrap();
         let store = PluginStore::new(temp.path());
         store
@@ -570,24 +525,18 @@ mod tests {
             .unwrap();
         let catalog = catalog(&format!(
             "{}\n",
-            entry("capsules", "v0.2.1", r#","compatibility":{"min":"0.1.0"}"#)
+            entry("capsules", r#","compatibility":{"min":"0.1.0"}"#)
         ));
         let plan =
             plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.81.0", PROTOCOL).unwrap();
-        assert_eq!(
-            plan.checks[0].verdict,
-            PluginUpgradeVerdict::UpdateAvailable {
-                to: "v0.2.1".into(),
-            }
-        );
+        assert_eq!(plan.checks[0].verdict, PluginUpgradeVerdict::KeepCurrent);
         assert!(plan.required_repairs().is_empty());
-        assert_eq!(plan.update_notices().len(), 1);
     }
 
     #[test]
     fn a_plugin_outside_every_set_is_checked_the_same_way() {
-        // Membership must not filter the inventory: a plugin in no set with
-        // a newer release gets the same notice as a recommended one.
+        // Membership must not filter the inventory: a plugin in no set is
+        // judged exactly like a recommended one.
         let temp = tempfile::tempdir().unwrap();
         let store = PluginStore::new(temp.path());
         store
@@ -598,31 +547,31 @@ mod tests {
             .unwrap();
         let catalog = catalog(&format!(
             "{}\n{}",
-            entry("capsules", "v0.2.1", r#","compatibility":{"min":"0.1.0"}"#),
-            entry(
-                "blackboard",
-                "v1.1.0",
-                r#","compatibility":{"min":"0.1.0"}"#
-            ),
+            entry("capsules", r#","compatibility":{"min":"0.1.0"}"#),
+            entry("blackboard", r#","compatibility":{"min":"0.1.0"}"#),
         ))
-        .with_sets(
-            PluginCatalog::parse_sets_jsonl(
+        .with_sets(vec![
+            PluginCatalog::parse_set_json(
                 r#"{"name":"recommended","description":"Recommended","plugins":["capsules"]}"#,
+                "recommended",
             )
             .unwrap(),
-        )
+        ])
         .unwrap();
         let plan =
             plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.81.0", PROTOCOL).unwrap();
-        let noticed: Vec<&str> = plan
-            .update_notices()
+        let checked: Vec<&str> = plan
+            .checks
             .iter()
             .map(|check| check.name.as_str())
             .collect();
-        assert_eq!(
-            noticed,
-            ["blackboard", "capsules"],
-            "set membership does not filter"
+        assert_eq!(checked, ["blackboard", "capsules"], "no membership filter");
+        assert!(
+            plan.checks
+                .iter()
+                .all(|check| check.verdict == PluginUpgradeVerdict::KeepCurrent),
+            "{:?}",
+            plan.checks
         );
     }
 
@@ -636,7 +585,7 @@ mod tests {
         // The catalog's only release is too old for the target host.
         let catalog = catalog(&format!(
             "{}\n",
-            entry("legacy", "v1.0.0", r#","compatibility":{"max":"0.80.0"}"#)
+            entry("legacy", r#","compatibility":{"max":"0.80.0"}"#)
         ));
         let plan =
             plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.81.0", PROTOCOL).unwrap();
@@ -679,7 +628,7 @@ mod tests {
         store.save(&plugin).unwrap();
         let catalog = catalog(&format!(
             "{}\n",
-            entry("legacy", "v9.0.0", r#","compatibility":{"min":"0.1.0"}"#)
+            entry("legacy", r#","compatibility":{"min":"0.1.0"}"#)
         ));
         let plan =
             plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.90.0", PROTOCOL).unwrap();
@@ -690,7 +639,7 @@ mod tests {
             reason.contains("no recorded host compatibility"),
             "{reason}"
         );
-        assert!(plan.update_notices().is_empty(), "no speculative updates");
+        assert_eq!(plan.required_repairs().len(), 0, "no speculative repairs");
     }
 
     #[test]
@@ -746,7 +695,7 @@ mod tests {
         store.save(&plugin).unwrap();
         let catalog = catalog(&format!(
             "{}\n",
-            entry("parked", "v2.0.0", r#","compatibility":{"min":"0.1.0"}"#)
+            entry("parked", r#","compatibility":{"min":"0.1.0"}"#)
         ));
         let plan =
             plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.90.0", PROTOCOL).unwrap();
@@ -754,40 +703,31 @@ mod tests {
         assert_eq!(
             plan.checks[0].verdict,
             PluginUpgradeVerdict::Repair {
-                to: "v2.0.0".into(),
                 reason: "requires MeshLLM 1.0.0 or newer (host is 0.90.0)".into(),
             }
         );
     }
 
     #[test]
-    fn a_newer_pin_for_an_unsupported_platform_is_not_an_update_notice() {
+    fn an_incompatible_plugin_with_no_build_for_this_platform_is_blocked() {
         let temp = tempfile::tempdir().unwrap();
         let store = PluginStore::new(temp.path());
-        store
-            .save(&installed(&store, "capsules", "v0.2.0"))
-            .unwrap();
-        // The pin exists only for Windows; this platform has no release.
-        let catalog = catalog(&format!(
-            r#"{{"name":"capsules","description":"capsules","github_url":"https://github.com/mesh-llm/capsules","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.3.0","sha256":{{"x86_64-pc-windows-msvc":"{}"}},"compatibility":{{"min":"0.1.0"}}}}"#,
-            "ab".repeat(32)
-        ));
+        let mut plugin = installed(&store, "capsules", "v0.2.0");
+        with_compatibility(&mut plugin, Some("1.0.0"), None);
+        store.save(&plugin).unwrap();
+        // The catalog lists a Windows build only; this machine is Linux.
+        let catalog = catalog(
+            r#"{"name":"capsules","description":"capsules","github_url":"https://github.com/mesh-llm/capsules","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.1.0","sha256":{"x86_64-pc-windows-msvc":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"},"compatibility":{"min":"0.1.0"}}"#,
+        );
         let plan =
             plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.90.0", PROTOCOL).unwrap();
-        assert_eq!(plan.checks[0].verdict, PluginUpgradeVerdict::KeepCurrent);
-    }
-
-    #[test]
-    fn a_host_at_the_pinned_version_is_not_told_to_update() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = PluginStore::new(temp.path());
-        store
-            .save(&installed(&store, "capsules", "v0.2.1"))
-            .unwrap();
-        let catalog = catalog(&format!("{}\n", entry("capsules", "v0.2.1", r#""#)));
-        let plan =
-            plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.90.0", PROTOCOL).unwrap();
-        assert_eq!(plan.checks[0].verdict, PluginUpgradeVerdict::KeepCurrent);
+        let PluginUpgradeVerdict::RepairBlocked { reason } = &plan.checks[0].verdict else {
+            panic!("{:?}", plan.checks[0].verdict);
+        };
+        assert!(
+            reason.contains("no build for x86_64-unknown-linux-gnu"),
+            "{reason}"
+        );
     }
 
     #[test]
@@ -801,7 +741,7 @@ mod tests {
         store.save(&plugin).unwrap();
         let catalog = catalog(&format!(
             "{}\n",
-            entry("capsules", "v1.0.0", r#","compatibility":{"min":"0.1.0"}"#)
+            entry("capsules", r#","compatibility":{"min":"0.1.0"}"#)
         ));
         let plan =
             plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.90.0", PROTOCOL).unwrap();
@@ -825,7 +765,7 @@ mod tests {
         store.save(&plugin).unwrap();
         let catalog = catalog(&format!(
             "{}\n",
-            entry("localtool", "v2.0.0", r#","compatibility":{"min":"0.1.0"}"#)
+            entry("localtool", r#","compatibility":{"min":"0.1.0"}"#)
         ));
         let plan =
             plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.90.0", PROTOCOL).unwrap();
@@ -851,7 +791,7 @@ mod tests {
         store.save(&plugin).unwrap();
         let catalog = catalog(&format!(
             "{}\n",
-            entry("capsules", "v0.2.0", r#","compatibility":{"min":"0.1.0"}"#)
+            entry("capsules", r#","compatibility":{"min":"0.1.0"}"#)
         ));
         let plan =
             plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.90.0", PROTOCOL).unwrap();
@@ -870,7 +810,7 @@ mod tests {
         plugin.host_compatibility = None;
         plugin.last_protocol_version = None;
         store.save(&plugin).unwrap();
-        let catalog = catalog(&format!("{}\n", entry("legacy", "v1.0.0", r#""#)));
+        let catalog = catalog(&format!("{}\n", entry("legacy", r#""#)));
         let plan =
             plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.90.0", PROTOCOL).unwrap();
         assert!(matches!(
@@ -884,56 +824,35 @@ mod tests {
     }
 
     #[test]
-    fn repairs_retain_the_planned_catalog_pin_even_if_the_catalog_moves() {
+    fn repairs_take_their_entry_from_the_plan_snapshot() {
         let temp = tempfile::tempdir().unwrap();
         let store = PluginStore::new(temp.path());
         let mut plugin = installed(&store, "capsules", "v1.0.0");
         with_compatibility(&mut plugin, None, Some("0.80.0"));
         store.save(&plugin).unwrap();
-        let mut live = catalog(&entry(
-            "capsules",
-            "v2.0.0",
-            r#", "compatibility":{"min":"0.81.0"}"#,
-        ));
-        let plan = plan_plugin_upgrades(&store, Some(&live), TARGET, "0.81.0", PROTOCOL).unwrap();
-        live = catalog(
-            &entry(
-                "capsules",
-                "v3.0.0",
-                r#", "compatibility":{"min":"0.81.0"}"#,
-            )
-            .replace(&"ab".repeat(32), &"cd".repeat(32)),
-        );
+        let catalog = catalog(&entry("capsules", r#", "compatibility":{"min":"0.81.0"}"#));
+        let plan =
+            plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.81.0", PROTOCOL).unwrap();
 
-        let planned = plan.repair_entry("capsules", "v2.0.0", TARGET).unwrap();
-        let pin = CatalogPin::for_entry(planned, TARGET).unwrap();
-        assert_eq!(pin.version().as_str(), "v2.0.0");
-        assert_eq!(pin.sha256(), "ab".repeat(32));
-        assert_eq!(
-            live.find_exact("capsules").unwrap().version.as_deref(),
-            Some("v3.0.0")
+        let planned = plan.repair_entry("capsules").unwrap();
+        assert_eq!(planned.github_url, "https://github.com/mesh-llm/capsules");
+        assert!(
+            plan.repair_entry("ghost").is_err(),
+            "a repair for a plugin the snapshot does not carry is refused"
         );
-        assert!(plan.repair_entry("capsules", "v3.0.0", TARGET).is_err());
     }
 
     #[tokio::test]
-    async fn inconsistent_repair_plans_fail_before_network_or_replacement() {
+    async fn a_repair_without_its_catalog_snapshot_fails_before_network_or_replacement() {
         let temp = tempfile::tempdir().unwrap();
         let store = PluginStore::new(temp.path());
         let mut plugin = installed(&store, "capsules", "v1.0.0");
         with_compatibility(&mut plugin, None, Some("0.80.0"));
         store.save(&plugin).unwrap();
-        let catalog = catalog(&entry(
-            "capsules",
-            "v2.0.0",
-            r#", "compatibility":{"min":"0.81.0"}"#,
-        ));
+        let catalog = catalog(&entry("capsules", r#", "compatibility":{"min":"0.81.0"}"#));
         let mut plan =
             plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.81.0", PROTOCOL).unwrap();
-        plan.checks[0].verdict = PluginUpgradeVerdict::Repair {
-            to: "v3.0.0".into(),
-            reason: "inconsistent".into(),
-        };
+        plan.catalog = None;
         let options = PluginInstallOptions {
             store_root: temp.path().into(),
             install_root: temp.path().join("installed"),
@@ -947,29 +866,13 @@ mod tests {
         assert!(outcome.repaired.is_empty());
         assert_eq!(outcome.failed.len(), 1);
         assert!(
-            outcome.failed[0].1.contains("catalog-pinned v2.0.0"),
+            outcome.failed[0]
+                .1
+                .contains("has no catalog entry in the repair plan"),
             "{outcome:?}"
         );
         assert_eq!(store.load("capsules").unwrap(), plugin);
         assert!(!options.install_root.exists());
-    }
-
-    #[test]
-    fn a_newer_pin_that_excludes_the_target_is_not_an_update_notice() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = PluginStore::new(temp.path());
-        store
-            .save(&installed(&store, "capsules", "v1.0.0"))
-            .unwrap();
-        let catalog = catalog(&entry(
-            "capsules",
-            "v2.0.0",
-            r#", "compatibility":{"min":"0.95.0"}"#,
-        ));
-        let plan =
-            plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.90.0", PROTOCOL).unwrap();
-        assert!(plan.update_notices().is_empty());
-        assert_eq!(plan.checks[0].verdict, PluginUpgradeVerdict::KeepCurrent);
     }
 
     #[test]
