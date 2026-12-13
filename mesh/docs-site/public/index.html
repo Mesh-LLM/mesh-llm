@@ -644,8 +644,8 @@
       <div class="topology-extras topology-extras--row">
             <a href="https://github.com/Mesh-LLM/moa-plugin"><strong>Mixture of Models</strong><span>Several models draft an answer, a larger one writes the final reply. A plugin.</span></a>
             <a href="/plugins/"><strong>Bring your engine</strong><span>Share an Ollama, vLLM, LM Studio or MLX server through the mesh.</span></a>
-            <div><strong>Several tokens per round trip</strong><span>Speculative decoding drafts tokens ahead, so each pass through the pipeline returns more than one.</span></div>
-            <div><strong>Many requests at once</strong><span>Concurrent requests are batched through every stage, so the split serves many users, not one.</span></div>
+            <div><strong>Several tokens per round trip</strong><span>Speculative decoding drafts tokens ahead, so one pass can return more than one token.</span></div>
+            <div><strong>Many requests at once</strong><span>Continuous batching serves concurrent requests together, so the split serves many users, not one.</span></div>
       </div>
     </div>
   </div>
