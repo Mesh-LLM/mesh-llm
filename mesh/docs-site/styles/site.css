@@ -8729,5 +8729,6 @@ body[data-opt="b"] .modes-grid, body[data-opt="c"] .modes-grid { display: grid; 
 .hero-tagline { font-size: 0.875rem; max-width: 32rem; color: #a1a1aa; }
 @media (max-width: 64rem) { .topology-extras--row { grid-template-columns: 1fr 1fr; } }
 section.hero.stage2-scroll .hero-title-loop { top: 76px; }
-@media (min-width: 64rem) { .hero-viz > svg { transform: translate(0, 170px) scale(0.74); transform-origin: 50% 0; } }
+@media (min-width: 64rem) { section.hero.stage2-scroll .hero-viz { top: 170px; bottom: calc(var(--hero-footer-h, 260px) - 110px); } }
 @media (min-width: 64rem) { section.hero.stage2-scroll .hero-title-loop { --hero-title-width: 60rem; } section.hero.stage2-scroll .hero-title-subtitle { min-height: 1.6em; } }
+body.is-stage2-active section.hero.stage2-scroll .hero-footer { opacity: 0 !important; pointer-events: none !important; transition: opacity 200ms; }
