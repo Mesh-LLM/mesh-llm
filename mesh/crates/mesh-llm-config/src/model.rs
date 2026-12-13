@@ -1360,6 +1360,8 @@ impl<'de> Deserialize<'de> for MeshConfig {
     {
         let mut raw = RawMeshConfig::deserialize(deserializer)?;
         // Listener settings from old node files are consumed during migration.
+        // `legacy_sections` warns about them, because the parsed config no
+        // longer shows they were there.
         raw.extra.remove("owner_control");
         Ok(Self {
             version: raw.version,

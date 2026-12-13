@@ -996,21 +996,21 @@ Each check produces a PASS/FAIL/PREREQ record in `results.jsonl`:
 | `runtime_mode_on_demand` | On-demand mode starts idle without a model; if unsupported, records PREREQ |
 | `best_effort_startup` | Start with nonexistent model under explicit best-effort policy — daemon stays alive rather than crashing |
 | `fail_fast_startup` | Start with nonexistent model under explicit fail-fast policy — process exits promptly |
-| `runtime_load_model` | Bearer-authenticated `POST /api/runtime/model-intents` with `action: load` returns an accepted intent |
-| `runtime_unload_model` | Bearer-authenticated `POST /api/runtime/model-intents` with `action: unload` returns an accepted intent |
-| `runtime_ensure_model` | Bearer-authenticated `POST /api/runtime/model-intents` with `action: ensure` returns an accepted intent |
-| `runtime_drain_model` | Bearer-authenticated `POST /api/runtime/model-intents` with `action: drain` returns an accepted intent |
+| `runtime_load_model` | `runtime_control.v1` model intent with `action: load` returns an accepted intent |
+| `runtime_unload_model` | `runtime_control.v1` model intent with `action: unload` returns an accepted intent |
+| `runtime_ensure_model` | `runtime_control.v1` model intent with `action: ensure` returns an accepted intent |
+| `runtime_drain_model` | `runtime_control.v1` model intent with `action: drain` returns an accepted intent |
 | `activity_override` | `PUT /api/runtime/activity/override` with bare JSON string `"active"`, then `DELETE`, round-trips successfully |
 | `privacy_no_raw_data` | Assert `/api/runtime/activity` exposes exactly `effective_state`, `override_mode`, and `detector_category`, each limited to its documented coarse enum |
 | `clean_process_teardown` | After stopping, verify no leaked mesh-llm processes via tracked instance metadata or fallback pkill |
 
-The lifecycle POST checks read the owner token from the local owner-only token
-file, then send `Content-Type: application/json` requests to
-`/api/runtime/model-intents` with body
+The lifecycle checks submit model intents over the plugin-facing
+`runtime_control.v1` native RPC (see `plugins/host-control.md`) with body
 `{"action":"<load|ensure|unload|drain>","model":"qa.invalid/model@main:missing.gguf"}`.
-The harness expects HTTP 200, an `intent_id`, and `accepted_state` of `present`,
-`present`, `absent`, and `draining`, respectively. The retired
-`/api/runtime/control/*` routes answer 404.
+The harness expects an accepted intent, an `intent_id`, and `accepted_state` of
+`present`, `present`, `absent`, and `draining`, respectively. There is no
+loopback administration route for this: the retired `/api/runtime/model-intents`
+and `/api/runtime/control/*` routes answer 404.
 
 ### Print plan (side-effect-free)
 
