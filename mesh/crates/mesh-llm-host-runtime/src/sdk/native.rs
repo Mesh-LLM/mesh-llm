@@ -180,6 +180,52 @@ impl EmbeddedServeHandle {
             .await?;
         Ok(stream.cancel_on_shutdown(self.shutdown.subscribe()))
     }
+
+    /// Run one typed task against the provider that serves it, in process.
+    ///
+    /// The model is resolved locally first, then against discovered peers.
+    /// Dropping the future cancels the work and releases its slot, its in-flight
+    /// count and any on-demand residency lease.
+    pub async fn run_task(
+        &self,
+        model: &str,
+        request: crate::sdk::task::TaskRequest,
+    ) -> std::result::Result<crate::sdk::task::TaskResponse, crate::sdk::task::TaskError> {
+        self.run_task_cancellable(model, request, std::future::pending())
+            .await
+    }
+
+    /// Run one typed task until `cancelled` resolves.
+    ///
+    /// Cancellation is also structural: dropping this future stops the work, so
+    /// a caller that races it against its own deadline needs no token.
+    pub async fn run_task_cancellable(
+        &self,
+        model: &str,
+        request: crate::sdk::task::TaskRequest,
+        cancelled: impl std::future::Future<Output = ()> + Send,
+    ) -> std::result::Result<crate::sdk::task::TaskResponse, crate::sdk::task::TaskError> {
+        use crate::sdk::task::{TaskError, TaskResponse};
+        let node = self.native_node().map_err(TaskError::from_anyhow)?;
+        let mut shutdown = self.shutdown.subscribe();
+        let task: std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = std::result::Result<TaskResponse, TaskError>>
+                    + Send
+                    + '_,
+            >,
+        > = Box::pin(node.native_run_task(model, request));
+        tokio::pin!(cancelled);
+        tokio::select! {
+            biased;
+            _ = shutdown.changed() => Err(TaskError::new(
+                crate::sdk::task::TaskErrorKind::Cancelled,
+                "embedded runtime is shutting down",
+            )),
+            _ = &mut cancelled => Err(TaskError::cancelled()),
+            result = task => result,
+        }
+    }
 }
 
 pub(super) async fn wait_for_embedded_node(

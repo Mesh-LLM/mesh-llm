@@ -5,12 +5,15 @@ version.workspace = true
 edition = "2024"
 
 [features]
-default = ["web-ui", "dynamic-native-runtime"]
+default = ["web-ui", "dynamic-native-runtime", "onnx-task-runtime"]
 # Embed the React web console into the binary. Default on so the shipped
 # binary keeps shipping the console; turn off (`--no-default-features`)
 # for a lean variant that drops the embedded UI assets.
 web-ui = ["mesh-llm-host-runtime/web-ui"]
 dynamic-native-runtime = ["mesh-llm-host-runtime/dynamic-native-runtime"]
+# Serve ONNX task models from this node. The shipped binary keeps this on;
+# SDK and distribution builds leave it off and route task requests to peers.
+onnx-task-runtime = ["mesh-llm-host-runtime/onnx-task-runtime"]
 
 [lints]
 workspace = true
