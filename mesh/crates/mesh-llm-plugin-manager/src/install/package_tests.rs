@@ -52,6 +52,7 @@ fn replacement(
             min: Some("0.1.0".into()),
             max: None,
         }),
+        sha256: None,
     };
     build_installed_metadata(
         &resolved,

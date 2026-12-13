@@ -295,10 +295,10 @@ mod tests {
     use super::*;
     use crate::store::InstalledPluginMetadata;
 
-    const ENTRIES: &str = r#"{"name":"capsules","description":"Audit and provenance records","github_url":"https://github.com/Mesh-LLM/capsules","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","targets":["x86_64-unknown-linux-gnu"],"compatibility":{"min":"0.81.0"}}
-{"name":"blackboard","description":"Shared notes","github_url":"https://github.com/mesh-llm/blackboard","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","targets":["x86_64-unknown-linux-gnu"]}
-{"name":"windows-only","description":"A plugin with no Linux build","github_url":"https://github.com/mesh-llm/windows-only","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","targets":["x86_64-pc-windows-msvc"]}
-{"name":"stale","description":"A plugin the new host dropped","github_url":"https://github.com/mesh-llm/stale","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","targets":["x86_64-unknown-linux-gnu"],"compatibility":{"max":"0.80.0"}}
+    const ENTRIES: &str = r#"{"name":"capsules","description":"Audit and provenance records","github_url":"https://github.com/Mesh-LLM/capsules","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.1.0","sha256":{"x86_64-unknown-linux-gnu":"abababababababababababababababababababababababababababababababab"},"compatibility":{"min":"0.81.0"}}
+{"name":"blackboard","description":"Shared notes","github_url":"https://github.com/mesh-llm/blackboard","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.1.0","sha256":{"x86_64-unknown-linux-gnu":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"}}
+{"name":"windows-only","description":"A plugin with no Linux build","github_url":"https://github.com/mesh-llm/windows-only","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.1.0","sha256":{"x86_64-pc-windows-msvc":"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"}}
+{"name":"stale","description":"A plugin the new host dropped","github_url":"https://github.com/mesh-llm/stale","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.1.0","sha256":{"x86_64-unknown-linux-gnu":"1212121212121212121212121212121212121212121212121212121212121212"},"compatibility":{"max":"0.80.0"}}
 "#;
 
     const SETS: &str = r#"{"name":"recommended","description":"Recommended plugins for MeshLLM","plugins":["capsules","blackboard","windows-only","stale"]}"#;
@@ -446,8 +446,8 @@ mod tests {
             skipped: Vec::new(),
         };
         let catalog = PluginCatalog::parse_jsonl(
-            r#"{"name":"a","description":"A","github_url":"https://github.com/mesh-llm/a","author_email":"m@example.com","author_name":"A"}
-{"name":"b","description":"B","github_url":"https://github.com/mesh-llm/b","author_email":"m@example.com","author_name":"B"}"#,
+            r#"{"name":"a","description":"A","github_url":"https://github.com/mesh-llm/a","author_email":"m@example.com","author_name":"A","version":"v0.1.0","sha256":{"x86_64-unknown-linux-gnu":"abababababababababababababababababababababababababababababababab"}}
+{"name":"b","description":"B","github_url":"https://github.com/mesh-llm/b","author_email":"m@example.com","author_name":"B","version":"v0.1.0","sha256":{"x86_64-unknown-linux-gnu":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"}}"#,
         )
         .unwrap();
         // Both fail here (no GitHub reachable in tests); what matters is that

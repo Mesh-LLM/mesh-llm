@@ -12,9 +12,9 @@ metadata. Catalog/GitHub installs use
 `.zip` directly to `install_plugin_archive`, which uses the same extraction
 and package-validation boundary. Host upgrades judge every installed plugin
 through `plan_plugin_upgrades` and repair incompatible ones from their catalog
-entries through `repair_incompatible_plugins`; an install or repair takes the
-repository's newest stable release and verifies it against the digest GitHub
-reports for the asset. The retired bundled-default system survives
+entries through `repair_incompatible_plugins`; a catalog install or repair
+takes the release and archive the entry pins, verifying the digest for the
+platform and refusing bytes that differ. The retired bundled-default system survives
 only as the surface grants `legacy_defaults` records for migrated installs.
 It deliberately does not render CLI output; callers should render progress
 and status events in the host application. Primary consumers are

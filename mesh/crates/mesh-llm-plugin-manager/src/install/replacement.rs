@@ -6,11 +6,12 @@ use std::fs;
 use super::{
     InstallOutcome, PluginInstallOptions, PluginProgressEvent, PluginProgressReporter,
     ResolvedInstallSource, catalog_entry_source, download_asset,
+    ensure_asset_matches_catalog_sha256,
     package::{
         build_installed_metadata, refresh_install, retained_remote_install, stage_for_install,
         unchanged_install,
     },
-    source_matches,
+    required_plugin_asset_sha256, source_matches,
 };
 use crate::{
     archive::StagedPluginArchive,
@@ -145,8 +146,29 @@ async fn prepare_resolved_plugin(
     let asset = release
         .asset_by_name(&selected.name)
         .with_context(|| format!("selected asset '{}' missing from release", selected.name))?;
-    let (archive_path, verified_sha256) =
-        download_asset(release_client.http_client(), asset, progress).await?;
+    // The catalog pins the bytes for this platform, so its digest decides what
+    // is installed and GitHub's is only a cross-check; a reference that names
+    // no catalog entry has nothing but GitHub's digest to verify against.
+    let expected_sha256 = match resolved.sha256.as_deref() {
+        Some(pinned) => {
+            ensure_asset_matches_catalog_sha256(asset, pinned).with_context(|| {
+                format!(
+                    "release {} of {} does not match the archive the plugin catalog pins",
+                    release.tag_name,
+                    resolved.source.repo_slug()
+                )
+            })?;
+            pinned.to_string()
+        }
+        None => required_plugin_asset_sha256(asset)?,
+    };
+    let (archive_path, verified_sha256) = download_asset(
+        release_client.http_client(),
+        asset,
+        &expected_sha256,
+        progress,
+    )
+    .await?;
 
     progress.report(PluginProgressEvent::Extracting {
         asset: asset.name.clone(),

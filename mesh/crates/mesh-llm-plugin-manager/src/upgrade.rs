@@ -27,13 +27,13 @@ use crate::store::{InstalledPluginMetadata, PluginStore};
 /// What an upgrade can do with one installed plugin.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginUpgradeVerdict {
-    /// Compatible with the target host at its installed version. The catalog
-    /// names no release, so the plan cannot claim a newer one exists here;
-    /// `mesh-llm plugins update NAME` fetches the newest release.
+    /// Compatible with the target host at its installed version, so the plan
+    /// leaves it alone. `mesh-llm plugins update NAME` takes the release the
+    /// catalog pins.
     KeepCurrent,
-    /// Incompatible with the target host, and the catalog entry's repository
-    /// can supply a compatible release. Applied automatically on every host
-    /// upgrade path, attended or not, installing the newest stable release.
+    /// Incompatible with the target host, and the catalog entry can supply a
+    /// compatible release. Applied automatically on every host upgrade path,
+    /// attended or not, installing the pinned release.
     Repair { reason: String },
     /// Incompatible, and no verified usable update exists. The plugin must
     /// not run under the new host; the operator gets actionable guidance.
@@ -298,8 +298,8 @@ fn check_plugin(
             verdict: PluginUpgradeVerdict::Unknown { reason },
             ..base
         },
-        // Compatible with the target at its installed version. The catalog
-        // names no release, so this plan claims nothing about a newer one.
+        // Compatible with the target at its installed version, so this plan
+        // leaves it alone.
         _ => base,
     }
 }
@@ -448,9 +448,13 @@ mod tests {
         }
     }
 
+    /// The archive digest every test entry pins for the test platform.
+    const PINNED_SHA256: &str = "abababababababababababababababababababababababababababababababab";
+
     fn entry(name: &str, compatibility: &str) -> String {
         format!(
-            r#"{{"name":"{name}","description":"{name}","github_url":"https://github.com/mesh-llm/{name}","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","targets":["{TARGET}"]{compatibility}}}"#
+            r#"{{"name":"{name}","description":"{name}","github_url":"https://github.com/mesh-llm/{name}","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.1.0","sha256":{{"{TARGET}":"{PinnedDigest}"}}{compatibility}}}"#,
+            PinnedDigest = PINNED_SHA256,
         )
     }
 
@@ -513,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn a_compatible_plugin_stays_put_because_the_catalog_names_no_release() {
+    fn a_compatible_plugin_stays_put_whatever_release_the_catalog_pins() {
         let temp = tempfile::tempdir().unwrap();
         let store = PluginStore::new(temp.path());
         store
@@ -713,7 +717,7 @@ mod tests {
         store.save(&plugin).unwrap();
         // The catalog lists a Windows build only; this machine is Linux.
         let catalog = catalog(
-            r#"{"name":"capsules","description":"capsules","github_url":"https://github.com/mesh-llm/capsules","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","targets":["x86_64-pc-windows-msvc"],"compatibility":{"min":"0.1.0"}}"#,
+            r#"{"name":"capsules","description":"capsules","github_url":"https://github.com/mesh-llm/capsules","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.1.0","sha256":{"x86_64-pc-windows-msvc":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"},"compatibility":{"min":"0.1.0"}}"#,
         );
         let plan =
             plan_plugin_upgrades(&store, Some(&catalog), TARGET, "0.90.0", PROTOCOL).unwrap();

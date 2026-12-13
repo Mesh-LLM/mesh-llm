@@ -1,18 +1,18 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, bail};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
-use crate::source_ref::is_valid_name;
+use crate::source_ref::{PluginVersion, is_valid_name};
 use crate::target::PluginTarget;
 
 /// A named group of catalog plugin names, such as `recommended`.
 ///
 /// The catalog owns set membership; the host keeps no list of its own, so a
-/// membership change needs no host rebuild. A set carries no release pins:
-/// each referenced plugin entry names a repository, and an install takes that
-/// repository's newest stable release. A set never grants permissions.
+/// membership change needs no host rebuild. A set carries no pins of its own:
+/// each referenced plugin entry names a repository, a release and the archive
+/// digest it installs. A set never grants permissions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CatalogSet {
     pub name: String,
@@ -28,12 +28,17 @@ pub struct CatalogEntry {
     pub github_url: String,
     pub author_email: String,
     pub author_name: String,
-    /// The target triples this plugin publishes builds for. An install takes
-    /// the repository's newest stable release; this only says which platforms
-    /// the publisher claims. Empty means the catalog states nothing, and the
-    /// release's own assets decide.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub targets: BTreeSet<String>,
+    /// The release tag an install takes. A release and its assets are
+    /// rewritable by whoever holds the repository, so the catalog names the
+    /// release itself rather than accepting whatever is newest.
+    pub version: String,
+    /// The sha256 of that release's archive for each target triple, lowercase
+    /// hex. The catalog is the authority for the bytes an install lands:
+    /// whoever controls a plugin's repository can replace both a release and
+    /// the digest GitHub reports for it, so an install verifies the archive
+    /// against this digest and refuses any other bytes. The pinned triples are
+    /// also the platforms the entry publishes for; an entry pins at least one.
+    pub sha256: BTreeMap<String, String>,
     /// Which MeshLLM host versions the plugin works with. Absent for legacy
     /// entries: compatibility is then unknown, not excluded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -41,18 +46,52 @@ pub struct CatalogEntry {
 }
 
 impl CatalogEntry {
-    /// Whether the entry claims a build for `target`. An entry that lists no
-    /// targets claims nothing and is never refused here: the release lookup
-    /// and asset selection report a genuinely missing build.
+    /// The archive digest this entry pins for `target`, lowercase hex.
+    pub fn archive_sha256(&self, target: &str) -> Option<&str> {
+        self.sha256.get(target).map(String::as_str)
+    }
+
+    /// Whether the entry pins a build for `target`. It pins nothing for the
+    /// platforms it does not name, so an install for one is refused: a
+    /// platform with no digest has nothing to verify an archive against.
     pub fn supports_target(&self, target: &str) -> bool {
-        self.targets.is_empty() || self.targets.contains(target)
+        self.archive_sha256(target).is_some()
+    }
+
+    /// Lowercase the pinned digests, so a publisher's uppercase spelling of
+    /// the same digest verifies the same way and recorded digests compare
+    /// directly.
+    fn normalize(&mut self) {
+        for digest in self.sha256.values_mut() {
+            digest.make_ascii_lowercase();
+        }
     }
 
     fn validate(&self) -> Result<()> {
-        for target in &self.targets {
+        PluginVersion::new(self.version.clone()).with_context(|| {
+            format!(
+                "catalog entry '{}' has an invalid pinned version {:?}",
+                self.name, self.version
+            )
+        })?;
+        if self.sha256.is_empty() {
+            bail!(
+                "catalog entry '{}' pins no archive digest; an entry must name the sha256 of its \
+                 release archive for each platform it publishes for",
+                self.name
+            );
+        }
+        for (target, digest) in &self.sha256 {
             if !PluginTarget::is_supported_triple(target) {
                 bail!(
-                    "catalog entry '{}' has an unsupported target triple {target}",
+                    "catalog entry '{}' pins an archive for unsupported target triple {target}",
+                    self.name
+                );
+            }
+            if digest.len() != 64 || !digest.chars().all(|ch| ch.is_ascii_hexdigit()) {
+                bail!(
+                    "catalog entry '{}' pins an invalid sha256 for {target}: expected 64 hex \
+                     characters, found {digest:?}",
                     self.name
                 );
             }
@@ -79,8 +118,9 @@ impl PluginCatalog {
                 continue;
             }
             let context = format!("plugins.jsonl line {}", index + 1);
-            let entry: CatalogEntry = serde_json::from_str(line)
+            let mut entry: CatalogEntry = serde_json::from_str(line)
                 .with_context(|| format!("parse plugin entry in {context}"))?;
+            entry.normalize();
             entry.validate().with_context(|| context.clone())?;
             entry
                 .compatibility
@@ -333,13 +373,20 @@ fn ensure_members_exist(sets: &[CatalogSet], entries: &[CatalogEntry]) -> Result
 mod tests {
     use super::*;
 
+    /// A well-formed pinned digest, and two others, so a fixture reads as data
+    /// rather than as an assertion about a specific archive.
+    pub(crate) const DIGEST: &str =
+        "abababababababababababababababababababababababababababababababab";
+    const SECOND_DIGEST: &str = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
+    const THIRD_DIGEST: &str = "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef";
+
     #[test]
     fn parses_and_searches_catalog_jsonl() {
-        let catalog = PluginCatalog::parse_jsonl(
-            r#"{"name":"blackboard","description":"Shared notes","github_url":"https://github.com/mesh-llm/blackboard","author_email":"maintainers@meshllm.cloud","author_name":"Mesh LLM"}
-{"name":"notes","description":"Team notes","github_url":"https://github.com/acme/notes","author_email":"dev@example.com","author_name":"Acme"}
-"#,
-        )
+        let catalog = PluginCatalog::parse_jsonl(&format!(
+            r#"{{"name":"blackboard","description":"Shared notes","github_url":"https://github.com/mesh-llm/blackboard","author_email":"maintainers@meshllm.cloud","author_name":"Mesh LLM","version":"v0.1.0","sha256":{{"aarch64-apple-darwin":"{DIGEST}"}}}}
+{{"name":"notes","description":"Team notes","github_url":"https://github.com/acme/notes","author_email":"dev@example.com","author_name":"Acme","version":"v0.1.0","sha256":{{"x86_64-unknown-linux-gnu":"{SECOND_DIGEST}"}}}}
+"#
+        ))
         .unwrap();
         assert_eq!(catalog.entries().len(), 2);
         assert_eq!(
@@ -350,28 +397,108 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_states_which_platforms_it_publishes_for() {
-        let catalog = PluginCatalog::parse_jsonl(
-            r#"{"name":"notes","description":"Team notes","github_url":"https://github.com/acme/notes","author_email":"dev@example.com","author_name":"Acme","targets":["x86_64-unknown-linux-gnu"]}
-{"name":"plain","description":"Says nothing","github_url":"https://github.com/acme/plain","author_email":"dev@example.com","author_name":"Acme"}"#,
-        )
+    fn an_entry_pins_the_archive_it_publishes_for_each_platform() {
+        let catalog = PluginCatalog::parse_jsonl(&format!(
+            r#"{{"name":"notes","description":"Team notes","github_url":"https://github.com/acme/notes","author_email":"dev@example.com","author_name":"Acme","version":"v0.1.0","sha256":{{"x86_64-unknown-linux-gnu":"{DIGEST}"}}}}
+{{"name":"both","description":"Two platforms","github_url":"https://github.com/acme/both","author_email":"dev@example.com","author_name":"Acme","version":"v0.1.0","sha256":{{"x86_64-unknown-linux-gnu":"{SECOND_DIGEST}","aarch64-apple-darwin":"{THIRD_DIGEST}"}}}}"#
+        ))
         .unwrap();
         let notes = catalog.find_exact("notes").unwrap();
+        assert_eq!(
+            notes.archive_sha256("x86_64-unknown-linux-gnu"),
+            Some(DIGEST)
+        );
         assert!(notes.supports_target("x86_64-unknown-linux-gnu"));
-        assert!(!notes.supports_target("aarch64-apple-darwin"));
-        let plain = catalog.find_exact("plain").unwrap();
-        assert!(plain.targets.is_empty());
         assert!(
-            plain.supports_target("aarch64-apple-darwin"),
-            "an entry that lists no targets claims nothing and is not refused"
+            !notes.supports_target("aarch64-apple-darwin"),
+            "a platform with no pinned digest is one the entry does not publish for"
+        );
+        let both = catalog.find_exact("both").unwrap();
+        assert_eq!(
+            both.archive_sha256("aarch64-apple-darwin"),
+            Some(THIRD_DIGEST)
+        );
+        assert_eq!(both.sha256.len(), 2);
+    }
+
+    #[test]
+    fn an_entry_without_a_pinned_release_is_refused() {
+        let error = PluginCatalog::parse_jsonl(&format!(
+            r#"{{"name":"notes","description":"Team notes","github_url":"https://github.com/acme/notes","author_email":"dev@example.com","author_name":"Acme","sha256":{{"x86_64-unknown-linux-gnu":"{DIGEST}"}}}}"#
+        ))
+        .unwrap_err();
+        assert!(format!("{error:#}").contains("version"), "{error:#}");
+    }
+
+    #[test]
+    fn an_entry_without_a_digest_is_refused() {
+        let error = PluginCatalog::parse_jsonl(
+            r#"{"name":"notes","description":"Team notes","github_url":"https://github.com/acme/notes","author_email":"dev@example.com","author_name":"Acme","version":"v0.1.0"}"#,
+        )
+        .unwrap_err();
+        assert!(format!("{error:#}").contains("sha256"), "{error:#}");
+    }
+
+    #[test]
+    fn an_entry_with_a_malformed_pinned_version_is_refused() {
+        let error = PluginCatalog::parse_jsonl(&format!(
+            r#"{{"name":"notes","description":"Team notes","github_url":"https://github.com/acme/notes","author_email":"dev@example.com","author_name":"Acme","version":"not a version","sha256":{{"x86_64-unknown-linux-gnu":"{DIGEST}"}}}}"#
+        ))
+        .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("invalid pinned version"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn an_entry_must_pin_at_least_one_platform() {
+        let error = PluginCatalog::parse_jsonl(
+            r#"{"name":"notes","description":"Team notes","github_url":"https://github.com/acme/notes","author_email":"dev@example.com","author_name":"Acme","version":"v0.1.0","sha256":{}}"#,
+        )
+        .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("pins no archive digest"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn rejects_an_invalid_digest() {
+        let error = PluginCatalog::parse_jsonl(
+            r#"{"name":"notes","description":"Team notes","github_url":"https://github.com/acme/notes","author_email":"dev@example.com","author_name":"Acme","version":"v0.1.0","sha256":{"x86_64-unknown-linux-gnu":"abc"}}"#,
+        )
+        .unwrap_err();
+        assert!(format!("{error:#}").contains("invalid sha256"), "{error:#}");
+
+        let error = PluginCatalog::parse_jsonl(
+            r#"{"name":"notes","description":"Team notes","github_url":"https://github.com/acme/notes","author_email":"dev@example.com","author_name":"Acme","version":"v0.1.0","sha256":{"x86_64-unknown-linux-gnu":"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"}}"#,
+        )
+        .unwrap_err();
+        assert!(format!("{error:#}").contains("invalid sha256"), "{error:#}");
+    }
+
+    #[test]
+    fn a_pinned_digest_is_recorded_lowercase() {
+        let catalog = PluginCatalog::parse_jsonl(&format!(
+            r#"{{"name":"notes","description":"Team notes","github_url":"https://github.com/acme/notes","author_email":"dev@example.com","author_name":"Acme","version":"v0.1.0","sha256":{{"x86_64-unknown-linux-gnu":"{}"}}}}"#,
+            DIGEST.to_ascii_uppercase()
+        ))
+        .unwrap();
+        assert_eq!(
+            catalog
+                .find_exact("notes")
+                .unwrap()
+                .archive_sha256("x86_64-unknown-linux-gnu"),
+            Some(DIGEST)
         );
     }
 
     #[test]
     fn rejects_an_unsupported_target_triple() {
-        let error = PluginCatalog::parse_jsonl(
-            r#"{"name":"notes","description":"Team notes","github_url":"https://github.com/acme/notes","author_email":"dev@example.com","author_name":"Acme","targets":["x86_64-unknown-linux-gun"]}"#,
-        )
+        let error = PluginCatalog::parse_jsonl(&format!(
+            r#"{{"name":"notes","description":"Team notes","github_url":"https://github.com/acme/notes","author_email":"dev@example.com","author_name":"Acme","version":"v0.1.0","sha256":{{"x86_64-unknown-linux-gun":"{DIGEST}"}}}}"#
+        ))
         .unwrap_err();
         assert!(
             format!("{error:#}").contains("unsupported target triple"),
@@ -381,23 +508,27 @@ mod tests {
 
     #[test]
     fn rejects_duplicate_names() {
-        let err = PluginCatalog::parse_jsonl(
-            r#"{"name":"blackboard","description":"A","github_url":"https://github.com/mesh-llm/blackboard","author_email":"a@example.com","author_name":"A"}
-{"name":"blackboard","description":"B","github_url":"https://github.com/mesh-llm/blackboard2","author_email":"b@example.com","author_name":"B"}
-"#,
-        )
+        let err = PluginCatalog::parse_jsonl(&format!(
+            r#"{{"name":"blackboard","description":"A","github_url":"https://github.com/mesh-llm/blackboard","author_email":"a@example.com","author_name":"A","version":"v0.1.0","sha256":{{"x86_64-unknown-linux-gnu":"{DIGEST}"}}}}
+{{"name":"blackboard","description":"B","github_url":"https://github.com/mesh-llm/blackboard2","author_email":"b@example.com","author_name":"B","version":"v0.1.0","sha256":{{"x86_64-unknown-linux-gnu":"{SECOND_DIGEST}"}}}}
+"#
+        ))
         .unwrap_err();
         assert!(err.to_string().contains("duplicate"));
     }
 
-    const SET_ENTRIES: &str = r#"{"name":"capsules","description":"Audit and provenance records","github_url":"https://github.com/Mesh-LLM/capsules","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","targets":["x86_64-unknown-linux-gnu"],"compatibility":{"min":"0.81.0"}}
-{"name":"blackboard","description":"Shared notes","github_url":"https://github.com/mesh-llm/blackboard","author_email":"m@meshllm.cloud","author_name":"Mesh LLM"}
-"#;
+    fn set_entries() -> String {
+        format!(
+            r#"{{"name":"capsules","description":"Audit and provenance records","github_url":"https://github.com/Mesh-LLM/capsules","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.1.0","sha256":{{"x86_64-unknown-linux-gnu":"{DIGEST}"}},"compatibility":{{"min":"0.81.0"}}}}
+{{"name":"blackboard","description":"Shared notes","github_url":"https://github.com/mesh-llm/blackboard","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.1.0","sha256":{{"x86_64-unknown-linux-gnu":"{SECOND_DIGEST}"}}}}
+"#
+        )
+    }
 
     const RECOMMENDED_SET: &str = r#"{"name":"recommended","description":"Recommended plugins for MeshLLM","plugins":["capsules"]}"#;
 
     fn catalog_with_sets(sets: Vec<CatalogSet>) -> PluginCatalog {
-        PluginCatalog::parse_jsonl(SET_ENTRIES)
+        PluginCatalog::parse_jsonl(&set_entries())
             .unwrap()
             .with_sets(sets)
             .unwrap()
@@ -435,7 +566,7 @@ mod tests {
     fn a_pre_change_host_still_parses_a_plugins_file_with_sets_published() {
         // Set records never appear in plugins.jsonl; the plugins file keeps
         // parsing with the parser this code replaced, which knew no sets.
-        let catalog = PluginCatalog::parse_jsonl(SET_ENTRIES).unwrap();
+        let catalog = PluginCatalog::parse_jsonl(&set_entries()).unwrap();
         assert!(catalog.sets().is_empty());
         assert_eq!(catalog.entries().len(), 2);
     }
@@ -484,7 +615,7 @@ mod tests {
     #[test]
     fn set_records_validate_their_names_membership_and_references() {
         let unknown_member = RECOMMENDED_SET.replace(r#"["capsules"]"#, r#"["ghost"]"#);
-        let error = PluginCatalog::parse_jsonl(SET_ENTRIES)
+        let error = PluginCatalog::parse_jsonl(&set_entries())
             .unwrap()
             .with_sets(vec![
                 PluginCatalog::parse_set_json(&unknown_member, "recommended").unwrap(),
@@ -522,7 +653,7 @@ mod tests {
 
         // A set may not nest another set: members are plugin names only.
         let nested = r#"{"name":"outer","description":"Tries to nest","plugins":["recommended"]}"#;
-        let error = PluginCatalog::parse_jsonl(SET_ENTRIES)
+        let error = PluginCatalog::parse_jsonl(&set_entries())
             .unwrap()
             .with_sets(vec![
                 PluginCatalog::parse_set_json(nested, "outer").unwrap(),
@@ -546,7 +677,7 @@ mod tests {
 
     #[test]
     fn an_entry_with_malformed_compatibility_is_refused() {
-        let bad = SET_ENTRIES.replace(
+        let bad = set_entries().replace(
             r#""compatibility":{"min":"0.81.0"}"#,
             r#""compatibility":{"min":"soon"}"#,
         );

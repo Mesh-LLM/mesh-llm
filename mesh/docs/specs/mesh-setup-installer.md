@@ -140,9 +140,10 @@ question as it is.
 
 The catalog, not the host, owns both the set membership and each plugin's
 repository: membership changes need no mesh-llm release, and setup installs
-whatever the catalog's `recommended` set names today. Each install resolves
-that repository's newest stable release and verifies it against the digest
-GitHub reports for the asset before extracting it.
+whatever the catalog's `recommended` set names today. Each install takes the
+release and archive the catalog entry pins, verifying the digest for this
+platform before extracting it, so bytes the catalog has not pinned are never
+installed.
 
 A member the catalog lists no build for on this platform, or whose
 `compatibility` bounds exclude this host, is unavailable: setup leaves it out

@@ -75,6 +75,7 @@ fn stage_repair(
             version: None,
             from_catalog: false,
             compatibility: None,
+            sha256: None,
         },
         release_tag: "v2.0.0".into(),
         asset: GitHubReleaseAsset {

@@ -322,9 +322,10 @@ pub struct InstalledPluginMetadata {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub last_error: Option<String>,
     /// The SHA-256 the installed archive was verified against when it was
-    /// installed, which is the digest GitHub reported for the release asset.
-    /// Absent for a local `--archive` install and for metadata written before
-    /// installs recorded provenance.
+    /// installed: the digest the plugin catalog pins for this platform, or,
+    /// for a reference that names no catalog entry, the digest GitHub reported
+    /// for the release asset. Absent for a local `--archive` install and for
+    /// metadata written before installs recorded provenance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verified_sha256: Option<String>,
 }

@@ -237,11 +237,10 @@ pub async fn update_plugin(
 ) -> Result<InstallOutcome> {
     let store = PluginStore::new(&options.store_root);
     let current = store.load(name)?;
-    // A catalog entry names the package this install came from and the host
-    // versions it works with, so an explicit update takes that repository's
-    // newest stable release when it supports this host, and refuses an
-    // incompatible one rather than installing it. A plugin outside the
-    // catalog updates from its own repository as before.
+    // A catalog entry names the package this install came from, the host
+    // versions it works with, and the release and archive it pins, so an
+    // explicit update takes exactly that release when it supports this host.
+    // A plugin outside the catalog updates from its own repository as before.
     match catalog_update_entry(&current, options).await {
         Ok(Some(entry)) => {
             return update_from_catalog_entry(
@@ -269,6 +268,7 @@ pub async fn update_plugin(
         source,
         version: None,
         compatibility: None,
+        sha256: None,
         from_catalog: false,
     };
     install_resolved_plugin(
@@ -366,24 +366,58 @@ pub async fn install_catalog_entry(
     install_resolved_plugin(resolved, host_version, options, progress, None).await
 }
 
-/// The resolved catalog source for `entry`: its repository's newest stable
-/// release, refusing a plugin the catalog claims no build for on this
-/// platform and one that does not support `host_version`.
+/// The resolved catalog source for `entry`: the release and archive the entry
+/// pins, refusing a plugin the catalog pins no archive for on this platform and
+/// one that does not support `host_version`.
 fn catalog_entry_source(
     entry: &CatalogEntry,
     host_version: &str,
     options: &PluginInstallOptions,
 ) -> Result<ResolvedInstallSource> {
     ensure_compatible_for_host(entry, host_version)?;
-    ensure_publishes_for_target(entry, options.target.triple())?;
+    let sha256 = pinned_sha256(entry, options.target.triple())?;
+    let version = pinned_version(entry)?;
     let source = GitHubPluginSource::from_url(&entry.github_url)?;
     Ok(ResolvedInstallSource {
         plugin_name: entry.name.clone(),
         source,
-        version: None,
+        version: Some(version),
         compatibility: entry.compatibility.clone(),
+        sha256: Some(sha256),
         from_catalog: true,
     })
+}
+
+/// The release tag the entry pins, parsed so a malformed tag is refused with
+/// the entry's name rather than failing later in the release lookup.
+fn pinned_version(entry: &CatalogEntry) -> Result<PluginVersion> {
+    PluginVersion::new(entry.version.clone())
+        .with_context(|| format!("catalog entry '{}' pins an invalid version", entry.name))
+}
+
+/// Refuse an `@version` that is not the release the entry pins, so a name
+/// cannot be talked off its pin. The `v`-prefixed and bare spellings of the
+/// same version are both accepted.
+fn ensure_requested_version_matches(
+    entry: &CatalogEntry,
+    requested: Option<&PluginVersion>,
+) -> Result<()> {
+    let Some(requested) = requested else {
+        return Ok(());
+    };
+    let pinned = pinned_version(entry)?;
+    if pinned
+        .matching_segments()
+        .iter()
+        .any(|segment| segment == requested.as_str())
+    {
+        return Ok(());
+    }
+    bail!(
+        "catalog entry '{}' pins {}, not {requested}; refusing a release the catalog does not pin",
+        entry.name,
+        entry.version
+    )
 }
 
 /// Refuse a plugin whose declared compatibility excludes `host_version`.
@@ -403,29 +437,42 @@ pub(crate) fn ensure_compatible_for_host(entry: &CatalogEntry, host_version: &st
     Ok(())
 }
 
-/// Refuse a plugin the catalog does not claim to publish a build for on this
-/// platform, before any release lookup.
-pub(crate) fn ensure_publishes_for_target(entry: &CatalogEntry, target: &str) -> Result<()> {
-    if entry.supports_target(target) {
-        return Ok(());
-    }
-    bail!(
-        "catalog entry '{}' publishes no build for {target}",
-        entry.name
-    )
+/// The archive digest the catalog pins for `target`. The catalog is the
+/// authority for an install's bytes: whoever controls the plugin's repository
+/// can replace a release and the digest GitHub reports for it, so an install
+/// is bound to this digest. An entry that pins nothing for this platform
+/// publishes no build for it, and the install is refused before any release
+/// lookup.
+pub(crate) fn pinned_sha256(entry: &CatalogEntry, target: &str) -> Result<String> {
+    entry
+        .archive_sha256(target)
+        .map(str::to_string)
+        .with_context(|| {
+            format!(
+                "catalog entry '{}' pins no archive for {target}, so the catalog publishes no \
+                 build for this platform",
+                entry.name
+            )
+        })
 }
 
 struct ResolvedInstallSource {
     plugin_name: String,
     source: GitHubPluginSource,
-    /// The release to resolve: the `@version` the operator named, or `None`
-    /// for that repository's newest stable release.
+    /// The release to resolve: the tag the catalog pins, or the `@version` the
+    /// operator named, or `None` for that repository's newest stable release
+    /// (a reference that names no catalog entry).
     version: Option<PluginVersion>,
     /// The catalog entry's declared host compatibility, retained with the
     /// installed record so upgrades can judge it without re-deriving it from
     /// the catalog. A GitHub reference names no catalog entry, so there is
     /// none.
     compatibility: Option<HostCompatibility>,
+    /// The archive digest the catalog pins for this platform. A catalog
+    /// install verifies the download against it and refuses any other bytes;
+    /// a GitHub reference names no catalog entry, so there is none and GitHub's
+    /// reported digest is the only check.
+    sha256: Option<String>,
     /// Whether this install came from a catalog entry, which already knows
     /// the plugin name, so its release assets never supply it.
     from_catalog: bool,
@@ -445,13 +492,16 @@ async fn resolve_install_source(
                 .find_exact(&name)
                 .with_context(|| format!("plugin '{name}' was not found in the catalog"))?;
             ensure_compatible_for_host(entry, &options.host_version)?;
-            ensure_publishes_for_target(entry, options.target.triple())?;
+            ensure_requested_version_matches(entry, version.as_ref())?;
+            let sha256 = pinned_sha256(entry, options.target.triple())?;
+            let version = pinned_version(entry)?;
             let source = GitHubPluginSource::from_url(&entry.github_url)?;
             Ok(ResolvedInstallSource {
                 plugin_name: entry.name.clone(),
                 source,
-                version,
+                version: Some(version),
                 compatibility: entry.compatibility.clone(),
+                sha256: Some(sha256),
                 from_catalog: true,
             })
         }
@@ -460,19 +510,22 @@ async fn resolve_install_source(
             source,
             version,
             compatibility: None,
+            sha256: None,
             from_catalog: false,
         }),
     }
 }
 
-/// Download the asset and verify it against the digest GitHub reports for it.
-/// Returns the archive path and the digest the bytes were verified against.
+/// Download the asset and verify it against `expected_sha256`: the digest the
+/// catalog pins for this platform, or, for a reference that names no catalog
+/// entry, the digest GitHub reports for the asset. Returns the archive path and
+/// the digest the bytes were verified against.
 async fn download_asset(
     client: &Client,
     asset: &GitHubReleaseAsset,
+    expected_sha256: &str,
     progress: &mut impl PluginProgressReporter,
 ) -> Result<(PathBuf, String)> {
-    let expected_sha256 = required_plugin_asset_sha256(asset)?;
     progress.report(PluginProgressEvent::DownloadStarted {
         asset: asset.name.clone(),
         total_bytes: asset.size,
@@ -510,12 +563,12 @@ async fn download_asset(
     }
     temp.flush()
         .with_context(|| format!("flush plugin asset temp file {}", temp.path().display()))?;
-    verify_asset_sha256(&asset.name, &expected_sha256, hasher)?;
+    verify_asset_sha256(&asset.name, expected_sha256, hasher)?;
     let (_file, path) = temp.keep().context("persist plugin asset temp path")?;
     progress.report(PluginProgressEvent::DownloadFinished {
         asset: asset.name.clone(),
     });
-    Ok((path, expected_sha256))
+    Ok((path, expected_sha256.to_string()))
 }
 
 /// The digest GitHub reports for an asset, normalized to lowercase hex.
@@ -534,6 +587,28 @@ fn reported_asset_sha256(asset: &GitHubReleaseAsset) -> Result<Option<String>> {
         bail!("plugin asset {} has an invalid sha256 digest", asset.name);
     }
     Ok(Some(sha256))
+}
+
+/// Refuse an asset whose GitHub-reported digest is not the catalog-pinned one,
+/// before downloading it. The release object that reports the digest is as
+/// mutable as the assets beside it, so agreement is a cross-check and the
+/// catalog digest stays the authority: an asset that reports nothing is still
+/// downloaded and verified against the pinned digest alone.
+pub(crate) fn ensure_asset_matches_catalog_sha256(
+    asset: &GitHubReleaseAsset,
+    pinned: &str,
+) -> Result<()> {
+    let Some(reported) = reported_asset_sha256(asset)? else {
+        return Ok(());
+    };
+    if reported == pinned {
+        return Ok(());
+    }
+    bail!(
+        "plugin asset {} reports sha256 {reported}, not the catalog-pinned {pinned}; refusing \
+         bytes the catalog does not pin",
+        asset.name
+    )
 }
 
 fn required_plugin_asset_sha256(asset: &GitHubReleaseAsset) -> Result<String> {
@@ -557,7 +632,7 @@ mod source_matches_tests {
 
     fn entry() -> crate::catalog::CatalogEntry {
         PluginCatalog::parse_jsonl(
-            r#"{"name":"capsules","description":"Audit","github_url":"https://github.com/Mesh-LLM/capsules","author_email":"m@meshllm.cloud","author_name":"Mesh LLM"}"#,
+            r#"{"name":"capsules","description":"Audit","github_url":"https://github.com/Mesh-LLM/capsules","author_email":"m@meshllm.cloud","author_name":"Mesh LLM","version":"v0.1.0","sha256":{"x86_64-unknown-linux-gnu":"abababababababababababababababababababababababababababababababab"}}"#,
         )
         .unwrap()
         .find_exact("capsules")
@@ -862,6 +937,7 @@ mod tests {
             version: None,
             from_catalog: false,
             compatibility: None,
+            sha256: None,
         };
         let asset = GitHubReleaseAsset {
             name: "demo-v1.0.0-aarch64-apple-darwin.tar.gz".to_string(),
@@ -1119,11 +1195,18 @@ mod tests {
         time::Duration,
     };
 
-    /// A catalog entry that names a repository and one platform.
-    const CATALOG_LINE: &str = r#"{"name":"demo","description":"Demo","github_url":"https://github.com/mesh-llm/demo","author_email":"dev@example.com","author_name":"Mesh LLM","targets":["aarch64-apple-darwin"]}"#;
+    /// The archive digest the catalog pins for the demo plugin's macOS build.
+    const PINNED_SHA256: &str = "abababababababababababababababababababababababababababababababab";
 
-    /// The same plugin, claiming no platform at all.
-    const UNTARGETED_CATALOG_LINE: &str = r#"{"name":"demo","description":"Demo","github_url":"https://github.com/mesh-llm/demo","author_email":"dev@example.com","author_name":"Mesh LLM"}"#;
+    /// A catalog entry that names a repository and pins one platform's archive.
+    const CATALOG_LINE: &str = concat!(
+        r#"{"name":"demo","description":"Demo","github_url":"https://github.com/mesh-llm/demo","#,
+        r#""author_email":"dev@example.com","author_name":"Mesh LLM","version":"v0.1.0","sha256":{"#,
+        r#""aarch64-apple-darwin":"abababababababababababababababababababababababababababababababab"}}"#
+    );
+
+    /// The same plugin, pinning a release but no archive digest.
+    const UNPINNED_CATALOG_LINE: &str = r#"{"name":"demo","description":"Demo","github_url":"https://github.com/mesh-llm/demo","author_email":"dev@example.com","author_name":"Mesh LLM","version":"v0.1.0"}"#;
 
     /// Serve `body` as the plugin catalog from a one-shot local server, so a
     /// resolution test never reaches the live dataset.
@@ -1151,13 +1234,15 @@ mod tests {
     }
 
     /// Resolve a bare catalog name against a catalog served from a local
-    /// one-shot server, and report what release the install would resolve.
-    /// The catalog fetch is the only network call this makes.
+    /// one-shot server, and report what the install would resolve: the plugin
+    /// name, the release the operator asked for, and the digest the catalog
+    /// pins for this platform. The catalog fetch is the only network call this
+    /// makes.
     fn resolve_catalog_name(
         name: &str,
         catalog_body: &str,
         root: &std::path::Path,
-    ) -> Result<(String, Option<String>), String> {
+    ) -> Result<(String, Option<String>, Option<String>), String> {
         let options = PluginInstallOptions {
             store_root: root.join("store"),
             install_root: root.join("installed"),
@@ -1179,6 +1264,7 @@ mod tests {
                         (
                             resolved.plugin_name,
                             resolved.version.map(|version| version.as_str().to_string()),
+                            resolved.sha256,
                         )
                     })
             });
@@ -1212,26 +1298,50 @@ mod tests {
     }
 
     #[test]
-    fn a_named_install_takes_the_repositorys_newest_stable_release() {
+    fn a_named_install_takes_the_release_the_catalog_pins() {
         let temp = TempDir::new().unwrap();
-        let (plugin_name, version) = resolve_catalog_name("demo", CATALOG_LINE, temp.path())
-            .expect("a catalog entry resolves");
+        let (plugin_name, version, sha256) =
+            resolve_catalog_name("demo", CATALOG_LINE, temp.path())
+                .expect("a catalog entry resolves");
 
         assert_eq!(plugin_name, "demo");
         assert_eq!(
-            version, None,
-            "the catalog names no release, so the install resolves releases/latest"
+            version.as_deref(),
+            Some("v0.1.0"),
+            "the catalog names the release, so the install never resolves releases/latest"
+        );
+        assert_eq!(
+            sha256.as_deref(),
+            Some(PINNED_SHA256),
+            "the install is bound to the archive the catalog pins"
+        );
+    }
+
+    #[test]
+    fn a_named_install_of_another_release_than_the_catalog_pins_is_refused() {
+        let temp = TempDir::new().unwrap();
+        let error = resolve_catalog_name("demo@v0.9.9", CATALOG_LINE, temp.path())
+            .expect_err("a version the catalog does not pin must be refused");
+        assert!(
+            error.contains("refusing a release the catalog does not pin"),
+            "{error}"
         );
     }
 
     #[test]
     fn a_named_install_keeps_the_version_the_operator_asked_for() {
         let temp = TempDir::new().unwrap();
-        let (plugin_name, version) = resolve_catalog_name("demo@v0.1.0", CATALOG_LINE, temp.path())
-            .expect("an explicit version resolves");
+        let (plugin_name, version, sha256) =
+            resolve_catalog_name("demo@v0.1.0", CATALOG_LINE, temp.path())
+                .expect("an explicit version resolves");
 
         assert_eq!(plugin_name, "demo");
         assert_eq!(version.as_deref(), Some("v0.1.0"));
+        assert_eq!(
+            sha256.as_deref(),
+            Some(PINNED_SHA256),
+            "an explicit version is still bound to the pinned archive"
+        );
     }
 
     #[test]
@@ -1242,18 +1352,43 @@ mod tests {
         let error = resolve_catalog_name("demo", &windows_only, temp.path())
             .expect_err("no build for this platform must be refused before any download");
         assert!(
-            error.contains("publishes no build for aarch64-apple-darwin"),
+            error.contains("pins no archive for aarch64-apple-darwin"),
             "{error}"
         );
     }
 
     #[test]
-    fn a_named_install_of_an_entry_that_claims_no_platform_resolves() {
+    fn a_named_install_of_an_entry_that_pins_no_archive_is_refused() {
         let temp = TempDir::new().unwrap();
-        let (plugin_name, version) =
-            resolve_catalog_name("demo", UNTARGETED_CATALOG_LINE, temp.path())
-                .expect("an entry that claims no targets is not refused");
-        assert_eq!(plugin_name, "demo");
-        assert_eq!(version, None);
+        let error = resolve_catalog_name("demo", UNPINNED_CATALOG_LINE, temp.path())
+            .expect_err("an entry with no pinned digest has nothing to verify, so it is refused");
+        assert!(error.contains("sha256"), "{error}");
+    }
+
+    #[test]
+    fn a_pinned_digest_is_cross_checked_against_the_releases_own_digest() {
+        let pinned = "ab".repeat(32);
+        let mut asset = GitHubReleaseAsset {
+            name: "demo-v1.0.0-aarch64-apple-darwin.tar.gz".to_string(),
+            browser_download_url: "https://example.invalid/demo.tar.gz".to_string(),
+            size: None,
+            digest: Some(format!("sha256:{pinned}")),
+        };
+        ensure_asset_matches_catalog_sha256(&asset, &pinned)
+            .expect("the release's own digest matching the pin is the normal case");
+
+        asset.digest = Some(format!("sha256:{}", "cd".repeat(32)));
+        let error = ensure_asset_matches_catalog_sha256(&asset, &pinned)
+            .expect_err("a release whose digest is not the pinned one is refused before download");
+        assert!(
+            error.to_string().contains("not the catalog-pinned"),
+            "{error:?}"
+        );
+
+        asset.digest = None;
+        ensure_asset_matches_catalog_sha256(&asset, &pinned).expect(
+            "a release that reports no digest is still verified against the pinned one when \
+             the bytes land",
+        );
     }
 }

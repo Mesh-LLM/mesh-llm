@@ -613,7 +613,7 @@ membership or origin (`mesh_llm_plugin_manager::upgrade_gate`):
 | Installed plugin state | Attended upgrade | Unattended upgrade |
 |---|---|---|
 | Compatible, current | Keep version | Keep version |
-| Incompatible, compatible update available | Automatically update to the newest stable release; explain why | Automatically update; log why |
+| Incompatible, compatible release pinned | Automatically install the catalog-pinned release; explain why | Automatically install it; log why |
 | Incompatible, no usable update | Report failed repair; do not activate the plugin | Same; never prompt |
 | Compatibility unknown | Report unknown status and apply existing checks | Same |
 
@@ -624,7 +624,7 @@ data, surface grants, and the current enabled state. A required repair that
 cannot be made stops the managed upgrade before the new host is activated.
 Compatible plugins stay at their installed versions: the catalog names no
 release, so an upgrade neither knows nor advertises a newer one. Run
-`mesh-llm plugins update NAME` to take the newest stable release. If the catalog is unavailable, an upgrade
+`mesh-llm plugins update NAME` to take the catalog-pinned release. If the catalog is unavailable, an upgrade
 continues only when compatibility is established locally from what the
 installed records retain; otherwise it stays unapplied with an explanation.
 A node start never installs a missing set member; a plugin known to be
@@ -676,7 +676,11 @@ The canonical plugin file is `plugins.jsonl`. Each line describes one plugin:
   "github_url": "https://github.com/mesh-llm/cool-plugin",
   "author_email": "dev@example.com",
   "author_name": "Mesh LLM",
-  "targets": ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
+  "version": "v0.1.0",
+  "sha256": {
+    "aarch64-apple-darwin": "9f2c…",
+    "x86_64-unknown-linux-gnu": "41ab…"
+  },
   "compatibility": { "min": "0.81.0" }
 }
 ```
@@ -690,24 +694,26 @@ Required fields:
 | `github_url`   | GitHub repository URL used for install and update resolution.                                 |
 | `author_email` | Plugin author or maintainer email.                                                            |
 | `author_name`  | Plugin author or maintainer display name.                                                     |
+| `version`      | The release tag an install takes. Hosts released before the catalog carried digests resolve by this tag alone, so it must name a published, stable release. |
+| `sha256`       | The archive digest, lowercase hex, for each target triple the plugin publishes. The pinned platforms are the ones the entry publishes for: a platform with no digest resolves as unavailable in `plugins sets show` and setup's disclosure instead of failing at download. At least one platform must be pinned, and every key must be a triple the installer supports. |
 
 Optional fields:
 
 | Field | Meaning |
 | --- | --- |
-| `targets` | The target triples this plugin publishes builds for. A platform not listed resolves as unavailable in `plugins sets show` and setup's disclosure instead of failing at download. Absent means the catalog claims nothing and asset selection decides. Every listed triple must be one the installer supports. |
 | `compatibility` | **Inclusive** `{"min": "0.81.0", "max": "0.90.0"}` bounds (either may be absent) declaring which MeshLLM host versions the plugin works with. `max: "0.90.0"` includes `0.90.0`, but excludes `0.90.1`. An install refuses a plugin that excludes the target host; upgrades retain the value with the installed record as `host_compatibility`. Absent means unknown, never incompatible. |
 
-The catalog names no release. A catalog install resolves the repository's
-**newest stable release** (`releases/latest`, which GitHub already excludes
-pre-releases and drafts from) and verifies the archive against the SHA-256
-digest GitHub reports for that asset before extracting it. An asset with no
-digest is refused. That digest protects the transfer, not the release: whoever
-controls the repository can replace a release and the digest it reports, so the
-catalog grants no immutability. A new plugin version reaches operators by being
-published as a newer stable release; `@version` on a catalog name still selects
-one release explicitly, and `plugins update NAME` re-resolves the newest stable
-one.
+A catalog entry pins both the release and its bytes. A catalog install takes
+the **pinned release tag** and verifies the archive for this platform against
+the SHA-256 the entry pins before extracting it, refusing a mismatch. Whoever
+controls the plugin repository can replace a release and the digest GitHub
+reports for it, so GitHub's digest is only a cross-check and the catalog pin is
+the authority. A new plugin version therefore reaches operators when the entry
+names it: `version` and `sha256` change together, and `plugins update NAME`
+takes the pinned release. `@version` on a catalog name is accepted only when it
+is the pinned release. A reference that names no catalog entry (`owner/repo`, a
+repository URL, or a local archive) has no pin to verify against; there GitHub's
+reported digest is the only check.
 
 ### Plugin sets: `sets/`
 
