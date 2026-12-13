@@ -74,6 +74,15 @@ impl Cancel {
     }
 }
 
+struct StopOnDrop(Arc<Cancel>, tokio::task::JoinHandle<()>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.1.abort();
+        self.0.stop();
+    }
+}
+
 /// What a request ended with, besides the evidence being sent.
 enum Stop {
     Cancelled,
@@ -110,9 +119,13 @@ pub(crate) async fn serve_receipt_evidence(
         return Err(error("receipt evidence not found"));
     };
     let cancel = Arc::new(Cancel::default());
-    let watcher = tokio::spawn(watch(node.clone(), plugin_id, cancel.clone()));
+    // Dropped with this future: the watcher ends and a running lookup stops,
+    // also when the caller stops waiting for the answer.
+    let _stop = StopOnDrop(
+        cancel.clone(),
+        tokio::spawn(watch(node.clone(), plugin_id, cancel.clone())),
+    );
     let result = serve(store, request, cancel).await;
-    watcher.abort();
     match result {
         Ok(size_bytes) => Ok(ReceiptEvidenceResponse { size_bytes }),
         Err(Stop::Cancelled) => Err(error(
@@ -164,6 +177,12 @@ async fn serve(
             .map_err(|error| Stop::Failed(format!("evidence read: {error}")))?;
         if read == 0 {
             break;
+        }
+        // A file that grew after it was opened is not sent past its length.
+        if sent + read as u64 > len {
+            return Err(Stop::Failed(
+                "the evidence file changed while it was sent".into(),
+            ));
         }
         hasher.update(&chunk[..read]);
         cancel
@@ -221,11 +240,10 @@ fn check_endpoint(request: &ReceiptEvidenceRequest) -> Result<(), &'static str> 
     let endpoint = request.endpoint.as_str();
     match StreamTransportKind::try_from(request.transport_kind) {
         Ok(StreamTransportKind::StreamUnixSocket) => {
-            if std::path::Path::new(endpoint).is_absolute() {
-                Ok(())
-            } else {
-                Err("the evidence stream must be an absolute Unix socket path")
+            if !std::path::Path::new(endpoint).is_absolute() {
+                return Err("the evidence stream must be an absolute Unix socket path");
             }
+            owned_by_this_account(std::path::Path::new(endpoint))
         }
         Ok(StreamTransportKind::StreamNamedPipe) => {
             if endpoint.starts_with(r"\\.\pipe\") {
@@ -236,6 +254,28 @@ fn check_endpoint(request: &ReceiptEvidenceRequest) -> Result<(), &'static str> 
         }
         _ => Err("the evidence stream must be a local Unix socket or named pipe"),
     }
+}
+
+/// The socket must be this account's own and closed to others, so the bytes
+/// go to a listener the node's own user made (the SDK makes it so), not to one
+/// another account left at a path it guessed.
+#[cfg(unix)]
+fn owned_by_this_account(path: &std::path::Path) -> Result<(), &'static str> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let meta =
+        std::fs::symlink_metadata(path).map_err(|_| "the evidence stream socket does not exist")?;
+    // SAFETY: geteuid takes no arguments and cannot fail.
+    let me = unsafe { libc::geteuid() };
+    if meta.file_type().is_socket() && meta.uid() == me && meta.mode() & 0o077 == 0 {
+        Ok(())
+    } else {
+        Err("the evidence stream socket must be this account's own, and closed to others")
+    }
+}
+
+#[cfg(not(unix))]
+fn owned_by_this_account(_path: &std::path::Path) -> Result<(), &'static str> {
+    Ok(())
 }
 
 fn error(message: impl Into<String>) -> ErrorResponse {
@@ -288,6 +328,8 @@ mod tests {
     ) -> (ReceiptEvidenceRequest, tokio::net::UnixListener) {
         let path = dir.join("side.sock");
         let listener = tokio::net::UnixListener::bind(&path).unwrap();
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600))
+            .unwrap();
         let request = ReceiptEvidenceRequest {
             digest: digest.into(),
             stream_id: "s".into(),
@@ -400,7 +442,25 @@ mod tests {
                 endpoint: endpoint.into(),
             })
         };
-        assert!(asking(StreamUnixSocket, "/tmp/evidence.sock").is_ok());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("evidence.sock");
+            let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+            let endpoint = path.to_str().unwrap();
+            let set = |mode| std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode));
+            set(0o600).unwrap();
+            assert!(asking(StreamUnixSocket, endpoint).is_ok());
+            // open to other accounts, not a socket, or not there: refused
+            set(0o666).unwrap();
+            assert!(asking(StreamUnixSocket, endpoint).is_err());
+            let plain = dir.path().join("plain");
+            std::fs::write(&plain, b"x").unwrap();
+            std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o600)).unwrap();
+            assert!(asking(StreamUnixSocket, plain.to_str().unwrap()).is_err());
+            assert!(asking(StreamUnixSocket, "/nonexistent/evidence.sock").is_err());
+        }
         assert!(asking(StreamUnixSocket, "evidence.sock").is_err());
         assert!(asking(StreamNamedPipe, r"\\.\pipe\evidence").is_ok());
         assert!(asking(StreamNamedPipe, r"\\other-host\pipe\evidence").is_err());
@@ -414,14 +474,18 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let (store, digest) = kept(state.path(), &"x".repeat(16 << 20), 1);
         let (request, listener) = request_for(state.path(), &digest).await;
+        let (accepted_tx, accepted_rx) = tokio::sync::oneshot::channel();
         let _plugin = tokio::spawn(async move {
             let (_stream, _) = listener.accept().await.unwrap();
+            let _ = accepted_tx.send(());
             tokio::time::sleep(Duration::from_secs(120)).await;
         });
         let cancel = Arc::new(Cancel::default());
         let revoker = cancel.clone();
         tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(300)).await;
+            // after the host is connected and its writes are blocked
+            accepted_rx.await.unwrap();
+            tokio::time::sleep(Duration::from_millis(500)).await;
             revoker.stop();
         });
         let started = tokio::time::Instant::now();
@@ -431,5 +495,16 @@ mod tests {
             started.elapsed() < Duration::from_secs(10),
             "the revocation waited for the plugin's write timeout"
         );
+    }
+
+    #[tokio::test]
+    async fn dropping_the_request_stops_its_watcher_and_lookup() {
+        let cancel = Arc::new(Cancel::default());
+        let watcher = tokio::spawn(std::future::pending::<()>());
+        let abort = watcher.abort_handle();
+        drop(StopOnDrop(cancel.clone(), watcher));
+        assert!(cancel.is_stopped());
+        tokio::task::yield_now().await;
+        assert!(abort.is_finished());
     }
 }

@@ -839,7 +839,7 @@ mod tests {
         pending: PendingHostResponses,
         bytes: &'static [u8],
         size: Option<u64>,
-    ) -> tokio::task::JoinHandle<()> {
+    ) -> tokio::task::JoinHandle<String> {
         tokio::spawn(async move {
             use tokio::io::AsyncWriteExt;
             let request = outbound_rx.recv().await.unwrap();
@@ -873,6 +873,7 @@ mod tests {
                     ..Default::default()
                 }))
                 .unwrap();
+            asked.endpoint
         })
     }
 
@@ -948,19 +949,13 @@ mod tests {
             .request_receipt_evidence(&"a".repeat(64), &mut out)
             .await
             .unwrap_err();
-        host.await.unwrap();
+        let endpoint = host.await.unwrap();
         assert!(error.to_string().contains("not found"), "{error}");
         assert!(out.is_empty());
-        let sock = std::fs::read_dir(std::env::temp_dir())
-            .unwrap()
-            .flatten()
-            .any(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .contains(&format!("receipt-evidence-{}", std::process::id()))
-            });
-        assert!(!sock, "the SDK left its socket file behind");
+        assert!(
+            !std::path::Path::new(&endpoint).exists(),
+            "the SDK left its socket file behind: {endpoint}"
+        );
     }
 
     #[tokio::test]

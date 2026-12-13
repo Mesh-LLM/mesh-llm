@@ -411,14 +411,19 @@ fn assert_same_response_commitment(
             .unwrap()
     };
     let (buyer, seller) = (terminal(buyer_events), terminal(seller_events));
-    for field in ["sha256", "byte_count"] {
-        // a side that omitted the commitment would read as null on both
-        assert!(
-            buyer["response_wire_commitment"][field].is_string()
-                || buyer["response_wire_commitment"][field].is_number(),
-            "the gateway committed no {field}: {buyer}"
-        );
-    }
+    // a side that committed nothing (or an empty body) must not pass by
+    // matching the other one
+    let sha = buyer["response_wire_commitment"]["sha256"].as_str();
+    assert!(
+        sha.is_some_and(|sha| sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit())),
+        "the gateway committed no SHA-256: {buyer}"
+    );
+    assert!(
+        buyer["response_wire_commitment"]["byte_count"]
+            .as_u64()
+            .is_some_and(|count| count > 0),
+        "the gateway committed no bytes: {buyer}"
+    );
     for field in ["sha256", "byte_count", "incomplete"] {
         assert_eq!(
             buyer["response_wire_commitment"][field], seller["response_wire_commitment"][field],

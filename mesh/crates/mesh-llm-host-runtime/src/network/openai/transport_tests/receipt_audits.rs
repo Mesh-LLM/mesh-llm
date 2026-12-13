@@ -387,6 +387,8 @@ async fn a_granted_plugin_fetches_the_evidence_of_a_failed_audit() {
 
     let socket = mesh.gateway_state.path().join("evidence.sock");
     let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    // as the plugin SDK leaves it: the owner's alone
+    std::fs::set_permissions(&socket, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
     let request = crate::plugin::proto::ReceiptEvidenceRequest {
         digest,
         stream_id: "evidence".into(),

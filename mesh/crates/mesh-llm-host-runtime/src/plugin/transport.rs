@@ -959,7 +959,13 @@ fn forward_plugin_receipt_evidence_request(
         .await;
         let response = match queued {
             Ok(Ok(())) => {
-                match tokio::time::timeout(RECEIPT_EVIDENCE_REQUEST_TIMEOUT, response_rx).await {
+                // Dropping `response_rx` when the plugin connection ends tells
+                // the handler nobody waits for the evidence any more.
+                let waited = tokio::select! {
+                    waited = tokio::time::timeout(RECEIPT_EVIDENCE_REQUEST_TIMEOUT, response_rx) => waited,
+                    () = outbound_tx.closed() => return,
+                };
+                match waited {
                     Ok(Ok(response)) => response,
                     Ok(Err(_)) => Err(plugin_mesh_stream_error(
                         "Receipt evidence handler dropped the response",
@@ -1057,6 +1063,10 @@ fn forward_plugin_notification(
 #[cfg(test)]
 #[path = "transport_peer_auth_tests.rs"]
 mod peer_auth_tests;
+
+#[cfg(test)]
+#[path = "transport_receipt_evidence_tests.rs"]
+mod receipt_evidence_tests;
 
 /// The plugin a connection's message is from: always the plugin the
 /// connection belongs to. An envelope naming another plugin is not believed,

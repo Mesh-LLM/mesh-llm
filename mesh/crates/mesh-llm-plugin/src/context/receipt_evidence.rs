@@ -59,7 +59,14 @@ impl PluginContext<'_> {
         };
         // The socket file stays on disk unless the host connects, so it is
         // removed on every way out of this call.
-        let _socket = SocketFile(endpoint);
+        // closed to every other account before the host is told where it is
+        #[cfg(unix)]
+        let _socket = {
+            use std::os::unix::fs::PermissionsExt;
+            let socket = SocketFile(std::path::PathBuf::from(&endpoint));
+            std::fs::set_permissions(&socket.0, std::fs::Permissions::from_mode(0o600))?;
+            socket
+        };
 
         let request_id = next_host_request_id();
         let (tx, rx) = oneshot::channel();
@@ -150,12 +157,13 @@ fn refusal<T>(answer: proto::Envelope) -> Result<T> {
     }
 }
 
-/// Removes a bound Unix socket's file when dropped (a no-op for a pipe).
-struct SocketFile(String);
+/// Removes a bound Unix socket's file when dropped.
+#[cfg(unix)]
+struct SocketFile(std::path::PathBuf);
 
+#[cfg(unix)]
 impl Drop for SocketFile {
     fn drop(&mut self) {
-        #[cfg(unix)]
         let _ = std::fs::remove_file(&self.0);
     }
 }
