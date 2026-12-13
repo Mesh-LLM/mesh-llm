@@ -8690,7 +8690,7 @@ section.hero.stage2-scroll .hero-title-loop { top: 84px; bottom: auto; }
 .nav-download__menu svg, .download-row svg { width: 16px; height: 16px; }
 .modes-band { padding: 56px 0 8px; }
 .modes-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.mode-card { display: grid; gap: 10px; padding: 24px; border: 1px solid var(--line); border-radius: 10px; background: #0e1014; }
+.mode-card { display: grid; gap: 10px; padding: 24px; border: 1px solid var(--line); border-radius: 8px; background: #0e1014; }
 .mode-card__kicker { font-family: var(--mono); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: #60a5fa; }
 .mode-card h3 { font-size: 1.375rem; font-weight: 650; color: #f4f4f5; margin: 0; }
 .mode-card p { color: #a1a1aa; margin: 0; line-height: 1.6; }
@@ -8704,9 +8704,9 @@ section.hero.stage2-scroll .hero-title-loop { top: 84px; bottom: auto; }
 .grow { padding: 72px 0 24px; }
 .grow h2 { font-size: clamp(2rem, 5vw, 3.75rem); line-height: 0.98; margin: 0 0 32px; }
 .grow-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.grow-grid > div { padding: 22px; border: 1px solid var(--line); border-radius: 10px; background: #0e1014; }
-.grow-num { font-family: var(--mono); font-size: 0.75rem; color: #22c55e; }
-.grow-grid h3 { margin: 8px 0 6px; font-size: 1.125rem; font-weight: 650; color: #f4f4f5; }
+.grow-grid > div { padding: 22px; border: 1px solid var(--line); border-radius: 8px; background: #0e1014; }
+.grow-num { font-family: var(--mono); font-size: 0.75rem; color: #71717a; }
+.grow-grid h3 { margin: 8px 0 6px; font-size: 1.125rem; font-weight: 700; line-height: 1.05; color: #f4f4f5; }
 .grow-grid p { margin: 0; color: #a1a1aa; line-height: 1.6; }
 .topology-extras { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 .topology-extras > * { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: rgba(14,16,20,0.8); }
@@ -8722,8 +8722,9 @@ a.topology-extras > *:hover, .topology-extras a:hover { border-color: #60a5fa; }
 section.hero.stage2-scroll .hero-title-loop { top: 76px; }
 @media (min-width: 64rem) { section.hero.stage2-scroll .hero-viz { top: 170px; bottom: calc(var(--hero-footer-h, 260px) - 110px); } }
 @media (min-width: 64rem) { section.hero.stage2-scroll .hero-title-loop { --hero-title-width: 60rem; } section.hero.stage2-scroll .hero-title-subtitle { min-height: 1.6em; } }
-body.is-stage2-active section.hero.stage2-scroll .hero-footer { opacity: 0 !important; pointer-events: none !important; transition: opacity 200ms; }
+body.is-stage2-active section.hero.stage2-scroll .hero-footer { opacity: 0 !important; pointer-events: none !important; visibility: hidden; transition: opacity 200ms, visibility 0s 200ms; }
 .topology-extras--row { grid-template-columns: repeat(2, 1fr); }
+@media (max-width: 40rem) { .topology-extras--row { grid-template-columns: 1fr; } }
 .topology .x-split { display: none; }
 .topology:has(#topology-tab-split[aria-selected="true"]) .x-split { display: grid; }
 .topology:has(#topology-tab-split[aria-selected="true"]) .x-route { display: none; }
