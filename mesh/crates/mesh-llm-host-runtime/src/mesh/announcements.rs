@@ -5,7 +5,7 @@
 
 use super::{
     ModelDemand, ModelRuntimeDescriptor, Node, NodeRole, PeerAnnouncement, ServedModelDescriptor,
-    ServedModelIdentity, ServedModelMetadata, SignedNodeOwnership, infer_remote_served_descriptors,
+    SignedNodeOwnership, infer_remote_served_descriptors,
 };
 use crate::mesh::requirements::current_time_unix_ms;
 use crate::models::append_external_inference_models;
@@ -213,34 +213,13 @@ impl Node {
         endpoints
             .into_iter()
             .flat_map(|endpoint| {
-                let workload_class = crate::plugin::inference_routing::endpoint_workload_class(
-                    endpoint.protocol.as_deref(),
-                );
-                endpoint
-                    .models
-                    .into_iter()
-                    .map(move |model_name| ServedModelDescriptor {
-                        identity: ServedModelIdentity {
-                            model_name,
-                            ..Default::default()
-                        },
-                        capabilities_known: true,
-                        capabilities: crate::models::ModelCapabilities {
-                            audio: if workload_class
-                                == crate::mesh::ModelWorkloadClass::SpeechRecognition
-                            {
-                                crate::models::CapabilityLevel::Supported
-                            } else {
-                                crate::models::CapabilityLevel::None
-                            },
-                            ..Default::default()
-                        },
-                        metadata: Some(ServedModelMetadata {
-                            workload_class: Some(workload_class),
-                            ..Default::default()
-                        }),
-                        ..Default::default()
-                    })
+                let protocol = endpoint.protocol;
+                endpoint.models.into_iter().map(move |model_name| {
+                    crate::plugin::inference_routing::plugin_inference_descriptor(
+                        &model_name,
+                        protocol.as_deref(),
+                    )
+                })
             })
             .collect()
     }

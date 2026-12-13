@@ -368,9 +368,11 @@ mod tests {
                         context_length: Some(8192),
                         thinking: None,
                         backend: None,
+                        task_executor: None,
                         port: 0,
                         capabilities: Default::default(),
                         workload_class: mesh::ModelWorkloadClass::CausalGeneration,
+                        discovery_metadata: None,
                         receipts,
                     },
                 )
@@ -538,9 +540,11 @@ mod tests {
                     context_length: Some(4096),
                     thinking: None,
                     backend: None,
+                    task_executor: None,
                     port: 0,
                     capabilities: crate::models::ModelCapabilities::default(),
                     workload_class: mesh::ModelWorkloadClass::CausalGeneration,
+                    discovery_metadata: None,
                     receipts,
                 },
             )

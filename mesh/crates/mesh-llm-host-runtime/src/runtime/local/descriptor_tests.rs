@@ -22,6 +22,7 @@ async fn workload_publication_and_weights_digest_preserve_each_other() {
                     model_name,
                     capabilities,
                     workload_class,
+                    None,
                 )
             };
             if !digest_first {

@@ -12,6 +12,7 @@ const PATH: &str = "/v1/chat/completions";
 
 async fn serving_session(
     workload: ModelWorkloadClass,
+    file: &str,
 ) -> (
     ClientSession,
     Endpoint,
@@ -31,7 +32,7 @@ async fn serving_session(
                 model_name: "local-runtime".into(),
                 source_kind: ModelSourceKind::HuggingFace.into(),
                 repository: Some("org/model".into()),
-                artifact: Some("tiny.gguf".into()),
+                artifact: Some(file.into()),
                 ..Default::default()
             }),
             metadata: Some(ServedModelMetadata {
@@ -88,17 +89,24 @@ impl OpenAiStreamListener for Events {
 
 #[tokio::test]
 async fn automatic_and_artifact_requests_use_the_serving_peers_runtime() {
-    for (workload, path) in [
-        (ModelWorkloadClass::CausalGeneration, PATH),
+    for (workload, path, file) in [
+        (ModelWorkloadClass::CausalGeneration, PATH, "tiny.gguf"),
         (
             ModelWorkloadClass::CausalGeneration,
             "/v1/responses/compact",
+            "tiny.gguf",
         ),
-        (ModelWorkloadClass::Embedding, "/v1/embeddings"),
-        (ModelWorkloadClass::Rerank, "/v1/rerank"),
+        (ModelWorkloadClass::Embedding, "/v1/embeddings", "tiny.gguf"),
+        (
+            ModelWorkloadClass::Embedding,
+            "/v1/embeddings",
+            "onnx/model.onnx",
+        ),
+        (ModelWorkloadClass::Rerank, "/v1/rerank", "tiny.gguf"),
     ] {
-        let (client, peer, mut requests) = serving_session(workload).await;
-        for model in ["auto", "mesh", ARTIFACT] {
+        let (client, peer, mut requests) = serving_session(workload, file).await;
+        let artifact = format!("org/model:{file}");
+        for model in ["auto", "mesh", &artifact] {
             let body = json!({"model": model}).to_string();
             let serve = async {
                 let mut send = request_body(&mut requests, false, path).await;
@@ -136,7 +144,7 @@ async fn automatic_and_artifact_requests_use_the_serving_peers_runtime() {
             );
         }
         for suffix in ["@private", "@incognito"] {
-            let body = json!({"model": format!("{ARTIFACT}{suffix}")}).to_string();
+            let body = json!({"model": format!("{artifact}{suffix}")}).to_string();
             assert_eq!(client.request(PATH, &body).await.unwrap().status_code, 503);
             let (tx, mut rx) = mpsc::unbounded_channel();
             client.stream(PATH, &body, "id", &Events(tx)).await.unwrap();
@@ -165,7 +173,8 @@ async fn start_sse(requests: &mut mpsc::UnboundedReceiver<(SendStream, RecvStrea
 
 #[tokio::test]
 async fn chunked_sse_completes_and_dropping_an_active_stream_stops_the_peer() {
-    let (client, peer, mut requests) = serving_session(ModelWorkloadClass::CausalGeneration).await;
+    let (client, peer, mut requests) =
+        serving_session(ModelWorkloadClass::CausalGeneration, "tiny.gguf").await;
     let (tx, mut events) = mpsc::unbounded_channel();
     let listener = Events(tx);
     let body = json!({"model": ARTIFACT}).to_string();

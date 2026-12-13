@@ -34,7 +34,7 @@ pub fn public_model_id_from_identity(identity: &ServedModelIdentity) -> Option<S
 /// A descriptor identity carries enough information for
 /// `public_model_id_from_identity` to produce an ID that round-trips
 /// to the same model. For HuggingFace that means the `artifact` field
-/// (the GGUF file name) is present so the exact artifact can be
+/// (the GGUF file or ONNX graph) is present so the exact artifact can be
 /// selected. Catalog identities always carry a `canonical_ref` with the
 /// selector baked in.
 fn descriptor_can_produce_lossless_id(identity: &ServedModelIdentity) -> bool {
@@ -50,6 +50,12 @@ pub fn advertised_id(descriptor: Option<&ServedModelDescriptor>) -> Option<Strin
     descriptor_can_produce_lossless_id(identity)
         .then(|| public_model_id_from_identity(identity))
         .flatten()
+}
+
+/// Exact file selectors can be mapped back to the selected peer's runtime name.
+pub fn is_artifact_id(id: &str) -> bool {
+    let file = id.rsplit_once('#').map_or(id, |(base, _)| base);
+    file.ends_with(".gguf") || file.ends_with(".onnx")
 }
 
 /// Previous clients used a quant-only selector. The caller must check that

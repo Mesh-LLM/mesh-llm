@@ -39,9 +39,7 @@ fn skippy_stage_subprotocol(ann: &PeerAnnouncement) -> crate::proto::node::MeshS
             .push(skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_PERSISTENT_LANE_MARKER.to_string());
     }
     if ann.stage_protocol_generation_supported {
-        features.push(
-            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V19.to_string(),
-        );
+        features.push(skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_GENERATION.to_string());
     }
     if ann.stage_protocol_v17_supported {
         features.push(STAGE_GENERATION_V17.to_string());
@@ -313,6 +311,10 @@ fn local_model_metadata_to_proto(
             }
         }),
         workload_class: metadata.workload_class.map(local_workload_class_to_proto),
+        artifact_format: metadata.artifact_format.clone(),
+        operations: metadata.operations.clone(),
+        input_modalities: metadata.input_modalities.clone(),
+        output_modalities: metadata.output_modalities.clone(),
         architecture: metadata.architecture.clone(),
         parameter_size: metadata.parameter_size.clone(),
         parameter_count_b: metadata.parameter_count_b,
@@ -344,6 +346,8 @@ fn local_workload_class_to_proto(workload: crate::mesh::ModelWorkloadClass) -> i
         Local::DocumentOcr => Proto::DocumentOcr as i32,
         Local::ImageTextSimilarity => Proto::ImageTextSimilarity as i32,
         Local::DepthEstimation => Proto::DepthEstimation as i32,
+        Local::ImageClassification => Proto::ImageClassification as i32,
+        Local::Transcription => Proto::Transcription as i32,
         // Preserve explicit denial when relaying metadata. Zero is the legacy
         // unspecified value and must not erase an unknown workload.
         Local::Unknown => -1,
@@ -1145,7 +1149,7 @@ pub(crate) fn proto_ann_to_local(
         artifact_transfer_supported: supports_skippy_artifact_transfer(&pa.subprotocols),
         stage_protocol_generation_supported: supports_skippy_stage_generation(
             &pa.subprotocols,
-            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V19,
+            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_GENERATION,
         ),
         stage_protocol_v17_supported: supports_skippy_stage_generation(
             &pa.subprotocols,
@@ -1533,6 +1537,10 @@ mod tests {
             crate::mesh::ModelWorkloadClass::Decision,
             crate::mesh::ModelWorkloadClass::SpeechRecognition,
             crate::mesh::ModelWorkloadClass::DocumentOcr,
+            crate::mesh::ModelWorkloadClass::ImageTextSimilarity,
+            crate::mesh::ModelWorkloadClass::DepthEstimation,
+            crate::mesh::ModelWorkloadClass::ImageClassification,
+            crate::mesh::ModelWorkloadClass::Transcription,
             crate::mesh::ModelWorkloadClass::Unknown,
         ] {
             let local = crate::mesh::ServedModelMetadata {

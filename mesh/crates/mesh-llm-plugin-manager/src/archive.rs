@@ -7,8 +7,8 @@ use anyhow::{Context, Result, bail};
 use flate2::read::GzDecoder;
 
 use crate::{
-    placement::{reject_escaping_links, replace_plugin_dir},
-    plugin_toml::read_plugin_toml,
+    placement::{PluginPlacement, place_plugin_dir, reject_escaping_links},
+    plugin_toml::{PluginToml, read_plugin_toml},
     source_ref::is_valid_name,
     store::{
         InstalledPluginManifestMetadata, InstalledPluginWebUiMetadata,
@@ -26,6 +26,9 @@ const WEB_UI_CONTRIBUTION_SLOTS: [&str; 2] = ["chat_message", "logs_request"];
 pub struct ExtractedPluginArchive {
     pub install_path: PathBuf,
     pub manifest: Option<InstalledPluginManifestMetadata>,
+    /// The packaging metadata the archive itself declares, including any
+    /// host-compatibility bounds.
+    pub plugin_toml: PluginToml,
 }
 
 /// A plugin archive extracted and validated in a staging directory, not yet
@@ -38,20 +41,37 @@ pub struct StagedPluginArchive {
     install_dir: PathBuf,
     plugin_name: String,
     pub manifest: Option<InstalledPluginManifestMetadata>,
+    plugin_toml: PluginToml,
 }
 
 impl StagedPluginArchive {
+    /// Package declarations available before any installed files are replaced.
+    pub fn plugin_toml(&self) -> &PluginToml {
+        &self.plugin_toml
+    }
+
     /// Put the staged package in place of any installed one.
+    #[cfg(test)]
     pub fn commit(self) -> Result<ExtractedPluginArchive> {
+        let (archive, placed) = self.place()?;
+        placed.finish();
+        Ok(archive)
+    }
+
+    pub(crate) fn place(self) -> Result<(ExtractedPluginArchive, PluginPlacement)> {
         let final_dir = self.install_dir.join(&self.plugin_name);
         fs::create_dir_all(&self.install_dir)
             .with_context(|| format!("create plugin install dir {}", self.install_dir.display()))?;
-        replace_plugin_dir(&self.extracted_root, &final_dir, &self.plugin_name)?;
+        let placed = place_plugin_dir(&self.extracted_root, &final_dir, &self.plugin_name)?;
         drop(self.staging);
-        Ok(ExtractedPluginArchive {
-            install_path: final_dir,
-            manifest: self.manifest,
-        })
+        Ok((
+            ExtractedPluginArchive {
+                install_path: final_dir,
+                manifest: self.manifest,
+                plugin_toml: self.plugin_toml,
+            },
+            placed,
+        ))
     }
 }
 
@@ -84,19 +104,20 @@ pub fn stage_plugin_archive(
     reject_escaping_links(&extracted_root)?;
     validate_plugin_root(&extracted_root, plugin_name, executable_suffix)?;
     let manifest = load_packaged_manifest(&extracted_root, plugin_name)?;
-    read_plugin_toml(&extracted_root, plugin_name)?;
+    let plugin_toml = read_plugin_toml(&extracted_root, plugin_name)?;
     Ok(StagedPluginArchive {
         staging,
         extracted_root,
         install_dir: install_dir.to_path_buf(),
         plugin_name: plugin_name.to_string(),
         manifest,
+        plugin_toml,
     })
 }
 
 /// Stage and commit in one step: extract, validate, and put in place. Product
-/// code goes through `install::extract_for_install`, which checks the staged
-/// package against the installed plugins before committing it.
+/// code goes through `install::package::stage_for_install`, which checks the
+/// staged package's host compatibility before the caller commits it.
 #[cfg(test)]
 pub fn extract_plugin_archive(
     archive_path: &Path,

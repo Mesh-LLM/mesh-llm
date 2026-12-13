@@ -146,10 +146,10 @@ pub(super) fn wire_id(
     id: &str,
     path: &str,
 ) -> String {
-    use mesh_llm_types::mesh::model_names::public_model_id_from_identity;
+    use mesh_llm_types::mesh::model_names::{is_artifact_id, public_model_id_from_identity};
     let (base, profile) = id.rsplit_once('#').unwrap_or((id, ""));
     // Requests for ordinary runtime names already round trip on every peer.
-    if !base.ends_with(".gguf") {
+    if !is_artifact_id(id) {
         return id.to_owned();
     }
     let runtimes: Vec<_> = peer
@@ -255,6 +255,75 @@ mod tests {
             wire_id(&ann, &descriptors, artifact, "/v1/responses"),
             artifact
         );
+    }
+
+    #[test]
+    fn onnx_advertisements_preserve_task_metadata_and_file_only_audio() {
+        use super::super::supports_path;
+        use mesh_llm_protocol::proto::node as proto;
+        use mesh_llm_types::mesh::ModelWorkloadClass;
+
+        for (class, operation, input) in [
+            (
+                proto::ModelWorkloadClass::ImageClassification,
+                "image_classification",
+                "image",
+            ),
+            (
+                proto::ModelWorkloadClass::Transcription,
+                "transcription",
+                "audio",
+            ),
+        ] {
+            let audio = class == proto::ModelWorkloadClass::Transcription;
+            let ann = PeerAnnouncement {
+                role: NodeRole::Host.into(),
+                serving_models: vec!["task".into()],
+                served_model_descriptors: vec![proto::ServedModelDescriptor {
+                    identity: Some(ServedModelIdentity {
+                        model_name: "task".into(),
+                        ..Default::default()
+                    }),
+                    capabilities: audio.then(|| proto::ModelCapabilities {
+                        audio: proto::CapabilityLevel::Supported.into(),
+                        ..Default::default()
+                    }),
+                    metadata: Some(proto::ServedModelMetadata {
+                        workload_class: Some(class.into()),
+                        artifact_format: Some("onnx".into()),
+                        operations: vec![operation.into()],
+                        input_modalities: vec![input.into()],
+                        output_modalities: vec!["text".into()],
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            let descriptors = advertised_descriptors(&ann).unwrap();
+            let mut models = BTreeMap::new();
+            insert_peer(&mut models, &ann, &descriptors, "peer");
+            let model = finish_model(models.remove("task").unwrap());
+            let metadata = model.metadata.as_ref().unwrap();
+            assert_eq!(metadata.artifact_format.as_deref(), Some("onnx"));
+            assert_eq!(metadata.input_modalities, [input]);
+            assert_eq!(metadata.output_modalities, ["text"]);
+            assert_eq!(metadata.operations, [operation]);
+            assert_eq!(model.operations, [operation]);
+            let provider = &model.providers[0];
+            assert!(!supports_path(provider, "/v1/chat/completions"));
+            assert!(!supports_path(provider, "/v1/audio/translations"));
+            assert!(!supports_path(provider, "/v1/realtime"));
+            assert_eq!(supports_path(provider, "/v1/audio/transcriptions"), audio);
+            assert_eq!(
+                model.workload_class,
+                Some(if audio {
+                    ModelWorkloadClass::Transcription
+                } else {
+                    ModelWorkloadClass::ImageClassification
+                })
+            );
+        }
     }
 
     #[test]

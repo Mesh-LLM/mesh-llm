@@ -8,8 +8,7 @@ pub(super) async fn peer_wire_model(
     model: &str,
     path: &str,
 ) -> Option<String> {
-    let artifact = model.split('#').next()?;
-    if !artifact.ends_with(".gguf") {
+    if !mesh_llm_types::mesh::model_names::is_artifact_id(model) {
         return None;
     }
     let peers = node.routable_peers().await;

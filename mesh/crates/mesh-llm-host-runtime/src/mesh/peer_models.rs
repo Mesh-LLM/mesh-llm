@@ -1,5 +1,5 @@
 use super::*;
-use mesh_llm_types::mesh::model_names::{quant_alias, resolve_public_id};
+use mesh_llm_types::mesh::model_names::{is_artifact_id, quant_alias, resolve_public_id};
 
 /// Host-owned serving-routing projections over the neutral membership
 /// `PeerInfo`.
@@ -48,12 +48,7 @@ fn runtime_for_model<'a>(peer: &'a PeerInfo, model: &str) -> Option<&'a str> {
 
 /// Resolve a short alias across all eligible hosts before choosing replicas.
 pub(super) fn hosts_serving<'a>(peers: &[&'a PeerInfo], model: &str) -> Vec<&'a PeerInfo> {
-    if !model.contains(':')
-        || model
-            .split('#')
-            .next()
-            .is_some_and(|id| id.ends_with(".gguf"))
-    {
+    if !model.contains(':') || is_artifact_id(model) {
         return peers
             .iter()
             .copied()

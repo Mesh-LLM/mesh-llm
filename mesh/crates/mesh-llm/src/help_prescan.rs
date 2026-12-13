@@ -38,6 +38,21 @@ pub(crate) fn maybe_print_binary_help(args: &[OsString]) -> bool {
     false
 }
 
+/// Whether the pre-scan answers these arguments with help instead of letting
+/// any command dispatch run.
+///
+/// This is the printing counterpart's selection rule spelled out as a pure
+/// predicate: a dispatcher that answers a command earlier than
+/// [`maybe_print_binary_help`] (the completion script, which a shell profile
+/// sources on every startup) must defer to it. Deciding from the parsed flags
+/// alone drifts from the pre-scan, which matches raw tokens: `--plugin-arg`
+/// can consume `-h` or `--help-advanced` as a value, and help still wins.
+pub(crate) fn claims_help_request(args: &[OsString]) -> bool {
+    binary_help_request(args.iter().cloned()).is_some()
+        || runtime_surface_help_request(args.iter().cloned()).is_some()
+        || args.iter().any(|arg| arg == "--help-advanced")
+}
+
 /// The command the pre-scan renders from, with the `Usage:` program name
 /// derived from argv[0]'s file name the same way clap does when it
 /// parses (clap_builder `command.rs`, `try_get_matches_from_mut`). The
@@ -165,7 +180,8 @@ fn advanced_help_text(args: &[OsString]) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        BinaryHelpForm, binary_help_command, binary_help_request, runtime_surface_help_request,
+        BinaryHelpForm, binary_help_command, binary_help_request, claims_help_request,
+        runtime_surface_help_request,
     };
     use std::ffi::OsString;
 
@@ -200,6 +216,33 @@ mod tests {
         assert_eq!(form(&["mesh-llm", "help"]), None);
         assert_eq!(form(&["mesh-llm", "serve"]), None);
         assert_eq!(form(&["mesh-llm", "--log-format", "json"]), None);
+    }
+
+    #[test]
+    fn claims_help_request_covers_every_prescan_shape() {
+        // A dispatcher that runs before `maybe_print_binary_help` asks this to
+        // know whether help wins, so it has to answer for every form the
+        // pre-scan prints.
+        let claims = |args: &[&str]| {
+            claims_help_request(&args.iter().map(OsString::from).collect::<Vec<_>>())
+        };
+        assert!(claims(&["mesh-llm"]));
+        assert!(claims(&["mesh-llm", "-h"]));
+        assert!(claims(&["mesh-llm", "--help"]));
+        assert!(claims(&["mesh-llm", "serve", "--help"]));
+        assert!(claims(&["mesh-llm", "help", "client"]));
+        // Raw tokens: a value-taking option consumes the flag as its value, and
+        // the pre-scan still answers.
+        assert!(claims(&[
+            "mesh-llm",
+            "serve",
+            "--plugin",
+            "blobstore",
+            "--plugin-arg",
+            "--help-advanced"
+        ]));
+        assert!(!claims(&["mesh-llm", "completions", "bash"]));
+        assert!(!claims(&["mesh-llm", "gpus"]));
     }
 
     #[test]

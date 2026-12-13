@@ -451,12 +451,12 @@ fn is_commit_empty(message: &str) -> bool {
 }
 
 /// TLS for `wss://` nodes, trusting the platform's roots. The provider is the
-/// process default when one is installed, ring otherwise; the SDK never
+/// process default when one is installed, AWS-LC otherwise; the SDK never
 /// installs one itself.
 fn tls_connector() -> Result<Connector> {
     let provider = rustls::crypto::CryptoProvider::get_default()
         .cloned()
-        .unwrap_or_else(|| Arc::new(rustls::crypto::ring::default_provider()));
+        .unwrap_or_else(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
     let mut roots = rustls::RootCertStore::empty();
     let native = rustls_native_certs::load_native_certs();
     let (added, _) = roots.add_parsable_certificates(native.certs);

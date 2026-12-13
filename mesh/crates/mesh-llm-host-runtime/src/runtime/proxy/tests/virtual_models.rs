@@ -275,3 +275,160 @@ async fn streaming_virtual_model_drips_progress_while_the_turn_runs() {
 
     proxy_handle.abort();
 }
+
+// The MoA extraction moved the candidate-backed end-to-end coverage to
+// Mesh-LLM/moa-plugin. These two tests keep the host-owned half of that
+// contract: discovery advertises a `requires_candidates` virtual model only
+// once a concrete candidate exists, and plugin inference endpoint models
+// become candidates the plugin actually receives.
+#[tokio::test]
+async fn candidate_backed_virtual_model_is_not_advertised_until_a_candidate_is_ready() {
+    let answer = json!({
+        "id": "chatcmpl-candidate-gated",
+        "object": "chat.completion",
+        "model": "test-candidate-gated",
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": "candidate answer"},
+            "finish_reason": "stop"
+        }],
+    });
+    let manager = start_candidate_gated_virtual_model_plugin_manager(
+        "test-candidate-gated",
+        true,
+        answer,
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+    )
+    .await;
+    let (proxy_addr, proxy_handle) =
+        spawn_api_proxy_test_harness_with_plugin_manager(local_targets(&[]), manager).await;
+
+    let response = send_request_and_read_response(
+        proxy_addr,
+        vec![b"GET /v1/models HTTP/1.1\r\nHost: localhost\r\n\r\n".to_vec()],
+    )
+    .await;
+    let body = response.split("\r\n\r\n").nth(1).unwrap_or_default();
+    let listed: serde_json::Value = serde_json::from_str(body).unwrap();
+    let entries = listed["data"].as_array().cloned().unwrap_or_default();
+    assert!(response.starts_with("HTTP/1.1 200 OK"));
+    assert!(
+        entries.iter().all(|entry| entry["id"] != "test-candidate-gated"),
+        "candidate-backed virtual models must not signal readiness early: {response}"
+    );
+    proxy_handle.abort();
+
+    // The same manifest is advertised once a concrete model is ready.
+    let (upstream_port, _upstream_request, upstream_handle) =
+        spawn_status_upstream("200 OK", "{}").await;
+    let manager = start_candidate_gated_virtual_model_plugin_manager(
+        "test-candidate-gated",
+        true,
+        json!({
+            "id": "chatcmpl-candidate-gated",
+            "object": "chat.completion",
+            "model": "test-candidate-gated",
+            "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": "candidate answer"},
+                "finish_reason": "stop"
+            }],
+        }),
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+    )
+    .await;
+    let (proxy_addr, proxy_handle) = spawn_api_proxy_test_harness_with_plugin_manager(
+        local_targets(&[("worker-a", upstream_port)]),
+        manager,
+    )
+    .await;
+
+    let response = send_request_and_read_response(
+        proxy_addr,
+        vec![b"GET /v1/models HTTP/1.1\r\nHost: localhost\r\n\r\n".to_vec()],
+    )
+    .await;
+    assert!(
+        response.contains(r#""id":"test-candidate-gated""#),
+        "a ready candidate must advertise the virtual model: {response}"
+    );
+
+    proxy_handle.abort();
+    upstream_handle.abort();
+}
+
+#[tokio::test]
+async fn plugin_inference_endpoint_models_ready_a_candidate_backed_virtual_model() {
+    let answer = json!({
+        "id": "chatcmpl-candidate-gated",
+        "object": "chat.completion",
+        "model": "test-candidate-gated",
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": "endpoint candidate"},
+            "finish_reason": "stop"
+        }],
+    });
+    let seen_candidates = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let manager = start_candidate_gated_virtual_model_plugin_manager(
+        "test-candidate-gated",
+        true,
+        answer,
+        seen_candidates.clone(),
+    )
+    .await;
+    let (endpoint_port, _endpoint_request, endpoint_handle) =
+        spawn_status_upstream("200 OK", "{}").await;
+    manager
+        .set_test_inference_endpoints(vec![plugin::InferenceEndpointRoute {
+            plugin_name: "endpoint-plugin".into(),
+            endpoint_id: "endpoint-plugin".into(),
+            protocol: None,
+            address: format!("http://127.0.0.1:{endpoint_port}/api/v1"),
+            observe_local_inference: false,
+            models: vec!["plugin-worker".into()],
+        }])
+        .await;
+    let (proxy_addr, proxy_handle) =
+        spawn_api_proxy_test_harness_with_plugin_manager(local_targets(&[]), manager).await;
+
+    let models_response = send_request_and_read_response(
+        proxy_addr,
+        vec![b"GET /v1/models HTTP/1.1\r\nHost: localhost\r\n\r\n".to_vec()],
+    )
+    .await;
+    assert!(
+        models_response.contains(r#""id":"test-candidate-gated""#),
+        "plugin inference candidates must make candidate-backed virtual models ready: {models_response}"
+    );
+
+    let body = json!({
+        "model": "test-candidate-gated",
+        "messages": [{"role": "user", "content": "Say hi."}],
+    })
+    .to_string();
+    let request = format!(
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    let response = send_request_and_read_response(proxy_addr, vec![request.into_bytes()]).await;
+    assert!(
+        response.starts_with("HTTP/1.1 200 OK"),
+        "response: {response}"
+    );
+    assert!(response.contains("endpoint candidate"), "response: {response}");
+
+    let seen = seen_candidates.lock().expect("candidate sink").clone();
+    assert!(
+        seen.contains(&"plugin-worker".to_string()),
+        "the candidate snapshot must include plugin inference endpoint models: {seen:?}"
+    );
+    assert!(
+        !seen.contains(&"test-candidate-gated".to_string()),
+        "a virtual model never lists itself as its own candidate: {seen:?}"
+    );
+
+    proxy_handle.abort();
+    endpoint_handle.abort();
+}

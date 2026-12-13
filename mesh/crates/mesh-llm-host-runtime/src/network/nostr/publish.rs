@@ -53,7 +53,7 @@ pub struct Publisher {
 
 impl Publisher {
     pub async fn new(keys: Keys, relays: &[String]) -> Result<Self> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let client = Client::new();
         for relay in relays {
             client.add_relay(relay).await?;

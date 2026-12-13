@@ -14,7 +14,7 @@ use crate::network::request_trust::{self, RequestTrust};
 mod tests;
 
 /// Recognize binary audio-to-text endpoints independently of query parameters.
-pub(super) fn is_audio_upload_path(path: &str) -> bool {
+pub(crate) fn is_audio_upload_path(path: &str) -> bool {
     matches!(
         path.split('?').next().unwrap_or(path),
         "/v1/audio/transcriptions" | "/v1/audio/translations"
@@ -23,7 +23,10 @@ pub(super) fn is_audio_upload_path(path: &str) -> bool {
 
 /// Recognize document OCR uploads independently of query parameters.
 pub(super) fn is_document_ocr_path(path: &str) -> bool {
-    path.split('?').next().unwrap_or(path) == "/mesh/v1/documents/ocr"
+    matches!(
+        path.split('?').next(),
+        Some("/mesh/v1/documents/ocr" | "/skippy/v1/documents/ocr")
+    )
 }
 
 /// Recognize the typed System One endpoints independently of query parameters.
@@ -68,11 +71,48 @@ pub(super) fn request_workload_class(path: &str) -> Option<ModelWorkloadClass> {
         "/v1/rerank" => Some(ModelWorkloadClass::Rerank),
         "/v1/audio/speech" => Some(ModelWorkloadClass::SpeechSynthesis),
         "/v1/realtime" => Some(ModelWorkloadClass::SpeechRecognition),
-        "/mesh/v1/documents/ocr" => Some(ModelWorkloadClass::DocumentOcr),
-        "/mesh/v1/images/similarity" => Some(ModelWorkloadClass::ImageTextSimilarity),
-        "/mesh/v1/images/depth" => Some(ModelWorkloadClass::DepthEstimation),
+        "/mesh/v1/documents/ocr" | "/skippy/v1/documents/ocr" => {
+            Some(ModelWorkloadClass::DocumentOcr)
+        }
+        "/mesh/v1/images/similarity" | "/skippy/v1/images/similarity" => {
+            Some(ModelWorkloadClass::ImageTextSimilarity)
+        }
+        "/mesh/v1/images/depth" | "/skippy/v1/images/depth" => {
+            Some(ModelWorkloadClass::DepthEstimation)
+        }
+        "/skippy/v1/images/classify" => Some(ModelWorkloadClass::ImageClassification),
         _ => None,
     }
+}
+
+/// The dedicated task contract a path belongs to, on either mount.
+///
+/// A task model is served by a declared task protocol, never by chat
+/// compatibility, so this is the single table both plugin dispatch and the
+/// Skippy model listing read: `/mesh/v1/...` is the Mesh mount and
+/// `/skippy/v1/...` the Skippy one, and a provider serves both or neither.
+///
+/// Every task endpoint is listed here, not only the uploaded-document ones:
+/// the in-process task surface dispatches by operation, and a plugin may
+/// declare a contract for a JSON task such as embeddings or decisions.
+pub(crate) fn task_workload_class(path: &str) -> Option<ModelWorkloadClass> {
+    required_request_workload(path)
+}
+
+/// Whether a task class carries an uploaded document or image.
+///
+/// These are the paths whose request body is a binary upload rather than JSON,
+/// so admission needs the media requirements and only the contract that
+/// declares the task may serve them. A JSON task can still be served by chat
+/// compatibility, as embeddings and speech already are.
+pub(crate) fn is_binary_task_class(class: ModelWorkloadClass) -> bool {
+    matches!(
+        class,
+        ModelWorkloadClass::DocumentOcr
+            | ModelWorkloadClass::ImageTextSimilarity
+            | ModelWorkloadClass::DepthEstimation
+            | ModelWorkloadClass::ImageClassification
+    )
 }
 
 /// Workload named in an admission error when an endpoint has no eligible model.
@@ -309,7 +349,7 @@ pub(super) fn model_satisfies_request_workload(
     if is_audio_upload_path(path) {
         descriptors.iter().any(|descriptor| {
             descriptor_matches_routable_name(descriptor, model)
-                && descriptor_supports_audio_upload(descriptor)
+                && descriptor_supports_audio_upload(descriptor, path)
         })
     } else {
         model_satisfies_workload_class(model, workload, descriptors)
@@ -401,10 +441,7 @@ pub(super) fn request_media(
 
 /// Multipart tasks can select an automatic model without a JSON request body.
 pub(super) fn is_binary_task_path(path: &str) -> bool {
-    matches!(
-        path.split('?').next(),
-        Some("/mesh/v1/documents/ocr" | "/mesh/v1/images/similarity" | "/mesh/v1/images/depth")
-    )
+    task_workload_class(path).is_some_and(is_binary_task_class)
 }
 
 /// Pick metadata from a descriptor that supports this request, not whichever

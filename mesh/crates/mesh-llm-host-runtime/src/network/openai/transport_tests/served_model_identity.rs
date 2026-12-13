@@ -280,6 +280,34 @@ async fn peer_wire_model_selects_a_ready_runtime_for_the_operation() -> Result<(
 }
 
 #[tokio::test]
+async fn onnx_artifact_routes_only_to_the_advertised_task_runtime() -> Result<()> {
+    use crate::network::openai::model_names::peer_wire_model;
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Client).await?;
+    let id = iroh::SecretKey::generate().public();
+    let mut peer = test_peer_serving_model(id, "encoder");
+    let descriptor = &mut peer.served_model_descriptors[0];
+    descriptor.identity.source_kind = mesh::ModelSourceKind::HuggingFace;
+    descriptor.identity.repository = Some("org/model".into());
+    descriptor.identity.revision = Some("v1".into());
+    descriptor.identity.artifact = Some("onnx/model.onnx".into());
+    descriptor.metadata = Some(mesh::ServedModelMetadata {
+        workload_class: Some(mesh::ModelWorkloadClass::Embedding),
+        ..Default::default()
+    });
+    node.insert_test_peer(peer).await;
+    let full = "org/model@v1:onnx/model.onnx";
+    assert_eq!(
+        peer_wire_model(&node, id, full, "/v1/embeddings")
+            .await
+            .as_deref(),
+        Some("encoder")
+    );
+    assert_eq!(peer_wire_model(&node, id, full, CHAT).await, None);
+    node.close_endpoint().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn public_profile_uses_its_own_advertised_context_limit() -> Result<()> {
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Client).await?;
     let id = iroh::SecretKey::generate().public();

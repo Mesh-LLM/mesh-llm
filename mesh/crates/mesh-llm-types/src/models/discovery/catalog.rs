@@ -192,20 +192,29 @@ pub fn operations(class: Option<ModelWorkloadClass>) -> Vec<String> {
         Some(ModelWorkloadClass::DocumentOcr) => &["document_ocr"],
         Some(ModelWorkloadClass::ImageTextSimilarity) => &["image_text_similarity"],
         Some(ModelWorkloadClass::DepthEstimation) => &["depth_estimation"],
-        Some(ModelWorkloadClass::Decision) => &[],
+        Some(ModelWorkloadClass::ImageClassification) => &["image_classification"],
+        Some(ModelWorkloadClass::Transcription | ModelWorkloadClass::Decision) => &[],
         Some(ModelWorkloadClass::EncoderDecoder | ModelWorkloadClass::Unknown) | None => &[],
     };
     names.iter().map(|name| (*name).to_string()).collect()
 }
 
-fn descriptor_operations(descriptor: Option<&ServedModelDescriptor>) -> Vec<String> {
-    let class = descriptor
-        .and_then(|descriptor| descriptor.metadata.as_ref())
-        .and_then(|metadata| metadata.workload_class);
-    let mut names = operations(class);
+/// Operations advertised by a provider, including its verified runtime capabilities.
+pub fn descriptor_operations(descriptor: Option<&ServedModelDescriptor>) -> Vec<String> {
+    let metadata = descriptor.and_then(|descriptor| descriptor.metadata.as_ref());
+    let class = metadata.and_then(|metadata| metadata.workload_class);
+    let mut names = metadata
+        .filter(|metadata| !metadata.operations.is_empty())
+        .map(|metadata| metadata.operations.clone())
+        .unwrap_or_else(|| operations(class));
     if let Some(descriptor) = descriptor {
-        if descriptor_supports_audio_upload(descriptor) {
-            names.extend(["transcription".to_string(), "translation".to_string()]);
+        for (path, operation) in [
+            ("/v1/audio/transcriptions", "transcription"),
+            ("/v1/audio/translations", "translation"),
+        ] {
+            if descriptor_supports_audio_upload(descriptor, path) {
+                names.push(operation.to_string());
+            }
         }
         if descriptor_supports_system_one(descriptor) {
             names.push("system_one".to_string());
@@ -216,23 +225,26 @@ fn descriptor_operations(descriptor: Option<&ServedModelDescriptor>) -> Vec<Stri
     names
 }
 
-/// Require verified audio and a known audio-to-text class on the same
-/// descriptor: a generation model with an audio encoder, or a dedicated
-/// speech-recognition model.
-pub fn descriptor_supports_audio_upload(descriptor: &ServedModelDescriptor) -> bool {
-    descriptor.capabilities_known
-        && descriptor.capabilities.supports_audio_runtime()
-        && matches!(
-            descriptor
-                .metadata
-                .as_ref()
-                .and_then(|metadata| metadata.workload_class),
-            Some(
-                ModelWorkloadClass::CausalGeneration
-                    | ModelWorkloadClass::EncoderDecoder
-                    | ModelWorkloadClass::SpeechRecognition
-            )
-        )
+/// File-only transcription runtimes cannot translate audio, even with audio input support.
+pub fn descriptor_supports_audio_upload(descriptor: &ServedModelDescriptor, path: &str) -> bool {
+    if !descriptor.capabilities_known || !descriptor.capabilities.supports_audio_runtime() {
+        return false;
+    }
+    match descriptor
+        .metadata
+        .as_ref()
+        .and_then(|metadata| metadata.workload_class)
+    {
+        Some(ModelWorkloadClass::Transcription) => {
+            path.split('?').next() == Some("/v1/audio/transcriptions")
+        }
+        Some(
+            ModelWorkloadClass::CausalGeneration
+            | ModelWorkloadClass::EncoderDecoder
+            | ModelWorkloadClass::SpeechRecognition,
+        ) => true,
+        _ => false,
+    }
 }
 
 /// System One is a runtime-verified endpoint capability, independent of the

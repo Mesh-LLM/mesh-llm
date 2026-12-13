@@ -23,6 +23,7 @@ use skippy_receipts::evidence::Evidence;
 use skippy_receipts::wire::Receipt;
 
 use super::opener::Late;
+use super::outcome_detail::NoAuditReason;
 use super::peer_text::Shown;
 
 /// The most failures a verdict lists.
@@ -47,23 +48,24 @@ pub(super) enum Verdict {
         proof: Proof,
     },
     Strike(Shown),
-    NoAudit(Shown),
+    NoAudit(NoAuditReason, Shown),
     /// No audit of a drawn turn, for a reason a peer can cause: the peer
     /// no longer held a turn challenged late, it named a commit past this
     /// node's budget, or its own audits held every worker. It says nothing
     /// against the peer by itself, and is counted for a turn a plugin
     /// waits on (`standing`).
-    Unsettled(Shown),
+    Unsettled(NoAuditReason, Shown),
     /// The receipt is usable and the VRF did not draw the turn.
     NotDrawn,
     /// No audit for a reason in the receipt of the peer's turn for the
     /// requested model `model`.
     Unauditable {
+        code: NoAuditReason,
         reason: Shown,
         model: String,
     },
     /// No audit of a receipt that names another repo.
-    AnotherModel(Shown),
+    AnotherModel(NoAuditReason, Shown),
 }
 
 impl Verdict {
@@ -77,11 +79,22 @@ impl Verdict {
             Self::Passed => ReceiptAuditStatus::Passed,
             Self::Failed { .. } | Self::Strike(_) => ReceiptAuditStatus::Failed,
             Self::NotDrawn => ReceiptAuditStatus::NotDrawn,
-            Self::NoAudit(_) | Self::Unsettled(_) if drawn => ReceiptAuditStatus::NotAudited,
-            Self::NoAudit(_)
-            | Self::Unsettled(_)
+            Self::NoAudit(..) | Self::Unsettled(..) if drawn => ReceiptAuditStatus::NotAudited,
+            Self::NoAudit(..)
+            | Self::Unsettled(..)
             | Self::Unauditable { .. }
-            | Self::AnotherModel(_) => ReceiptAuditStatus::Unverified,
+            | Self::AnotherModel(..) => ReceiptAuditStatus::Unverified,
+        }
+    }
+
+    /// Why there was no audit, for a verdict that is one.
+    pub(super) fn no_audit_reason(&self) -> Option<NoAuditReason> {
+        match self {
+            Self::NoAudit(code, _)
+            | Self::Unsettled(code, _)
+            | Self::AnotherModel(code, _)
+            | Self::Unauditable { code, .. } => Some(*code),
+            Self::Passed | Self::Failed { .. } | Self::Strike(_) | Self::NotDrawn => None,
         }
     }
 
@@ -89,12 +102,12 @@ impl Verdict {
         Self::Strike(Shown::of(reason.as_ref()))
     }
 
-    pub(super) fn no_audit(reason: impl AsRef<str>) -> Self {
-        Self::NoAudit(Shown::of(reason.as_ref()))
+    pub(super) fn no_audit(code: NoAuditReason, reason: impl AsRef<str>) -> Self {
+        Self::NoAudit(code, Shown::of(reason.as_ref()))
     }
 
-    pub(super) fn unsettled(reason: impl AsRef<str>) -> Self {
-        Self::Unsettled(Shown::of(reason.as_ref()))
+    pub(super) fn unsettled(code: NoAuditReason, reason: impl AsRef<str>) -> Self {
+        Self::Unsettled(code, Shown::of(reason.as_ref()))
     }
 
     /// No audit because this node was late with a request. Its own delay
@@ -104,14 +117,17 @@ impl Verdict {
     /// A peer that says a turn is gone at a late challenge may have dropped
     /// it for no reason, which is counted.
     fn late(late: Late) -> Self {
+        let text = late.to_string();
         match late {
-            Late::Gone(_) => Self::unsettled(late.to_string()),
-            Late::Challenge(_) | Late::Rows(_) => Self::no_audit(late.to_string()),
+            Late::Gone(_) => Self::unsettled(NoAuditReason::TurnNoLongerHeld, text),
+            Late::Challenge(_) => Self::no_audit(NoAuditReason::ChallengeWindowPassed, text),
+            Late::Rows(_) => Self::no_audit(NoAuditReason::AttentionRowsNotChecked, text),
         }
     }
 
-    pub(super) fn unauditable(reason: impl AsRef<str>, model: &str) -> Self {
+    pub(super) fn unauditable(code: NoAuditReason, reason: impl AsRef<str>, model: &str) -> Self {
         Self::Unauditable {
+            code,
             reason: Shown::of(reason.as_ref()),
             model: model.to_owned(),
         }
@@ -122,7 +138,9 @@ impl Verdict {
     /// is not one the peer failed to give.
     pub(super) fn of(audit: TurnAudit, late: Option<Late>) -> Self {
         match (audit, late) {
-            (TurnAudit::NoAudit(output), _) => Self::no_audit(output.reason),
+            (TurnAudit::NoAudit(output), _) => {
+                Self::no_audit(NoAuditReason::ChecksCouldNotRun, output.reason)
+            }
             (TurnAudit::Unanswered(_), Some(late)) => Self::late(late),
             (TurnAudit::Unanswered(output), None) => Self::strike(format!(
                 "no usable signed answer to /v1/receipts/{}: {}",
@@ -167,10 +185,10 @@ impl Verdict {
                     ))
                 }
             }
-            (Outcome::NoAudit | Outcome::Fail, None) => Self::no_audit(format!(
-                "checks could not run here: {}",
-                output.unchecked.join("; ")
-            )),
+            (Outcome::NoAudit | Outcome::Fail, None) => Self::no_audit(
+                NoAuditReason::ChecksCouldNotRun,
+                format!("checks could not run here: {}", output.unchecked.join("; ")),
+            ),
         }
     }
 }
@@ -211,19 +229,37 @@ mod tests {
     #[test]
     fn a_plugin_is_told_whether_the_receipt_or_this_node_stood_in_the_way() {
         use ReceiptAuditStatus::{Failed, NotAudited, NotDrawn, Passed, Unverified};
-        let unauditable = || Verdict::unauditable("a quantized KV cache", "toy");
+        let unauditable = || {
+            Verdict::unauditable(
+                NoAuditReason::ReceiptNotAuditable,
+                "a quantized KV cache",
+                "toy",
+            )
+        };
         for drawn in [false, true] {
             assert_eq!(Verdict::Passed.status(drawn), Passed);
             assert_eq!(Verdict::strike("no answer").status(drawn), Failed);
             assert_eq!(Verdict::NotDrawn.status(drawn), NotDrawn);
             // what the receipt itself says is the peer's, drawn or not
             assert_eq!(unauditable().status(drawn), Unverified);
-            let another = Verdict::AnotherModel(Shown::of("another repo"));
+            let another = Verdict::AnotherModel(
+                NoAuditReason::ReceiptNamesAnotherModel,
+                Shown::of("another repo"),
+            );
             assert_eq!(another.status(drawn), Unverified);
         }
-        assert_eq!(Verdict::no_audit("another file").status(false), Unverified);
-        assert_eq!(Verdict::no_audit("no runtime").status(true), NotAudited);
-        assert_eq!(Verdict::unsettled("gone").status(true), NotAudited);
+        assert_eq!(
+            Verdict::no_audit(NoAuditReason::ChecksCouldNotRun, "another file").status(false),
+            Unverified
+        );
+        assert_eq!(
+            Verdict::no_audit(NoAuditReason::ChecksCouldNotRun, "no runtime").status(true),
+            NotAudited
+        );
+        assert_eq!(
+            Verdict::unsettled(NoAuditReason::TurnNoLongerHeld, "gone").status(true),
+            NotAudited
+        );
     }
 
     /// What this node did not ask for in time, the peer did not fail to
@@ -231,7 +267,9 @@ mod tests {
     #[test]
     fn a_request_this_node_was_late_with_is_no_audit() {
         let late_challenge = Late::Challenge(Duration::from_secs(12));
-        let Verdict::NoAudit(why) = Verdict::of(unanswered("open"), Some(late_challenge)) else {
+        let Verdict::NoAudit(NoAuditReason::ChallengeWindowPassed, why) =
+            Verdict::of(unanswered("open"), Some(late_challenge))
+        else {
             panic!("this node's lateness is held against the peer");
         };
         assert!(
@@ -240,7 +278,9 @@ mod tests {
         );
         // the opening was checked and held; the rows were asked for too late
         let late_rows = Late::Rows(Duration::from_secs(45));
-        let Verdict::NoAudit(why) = Verdict::of(unanswered("rows"), Some(late_rows)) else {
+        let Verdict::NoAudit(NoAuditReason::AttentionRowsNotChecked, why) =
+            Verdict::of(unanswered("rows"), Some(late_rows))
+        else {
             panic!("this node's lateness is held against the peer");
         };
         let why = why.to_string();
@@ -254,10 +294,10 @@ mod tests {
             outcome: Outcome::NoAudit,
             pass: false,
             receipt_id: "r".into(),
-            reason: "no rounding profiles for backend Abacus yet".into(),
+            reason: "the audit backend Abacus did not start".into(),
         };
         let verdict = Verdict::of(TurnAudit::NoAudit(output), None);
-        let Verdict::NoAudit(why) = verdict else {
+        let Verdict::NoAudit(NoAuditReason::ChecksCouldNotRun, why) = verdict else {
             panic!("an audit this node could not run says something of the peer");
         };
         assert!(why.to_string().contains("Abacus"), "{why}");
