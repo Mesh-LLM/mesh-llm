@@ -41,11 +41,11 @@ pub mod live_transcription;
 ///         }
 ///     }).await??;
 ///     let request = ChatCompletionRequest {
-///         messages: vec![ChatMessage {
+///         messages: Some(vec![ChatMessage {
 ///             role: "user".into(),
 ///             content: Some(MessageContent::Text("Explain lock ordering.".into())),
 ///             extra: Default::default(),
-///         }],
+///         }]),
 ///         reasoning_effort: Some(ReasoningEffort::High),
 ///         max_tokens: Some(512),
 ///         ..Default::default()

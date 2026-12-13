@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) enum AudioTransport {
     Socket(mpsc::Sender<Outbound>),
-    Native(TranscriptionAudio),
+    // Boxed: the native session handle is far larger than the channel, and the
+    // enum is stored inline in every live transcription session.
+    Native(Box<TranscriptionAudio>),
 }
 
 pub(super) enum EventTransport {
@@ -45,7 +47,7 @@ impl LiveTranscription {
         let id = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
         Self {
             audio: LiveTranscriptionAudio {
-                outbound: AudioTransport::Native(session.audio),
+                outbound: AudioTransport::Native(Box::new(session.audio)),
             },
             events: LiveTranscriptionEvents {
                 inbound: EventTransport::Native {

@@ -451,7 +451,7 @@ fn is_commit_empty(message: &str) -> bool {
 }
 
 /// TLS for `wss://` nodes, trusting the platform's roots. The provider is the
-/// process default when one is installed, ring otherwise; the SDK never
+/// process default when one is installed, AWS-LC otherwise; the SDK never
 /// installs one itself.
 fn tls_connector() -> Result<Connector> {
     let provider = rustls::crypto::CryptoProvider::get_default()
