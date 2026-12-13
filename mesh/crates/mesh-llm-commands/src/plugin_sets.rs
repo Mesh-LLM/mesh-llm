@@ -115,18 +115,6 @@ pub fn offer_lines(
     ])
 }
 
-/// Ask whether to install `set_name`, defaulting to No. An EOF, a read
-/// error, or a missing terminal declines; unattended callers never reach
-/// here.
-pub fn prompt_install_set(set_name: &str) -> bool {
-    crate::terminal::confirm_yes_no(
-        &format!("Install plugin set '{set_name}'?"),
-        crate::terminal::ConfirmDefault::No,
-    )
-    .unwrap_or(Some(false))
-    .unwrap_or(false)
-}
-
 /// Install the named set against one catalog snapshot, with the CLI progress
 /// rendering and the summary line an explicit `plugins sets install NAME`
 /// prints. Fails (returns Err) when any member could not be installed, after
@@ -283,7 +271,6 @@ pub fn handoff_optional_plugin_lines(plan: &OptionalPluginPlan) -> Vec<String> {
 pub async fn run_optional_plugin_phase(
     plan: &OptionalPluginPlan,
     host_version: &str,
-    prompt: &mut dyn FnMut(&str) -> bool,
 ) -> Result<OptionalPluginResult> {
     let mut err = mesh_llm_events::console_err();
     match plan {
@@ -327,32 +314,87 @@ pub async fn run_optional_plugin_phase(
                 }
             };
             if matches!(plan, OptionalPluginPlan::Offer(_)) {
-                let Some(lines) =
-                    offer_lines(&catalog, name, options.target.triple(), host_version)
-                else {
+                let members = match offered_members(&catalog, name, &options, host_version) {
+                    Ok(members) => members,
+                    Err(error) => {
+                        let _ = writeln!(err, "⚠️  {error:#}");
+                        let _ = writeln!(err, "ℹ️  Retry: mesh-llm plugins sets install {name}");
+                        return Ok(OptionalPluginResult::Incomplete(0));
+                    }
+                };
+                if members.is_empty() {
                     let _ = writeln!(
                         err,
                         "ℹ️  No members of plugin set '{name}' can be installed for this platform \
                          and host; nothing to offer."
                     );
                     return Ok(OptionalPluginResult::Skipped);
-                };
-                for line in lines {
-                    let _ = writeln!(err, "{line}");
                 }
-                if !prompt(name) {
-                    let _ = writeln!(err, "ℹ️  Optional plugin installation skipped.");
+                let rows = crate::setup::plugin_disclosure::plugin_rows(&members);
+                let checks = match crate::setup::picker::multi_select(
+                    crate::setup::picker::PICKER_MESSAGE,
+                    &rows,
+                ) {
+                    crate::setup::picker::PickerOutcome::Kept(checks) => checks,
+                    crate::setup::picker::PickerOutcome::Aborted => vec![false; rows.len()],
+                    // No picker here: disclose, then install what setup
+                    // recommends — a terminal's limits are not a decline.
+                    crate::setup::picker::PickerOutcome::Unavailable => {
+                        let _ = writeln!(err, "{}", crate::setup::plugin_disclosure::render(&members));
+                        let _ = writeln!(
+                            err,
+                            "ℹ️  No picker in this terminal; installing what setup recommends. \
+                             Skip with --skip-plugin-install."
+                        );
+                        crate::setup::picker::initial_checks(rows.len())
+                    }
+                };
+                let _ = writeln!(
+                    err,
+                    "{}",
+                    crate::setup::plugin_disclosure::render_record(&members, &checks)
+                );
+                let selected: std::collections::BTreeSet<String> = members
+                    .iter()
+                    .zip(&checks)
+                    .filter(|(_, kept)| **kept)
+                    .map(|(member, _)| member.name.clone())
+                    .collect();
+                if selected.is_empty() {
+                    let _ = writeln!(err, "ℹ️  No plugins kept; nothing installed.");
                     return Ok(OptionalPluginResult::Skipped);
                 }
-            } else {
-                let _ = writeln!(err, "ℹ️  Installing plugin set: {name}");
+                return Ok(report_optional_set_result(
+                    name,
+                    install_set_quiet_selected(&catalog, name, &selected, &options).await,
+                ));
             }
+            let _ = writeln!(err, "ℹ️  Installing plugin set: {name}");
             Ok(report_optional_set_result(
                 name,
                 install_set_quiet(&catalog, name, &options).await,
             ))
         }
     }
+}
+
+/// The installable members of the set setup is about to offer, resolved
+/// against the same catalog snapshot the install will use.
+fn offered_members(
+    catalog: &PluginCatalog,
+    name: &str,
+    options: &PluginInstallOptions,
+    host_version: &str,
+) -> Result<Vec<mesh_llm_plugin_manager::SetMemberStatus>> {
+    let resolution = mesh_llm_plugin_manager::resolve_set(
+        catalog,
+        name,
+        options.target.triple(),
+        host_version,
+    )?;
+    Ok(crate::setup::plugin_disclosure::installable(
+        &resolution.members,
+    ))
 }
 
 /// Core setup/update has already succeeded: even an invalid optional
@@ -414,6 +456,25 @@ async fn install_set_quiet(
         name,
         options.target.triple(),
         &options.host_version,
+        options,
+        &mut VerifyingPluginProgress::default(),
+    )
+    .await
+}
+
+/// The same quiet install, limited to the members an attended operator kept.
+async fn install_set_quiet_selected(
+    catalog: &PluginCatalog,
+    name: &str,
+    only: &std::collections::BTreeSet<String>,
+    options: &PluginInstallOptions,
+) -> Result<SetInstallResult> {
+    mesh_llm_plugin_manager::install_named_set_selected(
+        catalog,
+        name,
+        options.target.triple(),
+        &options.host_version,
+        Some(only),
         options,
         &mut VerifyingPluginProgress::default(),
     )

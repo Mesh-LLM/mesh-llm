@@ -89,6 +89,23 @@ fn uninstall_boolean_flags_survive_producer_sanitization() {
 }
 
 #[test]
+fn the_setup_plugin_opt_out_survives_producer_sanitization() {
+    let summary = parsed_summary(&[
+        "mesh-llm",
+        "setup",
+        "--skip-runtime",
+        "--skip-plugin-install",
+    ]);
+    assert_eq!(
+        summary,
+        "mesh-llm setup --skip-runtime --skip-plugin-install"
+    );
+    let sanitized = CliCommandSummary::sanitize(&summary)
+        .unwrap_or_else(|| panic!("producer omitted valid summary: {summary}"));
+    assert_eq!(sanitized.as_str(), summary);
+}
+
+#[test]
 fn command_summary_retains_static_prefix_nested_names_and_redacts_plugin_values() {
     let summary = parsed_summary(&[
         "mesh-llm",

@@ -50,7 +50,7 @@ where
         let _ = writeln!(err, "⚠️  Installed plugin check failed: {error:#}");
     }
     actions
-        .handle_plugin_install(plan.plugins.clone(), prompter)
+        .handle_plugin_install(plan.plugins.clone())
         .await
         .map_err(Into::into)?;
     actions
@@ -311,7 +311,6 @@ impl SetupActions for CliSetupActions<'_> {
     fn handle_plugin_install<'a>(
         &'a mut self,
         plan: SetupPluginPlan,
-        prompter: &'a mut dyn super::SetupPrompter,
     ) -> Self::PluginInstallFuture<'a> {
         Box::pin(async move {
             let optional = match &plan {
@@ -330,36 +329,27 @@ impl SetupActions for CliSetupActions<'_> {
                     })
                 }
             };
-            let result = if matches!(plan, SetupPluginPlan::Skip(_)) {
-                // A skip prints its line; nothing here can fail.
-                crate::plugin_sets::run_optional_plugin_phase(
-                    &optional,
-                    mesh_llm_build_info::RELEASE_VERSION,
-                    &mut |_| false,
-                )
-                .await
-                .unwrap_or(crate::plugin_sets::OptionalPluginResult::Skipped)
-            } else {
-                // The only reader of the terminal: the offer prints its lines
-                // first, then the prompter answers with a No default, so an
-                // unattended or EOF answer declines.
-                let mut prompt = |_set: &str| {
-                    let reply = prompter.confirm(super::SetupConfirmPrompt {
-                        kind: super::SetupPromptKind::InstallPlugins,
-                        message: PLUGIN_SET_PROMPT,
-                        default: super::SetupPromptDefault::No,
-                    });
-                    super::SetupPromptDefault::No.resolve(reply)
-                };
-                // The core steps already succeeded; optional selection and
-                // download failures are reported as incomplete installation.
-                crate::plugin_sets::run_optional_plugin_phase(
-                    &optional,
-                    mesh_llm_build_info::RELEASE_VERSION,
-                    &mut prompt,
-                )
-                .await?
-            };
+            // A skip prints its line; nothing there can fail. An offer runs
+            // the disclosure and, attended, the picker, which reads the
+            // terminal itself rather than through the setup prompter.
+            let result = crate::plugin_sets::run_optional_plugin_phase(
+                &optional,
+                mesh_llm_build_info::RELEASE_VERSION,
+            )
+            .await
+            .unwrap_or_else(|error| {
+                if matches!(plan, SetupPluginPlan::Skip(_)) {
+                    crate::plugin_sets::OptionalPluginResult::Skipped
+                } else {
+                    // The core steps already succeeded; optional selection and
+                    // download failures are reported as incomplete.
+                    let _ = writeln!(
+                        mesh_llm_events::console_err(),
+                        "⚠️  Optional plugin installation incomplete: {error:#}"
+                    );
+                    crate::plugin_sets::OptionalPluginResult::Incomplete(0)
+                }
+            });
             self.plugin_outcome = match result {
                 crate::plugin_sets::OptionalPluginResult::Skipped => SetupPluginOutcome::Skipped,
                 crate::plugin_sets::OptionalPluginResult::Installed(count) => {

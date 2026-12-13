@@ -50,6 +50,48 @@ pub struct TurnResult {
     pub turn_kind: TurnKind,
     /// Wall-clock time for this turn.
     pub elapsed_ms: u64,
+    /// True only when the reducer synthesized the final answer text. False on
+    /// single-survivor passthrough, reducer failure / uncertainty fallbacks,
+    /// tool calls, and error responses.
+    pub synthesized: bool,
+    /// True when the cross-peer refinement round ran and replaced round-1
+    /// worker answers with round-2 rewrites before arbitration.
+    pub refined: bool,
+    /// Worker drafts fed to arbitration and synthesis, in gather order. Empty
+    /// on tool turns, tool-result turns, and failed turns.
+    pub drafts: Vec<Draft>,
+}
+
+/// One worker's answer text as fed to arbitration and synthesis.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Draft {
+    pub model: String,
+    pub role: WorkerRole,
+    pub text: String,
+    pub confidence: f32,
+    /// True when the backend cut this draft off at the token limit
+    /// (`finish_reason == "length"`), so consumers can drop incomplete drafts.
+    pub truncated: bool,
+}
+
+impl Draft {
+    #[must_use]
+    pub(crate) fn from_output(output: normalize::WorkerOutput) -> Self {
+        Self {
+            model: output.model,
+            role: output.role,
+            text: output.payload,
+            confidence: output.confidence,
+            truncated: output.truncated,
+        }
+    }
+}
+
+pub(crate) struct ResolvedDecision {
+    pub(crate) response_body: Value,
+    pub(crate) reducer_used: bool,
+    pub(crate) reducer_attempts: u32,
+    pub(crate) synthesized: bool,
 }
 
 #[derive(Debug)]

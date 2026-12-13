@@ -54,7 +54,11 @@ impl SetupActions for FakeActions {
     where
         Self: 'a;
 
-    fn run_step(&mut self, step: SetupStep) -> Self::StepFuture<'_> {
+    fn run_step(
+        &mut self,
+        step: SetupStep,
+        _prompter: &mut dyn SetupPrompter,
+    ) -> Self::StepFuture<'_> {
         self.steps.push(step);
         ready(Ok(()))
     }
@@ -119,10 +123,17 @@ async fn run_setup_executes_planned_steps_and_github_star_action() {
         .await
         .expect("setup should execute");
 
-    assert_eq!(plan.service, SetupServicePlan::Skip);
+    assert_eq!(plan.service, SetupServicePlan::Ask);
     assert_eq!(
         actions.steps,
-        vec![SetupStep::InstallRuntime, SetupStep::PruneInactiveRuntimes]
+        vec![
+            SetupStep::InstallRuntime,
+            SetupStep::PruneInactiveRuntimes,
+            SetupStep::RecommendPlugins,
+            SetupStep::DecideService,
+            SetupStep::InstallPlugins,
+            SetupStep::InstallService,
+        ]
     );
     assert_eq!(actions.github, vec![SetupGitHubStarPlan::PromptIfEligible]);
 }
@@ -184,6 +195,7 @@ async fn run_setup_suppresses_github_star_for_yes_mode() {
 fn github_summary_reports_authenticated_star_success() {
     let plan = super::SetupPlan::new(
         super::SetupRuntimePlan::Skip,
+        super::SetupPluginsPlan::Skip,
         super::SetupServicePlan::Skip,
         SetupPluginPlan::Skip(SetupPluginSkipReason::HiddenPrompt),
         SetupGitHubStarPlan::PromptIfEligible,
@@ -199,6 +211,7 @@ fn github_summary_reports_authenticated_star_success() {
 async fn service_summary_reports_real_service_installation() {
     let plan = super::SetupPlan::new(
         super::SetupRuntimePlan::Skip,
+        super::SetupPluginsPlan::Skip,
         super::SetupServicePlan::Install,
         SetupPluginPlan::Skip(SetupPluginSkipReason::HiddenPrompt),
         SetupGitHubStarPlan::Skip(SetupGitHubStarSkipReason::AutomaticYes),
@@ -228,7 +241,7 @@ async fn service_summary_reports_real_service_installation() {
         Box::new(NoopGhRunner),
     );
     actions
-        .run_step(SetupStep::InstallService)
+        .run_step(SetupStep::InstallService, &mut FakePrompter::default())
         .await
         .expect("service install should execute");
 
@@ -242,6 +255,7 @@ async fn service_summary_reports_real_service_installation() {
 fn github_summary_reports_nonfatal_star_request_failure() {
     let plan = super::SetupPlan::new(
         super::SetupRuntimePlan::Skip,
+        super::SetupPluginsPlan::Skip,
         super::SetupServicePlan::Skip,
         SetupPluginPlan::Skip(SetupPluginSkipReason::HiddenPrompt),
         SetupGitHubStarPlan::PromptIfEligible,
@@ -253,5 +267,49 @@ fn github_summary_reports_nonfatal_star_request_failure() {
             &SetupGitHubOutcome::StarRequestFailed(GhCommandError::TimedOut("gh api").to_string())
         ),
         "not starred; GitHub star request failed: timed out running `gh api`"
+    );
+}
+
+/// The checked state the picker returns decides exactly which plugins the
+/// install step is handed, in the order the disclosure listed them.
+#[test]
+fn the_checked_rows_decide_which_plugins_setup_installs() {
+    use crate::default_plugins::DEFAULT_PLUGINS;
+    use crate::setup::command::kept_plugins;
+
+    assert_eq!(
+        kept_plugins(DEFAULT_PLUGINS, &[true, false]),
+        vec![DEFAULT_PLUGINS[0]]
+    );
+    assert_eq!(
+        kept_plugins(DEFAULT_PLUGINS, &[false, true]),
+        vec![DEFAULT_PLUGINS[1]]
+    );
+    assert_eq!(
+        kept_plugins(DEFAULT_PLUGINS, &[true, true]),
+        DEFAULT_PLUGINS.to_vec()
+    );
+    assert!(kept_plugins(DEFAULT_PLUGINS, &[false, false]).is_empty());
+}
+
+/// The service answer moves the plugin store: a node the service starts has
+/// to find the plugins setup promised it, so an accepted service installs
+/// into the service's store rather than the invoking shell's.
+#[test]
+fn an_accepted_service_moves_the_plugin_install_into_the_service_store() {
+    use crate::setup::command::plugin_store_for;
+
+    assert_eq!(
+        plugin_store_for(SetupServicePlan::Install),
+        super::SetupPluginStore::Service
+    );
+    assert_eq!(
+        plugin_store_for(SetupServicePlan::Skip),
+        super::SetupPluginStore::Invoking
+    );
+    assert_eq!(
+        plugin_store_for(SetupServicePlan::Ask),
+        super::SetupPluginStore::Invoking,
+        "an unanswered plan never installs into a service that is not coming"
     );
 }

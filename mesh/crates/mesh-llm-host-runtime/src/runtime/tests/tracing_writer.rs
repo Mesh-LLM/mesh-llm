@@ -8,6 +8,10 @@ fn ownership_renewal_warnings_are_enabled_by_the_runtime_subscriber() {
             target: "mesh_llm_host_runtime::mesh::node::ownership",
             tracing::Level::WARN
         ));
+        assert!(tracing::enabled!(
+            target: "mesh_llm_moa_plugin::capture",
+            tracing::Level::WARN
+        ));
     });
 }
 

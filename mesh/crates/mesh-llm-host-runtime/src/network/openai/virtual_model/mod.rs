@@ -304,6 +304,7 @@ pub(crate) async fn route_virtual_model_or_passthrough(
         request.exchange_observation_id.as_deref(),
         request.exchange_id(),
         request.request_id.as_uuid().to_string(),
+        crate::network::openai::routing_scope::is_peer_caller(&request.raw),
     )
     .await
     {
@@ -429,6 +430,7 @@ pub(crate) async fn try_handle_virtual_model(
     observation_id: Option<&str>,
     exchange_id: String,
     request_id: String,
+    caller_is_peer: bool,
 ) -> VirtualModelDispatchResult {
     let route = match plugins.virtual_model_for_model(model_id).await {
         Ok(Some(route)) => route,
@@ -488,6 +490,7 @@ pub(crate) async fn try_handle_virtual_model(
             attempt: 1,
         },
         route_observer,
+        caller_is_peer,
     )
     .await
     {

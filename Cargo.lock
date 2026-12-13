@@ -104,10 +104,11 @@ dependencies = [
 
 [[package]]
 name = "ansi-to-tui"
-version = "8.0.1"
+version = "9.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e42366bb9d958f042bf58f0a85e1b2d091997c1257ca49bddd7e4827aadc65fd"
+checksum = "818397e178e5f9b7a55c5256f319be4a326c778d0af6184152a876a1a97aca84"
 dependencies = [
+ "lru 0.18.4",
  "nom 8.0.0",
  "ratatui-core",
  "simdutf8",
@@ -1759,7 +1760,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c54e03a951783e8b327515db3f2a2fd0e3bed362a96b066f341ce66ed49b4ead"
 dependencies = [
  "data-encoding",
- "syn 1.0.109",
+ "syn 3.0.6",
 ]
 
 [[package]]
@@ -3828,7 +3829,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3857,7 +3858,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-analytics"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3875,7 +3876,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-api-client"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "hex",
  "mesh-llm-client",
@@ -3885,7 +3886,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-api-server"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "mesh-llm-api-client",
@@ -3895,11 +3896,11 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-build-info"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 
 [[package]]
 name = "mesh-llm-cli"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3912,7 +3913,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-client"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3940,11 +3941,12 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-commands"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "chrono",
  "clap",
+ "crossterm",
  "dirs",
  "fs2",
  "hex",
@@ -3963,6 +3965,7 @@ dependencies = [
  "mesh-llm-tui",
  "nix 0.31.3",
  "rand 0.10.2",
+ "ratatui",
  "reqwest",
  "rpassword",
  "serde",
@@ -3992,7 +3995,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-config"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "dirs",
@@ -4014,7 +4017,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-console-server"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "mesh-llm-ui",
@@ -4023,7 +4026,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-control-api"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "http",
@@ -4037,14 +4040,14 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-embedded-runtime"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "mesh-llm-host-runtime",
 ]
 
 [[package]]
 name = "mesh-llm-events"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4063,7 +4066,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-ffi"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "mesh-llm-sdk",
  "reqwest",
@@ -4076,7 +4079,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-host-runtime"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4137,6 +4140,7 @@ dependencies = [
  "serde_json",
  "serial_test",
  "sha2 0.11.0",
+ "skippy-analytics",
  "skippy-api",
  "skippy-cache",
  "skippy-coordinator",
@@ -4178,7 +4182,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-identity"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "apple-native-keyring-store",
  "argon2",
@@ -4201,7 +4205,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-log-store"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "chrono",
  "data-encoding",
@@ -4218,7 +4222,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-membership"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "dirs",
@@ -4243,19 +4247,22 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-moa-plugin"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "libc",
  "mesh-llm-plugin",
  "mesh-mixture-of-agents",
  "serde_json",
+ "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
 name = "mesh-llm-node"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "mesh-llm-types",
@@ -4269,7 +4276,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-nodejs"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "mesh-llm-sdk",
  "napi",
@@ -4283,11 +4290,11 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-payments"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 
 [[package]]
 name = "mesh-llm-plugin"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4308,7 +4315,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-plugin-config"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4317,7 +4324,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-plugin-manager"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "dirs",
@@ -4341,7 +4348,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-protocol"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "hex",
@@ -4354,7 +4361,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-release-attestation"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.3.4",
@@ -4367,7 +4374,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-release-footer"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "hex",
  "serde",
@@ -4377,7 +4384,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-routing"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "blake3",
  "iroh",
@@ -4387,7 +4394,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-runtime-event-contracts"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4398,7 +4405,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-sdk"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -4420,7 +4427,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-skills"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "dirs",
@@ -4431,7 +4438,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-skippy-adapter"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "dirs",
@@ -4456,7 +4463,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-system"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4490,7 +4497,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-test-harness"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "reqwest",
  "serde_json",
@@ -4499,7 +4506,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-transport"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4510,7 +4517,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-tui"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "ansi-to-tui",
  "anyhow",
@@ -4527,7 +4534,7 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-types"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "hex",
  "serde",
@@ -4538,18 +4545,18 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-ui"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "include_dir",
 ]
 
 [[package]]
 name = "mesh-llm-wallet"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 
 [[package]]
 name = "mesh-mixture-of-agents"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "async-trait",
  "reqwest",
@@ -4562,11 +4569,11 @@ dependencies = [
 
 [[package]]
 name = "mesh-native-serving-plugin-api"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 
 [[package]]
 name = "mesh-native-serving-plugin-host"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "libloading 0.9.0",
@@ -7521,6 +7528,27 @@ name = "siphasher"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
+
+[[package]]
+name = "skippy-analytics"
+version = "0.80.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41812e5a6010ec50afca2f38884d9578de9aaef05cb4fc4ee2b0caa10001c874"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dirs",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "skippy-hardware-profile",
+ "skippy-native-runtime",
+ "skippy-runtime",
+ "skippy-serving",
+ "tokio",
+ "tracing",
+ "uuid",
+]
 
 [[package]]
 name = "skippy-ane"

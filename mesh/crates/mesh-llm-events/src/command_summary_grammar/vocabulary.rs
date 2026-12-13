@@ -87,6 +87,7 @@ pub(super) fn is_boolean_option(token: &str) -> bool {
             | "--service"
             | "--no-service"
             | "--skip-runtime"
+            | "--skip-plugin-install"
             | "--verbose"
             | "--dry-run"
             | "--keep-cache"

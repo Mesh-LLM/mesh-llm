@@ -343,8 +343,9 @@ pub(crate) fn e2e_config(pool: &[String], api_key: &str) -> GatewayConfig {
         worker_timeout: Duration::from_secs(90),
         hedge_delay: Duration::from_secs(5),
         reducer_timeout: Duration::from_secs(60),
-        // Production private-mesh default is now 10s (widened from 3s so the
-        // committee completes before grace arms on fast infra).
+        // Production private-mesh default is 10s (widened from 3s so the
+        // committee completes before grace arms on fast infra; slow >7s first
+        // drafts also get a 3s post-first-answer collection floor).
         // `MOA_E2E_GRACE_SECS=0` disables grace entirely for isolation tests.
         first_answer_grace: Duration::from_secs(
             std::env::var("MOA_E2E_GRACE_SECS")

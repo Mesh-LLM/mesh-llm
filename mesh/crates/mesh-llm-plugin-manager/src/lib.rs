@@ -39,8 +39,8 @@ pub use mesh_llm_skills::{
 };
 pub use sets::{
     MemberAvailability, MemberInstall, SetInstallOutcome, SetInstallResult, SetMemberStatus,
-    SetResolution, install_named_set, install_set, plan_set_install, resolve_set,
-    set_offer_summary,
+    SetResolution, install_named_set, install_named_set_selected, install_set, plan_set_install,
+    resolve_set, set_offer_summary,
 };
 pub use skills::{PluginSkillInstallOptions, discover_plugin_skills, install_available_skills};
 pub use source_ref::{GitHubPluginSource, PluginInstallRef, PluginVersion, parse_install_ref};

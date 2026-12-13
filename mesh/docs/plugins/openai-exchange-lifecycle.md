@@ -168,6 +168,27 @@ reference the exact artifact for third-party rechecking (e.g., with
 | `receipt_version` | Wire version stated by the received receipt (for example, `7`) |
 | `receipt_evidence_digest` | On `failed`, lowercase hex SHA-256 of the evidence JSON file kept beside `peer_blocks_receipts.json`, when evidence was persisted |
 
+`exchange_finished` also says why a turn was not audited, or what this node
+did to the peer on a failure, in optional, additive fields:
+
+| Field | Meaning |
+| --- | --- |
+| `receipt_no_audit_reason` | On `not_audited` and `unverified`, this node's code for the reason, as listed under "No audit" in [RECEIPTS.md](../RECEIPTS.md#read-the-verdicts). A string, so a newer host can add codes |
+| `receipt_peer_action` | On `failed`, what this node did to the peer: `strike` (a strike was counted and no block was due), `blocked` (this audit blocked the peer) or `not_blocked` (a block was due and this audit applied none, because it was refused or not saved; an earlier block can still hold). It is this node's own local action, not a judgement of the peer |
+| `receipt_block_until_ms` | With `blocked`, when this node's block ends, in Unix milliseconds |
+
+`receipt_no_audit_reason` is absent on `passed`, `not_drawn` and `failed`, and
+when the host read no audit verdict: the selected attempt had no audit, the
+response did not complete with a 2xx status, the deferred-terminal queue was
+full, or no verdict arrived in time.
+
+A block made by an audit is also published once, best effort, on the
+[`routing.choice.v1` channel](README.md#peer-routing-blocks), with `until_ms`
+and a reason. That notice names no exchange or audit attempt, a strike that
+does not block publishes nothing, a long reason is cut, and the evidence path
+and digest are in it only for a failure that blocked directly and whose
+evidence was kept. Use the fields above to tie a result to its exchange.
+
 Plugins that do not read these fields ignore them; none of them alter the
 `receipt_audit` statuses or payment semantics.
 
@@ -221,9 +242,21 @@ There is no request rewrite field. Allow and abstain do not override core
 validation or another policy's denial. Admission permission is required for a
 denial before dispatch. A terminal response cannot deny completed inference.
 
+A denied caller reads the reason as the OpenAI error `message`, with `code:
+plugin_policy_denied`, on a request that entered this node from its own client:
+any client of this node's API, remote ones included when `listen_all` is on.
+A request a mesh peer sent keeps the host's fixed text, so a reason written for
+the operator does not reach another node. So does a backend call that did not
+arrive over HTTP, such as native chat. A deny with no reason keeps the fixed
+text too. When several plugins deny, the answer takes the status and reason of
+one of them: a 403 before a 402, then a deny with a reason, then the plugin name.
+A candidate that was skipped contributes nothing to the answer.
+A reason is shown to a caller, so put no secrets or internal detail in it.
+
 Host fan-out shares one absolute deadline across plugins. Deny wins over allow;
 a required unavailable policy produces a stable OpenAI 503 hook error, while a
-policy denial produces 403. Best-effort observer faults mark evidence incomplete
+policy denial produces 403, or the 402 a plugin asks for when the caller can
+satisfy its gate and retry. Best-effort observer faults mark evidence incomplete
 without converting successful inference into a backend failure. Circuit and
 in-flight limits bound repeated failures. Backend deadlines and hook deadlines
 are different causes and must remain distinguishable. Lifecycle RPCs send once;

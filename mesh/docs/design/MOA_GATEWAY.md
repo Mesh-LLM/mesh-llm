@@ -472,7 +472,7 @@ client, no recursive hook loops.
 |----------|-------------------|
 | 2+ workers agree quickly | Early-exit, faster than single-model |
 | 1 worker much faster than others | Returns fast worker if confident |
-| Remote peer timeout (60s worker / 60s reducer) | Grace ships what arrived at the 10s window; a dead peer costs 10s, not 60s |
+| Remote peer timeout (60s worker / 60s reducer) | Grace ships what arrived at the 10s window; a dead peer costs 10s, not 60s (up to first draft + 3s when it lands after 7s) |
 | First reducer candidate slow / cold KV | Hedges to second candidate after 5s, races for first OK |
 | First reducer candidate broken (502s) | Fast-fails to next candidate immediately, no hedge wait |
 | Only 1 eligible model, or all under 10B / unknown size | Plugin answers from one model, no `x-moa-*` headers |

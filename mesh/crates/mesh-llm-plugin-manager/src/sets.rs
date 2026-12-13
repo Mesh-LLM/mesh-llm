@@ -181,6 +181,7 @@ pub enum MemberInstall {
 pub fn plan_set_install(
     resolution: &SetResolution,
     store: &PluginStore,
+    only: Option<&std::collections::BTreeSet<String>>,
 ) -> Result<SetInstallOutcome> {
     let mut members = Vec::new();
     let mut skipped = Vec::new();
@@ -191,6 +192,12 @@ pub fn plan_set_install(
                 continue;
             }
             MemberAvailability::Available => {}
+        }
+        if let Some(only) = only
+            && !only.contains(&member.name)
+        {
+            skipped.push((member.name.clone(), "not selected".to_string()));
+            continue;
         }
         match store.load_optional(&member.name)? {
             Some(installed) => {
@@ -291,9 +298,27 @@ pub async fn install_named_set(
     options: &PluginInstallOptions,
     progress: &mut impl PluginProgressReporter,
 ) -> Result<SetInstallResult> {
+    install_named_set_selected(catalog, set_name, target, host_version, None, options, progress)
+        .await
+}
+
+/// Install only the named members of a set that still need installing. Setup
+/// uses this for an attended picker, where the operator may keep a subset of
+/// the offer; every other member is reported as not selected. The name still
+/// resolves against one catalog snapshot, so a member the operator kept is
+/// installed at that snapshot's pin.
+pub async fn install_named_set_selected(
+    catalog: &PluginCatalog,
+    set_name: &str,
+    target: &str,
+    host_version: &str,
+    only: Option<&std::collections::BTreeSet<String>>,
+    options: &PluginInstallOptions,
+    progress: &mut impl PluginProgressReporter,
+) -> Result<SetInstallResult> {
     let resolution = resolve_set(catalog, set_name, target, host_version)?;
     let store = PluginStore::new(&options.store_root);
-    let outcome = plan_set_install(&resolution, &store)?;
+    let outcome = plan_set_install(&resolution, &store, only)?;
     Ok(install_set(&outcome, catalog, host_version, options, progress).await)
 }
 
@@ -403,7 +428,7 @@ mod tests {
                 })
                 .unwrap();
         }
-        let plan = plan_set_install(&resolution("0.90.0"), &store).unwrap();
+        let plan = plan_set_install(&resolution("0.90.0"), &store, None).unwrap();
         assert!(
             plan.members.is_empty(),
             "installed and unavailable members are not installed: {:?}",

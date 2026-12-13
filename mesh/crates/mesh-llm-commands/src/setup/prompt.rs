@@ -3,7 +3,6 @@ use crate::terminal::{self, ConfirmDefault};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SetupPromptKind {
     InstallService,
-    InstallPlugins,
     GitHubStar,
 }
 

@@ -69,6 +69,7 @@ pub(crate) fn reducer_candidates(config: &GatewayConfig) -> Vec<(String, usize)>
 pub(crate) struct HedgedReducerOk {
     pub winner: String,
     pub text: String,
+    pub truncated: bool,
     pub attempts: u32,
 }
 
@@ -119,7 +120,8 @@ pub(crate) async fn hedged_reducer_call(
         });
     }
 
-    let mut join_set: JoinSet<(String, Result<String, String>)> = JoinSet::new();
+    let mut join_set: JoinSet<(String, Result<crate::backend::BackendReply, String>)> =
+        JoinSet::new();
     let mut remaining = candidates.into_iter();
     let mut last_err: Option<String> = None;
     let mut attempts: u32 = 0;
@@ -127,7 +129,7 @@ pub(crate) async fn hedged_reducer_call(
     // Spawn a single candidate. Captures `enable_thinking` from the
     // outer scope so each candidate honours the caller's reasoning
     // override consistently.
-    let spawn = |join_set: &mut JoinSet<(String, Result<String, String>)>,
+    let spawn = |join_set: &mut JoinSet<(String, Result<crate::backend::BackendReply, String>)>,
                  backends: &[Arc<dyn ModelBackend>],
                  name: String,
                  backend_idx: usize,
@@ -147,11 +149,10 @@ pub(crate) async fn hedged_reducer_call(
                 SamplingParams::reducer().with_thinking(enable_thinking),
             )
             .await;
-            // The reducer's output *is* the final response, so there is no
-            // later arbitration step that could act on truncation. Keep the
-            // text; the 2048-token reducer budget is well clear of the
-            // worker budget where truncation actually bites.
-            (name, result.map(|reply| reply.text))
+            // Keep the reply even when `finish_reason == "length"`, while
+            // preserving `reply.truncated` so response framing and training
+            // capture know the output was cut off at the token limit.
+            (name, result)
         });
     };
 
@@ -172,25 +173,26 @@ pub(crate) async fn hedged_reducer_call(
     // Try to spawn the next candidate. Returns true while there was one to
     // spawn; once it returns false the caller should stop arming the hedge
     // timer.
-    let try_spawn_next = |join_set: &mut JoinSet<(String, Result<String, String>)>,
-                          remaining: &mut std::vec::IntoIter<(String, usize)>,
-                          attempts: &mut u32| {
-        if let Some((next_name, next_idx)) = remaining.next() {
-            spawn(
-                join_set,
-                backends,
-                next_name,
-                next_idx,
-                messages.clone(),
-                tools.clone(),
-                timeout,
-            );
-            *attempts += 1;
-            true
-        } else {
-            false
-        }
-    };
+    let try_spawn_next =
+        |join_set: &mut JoinSet<(String, Result<crate::backend::BackendReply, String>)>,
+         remaining: &mut std::vec::IntoIter<(String, usize)>,
+         attempts: &mut u32| {
+            if let Some((next_name, next_idx)) = remaining.next() {
+                spawn(
+                    join_set,
+                    backends,
+                    next_name,
+                    next_idx,
+                    messages.clone(),
+                    tools.clone(),
+                    timeout,
+                );
+                *attempts += 1;
+                true
+            } else {
+                false
+            }
+        };
 
     // Race in-flight calls against a hedge timer. Once `remaining` is
     // exhausted we drop the timer entirely and just await join_next() so
@@ -200,12 +202,13 @@ pub(crate) async fn hedged_reducer_call(
         // Without the hedge timer: just await whichever candidate finishes.
         if remaining_exhausted {
             match join_set.join_next().await {
-                Some(Ok((name, Ok(text)))) => {
+                Some(Ok((name, Ok(reply)))) => {
                     join_set.abort_all();
                     while join_set.join_next().await.is_some() {}
                     return Ok(HedgedReducerOk {
                         winner: name,
-                        text,
+                        text: reply.text,
+                        truncated: reply.truncated,
                         attempts,
                     });
                 }
@@ -228,14 +231,15 @@ pub(crate) async fn hedged_reducer_call(
             // A candidate finished.
             joined = join_set.join_next() => {
                 match joined {
-                    Some(Ok((name, Ok(text)))) => {
+                    Some(Ok((name, Ok(reply)))) => {
                         // First success wins. Cancel the rest.
                         join_set.abort_all();
                         // Drain so cancellations complete cleanly.
                         while join_set.join_next().await.is_some() {}
                         return Ok(HedgedReducerOk {
                             winner: name,
-                            text,
+                            text: reply.text,
+                            truncated: reply.truncated,
                             attempts,
                         });
                     }
@@ -618,5 +622,39 @@ mod tests {
         );
         assert_eq!(err.attempts, 2, "all-fail still reports attempts spawned");
         assert_eq!(fake.calls(), 2);
+    }
+
+    #[tokio::test]
+    async fn hedged_reducer_preserves_truncation_flag() {
+        let truncated_body = json!({
+            "choices": [{
+                "finish_reason": "length",
+                "message": {
+                    "role": "assistant",
+                    "content": "Half-finished synthesized answer"
+                }
+            }]
+        });
+        let fake = FakeBackend::new(vec![(
+            "alpha",
+            FakeBehavior::Raw(Duration::from_millis(5), truncated_body),
+        )]);
+        let backends: Vec<Arc<dyn ModelBackend>> = vec![fake];
+        let candidates = vec![("alpha".into(), 0)];
+
+        let ok = hedged_reducer_call(
+            &backends,
+            candidates,
+            vec![],
+            None,
+            Duration::from_secs(5),
+            Duration::from_secs(5),
+            Some(false),
+        )
+        .await
+        .expect("truncated reducer reply still resolves");
+
+        assert!(ok.truncated);
+        assert_eq!(ok.text, "Half-finished synthesized answer");
     }
 }

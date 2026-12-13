@@ -7,7 +7,12 @@
 //! the remaining workers are cancelled and the decision is returned
 //! immediately.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+// tokio's clock so tests can run the grace deadlines on paused time.
+use tokio::time::Instant;
+
+mod grace;
 
 use crate::backend::BackendReply;
 use crate::enforce_tool_call_contract;
@@ -122,40 +127,52 @@ pub(crate) async fn gather_workers_incremental(
         }
     };
 
-    // Grace eligibility: once the grace window has elapsed and a qualifying
-    // partial decision exists, ship it instead of waiting for the slow tail.
-    // Answer grace handles ordinary chat, including tool-enabled clients that
-    // attach schemas to every request. Tool grace handles obvious tool-intent
-    // prompts, but only when a worker has actually proposed a valid tool.
-    let grace_eligible = |outs: &[WorkerOutput]| -> bool {
+    // Grace eligibility: once `required_for_grace` drafts exist and the grace
+    // deadline has elapsed, stop waiting for the slow tail. Finalizing grace
+    // (`grace_finalizes == true`, e.g. `GraceMode::Tool`) uses dispatch-relative
+    // timing so agent loops ship as soon as a valid proposal arrives past
+    // `first_answer_grace`. Collection-only grace (`grace_finalizes == false`,
+    // answer turns that synthesize) waits until both `first_answer_grace` since
+    // dispatch and `min(first_answer_grace, 3s)` since `first_qualifying_at`
+    // have elapsed, keeping private-mesh dead-peer tail latency bounded while
+    // preventing slow first drafts from closing the window at 0ms.
+    let qualifying_count = |outs: &[WorkerOutput]| -> usize {
         if !grace_enabled {
-            return false;
+            return 0;
         }
         match grace_mode {
-            GraceMode::Disabled => false,
-            GraceMode::Answer => {
-                outs.iter()
-                    .filter(|o| {
-                        o.kind == normalize::OutputKind::Answer
-                            && o.confidence >= GRACE_MIN_CONFIDENCE
-                    })
-                    .count()
-                    >= min_grace_answers.max(1)
-            }
-            GraceMode::Tool => outs.iter().any(|o| {
+            GraceMode::Disabled => 0,
+            GraceMode::Answer => outs
+                .iter()
+                .filter(|o| {
+                    o.kind == normalize::OutputKind::Answer && o.confidence >= GRACE_MIN_CONFIDENCE
+                })
+                .count(),
+            GraceMode::Tool => usize::from(outs.iter().any(|o| {
                 o.kind == normalize::OutputKind::ToolProposal
                     && o.tool_name.is_some()
                     && o.confidence >= TOOL_GRACE_MIN_CONFIDENCE
-            }),
+            })),
         }
     };
+    let required_for_grace = match grace_mode {
+        GraceMode::Answer => min_grace_answers.max(1),
+        GraceMode::Tool | GraceMode::Disabled => 1,
+    };
+    let mut first_qualifying_at: Option<Instant> = None;
 
     loop {
-        let grace_remaining = if grace_eligible(&outputs) {
-            first_answer_grace.saturating_sub(dispatched_at.elapsed())
-        } else {
-            Duration::from_secs(60 * 60)
-        };
+        let qualifying = qualifying_count(&outputs);
+        first_qualifying_at = first_qualifying_at.or_else(|| (qualifying > 0).then(Instant::now));
+        let eligible = qualifying >= required_for_grace;
+        let grace_remaining = grace::armed_grace_remaining(
+            first_answer_grace,
+            dispatched_at.elapsed(),
+            first_qualifying_at
+                .filter(|_| eligible)
+                .map(|t| t.elapsed()),
+            grace_finalizes,
+        );
         // While the tier gate is actively holding (strong worker pending,
         // patience not yet expired), arm a wake-up at patience expiry so a
         // held consensus decision is re-evaluated even if no further worker
@@ -172,15 +189,16 @@ pub(crate) async fn gather_workers_incremental(
         // inside its patience window — that was the dominant path where a
         // small model's answer pre-empted the strong one. Tool grace is
         // exempt (schema-verified proposals; agent loops stay snappy).
-        let armed = grace_eligible(&outputs) && !(gate_holding && grace_mode == GraceMode::Answer);
+        let armed = eligible && !(gate_holding && grace_mode == GraceMode::Answer);
 
         let join_result = tokio::select! {
             biased;
             join = join_set.join_next() => join,
             _ = tokio::time::sleep(grace_remaining), if armed => {
                 tracing::info!(
-                    "moa: grace expiry after {}ms (grace={}ms), {} pending, finalize={}",
+                    "moa: grace expiry after {}ms ({}ms since first qualifying, grace={}ms), {} pending, finalize={}",
                     dispatched_at.elapsed().as_millis(),
+                    first_qualifying_at.map_or(0, |t| t.elapsed().as_millis()),
                     first_answer_grace.as_millis(),
                     total_workers.saturating_sub(total_finished),
                     grace_finalizes,
@@ -1047,5 +1065,236 @@ mod tests {
             }
             other => panic!("expected Decision::Answer, got {other:?}"),
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn finalizing_tool_grace_stays_dispatch_relative_when_first_proposal_is_slow() {
+        let mut js = tokio::task::JoinSet::new();
+        let dispatched = vec![
+            spawn_worker(
+                &mut js,
+                "qwen-7b",
+                WorkerRole::Specialist,
+                1_550,
+                Ok(tool_text("read", 0.85)),
+            ),
+            spawn_worker(
+                &mut js,
+                "qwen-70b",
+                WorkerRole::Strong,
+                5_000,
+                Ok(tool_text("read", 0.9)),
+            ),
+            spawn_worker(
+                &mut js,
+                "qwen-8b",
+                WorkerRole::Fast,
+                5_000,
+                Ok(tool_text("read", 0.9)),
+            ),
+        ];
+
+        let started = Instant::now();
+        let (_outputs, _summaries, decision) = gather_workers_incremental(
+            &mut js,
+            &dispatched,
+            &["read".to_string()],
+            None,
+            GatherPolicy {
+                first_answer_grace: Duration::from_millis(1_500),
+                grace_mode: GraceMode::Tool,
+                // Active tier-gate patience (`qwen-70b` is Strong): tool grace is
+                // exempt from `strong_patience`, so it still fires at ~1.55s.
+                strong_patience: Duration::from_secs(3),
+                min_grace_answers: 1,
+                grace_finalizes: true,
+            },
+        )
+        .await;
+        let elapsed = started.elapsed();
+
+        // Correct: 1.55s on paused time. Anchoring on the proposal would give
+        // 3.05s and waiting out `strong_patience` 3.0s.
+        assert!(
+            elapsed >= Duration::from_millis(1_550) && elapsed < Duration::from_millis(1_600),
+            "finalizing tool grace must stay dispatch-relative and exempt from strong_patience (~1.55s, not ~3s); got {elapsed:?}"
+        );
+        assert!(matches!(decision, Some(arbiter::Decision::ToolCall { .. })));
+    }
+
+    #[tokio::test]
+    async fn tool_grace_ignores_low_confidence_proposal_until_qualifying_arrives() {
+        let mut js = tokio::task::JoinSet::new();
+        let dispatched = vec![
+            spawn_worker(
+                &mut js,
+                "low_conf",
+                WorkerRole::Fast,
+                10,
+                Ok(tool_text("read", 0.3)),
+            ),
+            spawn_worker(
+                &mut js,
+                "qualifying",
+                WorkerRole::Specialist,
+                150,
+                Ok(tool_text("write", 0.9)),
+            ),
+            spawn_worker(
+                &mut js,
+                "slow",
+                WorkerRole::Strong,
+                5_000,
+                Ok(tool_text("write", 0.8)),
+            ),
+        ];
+
+        let (_outputs, _summaries, decision) = gather_workers_incremental(
+            &mut js,
+            &dispatched,
+            &["read".to_string(), "write".to_string()],
+            None,
+            GatherPolicy {
+                first_answer_grace: Duration::from_millis(60),
+                grace_mode: GraceMode::Tool,
+                strong_patience: Duration::ZERO,
+                min_grace_answers: 1,
+                grace_finalizes: true,
+            },
+        )
+        .await;
+
+        match decision.expect("qualifying proposal must arm tool grace") {
+            arbiter::Decision::ToolCall { name, .. } => assert_eq!(name, "write"),
+            other => panic!("expected Decision::ToolCall(write), got {other:?}"),
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn wide_collection_grace_caps_post_answer_tail_while_keeping_slow_turn_floor() {
+        // Case A — prompt turn (`t1 = 0.4s`) under a wide `4.5s` grace:
+        // `post_answer_floor` (`0.4s + min(4.5s, 3.0s) = 3.4s`) is below
+        // `dispatch_remaining` (`4.5s`), so `dispatch_remaining` governs and
+        // collection cuts off the hung peer at ~4.5s from dispatch.
+        let prompt_turn = async {
+            let mut js = tokio::task::JoinSet::new();
+            let dispatched = vec![
+                spawn_worker(
+                    &mut js,
+                    "w0",
+                    WorkerRole::Specialist,
+                    400,
+                    Ok(answer_text("inspect WAL checkpoint lag", 0.7)),
+                ),
+                spawn_worker(
+                    &mut js,
+                    "w1",
+                    WorkerRole::Strong,
+                    500,
+                    Ok(answer_text("verify socket listen backlog", 0.8)),
+                ),
+                spawn_worker(
+                    &mut js,
+                    "hung",
+                    WorkerRole::Fast,
+                    30_000,
+                    Ok(answer_text("never", 0.6)),
+                ),
+            ];
+
+            let started = Instant::now();
+            let (outputs, _summaries, decision) = gather_workers_incremental(
+                &mut js,
+                &dispatched,
+                &[],
+                None,
+                GatherPolicy {
+                    first_answer_grace: Duration::from_millis(4_500),
+                    grace_mode: GraceMode::Answer,
+                    strong_patience: Duration::ZERO,
+                    min_grace_answers: 1,
+                    grace_finalizes: false,
+                },
+            )
+            .await;
+            (started.elapsed(), outputs, decision)
+        };
+
+        // Case B — slow turn (`t1 = 3.2s`) under a wide `5.0s` grace:
+        // `post_answer_floor` (`min(5.0s, 3.0s) = 3.0s`) beats
+        // `dispatch_remaining` (`1.8s`), while `grace::MAX_POST_ANSWER_COLLECTION_GRACE`
+        // (`3.0s`) caps the tail at ~6.2s rather than `3.2s + 5.0s = 8.2s`.
+        let slow_turn = async {
+            let mut js = tokio::task::JoinSet::new();
+            let dispatched = vec![
+                spawn_worker(
+                    &mut js,
+                    "w0",
+                    WorkerRole::Specialist,
+                    3_200,
+                    Ok(answer_text("inspect WAL checkpoint lag", 0.7)),
+                ),
+                spawn_worker(
+                    &mut js,
+                    "w1",
+                    WorkerRole::Strong,
+                    3_400,
+                    Ok(answer_text("verify socket listen backlog", 0.8)),
+                ),
+                spawn_worker(
+                    &mut js,
+                    "hung",
+                    WorkerRole::Fast,
+                    30_000,
+                    Ok(answer_text("never", 0.6)),
+                ),
+            ];
+
+            let started = Instant::now();
+            let (outputs, _summaries, decision) = gather_workers_incremental(
+                &mut js,
+                &dispatched,
+                &[],
+                None,
+                GatherPolicy {
+                    first_answer_grace: Duration::from_secs(5),
+                    grace_mode: GraceMode::Answer,
+                    strong_patience: Duration::ZERO,
+                    min_grace_answers: 1,
+                    grace_finalizes: false,
+                },
+            )
+            .await;
+            (started.elapsed(), outputs, decision)
+        };
+
+        let ((prompt_elapsed, prompt_out, prompt_dec), (slow_elapsed, slow_out, slow_dec)) =
+            tokio::join!(prompt_turn, slow_turn);
+
+        assert_eq!(prompt_out.len(), 2, "both healthy peers must be collected");
+        assert!(
+            prompt_dec.is_none(),
+            "collection-only grace must not finalize"
+        );
+        assert!(
+            prompt_elapsed >= Duration::from_millis(4_500)
+                && prompt_elapsed < Duration::from_millis(4_550),
+            "prompt turn under 4.5s grace must stop via dispatch_remaining (~4.5s, > 3.4s floor); got {prompt_elapsed:?}"
+        );
+
+        assert_eq!(
+            slow_out.len(),
+            2,
+            "both healthy slow peers must be collected"
+        );
+        assert!(
+            slow_dec.is_none(),
+            "collection-only grace must not finalize"
+        );
+        assert!(
+            slow_elapsed >= Duration::from_millis(6_200)
+                && slow_elapsed < Duration::from_millis(6_250),
+            "slow turn under 5.0s grace must get the capped +3.0s post-answer floor (~6.2s, not 5.0s and not 8.2s); got {slow_elapsed:?}"
+        );
     }
 }
