@@ -61,7 +61,11 @@ impl SetupActions for RecordingActions {
     where
         Self: 'a;
 
-    fn run_step(&mut self, step: SetupStep) -> Self::StepFuture<'_> {
+    fn run_step(
+        &mut self,
+        step: SetupStep,
+        _prompter: &mut dyn SetupPrompter,
+    ) -> Self::StepFuture<'_> {
         self.steps.push(step);
         if self.failed_step == Some(step) {
             return ready(Err(anyhow!("simulated step failure for {step:?}")));

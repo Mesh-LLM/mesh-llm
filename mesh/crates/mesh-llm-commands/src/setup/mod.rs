@@ -3,8 +3,10 @@ mod command;
 mod environment;
 mod github;
 mod github_runner;
+mod picker;
 mod plan;
 mod planner;
+mod plugin_disclosure;
 mod prompt;
 mod service;
 mod service_binary;
@@ -13,6 +15,7 @@ pub(crate) mod service_host;
 #[cfg(windows)]
 mod service_host_windows;
 pub(crate) mod service_paths;
+mod service_plugin_store;
 pub(crate) mod service_runner;
 // Only the Windows service host runs it; its tests run everywhere.
 #[cfg(any(windows, test))]
@@ -24,8 +27,8 @@ pub use actions::SetupActions;
 pub use command::{SetupCommandArgs, run_setup, run_setup_command};
 pub use environment::{SetupEnvironment, SetupOptions, SetupPlatform};
 pub use plan::{
-    SetupGitHubStarPlan, SetupGitHubStarSkipReason, SetupPlan, SetupRuntimePlan, SetupServicePlan,
-    SetupStep,
+    SetupGitHubStarPlan, SetupGitHubStarSkipReason, SetupPlan, SetupPluginStore, SetupPluginsPlan,
+    SetupRuntimePlan, SetupServicePlan, SetupStep,
 };
 pub use planner::{SetupPlanError, plan_setup};
 pub use prompt::{SetupConfirmPrompt, SetupPromptDefault, SetupPromptKind, SetupPrompter};
