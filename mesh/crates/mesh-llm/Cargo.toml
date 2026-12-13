@@ -20,6 +20,7 @@ skippy-commands = { workspace = true }
 anyhow.workspace = true
 clap.workspace = true
 strsim.workspace = true
+clap_complete.workspace = true
 mesh-llm-cli = { path = "../mesh-llm-cli", version = "0.81.0" }
 mesh-llm-commands = { path = "../mesh-llm-commands", version = "0.81.0" }
 mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0" }

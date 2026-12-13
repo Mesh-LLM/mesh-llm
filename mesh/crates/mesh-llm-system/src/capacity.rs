@@ -66,32 +66,62 @@ pub fn advertised_capacity_bytes(hw: &HardwareSurvey, max_vram_gb: Option<f64>) 
 /// slower, so that path is opt-in through `host_ram_offload`. A host without
 /// enumerated accelerator memory has nothing to spill from; system RAM is the
 /// only memory it serves from, so it keeps its RAM-backed budget either way.
+///
+/// `max_vram_gb` caps device memory. On an accelerator host that opted into
+/// host-RAM offload, the RAM credit comes on top of the capped device share,
+/// so the cap and the offload combine instead of the cap bounding both. On a
+/// host without accelerator memory the cap bounds its RAM-backed budget, the
+/// only one it has, and on a unified-memory host the device memory is the
+/// system memory, so the cap bounds the whole budget there too. A zero cap
+/// is how a client, or a node without a native runtime, says it serves
+/// nothing, and it leaves no budget at all.
 pub fn local_fit_capacity_bytes(
     hw: &HardwareSurvey,
     max_vram_gb: Option<f64>,
     host_ram_offload: bool,
 ) -> u64 {
     let accelerator_bytes = mesh_capacity_bytes(hw);
-    if host_ram_offload || accelerator_bytes == 0 {
-        capped_capacity_bytes(hw.vram_bytes, max_vram_gb)
-    } else {
-        capped_capacity_bytes(accelerator_bytes, max_vram_gb)
+    if accelerator_bytes == 0 || unified_memory_only(hw) {
+        return capped_capacity_bytes(hw.vram_bytes, max_vram_gb);
     }
+    if !host_ram_offload {
+        return capped_capacity_bytes(accelerator_bytes, max_vram_gb);
+    }
+    let ram_credit = host_ram_credit_bytes(hw);
+    let device_bytes = capped_capacity_bytes(hw.vram_bytes - ram_credit, max_vram_gb);
+    if device_bytes == 0 {
+        return 0;
+    }
+    device_bytes.saturating_add(ram_credit)
+}
+
+/// What the survey's budget carries beyond the enumerated device memory on
+/// an accelerator host: the system RAM a model may spill into once the owner
+/// opted into host-RAM offload. Zero when the budget trails the device
+/// memory, and on a SoC, as in the survey's own `ram_offload_bytes`.
+fn host_ram_credit_bytes(hw: &HardwareSurvey) -> u64 {
+    if hw.is_soc {
+        return 0;
+    }
+    let (device_vram, _) = enumerated_device_memory(hw);
+    hw.vram_bytes.saturating_sub(device_vram)
 }
 
 /// The share of the local fit budget that system RAM backs, after any
 /// `max_vram_gb` cap: the RAM credit on an accelerator host that opted into
-/// host-RAM offload, zero on one that did not, the whole budget on a host
-/// without accelerator memory. A pinned GPU adds this share to its own
-/// device memory, so pinning honours the same setting as the whole node.
+/// host-RAM offload (a cap on the device memory leaves it whole), zero on
+/// one that did not, the whole budget on a host without accelerator memory.
+/// A pinned GPU adds this share to its own device memory, so pinning honours
+/// the same setting as the whole node.
 pub fn local_ram_share_bytes(
     hw: &HardwareSurvey,
     max_vram_gb: Option<f64>,
     host_ram_offload: bool,
 ) -> u64 {
     let (device_vram, _) = enumerated_device_memory(hw);
+    let device_share = capped_capacity_bytes(device_vram, max_vram_gb);
     hw.ram_offload_bytes.min(
-        local_fit_capacity_bytes(hw, max_vram_gb, host_ram_offload).saturating_sub(device_vram),
+        local_fit_capacity_bytes(hw, max_vram_gb, host_ram_offload).saturating_sub(device_share),
     )
 }
 
@@ -172,10 +202,10 @@ pub fn advertised_memory(
         .saturating_sub(safety_margin_bytes)
         .min(owner_ceiling);
     let configured_reserve_bytes = owner_ceiling.saturating_sub(usable_bytes);
-    // The survey derives its RAM-backed share from the uncapped budget. A
-    // `max_vram_gb` cap shrinks the local budget first, and only what that
-    // capped budget still carries beyond the device memory is RAM; without
-    // host-RAM offload an accelerator host's budget carries none.
+    // The RAM-backed share of the local budget: on an accelerator host it is
+    // the RAM credit, whole under a `max_vram_gb` cap since the cap bounds
+    // device memory, and none without host-RAM offload; on a CPU-only host
+    // it is the whole budget, which the cap does bound.
     let ram_offload_bytes = local_ram_share_bytes(hw, max_vram_gb, host_ram_offload);
     AdvertisedMemory {
         total_bytes,
@@ -275,10 +305,10 @@ mod tests {
     }
 
     #[test]
-    fn max_vram_cap_bounds_the_ram_backed_share_of_the_local_budget() {
-        // 12 GB device credited to 30 GB with RAM: a 20 GB cap leaves 8 GB of
-        // the capped local budget beyond the device, a cap under the device
-        // memory leaves none.
+    fn max_vram_cap_leaves_the_ram_backed_share_of_the_local_budget_whole() {
+        // 12 GB device credited to 30 GB with RAM: the cap bounds the device
+        // memory, so the 18 GB RAM share stays whole whether the cap sits
+        // above the device memory or under it.
         let hw = HardwareSurvey {
             vram_bytes: 30_000_000_000,
             gpu_vram: vec![12_000_000_000],
@@ -295,10 +325,14 @@ mod tests {
         );
         assert_eq!(
             advertised_memory(&hw, Some(20.0), 0, true).ram_offload_bytes,
-            8_000_000_000
+            18_000_000_000
         );
         assert_eq!(
             advertised_memory(&hw, Some(8.0), 0, true).ram_offload_bytes,
+            18_000_000_000
+        );
+        assert_eq!(
+            advertised_memory(&hw, Some(8.0), 0, false).ram_offload_bytes,
             0
         );
     }
@@ -448,6 +482,74 @@ mod tests {
         assert_eq!(
             local_fit_capacity_bytes(&hw, Some(8.0), false),
             8_000_000_000
+        );
+    }
+
+    #[test]
+    fn a_max_vram_cap_bounds_the_device_and_host_ram_offload_adds_its_credit() {
+        // The host in #3179: an RTX 3080 (10 GB) with a 35.7 GB RAM-backed
+        // budget, served with `--max-vram 6`: 6 GB of device plus the RAM.
+        let hw = HardwareSurvey {
+            vram_bytes: 45_700_000_000,
+            gpu_vram: vec![10_000_000_000],
+            gpu_reserved: vec![Some(300_000_000)],
+            gpus: vec![gpu(10_000_000_000, Some(300_000_000), false)],
+            ram_offload_bytes: 35_700_000_000,
+            ..HardwareSurvey::default()
+        };
+
+        assert_eq!(
+            local_fit_capacity_bytes(&hw, Some(6.0), true),
+            41_700_000_000
+        );
+        assert_eq!(local_ram_share_bytes(&hw, Some(6.0), true), 35_700_000_000);
+        assert_eq!(
+            host_ram_offload_gain_bytes(&hw, Some(6.0), false),
+            35_700_000_000
+        );
+        // A cap above the card leaves the device memory as it is.
+        assert_eq!(
+            local_fit_capacity_bytes(&hw, Some(64.0), true),
+            45_700_000_000
+        );
+        // The mesh still only hears about the capped device memory.
+        assert_eq!(advertised_capacity_bytes(&hw, Some(6.0)), 6_000_000_000);
+        // A zero cap is how clients and runtime-less nodes serve nothing.
+        assert_eq!(local_fit_capacity_bytes(&hw, Some(0.0), true), 0);
+        assert_eq!(local_ram_share_bytes(&hw, Some(0.0), true), 0);
+    }
+
+    #[test]
+    fn a_max_vram_cap_still_bounds_the_whole_budget_where_ram_is_the_device() {
+        let cpu_only = HardwareSurvey {
+            vram_bytes: 24_000_000_000,
+            ram_offload_bytes: 24_000_000_000,
+            ..HardwareSurvey::default()
+        };
+        assert_eq!(
+            local_fit_capacity_bytes(&cpu_only, Some(8.0), true),
+            8_000_000_000
+        );
+        assert_eq!(
+            local_ram_share_bytes(&cpu_only, Some(8.0), true),
+            8_000_000_000
+        );
+
+        let unified = HardwareSurvey {
+            vram_bytes: 96_000_000_000,
+            is_soc: true,
+            gpu_vram: vec![128_000_000_000],
+            gpu_reserved: vec![None],
+            gpus: vec![gpu(128_000_000_000, None, true)],
+            ..HardwareSurvey::default()
+        };
+        assert_eq!(
+            local_fit_capacity_bytes(&unified, Some(32.0), true),
+            32_000_000_000
+        );
+        assert_eq!(
+            local_fit_capacity_bytes(&unified, Some(32.0), false),
+            32_000_000_000
         );
     }
 

@@ -210,7 +210,7 @@ Switches:
 - `--mesh-name <MESH_NAME>`: friendly mesh name in discovery.
 - `--region <REGION>`: region hint for discovery.
 - `--name <NAME>`: display name for this node.
-- `--max-vram <MAX_VRAM>`: cap VRAM used for planning and fit decisions.
+- `--max-vram <MAX_VRAM>`: cap VRAM used for planning and fit decisions. With `gpu.host_ram_offload = true` on a GPU host, the RAM-backed budget is added on top of the capped VRAM; on a CPU-only or unified-memory host the cap bounds the whole budget.
 - `--llama-flavor <LLAMA_FLAVOR>`: force backend binary flavor (`cpu|cuda|rocm|vulkan|metal`).
 - `--config <CONFIG>`: explicit config file path. The file applies on future
   starts or owner-control reloads, not to already running sessions.
@@ -259,6 +259,12 @@ webhook retry. See [LOGGING.md](LOGGING.md) for the operator workflow and
 privacy boundary.
 
 ## Commands
+
+### `completions`
+
+`mesh-llm completions <SHELL>` prints a shell completion script to stdout for `bash`, `zsh`, `fish`, `powershell`, or `elvish`. The command is hidden from `--help` and shows up under `--help-advanced`.
+
+Source the script in your shell profile, for example `source <(mesh-llm completions bash)` for bash. The other shells use their own equivalent forms: zsh also accepts `source <(mesh-llm completions zsh)` after `compinit` has run (the script calls `compdef`, which `compinit` defines), or save the output on `fpath` as `_mesh-llm` before `compinit` runs; fish: `mesh-llm completions fish | source`; PowerShell: `mesh-llm completions powershell | Out-String | Invoke-Expression`; elvish: save the output on its module search path, for example `mesh-llm completions elvish > ~/.local/share/elvish/lib/mesh-llm.elv`, and `use mesh-llm` in your `rc.elv`.
 
 ### `models`
 
@@ -912,8 +918,8 @@ Subcommands:
   `source=`; `state=` is the store's own enabled flag. `kind=runtime` rows are
   plugins the node itself serves or launches: a non-empty `command=` is the
   command mesh-llm would launch for the plugin (built-ins such as blobstore
-  re-execute mesh-llm itself; a built-in served in process, such as mesh-moa,
-  shows empty `command=` and `args=`). Inactive plugins show `kind=installed`
+  re-execute mesh-llm itself; plugins served in process show empty
+  `command=` and `args=`). Inactive plugins show `kind=installed`
   (store package) or `kind=external` (an optional `[[plugin]]` entry with no
   command and no installed package to run) with `state=` and `error=` instead.
   When any row printed, a short legend on stderr follows the rows.

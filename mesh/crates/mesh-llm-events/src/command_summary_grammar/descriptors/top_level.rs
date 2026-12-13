@@ -68,6 +68,13 @@ pub(super) const DESCRIPTORS: &[Descriptor] = &[
     ),
     descriptor(&["mesh-llm", "status"], JSON, NONE, true, RawKind::None),
     descriptor(
+        &["mesh-llm", "completions"],
+        NONE,
+        NONE,
+        false,
+        RawKind::None,
+    ),
+    descriptor(
         &["mesh-llm", "load"],
         NONE,
         REDACTED_NAME,
