@@ -8671,7 +8671,7 @@ body.is-stage2-active:not(.is-stage2-complete) nav.top {
   opacity: 1 !important; pointer-events: auto !important; transform: none !important;
   border-bottom: 1px solid var(--line) !important;
 }
-section.hero.stage2-scroll .hero-title-loop { top: auto; bottom: calc(var(--hero-footer-h, 260px) + 8px); }
+section.hero.stage2-scroll .hero-title-loop { top: 84px; bottom: auto; }
 .hero-tagline {
   width: var(--hero-title-width); margin: 0.5rem auto 0 var(--hero-title-left);
   max-width: 36rem; color: rgba(212,212,216,0.9); font-size: 1.0625rem; line-height: 1.55;
@@ -8728,3 +8728,6 @@ body[data-opt="b"] .modes-grid, body[data-opt="c"] .modes-grid { display: grid; 
 .hero-mode-chips a { flex-direction: row; gap: 6px; padding: 0; border: 0; background: none; color: #93c5fd; }
 .hero-tagline { font-size: 0.875rem; max-width: 32rem; color: #a1a1aa; }
 @media (max-width: 64rem) { .topology-extras--row { grid-template-columns: 1fr 1fr; } }
+section.hero.stage2-scroll .hero-title-loop { top: 76px; }
+@media (min-width: 64rem) { .hero-viz > svg { transform: translate(0, 170px) scale(0.74); transform-origin: 50% 0; } }
+@media (min-width: 64rem) { section.hero.stage2-scroll .hero-title-loop { --hero-title-width: 60rem; } section.hero.stage2-scroll .hero-title-subtitle { min-height: 1.6em; } }
