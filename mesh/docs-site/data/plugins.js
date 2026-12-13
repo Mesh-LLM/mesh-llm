@@ -112,7 +112,7 @@ const groups = [
         repository: "powermetrics-plugin",
         version: "v0.2.1",
         summary: "See GPU energy per output token and electricity cost on an Energy page in the console.",
-        platforms: "macOS arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64",
+        platforms: "macOS arm64 · Linux x86_64 / arm64 · Windows x86_64",
         note: "Needs a supported GPU power sensor and allow_inference_observation = true in this plugin's configuration.",
       },
       {
@@ -146,7 +146,7 @@ const groups = [
         repository: "ln-payments-plugin",
         version: "v0.1.2",
         summary: "Add model pricing, spending policy, deposits and settlement for paid inference.",
-        platforms: "macOS arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64",
+        platforms: "macOS arm64 · Linux x86_64 / arm64 · Windows x86_64",
         note: "Requires Mesh's plugin payment support, available in 0.79. Install a separate wallet provider; neither plugin installs the other.",
       },
       {
