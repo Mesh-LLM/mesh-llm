@@ -54,8 +54,8 @@ Options:
   -InstallDir <DIR>       Install directory. Defaults to %LOCALAPPDATA%\mesh-llm\bin.
   -Flavor <FLAVOR>        Legacy compatibility flag. The installer installs the matching Windows product bundle, including its packaged runtime; ``mesh-llm.exe setup`` may select another compatible runtime.
   -NoPathUpdate           Do not add the install directory to the user Path.
-  -NoSetup                Do not run ``mesh-llm.exe setup``; print the exact command instead. Setup recommends and installs the default plugins (capsules, openai-endpoint) unless told not to.
-  -SkipPluginInstall      Pass --skip-plugin-install to ``mesh-llm.exe setup``, so it does not install the default plugins.
+  -NoSetup                Do not run ``mesh-llm.exe setup``; print the exact command instead. Setup offers the plugin catalog's recommended set (capsules, openai-endpoint) once the host is installed.
+  -SkipPluginInstall      Pass --skip-plugin-install to ``mesh-llm.exe setup``, so it installs no optional plugins.
   -NoShortcut             Do not add the MeshLLM Start menu shortcut, which opens the console and starts the node when it is not running.
   -Help                   Show this help text.
 

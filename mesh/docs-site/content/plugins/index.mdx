@@ -47,10 +47,13 @@ mesh-llm plugins search
 mesh-llm plugins search database
 ```
 
-`mesh-llm setup` offers the catalog's `recommended` set once and installs what
-you keep; list the other sets with `mesh-llm plugins sets list`. The catalog
-holds metadata only — archives come from GitHub. To add a plugin or a set to
-it, see [Publish a plugin or a plugin set](/docs/plugins/publishing-plugins/).
+`mesh-llm setup` offers the catalog's `recommended` set: an interactive terminal
+shows a check-list and installs what you keep, while a non-interactive run
+installs nothing unless you pass `--plugin-set recommended`. List the sets with
+`mesh-llm plugins sets list`; [Plugin sets](/docs/plugins/plugin-sets/) covers
+the whole flow, including upgrades. The catalog holds metadata only — archives
+come from GitHub. To add a plugin or a set to it, see
+[Publish a plugin or a plugin set](/docs/plugins/publishing-plugins/).
 
 Read the repository, release notes and required permissions before installing. Plugins are trusted native code, **not sandboxed extensions**. An available archive is not a host/plugin compatibility guarantee.
 

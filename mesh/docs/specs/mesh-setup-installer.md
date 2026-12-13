@@ -92,8 +92,13 @@ description — and then:
 
 - on a terminal with a usable picker, shows one check-list with every member
   kept, where space toggles a member and Enter installs the kept subset;
-- on a terminal without one, says so and installs the whole set, which is also
-  what `--yes` and `--no-interactive` do.
+- on a terminal without one, says so and installs the whole set, because a
+  terminal's limits are not a decline.
+
+A run that is not attended — `--yes`, `--no-interactive`, or no terminal on
+stdin and stderr — installs no optional plugins: it prints the set and the
+`--plugin-set`/`--skip-plugin-install` choice instead of choosing on the
+operator's behalf.
 
 An install is best-effort: it never fails core setup — a failure warns, shows
 the retry command (`mesh-llm plugins sets install <name>`), and reports the
@@ -132,11 +137,11 @@ the plugins install into, so the offer only collects a selection and the
 install runs after that question. Before it reads the plugin catalog setup
 prints which plugins it is about to install and how to skip them. An
 interactive terminal shows one check-list where space toggles a plugin, Enter
-installs the kept subset and Esc keeps none; `--yes`, `--no-interactive` and a
-run with no usable terminal install the whole set after the same disclosure,
-and a terminal that cannot run the check-list says so instead of reporting a
-skip. `--skip-plugin-install` omits only this step and leaves the service
-question as it is.
+installs the kept subset and Esc keeps none; a terminal that cannot run the
+check-list says so and installs the whole set rather than reporting a skip. A
+run that is not attended (`--yes`, `--no-interactive`, or no terminal) installs
+no optional plugins unless `--plugin-set` names a set. `--skip-plugin-install`
+omits only this step and leaves the service question as it is.
 
 The catalog, not the host, owns both the set membership and each plugin's
 repository: membership changes need no mesh-llm release, and setup installs
