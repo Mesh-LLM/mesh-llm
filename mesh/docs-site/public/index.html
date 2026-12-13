@@ -507,8 +507,8 @@
 
       <div class="topology-stage">
         <div class="topology-mode-panel is-active" role="tabpanel" id="topology-panel-route" aria-labelledby="topology-tab-route" data-topology-panel="route">
-          <p class="topology-kicker">Mesh mode</p>
-          <h3>Ask for <code>mesh</code> and the mesh picks.</h3>
+          <p class="topology-kicker">Auto mode</p>
+          <h3>Auto mode: the mesh picks.</h3>
           <div class="topology-terminal" aria-label="Mesh mode example">
 <span class="muted">POST /v1/chat/completions</span>
 <code class="topology-json"><span class="json-punctuation">{</span>
@@ -642,10 +642,10 @@
         <span class="topology-legend__status">3 nodes · 168 GB mesh</span>
       </div>
       <div class="topology-extras topology-extras--row">
-            <a href="https://github.com/Mesh-LLM/moa-plugin"><strong>Mixture of Models</strong><span>Several models draft an answer, a larger one writes the final reply. A plugin.</span></a>
-            <a href="/plugins/"><strong>Bring your engine</strong><span>Share an Ollama, vLLM, LM Studio or MLX server through the mesh.</span></a>
-            <div><strong>Several tokens per round trip</strong><span>Speculative decoding drafts tokens ahead, so one pass can return more than one token.</span></div>
-            <div><strong>Many requests at once</strong><span>Continuous batching serves concurrent requests together, so the split serves many users, not one.</span></div>
+            <a class="x-route" href="https://github.com/Mesh-LLM/moa-plugin"><strong>Mixture of Models</strong><span>Several models draft an answer, a larger one writes the final reply. A plugin.</span></a>
+            <a class="x-route" href="/plugins/"><strong>Bring your engine</strong><span>Share an Ollama, vLLM, LM Studio or MLX server through the mesh.</span></a>
+            <div class="x-split"><strong>Several tokens per round trip</strong><span>Speculative decoding drafts tokens ahead, so one pass can return more than one token.</span></div>
+            <div class="x-split"><strong>Many users at once</strong><span>A split model serves concurrent users, not just one request at a time.</span></div>
       </div>
     </div>
   </div>
