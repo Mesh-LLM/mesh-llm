@@ -111,7 +111,8 @@ Switches:
 - `--service`: install and enable the background service.
 - `--no-service`: skip installing and enabling the background service.
 - `--skip-runtime`: skip downloading or configuring the native runtime.
-- `--skip-plugin-install`: skip the plugin step. Without it, setup recommends the default plugins (today `capsules` and `openai-endpoint`) and installs the ones you keep: an interactive terminal shows a check-list (space toggles, Enter installs, Esc keeps none), while `--yes`, `--no-interactive` and a run with no terminal install them after printing what will install. Each plugin is offered once per plugin store, at the release the plugin catalog pins (see [Plugins](plugins/README.md)). The flag does not affect the background-service question.
+- `--plugin-set NAME`: install that catalog plugin set without prompting, instead of offering the `recommended` set.
+- `--skip-plugin-install`: skip the optional plugin step. Without it, setup offers the catalog's `recommended` set (today `capsules` and `openai-endpoint`): an interactive terminal shows a check-list (space toggles, Enter installs, Esc keeps none) and installs the ones you keep, while `--yes`, `--no-interactive`, and a run with no terminal install nothing unless `--plugin-set` names a set. Each member is installed from the release the catalog pins for it. The flag does not affect the background-service question.
 - `--verbose`: print detailed service paths, commands, log locations, and setup status.
 
 On Windows, the background service is a per-user scheduled task that starts at
@@ -200,6 +201,9 @@ Switches:
   diagnostics as JSONL. See [SWARM_CAPTURE.md](SWARM_CAPTURE.md) for the full
   debug-capture workflow.
 - `--publish`: publish your mesh for discovery.
+- `--no-default-plugins`: deprecated, hidden, and inert. Bundled default
+  plugins were replaced by catalog
+  [plugin sets](plugins/README.md#plugin-sets); a node start installs nothing.
 - `--require-release-attestation`: when creating a requirement-aware mesh,
   require peers to present a trusted release attestation.
 - `--release-signer-key <KEY>`: allow a release signer key in the creation-time
@@ -483,6 +487,19 @@ Switches:
 - `--version <VERSION>`: install a specific release tag or version, for example `v0.60.0`.
 - `--flavor <FLAVOR>`: install or switch to a specific release bundle flavor (`cpu`, `cuda`, `rocm`, `vulkan`, or `metal`).
 - `--detect-flavor`: re-detect the best host backend flavor before selecting the release bundle. Cannot be combined with `--flavor`.
+- `--plugin-set <NAME>`: after the upgrade, explicitly install this catalog
+  plugin set (see [plugin sets](plugins/README.md#plugin-sets)). Conflicts
+  with `--skip-plugin-install`.
+- `--skip-plugin-install`: skip optional plugin installation and its prompt.
+  Required plugin repairs still run.
+- `--no-interactive`: never prompt; installs no optional plugins unless
+  `--plugin-set` names one.
+- `--no-default-plugins`: deprecated alias for `--skip-plugin-install`.
+
+The upgrade checks every installed plugin against the target host version and
+automatically repairs known-incompatible managed plugins from verified catalog
+pins; compatible plugins keep their versions, and an attended upgrade lists
+available updates with `mesh-llm plugins update <NAME>`.
 - `--auto-update`: available on most commands; when set, mesh-llm checks for a newer bundled release before proceeding.
 
 Without `--auto-update`, mesh-llm checks for a newer release and only shows it: as a notice at startup, and as the latest version in the web console.
@@ -889,6 +906,13 @@ Subcommands:
   metadata.
 - `plugins info <NAME>`: show source, version, target, path, and latest known
   status for an installed or configured plugin.
+- `plugins sets list`: list the catalog's named plugin sets. Read-only; needs
+  no running node.
+- `plugins sets show <NAME>`: show one set's membership, descriptions,
+  versions, and platform availability.
+- `plugins sets install <NAME>`: install the set's current eligible members
+  once; idempotent, and a partial failure reports every member and exits
+  nonzero.
 - `plugins search [QUERY]`: search the configured plugin catalog.
 - `plugins list`: list installed, auto-registered, and configured plugins. Each
   row starts with the plugin name. Installed rows carry `version=`, `state=`, and

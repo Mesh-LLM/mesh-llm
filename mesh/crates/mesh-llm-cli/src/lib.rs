@@ -23,10 +23,10 @@ pub use parser::{
     DiscoveryScope, DoctorCommand, GpuCommand, JoiningOptions, KvCacheCommand, KvCacheOptions,
     LoggingOptions, MeshDiscoveryMode, MeshGuardrailCliMode, MeshPolicyOptions, ModelPrepareArgs,
     NetworkOptions, NodeModeOptions, NormalizedRuntimeArgs, OwnerOptions, PlacementOptions,
-    PluginCommand, PrivateCommand, RuntimeSurface, ServingOptions, ServingStrategyCli, SetupArgs,
-    SkillAgentArg, SkillCommand, SpeculativeOptions, TrustCommand, TrustPolicy, UninstallArgs,
-    legacy_runtime_surface_warning, normalize_runtime_surface_args, raw_args_invoke_analytics,
-    validate_discovery_mode_args,
+    PluginCommand, PluginSetsCommand, PrivateCommand, RuntimeSurface, ServingOptions,
+    ServingStrategyCli, SetupArgs, SkillAgentArg, SkillCommand, SpeculativeOptions, TrustCommand,
+    TrustPolicy, UninstallArgs, legacy_runtime_surface_warning, normalize_runtime_surface_args,
+    raw_args_invoke_analytics, validate_discovery_mode_args,
 };
 
 use crate::inventory::runtime_surface_allows_arg;

@@ -1,8 +1,8 @@
 use super::github::{SetupGitHubOutcome, execute_github_star_plan, github_summary};
 use super::github_runner::{GhCommand, GhCommandError, GhCommandOutput, GhCommandRunner};
 use super::{
-    SetupConfirmPrompt, SetupGitHubStarPlan, SetupGitHubStarSkipReason, SetupPlan,
-    SetupPromptDefault, SetupPromptKind, SetupPrompter,
+    SetupConfirmPrompt, SetupGitHubStarPlan, SetupGitHubStarSkipReason, SetupPlan, SetupPluginPlan,
+    SetupPluginSkipReason, SetupPromptDefault, SetupPromptKind, SetupPrompter,
 };
 use std::collections::VecDeque;
 
@@ -244,8 +244,8 @@ fn eligible_explicit_no_skips_star_command() {
 fn summary_reports_nonfatal_eligibility_failures_honestly() {
     let plan = SetupPlan::new(
         super::SetupRuntimePlan::Skip,
-        super::SetupPluginsPlan::Skip,
         super::SetupServicePlan::Skip,
+        SetupPluginPlan::Skip(SetupPluginSkipReason::HiddenPrompt),
         prompt_plan(),
     );
 

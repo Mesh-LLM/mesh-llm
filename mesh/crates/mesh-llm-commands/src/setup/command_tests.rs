@@ -2,8 +2,8 @@ use super::service_paths::ServiceInstallContext;
 use super::service_runner::{ServiceCommand, ServiceCommandRunner};
 use super::{
     SetupActions, SetupConfirmPrompt, SetupEnvironment, SetupGitHubStarPlan,
-    SetupGitHubStarSkipReason, SetupOptions, SetupPlatform, SetupPrompter, SetupServicePlan,
-    SetupStep, run_setup,
+    SetupGitHubStarSkipReason, SetupOptions, SetupPlatform, SetupPluginPlan, SetupPluginSkipReason,
+    SetupPrompter, SetupServicePlan, SetupStep, run_setup,
 };
 use crate::setup::command::CliSetupActions;
 use crate::setup::github::{SetupGitHubOutcome, github_summary};
@@ -35,11 +35,16 @@ impl SetupPrompter for FakePrompter {
 #[derive(Default)]
 struct FakeActions {
     steps: Vec<SetupStep>,
+    plugins: Vec<SetupPluginPlan>,
     github: Vec<SetupGitHubStarPlan>,
 }
 
 impl SetupActions for FakeActions {
     type Error = anyhow::Error;
+    type PluginInstallFuture<'a>
+        = Ready<Result<(), Self::Error>>
+    where
+        Self: 'a;
     type GitHubStarFuture<'a>
         = Ready<Result<(), Self::Error>>
     where
@@ -55,6 +60,19 @@ impl SetupActions for FakeActions {
         _prompter: &mut dyn SetupPrompter,
     ) -> Self::StepFuture<'_> {
         self.steps.push(step);
+        ready(Ok(()))
+    }
+
+    fn check_installed_plugins(&mut self) -> Self::PluginInstallFuture<'_> {
+        ready(Ok(()))
+    }
+
+    fn handle_plugin_install<'a>(
+        &'a mut self,
+        plan: SetupPluginPlan,
+        _prompter: &'a mut dyn SetupPrompter,
+    ) -> Self::PluginInstallFuture<'a> {
+        self.plugins.push(plan);
         ready(Ok(()))
     }
 
@@ -105,18 +123,14 @@ async fn run_setup_executes_planned_steps_and_github_star_action() {
         .await
         .expect("setup should execute");
 
-    assert_eq!(plan.service, SetupServicePlan::Ask);
+    // The service question is answered at plan time; a No leaves it out of
+    // the core steps, and the plugins offer runs after them.
+    assert_eq!(plan.service, SetupServicePlan::Skip);
     assert_eq!(
         actions.steps,
-        vec![
-            SetupStep::InstallRuntime,
-            SetupStep::PruneInactiveRuntimes,
-            SetupStep::RecommendPlugins,
-            SetupStep::DecideService,
-            SetupStep::InstallPlugins,
-            SetupStep::InstallService,
-        ]
+        vec![SetupStep::InstallRuntime, SetupStep::PruneInactiveRuntimes]
     );
+    assert_eq!(actions.plugins, vec![SetupPluginPlan::Offer]);
     assert_eq!(actions.github, vec![SetupGitHubStarPlan::PromptIfEligible]);
 }
 
@@ -177,8 +191,8 @@ async fn run_setup_suppresses_github_star_for_yes_mode() {
 fn github_summary_reports_authenticated_star_success() {
     let plan = super::SetupPlan::new(
         super::SetupRuntimePlan::Skip,
-        super::SetupPluginsPlan::Skip,
         super::SetupServicePlan::Skip,
+        SetupPluginPlan::Skip(SetupPluginSkipReason::HiddenPrompt),
         SetupGitHubStarPlan::PromptIfEligible,
     );
 
@@ -192,8 +206,8 @@ fn github_summary_reports_authenticated_star_success() {
 async fn service_summary_reports_real_service_installation() {
     let plan = super::SetupPlan::new(
         super::SetupRuntimePlan::Skip,
-        super::SetupPluginsPlan::Skip,
         super::SetupServicePlan::Install,
+        SetupPluginPlan::Skip(SetupPluginSkipReason::HiddenPrompt),
         SetupGitHubStarPlan::Skip(SetupGitHubStarSkipReason::AutomaticYes),
     );
     let temp = tempfile::tempdir().expect("tempdir should exist");
@@ -235,8 +249,8 @@ async fn service_summary_reports_real_service_installation() {
 fn github_summary_reports_nonfatal_star_request_failure() {
     let plan = super::SetupPlan::new(
         super::SetupRuntimePlan::Skip,
-        super::SetupPluginsPlan::Skip,
         super::SetupServicePlan::Skip,
+        SetupPluginPlan::Skip(SetupPluginSkipReason::HiddenPrompt),
         SetupGitHubStarPlan::PromptIfEligible,
     );
 
@@ -246,49 +260,5 @@ fn github_summary_reports_nonfatal_star_request_failure() {
             &SetupGitHubOutcome::StarRequestFailed(GhCommandError::TimedOut("gh api").to_string())
         ),
         "not starred; GitHub star request failed: timed out running `gh api`"
-    );
-}
-
-/// The checked state the picker returns decides exactly which plugins the
-/// install step is handed, in the order the disclosure listed them.
-#[test]
-fn the_checked_rows_decide_which_plugins_setup_installs() {
-    use crate::default_plugins::DEFAULT_PLUGINS;
-    use crate::setup::command::kept_plugins;
-
-    assert_eq!(
-        kept_plugins(DEFAULT_PLUGINS, &[true, false]),
-        vec![DEFAULT_PLUGINS[0]]
-    );
-    assert_eq!(
-        kept_plugins(DEFAULT_PLUGINS, &[false, true]),
-        vec![DEFAULT_PLUGINS[1]]
-    );
-    assert_eq!(
-        kept_plugins(DEFAULT_PLUGINS, &[true, true]),
-        DEFAULT_PLUGINS.to_vec()
-    );
-    assert!(kept_plugins(DEFAULT_PLUGINS, &[false, false]).is_empty());
-}
-
-/// The service answer moves the plugin store: a node the service starts has
-/// to find the plugins setup promised it, so an accepted service installs
-/// into the service's store rather than the invoking shell's.
-#[test]
-fn an_accepted_service_moves_the_plugin_install_into_the_service_store() {
-    use crate::setup::command::plugin_store_for;
-
-    assert_eq!(
-        plugin_store_for(SetupServicePlan::Install),
-        super::SetupPluginStore::Service
-    );
-    assert_eq!(
-        plugin_store_for(SetupServicePlan::Skip),
-        super::SetupPluginStore::Invoking
-    );
-    assert_eq!(
-        plugin_store_for(SetupServicePlan::Ask),
-        super::SetupPluginStore::Invoking,
-        "an unanswered plan never installs into a service that is not coming"
     );
 }

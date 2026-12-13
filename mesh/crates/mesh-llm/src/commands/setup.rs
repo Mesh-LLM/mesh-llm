@@ -25,10 +25,12 @@ fn setup_command_args<'a>(
     let Command::Setup(SetupArgs {
         yes,
         no_interactive,
+        plugin_set,
+        skip_plugin_install,
+        no_default_plugins,
         service,
         no_service,
         skip_runtime,
-        skip_plugin_install,
         verbose,
     }) = cmd
     else {
@@ -42,8 +44,10 @@ fn setup_command_args<'a>(
             service: *service,
             no_service: *no_service,
             skip_runtime: *skip_runtime,
-            skip_plugin_install: *skip_plugin_install,
             verbose: *verbose,
+            plugin_set: plugin_set.clone(),
+            skip_plugin_install: *skip_plugin_install || *no_default_plugins,
+            legacy_no_default_plugins: mesh_llm_plugin_manager::default_plugins_opted_out(),
         },
         environment: SetupEnvironment {
             platform: current_setup_platform()?,
@@ -76,10 +80,12 @@ mod tests {
             &Command::Setup(SetupArgs {
                 yes: true,
                 no_interactive: false,
+                plugin_set: None,
+                skip_plugin_install: false,
+                no_default_plugins: false,
                 service: true,
                 no_service: false,
                 skip_runtime: true,
-                skip_plugin_install: true,
                 verbose: true,
             }),
             mesh_llm_commands::runtime_native::NativeRuntimeConfigSelection::default(),
@@ -94,8 +100,10 @@ mod tests {
                 service: true,
                 no_service: false,
                 skip_runtime: true,
-                skip_plugin_install: true,
+                skip_plugin_install: false,
                 verbose: true,
+                plugin_set: None,
+                legacy_no_default_plugins: false,
             }
         );
     }

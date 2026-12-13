@@ -1,7 +1,9 @@
 use super::{
-    SetupEnvironment, SetupGitHubStarPlan, SetupGitHubStarSkipReason, SetupOptions, SetupPlan,
-    SetupPlatform, SetupPluginsPlan, SetupRuntimePlan, SetupServicePlan,
+    SetupConfirmPrompt, SetupEnvironment, SetupGitHubStarPlan, SetupGitHubStarSkipReason,
+    SetupOptions, SetupPlan, SetupPlatform, SetupPluginPlan, SetupPluginSkipReason,
+    SetupPromptDefault, SetupPromptKind, SetupPrompter, SetupRuntimePlan, SetupServicePlan,
 };
+use crate::plugin_sets::{OptionalPluginPlan, optional_plugin_plan};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
@@ -28,9 +30,10 @@ impl Display for SetupPlanError {
 
 impl Error for SetupPlanError {}
 
-pub fn plan_setup(
-    options: SetupOptions,
-    environment: SetupEnvironment,
+pub fn plan_setup<P: SetupPrompter>(
+    options: &SetupOptions,
+    environment: &SetupEnvironment,
+    prompter: &mut P,
 ) -> Result<SetupPlan, SetupPlanError> {
     if options.service && options.no_service {
         return Err(SetupPlanError::ConflictingServiceFlags);
@@ -47,25 +50,42 @@ pub fn plan_setup(
     } else {
         SetupRuntimePlan::InstallAndPrune
     };
-    // Setup recommends the default plugins in every mode and installs what an
-    // interactive operator keeps (all of them unattended); the picker itself
-    // runs during the run, after the runtime steps. `--skip-plugin-install`
-    // is the opt-out and does not touch the service question.
-    let plugins = if options.skip_plugin_install {
-        SetupPluginsPlan::Skip
-    } else {
-        SetupPluginsPlan::InstallDefaults
-    };
-    let service = plan_service(options, environment);
+    let service = plan_service(options, environment, prompter);
+    let plugins = plan_plugins(options, environment);
     let github_star = plan_github_star(options, environment);
-    Ok(SetupPlan::new(runtime, plugins, service, github_star))
+    Ok(SetupPlan::new(runtime, service, plugins, github_star))
 }
 
-/// Decide what setup does about the background service without asking:
-/// the question is asked during the run, after the plugin recommendation,
-/// so the plugins land in the store the answer selects.
-fn plan_service(options: SetupOptions, environment: SetupEnvironment) -> SetupServicePlan {
-    if !environment.platform.supports_service() || options.no_service {
+/// Optional plugins: an explicit set installs without prompting, an explicit
+/// skip (or the legacy default) skips and says so, and only an attended run
+/// is offered the recommended set — defaulting to No, because `--yes` accepts
+/// core defaults, not additional plugins.
+fn plan_plugins(options: &SetupOptions, environment: &SetupEnvironment) -> SetupPluginPlan {
+    match optional_plugin_plan(
+        options.plugin_set.as_deref(),
+        options.skip_plugin_install,
+        options.legacy_no_default_plugins,
+        environment.prompts_visible(options),
+    ) {
+        OptionalPluginPlan::InstallSet(name) => SetupPluginPlan::Install(name),
+        OptionalPluginPlan::Offer(_) => SetupPluginPlan::Offer,
+        OptionalPluginPlan::Skip(reason) => match reason {
+            Some(_) => SetupPluginPlan::Skip(SetupPluginSkipReason::ExplicitSkip),
+            None => SetupPluginPlan::Skip(SetupPluginSkipReason::HiddenPrompt),
+        },
+    }
+}
+
+fn plan_service<P: SetupPrompter>(
+    options: &SetupOptions,
+    environment: &SetupEnvironment,
+    prompter: &mut P,
+) -> SetupServicePlan {
+    if !environment.platform.supports_service() {
+        return SetupServicePlan::Skip;
+    }
+
+    if options.no_service {
         return SetupServicePlan::Skip;
     }
 
@@ -77,10 +97,20 @@ fn plan_service(options: SetupOptions, environment: SetupEnvironment) -> SetupSe
         return SetupServicePlan::PrintGuidance;
     }
 
-    SetupServicePlan::Ask
+    let prompt = SetupConfirmPrompt {
+        kind: SetupPromptKind::InstallService,
+        message: "Install the background service?",
+        default: SetupPromptDefault::Yes,
+    };
+    let accepted = prompt.default.resolve(prompter.confirm(prompt));
+    if accepted {
+        SetupServicePlan::Install
+    } else {
+        SetupServicePlan::Skip
+    }
 }
 
-fn plan_github_star(options: SetupOptions, environment: SetupEnvironment) -> SetupGitHubStarPlan {
+fn plan_github_star(options: &SetupOptions, environment: &SetupEnvironment) -> SetupGitHubStarPlan {
     if options.yes {
         return SetupGitHubStarPlan::Skip(SetupGitHubStarSkipReason::AutomaticYes);
     }

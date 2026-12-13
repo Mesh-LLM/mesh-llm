@@ -10,10 +10,7 @@ use crate::source_ref::is_valid_name;
 
 mod control_behavior;
 mod exchange_access;
-mod write_lock;
-
 pub use exchange_access::InstalledOpenAiExchangeAccess;
-use write_lock::StoreWriteLock;
 
 pub use control_behavior::{
     InstalledPluginConditionOperator, InstalledPluginConditionValue,
@@ -25,6 +22,8 @@ pub use control_behavior::{
 };
 
 const METADATA_FILE: &str = "plugin-install.json";
+/// Marks a default plugin the operator turned off while it was not installed.
+const DEFAULT_OFF_FILE: &str = "default-off";
 pub const SUPPORTED_PLUGIN_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -296,6 +295,24 @@ pub struct InstalledPluginMetadata {
     pub downloaded_asset_name: String,
     pub install_path: PathBuf,
     pub enabled: bool,
+    /// Legacy: whether this record was installed by the retired
+    /// bundled-default system. New installs are never default-managed;
+    /// `migrate_legacy_defaults` rewrites surviving records to normal managed
+    /// ones while keeping their verified identity and recorded grants.
+    #[serde(default)]
+    pub default_managed: bool,
+    /// The host-version compatibility the installed release declared, kept
+    /// from install time so an upgrade judges the installed version rather
+    /// than re-deriving it from the catalog. `None` for legacy installs:
+    /// compatibility is then unknown, not excluded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_compatibility: Option<crate::compatibility::HostCompatibility>,
+    /// The host surfaces a legacy default-managed install was reviewed to
+    /// use, stored as surface keys and enforced at launch. `None` for a
+    /// plugin whose whole package is trusted as installed (the disclosure at
+    /// install time is the grant).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_surfaces: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub manifest: Option<InstalledPluginManifestMetadata>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
@@ -305,9 +322,10 @@ pub struct InstalledPluginMetadata {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub last_error: Option<String>,
     /// The SHA-256 the installed archive was verified against when it was
-    /// installed: the catalog pin for a catalog install, the digest GitHub
-    /// reported for a GitHub reference. Absent for a local `--archive` install
-    /// and for metadata written before installs recorded provenance.
+    /// installed: the digest the plugin catalog pins for this platform, or,
+    /// for a reference that names no catalog entry, the digest GitHub reported
+    /// for the release asset. Absent for a local `--archive` install and for
+    /// metadata written before installs recorded provenance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verified_sha256: Option<String>,
 }
@@ -348,18 +366,31 @@ impl PluginStore {
         &self.root
     }
 
-    /// Wait until no other writer is changing this store, and keep it that
-    /// way until the guard drops. `save` does not take it itself, so an
-    /// install can check, place its package and save under one lock.
-    pub(crate) fn lock_writes(&self) -> Result<StoreWriteLock> {
-        StoreWriteLock::acquire(&self.root)
-    }
-
-    pub(crate) fn try_lock_writes(&self) -> Result<StoreWriteLock> {
-        StoreWriteLock::acquire_within(&self.root, std::time::Duration::ZERO)
-    }
-
     pub fn save(&self, metadata: &InstalledPluginMetadata) -> Result<()> {
+        validate_plugin_name(&metadata.name)?;
+        let _lock = self.lock_mutations()?;
+        self.save_locked(metadata)
+    }
+
+    /// Serialize package placement and metadata changes across processes.
+    pub(crate) fn lock_mutations(&self) -> Result<fs::File> {
+        fs::create_dir_all(&self.root)
+            .with_context(|| format!("create plugin store {}", self.root.display()))?;
+        let path = self.root.join(".mutations.lock");
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .with_context(|| format!("open plugin store lock {}", path.display()))?;
+        lock.lock()
+            .with_context(|| format!("lock plugin store {}", self.root.display()))?;
+        Ok(lock)
+    }
+
+    /// Write metadata with the mutation lock held by the caller.
+    pub(crate) fn save_locked(&self, metadata: &InstalledPluginMetadata) -> Result<()> {
         validate_plugin_name(&metadata.name)?;
         let plugin_dir = self.plugin_dir(&metadata.name);
         fs::create_dir_all(&plugin_dir).with_context(|| {
@@ -432,16 +463,59 @@ impl PluginStore {
     }
 
     pub fn set_enabled(&self, name: &str, enabled: bool) -> Result<InstalledPluginMetadata> {
-        let _lock = self.lock_writes()?;
+        validate_plugin_name(name)?;
+        if !self.root.exists() {
+            bail!("plugin '{name}' is not installed");
+        }
+        let _lock = self.lock_mutations()?;
         let mut metadata = self.load(name)?;
         metadata.enabled = enabled;
-        self.save(&metadata)?;
+        self.save_locked(&metadata)?;
         Ok(metadata)
+    }
+
+    /// Rewrite surviving legacy default-managed records to normal managed
+    /// ones. The bundled-default system that installed them is retired, so
+    /// the flag no longer means anything; what the operator had keeps its
+    /// verified identity, settings, data, enabled state, and effective
+    /// grants (the legacy surface allowlist, recorded now so it survives).
+    /// Never expands grants and never enables or disables anything. Returns
+    /// the names that were migrated; empty once nothing is left to migrate.
+    pub fn migrate_legacy_defaults(&self) -> Result<Vec<String>> {
+        let legacy_names: Vec<_> = self
+            .list()?
+            .into_iter()
+            .filter(|metadata| metadata.default_managed)
+            .map(|metadata| metadata.name)
+            .collect();
+        if legacy_names.is_empty() {
+            return Ok(legacy_names);
+        }
+        let _lock = self.lock_mutations()?;
+        let mut migrated = Vec::new();
+        for name in legacy_names {
+            let Some(mut metadata) = self
+                .try_load(&name)?
+                .filter(|metadata| metadata.default_managed)
+            else {
+                continue;
+            };
+            metadata.default_managed = false;
+            metadata
+                .allowed_surfaces
+                .get_or_insert_with(|| crate::legacy_defaults::migrated_allows_keys(&name));
+            self.save_locked(&metadata)?;
+            migrated.push(name);
+        }
+        Ok(migrated)
     }
 
     pub fn delete(&self, name: &str) -> Result<()> {
         validate_plugin_name(name)?;
-        let _lock = self.lock_writes()?;
+        if !self.root.exists() {
+            return Ok(());
+        }
+        let _lock = self.lock_mutations()?;
         let metadata = self.load(name).ok();
         if let Some(metadata) = metadata
             && metadata.install_path.exists()
@@ -456,6 +530,34 @@ impl PluginStore {
                 .with_context(|| format!("delete plugin metadata {}", plugin_dir.display()))?;
         }
         Ok(())
+    }
+
+    /// Record whether a default plugin is turned off: while it is, the
+    /// installers and `mesh-llm update` do not install it. This works when
+    /// the plugin is not installed: `plugins delete` leaves this record for a
+    /// default, and `plugins disable` leaves it for a default not installed.
+    pub fn set_default_turned_off(&self, name: &str, off: bool) -> Result<()> {
+        validate_plugin_name(name)?;
+        if !off && !self.root.exists() {
+            return Ok(());
+        }
+        let _lock = self.lock_mutations()?;
+        let marker = self.plugin_dir(name).join(DEFAULT_OFF_FILE);
+        if off {
+            let plugin_dir = self.plugin_dir(name);
+            fs::create_dir_all(&plugin_dir).with_context(|| {
+                format!("create plugin metadata directory {}", plugin_dir.display())
+            })?;
+            fs::write(&marker, b"").with_context(|| format!("write {}", marker.display()))?;
+        } else if marker.exists() {
+            fs::remove_file(&marker).with_context(|| format!("remove {}", marker.display()))?;
+        }
+        Ok(())
+    }
+
+    /// Whether `plugins disable` turned this default off while it was not installed.
+    pub fn default_turned_off(&self, name: &str) -> bool {
+        is_valid_name(name) && self.plugin_dir(name).join(DEFAULT_OFF_FILE).exists()
     }
 
     fn plugin_dir(&self, name: &str) -> PathBuf {
@@ -546,6 +648,9 @@ mod tests {
             downloaded_asset_name: "blackboard-v1.0.0-aarch64-apple-darwin.tar.gz".to_string(),
             install_path: PathBuf::from("/tmp/plugins/blackboard"),
             enabled: true,
+            default_managed: false,
+            host_compatibility: None,
+            allowed_surfaces: None,
             manifest: Some(InstalledPluginManifestMetadata {
                 openai_exchange_hook: None,
                 operation_bindings: Vec::new(),
@@ -637,6 +742,30 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["blackboard", "notes"]
         );
+    }
+
+    #[test]
+    fn legacy_migration_preserves_explicit_grants_and_is_idempotent() {
+        let temp = TempDir::new().unwrap();
+        let store = PluginStore::new(temp.path());
+        for allowed in [None, Some(Vec::new()), Some(vec!["web_ui".to_string()])] {
+            let mut old = metadata("capsules");
+            old.default_managed = true;
+            old.enabled = false;
+            old.allowed_surfaces = allowed.clone();
+            store.save(&old).unwrap();
+
+            assert_eq!(store.migrate_legacy_defaults().unwrap(), ["capsules"]);
+            let migrated = store.load("capsules").unwrap();
+            assert!(!migrated.default_managed);
+            assert!(!migrated.enabled);
+            assert_eq!(
+                migrated.allowed_surfaces,
+                allowed.or_else(|| Some(crate::legacy_defaults::migrated_allows_keys("capsules")))
+            );
+            assert_eq!(migrated.last_protocol_version, old.last_protocol_version);
+            assert!(store.migrate_legacy_defaults().unwrap().is_empty());
+        }
     }
 
     #[test]

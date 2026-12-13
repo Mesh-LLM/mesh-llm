@@ -1,7 +1,6 @@
 use super::SetupPlan;
-use super::command::{CliSetupActions, SetupServiceOutcome};
+use super::command::{CliSetupActions, SetupPluginOutcome, SetupServiceOutcome};
 use super::service::ServiceInstallStatus;
-use crate::default_plugins::SetupPluginsOutcome;
 use crate::runtime_native::{
     SetupNativeRuntimeOutcome, SetupNativeRuntimePruneResult, SetupNativeRuntimeStatus,
 };
@@ -54,8 +53,8 @@ pub(crate) fn print_setup_summary(plan: &SetupPlan, actions: &CliSetupActions<'_
     if verbose {
         let _ = writeln!(err, "Setup summary");
         let _ = writeln!(err, "- Runtime: {}", runtime_summary(plan, actions));
-        let _ = writeln!(err, "- Plugins: {}", plugins_summary(plan, actions));
         let _ = writeln!(err, "- Service: {}", service_summary(plan, actions));
+        let _ = writeln!(err, "- Plugins: {}", plugin_summary(plan, actions));
         let _ = writeln!(
             err,
             "- GitHub star: {}",
@@ -67,65 +66,62 @@ pub(crate) fn print_setup_summary(plan: &SetupPlan, actions: &CliSetupActions<'_
 
     let _ = writeln!(err, "{} Mesh setup complete", style_ok("✓"));
     let _ = writeln!(err, "  Runtime  {}", runtime_brief(plan, actions));
-    let _ = writeln!(err, "  Plugins  {}", plugins_summary(plan, actions));
     let _ = writeln!(err, "  Service  {}", service_brief(plan, actions));
+    if let Some(plugins) = plugin_brief(plan, actions) {
+        let _ = writeln!(err, "  Plugins  {plugins}");
+    }
     if let Some(github) = github_brief(actions) {
         let _ = writeln!(err, "  GitHub star  {github}");
     }
     let _ = writeln!(err, "  Next     {}", next_step(actions));
 }
 
-/// One line for the plugin step: what landed, or why nothing did.
-fn plugins_summary(plan: &SetupPlan, actions: &CliSetupActions<'_>) -> String {
-    plugins_line(plan.plugins, &actions.plugins_outcome)
+/// One line for the optional plugin phase in the concise summary; `None`
+/// when nothing happened worth a line.
+fn plugin_brief(plan: &SetupPlan, actions: &CliSetupActions<'_>) -> Option<String> {
+    let set_name = match &plan.plugins {
+        super::SetupPluginPlan::Install(name) => name.as_str(),
+        _ => crate::plugin_sets::RECOMMENDED_SET,
+    };
+    match &plan.plugins {
+        super::SetupPluginPlan::Install(_) | super::SetupPluginPlan::Offer => {
+            Some(match actions.plugin_outcome {
+                SetupPluginOutcome::Installed(count) => format!("installed {count}"),
+                SetupPluginOutcome::Incomplete => {
+                    format!(
+                        "{} incomplete; retry with `mesh-llm plugins sets install {set_name}`",
+                        style_warn("installation")
+                    )
+                }
+                SetupPluginOutcome::Skipped | SetupPluginOutcome::NotRequested => {
+                    "skipped".to_string()
+                }
+            })
+        }
+        super::SetupPluginPlan::Skip(reason) => match reason {
+            super::SetupPluginSkipReason::ExplicitSkip => Some("skipped".to_string()),
+            super::SetupPluginSkipReason::HiddenPrompt => None,
+        },
+    }
 }
 
-fn plugins_line(plan: super::SetupPluginsPlan, outcome: &SetupPluginsOutcome) -> String {
-    match (plan, outcome) {
-        (super::SetupPluginsPlan::Skip, _) => "skipped by --skip-plugin-install".to_string(),
-        (_, SetupPluginsOutcome::Skipped(names)) if names.is_empty() => {
-            "skipped at setup".to_string()
-        }
-        (_, SetupPluginsOutcome::Skipped(names)) => format!(
-            "skipped at setup; install later with `mesh-llm plugins install {}`",
-            names.join(" ")
+/// The verbose summary line for the optional plugin phase.
+fn plugin_summary(plan: &SetupPlan, actions: &CliSetupActions<'_>) -> String {
+    match plugin_brief(plan, actions) {
+        Some(brief) => format!(
+            "{brief} ({})",
+            match &plan.plugins {
+                super::SetupPluginPlan::Install(name) => format!("--plugin-set {name}"),
+                super::SetupPluginPlan::Offer => "recommended offer".to_string(),
+                super::SetupPluginPlan::Skip(reason) => match reason {
+                    super::SetupPluginSkipReason::ExplicitSkip => {
+                        "--skip-plugin-install".to_string()
+                    }
+                    super::SetupPluginSkipReason::HiddenPrompt => "no prompt available".to_string(),
+                },
+            }
         ),
-        (_, SetupPluginsOutcome::NotRequested) => "not attempted".to_string(),
-        (_, SetupPluginsOutcome::AlreadyOffered) => {
-            "default plugins already offered for this plugin store; plugins left as they are"
-                .to_string()
-        }
-        (_, SetupPluginsOutcome::Unavailable(_)) => {
-            "not installed; see the warning above".to_string()
-        }
-        (
-            _,
-            SetupPluginsOutcome::Finished {
-                installed,
-                unavailable,
-                failed,
-                ..
-            },
-        ) => {
-            let mut parts = Vec::new();
-            if !installed.is_empty() {
-                parts.push(format!("installed: {}", installed.join(", ")));
-            }
-            if !failed.is_empty() {
-                parts.push(format!("{} failed; see the warning above", failed.len()));
-            }
-            if !unavailable.is_empty() {
-                parts.push(format!(
-                    "{} not available on this platform; see the warning above",
-                    unavailable.len()
-                ));
-            }
-            if parts.is_empty() {
-                "already installed".to_string()
-            } else {
-                parts.join("; ")
-            }
-        }
+        None => "none (no prompt available and no set selected)".to_string(),
     }
 }
 
@@ -261,14 +257,7 @@ fn runtime_brief(plan: &SetupPlan, actions: &CliSetupActions<'_>) -> String {
 }
 
 fn service_brief(plan: &SetupPlan, actions: &CliSetupActions<'_>) -> String {
-    // `Ask` is the plan's "decide during the run": the resolved decision the
-    // actions carry is what actually happened.
-    let resolved = match plan.service {
-        super::SetupServicePlan::Ask => actions.service_plan,
-        other => other,
-    };
-    match resolved {
-        super::SetupServicePlan::Ask => style_muted("not recorded"),
+    match plan.service {
         super::SetupServicePlan::Skip => style_muted("not installed"),
         super::SetupServicePlan::Install => match actions.service_outcome {
             SetupServiceOutcome::Installed(ref report) => match report.status {
@@ -311,14 +300,7 @@ fn github_brief(actions: &CliSetupActions<'_>) -> Option<String> {
 }
 
 pub(crate) fn service_summary(plan: &SetupPlan, actions: &CliSetupActions<'_>) -> String {
-    // `Ask` is the plan's "decide during the run": the resolved decision the
-    // actions carry is what actually happened.
-    let resolved = match plan.service {
-        super::SetupServicePlan::Ask => actions.service_plan,
-        other => other,
-    };
-    match resolved {
-        super::SetupServicePlan::Ask => "not recorded".to_string(),
+    match plan.service {
         super::SetupServicePlan::Skip => "not requested".to_string(),
         super::SetupServicePlan::Install => match actions.service_outcome {
             SetupServiceOutcome::Installed(ref report) => report.summary.clone(),
@@ -343,7 +325,6 @@ mod tests {
     use crate::runtime_native::NativeRuntimeConfigSelection;
     use crate::setup::SetupEnvironment;
     use crate::setup::SetupPlatform;
-    use crate::setup::SetupServicePlan;
     use crate::setup::github::SetupGitHubOutcome;
     use crate::terminal::strip_ansi_styles;
 
@@ -355,11 +336,34 @@ mod tests {
             },
             NativeRuntimeConfigSelection::default(),
             false,
-            SetupServicePlan::Skip,
-            crate::setup::plugin_disclosure::PluginDisclosurePlan::Unattended,
         );
         actions.github_outcome = github_outcome;
         actions
+    }
+
+    #[test]
+    fn incomplete_plugin_summary_includes_the_selected_set_in_the_retry() {
+        let mut actions = actions_with_github_outcome(SetupGitHubOutcome::NotEvaluated);
+        actions.plugin_outcome = SetupPluginOutcome::Incomplete;
+        for (plugins, name) in [
+            (
+                crate::setup::SetupPluginPlan::Install("extra".into()),
+                "extra",
+            ),
+            (crate::setup::SetupPluginPlan::Offer, "recommended"),
+        ] {
+            let plan = SetupPlan::new(
+                crate::setup::SetupRuntimePlan::Skip,
+                crate::setup::SetupServicePlan::Skip,
+                plugins,
+                crate::setup::SetupGitHubStarPlan::Skip(
+                    crate::setup::SetupGitHubStarSkipReason::HiddenPrompt,
+                ),
+            );
+            let retry = format!("`mesh-llm plugins sets install {name}`");
+            assert!(plugin_brief(&plan, &actions).unwrap().contains(&retry));
+            assert!(plugin_summary(&plan, &actions).contains(&retry));
+        }
     }
 
     #[test]
@@ -435,59 +439,6 @@ mod tests {
         assert_eq!(
             github_brief(&actions).map(|brief| strip_ansi_styles(&brief)),
             Some("skipped; gh not authenticated".to_string())
-        );
-    }
-
-    #[test]
-    fn plugins_line_says_what_landed_and_what_did_not() {
-        use super::super::SetupPluginsPlan::{InstallDefaults, Skip};
-        let finished =
-            |installed: &[&str], unavailable: usize, failed: usize| SetupPluginsOutcome::Finished {
-                installed: installed.iter().map(|name| name.to_string()).collect(),
-                unavailable: vec![("x".to_string(), "no release".to_string()); unavailable],
-                failed: vec![("y".to_string(), "boom".to_string()); failed],
-                record_error: None,
-            };
-        assert_eq!(
-            plugins_line(Skip, &SetupPluginsOutcome::NotRequested),
-            "skipped by --skip-plugin-install"
-        );
-        assert_eq!(
-            plugins_line(
-                InstallDefaults,
-                &SetupPluginsOutcome::Skipped(vec![
-                    "capsules".to_string(),
-                    "openai-endpoint".to_string()
-                ])
-            ),
-            "skipped at setup; install later with `mesh-llm plugins install capsules openai-endpoint`"
-        );
-        assert_eq!(
-            plugins_line(InstallDefaults, &SetupPluginsOutcome::NotRequested),
-            "not attempted"
-        );
-        assert_eq!(
-            plugins_line(InstallDefaults, &finished(&["capsules"], 0, 0)),
-            "installed: capsules"
-        );
-        assert_eq!(
-            plugins_line(InstallDefaults, &finished(&[], 2, 0)),
-            "2 not available on this platform; see the warning above"
-        );
-        assert_eq!(
-            plugins_line(InstallDefaults, &finished(&["capsules"], 0, 1)),
-            "installed: capsules; 1 failed; see the warning above"
-        );
-        assert_eq!(
-            plugins_line(InstallDefaults, &finished(&[], 0, 0)),
-            "already installed"
-        );
-        assert_eq!(
-            plugins_line(
-                InstallDefaults,
-                &SetupPluginsOutcome::Unavailable("offline".to_string())
-            ),
-            "not installed; see the warning above"
         );
     }
 }

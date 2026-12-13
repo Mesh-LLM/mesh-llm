@@ -5,7 +5,6 @@ pub mod analytics;
 pub mod auth;
 pub mod benchmark;
 pub mod config;
-pub mod default_plugins;
 pub mod doctor;
 pub mod gpus;
 pub mod kv_cache;
@@ -14,6 +13,9 @@ pub mod model_package;
 pub mod operational_logging;
 pub mod owner_control;
 pub mod plugin;
+pub mod plugin_sets;
+#[cfg(test)]
+mod plugin_upgrade_test_support;
 pub mod private_nodes;
 pub mod runtime_native;
 pub mod setup;
