@@ -203,19 +203,16 @@ async fn handle_mesh_agent(
 }
 ```
 
-The built-in Mixture-of-Agents plugin in `crates/mesh-llm-moa-plugin/src/lib.rs`
-is the complete conformance example. It is compiled into `mesh-llm` but
-**not registered by default**: core advertises `mesh` as an automatic
-single-model directive independently of any plugin. Operators opt in with
-
-```toml
-[[plugin]]
-name = "mesh-moa"
-```
-
-in `~/.mesh-llm/config.toml` (or the file passed with `--config`; only `enabled` may be set on this entry, as for `blobstore`);
-the committee then overrides non-streaming text chat to `mesh`, while
-streaming and media keep core routing. With a single eligible model, or when
+The Mixture-of-Agents plugin
+([Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin),
+`crates/mesh-llm-moa-plugin/src/lib.rs`) is the complete conformance example.
+Install it with `mesh-llm plugins install Mesh-LLM/moa-plugin` (the `mesh-moa`
+short name resolves once the plugin catalog lists it); the installed copy
+starts with the host, and the committee then overrides non-streaming text
+chat to `mesh`, while streaming and media keep core routing. A `[[plugin]]`
+entry named `mesh-moa` in `~/.mesh-llm/config.toml` (or the file passed with
+`--config`) is an override — `enabled = false` in it keeps the installed
+copy from starting. With a single eligible model, or when
 every eligible model is under 10B parameters or of unknown size, the plugin
 answers from one model and sets no `x-moa-*` headers. Operator-blocked peers are omitted
 from candidate snapshots.
@@ -322,7 +319,11 @@ transitive propagation requires an explicitly reviewed schema and bound.
 
 ## Optional MoA plugin
 
-The Mixture-of-Agents plugin ships inside the `mesh-llm` binary and is off by
-default; the `[[plugin]] name = "mesh-moa"` entry above turns it on. A healthy
-plugin registration can override the core `mesh` directive only for eligible
-non-streaming text chat requests.
+The Mixture-of-Agents plugin ships from
+[Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin). A fresh install
+enables it at startup; reinstalling the same release preserves an existing
+install's enabled state, so run `mesh-llm plugins enable mesh-moa` to re-enable
+a copy disabled earlier. Configuration can also override startup: a
+`[[plugin]] name = "mesh-moa"` entry with `enabled = false` keeps the installed
+copy from starting. A healthy plugin registration can override the core
+`mesh` directive only for eligible non-streaming text chat requests.

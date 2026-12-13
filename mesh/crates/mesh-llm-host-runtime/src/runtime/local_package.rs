@@ -47,9 +47,17 @@ pub(super) fn scan_layer_package_metadata(
 pub(super) struct RuntimeModelSizing {
     pub(super) model_bytes: u64,
     pub(super) compact_meta: Option<models::gguf::GgufCompactMeta>,
+    pub(super) is_onnx: bool,
 }
 
 pub(super) fn runtime_model_sizing(model_path: &Path) -> Result<RuntimeModelSizing> {
+    if let Some(model_bytes) = super::local_onnx::bundle_bytes(model_path)? {
+        return Ok(RuntimeModelSizing {
+            model_bytes,
+            compact_meta: None,
+            is_onnx: true,
+        });
+    }
     if model_path.join("model-package.json").is_file() {
         let package = skippy::identity_from_package_v2(model_path)?;
         let compact_meta = scan_layer_package_metadata(&package);
@@ -90,6 +98,7 @@ fn runtime_model_sizing_from_metadata(
     RuntimeModelSizing {
         model_bytes,
         compact_meta,
+        is_onnx: false,
     }
 }
 

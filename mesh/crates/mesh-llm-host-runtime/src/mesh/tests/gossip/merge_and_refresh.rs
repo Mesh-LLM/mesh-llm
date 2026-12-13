@@ -671,6 +671,29 @@ pub(crate) async fn test_collect_announcements_includes_self_explicit_model_inte
         vec!["Qwen/Qwen3-Coder-Next-GGUF@main:Q4_K_M".to_string()]
     );
 }
+
+#[tokio::test]
+async fn task_runtime_is_ready_on_the_wire_without_a_zero_context_limit() {
+    let node = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    node.set_serving_models(vec!["embedder".into()]).await;
+    node.set_model_runtime_context_length("embedder", Some(0))
+        .await;
+
+    let announcements = node.collect_announcements().await;
+    let announcement = announcements
+        .iter()
+        .find(|announcement| announcement.addr.id == node.id())
+        .expect("self announcement should be present");
+    let wire = crate::protocol::convert::local_ann_to_proto_ann(announcement);
+    let descriptor = wire
+        .served_model_runtime
+        .iter()
+        .find(|descriptor| descriptor.model_name == "embedder")
+        .expect("ready runtime should be advertised");
+    assert!(descriptor.ready);
+    assert_eq!(descriptor.context_length, None);
+}
+
 fn cache_advertisement(
     generated_at_unix_ms: u64,
     epoch: u64,

@@ -1,5 +1,6 @@
 //! Cold configured loads use the same source and device planning as eager startup.
 use super::*;
+use crate::inference::skippy;
 use crate::runtime::startup_models;
 use std::path::Path;
 
@@ -12,26 +13,43 @@ pub(super) struct ConfiguredLoadPlan {
 pub(super) async fn prepare(
     ctx: &RunAutoRuntimeLoopContext<'_>,
     model: &plugin::ModelConfigEntry,
+    profile: &str,
 ) -> Result<ConfiguredLoadPlan> {
     let spec = crate::runtime::native_model_lifecycle::sources::startup_spec(
         ctx.config,
         ctx.options,
         model,
     )?;
-    let mut plans =
-        startup_models::resolve_startup_models(std::slice::from_ref(&spec), false).await?;
-    startup_models::preflight_pinned_startup_models(
-        ctx.config,
-        std::slice::from_ref(&spec),
-        &mut plans,
-        ctx.options.llama_flavor,
-        None,
-    )?;
+    let source_policy_id =
+        local_onnx_policy_id(model, ctx.config.defaults.as_ref(), &spec.model_ref);
+    if let Some(model_id) = source_policy_id.as_deref() {
+        // Cold retries must restore the pre-accept guard before awaiting
+        // resolution, even if the last instance retired the public policy.
+        skippy::register_local_source_policy(model_id, profile, spec.local_source_required);
+    }
+    let mut plans = async {
+        let specs = std::slice::from_ref(&spec);
+        let mut plans = startup_models::resolve_startup_models(specs, false).await?;
+        startup_models::preflight_pinned_startup_models(
+            ctx.config,
+            specs,
+            &mut plans,
+            ctx.options.llama_flavor,
+            None,
+        )?;
+        Ok::<_, anyhow::Error>(plans)
+    }
+    .await
+    .inspect_err(|_| {
+        // A known local bundle received its public policy before stage accept.
+        // Retire it here if resolution or preflight failed before admission.
+        if let Some(model_id) = source_policy_id.as_deref() {
+            super::unload::unregister_local_source_policy_if_unused(ctx, model_id, profile);
+        }
+    })?;
     let mut plan = plans.remove(0);
-    // Logical IDs must not collapse onto the same filename-derived backend name.
     plan.declared_ref =
-        startup_models::configured_server_alias(model, ctx.config.defaults.as_ref())
-            .unwrap_or_else(|| model.model.clone());
+        configured_model_id(model, ctx.config.defaults.as_ref(), &plan.resolved_path);
     let capacity_bytes = plan
         .pinned_gpu
         .as_ref()
@@ -41,6 +59,32 @@ pub(super) async fn prepare(
         plan,
         capacity_bytes,
     })
+}
+
+fn local_onnx_policy_id(
+    model: &plugin::ModelConfigEntry,
+    defaults: Option<&plugin::ModelConfigDefaults>,
+    path: &Path,
+) -> Option<String> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let path = path.canonicalize().ok()?;
+    super::super::local_onnx::bundle(&path).ok().flatten()?;
+    Some(configured_model_id(model, defaults, &path))
+}
+
+fn configured_model_id(
+    model: &plugin::ModelConfigEntry,
+    defaults: Option<&plugin::ModelConfigDefaults>,
+    resolved_path: &Path,
+) -> String {
+    // Preserve the configured logical ID for models with the same local filename.
+    let alias = startup_models::configured_server_alias(model, defaults);
+    super::super::model_presentation::onnx_model_id(
+        alias.as_deref().unwrap_or(&model.model),
+        resolved_path,
+    )
 }
 
 /// Include explicitly resolved projector storage in the same device admission pool.
@@ -56,6 +100,22 @@ pub(super) fn model_and_projector_bytes(weights: u64, projector: Option<&Path>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn configured_onnx_id_uses_the_resolved_artifact() {
+        let model = plugin::ModelConfigEntry {
+            model: "https://huggingface.co/example/encoder/resolve/main/onnx/model.onnx?download=1#graph"
+                .into(),
+            ..Default::default()
+        };
+        let path = Path::new("models--example--encoder/snapshots/01234567/onnx/model.onnx");
+
+        assert_eq!(
+            configured_model_id(&model, None, path),
+            "example/encoder@01234567:onnx/model.onnx"
+        );
+    }
+
     #[test]
     fn configured_projector_is_included_in_device_admission() {
         let file = tempfile::NamedTempFile::new().unwrap();
