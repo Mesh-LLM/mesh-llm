@@ -250,12 +250,58 @@ async fn run_local_model_only_inner(
         cpu_onnx,
     );
     let required_bytes = runtime_model_required_bytes(model_bytes);
-    anyhow::ensure!(
-        local_capacity_bytes >= required_bytes,
-        "local model requires {:.2} GB but this process has {:.2} GB; local model-only serving never falls back to a split",
-        required_bytes as f64 / 1e9,
-        local_capacity_bytes as f64 / 1e9
-    );
+    // With host-RAM offload on and an explicit `gpu_layers`, the node owner has said how the model
+    // splits between the accelerator and system RAM: check each share against its own memory. The
+    // whole-model budget below credits RAM only beyond the accelerator memory, which rejects a
+    // large card on a host with less RAM than VRAM even when only a few layers go to the CPU.
+    let explicit_split = if host_ram_offload {
+        offload_split_fit(
+            explicit_gpu_layers(&config),
+            &model.resolved_path,
+            required_bytes,
+            accelerator_capacity_bytes(
+                options.max_vram,
+                model.pinned_gpu.as_ref(),
+                &hardware_survey,
+            ),
+            hardware_survey.system_ram_bytes.unwrap_or(0),
+        )
+    } else {
+        None
+    };
+    let capacity_budget_bytes = match explicit_split {
+        Some(fit) => {
+            anyhow::ensure!(
+                fit.device_bytes <= fit.device_capacity_bytes
+                    && fit.host_bytes <= fit.host_capacity_bytes,
+                "local model with {} of {} layers on the accelerator needs {:.2} GB there (has {:.2} GB) and {:.2} GB of system RAM (has {:.2} GB usable)",
+                fit.gpu_layers,
+                fit.layer_count,
+                fit.device_bytes as f64 / 1e9,
+                fit.device_capacity_bytes as f64 / 1e9,
+                fit.host_bytes as f64 / 1e9,
+                fit.host_capacity_bytes as f64 / 1e9
+            );
+            tracing::info!(
+                gpu_layers = fit.gpu_layers,
+                layer_count = fit.layer_count,
+                device_gb = fit.device_bytes as f64 / 1e9,
+                host_gb = fit.host_bytes as f64 / 1e9,
+                "local model fits split between the accelerator and system RAM"
+            );
+            // The load path checks the whole model against this budget, so it covers both shares.
+            fit.device_capacity_bytes + fit.host_capacity_bytes
+        }
+        None => {
+            anyhow::ensure!(
+                local_capacity_bytes >= required_bytes,
+                "local model requires {:.2} GB but this process has {:.2} GB; local model-only serving never falls back to a split",
+                required_bytes as f64 / 1e9,
+                local_capacity_bytes as f64 / 1e9
+            );
+            local_capacity_bytes
+        }
+    };
 
     let bind_addr = local_openai_bind_addr(&options);
     let runtime = acquire_instance_runtime(&options);
@@ -286,7 +332,7 @@ async fn run_local_model_only_inner(
         ctx_size_override: model.ctx_size,
         pinned_gpu: model.pinned_gpu.as_ref(),
         device_override,
-        capacity_budget_bytes: local_capacity_bytes,
+        capacity_budget_bytes,
         unified_memory,
         cache_type_k_override: model.cache_type_k.as_deref(),
         cache_type_v_override: model.cache_type_v.as_deref(),
@@ -344,6 +390,90 @@ fn native_serving_plugin_factory(
         Duration::from_millis(deadline_ms),
     )?;
     Ok(Some(std::sync::Arc::new(factory)))
+}
+
+/// How a model splits between the accelerator and system RAM under an explicit `gpu_layers`.
+#[derive(Debug, PartialEq)]
+struct OffloadSplitFit {
+    gpu_layers: u32,
+    layer_count: u32,
+    device_bytes: u64,
+    device_capacity_bytes: u64,
+    host_bytes: u64,
+    host_capacity_bytes: u64,
+}
+
+/// `[defaults.hardware] gpu_layers` when it is a plain layer count.
+fn explicit_gpu_layers(config: &plugin::MeshConfig) -> Option<u32> {
+    let layers = config
+        .defaults
+        .as_ref()?
+        .hardware
+        .as_ref()?
+        .gpu_layers
+        .as_ref()?;
+    match layers {
+        mesh_llm_config::IntegerOrString::Integer(n) if *n >= 0 => u32::try_from(*n).ok(),
+        mesh_llm_config::IntegerOrString::String(s) => s.trim().parse::<u32>().ok(),
+        _ => None,
+    }
+}
+
+/// Accelerator memory alone, without any RAM credit.
+fn accelerator_capacity_bytes(
+    max_vram_gb: Option<f64>,
+    pinned_gpu: Option<&super::StartupPinnedGpuTarget>,
+    hw: &hardware::HardwareSurvey,
+) -> u64 {
+    let detected = match pinned_gpu {
+        Some(gpu) => gpu.allocatable_vram_bytes(),
+        None => mesh_llm_system::capacity::local_fit_capacity_bytes(hw, None, false),
+    };
+    mesh_llm_system::capacity::capped_capacity_bytes(detected, max_vram_gb)
+}
+
+/// Splits `required_bytes` by layer share. `None` when no explicit layer count applies (unset,
+/// `-1`/auto, or at least every layer on the accelerator) or the model's layer count is unknown;
+/// the caller then uses the whole-model budget.
+fn offload_split_fit(
+    gpu_layers: Option<u32>,
+    model_path: &std::path::Path,
+    required_bytes: u64,
+    device_capacity_bytes: u64,
+    system_ram_bytes: u64,
+) -> Option<OffloadSplitFit> {
+    let gpu_layers = gpu_layers?;
+    let layer_count =
+        crate::models::gguf::scan_gguf_compact_meta(model_path)?.executable_layer_count()?;
+    split_by_layers(
+        gpu_layers,
+        layer_count,
+        required_bytes,
+        device_capacity_bytes,
+        system_ram_bytes,
+    )
+}
+
+fn split_by_layers(
+    gpu_layers: u32,
+    layer_count: u32,
+    required_bytes: u64,
+    device_capacity_bytes: u64,
+    system_ram_bytes: u64,
+) -> Option<OffloadSplitFit> {
+    if layer_count == 0 || gpu_layers >= layer_count {
+        return None;
+    }
+    let device_bytes = (required_bytes as u128 * gpu_layers as u128 / layer_count as u128) as u64;
+    Some(OffloadSplitFit {
+        gpu_layers,
+        layer_count,
+        device_bytes,
+        device_capacity_bytes,
+        host_bytes: required_bytes - device_bytes,
+        // Same 90% share the hardware survey grants RAM elsewhere.
+        host_capacity_bytes: (system_ram_bytes as f64 * 0.90) as u64,
+    })
 }
 
 /// The budget `--local-model-only` admits its model against: the same local
@@ -497,7 +627,38 @@ fn connect_ip(bind_addr: SocketAddr) -> IpAddr {
 
 #[cfg(test)]
 mod tests {
-    use super::{cleanup_local_model_only_runtime_event_state, run_local_model_only};
+    use super::{
+        OffloadSplitFit, cleanup_local_model_only_runtime_event_state, run_local_model_only,
+        split_by_layers,
+    };
+
+    #[test]
+    fn explicit_gpu_layers_split_checks_each_memory_on_its_own() {
+        // Qwen3-32B Q8_0 on a 34 GB card with 15 GB of RAM: 56 of 64 layers on the card.
+        let fit = split_by_layers(56, 64, 38_300_000_000, 34_180_000_000, 15_000_000_000).unwrap();
+        assert_eq!(
+            fit,
+            OffloadSplitFit {
+                gpu_layers: 56,
+                layer_count: 64,
+                device_bytes: 33_512_500_000,
+                device_capacity_bytes: 34_180_000_000,
+                host_bytes: 4_787_500_000,
+                host_capacity_bytes: 13_500_000_000,
+            }
+        );
+        assert!(
+            fit.device_bytes <= fit.device_capacity_bytes
+                && fit.host_bytes <= fit.host_capacity_bytes
+        );
+    }
+
+    #[test]
+    fn every_layer_on_the_accelerator_keeps_the_whole_model_budget() {
+        assert_eq!(split_by_layers(64, 64, 1, 1, 1), None);
+        assert_eq!(split_by_layers(99, 64, 1, 1, 1), None);
+        assert_eq!(split_by_layers(1, 0, 1, 1, 1), None);
+    }
     use crate::inference::skippy::{SkippyModelHandle, SkippyModelLoadOptions};
     use crate::models::local::{huggingface_hub_cache_dir, scan_hf_cache_fast};
     use crate::runtime::RuntimeOptions;
