@@ -420,6 +420,21 @@ async fn handle_stapled_http(
         return Ok(());
     };
 
+    // A binding may declare that it needs the owner credential instead of the
+    // loopback trust every `/api/plugins/*` path already has. The plugin
+    // chooses this in its own manifest; the host only enforces it.
+    if binding_access(binding) == crate::plugin::proto::HttpBindingAccess::Owner
+        && !super::super::owner_control_token::owner_control_request_is_authorized(
+            stream,
+            state,
+            raw_request,
+        )
+        .await
+    {
+        respond_error(stream, 401, "owner control credential required").await?;
+        return Ok(());
+    }
+
     if binding_transfer_mode(binding) != HttpBindingTransferMode::Buffered {
         return handle_streamed_http_binding(
             stream,
@@ -641,6 +656,16 @@ fn method_name(value: i32) -> &'static str {
         crate::plugin::proto::HttpMethod::Delete => "DELETE",
         crate::plugin::proto::HttpMethod::Unspecified => "UNSPECIFIED",
     }
+}
+
+/// Resolved access for one binding. An absent or unrecognised declaration is
+/// LOCAL: the management listener's trusted-local gate still applies, and no
+/// older manifest becomes stricter or looser by omission.
+fn binding_access(
+    binding: &crate::plugin::proto::HttpBindingManifest,
+) -> crate::plugin::proto::HttpBindingAccess {
+    crate::plugin::proto::HttpBindingAccess::try_from(binding.access)
+        .unwrap_or(crate::plugin::proto::HttpBindingAccess::Unspecified)
 }
 
 fn binding_transfer_mode(
@@ -917,6 +942,7 @@ mod tests {
             response_body_mode: crate::plugin::proto::HttpBodyMode::Buffered as i32,
             request_schema_json: None,
             response_schema_json: None,
+            ..Default::default()
         };
         assert_eq!(
             binding_transfer_mode(&binding),
@@ -1684,6 +1710,7 @@ mod tests {
                             response_body_mode: response_mode as i32,
                             request_schema_json: None,
                             response_schema_json: None,
+                            ..Default::default()
                         }],
                         ..Default::default()
                     },

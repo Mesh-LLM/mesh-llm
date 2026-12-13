@@ -30,12 +30,25 @@ fn demo_http_binding(path: &str) -> proto::HttpBindingManifest {
     }
 }
 
+/// The same binding, but declared as `access = OWNER`, so the host asks for
+/// the owner-control credential before it calls the plugin.
+fn demo_owner_http_binding(path: &str) -> proto::HttpBindingManifest {
+    proto::HttpBindingManifest {
+        access: proto::HttpBindingAccess::Owner as i32,
+        ..demo_http_binding(path)
+    }
+}
+
 fn demo_manifest() -> proto::PluginManifest {
     proto::PluginManifest {
-        operations: ["echo", "ordered", "add", "missing", "boom"]
+        operations: ["echo", "ordered", "add", "missing", "boom", "owner"]
             .map(demo_operation)
             .to_vec(),
-        http_bindings: vec![demo_http_binding("/echo"), demo_http_binding("/ordered")],
+        http_bindings: vec![
+            demo_http_binding("/echo"),
+            demo_http_binding("/ordered"),
+            demo_owner_http_binding("/owner"),
+        ],
         ..Default::default()
     }
 }
@@ -75,6 +88,10 @@ async fn serve_demo(mut stream: LocalStream) -> anyhow::Result<()> {
                     "ordered" => {
                         proto::envelope::Payload::InvokeServiceResponse(proto::InvokeServiceResponse
                         { output_json: ORDERED.to_string(), is_error: false })
+                    }
+                    "owner" => {
+                        proto::envelope::Payload::InvokeServiceResponse(proto::InvokeServiceResponse
+                        { output_json: request.input_json, is_error: false })
                     }
                     "add" => demo_plugin_error(-32602, "Invalid arguments for tool 'add'"),
                     "missing" => demo_plugin_error(-32601, "Unknown operation 'missing'"),
@@ -167,6 +184,33 @@ async fn call_plugin_api(path: &str, body: &str) -> String {
     response
 }
 
+/// As `call_plugin_api`, but seeds the owner-control token and sends (or
+/// omits) an `Authorization: Bearer` header.
+async fn call_owner_plugin_api(
+    path: &str,
+    body: &str,
+    authorization: Option<&str>,
+) -> String {
+    let state = build_demo_plugin_mesh_api().await;
+    state
+        .set_owner_control_token(Some(zeroize::Zeroizing::new(
+            TEST_OWNER_CONTROL_TOKEN.to_string(),
+        )))
+        .await;
+    let (address, server) = spawn_management_test_server(state).await;
+    let request = match authorization {
+        Some(token) => format!(
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            body.len(),
+            body
+        ),
+        None => post_plugin_request(path, body),
+    };
+    let response = send_management_request(address, request).await;
+    server.await.unwrap().unwrap();
+    response
+}
+
 fn response_body(response: &str) -> &str {
     response
         .split_once("\r\n\r\n")
@@ -245,4 +289,44 @@ async fn plugin_error_result_is_returned_as_a_json_object() {
         "the error detail must be an object, got: {body}"
     );
     assert_eq!(body["error"]["code"], "BAD_INPUT");
+}
+
+/// `access = OWNER` bindings ask for the owner-control credential even though
+/// every `/api/plugins/*` path is already trusted-local: a plugin's page is a
+/// different trust boundary from the host's own console, and only the owner
+/// may drive it.
+#[tokio::test]
+async fn owner_access_http_binding_requires_the_owner_control_credential() {
+    let response = call_owner_plugin_api("/api/plugins/demo/http/owner", "{}", None).await;
+    assert!(
+        response.starts_with("HTTP/1.1 401"),
+        "an owner-only binding must reject a caller without the credential, got: {response}"
+    );
+
+    let response =
+        call_owner_plugin_api("/api/plugins/demo/http/owner", "{}", Some("wrong-token")).await;
+    assert!(
+        response.starts_with("HTTP/1.1 401"),
+        "a wrong credential must be rejected, got: {response}"
+    );
+
+    let response = call_owner_plugin_api(
+        "/api/plugins/demo/http/owner",
+        "{}",
+        Some(TEST_OWNER_CONTROL_TOKEN),
+    )
+    .await;
+    assert!(
+        response.starts_with("HTTP/1.1 200"),
+        "the owner credential must reach the plugin, got: {response}"
+    );
+    assert_eq!(response_body(&response), "{}");
+
+    // A sibling binding that did not ask for owner access keeps its old
+    // behaviour: trusted-local callers need no credential.
+    let response = call_plugin_api("/api/plugins/demo/http/echo", "{}").await;
+    assert!(
+        response.starts_with("HTTP/1.1 200"),
+        "a local binding must stay credential-free, got: {response}"
+    );
 }

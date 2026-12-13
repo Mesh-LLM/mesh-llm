@@ -1,7 +1,12 @@
+//! JSON projection of config-apply diagnostics.
+//!
+//! Shared by the console's config validation route and the plugin-facing
+//! runtime control RPC, so both surfaces report a diagnostic the same way.
+
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
-pub(super) struct LocalControlApplyDiagnosticPayload {
+pub(crate) struct LocalControlApplyDiagnosticPayload {
     code: String,
     severity: String,
     source: String,
@@ -16,7 +21,7 @@ pub(super) struct LocalControlApplyDiagnosticPayload {
     help: Option<String>,
 }
 
-pub(super) fn local_control_apply_diagnostic_payload_from_local(
+pub(crate) fn local_control_apply_diagnostic_payload_from_local(
     diagnostic: &mesh_llm_config::ConfigDiagnostic,
 ) -> LocalControlApplyDiagnosticPayload {
     LocalControlApplyDiagnosticPayload {

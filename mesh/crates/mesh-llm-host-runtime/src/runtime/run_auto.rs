@@ -114,7 +114,7 @@ pub(crate) struct EmbeddedRuntimeOptions {
     pub(crate) config_path: Option<PathBuf>,
     pub(crate) log_format: LogFormat,
     pub(crate) headless: bool,
-    pub(crate) control_rx: Option<tokio::sync::mpsc::UnboundedReceiver<api::RuntimeControlRequest>>,
+    pub(crate) control_rx: Option<tokio::sync::mpsc::UnboundedReceiver<api::RuntimeCommand>>,
     pub(crate) embedded_readiness_tx: Option<EmbeddedReadinessTx>,
 }
 
@@ -292,7 +292,7 @@ pub(super) async fn run_runtime_cli(
     mut options: RuntimeOptions,
     explicit_surface: Option<RuntimeSurface>,
     legacy_warning: Option<String>,
-    embedded_control_rx: Option<tokio::sync::mpsc::UnboundedReceiver<api::RuntimeControlRequest>>,
+    embedded_control_rx: Option<tokio::sync::mpsc::UnboundedReceiver<api::RuntimeCommand>>,
     embedded_readiness_tx: Option<EmbeddedReadinessTx>,
 ) -> Result<()> {
     // Register termination-signal handling before any startup work. Startup
@@ -1239,7 +1239,7 @@ pub(super) struct RunAutoRuntimeLoopContext<'a> {
     pub(super) node: &'a mesh::Node,
     pub(super) primary_model_name: &'a str,
     pub(super) target_tx: &'a Arc<tokio::sync::watch::Sender<election::ModelTargets>>,
-    pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeControlRequest>,
+    pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
     pub(super) runtime_models: &'a mut HashMap<String, RuntimeModelHandleEntry>,
     pub(super) runtime_survey_models: &'a mut HashMap<String, survey::SurveyLoadedModel>,
     pub(super) managed_models: &'a mut HashMap<String, ManagedModelController>,
@@ -1294,7 +1294,7 @@ pub(super) struct RunAutoStartupTasksContext<'a> {
     pub(super) input_handler_enabled: bool,
     pub(super) openai_guardrail_policy: &'a OpenAiGuardrailPolicyHandle,
     pub(super) console_state: Option<&'a api::MeshApi>,
-    pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeControlRequest>,
+    pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
     pub(super) runtime_event_tx: &'a tokio::sync::mpsc::UnboundedSender<RuntimeEvent>,
     pub(super) survey_telemetry: &'a survey::SurveyTelemetry,
     pub(super) skippy_telemetry: &'a skippy::SkippyTelemetryOptions,
@@ -1512,7 +1512,7 @@ pub(super) struct RunAutoContext {
     pub(super) runtime: Option<std::sync::Arc<crate::runtime::instance::InstanceRuntime>>,
     pub(super) auto_join_candidates: Vec<(String, Option<String>)>,
     pub(super) embedded_control_rx:
-        Option<tokio::sync::mpsc::UnboundedReceiver<api::RuntimeControlRequest>>,
+        Option<tokio::sync::mpsc::UnboundedReceiver<api::RuntimeCommand>>,
     pub(super) embedded_readiness_tx: Option<EmbeddedReadinessTx>,
 }
 
@@ -1767,7 +1767,7 @@ async fn run_auto_inner(
 
     // Runtime control for local load/unload of extra models.
     let (control_tx, mut control_rx) =
-        tokio::sync::mpsc::unbounded_channel::<api::RuntimeControlRequest>();
+        tokio::sync::mpsc::unbounded_channel::<api::RuntimeCommand>();
     spawn_embedded_runtime_control_forwarder(embedded_control_rx.take(), control_tx.clone());
     let (runtime_event_tx, mut runtime_event_rx) =
         tokio::sync::mpsc::unbounded_channel::<RuntimeEvent>();

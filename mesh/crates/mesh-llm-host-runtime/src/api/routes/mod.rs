@@ -1,5 +1,4 @@
 pub(super) mod chat;
-mod control_apply_diagnostics;
 mod diagnostics;
 mod discover;
 mod health;
@@ -93,11 +92,8 @@ pub(super) const DISPATCH_REQUEST: DispatchRequestFn =
                 | ("GET", "/api/runtime/processes")
                 | ("GET", "/api/runtime/stages")
                 | ("GET", "/api/runtime/config-schema")
-                | ("GET" | "PUT", "/api/runtime/config")
-                | ("POST", "/api/runtime/inventory/scan" | "/api/runtime/model-intents")
                 | ("GET", "/api/runtime/config-control-state")
                 | ("GET", "/api/runtime/kv-cache")
-                | ("GET", "/api/runtime/control/owner-control-token")
                 | ("GET", "/api/runtime/intents")
                 | ("GET", "/api/runtime/activity")
                 | ("POST", "/api/runtime/config/validate")
@@ -108,10 +104,6 @@ pub(super) const DISPATCH_REQUEST: DispatchRequestFn =
                 | ("PUT", "/api/runtime/activity/override")
                 | ("DELETE", "/api/runtime/activity/override")
                 | ("GET", "/api/events") => {
-                    runtime::handle(stream, state, method, path_only, body, raw_request).await?;
-                    Ok(true)
-                }
-                ("DELETE", p) if p.starts_with("/api/runtime/instances/") => {
                     runtime::handle(stream, state, method, path_only, body, raw_request).await?;
                     Ok(true)
                 }

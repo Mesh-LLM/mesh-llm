@@ -19,14 +19,14 @@
 //!   GET  /api/runtime/stages — backend-neutral staged-serving state (JSON)
 //!   GET  /api/runtime/config-schema — merged built-in and installed-plugin config schema (JSON)
 //!   GET  /api/runtime/config-control-state — local-only runtime config availability/options overlay (JSON)
+//!   POST /api/runtime/config/validate — validate a candidate configuration without applying it
 //!   POST /api/runtime/pick-directory — open the trusted-local host directory picker
-//!   GET  /api/runtime/config — redacted local configuration and revision (JSON)
-//!   PUT  /api/runtime/config — validate and apply the local configuration at a revision
-//!   POST /api/runtime/inventory/scan — refresh local model inventory
-//!   POST /api/runtime/model-intents — submit a local model lifecycle intent
-//!   POST /api/runtime/models — load a local model
-//!   DELETE /api/runtime/models/{model} — unload a local model
-//!   DELETE /api/runtime/instances/{instance_id} — unload one local runtime instance
+//!   POST /api/runtime/models — load a local model (Mesh CLI/UI only)
+//!   DELETE /api/runtime/models/{model} — unload a local model (Mesh CLI/UI only)
+//!   POST /api/runtime/mesh-guardrails — set the local OpenAI guardrail mode (owner-control credential)
+//!   GET  /api/runtime/kv-cache — disk prompt-cache status (JSON)
+//!   POST /api/runtime/kv-cache/prune — prune the disk prompt cache to a budget
+//!   DELETE /api/runtime/kv-cache — clear the disk prompt cache
 //!   GET  /api/events    — SSE stream of status updates
 //!   GET  /api/discover  — browse Nostr meshes or LAN mDNS advertisements
 //!   POST /api/discovery/lan-details — invite-token proof-gated LAN detail
@@ -36,7 +36,11 @@
 //!   POST /mcp           — streamable HTTP MCP endpoint for all mesh plugin tools
 //!   GET  /              — embedded console
 //!
-//! Local runtime actions are available through the management API.
+//! Local runtime actions are available through the management API for Mesh's
+//! own console and CLI. Privileged administration that belongs to the Operator
+//! plugin does not live here: it is the capability-gated `runtime_control.v1`
+//! native plugin RPC (`plugin::runtime_control`), so this server carries no
+//! always-listening administration routes.
 //!
 //! Broad runtime reads should stay behind `runtime_data` helpers so the API
 //! layer keeps using stable collector-backed views instead of fresh fan-in.
@@ -69,7 +73,7 @@ pub(crate) use self::server::start_with_listener;
 pub(crate) use self::server::{handle_request, is_ui_only_route};
 pub use self::state::{
     LocalModelInterest, MeshApi, OpenAiGuardrailModeUpdateResponse, PublicationState,
-    RuntimeControlRequest, RuntimeLoadResponse, RuntimeLoadSizing, RuntimeModelPayload,
+    RuntimeCommand, RuntimeLoadResponse, RuntimeLoadSizing, RuntimeModelPayload,
     RuntimeProcessPayload, RuntimeUnloadResponse,
 };
 
@@ -442,7 +446,7 @@ impl MeshApi {
 
     pub async fn set_runtime_control(
         &self,
-        tx: tokio::sync::mpsc::UnboundedSender<RuntimeControlRequest>,
+        tx: tokio::sync::mpsc::UnboundedSender<RuntimeCommand>,
     ) {
         self.inner.lock().await.runtime_control = Some(tx);
     }
@@ -1213,7 +1217,7 @@ impl ServingController for MeshApi {
                 .ok_or_else(|| runtime_unavailable("runtime control unavailable"))?;
             let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
             control_tx
-                .send(RuntimeControlRequest::Load {
+                .send(RuntimeCommand::Load {
                     spec: model_ref.clone(),
                     config_model_id: None,
                     profile: request.profile.clone(),
@@ -1257,7 +1261,7 @@ impl ServingController for MeshApi {
             let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
             let target = request.target;
             control_tx
-                .send(RuntimeControlRequest::Unload {
+                .send(RuntimeCommand::Unload {
                     target: target.clone(),
                     options: request.options,
                     resp: resp_tx,

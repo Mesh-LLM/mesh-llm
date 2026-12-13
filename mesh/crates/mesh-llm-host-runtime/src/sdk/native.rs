@@ -186,7 +186,7 @@ pub(super) async fn wait_for_embedded_node(
     handle: &EmbeddedServeHandle,
     timeout: Duration,
 ) -> Result<crate::mesh::Node> {
-    let ready = handle.control(|resp| crate::api::RuntimeControlRequest::NativeNode { resp });
+    let ready = handle.control(|resp| crate::api::RuntimeCommand::NativeNode { resp });
     tokio::pin!(ready);
     let deadline = tokio::time::sleep(timeout);
     tokio::pin!(deadline);
@@ -208,10 +208,10 @@ pub(super) async fn wait_for_embedded_node(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::RuntimeControlRequest;
+    use crate::api::RuntimeCommand;
     use tokio::sync::{mpsc, watch};
 
-    fn handle(control_tx: mpsc::UnboundedSender<RuntimeControlRequest>) -> EmbeddedServeHandle {
+    fn handle(control_tx: mpsc::UnboundedSender<RuntimeCommand>) -> EmbeddedServeHandle {
         EmbeddedServeHandle {
             api_base_url: "http://invalid.invalid/v1".into(),
             console_url: "http://invalid.invalid".into(),
@@ -242,7 +242,7 @@ mod tests {
             .unwrap();
         let expected = node.id();
         let respond = async {
-            let Some(RuntimeControlRequest::NativeNode { resp }) = rx.recv().await else {
+            let Some(RuntimeCommand::NativeNode { resp }) = rx.recv().await else {
                 panic!("expected native readiness request");
             };
             assert!(resp.send(node).is_ok());

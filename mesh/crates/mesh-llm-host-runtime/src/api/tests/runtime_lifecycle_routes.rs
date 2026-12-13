@@ -48,7 +48,7 @@ async fn local_runtime_model_routes_remain_the_lifecycle_api() {
 
     let load_task = tokio::spawn(async move {
         match control_rx.recv().await {
-            Some(RuntimeControlRequest::Load {
+            Some(RuntimeCommand::Load {
                 spec,
                 config_model_id,
                 profile,
@@ -87,7 +87,7 @@ async fn local_runtime_model_routes_remain_the_lifecycle_api() {
     state.set_runtime_control(control_tx).await;
     let unload_task = tokio::spawn(async move {
         match control_rx.recv().await {
-            Some(RuntimeControlRequest::Unload {
+            Some(RuntimeCommand::Unload {
                 target: mesh_llm_node::serving::UnloadTarget::Model(model),
                 options: _,
                 resp,
@@ -155,7 +155,7 @@ async fn runtime_load_route_returns_the_whole_failure_chain() {
     state.set_runtime_control(control_tx).await;
     let load_task = tokio::spawn(async move {
         match control_rx.recv().await {
-            Some(RuntimeControlRequest::Load { resp, .. }) => {
+            Some(RuntimeCommand::Load { resp, .. }) => {
                 let native = anyhow::anyhow!("tensor 'output.weight' data is not within the file bounds")
                     .context("load Skippy runtime for model org/model");
                 let _ = resp.send(Err(native));
@@ -210,22 +210,13 @@ async fn runtime_activity_override_uses_put_and_delete() {
 }
 
 #[tokio::test]
-async fn local_model_intent_requires_one_valid_target() {
+async fn retired_local_administration_routes_are_unknown() {
     let state = build_test_mesh_api().await;
-    for (body, expected) in [
-        (r#"{"action":"load","model":""}"#, "model must not be empty"),
-        (r#"{"action":"ensure","instance_id":"runtime-2"}"#, "Invalid model intent"),
-        (r#"{"action":"unload","model":"model/test","instance_id":"runtime-2"}"#, "one model or instance_id"),
-        (r#"{"action":"drain"}"#, "one model or instance_id"),
-        (r#"{"action":"drain","model":"model/test","drain_timeout_secs":0}"#, "outside the configured range"),
-        (r#"{"action":"unload","model":"model/test","profile":"low-ctx"}"#, "Invalid model intent"),
-        (r#"{"action":"load","endpoint":"unused","model":"model/test"}"#, "Invalid model intent"),
+    for request in [
+        lifecycle_post("/api/runtime/model-intents", r#"{"action":"load","model":"org/model"}"#),
+        lifecycle_post("/api/runtime/inventory/scan", ""),
     ] {
-        let response = send_runtime_lifecycle_request(
-            state.clone(),
-            lifecycle_post("/api/runtime/model-intents", body),
-        ).await;
-        assert!(response.starts_with("HTTP/1.1 400"), "{response}");
-        assert!(response.contains(expected), "{response}");
+        let response = send_runtime_lifecycle_request(state.clone(), request).await;
+        assert!(response.starts_with("HTTP/1.1 404"), "{response}");
     }
 }

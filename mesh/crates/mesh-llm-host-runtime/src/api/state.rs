@@ -49,7 +49,10 @@ pub struct RuntimeLoadSizing {
     pub parallel: Option<usize>,
 }
 
-pub enum RuntimeControlRequest {
+/// A command for the host's serving loop, sent over the in-process control
+/// channel that `MeshApi` exposes. Distinct from the plugin-facing
+/// `RuntimeControlRequest` RPC in `crate::plugin::runtime_control`.
+pub enum RuntimeCommand {
     NativeNode {
         resp: tokio::sync::oneshot::Sender<crate::mesh::Node>,
     },
@@ -169,7 +172,7 @@ pub(super) struct ApiInner {
     pub(super) mesh_discovery_mode: MeshDiscoveryMode,
     pub(super) nostr_discovery: bool,
     pub(super) publication_state: PublicationState,
-    pub(super) runtime_control: Option<tokio::sync::mpsc::UnboundedSender<RuntimeControlRequest>>,
+    pub(super) runtime_control: Option<tokio::sync::mpsc::UnboundedSender<RuntimeCommand>>,
     pub(super) owner_control_token: Option<zeroize::Zeroizing<String>>,
     pub(super) local_processes: Vec<RuntimeProcessPayload>,
     pub(super) sse_clients: Vec<tokio::sync::mpsc::UnboundedSender<String>>,

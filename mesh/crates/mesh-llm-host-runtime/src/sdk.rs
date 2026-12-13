@@ -75,7 +75,7 @@ pub struct EmbeddedServeHandle {
     api_base_url: String,
     console_url: String,
     invite_token: Option<String>,
-    control_tx: Option<tokio::sync::mpsc::UnboundedSender<crate::api::RuntimeControlRequest>>,
+    control_tx: Option<tokio::sync::mpsc::UnboundedSender<crate::api::RuntimeCommand>>,
     task: Option<std::thread::JoinHandle<Result<()>>>,
     shutdown: tokio::sync::watch::Sender<bool>,
     native_node: Option<crate::mesh::Node>,
@@ -115,7 +115,7 @@ impl EmbeddedServeHandle {
             .context("embedded mesh runtime control channel is unavailable")?;
         let (resp, rx) = tokio::sync::oneshot::channel();
         control_tx
-            .send(crate::api::RuntimeControlRequest::Join {
+            .send(crate::api::RuntimeCommand::Join {
                 invite_token: invite_token.into(),
                 resp,
             })
@@ -208,7 +208,7 @@ fn prepare_isolated_config(config: &mut EmbeddedMeshNodeConfig) -> Result<Option
 
 fn embedded_runtime_options(
     config: &EmbeddedMeshNodeConfig,
-    control_rx: Option<tokio::sync::mpsc::UnboundedReceiver<crate::api::RuntimeControlRequest>>,
+    control_rx: Option<tokio::sync::mpsc::UnboundedReceiver<crate::api::RuntimeCommand>>,
 ) -> crate::runtime::EmbeddedRuntimeOptions {
     crate::runtime::EmbeddedRuntimeOptions {
         mode: match config.mode {
