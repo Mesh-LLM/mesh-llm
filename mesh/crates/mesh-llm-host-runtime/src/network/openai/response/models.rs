@@ -85,6 +85,11 @@ pub(crate) fn skippy_models_response(models: &[MeshModel]) -> Value {
                     operations: metadata.operations.clone(),
                     input_modalities: metadata.input_modalities.clone(),
                     output_modalities: metadata.output_modalities.clone(),
+                    // Mesh's gossip metadata carries no native embedding width,
+                    // and Mesh's embeddings surface never shortens a vector, so
+                    // the width stays unknown and `dimensions` stays unsupported.
+                    embedding_dimensions: None,
+                    supports_embedding_dimensions: false,
                 });
             }
             if model.is_available_llm() {

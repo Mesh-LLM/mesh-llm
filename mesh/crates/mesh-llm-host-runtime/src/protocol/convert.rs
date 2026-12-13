@@ -32,9 +32,7 @@ fn skippy_stage_subprotocol(ann: &PeerAnnouncement) -> crate::proto::node::MeshS
             .push(skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_PERSISTENT_LANE_MARKER.to_string());
     }
     if ann.stage_protocol_generation_supported {
-        features.push(
-            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V19.to_string(),
-        );
+        features.push(skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_GENERATION.to_string());
     }
     if ann.stage_protocol_v17_supported {
         features.push(STAGE_GENERATION_V17.to_string());
@@ -1287,7 +1285,7 @@ pub(crate) fn proto_ann_to_local(
         artifact_transfer_supported: supports_skippy_artifact_transfer(&pa.subprotocols),
         stage_protocol_generation_supported: supports_skippy_stage_generation(
             &pa.subprotocols,
-            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V19,
+            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_GENERATION,
         ),
         stage_protocol_v17_supported: supports_skippy_stage_generation(
             &pa.subprotocols,

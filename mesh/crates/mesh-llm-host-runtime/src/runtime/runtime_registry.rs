@@ -180,12 +180,22 @@ pub(super) async fn register_runtime_instance(
         discovery_metadata,
         receipts,
     } = registration;
+    // Mesh advertises the effort values it observed as strings, so it maps the
+    // runtime's typed efforts once and reuses the result for both the native
+    // backend registration and the runtime-instance metadata below.
+    let thinking_efforts = thinking.map(|controls| {
+        controls
+            .efforts
+            .iter()
+            .map(|effort| effort.as_str().to_string())
+            .collect::<Vec<_>>()
+    });
     node.register_native_backend(
         model_name,
         instance_id,
         port,
         backend,
-        thinking.map(|controls| controls.efforts.clone()),
+        thinking_efforts.clone(),
         task_executor,
     )
     .await;
@@ -198,7 +208,7 @@ pub(super) async fn register_runtime_instance(
             instance_id.to_string(),
             RuntimeInstanceMetadata {
                 context_length,
-                thinking_efforts: thinking.map(|controls| controls.efforts.clone()),
+                thinking_efforts: thinking_efforts.clone(),
                 receipts,
             },
         );
@@ -369,7 +379,15 @@ mod tests {
         efforts: &[&str],
     ) {
         let thinking = ThinkingControls {
-            efforts: efforts.iter().map(|effort| (*effort).to_string()).collect(),
+            // `ReasoningEffort` is a serde enum with no `FromStr`, so the test
+            // spells each effort the way the wire does.
+            efforts: efforts
+                .iter()
+                .map(|effort| {
+                    serde_json::from_value(serde_json::Value::String((*effort).to_string()))
+                        .expect("named reasoning effort")
+                })
+                .collect(),
             ..Default::default()
         };
         register_runtime_instance(

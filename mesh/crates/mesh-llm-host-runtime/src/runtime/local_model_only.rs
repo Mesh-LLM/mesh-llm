@@ -582,6 +582,7 @@ mod tests {
             min_tokens: 8,
             shared_prefix_stride_tokens: 8,
             shared_prefix_record_limit: 2,
+            l1_checkpoint_max_bytes: None,
             prefill_admission: Default::default(),
             retention: Default::default(),
         }));

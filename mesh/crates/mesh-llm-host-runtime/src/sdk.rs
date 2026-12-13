@@ -429,6 +429,9 @@ impl EmbeddedServingController {
             prompt_cache_retention: None,
             stream_options: None,
             extra: BTreeMap::new(),
+            // The backend stamps the accepted request's class from its own
+            // context, so an SDK caller leaves the default in place.
+            request_class: Default::default(),
         };
         let handle = loaded
             .handle
