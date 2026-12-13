@@ -247,8 +247,10 @@ An `OWNER` binding answers `401` without a valid credential, even on loopback,
 so another local account cannot open an administration page. The credential is
 the 32-byte token file `owner-control-token-v2` beside the owner keystore,
 created with mode `0600`; `MESH_LLM_OWNER_CONTROL_TOKEN_FILE` overrides the
-location. The host never hands the path to a plugin process: the plugin's own
-configuration names it (Operator's `--host-token-file`).
+location. The host never hands the path to a plugin process, and a plugin that
+serves a page only to the local console does not need it: bind `LOCAL`, because
+`/api/plugins/*` is already restricted to the local user. Reserve `OWNER` for a
+page or route that a wider audience can reach.
 
 There is no `PUBLIC` value. Every `/api/plugins/*` path is already gated on the
 local user at the listener, so a binding cannot be widened past that from its
