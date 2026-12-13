@@ -8704,8 +8704,8 @@ section.hero.stage2-scroll .hero-title-loop { top: 84px; bottom: auto; }
 .grow { padding: 72px 0 24px; }
 .grow h2 { font-size: clamp(2rem, 5vw, 3.75rem); line-height: 0.98; margin: 0 0 32px; }
 .grow-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.grow-grid > div { padding: 22px; border: 1px solid var(--line); border-radius: 8px; background: #0e1014; }
-.grow-num { font-family: var(--mono); font-size: 0.75rem; color: #71717a; }
+.grow-grid > div { padding: 18px; border: 1px solid var(--line); border-radius: 8px; background: #0e1014; }
+.grow-num { font-family: var(--mono); font-size: 0.75rem; color: #a1a1aa; }
 .grow-grid h3 { margin: 8px 0 6px; font-size: 1.125rem; font-weight: 700; line-height: 1.05; color: #f4f4f5; }
 .grow-grid p { margin: 0; color: #a1a1aa; line-height: 1.6; }
 .topology-extras { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
