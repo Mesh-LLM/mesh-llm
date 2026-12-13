@@ -15,6 +15,7 @@ Use this hub to find project guides that are not owned by a single Rust crate.
 | SDK usage, examples, errors, lifecycle, platform support | [SDK.md](SDK.md) |
 | Language-specific SDK examples | [Rust](sdk/rust.md), [Node.js](sdk/node.md), [Python](sdk/python.md), [Swift](sdk/swift.md), [Kotlin/Android](sdk/kotlin.md) |
 | Run big models with Skippy layer splits | [SKIPPY_SPLITS.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/SKIPPY_SPLITS.md) |
+| Run on Tenstorrent (Blackhole/Wormhole) cards | [TENSTORRENT.md](TENSTORRENT.md) |
 | Embedding, rerank, encoder-decoder, OCR, and audio models | [NON_CHAT_MODELS.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/NON_CHAT_MODELS.md) |
 | Contribute or publish layer package repositories | [LAYER_PACKAGE_REPOS.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/LAYER_PACKAGE_REPOS.md) |
 | Goose, Claude Code, OpenCode, Pi, curl, blackboard | [AGENTS.md](AGENTS.md) |

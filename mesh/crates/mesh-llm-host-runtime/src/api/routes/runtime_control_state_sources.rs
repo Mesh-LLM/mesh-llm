@@ -193,6 +193,7 @@ fn native_backend_label(kind: &NativeRuntimeBackendKind) -> &'static str {
         NativeRuntimeBackendKind::Cuda => "CUDA",
         NativeRuntimeBackendKind::Rocm => "ROCm",
         NativeRuntimeBackendKind::Vulkan => "Vulkan",
+        NativeRuntimeBackendKind::Metalium => "Tenstorrent",
         NativeRuntimeBackendKind::Other(_) => "Other",
     }
 }
