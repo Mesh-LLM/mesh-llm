@@ -17,7 +17,7 @@ use super::super::{
     NATIVE_RUNTIMES_DIR_NAME, PRODUCT_MANIFEST_NAME, UPDATE_RECOVERY_MARKER, collect_bundle_files,
     finish_bundle_install,
 };
-use super::{PostInstallAction, WindowsUpdate, mesh_binary_name};
+use super::{PostInstallAction, WindowsUpdate, mesh_binary_name, write_script};
 use crate::backend::BinaryFlavor;
 use crate::process_lifetime::kill_on_close_job;
 
@@ -31,6 +31,18 @@ const FIXTURE_MISSING_MANIFEST: &str = "MESH_LLM_WINDOWS_UPDATE_FIXTURE_MISSING_
 #[test]
 fn windows_handoff_installs_the_composed_product_and_cleans_up() -> Result<()> {
     let fixture = UpdateFixture::new()?;
+    let stderr = fixture.run_live_handoff(false)?;
+
+    assert!(stderr.is_empty(), "Windows update reported: {stderr}");
+    fixture.assert_installed_product(NEW_VERSION, OLD_VERSION)?;
+    assert!(!fixture.workspace.exists());
+    Ok(())
+}
+
+#[test]
+fn windows_handoff_installs_under_a_non_ascii_path() -> Result<()> {
+    // Windows PowerShell 5.1 garbles this path unless the script has a BOM.
+    let fixture = UpdateFixture::with_prefix("mesh update Jérôme ")?;
     let stderr = fixture.run_live_handoff(false)?;
 
     assert!(stderr.is_empty(), "Windows update reported: {stderr}");
@@ -78,7 +90,7 @@ fn windows_handoff_keeps_backups_when_restore_fails() -> Result<()> {
     assert_eq!(script.matches(restore).count(), 1);
     let script = script.replace(restore, "throw 'Injected backup restore failure.'");
     let script_path = fixture.workspace.join("apply-update.ps1");
-    fs::write(&script_path, script)?;
+    write_script(&script_path, &script)?;
     let stderr_path = fixture.root.path().join("updater.stderr");
     let status = UpdateChild(
         Command::new("powershell")
@@ -178,9 +190,11 @@ struct UpdateFixture {
 impl UpdateFixture {
     fn new() -> Result<Self> {
         // Exercise the path quoting in the generated PowerShell script.
-        let root = tempfile::Builder::new()
-            .prefix("mesh windows' update ")
-            .tempdir()?;
+        Self::with_prefix("mesh windows' update ")
+    }
+
+    fn with_prefix(prefix: &str) -> Result<Self> {
+        let root = tempfile::Builder::new().prefix(prefix).tempdir()?;
         let install_dir = root.path().join("install");
         let workspace = install_dir.join(".mesh-llm-update-test");
         let extracted = workspace.join("bundle");

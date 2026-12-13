@@ -235,7 +235,8 @@ export type LaneCapacity = {
 export type ModelWorkloadClass =
   | 'causal_generation' | 'embedding' | 'rerank' | 'encoder_decoder'
   | 'speech_synthesis' | 'decision' | 'speech_recognition' | 'document_ocr'
-  | 'unknown' | (string & {})
+  | 'image_text_similarity' | 'depth_estimation' | 'image_classification'
+  | 'transcription' | 'unknown' | (string & {})
 
 export type MeshModelQuery = {
   workloadClass?: ModelWorkloadClass
@@ -247,6 +248,14 @@ export type MeshModelQuery = {
 
 export type MeshModelMetadata = {
   workload_class?: ModelWorkloadClass
+  /** Artifact format reported by the serving runtime, such as `onnx`. */
+  artifact_format?: string
+  /** Operations reported by the serving runtime's own discovery API. */
+  operations?: string[]
+  /** Input modalities reported by the serving runtime's own discovery API. */
+  input_modalities?: string[]
+  /** Output modalities reported by the serving runtime's own discovery API. */
+  output_modalities?: string[]
   architecture?: string
   parameter_size?: string
   parameter_count_b?: number

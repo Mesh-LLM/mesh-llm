@@ -11,6 +11,7 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use mesh_llm_events::logging::identifiers::EventId;
 use mesh_llm_log_store::{
     CascadeArtifactPointer, FailOpenArtifactCapture, LogStore, RetentionPolicy,
+    RetentionTableResult,
 };
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -20,6 +21,15 @@ use super::{
 };
 
 const CLEANUP_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+/// Pause between catch-up batches so request persistence gets the write lock.
+const CATCH_UP_PAUSE: Duration = Duration::from_millis(20);
+/// A busy store makes a batch fail; give up the catch-up after this many in a row.
+const CATCH_UP_MAX_CONSECUTIVE_FAILURES: u32 = 50;
+const CATCH_UP_FAILURE_BACKOFF: Duration = Duration::from_millis(200);
+/// Rewrite the database only when at least this much of it is free.
+const RECLAIM_MIN_FREE_BYTES: u64 = 64 * 1024 * 1024;
+/// Do not rewrite a database holding more live data than this while serving.
+const RECLAIM_MAX_LIVE_BYTES: u64 = 1024 * 1024 * 1024;
 const CLEANUP_COMPLETED_AUDIT: &str = "logging_cleanup_completed";
 const CLEANUP_FAILED_AUDIT: &str = "logging_cleanup_failed";
 
@@ -28,6 +38,16 @@ const CLEANUP_FAILED_AUDIT: &str = "logging_cleanup_failed";
 struct CleanupCancellation {
     cancelled: AtomicBool,
     store: Option<Arc<LogStore>>,
+    #[cfg(test)]
+    batch_gate: std::sync::OnceLock<BatchGate>,
+}
+
+/// A test-only seam that holds a catch-up before its batch number `at`.
+#[cfg(test)]
+struct BatchGate {
+    at: usize,
+    entered: std::sync::mpsc::SyncSender<()>,
+    release: Mutex<std::sync::mpsc::Receiver<()>>,
 }
 
 impl CleanupCancellation {
@@ -35,6 +55,8 @@ impl CleanupCancellation {
         Self {
             cancelled: AtomicBool::new(false),
             store: Some(store),
+            #[cfg(test)]
+            batch_gate: std::sync::OnceLock::new(),
         }
     }
 
@@ -42,6 +64,16 @@ impl CleanupCancellation {
         Self {
             cancelled: AtomicBool::new(false),
             store: None,
+            #[cfg(test)]
+            batch_gate: std::sync::OnceLock::new(),
+        }
+    }
+
+    #[cfg(test)]
+    fn hold_at_batch(&self, batch: usize) {
+        if let Some(gate) = self.batch_gate.get().filter(|gate| gate.at == batch) {
+            let _ = gate.entered.send(());
+            let _ = gate.release.lock().expect("batch gate").recv();
         }
     }
 
@@ -247,12 +279,15 @@ impl CleanupWorker {
             // retention.  This is deliberately serialized with later ticks
             // so a startup catch-up and timer tick never race SQLite/file
             // cleanup against each other.
-            let startup = run_cleanup_once_with_cancellation(
+            // One bounded batch only: readiness waits for this outcome. A
+            // backlog drains in the background right after.
+            let (startup, has_more) = run_cleanup_once_with_cancellation(
                 Arc::clone(&task_cancellation),
                 artifact_capture.clone(),
                 Arc::clone(&service),
                 retention_max_rows,
                 webhook_dead_letter_retention_secs,
+                CleanupDepth::OneBatch,
             )
             .await;
             update_cleanup_status(&task_status, CleanupWorkerState::Running, Some(startup));
@@ -262,18 +297,38 @@ impl CleanupWorker {
                 return;
             }
 
+            // A failed first batch is usually a busy store, which the
+            // catch-up retries, so it does not wait for the next tick.
+            if has_more || startup == CleanupOutcome::Failed {
+                let (outcome, _) = run_cleanup_once_with_cancellation(
+                    Arc::clone(&task_cancellation),
+                    artifact_capture.clone(),
+                    Arc::clone(&service),
+                    retention_max_rows,
+                    webhook_dead_letter_retention_secs,
+                    CleanupDepth::CatchUp,
+                )
+                .await;
+                update_cleanup_status(&task_status, CleanupWorkerState::Running, Some(outcome));
+                if task_cancellation.is_cancelled() {
+                    update_cleanup_status(&task_status, CleanupWorkerState::Stopped, None);
+                    return;
+                }
+            }
+
             let mut ticker =
                 tokio::time::interval_at(tokio::time::Instant::now() + cadence, cadence);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tokio::select! {
                     _ = ticker.tick() => {
-                        let outcome = run_cleanup_once_with_cancellation(
+                        let (outcome, _) = run_cleanup_once_with_cancellation(
                             Arc::clone(&task_cancellation),
                             artifact_capture.clone(),
                             Arc::clone(&service),
                             retention_max_rows,
                             webhook_dead_letter_retention_secs,
+                            CleanupDepth::CatchUp,
                         ).await;
                         update_cleanup_status(&task_status, CleanupWorkerState::Running, Some(outcome));
                         if task_cancellation.is_cancelled() {
@@ -438,22 +493,39 @@ pub(crate) async fn run_cleanup_once(
         service,
         retention_max_rows,
         webhook_dead_letter_retention_secs,
+        CleanupDepth::OneBatch,
     )
     .await
+    .0
 }
 
+/// How far one retention attempt goes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum CleanupDepth {
+    /// A single bounded batch per rule.
+    OneBatch,
+    /// Repeat batches until every table is within its limits, then return
+    /// freed space to the filesystem.
+    CatchUp,
+}
+
+/// Returns the outcome and whether rows past the limits may remain.
 async fn run_cleanup_once_with_cancellation(
     cancellation: Arc<CleanupCancellation>,
     artifact_capture: Option<Arc<FailOpenArtifactCapture>>,
     service: Arc<LoggingService>,
     retention_max_rows: u64,
     webhook_dead_letter_retention_secs: u64,
-) -> CleanupOutcome {
-    if cancellation.is_cancelled() {
-        return report_cleanup_outcome(&service, CleanupOutcome::SkippedUnavailable);
-    }
-    if cancellation.store().is_none() {
-        return report_cleanup_outcome(&service, CleanupOutcome::SkippedUnavailable);
+    depth: CleanupDepth,
+) -> (CleanupOutcome, bool) {
+    let skipped = |service: &LoggingService| {
+        (
+            report_cleanup_outcome(service, CleanupOutcome::SkippedUnavailable),
+            false,
+        )
+    };
+    if cancellation.is_cancelled() || cancellation.store().is_none() {
+        return skipped(&service);
     }
     let retention_ttl_secs = service.dynamic_limits().retention_ttl_secs;
     let task_cancellation = Arc::clone(&cancellation);
@@ -464,16 +536,19 @@ async fn run_cleanup_once_with_cancellation(
             retention_ttl_secs,
             retention_max_rows,
             webhook_dead_letter_retention_secs,
+            depth,
         )
     })
     .await;
 
     if cancellation.is_cancelled() {
-        return report_cleanup_outcome(&service, CleanupOutcome::SkippedUnavailable);
+        return skipped(&service);
     }
 
+    let mut has_more = false;
     let outcome = match result {
-        Ok(Ok(deleted_count)) => {
+        Ok(Ok((deleted_count, more))) => {
+            has_more = more;
             service.write_operational_audit(
                 OperationalAuditRecord::builder("logging_service", CLEANUP_COMPLETED_AUDIT)
                     .severity(OperationalAuditSeverity::Info)
@@ -490,7 +565,7 @@ async fn run_cleanup_once_with_cancellation(
             CleanupOutcome::Failed
         }
     };
-    report_cleanup_outcome(&service, outcome)
+    (report_cleanup_outcome(&service, outcome), has_more)
 }
 
 fn report_cleanup_outcome(service: &LoggingService, outcome: CleanupOutcome) -> CleanupOutcome {
@@ -512,7 +587,8 @@ fn execute_retention_cleanup(
     retention_ttl_secs: u64,
     retention_max_rows: u64,
     webhook_dead_letter_retention_secs: u64,
-) -> Result<u64, String> {
+    depth: CleanupDepth,
+) -> Result<(u64, bool), String> {
     check_cancelled(&cancellation)?;
     let store = cancellation
         .store()
@@ -526,9 +602,19 @@ fn execute_retention_cleanup(
     let policy = RetentionPolicy::uniform(&cutoff_before, retention_max_rows)
         .map_err(|error| error.to_string())?
         .with_webhook_dead_letter_cutoff(webhook_dead_letter_cutoff);
-    let result = store
-        .apply_retention_policy_map(&policy)
-        .map_err(|error| error.to_string())?;
+    let batches = apply_retention_batches(
+        &cancellation,
+        store,
+        artifact_capture.as_deref(),
+        &policy,
+        depth,
+    )?;
+    check_cancelled(&cancellation)?;
+    // Removes empty request directories, which failed captures can leave. It
+    // walks the whole artifact root, so startup readiness does not wait for it.
+    if depth == CleanupDepth::CatchUp {
+        delete_selected_artifact_files(artifact_capture.as_deref(), &[]);
+    }
     let maintenance_deleted = cleanup_maintenance_receipts_if_active(
         &cancellation,
         store,
@@ -536,9 +622,7 @@ fn execute_retention_cleanup(
         retention_max_rows,
     )?;
 
-    check_cancelled(&cancellation)?;
-    delete_selected_artifact_files(artifact_capture.as_deref(), &result.artifact_pointers);
-    for table in &result.table_results {
+    for table in &batches.tables {
         check_cancelled(&cancellation)?;
         store
             .insert_cleanup_run(
@@ -577,14 +661,114 @@ fn execute_retention_cleanup(
     // Receipts themselves are subject to the same bounded policy.  A second
     // no-op-style pass after commit records them only while preserving the
     // configured cleanup_runs cap (including a deliberately tiny cap).
-    let receipt_trim = store
-        .apply_retention_policy_map(&policy)
+    store
+        .trim_cleanup_runs(&cutoff_before, retention_max_rows)
         .map_err(|error| error.to_string())?;
     check_cancelled(&cancellation)?;
-    delete_selected_artifact_files(artifact_capture.as_deref(), &receipt_trim.artifact_pointers);
+    if depth == CleanupDepth::CatchUp {
+        reclaim_disk_space(&cancellation, store)?;
+    }
     // Receipt trimming is bookkeeping, not an operator-visible deletion of
     // retained logging data.
-    Ok((result.ttl_deleted_count + result.max_rows_deleted_count).max(0) as u64)
+    Ok((batches.deleted_count, batches.has_more))
+}
+
+/// Accumulated result of the retention batches of one attempt.
+struct RetentionBatches {
+    deleted_count: u64,
+    has_more: bool,
+    tables: Vec<RetentionTableResult>,
+}
+
+/// Apply one bounded batch, or repeat batches until the policy is met.
+fn apply_retention_batches(
+    cancellation: &CleanupCancellation,
+    store: &LogStore,
+    artifact_capture: Option<&FailOpenArtifactCapture>,
+    policy: &RetentionPolicy,
+    depth: CleanupDepth,
+) -> Result<RetentionBatches, String> {
+    let mut batches = RetentionBatches {
+        deleted_count: 0,
+        has_more: false,
+        tables: Vec::new(),
+    };
+    let mut consecutive_failures = 0;
+    #[cfg(test)]
+    let mut batch_number = 0;
+    loop {
+        #[cfg(test)]
+        if depth == CleanupDepth::CatchUp {
+            cancellation.hold_at_batch(batch_number);
+            batch_number += 1;
+        }
+        check_cancelled(cancellation)?;
+        let result = match store.apply_retention_policy_map(policy) {
+            Ok(result) => result,
+            Err(error)
+                if depth == CleanupDepth::CatchUp
+                    && consecutive_failures < CATCH_UP_MAX_CONSECUTIVE_FAILURES =>
+            {
+                consecutive_failures += 1;
+                tracing::debug!("logging retention batch failed, retrying: {error}");
+                std::thread::sleep(CATCH_UP_FAILURE_BACKOFF);
+                continue;
+            }
+            Err(error) => return Err(error.to_string()),
+        };
+        consecutive_failures = 0;
+        check_cancelled(cancellation)?;
+        // Batches skip the walk of the whole artifact root; the attempt
+        // sweeps once at its end.
+        // The queue hands out one bounded batch of files at a time, so more
+        // may wait even when no row is left to delete.
+        let removed_files = !result.artifact_pointers.is_empty()
+            && artifact_capture.is_some_and(|capture| {
+                capture.remove_cascade_artifact_files(&result.artifact_pointers)
+            });
+        batches.deleted_count +=
+            (result.ttl_deleted_count + result.max_rows_deleted_count).max(0) as u64;
+        accumulate_table_results(&mut batches.tables, result.table_results);
+        batches.has_more = result.has_more || removed_files;
+        if !batches.has_more || depth == CleanupDepth::OneBatch {
+            return Ok(batches);
+        }
+        std::thread::sleep(CATCH_UP_PAUSE);
+    }
+}
+
+fn accumulate_table_results(
+    totals: &mut Vec<RetentionTableResult>,
+    batch: Vec<RetentionTableResult>,
+) {
+    if totals.is_empty() {
+        *totals = batch;
+        return;
+    }
+    // Every pass reports every table in the same order.
+    for (total, table) in totals.iter_mut().zip(batch) {
+        total.ttl_deleted_count += table.ttl_deleted_count;
+        total.max_rows_deleted_count += table.max_rows_deleted_count;
+    }
+}
+
+fn truncate_write_ahead_log(store: &LogStore) {
+    match store.truncate_write_ahead_log() {
+        Ok(true) => {}
+        Ok(false) => tracing::debug!("logging write-ahead log is busy; truncating later"),
+        Err(error) => tracing::debug!("logging write-ahead log truncation deferred: {error}"),
+    }
+}
+
+/// Best effort: a busy store keeps its free pages until the next attempt.
+fn reclaim_disk_space(cancellation: &CleanupCancellation, store: &LogStore) -> Result<(), String> {
+    check_cancelled(cancellation)?;
+    if let Err(error) = store.reclaim_free_space(RECLAIM_MIN_FREE_BYTES, RECLAIM_MAX_LIVE_BYTES) {
+        tracing::debug!("logging store space reclaim deferred: {error}");
+    }
+    check_cancelled(cancellation)?;
+    truncate_write_ahead_log(store);
+    Ok(())
 }
 
 fn cleanup_maintenance_receipts_if_active(
