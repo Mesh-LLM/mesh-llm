@@ -11,6 +11,47 @@ use super::model_identity_matches;
 type LoadCompletionTx = tokio::sync::oneshot::Sender<anyhow::Result<api::RuntimeLoadResponse>>;
 type UnloadCompletionTx = tokio::sync::oneshot::Sender<anyhow::Result<api::RuntimeUnloadResponse>>;
 
+/// A model load that failed before the model could serve.
+///
+/// Every waiter on a load gets its own copy, so the reason travels as text.
+/// The one admission answer a caller can act on travels beside it: a capacity
+/// shortfall is a "not now" that frees up, not a broken model, and a request
+/// waiting on the load must be able to tell the two apart.
+#[derive(Clone, Debug)]
+pub(crate) struct ModelLoadFailure {
+    message: String,
+    out_of_capacity: bool,
+}
+
+impl ModelLoadFailure {
+    /// Keep the load error's full context chain and whether admission refused it.
+    pub(crate) fn detect(error: anyhow::Error) -> Self {
+        Self {
+            out_of_capacity: error
+                .downcast_ref::<crate::runtime::capacity::RuntimeCapacityError>()
+                .is_some(),
+            message: format!("{error:#}"),
+        }
+    }
+
+    pub(crate) fn message(&self) -> &str {
+        &self.message
+    }
+
+    /// The load was refused for room, so asking again later can succeed.
+    pub(crate) fn out_of_capacity(&self) -> bool {
+        self.out_of_capacity
+    }
+}
+
+impl std::fmt::Display for ModelLoadFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ModelLoadFailure {}
+
 #[derive(Default)]
 struct PendingLoadCompletions {
     completions: VecDeque<LoadCompletionTx>,

@@ -91,7 +91,11 @@ SDK and API surface:
 - `mesh-llm-sdk/` — Rust SDK facade for clients and embedded serving.
 - `mesh-llm-api-server/`, `mesh-llm-api-client/` — public Rust SDK APIs for embedding nodes / client-only use.
 - `mesh-llm-ffi/`, `mesh-llm-nodejs/` — FFI bindings and Node.js native addon.
-- `mesh-mixture-of-agents/` — Mixture-of-Agents fan-out/arbitration engine.
+
+The Mixture-of-Agents committee (fan-out/arbitration/reducer) lives in the
+external plugin repo [Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin)
+(`crates/mesh-mixture-of-agents`, `crates/mesh-llm-moa-plugin`); this repo no
+longer carries its source.
 
 Tools and benchmarks:
 
@@ -205,13 +209,54 @@ Mesh compatibility across versions is critical. Nodes in the wild run different 
 - If a change would break mixed-version meshes, explicitly flag it as a breaking protocol change and ask the developer before proceeding.
 - Test compatibility by running the current branch against a released binary on a second node. Verify gossip, routing, and inference work across the version boundary.
 
-## Plugin Protocol Compatibility
+## Plugin API and Protocol Compatibility
 
-When iterating on the plugin protocol, always consider protocol compatibility.
+Plugins are developed and released outside this repository, so the plugin-facing surface is public API. A change that strands an installed plugin or an older host is a breaking product change, not an internal refactor. Consider compatibility for every change to the plugin API.
 
-- If a protocol change may be breaking, explicitly ask the developer whether the change is intended to be breaking.
-- If the change is not intended to be breaking, the previous version of the plugin protocol must continue to be supported.
-- Do not silently ship plugin protocol changes that strand older plugins or hosts without confirming that outcome is acceptable.
+What counts as plugin API:
+
+- The control protocol and manifest schema in `mesh/crates/mesh-llm-plugin/proto/plugin.proto`, including `PROTOCOL_VERSION` and the `InitializeRequest.host_capabilities` handshake.
+- The `mesh/crates/mesh-llm-plugin` author SDK: manifest builders, `plugin!` macro fields, handler traits, and `host_capabilities`. Its README commits to a stable API and protocol surface, and plugin packages depend on a crate version compatible with the host release they target.
+- The package contract read by `mesh/crates/mesh-llm-plugin-manager`: `plugin.toml`, `plugin-manifest.json`, archive root and required-file rules, and `plugin-install.json` with `SUPPORTED_PLUGIN_SCHEMA_VERSION`.
+- Plugin configuration schemas and `SUPPORTED_PLUGIN_CONFIG_SCHEMA_VERSION` in `mesh/crates/mesh-llm-config`.
+- Host projections a plugin declares: MCP tool, resource, prompt, and completion names, HTTP bindings and promoted routes, web UI pages/slots/bundles, plugin status snapshots, inference observation, mesh channels, and `provides` capability names such as `object-store.v1`.
+- CLI and distribution surface: the `mesh-llm plugins` subcommands and their output, catalog JSONL fields, install references, and catalog pin fields.
+- The launch contract: `MESH_LLM_PLUGIN_*` environment variables and the local transport handshake.
+
+Default to an additive change:
+
+- New protobuf fields are optional and keep existing field numbers. Never repurpose or remove a field; an old host ignores one it does not know, and an old plugin keeps initializing.
+- New manifest declarations leave existing declarations untouched; a host that does not know one ignores it.
+- New capability names are additions. A `*.v1` name is a product contract: add `.v2` rather than changing what `.v1` means, and keep resolving the old name while it is supported.
+- Keep host-projected names stable. MCP tool names, HTTP routes, web UI page IDs and slots, and status keys are consumed by the UI, other plugins, and operators' scripts. Add a new name; keep the old one as an alias when a rename is unavoidable.
+
+A new host feature needs a host capability, not just a new message:
+
+- Add a constant alongside `mesh_llm_plugin::host_capabilities` (or in the owning module, as `request_transform::REQUEST_TRANSFORM_CAPABILITY` and `peer_evidence::HOST_CAPABILITY` do), list it in `InitializeRequest.host_capabilities` in `mesh/crates/mesh-llm-host-runtime/src/plugin/runtime.rs`, and gate the plugin side with `PluginContext::host_supports`.
+- When the plugin cannot work without the feature, declare the manifest contribution `required` (or the manifest capability) so `host_capabilities::unsupported_requirement` reports `startup_disabled` with a clear message instead of failing later at call time.
+- `invocation_callbacks.v1`, `request_transform.v1`, `plugin_status.v1`, `local_inference_observation.v1`, `local_channels.v1`, and `peer_evidence.v1` are the pattern to follow: optional proto fields plus a named host capability, with `PROTOCOL_VERSION` unchanged.
+
+`PROTOCOL_VERSION` is a last resort:
+
+- The handshake compares it for exact equality and refuses with "Plugin '<name>' uses protocol N, host uses M". Bumping it disables every installed plugin until it is rebuilt against the matching SDK, so never bump it for an additive change.
+- Bump it only when negotiated semantics change incompatibly, such as a dependency dropping methods the old protocol relies on. That is a breaking change: ask the developer first, ship a `mesh-llm-plugin` release plugin authors can build against, and tell operators that installed plugins need rebuilding.
+- The package `SUPPORTED_PLUGIN_SCHEMA_VERSION` and config `SUPPORTED_PLUGIN_CONFIG_SCHEMA_VERSION` are matched exactly too. Changing either shape is breaking in the same way; ask before changing them.
+
+Removal follows deprecation:
+
+- Deprecate first: keep serving the old path, document it, and log it where the change is visible at runtime. Remove it in a later release that documents the removal and the migration.
+- Do not silently ship a plugin API or protocol change that strands older plugins or hosts. If you are unsure whether an outcome is acceptable, ask the developer before merging.
+- Keep `mesh/crates/mesh-llm-plugin` focused on the stable API and protocol surface plugin authors depend on; host orchestration belongs to the host crates.
+
+Test the version boundary:
+
+- Keep and extend the installed-child compatibility tests, such as `mesh/crates/mesh-llm-host-runtime/src/network/openai/ingress/compatibility_live_tests.rs`, which runs installed plugin binaries against a generation-3 host handshake, both as a legacy plugin and as one whose required capability the host does not list. They are `#[ignore]`d because they need a packaged plugin, so run them through `just test-openai-exchange-conformance` (Unix). A capability-gated addition needs both directions: an older plugin on the new host and a new plugin on a host that does not list the capability.
+- Run `cargo test -p mesh-llm-plugin -p mesh-llm-plugin-manager` and `cargo test -p mesh-llm-host-runtime --lib` for changes to the manifest, protocol, capability gating, or host projections.
+- Update the owning docs with the change: `mesh/docs/plugins/README.md`, the `mesh/crates/mesh-llm-plugin/README.md`, and the website content under `mesh/docs-site/content/plugins/` (not the generated `out/`). Keep the web UI exemplar in sync; tests read it to catch drift.
+
+Record the compatibility class in the PR:
+
+- Add a `## Plugin API` section that says whether the change is additive or breaking, what an older plugin and an older host each see, and any deprecation window. Use `## Protocol` instead when the change is at the wire-protocol level.
 
 ## UI Notes
 
@@ -296,6 +341,7 @@ you want quiet output, use `--log-format json` and parse what you need.
 
 - If a change is reachable from the shipped binary, run at least `cargo check -p mesh-llm` and `cargo clippy -p mesh-llm --all-targets -- -D warnings`.
 - Changes to `proto/`, any Mesh `protocol/` module, `mesh-llm-host-runtime/src/mesh/gossip.rs`, `mesh-llm-host-runtime/src/mesh/mod.rs`, routing, election, or API serialization need `cargo test -p mesh-llm-host-runtime --lib`; do not stop at build-only validation.
+- Changes to the plugin author API, manifest, control protocol, capability gating, or host projections need the version-boundary tests and doc updates listed under [Plugin API and Protocol Compatibility](#plugin-api-and-protocol-compatibility).
 
 ## UI validation
 

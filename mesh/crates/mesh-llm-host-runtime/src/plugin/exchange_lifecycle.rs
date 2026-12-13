@@ -1043,6 +1043,7 @@ impl ExchangeSession {
                 {
                     audit.outcome().await
                 }
+                // No verdict was read, so nothing gives a no-audit reason.
                 _ => crate::network::receipt_audit::ReceiptAuditOutcome::status_only(
                     ReceiptAuditStatus::Unverified,
                 ),
@@ -1056,6 +1057,15 @@ impl ExchangeSession {
             }
             if let Some(evidence_digest) = outcome.receipt_evidence_digest {
                 event["receipt_evidence_digest"] = json!(evidence_digest);
+            }
+            if let Some(reason) = outcome.no_audit_reason {
+                event["receipt_no_audit_reason"] = json!(reason.code());
+            }
+            if let Some(action) = outcome.peer_action {
+                event["receipt_peer_action"] = json!(action.code());
+                if let Some(until_ms) = action.blocked_until_ms() {
+                    event["receipt_block_until_ms"] = json!(until_ms);
+                }
             }
         }
         event

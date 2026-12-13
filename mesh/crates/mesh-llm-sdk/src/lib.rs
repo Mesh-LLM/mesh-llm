@@ -41,11 +41,11 @@ pub mod live_transcription;
 ///         }
 ///     }).await??;
 ///     let request = ChatCompletionRequest {
-///         messages: vec![ChatMessage {
+///         messages: Some(vec![ChatMessage {
 ///             role: "user".into(),
 ///             content: Some(MessageContent::Text("Explain lock ordering.".into())),
 ///             extra: Default::default(),
-///         }],
+///         }]),
 ///         reasoning_effort: Some(ReasoningEffort::High),
 ///         max_tokens: Some(512),
 ///         ..Default::default()
@@ -66,6 +66,21 @@ pub mod inference {
 
 #[cfg(feature = "serving")]
 pub mod models;
+
+/// Typed in-process task execution over local and mesh providers.
+///
+/// Rust only, for now: [`MeshNode::run_task`] and [`MeshNode::run_task_cancellable`]
+/// are not yet reachable from the FFI bridge or the Node.js, Python, Swift and
+/// Kotlin SDKs, and this surface has no website example. Until those land, this
+/// module is a Rust capability rather than a five-language one, and the SDK
+/// parity invariant is in progress for it.
+#[cfg(feature = "serving")]
+pub mod task {
+    pub use mesh_llm_embedded_runtime::task::{
+        DepthPreview, LabelScore, OcrPage, RankedDocument, TaskError, TaskErrorKind, TaskOperation,
+        TaskRequest, TaskResponse, TaskUpload, TranscriptSegment,
+    };
+}
 
 #[cfg(feature = "serving")]
 pub use embedded_node::{

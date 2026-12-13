@@ -153,6 +153,7 @@ async fn serving_node(
         31337,
         Some(backend.clone()),
         efforts,
+        None,
     )
     .await;
     (node, backend, lifecycle)
@@ -252,6 +253,7 @@ async fn reload_during_admission_cannot_execute_an_old_backend_on_a_reused_port(
         31337,
         Some(new_backend.clone()),
         Some(vec!["low".into()]),
+        None,
     )
     .await;
     drop(guard);
@@ -516,6 +518,7 @@ async fn native_stream_keeps_one_response_identity_locally_and_over_real_mesh() 
                 ..Default::default()
             })),
             None,
+            None,
         )
         .await;
     let client = Node::new_for_tests(NodeRole::Client).await.unwrap();
@@ -635,7 +638,14 @@ async fn local_native_stream_retains_typed_backend_errors() {
         ..Default::default()
     });
     provider
-        .register_native_backend("native-test", "instance-1", 31337, Some(backend), None)
+        .register_native_backend(
+            "native-test",
+            "instance-1",
+            31337,
+            Some(backend),
+            None,
+            None,
+        )
         .await;
     let mut stream = provider
         .native_chat_completion_stream(call(&provider, None))
@@ -673,6 +683,7 @@ async fn dropped_native_stream_cancels_local_and_remote_generation_under_backpre
                 31337,
                 Some(backend.clone()),
                 Some(vec!["high".into()]),
+                None,
             )
             .await;
         let client = Node::new_for_tests(NodeRole::Client).await.unwrap();
@@ -740,6 +751,7 @@ async fn slow_generation_survives_the_window(remote: bool) {
             31337,
             Some(backend),
             Some(vec!["high".into()]),
+            None,
         )
         .await;
     let client = Node::new_for_tests(NodeRole::Client).await.unwrap();
@@ -794,6 +806,7 @@ async fn stalled_generation_fails_inside_the_window(remote: bool) {
             31337,
             Some(backend),
             Some(vec!["high".into()]),
+            None,
         )
         .await;
     let client = Node::new_for_tests(NodeRole::Client).await.unwrap();
