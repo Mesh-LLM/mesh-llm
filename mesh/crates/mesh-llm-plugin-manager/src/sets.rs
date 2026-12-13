@@ -298,8 +298,16 @@ pub async fn install_named_set(
     options: &PluginInstallOptions,
     progress: &mut impl PluginProgressReporter,
 ) -> Result<SetInstallResult> {
-    install_named_set_selected(catalog, set_name, target, host_version, None, options, progress)
-        .await
+    install_named_set_selected(
+        catalog,
+        set_name,
+        target,
+        host_version,
+        None,
+        options,
+        progress,
+    )
+    .await
 }
 
 /// Install only the named members of a set that still need installing. Setup

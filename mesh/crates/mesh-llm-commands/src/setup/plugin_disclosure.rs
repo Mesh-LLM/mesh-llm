@@ -156,7 +156,9 @@ mod tests {
             name: "windows-only".to_string(),
             description: "Not for this machine.".to_string(),
             version: Some("v1.0.0".to_string()),
-            availability: MemberAvailability::Unavailable("no release for this platform".to_string()),
+            availability: MemberAvailability::Unavailable(
+                "no release for this platform".to_string(),
+            ),
         });
         let offered = installable(&members);
         assert_eq!(offered.len(), 3, "{offered:?}");

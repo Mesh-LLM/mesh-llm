@@ -41,7 +41,7 @@ where
 {
     let plan = plan_setup(&options, &environment, prompter).map_err(anyhow::Error::new)?;
     for step in plan.core_steps.iter().copied() {
-        actions.run_step(step).await.map_err(Into::into)?;
+        actions.run_step(step, prompter).await.map_err(Into::into)?;
     }
     // The host is already replaced: a failed check is reported, never fatal.
     if let Err(error) = actions.check_installed_plugins().await {
@@ -50,7 +50,7 @@ where
         let _ = writeln!(err, "⚠️  Installed plugin check failed: {error:#}");
     }
     actions
-        .handle_plugin_install(plan.plugins.clone())
+        .handle_plugin_install(plan.plugins.clone(), prompter)
         .await
         .map_err(Into::into)?;
     actions
@@ -271,7 +271,11 @@ impl SetupActions for CliSetupActions<'_> {
     where
         Self: 'a;
 
-    fn run_step(&mut self, step: SetupStep) -> Self::StepFuture<'_> {
+    fn run_step<'a>(
+        &'a mut self,
+        step: SetupStep,
+        _prompter: &'a mut dyn super::SetupPrompter,
+    ) -> Self::StepFuture<'a> {
         Box::pin(async move {
             match step {
                 SetupStep::InstallRuntime => self.install_runtime().await,
@@ -311,6 +315,7 @@ impl SetupActions for CliSetupActions<'_> {
     fn handle_plugin_install<'a>(
         &'a mut self,
         plan: SetupPluginPlan,
+        _prompter: &'a mut dyn super::SetupPrompter,
     ) -> Self::PluginInstallFuture<'a> {
         Box::pin(async move {
             let optional = match &plan {

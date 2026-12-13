@@ -31,7 +31,6 @@ fn setup_command_args<'a>(
         service,
         no_service,
         skip_runtime,
-        skip_plugin_install,
         verbose,
     }) = cmd
     else {
@@ -45,7 +44,6 @@ fn setup_command_args<'a>(
             service: *service,
             no_service: *no_service,
             skip_runtime: *skip_runtime,
-            skip_plugin_install: *skip_plugin_install,
             verbose: *verbose,
             plugin_set: plugin_set.clone(),
             skip_plugin_install: *skip_plugin_install || *no_default_plugins,

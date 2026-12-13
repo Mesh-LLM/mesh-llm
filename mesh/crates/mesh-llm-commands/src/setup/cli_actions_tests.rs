@@ -29,7 +29,10 @@ async fn cli_setup_actions_treat_runtime_prune_warning_as_non_fatal() {
     });
 
     actions
-        .run_step(SetupStep::PruneInactiveRuntimes)
+        .run_step(
+            SetupStep::PruneInactiveRuntimes,
+            &mut super::test_support::FakePrompter::default(),
+        )
         .await
         .expect("prune warnings should stay non-fatal");
 

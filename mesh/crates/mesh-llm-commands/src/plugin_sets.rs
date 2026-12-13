@@ -340,7 +340,8 @@ pub async fn run_optional_plugin_phase(
                     // No picker here: disclose, then install what setup
                     // recommends — a terminal's limits are not a decline.
                     crate::setup::picker::PickerOutcome::Unavailable => {
-                        let _ = writeln!(err, "{}", crate::setup::plugin_disclosure::render(&members));
+                        let _ =
+                            writeln!(err, "{}", crate::setup::plugin_disclosure::render(&members));
                         let _ = writeln!(
                             err,
                             "ℹ️  No picker in this terminal; installing what setup recommends. \
@@ -386,12 +387,8 @@ fn offered_members(
     options: &PluginInstallOptions,
     host_version: &str,
 ) -> Result<Vec<mesh_llm_plugin_manager::SetMemberStatus>> {
-    let resolution = mesh_llm_plugin_manager::resolve_set(
-        catalog,
-        name,
-        options.target.triple(),
-        host_version,
-    )?;
+    let resolution =
+        mesh_llm_plugin_manager::resolve_set(catalog, name, options.target.triple(), host_version)?;
     Ok(crate::setup::plugin_disclosure::installable(
         &resolution.members,
     ))
