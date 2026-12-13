@@ -62,6 +62,11 @@ async fn run_setup_with_cli_actions_records_nonfatal_github_failure() {
     let options = SetupOptions {
         skip_runtime: true,
         no_service: true,
+        // This test is about the GitHub step. Without the skip, an attended
+        // offer would fetch the real plugin catalog and, with no picker here,
+        // install the recommended set into whichever store the environment
+        // names.
+        skip_plugin_install: true,
         ..SetupOptions::default()
     };
 
