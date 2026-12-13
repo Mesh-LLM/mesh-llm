@@ -1504,17 +1504,29 @@ for the dashboard, configuration editor, and remote administration. Its
 management listener is opt-in. Use the Operator CLI for configuration reads,
 revision-checked writes, inventory refresh, model lifecycle, and KV cache.
 
-Operator peers exchange the original owner-control Protobuf messages over
-private QUIC using `mesh-operator/1`. Create
-Operator identities and issue fresh endpoint tokens when migrating. The
-former `mesh-llm-control/1` and `mesh-llm-control/2` listeners and the
-`mesh-llm runtime` remote subcommands have been retired. Configure the
-listener in Operator. Mesh discards legacy `[owner_control]` settings when it
-reads an existing node configuration. Mesh data-plane peers retain their
-existing protocol negotiation.
+### How Operator reaches the node
 
-Mesh provides a credential-gated loopback API for runtime operations.
-`GET /api/runtime/config` returns a redacted snapshot and its revision.
-`PUT /api/runtime/config` takes that revision as `expected_revision` and
-rejects stale writes with HTTP 409. Mesh also executes local inventory
-scans, model intents, and KV-cache operations requested by Operator.
+Operator owns its remote protocol: peers exchange the original owner-control
+Protobuf messages over private QUIC using `mesh-operator/1`. Create Operator
+identities and issue fresh endpoint tokens when migrating. The former
+`mesh-llm-control/1` and `mesh-llm-control/2` listeners and the
+`mesh-llm runtime` remote subcommands have been retired; configure the
+listener in Operator. Mesh data-plane peers retain their existing protocol
+negotiation.
+
+Inside the node, Operator does not call an administration HTTP API. It
+declares the `runtime_control.v1` host capability in its manifest and makes
+native plugin RPCs, so the node keeps no always-listening administration
+routes. Mesh still owns the invariants behind those operations: it validates
+an applied configuration, rejects a stale `expected_revision` with a conflict,
+redacts and restores telemetry credentials, diffs plugin command approvals,
+and executes inventory scans, model intents, and disk cache operations. The
+lane is documented in [plugins/host-control.md](plugins/host-control.md).
+
+Mesh discards legacy `[owner_control]` settings when it reads an existing node
+configuration and warns that the section is ignored.
+
+Mesh's own console and CLI use local-only loopback routes for their own
+actions: model load and drop, KV cache, and mesh guardrails. Those routes
+require a trusted local caller and the owner-control credential; they are not
+a remote administration surface.

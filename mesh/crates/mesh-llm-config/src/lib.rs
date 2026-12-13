@@ -13,6 +13,7 @@ mod operation_binding;
 #[cfg(test)]
 mod schema_field_inventory;
 pub use operation_binding::PluginOperationBinding;
+mod legacy_sections;
 mod plugin_validation;
 mod private_file;
 mod size;

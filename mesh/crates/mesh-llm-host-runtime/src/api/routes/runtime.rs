@@ -1,19 +1,14 @@
 use super::super::{
-    MeshApi, RuntimeControlRequest,
+    MeshApi, RuntimeCommand,
     http::{respond_error, respond_json, respond_runtime_error},
-    status::decode_runtime_model_path,
-};
-use super::control_apply_diagnostics::{
-    LocalControlApplyDiagnosticPayload, local_control_apply_diagnostic_payload_from_local,
 };
 use super::runtime_control_state::collect_runtime_config_control_state_payload;
-mod local_config;
-mod local_operations;
-mod owner_control_credential;
 use super::runtime_load_request::parse_runtime_load_request;
 use crate::config_schema::{EngineConfigSchemaDescriptor, export_runtime_config_schema_reference};
-use crate::mesh::runtime_config::plugin_command_approval::PluginCommandApproval;
 use crate::plugin::validate_config_diagnostics_with_installed_plugin_schemas;
+use crate::runtime::config_diagnostics_payload::{
+    LocalControlApplyDiagnosticPayload, local_control_apply_diagnostic_payload_from_local,
+};
 use mesh_llm_config::ConfigDiagnosticSeverity;
 use mesh_llm_config::{
     ConfigConditionValue, ConfigControlAvailabilitySource, ConfigDisabledWritePolicy,
@@ -46,13 +41,8 @@ pub(super) async fn handle(
     method: &str,
     path_only: &str,
     body: &str,
-    raw_request: &[u8],
+    _raw_request: &[u8],
 ) -> anyhow::Result<()> {
-    if requires_owner_control_credential(method, path_only)
-        && !ensure_owner_control_caller(stream, state, raw_request).await?
-    {
-        return Ok(());
-    }
     match method {
         "GET" => handle_get(stream, state, path_only).await,
         "POST" => handle_post(stream, state, path_only, body).await,
@@ -60,25 +50,6 @@ pub(super) async fn handle(
         "DELETE" => handle_delete(stream, state, path_only, body).await,
         _ => Ok(()),
     }
-}
-
-/// Reads that disclose local configuration and writes that change runtime
-/// state require the management credential in addition to loopback access.
-fn requires_owner_control_credential(method: &str, path_only: &str) -> bool {
-    matches!(
-        (method, path_only),
-        ("GET" | "PUT", "/api/runtime/config")
-            | (
-                "POST",
-                "/api/runtime/inventory/scan" | "/api/runtime/model-intents"
-            )
-            | ("POST", "/api/runtime/models")
-            | ("POST", "/api/runtime/kv-cache/prune")
-            | ("POST", "/api/runtime/mesh-guardrails")
-            | ("DELETE", "/api/runtime/kv-cache")
-    ) || (method == "DELETE"
-        && (path_only.starts_with("/api/runtime/models/")
-            || path_only.starts_with("/api/runtime/instances/")))
 }
 
 async fn handle_get(
@@ -96,14 +67,10 @@ async fn handle_get(
         "/api/runtime/processes" => handle_runtime_processes(stream, state).await,
         "/api/runtime/stages" => handle_runtime_stages(stream, state).await,
         "/api/runtime/config-schema" => handle_runtime_config_schema(stream).await,
-        "/api/runtime/config" => Box::pin(local_config::get(stream, state)).await,
         "/api/runtime/config-control-state" => {
             handle_runtime_config_control_state(stream, state).await
         }
         "/api/runtime/kv-cache" => super::kv_cache::handle_status(stream).await,
-        "/api/runtime/control/owner-control-token" => {
-            owner_control_credential::reject_token_disclosure(stream).await
-        }
         "/api/runtime/intents" => handle_get_intents(stream, state).await,
         "/api/runtime/activity" => super::runtime_activity::handle_get(stream, state).await,
         "/api/events" => handle_events(stream, state).await,
@@ -118,16 +85,10 @@ async fn handle_post(
     body: &str,
 ) -> anyhow::Result<()> {
     match path_only {
-        "/api/runtime/inventory/scan" => {
-            Box::pin(local_operations::scan_inventory(stream, state)).await
-        }
-        "/api/runtime/model-intents" => {
-            Box::pin(local_operations::submit_intent(stream, state, body)).await
-        }
-        "/api/runtime/config/validate" => handle_runtime_config_validate(stream, body).await,
-        "/api/runtime/mesh-guardrails" => handle_set_mesh_guardrails(stream, state, body).await,
         "/api/runtime/models" => handle_load_model(stream, state, body).await,
         "/api/runtime/kv-cache/prune" => super::kv_cache::handle_prune(stream, body).await,
+        "/api/runtime/config/validate" => handle_runtime_config_validate(stream, body).await,
+        "/api/runtime/mesh-guardrails" => handle_set_mesh_guardrails(stream, state, body).await,
         _ => Ok(()),
     }
 }
@@ -139,7 +100,6 @@ async fn handle_put(
     body: &str,
 ) -> anyhow::Result<()> {
     match path_only {
-        "/api/runtime/config" => Box::pin(local_config::apply(stream, state, body)).await,
         "/api/runtime/activity/override" => {
             super::runtime_activity::handle_put(stream, state, body).await
         }
@@ -158,12 +118,98 @@ async fn handle_delete(
             super::runtime_activity::handle_delete(stream, state).await
         }
         "/api/runtime/kv-cache" => super::kv_cache::handle_clear(stream, body).await,
-        p if p.starts_with("/api/runtime/instances/") => {
-            handle_unload_instance(stream, state, p).await
+        path if path.starts_with("/api/runtime/models/") => {
+            handle_unload_model(stream, state, path).await
         }
-        p if p.starts_with("/api/runtime/models/") => handle_unload_model(stream, state, p).await,
         _ => Ok(()),
     }
+}
+
+async fn handle_load_model(
+    stream: &mut TcpStream,
+    state: &MeshApi,
+    body: &str,
+) -> anyhow::Result<()> {
+    let Some(control_tx) = state.inner.lock().await.runtime_control.clone() else {
+        return respond_error(stream, 503, "Runtime control unavailable").await;
+    };
+
+    let request = match parse_runtime_load_request(body) {
+        Ok(request) => request,
+        Err(error) => return respond_error(stream, 400, error.message()).await,
+    };
+
+    let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
+    let _ = control_tx.send(RuntimeCommand::Load {
+        spec: request.spec,
+        config_model_id: None,
+        profile: request.profile,
+        sizing: request.sizing,
+        resp: resp_tx,
+    });
+    match resp_rx.await {
+        Ok(Ok(loaded)) => {
+            respond_json(
+                stream,
+                201,
+                &serde_json::json!({
+                    "loaded": loaded.model,
+                    "instance_id": loaded.instance_id,
+                }),
+            )
+            .await?;
+        }
+        Ok(Err(e)) => {
+            respond_runtime_error(stream, &format!("{e:#}")).await?;
+        }
+        Err(_) => {
+            respond_error(stream, 503, "Runtime control unavailable").await?;
+        }
+    }
+
+    Ok(())
+}
+
+async fn handle_unload_model(
+    stream: &mut TcpStream,
+    state: &MeshApi,
+    path: &str,
+) -> anyhow::Result<()> {
+    let Some(control_tx) = state.inner.lock().await.runtime_control.clone() else {
+        return respond_error(stream, 503, "Runtime control unavailable").await;
+    };
+    let Some(model_name) =
+        crate::api::status::decode_runtime_model_path(path, "/api/runtime/models/")
+    else {
+        return respond_error(stream, 400, "Missing model path").await;
+    };
+
+    let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
+    let _ = control_tx.send(RuntimeCommand::Unload {
+        target: UnloadTarget::Model(model_name.clone()),
+        options: UnloadOptions::default(),
+        resp: resp_tx,
+    });
+    match resp_rx.await {
+        Ok(Ok(dropped)) => {
+            respond_json(
+                stream,
+                200,
+                &serde_json::json!({
+                    "dropped": dropped.model,
+                    "instance_id": dropped.instance_id,
+                }),
+            )
+            .await?;
+        }
+        Ok(Err(e)) => {
+            respond_runtime_error(stream, &e.to_string()).await?;
+        }
+        Err(_) => {
+            respond_error(stream, 503, "Runtime control unavailable").await?;
+        }
+    }
+    Ok(())
 }
 
 fn handle_runtime_config_schema<'a>(stream: &'a mut TcpStream) -> BoxedRouteFuture<'a> {
@@ -214,69 +260,6 @@ struct ValidateConfigRequest {
 #[derive(Debug, Deserialize)]
 struct OpenAiGuardrailsModeRequest {
     mode: String,
-}
-
-#[derive(Debug, Serialize)]
-struct LocalControlSnapshotPayload {
-    node_id: String,
-    revision: u64,
-    config_hash: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    hostname: Option<String>,
-    config: crate::plugin::MeshConfig,
-}
-
-#[derive(Debug, Serialize)]
-struct LocalControlInventoryEntryPayload {
-    canonical_model_ref: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    display_name: Option<String>,
-    total_size_bytes: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    metadata: Option<LocalControlModelMetadataPayload>,
-}
-
-#[derive(Debug, Serialize)]
-struct LocalControlModelMetadataPayload {
-    model_key: String,
-    context_length: u32,
-    vocab_size: u32,
-    embedding_size: u32,
-    head_count: u32,
-    layer_count: u32,
-    feed_forward_length: u32,
-    key_length: u32,
-    value_length: u32,
-    architecture: String,
-    tokenizer_model_name: String,
-    special_tokens: Vec<LocalControlSpecialTokenPayload>,
-    rope_scale: f32,
-    rope_freq_base: f32,
-    is_moe: bool,
-    expert_count: u32,
-    used_expert_count: u32,
-    quantization_type: String,
-    kv_head_count: u32,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    parameter_size: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-struct LocalControlSpecialTokenPayload {
-    name: String,
-    token_id: u32,
-}
-
-#[derive(Debug, Serialize)]
-struct LocalControlApplyPayload {
-    success: bool,
-    current_revision: u64,
-    config_hash: String,
-    apply_mode: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    diagnostics: Vec<LocalControlApplyDiagnosticPayload>,
 }
 
 #[derive(Debug, Serialize)]
@@ -369,6 +352,13 @@ async fn handle_runtime_config_validate(stream: &mut TcpStream, body: &str) -> a
     .await
 }
 
+/// Handler-level loopback check for the local control routes.
+///
+/// Every route that calls this is already classified `Local` in the
+/// `mesh_llm_control_api::access` table, so the server boundary has rejected a
+/// non-loopback caller before dispatch. The check stays as defence in depth:
+/// these handlers are also reached directly by tests, and the 403 body is the
+/// contract those callers assert.
 pub(super) async fn ensure_loopback_control_caller(stream: &mut TcpStream) -> anyhow::Result<bool> {
     ensure_loopback_control_caller_for_peer_addr(stream, stream.peer_addr()).await
 }
@@ -404,106 +394,6 @@ pub(crate) async fn ensure_loopback_control_caller_for_peer_addr(
 
 fn is_loopback_control_caller(addr: SocketAddr) -> bool {
     addr.ip().is_loopback()
-}
-
-/// Loopback reachability is not owner identity: an owner-control route also
-/// requires the host's owner-control bearer credential. A caller without it
-/// is rejected before the host signs any owner-control traffic on its
-/// behalf, and the host fails closed when no token is configured.
-async fn ensure_owner_control_caller(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-    raw_request: &[u8],
-) -> anyhow::Result<bool> {
-    if !ensure_loopback_control_caller(stream).await? {
-        return Ok(false);
-    }
-    if !ensure_owner_control_local_user(stream).await? {
-        return Ok(false);
-    }
-    let presented = mesh_llm_control_api::access::request_authorization_bearer(raw_request)
-        .map_err(|_| anyhow::anyhow!("invalid owner-control credential header"))?
-        .unwrap_or_default();
-    if let Some(expected) = state.owner_control_token().await
-        && crate::api::owner_control_token::owner_control_tokens_match(&expected, presented)
-    {
-        return Ok(true);
-    }
-    tracing::warn!("owner control: rejected loopback caller without owner-control credential");
-    respond_json(
-        stream,
-        401,
-        &serde_json::json!({"error": "owner control credential required"}),
-    )
-    .await?;
-    Ok(false)
-}
-
-/// Owner-control surfaces the host's owner key material, so loopback
-/// reachability is not enough: where the platform exposes the peer process's
-/// credentials (Unix-domain sockets), the caller must also run as the OS
-/// user that runs the host. Loopback TCP never exposes peer credentials on
-/// the supported platforms, so there the bearer credential alone remains the
-/// owner-control requirement (see `crate::api::peer_identity`).
-async fn ensure_owner_control_local_user(stream: &mut TcpStream) -> anyhow::Result<bool> {
-    match crate::api::peer_identity::peer_runs_as_current_user(&*stream) {
-        Some(false) => {
-            tracing::warn!("owner control: rejected caller running as another OS user");
-            respond_json(
-                stream,
-                403,
-                &serde_json::json!({"error": "owner control is only available to the host service user"}),
-            )
-            .await?;
-            Ok(false)
-        }
-        Some(true) | None => Ok(true),
-    }
-}
-
-fn local_control_inventory_entry_payload(
-    entry: crate::runtime_data::LocalInventoryEntry,
-) -> LocalControlInventoryEntryPayload {
-    LocalControlInventoryEntryPayload {
-        canonical_model_ref: entry.canonical_model_ref,
-        display_name: entry.display_name,
-        total_size_bytes: entry.total_size_bytes,
-        metadata: entry.metadata.map(local_control_model_metadata_payload),
-    }
-}
-
-fn local_control_model_metadata_payload(
-    metadata: mesh_client::proto::node::CompactModelMetadata,
-) -> LocalControlModelMetadataPayload {
-    LocalControlModelMetadataPayload {
-        model_key: metadata.model_key,
-        context_length: metadata.context_length,
-        vocab_size: metadata.vocab_size,
-        embedding_size: metadata.embedding_size,
-        head_count: metadata.head_count,
-        layer_count: metadata.layer_count,
-        feed_forward_length: metadata.feed_forward_length,
-        key_length: metadata.key_length,
-        value_length: metadata.value_length,
-        architecture: metadata.architecture,
-        tokenizer_model_name: metadata.tokenizer_model_name,
-        special_tokens: metadata
-            .special_tokens
-            .into_iter()
-            .map(|token| LocalControlSpecialTokenPayload {
-                name: token.name,
-                token_id: token.token_id,
-            })
-            .collect(),
-        rope_scale: metadata.rope_scale,
-        rope_freq_base: metadata.rope_freq_base,
-        is_moe: metadata.is_moe,
-        expert_count: metadata.expert_count,
-        used_expert_count: metadata.used_expert_count,
-        quantization_type: metadata.quantization_type,
-        kv_head_count: metadata.kv_head_count,
-        parameter_size: metadata.parameter_size,
-    }
 }
 
 fn handle_runtime_stages<'a>(
@@ -725,7 +615,7 @@ async fn handle_set_mesh_guardrails(
     };
 
     let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
-    let _ = control_tx.send(RuntimeControlRequest::SetOpenAiGuardrailMode {
+    let _ = control_tx.send(RuntimeCommand::SetOpenAiGuardrailMode {
         mode,
         resp: resp_tx,
     });
@@ -744,131 +634,6 @@ fn parse_guardrail_mode(mode: &str) -> Option<GuardrailMode> {
         "enforce" | "enforced" => Some(GuardrailMode::Enforce),
         _ => None,
     }
-}
-
-async fn handle_load_model(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-    body: &str,
-) -> anyhow::Result<()> {
-    let Some(control_tx) = state.inner.lock().await.runtime_control.clone() else {
-        return respond_error(stream, 503, "Runtime control unavailable").await;
-    };
-
-    let request = match parse_runtime_load_request(body) {
-        Ok(request) => request,
-        Err(error) => return respond_error(stream, 400, error.message()).await,
-    };
-
-    let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
-    let _ = control_tx.send(RuntimeControlRequest::Load {
-        spec: request.spec,
-        config_model_id: None,
-        profile: request.profile,
-        sizing: request.sizing,
-        resp: resp_tx,
-    });
-    match resp_rx.await {
-        Ok(Ok(loaded)) => {
-            respond_json(
-                stream,
-                201,
-                &serde_json::json!({
-                    "loaded": loaded.model,
-                    "instance_id": loaded.instance_id,
-                }),
-            )
-            .await?;
-        }
-        Ok(Err(e)) => {
-            respond_runtime_error(stream, &format!("{e:#}")).await?;
-        }
-        Err(_) => {
-            respond_error(stream, 503, "Runtime control unavailable").await?;
-        }
-    }
-
-    Ok(())
-}
-
-async fn handle_unload_model(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-    path: &str,
-) -> anyhow::Result<()> {
-    let Some(control_tx) = state.inner.lock().await.runtime_control.clone() else {
-        return respond_error(stream, 503, "Runtime control unavailable").await;
-    };
-    let Some(model_name) = decode_runtime_model_path(path, "/api/runtime/models/") else {
-        return respond_error(stream, 400, "Missing model path").await;
-    };
-
-    let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
-    let _ = control_tx.send(RuntimeControlRequest::Unload {
-        target: UnloadTarget::Model(model_name.clone()),
-        options: UnloadOptions::default(),
-        resp: resp_tx,
-    });
-    match resp_rx.await {
-        Ok(Ok(dropped)) => {
-            respond_json(
-                stream,
-                200,
-                &serde_json::json!({
-                    "dropped": dropped.model,
-                    "instance_id": dropped.instance_id,
-                }),
-            )
-            .await?;
-        }
-        Ok(Err(e)) => {
-            respond_runtime_error(stream, &e.to_string()).await?;
-        }
-        Err(_) => {
-            respond_error(stream, 503, "Runtime control unavailable").await?;
-        }
-    }
-    Ok(())
-}
-
-async fn handle_unload_instance(
-    stream: &mut TcpStream,
-    state: &MeshApi,
-    path: &str,
-) -> anyhow::Result<()> {
-    let Some(control_tx) = state.inner.lock().await.runtime_control.clone() else {
-        return respond_error(stream, 503, "Runtime control unavailable").await;
-    };
-    let Some(instance_id) = decode_runtime_model_path(path, "/api/runtime/instances/") else {
-        return respond_error(stream, 400, "Missing runtime instance path").await;
-    };
-
-    let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
-    let _ = control_tx.send(RuntimeControlRequest::Unload {
-        target: UnloadTarget::Instance(instance_id.clone()),
-        options: UnloadOptions::default(),
-        resp: resp_tx,
-    });
-    match resp_rx.await {
-        Ok(Ok(dropped)) => {
-            respond_json(
-                stream,
-                200,
-                &serde_json::json!({
-                    "dropped": dropped.model,
-                    "instance_id": dropped.instance_id,
-                }),
-            )
-            .await?;
-        }
-        Ok(Err(e)) => {
-            respond_runtime_error(stream, &e.to_string()).await?;
-        }
-        Err(_) => {
-            respond_error(stream, 503, "Runtime control unavailable").await?;
-        }
-    }
-    Ok(())
 }
 
 fn handle_events<'a>(stream: &'a mut TcpStream, state: &'a MeshApi) -> BoxedRouteFuture<'a> {

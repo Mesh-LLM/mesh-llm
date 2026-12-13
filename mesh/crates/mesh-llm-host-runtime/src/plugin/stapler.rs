@@ -155,6 +155,7 @@ mod tests {
             response_body_mode: proto::HttpBodyMode::Buffered as i32,
             request_schema_json: None,
             response_schema_json: None,
+            ..Default::default()
         };
         let route = http_binding_route("demo", &manifest).unwrap();
         assert_eq!(route.method, "GET");

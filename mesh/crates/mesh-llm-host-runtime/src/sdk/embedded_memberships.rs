@@ -2,7 +2,7 @@
 //! into further meshes while it runs, without loading them again.
 
 use super::EmbeddedServeHandle;
-use crate::api::RuntimeControlRequest;
+use crate::api::RuntimeCommand;
 use crate::runtime::{MeshMembershipConfig, MeshMembershipStatus};
 use anyhow::{Context, Result};
 
@@ -17,26 +17,26 @@ impl EmbeddedServeHandle {
         &self,
         config: MeshMembershipConfig,
     ) -> Result<MeshMembershipStatus> {
-        self.control(|resp| RuntimeControlRequest::AddMembership { config, resp })
+        self.control(|resp| RuntimeCommand::AddMembership { config, resp })
             .await?
     }
 
     /// Leaves a membership's mesh. Returns whether there was one by that name.
     pub async fn remove_membership(&self, name: impl Into<String>) -> Result<bool> {
         let name = name.into();
-        self.control(|resp| RuntimeControlRequest::RemoveMembership { name, resp })
+        self.control(|resp| RuntimeCommand::RemoveMembership { name, resp })
             .await
     }
 
     /// The running memberships, with their peers and any join failure.
     pub async fn memberships(&self) -> Result<Vec<MeshMembershipStatus>> {
-        self.control(|resp| RuntimeControlRequest::Memberships { resp })
+        self.control(|resp| RuntimeCommand::Memberships { resp })
             .await
     }
 
     pub(super) async fn control<T>(
         &self,
-        request: impl FnOnce(tokio::sync::oneshot::Sender<T>) -> RuntimeControlRequest,
+        request: impl FnOnce(tokio::sync::oneshot::Sender<T>) -> RuntimeCommand,
     ) -> Result<T> {
         let control_tx = self
             .control_tx

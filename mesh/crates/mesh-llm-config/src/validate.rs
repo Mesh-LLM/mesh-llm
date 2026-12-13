@@ -373,6 +373,7 @@ where
     F: FnMut(&str) -> PluginSchemaAvailability,
 {
     let mut diagnostics = validate_config_diagnostics(config);
+    diagnostics.extend(crate::legacy_sections::discarded_legacy_section_diagnostics(raw_toml));
     diagnostics.extend(crate::unknown_fields::unknown_model_row_field_diagnostics(
         raw_toml,
     ));
@@ -932,11 +933,10 @@ log_format = "json_lines"
     }
 
     #[test]
-    fn legacy_owner_listener_settings_are_discarded() {
-        let config: MeshConfig = toml::from_str(
-            "[owner_control]\nbind = \"0.0.0.0:7447\"\nadvertise_addr = \"192.0.2.30:7447\"\n",
-        )
-        .expect("legacy config should parse");
+    fn legacy_owner_listener_settings_are_discarded_with_a_warning() {
+        let raw =
+            "[owner_control]\nbind = \"0.0.0.0:7447\"\nadvertise_addr = \"192.0.2.30:7447\"\n";
+        let config: MeshConfig = toml::from_str(raw).expect("legacy config should parse");
         assert!(!config.extra.contains_key("owner_control"));
         assert!(
             !crate::config_to_toml(&config)
@@ -944,6 +944,28 @@ log_format = "json_lines"
                 .contains("owner_control")
         );
         assert!(validate_config_diagnostics(&config).is_empty());
+
+        let diagnostics =
+            validate_config_diagnostics_with_plugin_schemas(&config, Some(raw), |_| {
+                PluginSchemaAvailability::NotInstalled
+            });
+        let [diagnostic] = diagnostics.as_slice() else {
+            panic!("expected one diagnostic for the discarded section: {diagnostics:?}");
+        };
+        assert_eq!(
+            diagnostic.path.as_ref().map(ConfigPath::render),
+            Some("owner_control".to_string())
+        );
+        assert_eq!(diagnostic.code, ConfigDiagnosticCode::RejectedField);
+        assert_eq!(diagnostic.severity, ConfigDiagnosticSeverity::Warning);
+        assert_eq!(diagnostic.source, ConfigDiagnosticSource::Compatibility);
+        assert!(
+            diagnostic
+                .help
+                .as_deref()
+                .is_some_and(|help| help.contains("runtime_control.v1")),
+            "the warning should point at the replacement: {diagnostic:?}"
+        );
     }
 
     #[test]

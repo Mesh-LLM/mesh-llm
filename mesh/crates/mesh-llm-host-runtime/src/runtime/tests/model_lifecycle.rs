@@ -52,7 +52,7 @@ fn model_target_reconciliation_local_fit_rejects_unknown_required_bytes() {
 #[tokio::test]
 async fn model_target_reconciliation_replacement_unloads_before_loading() {
     let (control_tx, mut control_rx) =
-        tokio::sync::mpsc::unbounded_channel::<api::RuntimeControlRequest>();
+        tokio::sync::mpsc::unbounded_channel::<api::RuntimeCommand>();
     let profile = "low-ctx".to_string();
     let task = tokio::spawn(run_model_target_reconciliation_action(
         control_tx,
@@ -63,7 +63,7 @@ async fn model_target_reconciliation_replacement_unloads_before_loading() {
     ));
 
     match control_rx.recv().await {
-        Some(api::RuntimeControlRequest::Unload { target, resp, .. }) => {
+        Some(api::RuntimeCommand::Unload { target, resp, .. }) => {
             assert_eq!(target.as_runtime_target(), "Small");
             resp.send(Ok(api::RuntimeUnloadResponse {
                 model: "Small".to_string(),
@@ -75,7 +75,7 @@ async fn model_target_reconciliation_replacement_unloads_before_loading() {
         _ => panic!("expected unload request before load"),
     }
     match control_rx.recv().await {
-        Some(api::RuntimeControlRequest::Load {
+        Some(api::RuntimeCommand::Load {
             spec,
             config_model_id,
             profile,

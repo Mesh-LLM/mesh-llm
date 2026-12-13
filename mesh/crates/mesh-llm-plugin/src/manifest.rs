@@ -1274,6 +1274,7 @@ pub fn http_binding(
             response_body_mode: proto::HttpBodyMode::Buffered as i32,
             request_schema_json: None,
             response_schema_json: None,
+            access: proto::HttpBindingAccess::Local as i32,
         },
     }
 }
@@ -1337,6 +1338,14 @@ impl HttpBindingBuilder {
 
     pub fn buffered_response(mut self) -> Self {
         self.inner.response_body_mode = proto::HttpBodyMode::Buffered as i32;
+        self
+    }
+
+    /// Also require the host's owner-control credential, for a binding that
+    /// acts on the host rather than reporting on it. The host rejects a caller
+    /// without it before the plugin's operation runs.
+    pub fn owner_access(mut self) -> Self {
+        self.inner.access = proto::HttpBindingAccess::Owner as i32;
         self
     }
 }
@@ -2034,16 +2043,16 @@ mod tests {
     }
 
     #[test]
-    fn local_administration_needs_the_host_capability() {
-        let admin = crate::plugin_manifest()
-            .item(capability(crate::host_capabilities::LOCAL_ADMIN))
+    fn runtime_control_needs_the_host_capability() {
+        let control = crate::plugin_manifest()
+            .item(capability(crate::host_capabilities::RUNTIME_CONTROL))
             .build();
-        let message = crate::host_capabilities::unsupported_requirement(Some(&admin), |_| false)
+        let message = crate::host_capabilities::unsupported_requirement(Some(&control), |_| false)
             .expect("refused");
-        assert!(message.contains("local_admin.v1"), "{message}");
+        assert!(message.contains("runtime_control.v1"), "{message}");
         assert!(
-            crate::host_capabilities::unsupported_requirement(Some(&admin), |capability| {
-                capability == crate::host_capabilities::LOCAL_ADMIN
+            crate::host_capabilities::unsupported_requirement(Some(&control), |capability| {
+                capability == crate::host_capabilities::RUNTIME_CONTROL
             })
             .is_none()
         );

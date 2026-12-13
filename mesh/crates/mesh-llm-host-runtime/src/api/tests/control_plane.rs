@@ -7,7 +7,7 @@ async fn mesh_guardrails_runtime_mode_accepts_loopback_callers() {
     let (addr, handle) = spawn_management_test_server(state).await;
     let control_handle = tokio::spawn(async move {
         match control_rx.recv().await {
-            Some(RuntimeControlRequest::SetOpenAiGuardrailMode { mode, resp }) => {
+            Some(RuntimeCommand::SetOpenAiGuardrailMode { mode, resp }) => {
                 assert_eq!(mode, skippy_inference_api::GuardrailMode::Enforce);
                 let _ = resp.send(Ok(OpenAiGuardrailModeUpdateResponse {
                     mode: "enforce",
