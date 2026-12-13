@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn dynamic_receipts_settings_apply_live_and_enabled_stays_staged() {
     let dir = test_dir();
-    let path = dir.join("config.toml");
+    let path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&path).expect("load");
 
     // Changing only dynamic `[receipts]` settings applies live.
@@ -28,14 +28,12 @@ fn dynamic_receipts_settings_apply_live_and_enabled_stays_staged() {
         }
         other => panic!("expected staged apply for [receipts] enabled, got {other:?}"),
     }
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn prepare_apply_with_raw_toml_surfaces_unknown_receipts_fields() {
     let dir = test_dir();
-    let path = dir.join("config.toml");
+    let path = dir.path().join("config.toml");
     let state = ConfigState::load(&path).expect("load");
     let raw = "[receipts]\nrequrie = true\naudit = true\n";
     let parsed: MeshConfig = toml::from_str(raw).expect("parse");
@@ -52,6 +50,4 @@ fn prepare_apply_with_raw_toml_surfaces_unknown_receipts_fields() {
         }
         other => panic!("expected pending apply with warning diagnostic, got {other:?}"),
     }
-
-    std::fs::remove_dir_all(&dir).ok();
 }

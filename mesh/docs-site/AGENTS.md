@@ -27,7 +27,16 @@ Project-specific instructions for AI agents working on the public website in
   `/docs/pages/*` redirect stubs. The build pipeline is
   `generate:cli` (Cargo) → `build:css` (Tailwind) → `sync:public` (root
   install scripts + generated crate landing) → `next build` → `postbuild`
-  (Pagefind + redirects).
+  (Pagefind + redirects + asset versioning).
+- `postbuild` gives root-relative CSS and JavaScript references in the Next
+  export SHA-256 filenames. Keep plain paths in `public/`. CI verifies that
+  the referenced filenames match the emitted bytes. Next-managed chunks,
+  Pagefind assets loaded at runtime, and Rustdoc copied in after this step
+  use their own asset paths.
+- The Pages build reads the deployed asset manifest and carries forward
+  fingerprinted assets for 24 hours after replacement. Rollbacks that use
+  this build pipeline also carry assets forward from the live deployment.
+  Deploying an older prebuilt artifact uses the files captured in that artifact.
 - Edit `content/**`, `app/**`, `components/**`, `public/**`, or
   `mdx-components.tsx`, then rebuild; never hand-edit `out/`.
 - `mesh/docs-site/out/` and the generated files listed in

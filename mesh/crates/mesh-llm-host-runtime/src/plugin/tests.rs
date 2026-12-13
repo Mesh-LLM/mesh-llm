@@ -469,6 +469,7 @@ fn resolves_external_plugin() {
 
 #[tokio::test]
 async fn plugin_load_failure_keeps_declared_web_ui_metadata() {
+    let install_dir = tempfile::tempdir().unwrap();
     let specs = ResolvedPlugins {
         externals: vec![ExternalPluginSpec {
             operation_bindings: Vec::new(),
@@ -488,6 +489,7 @@ async fn plugin_load_failure_keeps_declared_web_ui_metadata() {
             web_ui_primary_tab: None,
             endpoint_models: None,
             installed_metadata: Some(installed_metadata_with_web_ui(
+                install_dir.path().to_path_buf(),
                 InstalledPluginWebUiValidationStatus::Valid,
                 Some("web"),
             )),

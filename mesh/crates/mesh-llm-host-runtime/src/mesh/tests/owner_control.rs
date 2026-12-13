@@ -935,6 +935,9 @@ async fn control_plane_refresh_inventory() -> Result<()> {
     let hf_cache = tmp.join("hf-cache");
     std::fs::create_dir_all(&hf_cache).ok();
     let _hf_cache_guard = EnvVarGuard::set("HF_HUB_CACHE", &hf_cache);
+    // The inventory scan caches GGUF metadata in the user cache directory.
+    let _home_guard = EnvVarGuard::set("HOME", &tmp.join("home"));
+    let _xdg_cache_guard = EnvVarGuard::set("XDG_CACHE_HOME", &tmp.join("cache"));
     let gguf_path = hf_cache.join("Refresh-Test-Q4_K_M.gguf");
     let file = std::fs::File::create(&gguf_path)?;
     file.set_len(600_000_000)?;

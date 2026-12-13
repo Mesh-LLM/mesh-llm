@@ -9,6 +9,12 @@ fn main() {
         std::process::exit(code);
     }
 
+    // `completions` is sourced from a shell profile on every shell startup, so
+    // it runs before the bootstrap below touches the filesystem or the network.
+    if let Some(code) = mesh_llm::run_completions_if_requested() {
+        std::process::exit(code);
+    }
+
     mesh_llm_host_runtime::configure_hf_tls_provider();
     prepare_model_download_directories();
     configure_metal_pipeline_cache();

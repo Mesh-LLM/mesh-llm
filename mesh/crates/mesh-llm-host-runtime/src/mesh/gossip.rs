@@ -350,7 +350,9 @@ impl Node {
                 self.update_peer_selected_path(remote, observation).await;
                 return;
             }
-            super::emit_mesh_info(format!(
+            // Every gossip exchange with every peer passes here, so this is
+            // debug output rather than an operator line.
+            tracing::debug!(
                 "📡 Peer {} RTT: {}ms ({}){}",
                 remote.fmt_short(),
                 path_rtt_ms,
@@ -360,7 +362,7 @@ impl Node {
                 } else {
                     ""
                 }
-            ));
+            );
         }
         self.update_peer_selected_path(remote, observation).await;
     }
@@ -871,7 +873,7 @@ impl Node {
     /// interval; after that it gets only our own announcement (#3070).
     pub(super) async fn collect_gossip_reply(&self, remote: EndpointId) -> OutboundGossip {
         if self.gossip_reply_limiter.allow_full_reply(remote) {
-            tracing::info!("Inbound gossip from {}", remote.fmt_short());
+            tracing::debug!("Inbound gossip from {}", remote.fmt_short());
             return self.collect_outbound_gossip().await;
         }
         tracing::debug!(

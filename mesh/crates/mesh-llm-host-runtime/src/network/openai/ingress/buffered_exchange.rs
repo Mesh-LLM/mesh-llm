@@ -165,13 +165,16 @@ pub(super) async fn handle_buffered_api_request(
         }
     };
 
-    let tcp_stream = match try_handle_virtual_model_intercept(
+    // This dispatch owns the largest route future (plugin execution plus all
+    // response adapters). Keep it behind a heap boundary so the inactive
+    // virtual-model variant does not inflate every peer-ingress poll frame.
+    let tcp_stream = match Box::pin(try_handle_virtual_model_intercept(
         tcp_stream,
         &mut request,
         &ctx,
         &decision,
         lifecycle.route_observer(),
-    )
+    ))
     .await
     {
         VirtualModelInterceptResult::Handled(outcome) => {
@@ -322,6 +325,7 @@ async fn begin_exchange(
         Some("/v1/chat/completions") => "chat_completions",
         Some("/v1/completions") => "completions",
         Some("/v1/responses") => "responses",
+        Some("/v1/responses/compact") => "responses_compact",
         _ => return Ok((stream, None)),
     };
     let Some(manager) = ctx.route.plugin_manager else {
@@ -372,14 +376,21 @@ async fn begin_exchange(
     });
     let (mut session, result) = crate::plugin::ExchangeSession::begin(manager, event).await;
     request.exchange_observation_id = Some(session.observation_id().to_owned());
+    let caller_is_peer = crate::network::openai::routing_scope::is_peer_caller(&request.raw);
+    if caller_is_peer {
+        session.mark_peer_caller();
+    }
     let stream = stream
         .with_wire_bytes_observer(session.observer())
         .with_response_metadata(result.headers.clone());
     if let Some(status) = result.error_status() {
-        let written = proxy::send_error_observed(
+        let written = proxy::send_plugin_denial_observed(
             stream,
             status,
-            "OpenAI plugin admission rejected the exchange",
+            result.deny_message(
+                caller_is_peer,
+                "OpenAI plugin admission rejected the exchange",
+            ),
             lifecycle.route_observer(),
         )
         .await;

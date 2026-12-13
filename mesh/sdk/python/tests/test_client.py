@@ -15,12 +15,46 @@ sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "src"))
 
 from meshllm import (
     LaneCapacity,
+    MeshModel,
+    MeshModelPage,
     Node,
     OpenAIRequestError,
     OpenAIStreamChunk,
     OpenAIStreamStarted,
 )
 from meshllm.client import _EventSink
+
+
+_MESH_PROVIDER = {
+    "provider_id": "node-a",
+    "local": True,
+    "endpoint_id": "primary",
+    "workload_class": "document_ocr",
+    "available": True,
+    "operations": ["ocr"],
+    "capabilities": {"vision": False},
+    "metadata": {
+        "workload_class": "document_ocr",
+        "artifact_format": "onnx",
+        "operations": ["ocr"],
+        "input_modalities": ["image"],
+        "output_modalities": ["text"],
+    },
+    "runtime": {"model_name": "ocr-model", "ready": True},
+    "requires": {"channels": ["docs"]},
+}
+
+_MESH_MODEL = {
+    "id": "org/model@revision#profile",
+    "display_name": "OCR model",
+    "kind": "model",
+    "workload_class": "document_ocr",
+    "availability": "available",
+    "operations": ["ocr"],
+    "metadata": {"artifact_format": "onnx"},
+    "providers": [_MESH_PROVIDER],
+    "virtual_model": None,
+}
 
 
 class FakeOpenAIStreamEvent:
@@ -53,6 +87,8 @@ class FakeHandle:
         self.started = False
         self.cancelled: list[str] = []
         self.last_openai: tuple[str, dict[str, object]] | None = None
+        self.last_model_query: dict[str, object] | None = None
+        self.last_model_id: str | None = None
 
     def start(self) -> None:
         self.started = True
@@ -149,6 +185,22 @@ class FakeHandle:
     def cancel(self, request_id: str) -> None:
         self.cancelled.append(request_id)
 
+    def mesh_models_json(self, query_json: str) -> str:
+        query = json.loads(query_json)
+        self.last_model_query = query
+        if query.get("cursor") == "expired":
+            raise RuntimeError("discovery snapshot expired")
+        return json.dumps({
+            "data": [_MESH_MODEL],
+            "next_cursor": "page-2" if query.get("limit") else None,
+        })
+
+    def mesh_model_json(self, model_id: str) -> str:
+        self.last_model_id = model_id
+        if model_id != _MESH_MODEL["id"]:
+            raise RuntimeError(f"unknown serving id {model_id}")
+        return json.dumps(_MESH_MODEL)
+
 
 class NodeTests(unittest.IsolatedAsyncioTestCase):
     async def test_event_sink_bounds_callbacks_before_the_event_loop(self) -> None:
@@ -195,6 +247,79 @@ class NodeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(models[0].context_length, 131_072)
 
         self.assertFalse(handle.started)
+
+    async def test_model_discovery_maps_every_workload_and_keeps_open_json(self) -> None:
+        handle = FakeHandle()
+        node = Node(handle)
+
+        page = await node.models.list(limit=1)
+
+        self.assertIsInstance(page, MeshModelPage)
+        self.assertEqual(page.next_cursor, "page-2")
+        model = page.data[0]
+        self.assertIsInstance(model, MeshModel)
+        self.assertEqual(model.id, "org/model@revision#profile")
+        self.assertEqual(model.display_name, "OCR model")
+        self.assertEqual(model.kind, "model")
+        self.assertEqual(model.workload_class, "document_ocr")
+        self.assertEqual(model.availability, "available")
+        self.assertEqual(model.operations, ("ocr",))
+        self.assertEqual(model.metadata, {"artifact_format": "onnx"})
+        self.assertIsNone(model.virtual_model)
+        provider = model.providers[0]
+        self.assertEqual(provider.provider_id, "node-a")
+        self.assertTrue(provider.local)
+        self.assertTrue(provider.available)
+        self.assertEqual(provider.endpoint_id, "primary")
+        self.assertIsNone(provider.plugin)
+        self.assertEqual(provider.workload_class, "document_ocr")
+        self.assertEqual(provider.capabilities, {"vision": False})
+        self.assertEqual(provider.metadata["artifact_format"], "onnx")
+        self.assertEqual(provider.metadata["input_modalities"], ["image"])
+        self.assertEqual(provider.requires, {"channels": ["docs"]})
+        self.assertIsNone(provider.thinking)
+        # An absent limit stays unknown rather than becoming zero.
+        self.assertEqual(provider.runtime.model_name, "ocr-model")
+        self.assertTrue(provider.runtime.ready)
+        self.assertIsNone(provider.runtime.identity_hash)
+        self.assertIsNone(provider.runtime.context_length)
+
+    async def test_model_discovery_sends_only_supplied_filters_and_forwards_cursor(self) -> None:
+        handle = FakeHandle()
+        node = Node(handle)
+
+        await node.models.list()
+        self.assertEqual(handle.last_model_query, {})
+
+        await node.models.list(workload_class="document_ocr", available=True, limit=1)
+        self.assertEqual(
+            handle.last_model_query,
+            {"workload_class": "document_ocr", "available": True, "limit": 1},
+        )
+
+        page = await node.models.list(workload_class="document_ocr", cursor="page-2")
+        self.assertEqual(
+            handle.last_model_query,
+            {"workload_class": "document_ocr", "cursor": "page-2"},
+        )
+        self.assertIsNone(page.next_cursor)
+
+    async def test_model_discovery_get_forwards_the_exact_serving_id(self) -> None:
+        handle = FakeHandle()
+        node = Node(handle)
+
+        model = await node.models.get("org/model@revision#profile")
+
+        self.assertEqual(handle.last_model_id, "org/model@revision#profile")
+        self.assertEqual(model.id, "org/model@revision#profile")
+
+    async def test_model_discovery_surfaces_native_failures(self) -> None:
+        node = Node(FakeHandle())
+
+        with self.assertRaisesRegex(RuntimeError, "snapshot expired"):
+            await node.models.list(cursor="expired")
+        with self.assertRaisesRegex(RuntimeError, "unknown serving id"):
+            await node.models.get("missing")
 
     async def test_runtime_capacity_forwards_exact_ids_unsigned_values_absence_and_errors(self) -> None:
         serving_id = "org/model@revision#profile"

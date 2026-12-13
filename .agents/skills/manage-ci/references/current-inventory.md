@@ -10,8 +10,8 @@ workflow.
 | `ci.yml` | pull request (opened, synchronize, reopened, edited), push to `main`, manual with optional `skippy_ref` | Lint, Rust tests, dependency advisories, console and public website checks, CPU host smokes on Linux, macOS and Windows |
 | `depot-rehearsal.yml` | manual on protected `main`, with Depot enabled | Build and verify the four-target Swift XCFramework on Depot and test setup on all four other Depot labels |
 | `release.yml` | manual with `version`, `canary` and optional `depot_canary` | Builds, signs, checks and publishes a release |
-| `packaging-inventory.yml` | manual with a published Mesh tag and full tag commit | Uploads an immutable inventory fixture for a packaging dry run |
-| `website-pages.yml` | push to `main` touching `mesh/docs-site`, installers, crates or build files; manual | Builds the Nextra docs site (`mesh/docs-site`) with the crate API docs and deploys it to GitHub Pages |
+| `packaging-inventory.yml` | manual with a published Mesh tag and full tag commit | Uploads an immutable inventory fixture and can dispatch a no-publish rehearsal for a prerelease |
+| `website-pages.yml` | push to `main` touching `mesh/docs-site`, installers, crates or build files; manual | Builds the Nextra docs site (`mesh/docs-site`), retains recently replaced fingerprinted assets from the deployed manifest, adds the crate API docs and deploys it to GitHub Pages |
 | `fly-deploy-console.yml` | manual with optional `ref` | Deploys the console app to Fly |
 | `docker.yml` | manual | Checks `mesh/deploy/docker/Dockerfile.client` with `docker buildx build --check` |
 | `pr_auto_assign.yml` | `pull_request_target` | Assigns pull requests |
@@ -23,11 +23,11 @@ workflow.
 |---|---|---|
 | Select Skippy revision | `ubuntu-24.04` | Parse/resolve once; share temporary manifest/lockfile for overrides |
 | Lint | `ubuntu-24.04` / Depot 8 vCPU | `just lint --locked` |
-| Test | `ubuntu-24.04` / Depot 8 vCPU, `macos-15` / Depot, `windows-2022` / Depot 8 vCPU | `just test-rust --locked --no-fail-fast`; on Windows, also verifies portable ZIP entry names with Windows PowerShell |
+| Test | `ubuntu-24.04` / Depot 8 vCPU, `macos-15` / Depot, `windows-2022` / Depot 8 vCPU | `just test-rust --locked --no-fail-fast`; on Windows, also verifies portable ZIP entry names with Windows PowerShell. Windows sets `ORT_CACHE_DIR` under `RUNNER_TEMP` and prepares the ONNX Runtime build script's `examples` and `deps` output directories on the build volume. |
 | Console | `ubuntu-24.04` / Depot 4 vCPU | `just test-ui` |
-| Dependency advisories | `ubuntu-24.04` | `just deny`: RustSec vulnerabilities and yanked crates in `Cargo.lock`, policy in `deny.toml`; `scripts/check-dalek-exception.sh` keeps its curve25519-dalek exception to 4.1.3 |
+| Dependency advisories | `ubuntu-24.04` | `just deny`: RustSec vulnerabilities and yanked crates in `Cargo.lock`, waits for Skippy selection and downloads the exact temporary manifest/lockfile artifact for test-only overrides, policy in `deny.toml`; `scripts/check-dalek-exception.sh` keeps its curve25519-dalek exception to 4.1.3 |
 | Public website | `ubuntu-24.04` / Depot 8 vCPU | `scripts/ci-website.sh` |
-| Inference smoke (CPU) | `ubuntu-24.04` / Depot 8 vCPU | Download release runtime or `scripts/ci-skippy-runtime.sh`; `just mesh`, `just smoke`, `scripts/ci-two-node-client-serving-smoke.sh`, `scripts/ci-two-node-split-smoke.py` (a pinned public layer package split across two serving nodes, restored from the Actions cache), `just test-with-runtime --locked` |
+| Inference smoke (CPU) | `ubuntu-24.04` / Depot 8 vCPU | Download release runtime or `scripts/ci-skippy-runtime.sh`; `just mesh`, `just smoke`, `scripts/ci-two-node-client-serving-smoke.sh`, `scripts/ci-host-loss-smoke.py` (two hosts and a client; the host serving a streamed answer is killed mid-stream), `scripts/ci-two-node-split-smoke.py` (a pinned public layer package split across two serving nodes, restored from the Actions cache), `just test-with-runtime --locked` |
 | CPU host smoke | `macos-15` / Depot, `windows-2022`, `windows-11-arm` | Pinned runs only: `scripts/ci-cpu-host-smoke.py` installs and uses the published CPU runtime. Windows ARM64 also exercises `just build backend=cpu` and starts with its adjacent runtime and an empty cache. |
 | PR / Quality, Linux, macOS, Windows, Website | `ubuntu-24.04` | All eight prerequisite jobs succeeded, selected pin (no override), and current PR description has no override |
 
@@ -78,7 +78,9 @@ from the pinned Skippy release.
 The build matrix runs short CPU host smokes on Linux x86_64, macOS and Windows.
 Linux arm64 validates its archive without repeating inference. The macOS and
 Windows smokes install the pinned Skippy CPU package into a private cache.
-Representative CUDA and ROCm host smokes remain a release-readiness item;
+The [GPU host smoke results](../../../../RELEASE.md#gpu-host-smokes) include
+the passing CUDA test and the [ROCm receipt for Skippy v0.80.13](../../../../RELEASE.md#rocm-smoke-receipt),
+the version pinned on `main` by [MeshLLM #3327](https://github.com/Mesh-LLM/mesh-llm/pull/3327).
 Skippy owns runtime backend qualification.
 
 Runs of this workflow do not cancel each other. See `RELEASE.md` for the steps
@@ -139,8 +141,8 @@ Every other checkout sets `persist-credentials: false`, including the two
 
 `.github/actions/setup` installs stable Rust with `rustfmt`, `clippy` and
 `llvm-tools-preview`, sccache v0.16.0, `just`, the Linux build packages
-(including `mold`, `lld`, `jq`), and `lld` on macOS. Windows ARM64
-uses the native Just package and verifies the Rust host target.
+(including `mold`, `lld`, `jq`), and `lld` on macOS. Windows uses the pinned
+Just package for its architecture. Windows ARM64 also verifies the Rust host target.
 
 ## Secrets and variables
 
@@ -149,7 +151,8 @@ uses the native Just package and verifies the Rust host target.
 | `MESH_RELEASE_ATTESTATION_SIGNING_KEY_FILE` | secret | `release.yml` |
 | `MESH_RELEASE_ATTESTATION_PUBLIC_KEY_FILE` | secret | `release.yml` |
 | `MESH_LLM_POSTHOG_KEY` | secret | `release.yml` (compiled into release binaries) |
-| `MESH_AGENT_IMAGES_DISPATCH_TOKEN` | secret | `release.yml` (Contents write and Actions read on `Mesh-LLM/mesh-packaging`) |
+| `SKIPPY_POSTHOG_KEY` | secret | Release host build only |
+| `MESH_AGENT_IMAGES_DISPATCH_TOKEN` | secret | `release.yml`, optional dispatch in `packaging-inventory.yml` (Contents write and Actions read on `Mesh-LLM/mesh-packaging`) |
 | `GITHUB_TOKEN` | built in | `release.yml` |
 | `FLY_API_TOKEN` | secret | `fly-deploy-console.yml` |
 | `DEPOT_RUNNERS_ENABLED` | variable | Master switch for Depot placement in CI, releases and the rehearsal |

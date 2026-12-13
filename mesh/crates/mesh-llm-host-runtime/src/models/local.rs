@@ -14,6 +14,17 @@ pub use skippy_model_hf::store::local::{
 
 pub use mesh_llm_skippy_adapter::mesh_cache_dir as mesh_llm_cache_dir;
 
+/// A repository component must remain inside its generated Hugging Face
+/// cache directory on every host.
+pub(super) fn is_safe_hf_repo_component(component: &str) -> bool {
+    !component.is_empty()
+        && component != "."
+        && component != ".."
+        && component
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+}
+
 pub fn gguf_metadata_cache_path(path: &Path) -> Option<PathBuf> {
     skippy_model_hf::store::local::gguf_metadata_cache_path_in(path, &mesh_llm_cache_dir())
 }

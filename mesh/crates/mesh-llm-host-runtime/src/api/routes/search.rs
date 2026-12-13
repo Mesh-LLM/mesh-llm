@@ -107,8 +107,9 @@ fn parse_request(path: &str) -> Result<SearchRequest, String> {
 fn parse_artifact(value: &str) -> Result<SearchArtifactFilter, String> {
     match value {
         "gguf" => Ok(SearchArtifactFilter::Gguf),
+        "onnx" => Ok(SearchArtifactFilter::Onnx),
         _ => Err(format!(
-            "Invalid 'artifact' value '{value}'. Expected 'gguf'"
+            "Invalid 'artifact' value '{value}'. Expected 'gguf' or 'onnx'"
         )),
     }
 }
@@ -156,8 +157,10 @@ fn catalog_model_matches_artifact(
         || model
             .source_file()
             .ends_with("model.safetensors.index.json");
+    let is_onnx = model.source_file().ends_with(".onnx");
     match artifact {
-        SearchArtifactFilter::Gguf => !is_mlx,
+        SearchArtifactFilter::Gguf => !is_mlx && !is_onnx,
+        SearchArtifactFilter::Onnx => is_onnx,
     }
 }
 
@@ -245,9 +248,18 @@ mod tests {
     }
 
     #[test]
+    fn parse_request_selects_onnx_artifacts() {
+        let request = parse_request("/api/search?q=whisper&artifact=onnx").unwrap();
+        assert_eq!(request.artifact, SearchArtifactFilter::Onnx);
+    }
+
+    #[test]
     fn parse_request_rejects_invalid_values() {
-        let err = parse_request("/api/search?q=qwen&artifact=onnx").unwrap_err();
-        assert_eq!(err, "Invalid 'artifact' value 'onnx'. Expected 'gguf'");
+        let err = parse_request("/api/search?q=qwen&artifact=unknown").unwrap_err();
+        assert_eq!(
+            err,
+            "Invalid 'artifact' value 'unknown'. Expected 'gguf' or 'onnx'"
+        );
 
         let err = parse_request("/api/search?q=qwen&limit=0").unwrap_err();
         assert_eq!(

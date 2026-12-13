@@ -3,6 +3,7 @@ pub(crate) mod auto_route;
 pub(crate) mod automatic;
 mod automatic_retry;
 pub(crate) mod client_stream;
+pub(crate) mod compaction_key;
 mod exchange_admission;
 mod forwarded_request;
 pub(crate) mod ingress;

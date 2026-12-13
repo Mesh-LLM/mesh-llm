@@ -438,6 +438,7 @@ fn tensor_split_schema() -> ConfigValueSchema {
 /// This list should be updated during the release process.
 fn known_mesh_llm_versions() -> &'static [&'static str] {
     &[
+        "0.81.0",
         "0.81.0-rc.2",
         "0.81.0-rc.1",
         "0.80.0",
