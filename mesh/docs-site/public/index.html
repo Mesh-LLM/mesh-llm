@@ -1721,9 +1721,7 @@
 </footer>
 
 <script>
-(function(){var b=document.body,q=new URLSearchParams(location.search).get('opt')||'a';
-function set(o){b.dataset.opt=o;document.querySelectorAll('.opt-switch button').forEach(function(x){x.classList.toggle('is-on',x.dataset.o===o)});}
-document.querySelectorAll('.opt-switch button').forEach(function(x){x.onclick=function(){set(x.dataset.o);history.replaceState(null,'','?opt='+x.dataset.o)}});set(q);
+(function(){
 var f=document.querySelector('.hero-footer'),h=document.querySelector('section.hero');
 function m(){if(f&&h)h.style.setProperty('--hero-footer-h',f.offsetHeight+'px')}m();if(window.ResizeObserver&&f)new ResizeObserver(m).observe(f);})();
 </script>

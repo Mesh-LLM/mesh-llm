@@ -8713,15 +8713,6 @@ section.hero.stage2-scroll .hero-title-loop { top: 84px; bottom: auto; }
 .topology-extras strong { color: #f4f4f5; font-size: 0.875rem; }
 .topology-extras span { color: #a1a1aa; font-size: 0.8125rem; line-height: 1.45; }
 a.topology-extras > *:hover, .topology-extras a:hover { border-color: #60a5fa; }
-.install-downloads { display: none; }
-.opt-a, .opt-b, .opt-c { display: none !important; }
-body[data-opt="a"] .opt-a, body[data-opt="b"] .opt-b, body[data-opt="c"] .opt-c { display: revert !important; }
-body[data-opt="a"] .hero-mode-chips.opt-a { display: flex !important; }
-body[data-opt="b"] .modes-grid, body[data-opt="c"] .modes-grid { display: grid; }
-.opt-switch { position: fixed; right: 16px; bottom: 16px; z-index: 100; display: flex; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: rgba(14,16,20,0.95); font-size: 0.8125rem; }
-.opt-switch span { color: #a1a1aa; padding: 6px 8px; }
-.opt-switch button { padding: 6px 10px; border-radius: 6px; color: #d4d4d8; }
-.opt-switch button.is-on { background: #f4f4f5; color: #08090b; font-weight: 600; }
 @media (max-width: 48rem) { .modes-grid, .grow-grid, .topology-extras { grid-template-columns: 1fr; } }
 .topology-extras--row { grid-template-columns: repeat(4, 1fr); margin-top: 16px; }
 .hero-mode-chips { gap: 18px; margin-top: 0.6rem; }
