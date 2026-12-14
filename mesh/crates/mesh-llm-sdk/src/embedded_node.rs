@@ -2,8 +2,6 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::task::{TaskError, TaskRequest, TaskResponse, TaskRouting};
-
 pub use mesh_llm_embedded_runtime::{
     EmbeddedMeshAdmissionConfig, EmbeddedMeshDiscoveryMode, EmbeddedMeshHttpConfig,
     EmbeddedMeshLogFormat, EmbeddedMeshNetworkConfig, EmbeddedMeshNodeConfig, EmbeddedMeshNodeMode,
@@ -135,27 +133,10 @@ impl MeshNode {
     pub async fn run_task(
         &self,
         model: &str,
-        request: TaskRequest,
-    ) -> Result<TaskResponse, TaskError> {
+        request: crate::task::TaskRequest,
+    ) -> Result<crate::task::TaskResponse, crate::task::TaskError> {
         self.require_client_inference()?;
         self.handle.run_task(model, request).await
-    }
-
-    /// Run one typed task with an explicit provider routing policy.
-    ///
-    /// [`TaskRouting::LocalOnly`] limits execution to this node and returns
-    /// [`crate::task::TaskErrorKind::ModelUnavailable`] when no local provider
-    /// can run the requested operation. Local on-demand models remain eligible.
-    pub async fn run_task_with_routing(
-        &self,
-        model: &str,
-        request: TaskRequest,
-        routing: TaskRouting,
-    ) -> Result<TaskResponse, TaskError> {
-        self.require_client_inference()?;
-        self.handle
-            .run_task_with_routing(model, request, routing)
-            .await
     }
 
     /// Run one typed task until `cancelled` completes.
@@ -167,34 +148,20 @@ impl MeshNode {
     pub async fn run_task_cancellable(
         &self,
         model: &str,
-        request: TaskRequest,
+        request: crate::task::TaskRequest,
         cancelled: impl std::future::Future<Output = ()> + Send,
-    ) -> Result<TaskResponse, TaskError> {
+    ) -> Result<crate::task::TaskResponse, crate::task::TaskError> {
         self.require_client_inference()?;
         self.handle
             .run_task_cancellable(model, request, cancelled)
             .await
     }
 
-    /// Run one typed task with the supplied routing policy until `cancelled` resolves.
-    pub async fn run_task_with_routing_cancellable(
-        &self,
-        model: &str,
-        request: TaskRequest,
-        routing: TaskRouting,
-        cancelled: impl std::future::Future<Output = ()> + Send,
-    ) -> Result<TaskResponse, TaskError> {
-        self.require_client_inference()?;
-        self.handle
-            .run_task_with_routing_cancellable(model, request, routing, cancelled)
-            .await
-    }
-
-    fn require_client_inference(&self) -> Result<(), TaskError> {
+    fn require_client_inference(&self) -> Result<(), crate::task::TaskError> {
         if self.mode.allows_client_inference() {
             return Ok(());
         }
-        Err(TaskError::unsupported(
+        Err(crate::task::TaskError::unsupported(
             "client inference is disabled for a serve-only node",
         ))
     }

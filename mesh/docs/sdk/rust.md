@@ -155,30 +155,6 @@ metadata and provider observations are typed. A provider's runtime context limit
 or thinking controls do not describe every replica. Missing metadata remains
 unknown. See [Mesh model discovery](../MODEL_DISCOVERY.md) for complete shapes.
 
-## Run a task on this node only
-
-`run_task` prefers a compatible local model and can select a peer. Use
-`TaskRouting::LocalOnly` to keep a typed task on the embedded node.
-
-```rust,no_run
-use mesh_llm_sdk::{MeshNode, task::{TaskRequest, TaskResponse, TaskRouting}};
-
-async fn embed_here(node: &MeshNode, model: &str) -> anyhow::Result<Vec<Vec<f32>>> {
-    let request = TaskRequest::Embed { input: vec!["text to embed".into()] };
-    let response = node.run_task_with_routing(model, request, TaskRouting::LocalOnly).await?;
-    let TaskResponse::Embed { embeddings, .. } = response else {
-        anyhow::bail!("expected embeddings");
-    };
-    Ok(embeddings)
-}
-```
-
-Local models configured for on-demand loading are eligible. If this node
-cannot run the requested operation, lookup returns `TaskErrorKind::ModelUnavailable`
-with the local model's advertised operations when available. Runtime and request
-failures retain their typed errors. `run_task_with_routing_cancellable` also takes
-a future that resolves when the caller cancels the request.
-
 ## Invoke document OCR
 
 Upload bytes to a model discovered with the `DocumentOcr` workload:

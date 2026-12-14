@@ -124,25 +124,6 @@ capabilities, runtime context limits and thinking/payment observations stay with
 the provider that supplied them. Missing metadata means unknown. See
 [Mesh model discovery](/docs/capabilities/model-discovery/) for the complete contract.
 
-## Run a task on this node only
-
-`run_task` prefers a compatible local model and can select a peer. Use
-`TaskRouting::LocalOnly` for a request that must stay on the embedded node:
-
-```rust,no_run
-use mesh_llm_sdk::task::{TaskRequest, TaskResponse, TaskRouting};
-
-let request = TaskRequest::Embed { input: vec!["text to embed".into()] };
-let response = node.run_task_with_routing(embedding_model, request, TaskRouting::LocalOnly).await?;
-if let TaskResponse::Embed { embeddings, .. } = response {
-    println!("{} embeddings", embeddings.len());
-}
-```
-
-Local models configured for on-demand loading are eligible. If this node
-cannot run the requested operation, lookup returns `TaskErrorKind::ModelUnavailable`.
-Use `run_task_with_routing_cancellable` to supply a caller cancellation future.
-
 ## Inference and OCR
 
 Compatibility inference uses the node's HTTP listener. `request` and `stream`
