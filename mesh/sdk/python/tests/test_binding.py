@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import pathlib
 import sys
 import unittest
@@ -7,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "src"))
-from meshllm import _binding
+from meshllm import Node, TaskError, TaskErrorKind, TaskRequest, TaskRouting, _binding
 
 
 class BindingAdmissionTests(unittest.TestCase):
@@ -60,6 +61,17 @@ class BindingAdmissionTests(unittest.TestCase):
         with self.assertRaises(module.FfiError.HostUnavailable) as caught:
             node.runtime_capacity("model")
         self.assertEqual(caught.exception[0], "node is not running")
+
+    def test_actual_native_task_reports_stopped_node(self) -> None:
+        async def run() -> None:
+            node = Node.create(mode="combined", api_port=0, console_port=0)
+            with self.assertRaises(TaskError) as caught:
+                await node.run_task("embedder", TaskRequest.embed(["query"]), routing=TaskRouting.LOCAL_ONLY)
+            self.assertEqual(caught.exception.kind, TaskErrorKind.MODEL_UNAVAILABLE)
+            self.assertEqual(caught.exception.model, "embedder")
+            self.assertEqual(str(caught.exception), "node is not running")
+
+        asyncio.run(run())
 
     def test_missing_guard_is_not_cached(self) -> None:
         _binding._set_native_for_testing(None)

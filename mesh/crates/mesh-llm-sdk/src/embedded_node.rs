@@ -224,6 +224,31 @@ impl MeshNode {
         self.handle.memberships().await
     }
 
+    /// Prepare an owned task future for native bindings that store this node behind a lock.
+    #[doc(hidden)]
+    pub fn task_binding_call<F>(
+        &self,
+        model: String,
+        request: crate::task::TaskRequest,
+        routing: crate::task::TaskRouting,
+        cancelled: F,
+    ) -> impl std::future::Future<Output = Result<crate::task::TaskResponse, crate::task::TaskError>>
+    + Send
+    + 'static
+    + use<F>
+    where
+        F: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let can_run = self.require_client_inference();
+        let task = self
+            .handle
+            .task_binding_call(model, request, routing, cancelled);
+        async move {
+            can_run?;
+            task.await
+        }
+    }
+
     pub async fn shutdown(self) -> anyhow::Result<()> {
         self.handle.stop().await
     }

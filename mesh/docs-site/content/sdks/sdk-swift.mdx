@@ -261,3 +261,63 @@ do {
 Inspect stream failures the same way. The original status and body remain
 available. `details` is `nil` for transport failures or an unstructured body;
 missing optional fields stay `nil`. Unknown codes are preserved.
+
+## Native inference tasks
+
+Use a running embedded node and a model ID from native discovery. The default
+routing prefers a compatible local provider and can select a peer. The example
+requires local execution. Configure each model alias for the corresponding
+workload and supply the audio, PDF, and image as `Data`.
+
+```swift
+import Foundation
+import MeshLLM
+
+let audio = TaskUploadNative(bytes: wavData, filename: "speech.wav", contentType: "audio/wav")
+let document = TaskUploadNative(bytes: pdfData, filename: "scan.pdf", contentType: "application/pdf")
+let image = TaskUploadNative(bytes: imageData, filename: "photo.png", contentType: "image/png")
+let choiceSchema = #"""
+{
+  "type": "object",
+  "properties": {"choice": {"type": "string", "enum": ["keep", "discard"]}},
+  "required": ["choice"],
+  "additionalProperties": false
+}
+"""#
+let tasks: [(String, TaskRequestNative)] = [
+    ("embedder", .embed(input: ["mesh inference"])),
+    ("reranker", .rerank(query: "shipping", documents: ["shipping", "returns"], topN: 1)),
+    ("tts", .synthesize(input: "Hello", voice: "alloy", responseFormat: "wav", speed: nil)),
+    ("decider", .decide(input: "Keep the receipt?", schemaJson: choiceSchema,
+                        steps: nil, samples: nil, think: nil)),
+    ("speech-file", .transcribe(audio: audio, language: "en")),
+    ("ocr", .ocr(document: document, pages: "1-2", maxPages: nil)),
+    ("image-search", .imageSimilarity(image: image, labels: ["cat", "dog"], topK: 1)),
+    ("depth", .depth(image: image, outputResolution: "native", preview: true)),
+    ("classifier", .classify(image: image, topK: 3))
+]
+
+for (model, request) in tasks {
+    let result = try await node.runTask(model: model, request: request, routing: .localOnly)
+    switch result {
+    case let .embed(embeddings, _): print(embeddings.first ?? [])
+    case let .rerank(results): print(results.first?.index as Any)
+    case let .synthesize(audio, contentType): print(contentType, audio.count)
+    case let .decide(valueJson, _, _):
+        let value = try JSONSerialization.jsonObject(with: Data(valueJson.utf8))
+        print((value as? [String: Any])?["choice"] as Any)
+    case let .transcribe(text, _, _), let .ocr(text, _, _): print(text)
+    case let .imageSimilarity(scores, _), let .classify(scores, _): print(scores.first?.label as Any)
+    case let .depth(width, height, _, values, _): print(width, height, values.count)
+    }
+}
+```
+
+Local ONNX media tasks need a native build with the `onnx-task-runtime`
+feature and a compatible ONNX Runtime for the target platform. Cancelling
+the awaiting Swift task signals the native request. Catch `TaskErrorNative`
+for the kind, model when available, and supported operations.
+
+Mac Catalyst has no prebuilt ONNX Runtime in the pinned distribution.
+Its local-first tasks can use a compatible peer. Local ONNX execution
+requires a runtime build for Mac Catalyst.

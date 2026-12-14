@@ -14,6 +14,7 @@ crate-type = ["cdylib"]
 [features]
 default = ["embedded-runtime"]
 embedded-runtime = []
+onnx-task-runtime = ["mesh-llm-sdk/onnx-task-runtime"]
 
 [dependencies]
 mesh-llm-sdk = { path = "../mesh-llm-sdk", version = "0.81.0", default-features = false, features = ["serving"] }
@@ -21,7 +22,7 @@ napi = { version = "3.12.2", features = ["napi6", "tokio_rt"] }
 napi-derive = "3.6.3"
 reqwest = "0.13"
 serde_json.workspace = true
-tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
 uuid = { version = "1", features = ["v4"] }
 
 [build-dependencies]

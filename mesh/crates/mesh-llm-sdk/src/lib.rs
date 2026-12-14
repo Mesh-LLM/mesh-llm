@@ -71,8 +71,7 @@ pub mod models;
 ///
 /// [`MeshNode::run_task`] prefers this node and can select a compatible peer.
 /// Use [`MeshNode::run_task_with_routing`] with [`task::TaskRouting::LocalOnly`]
-/// when a request must stay on this node. The typed task API is currently
-/// available in Rust.
+/// when the request must stay on this node.
 #[cfg(feature = "serving")]
 pub mod task {
     pub use mesh_llm_embedded_runtime::task::{

@@ -111,6 +111,24 @@ to their provider. A model's operation list means at least one provider offers
 each operation. `node.inference.listModels()` remains the LLM-only compatibility
 view. Full discovery does not make an OpenAI HTTP request.
 
+## Native inference tasks
+
+Use `node.runTask` with a model ID from native discovery and a
+`TaskRequestNative` case. The default routing prefers a compatible local
+provider. Choose `.localOnly` to require this node.
+
+```swift
+let result = try await node.runTask(
+    model: "embedder", request: .embed(input: ["mesh inference"]), routing: .localOnly
+)
+if case .embed(let embeddings, _) = result { print(embeddings.first ?? []) }
+```
+
+Cancelling the awaiting Swift task signals the native request.
+`TaskErrorNative` contains the error kind, model when available, and operations.
+See [examples for all nine tasks](../../docs-site/content/sdks/sdk-swift.mdx#native-inference-tasks)
+for request constructors and result cases.
+
 ## Document OCR
 
 ```swift

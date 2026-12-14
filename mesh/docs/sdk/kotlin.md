@@ -110,6 +110,27 @@ Runtime limits, capabilities, thinking controls and plugin requirements belong t
 their provider. `node.inference.listModels()` stays the LLM-only compatibility
 view. Full discovery does not call the OpenAI model endpoint.
 
+## Native inference tasks
+
+Use `node.runTask` with a model ID from native discovery and a
+`TaskRequestNative` variant. The default routing prefers a compatible local
+provider. Choose `TaskRoutingNative.LOCAL_ONLY` to require this node.
+
+```kotlin
+import uniffi.mesh_ffi.TaskRequestNative
+import uniffi.mesh_ffi.TaskResponseNative
+import uniffi.mesh_ffi.TaskRoutingNative
+
+val result = node.runTask("embedder", TaskRequestNative.Embed(listOf("mesh inference")),
+    TaskRoutingNative.LOCAL_ONLY)
+if (result is TaskResponseNative.Embed) println(result.embeddings.firstOrNull())
+```
+
+Cancelling the awaiting coroutine signals the native request. The native task
+exception includes its kind, model when available, and supported operations.
+See [examples for all nine tasks](../../docs-site/content/sdks/sdk-kotlin.mdx#native-inference-tasks)
+for request constructors and result variants.
+
 ## Document OCR
 
 ```kotlin

@@ -116,16 +116,18 @@ impl Node {
     ) -> Result<TaskResponse, TaskError> {
         request.validate()?;
         let operation = request.operation();
-        // A build without the ONNX task runtime cannot serve uploaded media at
-        // all, whatever the model advertises, so say that before looking for a
-        // provider. Otherwise the caller would be told the model cannot run it.
-        #[cfg(not(feature = "onnx-task-runtime"))]
-        if !trait_supports(operation) {
+        let local_execution_supported =
+            cfg!(feature = "onnx-task-runtime") || trait_supports(operation);
+        if !local_execution_supported && routing == TaskRouting::LocalOnly {
             return Err(unsupported_task(model, operation));
         }
-        // A configured cold model has no descriptor until it loads, and its
-        // descriptor is what advertises operations, so residency comes first.
-        let lease = match self.native_model_lifecycle.get() {
+        // Residency is only needed when this node can execute the task. A client
+        // without the media runtime can still send a typed task to a peer.
+        let lifecycle = self
+            .native_model_lifecycle
+            .get()
+            .filter(|_| local_execution_supported);
+        let lease = match lifecycle {
             Some(service) if service.manages(model) => Some(
                 service
                     .acquire(model)
@@ -134,14 +136,24 @@ impl Node {
             ),
             _ => None,
         };
-        let execution_model = self
-            .native_model_lifecycle
-            .get()
+        let execution_model = lifecycle
             .map(|service| service.execution_model(model))
             .unwrap_or_else(|| model.to_owned());
         let resolved = self
-            .resolve_task(&execution_model, operation, routing)
-            .await?;
+            .resolve_task(
+                &execution_model,
+                operation,
+                routing,
+                local_execution_supported,
+            )
+            .await
+            .map_err(|error| {
+                if !local_execution_supported && error.kind == TaskErrorKind::ModelUnavailable {
+                    unsupported_task(model, operation)
+                } else {
+                    error
+                }
+            })?;
         if resolved.target.provider_node_id == self.endpoint.id().to_string() {
             let serving_id = resolved.target.serving_id;
             return crate::runtime::native_model_lifecycle::with_request_lease(
@@ -161,12 +173,17 @@ impl Node {
         model: &str,
         operation: TaskOperation,
         routing: TaskRouting,
+        local_execution_supported: bool,
     ) -> Result<ResolvedTask, TaskError> {
         let local = self.endpoint.id().to_string();
         let mut models = self.native_models().await.map_err(TaskError::from_anyhow)?;
-        if routing == TaskRouting::LocalOnly {
-            models.retain(|entry| entry.target.provider_node_id == local);
-        }
+        models.retain(|entry| {
+            if entry.target.provider_node_id == local {
+                local_execution_supported
+            } else {
+                routing != TaskRouting::LocalOnly
+            }
+        });
         let serving = advertised_serving_ids(&models);
         let descriptors = self.served_model_descriptors().await;
         let requested = crate::network::openai::request_parse::internal_model_for_public_id(

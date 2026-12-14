@@ -179,6 +179,9 @@ with the local model's advertised operations when available. Runtime and request
 failures retain their typed errors. `run_task_with_routing_cancellable` also takes
 a future that resolves when the caller cancels the request.
 
+See [examples for all nine tasks](../../docs-site/content/sdks/sdk-rust.mdx#run-a-task-on-this-node-only)
+for request variants and result handling.
+
 ## Invoke document OCR
 
 Upload bytes to a model discovered with the `DocumentOcr` workload:
