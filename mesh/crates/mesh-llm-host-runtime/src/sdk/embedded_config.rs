@@ -4,6 +4,11 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use mesh_llm_config::{ConfigEditor, MeshConfig};
+
+mod json;
+mod toml;
+
 /// Smallest mesh protocol generation that makes an originator emit signed bootstrap tokens.
 pub const SIGNED_JOIN_TOKEN_MIN_PROTOCOL_VERSION: u32 = 1;
 
@@ -171,6 +176,61 @@ pub struct EmbeddedMeshAdmissionConfig {
 pub struct EmbeddedMeshStorageConfig {
     pub config_path: Option<PathBuf>,
     pub isolated_config: bool,
+    /// Configuration supplied directly by an embedded application.
+    #[serde(skip)]
+    pub mesh_config: Option<Box<EmbeddedMeshMemoryConfig>>,
+    /// Directory for durable application state when using in-memory configuration.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state_dir: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct EmbeddedMeshMemoryConfig {
+    pub(super) mesh: MeshConfig,
+    pub(super) raw_toml: Option<Box<str>>,
+}
+
+/// Startup options and editable Mesh settings for an embedded node.
+#[derive(Clone, Debug)]
+pub struct EmbeddedMeshConfigDocument {
+    builder: EmbeddedMeshNodeBuilder,
+    memory: Option<EmbeddedMeshMemoryConfig>,
+}
+
+impl Default for EmbeddedMeshConfigDocument {
+    fn default() -> Self {
+        Self {
+            builder: EmbeddedMeshNodeBuilder::default(),
+            memory: Some(EmbeddedMeshMemoryConfig::default()),
+        }
+    }
+}
+
+impl EmbeddedMeshConfigDocument {
+    pub fn mesh_mut(&mut self) -> &mut MeshConfig {
+        &mut self.memory.get_or_insert_with(Default::default).mesh
+    }
+
+    pub fn edit_mesh(
+        &mut self,
+        edit: impl FnOnce(&mut ConfigEditor) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        let mesh = self
+            .memory
+            .as_ref()
+            .map(|memory| memory.mesh.clone())
+            .unwrap_or_default();
+        let mut editor = ConfigEditor::new(mesh);
+        edit(&mut editor)?;
+        *self.mesh_mut() = editor.into_config();
+        Ok(())
+    }
+
+    pub fn into_builder(self) -> EmbeddedMeshNodeBuilder {
+        let mut builder = self.builder;
+        builder.config.storage.mesh_config = self.memory.map(Box::new);
+        builder
+    }
 }
 
 impl Default for EmbeddedMeshStorageConfig {
@@ -178,6 +238,8 @@ impl Default for EmbeddedMeshStorageConfig {
         Self {
             config_path: None,
             isolated_config: true,
+            mesh_config: None,
+            state_dir: None,
         }
     }
 }
@@ -226,6 +288,10 @@ impl EmbeddedMeshNodeBuilder {
     /// or the validation performed when the node starts.
     pub fn from_config(config: EmbeddedMeshNodeConfig) -> Self {
         Self { config }
+    }
+
+    pub fn node_mode(&self) -> &EmbeddedMeshNodeMode {
+        &self.config.mode
     }
 
     pub fn mode(mut self, mode: EmbeddedMeshNodeMode) -> Self {
@@ -505,6 +571,11 @@ impl EmbeddedMeshNodeBuilder {
         self
     }
 
+    pub fn state_dir(mut self, path: impl Into<PathBuf>) -> Self {
+        self.config.storage.state_dir = Some(path.into());
+        self
+    }
+
     pub fn isolated_config(mut self, enabled: bool) -> Self {
         self.config.storage.isolated_config = enabled;
         self
@@ -622,6 +693,7 @@ impl From<EmbeddedServeConfig> for EmbeddedMeshNodeConfig {
             storage: EmbeddedMeshStorageConfig {
                 config_path: config.config_path,
                 isolated_config: config.isolated_config,
+                ..EmbeddedMeshStorageConfig::default()
             },
             log_format: config.log_format,
             startup_timeout: config.startup_timeout,
