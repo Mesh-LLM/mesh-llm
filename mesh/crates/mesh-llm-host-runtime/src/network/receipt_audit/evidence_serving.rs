@@ -507,8 +507,14 @@ mod tests {
         let revoked_at = Arc::new(std::sync::Mutex::new(None));
         let record = revoked_at.clone();
         tokio::spawn(async move {
-            // after the host is connected and its writes are blocked
-            accepted_rx.await.unwrap();
+            // The host is connected (a generous bound for a busy machine),
+            // then given time to fill the socket buffer and block. The check
+            // below is the time from the revocation to the end, which holds
+            // wherever the transfer is when it arrives.
+            tokio::time::timeout(Duration::from_secs(120), accepted_rx)
+                .await
+                .expect("the host never connected")
+                .unwrap();
             tokio::time::sleep(Duration::from_secs(1)).await;
             *record.lock().unwrap() = Some(tokio::time::Instant::now());
             revoker.stop();
