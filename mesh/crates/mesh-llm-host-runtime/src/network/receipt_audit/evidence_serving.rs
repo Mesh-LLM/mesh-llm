@@ -250,14 +250,12 @@ fn check_endpoint(request: &ReceiptEvidenceRequest) -> Result<(), &'static str> 
             }
             owned_by_this_account(std::path::Path::new(endpoint))
         }
-        Ok(StreamTransportKind::StreamNamedPipe) => {
-            if endpoint.starts_with(r"\\.\pipe\") {
-                Ok(())
-            } else {
-                Err("the evidence stream must be a named pipe on this machine")
-            }
-        }
-        _ => Err("the evidence stream must be a local Unix socket or named pipe"),
+        // Closed until the host can check the account of the pipe server it
+        // connected to: a named pipe name alone does not say who listens.
+        Ok(StreamTransportKind::StreamNamedPipe) => Err(
+            "receipt evidence is not served over a named pipe yet: the host cannot check the pipe server's account",
+        ),
+        _ => Err("the evidence stream must be a local Unix socket"),
     }
 }
 
@@ -288,13 +286,14 @@ fn connected_to_this_account(stream: &crate::plugin::LocalStream) -> bool {
         let me = unsafe { libc::geteuid() };
         return stream.peer_cred().is_ok_and(|cred| cred.uid() == me);
     }
+    // Anything else cannot be checked, so nothing is sent to it.
     let _ = stream;
-    true
+    false
 }
 
 #[cfg(not(unix))]
 fn owned_by_this_account(_path: &std::path::Path) -> Result<(), &'static str> {
-    Ok(())
+    Err("the evidence stream must be a named pipe or a Unix socket this host can check")
 }
 
 fn error(message: impl Into<String>) -> ErrorResponse {
@@ -481,7 +480,8 @@ mod tests {
             assert!(asking(StreamUnixSocket, "/nonexistent/evidence.sock").is_err());
         }
         assert!(asking(StreamUnixSocket, "evidence.sock").is_err());
-        assert!(asking(StreamNamedPipe, r"\\.\pipe\evidence").is_ok());
+        // no named pipe, local or remote, until the pipe server can be checked
+        assert!(asking(StreamNamedPipe, r"\\.\pipe\evidence").is_err());
         assert!(asking(StreamNamedPipe, r"\\other-host\pipe\evidence").is_err());
         assert!(asking(StreamTcp, "127.0.0.1:9").is_err());
     }

@@ -1509,7 +1509,7 @@ allow_receipt_evidence = true
   named, found by the digest of their bytes, answers "not found" for a
   well-formed digest that was never kept or was already pruned, and refuses a
   malformed one (anything but 64 lowercase hex characters). The side stream
-  must be local: a Unix socket path or a named pipe on this machine. The
+  must be a local Unix socket path. On Windows the host refuses named pipes for now (it cannot yet check the account of the pipe server), so the call fails there with that reason. The
   request also needs a plugin process the host authenticated by operating
   system credentials, and a connection has at most two requests open.
 - Retention does not change: the node still keeps 64 files and 1 GiB, oldest
