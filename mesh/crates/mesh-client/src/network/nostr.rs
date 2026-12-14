@@ -81,7 +81,7 @@ pub struct Publisher {
 
 impl Publisher {
     pub async fn new(keys: Keys, relays: &[String]) -> Result<Self> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let client = Client::new();
         for relay in relays {
             client.add_relay(relay).await?;
@@ -183,7 +183,7 @@ pub struct DiscoveryClient {
 
 impl DiscoveryClient {
     pub async fn new(relays: &[String]) -> Result<Self> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let client = Client::new();
         let mut added = 0;
         for relay in relays {
@@ -212,7 +212,7 @@ pub async fn discover(
     let client: &Client = if let Some(cc) = cached_client {
         &cc.client
     } else {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let c = Client::new();
         let mut added = 0;
         for relay in relays {

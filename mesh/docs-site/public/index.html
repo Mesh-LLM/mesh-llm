@@ -73,6 +73,11 @@
           <span class="github-separator" aria-hidden="true">·</span>
           <span data-github-release>v0.80.0</span>
         </a>
+<!-- downloads hidden for now
+        <details class="nav-download"><summary class="btn ghost btn-sm inline-flex h-11 items-center gap-1.5 rounded-mesh border border-line px-3 text-sm">Download <i data-lucide="chevron-down"></i></summary>
+          <div class="nav-download__menu"><a href="/docs/getting-started/installing-macos/"><i data-lucide="apple"></i>macOS app</a><a href="/docs/getting-started/installing-windows/"><i data-lucide="monitor"></i>Windows app</a></div>
+        </details>
+-->
         <a class="btn primary btn-sm inline-flex h-11 min-h-0 items-center justify-center whitespace-nowrap rounded-mesh px-3 text-sm font-semibold sm:px-4" href="/docs/getting-started/installing-mesh/">Install</a>
       </div>
     </div>
@@ -143,6 +148,8 @@
       <p class="hero-title-subtitle">
         <span class="hero-subtitle-copy"><span class="hero-subtitle-prefix"></span><span class="hero-subtitle-animated"><span class="hero-subtitle-dynamic"></span><span class="hero-subtitle-dot">.</span></span></span>
       </p>
+      <p class="hero-tagline">MeshLLM pools compute from all around you, for private use or public sharing.</p>
+      <p class="hero-mode-chips"><a href="/docs/meshes/private-meshes/#restrict-membership">Private mesh <span>your machines, by invite</span></a><a href="https://public.meshllm.cloud">Public mesh <span>share with anyone</span></a></p>
     </div>
     <p class="sr-only">Run models across machines in your homelab, in your business, or on the internet. Mesh splits large models into groups of layers and assigns them based on available GPU memory. GPUs with less memory run fewer layers.</p>
 
@@ -193,7 +200,7 @@
         </div>
         <div class="hero-sdk hero-plugins" aria-labelledby="hero-plugins-title">
           <h2 id="hero-plugins-title">Add plugins</h2>
-          <p><strong>15 published plugins.</strong> Inference, agent tools and payments.</p>
+          <p><strong>16 published plugins.</strong> Inference, agent tools and payments.</p>
           <a class="hero-sdk-link" href="/plugins/">Browse plugins <span aria-hidden="true">→</span></a>
         </div>
       </div>
@@ -429,6 +436,17 @@
     }
   });
 </script>
+
+  <section class="sec grow" aria-labelledby="grow-title">
+    <div class="shell">
+      <h2 id="grow-title" class="title font-display text-fg">Many machines, many models,<br>one mesh that grows.</h2>
+      <div class="grow-grid">
+        <div><span class="grow-num">01</span><h3>Every machine contributes</h3><p>Often a whole model, sometimes part of one. A laptop runs a small model, a workstation a bigger one, and several machines can share a model too big for any one of them.</p></div>
+        <div><span class="grow-num">02</span><h3>Together they serve many people</h3><p>Requests spread across every machine serving a model. Faster machines take more of the traffic, busy ones are skipped.</p></div>
+        <div><span class="grow-num">03</span><h3>More machines, a smarter mesh</h3><p>Each node adds models and capacity. With the Mixture of Models plugin, several models work on one answer.</p></div>
+      </div>
+    </div>
+  </section>
 
   <section class="sec py-14 sm:py-20" aria-labelledby="mesh-principles-title">
     <div class="shell">
@@ -809,18 +827,6 @@
           </tr>
         </thead>
         <tbody id="catalog-rows">
-
-          <tr data-capability="" data-runtime="Multi-machine" data-hardware="20 GB+" data-source="Kimi">
-            <td class="model-cell col-model" data-label="Model"><strong>Kimi K2 Thinking</strong><br><span>Layer package for unsloth/Kimi-K2-Thinking-GGUF:UD-Q4_K_XL</span></td>
-            <td class="size-cell col-size" data-label="Size / quant">646.2 GB<br><span class="badge">UD-Q4_K_XL</span></td>
-            <td class="run-cell col-run" data-label="Run mode"><span class="run-mode run-multi">Multi-machine</span></td>
-            <td class="package-cell col-package" data-label="Layers"><span class="badge green">61 layers</span></td>
-            <td class="ref-cell col-ref" data-label="Model ref"><div class="ref ref-copy"><code>unsloth/Kimi-K2-Thinking-GGUF<span class="col">:UD-Q4_K_XL</span></code><button class="copy" title="Copy ref" type="button" aria-label="Copy model ref"><i data-lucide="clipboard-copy"></i></button></div></td>
-            <td class="links-cell col-links" data-label="Links"><div class="table-link-actions">
-              <a class="table-link-action" href="https://huggingface.co/unsloth/Kimi-K2-Thinking-GGUF" target="_blank" rel="noopener"><i data-lucide="external-link"></i></a>
-              <a class="table-link-action" href="https://huggingface.co/meshllm/kimi-k2-thinking-layer-package" target="_blank" rel="noopener"><i data-lucide="package"></i></a>
-            </div></td>
-          </tr>
 
 
           <tr data-capability="" data-runtime="Single machine" data-hardware="≤ 8 GB" data-source="Qwen">
@@ -1273,6 +1279,18 @@
           </tr>
 
 
+
+          <tr data-capability="" data-runtime="Multi-machine" data-hardware="20 GB+" data-source="Kimi">
+            <td class="model-cell col-model" data-label="Model"><strong>Kimi K2 Thinking</strong><br><span>Layer package for unsloth/Kimi-K2-Thinking-GGUF:UD-Q4_K_XL</span></td>
+            <td class="size-cell col-size" data-label="Size / quant">646.2 GB<br><span class="badge">UD-Q4_K_XL</span></td>
+            <td class="run-cell col-run" data-label="Run mode"><span class="run-mode run-multi">Multi-machine</span></td>
+            <td class="package-cell col-package" data-label="Layers"><span class="badge green">61 layers</span></td>
+            <td class="ref-cell col-ref" data-label="Model ref"><div class="ref ref-copy"><code>unsloth/Kimi-K2-Thinking-GGUF<span class="col">:UD-Q4_K_XL</span></code><button class="copy" title="Copy ref" type="button" aria-label="Copy model ref"><i data-lucide="clipboard-copy"></i></button></div></td>
+            <td class="links-cell col-links" data-label="Links"><div class="table-link-actions">
+              <a class="table-link-action" href="https://huggingface.co/unsloth/Kimi-K2-Thinking-GGUF" target="_blank" rel="noopener"><i data-lucide="external-link"></i></a>
+              <a class="table-link-action" href="https://huggingface.co/meshllm/kimi-k2-thinking-layer-package" target="_blank" rel="noopener"><i data-lucide="package"></i></a>
+            </div></td>
+          </tr>
         </tbody>
       </table>
       <div class="catalog-foot">
@@ -1362,7 +1380,7 @@
 
   if (!searchInput || !catalogCard) return;
 
-  var PAGE_SIZE = 10;
+  var PAGE_SIZE = 6;
   var currentPage = 1;
   var filteredRows = [];
 
@@ -1644,5 +1662,10 @@
   </div>
 </footer>
 
+<script>
+(function(){
+var f=document.querySelector('.hero-footer'),h=document.querySelector('section.hero');
+function m(){if(f&&h)h.style.setProperty('--hero-footer-h',f.offsetHeight+'px')}m();if(window.ResizeObserver&&f)new ResizeObserver(m).observe(f);})();
+</script>
 </body>
 </html>

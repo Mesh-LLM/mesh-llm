@@ -10,7 +10,6 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 [features]
 default = []
-embedded-runtime = []
 
 [dependencies]
 mesh-llm-sdk = { path = "../mesh-llm-sdk", default-features = false, features = ["serving"] }

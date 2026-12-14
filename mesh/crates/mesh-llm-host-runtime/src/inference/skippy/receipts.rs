@@ -59,13 +59,15 @@ mod tests {
 
     // A backend the verifier has no rounding profiles for records receipts
     // that every audit skips: it must not count as issuing them.
+    // Skippy 0.80.16 gives ROCm rounding profiles, so a ROCm node's receipts
+    // are auditable too.
     #[test]
     fn only_a_backend_with_rounding_profiles_issues_auditable_receipts() {
-        for backend in ["CPU", "CUDA0", "CUDA1"] {
+        for backend in ["CPU", "CUDA0", "CUDA1", "ROCm0"] {
             assert!(receipts_backend_is_audited(backend), "{backend}");
         }
         // Vulkan among them: an honest Vulkan node fails audits
-        for backend in ["Vulkan0", "Metal", "MTL0", "ROCm0", "SYCL0", "unknown", ""] {
+        for backend in ["Vulkan0", "Metal", "MTL0", "SYCL0", "unknown", ""] {
             assert!(!receipts_backend_is_audited(backend), "{backend}");
         }
     }

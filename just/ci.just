@@ -18,7 +18,9 @@ lint *ARGS:
     python3 scripts/tests/ci-two-node-split-smoke-test.py
     python3 scripts/tests/ci-host-loss-smoke-test.py
     scripts/tests/install-asset-test.sh
+    scripts/tests/install-setup-flag-test.sh
     scripts/tests/check-host-imports-test.sh
+    scripts/tests/prepare-ort-build-dirs-test.sh
     scripts/tests/check-release-readiness-test.sh
     scripts/tests/packaging-handoff-test.sh
     scripts/tests/wait-packaging-receipt-test.sh

@@ -3,8 +3,10 @@ mod command;
 mod environment;
 mod github;
 mod github_runner;
+pub(crate) mod picker;
 mod plan;
 mod planner;
+pub(crate) mod plugin_disclosure;
 mod prompt;
 mod service;
 mod service_binary;
@@ -24,8 +26,8 @@ pub use actions::SetupActions;
 pub use command::{SetupCommandArgs, run_setup, run_setup_command};
 pub use environment::{SetupEnvironment, SetupOptions, SetupPlatform};
 pub use plan::{
-    SetupGitHubStarPlan, SetupGitHubStarSkipReason, SetupPlan, SetupRuntimePlan, SetupServicePlan,
-    SetupStep,
+    SetupGitHubStarPlan, SetupGitHubStarSkipReason, SetupPlan, SetupPluginPlan,
+    SetupPluginSkipReason, SetupRuntimePlan, SetupServicePlan, SetupStep,
 };
 pub use planner::{SetupPlanError, plan_setup};
 pub use prompt::{SetupConfirmPrompt, SetupPromptDefault, SetupPromptKind, SetupPrompter};

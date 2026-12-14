@@ -726,6 +726,9 @@ fn stage_config(
         load_mode: load.load_mode.clone(),
         native_mtp_enabled: load.native_mtp_enabled,
         bind_addr: load.bind_addr.clone(),
+        // Mesh has no request-tier policy, so a stage caps nothing: it serves
+        // whatever tier its coordinator stamps. None would cap it at `local`.
+        max_request_tier: Some("mesh".to_string()),
         upstream: load.upstream.as_ref().map(peer_config),
         downstream: load.downstream.as_ref().map(peer_config),
         admission: load.admission.clone(),

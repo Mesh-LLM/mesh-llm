@@ -11,18 +11,19 @@ pub(in crate::runtime) fn validate_local_required_source(
 ) -> Result<()> {
     anyhow::ensure!(
         path.is_absolute(),
-        "skippy.source_policy = \"local-required\" for {model_id} requires an absolute local GGUF path: {}",
+        "skippy.source_policy = \"local-required\" for {model_id} requires an absolute local model path: {}",
         path.display()
     );
     let metadata = std::fs::symlink_metadata(path).with_context(|| {
         format!(
-            "skippy.source_policy = \"local-required\" for {model_id} requires a local GGUF file: {}",
+            "skippy.source_policy = \"local-required\" for {model_id} requires a local model: {}",
             path.display()
         )
     })?;
     anyhow::ensure!(
-        metadata.is_file() && !metadata.file_type().is_symlink(),
-        "skippy.source_policy = \"local-required\" for {model_id} requires a non-symlink local GGUF file: {}",
+        !metadata.file_type().is_symlink()
+            && (metadata.is_file() || super::super::local_onnx::bundle(path)?.is_some()),
+        "skippy.source_policy = \"local-required\" for {model_id} requires a non-symlink model file or ONNX bundle: {}",
         path.display()
     );
     Ok(())
@@ -38,10 +39,12 @@ pub(super) fn resolve_local_required_startup_model(
     validate_local_required_source(&spec.model_ref, &declared_ref)?;
     let resolved_path = spec.model_ref.canonicalize().with_context(|| {
         format!(
-            "canonicalize local-required GGUF for {declared_ref}: {}",
+            "canonicalize local-required model for {declared_ref}: {}",
             spec.model_ref.display()
         )
     })?;
+    let declared_ref =
+        super::super::model_presentation::onnx_model_id(&declared_ref, &resolved_path);
     let mmproj_path = spec
         .mmproj_ref
         .as_ref()
