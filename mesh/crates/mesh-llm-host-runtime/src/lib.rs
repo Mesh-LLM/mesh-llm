@@ -486,6 +486,39 @@ async fn logging_only_cli_initialization_is_inert_when_logging_is_disabled() {
 #[tokio::test]
 #[serial_test::serial]
 async fn logging_only_cli_initialization_does_not_run_configured_plugins() {
+    /// Clears every config override the builder may have set, so an invalid
+    /// inherited value cannot fail the load before the plugin check runs,
+    /// and restores them when the test ends.
+    struct ConfigOverridesCleared(Vec<(&'static str, Option<std::ffi::OsString>)>);
+
+    impl ConfigOverridesCleared {
+        fn new() -> Self {
+            let saved = mesh_llm_config::CONFIG_OVERRIDE_ENV_NAMES
+                .iter()
+                .map(|&name| (name, std::env::var_os(name)))
+                .collect();
+            for &name in mesh_llm_config::CONFIG_OVERRIDE_ENV_NAMES {
+                // SAFETY: the test is `#[serial]`, so no other test reads or
+                // writes the process environment meanwhile.
+                unsafe { std::env::remove_var(name) };
+            }
+            Self(saved)
+        }
+    }
+
+    impl Drop for ConfigOverridesCleared {
+        fn drop(&mut self) {
+            for (name, value) in &self.0 {
+                if let Some(value) = value {
+                    // SAFETY: the test is `#[serial]`, so no other test reads
+                    // or writes the process environment meanwhile.
+                    unsafe { std::env::set_var(name, value) };
+                }
+            }
+        }
+    }
+
+    let _overrides = ConfigOverridesCleared::new();
     // A configured plugin whose executable does not exist: checking the
     // config against plugin manifests has to run it, so the serving loader
     // rejects this config. Logging reads only `[logging]` and must still come
