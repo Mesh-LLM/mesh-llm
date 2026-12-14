@@ -1,8 +1,12 @@
 from __future__ import annotations
 
-from .client import Inference, Models, Node
+from .client import Inference, LiveTranscription, Models, Node
+from .tasks import TaskError, TaskErrorKind, TaskRequest, TaskRouting, TaskUpload
 from .types import (
     LaneCapacity,
+    LiveTranscriptionEvent,
+    LiveTranscriptionOptions,
+    LiveTurnDetection,
     MeshError,
     MeshModel,
     MeshModelPage,
@@ -20,6 +24,10 @@ from .types import (
 __all__ = [
     "Inference",
     "LaneCapacity",
+    "LiveTranscription",
+    "LiveTranscriptionEvent",
+    "LiveTranscriptionOptions",
+    "LiveTurnDetection",
     "MeshError",
     "MeshModel",
     "MeshModelPage",
@@ -34,6 +42,11 @@ __all__ = [
     "OpenAIStreamEvent",
     "OpenAIStreamStarted",
     "Status",
+    "TaskError",
+    "TaskErrorKind",
+    "TaskRequest",
+    "TaskRouting",
+    "TaskUpload",
 ]
 
 __version__ = "0.76.1"

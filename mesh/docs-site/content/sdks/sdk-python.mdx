@@ -146,18 +146,17 @@ Additional memberships share loaded models while retaining their own mesh
 identity, allowlist, peers and API port. Native `node.models` discovery remains
 scoped to the primary mesh.
 
-> Draft, unshippable speech guidance. The in-tree Python SDK source checkpoint
-> `0357f19` does not provide the speech API below. It requires a future update
-> to the package wrapper and regenerated bindings for the native API.
+Live transcription uses an in-process session on a locally loaded model.
+Choose a provider that advertises `live_transcription` in native discovery.
 
 ```python
 from meshllm import LiveTranscriptionOptions
 
-session = await node.start_live_transcription(LiveTranscriptionOptions(
+options = LiveTranscriptionOptions(
     model="speech-model", sample_rate=16000, turn_detection=None,
     step_ms=400, tentative=True,
-))
-async with session:
+)
+async with await node.start_live_transcription(options) as session:
     await session.send_audio(pcm16_samples)
     await session.commit()
     event = await session.next_event()
@@ -167,8 +166,9 @@ async with session:
 `send_audio` accepts signed 16-bit mono PCM; `send_audio_f32` accepts floating
 point samples. Defaults use 16 kHz and server-side turn detection. Setting
 `turn_detection=None` makes turns explicit with `commit`. Read individual
-events with `next_event` or iterate `events()`. `stop` returns remaining final
-events; `close` abandons the session. Context exit closes it, including on errors.
+events with `next_event` or iterate `events()`. `stop` finishes the session
+and returns remaining events. Use `close` to abandon it. Context exit and
+cancelling an awaiting session operation close the native session.
 
 `step_ms` accepts 200 to 5000 ms; `None` keeps the node's 1000 ms default.
 Shorter steps run more transcription passes. `tentative` defaults to `False`.
@@ -252,3 +252,51 @@ default `python -m build` sdist-to-wheel flow to produce a platform wheel
 without compiling or downloading the bridge.
 Catalog queries are native; compatibility inference and some lifecycle queries
 still use the embedded listener. See [SDK overview](/docs/sdks/).
+
+## Native inference tasks
+
+Use a running embedded node and a model ID from native discovery. The default
+routing prefers a compatible local provider and can select a peer. The example
+requires local execution. Configure each model alias for the corresponding
+workload and supply the audio, PDF, and image bytes before running the example
+inside an async function.
+
+```python
+import json
+
+from meshllm import TaskRequest, TaskRouting, TaskUpload
+
+audio = TaskUpload(wav_bytes, "speech.wav", "audio/wav")
+document = TaskUpload(pdf_bytes, "scan.pdf", "application/pdf")
+image = TaskUpload(image_bytes, "photo.png", "image/png")
+choice_schema = {
+    "type": "object",
+    "properties": {"choice": {"type": "string", "enum": ["keep", "discard"]}},
+    "required": ["choice"],
+    "additionalProperties": False,
+}
+tasks = [
+    ("embedder", TaskRequest.embed(["mesh inference"]), lambda result: result.embeddings[:1]),
+    ("reranker", TaskRequest.rerank("shipping", ["shipping", "returns"], top_n=1),
+     lambda result: result.results[:1]),
+    ("tts", TaskRequest.synthesize("Hello", voice="alloy", response_format="wav"),
+     lambda result: (result.content_type, len(result.audio))),
+    ("decider", TaskRequest.decide("Keep the receipt?", choice_schema),
+     lambda result: json.loads(result.value_json)["choice"]),
+    ("speech-file", TaskRequest.transcribe(audio, language="en"), lambda result: result.text),
+    ("ocr", TaskRequest.ocr(document, pages="1-2"), lambda result: result.text),
+    ("image-search", TaskRequest.image_similarity(image, ["cat", "dog"], top_k=1),
+     lambda result: result.scores[:1]),
+    ("depth", TaskRequest.depth(image, output_resolution="native", preview=True),
+     lambda result: (result.width, result.height, len(result.values))),
+    ("classifier", TaskRequest.classify(image, top_k=3), lambda result: result.scores[:1]),
+]
+for model, request, summarize in tasks:
+    result = await node.run_task(model, request, routing=TaskRouting.LOCAL_ONLY)
+    print(summarize(result))
+```
+
+Local ONNX media tasks need a native build with the `onnx-task-runtime`
+feature and a compatible ONNX Runtime for the target platform. Cancel the
+awaiting asyncio task to stop the native request. `TaskError` exposes
+`kind`, `model` when available, and the provider's advertised `operations`.

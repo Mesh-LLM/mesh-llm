@@ -143,6 +143,89 @@ export type DocumentOcrOptions = {
   maxPages?: number
 }
 
+/** Provider selection for native tasks. The default is local_first. */
+export type TaskRouting = 'local_first' | 'local_only'
+
+export type TaskRunOptions = {
+  routing?: TaskRouting
+  signal?: AbortSignal
+}
+
+export type TaskJsonValue =
+  | null | boolean | number | string | TaskJsonValue[]
+  | { [key: string]: TaskJsonValue }
+
+export type TaskUpload = {
+  bytes: Uint8Array
+  filename?: string
+  contentType?: string
+}
+
+export type TaskRequest =
+  | { task: 'embed'; input: string[] }
+  | { task: 'rerank'; query: string; documents: string[]; topN?: number }
+  | { task: 'synthesize'; input: string; voice?: string; responseFormat?: string; speed?: number }
+  | { task: 'decide'; input: string; schema: Record<string, TaskJsonValue>; steps?: number; samples?: number; think?: number }
+  | { task: 'transcribe'; audio: TaskUpload; language?: string }
+  | { task: 'ocr'; document: TaskUpload; pages?: string; maxPages?: number }
+  | { task: 'image_similarity'; image: TaskUpload; labels: string[]; topK?: number }
+  | { task: 'depth'; image: TaskUpload; outputResolution?: 'input' | 'native'; preview?: boolean }
+  | { task: 'classify'; image: TaskUpload; topK?: number }
+
+export type TaskRankedDocument = {
+  index: number
+  relevanceScore: number
+  document?: string
+}
+
+export type TaskTranscriptSegment = {
+  id: number
+  start: number
+  end: number
+  text: string
+}
+
+export type TaskOcrPage = {
+  page: number
+  text: string
+  markdown: string
+}
+
+export type TaskLabelScore = {
+  label: string
+  score: number
+}
+
+export type TaskDepthPreview = {
+  width: number
+  height: number
+  encoding: string
+  /** A Node Buffer with one byte per pixel, in row-major order. */
+  pixels: Uint8Array
+}
+
+export type TaskResponse =
+  | { task: 'embed'; embeddings: number[][]; usage?: TaskJsonValue }
+  | { task: 'rerank'; results: TaskRankedDocument[] }
+  | { task: 'synthesize'; audio: Uint8Array; contentType: string }
+  | { task: 'decide'; value: TaskJsonValue; confidence?: number; probabilities: Record<string, number> }
+  | { task: 'transcribe'; text: string; language?: string; segments: TaskTranscriptSegment[] }
+  | { task: 'ocr'; text: string; markdown: string; pages: TaskOcrPage[] }
+  | { task: 'image_similarity'; scores: TaskLabelScore[]; scoreType: string }
+  | { task: 'depth'; width: number; height: number; units: string; values: number[]; preview?: TaskDepthPreview }
+  | { task: 'classify'; scores: TaskLabelScore[]; scoreType: string }
+
+export type TaskErrorKind =
+  | 'invalid_request' | 'unsupported' | 'model_unavailable' | 'capacity'
+  | 'timeout' | 'cancelled' | 'backend' | 'schema_violation'
+
+export declare class TaskError extends Error {
+  constructor(details: { kind: TaskErrorKind; message: string; model?: string; operations?: string[] })
+  readonly kind: TaskErrorKind
+  readonly model?: string
+  readonly operations: string[]
+}
+
 export type DevicePolicy = 'auto' | 'cpu' | 'gpu' | { gpu: string[] }
 
 export type LoadModelOptions = {
@@ -405,6 +488,10 @@ export declare class Node {
   }>
   joinToken(token: string): Promise<void>
   startLiveTranscription(options?: LiveTranscriptionOptions): Promise<LiveTranscription>
+  /** Run a typed native task. Binary inputs accept Uint8Array and binary outputs are Node Buffers. */
+  runTask<Request extends TaskRequest>(
+    model: string, request: Request, options?: TaskRunOptions
+  ): Promise<Extract<TaskResponse, { task: Request['task'] }>>
   addMembership(config: MeshMembershipConfig): Promise<MeshMembershipStatus>
   removeMembership(name: string): Promise<boolean>
   memberships(): Promise<MeshMembershipStatus[]>

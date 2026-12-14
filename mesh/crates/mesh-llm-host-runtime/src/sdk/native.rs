@@ -1,7 +1,7 @@
 //! Native model discovery and provider-specific inference.
 
 use super::EmbeddedServeHandle;
-use super::task::{TaskError, TaskErrorKind, TaskRequest, TaskResponse, TaskRouting};
+use super::task::{TaskError, TaskRequest, TaskResponse, TaskRouting};
 pub mod transcription;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -248,28 +248,15 @@ impl EmbeddedServeHandle {
         routing: TaskRouting,
         cancelled: impl std::future::Future<Output = ()> + Send,
     ) -> std::result::Result<TaskResponse, TaskError> {
-        let node = self.native_node().map_err(TaskError::from_anyhow)?;
-        let mut shutdown = self.shutdown.subscribe();
-        if *shutdown.borrow_and_update() {
-            return Err(TaskError::cancelled());
-        }
-        let task: std::pin::Pin<
-            Box<
-                dyn std::future::Future<Output = std::result::Result<TaskResponse, TaskError>>
-                    + Send
-                    + '_,
-            >,
-        > = Box::pin(node.native_run_task(model, routing, request));
-        tokio::pin!(cancelled);
-        tokio::select! {
-            biased;
-            _ = shutdown.changed() => Err(TaskError::new(
-                TaskErrorKind::Cancelled,
-                "embedded runtime is shutting down",
-            )),
-            _ = &mut cancelled => Err(TaskError::cancelled()),
-            result = task => result,
-        }
+        super::task_binding::run_task_until_cancelled(
+            self.native_node().map_err(TaskError::from_anyhow)?,
+            model,
+            request,
+            routing,
+            self.shutdown.subscribe(),
+            cancelled,
+        )
+        .await
     }
 }
 

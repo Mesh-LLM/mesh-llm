@@ -46,18 +46,17 @@ establish that its target can serve models locally.
 | Native runtimes | Explicit install with progress, list, resolve/validate, remove/prune and version/ABI queries |
 | Model discovery | List all primary-mesh advertisements, combine typed filters, follow bounded pages, and look up an exact ID |
 | Compatible inference | LLM-only compatibility model list; protocol-preserving request and SSE stream APIs |
-| Document OCR | Binary PDF/image upload, exact model ID, output-format/page options, and provider status/body |
+| Compatibility OCR | Binary PDF/image upload, exact model ID, output-format/page options, and provider status/body |
+| Native inference tasks | Embeddings, reranking, synthesis, decisions, file transcription, OCR, image similarity, depth, and classification with routing and cancellation |
 | Mesh memberships | Add, list and remove additional isolated memberships without loading local models again |
 | Live transcription | Send signed 16-bit mono PCM, commit turns, read events, and stop the session |
 
-SDK changes must update all five language surfaces, native bridges, tests,
-product docs and website examples together. Python is maintained in a separate
-repository and uses a coordinated source/native checkpoint. Use matching
-language packages and native artifacts; this documentation does not publish
-new packages or qualify target-specific serving support.
+The five SDKs and their native bindings are maintained in the MeshLLM
+repository. Use matching language packages and native artifacts for the target
+platform.
 
-Inference requests and OCR calls check HTTP success by default across all five
-SDKs. Use Rust's `request_raw`, `stream_raw` or `document_ocr_raw` for deliberate
+OpenAI-compatible inference and compatibility OCR check HTTP success by
+default across all five SDKs. Use Rust's `request_raw`, `stream_raw` or `document_ocr_raw` for deliberate
 provider-status handling. Other SDKs offer `raiseForStatus: false` or Python's
 `raise_for_status=False` on raw request methods. Raw responses retain status,
 content type and body. Node.js raw responses expose `statusCode`, `contentType`,
@@ -70,15 +69,11 @@ Live sessions start with `start_live_transcription` in Rust/Python or
 and turn detection with threshold `0.5`, 300 ms prefix padding and 500 ms
 silence. An explicit null turn detector (Python `None`) enables push-to-talk.
 Sessions retain speech-start/stop, delta, committed, completed and error events.
-Rust, Node.js, Swift and Kotlin embedded live sessions use in-process typed
-channels to a locally loaded speech model; they do not open HTTP or WebSocket
-connections. Remote-only speech models are rejected explicitly. Rust callers
-can opt into network relaying with
-`LiveTranscription::start`. Model queries use the in-process discovery service.
-Native sessions validate audio rate, cadence and VAD settings before startup
-returns; invalid options fail before audio is accepted.
-The separately versioned Python SDK retains its current transport; its native
-transcription migration is deferred.
+Embedded live sessions use in-process typed channels to a locally loaded
+speech model across all five SDKs. Pick a provider that advertises live
+transcription. Rust also offers explicit network relaying through
+`LiveTranscription::start`. The embedded transport validates audio rate,
+cadence, and voice activity detection settings at startup.
 
 ## Discover all models; choose the right operation
 

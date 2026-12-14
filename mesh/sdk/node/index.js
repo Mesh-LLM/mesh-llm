@@ -6,6 +6,7 @@ const { Inference, OpenAIRequestError } = require('./inference')
 const { LiveTranscription, startLiveTranscription } = require('./live-transcription')
 const { Models } = require('./models')
 const { Memberships } = require('./memberships')
+const { TaskError, runTask } = require('./tasks')
 const nativeModuleCache = new Map()
 
 function loadNativeAddon() {
@@ -109,6 +110,10 @@ class Node {
     return startLiveTranscription(this._handle, options)
   }
 
+  runTask(model, request, options) {
+    return runTask(this._handle, () => native.TaskCancellation.create(), model, request, options)
+  }
+
   addMembership(config) { return this._memberships.add(config) }
 
   removeMembership(name) { return this._memberships.remove(name) }
@@ -126,6 +131,7 @@ module.exports = {
   Models,
   Node,
   OpenAIRequestError,
+  TaskError,
   currentMeshVersion: nativeRuntime.currentMeshVersion,
   currentSkippyAbiVersion: nativeRuntime.currentSkippyAbiVersion,
   installNativeRuntime: nativeRuntime.installNativeRuntime,

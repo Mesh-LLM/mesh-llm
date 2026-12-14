@@ -2,6 +2,8 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::task::{TaskError, TaskRequest, TaskResponse, TaskRouting};
+
 pub use mesh_llm_embedded_runtime::{
     EmbeddedMeshAdmissionConfig, EmbeddedMeshDiscoveryMode, EmbeddedMeshHttpConfig,
     EmbeddedMeshLogFormat, EmbeddedMeshNetworkConfig, EmbeddedMeshNodeConfig, EmbeddedMeshNodeMode,
@@ -133,10 +135,29 @@ impl MeshNode {
     pub async fn run_task(
         &self,
         model: &str,
-        request: crate::task::TaskRequest,
-    ) -> Result<crate::task::TaskResponse, crate::task::TaskError> {
+        request: TaskRequest,
+    ) -> Result<TaskResponse, TaskError> {
         self.require_client_inference()?;
         self.handle.run_task(model, request).await
+    }
+
+    /// Run one typed task with an explicit provider routing policy.
+    ///
+    /// [`TaskRouting::LocalOnly`] limits execution to this node and returns
+    /// [`crate::task::TaskErrorKind::ModelUnavailable`] when no local provider
+    /// can run the requested operation. Local on-demand models remain eligible.
+    /// A build without the `onnx-task-runtime` feature reports
+    /// [`crate::task::TaskErrorKind::Unsupported`] for local-only ONNX media tasks.
+    pub async fn run_task_with_routing(
+        &self,
+        model: &str,
+        request: TaskRequest,
+        routing: TaskRouting,
+    ) -> Result<TaskResponse, TaskError> {
+        self.require_client_inference()?;
+        self.handle
+            .run_task_with_routing(model, request, routing)
+            .await
     }
 
     /// Run one typed task until `cancelled` completes.
@@ -148,20 +169,34 @@ impl MeshNode {
     pub async fn run_task_cancellable(
         &self,
         model: &str,
-        request: crate::task::TaskRequest,
+        request: TaskRequest,
         cancelled: impl std::future::Future<Output = ()> + Send,
-    ) -> Result<crate::task::TaskResponse, crate::task::TaskError> {
+    ) -> Result<TaskResponse, TaskError> {
         self.require_client_inference()?;
         self.handle
             .run_task_cancellable(model, request, cancelled)
             .await
     }
 
-    fn require_client_inference(&self) -> Result<(), crate::task::TaskError> {
+    /// Run one typed task with the supplied routing policy until `cancelled` resolves.
+    pub async fn run_task_with_routing_cancellable(
+        &self,
+        model: &str,
+        request: TaskRequest,
+        routing: TaskRouting,
+        cancelled: impl std::future::Future<Output = ()> + Send,
+    ) -> Result<TaskResponse, TaskError> {
+        self.require_client_inference()?;
+        self.handle
+            .run_task_with_routing_cancellable(model, request, routing, cancelled)
+            .await
+    }
+
+    fn require_client_inference(&self) -> Result<(), TaskError> {
         if self.mode.allows_client_inference() {
             return Ok(());
         }
-        Err(crate::task::TaskError::unsupported(
+        Err(TaskError::unsupported(
             "client inference is disabled for a serve-only node",
         ))
     }
@@ -189,6 +224,31 @@ impl MeshNode {
     /// The running memberships, with their peers and any join failure.
     pub async fn memberships(&self) -> anyhow::Result<Vec<MeshMembershipStatus>> {
         self.handle.memberships().await
+    }
+
+    /// Prepare an owned task future for native bindings that store this node behind a lock.
+    #[doc(hidden)]
+    pub fn task_binding_call<F>(
+        &self,
+        model: String,
+        request: crate::task::TaskRequest,
+        routing: crate::task::TaskRouting,
+        cancelled: F,
+    ) -> impl std::future::Future<Output = Result<crate::task::TaskResponse, crate::task::TaskError>>
+    + Send
+    + 'static
+    + use<F>
+    where
+        F: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let can_run = self.require_client_inference();
+        let task = self
+            .handle
+            .task_binding_call(model, request, routing, cancelled);
+        async move {
+            can_run?;
+            task.await
+        }
     }
 
     pub async fn shutdown(self) -> anyhow::Result<()> {

@@ -471,6 +471,22 @@ private let UNIFFI_CALLBACK_UNEXPECTED_ERROR: Int32 = 2
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt8: FfiConverterPrimitive {
+    typealias FfiType = UInt8
+    typealias SwiftType = UInt8
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt8 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: UInt8, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterUInt16: FfiConverterPrimitive {
     typealias FfiType = UInt16
     typealias SwiftType = UInt16
@@ -858,6 +874,8 @@ public protocol MeshNodeHandleProtocol: AnyObject, Sendable {
      */
     func runtimeCapacity(model: String) throws  -> RuntimeCapacityNative?
 
+    func runTaskNative(model: String, request: TaskRequestNative, routing: TaskRoutingNative, cancellation: TaskCancellationNative) async throws  -> TaskResponseNative
+
 }
 open class MeshNodeHandle: MeshNodeHandleProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -1082,6 +1100,22 @@ open func runtimeCapacity(model: String)throws  -> RuntimeCapacityNative?  {
 })
 }
 
+open func runTaskNative(model: String, request: TaskRequestNative, routing: TaskRoutingNative, cancellation: TaskCancellationNative)async throws  -> TaskResponseNative  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_meshllm_ffi_fn_method_meshnodehandle_run_task_native(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(model),FfiConverterTypeTaskRequestNative_lower(request),FfiConverterTypeTaskRoutingNative_lower(routing),FfiConverterTypeTaskCancellationNative_lower(cancellation)
+                )
+            },
+            pollFunc: ffi_meshllm_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_meshllm_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_meshllm_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeTaskResponseNative_lift,
+            errorHandler: FfiConverterTypeTaskErrorNative_lift
+        )
+}
+
 
 
 }
@@ -1128,6 +1162,192 @@ public func FfiConverterTypeMeshNodeHandle_lower(_ value: MeshNodeHandle) -> UIn
 }
 
 
+
+
+
+
+public protocol TaskCancellationNativeProtocol: AnyObject, Sendable {
+
+    func cancel()
+
+}
+open class TaskCancellationNative: TaskCancellationNativeProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_meshllm_ffi_fn_clone_taskcancellationnative(self.handle, $0) }
+    }
+public convenience init() {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_meshllm_ffi_fn_constructor_taskcancellationnative_new(uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_meshllm_ffi_fn_free_taskcancellationnative(handle, $0) }
+    }
+
+
+
+
+open func cancel()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_meshllm_ffi_fn_method_taskcancellationnative_cancel(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+
+
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTaskCancellationNative: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = TaskCancellationNative
+
+    public static func lift(_ handle: UInt64) throws -> TaskCancellationNative {
+        return TaskCancellationNative(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: TaskCancellationNative) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TaskCancellationNative {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: TaskCancellationNative, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTaskCancellationNative_lift(_ handle: UInt64) throws -> TaskCancellationNative {
+    return try FfiConverterTypeTaskCancellationNative.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTaskCancellationNative_lower(_ value: TaskCancellationNative) -> UInt64 {
+    return FfiConverterTypeTaskCancellationNative.lower(value)
+}
+
+
+
+
+public struct DepthPreviewNative: Equatable, Hashable {
+    public var width: UInt32
+    public var height: UInt32
+    public var encoding: String
+    public var pixels: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(width: UInt32, height: UInt32, encoding: String, pixels: Data) {
+        self.width = width
+        self.height = height
+        self.encoding = encoding
+        self.pixels = pixels
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension DepthPreviewNative: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDepthPreviewNative: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DepthPreviewNative {
+        return
+            try DepthPreviewNative(
+                width: FfiConverterUInt32.read(from: &buf),
+                height: FfiConverterUInt32.read(from: &buf),
+                encoding: FfiConverterString.read(from: &buf),
+                pixels: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DepthPreviewNative, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.width, into: &buf)
+        FfiConverterUInt32.write(value.height, into: &buf)
+        FfiConverterString.write(value.encoding, into: &buf)
+        FfiConverterData.write(value.pixels, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDepthPreviewNative_lift(_ buf: RustBuffer) throws -> DepthPreviewNative {
+    return try FfiConverterTypeDepthPreviewNative.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDepthPreviewNative_lower(_ value: DepthPreviewNative) -> RustBuffer {
+    return FfiConverterTypeDepthPreviewNative.lower(value)
+}
 
 
 public struct InstalledNativeRuntimeNative: Equatable, Hashable {
@@ -1193,6 +1413,60 @@ public func FfiConverterTypeInstalledNativeRuntimeNative_lift(_ buf: RustBuffer)
 #endif
 public func FfiConverterTypeInstalledNativeRuntimeNative_lower(_ value: InstalledNativeRuntimeNative) -> RustBuffer {
     return FfiConverterTypeInstalledNativeRuntimeNative.lower(value)
+}
+
+
+public struct LabelScoreNative: Equatable, Hashable {
+    public var label: String
+    public var score: Float
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(label: String, score: Float) {
+        self.label = label
+        self.score = score
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension LabelScoreNative: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLabelScoreNative: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LabelScoreNative {
+        return
+            try LabelScoreNative(
+                label: FfiConverterString.read(from: &buf),
+                score: FfiConverterFloat.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LabelScoreNative, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterFloat.write(value.score, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLabelScoreNative_lift(_ buf: RustBuffer) throws -> LabelScoreNative {
+    return try FfiConverterTypeLabelScoreNative.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLabelScoreNative_lower(_ value: LabelScoreNative) -> RustBuffer {
+    return FfiConverterTypeLabelScoreNative.lower(value)
 }
 
 
@@ -1594,6 +1868,64 @@ public func FfiConverterTypeNodeStatusNative_lower(_ value: NodeStatusNative) ->
 }
 
 
+public struct OcrPageNative: Equatable, Hashable {
+    public var page: UInt32
+    public var text: String
+    public var markdown: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(page: UInt32, text: String, markdown: String) {
+        self.page = page
+        self.text = text
+        self.markdown = markdown
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension OcrPageNative: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOcrPageNative: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OcrPageNative {
+        return
+            try OcrPageNative(
+                page: FfiConverterUInt32.read(from: &buf),
+                text: FfiConverterString.read(from: &buf),
+                markdown: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OcrPageNative, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.page, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterString.write(value.markdown, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOcrPageNative_lift(_ buf: RustBuffer) throws -> OcrPageNative {
+    return try FfiConverterTypeOcrPageNative.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOcrPageNative_lower(_ value: OcrPageNative) -> RustBuffer {
+    return FfiConverterTypeOcrPageNative.lower(value)
+}
+
+
 public struct OpenAiResponseNative: Equatable, Hashable {
     public var statusCode: UInt16
     public var contentType: String?
@@ -1649,6 +1981,64 @@ public func FfiConverterTypeOpenAiResponseNative_lift(_ buf: RustBuffer) throws 
 #endif
 public func FfiConverterTypeOpenAiResponseNative_lower(_ value: OpenAiResponseNative) -> RustBuffer {
     return FfiConverterTypeOpenAiResponseNative.lower(value)
+}
+
+
+public struct RankedDocumentNative: Equatable, Hashable {
+    public var index: UInt64
+    public var relevanceScore: Float
+    public var document: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(index: UInt64, relevanceScore: Float, document: String?) {
+        self.index = index
+        self.relevanceScore = relevanceScore
+        self.document = document
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension RankedDocumentNative: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRankedDocumentNative: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RankedDocumentNative {
+        return
+            try RankedDocumentNative(
+                index: FfiConverterUInt64.read(from: &buf),
+                relevanceScore: FfiConverterFloat.read(from: &buf),
+                document: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RankedDocumentNative, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.index, into: &buf)
+        FfiConverterFloat.write(value.relevanceScore, into: &buf)
+        FfiConverterOptionString.write(value.document, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRankedDocumentNative_lift(_ buf: RustBuffer) throws -> RankedDocumentNative {
+    return try FfiConverterTypeRankedDocumentNative.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRankedDocumentNative_lower(_ value: RankedDocumentNative) -> RustBuffer {
+    return FfiConverterTypeRankedDocumentNative.lower(value)
 }
 
 
@@ -1711,6 +2101,126 @@ public func FfiConverterTypeRuntimeCapacityNative_lift(_ buf: RustBuffer) throws
 #endif
 public func FfiConverterTypeRuntimeCapacityNative_lower(_ value: RuntimeCapacityNative) -> RustBuffer {
     return FfiConverterTypeRuntimeCapacityNative.lower(value)
+}
+
+
+public struct TaskUploadNative: Equatable, Hashable {
+    public var bytes: Data
+    public var filename: String
+    public var contentType: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(bytes: Data, filename: String, contentType: String?) {
+        self.bytes = bytes
+        self.filename = filename
+        self.contentType = contentType
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension TaskUploadNative: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTaskUploadNative: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TaskUploadNative {
+        return
+            try TaskUploadNative(
+                bytes: FfiConverterData.read(from: &buf),
+                filename: FfiConverterString.read(from: &buf),
+                contentType: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TaskUploadNative, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.bytes, into: &buf)
+        FfiConverterString.write(value.filename, into: &buf)
+        FfiConverterOptionString.write(value.contentType, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTaskUploadNative_lift(_ buf: RustBuffer) throws -> TaskUploadNative {
+    return try FfiConverterTypeTaskUploadNative.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTaskUploadNative_lower(_ value: TaskUploadNative) -> RustBuffer {
+    return FfiConverterTypeTaskUploadNative.lower(value)
+}
+
+
+public struct TranscriptSegmentNative: Equatable, Hashable {
+    public var id: UInt32
+    public var start: Float
+    public var end: Float
+    public var text: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: UInt32, start: Float, end: Float, text: String) {
+        self.id = id
+        self.start = start
+        self.end = end
+        self.text = text
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension TranscriptSegmentNative: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTranscriptSegmentNative: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TranscriptSegmentNative {
+        return
+            try TranscriptSegmentNative(
+                id: FfiConverterUInt32.read(from: &buf),
+                start: FfiConverterFloat.read(from: &buf),
+                end: FfiConverterFloat.read(from: &buf),
+                text: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TranscriptSegmentNative, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.id, into: &buf)
+        FfiConverterFloat.write(value.start, into: &buf)
+        FfiConverterFloat.write(value.end, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTranscriptSegmentNative_lift(_ buf: RustBuffer) throws -> TranscriptSegmentNative {
+    return try FfiConverterTypeTranscriptSegmentNative.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTranscriptSegmentNative_lower(_ value: TranscriptSegmentNative) -> RustBuffer {
+    return FfiConverterTypeTranscriptSegmentNative.lower(value)
 }
 
 
@@ -2092,6 +2602,576 @@ public func FfiConverterTypeOpenAiStreamEventNative_lower(_ value: OpenAiStreamE
 
 
 
+public enum TaskErrorKindNative: Equatable, Hashable {
+
+    case invalidRequest
+    case unsupported
+    case modelUnavailable
+    case capacity
+    case timeout
+    case cancelled
+    case backend
+    case schemaViolation
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension TaskErrorKindNative: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTaskErrorKindNative: FfiConverterRustBuffer {
+    typealias SwiftType = TaskErrorKindNative
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TaskErrorKindNative {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .invalidRequest
+
+        case 2: return .unsupported
+
+        case 3: return .modelUnavailable
+
+        case 4: return .capacity
+
+        case 5: return .timeout
+
+        case 6: return .cancelled
+
+        case 7: return .backend
+
+        case 8: return .schemaViolation
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TaskErrorKindNative, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .invalidRequest:
+            writeInt(&buf, Int32(1))
+
+
+        case .unsupported:
+            writeInt(&buf, Int32(2))
+
+
+        case .modelUnavailable:
+            writeInt(&buf, Int32(3))
+
+
+        case .capacity:
+            writeInt(&buf, Int32(4))
+
+
+        case .timeout:
+            writeInt(&buf, Int32(5))
+
+
+        case .cancelled:
+            writeInt(&buf, Int32(6))
+
+
+        case .backend:
+            writeInt(&buf, Int32(7))
+
+
+        case .schemaViolation:
+            writeInt(&buf, Int32(8))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTaskErrorKindNative_lift(_ buf: RustBuffer) throws -> TaskErrorKindNative {
+    return try FfiConverterTypeTaskErrorKindNative.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTaskErrorKindNative_lower(_ value: TaskErrorKindNative) -> RustBuffer {
+    return FfiConverterTypeTaskErrorKindNative.lower(value)
+}
+
+
+
+public
+enum TaskErrorNative: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+
+
+    case Failed(kind: TaskErrorKindNative, model: String?, operations: [String], detail: String
+    )
+
+
+
+
+
+
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+
+}
+
+#if compiler(>=6)
+extension TaskErrorNative: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTaskErrorNative: FfiConverterRustBuffer {
+    typealias SwiftType = TaskErrorNative
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TaskErrorNative {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+
+
+
+        case 1: return .Failed(
+            kind: try FfiConverterTypeTaskErrorKindNative.read(from: &buf),
+            model: try FfiConverterOptionString.read(from: &buf),
+            operations: try FfiConverterSequenceString.read(from: &buf),
+            detail: try FfiConverterString.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TaskErrorNative, into buf: inout [UInt8]) {
+        switch value {
+
+
+
+
+
+        case let .Failed(kind,model,operations,detail):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeTaskErrorKindNative.write(kind, into: &buf)
+            FfiConverterOptionString.write(model, into: &buf)
+            FfiConverterSequenceString.write(operations, into: &buf)
+            FfiConverterString.write(detail, into: &buf)
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTaskErrorNative_lift(_ buf: RustBuffer) throws -> TaskErrorNative {
+    return try FfiConverterTypeTaskErrorNative.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTaskErrorNative_lower(_ value: TaskErrorNative) -> RustBuffer {
+    return FfiConverterTypeTaskErrorNative.lower(value)
+}
+
+
+
+public enum TaskRequestNative: Equatable, Hashable {
+
+    case embed(input: [String]
+    )
+    case rerank(query: String, documents: [String], topN: UInt64?
+    )
+    case synthesize(input: String, voice: String, responseFormat: String?, speed: Float?
+    )
+    case decide(input: String, schemaJson: String, steps: UInt8?, samples: UInt8?, think: UInt32?
+    )
+    case transcribe(audio: TaskUploadNative, language: String?
+    )
+    case ocr(document: TaskUploadNative, pages: String?, maxPages: UInt32?
+    )
+    case imageSimilarity(image: TaskUploadNative, labels: [String], topK: UInt64?
+    )
+    case depth(image: TaskUploadNative, outputResolution: String?, preview: Bool
+    )
+    case classify(image: TaskUploadNative, topK: UInt64?
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension TaskRequestNative: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTaskRequestNative: FfiConverterRustBuffer {
+    typealias SwiftType = TaskRequestNative
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TaskRequestNative {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .embed(input: try FfiConverterSequenceString.read(from: &buf)
+        )
+
+        case 2: return .rerank(query: try FfiConverterString.read(from: &buf), documents: try FfiConverterSequenceString.read(from: &buf), topN: try FfiConverterOptionUInt64.read(from: &buf)
+        )
+
+        case 3: return .synthesize(input: try FfiConverterString.read(from: &buf), voice: try FfiConverterString.read(from: &buf), responseFormat: try FfiConverterOptionString.read(from: &buf), speed: try FfiConverterOptionFloat.read(from: &buf)
+        )
+
+        case 4: return .decide(input: try FfiConverterString.read(from: &buf), schemaJson: try FfiConverterString.read(from: &buf), steps: try FfiConverterOptionUInt8.read(from: &buf), samples: try FfiConverterOptionUInt8.read(from: &buf), think: try FfiConverterOptionUInt32.read(from: &buf)
+        )
+
+        case 5: return .transcribe(audio: try FfiConverterTypeTaskUploadNative.read(from: &buf), language: try FfiConverterOptionString.read(from: &buf)
+        )
+
+        case 6: return .ocr(document: try FfiConverterTypeTaskUploadNative.read(from: &buf), pages: try FfiConverterOptionString.read(from: &buf), maxPages: try FfiConverterOptionUInt32.read(from: &buf)
+        )
+
+        case 7: return .imageSimilarity(image: try FfiConverterTypeTaskUploadNative.read(from: &buf), labels: try FfiConverterSequenceString.read(from: &buf), topK: try FfiConverterOptionUInt64.read(from: &buf)
+        )
+
+        case 8: return .depth(image: try FfiConverterTypeTaskUploadNative.read(from: &buf), outputResolution: try FfiConverterOptionString.read(from: &buf), preview: try FfiConverterBool.read(from: &buf)
+        )
+
+        case 9: return .classify(image: try FfiConverterTypeTaskUploadNative.read(from: &buf), topK: try FfiConverterOptionUInt64.read(from: &buf)
+        )
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TaskRequestNative, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case let .embed(input):
+            writeInt(&buf, Int32(1))
+            FfiConverterSequenceString.write(input, into: &buf)
+
+
+        case let .rerank(query,documents,topN):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(query, into: &buf)
+            FfiConverterSequenceString.write(documents, into: &buf)
+            FfiConverterOptionUInt64.write(topN, into: &buf)
+
+
+        case let .synthesize(input,voice,responseFormat,speed):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(input, into: &buf)
+            FfiConverterString.write(voice, into: &buf)
+            FfiConverterOptionString.write(responseFormat, into: &buf)
+            FfiConverterOptionFloat.write(speed, into: &buf)
+
+
+        case let .decide(input,schemaJson,steps,samples,think):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(input, into: &buf)
+            FfiConverterString.write(schemaJson, into: &buf)
+            FfiConverterOptionUInt8.write(steps, into: &buf)
+            FfiConverterOptionUInt8.write(samples, into: &buf)
+            FfiConverterOptionUInt32.write(think, into: &buf)
+
+
+        case let .transcribe(audio,language):
+            writeInt(&buf, Int32(5))
+            FfiConverterTypeTaskUploadNative.write(audio, into: &buf)
+            FfiConverterOptionString.write(language, into: &buf)
+
+
+        case let .ocr(document,pages,maxPages):
+            writeInt(&buf, Int32(6))
+            FfiConverterTypeTaskUploadNative.write(document, into: &buf)
+            FfiConverterOptionString.write(pages, into: &buf)
+            FfiConverterOptionUInt32.write(maxPages, into: &buf)
+
+
+        case let .imageSimilarity(image,labels,topK):
+            writeInt(&buf, Int32(7))
+            FfiConverterTypeTaskUploadNative.write(image, into: &buf)
+            FfiConverterSequenceString.write(labels, into: &buf)
+            FfiConverterOptionUInt64.write(topK, into: &buf)
+
+
+        case let .depth(image,outputResolution,preview):
+            writeInt(&buf, Int32(8))
+            FfiConverterTypeTaskUploadNative.write(image, into: &buf)
+            FfiConverterOptionString.write(outputResolution, into: &buf)
+            FfiConverterBool.write(preview, into: &buf)
+
+
+        case let .classify(image,topK):
+            writeInt(&buf, Int32(9))
+            FfiConverterTypeTaskUploadNative.write(image, into: &buf)
+            FfiConverterOptionUInt64.write(topK, into: &buf)
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTaskRequestNative_lift(_ buf: RustBuffer) throws -> TaskRequestNative {
+    return try FfiConverterTypeTaskRequestNative.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTaskRequestNative_lower(_ value: TaskRequestNative) -> RustBuffer {
+    return FfiConverterTypeTaskRequestNative.lower(value)
+}
+
+
+
+
+public enum TaskResponseNative: Equatable, Hashable {
+
+    case embed(embeddings: [[Float]], usageJson: String?
+    )
+    case rerank(results: [RankedDocumentNative]
+    )
+    case synthesize(audio: Data, contentType: String
+    )
+    case decide(valueJson: String, confidence: Float?, probabilities: [String: Float]
+    )
+    case transcribe(text: String, language: String?, segments: [TranscriptSegmentNative]
+    )
+    case ocr(text: String, markdown: String, pages: [OcrPageNative]
+    )
+    case imageSimilarity(scores: [LabelScoreNative], scoreType: String
+    )
+    case depth(width: UInt32, height: UInt32, units: String, values: [Float], preview: DepthPreviewNative?
+    )
+    case classify(scores: [LabelScoreNative], scoreType: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension TaskResponseNative: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTaskResponseNative: FfiConverterRustBuffer {
+    typealias SwiftType = TaskResponseNative
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TaskResponseNative {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .embed(embeddings: try FfiConverterSequenceSequenceFloat.read(from: &buf), usageJson: try FfiConverterOptionString.read(from: &buf)
+        )
+
+        case 2: return .rerank(results: try FfiConverterSequenceTypeRankedDocumentNative.read(from: &buf)
+        )
+
+        case 3: return .synthesize(audio: try FfiConverterData.read(from: &buf), contentType: try FfiConverterString.read(from: &buf)
+        )
+
+        case 4: return .decide(valueJson: try FfiConverterString.read(from: &buf), confidence: try FfiConverterOptionFloat.read(from: &buf), probabilities: try FfiConverterDictionaryStringFloat.read(from: &buf)
+        )
+
+        case 5: return .transcribe(text: try FfiConverterString.read(from: &buf), language: try FfiConverterOptionString.read(from: &buf), segments: try FfiConverterSequenceTypeTranscriptSegmentNative.read(from: &buf)
+        )
+
+        case 6: return .ocr(text: try FfiConverterString.read(from: &buf), markdown: try FfiConverterString.read(from: &buf), pages: try FfiConverterSequenceTypeOcrPageNative.read(from: &buf)
+        )
+
+        case 7: return .imageSimilarity(scores: try FfiConverterSequenceTypeLabelScoreNative.read(from: &buf), scoreType: try FfiConverterString.read(from: &buf)
+        )
+
+        case 8: return .depth(width: try FfiConverterUInt32.read(from: &buf), height: try FfiConverterUInt32.read(from: &buf), units: try FfiConverterString.read(from: &buf), values: try FfiConverterSequenceFloat.read(from: &buf), preview: try FfiConverterOptionTypeDepthPreviewNative.read(from: &buf)
+        )
+
+        case 9: return .classify(scores: try FfiConverterSequenceTypeLabelScoreNative.read(from: &buf), scoreType: try FfiConverterString.read(from: &buf)
+        )
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TaskResponseNative, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case let .embed(embeddings,usageJson):
+            writeInt(&buf, Int32(1))
+            FfiConverterSequenceSequenceFloat.write(embeddings, into: &buf)
+            FfiConverterOptionString.write(usageJson, into: &buf)
+
+
+        case let .rerank(results):
+            writeInt(&buf, Int32(2))
+            FfiConverterSequenceTypeRankedDocumentNative.write(results, into: &buf)
+
+
+        case let .synthesize(audio,contentType):
+            writeInt(&buf, Int32(3))
+            FfiConverterData.write(audio, into: &buf)
+            FfiConverterString.write(contentType, into: &buf)
+
+
+        case let .decide(valueJson,confidence,probabilities):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(valueJson, into: &buf)
+            FfiConverterOptionFloat.write(confidence, into: &buf)
+            FfiConverterDictionaryStringFloat.write(probabilities, into: &buf)
+
+
+        case let .transcribe(text,language,segments):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(text, into: &buf)
+            FfiConverterOptionString.write(language, into: &buf)
+            FfiConverterSequenceTypeTranscriptSegmentNative.write(segments, into: &buf)
+
+
+        case let .ocr(text,markdown,pages):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(text, into: &buf)
+            FfiConverterString.write(markdown, into: &buf)
+            FfiConverterSequenceTypeOcrPageNative.write(pages, into: &buf)
+
+
+        case let .imageSimilarity(scores,scoreType):
+            writeInt(&buf, Int32(7))
+            FfiConverterSequenceTypeLabelScoreNative.write(scores, into: &buf)
+            FfiConverterString.write(scoreType, into: &buf)
+
+
+        case let .depth(width,height,units,values,preview):
+            writeInt(&buf, Int32(8))
+            FfiConverterUInt32.write(width, into: &buf)
+            FfiConverterUInt32.write(height, into: &buf)
+            FfiConverterString.write(units, into: &buf)
+            FfiConverterSequenceFloat.write(values, into: &buf)
+            FfiConverterOptionTypeDepthPreviewNative.write(preview, into: &buf)
+
+
+        case let .classify(scores,scoreType):
+            writeInt(&buf, Int32(9))
+            FfiConverterSequenceTypeLabelScoreNative.write(scores, into: &buf)
+            FfiConverterString.write(scoreType, into: &buf)
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTaskResponseNative_lift(_ buf: RustBuffer) throws -> TaskResponseNative {
+    return try FfiConverterTypeTaskResponseNative.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTaskResponseNative_lower(_ value: TaskResponseNative) -> RustBuffer {
+    return FfiConverterTypeTaskResponseNative.lower(value)
+}
+
+
+
+
+public enum TaskRoutingNative: Equatable, Hashable {
+
+    case localFirst
+    case localOnly
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension TaskRoutingNative: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTaskRoutingNative: FfiConverterRustBuffer {
+    typealias SwiftType = TaskRoutingNative
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TaskRoutingNative {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .localFirst
+
+        case 2: return .localOnly
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TaskRoutingNative, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .localFirst:
+            writeInt(&buf, Int32(1))
+
+
+        case .localOnly:
+            writeInt(&buf, Int32(2))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTaskRoutingNative_lift(_ buf: RustBuffer) throws -> TaskRoutingNative {
+    return try FfiConverterTypeTaskRoutingNative.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTaskRoutingNative_lower(_ value: TaskRoutingNative) -> RustBuffer {
+    return FfiConverterTypeTaskRoutingNative.lower(value)
+}
+
+
+
+
 
 public protocol NativeRuntimeProgressListener: AnyObject, Sendable {
 
@@ -2363,6 +3443,30 @@ public func FfiConverterCallbackInterfaceOpenAiStreamListener_lower(_ v: OpenAiS
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionUInt8: FfiConverterRustBuffer {
+    typealias SwiftType = UInt8?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt8.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt8.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionUInt16: FfiConverterRustBuffer {
     typealias SwiftType = UInt16?
 
@@ -2435,6 +3539,30 @@ fileprivate struct FfiConverterOptionUInt64: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionFloat: FfiConverterRustBuffer {
+    typealias SwiftType = Float?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterFloat.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterFloat.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
     typealias SwiftType = String?
 
@@ -2451,6 +3579,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDepthPreviewNative: FfiConverterRustBuffer {
+    typealias SwiftType = DepthPreviewNative?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDepthPreviewNative.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDepthPreviewNative.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -2631,6 +3783,31 @@ fileprivate struct FfiConverterSequenceTypeInstalledNativeRuntimeNative: FfiConv
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeLabelScoreNative: FfiConverterRustBuffer {
+    typealias SwiftType = [LabelScoreNative]
+
+    public static func write(_ value: [LabelScoreNative], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLabelScoreNative.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LabelScoreNative] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LabelScoreNative]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLabelScoreNative.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeModelNative: FfiConverterRustBuffer {
     typealias SwiftType = [ModelNative]
 
@@ -2650,6 +3827,180 @@ fileprivate struct FfiConverterSequenceTypeModelNative: FfiConverterRustBuffer {
             seq.append(try FfiConverterTypeModelNative.read(from: &buf))
         }
         return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeOcrPageNative: FfiConverterRustBuffer {
+    typealias SwiftType = [OcrPageNative]
+
+    public static func write(_ value: [OcrPageNative], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeOcrPageNative.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [OcrPageNative] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [OcrPageNative]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeOcrPageNative.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeRankedDocumentNative: FfiConverterRustBuffer {
+    typealias SwiftType = [RankedDocumentNative]
+
+    public static func write(_ value: [RankedDocumentNative], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeRankedDocumentNative.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [RankedDocumentNative] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [RankedDocumentNative]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeRankedDocumentNative.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeTranscriptSegmentNative: FfiConverterRustBuffer {
+    typealias SwiftType = [TranscriptSegmentNative]
+
+    public static func write(_ value: [TranscriptSegmentNative], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTranscriptSegmentNative.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [TranscriptSegmentNative] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [TranscriptSegmentNative]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTranscriptSegmentNative.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceSequenceFloat: FfiConverterRustBuffer {
+    typealias SwiftType = [[Float]]
+
+    public static func write(_ value: [[Float]], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterSequenceFloat.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [[Float]] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [[Float]]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterSequenceFloat.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryStringFloat: FfiConverterRustBuffer {
+    public static func write(_ value: [String: Float], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterFloat.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String: Float] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [String: Float]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterString.read(from: &buf)
+            let value = try FfiConverterFloat.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
+    }
+}
+private let UNIFFI_RUST_FUTURE_POLL_READY: Int8 = 0
+private let UNIFFI_RUST_FUTURE_POLL_WAKE: Int8 = 1
+
+fileprivate let uniffiContinuationHandleMap = UniffiHandleMap<UnsafeContinuation<Int8, Never>>()
+
+fileprivate func uniffiRustCallAsync<F, T>(
+    rustFutureFunc: () -> UInt64,
+    pollFunc: (UInt64, @escaping UniffiRustFutureContinuationCallback, UInt64) -> (),
+    completeFunc: (UInt64, UnsafeMutablePointer<RustCallStatus>) -> F,
+    freeFunc: (UInt64) -> (),
+    liftFunc: (F) throws -> T,
+    errorHandler: ((RustBuffer) throws -> Swift.Error)?
+) async throws -> T {
+    // Make sure to call the ensure init function since future creation doesn't have a
+    // RustCallStatus param, so doesn't use makeRustCall()
+    uniffiEnsureMeshllmFfiInitialized()
+    let rustFuture = rustFutureFunc()
+    defer {
+        freeFunc(rustFuture)
+    }
+    var pollResult: Int8;
+    repeat {
+        pollResult = await withUnsafeContinuation {
+            pollFunc(
+                rustFuture,
+                { handle, pollResult in
+                    uniffiFutureContinuationCallback(handle: handle, pollResult: pollResult)
+                },
+                uniffiContinuationHandleMap.insert(obj: $0)
+            )
+        }
+    } while pollResult != UNIFFI_RUST_FUTURE_POLL_READY
+
+    return try liftFunc(makeRustCall(
+        { completeFunc(rustFuture, $0) },
+        errorHandler: errorHandler
+    ))
+}
+
+// Callback handlers for an async calls.  These are invoked by Rust when the future is ready.  They
+// lift the return value or error and resume the suspended function.
+fileprivate func uniffiFutureContinuationCallback(handle: UInt64, pollResult: Int8) {
+    if let continuation = try? uniffiContinuationHandleMap.remove(handle: handle) {
+        continuation.resume(returning: pollResult)
+    } else {
+        print("uniffiFutureContinuationCallback invalid handle")
     }
 }
 public func currentMeshVersion() -> String  {
@@ -2817,6 +4168,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_meshllm_ffi_checksum_method_meshnodehandle_runtime_capacity() != 26263) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_meshllm_ffi_checksum_method_meshnodehandle_run_task_native() != 54817) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_meshllm_ffi_checksum_method_livetranscriptionnative_close_audio() != 32045) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -2833,6 +4187,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_meshllm_ffi_checksum_method_livetranscriptionnative_stop_json() != 12637) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_meshllm_ffi_checksum_method_taskcancellationnative_cancel() != 46646) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_meshllm_ffi_checksum_constructor_taskcancellationnative_new() != 483) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_meshllm_ffi_checksum_method_nativeruntimeprogresslistener_on_progress() != 47323) {

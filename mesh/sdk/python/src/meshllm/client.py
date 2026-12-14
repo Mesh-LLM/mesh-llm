@@ -3,13 +3,19 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import deque
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
 from threading import Lock
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from ._binding import native
+from .tasks import TaskRequest, TaskRouting, _run_task
 from .types import (
     LaneCapacity,
+    LiveTranscriptionEvent,
+    LiveTranscriptionOptions,
+    MeshError,
     MeshModel,
     MeshModelPage,
     MeshModelProvider,
@@ -23,12 +29,17 @@ from .types import (
     Status,
 )
 
+if TYPE_CHECKING:
+    from .tasks import TaskResponse
+
 _MAX_STREAM_EVENTS = 256
 _NO_EVENT = object()
 _TaskResult = TypeVar("_TaskResult")
+# Closing must remain possible when the default executor is busy with native reads.
+_LIVE_CLOSE_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mesh-live-close")
 
 
-async def _await_owned_task(task: asyncio.Task[_TaskResult]) -> _TaskResult:
+async def _await_owned_task(task: asyncio.Future[_TaskResult]) -> _TaskResult:
     """Keep waiting for owned cleanup even when the caller cancels repeatedly."""
     while True:
         try:
@@ -56,6 +67,30 @@ async def _stop_node_after_start(task: asyncio.Task[None], handle: Any) -> None:
     except Exception:
         return
     await asyncio.to_thread(handle.stop)
+
+
+async def _close_live_after_start(task: asyncio.Task[object]) -> None:
+    try:
+        handle = await task
+    except asyncio.CancelledError:
+        return
+    except Exception:
+        return
+    await LiveTranscription(handle).close()
+
+
+def _live_event_from_json(value: Any) -> LiveTranscriptionEvent:
+    if not isinstance(value, dict) or not isinstance(value.get("type"), str):
+        raise MeshError("invalid live transcription event")
+    return LiveTranscriptionEvent(
+        type=value["type"],
+        item_id=value.get("item_id"),
+        audio_start_ms=value.get("audio_start_ms"),
+        audio_end_ms=value.get("audio_end_ms"),
+        text=value.get("text"),
+        transcript=value.get("transcript"),
+        message=value.get("message"),
+    )
 
 
 def _model_from_native(model: object) -> Model:
@@ -361,6 +396,84 @@ class Inference:
             await stream.aclose()
 
 
+class LiveTranscription:
+    """Send audio and read events concurrently. Stop or close to end the session."""
+
+    def __init__(self, handle: Any) -> None:
+        self._handle = handle
+        self._close_task: asyncio.Future[None] | None = None
+
+    async def _cancel_call(self, call: asyncio.Task[object]) -> None:
+        await self.close()
+        try:
+            await call
+        except Exception:
+            # Closing can make the pending native operation report an error.
+            # The cancelling caller receives CancelledError instead.
+            pass
+
+    async def _call(
+        self, operation: Callable[..., _TaskResult], *args: object,
+    ) -> _TaskResult:
+        call = asyncio.create_task(asyncio.to_thread(operation, *args))
+        try:
+            return await asyncio.shield(call)
+        except asyncio.CancelledError:
+            cleanup = asyncio.create_task(self._cancel_call(call))
+            await _await_owned_task(cleanup)
+            raise
+
+    async def send_audio(self, samples: Sequence[int]) -> None:
+        """Send signed 16-bit mono PCM at the configured sample rate."""
+        await self._call(self._handle.send_audio, list(samples))
+
+    async def send_audio_f32(self, samples: Sequence[float]) -> None:
+        """Send mono floating-point PCM. The native SDK clips samples to [-1, 1]."""
+        await self._call(self._handle.send_audio_f32, list(samples))
+
+    async def commit(self) -> None:
+        """End the current turn and leave its events available to read."""
+        await self._call(self._handle.commit)
+
+    async def next_event(self) -> LiveTranscriptionEvent | None:
+        """Read the next event, or return None once the session and queue end."""
+        payload = await self._call(self._handle.next_event_json)
+        return None if payload is None else _live_event_from_json(json.loads(payload))
+
+    async def events(self) -> AsyncIterator[LiveTranscriptionEvent]:
+        """Yield session events. Closing the iterator also closes the session."""
+        try:
+            while (event := await self.next_event()) is not None:
+                yield event
+        finally:
+            await self.close()
+
+    async def stop(self) -> list[LiveTranscriptionEvent]:
+        """Finish transcription and collect events the reader has not consumed."""
+        payload = json.loads(await self._call(self._handle.stop_json))
+        if not isinstance(payload, list):
+            raise MeshError("invalid live transcription event list")
+        return [_live_event_from_json(event) for event in payload]
+
+    async def close(self) -> None:
+        """Abandon the session without waiting for a transcript."""
+        if self._close_task is None:
+            self._close_task = asyncio.get_running_loop().run_in_executor(
+                _LIVE_CLOSE_EXECUTOR, self._handle.close_audio,
+            )
+        try:
+            await asyncio.shield(self._close_task)
+        except asyncio.CancelledError:
+            await _await_owned_task(self._close_task)
+            raise
+
+    async def __aenter__(self) -> LiveTranscription:
+        return self
+
+    async def __aexit__(self, exc_type: object, exc: object, traceback: object) -> None:
+        await self.close()
+
+
 class Node:
     """An embedded mesh node in client, serve, or combined mode."""
 
@@ -401,6 +514,27 @@ class Node:
                 _stop_node_after_start(start_task, self._handle)
             )
             await _await_owned_task(cleanup_task)
+            raise
+
+    async def run_task(
+        self, model: str, request: TaskRequest, *, routing: TaskRouting = TaskRouting.LOCAL_FIRST,
+    ) -> TaskResponse:
+        """Run an in-process task. Cancelling the coroutine cancels the request."""
+        return await _run_task(self._handle, model, request, routing)
+
+    async def start_live_transcription(
+        self, options: LiveTranscriptionOptions = LiveTranscriptionOptions(),
+    ) -> LiveTranscription:
+        """Start an in-process session with a locally loaded speech model."""
+        payload = json.dumps(asdict(options), allow_nan=False)
+        start = asyncio.create_task(
+            asyncio.to_thread(self._handle.start_live_transcription_json, payload)
+        )
+        try:
+            return LiveTranscription(await asyncio.shield(start))
+        except asyncio.CancelledError:
+            cleanup = asyncio.create_task(_close_live_after_start(start))
+            await _await_owned_task(cleanup)
             raise
 
     async def stop(self) -> None:

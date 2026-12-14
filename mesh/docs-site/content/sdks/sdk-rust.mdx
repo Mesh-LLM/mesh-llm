@@ -124,6 +124,74 @@ capabilities, runtime context limits and thinking/payment observations stay with
 the provider that supplied them. Missing metadata means unknown. See
 [Mesh model discovery](/docs/capabilities/model-discovery/) for the complete contract.
 
+## Run a task on this node only
+
+Start the embedded node with `MeshNode::builder().serve()` to load local models
+with SDK inference enabled. Use a model ID from native discovery.
+`run_task` prefers a compatible local provider and can select a peer. Choose
+`TaskRouting::LocalOnly` to require a provider on this node. The example
+assumes each model alias is configured for the corresponding workload and the
+audio, PDF, and image variables contain bytes read from those files.
+
+```rust,no_run
+use mesh_llm_sdk::task::{TaskRequest, TaskResponse, TaskRouting, TaskUpload};
+use serde_json::json;
+
+let audio = TaskUpload::new(wav_bytes).filename("speech.wav").content_type("audio/wav");
+let document = TaskUpload::new(pdf_bytes).filename("scan.pdf").content_type("application/pdf");
+let image = TaskUpload::new(image_bytes).filename("photo.png").content_type("image/png");
+let choice_schema = json!({
+    "type": "object",
+    "properties": {"choice": {"type": "string", "enum": ["keep", "discard"]}},
+    "required": ["choice"],
+    "additionalProperties": false
+});
+let tasks = [
+    ("embedder", TaskRequest::Embed { input: vec!["mesh inference".into()] }),
+    ("reranker", TaskRequest::Rerank {
+        query: "shipping".into(), documents: vec!["shipping".into(), "returns".into()], top_n: Some(1),
+    }),
+    ("tts", TaskRequest::Synthesize {
+        input: "Hello".into(), voice: "alloy".into(), response_format: Some("wav".into()), speed: None,
+    }),
+    ("decider", TaskRequest::Decide {
+        input: "Keep the receipt?".into(), schema: choice_schema, steps: None, samples: None, think: None,
+    }),
+    ("speech-file", TaskRequest::Transcribe { audio, language: Some("en".into()) }),
+    ("ocr", TaskRequest::Ocr { document, pages: Some("1-2".into()), max_pages: None }),
+    ("image-search", TaskRequest::ImageSimilarity {
+        image: image.clone(), labels: vec!["cat".into(), "dog".into()], top_k: Some(1),
+    }),
+    ("depth", TaskRequest::Depth { image: image.clone(), output_resolution: Some("native".into()), preview: true }),
+    ("classifier", TaskRequest::Classify { image, top_k: Some(3) }),
+];
+
+for (model, request) in tasks {
+    let response = node.run_task_with_routing(model, request, TaskRouting::LocalOnly).await?;
+    match response {
+        TaskResponse::Embed { embeddings, .. } => println!("{:?}", embeddings.first()),
+        TaskResponse::Rerank { results } => println!("{:?}", results.first()),
+        TaskResponse::Synthesize { audio, content_type } => println!("{content_type}: {} bytes", audio.len()),
+        TaskResponse::Decide { value, .. } => println!("{}", value["choice"]),
+        TaskResponse::Transcribe { text, .. } | TaskResponse::Ocr { text, .. } => println!("{text}"),
+        TaskResponse::ImageSimilarity { scores, .. } | TaskResponse::Classify { scores, .. } => {
+            println!("{:?}", scores.first());
+        }
+        TaskResponse::Depth { width, height, values, .. } => {
+            println!("{width}×{height}: {} depth values", values.len());
+        }
+    }
+}
+```
+
+Configured on-demand models are eligible. Local ONNX media tasks need the
+`onnx-task-runtime` feature and a compatible ONNX Runtime for the target
+platform. Use `run_task_with_routing_cancellable` to pass a caller cancellation
+future. A `TaskError` includes its kind, affected model when available, and
+advertised operations. A local-only request with no eligible provider reports
+`TaskErrorKind::ModelUnavailable`. For local-only ONNX media requests such as OCR,
+a build without `onnx-task-runtime` returns `TaskErrorKind::Unsupported`.
+
 ## Inference and OCR
 
 Compatibility inference uses the node's HTTP listener. `request` and `stream`

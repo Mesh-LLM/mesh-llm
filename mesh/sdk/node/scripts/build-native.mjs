@@ -12,7 +12,9 @@ const cargoArgs = [
   'mesh-llm-nodejs',
   '--no-default-features',
   '--features',
-  'embedded-runtime'
+  process.env.MESH_NODE_ONNX_TASK_RUNTIME === '1'
+    ? 'embedded-runtime,onnx-task-runtime'
+    : 'embedded-runtime'
 ]
 if (profile === 'release') cargoArgs.push('--release')
 if (profile === 'release' && process.platform === 'darwin') {
