@@ -629,6 +629,11 @@ runtime. Set `runtime.native_runtime.download = false` in `config.toml` (or
 installed runtimes, for example when a package manager ships them.
 `mesh-llm runtime install` is not affected.
 
+A package that ships the runtimes can make that the default: build with
+`MESH_LLM_BUILD_NO_RUNTIME_DOWNLOAD=1`. Startup then downloads nothing unless
+`runtime.native_runtime.download = true` or `MESH_LLM_NO_RUNTIME_DOWNLOAD=0`
+says so.
+
 Native runtimes are built and published by Skippy. `mesh-llm` looks for them
 in this order:
 

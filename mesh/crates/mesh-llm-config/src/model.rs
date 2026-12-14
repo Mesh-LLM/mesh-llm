@@ -1,5 +1,6 @@
 mod built_in_schema;
 mod multimodal;
+mod native_runtime;
 mod network;
 mod private;
 mod profile;
@@ -16,6 +17,7 @@ pub use built_in_schema::{
 };
 pub use multimodal::MultimodalConfig;
 pub(crate) use multimodal::merge_multimodal;
+pub use native_runtime::NativeRuntimeConfig;
 pub use network::{DnsFallbackMode, NetworkConfig};
 pub use private::{PrivateConfig, is_node_id};
 pub use receipts::{DEFAULT_AUDIT_THREADS, MAX_AUDIT_THREADS, ReceiptsConfig};
@@ -287,31 +289,6 @@ impl KvDiskTierConfig {
     pub fn effective_minimum_free_mib(&self) -> u64 {
         self.minimum_free_mib
             .unwrap_or(DEFAULT_KV_DISK_MINIMUM_FREE_MIB)
-    }
-}
-
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
-pub struct NativeRuntimeConfig {
-    #[serde(default)]
-    pub mesh_version: Option<String>,
-    #[serde(default)]
-    pub skippy_abi: Option<String>,
-    #[serde(default)]
-    pub selection: Option<String>,
-    /// Whether startup may fetch the release catalog and download a runtime.
-    /// Unset means yes; off, only bundled and installed runtimes load.
-    /// `mesh-llm runtime install` ignores it.
-    #[serde(default)]
-    pub download: Option<bool>,
-    /// Set by `MESH_LLM_NO_RUNTIME_DOWNLOAD` for this process only. Never
-    /// saved, so an applied config cannot write the variable into `config.toml`.
-    #[serde(skip)]
-    pub download_override: Option<bool>,
-}
-
-impl NativeRuntimeConfig {
-    pub fn download_enabled(&self) -> bool {
-        self.download_override.or(self.download) != Some(false)
     }
 }
 
