@@ -1,0 +1,104 @@
+---
+title: "Packaging"
+description: "Building mesh-llm as a distribution package"
+---
+
+# Packaging mesh-llm
+
+This page is for people who package mesh-llm for a distribution or a package
+manager: what to build, what to ship beside it, and which defaults to set so
+the package manager stays in charge of what is installed.
+
+A package has two parts: the `mesh-llm` host binary from this repository, and
+at least one native runtime from [Skippy](https://github.com/Mesh-LLM/skippy).
+They are built and versioned separately.
+
+## Shortest build
+
+```bash
+pnpm --dir mesh/crates/mesh-llm-ui install --frozen-lockfile
+cargo fetch --locked
+
+# From here on no network is needed.
+pnpm --dir mesh/crates/mesh-llm-ui build
+cargo build --frozen --release --package mesh-llm --bin mesh-llm
+```
+
+`just mesh release` runs the same host-only build. Plain `just build` also
+downloads or builds a Skippy runtime next to the binary, which a package does
+not want.
+
+The repository's Cargo configuration compiles through `sccache` and its own
+linker scripts. To use the plain compiler and linker:
+
+```bash
+export CARGO_BUILD_RUSTC_WRAPPER=
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=cc
+```
+
+## What mesh-llm does with the runtime
+
+mesh-llm loads a native runtime at startup and serves models through it. Each
+release works with one Skippy release, which `scripts/skippy-pin.sh` prints
+(repository, commit and version). Package that Skippy release and make the
+mesh-llm package depend on it.
+
+Runtimes are looked up in the order listed in the
+[CLI reference](/docs/reference/cli/). For a package, two places matter:
+
+- `native-runtimes/` beside the executable, or `lib/skippy/native-runtimes`
+  under the install prefix, for example `/usr/lib/skippy/native-runtimes` for
+  `/usr/bin/mesh-llm`;
+- any directory in `MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR`, for layouts that fit
+  neither.
+
+`mesh-llm runtime list` shows what was found. Skippy's
+`scripts/package-native-runtime.sh` builds a runtime; its `--id-suffix` marks
+your build in that list, and `SKIPPY_NATIVE_RUNTIME_RANK` makes it preferred
+over a downloaded one.
+
+## Defaults a package should set
+
+| Behavior | Default | For a package |
+|---|---|---|
+| Startup downloads a missing runtime, for example a GPU runtime the package did not install | on | `MESH_LLM_NO_RUNTIME_DOWNLOAD=1` or `runtime.native_runtime.download = false` |
+| Startup checks for a newer release | on | `MESH_LLM_NO_UPDATE_CHECK=1` or `updates.check = false` |
+| Anonymous analytics | off in a source build | nothing to do: only builds with a compiled-in key report, see [Analytics](/docs/reference/analytics/) |
+
+Both variables are read at run time, so a package sets them in its service
+unit or a wrapper.
+
+## Running as a system service
+
+`mesh-llm setup --service` installs a service for the current user. A package
+that ships a system service gives it a home directory of its own, because
+mesh-llm keeps its identity, configuration and model cache under `HOME`:
+
+```ini
+[Service]
+Environment=HOME=/var/lib/mesh-llm
+StateDirectory=mesh-llm
+DynamicUser=yes
+ExecStart=/usr/bin/mesh-llm serve
+```
+
+## What commonly goes wrong
+
+- **A test fails in a clean build environment.**
+  `cargo test --frozen --package mesh-llm` is meant to pass offline. Report a
+  test that needs the network, the real home directory or a CA bundle as a bug.
+- **A GPU is present but unused.** mesh-llm warns when a GPU has no matching
+  runtime installed. Ship one runtime package per backend and let users pick.
+- **Users run `mesh-llm update` or `mesh-llm runtime install`.** Both write
+  outside the package manager. Say in the package's install notes to update
+  through the package manager.
+- **The runtime is slow on CPU.** A runtime built from source with
+  `SOURCE_DATE_EPOCH` set loses its x86 SIMD code paths
+  ([Mesh-LLM/skippy#467](https://github.com/Mesh-LLM/skippy/pull/467)).
+
+## Where the details are
+
+- Runtime lookup order and `runtime` commands: [CLI reference](/docs/reference/cli/)
+- Every setting and its environment override: [Configuration reference](/docs/configuration/config-reference/)
+- Updating an installed mesh-llm: [Updating Mesh](/docs/getting-started/updating-mesh/)
+- License: `Apache-2.0 OR MIT`, text in `LICENSE`
