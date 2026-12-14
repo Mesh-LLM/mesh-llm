@@ -143,11 +143,14 @@ async fn serve(
 ) -> Result<u64, Stop> {
     let lookup_cancel = cancel.clone();
     let digest = request.digest.clone();
-    let found = tokio::task::spawn_blocking(move || {
+    let lookup = tokio::task::spawn_blocking(move || {
         store.open_by_digest(&digest, &|| !lookup_cancel.is_stopped())
-    })
-    .await
-    .map_err(|join| Stop::Failed(format!("evidence lookup failed: {join}")))?;
+    });
+    // The blocking worker stops at its next check; the request itself ends now.
+    let found = cancel
+        .unless_stopped(lookup)
+        .await?
+        .map_err(|join| Stop::Failed(format!("evidence lookup failed: {join}")))?;
     let OpenEvidence { file, len } = match found {
         Ok(Some(found)) => found,
         Ok(None) => return Err(Stop::Failed("receipt evidence not found".into())),
@@ -501,17 +504,22 @@ mod tests {
         });
         let cancel = Arc::new(Cancel::default());
         let revoker = cancel.clone();
+        let revoked_at = Arc::new(std::sync::Mutex::new(None));
+        let record = revoked_at.clone();
         tokio::spawn(async move {
             // after the host is connected and its writes are blocked
             accepted_rx.await.unwrap();
             tokio::time::sleep(Duration::from_secs(1)).await;
+            *record.lock().unwrap() = Some(tokio::time::Instant::now());
             revoker.stop();
         });
-        let started = tokio::time::Instant::now();
         let stop = serve(store, request, cancel).await.expect_err("stopped");
+        let done = tokio::time::Instant::now();
         assert!(matches!(stop, Stop::Cancelled));
+        // measured from the revocation, so a slow lookup cannot fail it
+        let revoked_at = revoked_at.lock().unwrap().expect("revoked");
         assert!(
-            started.elapsed() < Duration::from_secs(10),
+            done.duration_since(revoked_at) < Duration::from_secs(10),
             "the revocation waited for the plugin's write timeout"
         );
     }

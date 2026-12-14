@@ -1514,8 +1514,14 @@ allow_receipt_evidence = true
   system credentials, and a connection has at most two requests open.
 - Retention does not change: the node still keeps 64 files and 1 GiB, oldest
   removed first, so fetch right after the event.
+- An `exchange_finished` without `receipt_evidence_digest` has nothing to
+  fetch: a node with no state directory, a failed write or a strike keeps no
+  file. A plugin must handle an absent digest.
 - The setting is read on every request and about every quarter second while
-  one runs: turning it off aborts a transfer in flight. A request also stops
+  one runs: turning it off aborts a transfer in flight. Turning it off takes
+  effect once the config is applied to the running node (an owner-control
+  config apply is live) or the node restarts; editing the file alone does not
+  revoke access on a node that keeps running. A request also stops
   after 10 minutes, when the plugin stops reading for 30 seconds, or when the
   plugin disconnects. A plugin has one request at a time.
 - A `{"refused_receipt": ...}` file is returned as stored;
