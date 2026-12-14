@@ -352,6 +352,22 @@ pub(crate) fn descriptor_supports_audio_upload(
     }
 }
 
+/// Realtime use is explicit for file-transcription models. Legacy speech
+/// recognition descriptors implied the capability through their workload.
+pub(crate) fn descriptor_supports_live_transcription(descriptor: &ServedModelDescriptor) -> bool {
+    descriptor
+        .metadata
+        .as_ref()
+        .is_some_and(|metadata| match metadata.workload_class {
+            Some(ModelWorkloadClass::SpeechRecognition) => true,
+            Some(ModelWorkloadClass::Transcription) => metadata
+                .operations
+                .iter()
+                .any(|operation| operation == "live_transcription"),
+            _ => false,
+        })
+}
+
 /// System One is a runtime-verified endpoint capability, independent of the
 /// model's primary workload class.
 pub(crate) fn descriptor_supports_system_one(descriptor: &ServedModelDescriptor) -> bool {
@@ -379,6 +395,11 @@ pub(super) fn model_satisfies_request_workload(
         descriptors.iter().any(|descriptor| {
             descriptor_matches_routable_name(descriptor, model)
                 && descriptor_supports_audio_upload(descriptor, path)
+        })
+    } else if path.split('?').next() == Some("/v1/realtime") {
+        descriptors.iter().any(|descriptor| {
+            descriptor_matches_routable_name(descriptor, model)
+                && descriptor_supports_live_transcription(descriptor)
         })
     } else {
         model_satisfies_workload_class(model, workload, descriptors)

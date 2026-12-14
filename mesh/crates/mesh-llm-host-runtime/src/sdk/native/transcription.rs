@@ -15,7 +15,7 @@ pub struct TranscriptionSession {
     pub events: TranscriptionEvents,
 }
 
-/// Dropping either half cancels the backend and releases runtime admission.
+/// Dropping either half cancels the backend. Admission is held until its output closes.
 pub struct TranscriptionAudio {
     input: mpsc::Sender<RealtimeInput>,
     context: InferenceRequestContext,
@@ -33,18 +33,20 @@ impl TranscriptionSession {
         context: InferenceRequestContext,
         lifetime: impl Send + 'static,
     ) -> Self {
-        let cancellation = context.cancellation_token();
-        tokio::spawn(async move {
-            let _lifetime = lifetime;
-            cancellation.cancelled().await;
-        });
+        let (events, output) = mpsc::channel(16);
+        tokio::spawn(relay_events(
+            session.output,
+            events,
+            context.clone(),
+            lifetime,
+        ));
         Self {
             audio: TranscriptionAudio {
                 input: session.input,
                 context: context.clone(),
             },
             events: TranscriptionEvents {
-                output: session.output,
+                output,
                 context,
                 finished: false,
             },
@@ -65,6 +67,49 @@ impl TranscriptionSession {
         });
         self
     }
+}
+
+async fn relay_events(
+    mut backend: mpsc::Receiver<RealtimeOutput>,
+    events: mpsc::Sender<RealtimeOutput>,
+    context: InferenceRequestContext,
+    lifetime: impl Send + 'static,
+) {
+    let _lifetime = lifetime;
+    let cancellation = context.cancellation_token();
+    loop {
+        let event = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => break,
+            _ = events.closed() => break,
+            event = backend.recv() => event,
+        };
+        let event = event.unwrap_or_else(|| RealtimeOutput::Failed {
+            message: "native transcription backend closed".into(),
+        });
+        let failed = matches!(event, RealtimeOutput::Failed { .. });
+        let delivered = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => false,
+            result = events.send(event) => result.is_ok(),
+        };
+        if !delivered {
+            break;
+        }
+        if failed {
+            // Let next_output deliver the error before admission drops and
+            // cancels the context. A caller that leaves closes the receiver.
+            tokio::select! {
+                _ = cancellation.cancelled() => {},
+                _ = events.closed() => {},
+            }
+            break;
+        }
+    }
+    context.cancel();
+    // Keep the backend receiver and admission alive while an active native
+    // pass observes cancellation and releases its resources.
+    while backend.recv().await.is_some() {}
 }
 
 impl TranscriptionAudio {
@@ -196,6 +241,7 @@ mod tests {
             assert_eq!(live.events.next_output().await, Some(event));
         }
         drop(live.audio);
+        drop(output);
         tokio::time::timeout(Duration::from_secs(5), released)
             .await
             .unwrap()
@@ -206,7 +252,7 @@ mod tests {
 
     #[tokio::test]
     async fn dropping_the_reader_cancels_a_blocked_audio_send_and_releases_admission() {
-        let (live, _input, _output, released) = fake();
+        let (live, _input, output, mut released) = fake();
         for _ in 0..256 {
             live.audio.send(RealtimeInput::Commit).await.unwrap();
         }
@@ -219,6 +265,11 @@ mod tests {
                 .unwrap()
                 .is_err()
         );
+        assert!(matches!(
+            released.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        ));
+        drop(output);
         tokio::time::timeout(Duration::from_secs(5), released)
             .await
             .unwrap()
@@ -227,15 +278,24 @@ mod tests {
 
     #[tokio::test]
     async fn runtime_shutdown_cancels_unpolled_audio_and_releases_admission() {
-        let (live, _input, _output, released) = fake();
+        let (live, _input, output, mut released) = fake();
         let (shutdown, watch) = watch::channel(false);
         let mut live = live.cancel_on_shutdown(watch);
+        let cancellation = live.audio.context.cancellation_token();
         shutdown.send_replace(true);
+        tokio::time::timeout(Duration::from_secs(5), cancellation.cancelled())
+            .await
+            .unwrap();
+        assert!(live.audio.send(RealtimeInput::Commit).await.is_err());
+        assert!(matches!(
+            released.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        ));
+        drop(output);
         tokio::time::timeout(Duration::from_secs(5), released)
             .await
             .unwrap()
             .unwrap();
-        assert!(live.audio.send(RealtimeInput::Commit).await.is_err());
         assert!(live.events.next_output().await.is_none());
     }
     #[tokio::test]
