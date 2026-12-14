@@ -170,12 +170,6 @@ fn validate_schema_contract_fixture_reports_stable_canonical_signatures() {
                 "error",
                 "rejected_field",
             ),
-            DiagnosticSignature::new(
-                "owner_control.advertise_addr",
-                "owner_control.advertise_addr",
-                "error",
-                "invalid_value",
-            ),
         ])
     );
 

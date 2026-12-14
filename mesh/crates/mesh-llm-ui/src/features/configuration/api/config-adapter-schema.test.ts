@@ -5,8 +5,7 @@ import {
   createConfigurationDefaultsValuesFromMeshConfig,
   createConfigurationIntegrationsFromSchema,
   createConfigurationMeshLLMSettingsFromSchema,
-  createConfigurationModelSettingsFromSchema,
-  createConfigurationNetworkSettingsFromSchema
+  createConfigurationModelSettingsFromSchema
 } from '@/features/configuration/api/config-adapter'
 import type { MeshModelRaw } from '@/lib/api/types'
 import { validateConfigurationSettingValue } from '@/features/configuration/components/settings/schema-field-validation'
@@ -693,7 +692,6 @@ describe('configuration schema and status adaptation', () => {
 
   it('uses backend-exported metadata for schema-covered controls without reviving hard-coded fallbacks', () => {
     const modelSettings = createConfigurationModelSettingsFromSchema(BACKEND_SCHEMA_REFERENCE)
-    const networkSettings = createConfigurationNetworkSettingsFromSchema(BACKEND_SCHEMA_REFERENCE)
     const integrations = createConfigurationIntegrationsFromSchema(BACKEND_SCHEMA_REFERENCE)
 
     const defaultsDevice = modelSettings.settings.find((setting) => setting.id === 'defaults.hardware.device')
@@ -757,41 +755,6 @@ describe('configuration schema and status adaptation', () => {
         placeholder: 'e.g. https://example.com/mmproj.gguf'
       },
       controlBehavior: { text_format: 'url' }
-    })
-
-    const advertiseAddr = networkSettings.settings.find((setting) => setting.id === 'owner_control.advertise_addr')
-    expect(advertiseAddr).toMatchObject({
-      valueSchema: { kind: 'socket_addr' },
-      control: { kind: 'text', name: 'advertise_addr', value: '' },
-      controlBehavior: {
-        enable_when: [
-          {
-            operator: 'present',
-            path: {
-              segments: [
-                { kind: 'field', name: 'owner_control' },
-                { kind: 'field', name: 'bind' }
-              ]
-            }
-          }
-        ],
-        disable_when: [
-          {
-            condition: {
-              operator: 'absent',
-              path: {
-                segments: [
-                  { kind: 'field', name: 'owner_control' },
-                  { kind: 'field', name: 'bind' }
-                ]
-              }
-            },
-            reason:
-              'owner_control.advertise_addr requires owner_control.bind so the advertised port is actually listening',
-            write_policy: 'omit_when_disabled'
-          }
-        ]
-      }
     })
 
     expect(integrations?.categories.map((category) => category.id)).toEqual(['plugin:blackboard', 'plugin:blobstore'])

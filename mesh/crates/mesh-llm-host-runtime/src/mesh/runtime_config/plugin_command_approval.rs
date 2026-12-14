@@ -9,7 +9,19 @@
 use std::collections::HashSet;
 
 use crate::plugin::{MeshConfig, PluginConfigEntry};
-use crate::proto::node::OwnerControlPluginCommandApproval;
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PluginCommandApproval {
+    pub(crate) plugin: String,
+    pub(crate) command: String,
+    pub(crate) invocation: Option<PluginArguments>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PluginArguments {
+    pub(crate) args: Vec<String>,
+}
 
 /// Plugin commands that the incoming config adds or changes relative to the
 /// current config. Removals and plugins without a command are not execution
@@ -37,7 +49,7 @@ pub(crate) fn changed_plugin_commands(
 /// the request is fully approved.
 pub(crate) fn missing_plugin_command_approvals(
     changed: &[(String, String, Vec<String>)],
-    declared: &[OwnerControlPluginCommandApproval],
+    declared: &[PluginCommandApproval],
 ) -> Vec<String> {
     let declared: HashSet<(String, String, Vec<String>)> = declared
         .iter()
@@ -65,7 +77,7 @@ pub(crate) fn missing_plugin_command_approvals(
 pub(crate) fn plugin_command_approval_error(
     current_plugins: &[PluginConfigEntry],
     incoming: &MeshConfig,
-    declared: &[OwnerControlPluginCommandApproval],
+    declared: &[PluginCommandApproval],
 ) -> Option<String> {
     let changed = changed_plugin_commands(current_plugins, incoming);
     let missing = missing_plugin_command_approvals(&changed, declared);
@@ -154,7 +166,7 @@ mod tests {
             "binary".to_owned(),
             vec!["--new".to_owned()],
         )];
-        let mut approval = OwnerControlPluginCommandApproval {
+        let mut approval = PluginCommandApproval {
             plugin: "metrics".to_owned(),
             command: "binary".to_owned(),
             invocation: None,
@@ -163,7 +175,7 @@ mod tests {
             missing_plugin_command_approvals(&changed, &[approval.clone()]),
             vec!["metrics"]
         );
-        approval.invocation = Some(crate::proto::node::OwnerControlPluginArguments {
+        approval.invocation = Some(PluginArguments {
             args: vec!["--old".to_owned()],
         });
         assert_eq!(
@@ -185,10 +197,10 @@ mod tests {
     #[test]
     fn declared_approvals_cover_the_changed_commands() {
         let changed = vec![("metrics".to_string(), "new-binary".to_string(), vec![])];
-        let declared = vec![OwnerControlPluginCommandApproval {
+        let declared = vec![PluginCommandApproval {
             plugin: "metrics".to_string(),
             command: "new-binary".to_string(),
-            invocation: Some(crate::proto::node::OwnerControlPluginArguments { args: vec![] }),
+            invocation: Some(PluginArguments { args: vec![] }),
         }];
         assert!(missing_plugin_command_approvals(&changed, &declared).is_empty());
     }
@@ -199,10 +211,10 @@ mod tests {
             ("metrics".to_string(), "new-binary".to_string(), vec![]),
             ("second".to_string(), "second-binary".to_string(), vec![]),
         ];
-        let declared = vec![OwnerControlPluginCommandApproval {
+        let declared = vec![PluginCommandApproval {
             plugin: "metrics".to_string(),
             command: "new-binary".to_string(),
-            invocation: Some(crate::proto::node::OwnerControlPluginArguments { args: vec![] }),
+            invocation: Some(PluginArguments { args: vec![] }),
         }];
         assert_eq!(
             missing_plugin_command_approvals(&changed, &declared),
@@ -213,10 +225,10 @@ mod tests {
     #[test]
     fn approvals_for_unchanged_commands_are_ignored() {
         let changed = vec![];
-        let declared = vec![OwnerControlPluginCommandApproval {
+        let declared = vec![PluginCommandApproval {
             plugin: "metrics".to_string(),
             command: "whatever".to_string(),
-            invocation: Some(crate::proto::node::OwnerControlPluginArguments { args: vec![] }),
+            invocation: Some(PluginArguments { args: vec![] }),
         }];
         assert!(missing_plugin_command_approvals(&changed, &declared).is_empty());
     }
@@ -225,10 +237,10 @@ mod tests {
     fn fully_approved_apply_has_no_rejection_message() {
         let current = vec![entry("metrics", Some("old-binary"))];
         let incoming = incoming_with_command("metrics", "new-binary");
-        let declared = vec![OwnerControlPluginCommandApproval {
+        let declared = vec![PluginCommandApproval {
             plugin: "metrics".to_string(),
             command: "new-binary".to_string(),
-            invocation: Some(crate::proto::node::OwnerControlPluginArguments { args: vec![] }),
+            invocation: Some(PluginArguments { args: vec![] }),
         }];
         assert!(plugin_command_approval_error(&current, &incoming, &declared).is_none());
     }

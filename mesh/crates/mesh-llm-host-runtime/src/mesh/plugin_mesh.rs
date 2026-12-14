@@ -435,6 +435,23 @@ impl Node {
                 let _ = response_tx.send(self.apply_model_requirement(&plugin_id, request).await);
                 Ok(())
             }
+            crate::plugin::PluginMeshEvent::RuntimeControl {
+                plugin_id,
+                request,
+                response_tx,
+            } => {
+                // Administration touches config, inventory, model intents and
+                // the KV cache, all of which the Node owns, so it runs on the
+                // Node rather than on the API surface the plugin is leaving.
+                let node = self.clone();
+                tokio::spawn(async move {
+                    let response =
+                        crate::plugin::runtime_control::handle_request(&node, &plugin_id, request)
+                            .await;
+                    let _ = response_tx.send(response);
+                });
+                Ok(())
+            }
             crate::plugin::PluginMeshEvent::PluginKey {
                 plugin_id,
                 request,

@@ -122,9 +122,9 @@ const DEFAULTS_CATEGORY_FALLBACKS: Record<string, ConfigurationDefaultsCategory>
   network: {
     id: 'network',
     label: 'Network',
-    summary: 'Owner-control listener and advertised endpoint settings',
-    help: 'Network settings used by owner-control on startup',
-    tomlSection: 'owner_control',
+    summary: 'Local listener settings',
+    help: 'Network settings applied on startup',
+    tomlSection: 'runtime',
     order: 10
   },
   attestation: {
@@ -254,7 +254,6 @@ function categoryForDefaultsPath(canonicalPath: string) {
   if (canonicalPath === 'runtime.listen_all') return 'network'
   if (canonicalPath.startsWith('runtime.native_runtime.')) return 'runtime'
   if (canonicalPath.startsWith('runtime.')) return 'runtime-policy'
-  if (canonicalPath.startsWith('owner_control.')) return 'network'
   if (canonicalPath.startsWith('mesh_requirements.')) return 'attestation'
   if (canonicalPath === 'defaults.hardware.safety_margin_gb') return 'memory'
   if (canonicalPath.startsWith('defaults.model_fit.')) return 'memory'
@@ -543,7 +542,7 @@ export function createConfigurationNetworkSettingsFromSchema(
 ): ConfigurationSettingsHarnessData {
   return createConfigurationSettingsFromSchema(
     schema,
-    (entry) => entry.canonical_path.startsWith('owner_control.') || entry.canonical_path === 'runtime.listen_all',
+    (entry) => entry.canonical_path === 'runtime.listen_all',
     'Generated network settings',
     controlState
   )

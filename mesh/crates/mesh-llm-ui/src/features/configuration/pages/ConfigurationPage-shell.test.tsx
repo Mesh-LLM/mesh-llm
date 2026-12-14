@@ -1,24 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import {
-  ConfigurationFixturePage as ConfigurationPage,
-  ConfigurationPage as LiveConfigurationPage
-} from '@/features/configuration/pages/ConfigurationPage'
-import {
-  adaptStatusToConfiguration,
-  createConfigurationDefaultsValuesFromMeshConfig,
-  type RuntimeConfigSchemaReference,
-  type RuntimeControlMeshConfig
-} from '@/features/configuration/api/config-adapter'
-import {
-  STATUS_PAYLOAD,
-  featureFlagMocks,
-  getTomlSource,
-  liveControlConfigData,
-  render
-} from './ConfigurationPage-test-support'
-import * as configQueryModule from '@/features/configuration/api/use-config-query'
+import { ConfigurationFixturePage as ConfigurationPage } from '@/features/configuration/pages/ConfigurationPage'
+import { featureFlagMocks, getTomlSource, render } from './ConfigurationPage-test-support'
 
 vi.mock('@tanstack/react-router', () => ({
   useBlocker: (...args: unknown[]) => globalThis.__meshConfigurationPageTestGlobals.useBlocker(...args)
@@ -85,70 +69,6 @@ describe('ConfigurationPage shell and feature flags', () => {
     expect(screen.getByText('Default slots / parallel requests')).toBeInTheDocument()
     expect(screen.getByRole('complementary', { name: /\[defaults/i })).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Model catalog' })).not.toBeInTheDocument()
-  })
-
-  it('updates the general preview heading after gpu settings move to models', async () => {
-    const schema: RuntimeConfigSchemaReference = {
-      plugin_instances: [],
-      settings: [
-        {
-          canonical_path: 'runtime.debug',
-          owner: 'built_in',
-          source: { kind: 'built_in' },
-          value_schema: { kind: 'boolean' },
-          support: 'supported',
-          control_surfaces: ['config_file', 'api'],
-          apply_mode: 'dynamic_validation_only',
-          restart_scope: 'model_reload',
-          visibility: 'user',
-          presentation: {
-            label: 'Debug output',
-            help: 'Enable debug output on startup.',
-            category_id: 'meshllm',
-            category_label: 'General',
-            category_summary: 'Local process settings',
-            category_order: 10,
-            setting_order: 10,
-            control_hint: 'toggle'
-          }
-        }
-      ]
-    }
-    const config: RuntimeControlMeshConfig = {
-      version: 1,
-      runtime: {
-        debug: true
-      }
-    }
-    const defaultsValues = createConfigurationDefaultsValuesFromMeshConfig(config, schema)
-    const useConfigQuerySpy = vi.spyOn(configQueryModule, 'useConfigQuery').mockReturnValue({
-      data: adaptStatusToConfiguration(STATUS_PAYLOAD, [], defaultsValues, schema, config),
-      isError: false,
-      isFetching: false,
-      isPending: false,
-      statusQuery: { refetch: vi.fn() } as never,
-      modelsQuery: { refetch: vi.fn() } as never,
-      controlConfigQuery: {
-        data: {
-          ...liveControlConfigData(),
-          schema,
-          snapshot: {
-            revision: 7,
-            config
-          }
-        },
-        isError: false,
-        isFetching: false,
-        isPending: false
-      } as never,
-      applyDefaults: vi.fn()
-    })
-
-    render(<LiveConfigurationPage enableNavigationBlocker={false} initialTab="general" />, { dataMode: 'live' })
-
-    expect(screen.getByRole('complementary', { name: /\[runtime\] \/ \[telemetry\]/i })).toBeInTheDocument()
-
-    useConfigQuerySpy.mockRestore()
   })
 
   it('shows reserves and temporary configuration sections only when their feature flags are enabled', async () => {

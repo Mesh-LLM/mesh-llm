@@ -10,7 +10,46 @@ impl std::fmt::Display for HeaderParseError {
 }
 impl std::error::Error for HeaderParseError {}
 
+/// What the management server requires before it dispatches a route.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RouteAccess {
+    /// The route enforces its own access, or serves public data.
+    Public,
+    /// A trusted local caller: loopback peer with a trusted Host and Origin.
+    Local,
+    /// A trusted local caller that also presents the host's owner-control
+    /// bearer credential.
+    LocalOwner,
+}
+
+/// The single access table for management routes. A route belongs to exactly
+/// one row, so adding a privileged route cannot accidentally inherit a weaker
+/// rule from a neighbouring `matches!` arm.
+pub fn route_access(method: &str, path: &str) -> RouteAccess {
+    if requires_owner_control_credential(method, path) {
+        RouteAccess::LocalOwner
+    } else if requires_trusted_local_access(method, path) {
+        RouteAccess::Local
+    } else {
+        RouteAccess::Public
+    }
+}
+
+/// Routes that change how the host serves traffic to peers, so read access to
+/// the machine is not enough: the caller also proves owner identity.
+fn requires_owner_control_credential(method: &str, path: &str) -> bool {
+    matches!((method, path), ("POST", "/api/runtime/mesh-guardrails"))
+}
+
+/// Whether a route only serves trusted local callers.
+///
+/// Owner-control routes are local-only by construction: the credential is an
+/// addition to the loopback rule, never a replacement for it.
 pub fn requires_trusted_local_access(method: &str, path: &str) -> bool {
+    requires_owner_control_credential(method, path) || is_trusted_local_path(method, path)
+}
+
+fn is_trusted_local_path(method: &str, path: &str) -> bool {
     // Log history is local operator data. Keep this broad path classification
     // at the server boundary so all current and future `/api/logs/**` routes
     // are rejected before dispatch can touch the query facade or store.
@@ -39,23 +78,12 @@ pub fn requires_trusted_local_access(method: &str, path: &str) -> bool {
             | ("GET", "/api/diagnostics/network")
             | ("GET", "/api/runtime/config-schema")
             | ("GET", "/api/runtime/config-control-state")
-            | ("GET", "/api/runtime/control-bootstrap")
             | ("GET", "/api/runtime/intents")
             | ("GET", "/api/runtime/activity")
-            | ("POST", "/api/runtime/control/get-config")
-            | ("POST", "/api/runtime/control/scan-refresh")
-            | ("POST", "/api/runtime/control/refresh-inventory")
-            | ("POST", "/api/runtime/control/apply-config")
-            | ("POST", "/api/runtime/control/load-model")
-            | ("POST", "/api/runtime/control/unload-model")
-            | ("POST", "/api/runtime/control/ensure-model")
-            | ("POST", "/api/runtime/control/drain-model")
-            | ("POST", "/api/runtime/control/kv-cache")
+            | ("GET", "/api/runtime/kv-cache")
             | ("POST", "/api/runtime/kv-cache/prune")
-            | ("GET", "/api/runtime/control/owner-control-token")
             | ("POST", "/api/runtime/config/validate")
             | ("POST", "/api/runtime/pick-directory")
-            | ("POST", "/api/runtime/mesh-guardrails")
             | ("POST", "/api/runtime/models")
             | ("POST", "/api/model-interests")
             | ("PUT", "/api/runtime/activity/override")
@@ -63,7 +91,6 @@ pub fn requires_trusted_local_access(method: &str, path: &str) -> bool {
         && (path == "/api/runtime/activity/override"
             || path == "/api/runtime/kv-cache"
             || path.starts_with("/api/runtime/models/")
-            || path.starts_with("/api/runtime/instances/")
             || path.starts_with("/api/model-interests/")))
 }
 
@@ -80,9 +107,7 @@ pub fn requires_trusted_local_access(method: &str, path: &str) -> bool {
 pub fn requires_json_content_type(method: &str, path: &str) -> bool {
     matches!(
         (method, path),
-        ("POST", "/api/runtime/control/kv-cache")
-            | ("POST", "/api/runtime/kv-cache/prune")
-            | ("DELETE", "/api/runtime/kv-cache")
+        ("POST", "/api/runtime/kv-cache/prune") | ("DELETE", "/api/runtime/kv-cache")
     )
 }
 
@@ -217,19 +242,20 @@ mod tests {
             ("GET", "/api/runtime/events/v1"),
             ("GET", "/api/runtime/endpoints"),
             ("GET", "/api/diagnostics/network"),
-            ("POST", "/api/runtime/models"),
-            ("DELETE", "/api/runtime/models/qwen"),
-            ("DELETE", "/api/runtime/instances/instance-1"),
-            ("POST", "/api/runtime/mesh-guardrails"),
             ("POST", "/api/model-interests"),
             ("DELETE", "/api/model-interests/qwen"),
             ("GET", "/api/peer-blocks"),
             ("POST", "/api/peer-blocks"),
             ("POST", "/api/peer-blocks/unblock"),
-            ("POST", "/api/runtime/control/kv-cache"),
+            ("POST", "/api/runtime/models"),
+            ("DELETE", "/api/runtime/models/qwen"),
+            ("POST", "/api/runtime/mesh-guardrails"),
+            ("GET", "/api/runtime/kv-cache"),
             ("POST", "/api/runtime/kv-cache/prune"),
             ("DELETE", "/api/runtime/kv-cache"),
-            ("GET", "/api/runtime/control/owner-control-token"),
+            ("GET", "/api/runtime/config-schema"),
+            ("GET", "/api/runtime/config-control-state"),
+            ("POST", "/api/runtime/config/validate"),
         ] {
             assert!(
                 requires_trusted_local_access(method, path),
@@ -255,9 +281,30 @@ mod tests {
     }
 
     #[test]
+    fn retired_runtime_administration_routes_are_unknown() {
+        // These paths existed only for the remote-administration plugin. They
+        // are gone outright; that work now travels on the plugin RPC lane, so
+        // no management route may answer them. The routes Mesh's own CLI and
+        // console still use (`models`, `kv-cache`, the config reads) stay.
+        for (method, path) in [
+            ("GET", "/api/runtime/config"),
+            ("PUT", "/api/runtime/config"),
+            ("POST", "/api/runtime/inventory/scan"),
+            ("POST", "/api/runtime/model-intents"),
+            ("GET", "/api/runtime/control/owner-control-token"),
+            ("DELETE", "/api/runtime/instances/instance-1"),
+        ] {
+            assert_eq!(
+                route_access(method, path),
+                RouteAccess::Public,
+                "{method} {path} no longer has a management route"
+            );
+        }
+    }
+
+    #[test]
     fn kv_cache_mutations_require_the_json_media_type() {
         for (method, path) in [
-            ("POST", "/api/runtime/control/kv-cache"),
             ("POST", "/api/runtime/kv-cache/prune"),
             ("DELETE", "/api/runtime/kv-cache"),
         ] {
@@ -296,6 +343,22 @@ mod tests {
     }
 
     #[test]
+    fn owner_control_routes_need_the_bearer_credential() {
+        assert_eq!(
+            route_access("POST", "/api/runtime/mesh-guardrails"),
+            RouteAccess::LocalOwner
+        );
+        assert_eq!(
+            route_access("GET", "/api/runtime/events"),
+            RouteAccess::Public
+        );
+        assert_eq!(
+            route_access("GET", "/api/runtime/config-schema"),
+            RouteAccess::Local
+        );
+    }
+
+    #[test]
     fn non_loopback_callers_are_rejected() {
         assert!(!is_trusted_local_request(
             Some(SocketAddr::from(([192, 0, 2, 10], 40123))),
@@ -325,7 +388,7 @@ mod tests {
 
     #[test]
     fn authorization_bearer_token_is_extracted() {
-        let request = b"POST /api/runtime/control/apply-config HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer tok-123\r\nContent-Length: 0\r\n\r\n";
+        let request = b"PUT /api/runtime/config HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer tok-123\r\nContent-Length: 0\r\n\r\n";
         assert_eq!(request_authorization_bearer(request), Ok(Some("tok-123")));
         let lowercase = b"POST /x HTTP/1.1\r\nHost: localhost\r\nauthorization: bearer tok-456\r\nContent-Length: 0\r\n\r\n";
         assert_eq!(request_authorization_bearer(lowercase), Ok(Some("tok-456")));

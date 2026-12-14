@@ -1,24 +1,12 @@
 use super::shared::{
-    absent_condition, equals_bool_condition, equals_string_condition, present_condition,
-    push_allowed_pattern_constraint, push_dependency_disable, push_non_empty_constraint,
-    push_range_constraint, push_requires_constraint, set_numeric,
+    equals_bool_condition, equals_string_condition, push_allowed_pattern_constraint,
+    push_dependency_disable, push_non_empty_constraint, push_range_constraint, set_numeric,
     set_runtime_native_backend_options, set_static_options, set_text_format,
 };
 use super::*;
 
 pub(super) fn apply_runtime_controls_behavior(setting: &mut ConfigSettingSchema, rendered: &str) {
     match rendered {
-        "owner_control.advertise_addr" => {
-            control_behavior_mut(setting)
-                .enable_when
-                .push(present_condition("owner_control.bind"));
-            push_dependency_disable(
-                setting,
-                absent_condition("owner_control.bind"),
-                "owner_control.advertise_addr requires owner_control.bind so the advertised port is actually listening".to_string(),
-            );
-            push_requires_constraint(setting, "owner_control.bind");
-        }
         "telemetry.enabled" => set_static_options(setting),
         "telemetry.service_name" => {
             push_non_empty_constraint(setting);

@@ -176,6 +176,19 @@ pub(crate) const CONNECTION_LOOP: ConnectionLoopFn =
                                         outbound_tx.clone(),
                                     );
                                 }
+                                Some(super::proto::envelope::Payload::RuntimeControlRequest(request)) => {
+                                    // Served under the connection's own name and
+                                    // only for a manifest that declares the
+                                    // capability, so one plugin cannot administer
+                                    // the host as another.
+                                    forward_plugin_runtime_control_request(
+                                        plugin_name.clone(),
+                                        request_id,
+                                        request,
+                                        mesh_tx.clone(),
+                                        outbound_tx.clone(),
+                                    );
+                                }
                                 Some(super::proto::envelope::Payload::PluginKeyRequest(request)) => {
                                     // Announced under the connection's own name,
                                     // so one plugin cannot set another's key.
@@ -834,40 +847,58 @@ fn forward_plugin_mesh_stream_request(
     });
 }
 
-fn forward_plugin_peer_block_request(
+/// Forward one request to the Node's mesh event loop and write the answer
+/// back on the plugin's connection.
+///
+/// Every host-private lane has the same shape: hand the request to the loop
+/// under the connection's own name, wait at most
+/// `PLUGIN_MESH_STREAM_RESPONSE_TIMEOUT`, and answer with either the response
+/// or an error envelope. The lane names its subject (`"Peer block"`) so its
+/// failure messages read the same as they did when each lane had its own copy
+/// of this loop.
+fn forward_plugin_request_pair<Response>(
     plugin_name: String,
     request_id: u64,
-    request: super::proto::PeerBlockRequest,
     mesh_tx: mpsc::Sender<PluginMeshEvent>,
     outbound_tx: mpsc::Sender<super::proto::Envelope>,
-) {
+    subject: &'static str,
+    event: impl FnOnce(
+        String,
+        oneshot::Sender<Result<Response, super::proto::ErrorResponse>>,
+    ) -> PluginMeshEvent
+    + Send
+    + 'static,
+    payload: impl FnOnce(Response) -> super::proto::envelope::Payload + Send + 'static,
+) where
+    Response: Send + 'static,
+{
     tokio::spawn(async move {
         let (response_tx, response_rx) = oneshot::channel();
         let deadline = tokio::time::Instant::now() + PLUGIN_MESH_STREAM_RESPONSE_TIMEOUT;
         let response = match tokio::time::timeout_at(
             deadline,
-            mesh_tx.send(PluginMeshEvent::PeerBlock {
-                plugin_id: plugin_name.clone(),
-                request,
-                response_tx,
-            }),
+            mesh_tx.send(event(plugin_name.clone(), response_tx)),
         )
         .await
         {
             Ok(Ok(())) => match tokio::time::timeout_at(deadline, response_rx).await {
                 Ok(Ok(response)) => response,
-                Ok(Err(_)) => Err(plugin_mesh_stream_error(
-                    "Peer block handler dropped the response",
-                )),
-                Err(_) => Err(plugin_mesh_stream_error("Peer block request timed out")),
+                Ok(Err(_)) => Err(plugin_mesh_stream_error(format!(
+                    "{subject} handler dropped the response"
+                ))),
+                Err(_) => Err(plugin_mesh_stream_error(format!(
+                    "{subject} request timed out"
+                ))),
             },
-            Ok(Err(_)) => Err(plugin_mesh_stream_error(
-                "Peer block handler is unavailable",
-            )),
-            Err(_) => Err(plugin_mesh_stream_error("Peer block request timed out")),
+            Ok(Err(_)) => Err(plugin_mesh_stream_error(format!(
+                "{subject} handler is unavailable"
+            ))),
+            Err(_) => Err(plugin_mesh_stream_error(format!(
+                "{subject} request timed out"
+            ))),
         };
         let payload = match response {
-            Ok(response) => super::proto::envelope::Payload::PeerBlockResponse(response),
+            Ok(response) => payload(response),
             Err(error) => super::proto::envelope::Payload::ErrorResponse(error),
         };
         let _ = outbound_tx
@@ -881,6 +912,28 @@ fn forward_plugin_peer_block_request(
     });
 }
 
+fn forward_plugin_peer_block_request(
+    plugin_name: String,
+    request_id: u64,
+    request: super::proto::PeerBlockRequest,
+    mesh_tx: mpsc::Sender<PluginMeshEvent>,
+    outbound_tx: mpsc::Sender<super::proto::Envelope>,
+) {
+    forward_plugin_request_pair(
+        plugin_name,
+        request_id,
+        mesh_tx,
+        outbound_tx,
+        "Peer block",
+        move |plugin_id, response_tx| PluginMeshEvent::PeerBlock {
+            plugin_id,
+            request,
+            response_tx,
+        },
+        super::proto::envelope::Payload::PeerBlockResponse,
+    );
+}
+
 fn forward_plugin_key_request(
     plugin_name: String,
     request_id: u64,
@@ -888,44 +941,41 @@ fn forward_plugin_key_request(
     mesh_tx: mpsc::Sender<PluginMeshEvent>,
     outbound_tx: mpsc::Sender<super::proto::Envelope>,
 ) {
-    tokio::spawn(async move {
-        let (response_tx, response_rx) = oneshot::channel();
-        let deadline = tokio::time::Instant::now() + PLUGIN_MESH_STREAM_RESPONSE_TIMEOUT;
-        let response = match tokio::time::timeout_at(
-            deadline,
-            mesh_tx.send(PluginMeshEvent::PluginKey {
-                plugin_id: plugin_name.clone(),
-                request,
-                response_tx,
-            }),
-        )
-        .await
-        {
-            Ok(Ok(())) => match tokio::time::timeout_at(deadline, response_rx).await {
-                Ok(Ok(response)) => response,
-                Ok(Err(_)) => Err(plugin_mesh_stream_error(
-                    "Plugin key handler dropped the response",
-                )),
-                Err(_) => Err(plugin_mesh_stream_error("Plugin key request timed out")),
-            },
-            Ok(Err(_)) => Err(plugin_mesh_stream_error(
-                "Plugin key handler is unavailable",
-            )),
-            Err(_) => Err(plugin_mesh_stream_error("Plugin key request timed out")),
-        };
-        let payload = match response {
-            Ok(response) => super::proto::envelope::Payload::PluginKeyResponse(response),
-            Err(error) => super::proto::envelope::Payload::ErrorResponse(error),
-        };
-        let _ = outbound_tx
-            .send(super::proto::Envelope {
-                protocol_version: PROTOCOL_VERSION,
-                plugin_id: plugin_name,
-                request_id,
-                payload: Some(payload),
-            })
-            .await;
-    });
+    forward_plugin_request_pair(
+        plugin_name,
+        request_id,
+        mesh_tx,
+        outbound_tx,
+        "Plugin key",
+        move |plugin_id, response_tx| PluginMeshEvent::PluginKey {
+            plugin_id,
+            request,
+            response_tx,
+        },
+        super::proto::envelope::Payload::PluginKeyResponse,
+    );
+}
+
+fn forward_plugin_runtime_control_request(
+    plugin_name: String,
+    request_id: u64,
+    request: super::proto::RuntimeControlRequest,
+    mesh_tx: mpsc::Sender<PluginMeshEvent>,
+    outbound_tx: mpsc::Sender<super::proto::Envelope>,
+) {
+    forward_plugin_request_pair(
+        plugin_name,
+        request_id,
+        mesh_tx,
+        outbound_tx,
+        "Runtime control",
+        move |plugin_id, response_tx| PluginMeshEvent::RuntimeControl {
+            plugin_id,
+            request,
+            response_tx,
+        },
+        super::proto::envelope::Payload::RuntimeControlResponse,
+    );
 }
 
 fn forward_plugin_notification(

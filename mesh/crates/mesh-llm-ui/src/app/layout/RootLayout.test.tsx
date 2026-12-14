@@ -146,29 +146,29 @@ describe('RootLayout', () => {
       useStatusQuerySpy.mockReturnValue({ data: liveStatus(clientSignal) })
     })
 
-    it('disables the Logs and Configuration tabs but keeps Reserves', () => {
+    it('disables Logs and keeps plugin management and Reserves', () => {
       renderRootLayout('live')
 
       expect(topNavSpy.mock.calls.at(-1)?.[0]).toEqual(
         expect.objectContaining({
-          enabledTabs: { reserves: true, logs: false, configuration: false }
+          enabledTabs: { network: false, reserves: true, logs: false, configuration: true }
         })
       )
     })
 
-    it.each(['/logs', '/configuration/general'])('shows no active tab on %s', (pathname) => {
-      routerState.pathname = pathname
+    it('shows no active tab on the disabled Logs route', () => {
+      routerState.pathname = '/logs'
 
       renderRootLayout('live')
 
       expect(topNavSpy.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ tab: null }))
     })
 
-    it.each(['logs', 'configuration'] as const)('does not navigate when the %s tab is requested', (tab) => {
+    it('does not navigate when the Logs tab is requested', () => {
       renderRootLayout('live')
 
       const { onTabChange } = topNavSpy.mock.calls.at(-1)?.[0] as { onTabChange: (tab: string) => void }
-      onTabChange(tab)
+      onTabChange('logs')
 
       expect(navigateSpy).not.toHaveBeenCalled()
     })
@@ -185,7 +185,7 @@ describe('RootLayout', () => {
     expect(topNavProps).toEqual(
       expect.objectContaining({
         tab: 'logs',
-        enabledTabs: { reserves: true, logs: true, configuration: true }
+        enabledTabs: { network: false, reserves: true, logs: true, configuration: true }
       })
     )
     topNavProps.onTabChange('logs')

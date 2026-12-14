@@ -43,9 +43,16 @@ pub(crate) struct InventoryScanOutcome {
     pub(crate) disposition: InventoryScanDisposition,
 }
 
+pub(crate) struct LocalInventoryEntry {
+    pub(crate) canonical_model_ref: String,
+    pub(crate) display_name: Option<String>,
+    pub(crate) total_size_bytes: u64,
+    pub(crate) metadata: Option<crate::proto::node::CompactModelMetadata>,
+}
+
 pub(crate) fn sorted_inventory_entries(
     snapshot: &LocalModelInventorySnapshot,
-) -> Vec<crate::proto::node::OwnerControlInventoryEntry> {
+) -> Vec<LocalInventoryEntry> {
     let mut model_refs = snapshot.model_names.iter().cloned().collect::<Vec<_>>();
     model_refs.sort();
     model_refs
@@ -55,7 +62,7 @@ pub(crate) fn sorted_inventory_entries(
             if let Some(metadata) = &mut metadata {
                 metadata.model_key.clone_from(&canonical_model_ref);
             }
-            crate::proto::node::OwnerControlInventoryEntry {
+            LocalInventoryEntry {
                 display_name: snapshot
                     .display_name_by_name
                     .get(&canonical_model_ref)

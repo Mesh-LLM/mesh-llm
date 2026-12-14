@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use serde_json::json;
 use std::io::Write;
 use std::path::Path;
@@ -6,7 +6,7 @@ use std::path::Path;
 use mesh_llm_cli::runtime::RuntimeCommand;
 use mesh_llm_cli::{BinaryFlavor, MeshGuardrailCliMode};
 use mesh_llm_commands::runtime_native::NativeRuntimeConfigSelection;
-use mesh_llm_host_runtime::command_support::plugin::{MeshConfig, load_config};
+use mesh_llm_host_runtime::command_support::plugin::load_config;
 use mesh_llm_system::local_http::local_http_client_builder;
 
 mod owner_control_http;
@@ -93,75 +93,6 @@ pub(crate) async fn dispatch_runtime_command(
             )
         }
         Some(RuntimeCommand::Status { port }) => run_status(*port, false).await,
-        Some(RuntimeCommand::Bootstrap { port, json }) => run_control_bootstrap(*port, *json).await,
-        Some(RuntimeCommand::GetConfig {
-            endpoint,
-            port,
-            json,
-        }) => run_control_get_config(endpoint, *port, *json).await,
-        Some(RuntimeCommand::ScanRefresh {
-            endpoint,
-            port,
-            json,
-        }) => run_control_scan_refresh(endpoint, *port, *json).await,
-        Some(RuntimeCommand::LoadModel {
-            endpoint,
-            model,
-            profile,
-            port,
-            json,
-        }) => run_control_load_model(endpoint, model, profile.as_deref(), *port, *json).await,
-        Some(RuntimeCommand::UnloadModel {
-            endpoint,
-            model,
-            instance_id,
-            port,
-            json,
-        }) => {
-            run_control_unload_model(
-                endpoint,
-                model.as_deref(),
-                instance_id.as_deref(),
-                *port,
-                *json,
-            )
-            .await
-        }
-        Some(RuntimeCommand::EnsureModel {
-            endpoint,
-            model,
-            profile,
-            port,
-            json,
-        }) => run_control_ensure_model(endpoint, model, profile.as_deref(), *port, *json).await,
-        Some(RuntimeCommand::DrainModel {
-            endpoint,
-            model,
-            instance_id,
-            port,
-            json,
-        }) => {
-            run_control_drain_model(
-                endpoint,
-                model.as_deref(),
-                instance_id.as_deref(),
-                *port,
-                *json,
-            )
-            .await
-        }
-        Some(RuntimeCommand::RefreshInventory {
-            endpoint,
-            port,
-            json,
-        }) => run_control_refresh_inventory(endpoint, *port, *json).await,
-        Some(RuntimeCommand::ApplyConfig {
-            endpoint,
-            expected_revision,
-            config,
-            port,
-            json,
-        }) => run_control_apply_config(endpoint, *expected_revision, config, *port, *json).await,
         Some(RuntimeCommand::Load {
             name,
             port,
@@ -227,138 +158,6 @@ pub(crate) async fn run_set_mesh_guardrails(
     )
     .await?;
     print_control_response("Mesh guardrails", &body, json_output)
-}
-
-pub(crate) async fn run_control_get_config(
-    endpoint: &str,
-    port: u16,
-    json_output: bool,
-) -> Result<()> {
-    let body = post_runtime_payload(
-        port,
-        "/api/runtime/control/get-config",
-        &build_control_endpoint_request(endpoint),
-    )
-    .await?;
-    print_control_response("Owner-control config snapshot", &body, json_output)
-}
-
-pub(crate) async fn run_control_refresh_inventory(
-    endpoint: &str,
-    port: u16,
-    json_output: bool,
-) -> Result<()> {
-    let body = post_runtime_payload(
-        port,
-        "/api/runtime/control/refresh-inventory",
-        &build_control_endpoint_request(endpoint),
-    )
-    .await?;
-    print_control_response("Owner-control inventory refresh", &body, json_output)
-}
-
-pub(crate) async fn run_control_scan_refresh(
-    endpoint: &str,
-    port: u16,
-    json_output: bool,
-) -> Result<()> {
-    let body = post_runtime_payload(
-        port,
-        "/api/runtime/control/scan-refresh",
-        &build_control_endpoint_request(endpoint),
-    )
-    .await?;
-    if json_output {
-        let mut out = mesh_llm_events::machine_out();
-        writeln!(out, "{}", serde_json::to_string_pretty(&body)?)?;
-        return Ok(());
-    }
-    let mut out = mesh_llm_events::console_out();
-    for line in control_scan_refresh_lines(&body) {
-        writeln!(out, "{line}")?;
-    }
-    Ok(())
-}
-
-pub(crate) async fn run_control_load_model(
-    endpoint: &str,
-    model: &str,
-    profile: Option<&str>,
-    port: u16,
-    json_output: bool,
-) -> Result<()> {
-    let body = post_runtime_payload(
-        port,
-        "/api/runtime/control/load-model",
-        &build_lifecycle_request(endpoint, Some(model), None, profile),
-    )
-    .await?;
-    print_control_response("Load model (owner-control)", &body, json_output)
-}
-
-pub(crate) async fn run_control_unload_model(
-    endpoint: &str,
-    model: Option<&str>,
-    instance_id: Option<&str>,
-    port: u16,
-    json_output: bool,
-) -> Result<()> {
-    let body = post_runtime_payload(
-        port,
-        "/api/runtime/control/unload-model",
-        &build_lifecycle_request(endpoint, model, instance_id, None),
-    )
-    .await?;
-    print_control_response("Unload model (owner-control)", &body, json_output)
-}
-
-pub(crate) async fn run_control_ensure_model(
-    endpoint: &str,
-    model: &str,
-    profile: Option<&str>,
-    port: u16,
-    json_output: bool,
-) -> Result<()> {
-    let body = post_runtime_payload(
-        port,
-        "/api/runtime/control/ensure-model",
-        &build_lifecycle_request(endpoint, Some(model), None, profile),
-    )
-    .await?;
-    print_control_response("Ensure model (owner-control)", &body, json_output)
-}
-
-pub(crate) async fn run_control_drain_model(
-    endpoint: &str,
-    model: Option<&str>,
-    instance_id: Option<&str>,
-    port: u16,
-    json_output: bool,
-) -> Result<()> {
-    let body = post_runtime_payload(
-        port,
-        "/api/runtime/control/drain-model",
-        &build_lifecycle_request(endpoint, model, instance_id, None),
-    )
-    .await?;
-    print_control_response("Drain model (owner-control)", &body, json_output)
-}
-
-pub(crate) async fn run_control_apply_config(
-    endpoint: &str,
-    expected_revision: u64,
-    config_path: &Path,
-    port: u16,
-    json_output: bool,
-) -> Result<()> {
-    let config = load_mesh_config_file(config_path)?;
-    let body = post_runtime_payload(
-        port,
-        "/api/runtime/control/apply-config",
-        &build_apply_config_request(endpoint, expected_revision, &config),
-    )
-    .await?;
-    print_control_response("Owner-control config apply", &body, json_output)
 }
 
 pub(crate) async fn run_drop(model_name: &str, port: u16) -> Result<()> {
@@ -621,157 +420,8 @@ fn status_json_payload(
     serde_json::json!({ "runtime": runtime_body, "processes": processes_body })
 }
 
-pub(crate) async fn run_control_bootstrap(port: u16, json: bool) -> Result<()> {
-    let client = local_http_client_builder()
-        .timeout(std::time::Duration::from_secs(5))
-        .build()?;
-    let payload = fetch_runtime_payload(&client, port, "/api/runtime/control-bootstrap").await?;
-
-    if json {
-        let mut out = mesh_llm_events::machine_out();
-        writeln!(out, "{}", serde_json::to_string_pretty(&payload)?)?;
-        return Ok(());
-    }
-
-    let mut out = mesh_llm_events::console_out();
-    for line in control_bootstrap_lines(&payload) {
-        writeln!(out, "{line}")?;
-    }
-
-    Ok(())
-}
-
-fn control_bootstrap_lines(payload: &serde_json::Value) -> Vec<String> {
-    let mut lines = vec![
-        "🔐 Owner-control bootstrap".to_string(),
-        String::new(),
-        "Scope: Local node only".to_string(),
-        format!(
-            "Remote control requires explicit endpoint: {}",
-            yes_no(
-                payload["requires_explicit_remote_endpoint"]
-                    .as_bool()
-                    .unwrap_or(true)
-            )
-        ),
-    ];
-
-    if payload["enabled"].as_bool().unwrap_or(false) {
-        let endpoint = payload["endpoint"].as_str().unwrap_or("pending");
-        lines.push(format!("Endpoint: {endpoint}"));
-        return lines;
-    }
-
-    lines.push("Endpoint: disabled".to_string());
-    if let Some(reason) = payload["disabled_reason"]
-        .as_str()
-        .filter(|value| !value.is_empty())
-    {
-        lines.push(format!("Disabled reason: {}", reason.replace('_', " ")));
-    }
-    if let Some(message) = payload["message"]
-        .as_str()
-        .filter(|value| !value.is_empty())
-    {
-        lines.push(format!("Message: {message}"));
-    }
-    if let Some(commands) = payload["suggested_commands"].as_array() {
-        let commands: Vec<&str> = commands
-            .iter()
-            .filter_map(serde_json::Value::as_str)
-            .filter(|value| !value.is_empty())
-            .collect();
-        if !commands.is_empty() {
-            lines.push("Suggested commands:".to_string());
-            lines.extend(commands.into_iter().map(|command| format!("  {command}")));
-        }
-    }
-    lines
-}
-
-fn control_scan_refresh_lines(payload: &serde_json::Value) -> Vec<String> {
-    let disposition = payload["disposition"]
-        .as_str()
-        .unwrap_or("compatibility-limited");
-    let target = payload["target_node_id"].as_str().unwrap_or("unknown");
-    let entries = payload["inventory"].as_array();
-    let model_count = entries.map_or(0, Vec::len);
-    let total_bytes = entries
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry["total_size_bytes"].as_u64())
-        .map(u128::from)
-        .sum::<u128>();
-    let mut model_refs: Vec<&str> = entries
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry["canonical_model_ref"].as_str())
-        .collect();
-    model_refs.sort_unstable();
-
-    let mut lines = vec![
-        "🔐 Owner-control scan refresh".to_string(),
-        String::new(),
-        format!("Disposition: {disposition}"),
-        format!("Target: {target}"),
-        format!("Models: {model_count}"),
-        format!("Total bytes: {total_bytes}"),
-    ];
-    if !model_refs.is_empty() {
-        lines.push("Model refs:".to_string());
-        lines.extend(
-            model_refs
-                .into_iter()
-                .map(|model_ref| format!("  {model_ref}")),
-        );
-    }
-    lines
-}
-
-fn build_control_endpoint_request(endpoint: &str) -> serde_json::Value {
-    json!({ "endpoint": endpoint })
-}
-
-fn build_lifecycle_request(
-    endpoint: &str,
-    model: Option<&str>,
-    instance_id: Option<&str>,
-    profile: Option<&str>,
-) -> serde_json::Value {
-    match (model, instance_id, profile) {
-        (Some(model), None, Some(profile)) => {
-            json!({ "endpoint": endpoint, "model": model, "profile": profile })
-        }
-        (Some(model), None, None) => json!({ "endpoint": endpoint, "model": model }),
-        (None, Some(id), None) => json!({ "endpoint": endpoint, "instance_id": id }),
-        _ => json!({ "endpoint": endpoint }),
-    }
-}
-
 fn build_guardrail_mode_request(mode: MeshGuardrailCliMode) -> serde_json::Value {
     json!({ "mode": mode.as_str() })
-}
-
-fn build_apply_config_request(
-    endpoint: &str,
-    expected_revision: u64,
-    config: &MeshConfig,
-) -> serde_json::Value {
-    json!({
-        "endpoint": endpoint,
-        "expected_revision": expected_revision,
-        "config": config,
-    })
-}
-
-fn load_mesh_config_file(path: &Path) -> Result<MeshConfig> {
-    if !path.exists() {
-        bail!(
-            "Failed to read config file {}: file does not exist",
-            path.display()
-        );
-    }
-    load_config(Some(path))
 }
 
 fn print_control_response(title: &str, body: &serde_json::Value, json_output: bool) -> Result<()> {
@@ -783,10 +433,6 @@ fn print_control_response(title: &str, body: &serde_json::Value, json_output: bo
     let mut out = mesh_llm_events::machine_out();
     writeln!(out, "{}", serde_json::to_string_pretty(body)?)?;
     Ok(())
-}
-
-fn yes_no(value: bool) -> &'static str {
-    if value { "yes" } else { "no" }
 }
 
 fn display_runtime_state(value: &str) -> &'static str {
@@ -846,13 +492,11 @@ fn find_pid(processes: &[serde_json::Value], model: &serde_json::Value) -> Optio
 #[cfg(test)]
 mod tests {
     use super::{
-        build_apply_config_request, build_control_endpoint_request, build_guardrail_mode_request,
-        build_lifecycle_request, control_bootstrap_lines, control_scan_refresh_lines,
-        display_backend_label, display_runtime_result, native_runtime_command_selection,
-        native_runtime_config_selector, owner_control_http, runtime_success_lines, yes_no,
+        build_guardrail_mode_request, display_backend_label, display_runtime_result,
+        native_runtime_command_selection, native_runtime_config_selector, owner_control_http,
+        runtime_success_lines,
     };
     use mesh_llm_cli::{BinaryFlavor, MeshGuardrailCliMode};
-    use mesh_llm_host_runtime::command_support::plugin::{GpuAssignment, GpuConfig, MeshConfig};
     use serde_json::json;
 
     #[test]
@@ -929,133 +573,9 @@ mod tests {
     }
 
     #[test]
-    fn control_plane_bootstrap_yes_no_labels_are_stable() {
-        assert_eq!(yes_no(true), "yes");
-        assert_eq!(yes_no(false), "no");
-    }
-
-    #[test]
     fn status_backend_labels_include_skippy() {
         assert_eq!(display_backend_label("skippy"), "Skippy");
         assert_eq!(display_backend_label("llama"), "Llama");
-    }
-
-    #[test]
-    fn control_plane_bootstrap_lines_explain_disabled_owner_control() {
-        let payload = json!({
-            "enabled": false,
-            "local_only": true,
-            "requires_explicit_remote_endpoint": true,
-            "disabled_reason": "missing_owner_identity",
-            "message": "Configuration saving requires a local owner identity.",
-            "suggested_commands": [
-                "mesh-llm auth status",
-                "mesh-llm auth init --no-passphrase",
-                "mesh-llm serve --owner-required"
-            ]
-        });
-
-        assert_eq!(
-            control_bootstrap_lines(&payload),
-            vec![
-                "🔐 Owner-control bootstrap".to_string(),
-                String::new(),
-                "Scope: Local node only".to_string(),
-                "Remote control requires explicit endpoint: yes".to_string(),
-                "Endpoint: disabled".to_string(),
-                "Disabled reason: missing owner identity".to_string(),
-                "Message: Configuration saving requires a local owner identity.".to_string(),
-                "Suggested commands:".to_string(),
-                "  mesh-llm auth status".to_string(),
-                "  mesh-llm auth init --no-passphrase".to_string(),
-                "  mesh-llm serve --owner-required".to_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn control_plane_api_cli_builds_explicit_endpoint_request_body() {
-        assert_eq!(
-            build_control_endpoint_request("endpoint-token"),
-            json!({ "endpoint": "endpoint-token" })
-        );
-        assert_eq!(
-            build_lifecycle_request(
-                "endpoint-token",
-                Some("org/model:file.gguf"),
-                None,
-                Some("low-ctx")
-            ),
-            json!({
-                "endpoint": "endpoint-token",
-                "model": "org/model:file.gguf",
-                "profile": "low-ctx"
-            })
-        );
-    }
-
-    #[test]
-    fn control_scan_refresh_lines_are_sorted_and_deterministic() {
-        let payload = json!({
-            "target_node_id": "abcd",
-            "disposition": "executed",
-            "inventory": [
-                {"canonical_model_ref": "z/model", "total_size_bytes": 100},
-                {"canonical_model_ref": "a/model", "total_size_bytes": 42}
-            ]
-        });
-
-        assert_eq!(
-            control_scan_refresh_lines(&payload),
-            vec![
-                "🔐 Owner-control scan refresh".to_string(),
-                String::new(),
-                "Disposition: executed".to_string(),
-                "Target: abcd".to_string(),
-                "Models: 2".to_string(),
-                "Total bytes: 142".to_string(),
-                "Model refs:".to_string(),
-                "  a/model".to_string(),
-                "  z/model".to_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn control_plane_api_cli_builds_apply_request_body() {
-        let config = MeshConfig {
-            source_directory: None,
-            version: Some(1),
-            gpu: GpuConfig {
-                assignment: GpuAssignment::Auto,
-                parallel: None,
-                host_ram_offload: None,
-            },
-            mesh_requirements: Default::default(),
-            models: Vec::new(),
-            plugins: Vec::new(),
-            owner_control: Default::default(),
-            private: Default::default(),
-            request_tiers: Default::default(),
-            telemetry: Default::default(),
-            analytics: Default::default(),
-            network: Default::default(),
-            updates: Default::default(),
-            logging: Default::default(),
-            defaults: None,
-            runtime: Default::default(),
-            receipts: Default::default(),
-            extra: Default::default(),
-        };
-
-        assert_eq!(
-            build_apply_config_request("endpoint-token", 7, &config),
-            json!({
-                "endpoint": "endpoint-token",
-                "expected_revision": 7,
-                "config": config,
-            })
-        );
     }
 
     #[test]
@@ -1075,7 +595,7 @@ mod tests {
         let seen = Arc::new(StdMutex::new(Vec::<String>::new()));
         let seen_app = seen.clone();
         let app = Router::new().route(
-            "/api/runtime/control/scan-refresh",
+            "/api/runtime/mesh-guardrails",
             post(move |headers: axum::http::HeaderMap| async move {
                 seen_app.lock().expect("auth lock").push(
                     headers
@@ -1095,7 +615,7 @@ mod tests {
 
         let body = owner_control_http::post_with_token(
             port,
-            "/api/runtime/control/scan-refresh",
+            "/api/runtime/mesh-guardrails",
             &json!({}),
             "ax-secret",
         )

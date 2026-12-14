@@ -51,9 +51,6 @@ use std::path::PathBuf;
 use clap::Parser;
 
 #[cfg(test)]
-use crate::runtime::RuntimeCommand;
-
-#[cfg(test)]
 pub fn assert_mesh_requirements_docs_examples_parse() {
     let unrestricted_args =
         normalize_runtime_surface_args(["mesh-llm", "serve", "--model", "Qwen3-8B-Q4_K_M"]);
@@ -129,17 +126,6 @@ pub fn assert_mesh_requirements_docs_examples_parse() {
             "/home/example/.mesh-llm/invite.token"
         )]
     );
-
-    let runtime_bootstrap = Cli::parse_from(["mesh-llm", "runtime", "bootstrap", "--port", "3131"]);
-    match runtime_bootstrap.command.expect("runtime command expected") {
-        Command::Runtime {
-            command: Some(RuntimeCommand::Bootstrap { port, json }),
-        } => {
-            assert_eq!(port, 3131);
-            assert!(!json);
-        }
-        other => panic!("unexpected command: {other:?}"),
-    }
 }
 
 #[cfg(test)]
@@ -273,10 +259,6 @@ mod tests {
             "--model-identity",
             "blake3:model",
             "--yes",
-            "--endpoint",
-            "node-a",
-            "--endpoint",
-            "node-b",
             "--json",
         ])
         .expect("kv-cache prune should parse");
@@ -287,7 +269,6 @@ mod tests {
                         target,
                         model_identity,
                         yes,
-                        endpoints,
                         json,
                         ..
                     },
@@ -295,7 +276,6 @@ mod tests {
                 assert_eq!(target.as_deref(), Some("16GiB"));
                 assert_eq!(model_identity.as_deref(), Some("blake3:model"));
                 assert!(yes);
-                assert_eq!(endpoints, vec!["node-a", "node-b"]);
                 assert!(json);
             }
             other => panic!("unexpected command: {other:?}"),

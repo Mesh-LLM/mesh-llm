@@ -19,15 +19,14 @@
 //!   GET  /api/runtime/stages — backend-neutral staged-serving state (JSON)
 //!   GET  /api/runtime/config-schema — merged built-in and installed-plugin config schema (JSON)
 //!   GET  /api/runtime/config-control-state — local-only runtime config availability/options overlay (JSON)
+//!   POST /api/runtime/config/validate — validate a candidate configuration without applying it
 //!   POST /api/runtime/pick-directory — open the trusted-local host directory picker
-//!   GET  /api/runtime/control-bootstrap — local-only owner-control bootstrap policy (JSON)
-//!   POST /api/runtime/control/get-config — run local owner-control get-config against an explicit endpoint
-//!   POST /api/runtime/control/refresh-inventory — run local owner-control refresh-inventory against an explicit endpoint
-//!   POST /api/runtime/control/apply-config — run local owner-control apply-config against an explicit endpoint
-//!   POST /api/runtime/control/kv-cache — run authenticated L3 KV cache operations against owned nodes
-//!   POST /api/runtime/models — load a local model
-//!   DELETE /api/runtime/models/{model} — unload a local model
-//!   DELETE /api/runtime/instances/{instance_id} — unload one local runtime instance
+//!   POST /api/runtime/models — load a local model (Mesh CLI/UI only)
+//!   DELETE /api/runtime/models/{model} — unload a local model (Mesh CLI/UI only)
+//!   POST /api/runtime/mesh-guardrails — set the local OpenAI guardrail mode (owner-control credential)
+//!   GET  /api/runtime/kv-cache — disk prompt-cache status (JSON)
+//!   POST /api/runtime/kv-cache/prune — prune the disk prompt cache to a budget
+//!   DELETE /api/runtime/kv-cache — clear the disk prompt cache
 //!   GET  /api/events    — SSE stream of status updates
 //!   GET  /api/discover  — browse Nostr meshes or LAN mDNS advertisements
 //!   POST /api/discovery/lan-details — invite-token proof-gated LAN detail
@@ -35,10 +34,13 @@
 //!   POST /api/responses — proxy to responses API
 //!   POST /api/objects   — upload a request-scoped media object
 //!   POST /mcp           — streamable HTTP MCP endpoint for all mesh plugin tools
-//!   GET  /              — embedded web dashboard
+//!   GET  /              — embedded console
 //!
-//! The dashboard is mostly read-only — shows status, topology, and models.
-//! Local model load/unload is exposed for operator control.
+//! Local runtime actions are available through the management API for Mesh's
+//! own console and CLI. Privileged administration that belongs to the Operator
+//! plugin does not live here: it is the capability-gated `runtime_control.v1`
+//! native plugin RPC (`plugin::runtime_control`), so this server carries no
+//! always-listening administration routes.
 //!
 //! Broad runtime reads should stay behind `runtime_data` helpers so the API
 //! layer keeps using stable collector-backed views instead of fresh fan-in.
@@ -70,9 +72,9 @@ pub(crate) use self::server::start_with_listener;
 #[cfg(test)]
 pub(crate) use self::server::{handle_request, is_ui_only_route};
 pub use self::state::{
-    ControlBootstrapPayload, LocalModelInterest, MeshApi, OpenAiGuardrailModeUpdateResponse,
-    PublicationState, RuntimeControlRequest, RuntimeLoadResponse, RuntimeLoadSizing,
-    RuntimeModelPayload, RuntimeProcessPayload, RuntimeUnloadResponse,
+    LocalModelInterest, MeshApi, OpenAiGuardrailModeUpdateResponse, PublicationState,
+    RuntimeCommand, RuntimeLoadResponse, RuntimeLoadSizing, RuntimeModelPayload,
+    RuntimeProcessPayload, RuntimeUnloadResponse,
 };
 
 use self::state::ApiInner;
@@ -180,7 +182,6 @@ pub struct MeshApiConfig {
     pub(crate) model_name: String,
     pub(crate) api_port: u16,
     pub(crate) model_size_bytes: u64,
-    pub(crate) owner_key_path: Option<std::path::PathBuf>,
     pub(crate) plugin_manager: plugin::PluginManager,
     pub(crate) affinity_router: affinity::AffinityRouter,
     pub(crate) runtime_data_collector: runtime_data::RuntimeDataCollector,
@@ -194,7 +195,6 @@ impl MeshApi {
             model_name,
             api_port,
             model_size_bytes,
-            owner_key_path,
             plugin_manager,
             affinity_router,
             runtime_data_collector,
@@ -270,8 +270,6 @@ impl MeshApi {
                 nostr_discovery: false,
                 publication_state: state::PublicationState::Private,
                 runtime_control: None,
-                control_bootstrap: state::ControlBootstrapPayload::default(),
-                owner_key_path,
                 owner_control_token: None,
                 local_processes: Vec::new(),
                 sse_clients: Vec::new(),
@@ -448,26 +446,9 @@ impl MeshApi {
 
     pub async fn set_runtime_control(
         &self,
-        tx: tokio::sync::mpsc::UnboundedSender<RuntimeControlRequest>,
+        tx: tokio::sync::mpsc::UnboundedSender<RuntimeCommand>,
     ) {
         self.inner.lock().await.runtime_control = Some(tx);
-    }
-
-    pub async fn control_bootstrap(&self) -> ControlBootstrapPayload {
-        self.inner.lock().await.control_bootstrap.clone()
-    }
-
-    pub async fn set_control_bootstrap(&self, control_bootstrap: ControlBootstrapPayload) {
-        self.inner.lock().await.control_bootstrap = control_bootstrap;
-    }
-
-    pub(crate) async fn owner_key_path(&self) -> Option<std::path::PathBuf> {
-        self.inner.lock().await.owner_key_path.clone()
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn set_owner_key_path(&self, owner_key_path: Option<std::path::PathBuf>) {
-        self.inner.lock().await.owner_key_path = owner_key_path;
     }
 
     pub(crate) async fn owner_control_token(&self) -> Option<zeroize::Zeroizing<String>> {
@@ -1236,7 +1217,7 @@ impl ServingController for MeshApi {
                 .ok_or_else(|| runtime_unavailable("runtime control unavailable"))?;
             let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
             control_tx
-                .send(RuntimeControlRequest::Load {
+                .send(RuntimeCommand::Load {
                     spec: model_ref.clone(),
                     config_model_id: None,
                     profile: request.profile.clone(),
@@ -1280,7 +1261,7 @@ impl ServingController for MeshApi {
             let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
             let target = request.target;
             control_tx
-                .send(RuntimeControlRequest::Unload {
+                .send(RuntimeCommand::Unload {
                     target: target.clone(),
                     options: request.options,
                     resp: resp_tx,

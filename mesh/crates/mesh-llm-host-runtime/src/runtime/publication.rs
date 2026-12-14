@@ -64,7 +64,7 @@ pub(super) async fn shutdown_run_auto_services(
     api_proxy_handle: tokio::task::JoinHandle<()>,
     console_server_handle: Option<tokio::task::JoinHandle<()>>,
 ) {
-    node.shutdown_control_listener().await;
+    node.shutdown_stage_control().await;
     plugin_manager.shutdown().await;
     // close_endpoint releases the stopped plugin manager after work transports close.
     api_proxy_handle.abort();

@@ -25,7 +25,6 @@ fn built_in_schema_exhaustiveness() {
     for required in [
         "version",
         "gpu.assignment",
-        "owner_control.bind",
         "runtime.debug",
         "runtime.listen_all",
         "telemetry.prompt_shape_metrics",
@@ -56,7 +55,6 @@ fn canonical_public_field_count() -> usize {
     ];
     let occurrences = [
         ("MeshConfig", 1usize),
-        ("OwnerControlConfig", 1),
         ("ReceiptsConfig", 1),
         ("GpuConfig", 1),
         ("RuntimeConfig", 1),
@@ -90,7 +88,6 @@ fn canonical_public_field_count() -> usize {
         "RequestTiersConfig",
         "GpuConfig",
         "MeshRequirementsConfig",
-        "OwnerControlConfig",
         "ReceiptsConfig",
         "RuntimeConfig",
         "NativeRuntimeConfig",

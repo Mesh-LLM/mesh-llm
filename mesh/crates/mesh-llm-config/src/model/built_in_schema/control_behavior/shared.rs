@@ -170,22 +170,6 @@ pub(super) fn not_in_condition(
     }
 }
 
-pub(super) fn present_condition(path: &str) -> ConfigControlCondition {
-    ConfigControlCondition {
-        path: schema_path(path),
-        operator: ConfigConditionOperator::Present,
-        values: Vec::new(),
-    }
-}
-
-pub(super) fn absent_condition(path: &str) -> ConfigControlCondition {
-    ConfigControlCondition {
-        path: schema_path(path),
-        operator: ConfigConditionOperator::Absent,
-        values: Vec::new(),
-    }
-}
-
 pub(super) fn falsy_condition(path: &str) -> ConfigControlCondition {
     ConfigControlCondition {
         path: schema_path(path),

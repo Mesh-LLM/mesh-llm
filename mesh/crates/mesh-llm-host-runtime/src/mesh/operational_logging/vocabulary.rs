@@ -14,9 +14,6 @@ pub(super) const OPERATIONAL_AUDIT_WARNING: &str = "warning";
 pub(crate) enum MeshOperationalEvent {
     QuicHandlerFailed(MeshHandlerFailureClass),
     QuicInboundAccepted(MeshQuicInboundOutcome),
-    ControlHandlerFailed(MeshHandlerFailureClass),
-    ControlAlpnRejected,
-    ControlConnectionAccepted,
     GossipPolicyRejected(MeshPolicyRejectionReason),
     GossipDirectPeerPromoted,
     GossipIncompatibleVersionRejected,
@@ -76,7 +73,6 @@ impl MeshQuicInboundOutcome {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MeshHandlerFailureClass {
-    Capacity,
     Internal,
 }
 
@@ -127,7 +123,6 @@ impl MeshPolicyRejectionReason {
 impl MeshHandlerFailureClass {
     pub(super) const fn reason_code(self) -> &'static str {
         match self {
-            Self::Capacity => "capacity",
             Self::Internal => "internal",
         }
     }
@@ -138,20 +133,14 @@ pub(crate) enum MeshHandlerFailureBoundary {
     AcceptSetup,
     AlpnRead,
     Handshake,
-    CapacityPermit,
-    StreamAccept,
-    ControlDispatch,
 }
 
 impl MeshHandlerFailureBoundary {
     pub(crate) const fn failure_class(self) -> MeshHandlerFailureClass {
         match self {
-            Self::AcceptSetup
-            | Self::AlpnRead
-            | Self::Handshake
-            | Self::StreamAccept
-            | Self::ControlDispatch => MeshHandlerFailureClass::Internal,
-            Self::CapacityPermit => MeshHandlerFailureClass::Capacity,
+            Self::AcceptSetup | Self::AlpnRead | Self::Handshake => {
+                MeshHandlerFailureClass::Internal
+            }
         }
     }
 }
@@ -160,13 +149,10 @@ impl MeshOperationalEvent {
     pub(super) const fn level(self) -> &'static str {
         match self {
             Self::QuicInboundAccepted(_)
-            | Self::ControlConnectionAccepted
             | Self::GossipDirectPeerPromoted
             | Self::GossipPeerRemoved(_)
             | Self::AutoJoinSucceeded => OPERATIONAL_AUDIT_INFO,
             Self::QuicHandlerFailed(_)
-            | Self::ControlHandlerFailed(_)
-            | Self::ControlAlpnRejected
             | Self::GossipPolicyRejected(_)
             | Self::GossipIncompatibleVersionRejected
             | Self::AutoJoinFailed => OPERATIONAL_AUDIT_WARNING,
@@ -177,9 +163,6 @@ impl MeshOperationalEvent {
         match self {
             Self::QuicHandlerFailed(_) => "mesh_quic_handler_failed",
             Self::QuicInboundAccepted(_) => "mesh_quic_inbound_accepted",
-            Self::ControlHandlerFailed(_) => "mesh_control_handler_failed",
-            Self::ControlAlpnRejected => "mesh_control_alpn_rejected",
-            Self::ControlConnectionAccepted => "mesh_control_connection_accepted",
             Self::GossipPolicyRejected(_) => "gossip_policy_rejected",
             Self::GossipDirectPeerPromoted => "gossip_direct_peer_promoted",
             Self::GossipIncompatibleVersionRejected => "gossip_incompatible_version_rejected",
@@ -192,31 +175,22 @@ impl MeshOperationalEvent {
     pub(super) const fn outcome(self) -> &'static str {
         match self {
             Self::QuicInboundAccepted(outcome) => outcome.outcome(),
-            Self::ControlConnectionAccepted => "accepted",
             Self::GossipDirectPeerPromoted => "promoted",
             Self::GossipPeerRemoved(_) => "removed",
             Self::AutoJoinSucceeded => "succeeded",
-            Self::QuicHandlerFailed(_) | Self::ControlHandlerFailed(_) | Self::AutoJoinFailed => {
-                "failed"
-            }
-            Self::ControlAlpnRejected
-            | Self::GossipPolicyRejected(_)
-            | Self::GossipIncompatibleVersionRejected => "rejected",
+            Self::QuicHandlerFailed(_) | Self::AutoJoinFailed => "failed",
+            Self::GossipPolicyRejected(_) | Self::GossipIncompatibleVersionRejected => "rejected",
         }
     }
 
     pub(super) const fn reason_code(self) -> Option<&'static str> {
         match self {
-            Self::QuicHandlerFailed(class) | Self::ControlHandlerFailed(class) => {
-                Some(class.reason_code())
-            }
-            Self::ControlAlpnRejected => Some("alpn_unsupported"),
+            Self::QuicHandlerFailed(class) => Some(class.reason_code()),
             Self::GossipPolicyRejected(reason) => Some(reason.reason_code()),
             Self::GossipIncompatibleVersionRejected => Some("protocol_version_unsupported"),
             Self::GossipPeerRemoved(reason) => Some(reason.reason_code()),
             Self::AutoJoinFailed => Some("candidate_failed"),
             Self::QuicInboundAccepted(_)
-            | Self::ControlConnectionAccepted
             | Self::GossipDirectPeerPromoted
             | Self::AutoJoinSucceeded => None,
         }

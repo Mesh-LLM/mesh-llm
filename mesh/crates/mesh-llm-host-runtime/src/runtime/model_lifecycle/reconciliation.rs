@@ -33,7 +33,7 @@ pub(crate) struct ReconcileModelTargetsContext<'a> {
     pub(super) console_state: Option<&'a api::MeshApi>,
     pub(super) runtime_models: &'a HashMap<String, RuntimeModelHandleEntry>,
     pub(super) managed_models: &'a HashMap<String, ManagedModelController>,
-    pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeControlRequest>,
+    pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
     pub(super) runtime_event_tx: &'a tokio::sync::mpsc::UnboundedSender<RuntimeEvent>,
 }
 
@@ -147,7 +147,7 @@ pub(crate) async fn reconcile_model_targets_once(ctx: ReconcileModelTargetsConte
 }
 
 pub(crate) async fn run_model_target_reconciliation_action(
-    control_tx: tokio::sync::mpsc::UnboundedSender<api::RuntimeControlRequest>,
+    control_tx: tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
     config_model_id: String,
     load_spec: String,
     replace_model_ref: Option<String>,
@@ -160,12 +160,12 @@ pub(crate) async fn run_model_target_reconciliation_action(
 }
 
 pub(crate) async fn run_model_target_reconciliation_unload(
-    control_tx: tokio::sync::mpsc::UnboundedSender<api::RuntimeControlRequest>,
+    control_tx: tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
     model_ref: String,
 ) -> std::result::Result<api::RuntimeUnloadResponse, String> {
     let (resp, response) = tokio::sync::oneshot::channel();
     control_tx
-        .send(api::RuntimeControlRequest::Unload {
+        .send(api::RuntimeCommand::Unload {
             target: UnloadTarget::Model(model_ref.clone()),
             options: UnloadOptions::default(),
             resp,
@@ -178,14 +178,14 @@ pub(crate) async fn run_model_target_reconciliation_unload(
 }
 
 pub(crate) async fn run_model_target_reconciliation_load(
-    control_tx: tokio::sync::mpsc::UnboundedSender<api::RuntimeControlRequest>,
+    control_tx: tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
     config_model_id: String,
     load_spec: String,
     profile: String,
 ) -> std::result::Result<api::RuntimeLoadResponse, String> {
     let (resp, response) = tokio::sync::oneshot::channel();
     control_tx
-        .send(api::RuntimeControlRequest::Load {
+        .send(api::RuntimeCommand::Load {
             spec: load_spec.clone(),
             config_model_id: Some(config_model_id),
             profile: profile.clone(),

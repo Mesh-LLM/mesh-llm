@@ -1,6 +1,7 @@
 pub(crate) mod activity_policy;
 mod auto_join;
 mod capacity;
+pub(crate) mod config_diagnostics_payload;
 pub(crate) mod config_state;
 mod context_planning;
 mod control_loop;
@@ -14,6 +15,7 @@ pub mod instance;
 mod instance_lifecycle;
 mod interactive;
 mod join_sources;
+pub(crate) mod kv_cache;
 pub(crate) mod kv_disk_config;
 pub(crate) mod live_request_defaults;
 mod local;

@@ -3,9 +3,6 @@ version = 1
 [gpu]
 assignment = "pinned"
 
-[owner_control]
-advertise_addr = "127.0.0.1:17001"
-
 [mesh_requirements]
 require_release_attestation = true
 

@@ -921,7 +921,7 @@ async fn record_startup_task_failure(
 async fn record_startup_terminal_failure(
     lifecycle: &Arc<tokio::sync::Mutex<InstanceLifecycleRecord>>,
     reporter: &StartupReadyReporter,
-    control_tx: &tokio::sync::mpsc::UnboundedSender<api::RuntimeControlRequest>,
+    control_tx: &tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
     runtime_event_tx: &tokio::sync::mpsc::UnboundedSender<RuntimeEvent>,
     model_ref: &str,
     profile: &str,
@@ -955,7 +955,7 @@ async fn record_startup_terminal_failure(
         result: Err(detail.to_string()),
     });
     if reporter.record_terminal_failure(model_name, detail) {
-        let _ = control_tx.send(api::RuntimeControlRequest::Shutdown {
+        let _ = control_tx.send(api::RuntimeCommand::Shutdown {
             source: "startup-fail-fast",
         });
     }

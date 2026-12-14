@@ -31,7 +31,7 @@ const MESHLLM_CATEGORY: CategoryPresentation = CategoryPresentation {
 const NETWORK_CATEGORY: CategoryPresentation = CategoryPresentation {
     id: "network",
     label: "Network",
-    summary: "Owner-control listener and advertised control endpoint settings",
+    summary: "Local listener settings",
     order: 20,
 };
 const ATTESTATION_CATEGORY: CategoryPresentation = CategoryPresentation {
@@ -352,22 +352,6 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
             7,
         )
         .hint("number")),
-        "owner_control.bind" => Some(sp(
-            "Owner-control bind",
-            "Local address used by the owner-control listener. Set this to the same port as the advertised control address when overriding owner-control discovery.",
-            NETWORK_CATEGORY,
-            10,
-        )
-        .placeholder("127.0.0.1:0")
-        .hint("text")),
-        "owner_control.advertise_addr" => Some(sp(
-            "Advertised control address",
-            "Concrete address encoded into local owner-control bootstrap payloads. Requires owner-control bind to listen on the same port.",
-            NETWORK_CATEGORY,
-            20,
-        )
-        .placeholder("127.0.0.1:7447")
-        .hint("text")),
         "mesh_requirements.min_node_version" => Some(sp(
             "Minimum node version",
             "Lowest mesh-llm node version allowed when this requirement-aware mesh is created or joined.",
@@ -1177,9 +1161,6 @@ fn fallback_category_for_path(rendered: &str) -> Option<CategoryPresentation> {
     }
     if rendered.starts_with("runtime.") {
         return Some(RUNTIME_POLICY_CATEGORY);
-    }
-    if rendered.starts_with("owner_control.") {
-        return Some(NETWORK_CATEGORY);
     }
     if rendered.starts_with("receipts.") {
         return Some(RECEIPTS_CATEGORY);

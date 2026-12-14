@@ -99,8 +99,7 @@ pub(super) struct StartupLocalModelTask {
     pub(super) startup_load_gate: Arc<tokio::sync::Mutex<()>>,
     pub(super) input_handler_enabled: bool,
     pub(super) interactive_started: Arc<AtomicBool>,
-    pub(super) interactive_control_tx:
-        tokio::sync::mpsc::UnboundedSender<api::RuntimeControlRequest>,
+    pub(super) interactive_control_tx: tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
     pub(super) interactive_console_state: Option<api::MeshApi>,
     pub(super) lifecycle: Arc<tokio::sync::Mutex<InstanceLifecycleRecord>>,
     pub(super) lifecycle_port: Arc<AtomicU16>,
@@ -955,7 +954,7 @@ pub(super) fn maybe_spawn_startup_interactive_handler(
     loaded_name: &str,
     primary_model_name: &str,
     interactive_started: &AtomicBool,
-    interactive_control_tx: tokio::sync::mpsc::UnboundedSender<api::RuntimeControlRequest>,
+    interactive_control_tx: tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
     interactive_console_state: Option<api::MeshApi>,
 ) {
     if !input_handler_enabled || loaded_name != primary_model_name {

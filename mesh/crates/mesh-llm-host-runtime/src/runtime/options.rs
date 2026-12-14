@@ -1,4 +1,4 @@
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::path::PathBuf;
 
 use mesh_llm_events::{
@@ -103,8 +103,6 @@ pub struct RuntimeOptions {
     pub kv_cache_min_free: Option<String>,
     pub no_peer_model_downloads: bool,
     pub owner_key: Option<PathBuf>,
-    pub control_bind: Option<SocketAddr>,
-    pub control_advertise_addr: Option<SocketAddr>,
     pub owner_required: bool,
     pub node_label: Option<String>,
     pub trust_policy: Option<TrustPolicy>,
@@ -190,8 +188,6 @@ impl Default for RuntimeOptions {
             kv_cache_min_free: None,
             no_peer_model_downloads: false,
             owner_key: None,
-            control_bind: None,
-            control_advertise_addr: None,
             owner_required: false,
             node_label: None,
             trust_policy: None,

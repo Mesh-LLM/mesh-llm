@@ -61,10 +61,7 @@ pub(super) fn exchange_grant_settings(prefix: &str) -> Vec<ConfigSettingSchema> 
 fn grant_setting(path: &str, schema: ConfigValueSchema) -> ConfigSettingSchema {
     let mut setting = plugin_setting(path, schema);
     // Manifest declarations request access; they cannot author operator grants.
-    setting.control_surfaces = vec![
-        ConfigControlSurface::ConfigFile,
-        ConfigControlSurface::OwnerControl,
-    ];
+    setting.control_surfaces = vec![ConfigControlSurface::ConfigFile, ConfigControlSurface::Api];
     setting.apply_mode = ConfigApplyMode::DynamicApply;
     setting.restart_scope = ConfigRestartScope::None;
     setting.description = Some("Operator-owned OpenAI lifecycle permission; owner apply refreshes grants immediately. Absent grants provide no access.".into());

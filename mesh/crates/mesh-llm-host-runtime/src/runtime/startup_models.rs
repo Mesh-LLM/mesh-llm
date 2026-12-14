@@ -178,7 +178,7 @@ pub(super) fn owner_runtime_config(
         },
         None if options.owner_required => {
             anyhow::bail!(
-                "Owner identity is required but no keystore was found. To enable owner control, run `mesh-llm auth init --no-passphrase`, then restart with `mesh-llm serve --owner-required`."
+                "Owner identity is required but no keystore was found. To enable owner attestation, run `mesh-llm auth init --no-passphrase`, then restart with `mesh-llm serve --owner-required`."
             );
         }
         None => None,
@@ -197,10 +197,6 @@ pub(super) fn owner_runtime_config(
 
     Ok(mesh::OwnerRuntimeConfig {
         keypair,
-        control_bind: options.control_bind.or(config.owner_control.bind),
-        control_advertise_addr: options
-            .control_advertise_addr
-            .or(config.owner_control.advertise_addr),
         node_label: options.node_label.clone(),
         trust_store,
         trust_policy,

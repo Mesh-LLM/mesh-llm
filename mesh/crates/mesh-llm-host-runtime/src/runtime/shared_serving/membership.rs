@@ -265,8 +265,6 @@ fn owner_config(config: &ServingMembershipConfig) -> Result<crate::mesh::OwnerRu
     let _ = mesh_llm_events::emit_event(trust_policy_event(config, trust_store.policy));
     Ok(crate::mesh::OwnerRuntimeConfig {
         keypair,
-        control_bind: None,
-        control_advertise_addr: None,
         node_label: Some(config.name.clone()),
         trust_policy: trust_store.policy,
         trust_store,
