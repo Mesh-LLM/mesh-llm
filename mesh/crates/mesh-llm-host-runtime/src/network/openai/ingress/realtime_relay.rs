@@ -123,7 +123,6 @@ pub(super) async fn relay(
             targets = node.targets_in_current_private_scope(targets).await;
         }
     }
-    let _residency = residency;
     let (model, target) = match choose_host(node, request, &targets, requested_by.is_some()).await {
         Ok(chosen) => chosen,
         Err(message) => {
@@ -131,7 +130,14 @@ pub(super) async fn relay(
             return;
         }
     };
-    run_session(node, client, &request.raw, &model, target).await;
+    let lease = matches!(target, InferenceTarget::Local(_))
+        .then_some(residency)
+        .flatten();
+    crate::runtime::native_model_lifecycle::with_request_lease(
+        lease,
+        Box::pin(run_session(node, client, &request.raw, &model, target)),
+    )
+    .await;
 }
 
 /// Relays an admitted session to its host and logs how it ended.
@@ -142,14 +148,44 @@ async fn run_session(
     model: &str,
     target: InferenceTarget,
 ) {
+    let mut target = target;
+    let mut _reacquired_lease = None;
     let _instance = if let InferenceTarget::Local(port) = target {
+        let managed_model = node
+            .native_model_lifecycle
+            .get()
+            .and_then(|service| service.managed_model_for(port, Some(model)));
         match node.begin_runtime_instance_request(port).await {
-            Ok(guard) => guard,
-            Err(_) => {
-                let _ =
-                    crate::network::openai::send_503(client, "local realtime instance is draining")
+            Ok(Some(guard)) => Some(guard),
+            Ok(None) if managed_model.is_none() => None,
+            Ok(None) | Err(_) => {
+                let reacquired = if let (Some(service), Some(managed_model)) =
+                    (node.native_model_lifecycle.get(), managed_model)
+                {
+                    Box::pin(reacquire_managed_realtime_port(
+                        node,
+                        service,
+                        &managed_model,
+                    ))
+                    .await
+                } else {
+                    None
+                };
+                match reacquired {
+                    Some((refreshed_port, lease, guard)) => {
+                        target = InferenceTarget::Local(refreshed_port);
+                        _reacquired_lease = Some(lease);
+                        guard
+                    }
+                    None => {
+                        let _ = crate::network::openai::send_503(
+                            client,
+                            "local realtime instance is draining",
+                        )
                         .await;
-                return;
+                        return;
+                    }
+                }
             }
         }
     } else {
@@ -164,6 +200,25 @@ async fn run_session(
         InferenceTarget::None => Err(anyhow::anyhow!("no target")),
     };
     log_session_end(model, started.elapsed().as_secs(), result);
+}
+
+async fn reacquire_managed_realtime_port(
+    node: &mesh::Node,
+    service: &std::sync::Arc<crate::runtime::native_model_lifecycle::NativeModelLifecycle>,
+    managed_model: &str,
+) -> Option<(
+    u16,
+    crate::runtime::native_model_lifecycle::RequestLease,
+    Option<crate::runtime::InstanceRequestGuard>,
+)> {
+    let reacquired = crate::network::openai::managed_reacquire::reacquire_managed_instance(
+        node,
+        service,
+        managed_model,
+    )
+    .await
+    .ok()?;
+    Some((reacquired.port, reacquired.lease, reacquired.instance))
 }
 
 fn log_session_end(model: &str, seconds: u64, result: anyhow::Result<SessionEnd>) {
@@ -518,6 +573,8 @@ fn percent_encode(value: &str) -> String {
         .collect()
 }
 
+#[cfg(test)]
+mod lifecycle_tests;
 #[cfg(test)]
 mod quic_tests;
 

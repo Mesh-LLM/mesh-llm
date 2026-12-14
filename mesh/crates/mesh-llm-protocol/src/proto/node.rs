@@ -9,6 +9,17 @@ pub struct NativeChatFrame {
     #[prost(string, optional, tag = "3")]
     pub error: ::core::option::Option<::prost::alloc::string::String>,
 }
+/// Native task request/response envelope (stream 0x10); payload_json contains
+/// typed task data, never HTTP. One request frame in, one response frame out.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NativeTaskFrame {
+    #[prost(uint32, tag = "1")]
+    pub generation: u32,
+    #[prost(bytes = "vec", tag = "2")]
+    pub payload_json: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, optional, tag = "3")]
+    pub error: ::core::option::Option<::prost::alloc::string::String>,
+}
 /// Stream 0x01 — Gossip
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GossipFrame {
@@ -823,8 +834,13 @@ pub struct ServedModelMetadata {
     /// Wrapper retains the distinction between an unprobed runtime and no observed levels.
     #[prost(message, optional, tag = "14")]
     pub thinking_efforts: ::core::option::Option<ThinkingEfforts>,
-    /// Provider-declared outputs; absent/empty means unknown, never text-only.
-    #[prost(string, repeated, tag = "15")]
+    #[prost(string, optional, tag = "15")]
+    pub artifact_format: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "16")]
+    pub operations: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "17")]
+    pub input_modalities: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "18")]
     pub output_modalities: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -1619,6 +1635,8 @@ pub enum ModelWorkloadClass {
     DocumentOcr = 8,
     ImageTextSimilarity = 9,
     DepthEstimation = 10,
+    ImageClassification = 11,
+    Transcription = 12,
 }
 impl ModelWorkloadClass {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -1638,6 +1656,8 @@ impl ModelWorkloadClass {
             Self::DocumentOcr => "MODEL_WORKLOAD_CLASS_DOCUMENT_OCR",
             Self::ImageTextSimilarity => "MODEL_WORKLOAD_CLASS_IMAGE_TEXT_SIMILARITY",
             Self::DepthEstimation => "MODEL_WORKLOAD_CLASS_DEPTH_ESTIMATION",
+            Self::ImageClassification => "MODEL_WORKLOAD_CLASS_IMAGE_CLASSIFICATION",
+            Self::Transcription => "MODEL_WORKLOAD_CLASS_TRANSCRIPTION",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1654,6 +1674,8 @@ impl ModelWorkloadClass {
             "MODEL_WORKLOAD_CLASS_DOCUMENT_OCR" => Some(Self::DocumentOcr),
             "MODEL_WORKLOAD_CLASS_IMAGE_TEXT_SIMILARITY" => Some(Self::ImageTextSimilarity),
             "MODEL_WORKLOAD_CLASS_DEPTH_ESTIMATION" => Some(Self::DepthEstimation),
+            "MODEL_WORKLOAD_CLASS_IMAGE_CLASSIFICATION" => Some(Self::ImageClassification),
+            "MODEL_WORKLOAD_CLASS_TRANSCRIPTION" => Some(Self::Transcription),
             _ => None,
         }
     }

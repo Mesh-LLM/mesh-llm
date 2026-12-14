@@ -1,9 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="mesh/docs/mesh-llm-wordmark.png">
-    <source media="(prefers-color-scheme: light)" srcset="mesh/docs/mesh-llm-wordmark-light.png">
-    <img src="mesh/docs/mesh-llm-wordmark-light.png" alt="Mesh LLM" width="420">
-  </picture>
+  <img src="mesh/docs/mesh-llm-wordmark.png" alt="Mesh LLM" width="420">
 </p>
 
 ![Mesh LLM web console](mesh.png)
@@ -188,10 +184,15 @@ Hugging Face, resolve the cache symlink before passing the path:
 
 Send `model: "mesh"` (or the compatibility alias `auto`) to select one
 capability-compatible model. Streaming and non-streaming requests both use
-core single-model routing by default. The Mixture-of-Agents committee
-(`crates/mesh-llm-moa-plugin`) ships in the binary but is **off by default**;
-enable it with a `[[plugin]]` entry named `mesh-moa` in `~/.mesh-llm/config.toml`, and
-non-streaming text chat to `mesh` is then answered by the committee instead
+core single-model routing by default. The Mixture-of-Agents committee ships
+as the external plugin
+[Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin): install it
+with `mesh-llm plugins install Mesh-LLM/moa-plugin` (the `mesh-moa` short
+name resolves once the plugin catalog lists it) and the installed copy
+starts with the host. A `[[plugin]]` entry named `mesh-moa` in
+`~/.mesh-llm/config.toml` is an override — `enabled = false` in it keeps
+the installed copy from starting. Once installed, non-streaming text chat
+to `mesh` is answered by the committee instead
 (see [docs/design/MOA_GATEWAY.md](mesh/docs/design/MOA_GATEWAY.md)). Any
 installed virtual-model plugin can override `mesh` the same way.
 
@@ -214,6 +215,39 @@ up-to-date list, see Skippy's [FAMILY_STATUS.md](https://github.com/Mesh-LLM/ski
 full artifact, split, wire dtype, cache policy, and exception matrix. See
 [LLAMA_PARITY.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/LLAMA_PARITY.md) for the remaining llama.cpp parity
 queue.
+
+### Serve LLMs, Whisper, and ONNX models
+
+Use `--model` for a GGUF model, a native whisper.cpp model file, or an ONNX
+bundle. The examples below use the same Mesh HTTP listener.
+
+```bash
+curl -fL https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin -o ggml-tiny.bin
+
+mesh-llm serve \
+  --model Qwen/Qwen3-0.6B-GGUF@23749fefcc72300e3a2ad315e1317431b06b590a:Q8_0 \
+  --model "$PWD/ggml-tiny.bin" \
+  --model Xenova/all-MiniLM-L6-v2@751bff37182d3f1213fa05d7196b954e230abad9:onnx
+```
+
+Skippy selects the ANE policy for ONNX on supported Apple silicon and uses CPU
+when the Core ML provider is unavailable. Use a complete model directory or
+its primary graph for a local ONNX bundle. These models run whole on a serving
+node. Other Mesh nodes can route task requests to it.
+
+```bash
+curl -fsS http://127.0.0.1:9337/skippy/v1/models | jq '.data[] | {id, task}'
+```
+
+Use the returned IDs with `POST /v1/chat/completions`,
+`POST /v1/audio/transcriptions`, or `POST /v1/embeddings`. The Skippy listing
+includes ready task models. OpenAI and Anthropic model discovery lists
+available LLMs.
+
+The same listener exposes `/skippy/v1/documents/ocr` and the
+`/skippy/v1/images/similarity`, `/skippy/v1/images/depth`, and
+`/skippy/v1/images/classify` routes when the corresponding ONNX models are
+loaded. [Skippy task model examples](https://github.com/Mesh-LLM/skippy/blob/004cbf758946916888969a7b29fe263beed1372e/docs-site/content/running-models/onnx.mdx).
 
 ## Install and build notes
 
@@ -399,10 +433,23 @@ runner policy. Pull requests remain on GitHub-hosted runners. Hardware-qualified
 See [MAINTAINERS.md](MAINTAINERS.md) for the Mesh maintainers
 and [CONTRIBUTING.md](CONTRIBUTING.md) to get involved.
 
-Mesh LLM is experimental distributed-systems software. When you report bugs,
-include the command you ran, platform/backend flavor, `/api/status` output if
-available, and whether the node was private, published, or joined with `--auto`.
+## Project sponsors
 
-## Support
+Mesh LLM is free and open source, thanks to the hard work of contributors and sponsors.
 
-The Mesh LLM project thanks [spiral.xyz](https://spiral.xyz) for their support.
+Thank you to [Spiral](https://spiral.xyz) and [General Inference](https://generalinference.xyz)
+for backing the project.
+
+<table>
+  <tr>
+    <td align="center" valign="middle" width="280" height="120">
+      <a href="https://spiral.xyz">
+        <img alt="Spiral" src="mesh/docs/sponsors/spiral-logo.svg" height="72">
+      </a>
+    </td>
+    <td align="center" valign="middle" width="280" height="120">
+      <a href="https://generalinference.xyz/#gh-light-mode-only"><img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo.svg" height="32"></a>
+      <a href="https://generalinference.xyz/#gh-dark-mode-only"><img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo-white.svg" height="32"></a>
+    </td>
+  </tr>
+</table>

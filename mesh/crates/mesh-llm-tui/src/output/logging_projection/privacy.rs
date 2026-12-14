@@ -166,7 +166,26 @@ fn redact_sensitive_fragments(input: &str, redact_paths: bool) -> String {
             }
         }
         let trimmed = trim_presentation_punctuation(word);
-        let normalized = trimmed.to_ascii_lowercase();
+        // A trailing '?' run with no query content is sentence punctuation,
+        // not a URL marker — redact_query_in_token now preserves it — so the
+        // classifiers below see through the whole run the way they saw
+        // through the single '?' the projection used to silently strip. Runs
+        // with a non-trailing '?' or '&' remaining still guard out below;
+        // purely trailing runs classify on the stripped form, which is what
+        // makes 'token=secret??' redact. A token that classifies to empty —
+        // bare '?' or bare presentation punctuation — takes its own verbatim
+        // path, which is also what keeps a comma or semicolon after a
+        // credential marker from consuming the pending redaction.
+        let classified = trimmed.trim_end_matches(['?', '&']);
+        if classified.is_empty() {
+            // A token that classifies to empty ("?", or bare presentation
+            // punctuation) carries no classification signal: render it
+            // verbatim, but let it consume neither a pending redaction nor
+            // the invite-token pairing.
+            output.push_str(word);
+            continue;
+        }
+        let normalized = classified.to_ascii_lowercase();
 
         if redact_next {
             sensitive_key_pending = false;
@@ -185,12 +204,12 @@ fn redact_sensitive_fragments(input: &str, redact_paths: bool) -> String {
             if matches!(normalized.as_str(), "bearer" | "basic") {
                 redact_next = true;
                 output.push_str(word);
-            } else if redact_paths && is_private_absolute_path(trimmed) {
+            } else if redact_paths && is_private_absolute_path(classified) {
                 output.push_str(&redact_word(word, "[REDACTED_PATH]"));
-            } else if is_credential_value(trimmed) {
+            } else if is_credential_value(classified) {
                 output.push_str(&redact_word(word, "[REDACTED]"));
-            } else if !trimmed.contains(['?', '&'])
-                && let Some((key, separator, value)) = split_key_value(trimmed)
+            } else if !classified.contains(['?', '&'])
+                && let Some((key, separator, value)) = split_key_value(classified)
                 && is_sensitive_key(key)
                 && !is_invite_token_context(&previous, key)
             {
@@ -208,7 +227,7 @@ fn redact_sensitive_fragments(input: &str, redact_paths: bool) -> String {
                 }
             } else {
                 sensitive_key_pending =
-                    is_sensitive_key(trimmed) && !is_invite_token_context(&previous, trimmed);
+                    is_sensitive_key(classified) && !is_invite_token_context(&previous, classified);
                 output.push_str(word);
             }
         }
@@ -373,6 +392,12 @@ fn redact_query_in_token(token: &str) -> String {
     };
 
     if query.is_empty() {
+        if fragment.is_empty() {
+            // A '?' with nothing after it is sentence punctuation ("Is it
+            // running?", "Did you mean 'serve'?"), not an empty URL query —
+            // keep the token verbatim instead of dropping the '?'.
+            return token;
+        }
         format!("{base}{fragment_suffix}")
     } else {
         format!("{base}?{query}{fragment_suffix}")
@@ -684,6 +709,51 @@ mod tests {
             sanitize_text("authorization Bearer secret-token"),
             "authorization Bearer [REDACTED]"
         );
+    }
+
+    #[test]
+    fn unattended_output_keeps_trailing_question_mark_punctuation() {
+        // Pin the mode like the other unattended tests: the probe must not
+        // ride on the harness's captured stderr.
+        let _unattended = AttachmentOverride::set(false);
+        assert_eq!(sanitize_text("Is it running?"), "Is it running?");
+        assert_eq!(
+            sanitize_text("Unknown command 'serv'. Did you mean 'serve'?"),
+            "Unknown command 'serv'. Did you mean 'serve'?"
+        );
+        // A real URL query still redacts its credential parameters.
+        assert_eq!(
+            sanitize_text("fetched https://example.test/v1?access_token=secret&x=1"),
+            "fetched https://example.test/v1?access_token=[REDACTED]&x=1"
+        );
+        // A trailing '?' is punctuation, not a URL marker: it must not stop
+        // the key/value classifier from seeing the credential assignment
+        // (upstream stripped the '?' first and relied on that side effect).
+        assert_eq!(sanitize_text("set token=abc123?"), "set token=[REDACTED]");
+        assert_eq!(
+            sanitize_text("using password=hunter2?"),
+            "using password=[REDACTED]"
+        );
+        // A punctuation-only '?' token is rendered verbatim and must NOT
+        // consume a pending redaction (upstream skipped it entirely) — the
+        // same holds for other bare punctuation, which upstream DID classify
+        // and which used to consume the pending redaction (leaking the value
+        // that followed):
+        assert_eq!(
+            sanitize_text("Authorization Bearer ? secret-value"),
+            "Authorization Bearer ? [REDACTED]"
+        );
+        assert_eq!(
+            sanitize_text("password ? : secret-value"),
+            "password ? : [REDACTED]"
+        );
+        assert_eq!(
+            sanitize_text("authorization Bearer , secret-value"),
+            "authorization Bearer , [REDACTED]"
+        );
+        // A '?'/'&'-only tail on an assignment still classifies as the
+        // assignment (trailing separators are not a URL query).
+        assert_eq!(sanitize_text("using token=abc?&"), "using token=[REDACTED]");
     }
 
     #[test]

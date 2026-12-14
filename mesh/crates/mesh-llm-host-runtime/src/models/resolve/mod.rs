@@ -238,6 +238,10 @@ async fn download_exact_ref_with_progress_direct(
     }
 }
 
+mod onnx;
+
+pub(crate) use onnx::{is_onnx_ref, parse_onnx_model_ref};
+
 pub async fn resolve_model_spec(input: &Path) -> Result<PathBuf> {
     resolve_model_spec_with_progress(input, true).await
 }
@@ -247,12 +251,19 @@ pub async fn resolve_model_spec_with_progress(input: &Path, progress: bool) -> R
 
     let mut err = mesh_llm_events::console_err();
     let raw = input.to_string_lossy();
+    if !input.exists()
+        && let Some(reference) = parse_onnx_model_ref(&raw)
+    {
+        return onnx::resolve_onnx_bundle(&reference).await;
+    }
     match skippy_model_hf::startup::resolve_startup_model_source(input).await? {
         StartupModelSource::Passthrough(path) => Ok(path),
         StartupModelSource::Existing(path) => {
             // Multipart Hugging Face GGUFs keep their snapshot filename until
             // the packaging path enumerates the complete sibling set.
-            let resolved = if huggingface_identity_for_path(&path).is_some() {
+            let resolved = if crate::runtime::local_onnx::is_bundle_path(&path) {
+                path
+            } else if huggingface_identity_for_path(&path).is_some() {
                 canonicalize_cached_hf_path(&path)?
             } else {
                 path.canonicalize().unwrap_or(path)

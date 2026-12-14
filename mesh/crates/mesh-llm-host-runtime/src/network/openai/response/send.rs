@@ -121,6 +121,28 @@ pub(crate) async fn send_error_observed(
     send_openai_error(stream, code, msg, Some(route_observer)).await
 }
 
+/// A plugin's deny: the status it asked for, as `plugin_policy_denied`. A
+/// status that is not a deny (a required hook that failed) is a plain error.
+pub(crate) async fn send_plugin_denial_observed(
+    stream: ClientStream,
+    code: u16,
+    msg: &str,
+    route_observer: OpenAiRouteObserver<'_>,
+) -> std::io::Result<()> {
+    if !matches!(code, 402 | 403) {
+        return send_error_observed(stream, code, msg, route_observer).await;
+    }
+    send_openai_error_with(
+        stream,
+        code,
+        msg,
+        Some("plugin_policy_denied"),
+        None,
+        Some(route_observer),
+    )
+    .await
+}
+
 pub(crate) async fn send_400_observed(
     stream: ClientStream,
     msg: &str,
@@ -144,6 +166,24 @@ pub(crate) async fn send_503_observed(
 ) -> std::io::Result<()> {
     tracing::warn!("503 → client: {reason}");
     send_error_observed(stream, 503, reason, route_observer).await
+}
+
+pub(crate) async fn send_503_with_code_observed(
+    stream: ClientStream,
+    reason: &str,
+    error_code: &str,
+    route_observer: OpenAiRouteObserver<'_>,
+) -> std::io::Result<()> {
+    tracing::warn!("503 → client ({error_code}): {reason}");
+    send_openai_error_with(
+        stream,
+        503,
+        reason,
+        Some(error_code),
+        None,
+        Some(route_observer),
+    )
+    .await
 }
 
 /// Seconds a client is told to wait (`Retry-After`) before retrying a model
@@ -283,7 +323,7 @@ const fn openai_error_kind_for_status(
 ) -> skippy_inference_api::InferenceErrorKind {
     match status_code {
         401 => skippy_inference_api::InferenceErrorKind::Authentication,
-        403 => skippy_inference_api::InferenceErrorKind::Permission,
+        402 | 403 => skippy_inference_api::InferenceErrorKind::Permission,
         404 | 410 => skippy_inference_api::InferenceErrorKind::NotFound,
         413 => skippy_inference_api::InferenceErrorKind::PayloadTooLarge,
         429 => skippy_inference_api::InferenceErrorKind::RateLimit,

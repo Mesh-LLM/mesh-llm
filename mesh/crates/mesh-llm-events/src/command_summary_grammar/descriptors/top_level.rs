@@ -8,6 +8,7 @@ const SETUP_FLAGS: &[&str] = &[
     "--service",
     "--no-service",
     "--skip-runtime",
+    "--skip-plugin-install",
     "--verbose",
 ];
 const UNINSTALL_FLAGS: &[&str] = &[
@@ -66,6 +67,13 @@ pub(super) const DESCRIPTORS: &[Descriptor] = &[
         RawKind::None,
     ),
     descriptor(&["mesh-llm", "status"], JSON, NONE, true, RawKind::None),
+    descriptor(
+        &["mesh-llm", "completions"],
+        NONE,
+        NONE,
+        false,
+        RawKind::None,
+    ),
     descriptor(
         &["mesh-llm", "load"],
         NONE,

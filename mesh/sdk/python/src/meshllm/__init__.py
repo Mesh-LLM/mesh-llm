@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from .client import Inference, Node
-from .models import MeshModel, MeshModelPage, MeshModelProvider, Models
+from .client import Inference, Models, Node
 from .types import (
     LaneCapacity,
     MeshError,
+    MeshModel,
+    MeshModelPage,
+    MeshModelProvider,
+    MeshModelRuntime,
     Model,
     OpenAIRequestError,
     OpenAIResponse,
@@ -21,6 +24,7 @@ __all__ = [
     "MeshModel",
     "MeshModelPage",
     "MeshModelProvider",
+    "MeshModelRuntime",
     "Model",
     "Models",
     "Node",

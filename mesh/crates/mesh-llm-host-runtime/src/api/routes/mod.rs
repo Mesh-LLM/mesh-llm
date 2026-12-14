@@ -1,3 +1,4 @@
+mod batch_runner;
 pub(super) mod chat;
 mod control_apply_diagnostics;
 mod diagnostics;

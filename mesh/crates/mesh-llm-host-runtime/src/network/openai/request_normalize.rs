@@ -1,6 +1,6 @@
 use crate::mesh;
 use crate::plugin;
-use anyhow::Result;
+use anyhow::{Result, bail};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +26,21 @@ pub(super) fn normalize_openai_compat_request(
     body: &mut serde_json::Value,
 ) -> Result<RequestNormalization> {
     let normalized = skippy_inference_api::normalize_openai_compat_request(path, body)?;
+    Ok(map_normalization(normalized))
+}
+
+pub(super) fn normalize_prepared_responses_request(
+    turn: &skippy_inference_api::responses::ResponsesTurn,
+    path: &str,
+    body: &mut serde_json::Value,
+) -> Result<RequestNormalization> {
+    let normalized = turn.normalize_backend_request(path, body)?;
+    Ok(map_normalization(normalized))
+}
+
+fn map_normalization(
+    normalized: skippy_inference_api::NormalizationOutcome,
+) -> RequestNormalization {
     let response_adapter = match normalized.response_adapter {
         skippy_inference_api::ResponseAdapterMode::AnthropicMessagesJson => {
             ResponseAdapter::AnthropicMessagesJson
@@ -41,11 +56,11 @@ pub(super) fn normalize_openai_compat_request(
             ResponseAdapter::OpenAiResponsesStream
         }
     };
-    Ok(RequestNormalization {
+    RequestNormalization {
         changed: normalized.changed,
         rewritten_path: normalized.rewritten_path,
         response_adapter,
-    })
+    }
 }
 
 fn request_id_from_body(body: &serde_json::Value) -> Option<String> {
@@ -105,6 +120,18 @@ enum MediaRefAction {
     InputAudio,
 }
 
+/// Content-block keys whose object value is a media container.
+const MEDIA_CONTAINER_KEYS: &[&str] = &[
+    "image_url",
+    "audio_url",
+    "image",
+    "audio",
+    "input_image",
+    "file",
+    "input_file",
+    "input_audio",
+];
+
 fn block_media_ref_action(block: &serde_json::Value) -> Option<(MediaRefAction, String)> {
     for key in [
         "image_url",
@@ -130,6 +157,262 @@ fn block_media_ref_action(block: &serde_json::Value) -> Option<(MediaRefAction, 
     let input_audio = block.get("input_audio")?;
     let token = blob_token_from_container(input_audio)?;
     Some((MediaRefAction::InputAudio, token))
+}
+
+/// Inline the `mesh://blob` references in a Responses body's `input`, before
+/// the turn is prepared, returning the request ids that hold them. A stored
+/// turn keeps its input for later continuations, but the request-scoped
+/// objects are released when this request ends; a reference kept in the
+/// store would no longer resolve. On error the ids acquired so far are
+/// released.
+pub(super) async fn inline_responses_input_objects(
+    body: &mut serde_json::Value,
+    plugin_manager: &plugin::PluginManager,
+) -> Result<Vec<String>> {
+    let mut request_ids = Vec::new();
+    match inline_responses_input(body, plugin_manager, &mut request_ids).await {
+        Ok(()) => Ok(request_ids),
+        Err(error) => {
+            release_request_objects_with(plugin_manager, &request_ids).await;
+            Err(error)
+        }
+    }
+}
+
+async fn inline_responses_input(
+    body: &mut serde_json::Value,
+    plugin_manager: &plugin::PluginManager,
+    request_ids: &mut Vec<String>,
+) -> Result<()> {
+    let request_id = request_id_from_body(body);
+    // Inlined data counts against the body budget, with the body it goes
+    // into, as it is written: not only once the whole body is rewritten.
+    let mut body_bytes = serde_json::to_vec(body).map_or(0, |bytes| bytes.len());
+    let Some(input) = responses_input_mut(body) else {
+        return Ok(());
+    };
+    let blocks = responses_input_blocks(input);
+    let mut blob_cache = HashMap::new();
+    // Plain loops: an iterator adaptor's closure held across the `.await`
+    // below makes the future fail the `Send` bound the ingress needs.
+    for block in blocks {
+        let keys: Vec<String> = block.keys().cloned().collect();
+        for key in keys {
+            // A bare URL string in a media field (`"image_url":
+            // "mesh://blob/..."`, or a flat `"url"`), or a media container
+            // holding one (`"image_url": {"url": ...}`). Text is left alone.
+            // An earlier rewrite in this block may have removed the key.
+            let media_key = MEDIA_CONTAINER_KEYS.contains(&key.as_str());
+            let token = match block.get(&key) {
+                // A typed audio or file part can carry its token flat, beside
+                // `type`; Skippy moves it into the part's container.
+                Some(serde_json::Value::String(token))
+                    if is_flat_token_key(&key) && is_audio_or_file_part(block) =>
+                {
+                    Some(token.trim().to_string()).filter(|token| !token.is_empty())
+                }
+                Some(serde_json::Value::String(url))
+                    if media_key || matches!(key.as_str(), "url" | "file_url") =>
+                {
+                    mesh_blob_token_from_url(url)
+                }
+                Some(value @ serde_json::Value::Object(_)) if media_key => {
+                    blob_token_from_container(value)
+                }
+                _ => None,
+            };
+            let Some(token) = token else {
+                continue;
+            };
+            let blob = fetch_request_object(
+                plugin_manager,
+                &token,
+                &request_id,
+                &mut blob_cache,
+                request_ids,
+            )
+            .await?;
+            body_bytes = body_bytes.saturating_add(blob.bytes_base64.len() + blob.mime_type.len());
+            if body_bytes > super::request_parse::MAX_BODY_BYTES {
+                bail!(
+                    "request with inlined objects exceeds {} bytes",
+                    super::request_parse::MAX_BODY_BYTES
+                );
+            }
+            inline_blob(block, &key, &blob);
+        }
+    }
+    Ok(())
+}
+
+fn is_flat_token_key(key: &str) -> bool {
+    matches!(key, "mesh_token" | "blob_token" | "token")
+}
+
+fn is_audio_or_file_part(block: &serde_json::Map<String, serde_json::Value>) -> bool {
+    matches!(
+        block.get("type").and_then(|value| value.as_str()),
+        Some("input_audio" | "audio" | "audio_url" | "input_file" | "file")
+    )
+}
+
+/// The `input` of a Responses body, or `messages` when it has no `input`:
+/// the field Skippy reads the turn's items from.
+fn responses_input_mut(body: &mut serde_json::Value) -> Option<&mut serde_json::Value> {
+    let object = body.as_object_mut()?;
+    if object.contains_key("input") {
+        object.get_mut("input")
+    } else {
+        object.get_mut("messages")
+    }
+}
+
+/// The content parts of a Responses `input`, in every shape Skippy accepts:
+/// a list of conversation items, a bare list of content parts, a single
+/// item or a single part. Message parts live in `content`; a tool result's
+/// parts live in a `function_call_output`'s `output` array.
+fn responses_input_blocks(
+    input: &mut serde_json::Value,
+) -> Vec<&mut serde_json::Map<String, serde_json::Value>> {
+    let entries: Vec<&mut serde_json::Value> = match input {
+        serde_json::Value::Array(items) => items.iter_mut().collect(),
+        value @ serde_json::Value::Object(_) => vec![value],
+        _ => Vec::new(),
+    };
+    let mut blocks = Vec::new();
+    for entry in entries {
+        let Some(object) = entry.as_object_mut() else {
+            continue;
+        };
+        let kind = object.get("type").and_then(|value| value.as_str());
+        let is_item = object.contains_key("role")
+            || matches!(
+                kind,
+                Some(
+                    "message"
+                        | "function_call"
+                        | "function_call_output"
+                        | "reasoning"
+                        | "compaction"
+                )
+            );
+        if !is_item {
+            blocks.push(object);
+            continue;
+        }
+        let field = if kind == Some("function_call_output") {
+            "output"
+        } else {
+            "content"
+        };
+        match object.get_mut(field) {
+            Some(serde_json::Value::Array(parts)) => {
+                for part in parts.iter_mut() {
+                    if let Some(part) = part.as_object_mut() {
+                        blocks.push(part);
+                    }
+                }
+            }
+            // A single part in place of the list, which Skippy also accepts.
+            Some(serde_json::Value::Object(part)) => blocks.push(part),
+            _ => {}
+        }
+    }
+    blocks
+}
+
+/// Put `blob` in place of the reference at `block[key]`. Audio becomes
+/// inline `data` with its `format`, the shape the chat path produces, so
+/// backends that do not read data URLs for audio still get it; anything
+/// else becomes a data URL.
+fn inline_blob(
+    block: &mut serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    blob: &crate::plugins::blobstore::GetRequestObjectResponse,
+) {
+    let audio = matches!(key, "audio_url" | "input_audio" | "audio")
+        || ((key == "url" || is_flat_token_key(key))
+            && matches!(
+                block.get("type").and_then(|value| value.as_str()),
+                Some("input_audio" | "audio" | "audio_url")
+            ));
+    // A flat token on a file part becomes flat `file_data`, OpenAI's own
+    // form: the part stays flat, so it still needs a transform plugin to
+    // convert it, as it did with the token. A `url` would make it look
+    // nested and skip that check.
+    if !audio && is_flat_token_key(key) {
+        for stale in ["mesh_token", "blob_token", "token"] {
+            block.remove(stale);
+        }
+        block.insert(
+            "file_data".into(),
+            serde_json::Value::String(data_url(&blob.mime_type, &blob.bytes_base64)),
+        );
+        return;
+    }
+    let target = match block.get_mut(key) {
+        Some(serde_json::Value::Object(container)) => container,
+        // A bare string: audio moves to the block, where Responses
+        // translation picks up `data` and `format`.
+        _ if audio => {
+            block.remove(key);
+            block
+        }
+        Some(value) => {
+            *value = serde_json::Value::String(data_url(&blob.mime_type, &blob.bytes_base64));
+            return;
+        }
+        None => return,
+    };
+    for stale in ["mesh_token", "blob_token", "token"] {
+        target.remove(stale);
+    }
+    if audio {
+        target.remove("url");
+        target.insert(
+            "data".into(),
+            serde_json::Value::String(blob.bytes_base64.clone()),
+        );
+        if let Some(format) = audio_format_from_mime_type(&blob.mime_type) {
+            target
+                .entry("format")
+                .or_insert_with(|| serde_json::Value::String(format.to_string()));
+        }
+        target.insert(
+            "mime_type".into(),
+            serde_json::Value::String(blob.mime_type.clone()),
+        );
+    } else {
+        target.insert(
+            "url".into(),
+            serde_json::Value::String(data_url(&blob.mime_type, &blob.bytes_base64)),
+        );
+    }
+}
+
+async fn fetch_request_object(
+    plugin_manager: &plugin::PluginManager,
+    token: &str,
+    request_id: &Option<String>,
+    cache: &mut HashMap<String, crate::plugins::blobstore::GetRequestObjectResponse>,
+    request_ids: &mut Vec<String>,
+) -> Result<crate::plugins::blobstore::GetRequestObjectResponse> {
+    if let Some(cached) = cache.get(token) {
+        return Ok(cached.clone());
+    }
+    let blob = crate::plugins::blobstore::get_request_object(
+        plugin_manager,
+        crate::plugins::blobstore::GetRequestObjectRequest {
+            token: token.to_string(),
+            request_id: request_id.clone(),
+        },
+    )
+    .await?;
+    if !request_ids.contains(&blob.request_id) {
+        request_ids.push(blob.request_id.clone());
+    }
+    cache.insert(token.to_string(), blob.clone());
+    Ok(blob)
 }
 
 /// Inline every request-object reference, returning the request ids that
@@ -285,6 +568,28 @@ pub(super) async fn release_request_objects_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flat_file_token_is_inlined_as_flat_file_data() {
+        let blob = crate::plugins::blobstore::GetRequestObjectResponse {
+            token: "t".into(),
+            request_id: "r".into(),
+            mime_type: "application/pdf".into(),
+            file_name: None,
+            bytes_base64: "JVBERg==".into(),
+            size_bytes: 4,
+            sha256_hex: String::new(),
+            created_at: 0,
+            expires_at: 0,
+            uses_remaining: 0,
+        };
+        let mut part = serde_json::json!({"type": "input_file", "blob_token": "t"});
+        inline_blob(part.as_object_mut().unwrap(), "blob_token", &blob);
+        assert_eq!(
+            part,
+            serde_json::json!({"type": "input_file", "file_data": "data:application/pdf;base64,JVBERg=="})
+        );
+    }
 
     #[test]
     fn test_normalize_openai_compat_request_translates_responses_input() {

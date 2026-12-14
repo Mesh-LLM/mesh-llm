@@ -40,6 +40,7 @@ pub(super) async fn route_unnamed_model_request(
         proxy::RouteTargetContext {
             request_id: request.request_id,
             response_adapter: request.response_adapter,
+            responses_turn: request.responses_turn.as_ref(),
             route_observer,
             trust: request.trust,
         },

@@ -334,7 +334,9 @@ async function* runConnect(
   for await (const event of parseSSEStream(response.body, abortSignal)) {
     if (abortSignal?.aborted) break
 
-    if (event.type === 'response.reasoning_text.delta') {
+    // OpenResponses names it `response.reasoning.delta`; Mesh virtual models
+    // still send OpenAI's `response.reasoning_text.delta`.
+    if (event.type === 'response.reasoning.delta' || event.type === 'response.reasoning_text.delta') {
       const progressKey = meshVirtualModel ? syntheticMoaProgressKey(event.delta) : undefined
       if (progressKey && seenMeshProgress.has(progressKey)) continue
 

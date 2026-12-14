@@ -180,6 +180,7 @@ impl Node {
             vram_bytes: hardware.vram_bytes,
             local_runtime_capacity_bytes: hardware.local_runtime_capacity_bytes,
             host_ram_capacity_bytes: hardware.host_ram_capacity_bytes,
+            cpu_onnx_capacity_bytes: hardware.cpu_onnx_capacity_bytes,
             host_ram_offload_gain_bytes: hardware.host_ram_offload_gain_bytes,
             peer_change_tx,
             peer_change_rx,
@@ -291,6 +292,7 @@ fn hardware_for_identity(
         hardware.vram_bytes = 0;
         hardware.local_runtime_capacity_bytes = 0;
         hardware.host_ram_capacity_bytes = 0;
+        hardware.cpu_onnx_capacity_bytes = 0;
         hardware.host_ram_offload_gain_bytes = 0;
     }
     hardware

@@ -1,4 +1,6 @@
+use super::runtime::default_plugin_policy::recorded_surfaces;
 use super::{PluginSummary, PluginWebUiPreference, proto};
+use mesh_llm_plugin_manager::legacy_defaults::Surface;
 use mesh_llm_plugin_manager::store::{
     InstalledPluginWebUiMetadata, InstalledPluginWebUiValidationStatus,
 };
@@ -265,6 +267,7 @@ impl PluginWebUiDeclaration {
 
 fn plugin_web_ui_declaration(input: &PluginWebUiStateInput<'_>) -> Option<PluginWebUiDeclaration> {
     if let Some(metadata) = input.installed_metadata
+        && web_ui_is_a_recorded_grant(metadata)
         && let Some(web_ui) = metadata
             .manifest
             .as_ref()
@@ -280,6 +283,13 @@ fn plugin_web_ui_declaration(input: &PluginWebUiStateInput<'_>) -> Option<Plugin
         .live_manifest
         .and_then(|manifest| manifest.web_ui.as_ref())
         .map(plugin_web_ui_declaration_from_proto)
+}
+
+/// A record's own web UI is part of what its recorded grants allow. A record
+/// that narrowed them away must not restore the UI its installed package still
+/// declares, or the asset route would serve it anyway.
+fn web_ui_is_a_recorded_grant(metadata: &InstalledPluginMetadata) -> bool {
+    recorded_surfaces(metadata).is_none_or(|allows| allows.contains(&Surface::WebUi))
 }
 
 fn plugin_web_ui_declaration_from_installed(
@@ -449,10 +459,10 @@ fn plugin_web_ui_contribution_from_installed(
 
 #[cfg(test)]
 pub(super) fn installed_metadata_with_web_ui(
+    install_path: std::path::PathBuf,
     validation: InstalledPluginWebUiValidationStatus,
     asset_root: Option<&str>,
 ) -> InstalledPluginMetadata {
-    let install_path = std::env::temp_dir().join("mesh-llm-demo-plugin");
     if let Some(asset_root) = asset_root {
         std::fs::create_dir_all(install_path.join(asset_root)).unwrap();
     }
@@ -464,6 +474,10 @@ pub(super) fn installed_metadata_with_web_ui(
         downloaded_asset_name: "demo.tar.gz".into(),
         install_path,
         enabled: true,
+        default_managed: false,
+        host_compatibility: None,
+        allowed_surfaces: None,
+
         manifest: Some(mesh_llm_plugin_manager::InstalledPluginManifestMetadata {
             openai_exchange_hook: None,
             config_schema: None,
@@ -544,7 +558,9 @@ mod tests {
 
     #[test]
     fn plugin_web_ui_state_is_ready_for_enabled_valid_running_plugin() {
+        let install_dir = tempfile::tempdir().unwrap();
         let metadata = installed_metadata_with_web_ui(
+            install_dir.path().to_path_buf(),
             InstalledPluginWebUiValidationStatus::Valid,
             Some("web"),
         );
@@ -567,16 +583,23 @@ mod tests {
 
     #[test]
     fn plugin_web_ui_state_covers_none_disabled_invalid_and_not_running() {
+        let install_dir = tempfile::tempdir().unwrap();
+        let install_path = install_dir.path().to_path_buf();
         let valid = installed_metadata_with_web_ui(
+            install_path.clone(),
             InstalledPluginWebUiValidationStatus::Valid,
             Some("web"),
         );
         let invalid = installed_metadata_with_web_ui(
+            install_path.clone(),
             InstalledPluginWebUiValidationStatus::Invalid,
             Some("web"),
         );
-        let missing_bundle =
-            installed_metadata_with_web_ui(InstalledPluginWebUiValidationStatus::Valid, None);
+        let missing_bundle = installed_metadata_with_web_ui(
+            install_path,
+            InstalledPluginWebUiValidationStatus::Valid,
+            None,
+        );
 
         let none = plugin_web_ui_state_for_test(None, None, true);
         let disabled = plugin_web_ui_state_for_test(Some(&valid), Some(false), true);

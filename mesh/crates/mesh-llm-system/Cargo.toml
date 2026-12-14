@@ -16,8 +16,8 @@ hex = "0.4.3"
 libc = "0.2.183"
 libloading = "0.9"
 mesh-llm-build-info.workspace = true
-mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0-rc.1" }
-mesh-llm-types = { path = "../mesh-llm-types", version = "0.81.0-rc.1" }
+mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0" }
+mesh-llm-types = { path = "../mesh-llm-types", version = "0.81.0" }
 skippy-gpu-bench = { workspace = true }
 skippy-native-runtime = { workspace = true }
 skippy-hardware-profile = { workspace = true }

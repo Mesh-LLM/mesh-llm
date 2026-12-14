@@ -152,6 +152,10 @@ pub struct Node {
     /// Independent safe system-RAM budget for CPU-default models when global
     /// host-RAM offload is disabled.
     pub(crate) host_ram_capacity_bytes: u64,
+    /// Budget a CPU-only task runtime admits against: the capped host-RAM
+    /// share, independent of the offload setting; zero where the local fit
+    /// budget already answers for it.
+    pub(crate) cpu_onnx_capacity_bytes: u64,
     /// What `gpu.host_ram_offload = true` would add to the local fit budget.
     pub(crate) host_ram_offload_gain_bytes: u64,
     pub(crate) peer_change_tx: watch::Sender<usize>,
@@ -809,6 +813,7 @@ impl Node {
             vram_bytes: 0,
             local_runtime_capacity_bytes: 0,
             host_ram_capacity_bytes: 0,
+            cpu_onnx_capacity_bytes: 0,
             host_ram_offload_gain_bytes: 0,
             advertised_memory: AdvertisedMemory::default(),
             peer_change_tx,
@@ -1049,18 +1054,21 @@ impl Node {
             .and_then(|descriptor| descriptor.identity.identity_hash.clone());
         let mut runtimes = self.model_runtime_descriptors.lock().await;
         if let Some(context_length) = context_length {
+            // Task runtimes report zero when they have no generation context.
+            // Keep the ready record and omit the limit for older peers.
+            let context_length = (context_length != 0).then_some(context_length);
             if let Some(runtime) = runtimes
                 .iter_mut()
                 .find(|runtime| runtime.model_name == model_name)
             {
                 runtime.identity_hash = identity_hash.or_else(|| runtime.identity_hash.clone());
-                runtime.context_length = Some(context_length);
+                runtime.context_length = context_length;
                 runtime.ready = true;
             } else {
                 runtimes.push(ModelRuntimeDescriptor {
                     model_name: model_name.to_string(),
                     identity_hash,
-                    context_length: Some(context_length),
+                    context_length,
                     ready: true,
                 });
             }
@@ -1154,7 +1162,15 @@ impl Node {
             return Ok(None);
         };
         let residency = match self.native_model_lifecycle.get() {
-            Some(service) => service.lease_port(port).await,
+            Some(service) => match service.lease_port(port).await {
+                crate::runtime::native_model_lifecycle::PortLease::Unmanaged => None,
+                crate::runtime::native_model_lifecycle::PortLease::Leased(lease) => Some(lease),
+                crate::runtime::native_model_lifecycle::PortLease::Retired => {
+                    return Err(crate::runtime::InstanceAdmissionError::NotAccepting {
+                        state: crate::runtime::InstanceLifecycleState::Stopped,
+                    });
+                }
+            },
             None => None,
         };
         let record = lifecycle.lock().await;
@@ -1265,7 +1281,7 @@ impl Node {
             }
         };
         if let Some(peer) = updated_peer {
-            tracing::info!("Peer {} RTT: {}ms", id.fmt_short(), rtt_ms);
+            tracing::debug!("Peer {} RTT: {}ms", id.fmt_short(), rtt_ms);
             self.emit_plugin_mesh_event(
                 crate::plugin::proto::mesh_event::Kind::PeerUpdated,
                 Some(&peer),

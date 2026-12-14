@@ -1,0 +1,134 @@
+---
+title: "Plugin sets"
+description: "Install a recommended bundle of plugins in one step, on a fresh install and on upgrade"
+---
+
+# Plugin sets
+
+A **plugin set** is a named bundle of plugins that the plugin catalog
+recommends together. Instead of choosing and installing each plugin, you pick a
+set once and mesh-llm installs the members that make sense on this machine.
+
+The catalog currently publishes one set, `recommended`, with two members:
+`capsules` (audit and provenance records) and `openai-endpoint` (share an Ollama,
+vLLM or LM Studio endpoint). Sets are ordinary catalog data, so the catalog can
+add, remove or re-point a member without a new mesh-llm release.
+
+Installing a set never changes plugins you already have: it fills in what is
+missing and leaves everything else alone.
+
+## Look before you install
+
+Both commands are read-only, need no running node, and print what this machine
+can actually install:
+
+```bash
+mesh-llm plugins sets list
+mesh-llm plugins sets show recommended
+```
+
+`sets show` lists each member with its description and its availability here —
+`Available`, or the reason it is not (no archive for this platform, or a
+compatibility range that excludes this host version).
+
+## Install a set
+
+```bash
+mesh-llm plugins sets install recommended
+```
+
+The installer:
+
+- installs only the members that are not installed yet, and reports the rest as
+  already installed — it **does not update or enable** anything;
+- takes each member from the release the catalog pins for it, and checks the
+  downloaded archive against the digest the catalog publishes. The
+  `Archive verified.` line means the bytes matched the pin;
+- prints a per-member result and, if some member could not be installed, exits
+  non-zero with the retry command. Members that did land are kept.
+
+Re-running the same command is safe and does nothing new.
+
+## On a fresh install
+
+`mesh-llm setup` installs the host first, then offers the `recommended` set
+before it finishes. What happens depends on whether someone is at the keyboard.
+
+| Situation | What setup does |
+| --- | --- |
+| **Attended** — interactive terminal | Prints the set's members, then a check-list. Space toggles an item, enter installs the checked ones; everything starts checked, so enter alone installs the set. Unchecking everything installs nothing. |
+| **Terminal without a picker** — for example a limited or piped terminal | Prints the same list and installs what setup recommends, saying so. Add `--skip-plugin-install` to prevent that. |
+| **Non-attended** — no terminal, or `--no-interactive` | Installs no optional plugins unless you name a set with `--plugin-set`. |
+
+The flags work on both `mesh-llm setup` and `mesh-llm update`:
+
+| Flag | Effect |
+| --- | --- |
+| `--plugin-set NAME` | Install that set, with no prompt. |
+| `--skip-plugin-install` | Skip optional plugin installation entirely. Required repairs on upgrade still run. |
+| `--no-interactive` | Never prompt; installs no optional plugins unless `--plugin-set` names one. |
+
+An optional set install is never allowed to fail the host install. If the
+catalog cannot be read, or a member fails, setup says the installation is
+incomplete, prints the retry command (`mesh-llm plugins sets install <name>`)
+and continues.
+
+Scripted examples:
+
+```bash
+# Install the host, then take the recommended set with no prompt
+curl -fsSL https://meshllm.cloud/install.sh | bash -s -- --no-setup
+mesh-llm setup --plugin-set recommended
+
+# Install the host only, no optional plugins
+mesh-llm setup --skip-plugin-install
+```
+
+## On upgrade
+
+`mesh-llm update` (and the automatic update at node startup, and the bootstrap
+script's upgrade path) always takes care of **every installed plugin**, whether
+or not it belongs to a set:
+
+1. **Compatible** plugins are left exactly as they are, at their installed
+   versions.
+2. **Known-incompatible** plugins are repaired before the new host starts: the
+   catalog's pinned release for that plugin is installed in place, keeping its
+   settings, its data and its enabled state. A plugin you had disabled stays
+   disabled.
+3. If a repair cannot be made, the upgrade **stops before the new host is
+   activated**. The old host keeps running, and the message names the plugin and
+   what to do.
+
+After the host upgrade lands, the same optional step as at install time runs,
+with the same rules: an attended run offers the set, an unattended one installs
+no optional plugins.
+
+Set membership never auto-updates anything. Updating one plugin is explicit:
+
+```bash
+mesh-llm plugins update capsules
+```
+
+For a catalog plugin that installs the release the catalog pins; for a plugin
+installed directly from `owner/repository` it takes the repository's newest
+stable release. To take a newer pinned release of a whole set, reinstall it after
+the catalog moves its pins — a reinstall still only fills in members that are
+missing.
+
+On Windows the host installer finishes after `setup` exits, so a selected set
+cannot be installed in that pass; setup prints the `mesh-llm plugins sets
+install <name>` command to run once the installer completes.
+
+## Retired: bundled default plugins
+
+Earlier releases shipped a fixed set of plugins inside the host and let you
+switch them off. That mechanism is gone; plugin sets replace it. `mesh-llm
+plugins install-defaults` remains only to explain this and installs nothing.
+
+## Related
+
+- [Plugins overview](/docs/plugins/) — installing a single plugin, configuration,
+  storage, troubleshooting.
+- [Publish a plugin or a plugin set](/docs/plugins/publishing-plugins/) — how a
+  set and its pinned releases are published to the catalog.

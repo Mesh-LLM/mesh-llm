@@ -56,7 +56,7 @@
 
 </a>
     <div class="nav-links ml-auto flex min-w-0 items-center gap-2 text-sm text-muted sm:gap-4">
-      <a class="hidden whitespace-nowrap transition-colors hover:text-fg md:inline-flex" href="https://public.meshllm.cloud">Public Mesh</a>
+      <a class="nav-try hidden items-center gap-1.5 whitespace-nowrap transition-colors hover:text-fg md:inline-flex" href="https://public.meshllm.cloud">Public Mesh <span class="nav-try-cta inline-flex items-center gap-0.5">Try it<i data-lucide="arrow-up-right" aria-hidden="true"></i></span></a>
       <a class="hidden whitespace-nowrap transition-colors hover:text-fg sm:inline-flex" href="/catalog/">Catalog</a>
       <a class="hidden whitespace-nowrap transition-colors hover:text-fg sm:inline-flex" href="/docs/">Docs</a>
       <div class="nav-cta flex min-w-0 items-center gap-2">
@@ -76,7 +76,7 @@
   <header class="docs-page-hero">
     <h1 class="text-balance font-display text-[clamp(2.5rem,12vw,5rem)] leading-[0.95] text-fg">Extending Mesh</h1>
     <p class="lead mt-4 max-w-[42rem] text-pretty text-base leading-7 text-muted sm:text-lg">Plugins run alongside Mesh as separate processes. Use them to run another inference engine, connect agent tools, keep signed records, track GPU energy use or add Lightning payments.</p>
-    <p class="mt-4 max-w-[48rem] text-sm leading-6 text-muted">Mesh 0.79.0 does not bundle plugins. These 15 integrations have published binary releases in the Mesh-LLM organization. Choose a plugin below, download the release for your machine, and follow its setup instructions.</p>
+    <p class="mt-4 max-w-[48rem] text-sm leading-6 text-muted">Mesh 0.81.0 does not bundle plugins. These 16 integrations have published binary releases in the Mesh-LLM organization. Choose a plugin below, download the release for your machine, and follow its setup instructions.</p>
     <div class="mt-6 flex flex-wrap gap-x-6 gap-y-3 text-sm">
       <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/#install-a-plugin">Install and configure plugins →</a>
       <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/developing-plugins/">Build a plugin →</a>
@@ -87,13 +87,13 @@
 
       <a class="inline-flex min-h-11 items-center text-muted hover:text-fg" href="#inference">Inference engines and endpoints (6)</a>
 
-      <a class="inline-flex min-h-11 items-center text-muted hover:text-fg" href="#tools">Agent tools, evidence and observability (6)</a>
+      <a class="inline-flex min-h-11 items-center text-muted hover:text-fg" href="#tools">Agent tools, evidence and observability (7)</a>
 
       <a class="inline-flex min-h-11 items-center text-muted hover:text-fg" href="#payments">Lightning payments and wallets (3)</a>
 
   </nav>
 
-  <p class="mt-5 max-w-[48rem] text-sm leading-6 text-muted">Release snapshot checked 2026-11-12. Platform labels describe available archives, not a guarantee that every model, GPU or wallet has been qualified. Check the linked release notes for host compatibility and prerequisites. Plugins are trusted native code, not sandboxed extensions.</p>
+  <p class="mt-5 max-w-[48rem] text-sm leading-6 text-muted">Release snapshot checked 2026-12-13. Platform labels describe available archives, not a guarantee that every model, GPU or wallet has been qualified. Check the linked release notes for host compatibility and prerequisites. Plugins are trusted native code, not sandboxed extensions.</p>
 
 
     <section class="mt-12 scroll-mt-24" id="inference" aria-labelledby="inference-title">
@@ -111,7 +111,7 @@
             <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 · Windows x86_64</p>
             <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
               <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/openai-endpoint-plugin#readme">Setup and source</a>
-              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/openai-endpoint-plugin/releases/tag/v0.2.0">v0.2.0 binaries</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/openai-endpoint-plugin/releases/tag/v0.3.1">v0.3.1 binaries</a>
 
             </div>
 
@@ -129,7 +129,7 @@
             <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64</p>
             <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
               <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/ds4-plugin#readme">Setup and source</a>
-              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/ds4-plugin/releases/tag/v0.2.0">v0.2.0 binaries</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/ds4-plugin/releases/tag/v0.2.1">v0.2.1 binaries</a>
               <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/#install-a-downloaded-archive">Install downloaded archive</a>
             </div>
             <p class="mt-1 text-sm leading-6 text-muted">On Mesh 0.79, use the downloaded archive with <code>--name ds4-plugin</code>; the GitHub installer's name matching does not resolve this release's archive.</p>
@@ -147,7 +147,7 @@
             <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64</p>
             <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
               <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/eredu-plugin#readme">Setup and source</a>
-              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/eredu-plugin/releases/tag/v0.1.9">v0.1.9 binaries</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/eredu-plugin/releases/tag/v0.1.16">v0.1.16 binaries</a>
 
             </div>
 
@@ -165,7 +165,7 @@
             <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · macOS 26.4+</p>
             <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
               <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/uzu-runtime-plugin#readme">Setup and source</a>
-              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/uzu-runtime-plugin/releases/tag/v0.1.1">v0.1.1 binaries</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/uzu-runtime-plugin/releases/tag/v0.1.2">v0.1.2 binaries</a>
               <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/#install-a-downloaded-archive">Install downloaded archive</a>
             </div>
             <p class="mt-1 text-sm leading-6 text-muted">On Mesh 0.79, use the downloaded archive with <code>--name uzu-runtime-plugin</code>; the GitHub installer's name matching does not resolve this release's archive.</p>
@@ -201,7 +201,7 @@
             <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 · Windows x86_64</p>
             <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
               <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/flash-moe-plugin#readme">Setup and source</a>
-              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/flash-moe-plugin/releases/tag/v0.1.1">v0.1.1 binaries</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/flash-moe-plugin/releases/tag/v0.1.2">v0.1.2 binaries</a>
 
             </div>
 
@@ -214,6 +214,21 @@
       <h2 class="font-display text-2xl leading-tight text-fg sm:text-3xl" id="tools-title">Agent tools, evidence and observability</h2>
       <p class="mt-3 mb-6 max-w-[48rem] text-base leading-7 text-muted">Coordinate agents and add console views without building those integrations into the core runtime.</p>
 
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="mesh-moa" aria-labelledby="mesh-moa-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="mesh-moa-title">Mixture of Models</h3>
+            <code class="mt-2 block break-words text-xs text-muted">mesh-moa</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Answer model &quot;mesh&quot; requests with a committee of models on the mesh, combined into one reply.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Needs at least two model placements on the mesh (replicas of one model count), with at least one model of 10B or more; otherwise it answers from a single model. Text chat only; streamed requests get the finished answer in one go, not token by token.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/moa-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/moa-plugin/releases/tag/v0.1.0">v0.1.0 binaries</a>
+            </div>
+          </div>
+        </article>
         <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="blackboard" aria-labelledby="blackboard-title">
           <div class="min-w-0">
             <h3 class="text-lg font-semibold leading-snug text-fg" id="blackboard-title">Blackboard</h3>
@@ -261,7 +276,7 @@
             <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 / arm64</p>
             <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
               <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/capsules-plugin#readme">Setup and source</a>
-              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/capsules-plugin/releases/tag/v0.1.18">v0.1.18 binaries</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/capsules-plugin/releases/tag/v0.1.26">v0.1.26 binaries</a>
 
             </div>
 
