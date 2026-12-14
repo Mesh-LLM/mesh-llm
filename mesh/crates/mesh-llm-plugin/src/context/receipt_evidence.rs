@@ -83,11 +83,19 @@ impl PluginContext<'_> {
         insert_pending_host_response(&self.pending_host_responses, request_id, tx);
         let mut guard =
             PendingHostResponseGuard::new(request_id, self.pending_host_responses.clone());
-        self.send_payload(
-            proto::envelope::Payload::ReceiptEvidenceRequest(request),
-            request_id,
+        // one deadline for the whole call, queueing the request included
+        let deadline = tokio::time::Instant::now() + RECEIPT_EVIDENCE_TIMEOUT;
+        tokio::time::timeout_at(
+            deadline,
+            self.send_payload(
+                proto::envelope::Payload::ReceiptEvidenceRequest(request),
+                request_id,
+            ),
         )
-        .await?;
+        .await
+        .map_err(|_| {
+            anyhow::anyhow!("receipt evidence request: the host did not take the request")
+        })??;
 
         let received = async {
             let (mut read, _write) = listener.accept().await?.into_split();
@@ -138,7 +146,7 @@ impl PluginContext<'_> {
                 }
             }
         };
-        let (answer, (sha256, total)) = tokio::time::timeout(RECEIPT_EVIDENCE_TIMEOUT, work)
+        let (answer, (sha256, total)) = tokio::time::timeout_at(deadline, work)
             .await
             .map_err(|_| anyhow::anyhow!("receipt evidence request: the host did not answer"))??;
         guard.disarm();
