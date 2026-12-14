@@ -113,7 +113,8 @@ def cut_stream(api: int, model_id: str, cut_after: int, victim: subprocess.Popen
                 result["numbers_before_kill"] = len(numbers(text))
     if kill_time is None:
         raise RuntimeError("the stream ended before the cut point")
-    result["end_after_kill_s"] = round(time.monotonic() - kill_time, 2)
+    # Raw seconds: the limits compare against these, so round only for display.
+    result["end_after_kill_s"] = time.monotonic() - kill_time
     result["kill_time"] = kill_time
     return result
 
@@ -134,18 +135,18 @@ def recover(api: int, model_id: str, kill_time: float, limit: float) -> tuple[st
             )
             content = reply.get("choices", [{}])[0].get("message", {}).get("content")
             if reply.get("object") == "chat.completion" and content:
-                return content, round(time.monotonic() - kill_time, 2), attempts
+                return content, time.monotonic() - kill_time, attempts
         except (OSError, URLError, HTTPError, ValueError):
             pass
         time.sleep(2)
-    return None, round(time.monotonic() - kill_time, 2), attempts
+    return None, time.monotonic() - kill_time, attempts
 
 
 def check(result: dict, args: argparse.Namespace) -> list[str]:
     """What the caller got after the cut, against what the smoke requires."""
     problems = []
     if result["end_after_kill_s"] > args.end_within:
-        problems.append(f"the stream ended {result['end_after_kill_s']} s after the kill (limit {args.end_within} s)")
+        problems.append(f"the stream ended {result['end_after_kill_s']:.2f} s after the kill (limit {args.end_within} s)")
     if result["finish_reasons"] or (result["done"] and not result["error_before_done"]):
         problems.append("the cut answer ended as if complete (a finish reason, or [DONE] without an error before it)")
     if result.get("recovered") is None or result["recover_after_kill_s"] > args.recover_within:
@@ -178,8 +179,8 @@ def smoke(args: argparse.Namespace) -> None:
         if problems:
             raise RuntimeError("; ".join(problems))
         print(f"split stage-loss smoke OK in {time.monotonic() - start_time:.0f} s"
-              f" (stream ended {result['end_after_kill_s']} s after the kill,"
-              f" served again after {seconds} s)")
+              f" (stream ended {result['end_after_kill_s']:.2f} s after the kill,"
+              f" served again after {seconds:.2f} s)")
     except Exception:
         for name in nodes:
             log = work / f"{name}.log"

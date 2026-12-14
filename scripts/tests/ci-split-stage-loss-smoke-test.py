@@ -46,7 +46,16 @@ class SplitStageLossVerdict(unittest.TestCase):
 
     def test_a_stream_that_outlives_the_limit_fails(self):
         problems = SMOKE.check(result(end_after_kill_s=95.5), args(end_within=60))
-        self.assertEqual(problems, ["the stream ended 95.5 s after the kill (limit 60 s)"])
+        self.assertEqual(problems, ["the stream ended 95.50 s after the kill (limit 60 s)"])
+
+    def test_a_stream_just_past_the_limit_fails_before_rounding(self):
+        # 60.004 s would round to 60.0 and slip under a 60 s limit.
+        problems = SMOKE.check(result(end_after_kill_s=60.004), args(end_within=60))
+        self.assertEqual(problems, ["the stream ended 60.00 s after the kill (limit 60 s)"])
+
+    def test_a_reply_just_past_the_recovery_limit_fails_before_rounding(self):
+        problems = SMOKE.check(result(recover_after_kill_s=180.004), args(recover_within=180))
+        self.assertEqual(problems, ["no request succeeded within 180 s of the kill"])
 
     def test_a_cut_stream_without_done_passes(self):
         self.assertEqual(SMOKE.check(result(done=False), args()), [])
