@@ -919,9 +919,17 @@ async fn chat_existing_template_kwargs_survive_forwarding_rewrite() {
 
     assert_eq!(forwarded["max_tokens"], serde_json::json!(32));
     assert!(forwarded.get("max_completion_tokens").is_none());
+    // Skippy 0.80.16 normalizes a forwarded Chat request with its serving
+    // policy: an explicit `reasoning_effort` is written into the template
+    // kwargs and decides `enable_thinking`, while kwargs the request did not
+    // name (here `custom`) survive untouched.
     assert_eq!(
         forwarded["chat_template_kwargs"],
-        serde_json::json!({"enable_thinking": false, "custom": "kept"})
+        serde_json::json!({
+            "custom": "kept",
+            "enable_thinking": true,
+            "reasoning_effort": "low"
+        })
     );
 }
 

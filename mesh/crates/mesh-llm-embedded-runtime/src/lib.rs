@@ -25,3 +25,9 @@ pub mod native {
 pub mod native_runtime {
     pub use mesh_llm_host_runtime::sdk::native_runtime::*;
 }
+
+/// Typed in-process task execution: embeddings, rerank, speech, decisions,
+/// transcription, OCR, image similarity, depth and classification.
+pub mod task {
+    pub use mesh_llm_host_runtime::sdk::task::*;
+}

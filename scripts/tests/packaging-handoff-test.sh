@@ -136,3 +136,20 @@ jq -e --arg commit "$MESH_SHA" --arg digest "$digest" --arg catalog "$catalog_sh
         correlation_id: "mesh-123-2", dry_run: false, publish_images: true,
         publish_release_assets: true, publish_npm: true
     }}' "$tmp/dispatch.json" >/dev/null
+
+rm "$tmp/dispatch.json"
+rehearsal=(--rehearsal-inventory "$tmp/fixture/release-assets.sha256")
+expect_failure env GITHUB_REF=refs/heads/test "$scripts/dispatch-packaging-release.sh" "${rehearsal[@]}" v0.81.0-rc.2 "$MESH_SHA" "$digest" v0.80.11 "$catalog_sha"
+export GITHUB_REF=refs/heads/main
+expect_failure "$scripts/dispatch-packaging-release.sh" "${rehearsal[@]}" v0.81.0 "$MESH_SHA" "$digest" v0.80.11 "$catalog_sha"
+expect_failure "$scripts/dispatch-packaging-release.sh" "${rehearsal[@]}" v0.81.0-rc.2 "$MESH_SHA" "$catalog_sha" v0.80.11 "$catalog_sha"
+test ! -e "$tmp/dispatch.json"
+"$scripts/dispatch-packaging-release.sh" "${rehearsal[@]}" v0.81.0-rc.2 "$MESH_SHA" "$digest" v0.80.11 "$catalog_sha"
+jq -e --arg commit "$MESH_SHA" --arg digest "$digest" --arg catalog "$catalog_sha" --rawfile fixture "$tmp/fixture.expected" '
+    . == {event_type: "mesh-llm-release", client_payload: {
+        ref: "v0.81.0-rc.2", mesh_inventory_fixture_base64: ($fixture | @base64),
+        expected_mesh_sha: $commit, expected_mesh_assets_sha256: $digest,
+        skippy: {repository: "Mesh-LLM/skippy", release: "v0.80.11", expected_catalog_sha256: $catalog},
+        correlation_id: "mesh-123-2", dry_run: true, publish_images: false,
+        publish_release_assets: false, publish_npm: false
+    }}' "$tmp/dispatch.json" >/dev/null

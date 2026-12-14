@@ -2,8 +2,8 @@ use super::service_paths::ServiceInstallContext;
 use super::service_runner::{ServiceCommand, ServiceCommandRunner};
 use super::{
     SetupActions, SetupConfirmPrompt, SetupEnvironment, SetupGitHubStarPlan,
-    SetupGitHubStarSkipReason, SetupOptions, SetupPlatform, SetupPrompter, SetupServicePlan,
-    SetupStep, run_setup,
+    SetupGitHubStarSkipReason, SetupOptions, SetupPlatform, SetupPluginPlan, SetupPluginSkipReason,
+    SetupPrompter, SetupServicePlan, SetupStep, run_setup,
 };
 use crate::setup::command::CliSetupActions;
 use crate::setup::github::{SetupGitHubOutcome, github_summary};
@@ -35,11 +35,16 @@ impl SetupPrompter for FakePrompter {
 #[derive(Default)]
 struct FakeActions {
     steps: Vec<SetupStep>,
+    plugins: Vec<SetupPluginPlan>,
     github: Vec<SetupGitHubStarPlan>,
 }
 
 impl SetupActions for FakeActions {
     type Error = anyhow::Error;
+    type PluginInstallFuture<'a>
+        = Ready<Result<(), Self::Error>>
+    where
+        Self: 'a;
     type GitHubStarFuture<'a>
         = Ready<Result<(), Self::Error>>
     where
@@ -49,8 +54,25 @@ impl SetupActions for FakeActions {
     where
         Self: 'a;
 
-    fn run_step(&mut self, step: SetupStep) -> Self::StepFuture<'_> {
+    fn run_step(
+        &mut self,
+        step: SetupStep,
+        _prompter: &mut dyn SetupPrompter,
+    ) -> Self::StepFuture<'_> {
         self.steps.push(step);
+        ready(Ok(()))
+    }
+
+    fn check_installed_plugins(&mut self) -> Self::PluginInstallFuture<'_> {
+        ready(Ok(()))
+    }
+
+    fn handle_plugin_install<'a>(
+        &'a mut self,
+        plan: SetupPluginPlan,
+        _prompter: &'a mut dyn SetupPrompter,
+    ) -> Self::PluginInstallFuture<'a> {
+        self.plugins.push(plan);
         ready(Ok(()))
     }
 
@@ -101,11 +123,14 @@ async fn run_setup_executes_planned_steps_and_github_star_action() {
         .await
         .expect("setup should execute");
 
+    // The service question is answered at plan time; a No leaves it out of
+    // the core steps, and the plugins offer runs after them.
     assert_eq!(plan.service, SetupServicePlan::Skip);
     assert_eq!(
         actions.steps,
         vec![SetupStep::InstallRuntime, SetupStep::PruneInactiveRuntimes]
     );
+    assert_eq!(actions.plugins, vec![SetupPluginPlan::Offer]);
     assert_eq!(actions.github, vec![SetupGitHubStarPlan::PromptIfEligible]);
 }
 
@@ -167,6 +192,7 @@ fn github_summary_reports_authenticated_star_success() {
     let plan = super::SetupPlan::new(
         super::SetupRuntimePlan::Skip,
         super::SetupServicePlan::Skip,
+        SetupPluginPlan::Skip(SetupPluginSkipReason::HiddenPrompt),
         SetupGitHubStarPlan::PromptIfEligible,
     );
 
@@ -181,6 +207,7 @@ async fn service_summary_reports_real_service_installation() {
     let plan = super::SetupPlan::new(
         super::SetupRuntimePlan::Skip,
         super::SetupServicePlan::Install,
+        SetupPluginPlan::Skip(SetupPluginSkipReason::HiddenPrompt),
         SetupGitHubStarPlan::Skip(SetupGitHubStarSkipReason::AutomaticYes),
     );
     let temp = tempfile::tempdir().expect("tempdir should exist");
@@ -208,7 +235,7 @@ async fn service_summary_reports_real_service_installation() {
         Box::new(NoopGhRunner),
     );
     actions
-        .run_step(SetupStep::InstallService)
+        .run_step(SetupStep::InstallService, &mut FakePrompter::default())
         .await
         .expect("service install should execute");
 
@@ -223,6 +250,7 @@ fn github_summary_reports_nonfatal_star_request_failure() {
     let plan = super::SetupPlan::new(
         super::SetupRuntimePlan::Skip,
         super::SetupServicePlan::Skip,
+        SetupPluginPlan::Skip(SetupPluginSkipReason::HiddenPrompt),
         SetupGitHubStarPlan::PromptIfEligible,
     );
 

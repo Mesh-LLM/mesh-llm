@@ -34,6 +34,7 @@ mod embedded_openai;
 pub(crate) mod embedded_shutdown;
 mod embedded_startup;
 pub mod native;
+pub mod task;
 
 pub use crate::runtime::{MeshMembershipConfig, MeshMembershipStatus};
 pub use embedded_config::*;
@@ -428,6 +429,9 @@ impl EmbeddedServingController {
             prompt_cache_retention: None,
             stream_options: None,
             extra: BTreeMap::new(),
+            // The backend stamps the accepted request's class from its own
+            // context, so an SDK caller leaves the default in place.
+            request_class: Default::default(),
         };
         let handle = loaded
             .handle

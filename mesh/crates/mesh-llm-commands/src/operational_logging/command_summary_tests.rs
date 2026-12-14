@@ -14,8 +14,18 @@ fn parsed_summary(args: &[&str]) -> String {
 }
 
 #[test]
+fn command_summary_covers_the_completions_command() {
+    let summary = parsed_summary(&["mesh-llm", "completions", "bash"]);
+    assert!(
+        summary.starts_with("mesh-llm completions"),
+        "summary should name the command, got: {summary:?}"
+    );
+}
+
+#[test]
 fn representative_command_summaries_survive_strict_sanitization() {
     let commands: &[&[&str]] = &[
+        &["mesh-llm", "completions", "bash"],
         &["mesh-llm", "setup"],
         &["mesh-llm", "uninstall", "--yes"],
         &["mesh-llm", "gpus", "detect"],
@@ -85,6 +95,23 @@ fn uninstall_boolean_flags_survive_producer_sanitization() {
             .unwrap_or_else(|| panic!("producer omitted valid summary: {summary}"));
         assert_eq!(sanitized.as_str(), summary);
     }
+}
+
+#[test]
+fn the_setup_plugin_opt_out_survives_producer_sanitization() {
+    let summary = parsed_summary(&[
+        "mesh-llm",
+        "setup",
+        "--skip-runtime",
+        "--skip-plugin-install",
+    ]);
+    assert_eq!(
+        summary,
+        "mesh-llm setup --skip-runtime --skip-plugin-install"
+    );
+    let sanitized = CliCommandSummary::sanitize(&summary)
+        .unwrap_or_else(|| panic!("producer omitted valid summary: {summary}"));
+    assert_eq!(sanitized.as_str(), summary);
 }
 
 #[test]

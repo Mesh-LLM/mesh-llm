@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "ai.meshllm"
-version = "0.81.0-rc.2"
+version = "0.81.0"
 
 val androidArtifactId = "meshllm-android"
 
@@ -133,8 +133,7 @@ val buildNativeLibs by tasks.registering {
                     "build",
                     "--release",
                     "-p", "mesh-llm-ffi",
-                    "--no-default-features",
-                    "--features", "embedded-runtime"
+                    "--no-default-features"
                 )
             }
 

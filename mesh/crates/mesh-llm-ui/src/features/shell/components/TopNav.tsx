@@ -415,7 +415,6 @@ function JoinInviteContent({ commands, links }: { commands?: TopNavJoinCommand[]
 }
 
 export const PUBLIC_MESH_SERVE_COMMAND = 'mesh-llm serve --auto'
-export const PUBLIC_MESH_CLIENT_COMMAND = 'mesh-llm client --auto'
 
 function InlineCopyCommand({ command, label }: { command: string; label: string }) {
   const { copyState, copyText } = useClipboardCopy()
@@ -450,10 +449,6 @@ function PublicMeshConnectBar({ apiUrl }: { apiUrl: string }) {
       <Plug className="size-[13px] shrink-0 text-accent" aria-hidden="true" />
       <span className="font-medium text-foreground">Connect your compute to the public mesh</span>
       <InlineCopyCommand command={PUBLIC_MESH_SERVE_COMMAND} label="Copy public mesh serve command" />
-      <span className="inline-flex flex-wrap items-center gap-1.5">
-        or API only
-        <InlineCopyCommand command={PUBLIC_MESH_CLIENT_COMMAND} label="Copy public mesh client command" />
-      </span>
       <span>
         then point OpenAI-compatible apps at <code className="font-mono text-foreground">{apiUrl}</code> on your
         machine.

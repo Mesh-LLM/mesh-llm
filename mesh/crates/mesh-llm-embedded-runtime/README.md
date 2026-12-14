@@ -7,6 +7,22 @@ spawning the `mesh-llm` CLI as a sidecar.
 This crate is intentionally separate from the default `mesh-llm-sdk` facade so
 client-only consumers do not pull in the full host runtime graph.
 
+## ONNX task models
+
+Serving ONNX task models (document OCR, image text similarity, depth
+estimation, image classification) in-process needs ONNX Runtime, so it is an
+opt-in feature here: an embedded host that enables it carries `ort-sys` and its
+native libraries, and one that does not stays out of that graph.
+
+```sh
+cargo build -p mesh-llm-embedded-runtime --features onnx-task-runtime
+```
+
+A build without the feature still joins meshes that advertise those models and
+routes requests to whichever peer serves them; only local execution is
+unavailable, and a local `.onnx` reference fails with an error naming the
+feature. The `mesh-llm` binary enables it by default.
+
 ## Example
 
 ```rust,no_run

@@ -10,11 +10,13 @@
     "sync:public": "node ./scripts/sync-public.mjs",
     "dev": "npm run generate:cli && npm run build:css && npm run sync:public && next dev",
     "build": "npm run generate:cli && npm run build:css && npm run sync:public && next build --webpack",
-    "postbuild": "pagefind --site out --output-path out/_pagefind && node ./scripts/generate-legacy-redirects.mjs",
+    "postbuild": "pagefind --site out --output-path out/_pagefind && node ./scripts/generate-legacy-redirects.mjs && node ./scripts/version-static-assets.mjs",
     "test:cli-explorer": "node ./scripts/test-cli-explorer.mjs",
     "test:website-data": "node ./scripts/test-website-data.mjs",
     "clean": "node ./scripts/clean.mjs",
-    "test:catalog-filters": "node ./scripts/test-catalog-filters.mjs"
+    "test:catalog-filters": "node ./scripts/test-catalog-filters.mjs",
+    "test:static-assets": "node --test ./scripts/version-static-assets.test.mjs",
+    "check:static-assets": "node ./scripts/version-static-assets.mjs --check"
   },
   "dependencies": {
     "next": "16.4.6",
