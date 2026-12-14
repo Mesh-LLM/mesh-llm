@@ -8,7 +8,6 @@ TARGET_DIR="${CARGO_TARGET_DIR:-$REPO_ROOT/target}"
 XCFRAMEWORK_DIR="$SWIFT_DIR/Generated"
 FRAMEWORK_NAME="MeshLLMFFI"
 GENERATED_SWIFT="$SWIFT_DIR/Sources/MeshLLM/Generated/mesh_ffi.swift"
-RUST_FEATURES="embedded-runtime"
 SWIFT_TARGET_OUTPUT_DIR="${SWIFT_TARGET_OUTPUT_DIR:-$REPO_ROOT/dist/swift-targets}"
 APPLE_TARGETS=(
   aarch64-apple-ios
@@ -104,7 +103,7 @@ build_rust_target() {
   esac
 
   env "${CARGO_ENV[@]}" \
-    cargo build --release -p mesh-llm-ffi --target "$RUST_TARGET" --no-default-features --features "$RUST_FEATURES"
+    cargo build --release -p mesh-llm-ffi --target "$RUST_TARGET" --no-default-features
 }
 
 build_target_by_name() {
