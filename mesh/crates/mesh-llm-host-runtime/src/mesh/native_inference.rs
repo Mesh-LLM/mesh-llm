@@ -44,6 +44,8 @@ struct NativeBackend {
 type NativeBackends = HashMap<String, BTreeMap<String, NativeBackend>>;
 
 pub(crate) struct NativeInferenceState {
+    /// Drives admitted inference independently of any caller runtime.
+    runtime: tokio::runtime::Handle,
     backends: tokio::sync::RwLock<NativeBackends>,
     slots: Arc<tokio::sync::Semaphore>,
     stream_slots: Arc<tokio::sync::Semaphore>,
@@ -53,6 +55,7 @@ pub(crate) struct NativeInferenceState {
 impl Default for NativeInferenceState {
     fn default() -> Self {
         Self {
+            runtime: tokio::runtime::Handle::current(),
             backends: Default::default(),
             slots: Arc::new(tokio::sync::Semaphore::new(MAX_NATIVE_REQUESTS)),
             stream_slots: Arc::new(tokio::sync::Semaphore::new(MAX_NATIVE_REQUESTS)),

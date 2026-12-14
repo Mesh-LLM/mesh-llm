@@ -142,9 +142,9 @@ impl MeshNode {
     /// Run one typed task until `cancelled` completes.
     ///
     /// Use this to propagate a caller disconnect or a request deadline into
-    /// Mesh. Cancelling stops active inference and releases the resources the
-    /// request held. Dropping the future cancels as well, so a race with
-    /// `tokio::time::timeout` needs no token either.
+    /// Mesh. Cancelling signals active inference to stop. An admitted
+    /// decision keeps its slot, in-flight count and model residency until the
+    /// backend exits. Dropping the future also signals cancellation.
     pub async fn run_task_cancellable(
         &self,
         model: &str,
