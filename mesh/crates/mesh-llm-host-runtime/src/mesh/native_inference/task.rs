@@ -3,14 +3,13 @@
 //! A provider runs the task it was handed. A request that arrives over the mesh
 //! is executed here; it is never forwarded to another node.
 //!
-//! Cancellation is structural: the admission slot, the in-flight count, the
-//! residency lease and the backend's cancellation token are all owned by the
-//! future, so dropping the caller's future releases them.
+//! Dropping the caller's future signals cancellation. An admitted decision
+//! keeps its slot, in-flight count and model lease until the backend finishes.
 
 use super::*;
 use crate::sdk::task::{
     RankedDocument, TaskError, TaskErrorKind, TaskOperation, TaskRequest, TaskResponse,
-    TaskRouting, TranscriptSegment,
+    TaskRouting, TranscriptSegment, decide::Decision,
 };
 use serde::{Deserialize, Serialize};
 use skippy_inference_api::{
@@ -70,7 +69,41 @@ struct PreparedNativeTask {
     _slot: tokio::sync::OwnedSemaphorePermit,
     _instance: crate::runtime::InstanceRequestGuard,
     _inflight: InflightRequestGuard,
-    _cancel: CancelNativeOnDrop,
+}
+
+impl PreparedNativeTask {
+    async fn execute(&self, request: &TaskRequest) -> Result<TaskResponse, TaskError> {
+        if self.context.is_cancelled() {
+            return Err(TaskError::cancelled().for_model(&self.model));
+        }
+        execute_task(
+            &self.backend,
+            self.executor.clone(),
+            &self.model,
+            request,
+            &self.context,
+        )
+        .await
+    }
+
+    /// Join the backend even after cancellation so capacity tracks execution.
+    async fn run_decision(
+        self,
+        request: TaskRequest,
+        shutdown: iroh::endpoint::EndpointClosed,
+    ) -> Result<TaskResponse, TaskError> {
+        let execution = self.execute(&request);
+        tokio::pin!(execution);
+        tokio::select! {
+            biased;
+            _ = shutdown => {
+                self.context.cancel();
+                let _ = execution.await;
+                Err(TaskError::cancelled().for_model(&self.model))
+            }
+            result = &mut execution => result,
+        }
+    }
 }
 
 impl Node {
@@ -196,14 +229,23 @@ impl Node {
     ) -> Result<TaskResponse, TaskError> {
         let operation = request.operation();
         let prepared = self.prepare_native_task(model, operation, ingress).await?;
-        execute_task(
-            &prepared.backend,
-            prepared.executor.clone(),
-            &prepared.model,
-            &request,
-            &prepared.context,
-        )
+        let _cancel = CancelNativeOnDrop(prepared.context.cancellation_token());
+        if operation != TaskOperation::Decide {
+            return prepared.execute(&request).await;
+        }
+
+        // A decision backend may already be inside native blocking code. The
+        // caller owns cancellation, while the admitted worker owns its lease.
+        // Carry the original request attributes across the task boundary.
+        let scope = super::current_private_scope();
+        let tier = super::request_tier::current_request_tier();
+        let execution = prepared.run_decision(request, self.endpoint.closed());
+        tokio::spawn(super::with_private_scope(
+            scope,
+            super::request_tier::with_request_tier(tier, execution),
+        ))
         .await
+        .map_err(|error| TaskError::backend(format!("decision worker failed: {error}")))?
     }
 
     /// Admit one local task and hold the instance that will run it.
@@ -240,13 +282,11 @@ impl Node {
             else {
                 continue;
             };
-            let context = InferenceRequestContext::new();
             return Ok(PreparedNativeTask {
                 model,
                 backend: active.0,
                 executor: active.1,
-                _cancel: CancelNativeOnDrop(context.cancellation_token()),
-                context,
+                context: InferenceRequestContext::new(),
                 _slot: slot,
                 _instance: instance,
                 _inflight: self.begin_inflight_request(),
@@ -535,18 +575,17 @@ async fn execute_task(
             steps,
             samples,
             think,
-        } => {
-            crate::sdk::task::run_decision(
-                backend.as_ref(),
-                model,
-                input,
-                schema,
-                *steps,
-                *samples,
-                *think,
-            )
-            .await
+        } => Decision {
+            model,
+            input,
+            schema,
+            steps: *steps,
+            samples: *samples,
+            think: *think,
         }
+        .run(backend.as_ref(), context.clone())
+        .await
+        .map_err(TaskError::from_anyhow),
         TaskRequest::Transcribe { audio, language } => {
             transcribe(backend, model, audio, language.as_deref(), context).await
         }

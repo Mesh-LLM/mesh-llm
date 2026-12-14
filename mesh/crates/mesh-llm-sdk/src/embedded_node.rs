@@ -130,8 +130,8 @@ impl MeshNode {
     /// that no provider can run, or that advertises another operation, fails
     /// with a typed [`crate::task::TaskError`] naming what it does serve.
     ///
-    /// Dropping the future cancels the work: no token is needed, and the
-    /// request's slot, in-flight count and on-demand residency are released.
+    /// Dropping the future signals cancellation. An admitted decision keeps
+    /// its slot, in-flight count and model residency until the backend returns.
     pub async fn run_task(
         &self,
         model: &str,
