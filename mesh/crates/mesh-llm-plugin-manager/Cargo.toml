@@ -17,6 +17,7 @@ anyhow.workspace = true
 dirs = "6"
 flate2 = "1"
 futures-util = "0.3"
+mesh-llm-build-info.workspace = true
 mesh-llm-skills.workspace = true
 reqwest = { version = "0.13", features = ["json", "stream"] }
 serde.workspace = true
@@ -26,6 +27,18 @@ tar = "0.4"
 tempfile = "3"
 toml = "1.1"
 zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Security",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "time", "net"] }

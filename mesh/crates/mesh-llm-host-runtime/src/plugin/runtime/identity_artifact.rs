@@ -45,6 +45,10 @@ mod tests {
             downloaded_asset_name: "observer.tar.gz".into(),
             install_path: root.into(),
             enabled: true,
+            default_managed: false,
+            host_compatibility: None,
+            allowed_surfaces: None,
+
             manifest: None,
             last_protocol_version: None,
             last_status: None,
@@ -56,7 +60,8 @@ mod tests {
             name: metadata.name.clone(),
             command: metadata.executable_path().to_str().unwrap().into(),
             args: vec!["--identity".into()],
-            url: None,
+            #[cfg(test)]
+            test_url: None,
             env: BTreeMap::new(),
             settings: Default::default(),
             startup: Default::default(),

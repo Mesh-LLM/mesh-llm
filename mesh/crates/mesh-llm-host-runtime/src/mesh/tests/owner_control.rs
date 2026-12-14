@@ -47,6 +47,7 @@ fn make_test_peer_info(peer_id: EndpointId) -> PeerInfo {
         release_attestation_summary: crate::ReleaseAttestationSummary::default(),
         artifact_transfer_supported: false,
         stage_protocol_generation_supported: false,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: false,
         decode_batch_policy_supported: false,
@@ -242,6 +243,7 @@ async fn external_inference_endpoint_models_are_advertised_in_gossip() -> anyhow
             protocol: None,
             address: "http://127.0.0.1:8000/v1".into(),
             models: vec!["lemonade-small".into()],
+            observe_local_inference: false,
         }])
         .await;
     node.set_plugin_manager(plugin_manager).await;
@@ -933,6 +935,9 @@ async fn control_plane_refresh_inventory() -> Result<()> {
     let hf_cache = tmp.join("hf-cache");
     std::fs::create_dir_all(&hf_cache).ok();
     let _hf_cache_guard = EnvVarGuard::set("HF_HUB_CACHE", &hf_cache);
+    // The inventory scan caches GGUF metadata in the user cache directory.
+    let _home_guard = EnvVarGuard::set("HOME", &tmp.join("home"));
+    let _xdg_cache_guard = EnvVarGuard::set("XDG_CACHE_HOME", &tmp.join("cache"));
     let gguf_path = hf_cache.join("Refresh-Test-Q4_K_M.gguf");
     let file = std::fs::File::create(&gguf_path)?;
     file.set_len(600_000_000)?;
@@ -1146,5 +1151,70 @@ async fn a_legacy_snapshot_keeps_the_private_list_and_request_tiers() -> Result<
         applied.request_tiers.owners.get(&owner),
         Some(&mesh_llm_config::RequestTierName::Mesh)
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_legacy_snapshot_keeps_network_dns_fallback() -> Result<()> {
+    let node = make_test_node(super::NodeRole::Worker).await?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("config.toml");
+    std::fs::write(&path, "[network]\ndns_fallback = \"never\"\n")?;
+    *node.config_state.lock().await = crate::runtime::config_state::ConfigState::load(&path)?;
+
+    let mut applied = crate::plugin::MeshConfig::default();
+    node.restore_unsent_settings(
+        &mut applied,
+        &crate::proto::node::NodeConfigSnapshot::default(),
+    )
+    .await;
+    assert_eq!(
+        applied.network.dns_fallback,
+        Some(mesh_llm_config::DnsFallbackMode::Never)
+    );
+
+    let mut modern_applied = crate::plugin::MeshConfig::default();
+    let modern_snapshot = crate::proto::node::NodeConfigSnapshot {
+        config_toml: Some(String::new()),
+        ..Default::default()
+    };
+    node.restore_unsent_settings(&mut modern_applied, &modern_snapshot)
+        .await;
+    assert_eq!(modern_applied.network.dns_fallback, None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_legacy_snapshot_keeps_plugin_exclusive_gpu() -> Result<()> {
+    let node = make_test_node(super::NodeRole::Worker).await?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("config.toml");
+    std::fs::write(
+        &path,
+        "[[plugin]]\nname = \"layerstream\"\nexclusive_gpu = true\n",
+    )?;
+    *node.config_state.lock().await = crate::runtime::config_state::ConfigState::load(&path)?;
+
+    let legacy_snapshot = crate::proto::node::NodeConfigSnapshot {
+        plugins: vec![crate::proto::node::NodePluginEntry {
+            name: "layerstream".into(),
+            enabled: Some(true),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut legacy_applied = crate::protocol::convert::proto_config_to_mesh(&legacy_snapshot);
+    node.restore_unsent_settings(&mut legacy_applied, &legacy_snapshot)
+        .await;
+    assert_eq!(legacy_applied.plugins[0].exclusive_gpu, Some(true));
+
+    let modern_snapshot = crate::proto::node::NodeConfigSnapshot {
+        config_toml: Some("[[plugin]]\nname = \"layerstream\"\nenabled = true\n".into()),
+        ..legacy_snapshot
+    };
+    let mut modern_applied = crate::protocol::convert::proto_config_to_mesh(&modern_snapshot);
+    node.restore_unsent_settings(&mut modern_applied, &modern_snapshot)
+        .await;
+    assert_eq!(modern_applied.plugins[0].exclusive_gpu, None);
     Ok(())
 }

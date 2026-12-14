@@ -275,14 +275,17 @@ async fn publish_raw_proxy_terminal_states_the_failure_class() {
             "test-model",
             &outcome,
             RawProxyTerminalFacts {
-                served_locally: false,
+                served_locally: true,
                 request_digest: None,
                 requested_by_node_id: Some("abcd"),
-                client_nonce: None,
             },
         )
         .await;
         let event = channel.events()[0].clone();
+        assert_eq!(
+            event.serving_provenance.is_some(),
+            matches!(outcome, proxy::RouteDispatchOutcome::Responded(200))
+        );
         asked.push(event.requested_by_node_id);
         classes.push(event.failure_class);
     }
@@ -395,7 +398,6 @@ async fn publish_raw_proxy_terminal_names_the_tunnel_requester_on_a_host_served_
             served_locally: true,
             request_digest: None,
             requested_by_node_id: Some(&requester),
-            client_nonce: None,
         },
     )
     .await;
@@ -467,7 +469,6 @@ async fn publish_raw_proxy_terminal_on_the_plugin_served_path_never_carries_a_re
             served_locally: false,
             request_digest: None,
             requested_by_node_id: Some(&requester),
-            client_nonce: None,
         },
     )
     .await;

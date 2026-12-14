@@ -27,6 +27,8 @@ Always use `just`. Never build manually. Bare `just` (or `just build`) downloads
 
 To build against a local Skippy checkout instead of the pinned release, run `scripts/skippy-source.sh <checkout>`, or `scripts/skippy-source.sh --ref <branch|tag|commit|pull/N> [repository-url]` to have it fetched; `scripts/skippy-source.sh --pinned` goes back. The override is `.cargo/skippy-local.toml`, which is not committed. A checkout at another version temporarily changes `Cargo.toml`; do not commit it or the `Cargo.lock` it produces.
 
+For CI cross-repository testing, put `Skippy-Ref: <branch|tag|full-SHA|pull/N>` in the PR description. All Rust checks use that revision, but it is **test-only**: required merge checks stay red until the directive is removed and fresh CI passes against the committed pin. See `.agents/skills/manage-ci/SKILL.md` before using or changing this flow.
+
 ### Distribution builds
 
 Packagers build MeshLLM from source in a clean environment and install them as system packages. Keep that possible:
@@ -170,7 +172,7 @@ Do not rerun otherwise unchanged validation solely because a commit is about to 
 - After Rust changes, run `cargo check` and `cargo clippy --all-targets -- -D warnings` for each touched crate (`-p <crate>`). Follow the owning product's additional validation rules.
 - If a change is reachable from the shipped MeshLLM binary, also run `cargo check -p mesh-llm` and `cargo clippy -p mesh-llm --all-targets -- -D warnings`.
 - Treat Clippy as a required local gate, not a CI-only cleanup step. `cargo check`, `just build`, and formatter success do not catch lints such as `clippy::collapsible-if`; run the warning-denying Clippy command before opening or updating a PR.
-- If you touched tests, public APIs, routing, inference, gossip, plugin protocol, or CLI behavior, run the relevant tests before committing.
+- If you touched tests, public APIs, routing, inference, gossip, plugin API or protocol, or CLI behavior, run the relevant tests before committing.
 - Do not report a build or test step as complete until the command has actually exited with code `0`.
 - Run Rust validation serially. Do not run multiple `cargo` commands at the same time.
 
@@ -208,7 +210,7 @@ capability must have equivalent, current examples for Rust, Node.js, Python,
 Swift, and Kotlin. Keep constructors, option defaults, request/response shapes,
 pagination, streaming/error handling, and resource cleanup consistent with the
 shipped APIs. An implementation change is not complete with source code alone;
-update and validate the corresponding examples under `mesh/website/src/docs/`
+update and validate the corresponding examples under `mesh/docs-site/content/`
 and the owning SDK guides in the same repository change.
 
 The invariant has a completion condition: a public SDK API change is complete
@@ -232,7 +234,7 @@ Pull request titles and descriptions should be user-focused by default.
 - Start the description with what the user can now do, see, or understand after the change.
 - Keep architectural refactors, internal state reshaping, and code-organization notes out of the opening summary unless they directly change user behavior.
 - If there are important architectural changes, add a separate `## Architecture` section.
-- If there are protocol or compatibility implications, add a separate `## Protocol` section that clearly calls out compatibility, migration, or breaking-change impact.
+- If there are protocol, plugin API, or compatibility implications, add a separate `## Protocol` or `## Plugin API` section that clearly calls out compatibility, migration, or breaking-change impact. Follow `mesh/AGENTS.md` for the plugin API compatibility rules.
 - If the PR changes CLI behavior or touches user-facing CLI flows, include example commands and representative output in the PR description.
 - If the PR changes the UI, include at least one screenshot in the PR description.
 - Validation and screenshots should stay separate from the user-facing summary.

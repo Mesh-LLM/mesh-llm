@@ -8,6 +8,14 @@ message NativeChatFrame {
   optional string error = 3;
 }
 
+// Native task request/response envelope (stream 0x10); payload_json contains
+// typed task data, never HTTP. One request frame in, one response frame out.
+message NativeTaskFrame {
+  uint32 generation = 1;
+  bytes payload_json = 2;
+  optional string error = 3;
+}
+
 // Stream 0x01 — Gossip
 message GossipFrame {
   uint32 gen = 1;
@@ -94,6 +102,8 @@ message NodeRecord {
   // Mirrors PeerAnnouncement.refuses_peer_model_downloads. Absent means the
   // node accepts peer model downloads.
   optional bool refuses_peer_model_downloads = 26;
+  // Namespaced opaque references, authenticated by the origin's record signature.
+  map<string, bytes> peer_evidence = 27;
 }
 
 // Decode-only projection of the old LightningOffer wire message. Prices,
@@ -514,6 +524,10 @@ message ServedModelDescriptor {
   optional ServedModelMetadata metadata = 5;
   // Local clients must speak every named plugin channel. Empty means ungated.
   repeated ChannelRequirement requires = 6;
+  // This node issues inference receipts for the model, so a client can
+  // audit the turns it serves (RECEIPTS.md). Absent from older nodes: no
+  // receipts.
+  optional bool receipts = 7;
 }
 
 message ChannelRequirement {
@@ -537,8 +551,10 @@ message ServedModelMetadata {
   optional ModelWorkloadClass workload_class = 13;
   // Wrapper retains the distinction between an unprobed runtime and no observed levels.
   optional ThinkingEfforts thinking_efforts = 14;
-  // Provider-declared outputs; absent/empty means unknown, never text-only.
-  repeated string output_modalities = 15;
+  optional string artifact_format = 15;
+  repeated string operations = 16;
+  repeated string input_modalities = 17;
+  repeated string output_modalities = 18;
 }
 
 message ThinkingEfforts {
@@ -557,6 +573,8 @@ enum ModelWorkloadClass {
   MODEL_WORKLOAD_CLASS_DOCUMENT_OCR = 8;
   MODEL_WORKLOAD_CLASS_IMAGE_TEXT_SIMILARITY = 9;
   MODEL_WORKLOAD_CLASS_DEPTH_ESTIMATION = 10;
+  MODEL_WORKLOAD_CLASS_IMAGE_CLASSIFICATION = 11;
+  MODEL_WORKLOAD_CLASS_TRANSCRIPTION = 12;
 }
 
 message ServedModelIdentity {

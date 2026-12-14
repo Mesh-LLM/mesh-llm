@@ -3,11 +3,12 @@
 use std::io::Write;
 use std::sync::Arc;
 use std::time::Duration;
-use std::{ffi::OsString, fmt, path::PathBuf};
+use std::{ffi::OsString, path::PathBuf};
 
 use clap::{CommandFactory, Parser};
 
 mod commands;
+mod help_prescan;
 mod runtime_session;
 
 pub use mesh_llm_host_runtime::*;
@@ -47,11 +48,64 @@ pub fn run_build_contract_if_requested() -> Option<i32> {
     })
 }
 
+/// Print a shell completion script and exit, before any process-wide
+/// bootstrap.
+///
+/// A shell profile sources the completion script on every shell startup, so
+/// the request must not prepare model download directories, configure the
+/// Metal pipeline cache, or set up logging and reporting the way ordinary
+/// commands do. `main` calls this before its bootstrap steps; the same
+/// dispatch stays in `run_cli_entrypoint` for callers that enter through
+/// `run_main` directly.
+pub fn run_completions_if_requested() -> Option<i32> {
+    let shell = requested_completions(std::env::args_os().collect())?;
+    Some(match commands::print_shell_completions(shell) {
+        Ok(()) => 0,
+        Err(error) => {
+            let _ = writeln!(mesh_llm_events::console_err(), "{error:#}");
+            1
+        }
+    })
+}
+
+/// The shell whose completion script `args` asks for, when the request is one
+/// the normal entrypoint would answer with a script.
+///
+/// Anything else stays with `run_cli_entrypoint`: a command line clap or the
+/// launch surface rejects must keep producing its error, and any command line
+/// the help prescan answers (`-h`, `--help`, `--help-advanced`, and the
+/// runtime surface help forms) must keep printing help. The checks mirror that
+/// entrypoint, so this early return never accepts an argument list it would
+/// reject or replaces a template it would print.
+fn requested_completions(args: Vec<OsString>) -> Option<clap_complete::Shell> {
+    // Every invocation passes through here, so the cheap token check comes
+    // first: answering the help question builds the clap command tree.
+    if !args.iter().any(|arg| arg == "completions") {
+        return None;
+    }
+    // Whatever the help prescan answers must stay with the normal entrypoint,
+    // so ask it instead of repeating part of its rule here. It matches raw
+    // tokens: an argument that takes hyphenated values (`--plugin-arg -h`)
+    // consumes one as its value, and the normal path still prints help.
+    if help_prescan::claims_help_request(&args) {
+        return None;
+    }
+    let normalized = mesh_llm_cli::normalize_runtime_surface_args(args);
+    let cli = mesh_llm_cli::Cli::try_parse_from(normalized.normalized.clone()).ok()?;
+    if mesh_llm_cli::memberships::validate_launch(&cli, &normalized).is_err() {
+        return None;
+    }
+    match cli.command {
+        Some(mesh_llm_cli::Command::Completions { shell }) => Some(shell),
+        _ => None,
+    }
+}
+
 pub async fn run_main() -> i32 {
     match run_cli_entrypoint().await {
         Ok(()) => 0,
         Err(err) => {
-            if let Some(exit) = err.downcast_ref::<CliParseExit>() {
+            if let Some(exit) = err.downcast_ref::<mesh_llm_events::ReportedExit>() {
                 return exit.0;
             }
             let _ = mesh_llm_tui::emit_fatal_error(&err);
@@ -63,7 +117,7 @@ pub async fn run_main() -> i32 {
 
 async fn run_cli_entrypoint() -> anyhow::Result<()> {
     let raw_args: Vec<_> = std::env::args_os().collect();
-    if maybe_print_binary_help(&raw_args) {
+    if help_prescan::maybe_print_binary_help(&raw_args) {
         emit_early_cli_process_event(
             &raw_args,
             mesh_llm_events::CliCommandFamily::Process,
@@ -94,11 +148,18 @@ async fn run_cli_entrypoint() -> anyhow::Result<()> {
             emit_early_cli_process_event(&normalized_args.normalized, family, outcome).await;
             let exit_code = error.exit_code();
             let _ = error.print();
-            return Err(anyhow::Error::new(CliParseExit(exit_code)));
+            return Err(anyhow::Error::new(mesh_llm_events::ReportedExit(exit_code)));
         }
     };
     if cli.print_build_contract {
         return mesh_llm_commands::runtime_native::print_build_contract();
+    }
+    // Sourced from a shell profile on every startup, so it must not set up
+    // durable logging or report usage the way the one-shot commands below do.
+    // `main` already answered this before the process bootstrap; this arm
+    // covers callers that enter through `run_main` without one.
+    if let Some(mesh_llm_cli::Command::Completions { shell }) = cli.command.as_ref() {
+        return commands::print_shell_completions(*shell);
     }
     mesh_llm_commands::usage_reporting::init_for_cli(&cli);
     let warning = mesh_llm_cli::legacy_runtime_surface_warning(
@@ -158,6 +219,7 @@ async fn run_cli_entrypoint() -> anyhow::Result<()> {
                 Ok(_) => mesh_llm_events::CliCommandOutcome::Completed,
                 Err(_) => mesh_llm_events::CliCommandOutcome::Failed,
             },
+            command_dispatch.as_ref().err(),
         );
         if logging_initialized {
             let _ = mesh_llm_host_runtime::shutdown_logging_for_one_shot_cli().await;
@@ -193,7 +255,8 @@ async fn emit_early_cli_process_event(
         install_cli_operational_audit_bridge();
     }
     mesh_llm_commands::operational_logging::emit_cli_process_event(family, outcome);
-    mesh_llm_commands::usage_reporting::record_cli_command(family, outcome);
+    // A parse failure carries no error chain to classify.
+    mesh_llm_commands::usage_reporting::record_cli_command(family, outcome, None);
     if logging_initialized {
         let _ = mesh_llm_host_runtime::shutdown_logging_for_one_shot_cli().await;
     }
@@ -251,17 +314,6 @@ fn install_cli_operational_audit_bridge() {
     );
     mesh_llm_commands::operational_logging::install_cli_operational_audit_bridge(bridge);
 }
-
-#[derive(Debug)]
-struct CliParseExit(i32);
-
-impl fmt::Display for CliParseExit {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("command-line parsing failed")
-    }
-}
-
-impl std::error::Error for CliParseExit {}
 
 fn config_path_from_args(args: &[OsString]) -> Option<PathBuf> {
     for (index, argument) in args.iter().enumerate().skip(1) {
@@ -334,112 +386,6 @@ fn parse_failure_family(
         }
     }
     CliCommandFamily::Unknown
-}
-
-fn maybe_print_binary_help(args: &[OsString]) -> bool {
-    if binary_help_request(args.iter().cloned()) {
-        mesh_llm_cli::Cli::command().print_help().ok();
-        return true;
-    }
-    if let Some(surface) = runtime_surface_help_request(args.iter().cloned()) {
-        let mut out = mesh_llm_events::console_out();
-        let _ = write!(
-            out,
-            "{}",
-            mesh_llm_cli::parser::runtime_surface_help(surface)
-        );
-        return true;
-    }
-    if args.iter().any(|arg| arg == "--help-advanced") {
-        print_advanced_help();
-        return true;
-    }
-    false
-}
-
-fn binary_help_request<I>(args: I) -> bool
-where
-    I: IntoIterator<Item = std::ffi::OsString>,
-{
-    let args: Vec<_> = args.into_iter().collect();
-    match args.as_slice() {
-        [_program] => true,
-        [_program, arg] => arg == "--help" || arg == "-h",
-        [_program, help, arg] => help == "help" && (arg == "--help" || arg == "-h"),
-        _ => false,
-    }
-}
-
-fn runtime_surface_help_request<I>(args: I) -> Option<mesh_llm_cli::RuntimeSurface>
-where
-    I: IntoIterator<Item = std::ffi::OsString>,
-{
-    let args: Vec<_> = args.into_iter().collect();
-    let has_help_flag = args.iter().any(|arg| arg == "--help" || arg == "-h");
-
-    let value_taking_options = mesh_llm_cli::parser::value_taking_option_names();
-    let is_value_taking_option =
-        |argument: &str| value_taking_options.iter().any(|option| option == argument);
-
-    let mut positional: Vec<&str> = Vec::new();
-    let mut skip_next = false;
-    for arg in args.iter().skip(1).filter_map(|arg| arg.to_str()) {
-        if skip_next {
-            skip_next = false;
-            continue;
-        }
-        if let Some((option, _value)) = arg.split_once('=')
-            && is_value_taking_option(option)
-        {
-            continue;
-        }
-        if is_value_taking_option(arg) {
-            skip_next = true;
-            continue;
-        }
-        if arg.starts_with('-') {
-            continue;
-        }
-        positional.push(arg);
-    }
-
-    match positional.as_slice() {
-        ["help", "serve", ..] => Some(mesh_llm_cli::RuntimeSurface::Serve),
-        ["help", "client", ..] => Some(mesh_llm_cli::RuntimeSurface::Client),
-        ["serve", ..] if has_help_flag => Some(mesh_llm_cli::RuntimeSurface::Serve),
-        ["client", ..] if has_help_flag => Some(mesh_llm_cli::RuntimeSurface::Client),
-        [] if has_help_flag => mesh_llm_cli::normalize_runtime_surface_args(args).explicit_surface,
-        _ => None,
-    }
-}
-
-fn print_advanced_help() {
-    let mut out = mesh_llm_events::console_out();
-    let _ = write!(out, "{}", advanced_help_text());
-    let _ = write!(out, "{}", mesh_llm_cli::parser::logging_help());
-    let mut err = mesh_llm_events::console_err();
-    let _ = writeln!(err);
-}
-
-fn advanced_help_text() -> String {
-    let mut command = mesh_llm_cli::Cli::command();
-    let args: Vec<clap::Id> = command
-        .get_arguments()
-        .map(|arg| arg.get_id().clone())
-        .collect();
-    for id in args {
-        command = command.mut_arg(id, |arg| arg.hide(false));
-    }
-    let subcommands: Vec<String> = command
-        .get_subcommands()
-        .map(|subcommand| subcommand.get_name().to_string())
-        .collect();
-    for name in subcommands {
-        command = command.mut_subcommand(name, |subcommand| subcommand.hide(false));
-    }
-    let mut bytes = Vec::new();
-    command.write_long_help(&mut bytes).ok();
-    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 fn runtime_help_text() -> Option<String> {
@@ -702,58 +648,6 @@ mod cli_entrypoint_tests {
     use std::ffi::OsString;
 
     #[test]
-    fn runtime_surface_help_request_handles_serve_and_client_help() {
-        assert_eq!(
-            super::runtime_surface_help_request([
-                OsString::from("mesh-llm"),
-                OsString::from("serve"),
-                OsString::from("--help"),
-            ]),
-            Some(mesh_llm_cli::RuntimeSurface::Serve)
-        );
-        assert_eq!(
-            super::runtime_surface_help_request([
-                OsString::from("mesh-llm"),
-                OsString::from("client"),
-                OsString::from("-h"),
-            ]),
-            Some(mesh_llm_cli::RuntimeSurface::Client)
-        );
-    }
-
-    #[test]
-    fn runtime_surface_help_request_skips_leading_global_flags() {
-        assert_eq!(
-            super::runtime_surface_help_request([
-                OsString::from("mesh-llm"),
-                OsString::from("--log-format"),
-                OsString::from("json"),
-                OsString::from("serve"),
-                OsString::from("--help"),
-            ]),
-            Some(mesh_llm_cli::RuntimeSurface::Serve)
-        );
-        assert_eq!(
-            super::runtime_surface_help_request([
-                OsString::from("mesh-llm"),
-                OsString::from("--relay-auth=https://relay.example=token"),
-                OsString::from("client"),
-                OsString::from("-h"),
-            ]),
-            Some(mesh_llm_cli::RuntimeSurface::Client)
-        );
-    }
-
-    #[test]
-    fn binary_help_request_handles_help_help() {
-        assert!(super::binary_help_request([
-            OsString::from("mesh-llm"),
-            OsString::from("help"),
-            OsString::from("--help"),
-        ]));
-    }
-
-    #[test]
     fn parse_failure_family_uses_runtime_surface_and_unknown_fallback() {
         use mesh_llm_events::CliCommandFamily;
 
@@ -917,86 +811,116 @@ mod cli_entrypoint_tests {
         let config = super::speculative_overrides_from_cli(&cli).expect("override");
         assert_eq!(config.draft_max_tokens, None);
     }
+}
+
+#[cfg(test)]
+mod completions_prescan_tests {
+    use super::requested_completions;
+    use std::ffi::OsString;
+
+    fn args(values: &[&str]) -> Vec<OsString> {
+        values.iter().map(OsString::from).collect()
+    }
 
     #[test]
-    fn runtime_surface_help_request_handles_flags_and_help_subcommands() {
-        use mesh_llm_cli::RuntimeSurface;
+    fn an_ordinary_completion_request_names_its_shell() {
+        assert_eq!(
+            requested_completions(args(&["mesh-llm", "completions", "bash"])),
+            Some(clap_complete::Shell::Bash)
+        );
+        assert_eq!(
+            requested_completions(args(&["mesh-llm", "completions", "zsh"])),
+            Some(clap_complete::Shell::Zsh)
+        );
+    }
 
+    #[test]
+    fn other_commands_stay_with_the_normal_entrypoint() {
+        assert_eq!(requested_completions(args(&["mesh-llm", "gpus"])), None);
         assert_eq!(
-            super::runtime_surface_help_request([
-                OsString::from("mesh-llm"),
-                OsString::from("serve"),
-                OsString::from("--help"),
-            ]),
-            Some(RuntimeSurface::Serve)
+            requested_completions(args(&["mesh-llm", "completions"])),
+            None,
+            "a missing shell is a parse error, not a script"
+        );
+    }
+
+    /// The help prescan answers this before clap parses anything, so the early
+    /// return must not claim it.
+    #[test]
+    fn advanced_help_wins_over_a_completion_request() {
+        assert_eq!(
+            requested_completions(args(&[
+                "mesh-llm",
+                "--help-advanced",
+                "completions",
+                "bash"
+            ])),
+            None
+        );
+    }
+
+    /// `--plugin-arg` takes hyphenated values, so that raw token can be a value
+    /// rather than the flag: the parsed `help_advanced` is false, and the help
+    /// prescan still answers advanced help.
+    #[test]
+    fn advanced_help_wins_when_a_value_variant_consumes_the_token() {
+        assert_eq!(
+            requested_completions(args(&[
+                "mesh-llm",
+                "--plugin",
+                "blobstore",
+                "--plugin-arg",
+                "--help-advanced",
+                "completions",
+                "bash"
+            ])),
+            None
+        );
+    }
+
+    /// The help prescan also claims raw `-h`/`--help` on the runtime surfaces,
+    /// including one that a value-taking option consumes as its value. The
+    /// early return must defer there too, or the same command line prints a
+    /// script from a shell profile and help from a terminal.
+    #[test]
+    fn runtime_surface_help_wins_over_a_completion_request() {
+        assert_eq!(
+            requested_completions(args(&[
+                "mesh-llm",
+                "serve",
+                "--help",
+                "completions",
+                "bash"
+            ])),
+            None
         );
         assert_eq!(
-            super::runtime_surface_help_request([
-                OsString::from("mesh-llm"),
-                OsString::from("help"),
-                OsString::from("serve"),
-            ]),
-            Some(RuntimeSurface::Serve)
+            requested_completions(args(&[
+                "mesh-llm",
+                "serve",
+                "--plugin",
+                "blobstore",
+                "--plugin-arg",
+                "-h",
+                "completions",
+                "bash"
+            ])),
+            None
         );
+    }
+
+    /// `--memberships-config` requires the explicit `serve` surface; the early
+    /// return must let the normal entrypoint keep rejecting it.
+    #[test]
+    fn a_rejected_launch_surface_stays_with_the_normal_entrypoint() {
         assert_eq!(
-            super::runtime_surface_help_request([
-                OsString::from("mesh-llm"),
-                OsString::from("help"),
-                OsString::from("serve"),
-                OsString::from("--help"),
-            ]),
-            Some(RuntimeSurface::Serve)
-        );
-        assert_eq!(
-            super::runtime_surface_help_request([
-                OsString::from("mesh-llm"),
-                OsString::from("--config"),
-                OsString::from("mesh.toml"),
-                OsString::from("help"),
-                OsString::from("serve"),
-            ]),
-            Some(RuntimeSurface::Serve)
-        );
-        assert_eq!(
-            super::runtime_surface_help_request([
-                OsString::from("mesh-llm"),
-                OsString::from("--log-format"),
-                OsString::from("json"),
-                OsString::from("help"),
-                OsString::from("client"),
-            ]),
-            Some(RuntimeSurface::Client)
-        );
-        assert_eq!(
-            super::runtime_surface_help_request([
-                OsString::from("mesh-llm"),
-                OsString::from("client"),
-                OsString::from("-h"),
-            ]),
-            Some(RuntimeSurface::Client)
-        );
-        assert_eq!(
-            super::runtime_surface_help_request([
-                OsString::from("mesh-llm"),
-                OsString::from("help"),
-                OsString::from("client"),
-            ]),
-            Some(RuntimeSurface::Client)
-        );
-        assert_eq!(
-            super::runtime_surface_help_request([
-                OsString::from("mesh-llm"),
-                OsString::from("help"),
-                OsString::from("client"),
-                OsString::from("-h"),
-            ]),
-            Some(RuntimeSurface::Client)
-        );
-        assert_eq!(
-            super::runtime_surface_help_request([
-                OsString::from("mesh-llm"),
-                OsString::from("--help"),
-            ]),
+            requested_completions(args(&[
+                "mesh-llm",
+                "--memberships-config",
+                "memberships.toml",
+                "completions",
+                "bash"
+            ])),
             None
         );
     }

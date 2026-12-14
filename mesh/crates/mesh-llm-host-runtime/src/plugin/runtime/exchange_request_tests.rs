@@ -10,7 +10,8 @@ async fn running_observer() -> (Arc<ExternalPlugin>, mpsc::Receiver<super::proto
         name: "observer".into(),
         command: "unused".into(),
         args: Vec::new(),
-        url: None,
+        #[cfg(test)]
+        test_url: None,
         env: Default::default(),
         settings: Default::default(),
         startup: Default::default(),

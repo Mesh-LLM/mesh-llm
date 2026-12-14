@@ -13,6 +13,10 @@ pub(crate) struct NodeHardwareSnapshot {
     /// Independent safe system-RAM budget for CPU-default models when global
     /// host-RAM offload is disabled.
     pub(crate) host_ram_capacity_bytes: u64,
+    /// Budget a CPU-only task runtime admits against: the capped host-RAM
+    /// share, independent of the offload setting; zero where the local fit
+    /// budget already answers for it.
+    pub(crate) cpu_onnx_capacity_bytes: u64,
     /// What `gpu.host_ram_offload = true` would add to that budget; zero when
     /// it is already on or cannot change anything on this host.
     pub(crate) host_ram_offload_gain_bytes: u64,
@@ -616,6 +620,17 @@ pub(crate) fn control_endpoint_addr(
 }
 
 impl Node {
+    /// Open a remote inference tunnel and recheck eligibility after dialing.
+    pub(crate) async fn open_inference_http_tunnel(
+        &self,
+        peer_id: EndpointId,
+    ) -> Result<(iroh::endpoint::SendStream, iroh::endpoint::RecvStream)> {
+        self.ensure_provider_evidence_for_dispatch(peer_id).await?;
+        let tunnel = self.open_http_tunnel(peer_id).await?;
+        self.ensure_provider_evidence_for_dispatch(peer_id).await?;
+        Ok(tunnel)
+    }
+
     /// Open an HTTP tunnel bi-stream to a peer (tagged STREAM_TUNNEL_HTTP).
     /// If no connection exists, tries to connect on-demand (for passive nodes
     /// that learned about hosts from routing table but aren't directly connected).
@@ -655,8 +670,9 @@ impl Node {
     pub(crate) async fn accept_loop(&self) {
         // Wait until start_accepting() is called before processing any connections.
         // Check flag first to handle the case where start_accepting() was called before we got here.
+        let accepting = self.accepting.0.notified();
         if !self.accepting.1.load(std::sync::atomic::Ordering::Acquire) {
-            self.accepting.0.notified().await;
+            accepting.await;
         }
         tracing::info!("Accept loop: now accepting inbound connections");
 
@@ -1214,6 +1230,7 @@ impl Node {
     ) {
         match stream_type {
             STREAM_NATIVE_CHAT => self.spawn_native_chat_stream(remote, send, recv),
+            STREAM_NATIVE_TASK => self.spawn_native_task_stream(remote, send, recv),
             STREAM_GOSSIP => self.spawn_gossip_stream(remote, protocol, send, recv, slot),
             STREAM_TUNNEL_MAP => self.spawn_tunnel_map_stream(remote, protocol, recv),
             STREAM_ROUTE_REQUEST => {

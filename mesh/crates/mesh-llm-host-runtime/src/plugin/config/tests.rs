@@ -34,6 +34,7 @@ fn config_override_env_names_owner_totality_is_unchanged() {
             "MESH_LLM_LIFECYCLE_LOG_PARSER",
             "MESH_LLM_NO_UPDATE_CHECK",
             "MESH_LLM_NO_RUNTIME_DOWNLOAD",
+            "MESH_LLM_DNS_FALLBACK",
             "MESH_LLM_BENCHMARK_TUNE_TRIAL",
             "MESH_LLM_EVENT_SYSTEM_TRIAL_MODE"
         ]
@@ -210,6 +211,50 @@ fn load_config_through_production_wrapper_rejects_invalid_no_update_check_env_ov
 }
 
 #[test]
+fn load_config_through_production_wrapper_applies_dns_fallback_env_override() {
+    if !env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::load_config_through_production_wrapper_applies_dns_fallback_env_override"
+        ),
+        "MESH_LLM_DNS_FALLBACK",
+        "never",
+    ) {
+        return;
+    }
+    let temp = TempDir::new().unwrap();
+    let config_path = temp.path().join("config.toml");
+    std::fs::write(&config_path, "[network]\ndns_fallback = \"deferred\"\n").unwrap();
+
+    let config = load_config(Some(&config_path)).expect("load config with dns_fallback override");
+    assert_eq!(
+        config.network.effective_dns_fallback(),
+        Some(mesh_llm_config::DnsFallbackMode::Never)
+    );
+}
+
+#[test]
+fn load_config_through_production_wrapper_rejects_invalid_dns_fallback_env_override() {
+    if !env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::load_config_through_production_wrapper_rejects_invalid_dns_fallback_env_override"
+        ),
+        "MESH_LLM_DNS_FALLBACK",
+        "always",
+    ) {
+        return;
+    }
+    let temp = TempDir::new().unwrap();
+    let config_path = temp.path().join("config.toml");
+    std::fs::write(&config_path, "version = 1\n").unwrap();
+
+    let err = load_config(Some(&config_path))
+        .expect_err("an invalid MESH_LLM_DNS_FALLBACK value must fail, never be defaulted");
+    assert!(format!("{err:#}").contains("MESH_LLM_DNS_FALLBACK"));
+}
+
+#[test]
 fn load_config_through_production_wrapper_applies_no_runtime_download_env_override() {
     if !env_override_in_child_for_test(
         concat!(
@@ -321,6 +366,10 @@ fn installed_plugin_metadata(
         downloaded_asset_name: format!("{name}.tar.gz"),
         install_path: std::env::temp_dir().join(format!("mesh-llm-plugin-{name}")),
         enabled: true,
+        default_managed: false,
+        host_compatibility: None,
+        allowed_surfaces: None,
+
         manifest: Some(InstalledPluginManifestMetadata {
             openai_exchange_hook: None,
             config_schema: schema,
@@ -580,7 +629,7 @@ mode = "mystery"
 unknown = true
 "#;
 
-            let config = base_parse_config_toml(raw).unwrap();
+            let config = mesh_llm_config::parse_config_toml_structural(raw).unwrap();
             let diagnostics =
                 plugin_config_diagnostics_with_plugin_store(&config, Some(raw), store_root);
 
@@ -1692,7 +1741,7 @@ fn integrated_full_surface_fixture_parses_validates_and_tracks_docs() {
 
     let reference = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../website/src/docs/pages/config-reference.md"
+        "/../../docs-site/content/configuration/config-reference.mdx"
     ));
     for key in [
         "model_fit.ctx_size",

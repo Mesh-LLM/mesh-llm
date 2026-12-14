@@ -506,6 +506,7 @@ mod tests {
         let _hf_cache = EnvRestore::capture("HF_HUB_CACHE");
         let _huggingface_cache = EnvRestore::capture("HUGGINGFACE_HUB_CACHE");
         let _xdg_cache = EnvRestore::capture("XDG_CACHE_HOME");
+        let _home = EnvRestore::capture("HOME");
 
         let temp = tempfile::tempdir().unwrap();
         // SAFETY: the enclosing test contract is `#[serial]`, so this process
@@ -514,6 +515,10 @@ mod tests {
         // SAFETY: the enclosing test contract is `#[serial]`, so this process
         // environment mutation cannot race another test.
         unsafe { std::env::set_var("XDG_CACHE_HOME", temp.path().join("mesh-cache")) };
+        // SAFETY: the enclosing test contract is `#[serial]`, so this process
+        // environment mutation cannot race another test. macOS caches live
+        // under HOME and ignore XDG_CACHE_HOME.
+        unsafe { std::env::set_var("HOME", temp.path().join("home")) };
         // SAFETY: the enclosing test contract is `#[serial]`, so this process
         // environment mutation cannot race another test.
         unsafe { std::env::remove_var("HF_HUB_CACHE") };
@@ -545,6 +550,7 @@ mod tests {
         let _hf_cache = EnvRestore::capture("HF_HUB_CACHE");
         let _huggingface_cache = EnvRestore::capture("HUGGINGFACE_HUB_CACHE");
         let _xdg_cache = EnvRestore::capture("XDG_CACHE_HOME");
+        let _home = EnvRestore::capture("HOME");
 
         let temp = tempfile::tempdir().unwrap();
         // SAFETY: the enclosing test contract is `#[serial]`, so this process
@@ -553,6 +559,10 @@ mod tests {
         // SAFETY: the enclosing test contract is `#[serial]`, so this process
         // environment mutation cannot race another test.
         unsafe { std::env::set_var("XDG_CACHE_HOME", temp.path().join("mesh-cache")) };
+        // SAFETY: the enclosing test contract is `#[serial]`, so this process
+        // environment mutation cannot race another test. macOS caches live
+        // under HOME and ignore XDG_CACHE_HOME.
+        unsafe { std::env::set_var("HOME", temp.path().join("home")) };
         // SAFETY: the enclosing test contract is `#[serial]`, so this process
         // environment mutation cannot race another test.
         unsafe { std::env::remove_var("HF_HUB_CACHE") };
@@ -587,6 +597,7 @@ mod tests {
         let _hf_cache = EnvRestore::capture("HF_HUB_CACHE");
         let _huggingface_cache = EnvRestore::capture("HUGGINGFACE_HUB_CACHE");
         let _xdg_cache = EnvRestore::capture("XDG_CACHE_HOME");
+        let _home = EnvRestore::capture("HOME");
 
         let temp = tempfile::tempdir().unwrap();
         // SAFETY: the enclosing test contract is `#[serial]`, so this process
@@ -595,6 +606,10 @@ mod tests {
         // SAFETY: the enclosing test contract is `#[serial]`, so this process
         // environment mutation cannot race another test.
         unsafe { std::env::set_var("XDG_CACHE_HOME", temp.path().join("mesh-cache")) };
+        // SAFETY: the enclosing test contract is `#[serial]`, so this process
+        // environment mutation cannot race another test. macOS caches live
+        // under HOME and ignore XDG_CACHE_HOME.
+        unsafe { std::env::set_var("HOME", temp.path().join("home")) };
         // SAFETY: the enclosing test contract is `#[serial]`, so this process
         // environment mutation cannot race another test.
         unsafe { std::env::remove_var("HF_HUB_CACHE") };
@@ -637,6 +652,7 @@ mod tests {
         let _hf_cache = EnvRestore::capture("HF_HUB_CACHE");
         let _huggingface_cache = EnvRestore::capture("HUGGINGFACE_HUB_CACHE");
         let _xdg_cache = EnvRestore::capture("XDG_CACHE_HOME");
+        let _home = EnvRestore::capture("HOME");
 
         let temp = tempfile::tempdir().unwrap();
         // SAFETY: the enclosing test contract is `#[serial]`, so this process
@@ -645,6 +661,10 @@ mod tests {
         // SAFETY: the enclosing test contract is `#[serial]`, so this process
         // environment mutation cannot race another test.
         unsafe { std::env::set_var("XDG_CACHE_HOME", temp.path().join("mesh-cache")) };
+        // SAFETY: the enclosing test contract is `#[serial]`, so this process
+        // environment mutation cannot race another test. macOS caches live
+        // under HOME and ignore XDG_CACHE_HOME.
+        unsafe { std::env::set_var("HOME", temp.path().join("home")) };
         // SAFETY: the enclosing test contract is `#[serial]`, so this process
         // environment mutation cannot race another test.
         unsafe { std::env::remove_var("HF_HUB_CACHE") };

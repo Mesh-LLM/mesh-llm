@@ -78,11 +78,10 @@ pub struct RuntimeCapabilityFlags {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runtime_events: Option<RuntimeEventsCapability>,
     /// Additive API capability: this node accepts a client's twin-bracket
-    /// header and copies its value, unread, into `twin_bracket_id` on the
-    /// `openai.exchange.v1` events of that exchange. A client checks it
-    /// before telling a user to mark a pair: an exchange with no
-    /// `twin_bracket_id` does not show the node lacks support. Absent on a
-    /// node that predates it.
+    /// header, validates it and strips it before forwarding to a peer. The
+    /// header is in `request_received` for a plugin whose grant lists it; it is not copied
+    /// into the `openai.exchange.v1` events. A client checks this before telling
+    /// a user to mark a pair. Absent on a node that predates it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub twin_bracket: Option<TwinBracketCapability>,
 }

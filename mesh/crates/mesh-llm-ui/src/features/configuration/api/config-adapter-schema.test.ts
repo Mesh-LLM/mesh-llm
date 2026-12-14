@@ -796,11 +796,7 @@ describe('configuration schema and status adaptation', () => {
 
     expect(integrations?.categories.map((category) => category.id)).toEqual(['plugin:blackboard', 'plugin:blobstore'])
 
-    const pluginUrl = integrations?.settings.find((setting) => setting.id === 'plugin.blackboard.url')
-    expect(pluginUrl).toMatchObject({
-      valueSchema: { kind: 'url' },
-      control: { kind: 'text', name: 'url', value: '' }
-    })
+    expect(integrations?.settings.some((setting) => setting.id === 'plugin.blackboard.url')).toBe(false)
 
     const pluginTimeout = integrations?.settings.find(
       (setting) => setting.id === 'plugin.blackboard.startup.connect_timeout_secs'

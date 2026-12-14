@@ -157,10 +157,10 @@ fn external_capability_plugin_is_an_ordinary_plugin() {
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("/opt/plugins/vault-provider".into()),
             args: Vec::new(),
-            url: None,
             models: None,
             settings: Default::default(),
             startup: Default::default(),
@@ -186,10 +186,10 @@ fn external_plugin_can_be_configured() {
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("mesh-llm-plugin-demo".into()),
             args: vec!["--stdio".into()],
-            url: None,
             models: None,
             settings: Default::default(),
             startup: Default::default(),
@@ -237,11 +237,11 @@ fn wallet_entry(enabled: Option<bool>) -> PluginConfigEntry {
         web_ui_primary_tab: None,
         allow_peer_blocks: None,
         allow_inference_observation: None,
+        exclusive_gpu: None,
         openai_exchange_grant: None,
         operation_bindings: Vec::new(),
         command: None,
         args: Vec::new(),
-        url: None,
         models: None,
         settings: Default::default(),
         startup: Default::default(),
@@ -270,7 +270,8 @@ fn failed_plugin_summary_redacts_urls_before_serialization() {
         name: "remote".into(),
         command: "mesh-llm-plugin-remote".into(),
         args: Vec::new(),
-        url: Some("https://plugin.example.test/v1".into()),
+        #[cfg(test)]
+        test_url: None,
         env: BTreeMap::new(),
         settings: Default::default(),
         startup: PluginStartupOptions {
@@ -306,10 +307,10 @@ fn blobstore_can_be_disabled() {
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            exclusive_gpu: None,
             openai_exchange_grant: None,
             command: None,
             args: Vec::new(),
-            url: None,
             models: None,
             settings: Default::default(),
             startup: Default::default(),
@@ -324,7 +325,7 @@ fn blobstore_can_be_disabled() {
 
 #[test]
 #[serial_test::serial]
-fn external_plugin_can_be_enabled_with_url() {
+fn external_plugin_receives_declared_settings() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
@@ -334,12 +335,15 @@ fn external_plugin_can_be_enabled_with_url() {
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("endpoint-plugin".into()),
             args: Vec::new(),
-            url: Some("http://gpu-box:8000/v1".into()),
             models: None,
-            settings: Default::default(),
+            settings: BTreeMap::from([(
+                "url".into(),
+                toml::Value::String("http://gpu-box:8000/v1".into()),
+            )]),
             startup: Default::default(),
         }],
         defaults: None,
@@ -352,70 +356,7 @@ fn external_plugin_can_be_enabled_with_url() {
     let spec = &resolved.externals[0];
     assert_eq!(spec.command, "endpoint-plugin");
     assert!(spec.args.is_empty());
-    assert_eq!(spec.url.as_deref(), Some("http://gpu-box:8000/v1"));
-}
-
-#[test]
-#[serial_test::serial]
-fn external_plugin_rejects_url_that_is_empty_after_normalization() {
-    let config = MeshConfig {
-        plugins: vec![PluginConfigEntry {
-            operation_bindings: Vec::new(),
-            name: "endpoint-plugin".into(),
-            enabled: Some(true),
-            web_ui_enabled: None,
-            web_ui_primary_tab: None,
-            allow_peer_blocks: None,
-            allow_inference_observation: None,
-            openai_exchange_grant: None,
-            command: Some("endpoint-plugin".into()),
-            args: Vec::new(),
-            url: Some("\u{2003}\t\n".into()),
-            models: None,
-            settings: Default::default(),
-            startup: Default::default(),
-        }],
-        ..MeshConfig::default()
-    };
-
-    let error = resolve_plugins(&config, private_host_mode())
-        .expect_err("normalized plugin URL must not be empty");
-    assert!(error.to_string().contains("plugin URL must not be empty"));
-}
-
-#[test]
-#[serial_test::serial]
-fn remote_plugin_control_url_is_rejected_without_authentication() {
-    let raw_url = "\u{2003}tcp://user:secret@127.0.0.1:19091/control?token=private\u{2003}";
-    let config = MeshConfig {
-        plugins: vec![PluginConfigEntry {
-            operation_bindings: Vec::new(),
-            name: "remote-plugin".into(),
-            enabled: Some(true),
-            web_ui_enabled: None,
-            web_ui_primary_tab: None,
-            allow_peer_blocks: None,
-            allow_inference_observation: None,
-            openai_exchange_grant: None,
-            command: None,
-            args: Vec::new(),
-            url: Some(raw_url.into()),
-            models: None,
-            settings: Default::default(),
-            startup: Default::default(),
-        }],
-        defaults: None,
-        ..MeshConfig::default()
-    };
-
-    let error = resolve_plugins(&config, private_host_mode())
-        .expect_err("unauthenticated remote plugin control must be rejected");
-    let diagnostic = error.to_string();
-    assert!(diagnostic.contains("authenticated capability handshake"));
-    assert!(!diagnostic.contains("user"));
-    assert!(!diagnostic.contains("secret"));
-    assert!(!diagnostic.contains("private"));
-    assert!(!diagnostic.contains(raw_url));
+    assert_eq!(spec.settings["url"], "http://gpu-box:8000/v1");
 }
 
 #[test]
@@ -430,10 +371,10 @@ fn external_plugin_can_be_enabled_with_command_args() {
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("/opt/plugins/endpoint-plugin".into()),
             args: vec!["--verbose".into()],
-            url: None,
             models: None,
             settings: Default::default(),
             startup: Default::default(),
@@ -462,12 +403,15 @@ fn external_plugin_ignores_disabled_entry_without_install() {
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            exclusive_gpu: None,
             openai_exchange_grant: None,
             command: None,
             args: Vec::new(),
-            url: Some("http://gpu-box:8000/v1".into()),
             models: None,
-            settings: Default::default(),
+            settings: BTreeMap::from([(
+                "url".into(),
+                toml::Value::String("http://gpu-box:8000/v1".into()),
+            )]),
             startup: Default::default(),
         }],
         defaults: None,
@@ -505,10 +449,10 @@ fn resolves_external_plugin() {
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("/tmp/demo".into()),
             args: vec!["--flag".into()],
-            url: None,
             models: None,
             settings: Default::default(),
             startup: Default::default(),
@@ -525,6 +469,7 @@ fn resolves_external_plugin() {
 
 #[tokio::test]
 async fn plugin_load_failure_keeps_declared_web_ui_metadata() {
+    let install_dir = tempfile::tempdir().unwrap();
     let specs = ResolvedPlugins {
         externals: vec![ExternalPluginSpec {
             operation_bindings: Vec::new(),
@@ -532,7 +477,8 @@ async fn plugin_load_failure_keeps_declared_web_ui_metadata() {
             name: "demo".into(),
             command: "mesh-llm-definitely-missing-plugin-binary".into(),
             args: Vec::new(),
-            url: None,
+            #[cfg(test)]
+            test_url: None,
             env: BTreeMap::new(),
             settings: Default::default(),
             startup: PluginStartupOptions {
@@ -543,6 +489,7 @@ async fn plugin_load_failure_keeps_declared_web_ui_metadata() {
             web_ui_primary_tab: None,
             endpoint_models: None,
             installed_metadata: Some(installed_metadata_with_web_ui(
+                install_dir.path().to_path_buf(),
                 InstalledPluginWebUiValidationStatus::Valid,
                 Some("web"),
             )),

@@ -53,13 +53,14 @@ pub(crate) fn served_model_metadata_for_path(
                 kv_head_count,
                 expert_count: non_zero(meta.expert_count),
                 active_expert_count: non_zero(meta.expert_used_count),
+                ..Default::default()
             }
         }
         None => crate::mesh::ServedModelMetadata {
             parameter_size: resolve_parameter_size(model_name, None, None),
-            // No GGUF to sum -> no authoritative size. Advertise none rather
-            // than a name-guessed count (per i386 review); MoA treats a
-            // sizeless model as the weakest.
+            // No GGUF to sum -> no authoritative size. Advertise none
+            // rather than a name-guessed count; MoA treats a sizeless
+            // model as the weakest.
             parameter_count_b: None,
             quant: quant_from_text(model_name),
             ..Default::default()

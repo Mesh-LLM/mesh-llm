@@ -504,6 +504,12 @@ impl Node {
                 addr
             }
             InviteTokenMaterial::Legacy(addr) => {
+                // #634: a legacy invite carries no signed policy, so joining
+                // with one would leave configured requirements unenforced.
+                anyhow::ensure!(
+                    self.local_mesh_requirements.is_unrestricted(),
+                    "join rejected: this node has mesh requirements configured, so it needs a signed invite token from a requirement-aware mesh, not a legacy invite"
+                );
                 self.reject_join_to_own_identity(&addr).await?;
                 addr
             }

@@ -7,6 +7,17 @@
 // `accepting_local`, `accepting_remote`) from live node state through
 // `derive_capability_flags`. See `.omo/plans/event-system-fixes.md` Task 2.
 #[tokio::test]
+async fn status_advertises_the_native_listener_bind_policy() {
+    let state = build_test_mesh_api().await;
+    let status = request_management_json(state.clone(), "/api/status").await;
+    assert_eq!(status["api_listen_all"], json!(false));
+
+    state.set_api_listen_all(true).await;
+    let status = request_management_json(state, "/api/status").await;
+    assert_eq!(status["api_listen_all"], json!(true));
+}
+
+#[tokio::test]
 async fn runtime_capabilities_parity() {
     // `build_test_mesh_api()` builds a Worker-role node with activity policy
     // disabled (the default `RuntimeActivityConfig`), which is an
@@ -50,6 +61,9 @@ async fn twin_bracket_capability_is_advertised_on_both_status_routes() {
     let state = build_test_mesh_api().await;
     let status_body = request_management_json(state.clone(), "/api/status").await;
     let runtime_body = request_management_json(state, "/api/runtime").await;
-    assert_eq!(status_body["runtime"]["capabilities"]["twin_bracket"], expected);
+    assert_eq!(
+        status_body["runtime"]["capabilities"]["twin_bracket"],
+        expected
+    );
     assert_eq!(runtime_body["capabilities"]["twin_bracket"], expected);
 }

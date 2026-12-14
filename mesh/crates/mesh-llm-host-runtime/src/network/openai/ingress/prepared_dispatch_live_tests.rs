@@ -22,7 +22,7 @@ async fn select_policy(host: &mut LiveHost, deny_model: &str, virtual_echo: bool
             .display()
             .to_string(),
         args,
-        url: None,
+        test_url: None,
         settings: Default::default(),
         startup: Default::default(),
         web_ui_enabled: None,

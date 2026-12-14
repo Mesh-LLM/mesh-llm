@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A missing glibc probe must let the caller choose source fallback (status 3).
+# Check glibc fallback and Windows target selection against a release fixture.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -13,7 +13,7 @@ echo 'https://example.invalid/skippy.git deadbeef 0.80.3'
 EOF
 cat >"$work/bin/uname" <<'EOF'
 #!/bin/sh
-case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac
+case "$1" in -s) echo "${TEST_OS:-Linux}" ;; -m) echo x86_64 ;; esac
 EOF
 cat >"$work/bin/git" <<'EOF'
 #!/bin/sh
@@ -31,6 +31,7 @@ done
 case "$url" in
     */native-runtimes.json) cp "$TEST_CATALOG" "$output" ;;
     */native-runtimes.json.sha256) cp "$TEST_CATALOG_SHA" "$output" ;;
+    */windows-aarch64.tar.gz) cp "$TEST_ARM_ARCHIVE" "$output" ;;
     *) exit 1 ;;
 esac
 EOF
@@ -49,3 +50,20 @@ fi
 [[ "$status" == 3 ]]
 grep -q 'package needs glibc 2.28' "$work/output"
 echo 'skippy glibc fallback: ok'
+
+mkdir -p "$work/package/native-runtimes/skippy-arm64"
+echo '{"platform":{"os":"windows","arch":"aarch64"}}' >"$work/package/native-runtimes/skippy-arm64/manifest.json"
+export TEST_ARM_ARCHIVE="$work/windows-aarch64.tar.gz"
+tar -czf "$TEST_ARM_ARCHIVE" -C "$work/package" native-runtimes
+archive_sha="$(shasum -a 256 "$TEST_ARM_ARCHIVE" | cut -d ' ' -f 1)"
+cat >"$TEST_CATALOG" <<EOF
+{"artifacts":[
+  {"platform":{"os":"windows","arch":"x86_64"},"backend":{"kind":"cpu"},"url":"https://example.invalid/windows-x86_64.tar.gz","sha256":"unused"},
+  {"platform":{"os":"windows","arch":"aarch64"},"backend":{"kind":"cpu"},"url":"https://example.invalid/windows-aarch64.tar.gz","sha256":"$archive_sha"}
+]}
+EOF
+shasum -a 256 "$TEST_CATALOG" >"$TEST_CATALOG_SHA"
+PATH="$work/bin:$PATH" TEST_OS=MINGW64_NT-10.0 "$work/mesh/scripts/fetch-skippy-runtime.sh" \
+    "$work/out" cpu aarch64-pc-windows-msvc >"$work/output" 2>&1
+cmp "$work/package/native-runtimes/skippy-arm64/manifest.json" "$work/out/skippy-arm64/manifest.json"
+echo 'skippy Windows ARM64 download from x64 shell: ok'

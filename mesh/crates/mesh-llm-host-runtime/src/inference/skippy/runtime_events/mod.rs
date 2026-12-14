@@ -1,11 +1,11 @@
 //! Runtime-event producer wiring for Skippy's authoritative generation
-//! lifecycle (plan task 12, `.omo/plans/event-system.md` line 294).
+//! lifecycle.
 //!
 //! Adapts `skippy-serving`'s dependency-safe [`GenerationLifecycleIngress`]
 //! observations onto `RuntimeFact::Generation`/`Prefill`/`Session`/
 //! `KvRuntimeState` facts through the host runtime-event engine, without
-//! displacing or replacing the trait or its existing implementors (PR
-//! #1149's native-plugin lifecycle ingress). `resolve_serving_hooks` in
+//! displacing or replacing the trait or its existing implementors (the
+//! native-plugin lifecycle ingress). `resolve_serving_hooks` in
 //! `inference/skippy/mod.rs` always installs this adapter, and composes it
 //! with a native plugin's own ingress via
 //! [`skippy_serving::frontend::CompositeGenerationLifecycleIngress`] when a
@@ -221,7 +221,7 @@ impl SkippyGenerationRuntimeEventAdapter {
     /// wiring (`runtime_events/session.rs`) is the single source for
     /// `RuntimeStateExportCompleted`/`Failed` now -- this adapter
     /// deliberately does not derive a second one from
-    /// `GenerationReceipt::full_state` (plan task 12 round 8): the receipt
+    /// `GenerationReceipt::full_state`: the receipt
     /// field is set by the exact same `RuntimeState::export_full_state`
     /// call, so re-deriving a fact from it here would double-emit the same
     /// logical export for the one opt-in `with_full_state_digest(true)`

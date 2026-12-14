@@ -1,0 +1,118 @@
+---
+title: "Mesh LLM documentation"
+description: "Mesh serves large local models across multiple machines through one OpenAI-compatible endpoint."
+---
+
+# Introducing Mesh LLM
+
+Mesh LLM turns the machines you already have — a laptop, a gaming rig, a mini
+PC, a box in a datacenter — into one OpenAI-compatible inference surface. Run
+any model across nodes in your homelab, in your business, or on the internet.
+Large models get split into smaller pieces, memory-bound GPUs run smaller
+layer slices, and layers land on right-sized nodes.
+
+Built on the [Skippy inference engine](https://skippy.sh), Mesh adds peer
+discovery, model-level routing, an OpenAI-compatible proxy, a web console,
+plugins, and SDKs around the same serving implementation.
+
+## Serve your first model
+
+Install the executable, finish setup, and start a node:
+
+```console
+curl -fsSL https://meshllm.cloud/install.sh | bash
+mesh-llm setup
+mesh-llm serve --discover=my-mesh --model unsloth/gemma-4-E4B-it-GGUF:UD-Q4_K_XL
+```
+
+The console opens at [http://localhost:3131](http://localhost:3131) and the
+OpenAI-compatible API at [http://localhost:9337/v1](http://localhost:9337/v1).
+Send a chat message in the console, then try an agent — the
+[quickstart](/docs/getting-started/) walks through all of it.
+
+## Drop-in for the tools you already use
+
+Point any OpenAI client at the local endpoint:
+
+```console
+export OPENAI_BASE_URL=http://localhost:9337/v1
+```
+
+Goose, VS Code, opencode, pi, and every other OpenAI-compatible tool work
+without changes, and `mesh-llm goose`, `mesh-llm opencode`, and `mesh-llm pi`
+launch the popular coding agents against your mesh. See
+[coding agents](/docs/integrations/agents/).
+
+## Run many models, route by model
+
+Every node advertises the models it can serve, and the `model` field of an
+OpenAI request selects the host:
+
+```console
+$ curl -s http://localhost:9337/v1/models | jq '.data[].id'
+"llama-3.2-1b"
+"qwen3-4b"
+```
+
+```json
+{
+  "model": "qwen3-4b",
+  "messages": [{ "role": "user", "content": "..." }]
+}
+```
+
+Routing is per-model election with health, capacity, and request-affinity
+checks behind it. Read [automatic routing](/docs/capabilities/automatic-routing/)
+for the full path a request takes.
+
+## Split one large model
+
+When a model exceeds one GPU, Mesh divides it into ordered stages. Stage zero
+drives the OpenAI request and runs the first layers; activation frames stream
+between stages over end-to-end encrypted QUIC; tokens come back through stage
+zero. A 646 GB model can serve across machines that each hold one slice. See
+[running large models](/docs/running-models/running-large-models/).
+
+## Your app. Powered by Mesh.
+
+Embed a lightweight client — or a full local-serving node — with the
+[SDKs](/docs/sdks/): [Python](/docs/sdks/sdk-python/),
+[Rust](/docs/sdks/sdk-rust/), [Node.js & Electron](/docs/sdks/sdk-node/),
+[Java / Kotlin / Android](/docs/sdks/sdk-kotlin/), and
+[Swift & Apple platforms](/docs/sdks/sdk-swift/).
+
+## Extend with plugins
+
+Managed plugin processes plug into the runtime and can contribute model
+endpoints — share [Ollama, vLLM or LM Studio](/docs/plugins/external-model-endpoints/)
+from another machine — plus MCP tools, HTTP routes, and mesh event
+subscriptions. Start with the [plugins overview](/docs/plugins/).
+
+## Join a mesh
+
+Join the [public mesh](/docs/meshes/) at meshllm.cloud to borrow capacity from
+other nodes, or run [your own mesh](/docs/meshes/private-meshes/) with join
+tokens. Traffic between nodes is end-to-end encrypted by QUIC whether peers
+connect directly or through a relay.
+
+## Browse the catalog
+
+The [model catalog](/catalog/) lists mesh-ready models with run mode, layer
+packages, and copyable model refs for single-machine and multi-machine
+serving.
+
+## Troubleshoot your first run
+
+If a request returns `model not found`, call `GET /v1/models` on the same endpoint and use an exact model ID from the response. If the list is empty, check that a serving node has finished loading a model and has joined your mesh. If the endpoint refuses the connection, check that Mesh is running and that your client uses the inference port, `9337` by default.
+
+See [Troubleshooting](/docs/help/troubleshooting/) for runtime downloads, connections, and model loading.
+
+## Learn
+
+- [Run the quickstart](/docs/getting-started/)
+- [Install Mesh on macOS, Linux, or Windows](/docs/getting-started/installing-mesh/)
+- [Read the OpenAI-compatible API](/docs/capabilities/)
+- [Join the public mesh](/docs/meshes/)
+- [Look up CLI commands and flags](/docs/reference/cli/)
+- [Explore the CLI interactively](/cli-explorer/)
+- [Browse the model catalog](/catalog/)

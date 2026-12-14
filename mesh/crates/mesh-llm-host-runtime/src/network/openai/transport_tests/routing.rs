@@ -3,6 +3,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[path = "routing/cache_cost.rs"]
 mod cache_cost;
+#[path = "routing/responses.rs"]
+mod responses;
 
 type PromptShapeObservation = (Option<String>, Option<u64>, Option<u64>);
 
@@ -131,6 +133,7 @@ pub(super) fn test_peer_serving_model(peer_id: iroh::EndpointId, model: &str) ->
         release_attestation_summary: crate::ReleaseAttestationSummary::default(),
         artifact_transfer_supported: false,
         stage_protocol_generation_supported: false,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: false,
         decode_batch_policy_supported: false,
@@ -179,9 +182,13 @@ fn text_auto_request() -> BufferedHttpRequest {
         stream: None,
         request_object_request_ids: Vec::new(),
         response_adapter: ResponseAdapter::None,
+        responses_turn: None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 fn unparsed_chat_request(model: &str) -> BufferedHttpRequest {
@@ -208,9 +215,13 @@ fn unparsed_chat_request(model: &str) -> BufferedHttpRequest {
         stream: None,
         request_object_request_ids: Vec::new(),
         response_adapter: ResponseAdapter::None,
+        responses_turn: None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 fn large_tokenize_request(model: &str) -> BufferedHttpRequest {
@@ -229,9 +240,13 @@ fn large_tokenize_request(model: &str) -> BufferedHttpRequest {
         stream: None,
         request_object_request_ids: Vec::new(),
         response_adapter: ResponseAdapter::None,
+        responses_turn: None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 fn local_gguf_descriptor(model_name: &str) -> mesh::ServedModelDescriptor {
@@ -750,9 +765,13 @@ fn test_capture_path_for_request_uses_client_path() {
         model_name: Some("qwen".to_string()),
         request_object_request_ids: Vec::new(),
         response_adapter: ResponseAdapter::OpenAiResponsesStream,
+        responses_turn: None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
 
     assert_eq!(capture_path_for_request(&request), "/v1/responses?foo=1");
@@ -836,7 +855,9 @@ async fn routed_completion_http_boundary_preserves_configured_served_alias() -> 
         RouteTargetContext {
             request_id: mesh_llm_events::logging::identifiers::RequestId::default(),
             response_adapter: ResponseAdapter::None,
+            responses_turn: None,
             route_observer: OpenAiRouteObserver::default(),
+            trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
         },
     )
     .await;

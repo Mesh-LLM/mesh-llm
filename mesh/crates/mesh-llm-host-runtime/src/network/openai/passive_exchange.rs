@@ -69,6 +69,7 @@ pub async fn handle_mesh_request(
         &mut tcp_stream,
         plugin_manager.as_ref(),
         crate::network::openai::request_parse::RequestTransforms::Apply,
+        affinity.response_store(),
     )
     .await
     {
@@ -95,6 +96,48 @@ pub async fn handle_mesh_request(
     .await;
 }
 
+async fn admit_bootstrap_request(
+    node: &mesh::Node,
+    tcp_stream: ClientStream,
+    request: &mut BufferedHttpRequest,
+    source_addr: Option<std::net::SocketAddr>,
+) -> Option<(ClientStream, OpenAiLifecycleAttachment)> {
+    let tcp_stream = refuse_private_at_bootstrap(node, tcp_stream, request).await?;
+    if crate::network::openai::ingress::responses_websocket::is_upgrade(request) {
+        let _ = crate::network::openai::response::send_503(
+            tcp_stream,
+            "Responses WebSocket ingress is unavailable while the Mesh proxy is starting",
+        )
+        .await;
+        return None;
+    }
+    // The one trust policy decision of the request. This proxy serves every
+    // request through a peer, so the decision comes before anything else.
+    let trust_decided = crate::network::openai::trust_policy::decide(node, request, false).await;
+    // The parsed host ingress owns the parent. Downstream route code receives
+    // only the attachment's metadata observer and cannot terminalize it.
+    let mut lifecycle = attach_request_logging(request, source_addr);
+    if let Err(rejection) = trust_decided {
+        crate::network::openai::trust_policy::reject_and_finish(
+            node, tcp_stream, request, rejection, lifecycle,
+        )
+        .await;
+        return None;
+    }
+    capture_ingress_request(node, request, source_addr);
+
+    let tcp_stream = handle_mesh_control_request(node, tcp_stream, request, &mut lifecycle).await?;
+    if let Some(rejection) = crate::network::openai::trust_policy::uncovered(request) {
+        crate::network::openai::trust_policy::reject_and_finish(
+            node, tcp_stream, request, rejection, lifecycle,
+        )
+        .await;
+        return None;
+    }
+
+    Some((tcp_stream, lifecycle))
+}
+
 /// Serve a request read by [`handle_mesh_request`], at the tier in scope.
 async fn serve_mesh_request(
     node: mesh::Node,
@@ -104,33 +147,13 @@ async fn serve_mesh_request(
     track_demand: bool,
     affinity: AffinityRouter,
 ) {
-    let Some(tcp_stream) = refuse_private_at_bootstrap(&node, tcp_stream, &mut request).await
+    let Some((tcp_stream, mut lifecycle)) =
+        admit_bootstrap_request(&node, tcp_stream, &mut request, source_addr).await
     else {
         return;
     };
-    // The parsed host ingress owns the parent. Downstream route code receives
-    // only the attachment's metadata observer and cannot terminalize it.
-    let mut lifecycle = attach_request_logging(&mut request, source_addr);
     let (tcp_stream, response_safety) = ResponseSafetyBuffer::wrap(tcp_stream);
     lifecycle.with_response_capture_guard(response_safety.capture_guard());
-    if node.swarm_capture_enabled() {
-        node.capture_http_request(crate::mesh::HttpCaptureEvent {
-            event: "openai_ingress_http_request",
-            source_addr,
-            method: &request.method,
-            path: capture_path_for_request(&request),
-            body_len_bytes: request.body_len_bytes,
-            model_name: request.model_name.as_deref(),
-            completion_tokens: request.completion_tokens,
-            stream: request.stream,
-        });
-    }
-
-    let Some(tcp_stream) =
-        handle_mesh_control_request(&node, tcp_stream, &request, &mut lifecycle).await
-    else {
-        return;
-    };
 
     // Manifest-declared virtual models run through their owning plugin.
     // Tokenization remains a direct capability RPC. A plugin's own nested
@@ -209,6 +232,9 @@ async fn serve_mesh_request(
                 crate::logging::TerminalOutcome::Failed("mesh_route_exhausted".into())
             }
             MeshRouteResult::Finished(result) => terminal_outcome_for_mesh_route_result(result),
+            MeshRouteResult::RefusedByTrustPolicy(tcp_stream) => {
+                mesh_route_trust::answer_refused(tcp_stream, &request, &plan, route_observer).await
+            }
             MeshRouteResult::AdmissionDenied(outcome) => outcome.terminal_outcome(),
         }
     };

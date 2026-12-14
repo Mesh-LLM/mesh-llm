@@ -7,7 +7,8 @@
 pub mod discovery {
     pub mod nostr {
         pub use crate::network::nostr::{
-            DiscoveredMesh, MeshFilter, MeshListing, discover, rotate_keys, score_mesh,
+            DiscoveredMesh, MeshFilter, MeshListing, RankedMesh, RelayHealth, discover,
+            discover_with_health, rank_meshes, rotate_keys, score_mesh,
         };
     }
 
@@ -74,4 +75,8 @@ pub mod config {
 
 pub mod runtime_instances {
     pub use crate::runtime::instance::{LocalInstanceSnapshot, runtime_root, scan_local_instances};
+}
+
+pub mod audit {
+    pub use crate::runtime::initialize_audit_logging_for_cli;
 }

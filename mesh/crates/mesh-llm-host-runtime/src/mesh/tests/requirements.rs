@@ -104,6 +104,16 @@ fn mesh_requirements_join_accepts_matching_bootstrap_before_policy_state_install
 }
 
 #[test]
+fn mesh_requirements_constrained_node_rejects_before_policy_install() {
+    assert_mesh_requirements_constrained_node_rejects_before_policy_install();
+}
+
+#[test]
+fn mesh_requirements_constrained_node_refuses_legacy_invite() {
+    assert_mesh_requirements_constrained_node_refuses_legacy_invite();
+}
+
+#[test]
 fn mesh_requirements_unrestricted_legacy_mesh_join_stays_compatible() {
     assert_mesh_requirements_unrestricted_legacy_mesh_join_stays_compatible();
 }

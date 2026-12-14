@@ -26,9 +26,10 @@ pub use super::request_parse::{
     rewrite_model_field, rewrite_public_model_alias,
 };
 pub(crate) use super::response::{
-    PeerCapsuleIdSink, ServedByNodeIdSink, append_safe_header, is_valid_header_name,
-    send_400_observed, send_409_observed, send_503_observed, send_error_observed,
-    send_json_with_status_and_headers_observed, send_model_not_ready_observed,
+    PeerServedModelSink, ServedByNodeIdSink, append_safe_header, is_valid_header_name,
+    send_400_observed, send_409_observed, send_503_observed, send_503_with_code_observed,
+    send_error_observed, send_json_with_status_and_headers_observed, send_model_not_ready_observed,
+    send_plugin_denial_observed, send_route_not_found_observed,
 };
 pub(crate) use super::routing_rank::request_budget_tokens_from_parts;
 
@@ -50,6 +51,8 @@ use mesh_llm_events::logging::identifiers::RequestId;
 
 const REMOTE_UNCOMMITTED_RETRIES: usize = 1;
 
+#[path = "transport_mesh_route_trust.rs"]
+mod mesh_route_trust;
 #[path = "transport_route_model.rs"]
 mod route_model;
 pub(crate) use route_model::RouteModelRequestContext;
@@ -319,6 +322,8 @@ enum MeshRequestFailure {
     UnsupportedWorkload,
     ModelUnavailable(String),
     NoHostsAvailable,
+    /// No host may serve the request under its trust policy.
+    TrustPolicy(crate::network::request_trust::Unsatisfied),
 }
 
 struct MeshAttemptState {
@@ -329,6 +334,8 @@ struct MeshAttemptState {
     /// Prompt bytes of the request body, to learn the model's bytes per token
     /// from the reply's `usage.prompt_tokens`.
     prompt_bytes: Option<usize>,
+    /// The request's trust policy refused a host when its turn came.
+    refused_by_trust_policy: bool,
 }
 
 enum MeshAttemptDisposition {
@@ -338,6 +345,9 @@ enum MeshAttemptDisposition {
 
 enum MeshRouteResult {
     Exhausted(ClientStream),
+    /// No host was contacted: none still qualified under the request's
+    /// trust policy when its turn came.
+    RefusedByTrustPolicy(ClientStream),
     Finished(RouteAttemptResult),
     AdmissionDenied(RouteDispatchOutcome),
 }
@@ -346,10 +356,30 @@ enum MeshRouteResult {
 pub(crate) struct RouteSelectionMetadata<'a> {
     pub(crate) provider: Option<&'a str>,
     pub(crate) engine: Option<&'a str>,
+    pub(crate) observe_local_inference: bool,
 }
 
 fn capture_path_for_request(request: &BufferedHttpRequest) -> &str {
     &request.client_path
+}
+
+fn capture_ingress_request(
+    node: &mesh::Node,
+    request: &BufferedHttpRequest,
+    source_addr: Option<std::net::SocketAddr>,
+) {
+    if node.swarm_capture_enabled() {
+        node.capture_http_request(crate::mesh::HttpCaptureEvent {
+            event: "openai_ingress_http_request",
+            source_addr,
+            method: &request.method,
+            path: capture_path_for_request(request),
+            body_len_bytes: request.body_len_bytes,
+            model_name: request.model_name.as_deref(),
+            completion_tokens: request.completion_tokens,
+            stream: request.stream,
+        });
+    }
 }
 
 async fn handle_mesh_control_request(
@@ -370,6 +400,24 @@ async fn handle_mesh_control_request(
             super::model_discovery::respond(tcp_stream, node, request, lifecycle.route_observer())
                 .await;
         lifecycle.terminal(outcome.terminal_outcome());
+        return None;
+    }
+
+    if !super::workload_routing::is_openai_ingress_backend_path(
+        &request.method,
+        &request.client_path,
+    ) {
+        let outcome = response_outcome(
+            404,
+            send_route_not_found_observed(
+                tcp_stream,
+                "route not found on OpenAI ingress",
+                lifecycle.route_observer(),
+            )
+            .await,
+        );
+        lifecycle.terminal(outcome.terminal_outcome());
+        release_request_objects(node, &request.request_object_request_ids).await;
         return None;
     }
 
@@ -457,6 +505,11 @@ async fn build_mesh_request_plan(
         // request error, so answer with the no-hosts path the resolver uses.
         return Err(MeshRequestFailure::NoHostsAvailable);
     }
+    // Only the hosts the request's trust policy permits enter the plan.
+    let model = effective_model.as_deref();
+    let resolved_hosts = super::trust_policy::permitted_hosts(node, request, model, resolved_hosts)
+        .await
+        .map_err(MeshRequestFailure::TrustPolicy)?;
 
     let mut prepared = prepare_mesh_targets(
         request,
@@ -637,6 +690,15 @@ async fn handle_mesh_request_failure(
             )
             .await;
         }
+        MeshRequestFailure::TrustPolicy(rejection) => {
+            node.record_routed_request(
+                request.model_name.as_deref(),
+                0,
+                crate::network::metrics::RequestOutcome::Unavailable,
+            );
+            let stream = tcp_stream.take().unwrap();
+            super::trust_policy::answer(stream, rejection, route_observer).await;
+        }
     }
     release_request_objects(node, &request.request_object_request_ids).await;
 }
@@ -661,8 +723,13 @@ async fn route_mesh_request_attempts(
         prompt_bytes: crate::network::affinity::prompt_bytes(
             super::workload_routing::affinity_body(request),
         ),
+        refused_by_trust_policy: false,
     };
     for (idx, target_host) in target_hosts.iter().enumerate() {
+        let host = *target_host;
+        if mesh_route_trust::host_refused(node, request, effective_model, host, &mut state).await {
+            continue;
+        }
         transfer_mesh_reservation(reservation.as_mut(), *target_host);
         state.attempts += 1;
         let attempt_target = election::InferenceTarget::Remote(*target_host);
@@ -692,6 +759,7 @@ async fn route_mesh_request_attempts(
                 request_id: request.request_id,
                 retry_policy,
                 response_adapter: request.response_adapter,
+                responses_turn: request.responses_turn.as_ref(),
                 route_observer,
                 // This is the separate "mesh" auto-plan fan-out across many
                 // candidate hosts, not the `x-mesh-target` forced single-peer
@@ -699,9 +767,11 @@ async fn route_mesh_request_attempts(
                 served_by: None,
                 // Not the `RemoteMesh` dispatch path (see
                 // `network::openai::ingress::route_missing_local_model`) —
-                // this fan-out has no plugin-channel pair to attach a peer
-                // capsule id to.
-                peer_capsule_id: None,
+                // this fan-out has no plugin-channel pair to attach a peer's
+                // served model to.
+                peer_served_model_sink: None,
+                trust: request.trust,
+                receipt_audit: None,
             },
         )
         .await;
@@ -731,31 +801,7 @@ async fn route_mesh_request_attempts(
             MeshAttemptDisposition::Return(result) => return MeshRouteResult::Finished(result),
         }
     }
-    record_exhausted_mesh_route(node, effective_model, auto_session_key, &state, affinity);
-    MeshRouteResult::Exhausted(tcp_stream)
-}
-
-fn record_exhausted_mesh_route(
-    node: &mesh::Node,
-    effective_model: Option<&str>,
-    auto_session_key: Option<u64>,
-    state: &MeshAttemptState,
-    affinity: &AffinityRouter,
-) {
-    if state.last_retryable {
-        tracing::warn!("All hosts failed for model {:?}", effective_model);
-        if let Some(key) = auto_session_key {
-            tracing::debug!(
-                "auto: all hosts failed for cached model, forgetting session {key:016x}"
-            );
-            affinity.forget_auto_model(key);
-        }
-    }
-    node.record_routed_request(
-        effective_model,
-        state.attempts,
-        crate::network::metrics::RequestOutcome::Unavailable,
-    );
+    mesh_route_trust::unserved(node, tcp_stream, plan, &state, affinity)
 }
 
 fn reserve_mesh_request_target(
@@ -1052,6 +1098,7 @@ fn terminal_outcome_for_mesh_request_failure(
         MeshRequestFailure::NoHostsAvailable => {
             crate::logging::TerminalOutcome::Failed("no_hosts_available".into())
         }
+        MeshRequestFailure::TrustPolicy(_) => mesh_route_trust::unplanned_terminal_outcome(),
     }
 }
 
@@ -1437,6 +1484,11 @@ async fn route_remote_attempt_with_retry(
         logging,
     )
     .await;
+    // Another tunnel can be another billable turn, even when the first
+    // response did not arrive. It must not share a single audit attempt id.
+    if logging.receipt_audit.is_some() {
+        return result;
+    }
     for retry in 1..=REMOTE_UNCOMMITTED_RETRIES {
         if !should_retry_uncommitted_remote_attempt(result) {
             return result;
@@ -1528,7 +1580,12 @@ fn should_retry_uncommitted_remote_attempt(result: RouteAttemptResult) -> bool {
 pub(crate) struct RouteTargetContext<'a> {
     pub(crate) request_id: RequestId,
     pub(crate) response_adapter: ResponseAdapter,
+    pub(crate) responses_turn:
+        Option<&'a std::sync::Arc<skippy_inference_api::responses::ResponsesTurn>>,
     pub(crate) route_observer: OpenAiRouteObserver<'a>,
+    /// The trust policy of the request. This route takes whatever target it
+    /// is given, so it serves no request whose policy requires receipts.
+    pub(crate) trust: crate::network::request_trust::RequestTrust,
 }
 
 /// Routes a request to its elected local or remote inference target.
@@ -1543,10 +1600,27 @@ pub async fn route_to_target(
     prefetched: &[u8],
     context: RouteTargetContext<'_>,
 ) -> RouteDispatchOutcome {
+    let what = "a route to one elected target";
+    if let Some(rejection) = super::trust_policy::unprovable_under(context.trust, what) {
+        return super::trust_policy::answer(tcp_stream, rejection, context.route_observer).await;
+    }
+    route_to_elected_target(node, tcp_stream, model, target, prefetched, context).await
+}
+
+async fn route_to_elected_target(
+    node: mesh::Node,
+    tcp_stream: ClientStream,
+    model: Option<&str>,
+    target: election::InferenceTarget,
+    prefetched: &[u8],
+    context: RouteTargetContext<'_>,
+) -> RouteDispatchOutcome {
     let RouteTargetContext {
         request_id,
         response_adapter,
+        responses_turn,
         route_observer,
+        trust,
     } = context;
     let route_started = Instant::now();
     let mut tcp_stream = tcp_stream;
@@ -1564,9 +1638,12 @@ pub async fn route_to_target(
             request_id,
             retry_policy,
             response_adapter,
+            responses_turn,
             route_observer,
             served_by: None,
-            peer_capsule_id: None,
+            peer_served_model_sink: None,
+            trust,
+            receipt_audit: None,
         },
     )
     .await;
@@ -1678,12 +1755,39 @@ pub async fn route_http_endpoint_request(
     {
         return outcome;
     }
+    // Boxed so the handoff's `select!` future stays off this frame on Windows debug builds.
+    let _gpu_handoff = match Box::pin(super::ingress::plugin_gpu_handoff::acquire_for_route(
+        node,
+        tcp_stream,
+        route_metadata.provider,
+        model,
+    ))
+    .await
+    {
+        Ok(lease) => lease,
+        Err(error) => {
+            error.record_route_accounting(node, model, route_metadata, route_observer);
+            return error.into_outcome();
+        }
+    };
     let started = Instant::now();
     route_observer.route_selected_with_metadata(
         model,
         route_metadata.provider,
         route_metadata.engine,
     );
+    let pending_observation =
+        crate::plugin::inference_observation::plugin_endpoint::PendingPluginExecutionObservation::prepare_for_request(
+            model,
+            request,
+            route_metadata.observe_local_inference,
+        );
+    #[cfg(test)]
+    if route_metadata.provider.is_some()
+        && let Some(lifecycle) = node.native_model_lifecycle.get()
+    {
+        lifecycle.record_test_checkpoint("plugin_endpoint_dial");
+    }
     let lifecycle_attempt = route_observer.start_proxy_attempt();
     let result = route_http_endpoint_attempt(
         tcp_stream,
@@ -1694,10 +1798,14 @@ pub async fn route_http_endpoint_request(
             request_id: request.request_id,
             retry_policy: ResponseRetryPolicy::next_target_available(false),
             response_adapter: request.response_adapter,
+            responses_turn: request.responses_turn.as_ref(),
             route_observer,
             served_by: None,
-            peer_capsule_id: None,
+            peer_served_model_sink: None,
+            trust: request.trust,
+            receipt_audit: None,
         },
+        pending_observation,
     )
     .await;
     finish_route_attempt(

@@ -22,26 +22,29 @@ skill and the inventory in the same change.
 ## What runs
 
 - `ci.yml` runs on every pull request and on pushes to `main`: `just lint`,
-  `just test-rust --locked --no-fail-fast` on Linux, macOS and Windows, `just test-ui`, and
-  one Linux CPU inference and mesh routing smoke plus short macOS and Windows
-  CPU host smokes. The latter install Skippy's published CPU package and make
-  one request; they do not qualify the runtime backend.
+  `just test-rust --locked --no-fail-fast` on Linux, macOS and Windows, `just test-ui`,
+  `just deny` (RustSec advisories, policy in `deny.toml`), and
+  Linux CPU inference, mesh routing, host-loss and two-node split smokes plus short CPU host smokes on
+  macOS and both Windows architectures. Each host smoke installs the published
+  Skippy CPU runtime and makes one request. Windows ARM64 also runs the normal
+  build and serves from the runtime beside the executable with an empty cache.
 - `release.yml` is started by hand (`just release vX.Y.Z`). It builds, signs,
   checks and publishes one host archive per platform and the Swift, Kotlin and
   Node SDK artifacts. It runs short CPU host smokes on Linux x86_64, macOS and
-  Windows; Skippy qualifies its runtimes, so MeshLLM does not run a backend
-  qualification matrix.
+  Windows x86_64 and ARM64. Skippy owns backend qualification.
 - The remaining workflows deploy the website and the Fly console, check the
   client Dockerfile, assign pull requests and close stale ones.
+- The Pages build retains recently replaced fingerprinted CSS and JavaScript
+  using the deployed site's asset manifest. PR validation checks the exported
+  asset bytes and runs an offline fixture for two successive deployments.
 
 ## Rules
 
 - Each job calls a `just` recipe or a script under `scripts/`. Put logic there,
   where it runs locally, not in workflow YAML.
 - A new script that CI depends on, or one you change, gets a test under
-  `scripts/tests/` that `just lint` runs. Most existing scripts have none:
-  only `check-host-imports.sh`, `ci-resolve-skippy.sh`, `ci-skippy-runtime.sh`,
-  `wait-packaging-receipt.sh` and the installer asset selection are tested.
+  `scripts/tests/` that `just lint` runs. The `lint` recipe in `just/ci.just`
+  lists the current tests.
 - Do not add Skippy builds, GPU runtimes, llama.cpp patches or Skippy tests.
 - Pin every action to a full commit SHA, with the version in a comment.
 - Give a workflow `contents: read` and raise a permission only on the job that
@@ -51,25 +54,52 @@ skill and the inventory in the same change.
   secret, a new variable or a new deployment environment is a maintainer
   decision; ask first and record it in the inventory.
 - Do not weaken or remove a required check to make a run pass. A check that is
-  missing stays listed in `release.yml`'s `release_readiness` job and in
+  missing stays listed in `scripts/check-release-readiness.sh` and in
   `RELEASE.md` until it is replaced or a maintainer accepts its loss.
 - There is no `tools/xtask`, `cargo xtool`, `ci/` directory, lane planner or
   rolling preview. Do not call them or restore them.
 
 ## Testing MeshLLM against a Skippy change
 
-Lint and the Rust tests always use the Skippy crates.io release pinned in `Cargo.toml`.
-The smoke job can use another one:
+Lint, all three OS Rust test jobs, the website CLI generator and Linux smoke
+use the same Skippy revision.
+By default it is the crates.io release in `Cargo.toml`/`Cargo.lock`, with
+the matching runtime source commit in `scripts/skippy-pin.sh`. For test-only
+cross-repository work, select another one:
 
 - In a pull request, add a line `Skippy-Ref: pull/123` (or a branch, tag or
   full commit SHA) to the description. Editing the description starts a run.
 - From the Actions page, run `ci.yml` with the `skippy_ref` input.
 
-`scripts/ci-resolve-skippy.sh` turns the ref into a repository and commit. A
-branch or pull request is resolved once per run, so re-run the workflow after
-a new Skippy push. A named ref is always built fresh and never written to the
-runtime cache that pinned runs read. Running the workflow on `main` with a
-Skippy ref means you trust that code.
+The selection job parses the directive with `scripts/ci-skippy-ref.sh` and
+resolves it once with `scripts/ci-resolve-skippy.sh`. For an override,
+`ci-pin-skippy.sh` temporarily replaces the manifest's Skippy registry dependencies
+with exact Git revisions (dropping the old release version constraints). Cargo
+resolves one lockfile. The exact manifest/lockfile artifact is shared by lint,
+tests, website and smoke, which still use `--locked`. Do not commit these
+temporary CI files. Only smoke
+builds the native CPU runtime, from that same SHA. The macOS/Windows CPU
+install smokes are skipped for overrides because they need published packages;
+they must pass in the fresh pinned run before merging. Ordinary runs download the
+pinned release runtime and use the committed manifest and lockfile unchanged.
+
+A branch or PR is resolved once per run; start a fresh full run after a new
+Skippy push. A failed-jobs rerun can reuse the previous selection and artifact;
+it does not select a new branch head. If its short-lived artifact has expired,
+start a full run. Running on `main` with a Skippy ref means you trust that code.
+
+**An override run is never merge-ready.** The existing required `PR / Quality`,
+`PR / Linux`, `PR / macOS`, `PR / Windows` and `PR / Website` checks fail while
+an override was selected, without stopping the test jobs. They also read the
+current PR description before passing, rejecting a directive added while an
+older pinned run was finishing. Blank or duplicate directives fail closed.
+
+Before merging, land the Skippy change, update Mesh's committed pin/lockfile
+to the intended supported revision/release as needed, remove the directive,
+and wait for a fresh full pinned run to pass. Removing the directive cannot
+turn an old override run green. Do not merge using stale checks while an edited
+description's run is queued, and do not bypass the required checks. These are
+CI merge checks, not an atomic server-side rule on PR-description contents.
 
 ## Validation
 
@@ -93,9 +123,10 @@ commands.
 - Never dispatch `release.yml`, push a tag, publish a release or deploy without
   a maintainer asking for exactly that. A canary (`canary: true`) builds and
   checks everything and publishes nothing, but still needs to be asked for.
-- The handoff to `Mesh-LLM/mesh-packaging` is off. `release.yml`'s last job
-  fails on purpose if `MESH_PACKAGING_DISPATCH` is turned on. The proposed
-  contract is `mesh/docs/design/PACKAGING_HANDOFF.md`.
+- The handoff to `Mesh-LLM/mesh-packaging` is opt-in. Keep
+  `MESH_PACKAGING_DISPATCH` off until the receiver passes the two-repository
+  dry run. The contract and fixture workflow are documented in
+  `mesh/docs/design/PACKAGING_HANDOFF.md`.
 - Release signing keys are secrets. Never print them, and never add a step
   that uploads them.
 

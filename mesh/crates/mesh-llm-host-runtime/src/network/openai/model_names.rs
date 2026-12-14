@@ -9,13 +9,12 @@ pub(crate) fn public_model_id(
     // A descriptor with an `artifact` field has enough information to
     // produce a public ID that round-trips to the same model. Without
     // it, the HuggingFace path collapses to just the repo name and
-    // silently drops the quant-tag suffix the resolver needs (PR #566
-    // review feedback — "some IDs in /v1/models dropped quant
-    // suffixes"). Only use the descriptor-derived id when it can be
-    // lossless; otherwise prefer the on-disk file (authoritative for
-    // local models), and finally the internal model_name (which
-    // always carries the quant suffix our resolver knows how to
-    // route).
+    // silently drops the quant-tag suffix the resolver needs, so the
+    // `/v1/models` id stops round-tripping. Only use the
+    // descriptor-derived id when it can be lossless; otherwise prefer
+    // the on-disk file (authoritative for local models), and finally the
+    // internal model_name (which always carries the quant suffix our
+    // resolver knows how to route).
     let base_id = if let Some(descriptor) = descriptor
         && descriptor_can_produce_lossless_id(&descriptor.identity)
         && let Some(id) = mesh::public_model_id_from_identity(&descriptor.identity)

@@ -326,6 +326,25 @@ fn start_new_mesh_does_not_auto_enable_publish() {
     );
 }
 
+/// A model picked for the node's capacity shows its catalog size before it
+/// downloads; configured startup models and unknown sizes stay as they were.
+#[test]
+fn a_new_mesh_shows_the_size_of_the_model_it_picked() {
+    use crate::runtime::discovery::new_mesh_detail;
+    assert_eq!(
+        new_mesh_detail("Qwen3-8B-Q4_K_M", Some("5.0GB"), false),
+        "serving: Qwen3-8B-Q4_K_M (5.0GB)"
+    );
+    assert_eq!(
+        new_mesh_detail("Qwen3-8B-Q4_K_M", None, false),
+        "serving: Qwen3-8B-Q4_K_M"
+    );
+    assert_eq!(
+        new_mesh_detail("Qwen3-8B-Q4_K_M", Some("5.0GB"), true),
+        "using configured startup models"
+    );
+}
+
 /// Task 3: Explicit --publish survives start_new_mesh unchanged.
 #[test]
 fn start_new_mesh_preserves_explicit_publish() {

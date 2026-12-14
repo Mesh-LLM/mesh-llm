@@ -81,6 +81,15 @@ fn updates_setting(path: &str, value_schema: ConfigValueSchema) -> ConfigSetting
     setting
 }
 
+/// Network transport: local node startup setting, config file only.
+fn network_setting(path: &str, value_schema: ConfigValueSchema) -> ConfigSettingSchema {
+    let mut setting = basic_setting(path, value_schema);
+    setting.control_surfaces = vec![ConfigControlSurface::ConfigFile];
+    setting.apply_mode = ConfigApplyMode::StaticOnLoad;
+    setting.restart_scope = ConfigRestartScope::ProcessRestart;
+    setting
+}
+
 fn logging_audit_setting(path: &str, value_schema: ConfigValueSchema) -> ConfigSettingSchema {
     let mut setting = basic_setting(path, value_schema);
     setting.control_surfaces = vec![ConfigControlSurface::ConfigFile, ConfigControlSurface::Api];
@@ -171,6 +180,21 @@ fn logging_setting(path: &str, value_schema: ConfigValueSchema) -> ConfigSetting
     // Logging settings requiring process restart (structural / path / capability changes).
     setting.restart_scope = ConfigRestartScope::ProcessRestart;
     setting.visibility = ConfigVisibility::Advanced;
+    setting
+}
+
+/// A `[receipts]` switch the node reads again for every request, so a
+/// change takes effect at once; it must not be labelled as needing a
+/// restart. (`receipts.enabled` is read when a runtime starts.)
+fn receipts_request_setting(path: &str) -> ConfigSettingSchema {
+    receipts_dynamic_setting(path, ConfigValueSchema::Boolean)
+}
+
+/// A `[receipts]` setting read for every request.
+fn receipts_dynamic_setting(path: &str, value_schema: ConfigValueSchema) -> ConfigSettingSchema {
+    let mut setting = top_level_setting(path, value_schema);
+    setting.apply_mode = ConfigApplyMode::DynamicApply;
+    setting.restart_scope = ConfigRestartScope::None;
     setting
 }
 
@@ -414,6 +438,9 @@ fn tensor_split_schema() -> ConfigValueSchema {
 /// This list should be updated during the release process.
 fn known_mesh_llm_versions() -> &'static [&'static str] {
     &[
+        "0.81.0",
+        "0.81.0-rc.2",
+        "0.81.0-rc.1",
         "0.80.0",
         "0.79.0",
         "0.78.0",

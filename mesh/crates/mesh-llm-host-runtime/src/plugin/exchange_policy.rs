@@ -63,13 +63,28 @@ impl NodeExchangePolicy {
         event.as_object_mut().unwrap().remove("request_wire_digest");
         let result =
             match skippy_inference_api::http_exchange::current_http_exchange_observation_id() {
-                Some(id) => manager.selected_exchange_phase(&id, event).await,
-                None => manager.exchange_phase(event).await,
+                // The typed backend's id is `backend_exchange_id`; inside a
+                // session the event's `exchange_id` is the session's, which
+                // the session fills in once the typed one is dropped.
+                Some(id) => {
+                    event.as_object_mut().unwrap().remove("exchange_id");
+                    manager.selected_exchange_phase(&id, event).await
+                }
+                // No HTTP exchange says who is calling (a mesh peer's native
+                // chat comes this way), so the plugin's reason is not given.
+                None => {
+                    let mut result = manager.exchange_phase(event).await;
+                    result.peer_caller = true;
+                    result
+                }
             };
         match result.error_status() {
             Some(status @ (402 | 403)) => Err(policy_denial(
                 status,
-                "OpenAI plugin policy denied the selected backend",
+                result.deny_message(
+                    result.peer_caller,
+                    "OpenAI plugin policy denied the selected backend",
+                ),
             )),
             Some(_) => Err(hook_unavailable(
                 "required OpenAI plugin admission unavailable",
@@ -218,8 +233,14 @@ impl HttpExchangePolicy for NodeExchangePolicy {
                     .flatten()
             })
             .collect();
+        // The exchange id is node-made, like the other paths'; the client's
+        // request id stays its own field. The typed dispatch inside this
+        // exchange takes the same id (`HttpExchangeAdmission::exchange_id`), so
+        // its `X-Exchange-Id` header, the request log and the channel events
+        // all name it alike.
+        let exchange_id = crate::network::openai::request_parse::new_node_exchange_id();
         let mut event = super::request_event(
-            request_id.as_uuid().to_string(),
+            exchange_id.clone(),
             endpoint,
             method,
             path,
@@ -227,6 +248,7 @@ impl HttpExchangePolicy for NodeExchangePolicy {
             sanitized,
             false,
         );
+        event["request_id"] = json!(request_id.as_uuid().to_string());
         event["node_endpoint_id"] = json!(self.node.id().to_string());
         event["emission_boundary"] = json!("http_body_poll");
         event["dispatch_path"] = json!("typed_frontend");
@@ -245,12 +267,21 @@ impl HttpExchangePolicy for NodeExchangePolicy {
             ),
         )
         .await;
+        let caller_is_peer =
+            crate::network::openai::routing_scope::is_peer_caller_in_headers(headers);
+        if caller_is_peer {
+            session.mark_peer_caller();
+        }
         let denial = result.error_status().map(|status| match status {
-            402 | 403 => policy_denial(status, "OpenAI plugin policy denied the exchange"),
+            402 | 403 => policy_denial(
+                status,
+                result.deny_message(caller_is_peer, "OpenAI plugin policy denied the exchange"),
+            ),
             _ => hook_unavailable("required OpenAI plugin admission unavailable"),
         });
         HttpExchangeAdmission {
             observation_id: Some(session.observation_id().to_owned()),
+            exchange_id: Some(exchange_id),
             observer: Some(TypedEmission::new(session)),
             denial,
             response_headers: result.headers,

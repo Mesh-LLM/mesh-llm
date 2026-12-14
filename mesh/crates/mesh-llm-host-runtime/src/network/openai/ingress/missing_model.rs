@@ -19,10 +19,10 @@ pub(super) async fn route_missing_local_model(
 ) -> proxy::RouteDispatchOutcome {
     // An explicit self-target can never be found by `resolve_remote_mesh_route`
     // below -- it only searches OTHER peers' advertised hosts -- so it always
-    // failed closed with a spurious 409 even when this node serves the model
-    // itself via a plugin (ndizazzo P2a, PR #1671 round 2). The caller only
-    // reaches this function for a self-target once local HOST-served
-    // candidates already came up empty (see `route_request`), so what's left
+    // failed closed with a spurious 409 even when this node serves the
+    // model itself via a plugin. The caller only reaches this function
+    // for a self-target once local HOST-served candidates
+    // already came up empty (see `route_request`), so what's left
     // to check here is plugin-served availability.
     if target == Some(ctx.node.id()) {
         return route_self_targeted_model(
@@ -70,11 +70,20 @@ pub(super) async fn route_missing_local_model(
     }
 
     // Try remote mesh first.
-    match resolve_remote_mesh_route(ctx, model_name, target, excluded).await {
+    let (trust, path) = (request.trust, request.client_path.as_str());
+    match resolve_remote_mesh_route(ctx, model_name, target, excluded, trust, path).await {
         RemoteMeshRoute::TargetUnavailable {
             target_hex,
             blocked,
         } => {
+            // Under a trust policy the pinned peer is no candidate when it
+            // does not qualify, whether or not it serves the model: the
+            // answer carries the policy's code.
+            if let Some(rejection) = trust_policy::no_candidate(request, model_name) {
+                let model = Some(model_name);
+                return trust_routing::reject(tcp_stream, ctx, model, rejection, route_observer)
+                    .await;
+            }
             // Fail closed: never substitute another peer for an explicitly
             // named `x-mesh-target` that doesn't (or no longer) serve this
             // model -- that would silently defeat the live-twin check the
@@ -93,44 +102,26 @@ pub(super) async fn route_missing_local_model(
             // already does for its own dispatch below, with `RemoteMesh` in
             // place of `RawProxy`, so a plugin on the ROUTING node can observe
             // this exchange too (previously it observed nothing at all for a
-            // routed exchange). The peer's `X-Capsule-Id` response header IS
-            // read back here -- see `PeerCapsuleIdSink` below.
-            let exchange_id = uuid::Uuid::new_v4().to_string();
-            // The client-contributed capsule nonce, already stabilized (and,
-            // if the client sent none, minted) by `finalize_forwarded_request`
-            // at ingress -- read back off the already-buffered request rather
-            // than minted here: a second fallback minted on THIS node would
-            // not match whatever was already stamped into the request this
-            // node forwards to the peer byte-for-byte, breaking "same nonce
-            // both sides."
-            let (forwarded_nonce, nonce_origin) = request.capsule_nonce_headers();
-            let nonce_source = client_nonce_source(&forwarded_nonce, &nonce_origin);
-            // Validated in `route_request`; copied onto both events unread.
-            let twin_bracket = twin_bracket_id(request).ok().flatten();
+            // routed exchange). The peer's served-model response headers ARE
+            // read back here -- see `PeerServedModelSink` below.
+            let exchange_id = request.exchange_id();
             let channel = ctx.exchange_events_channel();
             if let Some(ch) = channel {
-                ch.publish(
-                    &OpenAiExchangeEnvelope::effective_remote_mesh(
-                        exchange_id.clone(),
-                        model_name,
-                        forwarded_nonce.clone(),
-                        nonce_source,
-                    )
-                    .with_twin_bracket_id(twin_bracket.clone()),
-                )
+                ch.publish(&OpenAiExchangeEnvelope::effective_remote_mesh(
+                    exchange_id.clone(),
+                    model_name,
+                ))
                 .await;
             }
             // Only echoed when the client asked for a specific peer via
             // `x-mesh-target` -- absent headers must produce today's
             // response byte-for-byte, with no `x-mesh-served-by` added.
             let served_by_hex = target.map(|id| hex::encode(id.as_bytes()));
-            // Where `route_model_request` records the peer's `X-Capsule-Id`
-            // response header, when it reads one back. See
-            // `PeerCapsuleIdSink` -- this is the peer's own UNVERIFIED
-            // assertion of its capsule, never elevated to verified here
-            // (that happens in whatever later pulls the capsule via a later
-            // out-of-band fetch and checks its digest).
-            let peer_capsule_id_sink = proxy::PeerCapsuleIdSink::new();
+            // Where `route_model_request` records the peer's served-model
+            // response headers, when it reads them back. See
+            // `PeerServedModelSink` -- this is the peer's own UNVERIFIED
+            // statement of what it ran, never elevated to verified here.
+            let peer_served_model_sink = proxy::PeerServedModelSink::new();
             // Where `route_model_request` records which peer delivered, so the
             // terminal names the server even when the client named no
             // `x-mesh-target`. See `serving_provenance_for_remote_mesh`.
@@ -148,7 +139,7 @@ pub(super) async fn route_missing_local_model(
                     affinity: ctx.affinity,
                     route_observer,
                     served_by_header: served_by_hex.as_deref(),
-                    peer_capsule_id: Some(&peer_capsule_id_sink),
+                    peer_served_model_sink: Some(&peer_served_model_sink),
                     served_by_node_id: Some(&served_by_node_id_sink),
                 },
             )
@@ -167,14 +158,10 @@ pub(super) async fn route_missing_local_model(
                     RemoteDeliveredFacts {
                         exchange_id,
                         model_name,
-                        nonce: forwarded_nonce,
-                        nonce_source,
-                        peer_capsule_id: peer_capsule_id_sink.take(),
                         target,
                         observed_served_by_hex: served_by_node_id_sink.take(),
-                        peer_served_model: peer_capsule_id_sink.take_served_model(),
+                        peer_served_model: peer_served_model_sink.take_served_model(),
                         request_digest,
-                        twin_bracket_id: twin_bracket,
                     },
                     &outcome,
                 );
@@ -206,6 +193,14 @@ async fn route_without_a_mesh_host(
     excluded: &[iroh::EndpointId],
     route_observer: OpenAiRouteObserver<'_>,
 ) -> proxy::RouteDispatchOutcome {
+    // What is left below is a model still loading here, the exclusion
+    // answer, a plugin and a 404. None of them serves a request whose trust
+    // policy requires receipts, and each would name the wrong reason: no
+    // candidate that qualifies is why this request stops.
+    if let Some(rejection) = trust_policy::no_candidate(request, model_name) {
+        let model = Some(model_name);
+        return trust_routing::reject(tcp_stream, ctx, model, rejection, route_observer).await;
+    }
     // Return 503 while the model loads or drains here so clients can retry;
     // return 404 only when the model truly doesn't exist anywhere.
     if unavailable_locally(ctx, model_name, excluded).await {
@@ -226,9 +221,9 @@ async fn route_without_a_mesh_host(
     // host-served candidates (via `mesh_headers_force_remote`, which is why
     // execution reached this function at all) but silently ignored the
     // moment the model turns out to be plugin-served instead, and the
-    // excluded node serves the request anyway (ndizazzo P2b, PR #1671
-    // round 2). Fail closed with 409, matching `x-mesh-target`'s contract,
-    // rather than the generic "not found anywhere" 404.
+    // excluded node serves the request anyway. Fail closed with 409,
+    // matching `x-mesh-target`'s contract, rather than the generic
+    // "not found anywhere" 404.
     if excluded.contains(&ctx.node.id()) {
         return response_outcome(
             409,
@@ -288,9 +283,9 @@ fn unavailable_target_message(target_hex: &str, model_name: &str, blocked: bool)
 /// Resolve an explicit `x-mesh-target` naming THIS node against local
 /// availability -- host-served or plugin-served -- instead of asking
 /// `resolve_remote_mesh_route` to find "self" among other peers, which it
-/// never will (ndizazzo P2a, PR #1671 round 2). The caller guarantees this
-/// node does not currently host-serve `model_name` (see
-/// `route_missing_local_model`), so only plugin-served availability remains
+/// never will. The caller guarantees this node does not currently
+/// host-serve `model_name` (see `route_missing_local_model`), so only
+/// plugin-served availability remains
 /// to check. Answers a retryable 503 while this node is still loading the
 /// model. Fails closed with 409 -- the same contract `x-mesh-target` uses
 /// for a peer that turns out not to serve the model -- when this node
@@ -305,6 +300,13 @@ pub(super) async fn route_self_targeted_model(
     route_observer: OpenAiRouteObserver<'_>,
 ) -> proxy::RouteDispatchOutcome {
     let self_id = ctx.node.id();
+    // No runtime of this node qualifies for the request, or the caller would
+    // have routed to it; a plugin does not, and "still loading" would invite
+    // a retry that proves nothing about receipts.
+    if let Some(rejection) = trust_policy::no_candidate(request, model_name) {
+        let model = Some(model_name);
+        return trust_routing::reject(tcp_stream, ctx, model, rejection, route_observer).await;
+    }
     if let Some(plugin_manager) = ctx.plugin_manager {
         match plugin_manager
             .inference_endpoint_for_request(model_name, &request.client_path)

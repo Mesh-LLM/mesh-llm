@@ -107,6 +107,11 @@ report_analytics_key() {
     else
         echo "No built-in analytics key: this build reports nothing unless MESH_LLM_POSTHOG_KEY is set at runtime."
     fi
+    if [[ -n "${SKIPPY_POSTHOG_KEY:-}" ]]; then
+        echo "Built-in Skippy analytics key present: engine events go to Skippy's project when mesh-llm reporting is on."
+    else
+        echo "No built-in Skippy analytics key: engine events are not reported unless SKIPPY_POSTHOG_KEY is set at runtime."
+    fi
 }
 
 report_analytics_key
@@ -120,7 +125,16 @@ fi
 
 stamp_build_version
 
-host_features="web-ui,dynamic-native-runtime"
+# `dev` and `debug` share `target/debug`, so ask for the directory, not the profile.
+case "$BUILD_PROFILE" in
+    release) ort_profile=release ;;
+    *) ort_profile=debug ;;
+esac
+"$SCRIPT_DIR/prepare-ort-build-dirs.sh" "$ort_profile"
+
+# `--no-default-features` drops `onnx-task-runtime`, so name it again: the
+# shipped host serves ONNX task models from a local CPU or ANE runtime.
+host_features="web-ui,dynamic-native-runtime,onnx-task-runtime"
 # A local Skippy override (scripts/skippy-source.sh) changes the lockfile.
 locked=(--locked)
 [[ -f "$REPO_ROOT/.cargo/skippy-local.toml" ]] && locked=()

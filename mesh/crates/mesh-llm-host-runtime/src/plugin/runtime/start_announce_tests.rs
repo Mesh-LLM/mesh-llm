@@ -79,7 +79,7 @@ async fn spawn_with_runner(
             name: name.into(),
             command: String::new(),
             args: Vec::new(),
-            url: None,
+            test_url: None,
             env: BTreeMap::new(),
             settings: BTreeMap::new(),
             startup: crate::plugin::PluginStartupOptions {

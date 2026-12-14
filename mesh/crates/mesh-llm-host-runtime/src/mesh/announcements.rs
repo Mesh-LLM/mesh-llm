@@ -5,7 +5,7 @@
 
 use super::{
     ModelDemand, ModelRuntimeDescriptor, Node, NodeRole, PeerAnnouncement, ServedModelDescriptor,
-    ServedModelIdentity, ServedModelMetadata, SignedNodeOwnership, infer_remote_served_descriptors,
+    SignedNodeOwnership, infer_remote_served_descriptors,
 };
 use crate::mesh::requirements::current_time_unix_ms;
 use crate::models::append_external_inference_models;
@@ -212,46 +212,29 @@ impl Node {
         };
         let mut descriptors = Vec::new();
         for endpoint in endpoints {
-            let output_modalities = plugin_manager
+            let outputs = plugin_manager
                 .endpoint_output_modalities(&endpoint.plugin_name, &endpoint.endpoint_id)
                 .await;
-            let workload_class = crate::plugin::inference_routing::endpoint_workload_class(
-                endpoint.protocol.as_deref(),
-            );
-            descriptors.extend(endpoint.models.into_iter().map(move |model_name| {
-                ServedModelDescriptor {
-                    metadata: Some(ServedModelMetadata {
-                        workload_class: Some(workload_class),
-                        output_modalities: output_modalities
-                            .get(&model_name)
-                            .cloned()
-                            .unwrap_or_default(),
-                        ..Default::default()
-                    }),
-                    identity: ServedModelIdentity {
-                        model_name,
-                        ..Default::default()
-                    },
-                    capabilities_known: true,
-                    capabilities: crate::models::ModelCapabilities {
-                        audio: if workload_class
-                            == crate::mesh::ModelWorkloadClass::SpeechRecognition
-                        {
-                            crate::models::CapabilityLevel::Supported
-                        } else {
-                            crate::models::CapabilityLevel::None
-                        },
-                        ..Default::default()
-                    },
-                    ..Default::default()
+            for model_name in endpoint.models {
+                let mut descriptor = crate::plugin::inference_routing::plugin_inference_descriptor(
+                    &model_name,
+                    endpoint.protocol.as_deref(),
+                );
+                if let Some(modalities) = outputs.get(&model_name) {
+                    descriptor
+                        .metadata
+                        .get_or_insert_default()
+                        .output_modalities = modalities.clone();
                 }
-            }));
+                descriptors.push(descriptor);
+            }
         }
         descriptors
     }
 
     pub(crate) async fn local_descriptors_with_plugins(&self) -> Vec<ServedModelDescriptor> {
         let mut descriptors = self.served_model_descriptors.lock().await.clone();
+        self.mark_receipts(&mut descriptors);
         descriptors.extend(self.plugin_inference_descriptors().await);
         descriptors
     }
@@ -310,6 +293,7 @@ impl Node {
             direct_admission_proof: data.direct_admission_proof,
             artifact_transfer_supported: !self.full_model_only && data.artifact_transfer_supported,
             stage_protocol_generation_supported: !self.full_model_only && !self.is_membership,
+            stage_protocol_v17_supported: false,
             stage_status_list_supported: !self.full_model_only && !self.is_membership,
             local_gguf_content_id_supported: !self.full_model_only,
             // Full-model attachments cannot participate in stage scheduling.
@@ -350,6 +334,7 @@ mod plugin_descriptor_tests {
             protocol: protocol.map(str::to_string),
             address: "http://127.0.0.1:1".into(),
             models: models.iter().map(|model| (*model).to_string()).collect(),
+            observe_local_inference: false,
         }
     }
 

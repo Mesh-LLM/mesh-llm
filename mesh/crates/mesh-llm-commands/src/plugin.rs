@@ -1,5 +1,3 @@
-use std::io::Write;
-
 use anyhow::{Context, Result, bail};
 use mesh_llm_plugin_manager::InstalledPluginMetadata;
 use mesh_llm_plugin_manager::install::install_plugin_archive;
@@ -8,9 +6,13 @@ use mesh_llm_plugin_manager::{
     default_store_root, install_plugin, update_plugin,
 };
 use reqwest::Client;
+use std::io::Write;
 
+use crate::plugin_sets::{
+    RECOMMENDED_SET, fetch_catalog, install_set_command, render_set_show, render_sets_list,
+};
 use crate::runtime_native::human_bytes;
-use mesh_llm_cli::PluginCommand;
+use mesh_llm_cli::{PluginCommand, PluginSetsCommand};
 use mesh_llm_tui::terminal_progress::{
     SpinnerHandle, clear_stderr_line, ratio_complete_u64, render_inline_gauge, start_spinner,
 };
@@ -162,6 +164,8 @@ pub async fn run_plugin_command(
     runtime_rows: Option<&PluginListRows>,
 ) -> Result<bool> {
     match command {
+        PluginCommand::InstallDefaults { .. } => install_defaults_stub()?,
+        PluginCommand::Sets { command } => run_sets_command(command).await?,
         PluginCommand::Install {
             reference,
             archive,
@@ -208,6 +212,66 @@ pub async fn run_plugin_command(
     Ok(true)
 }
 
+/// `plugins install-defaults`: a transitional stub. Bundled default plugins
+/// were replaced by catalog plugin sets; explain that and install nothing.
+fn install_defaults_stub() -> Result<()> {
+    let mut err = mesh_llm_events::console_err();
+    writeln!(
+        err,
+        "ℹ️  Bundled default plugins were replaced by catalog plugin sets. Install one with:"
+    )?;
+    writeln!(err, "  mesh-llm plugins sets install {RECOMMENDED_SET}")?;
+    writeln!(err, "List available sets with: mesh-llm plugins sets list")?;
+    Ok(())
+}
+
+/// Migrate legacy default-managed records before a plugin command, without
+/// letting one unrelated corrupt record block the command: `plugins disable`
+/// is the way out of a misbehaving plugin, so it must keep working. A failed
+/// migration leaves the records as they are; the runtime still applies the
+/// retained legacy grants at launch.
+pub(crate) fn migrate_legacy_records_best_effort(store_root: &std::path::Path) {
+    if let Err(error) = PluginStore::new(store_root).migrate_legacy_defaults() {
+        let mut err = mesh_llm_events::console_err();
+        let _ = writeln!(
+            err,
+            "⚠️  Legacy default plugin records were not migrated: {error:#}"
+        );
+    }
+}
+
+/// `mesh-llm plugins sets list|show|install`.
+async fn run_sets_command(command: &PluginSetsCommand) -> Result<()> {
+    let options = PluginInstallOptions::from_env()?;
+    match command {
+        PluginSetsCommand::List => {
+            let catalog = fetch_catalog(&options).await?;
+            let mut err = mesh_llm_events::console_err();
+            for line in render_sets_list(&catalog) {
+                writeln!(err, "{line}")?;
+            }
+        }
+        PluginSetsCommand::Show { name } => {
+            let catalog = fetch_catalog(&options).await?;
+            let lines = render_set_show(
+                &catalog,
+                name,
+                options.target.triple(),
+                &options.host_version,
+            )?;
+            let mut err = mesh_llm_events::console_err();
+            for line in lines {
+                writeln!(err, "{line}")?;
+            }
+        }
+        PluginSetsCommand::Install { name } => {
+            let catalog = fetch_catalog(&options).await?;
+            install_set_command(&catalog, name, &options).await?;
+        }
+    }
+    Ok(())
+}
+
 async fn install_references<'a, F, Fut>(references: &'a [String], mut install_one: F) -> Result<()>
 where
     F: FnMut(&'a str) -> Fut,
@@ -252,6 +316,7 @@ async fn install(
 
 async fn update(name: &str) -> Result<()> {
     let options = PluginInstallOptions::from_env()?;
+    migrate_legacy_records_best_effort(&options.store_root);
     let mut progress = CliPluginProgress::default();
     let outcome = update_plugin(name, &options, &mut progress).await?;
     progress.finish();
@@ -272,6 +337,7 @@ async fn update(name: &str) -> Result<()> {
 
 fn set_enabled(name: &str, enabled: bool) -> Result<()> {
     let store = PluginStore::new(default_store_root()?);
+    migrate_legacy_records_best_effort(store.root());
     set_enabled_in(&store, name, enabled, &mut mesh_llm_events::console_err())
 }
 
@@ -313,9 +379,7 @@ fn exchange_access_summary(
 
 /// What an update asks for that the version it replaces did not. The store
 /// keeps the manifest each version was installed with, which is the record
-/// of what the operator accepted; an update that widens it is called out,
-/// including for a dependency pulled in by `requires`, instead of being
-/// granted quietly because the earlier install was.
+/// of what the operator accepted. The CLI reports when an update widens access.
 fn access_increase_lines(
     previous: &mesh_llm_plugin_manager::InstalledPluginMetadata,
     installed: &mesh_llm_plugin_manager::InstalledPluginMetadata,
@@ -480,7 +544,33 @@ fn list(runtime_rows: &PluginListRows) -> Result<()> {
     let store = PluginStore::new(default_store_root()?);
     let mut out = mesh_llm_events::console_out();
     let installed = store.list()?;
-    for metadata in &installed {
+    let mut err = mesh_llm_events::console_err();
+    list_rows_into(&mut out, &mut err, &installed, runtime_rows)
+}
+
+/// Legend for the row shapes, printed to stderr after the rows. Lines are
+/// broken by hand so a continuation keeps the indent (a terminal's own wrap
+/// starts at column 0); keep each line within 80 columns.
+const LIST_ROW_HINT: [&str; 10] = [
+    "Each row starts with the plugin name.",
+    "Rows with version= and source= are packages in the plugin store; state=",
+    "says whether the store has that package enabled.",
+    "Rows with kind=runtime are plugins the node itself serves or launches.",
+    "Inactive plugins show kind=installed (store package) or kind=external",
+    "(an optional `[[plugin]]` entry with no command and no installed",
+    "package to run) instead, with state=/error= giving the reason.",
+    "A non-empty command= is the command mesh-llm would launch for the plugin.",
+    "",
+    "Run `plugins info <name>` for per-plugin detail.",
+];
+
+fn list_rows_into(
+    out: &mut impl Write,
+    err: &mut impl Write,
+    installed: &[InstalledPluginMetadata],
+    runtime_rows: &PluginListRows,
+) -> Result<()> {
+    for metadata in installed {
         let state = if metadata.enabled {
             "enabled"
         } else {
@@ -492,8 +582,7 @@ fn list(runtime_rows: &PluginListRows) -> Result<()> {
             metadata.name, metadata.installed_version, state, metadata.source_repository
         )?;
     }
-    let mut err = mesh_llm_events::console_err();
-    for warning in unresolvable_capability_grants(&installed, runtime_rows.providers.as_deref()) {
+    for warning in unresolvable_capability_grants(installed, runtime_rows.providers.as_deref()) {
         writeln!(err, "⚠️  {warning}")?;
     }
 
@@ -516,11 +605,26 @@ fn list(runtime_rows: &PluginListRows) -> Result<()> {
             summary.error.clone().unwrap_or_default()
         )?;
     }
+    if !installed.is_empty()
+        || !runtime_rows.externals.is_empty()
+        || !runtime_rows.inactive.is_empty()
+    {
+        // Best-effort: the rows on stdout are the result, so a stderr that
+        // cannot take the legend (its reader is gone) must not fail the list.
+        let _ = writeln!(err);
+        for line in LIST_ROW_HINT {
+            if line.is_empty() {
+                let _ = writeln!(err);
+            } else {
+                let _ = writeln!(err, "    {line}");
+            }
+        }
+    }
     Ok(())
 }
 
 #[derive(Default)]
-struct CliPluginProgress {
+pub struct CliPluginProgress {
     spinner: Option<SpinnerHandle>,
     active_download: Option<String>,
     last_percent: Option<u64>,
@@ -650,6 +754,11 @@ impl PluginProgressReporter for CliPluginProgress {
                 let mut err = mesh_llm_events::console_err();
                 let _ = writeln!(err, "✅ {name} is up to date ({version})");
             }
+            PluginProgressEvent::Warning { message } => {
+                self.finish();
+                let mut err = mesh_llm_events::console_err();
+                let _ = writeln!(err, "⚠️  {message}");
+            }
         }
     }
 }
@@ -657,6 +766,141 @@ impl PluginProgressReporter for CliPluginProgress {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn runtime_row(name: &str, command: &str) -> RuntimePluginRow {
+        RuntimePluginRow {
+            name: name.to_string(),
+            command: command.to_string(),
+            args: vec!["--log-format".to_string(), "json".to_string()],
+        }
+    }
+
+    fn inactive_row(name: &str, kind: &str) -> InactivePluginRow {
+        InactivePluginRow {
+            name: name.to_string(),
+            kind: kind.to_string(),
+            status: "missing".to_string(),
+            error: Some("command not found".to_string()),
+        }
+    }
+
+    /// The exact stderr block `plugins list` prints once any row printed: a
+    /// blank line, the legend, a blank line, then the pointer to `plugins info`.
+    fn expected_hint() -> String {
+        [
+            "",
+            "    Each row starts with the plugin name.",
+            "    Rows with version= and source= are packages in the plugin store; state=",
+            "    says whether the store has that package enabled.",
+            "    Rows with kind=runtime are plugins the node itself serves or launches.",
+            "    Inactive plugins show kind=installed (store package) or kind=external",
+            "    (an optional `[[plugin]]` entry with no command and no installed",
+            "    package to run) instead, with state=/error= giving the reason.",
+            "    A non-empty command= is the command mesh-llm would launch for the plugin.",
+            "",
+            "    Run `plugins info <name>` for per-plugin detail.",
+            "",
+        ]
+        .join("\n")
+    }
+
+    #[test]
+    fn runtime_rows_print_then_the_hint_follows_on_stderr() {
+        let rows = PluginListRows {
+            externals: vec![runtime_row("blobstore", "/path/to/mesh-llm")],
+            inactive: Vec::new(),
+            providers: None,
+        };
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        list_rows_into(&mut out, &mut err, &[], &rows).expect("list rows succeed");
+        let out = String::from_utf8(out).unwrap();
+        let err = String::from_utf8(err).unwrap();
+        assert_eq!(
+            out,
+            "blobstore\tkind=runtime\tcommand=/path/to/mesh-llm\targs=--log-format json\n"
+        );
+        assert_eq!(err, expected_hint());
+    }
+
+    #[test]
+    fn inactive_only_output_still_carries_the_hint() {
+        let rows = PluginListRows {
+            externals: Vec::new(),
+            inactive: vec![inactive_row("image-tools", "external")],
+            providers: None,
+        };
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        list_rows_into(&mut out, &mut err, &[], &rows).expect("list rows succeed");
+        let out = String::from_utf8(out).unwrap();
+        let err = String::from_utf8(err).unwrap();
+        assert_eq!(
+            out,
+            "image-tools\tkind=external\tstate=missing\terror=command not found\n"
+        );
+        assert_eq!(err, expected_hint());
+    }
+
+    #[test]
+    fn empty_runtime_rows_print_no_hint_and_no_blank_line() {
+        let rows = PluginListRows::default();
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        list_rows_into(&mut out, &mut err, &[], &rows).expect("list rows succeed");
+        assert!(out.is_empty());
+        assert!(err.is_empty());
+    }
+
+    #[test]
+    fn installed_rows_alone_still_get_the_hint() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = PluginStore::new(temp.path());
+        let mut metadata = installed_plugin(&store, "mine");
+        metadata.enabled = false;
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        list_rows_into(&mut out, &mut err, &[metadata], &PluginListRows::default())
+            .expect("list rows succeed");
+        let out = String::from_utf8(out).unwrap();
+        let err = String::from_utf8(err).unwrap();
+        assert_eq!(
+            out,
+            "mine\tversion=v0.1.0\tstate=disabled\tsource=https://github.com/Mesh-LLM/mine\n"
+        );
+        assert_eq!(err, expected_hint());
+    }
+
+    /// Stands in for a stderr whose reader is gone: every write fails.
+    struct ClosedPipe;
+
+    impl Write for ClosedPipe {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("broken pipe"))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::Error::other("broken pipe"))
+        }
+    }
+
+    #[test]
+    fn a_stderr_that_cannot_be_written_does_not_fail_the_listing() {
+        let rows = PluginListRows {
+            externals: vec![runtime_row("blobstore", "/path/to/mesh-llm")],
+            inactive: vec![inactive_row("image-tools", "external")],
+            providers: None,
+        };
+        let mut out = Vec::new();
+        list_rows_into(&mut out, &mut ClosedPipe, &[], &rows)
+            .expect("the rows on stdout are still the result");
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(
+            out,
+            "blobstore\tkind=runtime\tcommand=/path/to/mesh-llm\targs=--log-format json\n\
+             image-tools\tkind=external\tstate=missing\terror=command not found\n"
+        );
+    }
 
     #[tokio::test]
     async fn reference_installs_run_in_order_and_keep_duplicates() {
@@ -724,7 +968,7 @@ mod tests {
         let row = InactivePluginRow {
             name: "image-tools".to_string(),
             kind: "external".to_string(),
-            status: "inactive".to_string(),
+            status: "missing".to_string(),
             error: Some("command not found".to_string()),
         };
 
@@ -733,10 +977,32 @@ mod tests {
             vec![
                 "name\timage-tools".to_string(),
                 "kind\texternal".to_string(),
-                "status\tinactive".to_string(),
+                "status\tmissing".to_string(),
                 "error\tcommand not found".to_string(),
             ]
         );
+    }
+
+    fn installed_default(store: &PluginStore, enabled: bool) {
+        store
+            .save(&mesh_llm_plugin_manager::InstalledPluginMetadata {
+                name: "capsules".into(),
+                source_repository: "https://github.com/Mesh-LLM/capsules".into(),
+                installed_version: "v0.1.3".into(),
+                target_triple: "x86_64-unknown-linux-gnu".into(),
+                downloaded_asset_name: "capsules-0.1.3-x86_64-unknown-linux-gnu.tar.gz".into(),
+                install_path: store.root().join("installed").join("capsules"),
+                enabled,
+                default_managed: false,
+                host_compatibility: None,
+                allowed_surfaces: None,
+                manifest: None,
+                last_protocol_version: None,
+                last_status: None,
+                last_error: None,
+                verified_sha256: None,
+            })
+            .unwrap();
     }
 
     #[test]
@@ -751,11 +1017,63 @@ mod tests {
     fn disabling_an_installed_plugin_keeps_the_install_record() {
         let temp = tempfile::tempdir().unwrap();
         let store = PluginStore::new(temp.path());
-        installed_plugin(&store, "mine");
+        installed_default(&store, true);
+        set_enabled_in(&store, "capsules", false, &mut Vec::new()).unwrap();
+        assert!(!store.load("capsules").unwrap().enabled);
+    }
+
+    #[test]
+    fn deleting_an_installed_plugin_removes_the_record() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = PluginStore::new(temp.path());
+        installed_default(&store, true);
         let mut err = Vec::new();
-        set_enabled_in(&store, "mine", false, &mut err).unwrap();
-        assert!(!store.load("mine").unwrap().enabled);
-        assert_eq!(String::from_utf8(err).unwrap(), "⏸️  Disabled mine\n");
+        delete_in(&store, "capsules", &mut err).unwrap();
+        assert!(store.load_optional("capsules").unwrap().is_none());
+        let err = String::from_utf8(err).unwrap();
+        assert_eq!(err, "🗑️  Deleted capsules\n");
+    }
+
+    #[test]
+    fn legacy_default_records_migrate_without_losing_settings_or_grants() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = PluginStore::new(temp.path());
+        let mut legacy = mesh_llm_plugin_manager::InstalledPluginMetadata {
+            name: "capsules".into(),
+            source_repository: "bundled:/opt/plugins/capsules-0.1.4.tar.gz".into(),
+            installed_version: "0.1.4".into(),
+            target_triple: "x86_64-unknown-linux-gnu".into(),
+            downloaded_asset_name: "capsules-0.1.4-x86_64-unknown-linux-gnu.tar.gz".into(),
+            install_path: store.root().join("installed").join("capsules"),
+            enabled: false,
+            default_managed: true,
+            host_compatibility: None,
+            allowed_surfaces: None,
+            manifest: None,
+            last_protocol_version: Some(3),
+            last_status: None,
+            last_error: None,
+            verified_sha256: Some("ab".repeat(32)),
+        };
+        store.save(&legacy).unwrap();
+        let migrated = store.migrate_legacy_defaults().unwrap();
+        assert_eq!(migrated, ["capsules"]);
+        legacy = store.load("capsules").unwrap();
+        assert!(!legacy.default_managed, "now a normal managed record");
+        assert!(!legacy.enabled, "enabled state is preserved");
+        assert_eq!(legacy.verified_sha256, Some("ab".repeat(32)));
+        assert_eq!(
+            legacy.allowed_surfaces,
+            Some(mesh_llm_plugin_manager::legacy_defaults::migrated_allows_keys("capsules")),
+            "capsules keeps exactly its reviewed grants"
+        );
+        // Idempotent: nothing left to migrate.
+        assert!(store.migrate_legacy_defaults().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_install_defaults_invocation_explains_sets_instead_of_installing() {
+        install_defaults_stub().unwrap();
     }
 
     fn installed_plugin(
@@ -770,6 +1088,9 @@ mod tests {
             downloaded_asset_name: format!("{name}-0.1.0-x86_64-unknown-linux-gnu.tar.gz"),
             install_path: store.root().join("installed").join(name),
             enabled: true,
+            default_managed: false,
+            host_compatibility: None,
+            allowed_surfaces: None,
             verified_sha256: None,
             manifest: None,
             last_protocol_version: None,
@@ -817,5 +1138,72 @@ mod tests {
             landed_lines("📦 Installed needed v0.1.0".to_string(), &plain),
             vec!["📦 Installed needed v0.1.0".to_string()]
         );
+    }
+
+    #[test]
+    fn update_rejects_a_plugin_set_combined_with_skipping_optional_plugins() {
+        use clap::Parser;
+        let error = mesh_llm_cli::Cli::try_parse_from([
+            "mesh-llm",
+            "update",
+            "--plugin-set",
+            "recommended",
+            "--skip-plugin-install",
+        ])
+        .unwrap_err();
+        assert!(error.to_string().contains("cannot be used with"), "{error}");
+    }
+
+    #[test]
+    fn update_parses_the_plugin_set_surface() {
+        use clap::Parser;
+        let cli = mesh_llm_cli::Cli::try_parse_from([
+            "mesh-llm",
+            "update",
+            "--plugin-set",
+            "extra",
+            "--no-interactive",
+        ])
+        .unwrap();
+        let Some(mesh_llm_cli::Command::Update {
+            plugin_set,
+            skip_plugin_install,
+            no_interactive,
+            ..
+        }) = cli.command
+        else {
+            panic!("update command");
+        };
+        assert_eq!(plugin_set.as_deref(), Some("extra"));
+        assert!(!skip_plugin_install);
+        assert!(no_interactive);
+    }
+
+    #[test]
+    fn setup_rejects_a_plugin_set_combined_with_skipping_optional_plugins() {
+        use clap::Parser;
+        let error = mesh_llm_cli::Cli::try_parse_from([
+            "mesh-llm",
+            "setup",
+            "--plugin-set",
+            "recommended",
+            "--skip-plugin-install",
+        ])
+        .unwrap_err();
+        assert!(error.to_string().contains("cannot be used with"), "{error}");
+    }
+
+    #[test]
+    fn setup_keeps_the_deprecated_no_default_plugins_as_a_skip_alias() {
+        use clap::Parser;
+        let cli = mesh_llm_cli::Cli::try_parse_from(["mesh-llm", "setup", "--no-default-plugins"])
+            .unwrap();
+        let Some(mesh_llm_cli::Command::Setup(mesh_llm_cli::SetupArgs {
+            no_default_plugins, ..
+        })) = cli.command
+        else {
+            panic!("setup command");
+        };
+        assert!(no_default_plugins);
     }
 }

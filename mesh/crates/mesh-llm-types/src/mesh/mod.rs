@@ -61,6 +61,10 @@ pub struct ServedModelDescriptor {
     pub topology: Option<ModelTopology>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<ServedModelMetadata>,
+    /// This node issues inference receipts for the model, so a client can
+    /// audit the turns it serves.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub receipts: bool,
 }
 
 /// Opaque protocol terms belonging to a plugin mesh channel.
@@ -100,6 +104,10 @@ pub enum ModelWorkloadClass {
     ImageTextSimilarity,
     /// Dense relative depth estimation from an image.
     DepthEstimation,
+    /// Image classification with the model's fixed label set.
+    ImageClassification,
+    /// File transcription with no translation or realtime speech interface.
+    Transcription,
     /// Explicit metadata from a newer peer that this node cannot interpret.
     /// Unlike absent legacy metadata, this never authorizes inference.
     #[serde(other)]
@@ -112,16 +120,23 @@ pub struct ServedModelMetadata {
     /// Absent for legacy or unprobed runtimes; an observed empty list is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking_efforts: Option<Vec<String>>,
-    /// Output modalities explicitly declared by this serving provider, such as
-    /// `text` and `image`. Empty means unknown, including legacy peers; this
-    /// does not describe accepted input or authorize a different workload.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub output_modalities: Vec<String>,
     /// `None` is the mixed-version representation for nodes that predate
     /// workload advertisement. Callers must not treat it as evidence that a
     /// non-chat endpoint is supported.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workload_class: Option<ModelWorkloadClass>,
+    /// Artifact format reported by the serving runtime, such as `onnx`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact_format: Option<String>,
+    /// Operations reported by the serving runtime's discovery API.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub operations: Vec<String>,
+    /// Input modalities reported by the serving runtime's discovery API.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub input_modalities: Vec<String>,
+    /// Output modalities reported by the serving runtime's discovery API.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub output_modalities: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub architecture: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -152,8 +167,11 @@ impl ServedModelMetadata {
     /// Report whether all optional metadata is absent; a workload-only record is nonempty.
     pub fn is_empty(&self) -> bool {
         self.thinking_efforts.is_none()
-            && self.output_modalities.is_empty()
             && self.workload_class.is_none()
+            && self.artifact_format.is_none()
+            && self.operations.is_empty()
+            && self.input_modalities.is_empty()
+            && self.output_modalities.is_empty()
             && self.architecture.is_none()
             && self.parameter_size.is_none()
             && self.parameter_count_b.is_none()
@@ -174,6 +192,7 @@ pub struct ModelRuntimeDescriptor {
     pub model_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub identity_hash: Option<String>,
+    /// Ready task runtimes omit this limit. Older announcements may carry zero.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_length: Option<u32>,
     pub ready: bool,
@@ -181,7 +200,10 @@ pub struct ModelRuntimeDescriptor {
 
 impl ModelRuntimeDescriptor {
     pub fn advertised_context_length(&self) -> Option<u32> {
-        self.ready.then_some(self.context_length).flatten()
+        self.ready
+            .then_some(self.context_length)
+            .flatten()
+            .filter(|length| *length != 0)
     }
 }
 
@@ -260,6 +282,7 @@ pub fn infer_served_model_descriptors(
             };
             ServedModelDescriptor {
                 requires: Vec::new(),
+                receipts: false,
                 identity,
                 capabilities_known: false,
                 capabilities: ModelCapabilities::default(),
@@ -547,5 +570,20 @@ mod output_modalities_tests {
         let restored: ServedModelMetadata =
             serde_json::from_value(serde_json::to_value(&metadata).unwrap()).unwrap();
         assert_eq!(restored, metadata);
+    }
+}
+
+#[cfg(test)]
+mod routing_context_tests {
+    use super::ModelRuntimeDescriptor;
+
+    #[test]
+    fn ready_task_runtime_has_no_generation_context_limit() {
+        let descriptor = ModelRuntimeDescriptor {
+            ready: true,
+            context_length: Some(0),
+            ..Default::default()
+        };
+        assert_eq!(descriptor.advertised_context_length(), None);
     }
 }

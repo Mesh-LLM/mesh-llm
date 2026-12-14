@@ -8,10 +8,16 @@ use std::path::PathBuf;
 mod certification;
 mod dedicated;
 mod deployment;
+#[cfg(feature = "onnx-task-runtime")]
+pub(crate) use dedicated::start_onnx_http_on;
+#[cfg(feature = "onnx-task-runtime")]
+mod onnx_task;
 pub(crate) use dedicated::{
     load_laya_model, load_speech_recognition_model, start_laya_http_on,
     start_speech_recognition_http_on,
 };
+#[cfg(feature = "onnx-task-runtime")]
+pub(crate) use onnx_task::OnnxTaskExecutor;
 mod dflash_draft;
 pub(crate) mod diagnostics;
 mod hooks;
@@ -29,10 +35,13 @@ mod projector;
 mod resolver_host_tests;
 pub(crate) use dflash_draft::{
     default_dflash_draft_cached, materialize_default_dflash_draft, materialize_split_dflash_draft,
-    refresh_dflash_pairing_index, split_dflash_draft_source,
+    plan_split_dflash_draft, refresh_dflash_pairing_index,
 };
+#[cfg(test)]
+pub(crate) use dflash_draft::{resolve_split_dflash_from_test_cache, write_split_test_draft};
 use mesh_llm_skippy_adapter::config as resolver;
 pub(crate) use projector::materialize_projector_url;
+mod receipts;
 pub(crate) mod runtime_events;
 mod source_fetch;
 mod stage;
@@ -81,7 +90,8 @@ pub(crate) use hooks::MeshAutoHookPolicy;
 pub(crate) use local_source::local_source_required_for_model;
 pub(crate) use local_source::{
     apply_verified_local_source, effective_local_source_required, into_content_addressed_identity,
-    is_content_addressed_gguf_ref, register_local_source_policy, unregister_local_source_policy,
+    is_content_addressed_gguf_ref, register_local_source_policy,
+    register_local_source_policy_alias, unregister_local_source_policy,
     verify_registered_content_source,
 };
 #[cfg(test)]
@@ -272,6 +282,10 @@ pub(crate) struct SkippyModelHandle {
 pub(crate) struct SkippyHttpHandle {
     port: u16,
     native_backend: Option<Arc<dyn InferenceBackend>>,
+    /// The task families this server runs outside the backend trait, such as
+    /// the ONNX document and image router. Absent for chat-only servers.
+    task_executor:
+        Option<Arc<dyn crate::mesh::native_inference::task_executor::NativeTaskExecutor>>,
     server: EmbeddedServerHandle,
 }
 
@@ -299,6 +313,12 @@ impl SkippyOpenAiGuardrailOptions {
 impl SkippyHttpHandle {
     pub(crate) fn native_backend(&self) -> Option<Arc<dyn InferenceBackend>> {
         self.native_backend.clone()
+    }
+
+    pub(crate) fn task_executor(
+        &self,
+    ) -> Option<Arc<dyn crate::mesh::native_inference::task_executor::NativeTaskExecutor>> {
+        self.task_executor.clone()
     }
 
     pub(crate) fn port(&self) -> u16 {
@@ -353,16 +373,18 @@ impl SkippyModelHandle {
             ),
             &self.config.model_id,
         );
-        let server = skippy_serving::start_openai_backend_with_tokenizer_and_lifecycle_observer(
+        let server = skippy_serving::start_openai_backend_with_routes(
             bind_addr,
             self.backend(),
             tokenizer,
             lifecycle_observer,
+            self.runtime.receipts_router().unwrap_or_default(),
         );
         Ok(SkippyHttpHandle {
             port,
             server,
             native_backend: None,
+            task_executor: None,
         })
     }
 
@@ -675,9 +697,12 @@ mod tests {
 
     fn thinking_fixture() -> ThinkingControls {
         ThinkingControls {
-            toggle: skippy_inference_api::thinking::ThinkingToggle::Observed,
             reasoning_parser: Some(true),
-            efforts: vec!["low".to_string(), "medium".to_string(), "high".to_string()],
+            efforts: vec![
+                skippy_inference_api::ReasoningEffort::Low,
+                skippy_inference_api::ReasoningEffort::Medium,
+                skippy_inference_api::ReasoningEffort::High,
+            ],
         }
     }
 
@@ -689,7 +714,6 @@ mod tests {
 
         register_local_thinking(model, Some(&thinking_fixture()));
         let value = local_thinking(model).expect("registered thinking");
-        assert_eq!(value["toggle"], "observed");
         assert_eq!(value["reasoning_parser"], true);
         assert_eq!(value["efforts"][2], "high");
 

@@ -1,8 +1,10 @@
 use super::*;
 mod logging;
 mod native_runtime;
+mod receipts;
 
 use self::native_runtime::native_runtime_presentation;
+use self::receipts::{RECEIPTS_CATEGORY, receipts_presentation};
 
 use self::logging::{is_advanced_logging_category, logging_presentation};
 
@@ -125,6 +127,7 @@ fn setting_presentation_for_path(rendered: &str) -> Option<SettingPresentation> 
         .or_else(|| gpu_setting_presentation(rendered))
         .or_else(|| process_setting_presentation(rendered))
         .or_else(|| runtime_policy_presentation(rendered))
+        .or_else(|| receipts_presentation(rendered))
         .or_else(|| native_runtime_presentation(rendered))
         .or_else(|| runtime_defaults_presentation(rendered))
         .or_else(|| generation_defaults_presentation(rendered))
@@ -238,6 +241,12 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
             40,
         )
         .hint("toggle")),
+        "network.dns_fallback" => Some(sp(
+            "DNS fallback mode",
+            "Control whether iroh falls back to public DNS resolvers (1.1.1.1, 8.8.8.8, 9.9.9.9) when the system resolver fails or has no nameservers. `MESH_LLM_DNS_FALLBACK` overrides it.",
+            MESHLLM_CATEGORY,
+            50,
+        )),
         "telemetry.enabled" => Some(sp(
             "Telemetry export",
             "Enable opt-in metrics export. Ambient OTel environment variables do not enable export by themselves.",
@@ -373,7 +382,7 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
             ATTESTATION_CATEGORY,
             20,
         )
-        .placeholder("0.80.0")
+        .placeholder("0.81.0")
         .hint("text")),
         "mesh_requirements.min_protocol_version" => Some(sp(
             "Minimum protocol generation",
@@ -952,15 +961,14 @@ fn model_and_plugin_presentation(rendered: &str) -> Option<SettingPresentation> 
             )
             .hint("toggle"),
         ),
-        "plugin.<plugin-name>.url" => Some(
+        "plugin.<plugin-name>.exclusive_gpu" => Some(
             sp(
-                "Base URL",
-                "URL used by endpoint-style plugins.",
+                "Exclusive GPU handoff",
+                "Unload on-demand native models and hold exclusive GPU residency while forwarding inference requests to this plugin. Off unless turned on.",
                 PLUGIN_HOST_CATEGORY,
-                20,
+                19,
             )
-            .placeholder("http://localhost:8000/v1")
-            .hint("text"),
+            .hint("toggle"),
         ),
         "plugin.<plugin-name>.models" => Some(
             sp(
@@ -1172,6 +1180,9 @@ fn fallback_category_for_path(rendered: &str) -> Option<CategoryPresentation> {
     }
     if rendered.starts_with("owner_control.") {
         return Some(NETWORK_CATEGORY);
+    }
+    if rendered.starts_with("receipts.") {
+        return Some(RECEIPTS_CATEGORY);
     }
     if rendered.starts_with("mesh_requirements.") {
         return Some(ATTESTATION_CATEGORY);

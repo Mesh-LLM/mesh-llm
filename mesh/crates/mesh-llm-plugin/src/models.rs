@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
-pub use mesh_llm_config::managed_models::{
+pub use mesh_llm_plugin_config::managed_models::{
     ManagedModelConfig, ModelLifecycle, ModelLoadPolicy, ModelSource,
 };
 
@@ -83,6 +83,36 @@ pub struct PreparedModelAssets {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_managed_model_uses_the_host_defaults() {
+        let model: ManagedModelConfig = serde_json::from_value(serde_json::json!({
+            "model": "owner/model", "provider": "onnx"
+        }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(model).unwrap(),
+            serde_json::json!({
+                "model": "owner/model", "provider": "onnx", "variant": "fp32",
+                "options": {}, "request_defaults": {},
+                "lifecycle": {"load": "startup", "idle_timeout_secs": 0, "prefetch": true},
+                "source": {"local_dir": null, "repo": null, "revision": null}
+            })
+        );
+    }
+
+    #[test]
+    fn configured_provider_selection_round_trips_on_the_wire() {
+        let wire = serde_json::json!({
+            "model": "ocr", "provider": "onnx", "variant": "int8",
+            "options": {"threads": 4, "providers": ["cpu"]},
+            "request_defaults": {"normalize": false},
+            "lifecycle": {"load": "on_demand", "idle_timeout_secs": 60, "prefetch": false},
+            "source": {"repo": "owner/model", "revision": "pin", "local_dir": null}
+        });
+        let model: ManagedModelConfig = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(model).unwrap(), wire);
+    }
 
     fn plan(files: &[&str]) -> AssetPlan {
         AssetPlan {

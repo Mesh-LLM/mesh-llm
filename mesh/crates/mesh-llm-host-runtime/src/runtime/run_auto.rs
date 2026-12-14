@@ -135,7 +135,10 @@ pub(super) fn acquire_instance_runtime(
     }
 
     match crate::runtime::instance::InstanceRuntime::acquire(std::process::id()) {
-        Ok(rt) => Some(Arc::new(rt)),
+        Ok(rt) => {
+            super::dead_slots::spawn_dead_slot_prune(std::process::id());
+            Some(Arc::new(rt))
+        }
         Err(err) => {
             tracing::warn!("failed to acquire instance runtime: {err}");
             None
@@ -261,7 +264,7 @@ pub(super) fn options_from_embedded_options(embedded: EmbeddedRuntimeOptions) ->
 /// before this branch, which makes this process the owner of SIGINT and
 /// SIGTERM. The plugin lifecycle is otherwise driven by the host connection
 /// closing, so a branch that did not observe the shared delivery would consume
-/// the signal and leave the plugin running indefinitely (#1969 review).
+/// the signal and leave the plugin running indefinitely (issue #1969).
 async fn run_plugin_until_shutdown(name: String, args: Vec<String>) -> Result<()> {
     let shutdown = super::shutdown_signal::wait_for_shutdown_signal();
     run_plugin_until(plugin::run_plugin_process(name, args), shutdown).await
@@ -327,14 +330,15 @@ pub(super) async fn run_runtime_cli(
         return run_plugin_until_shutdown(name, options.plugin_args.clone()).await;
     }
 
-    let checked_updates = autoupdate::maybe_auto_update(autoupdate::AutoUpdateOptions {
-        auto_update: options.auto_update,
-        plugin_requested: options.plugin.is_some(),
-        command_is_update: options.command_is_update,
-        llama_flavor: options.llama_flavor,
-        current_version: crate::BUILD_VERSION,
-    })
-    .await?;
+    let checked_updates =
+        super::startup_update_check::auto_update_with_plugin_gate(autoupdate::AutoUpdateOptions {
+            auto_update: options.auto_update,
+            plugin_requested: options.plugin.is_some(),
+            command_is_update: options.command_is_update,
+            llama_flavor: options.llama_flavor,
+            current_version: crate::BUILD_VERSION,
+        })
+        .await?;
 
     let mut config = plugin::load_config(options.config.as_deref())?;
 
@@ -787,24 +791,6 @@ pub(super) fn spawn_node_benchmark_task(node: &mesh::Node, bin_dir: &Path) {
     });
 }
 
-/// In-process runners for built-in plugins the operator enabled in `config.toml`.
-///
-/// The Mixture-of-Agents committee (`mesh-moa`) is compiled in but off by
-/// default; `resolve_plugins` lists it only when a `[[plugin]]` entry names it.
-fn builtin_in_process_plugins(resolved: &plugin::ResolvedPlugins) -> plugin::InProcessPlugins {
-    let in_process = plugin::InProcessPlugins::default();
-    if !resolved
-        .externals
-        .iter()
-        .any(|spec| spec.name == plugin::MOA_PLUGIN_ID)
-    {
-        return in_process;
-    }
-    let moa_runner: plugin::InProcessPluginRunner =
-        std::sync::Arc::new(|stream| Box::pin(mesh_llm_moa_plugin::run(stream)));
-    in_process.with(plugin::MOA_PLUGIN_ID, moa_runner)
-}
-
 /// Start the ordinary node, attach its binary proof before accepting peers,
 /// and install its stage-control and plugin services with startup failure cleanup.
 pub(super) async fn start_run_auto_node_and_plugins(
@@ -856,7 +842,6 @@ pub(super) async fn start_run_auto_node_and_plugins(
         options,
     )))
     .await;
-    node.start_accepting();
     node.set_display_name(node_display_name(options, &node))
         .await;
 
@@ -865,7 +850,7 @@ pub(super) async fn start_run_auto_node_and_plugins(
         resolved_plugins,
         plugin_host_mode(options),
         plugin_mesh_tx,
-        builtin_in_process_plugins(resolved_plugins),
+        plugin::InProcessPlugins::default(),
     )
     .await
     {
@@ -883,6 +868,7 @@ pub(super) async fn start_run_auto_node_and_plugins(
     node.install_plugin_manager_with_exchange_grants(plugin_manager.clone())
         .await?;
     node.start_plugin_channel_forwarder(plugin_mesh_rx);
+    node.start_accepting();
     Ok((node, channels, plugin_manager))
 }
 
@@ -904,20 +890,11 @@ pub(super) fn register_pre_accept_local_source_policies(
         .iter()
         .filter(|model| model.provider.is_none())
     {
-        let mut model_ids = BTreeSet::from([model.model.clone()]);
         let configured_path = model
             .hardware
             .as_ref()
             .and_then(|hardware| hardware.model_path.as_deref())
             .or(default_model_path);
-        if let Some(path) = configured_path {
-            let path = PathBuf::from(path);
-            model_ids.insert(path.to_string_lossy().into_owned());
-            if path.is_absolute() {
-                let canonical = path.canonicalize().unwrap_or(path);
-                model_ids.insert(models::model_ref_for_path(&canonical));
-            }
-        }
         let required = super::startup_models::skippy_local_source_required(
             model.skippy.as_ref(),
             default_skippy,
@@ -925,30 +902,55 @@ pub(super) fn register_pre_accept_local_source_policies(
         let runtime_profile = model
             .with_profile_defaults(config.defaults.as_ref())
             .derived_profile();
-        for model_id in model_ids {
-            skippy::register_local_source_policy(&model_id, &runtime_profile, required);
-        }
+        let alias = super::startup_models::configured_server_alias(model, config.defaults.as_ref());
+        register_pre_accept_source_policy(
+            &model.model,
+            Some(alias.as_deref().unwrap_or(&model.model)),
+            configured_path.map(Path::new),
+            &runtime_profile,
+            required,
+        );
     }
     for spec in startup_specs {
-        let mut model_ids = BTreeSet::new();
-        if let Some(declared_ref) = spec.declared_ref.as_deref() {
-            model_ids.insert(declared_ref.to_string());
-        }
-        model_ids.insert(spec.model_ref.to_string_lossy().into_owned());
-        if spec.model_ref.is_absolute() {
-            let canonical = spec
-                .model_ref
-                .canonicalize()
-                .unwrap_or_else(|_| spec.model_ref.clone());
+        let model_ref = spec.model_ref.to_string_lossy();
+        let declared_ref = spec.declared_ref.as_deref().unwrap_or(&model_ref);
+        register_pre_accept_source_policy(
+            declared_ref,
+            spec.declared_ref.as_deref(),
+            Some(&spec.model_ref),
+            &spec.profile,
+            spec.local_source_required,
+        );
+    }
+}
+
+fn register_pre_accept_source_policy(
+    configured_id: &str,
+    declared_ref: Option<&str>,
+    path: Option<&Path>,
+    profile: &str,
+    required: bool,
+) {
+    let mut model_ids = BTreeSet::from([configured_id.to_owned()]);
+    if let Some(path) = path {
+        model_ids.insert(path.to_string_lossy().into_owned());
+        if path.is_absolute() {
+            let canonical = path.canonicalize().unwrap_or_else(|_| path.to_owned());
             model_ids.insert(models::model_ref_for_path(&canonical));
+            if let Some(declared_ref) = declared_ref
+                && super::local_onnx::bundle(&canonical).is_ok_and(|bundle| bundle.is_some())
+            {
+                let public_id = super::model_presentation::onnx_model_id(declared_ref, &canonical);
+                for model_id in model_ids {
+                    skippy::register_local_source_policy_alias(&model_id, &public_id, profile);
+                }
+                skippy::register_local_source_policy(&public_id, profile, required);
+                return;
+            }
         }
-        for model_id in model_ids {
-            skippy::register_local_source_policy(
-                &model_id,
-                &spec.profile,
-                spec.local_source_required,
-            );
-        }
+    }
+    for model_id in model_ids {
+        skippy::register_local_source_policy(&model_id, profile, required);
     }
 }
 
@@ -1729,6 +1731,7 @@ async fn run_auto_inner(
     }
 
     let affinity_router = affinity::AffinityRouter::new();
+    crate::network::openai::compaction_key::install();
 
     // Start bootstrap proxy if we have somewhere to tunnel to. This gives
     // instant API access via tunnel while our GPU loads.
@@ -1911,91 +1914,12 @@ mod tests {
         RunAutoContext, cleanup_run_auto_runtime_event_stack,
         install_run_auto_runtime_event_stack_with_selector, run_auto,
     };
-    use crate::plugin::{BLOBSTORE_PLUGIN_ID, MOA_PLUGIN_ID, MeshConfig, PluginConfigEntry};
+    use crate::plugin::{BLOBSTORE_PLUGIN_ID, MeshConfig, PluginConfigEntry};
     use crate::runtime::RuntimeOptions;
     use crate::runtime_events::engine::RuntimeEventEngine;
     use crate::runtime_events::{
         clear_runtime_event_engine, install_runtime_event_engine, runtime_event_engine,
     };
-
-    fn builtin_toggle_entry(name: &str, enabled: Option<bool>) -> PluginConfigEntry {
-        PluginConfigEntry {
-            operation_bindings: Vec::new(),
-            name: name.into(),
-            enabled,
-            web_ui_enabled: None,
-            web_ui_primary_tab: None,
-            allow_peer_blocks: None,
-            allow_inference_observation: None,
-            openai_exchange_grant: None,
-            command: None,
-            args: Vec::new(),
-            url: None,
-            models: None,
-            settings: Default::default(),
-            startup: Default::default(),
-        }
-    }
-
-    /// The production path from `config.toml` to a registered virtual model:
-    /// `resolve_plugins` -> `builtin_in_process_plugins` -> `PluginManager`.
-    async fn virtual_models_for(config: &MeshConfig) -> Vec<String> {
-        let host_mode = crate::plugin::PluginHostMode {
-            mesh_visibility: mesh_llm_plugin::MeshVisibility::Private,
-        };
-        let resolved = crate::plugin::resolve_plugins(config, host_mode).unwrap();
-        let (mesh_tx, mut mesh_rx) = tokio::sync::mpsc::channel(8);
-        tokio::spawn(async move { while mesh_rx.recv().await.is_some() {} });
-        let manager = crate::plugin::PluginManager::start_with_in_process(
-            &resolved,
-            host_mode,
-            mesh_tx,
-            super::builtin_in_process_plugins(&resolved),
-        )
-        .await
-        .expect("plugin manager starts");
-        let mut models: Vec<String> = manager
-            .virtual_models()
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|route| route.model_id)
-            .collect();
-        manager.shutdown().await;
-        models.sort();
-        models
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    #[serial_test::serial]
-    async fn builtin_moa_registers_virtual_mesh_only_when_configured() {
-        let default_config = MeshConfig {
-            plugins: vec![builtin_toggle_entry(BLOBSTORE_PLUGIN_ID, Some(false))],
-            ..MeshConfig::default()
-        };
-        assert!(
-            virtual_models_for(&default_config).await.is_empty(),
-            "no entry: `mesh` stays a core single-model directive"
-        );
-
-        let enabled = MeshConfig {
-            plugins: vec![
-                builtin_toggle_entry(BLOBSTORE_PLUGIN_ID, Some(false)),
-                builtin_toggle_entry(MOA_PLUGIN_ID, None),
-            ],
-            ..MeshConfig::default()
-        };
-        assert_eq!(virtual_models_for(&enabled).await, vec!["mesh".to_string()]);
-
-        let disabled = MeshConfig {
-            plugins: vec![
-                builtin_toggle_entry(BLOBSTORE_PLUGIN_ID, Some(false)),
-                builtin_toggle_entry(MOA_PLUGIN_ID, Some(false)),
-            ],
-            ..MeshConfig::default()
-        };
-        assert!(virtual_models_for(&disabled).await.is_empty());
-    }
 
     #[test]
     #[serial_test::serial(runtime_event_engine_state)]
@@ -2119,10 +2043,10 @@ mod tests {
                 web_ui_primary_tab: None,
                 allow_peer_blocks: None,
                 allow_inference_observation: None,
+                exclusive_gpu: None,
                 openai_exchange_grant: None,
                 command: Some("invalid-blobstore-command".to_owned()),
                 args: Vec::new(),
-                url: None,
                 models: None,
                 settings: Default::default(),
                 startup: Default::default(),
@@ -2163,7 +2087,7 @@ mod tests {
     /// A termination signal must stop the plugin process. `run_runtime_cli`
     /// installs the process-wide handlers before the plugin branch, so a
     /// branch that ignored the shared delivery would consume SIGTERM and keep
-    /// running; this is the regression that guards the fix (#1969 review).
+    /// running; this is the regression that guards the fix (issue #1969).
     #[tokio::test]
     async fn plugin_process_stops_when_a_termination_signal_arrives() {
         let result = super::run_plugin_until(std::future::pending::<anyhow::Result<()>>(), async {

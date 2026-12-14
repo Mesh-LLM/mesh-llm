@@ -43,6 +43,10 @@ pub const STREAM_SUBPROTOCOL: u8 = 0x0d;
 pub const STREAM_DIRECT_PATH_REQUEST: u8 = 0x0e;
 /// Native chat inference: bounded protobuf frames, without HTTP framing.
 pub const STREAM_NATIVE_CHAT: u8 = 0x0f;
+/// Native task inference (embeddings, rerank, speech, decisions, transcription,
+/// OCR, image similarity, depth, classification): one typed request frame and
+/// one typed response frame, without HTTP framing.
+pub const STREAM_NATIVE_TASK: u8 = 0x10;
 const _: () = {
     let _ = STREAM_CONFIG_SUBSCRIBE;
     let _ = STREAM_CONFIG_PUSH;
@@ -67,6 +71,7 @@ pub enum ControlFrameError {
     MissingControlOwnerId,
     InvalidConfigHashLength { got: usize },
     InvalidSubprotocol,
+    InvalidPeerEvidence,
     InvalidPublicKeyLength { got: usize },
     MissingSignature,
     InvalidSignatureLength { got: usize },
@@ -92,6 +97,7 @@ pub enum ControlFrameError {
 impl std::fmt::Display for ControlFrameError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::InvalidPeerEvidence => write!(f, "invalid peer evidence bounds"),
             ControlFrameError::OversizeFrame { size } => write!(
                 f,
                 "control frame too large: {} bytes (max {})",
@@ -768,6 +774,13 @@ pub fn validate_peer_announcement(
 pub fn validate_node_record(
     record: &crate::proto::node::NodeRecord,
 ) -> Result<(), ControlFrameError> {
+    if record.peer_evidence.len() > 8
+        || record.peer_evidence.iter().any(|(namespace, bytes)| {
+            namespace.is_empty() || namespace.len() > 64 || bytes.len() > 1024
+        })
+    {
+        return Err(ControlFrameError::InvalidPeerEvidence);
+    }
     validate_role_and_subprotocols(record.role, record.http_port, &record.subprotocols)
 }
 
@@ -987,6 +1000,9 @@ pub fn owner_control_rejection_envelope(
 }
 
 #[cfg(test)]
+mod peer_evidence_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::proto::node::{
@@ -1112,6 +1128,9 @@ mod tests {
             [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a]
         );
         assert_eq!(STREAM_NATIVE_CHAT, 0x0f);
+        assert_eq!(STREAM_NATIVE_TASK, 0x10);
+        // Tags are permanent: a retired stream type is never reused for a
+        // different meaning, because peers on older releases still read them.
         assert_eq!(STREAM_CONFIG_SUBSCRIBE, 0x0b);
         assert_eq!(STREAM_CONFIG_PUSH, 0x0c);
         assert_eq!(STREAM_SUBPROTOCOL, 0x0d);

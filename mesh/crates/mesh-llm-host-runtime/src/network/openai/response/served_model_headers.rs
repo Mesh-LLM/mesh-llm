@@ -2,7 +2,7 @@
 //! asked it to serve: which model it says it ran. Gossip never carries the
 //! weights digest (see `protocol/convert.rs`), so these per-response headers
 //! are how the routing node learns it. The routing node records them as the
-//! peer's own, unverified statement (see `PeerCapsuleIdSink`) and never
+//! peer's own, unverified statement (see `PeerServedModelSink`) and never
 //! relays them on to its own client.
 
 use super::probe::{

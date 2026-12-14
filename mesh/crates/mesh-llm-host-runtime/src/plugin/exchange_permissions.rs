@@ -163,7 +163,8 @@ mod tests {
             name: "deferred-observer".into(),
             command: "must-not-start-deferred-observer".into(),
             args: Vec::new(),
-            url: None,
+            #[cfg(test)]
+            test_url: None,
             env: Default::default(),
             settings: Default::default(),
             startup: super::super::PluginStartupOptions {

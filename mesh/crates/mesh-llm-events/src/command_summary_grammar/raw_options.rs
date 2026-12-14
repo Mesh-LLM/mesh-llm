@@ -62,6 +62,7 @@ fn matches_port_prefix(prefix: &[&str]) -> bool {
     matches!(
         prefix,
         ["mesh-llm", "status"]
+            | ["mesh-llm", "status", "--json"]
             | ["mesh-llm", "load"]
             | ["mesh-llm", "unload"]
             | ["mesh-llm", "goose"]

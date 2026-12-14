@@ -1,0 +1,17 @@
+[package]
+name = "mesh-llm-plugin-config"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Managed-model selections and exchange grants shared by MeshLLM hosts and plugins"
+repository = "https://github.com/Mesh-LLM/mesh-llm"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+toml = "1.1"
+
+[dev-dependencies]
+serde_json.workspace = true

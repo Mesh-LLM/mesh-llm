@@ -1,13 +1,10 @@
 //! Model discovery and protocol-aware selection of plugin inference endpoints.
 
 use super::{InferenceEndpointRoute, PluginManager};
-use crate::mesh::ModelWorkloadClass;
+use crate::mesh::{
+    ModelWorkloadClass, ServedModelDescriptor, ServedModelIdentity, ServedModelMetadata,
+};
 use anyhow::Result;
-
-/// Whether an endpoint is dedicated to the document OCR contract.
-pub(crate) fn is_document_ocr_protocol(protocol: Option<&str>) -> bool {
-    protocol == Some("document_ocr_v1")
-}
 
 /// Map a declared task contract to its workload; never classify tasks as chat.
 pub(crate) fn endpoint_workload_class(protocol: Option<&str>) -> ModelWorkloadClass {
@@ -28,15 +25,65 @@ fn is_chat_protocol(protocol: Option<&str>) -> bool {
     endpoint_workload_class(protocol) == ModelWorkloadClass::CausalGeneration
 }
 
+/// Whether a declared protocol serves `path`.
+///
+/// A dedicated task contract comes from the shared task table, so a provider
+/// serves the Mesh mount and the Skippy mount of the same endpoint under the
+/// same terms. An uploaded-document task endpoint is served only by the
+/// contract that declares it, and never by chat compatibility. A JSON task
+/// endpoint is served by the contract that declares it when one is declared,
+/// and otherwise by chat compatibility, which is how a chat backend already
+/// serves embeddings, rerank, speech, and audio transcription.
 fn protocol_serves_path(protocol: Option<&str>, path: &str) -> bool {
-    match path.split('?').next().unwrap_or(path) {
-        "/mesh/v1/documents/ocr" => is_document_ocr_protocol(protocol),
-        "/v1/audio/transcriptions" => {
+    let path_only = path.split('?').next().unwrap_or(path);
+    if let Some(task) = crate::network::openai::workload_routing::task_workload_class(path_only) {
+        if endpoint_workload_class(protocol) == task {
+            return true;
+        }
+        if crate::network::openai::workload_routing::is_binary_task_class(task) {
+            return false;
+        }
+    }
+    match path_only {
+        // Both audio-to-text endpoints share one request shape and one
+        // advertised class, so the transcription contract serves both.
+        "/v1/audio/transcriptions" | "/v1/audio/translations" => {
             protocol == Some("transcription_v1") || is_chat_protocol(protocol)
         }
-        "/mesh/v1/images/similarity" => protocol == Some("image_text_similarity_v1"),
-        "/mesh/v1/images/depth" => protocol == Some("depth_estimation_v1"),
         _ => is_chat_protocol(protocol),
+    }
+}
+
+/// The descriptor one plugin inference endpoint advertises for a served model.
+///
+/// The advertised class and audio capability must describe what
+/// [`protocol_serves_path`] dispatches to that endpoint: descriptor-based
+/// admission runs before any request reaches the plugin, so an advertisement
+/// that outruns dispatch admits a request the provider cannot answer.
+pub(crate) fn plugin_inference_descriptor(
+    model_name: &str,
+    protocol: Option<&str>,
+) -> ServedModelDescriptor {
+    let workload_class = endpoint_workload_class(protocol);
+    ServedModelDescriptor {
+        identity: ServedModelIdentity {
+            model_name: model_name.to_string(),
+            ..Default::default()
+        },
+        capabilities_known: true,
+        capabilities: crate::models::ModelCapabilities {
+            audio: if workload_class == ModelWorkloadClass::SpeechRecognition {
+                crate::models::CapabilityLevel::Supported
+            } else {
+                crate::models::CapabilityLevel::None
+            },
+            ..Default::default()
+        },
+        metadata: Some(ServedModelMetadata {
+            workload_class: Some(workload_class),
+            ..Default::default()
+        }),
+        ..Default::default()
     }
 }
 
@@ -101,6 +148,7 @@ fn sort_endpoints(endpoints: &mut [InferenceEndpointRoute]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::network::openai::workload_routing::descriptor_supports_audio_upload;
 
     #[tokio::test]
     async fn chat_models_exclude_ocr_but_discovery_keeps_all_models() {
@@ -117,6 +165,7 @@ mod tests {
             endpoint_id: "inference".into(),
             protocol: protocol.map(str::to_string),
             address: "http://127.0.0.1:1".into(),
+            observe_local_inference: false,
             models: models.into_iter().map(str::to_string).collect(),
         })
         .collect();
@@ -142,6 +191,7 @@ mod tests {
                     protocol: Some("openai_compatible".into()),
                     address: "http://127.0.0.1:1".into(),
                     models: vec!["same-model".into()],
+                    observe_local_inference: false,
                 },
                 InferenceEndpointRoute {
                     plugin_name: "ocr".into(),
@@ -149,6 +199,7 @@ mod tests {
                     protocol: Some("document_ocr_v1".into()),
                     address: "http://127.0.0.1:2".into(),
                     models: vec!["same-model".into()],
+                    observe_local_inference: false,
                 },
             ])
             .await;
@@ -200,6 +251,114 @@ mod tests {
         );
     }
 
+    /// A task model is listed under `/skippy/v1/models`, so it has to be
+    /// dispatchable on the Skippy mount too, and no chat provider may take a
+    /// task request that shares its model name.
+    #[test]
+    fn task_contracts_serve_both_mounts_and_never_chat_paths() {
+        for (protocol, mesh_path, skippy_path) in [
+            (
+                "document_ocr_v1",
+                "/mesh/v1/documents/ocr",
+                "/skippy/v1/documents/ocr",
+            ),
+            (
+                "image_text_similarity_v1",
+                "/mesh/v1/images/similarity",
+                "/skippy/v1/images/similarity",
+            ),
+            (
+                "depth_estimation_v1",
+                "/mesh/v1/images/depth",
+                "/skippy/v1/images/depth",
+            ),
+        ] {
+            assert!(protocol_serves_path(Some(protocol), mesh_path));
+            assert!(protocol_serves_path(Some(protocol), skippy_path));
+            assert!(!protocol_serves_path(
+                Some("openai_compatible"),
+                skippy_path
+            ));
+            assert!(!protocol_serves_path(None, skippy_path));
+        }
+        // Image classification is published on the Skippy mount alone.
+        assert!(!protocol_serves_path(
+            Some("openai_compatible"),
+            "/skippy/v1/images/classify"
+        ));
+    }
+
+    /// Widening the shared task table to every task endpoint must not take the
+    /// JSON task endpoints away from chat-compatible providers, and a declared
+    /// task contract must not reach a JSON endpoint it does not serve.
+    #[test]
+    fn json_task_endpoints_keep_their_chat_fallback() {
+        for path in [
+            "/v1/embeddings",
+            "/v1/rerank",
+            "/v1/audio/speech",
+            "/v1/audio/transcriptions",
+            "/v1/realtime",
+            "/v1/decisions",
+        ] {
+            assert!(
+                protocol_serves_path(Some("openai_compatible"), path),
+                "{path} stays reachable through chat compatibility"
+            );
+            assert!(protocol_serves_path(None, path), "{path}");
+            assert!(
+                !protocol_serves_path(Some("document_ocr_v1"), path),
+                "{path} is not served by an OCR contract"
+            );
+            assert!(
+                !protocol_serves_path(Some("depth_estimation_v1"), path),
+                "{path} is not served by a depth contract"
+            );
+        }
+    }
+
+    /// The endpoint a client reaches on the advertised Skippy path is the one
+    /// that declared the task contract, not a chat plugin under the same name.
+    #[tokio::test]
+    async fn skippy_task_path_dispatches_to_the_task_endpoint() {
+        let manager = PluginManager::for_test_summaries(Vec::new());
+        manager
+            .set_test_inference_endpoints(vec![
+                InferenceEndpointRoute {
+                    plugin_name: "chat".into(),
+                    endpoint_id: "chat".into(),
+                    protocol: Some("openai_compatible".into()),
+                    address: "http://127.0.0.1:1".into(),
+                    models: vec!["same-model".into()],
+                    observe_local_inference: false,
+                },
+                InferenceEndpointRoute {
+                    plugin_name: "ocr".into(),
+                    endpoint_id: "ocr".into(),
+                    protocol: Some("document_ocr_v1".into()),
+                    address: "http://127.0.0.1:2".into(),
+                    models: vec!["same-model".into()],
+                    observe_local_inference: false,
+                },
+            ])
+            .await;
+        let ocr = manager
+            .inference_endpoint_for_request("same-model", "/skippy/v1/documents/ocr")
+            .await
+            .expect("lookup")
+            .expect("OCR endpoint on the Skippy mount");
+        assert_eq!(ocr.plugin_name, "ocr");
+        let chat = manager
+            .inference_endpoint_for_request("same-model", "/skippy/v1/documents/ocr?mode=fast")
+            .await
+            .expect("lookup");
+        assert_eq!(
+            chat.map(|endpoint| endpoint.plugin_name),
+            Some("ocr".to_string()),
+            "a query string must not change dispatch"
+        );
+    }
+
     #[test]
     fn typed_model_contracts_do_not_admit_chat_or_other_tasks() {
         for (protocol, path, class) in [
@@ -231,7 +390,7 @@ mod tests {
             ));
             assert!(!is_chat_protocol(Some(protocol)));
         }
-        assert!(!protocol_serves_path(
+        assert!(protocol_serves_path(
             Some("transcription_v1"),
             "/v1/audio/translations"
         ));
@@ -239,5 +398,60 @@ mod tests {
             endpoint_workload_class(Some("future_v1")),
             ModelWorkloadClass::Unknown
         );
+    }
+
+    /// Descriptor admission runs before dispatch, so a protocol may never
+    /// advertise audio-to-text support for a path its own dispatch refuses:
+    /// that admits the request on every node and peer, then fails it at the
+    /// provider.
+    #[test]
+    fn audio_admission_never_outruns_protocol_dispatch() {
+        for protocol in [
+            None,
+            Some("openai_compatible"),
+            Some("transcription_v1"),
+            Some("document_ocr_v1"),
+            Some("image_text_similarity_v1"),
+            Some("depth_estimation_v1"),
+            Some("future_v1"),
+        ] {
+            let descriptor = plugin_inference_descriptor("shared-model", protocol);
+            for path in ["/v1/audio/transcriptions", "/v1/audio/translations"] {
+                assert!(
+                    !descriptor_supports_audio_upload(&descriptor, path)
+                        || protocol_serves_path(protocol, path),
+                    "{protocol:?} is admitted for {path} but does not dispatch it"
+                );
+            }
+        }
+    }
+
+    /// The transcription contract answers both audio-to-text endpoints, and
+    /// its advertisement says so, so admission and dispatch agree on it.
+    #[test]
+    fn transcription_contract_advertises_both_audio_to_text_endpoints() {
+        let descriptor = plugin_inference_descriptor("whisper", Some("transcription_v1"));
+        assert_eq!(
+            descriptor
+                .metadata
+                .as_ref()
+                .and_then(|metadata| metadata.workload_class),
+            Some(ModelWorkloadClass::SpeechRecognition)
+        );
+        assert!(descriptor.capabilities.supports_audio_runtime());
+        for path in ["/v1/audio/transcriptions", "/v1/audio/translations"] {
+            assert!(
+                descriptor_supports_audio_upload(&descriptor, path),
+                "{path}"
+            );
+            assert!(
+                protocol_serves_path(Some("transcription_v1"), path),
+                "{path}"
+            );
+        }
+        assert!(!protocol_serves_path(
+            Some("transcription_v1"),
+            "/v1/chat/completions"
+        ));
     }
 }

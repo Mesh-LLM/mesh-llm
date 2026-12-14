@@ -26,7 +26,8 @@ describe('MessageRow', () => {
     expect(screen.queryByRole('button', { name: /static response from the mesh/i })).not.toBeInTheDocument()
   })
 
-  it('keeps assistant model in the header and renders the complete response stats bar', () => {
+  it('keeps the assistant model but folds generation stats into Details', async () => {
+    const user = userEvent.setup()
     render(
       <MessageRow
         messageRole="assistant"
@@ -45,12 +46,16 @@ describe('MessageRow', () => {
     expect(header).toHaveTextContent('Assistant')
     expect(header).toHaveTextContent('llama-local-q4')
     expect(header).not.toHaveTextContent('14:52')
+    expect(stats).not.toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Details' }))
+    expect(stats).toBeVisible()
     expect(stats).toHaveTextContent('27 tok')
     expect(stats).toHaveTextContent('15.3 tok/s')
     expect(stats).toHaveTextContent('TTFT 1116ms')
   })
 
-  it('shows the submitted model in user headers without rendering timestamps or response stats', () => {
+  it('keeps model-only user metadata in Details instead of the header', async () => {
+    const user = userEvent.setup()
     render(
       <MessageRow
         messageRole="user"
@@ -62,9 +67,13 @@ describe('MessageRow', () => {
 
     const header = screen.getByText('You').parentElement
 
-    expect(header).toHaveTextContent('GLM-4.7-Flash-Q4_K_M')
+    expect(header).not.toHaveTextContent('GLM-4.7-Flash-Q4_K_M')
     expect(header).not.toHaveTextContent('2026-05-06T20:17:00.212Z')
     expect(screen.queryByText('0.0 tok/s')).not.toBeInTheDocument()
+    const details = screen.getByRole('button', { name: 'Details' })
+    expect(screen.getByText('Model: GLM-4.7-Flash-Q4_K_M')).not.toBeVisible()
+    await user.click(details)
+    expect(screen.getByText('Model: GLM-4.7-Flash-Q4_K_M')).toBeVisible()
   })
 
   it('renders inspectable messages as articles with an explicit inspect control', async () => {
@@ -82,6 +91,7 @@ describe('MessageRow', () => {
     )
 
     const article = container.querySelector('article')
+    await user.click(screen.getByRole('button', { name: 'Details' }))
     const button = screen.getByRole('button', { name: 'Inspect mesh route' })
 
     expect(article).toHaveClass('relative', '-mx-2', 'mb-5', 'block', 'w-[calc(100%+16px)]', 'select-none')
@@ -93,7 +103,8 @@ describe('MessageRow', () => {
     expect(inspect).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps inspectable rows accessible when no explicit inspect label is provided', () => {
+  it('keeps inspectable rows accessible when no explicit inspect label is provided', async () => {
+    const user = userEvent.setup()
     render(
       <MessageRow
         messageRole="user"
@@ -103,6 +114,7 @@ describe('MessageRow', () => {
       />
     )
 
+    await user.click(screen.getByRole('button', { name: 'Details' }))
     expect(screen.getByRole('button', { name: 'Inspect user message from 12:11' })).toBeInTheDocument()
   })
 
@@ -130,6 +142,7 @@ describe('MessageRow', () => {
     )
 
     expect(container.querySelector('article')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Details' }))
     expect(screen.getByRole('button', { name: 'Inspect submitted image prompt' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Open cat.png' }))
@@ -344,6 +357,7 @@ describe('MessageRow', () => {
     expect(within(table).getByRole('columnheader', { name: 'Node' })).toBeInTheDocument()
     expect(within(table).getByRole('cell', { name: 'carrack' })).toBeInTheDocument()
 
+    await user.click(screen.getByRole('button', { name: 'Details' }))
     await user.click(screen.getByRole('button', { name: 'Inspect routed response' }))
 
     expect(inspect).toHaveBeenCalledTimes(1)
@@ -609,5 +623,57 @@ describe('MessageRow copy button', () => {
     await user.click(screen.getByRole('button', { name: 'Copy message' }))
 
     expect(await screen.findByRole('button', { name: 'Copy message failed' })).toBeInTheDocument()
+  })
+})
+
+describe('MessageRow quote-to-ask marker', () => {
+  it('marks only assistant bodies as quotable', () => {
+    const assistant = render(<MessageRow messageRole="assistant" body="Answer text" timestamp="12:00" />)
+    expect(assistant.container.querySelector('[data-quote-source="assistant"]')).not.toBeNull()
+
+    const user = render(<MessageRow messageRole="user" body="Question text" timestamp="12:00" />)
+    expect(user.container.querySelector('[data-quote-source]')).toBeNull()
+  })
+})
+
+describe('MessageRow thinking-text exclusion', () => {
+  it('does not mark thinking segments as quotable', () => {
+    render(
+      <MessageRow
+        messageRole="assistant"
+        body="<think>reasoning about the nodes</think>The mesh has 3 nodes online."
+        timestamp="12:00"
+      />
+    )
+    // The response segment is marked
+    const markers = document.querySelectorAll('[data-quote-source="assistant"]')
+    expect(markers.length).toBeGreaterThan(0)
+    // The thinking text must not be inside any marker
+    for (const marker of Array.from(markers)) {
+      expect(marker.textContent).not.toContain('reasoning about the nodes')
+      expect(marker.textContent).toContain('The mesh has 3 nodes online.')
+    }
+  })
+})
+
+describe('MessageRow copy placement', () => {
+  it('renders the copy affordance below the answer body and above the stats bar', () => {
+    render(
+      <MessageRow messageRole="assistant" body="The mesh has 3 nodes online." tokens="120 tok" timestamp="12:11" />
+    )
+    const copyRow = screen.getByTestId('message-copy-row')
+    expect(screen.getByText('The mesh has 3 nodes online.').compareDocumentPosition(copyRow)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+    const stats = screen.getByText('120')
+    expect(copyRow.compareDocumentPosition(stats)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  it('renders the copy affordance below a user message body', () => {
+    render(<MessageRow messageRole="user" body="Summarize this mesh status" timestamp="12:10" />)
+    const copyRow = screen.getByTestId('message-copy-row')
+    expect(screen.getByText('Summarize this mesh status').compareDocumentPosition(copyRow)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
   })
 })

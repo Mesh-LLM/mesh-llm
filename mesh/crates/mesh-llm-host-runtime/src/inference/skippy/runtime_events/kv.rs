@@ -1,6 +1,6 @@
 //! Host-side [`skippy_serving::kv_integration::KvLifecycleObserver`]
 //! implementation, translating real resident-prefix cache decisions
-//! (plan task 12, §8.11) into `RuntimeFact::KvRuntimeState` facts.
+//! into `RuntimeFact::KvRuntimeState` facts.
 //!
 //! Every kind here is StateTransition-class (`delivery/execution.rs`), so
 //! submission uses `unreserved_ingress` with a fresh root per event -- KV

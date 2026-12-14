@@ -111,10 +111,12 @@ Switches:
 - `--service`: install and enable the background service.
 - `--no-service`: skip installing and enabling the background service.
 - `--skip-runtime`: skip downloading or configuring the native runtime.
+- `--plugin-set NAME`: install that catalog plugin set without prompting, instead of offering the `recommended` set.
+- `--skip-plugin-install`: skip the optional plugin step. Without it, setup offers the catalog's `recommended` set (today `capsules` and `openai-endpoint`): an interactive terminal shows a check-list (space toggles, Enter installs, Esc keeps none) and installs the ones you keep, while `--yes`, `--no-interactive`, and a run with no terminal install nothing unless `--plugin-set` names a set. Each member is installed from the release the catalog pins for it. The flag does not affect the background-service question.
 - `--verbose`: print detailed service paths, commands, log locations, and setup status.
 
 On Windows, the background service is a per-user scheduled task that starts at
-logon without elevation; see [Installing on Windows](../website/src/docs/pages/installing-windows.md).
+logon without elevation; see [Installing on Windows](../docs-site/content/getting-started/installing-windows.mdx).
 
 ### `uninstall`
 
@@ -199,6 +201,9 @@ Switches:
   diagnostics as JSONL. See [SWARM_CAPTURE.md](SWARM_CAPTURE.md) for the full
   debug-capture workflow.
 - `--publish`: publish your mesh for discovery.
+- `--no-default-plugins`: deprecated, hidden, and inert. Bundled default
+  plugins were replaced by catalog
+  [plugin sets](plugins/README.md#plugin-sets); a node start installs nothing.
 - `--require-release-attestation`: when creating a requirement-aware mesh,
   require peers to present a trusted release attestation.
 - `--release-signer-key <KEY>`: allow a release signer key in the creation-time
@@ -206,14 +211,15 @@ Switches:
 - `--mesh-name <MESH_NAME>`: friendly mesh name in discovery.
 - `--region <REGION>`: region hint for discovery.
 - `--name <NAME>`: display name for this node.
-- `--max-vram <MAX_VRAM>`: cap VRAM used for planning and fit decisions.
+- `--max-vram <MAX_VRAM>`: cap VRAM used for planning and fit decisions. With `gpu.host_ram_offload = true` on a GPU host, the RAM-backed budget is added on top of the capped VRAM; on a CPU-only or unified-memory host the cap bounds the whole budget.
 - `--llama-flavor <LLAMA_FLAVOR>`: force backend binary flavor (`cpu|cuda|rocm|vulkan|metal`).
 - `--config <CONFIG>`: explicit config file path. The file applies on future
   starts or owner-control reloads, not to already running sessions.
 - `--owner-key <OWNER_KEY>`: keystore used to attest this runtime node.
 - `--owner-required`: fail startup if owner attestation cannot be loaded.
 - `--node-label <NODE_LABEL>`: attach a human label to this runtime node certificate.
-- `--trust-policy <TRUST_POLICY>`: override peer ownership trust policy.
+- `--trust-policy <TRUST_POLICY>`: override the trust policy stored in the
+  trust store (set with `auth trust policy`; `off` when unset).
 - `--trust-owner <TRUST_OWNER>`: add trusted owner IDs on top of the local trust store.
 - `--mesh-guardrails <MODE>`: server-side mesh guardrail mode for hosted
   Skippy backends (`disabled`, `metrics`, or `enforce`; default `disabled`).
@@ -254,6 +260,12 @@ webhook retry. See [LOGGING.md](LOGGING.md) for the operator workflow and
 privacy boundary.
 
 ## Commands
+
+### `completions`
+
+`mesh-llm completions <SHELL>` prints a shell completion script to stdout for `bash`, `zsh`, `fish`, `powershell`, or `elvish`. The command is hidden from `--help` and shows up under `--help-advanced`.
+
+Source the script in your shell profile, for example `source <(mesh-llm completions bash)` for bash. The other shells use their own equivalent forms: zsh also accepts `source <(mesh-llm completions zsh)` after `compinit` has run (the script calls `compdef`, which `compinit` defines), or save the output on `fpath` as `_mesh-llm` before `compinit` runs; fish: `mesh-llm completions fish | source`; PowerShell: `mesh-llm completions powershell | Out-String | Invoke-Expression`; elvish: save the output on its module search path, for example `mesh-llm completions elvish > ~/.local/share/elvish/lib/mesh-llm.elv`, and `use mesh-llm` in your `rc.elv`.
 
 ### `models`
 
@@ -475,6 +487,19 @@ Switches:
 - `--version <VERSION>`: install a specific release tag or version, for example `v0.60.0`.
 - `--flavor <FLAVOR>`: install or switch to a specific release bundle flavor (`cpu`, `cuda`, `rocm`, `vulkan`, or `metal`).
 - `--detect-flavor`: re-detect the best host backend flavor before selecting the release bundle. Cannot be combined with `--flavor`.
+- `--plugin-set <NAME>`: after the upgrade, explicitly install this catalog
+  plugin set (see [plugin sets](plugins/README.md#plugin-sets)). Conflicts
+  with `--skip-plugin-install`.
+- `--skip-plugin-install`: skip optional plugin installation and its prompt.
+  Required plugin repairs still run.
+- `--no-interactive`: never prompt; installs no optional plugins unless
+  `--plugin-set` names one.
+- `--no-default-plugins`: deprecated alias for `--skip-plugin-install`.
+
+The upgrade checks every installed plugin against the target host version and
+automatically repairs known-incompatible managed plugins from verified catalog
+pins; compatible plugins keep their versions, and an attended upgrade lists
+available updates with `mesh-llm plugins update <NAME>`.
 - `--auto-update`: available on most commands; when set, mesh-llm checks for a newer bundled release before proceeding.
 
 Without `--auto-update`, mesh-llm checks for a newer release and only shows it: as a notice at startup, and as the latest version in the web console.
@@ -513,7 +538,7 @@ Use this to inspect local GPU identity and capacity, including per-device VRAM, 
 
 With a dynamically loaded native runtime (`dynamic-native-runtime` is a default feature of `mesh-llm`, so default Linux and macOS release binaries behave the same as Windows), `gpus` first loads the runtime `serve` would select, from bundled and installed runtimes only (it never downloads one), so devices, stable IDs and memory are the ones the node uses. The `download` command and the `models` subcommands that report or resolve a local fit (`search`, `show`, `download`) do the same before sizing models; the other `models` subcommands skip the load. Loading the runtime costs a few seconds (about five with a Vulkan runtime on a laptop; unmeasured with CUDA). When no runtime can be loaded, `gpus` falls back to what the operating system reports and says so on stderr; that fallback can miss memory the runtime does use, such as the shared memory of an integrated GPU.
 
-After the per-device lines, `gpus` prints what this host would advertise to a mesh and where each byte went: the enumerated device memory, the driver reserve, a platform reserve on unified-memory hosts, the configured safety margin (`defaults.hardware.safety_margin_gb`, or the built-in 2 GB when unset), and the share left for mesh placement. On a host with accelerator memory the local fit plans on that memory only, unless `gpu.host_ram_offload = true` lets it also count system RAM; `gpus` then lists the RAM-backed budget, and otherwise says what the setting would add. Either way that budget feeds the local fit only and is never advertised as accelerator capacity. A CPU-only host keeps its RAM-backed budget regardless. `--json` carries the same figures under `advertised_memory`, with `host_ram_offload` stating the setting. A `serve --max-vram` ceiling is not applied here, so the usable share shown is the uncapped one.
+On an integrated GPU outside Metal, the device memory shown is already capped at its dedicated memory plus the RAM free when the node starts, so it moves with what other programs use at that moment. After the per-device lines, `gpus` prints what this host would advertise to a mesh and where each byte went: the enumerated device memory, the driver reserve, a platform reserve on unified-memory hosts, the configured safety margin (`defaults.hardware.safety_margin_gb`, or the built-in 2 GB when unset), and the share left for mesh placement. On a host with accelerator memory the local fit plans on that memory only, unless `gpu.host_ram_offload = true` lets it also count system RAM; `gpus` then lists the RAM-backed budget, and otherwise says what the setting would add. Either way that budget feeds the local fit only and is never advertised as accelerator capacity. A CPU-only host keeps its RAM-backed budget regardless. `--json` carries the same figures under `advertised_memory`, with `host_ram_offload` stating the setting. A `serve --max-vram` ceiling is not applied here, so the usable share shown is the uncapped one.
 
 ### `benchmark tune`
 
@@ -597,6 +622,7 @@ Use this to inspect model status from a running local runtime.
 Switches:
 
 - `--port <PORT>`: target management/API port (default `3131`).
+- `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`.
 
 ### `private`
 
@@ -861,11 +887,16 @@ alias for scripts that used the older singular spelling.
 
 Subcommands:
 
-- `plugins install <REFERENCE>`: install from a catalog name, GitHub
-  `owner/repository`, or GitHub URL.
+- `plugins install <REFERENCE>...`: install one or more plugins from catalog
+  names, GitHub `owner/repository` references, or GitHub URLs. References are
+  installed in the order given; the command stops at the first failure and
+  keeps the installs of other plugins that already succeeded. Two references
+  to the same plugin share one install directory and metadata record, so the
+  later reference replaces the earlier version. To install plugins together,
+  list them in one command: `mesh-llm plugins install <NAME> <NAME>`.
 - `plugins install --archive <PATH> --name <NAME> [--version <VERSION>]`:
   install a local `.tar.gz` or `.zip` release archive. `--name` is required;
-  `--version` defaults to `dev`. These flags conflict with `<REFERENCE>`.
+  `--version` defaults to `dev`. These flags conflict with `<REFERENCE>...`.
 - `plugins update <NAME>`: install the latest compatible release for an
   installed plugin.
 - `plugins enable <NAME>`: mark an installed plugin runnable by mesh-llm.
@@ -875,8 +906,43 @@ Subcommands:
   metadata.
 - `plugins info <NAME>`: show source, version, target, path, and latest known
   status for an installed or configured plugin.
+- `plugins sets list`: list the catalog's named plugin sets. Read-only; needs
+  no running node.
+- `plugins sets show <NAME>`: show one set's membership, descriptions,
+  versions, and platform availability.
+- `plugins sets install <NAME>`: install the set's current eligible members
+  once; idempotent, and a partial failure reports every member and exits
+  nonzero.
 - `plugins search [QUERY]`: search the configured plugin catalog.
-- `plugins list`: list installed, auto-registered, and configured plugins.
+- `plugins list`: list installed, auto-registered, and configured plugins. Each
+  row starts with the plugin name. Installed rows carry `version=`, `state=`, and
+  `source=`; `state=` is the store's own enabled flag. `kind=runtime` rows are
+  plugins the node itself serves or launches: a non-empty `command=` is the
+  command mesh-llm would launch for the plugin (built-ins such as blobstore
+  re-execute mesh-llm itself; plugins served in process show empty
+  `command=` and `args=`). Inactive plugins show `kind=installed`
+  (store package) or `kind=external` (an optional `[[plugin]]` entry with no
+  command and no installed package to run) with `state=` and `error=` instead.
+  When any row printed, a short legend on stderr follows the rows.
+  `plugins info <name>` prints per-plugin detail. Example (`stderr` shown after
+  the `stdout` rows):
+
+  ```text
+  $ mesh-llm plugins list
+  blobstore	kind=runtime	command=/Users/me/.local/bin/mesh-llm	args=--log-format json --plugin blobstore
+  image-tools	kind=external	state=missing	error=optional plugin not loaded: Plugin 'image-tools' is external. Run `mesh-llm plugins install image-tools` or set `command` to the plugin binary.
+
+      Each row starts with the plugin name.
+      Rows with version= and source= are packages in the plugin store; state=
+      says whether the store has that package enabled.
+      Rows with kind=runtime are plugins the node itself serves or launches.
+      Inactive plugins show kind=installed (store package) or kind=external
+      (an optional `[[plugin]]` entry with no command and no installed
+      package to run) instead, with state=/error= giving the reason.
+      A non-empty command= is the command mesh-llm would launch for the plugin.
+
+      Run `plugins info <name>` for per-plugin detail.
+  ```
 
 Local archives are for authoring and validation. Rebuild and reinstall them;
 `plugins update` remains a GitHub release workflow.

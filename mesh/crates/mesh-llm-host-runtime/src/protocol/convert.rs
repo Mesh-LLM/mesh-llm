@@ -11,44 +11,43 @@ use std::collections::{HashMap, HashSet};
 
 mod served_descriptors;
 
+const STAGE_GENERATION_V17: &str = "stage-generation-17";
+
 /// Build the stage advertisement from this node's supported capabilities.
-fn skippy_stage_subprotocols(
-    artifact_transfer_supported: bool,
-    stage_protocol_generation_supported: bool,
-    status_list_supported: bool,
-    local_gguf_content_id_supported: bool,
-    persistent_lane_marker_supported: bool,
-) -> Vec<crate::proto::node::MeshSubprotocol> {
+fn skippy_stage_subprotocol(ann: &PeerAnnouncement) -> crate::proto::node::MeshSubprotocol {
     let mut features = vec![
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_CONTROL.to_string(),
         // No build-time variability to gate on, unlike artifact transfer: any
         // node running this code honours `StageLoad.last_stage_decode_batch`.
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_DECODE_BATCH_POLICY_V1.to_string(),
     ];
-    if local_gguf_content_id_supported {
+    // Membership can clear capabilities on unsigned relays for local
+    // scheduling. A V17 bundle that we relay still needs all of its features.
+    if ann.local_gguf_content_id_supported || ann.stage_protocol_v17_supported {
         features
             .push(skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_LOCAL_GGUF_CONTENT_ID_V1.to_string());
     }
-    if persistent_lane_marker_supported {
+    if ann.persistent_lane_marker_supported {
         features
             .push(skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_PERSISTENT_LANE_MARKER.to_string());
     }
-    if stage_protocol_generation_supported {
-        features.push(
-            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V17.to_string(),
-        );
+    if ann.stage_protocol_generation_supported {
+        features.push(skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_GENERATION.to_string());
     }
-    if artifact_transfer_supported {
+    if ann.stage_protocol_v17_supported {
+        features.push(STAGE_GENERATION_V17.to_string());
+    }
+    if ann.artifact_transfer_supported {
         features.push(skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_ARTIFACT_TRANSFER.to_string());
     }
-    if status_list_supported {
+    if ann.stage_status_list_supported || ann.stage_protocol_v17_supported {
         features.push(skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STATUS_LIST.to_string());
     }
-    vec![crate::proto::node::MeshSubprotocol {
+    crate::proto::node::MeshSubprotocol {
         name: skippy_protocol::STAGE_SUBPROTOCOL_NAME.to_string(),
         major: skippy_protocol::STAGE_SUBPROTOCOL_MAJOR,
         features,
-    }]
+    }
 }
 
 fn supports_skippy_artifact_transfer(subprotocols: &[crate::proto::node::MeshSubprotocol]) -> bool {
@@ -87,9 +86,12 @@ fn supports_decode_batch_policy(subprotocols: &[crate::proto::node::MeshSubproto
 }
 
 /// Accept a stage generation only when one descriptor contains its entire bundle.
-fn supports_skippy_stage_generation(subprotocols: &[crate::proto::node::MeshSubprotocol]) -> bool {
+fn supports_skippy_stage_generation(
+    subprotocols: &[crate::proto::node::MeshSubprotocol],
+    generation: &str,
+) -> bool {
     let required_features = [
-        skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V17,
+        generation,
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_CONTROL,
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STATUS_LIST,
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_LOCAL_GGUF_CONTENT_ID_V1,
@@ -347,8 +349,11 @@ fn local_model_metadata_to_proto(
                 values: values.clone(),
             }
         }),
-        output_modalities: metadata.output_modalities.clone(),
         workload_class: metadata.workload_class.map(local_workload_class_to_proto),
+        artifact_format: metadata.artifact_format.clone(),
+        operations: metadata.operations.clone(),
+        input_modalities: metadata.input_modalities.clone(),
+        output_modalities: metadata.output_modalities.clone(),
         architecture: metadata.architecture.clone(),
         parameter_size: metadata.parameter_size.clone(),
         parameter_count_b: metadata.parameter_count_b,
@@ -373,12 +378,15 @@ fn proto_model_metadata_to_local(
             .thinking_efforts
             .as_ref()
             .map(|efforts| efforts.values.clone()),
-        output_modalities: metadata.output_modalities.clone(),
         // Keep an explicit unknown descriptor: dropping it can re-enable the
         // legacy model-name fallback elsewhere in routing and gossip.
         workload_class: metadata
             .workload_class
             .and_then(proto_workload_class_to_local),
+        artifact_format: metadata.artifact_format.clone(),
+        operations: metadata.operations.clone(),
+        input_modalities: metadata.input_modalities.clone(),
+        output_modalities: metadata.output_modalities.clone(),
         architecture: metadata.architecture.clone(),
         parameter_size: metadata.parameter_size.clone(),
         parameter_count_b: metadata.parameter_count_b,
@@ -410,6 +418,8 @@ fn local_workload_class_to_proto(workload: crate::mesh::ModelWorkloadClass) -> i
         Local::DocumentOcr => Proto::DocumentOcr as i32,
         Local::ImageTextSimilarity => Proto::ImageTextSimilarity as i32,
         Local::DepthEstimation => Proto::DepthEstimation as i32,
+        Local::ImageClassification => Proto::ImageClassification as i32,
+        Local::Transcription => Proto::Transcription as i32,
         // Preserve explicit denial when relaying metadata. Zero is the legacy
         // unspecified value and must not erase an unknown workload.
         Local::Unknown => -1,
@@ -432,6 +442,8 @@ fn proto_workload_class_to_local(value: i32) -> Option<crate::mesh::ModelWorkloa
         Ok(Proto::DocumentOcr) => Some(Local::DocumentOcr),
         Ok(Proto::ImageTextSimilarity) => Some(Local::ImageTextSimilarity),
         Ok(Proto::DepthEstimation) => Some(Local::DepthEstimation),
+        Ok(Proto::ImageClassification) => Some(Local::ImageClassification),
+        Ok(Proto::Transcription) => Some(Local::Transcription),
         Ok(Proto::Unspecified) => None,
         Err(_) => Some(Local::Unknown),
     }
@@ -889,6 +901,7 @@ pub(crate) fn local_ann_to_proto_ann(
                     terms: r.terms.clone(),
                 })
                 .collect(),
+            receipts: descriptor.receipts.then_some(true),
             capabilities: Some(crate::proto::node::ModelCapabilities {
                 vision: local_capability_level_to_proto(descriptor.capabilities.vision),
                 reasoning: local_capability_level_to_proto(descriptor.capabilities.reasoning),
@@ -997,13 +1010,7 @@ pub(crate) fn local_ann_to_proto_ann(
             .map(local_throughput_hint_to_proto)
             .collect(),
         subprotocols: {
-            let mut subprotocols = skippy_stage_subprotocols(
-                ann.artifact_transfer_supported,
-                ann.stage_protocol_generation_supported,
-                ann.stage_status_list_supported,
-                ann.local_gguf_content_id_supported,
-                ann.persistent_lane_marker_supported,
-            );
+            let mut subprotocols = vec![skippy_stage_subprotocol(&ann)];
             if ann.plugin_origin_signature_supported {
                 subprotocols.push(crate::proto::node::MeshSubprotocol {
                     name: mesh_llm_protocol::PLUGIN_MESH_SUBPROTOCOL.into(),
@@ -1276,7 +1283,14 @@ pub(crate) fn proto_ann_to_local(
             .as_ref()
             .and_then(|proof| crate::DirectNodeAdmissionProof::from_proto(proof).ok()),
         artifact_transfer_supported: supports_skippy_artifact_transfer(&pa.subprotocols),
-        stage_protocol_generation_supported: supports_skippy_stage_generation(&pa.subprotocols),
+        stage_protocol_generation_supported: supports_skippy_stage_generation(
+            &pa.subprotocols,
+            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_GENERATION,
+        ),
+        stage_protocol_v17_supported: supports_skippy_stage_generation(
+            &pa.subprotocols,
+            STAGE_GENERATION_V17,
+        ),
         stage_status_list_supported: supports_skippy_status_list(&pa.subprotocols),
         local_gguf_content_id_supported: supports_local_gguf_content_id(&pa.subprotocols),
         decode_batch_policy_supported: supports_decode_batch_policy(&pa.subprotocols),
@@ -1431,7 +1445,7 @@ fn full_config_toml_to_mesh(
         return Ok(None);
     };
 
-    let mut parsed = crate::plugin::parse_config_toml(config_toml)
+    let mut parsed = mesh_llm_config::parse_config_toml(config_toml)
         .context("invalid full config_toml payload")?;
     if parsed.version.is_none() {
         parsed.version = Some(snapshot.version);
@@ -1491,10 +1505,10 @@ fn legacy_proto_config_to_mesh(
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            exclusive_gpu: None,
             openai_exchange_grant: None,
             command: p.command.clone(),
             args: p.args.clone(),
-            url: None,
             models: None,
             settings: Default::default(),
             startup: Default::default(),
@@ -1520,12 +1534,14 @@ fn legacy_proto_config_to_mesh(
         request_tiers: Default::default(),
         telemetry: Default::default(),
         analytics: Default::default(),
+        network: Default::default(),
         updates: Default::default(),
         defaults: None,
         runtime: Default::default(),
         models,
         plugins,
         logging: Default::default(),
+        receipts: Default::default(),
         extra: Default::default(),
     };
     if let Some(mode) = snapshot
@@ -1657,6 +1673,10 @@ mod tests {
             crate::mesh::ModelWorkloadClass::Decision,
             crate::mesh::ModelWorkloadClass::SpeechRecognition,
             crate::mesh::ModelWorkloadClass::DocumentOcr,
+            crate::mesh::ModelWorkloadClass::ImageTextSimilarity,
+            crate::mesh::ModelWorkloadClass::DepthEstimation,
+            crate::mesh::ModelWorkloadClass::ImageClassification,
+            crate::mesh::ModelWorkloadClass::Transcription,
             crate::mesh::ModelWorkloadClass::Unknown,
         ] {
             let local = crate::mesh::ServedModelMetadata {

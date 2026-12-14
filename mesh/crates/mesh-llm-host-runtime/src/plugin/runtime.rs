@@ -1,13 +1,12 @@
 mod bound_operation;
+pub(crate) mod default_plugin_policy;
 mod request;
 mod request_dispatch;
 
 use super::config::{ExternalPluginSpec, PluginHostMode};
 use super::plugin_manifest_overview;
 use super::support::{PluginTimeout, plugin_error, serialize_params, summarize_capabilities};
-use super::transport::{
-    LocalListener, LocalStream, bind_local_listener, connection_loop, reject_remote_control,
-};
+use super::transport::{LocalListener, LocalStream, bind_local_listener, connection_loop};
 use super::{
     PROTOCOL_VERSION, PluginMeshEvent, PluginRpcBridge, PluginSummary, PluginWebUiState,
     PluginWebUiStateInput, REQUEST_TIMEOUT_SECS, ToolCallResult, ToolSummary,
@@ -43,13 +42,14 @@ mod start_announce;
 mod start_announce_tests;
 pub(crate) mod status_publication;
 
+use self::default_plugin_policy::{recorded_surfaces, restrict_default_plugin};
 use self::status_publication::StatusDeclaration;
 
 /// How long a stopping plugin waits to tell the node to withdraw its key.
 const PLUGIN_STOPPED_SEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
 
 pub(crate) struct ExternalPlugin {
-    spec: ExternalPluginSpec,
+    pub(super) spec: ExternalPluginSpec,
     installed_artifact_sha256: Option<String>,
     authenticated_peer: Arc<AtomicBool>,
     web_ui_enabled: Arc<Mutex<Option<bool>>>,
@@ -76,6 +76,14 @@ pub(crate) struct ExternalPlugin {
     next_generation: AtomicU64,
     /// Serves this plugin as a task in this process instead of a child.
     in_process: Option<super::InProcessPluginRunner>,
+    /// The peer evidence verifier its first initialized generation declared,
+    /// which every later generation must declare too.
+    peer_evidence_verifier: std::sync::OnceLock<Option<proto::PeerEvidenceVerifierManifest>>,
+    observed_models: Arc<
+        std::sync::OnceLock<
+            Arc<super::inference_observation::plugin_endpoint::PluginModelReadinessTracker>,
+        >,
+    >,
 }
 
 pub(crate) struct PluginRuntime {
@@ -178,6 +186,8 @@ impl ExternalPlugin {
             next_request_id: AtomicU64::new(1),
             next_generation: AtomicU64::new(1),
             in_process,
+            peer_evidence_verifier: Default::default(),
+            observed_models: Arc::new(std::sync::OnceLock::new()),
         };
         if spec.startup.lazy_start {
             plugin.mark_deferred().await;
@@ -272,9 +282,6 @@ impl ExternalPlugin {
         child.env("MESH_LLM_PLUGIN_ENDPOINT", endpoint);
         child.env("MESH_LLM_PLUGIN_TRANSPORT", transport);
         child.env("MESH_LLM_PLUGIN_NAME", &self.spec.name);
-        if let Some(ref url) = self.spec.url {
-            child.env("MESH_LLM_PLUGIN_URL", url);
-        }
         for (key, value) in &self.spec.env {
             child.env(key, value);
         }
@@ -344,6 +351,7 @@ impl ExternalPlugin {
             outbound_tx_for_runtime,
             generation,
             self.authenticated_peer.clone(),
+            self.observed_models.clone(),
         ));
         *self.runtime.lock().await = Some(PluginRuntime {
             managed_models,
@@ -392,6 +400,7 @@ impl ExternalPlugin {
                         mesh_llm_plugin::host_capabilities::LOCAL_INFERENCE_OBSERVATION.to_string(),
                         mesh_llm_plugin::host_capabilities::LOCAL_CHANNELS.to_string(),
                         mesh_llm_plugin::host_capabilities::REQUEST_TRANSFORM.to_string(),
+                        mesh_llm_plugin::peer_evidence::HOST_CAPABILITY.to_string(),
                     ],
                 }),
                 Some(self.spec.startup.init_timeout()),
@@ -405,7 +414,7 @@ impl ExternalPlugin {
         generation: u64,
         response: proto::Envelope,
     ) -> Result<proto::InitializeResponse> {
-        let init = match response.payload {
+        let mut init = match response.payload {
             Some(proto::envelope::Payload::InitializeResponse(resp)) => resp,
             Some(proto::envelope::Payload::ErrorResponse(err))
                 if err.code == STARTUP_DISABLED_ERROR_CODE =>
@@ -425,6 +434,26 @@ impl ExternalPlugin {
                 self.spec.name
             ),
         };
+        // A legacy default-managed install keeps only the surfaces it was
+        // reviewed with; a record that narrowed its grants keeps only those.
+        // `recorded_surfaces` decides what the record grants: a stored list is
+        // the whole of it, and only an absent one leaves the live declaration
+        // untouched.
+        let recorded_grants = self
+            .spec
+            .installed_metadata
+            .as_ref()
+            .and_then(recorded_surfaces);
+        if let Some(grants) = recorded_grants {
+            let removed = restrict_default_plugin(&mut init, &grants, &[]);
+            if !removed.is_empty() {
+                tracing::warn!(
+                    plugin = %self.spec.name,
+                    removed = %removed.join(", "),
+                    "Removed what this plugin's recorded surface grants do not allow"
+                );
+            }
+        }
         self.validate_initialize_response(&init)?;
         Ok(init)
     }
@@ -445,6 +474,12 @@ impl ExternalPlugin {
                 PROTOCOL_VERSION
             );
         }
+        let verifier = super::peer_evidence::validate_startup(&self.spec, init.manifest.as_ref())?;
+        super::peer_evidence::validate_generation(
+            verifier,
+            self.authenticated_peer.load(Ordering::Acquire),
+            &self.peer_evidence_verifier,
+        )?;
         if let Some(manifest) = &init.manifest {
             socket_auth::validate_lifecycle_declaration(
                 manifest.openai_exchange_hook.is_some(),
@@ -537,7 +572,7 @@ impl ExternalPlugin {
         }
     }
 
-    async fn ensure_running(&self) -> Result<()> {
+    pub(in crate::plugin) async fn ensure_running(&self) -> Result<()> {
         self.reject_shutdown()?;
         if let Some(reason) = self.disabled_reason().await {
             bail!("Plugin '{}' is disabled: {}", self.spec.name, reason);
@@ -566,7 +601,7 @@ impl ExternalPlugin {
         #[cfg(test)]
         if let Some(address) = self
             .spec
-            .url
+            .test_url
             .as_deref()
             .and_then(|url| url.strip_prefix("test+tcp://"))
         {
@@ -582,10 +617,11 @@ impl ExternalPlugin {
             return self.finish_startup(generation, outbound_tx, pending).await;
         }
 
-        if let Some(remote_url) = self.spec.url.as_deref()
+        #[cfg(test)]
+        if let Some(remote_url) = self.spec.test_url.as_deref()
             && url::Url::parse(remote_url).is_ok_and(|url| url.scheme() == "tcp")
         {
-            return reject_remote_control(remote_url);
+            return super::transport::reject_remote_control(remote_url);
         }
 
         let listener = bind_local_listener(&self.instance_id, &self.spec.name).await?;
@@ -887,6 +923,28 @@ impl ExternalPlugin {
         bail!("Plugin '{}' is not accepting {}", self.spec.name, kind)
     }
 
+    /// Runs `f` while connection `generation` is the running one, holding the
+    /// runtime so that it cannot be replaced or stopped meanwhile.
+    pub(crate) async fn while_running<R>(
+        &self,
+        generation: u64,
+        f: impl FnOnce() -> R,
+    ) -> Option<R> {
+        let runtime = self.runtime.lock().await;
+        runtime
+            .as_ref()
+            .filter(|runtime| runtime.generation == generation)?;
+        Some(f())
+    }
+
+    /// The peer evidence verifier this plugin's first initialized generation
+    /// declared.
+    pub(crate) fn declared_peer_evidence_verifier(
+        &self,
+    ) -> Option<&proto::PeerEvidenceVerifierManifest> {
+        self.peer_evidence_verifier.get().and_then(Option::as_ref)
+    }
+
     async fn runtime_handles(
         &self,
     ) -> Result<(
@@ -905,7 +963,43 @@ impl ExternalPlugin {
         ))
     }
 
-    async fn handle_runtime_failure(&self, generation: Option<u64>, reason: String) {
+    pub(crate) fn attach_observed_models(
+        &self,
+        tracker: Arc<super::inference_observation::plugin_endpoint::PluginModelReadinessTracker>,
+    ) {
+        let _ = self.observed_models.set(tracker);
+    }
+
+    pub(crate) async fn current_generation(&self) -> Option<u64> {
+        self.runtime.lock().await.as_ref().map(|r| r.generation)
+    }
+
+    pub(crate) async fn sync_observed_models_if_generation(
+        &self,
+        expected_generation: Option<u64>,
+        models: std::collections::BTreeSet<String>,
+    ) -> bool {
+        let runtime = self.runtime.lock().await;
+        let current_generation = runtime.as_ref().map(|r| r.generation);
+        if current_generation != expected_generation {
+            return false;
+        }
+        let effective_models = if current_generation.is_some() {
+            models
+        } else {
+            std::collections::BTreeSet::new()
+        };
+        if let Some(tracker) = self.observed_models.get() {
+            tracker.sync_plugin_models(&self.spec.name, effective_models);
+        }
+        true
+    }
+
+    pub(in crate::plugin) async fn handle_runtime_failure(
+        &self,
+        generation: Option<u64>,
+        reason: String,
+    ) {
         let reason = crate::logging::policy::redact_urls_in_text(&reason);
         let failed_runtime = {
             let mut runtime = self.runtime.lock().await;
@@ -931,6 +1025,9 @@ impl ExternalPlugin {
             drop(summary);
             self.runtime_data_producer
                 .clear_plugin_reports(&self.spec.name);
+            if let Some(tracker) = self.observed_models.get() {
+                tracker.clear_plugin(&self.spec.name);
+            }
             failed_runtime
         };
         if let Some(runtime) = failed_runtime {
@@ -993,6 +1090,9 @@ impl ExternalPlugin {
         .flatten();
         if disabled_runtime.is_some() {
             self.authenticated_peer.store(false, Ordering::Release);
+            if let Some(tracker) = self.observed_models.get() {
+                tracker.clear_plugin(&self.spec.name);
+            }
         }
         drop(runtime);
         if let Some(runtime) = disabled_runtime {

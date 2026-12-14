@@ -66,9 +66,13 @@ async fn a_model_rejected_before_routing_is_counted_in_request_telemetry() {
         model_name: Some(model.to_owned()),
         request_object_request_ids: Vec::new(),
         response_adapter: proxy::ResponseAdapter::OpenAiChatCompletionsJson,
+        responses_turn: None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")

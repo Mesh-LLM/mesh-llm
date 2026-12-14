@@ -5,13 +5,14 @@ use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
+use tokio::sync::watch;
 
 #[path = "response_metadata.rs"]
 mod response_metadata;
 #[path = "response_safety.rs"]
 mod response_safety;
 #[path = "response_wire_bytes.rs"]
-mod response_wire_bytes;
+pub(crate) mod response_wire_bytes;
 use response_metadata::ResponseMetadata;
 pub(crate) use response_safety::{ImageResponseSafetyPlan, ResponseSafetyBuffer};
 use response_safety::{ResponseSafetyState, unavailable_stream};
@@ -68,11 +69,45 @@ pub(crate) enum ClientStream {
         anthropic: bool,
         prefix: std::io::Cursor<Vec<u8>>,
     },
+    /// Bounded in-process response capture used by persistent ingress
+    /// adapters. Dropping the reader signals the ordinary downstream
+    /// disconnect path so local and remote generation are cancelled.
+    Capture {
+        stream: tokio::io::DuplexStream,
+        disconnected: watch::Receiver<bool>,
+    },
+    /// Bytes consumed while parsing an upgraded HTTP head, replayed before
+    /// reads resume from the underlying stream.
+    Prefixed {
+        stream: Box<ClientStream>,
+        prefix: std::io::Cursor<Vec<u8>>,
+    },
     /// Discards every byte written and reports immediate EOF on read, with no
     /// real downstream socket behind it.
     ///
     /// Also used as a temporary placeholder when wrapping a stream.
     Null,
+}
+
+pub(crate) struct CapturedResponseStream {
+    stream: tokio::io::DuplexStream,
+    disconnected: watch::Sender<bool>,
+}
+
+impl Drop for CapturedResponseStream {
+    fn drop(&mut self) {
+        let _ = self.disconnected.send(true);
+    }
+}
+
+impl AsyncRead for CapturedResponseStream {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.get_mut().stream).poll_read(cx, buf)
+    }
 }
 
 impl From<TcpStream> for ClientStream {
@@ -98,6 +133,31 @@ impl ClientStream {
                 stream.require_image_safety(plan)
             }
             _ => Err(std::io::Error::other("image safety ingress is unavailable")),
+        }
+    }
+
+    pub(crate) fn capture_pair(capacity: usize) -> (Self, CapturedResponseStream) {
+        let (writer, reader) = tokio::io::duplex(capacity.max(1));
+        let (disconnect_tx, disconnect_rx) = watch::channel(false);
+        (
+            Self::Capture {
+                stream: writer,
+                disconnected: disconnect_rx,
+            },
+            CapturedResponseStream {
+                stream: reader,
+                disconnected: disconnect_tx,
+            },
+        )
+    }
+
+    pub(crate) fn with_read_prefix(self, prefix: Vec<u8>) -> Self {
+        if prefix.is_empty() {
+            return self;
+        }
+        Self::Prefixed {
+            stream: Box::new(self),
+            prefix: std::io::Cursor::new(prefix),
         }
     }
 
@@ -157,7 +217,43 @@ impl ClientStream {
         }
     }
 
+    /// Observe the bytes written from here on with `observer` too, until
+    /// [`Self::stop_observing`].
+    pub(crate) fn observe(&mut self, observer: Arc<dyn WireBytesObserver>) {
+        let original = std::mem::replace(self, Self::Null);
+        *self = original.with_wire_bytes_observer(observer);
+    }
+
+    /// Stop observing with `observer`, wherever a later wrapper put its
+    /// layer. The observer is finished as cancelled unless the response it
+    /// saw already ended.
+    pub(crate) fn stop_observing(&mut self, observer: &Arc<dyn WireBytesObserver>) {
+        match self {
+            // The real observer must see only the response eventually released
+            // by ingress, including its final transport outcome.
+            Self::Safety { state } if state.is_armed() => {}
+            Self::Safety { state } => {
+                if let Some(stream) = state.stream.lock().unwrap().as_mut() {
+                    stream.stop_observing(observer);
+                }
+            }
+            Self::Observed { tap, .. } if tap.observes(observer) => {
+                let Self::Observed { stream, .. } = std::mem::replace(self, Self::Null) else {
+                    unreachable!("matched above");
+                };
+                *self = *stream;
+            }
+            Self::Observed { stream, .. } | Self::Metadata { stream, .. } => {
+                stream.stop_observing(observer);
+            }
+            _ => {}
+        }
+    }
+
     /// Mark upstream timeout/cancellation explicitly before transport shutdown.
+    /// Every observer on the stream is told, not only the outermost: a
+    /// layer added for one attempt (`Self::observe`) must not hide the
+    /// outcome from the exchange session below it.
     pub(crate) fn finish_wire_bytes(&mut self, incomplete: WireBytesIncomplete) {
         match self {
             // The real observer must see only the response eventually released
@@ -168,11 +264,19 @@ impl ClientStream {
                     stream.finish_wire_bytes(incomplete);
                 }
             }
-            Self::Observed { tap, .. } => tap.finish(Some(incomplete)),
-            Self::Metadata { stream, .. } => stream.finish_wire_bytes(incomplete),
+            Self::Observed { stream, tap } => {
+                tap.finish(Some(incomplete));
+                stream.finish_wire_bytes(incomplete);
+            }
+            Self::Metadata { stream, .. } | Self::Prefixed { stream, .. } => {
+                stream.finish_wire_bytes(incomplete);
+            }
             _ => {}
         }
     }
+
+    /// Report a host-observed execution outcome to every observer on the
+    /// stream.
     pub(crate) fn record_exchange_outcome(&self, outcome: &str) {
         match self {
             Self::Safety { state } if state.is_armed() => {}
@@ -181,8 +285,13 @@ impl ClientStream {
                     stream.record_exchange_outcome(outcome);
                 }
             }
-            Self::Observed { tap, .. } => tap.execution_outcome(outcome),
-            Self::Metadata { stream, .. } => stream.record_exchange_outcome(outcome),
+            Self::Observed { stream, tap } => {
+                tap.execution_outcome(outcome);
+                stream.record_exchange_outcome(outcome);
+            }
+            Self::Metadata { stream, .. } | Self::Prefixed { stream, .. } => {
+                stream.record_exchange_outcome(outcome);
+            }
             _ => {}
         }
     }
@@ -200,10 +309,11 @@ impl ClientStream {
             }
             Self::Metadata { stream, .. } => stream.set_client_path(path),
             Self::Observed { stream, .. } => stream.set_client_path(path),
+            Self::Prefixed { stream, .. } => stream.set_client_path(path),
             Self::Tcp { anthropic, .. } | Self::Quic { anthropic, .. } => *anthropic = messages,
             // The discard sink answers no client, so it has no response
             // dialect to switch.
-            Self::Null => {}
+            Self::Capture { .. } | Self::Null => {}
         }
     }
 
@@ -217,8 +327,9 @@ impl ClientStream {
                 .is_some_and(Self::is_anthropic),
             Self::Metadata { stream, .. } => stream.is_anthropic(),
             Self::Observed { stream, .. } => stream.is_anthropic(),
+            Self::Prefixed { stream, .. } => stream.is_anthropic(),
             Self::Tcp { anthropic, .. } | Self::Quic { anthropic, .. } => *anthropic,
-            Self::Null => false,
+            Self::Capture { .. } | Self::Null => false,
         }
     }
 
@@ -234,8 +345,9 @@ impl ClientStream {
                 .is_some_and(Self::is_mesh_peer),
             Self::Metadata { stream, .. } => stream.is_mesh_peer(),
             Self::Observed { stream, .. } => stream.is_mesh_peer(),
+            Self::Prefixed { stream, .. } => stream.is_mesh_peer(),
             Self::Quic { .. } => true,
-            Self::Tcp { .. } | Self::Null => false,
+            Self::Tcp { .. } | Self::Capture { .. } | Self::Null => false,
         }
     }
 
@@ -272,8 +384,9 @@ impl ClientStream {
                 .set_nodelay(nodelay),
             Self::Metadata { stream, .. } => stream.set_nodelay(nodelay),
             Self::Observed { stream, .. } => stream.set_nodelay(nodelay),
+            Self::Prefixed { stream, .. } => stream.set_nodelay(nodelay),
             Self::Tcp { stream, .. } => stream.set_nodelay(nodelay),
-            Self::Quic { .. } => Ok(()),
+            Self::Quic { .. } | Self::Capture { .. } => Ok(()),
             Self::Null => Ok(()),
         }
     }
@@ -296,6 +409,7 @@ impl ClientStream {
             }
             Self::Metadata { stream, .. } => Box::pin(stream.wait_for_response_disconnect()).await,
             Self::Observed { stream, .. } => Box::pin(stream.wait_for_response_disconnect()).await,
+            Self::Prefixed { stream, .. } => Box::pin(stream.wait_for_response_disconnect()).await,
             Self::Tcp { stream, .. } => match wait_for_tcp_disconnect(stream).await {
                 TcpDisconnectWatch::Disconnected => true,
                 TcpDisconnectWatch::PipelinedBytes => std::future::pending::<bool>().await,
@@ -304,10 +418,43 @@ impl ClientStream {
                 Ok(Some(_)) | Err(_) => true,
                 Ok(None) => std::future::pending::<bool>().await,
             },
+            Self::Capture { disconnected, .. } => {
+                let mut disconnected = disconnected.clone();
+                if *disconnected.borrow() {
+                    return true;
+                }
+                match disconnected.changed().await {
+                    Ok(()) => *disconnected.borrow(),
+                    Err(_) => true,
+                }
+            }
             // No real client to disconnect -- never report one, so a relay
             // into the discard sink always runs to its own natural completion
             // instead of racing a phantom cancellation.
             Self::Null => std::future::pending::<bool>().await,
+        }
+    }
+
+    /// A separately owned disconnect signal for response relays that already
+    /// hold `&mut self` while waiting on an upstream body.
+    ///
+    /// Socket transports discover disconnects through their own read/write
+    /// operations. In-process capture has an independent reader whose drop is
+    /// the downstream cancellation signal, so its receiver can be cloned and
+    /// raced against a blocked upstream read without borrowing this stream.
+    pub(crate) fn captured_response_disconnect(&self) -> Option<watch::Receiver<bool>> {
+        match self {
+            Self::Metadata { stream, .. }
+            | Self::Observed { stream, .. }
+            | Self::Prefixed { stream, .. } => stream.captured_response_disconnect(),
+            Self::Safety { state } => state
+                .stream
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(Self::captured_response_disconnect),
+            Self::Capture { disconnected, .. } => Some(disconnected.clone()),
+            Self::Tcp { .. } | Self::Quic { .. } | Self::Null => None,
         }
     }
 
@@ -322,10 +469,15 @@ impl ClientStream {
                 .peer_addr(),
             Self::Metadata { stream, .. } => stream.peer_addr(),
             Self::Observed { stream, .. } => stream.peer_addr(),
+            Self::Prefixed { stream, .. } => stream.peer_addr(),
             Self::Tcp { stream, .. } => stream.peer_addr(),
             Self::Quic { .. } => Err(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,
                 "QUIC ingress does not expose a socket address",
+            )),
+            Self::Capture { .. } => Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "in-process response capture has no socket address",
             )),
             Self::Null => Err(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,
@@ -348,6 +500,18 @@ impl AsyncRead for ClientStream {
             },
             Self::Metadata { stream, .. } => Pin::new(stream.as_mut()).poll_read(cx, buf),
             Self::Observed { stream, .. } => Pin::new(stream.as_mut()).poll_read(cx, buf),
+            Self::Prefixed { stream, prefix } => {
+                let position = prefix.position() as usize;
+                let bytes = prefix.get_ref();
+                if position < bytes.len() {
+                    let count = buf.remaining().min(bytes.len() - position);
+                    buf.put_slice(&bytes[position..position + count]);
+                    prefix.set_position((position + count) as u64);
+                    Poll::Ready(Ok(()))
+                } else {
+                    Pin::new(stream.as_mut()).poll_read(cx, buf)
+                }
+            }
             Self::Tcp { stream, .. } => Pin::new(stream).poll_read(cx, buf),
             Self::Quic { stream, prefix, .. } => {
                 let position = prefix.position() as usize;
@@ -361,6 +525,7 @@ impl AsyncRead for ClientStream {
                     Pin::new(stream).poll_read(cx, buf)
                 }
             }
+            Self::Capture { stream, .. } => Pin::new(stream).poll_read(cx, buf),
             // Immediate EOF -- 0 bytes filled, buf untouched -- rather than
             // pending forever, so nothing that unexpectedly tries to read a
             // request body back off this sink can hang.
@@ -397,8 +562,10 @@ impl AsyncWrite for ClientStream {
                 }
                 result
             }
+            Self::Prefixed { stream, .. } => Pin::new(stream.as_mut()).poll_write(cx, buf),
             Self::Tcp { stream, .. } => Pin::new(stream).poll_write(cx, buf),
             Self::Quic { stream, .. } => Pin::new(stream).poll_write(cx, buf),
+            Self::Capture { stream, .. } => Pin::new(stream).poll_write(cx, buf),
             // Discard -- claim the whole buffer was written, same as writing
             // to `/dev/null`, so callers see no backpressure and no error.
             Self::Null => Poll::Ready(Ok(buf.len())),
@@ -423,8 +590,10 @@ impl AsyncWrite for ClientStream {
                 }
                 result
             }
+            Self::Prefixed { stream, .. } => Pin::new(stream.as_mut()).poll_flush(cx),
             Self::Tcp { stream, .. } => Pin::new(stream).poll_flush(cx),
             Self::Quic { stream, .. } => Pin::new(stream).poll_flush(cx),
+            Self::Capture { stream, .. } => Pin::new(stream).poll_flush(cx),
             Self::Null => Poll::Ready(Ok(())),
         }
     }
@@ -449,8 +618,10 @@ impl AsyncWrite for ClientStream {
                 }
                 result
             }
+            Self::Prefixed { stream, .. } => Pin::new(stream.as_mut()).poll_shutdown(cx),
             Self::Tcp { stream, .. } => Pin::new(stream).poll_shutdown(cx),
             Self::Quic { stream, .. } => Pin::new(stream).poll_shutdown(cx),
+            Self::Capture { stream, .. } => Pin::new(stream).poll_shutdown(cx),
             Self::Null => Poll::Ready(Ok(())),
         }
     }
@@ -469,11 +640,15 @@ mod tests {
         bytes: Mutex<Vec<u8>>,
         terminals: Mutex<Vec<WireBytesCommitment>>,
         status: Mutex<Option<u16>>,
+        outcomes: Mutex<Vec<String>>,
     }
 
     impl WireBytesObserver for ByteRecorder {
         fn response_status(&self, status: u16) {
             *self.status.lock().unwrap() = Some(status);
+        }
+        fn execution_outcome(&self, outcome: &str) {
+            self.outcomes.lock().unwrap().push(outcome.to_owned());
         }
         fn try_chunk(&self, offset: u64, bytes: &[u8]) -> bool {
             let mut captured = self.bytes.lock().unwrap();
@@ -523,6 +698,46 @@ mod tests {
             observer.terminals.lock().unwrap().as_slice(),
             &[commit_wire_bytes(b"data: first\n\ndata: [DONE]\n\n")]
         );
+    }
+
+    /// The exchange session observes the whole response; an attempt adds its
+    /// own observer on top. A mid-stream failure must reach both, or the
+    /// session reads an until-close response that was cut short as complete
+    /// and loses the outcome label.
+    #[tokio::test]
+    async fn a_stream_failure_reaches_every_stacked_observer() {
+        use tokio::io::AsyncWriteExt;
+        let session = Arc::new(ByteRecorder::default());
+        let attempt = Arc::new(ByteRecorder::default());
+        let mut stream = ClientStream::null()
+            .with_wire_bytes_observer(session.clone())
+            .with_response_metadata(vec![("x-plugin-test".into(), "1".into())]);
+        let attempt_observer: Arc<dyn WireBytesObserver> = attempt.clone();
+        stream.observe(attempt_observer.clone());
+        // no Content-Length and no chunking: the entity runs until close
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: partial")
+            .await
+            .unwrap();
+        stream.record_exchange_outcome("transport_error");
+        stream.finish_wire_bytes(WireBytesIncomplete::TransportError);
+        stream.stop_observing(&attempt_observer);
+        stream.shutdown().await.unwrap();
+
+        for (name, observer) in [("session", &session), ("attempt", &attempt)] {
+            assert_eq!(
+                *observer.outcomes.lock().unwrap(),
+                ["transport_error"],
+                "{name} observer lost the outcome"
+            );
+            let terminals = observer.terminals.lock().unwrap();
+            assert_eq!(terminals.len(), 1, "{name} observer terminals");
+            assert_eq!(
+                terminals[0].incomplete,
+                Some(WireBytesIncomplete::TransportError),
+                "{name} observer read a truncated response as complete"
+            );
+        }
     }
 
     const TEST_ALPN: &[u8] = b"mesh-llm/client-stream-test/1";

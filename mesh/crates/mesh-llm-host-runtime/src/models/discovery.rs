@@ -173,8 +173,15 @@ async fn collect_peers(node: &mesh::Node, catalog: &mut BTreeMap<String, MeshMod
     // plugin declares is never routed to (`routing_table`, `routable_peers`),
     // so its provider is listed as unavailable here: `/v1/models` drops it,
     // while the catalog keeps the advertisement and its `requires` so a
-    // consumer can see what the node is missing.
+    // consumer can see what the node is missing. Likewise a provider whose
+    // signed evidence a verifier has not accepted is listed as unavailable.
     let supported_channels = node.supported_model_channels(&peers).await;
+    // A blocked peer is never routed to (`routable_peers`), so it is listed
+    // as unavailable too.
+    let now_ms = crate::network::peer_blocks::now_ms();
+    let mut eligible = peers.clone();
+    node.filter_current_peer_evidence(&mut eligible).await;
+    let eligible: BTreeSet<_> = eligible.iter().map(|peer| peer.id).collect();
     for (peer, live) in peers.into_iter().zip(liveness) {
         let mut names: BTreeSet<_> = peer.serving_models.iter().cloned().collect();
         names.extend(peer.hosted_models.iter().cloned());
@@ -197,6 +204,8 @@ async fn collect_peers(node: &mesh::Node, catalog: &mut BTreeMap<String, MeshMod
         for name in names {
             let available = live
                 && !paused
+                && eligible.contains(&peer.id)
+                && !node.peer_blocks.is_blocked(&peer.id, now_ms)
                 && mesh::routes_http_model(&peer, &name)
                 && !mesh::model_requires_unsupported_channel(&peer, &name, &supported_channels);
             insert_observations(
@@ -455,20 +464,30 @@ fn operations(class: Option<ModelWorkloadClass>) -> Vec<String> {
         Some(ModelWorkloadClass::DocumentOcr) => &["document_ocr"],
         Some(ModelWorkloadClass::ImageTextSimilarity) => &["image_text_similarity"],
         Some(ModelWorkloadClass::DepthEstimation) => &["depth_estimation"],
-        Some(ModelWorkloadClass::Decision) => &[],
+        Some(ModelWorkloadClass::ImageClassification) => &["image_classification"],
+        Some(ModelWorkloadClass::Transcription | ModelWorkloadClass::Decision) => &[],
         Some(ModelWorkloadClass::EncoderDecoder | ModelWorkloadClass::Unknown) | None => &[],
     };
     names.iter().map(|name| (*name).to_string()).collect()
 }
 
-fn descriptor_operations(descriptor: Option<&ServedModelDescriptor>) -> Vec<String> {
-    let class = descriptor
-        .and_then(|descriptor| descriptor.metadata.as_ref())
-        .and_then(|metadata| metadata.workload_class);
-    let mut names = operations(class);
+pub(crate) fn descriptor_operations(descriptor: Option<&ServedModelDescriptor>) -> Vec<String> {
+    let metadata = descriptor.and_then(|descriptor| descriptor.metadata.as_ref());
+    let class = metadata.and_then(|metadata| metadata.workload_class);
+    let mut names = metadata
+        .filter(|metadata| !metadata.operations.is_empty())
+        .map(|metadata| metadata.operations.clone())
+        .unwrap_or_else(|| operations(class));
     if let Some(descriptor) = descriptor {
-        if crate::network::openai::workload_routing::descriptor_supports_audio_upload(descriptor) {
-            names.extend(["transcription".to_string(), "translation".to_string()]);
+        for (path, operation) in [
+            ("/v1/audio/transcriptions", "transcription"),
+            ("/v1/audio/translations", "translation"),
+        ] {
+            if crate::network::openai::workload_routing::descriptor_supports_audio_upload(
+                descriptor, path,
+            ) {
+                names.push(operation.to_string());
+            }
         }
         if crate::network::openai::workload_routing::descriptor_supports_system_one(descriptor) {
             names.push("system_one".to_string());

@@ -15,14 +15,76 @@ pub(crate) type SeenSelections = Arc<StdMutex<Vec<(String, u64)>>>;
 /// Every `exchange_finished` event the plugin received.
 pub(crate) type SeenTerminals = Arc<StdMutex<Vec<serde_json::Value>>>;
 
+/// Every lifecycle callback, and every `openai.exchange.v1` channel message,
+/// the plugin received, in arrival order.
+pub(crate) type SeenJson = Arc<StdMutex<Vec<serde_json::Value>>>;
+
+/// [`attempt_policy_manager`] plus the full record of what the plugin saw.
+pub(crate) struct AttemptProbe {
+    pub(crate) manager: PluginManager,
+    pub(crate) terminals: SeenTerminals,
+    /// Every lifecycle callback event, whatever its phase.
+    pub(crate) lifecycle: SeenJson,
+    /// Every `openai.exchange.v1` message the host published, decoded.
+    pub(crate) channel: SeenJson,
+}
+
 /// Denies `backend_selected` attempts numbered `<= deny_through` (use
 /// `u64::MAX` to deny all), or fails the hook when `fail` is set.
 pub(crate) async fn attempt_policy_manager(
     deny_through: u64,
     fail: bool,
 ) -> (PluginManager, SeenSelections, SeenTerminals) {
+    let (probe, seen) = attempt_policy_probe(Some(deny_through), fail).await;
+    (probe.manager, seen, probe.terminals)
+}
+
+/// The same plugin as [`attempt_policy_manager`], which also declares the
+/// `openai.exchange.v1` channel, so a test sees both what the host's lifecycle
+/// callbacks and what its channel events say about one exchange. A
+/// `deny_through` of `None` admits every attempt, the typed attempt 0 included.
+pub(crate) async fn attempt_policy_probe(
+    deny_through: Option<u64>,
+    fail: bool,
+) -> (AttemptProbe, SeenSelections) {
+    policy_probe(deny_through, fail, PolicyDeny::default()).await
+}
+
+/// What the plugin's denies say. `at_received` denies the request on arrival
+/// instead of at `backend_selected`.
+#[derive(Clone, Default)]
+pub(crate) struct PolicyDeny {
+    pub(crate) at_received: bool,
+    pub(crate) status: Option<u16>,
+    pub(crate) reason: Option<String>,
+}
+
+/// A plugin that denies every request, or every dispatch, as `deny` says.
+pub(crate) async fn denying_policy_manager(deny: PolicyDeny) -> PluginManager {
+    let deny_through = (!deny.at_received).then_some(u64::MAX);
+    denying_policy_manager_through(deny_through, deny).await
+}
+
+/// A plugin that denies dispatches numbered `<= deny_through` as `deny` says.
+/// `Some(0)` denies only the typed backend's own attempt, past the ingress.
+pub(crate) async fn denying_policy_manager_through(
+    deny_through: Option<u64>,
+    deny: PolicyDeny,
+) -> PluginManager {
+    policy_probe(deny_through, false, deny).await.0.manager
+}
+
+async fn policy_probe(
+    deny_through: Option<u64>,
+    fail: bool,
+    deny: PolicyDeny,
+) -> (AttemptProbe, SeenSelections) {
     let seen: SeenSelections = Arc::default();
     let terminals: SeenTerminals = Arc::default();
+    let lifecycle: SeenJson = Arc::default();
+    let channel: SeenJson = Arc::default();
+    let lifecycle_sink = lifecycle.clone();
+    let channel_sink = channel.clone();
     let sink = seen.clone();
     let terminal_sink = terminals.clone();
     let runner: InProcessPluginRunner = Arc::new(move |stream| {
@@ -41,14 +103,33 @@ pub(crate) async fn attempt_policy_manager(
                 None::<String>,
             ),
         )
-        .with_manifest(mesh_llm_plugin::plugin_manifest![hook]);
+        .with_manifest(mesh_llm_plugin::plugin_manifest![
+            hook,
+            mesh_llm_plugin::mesh_channel("openai.exchange.v1")
+        ]);
         let sink = sink.clone();
         let terminal_sink = terminal_sink.clone();
-        let plugin =
-            SimplePlugin::new(metadata).with_openai_exchange_handler(move |_, event, _| {
+        let lifecycle_sink = lifecycle_sink.clone();
+        let channel_sink = channel_sink.clone();
+        let deny = deny.clone();
+        let plugin = SimplePlugin::new(metadata)
+            .on_channel_message(move |message, _| {
+                let channel_sink = channel_sink.clone();
+                Box::pin(async move {
+                    channel_sink
+                        .lock()
+                        .unwrap()
+                        .push(serde_json::from_slice(&message.body).unwrap());
+                    Ok(())
+                })
+            })
+            .with_openai_exchange_handler(move |_, event, _| {
                 let sink = sink.clone();
                 let terminal_sink = terminal_sink.clone();
+                let lifecycle_sink = lifecycle_sink.clone();
+                let deny = deny.clone();
                 Box::pin(async move {
+                    lifecycle_sink.lock().unwrap().push(event.clone());
                     let mut response_headers = Vec::new();
                     let decision = match event["phase"].as_str().unwrap() {
                         "backend_selected" => {
@@ -61,13 +142,14 @@ pub(crate) async fn attempt_policy_manager(
                                     "selected policy failed",
                                 ));
                             }
-                            if attempt <= deny_through {
+                            if deny_through.is_some_and(|through| attempt <= through) {
                                 response_headers.push((DENY_HEADER.into(), "1".into()));
                                 OpenAiAdmissionDecision::Deny
                             } else {
                                 OpenAiAdmissionDecision::Allow
                             }
                         }
+                        "request_received" if deny.at_received => OpenAiAdmissionDecision::Deny,
                         "request_received" => OpenAiAdmissionDecision::Allow,
                         "exchange_finished" => {
                             terminal_sink.lock().unwrap().push(event);
@@ -75,10 +157,11 @@ pub(crate) async fn attempt_policy_manager(
                         }
                         _ => OpenAiAdmissionDecision::Abstain,
                     };
+                    let denied = decision == OpenAiAdmissionDecision::Deny;
                     Ok(OpenAiExchangeDecision {
                         decision,
-                        status: None,
-                        reason: None,
+                        status: deny.status.filter(|_| denied),
+                        reason: deny.reason.clone().filter(|_| denied),
                         annotations: Vec::new(),
                         response_headers,
                     })
@@ -123,5 +206,13 @@ pub(crate) async fn attempt_policy_manager(
     )
     .await
     .unwrap();
-    (manager, seen, terminals)
+    (
+        AttemptProbe {
+            manager,
+            terminals,
+            lifecycle,
+            channel,
+        },
+        seen,
+    )
 }

@@ -99,6 +99,7 @@ async fn ocr_plugin_does_not_authorize_a_native_port_with_same_model_name() {
             protocol: Some("document_ocr_v1".into()),
             address: "http://127.0.0.1:1".into(),
             models: vec![MODEL.into()],
+            observe_local_inference: false,
         }])
         .await;
     node.set_plugin_manager(manager).await;
@@ -124,8 +125,14 @@ async fn explicit_ingress_falls_back_to_capable_remote_when_local_workload_is_in
         targets
             .targets
             .insert(MODEL.into(), vec![election::InferenceTarget::Local(9337)]);
-        let selected =
-            workload_routing::ingress_candidates(&node, MODEL, "/v1/embeddings", &targets).await;
+        let selected = workload_routing::ingress_candidates(
+            &node,
+            MODEL,
+            "/v1/embeddings",
+            &targets,
+            crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        )
+        .await;
         assert_eq!(selected, vec![election::InferenceTarget::Remote(remote)]);
     }
 }
@@ -158,7 +165,14 @@ async fn mesh_candidates_cover_local_and_remote_placements() {
         ]
     );
     assert_eq!(
-        workload_routing::ingress_candidates(&node, MODEL, path, &targets).await,
+        workload_routing::ingress_candidates(
+            &node,
+            MODEL,
+            path,
+            &targets,
+            crate::network::request_trust::RequestTrust::UNRESTRICTED
+        )
+        .await,
         vec![election::InferenceTarget::Local(9337)]
     );
 }
@@ -410,9 +424,13 @@ fn request_with_model(path: &str, model: Option<&str>) -> BufferedHttpRequest {
         model_name: model.map(Into::into),
         request_object_request_ids: vec![],
         response_adapter: ResponseAdapter::None,
+        responses_turn: None,
         correlation_id: None,
         exchange_observation_id: None,
+        exchange_seq: 0,
+        automatic_repick: 0,
         automatic_route: false,
+        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     }
 }
 
@@ -715,7 +733,7 @@ async fn host_dispatch_rejects_local_legacy_target_without_capable_replicas() {
                 affinity: &affinity,
                 served_by_header: None,
                 route_observer: OpenAiRouteObserver::default(),
-                peer_capsule_id: None,
+                peer_served_model_sink: None,
                 served_by_node_id: None,
             },
         ),

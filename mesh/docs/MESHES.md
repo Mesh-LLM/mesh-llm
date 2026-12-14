@@ -56,8 +56,9 @@ mesh-llm serve --auto
 
 `--auto` discovers published meshes, chooses the best candidate, joins it, and
 starts serving if this machine has usable hardware. With no configured model, a
-node with 1–8 GB of local model-fit capacity offers the small-node default,
-including when it joins an existing mesh. The current default is the CPU-default
+node with 1 GB to 8 GiB of local model-fit capacity (an 8 GB card counts,
+unless `gpu.host_ram_offload` raises its fit budget past that) offers the
+small-node default, including when it joins an existing mesh. The current default is the CPU-default
 `meshllm/laya-multilingual-F16-GGUF`, which serves typed `/systemone` decisions
 rather than chat completions. Larger nodes starting a new mesh keep the
 chat-model tiers; an explicit `--model` or configured model takes precedence.
@@ -338,6 +339,17 @@ mesh-llm discover --auto
 ```
 
 `discover --auto` prints the best invite token, which is useful for scripts.
+It skips publishers at their client limit, trying the next ranked mesh if needed,
+and exits nonzero if all matching publishers are full. Browsing still lists them.
+When some Nostr relays stay silent, `discover` prints an `N of M Nostr
+relay(s) answered` line. It exits nonzero when no relay answers, or when
+nothing matched and no relay reached EOSE below the requested event limit,
+so scripts can tell an unreachable or incomplete search from an empty one.
+Listings received before interruption or truncation remain usable, but cannot
+prove an unlisted mesh is absent. `serve --auto` refuses to start a new mesh
+unless a relay completed a query below the requested event limit. Partial
+results can still supply join candidates. `client --auto` reports discovery
+outages but starts its local API and continues discovery instead of exiting.
 When using `--mesh-discovery-mode mdns`, discovery is LAN-scoped: mDNS TXT
 records advertise bounded capacity/model summaries and a token fingerprint.
 When the management API is reachable from LAN peers, for example with
@@ -396,7 +408,9 @@ status fields, and testing boundary.
 For controlled membership, initialize an owner key and configure owner
 allowlisting on the participating nodes. The default trust policy is `off`;
 `require-owned` requires valid ownership but is not an owner allowlist.
-`allowlist` additionally checks the owner against the local trusted-owner set:
+`allowlist` additionally checks the owner against the local trusted-owner set.
+Owners added with `auth trust add` are only enforced under `allowlist`, and
+revocations under `require-owned` or `allowlist`:
 
 ```bash
 mesh-llm auth init
@@ -408,6 +422,16 @@ mesh-llm serve --model Qwen3-14B \
   --trust-owner <owner-id>
 ```
 
+To keep the policy in the trust store instead, so a bare `mesh-llm serve` (for
+example a service installed with `mesh-llm setup --service`) enforces it, set it
+once. `--trust-policy` still overrides the stored policy, and running nodes pick
+up the change at their next start:
+
+```bash
+mesh-llm auth trust add <owner-id>
+mesh-llm auth trust policy allowlist
+```
+
 Related commands:
 
 ```bash
@@ -416,6 +440,7 @@ mesh-llm auth sign-node --node-label studio
 mesh-llm auth trust add <owner-id>
 mesh-llm auth trust list
 mesh-llm auth trust remove <owner-id>
+mesh-llm auth trust policy <off|prefer-owned|require-owned|allowlist>
 ```
 
 ## Serve one model into several meshes

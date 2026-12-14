@@ -64,7 +64,7 @@ pub(super) async fn local_model_unavailable(
     // independent of native availability: an id whose native target is still
     // loading or draining (all-`None` candidates) can share that id with a
     // plugin that serves a different class, and a peer request assigned here
-    // must not 503 while the plugin could answer it. ndizazzo [P2], PR #2560.
+    // must not 503 while the plugin could answer it.
     let plugin_serves_request = match ctx.plugin_manager {
         Some(manager) => matches!(
             manager

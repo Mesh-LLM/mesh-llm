@@ -156,7 +156,7 @@ async fn chat_completion_inner(
         mesh::request_tier::current_request_tier(),
     );
 
-    let (mut send, mut recv) = node.open_http_tunnel(peer_id).await?;
+    let (mut send, mut recv) = node.open_inference_http_tunnel(peer_id).await?;
     send.write_all(&raw).await?;
     send.finish()?;
 

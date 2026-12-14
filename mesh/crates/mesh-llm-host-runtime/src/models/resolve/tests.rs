@@ -28,6 +28,20 @@ fn empty_catalog_guard() -> crate::models::remote_catalog::CatalogEntriesOverrid
     crate::models::remote_catalog::set_catalog_entries_for_test(Vec::new())
 }
 
+#[tokio::test]
+#[serial]
+async fn exact_ref_resolution_errors_are_not_download_failures() {
+    let _catalog = empty_catalog_guard();
+    let _siblings = RepoSiblingEntriesOverrideGuard::set(Arc::new(|repo, _| {
+        (repo == "fixture-org/missing-model").then(Vec::new)
+    }));
+    let error = download_exact_ref_with_progress("fixture-org/missing-model", false)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("No GGUF model files found"));
+    assert!(!error.is::<skippy_model_hf::ModelDownloadError>());
+}
+
 struct EnvGuard {
     key: &'static str,
     previous: Option<std::ffi::OsString>,
@@ -138,6 +152,9 @@ async fn fresh_hf_snapshot_symlink_resolves_to_verified_blob() {
     let (snapshot, blob) = hf_snapshot_symlink(cache.path(), repo, "revision-a", filename);
     let _cache_guard = EnvGuard::set_path("HF_HUB_CACHE", cache.path());
     let _hf_home_guard = EnvGuard::remove("HF_HOME");
+    // Resolving records model usage in the mesh cache, which lives under HOME.
+    let _home_guard = EnvGuard::set_path("HOME", &cache.path().join("home"));
+    let _xdg_cache_guard = EnvGuard::remove("XDG_CACHE_HOME");
     let _catalog_guard =
         crate::models::remote_catalog::set_catalog_entries_for_test(vec![remote_catalog_entry(
             variant, variant, repo, filename,
@@ -174,6 +191,9 @@ async fn cached_hf_snapshot_symlink_resolves_to_verified_blob() {
     let (_snapshot, blob) = hf_snapshot_symlink(cache.path(), repo, revision, filename);
     let _cache_guard = EnvGuard::set_path("HF_HUB_CACHE", cache.path());
     let _hf_home_guard = EnvGuard::remove("HF_HOME");
+    // Resolving records model usage in the mesh cache, which lives under HOME.
+    let _home_guard = EnvGuard::set_path("HOME", &cache.path().join("home"));
+    let _xdg_cache_guard = EnvGuard::remove("XDG_CACHE_HOME");
     let _catalog_guard = crate::models::remote_catalog::set_catalog_entries_for_test(Vec::new());
     let model_ref = format!("{repo}@{revision}:Q8_0");
 
@@ -201,6 +221,9 @@ async fn existing_hf_multipart_snapshot_path_keeps_its_shard_name() {
     let (snapshot, _blob) = hf_snapshot_symlink(cache.path(), repo, revision, filename);
     let _cache_guard = EnvGuard::set_path("HF_HUB_CACHE", cache.path());
     let _hf_home_guard = EnvGuard::remove("HF_HOME");
+    // Resolving records model usage in the mesh cache, which lives under HOME.
+    let _home_guard = EnvGuard::set_path("HOME", &cache.path().join("home"));
+    let _xdg_cache_guard = EnvGuard::remove("XDG_CACHE_HOME");
 
     let resolved = resolve_model_spec_with_progress(&snapshot, false)
         .await
@@ -241,6 +264,9 @@ async fn synthetic_local_gguf_ref_resolves_from_hf_cache() {
 
     let _hub_cache_guard = EnvGuard::set_path("HF_HUB_CACHE", temp.path());
     let _hf_home_guard = EnvGuard::remove("HF_HOME");
+    // Resolving records model usage in the mesh cache, which lives under HOME.
+    let _home_guard = EnvGuard::set_path("HOME", &temp.path().join("home"));
+    let _xdg_cache_guard = EnvGuard::remove("XDG_CACHE_HOME");
 
     let resolved = resolve_model_spec_with_progress(Path::new(&model_ref), false)
         .await

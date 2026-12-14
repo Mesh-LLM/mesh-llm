@@ -23,8 +23,8 @@ anyhow.workspace = true
 base64 = "0.22"
 hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-mesh-llm-events = { path = "../mesh-llm-events", version = "0.80.0" }
-mesh-llm-plugin = { path = "../mesh-llm-plugin", version = "0.80.0" }
+mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0" }
+mesh-llm-plugin = { path = "../mesh-llm-plugin", version = "0.81.0" }
 schemars = "1"
 serde.workspace = true
 serde_json.workspace = true

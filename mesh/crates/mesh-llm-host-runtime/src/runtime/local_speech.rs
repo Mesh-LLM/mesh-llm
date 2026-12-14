@@ -154,7 +154,9 @@ pub(super) async fn start_local_speech_model(
             slots: lanes,
             capabilities,
             workload_class: mesh::ModelWorkloadClass::SpeechRecognition,
+            discovery_metadata: None,
             thinking: None,
+            receipts: false,
             inner: LocalRuntimeBackendHandle::Dedicated {
                 model: super::local::DedicatedModel::Speech(model),
                 http,

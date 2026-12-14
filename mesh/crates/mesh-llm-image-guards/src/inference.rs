@@ -76,6 +76,7 @@ impl Classifier {
                 telemetry_queue_capacity: 0,
                 telemetry_level: skippy_serving::telemetry::TelemetryLevel::Off,
                 session_lifecycle_observer: None,
+                receipts: None,
             },
             openai,
             open_events: ModelOpenEvents::Disabled,

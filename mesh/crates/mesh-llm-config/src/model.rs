@@ -1,7 +1,9 @@
 mod built_in_schema;
 mod multimodal;
+mod network;
 mod private;
 mod profile;
+mod receipts;
 mod request_tiers;
 mod runtime;
 mod schema_types;
@@ -14,7 +16,9 @@ pub use built_in_schema::{
 };
 pub use multimodal::MultimodalConfig;
 pub(crate) use multimodal::merge_multimodal;
+pub use network::{DnsFallbackMode, NetworkConfig};
 pub use private::{PrivateConfig, is_node_id};
+pub use receipts::{DEFAULT_AUDIT_THREADS, MAX_AUDIT_THREADS, ReceiptsConfig};
 pub use request_tiers::{RequestTierName, RequestTiersConfig};
 pub use runtime::{
     ActivityAdvertisement, ActivityResponse, DEFAULT_DRAIN_TIMEOUT_MAX_SECS,
@@ -58,6 +62,8 @@ pub struct MeshConfig {
     #[serde(default)]
     pub updates: UpdatesConfig,
     #[serde(default)]
+    pub network: NetworkConfig,
+    #[serde(default)]
     pub logging: LoggingConfig,
     #[serde(default)]
     pub defaults: Option<ModelConfigDefaults>,
@@ -67,6 +73,8 @@ pub struct MeshConfig {
     pub models: Vec<ModelConfigEntry>,
     #[serde(rename = "plugin", default)]
     pub plugins: Vec<PluginConfigEntry>,
+    #[serde(default, skip_serializing_if = "ReceiptsConfig::is_default")]
+    pub receipts: ReceiptsConfig,
     #[serde(flatten, default)]
     pub extra: BTreeMap<String, toml::Value>,
 }
@@ -1244,6 +1252,8 @@ struct RawMeshConfig {
     #[serde(default)]
     updates: UpdatesConfig,
     #[serde(default)]
+    network: NetworkConfig,
+    #[serde(default)]
     logging: LoggingConfig,
     #[serde(default)]
     defaults: Option<ModelConfigDefaults>,
@@ -1253,6 +1263,8 @@ struct RawMeshConfig {
     models: Vec<ModelConfigEntry>,
     #[serde(rename = "plugin", default)]
     plugins: Vec<PluginConfigEntry>,
+    #[serde(default)]
+    receipts: ReceiptsConfig,
     #[serde(flatten, default)]
     extra: BTreeMap<String, toml::Value>,
 }
@@ -1370,11 +1382,13 @@ impl<'de> Deserialize<'de> for MeshConfig {
             telemetry: raw.telemetry,
             analytics: raw.analytics,
             updates: raw.updates,
+            network: raw.network,
             logging: raw.logging,
             defaults: raw.defaults,
             runtime: raw.runtime,
             models: raw.models,
             plugins: raw.plugins,
+            receipts: raw.receipts,
             extra: raw.extra,
         })
     }
@@ -1863,6 +1877,11 @@ pub struct PluginConfigEntry {
     /// unless the operator turns it on. Read when the plugin subscribes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_inference_observation: Option<bool>,
+    /// Whether the host should unload idle on-demand native models and hold
+    /// exclusive local GPU access while forwarding inference requests to this
+    /// plugin. Host-owned; off unless the operator turns it on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclusive_gpu: Option<bool>,
     /// Explicit operator lifecycle permissions. An absent grant gives no access.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub openai_exchange_grant: Option<crate::OpenAiExchangeGrant>,
@@ -1870,9 +1889,6 @@ pub struct PluginConfigEntry {
     pub command: Option<String>,
     #[serde(default)]
     pub args: Vec<String>,
-    /// Optional URL passed to the plugin as `MESH_LLM_PLUGIN_URL`.
-    #[serde(default)]
-    pub url: Option<String>,
     /// Upstream models this plugin's inference endpoints may expose. Unset
     /// exposes every model the endpoint lists; models left out are neither
     /// advertised nor routed to the endpoint.
@@ -1924,6 +1940,12 @@ impl PluginConfigEntry {
     /// plugin subscribe to the local inference observation feed.
     pub const fn inference_observation_allowed(&self) -> bool {
         matches!(self.allow_inference_observation, Some(true))
+    }
+
+    /// Off unless the operator has explicitly opted in: only then does routing
+    /// to this plugin unload on-demand native models for exclusive GPU access.
+    pub const fn exclusive_gpu_enabled(&self) -> bool {
+        matches!(self.exclusive_gpu, Some(true))
     }
 }
 

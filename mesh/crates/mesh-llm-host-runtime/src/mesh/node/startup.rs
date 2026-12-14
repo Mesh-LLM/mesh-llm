@@ -2,8 +2,8 @@ use super::*;
 use mesh_llm_membership::load_or_create_key;
 
 /// The budget this host plans models against, the same one the local fit
-/// uses: accelerator memory, plus system RAM only when `gpu.host_ram_offload`
-/// is set, capped by `max_vram_gb`.
+/// uses: accelerator memory capped by `max_vram_gb`, plus system RAM only
+/// when `gpu.host_ram_offload` is set.
 pub fn detect_local_fit_bytes(max_vram_gb: Option<f64>, host_ram_offload: bool) -> u64 {
     super::super::capacity::local_fit_capacity_bytes(
         &crate::system::hardware::survey(),
@@ -70,10 +70,21 @@ fn relay_mode_for_startup(relay: RelayConfig<'_>) -> Result<iroh::endpoint::Rela
     }
 }
 
+pub(super) fn iroh_dns_fallback_mode(
+    mode: mesh_llm_config::DnsFallbackMode,
+) -> iroh::dns::FallbackMode {
+    match mode {
+        mesh_llm_config::DnsFallbackMode::Never => iroh::dns::FallbackMode::Never,
+        mesh_llm_config::DnsFallbackMode::IfSystemEmpty => iroh::dns::FallbackMode::IfSystemEmpty,
+        mesh_llm_config::DnsFallbackMode::Deferred => iroh::dns::FallbackMode::Deferred,
+    }
+}
+
 pub(super) async fn bind_mesh_endpoint(
     secret_key: SecretKey,
     relay: RelayConfig<'_>,
     quic_bind: QuicBindSelection,
+    dns_fallback: Option<mesh_llm_config::DnsFallbackMode>,
 ) -> Result<Endpoint> {
     let mut builder = Endpoint::builder(iroh::endpoint::presets::Minimal)
         .secret_key(secret_key)
@@ -83,6 +94,14 @@ pub(super) async fn bind_mesh_endpoint(
         ])
         .transport_config(startup_transport_config())
         .relay_mode(relay_mode_for_startup(relay)?);
+
+    if let Some(mode) = dns_fallback {
+        let resolver = iroh::dns::DnsResolver::builder()
+            .with_system_defaults()
+            .with_fallback_mode(iroh_dns_fallback_mode(mode))
+            .build();
+        builder = builder.dns_resolver(resolver);
+    }
 
     if let Some(addr) = quic_bind_addr(quic_bind) {
         tracing::info!("Binding QUIC to {addr}");
@@ -170,6 +189,7 @@ pub(crate) fn hardware_snapshot_for_start(
     } else {
         0
     };
+    let cpu_onnx_capacity_bytes = super::super::capacity::cpu_onnx_capacity_bytes(&hw, max_vram_gb);
     let host_ram_offload_gain_bytes =
         super::super::capacity::host_ram_offload_gain_bytes(&hw, max_vram_gb, host_ram_offload);
     let mut vram_bytes = super::super::capacity::advertised_capacity_bytes(&hw, max_vram_gb);
@@ -211,6 +231,7 @@ pub(crate) fn hardware_snapshot_for_start(
         vram_bytes,
         local_runtime_capacity_bytes,
         host_ram_capacity_bytes,
+        cpu_onnx_capacity_bytes,
         host_ram_offload_gain_bytes,
         gpu_name,
         hostname,
@@ -359,5 +380,49 @@ impl Node {
             StartupResolution::Names(names) => names.iter().any(|name| name == model_name),
             StartupResolution::AnyName => true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mesh_llm_config::DnsFallbackMode;
+
+    #[test]
+    fn dns_fallback_mode_maps_all_variants() {
+        assert_eq!(
+            iroh_dns_fallback_mode(DnsFallbackMode::Never),
+            iroh::dns::FallbackMode::Never
+        );
+        assert_eq!(
+            iroh_dns_fallback_mode(DnsFallbackMode::IfSystemEmpty),
+            iroh::dns::FallbackMode::IfSystemEmpty
+        );
+        assert_eq!(
+            iroh_dns_fallback_mode(DnsFallbackMode::Deferred),
+            iroh::dns::FallbackMode::Deferred
+        );
+    }
+
+    #[tokio::test]
+    async fn bind_mesh_endpoint_accepts_explicit_dns_fallback_mode() {
+        let auths = std::collections::HashMap::new();
+        let secret_key = SecretKey::generate();
+        let endpoint = bind_mesh_endpoint(
+            secret_key,
+            RelayConfig {
+                urls: &[],
+                auths: &auths,
+                policy: crate::mesh::connections::RelayPolicy::Disabled,
+            },
+            QuicBindSelection {
+                ip: Some(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
+                port: None,
+            },
+            Some(DnsFallbackMode::Never),
+        )
+        .await
+        .expect("endpoint should bind with DnsFallbackMode::Never");
+        endpoint.close().await;
     }
 }

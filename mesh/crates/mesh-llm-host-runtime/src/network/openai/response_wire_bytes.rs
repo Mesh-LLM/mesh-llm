@@ -30,7 +30,11 @@ impl HttpResponseByteTap {
     pub(super) fn execution_outcome(&self, outcome: &str) {
         self.observer.execution_outcome(outcome);
     }
-    pub(super) fn new(observer: Arc<dyn WireBytesObserver>) -> Self {
+    /// Whether this tap reports to `observer`.
+    pub(super) fn observes(&self, observer: &Arc<dyn WireBytesObserver>) -> bool {
+        Arc::ptr_eq(&self.observer, observer)
+    }
+    pub(crate) fn new(observer: Arc<dyn WireBytesObserver>) -> Self {
         Self {
             framing: Framing::Headers(Vec::new()),
             tap: WireBytesTap::new(Some(observer.clone())),
@@ -39,7 +43,7 @@ impl HttpResponseByteTap {
     }
 
     /// Called only for the prefix accepted by the downstream AsyncWrite.
-    pub(super) fn update(&mut self, mut bytes: &[u8]) {
+    pub(crate) fn update(&mut self, mut bytes: &[u8]) {
         while !bytes.is_empty() {
             match &mut self.framing {
                 Framing::Headers(header) => {
@@ -103,6 +107,21 @@ impl HttpResponseByteTap {
         });
         self.tap.finish(incomplete);
     }
+
+    /// Ends the tap of bytes read from an upstream, which the reader stops
+    /// taking once it has the entity: a chunked entity whose last chunk
+    /// came ended whole, though its trailer may not have been read. An
+    /// entity that runs until the connection closes ended whole only when
+    /// the reader saw the close (`at_eof`).
+    pub(crate) fn finish_read(&mut self, at_eof: bool) {
+        let incomplete = match self.framing {
+            Framing::Done | Framing::Trailers { .. } => None,
+            Framing::UntilClose if at_eof => None,
+            Framing::Invalid => Some(WireBytesIncomplete::InvalidFraming),
+            _ => Some(WireBytesIncomplete::TransportError),
+        };
+        self.tap.finish(incomplete);
+    }
 }
 
 fn advance_headers(
@@ -114,7 +133,7 @@ fn advance_headers(
     if header.len() > MAX_HEADER_BYTES {
         return Some(Framing::Invalid);
     }
-    if !header.ends_with(b"\r\n\r\n") {
+    if !header.ends_with(b"\r\n\r\n") && !header.ends_with(b"\n\n") {
         return None;
     }
     if let Some(status) = response_status(header).filter(|status| *status >= 200) {
@@ -167,7 +186,7 @@ fn advance_trailers(line: &mut Vec<u8>, total: &mut usize, byte: u8) -> Option<F
 
 fn parse_chunk_size(line: &[u8]) -> Option<u64> {
     let line = std::str::from_utf8(line.strip_suffix(b"\r\n")?).ok()?;
-    let size = line.split(';').next()?;
+    let size = line.split(';').next()?.trim_ascii();
     if size.is_empty() || !size.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
@@ -175,27 +194,28 @@ fn parse_chunk_size(line: &[u8]) -> Option<u64> {
 }
 
 fn response_framing(header: &[u8]) -> Option<Framing> {
-    let header = std::str::from_utf8(header).ok()?;
-    let mut lines = header.split("\r\n");
-    let status = lines
-        .next()?
-        .split_whitespace()
-        .nth(1)?
-        .parse::<u16>()
-        .ok()?;
+    let mut lines = header
+        .split(|&b| b == b'\n')
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line));
+    let status_line = std::str::from_utf8(lines.next()?).ok()?;
+    let status = status_line.split_whitespace().nth(1)?.parse::<u16>().ok()?;
     let mut length = None;
-    let mut transfer_encoding = None;
+    let mut transfer_encoding: Option<String> = None;
     for line in lines.filter(|line| !line.is_empty()) {
-        let (name, value) = line.split_once(':')?;
+        let colon = line.iter().position(|&b| b == b':')?;
+        let name = std::str::from_utf8(&line[..colon]).ok()?;
+        let raw_value = &line[colon + 1..];
         if name.eq_ignore_ascii_case("content-length") {
-            let parsed = value.trim().parse::<u64>().ok()?;
+            let value = std::str::from_utf8(raw_value).ok()?;
+            let parsed = value.trim_ascii().parse::<u64>().ok()?;
             if length.replace(parsed).is_some() {
                 return None;
             }
-        } else if name.eq_ignore_ascii_case("transfer-encoding")
-            && transfer_encoding.replace(value.trim()).is_some()
-        {
-            return None;
+        } else if name.eq_ignore_ascii_case("transfer-encoding") {
+            let value = std::str::from_utf8(raw_value).ok()?.trim_ascii();
+            if transfer_encoding.replace(value.to_owned()).is_some() {
+                return None;
+            }
         }
     }
     if (100..200).contains(&status) {
@@ -218,10 +238,10 @@ fn response_framing(header: &[u8]) -> Option<Framing> {
 }
 
 fn response_status(header: &[u8]) -> Option<u16> {
-    std::str::from_utf8(header)
+    let first_line = header.split(|&b| b == b'\n').next()?;
+    let first_line = first_line.strip_suffix(b"\r").unwrap_or(first_line);
+    std::str::from_utf8(first_line)
         .ok()?
-        .split("\r\n")
-        .next()?
         .split_whitespace()
         .nth(1)?
         .parse()

@@ -4,11 +4,15 @@ use super::common::{
 };
 use super::dispatch::{RelayAttemptContext, relay_attempted_response};
 use super::probe::probe_http_response;
+use super::routing::{
+    ProbeOutcome, probe_with_downstream_disconnect, relay_with_capture_disconnect,
+};
 use super::served_model_headers::set_served_model_headers;
 use crate::logging::OpenAiRouteObserver;
 use crate::network::openai::client_stream::ClientStream;
 use crate::network::openai::forwarded_request::is_ingress_credential_header;
 use crate::network::openai::request_normalize::ResponseAdapter;
+use crate::plugin::inference_observation::plugin_endpoint::PendingPluginExecutionObservation;
 use anyhow::{Context, Result};
 use mesh_llm_events::logging::identifiers::RequestId;
 use tokio::io::AsyncWriteExt;
@@ -26,14 +30,18 @@ pub(in crate::network::openai) async fn route_http_endpoint_attempt(
     prefetched: &[u8],
     request_path: &str,
     logging: RouteAttemptLoggingContext<'_>,
+    pending_observation: Option<PendingPluginExecutionObservation>,
 ) -> RouteAttemptResult {
     let RouteAttemptLoggingContext {
         request_id,
         retry_policy,
         response_adapter,
+        responses_turn,
         route_observer,
         served_by: _,
-        peer_capsule_id: _,
+        peer_served_model_sink: _,
+        trust: _,
+        receipt_audit: _,
     } = logging;
     let target = match build_external_endpoint_target(base_url, request_path, prefetched) {
         Ok(target) => target,
@@ -46,16 +54,32 @@ pub(in crate::network::openai) async fn route_http_endpoint_attempt(
     if let Err(result) = forward_external_endpoint_request(&mut upstream, base_url, &target).await {
         return result;
     }
-    route_http_endpoint_attempt_after_forward(
+    let active_observation = pending_observation.map(PendingPluginExecutionObservation::start);
+    let attempt_observer =
+        route_observer.with_optional_inference_observation(active_observation.as_ref());
+    let require_sse_done = request_path.split('?').next() == Some("/v1/completions");
+    let result = route_http_endpoint_attempt_after_forward(
         tcp_stream,
         &mut upstream,
         base_url,
         request_id,
         retry_policy,
         response_adapter,
-        route_observer,
+        responses_turn,
+        attempt_observer,
+        require_sse_done,
     )
-    .await
+    .await;
+    if let Some(observation) = active_observation {
+        match &result {
+            RouteAttemptResult::Delivered {
+                status_code, usage, ..
+            } if (200..300).contains(status_code) => observation.complete(usage.as_ref()),
+            RouteAttemptResult::ClientDisconnected => observation.dropped(),
+            _ => observation.fail(),
+        }
+    }
+    result
 }
 
 // `RouteAttemptResult` is deliberately `Copy`; its usage-plus-output-digests variant
@@ -104,6 +128,7 @@ async fn forward_external_endpoint_request(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn route_http_endpoint_attempt_after_forward(
     tcp_stream: &mut ClientStream,
     upstream: &mut ClientStream,
@@ -111,15 +136,24 @@ async fn route_http_endpoint_attempt_after_forward(
     request_id: RequestId,
     retry_policy: ResponseRetryPolicy,
     response_adapter: ResponseAdapter,
+    responses_turn: Option<&std::sync::Arc<skippy_inference_api::responses::ResponsesTurn>>,
     route_observer: OpenAiRouteObserver<'_>,
+    require_sse_done: bool,
 ) -> RouteAttemptResult {
-    match probe_http_response(upstream).await {
-        Ok(mut probe) => {
+    match probe_with_downstream_disconnect(tcp_stream, probe_http_response(upstream)).await {
+        ProbeOutcome::ClientDisconnected => {
+            let _ = upstream.shutdown().await;
+            RouteAttemptResult::ClientDisconnected
+        }
+        ProbeOutcome::Response(Ok(mut probe)) => {
             // A plugin backend is not this node's native runtime, so any
             // served-model headers it sent are its own claims: strip them
             // before a mesh peer reads this response as the node's.
             set_served_model_headers(&mut probe, None);
-            let result = relay_attempted_response(
+            // A captured (Responses WebSocket) client that goes away ends the
+            // relay, as on the local and remote routes.
+            let disconnect = tcp_stream.captured_response_disconnect();
+            let relay = Box::pin(relay_attempted_response(
                 tcp_stream,
                 upstream,
                 probe,
@@ -129,17 +163,19 @@ async fn route_http_endpoint_attempt_after_forward(
                     commit_message: "API proxy (external endpoint) ended after commit",
                     served_by: None,
                     route_observer,
+                    require_sse_done,
+                    responses_turn,
                 },
                 retry_policy,
                 response_adapter,
-            )
-            .await;
+            ));
+            let result = relay_with_capture_disconnect(relay, disconnect).await;
             if matches!(result, RouteAttemptResult::ClientDisconnected) {
                 let _ = upstream.shutdown().await;
             }
             result
         }
-        Err(err) => {
+        ProbeOutcome::Response(Err(err)) => {
             tracing::warn!(
                 "API proxy: failed to read response from external endpoint {}: {}",
                 base_url,
@@ -173,6 +209,11 @@ fn build_external_endpoint_target(
 /// backend, so without this gate any other route the backend happens to serve
 /// on that listener (admin, metrics, debug) would be reachable through the
 /// mesh ingress.
+///
+/// Keep in sync with `workload_routing::is_openai_ingress_backend_path`: every
+/// route admitted here must also be admitted at ingress (via that predicate or
+/// `model_discovery::is_request`), while ingress additionally admits native-only
+/// routes (System One, tokenizers, health probes).
 fn is_forwardable_external_endpoint_path(request_path: &str) -> bool {
     let path_only = request_path.split('?').next().unwrap_or(request_path);
     crate::network::openai::workload_routing::request_workload_class(path_only).is_some()
@@ -345,7 +386,55 @@ mod tests {
                 RequestId::new(),
                 ResponseRetryPolicy::next_target_available(false),
                 ResponseAdapter::None,
+                None,
                 OpenAiRouteObserver::default(),
+                false,
+            )
+            .await
+        });
+        let mut socket = TcpStream::connect(client_address).await.unwrap();
+        let mut relayed = Vec::new();
+        socket.read_to_end(&mut relayed).await.unwrap();
+        relay.await.unwrap();
+        String::from_utf8(relayed).unwrap()
+    }
+
+    async fn relay_plugin_responses_response(response: &str) -> String {
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_address = upstream_listener.local_addr().unwrap();
+        let client_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client_address = client_listener.local_addr().unwrap();
+        let response = response.to_owned();
+        tokio::spawn(async move {
+            let (mut backend, _) = upstream_listener.accept().await.unwrap();
+            backend.write_all(response.as_bytes()).await.unwrap();
+        });
+        let mut request = serde_json::json!({
+            "model":"m", "input":"one call only", "max_tool_calls":1,
+            "tools":[{"type":"function","name":"same"}]
+        });
+        let turn = std::sync::Arc::new(
+            skippy_inference_api::responses::ResponsesTurn::prepare(
+                &mut request,
+                skippy_inference_api::responses::ResponseContinuation::disabled(),
+            )
+            .unwrap(),
+        );
+        let relay = tokio::spawn(async move {
+            let (client, _) = client_listener.accept().await.unwrap();
+            let mut client: ClientStream = client.into();
+            let mut upstream: ClientStream =
+                TcpStream::connect(upstream_address).await.unwrap().into();
+            route_http_endpoint_attempt_after_forward(
+                &mut client,
+                &mut upstream,
+                "http://plugin.test",
+                RequestId::new(),
+                ResponseRetryPolicy::next_target_available(false),
+                ResponseAdapter::OpenAiResponsesJson,
+                Some(&turn),
+                OpenAiRouteObserver::default(),
+                false,
             )
             .await
         });
@@ -375,6 +464,28 @@ mod tests {
         assert!(relayed.ends_with(body));
     }
 
+    #[tokio::test]
+    async fn plugin_backend_responses_are_checked_against_ingress_max_tool_calls() {
+        let body = serde_json::json!({
+            "id":"c", "object":"chat.completion", "model":"m",
+            "choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[
+                {"id":"call_a","type":"function","function":{"name":"same","arguments":"{}"}},
+                {"id":"call_b","type":"function","function":{"name":"same","arguments":"{}"}}
+            ]},"finish_reason":"tool_calls"}]
+        })
+        .to_string();
+        let relayed = relay_plugin_responses_response(&format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ))
+        .await;
+        assert!(relayed.starts_with("HTTP/1.1 200 OK"), "{relayed}");
+        assert!(relayed.contains("tool_call_limit_exceeded"), "{relayed}");
+        assert!(relayed.contains(r#""status":"failed""#), "{relayed}");
+        assert!(relayed.contains(r#""output":[]"#), "{relayed}");
+        assert!(!relayed.contains(r#""type":"function_call""#), "{relayed}");
+    }
+
     #[test]
     fn external_endpoint_target_only_accepts_openai_inference_routes() {
         for path in [
@@ -392,6 +503,12 @@ mod tests {
             assert!(
                 is_forwardable_external_endpoint_path(path),
                 "{path} must be forwardable"
+            );
+            assert!(
+                crate::network::openai::workload_routing::is_openai_ingress_backend_path(
+                    "POST", path
+                ) || crate::network::openai::model_discovery::is_request("GET", path),
+                "{path} must also be admitted at OpenAI ingress"
             );
             assert!(
                 build_external_endpoint_target(
@@ -514,10 +631,14 @@ mod tests {
                     request_id: RequestId::new(),
                     retry_policy: ResponseRetryPolicy::next_target_available(false),
                     response_adapter: ResponseAdapter::OpenAiChatCompletionsJson,
+                    responses_turn: None,
                     route_observer: OpenAiRouteObserver::default(),
                     served_by: None,
-                    peer_capsule_id: None,
+                    peer_served_model_sink: None,
+                    trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
+                    receipt_audit: None,
                 },
+                None,
             )
         );
         assert!(
@@ -570,5 +691,64 @@ mod tests {
             "{head}"
         );
         assert_eq!(forwarded_body, body);
+    }
+
+    #[tokio::test]
+    async fn an_external_endpoint_attempt_cancels_the_upstream_when_the_client_disconnects() {
+        use tokio::net::{TcpListener, TcpStream};
+        use tokio::sync::oneshot;
+        use tokio::time::{Duration, timeout};
+
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_address = upstream_listener.local_addr().unwrap();
+        let (upstream_ready_tx, upstream_ready_rx) = oneshot::channel();
+        let upstream_task = tokio::spawn(async move {
+            let (mut upstream_peer, _) = upstream_listener.accept().await.unwrap();
+            upstream_ready_tx.send(()).unwrap();
+            let mut bytes = [0u8; 1];
+            timeout(Duration::from_secs(2), upstream_peer.read(&mut bytes))
+                .await
+                .expect("external endpoint cancellation must reach the upstream socket")
+                .expect("reading the cancelled upstream socket must succeed")
+        });
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let base_url = format!("http://{upstream_address}");
+        let task = tokio::spawn(async move {
+            let (client, _) = listener.accept().await.unwrap();
+            let mut client: ClientStream = client.into();
+            let mut upstream: ClientStream =
+                TcpStream::connect(upstream_address).await.unwrap().into();
+            route_http_endpoint_attempt_after_forward(
+                &mut client,
+                &mut upstream,
+                &base_url,
+                RequestId::new(),
+                ResponseRetryPolicy::next_target_available(false),
+                ResponseAdapter::None,
+                None,
+                OpenAiRouteObserver::default(),
+                false,
+            )
+            .await
+        });
+
+        let client_socket = TcpStream::connect(address).await.unwrap();
+        upstream_ready_rx.await.unwrap();
+        client_socket.set_zero_linger().unwrap();
+        drop(client_socket);
+
+        let result = timeout(Duration::from_secs(2), task)
+            .await
+            .expect("external endpoint route must notice a reset promptly")
+            .unwrap();
+
+        assert_eq!(result, RouteAttemptResult::ClientDisconnected);
+        assert_eq!(
+            upstream_task.await.unwrap(),
+            0,
+            "external endpoint cancellation must shut down the concrete TCP upstream"
+        );
     }
 }

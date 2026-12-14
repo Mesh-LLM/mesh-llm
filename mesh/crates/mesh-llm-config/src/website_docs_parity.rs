@@ -23,47 +23,52 @@ mod tests {
 
     const CONFIG_TOML_MD: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../website/src/docs/pages/config-toml.md"
+        "/../../docs-site/content/configuration/index.mdx"
     ));
     const CONFIG_DEFAULTS_MD: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../website/src/docs/pages/config-defaults.md"
+        "/../../docs-site/content/configuration/config-defaults.mdx"
     ));
     const CONFIG_MODELS_MD: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../website/src/docs/pages/config-models.md"
+        "/../../docs-site/content/configuration/config-models.mdx"
     ));
     const CONFIG_REFERENCE_MD: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../website/src/docs/pages/config-reference.md"
+        "/../../docs-site/content/configuration/config-reference.mdx"
     ));
-    const DOCS_NAV_JS: &str = include_str!(concat!(
+    const CONFIG_SECTION_META: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../website/src/_data/docs.js"
+        "/../../docs-site/content/configuration/_meta.ts"
     ));
     const INSTALL_MD: &str =
         include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../install.md"));
 
-    const CONFIG_PAGE_ROUTES: [&str; 4] = [
-        "/docs/pages/config-toml/",
-        "/docs/pages/config-defaults/",
-        "/docs/pages/config-models/",
-        "/docs/pages/config-reference/",
+    const CONFIG_PAGE_KEYS: [&str; 4] = [
+        "index",
+        "config-defaults",
+        "config-models",
+        "config-reference",
     ];
 
     const RUNTIME_LIFECYCLE_ANCHORS: [&str; 2] = [
-        "/docs/pages/runtime-lifecycle/#runtime-modes",
-        "/docs/pages/runtime-lifecycle/#activity-aware-admission",
+        "/docs/configuration/runtime-lifecycle/#runtime-modes",
+        "/docs/configuration/runtime-lifecycle/#activity-aware-admission",
     ];
 
-    /// A stale published route observed in the wild before this PR: the
-    /// public site's actual page lives under `/docs/pages/config-reference/`,
-    /// not `/docs/config-reference/`.
-    const KNOWN_STALE_URL_FRAGMENTS: [&str; 4] = [
+    /// Stale published routes observed in the wild. The canonical pages now
+    /// live under the `/docs/configuration/` Nextra section; both the
+    /// pre-Eleventy `/docs/config-*` routes and the Eleventy
+    /// `/docs/pages/config-*` routes redirect but must not be linked.
+    const KNOWN_STALE_URL_FRAGMENTS: [&str; 8] = [
         "meshllm.cloud/docs/config-reference/",
         "meshllm.cloud/docs/config-toml/",
         "meshllm.cloud/docs/config-defaults/",
         "meshllm.cloud/docs/config-models/",
+        "meshllm.cloud/docs/pages/config-reference/",
+        "meshllm.cloud/docs/pages/config-toml/",
+        "meshllm.cloud/docs/pages/config-defaults/",
+        "meshllm.cloud/docs/pages/config-models/",
     ];
 
     fn combined_config_pages() -> String {
@@ -124,7 +129,7 @@ mod tests {
                 };
                 let inner = &after_tick[..end];
                 if looks_like_config_path(inner) {
-                    for part in inner.split("<br>") {
+                    for part in inner.replace("<br />", "<br>").split("<br>") {
                         paths.push(part.trim().to_string());
                     }
                 }
@@ -174,7 +179,7 @@ mod tests {
         assert!(
             missing.is_empty(),
             "built-in config schema fields missing from the website configuration \
-             reference (website/src/docs/pages/config-{{toml,defaults,models,reference}}.md): \
+             reference (mesh/docs-site/content/configuration/{{index,config-defaults,config-models,config-reference}}.mdx): \
              {missing:#?}\n\
              Every field returned by mesh_llm_config::built_in_config_settings() must have \
              exactly one canonical, backtick-quoted entry across the four config pages."
@@ -224,18 +229,19 @@ mod tests {
 
     #[test]
     fn config_navigation_covers_all_four_stable_routes() {
-        for route in CONFIG_PAGE_ROUTES {
+        for key in CONFIG_PAGE_KEYS {
             assert!(
-                DOCS_NAV_JS.contains(route),
-                "website/src/_data/docs.js is missing a navigation entry for stable route \
-                 `{route}`"
+                CONFIG_SECTION_META.contains(&format!("{key}:"))
+                    || CONFIG_SECTION_META.contains(&format!("\"{key}\":")),
+                "mesh/docs-site/content/configuration/_meta.ts is missing a sidebar entry \
+                 for stable page `{key}`"
             );
         }
     }
 
     #[test]
     fn config_navigation_covers_runtime_lifecycle_anchors() {
-        let haystack = format!("{DOCS_NAV_JS}\n{}", combined_config_pages());
+        let haystack = format!("{CONFIG_SECTION_META}\n{}", combined_config_pages());
         for anchor in RUNTIME_LIFECYCLE_ANCHORS {
             assert!(
                 haystack.contains(anchor),
@@ -248,15 +254,24 @@ mod tests {
     fn no_stale_meshllm_cloud_config_urls() {
         for source in [
             ("install.md", INSTALL_MD),
-            ("website/src/_data/docs.js", DOCS_NAV_JS),
-            ("website/src/docs/pages/config-toml.md", CONFIG_TOML_MD),
             (
-                "website/src/docs/pages/config-defaults.md",
+                "mesh/docs-site/content/configuration/_meta.ts",
+                CONFIG_SECTION_META,
+            ),
+            (
+                "mesh/docs-site/content/configuration/index.mdx",
+                CONFIG_TOML_MD,
+            ),
+            (
+                "mesh/docs-site/content/configuration/config-defaults.mdx",
                 CONFIG_DEFAULTS_MD,
             ),
-            ("website/src/docs/pages/config-models.md", CONFIG_MODELS_MD),
             (
-                "website/src/docs/pages/config-reference.md",
+                "mesh/docs-site/content/configuration/config-models.mdx",
+                CONFIG_MODELS_MD,
+            ),
+            (
+                "mesh/docs-site/content/configuration/config-reference.mdx",
                 CONFIG_REFERENCE_MD,
             ),
         ] {
@@ -265,7 +280,7 @@ mod tests {
                 assert!(
                     !content.contains(stale),
                     "{file} contains a stale published URL `{stale}`; the live route is under \
-                     `/docs/pages/...`"
+                     `/docs/configuration/...`"
                 );
             }
         }

@@ -426,9 +426,11 @@ async fn register_runtime_instance_preserves_existing_known_descriptor_capabilit
     let vision_model = "Qwen3VL-2B-Instruct-Q4_K_M";
     let text_model = "Qwen3-8B-Q4_K_M";
     let thinking = skippy_inference_api::thinking::ThinkingControls {
-        toggle: skippy_inference_api::thinking::ThinkingToggle::Observed,
         reasoning_parser: Some(true),
-        efforts: vec!["high".into(), "low".into()],
+        efforts: vec![
+            skippy_inference_api::ReasoningEffort::High,
+            skippy_inference_api::ReasoningEffort::Low,
+        ],
     };
     let vision_capabilities = models::ModelCapabilities {
         multimodal: true,
@@ -446,9 +448,12 @@ async fn register_runtime_instance_preserves_existing_known_descriptor_capabilit
             context_length: Some(8192),
             thinking: Some(&thinking),
             backend: None,
+            task_executor: None,
             port: 0,
             capabilities: vision_capabilities,
             workload_class: mesh::ModelWorkloadClass::CausalGeneration,
+            discovery_metadata: None,
+            receipts: false,
         },
     )
     .await;
@@ -462,9 +467,12 @@ async fn register_runtime_instance_preserves_existing_known_descriptor_capabilit
             context_length: Some(8192),
             thinking: None,
             backend: None,
+            task_executor: None,
             port: 0,
             capabilities: models::ModelCapabilities::default(),
             workload_class: mesh::ModelWorkloadClass::Embedding,
+            discovery_metadata: None,
+            receipts: false,
         },
     )
     .await;
@@ -486,7 +494,13 @@ async fn register_runtime_instance_preserves_existing_known_descriptor_capabilit
 
     assert_eq!(
         vision.metadata.as_ref().unwrap().thinking_efforts,
-        Some(thinking.efforts)
+        Some(
+            thinking
+                .efforts
+                .iter()
+                .map(|effort| effort.as_str().to_string())
+                .collect::<Vec<_>>()
+        )
     );
     assert_eq!(text.metadata.as_ref().unwrap().thinking_efforts, None);
     assert!(unregister_runtime_instance(&registry, &node, vision_model, "runtime-vision").await);

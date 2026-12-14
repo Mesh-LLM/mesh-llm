@@ -22,6 +22,7 @@ describe('chat and configuration app tabs', () => {
       </FeatureFlagProvider>
     )
 
+    for (const details of screen.getAllByRole('button', { name: 'Details' })) await user.click(details)
     await user.click(screen.getByRole('button', { name: /inspect transparency/i }))
     expect(screen.getByText(/inbound route/i)).toBeInTheDocument()
     expect(screen.getByText(/link healthy/i)).toBeInTheDocument()

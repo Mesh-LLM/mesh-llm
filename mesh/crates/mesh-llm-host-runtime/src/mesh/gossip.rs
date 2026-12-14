@@ -313,6 +313,7 @@ impl Node {
             self.apply_announced_peer(addr.id, addr, ann, context)
                 .await?;
         }
+        self.request_peer_evidence_refresh().await;
         Ok(())
     }
 
@@ -349,7 +350,9 @@ impl Node {
                 self.update_peer_selected_path(remote, observation).await;
                 return;
             }
-            super::emit_mesh_info(format!(
+            // Every gossip exchange with every peer passes here, so this is
+            // debug output rather than an operator line.
+            tracing::debug!(
                 "📡 Peer {} RTT: {}ms ({}){}",
                 remote.fmt_short(),
                 path_rtt_ms,
@@ -359,7 +362,7 @@ impl Node {
                 } else {
                     ""
                 }
-            ));
+            );
         }
         self.update_peer_selected_path(remote, observation).await;
     }
@@ -870,7 +873,7 @@ impl Node {
     /// interval; after that it gets only our own announcement (#3070).
     pub(super) async fn collect_gossip_reply(&self, remote: EndpointId) -> OutboundGossip {
         if self.gossip_reply_limiter.allow_full_reply(remote) {
-            tracing::info!("Inbound gossip from {}", remote.fmt_short());
+            tracing::debug!("Inbound gossip from {}", remote.fmt_short());
             return self.collect_outbound_gossip().await;
         }
         tracing::debug!(
@@ -964,6 +967,13 @@ impl Node {
                 id.fmt_short()
             );
             return;
+        }
+        // A peer we could not reach again is dead to transitive discovery for
+        // DEAD_PEER_TTL, as one removed by heartbeat or a confirmed PEER_DOWN
+        // is, so gossip that still lists it does not queue a new dial. Its own
+        // reconnection clears the entry.
+        if reason.yields_to_live_connection() && state.peers.contains_key(&id) {
+            state.dead_peers.insert(id, std::time::Instant::now());
         }
         // A peer that leaves stops being listed with plugin keys; what it
         // withdrew stays listed.

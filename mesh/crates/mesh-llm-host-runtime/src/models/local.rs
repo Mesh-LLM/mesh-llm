@@ -14,6 +14,17 @@ pub use skippy_model_hf::store::local::{
 
 pub use mesh_llm_skippy_adapter::mesh_cache_dir as mesh_llm_cache_dir;
 
+/// A repository component must remain inside its generated Hugging Face
+/// cache directory on every host.
+pub(super) fn is_safe_hf_repo_component(component: &str) -> bool {
+    !component.is_empty()
+        && component != "."
+        && component != ".."
+        && component
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+}
+
 pub fn gguf_metadata_cache_path(path: &Path) -> Option<PathBuf> {
     skippy_model_hf::store::local::gguf_metadata_cache_path_in(path, &mesh_llm_cache_dir())
 }
@@ -60,4 +71,16 @@ pub fn is_served_model_ref(model_ref: &str) -> bool {
         .lock()
         .map(|refs| refs.contains(model_ref))
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod mesh_cache_location_tests {
+    #[test]
+    fn the_adapter_and_the_runtime_installer_agree_on_the_mesh_cache() {
+        assert_eq!(
+            super::mesh_llm_cache_dir(),
+            mesh_llm_system::native_runtime_install::mesh_cache_dir()
+        );
+        assert_eq!(super::mesh_llm_cache_dir().file_name().unwrap(), "mesh-llm");
+    }
 }

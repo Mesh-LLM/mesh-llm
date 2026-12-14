@@ -80,10 +80,11 @@ pub(super) fn diagnostic_signatures(
         .collect()
 }
 
-pub(super) fn test_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("mesh-llm-config-state-{}", rand::random::<u64>()));
-    std::fs::create_dir_all(&dir).expect("create test dir");
-    dir
+pub(super) fn test_dir() -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .prefix("mesh-llm-config-state-")
+        .tempdir()
+        .expect("create test dir")
 }
 
 pub(super) fn minimal_valid_config() -> MeshConfig {
@@ -102,11 +103,13 @@ pub(super) fn minimal_valid_config() -> MeshConfig {
         telemetry: Default::default(),
         analytics: Default::default(),
         updates: Default::default(),
+        network: Default::default(),
         defaults: None,
         runtime: Default::default(),
         models: vec![],
         plugins: vec![],
         logging: Default::default(),
+        receipts: Default::default(),
         extra: Default::default(),
     }
 }
@@ -123,6 +126,10 @@ pub(super) fn installed_plugin_metadata(
         downloaded_asset_name: format!("{name}.tar.gz"),
         install_path: std::env::temp_dir().join(format!("mesh-llm-plugin-{name}")),
         enabled: true,
+        default_managed: false,
+        host_compatibility: None,
+        allowed_surfaces: None,
+
         manifest: Some(InstalledPluginManifestMetadata {
             openai_exchange_hook: None,
             config_schema: schema,

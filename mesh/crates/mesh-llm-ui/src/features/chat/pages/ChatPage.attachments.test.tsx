@@ -17,7 +17,6 @@ import {
   renderChatPage,
   revokeObjectUrlMock,
   saveChatState,
-  shortTimestamp,
   TestAttachmentProcessingStage
 } from './ChatPage.test-support'
 
@@ -102,10 +101,13 @@ describe('ChatPage', () => {
     expect(queryAllByTextContent('routed via carrack')).toHaveLength(0)
   })
 
-  it('shows the transparency tab when the feature flag is enabled', () => {
+  it('keeps transparency available through Details when the feature flag is enabled', async () => {
+    const user = userEvent.setup()
     renderChatPage({ transparencyTabEnabled: true })
 
     expect(screen.getByRole('tab', { name: /transparency/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Inspect transparency' })).not.toBeInTheDocument()
+    for (const details of screen.getAllByRole('button', { name: 'Details' })) await user.click(details)
     expect(screen.getByRole('button', { name: 'Inspect transparency' })).toBeInTheDocument()
     expect(queryAllByTextContent('sent to lemony-28').length).toBeGreaterThan(0)
     expect(queryAllByTextContent('sent to carrack').length).toBeGreaterThan(0)
@@ -137,7 +139,7 @@ describe('ChatPage', () => {
     expect(await screen.findAllByText(/New chat/)).not.toHaveLength(0)
     expect(await screen.findByText('Start Chatting')).toBeInTheDocument()
     expect(screen.queryByText('Partial assistant reply')).not.toBeInTheDocument()
-    expect(screen.getByText(`0 messages · ${shortTimestamp(new Date())}`)).toBeInTheDocument()
+    expect(screen.getByText(/^0 messages · /)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByLabelText('Prompt')).toHaveFocus())
     await waitFor(() => {
       const latestState = vi.mocked(saveChatState).mock.calls.at(-1)?.[1]

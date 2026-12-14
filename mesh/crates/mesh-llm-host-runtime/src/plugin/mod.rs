@@ -3,6 +3,7 @@ mod channel_broadcast;
 pub(crate) use self::channel_broadcast::ChannelRoute;
 mod config;
 mod endpoint_models;
+mod exchange_denial;
 mod exchange_grants;
 mod exchange_lifecycle;
 mod exchange_permissions;
@@ -15,6 +16,7 @@ mod identity_registry;
 mod identity_transport;
 pub(crate) mod inference_routing;
 mod model_assets;
+pub(crate) mod peer_evidence;
 #[cfg(test)]
 pub(crate) mod selected_attempt_test_support;
 pub(crate) use exchange_lifecycle::{ExchangeSession, PhaseResult, request_event};
@@ -105,6 +107,7 @@ pub(crate) use self::config::{ModelFitConfig, RequestDefaultsConfig, ThroughputC
 pub(crate) use self::config::{
     mesh_requirements_config_from_runtime, mesh_requirements_config_to_runtime,
     mesh_requirements_validation_error, validate_config_diagnostics_with_installed_plugin_schemas,
+    validate_config_diagnostics_with_plugin_command_manifests,
 };
 use self::health::EndpointHealthState;
 #[cfg(test)]
@@ -127,7 +130,6 @@ use mesh_llm_plugin::MeshVisibility;
 use mesh_llm_plugin_manager::store::InstalledPluginWebUiValidationStatus;
 
 pub const BLOBSTORE_PLUGIN_ID: &str = "blobstore";
-pub const MOA_PLUGIN_ID: &str = mesh_llm_moa_plugin::PLUGIN_ID;
 pub(crate) const PROTOCOL_VERSION: u32 = mesh_llm_plugin::PROTOCOL_VERSION;
 const REQUEST_TIMEOUT_SECS: u64 = 30;
 #[cfg(test)]
@@ -135,12 +137,33 @@ type TestStreamFuture = Pin<Box<dyn Future<Output = Result<LocalStream>> + Send>
 #[cfg(test)]
 type TestStreamHandler = Arc<dyn Fn(proto::OpenStreamRequest) -> TestStreamFuture + Send + Sync>;
 
+pub(crate) struct ExclusiveGpuHandoffPluginGuard {
+    active: Arc<std::sync::Mutex<BTreeMap<String, usize>>>,
+    plugin_name: String,
+}
+
+impl Drop for ExclusiveGpuHandoffPluginGuard {
+    fn drop(&mut self) {
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(count) = active.get_mut(&self.plugin_name) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                active.remove(&self.plugin_name);
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct PluginManager {
     pub(in crate::plugin) inner: Arc<PluginManagerInner>,
 }
 
 pub(in crate::plugin) struct PluginManagerInner {
+    peer_evidence: peer_evidence::EvidenceRegistry,
     operation_bindings: operation_bindings::BindingRegistry,
     capability_registration: capability_registration::CapabilityRegistration,
     pub(in crate::plugin) identity_registry: Arc<Mutex<identity_registry::PluginIdentityRegistry>>,
@@ -151,11 +174,14 @@ pub(in crate::plugin) struct PluginManagerInner {
     pub(in crate::plugin) plugins: BTreeMap<String, ExternalPlugin>,
     pub(in crate::plugin) inactive: BTreeMap<String, PluginSummary>,
     pub(in crate::plugin) endpoint_health: Arc<Mutex<BTreeMap<String, EndpointHealthState>>>,
+    pub(in crate::plugin) observed_models:
+        Arc<inference_observation::plugin_endpoint::PluginModelReadinessTracker>,
     pub(in crate::plugin) runtime_data: RuntimeDataCollector,
     pub(in crate::plugin) rpc_bridge: Arc<Mutex<Option<Arc<dyn PluginRpcBridge>>>>,
     pub(in crate::plugin) shutting_down: AtomicBool,
     pub(in crate::plugin) private_invocations: private_invocations::PrivateInvocations,
     pub(in crate::plugin) tiered_invocations: tiered_invocations::TieredInvocations,
+    pub(in crate::plugin) active_gpu_handoffs: Arc<std::sync::Mutex<BTreeMap<String, usize>>>,
     #[cfg(test)]
     pub(in crate::plugin) bridged_plugins: BTreeSet<String>,
     #[cfg(test)]
@@ -240,8 +266,18 @@ impl PluginManager {
             &in_process,
         )
         .await?;
+        let peer_evidence = match peer_evidence::EvidenceRegistry::from_plugins(&plugins) {
+            Ok(registry) => registry,
+            Err(error) => {
+                for plugin in plugins.values() {
+                    plugin.shutdown().await;
+                }
+                return Err(error);
+            }
+        };
         let manager = Self {
             inner: Arc::new(PluginManagerInner {
+                peer_evidence,
                 operation_bindings,
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
@@ -251,11 +287,17 @@ impl PluginManager {
                 plugins,
                 inactive: Self::inactive_plugins(specs, failed_plugins),
                 endpoint_health: Arc::new(Mutex::new(BTreeMap::new())),
+                observed_models: Arc::new(
+                    inference_observation::plugin_endpoint::PluginModelReadinessTracker::new(
+                        inference_observation::hub(),
+                    ),
+                ),
                 runtime_data,
                 rpc_bridge,
                 shutting_down: AtomicBool::new(false),
                 private_invocations: Default::default(),
                 tiered_invocations: Default::default(),
+                active_gpu_handoffs: Arc::default(),
                 #[cfg(test)]
                 bridged_plugins: BTreeSet::new(),
                 #[cfg(test)]
@@ -272,6 +314,9 @@ impl PluginManager {
             manager.publish_plugin_summary(&summary);
             manager.publish_plugin_manifest(&summary.name, None);
             manager.publish_plugin_providers(&summary.name, Vec::new());
+        }
+        for plugin in manager.inner.plugins.values() {
+            plugin.attach_observed_models(manager.inner.observed_models.clone());
         }
         let plugin_names = manager.inner.plugins.keys().cloned().collect::<Vec<_>>();
         for plugin_name in plugin_names {
@@ -475,17 +520,24 @@ impl PluginManager {
                 operation_bindings: Default::default(),
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
+                peer_evidence: Default::default(),
                 exchange_grants: Default::default(),
                 exchange_observations: Arc::default(),
                 exchange_health: Arc::default(),
                 plugins: BTreeMap::new(),
                 inactive: BTreeMap::new(),
                 endpoint_health: Arc::new(Mutex::new(BTreeMap::new())),
+                observed_models: Arc::new(
+                    inference_observation::plugin_endpoint::PluginModelReadinessTracker::new(
+                        inference_observation::hub(),
+                    ),
+                ),
                 runtime_data: RuntimeDataCollector::new(),
                 rpc_bridge: Arc::new(Mutex::new(Some(bridge))),
                 shutting_down: AtomicBool::new(false),
                 private_invocations: Default::default(),
                 tiered_invocations: Default::default(),
+                active_gpu_handoffs: Arc::default(),
                 bridged_plugins: plugin_names
                     .iter()
                     .map(|name| (*name).to_string())
@@ -505,6 +557,7 @@ impl PluginManager {
                 operation_bindings: Default::default(),
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
+                peer_evidence: Default::default(),
                 exchange_grants: Default::default(),
                 exchange_observations: Arc::default(),
                 exchange_health: Arc::default(),
@@ -514,11 +567,17 @@ impl PluginManager {
                     .map(|summary| (summary.name.clone(), summary))
                     .collect(),
                 endpoint_health: Arc::new(Mutex::new(BTreeMap::new())),
+                observed_models: Arc::new(
+                    inference_observation::plugin_endpoint::PluginModelReadinessTracker::new(
+                        inference_observation::hub(),
+                    ),
+                ),
                 runtime_data: RuntimeDataCollector::new(),
                 rpc_bridge: Arc::new(Mutex::new(None)),
                 shutting_down: AtomicBool::new(false),
                 private_invocations: Default::default(),
                 tiered_invocations: Default::default(),
+                active_gpu_handoffs: Arc::default(),
                 bridged_plugins: BTreeSet::new(),
                 test_endpoints: Arc::new(Mutex::new(Vec::new())),
                 test_inference_endpoints: Arc::new(Mutex::new(Vec::new())),
@@ -736,8 +795,10 @@ impl PluginManager {
         self.inner.shutting_down.store(true, Ordering::SeqCst);
         for plugin in self.inner.plugins.values() {
             plugin.shutdown().await;
+            self.inner.peer_evidence.clear_plugin(plugin.name());
         }
         self.inner.endpoint_health.lock().await.clear();
+        self.inner.observed_models.close();
     }
 
     pub async fn endpoints(&self) -> Result<Vec<PluginEndpointSummary>> {
@@ -995,6 +1056,35 @@ impl PluginManager {
         tier: crate::mesh::request_tier::InferenceRequestTier,
     ) -> Option<tiered_invocations::TieredInvocationGuard> {
         self.inner.tiered_invocations.begin(plugin_name, tier)
+    }
+
+    /// Mark `plugin_name` as holding an `exclusive_gpu` handoff lease until dropped.
+    pub(crate) fn begin_exclusive_gpu_handoff(
+        &self,
+        plugin_name: &str,
+    ) -> ExclusiveGpuHandoffPluginGuard {
+        let mut active = self
+            .inner
+            .active_gpu_handoffs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *active.entry(plugin_name.to_owned()).or_default() += 1;
+        ExclusiveGpuHandoffPluginGuard {
+            active: self.inner.active_gpu_handoffs.clone(),
+            plugin_name: plugin_name.to_owned(),
+        }
+    }
+
+    /// Whether `plugin_name` currently holds an `exclusive_gpu` handoff lease.
+    pub(crate) fn has_active_exclusive_gpu_handoff(&self, plugin_name: &str) -> bool {
+        self.inner
+            .active_gpu_handoffs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(plugin_name)
+            .copied()
+            .unwrap_or(0)
+            > 0
     }
 
     /// The tier nested inference from `plugin_name` runs at.
@@ -1856,6 +1946,10 @@ pub async fn run_plugin_process(name: String, args: Vec<String>) -> Result<()> {
 mod endpoint_models_e2e_tests;
 #[cfg(test)]
 mod inference_observation_e2e_tests;
+#[cfg(test)]
+mod inference_observation_edge_tests;
+#[cfg(test)]
+mod inference_observation_plugin_endpoint_tests;
 #[cfg(test)]
 mod status_contribution_tests;
 #[cfg(test)]

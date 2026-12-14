@@ -42,7 +42,6 @@ export type RuntimeControlPluginConfigEntry = {
   enabled?: boolean
   command?: string
   args?: unknown[]
-  url?: string
   settings?: Record<string, unknown>
   startup?: Record<string, unknown>
   [key: string]: unknown

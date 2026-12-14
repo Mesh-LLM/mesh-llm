@@ -10,8 +10,8 @@ mod plugin_cli;
 mod runtime;
 mod setup;
 
-use anyhow::Result;
-use mesh_llm_cli::{Cli, Command, DiscoverArgs, ModelPrepareArgs, UninstallArgs};
+use anyhow::{Context, Result};
+use mesh_llm_cli::{Cli, Command, DiscoverArgs, JoiningOptions, ModelPrepareArgs, UninstallArgs};
 
 use self::analytics::dispatch_analytics_command;
 use self::config::dispatch_config_command;
@@ -46,7 +46,20 @@ pub async fn dispatch(cli: &Cli) -> Result<bool> {
 
 async fn dispatch_command(cli: &Cli, cmd: &Command) -> Result<()> {
     match cmd {
-        Command::Auth { command } => mesh_llm_commands::auth::run_auth_command(command),
+        Command::Auth { command } => {
+            mesh_llm_host_runtime::command_support::audit::initialize_audit_logging_for_cli(
+                cli.config.as_deref(),
+                cli.logging.audit_log_path.clone(),
+                cli.logging.audit_log_format,
+                cli.logging.audit_log_level,
+            )
+            .context("Failed to initialize auth audit logging")?;
+            let result = mesh_llm_commands::auth::run_auth_command(command);
+            let flushed = mesh_llm_events::audit::flush_audit()
+                .await
+                .context("Failed to flush the auth audit log");
+            result.and(flushed)
+        }
         Command::KvCache { command } => {
             mesh_llm_commands::kv_cache::dispatch_kv_cache_command(command).await
         }
@@ -223,7 +236,7 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
             parallel,
         } => run_load(name, *port, LoadSizing::from_flags(*ctx_size, *parallel)).await,
         Command::Unload { name, port } => run_drop(name, *port).await,
-        Command::Status { port } => run_status(*port).await,
+        Command::Status { port, json } => run_status(*port, *json).await,
         Command::Stop => run_stop(),
         Command::ServiceHost => mesh_llm_commands::setup::run_service_host(),
         Command::Discover(DiscoverArgs {
@@ -257,7 +270,7 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
         Command::Goose { .. }
         | Command::Claude { .. }
         | Command::Pi { .. }
-        | Command::Opencode { .. } => dispatch_agent_command(cmd).await,
+        | Command::Opencode { .. } => dispatch_agent_command(cmd, &cli.joining).await,
         Command::Skills { command } => mesh_llm_commands::skills::run_skills_command(command),
         Command::Plugin { command } => run_plugin_command(command, cli).await,
         Command::Benchmark { command } => {
@@ -269,26 +282,93 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
         | Command::Hermes(_)
         | Command::Openclaw(_) => unreachable!("handled by dispatch_command"),
         Command::ExternalPlugin(args) => run_external_plugin_command(cli, args).await,
+        Command::Completions { shell } => print_shell_completions(*shell),
     }
 }
 
-async fn dispatch_agent_command(cmd: &Command) -> Result<()> {
+/// Completion scripts are piped into pagers and `head` constantly; a consumer
+/// that closes the pipe early is not an error.
+pub(crate) fn print_shell_completions(shell: clap_complete::Shell) -> Result<()> {
+    let mut out = mesh_llm_events::console_out();
+    print_shell_completions_into(shell, &mut out)
+}
+
+fn print_shell_completions_into(
+    shell: clap_complete::Shell,
+    out: &mut impl std::io::Write,
+) -> Result<()> {
+    let script = mesh_llm_cli::shell_completions(shell);
+    match out.write_all(script.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(test)]
+mod completions_dispatch_tests {
+    use super::print_shell_completions_into;
+
+    /// `source <(mesh-llm completions bash)` closes the read end as soon as
+    /// the shell has the script; the write must resolve to Ok instead of
+    /// surfacing the pipe failure to the user.
+    #[test]
+    fn print_shell_completions_into_tolerates_a_broken_pipe() {
+        use std::io::{self, Write};
+        struct BrokenPipe;
+        impl Write for BrokenPipe {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::Error::from(io::ErrorKind::BrokenPipe))
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut sink = BrokenPipe;
+        print_shell_completions_into(clap_complete::Shell::Bash, &mut sink)
+            .expect("a broken pipe on the completions output must not be an error");
+    }
+
+    /// The same helper still propagates ordinary write failures.
+    #[test]
+    fn print_shell_completions_into_surfaces_other_write_errors() {
+        use std::io::{self, Write};
+        struct AlwaysFails;
+        impl Write for AlwaysFails {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::Error::other("disk gone"))
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut sink = AlwaysFails;
+        let error = print_shell_completions_into(clap_complete::Shell::Bash, &mut sink)
+            .expect_err("non-pipe write failures must surface");
+        assert!(error.to_string().contains("disk gone"), "got: {error}");
+    }
+}
+
+/// A launcher that finds no node on its port starts one, joining with `joining`.
+async fn dispatch_agent_command(cmd: &Command, joining: &JoiningOptions) -> Result<()> {
     match cmd {
         Command::Goose {
             model,
             port,
             console,
-        } => mesh_llm_commands::agent_cli::run_goose(model.clone(), *port, *console).await,
+        } => mesh_llm_commands::agent_cli::run_goose(model.clone(), *port, *console, joining).await,
         Command::Claude {
             model,
             port,
             console,
-        } => mesh_llm_commands::agent_cli::run_claude(model.clone(), *port, *console).await,
+        } => {
+            mesh_llm_commands::agent_cli::run_claude(model.clone(), *port, *console, joining).await
+        }
         Command::Pi { model, host, write } => {
-            mesh_llm_commands::agent_cli::run_pi(model.clone(), host, *write).await
+            mesh_llm_commands::agent_cli::run_pi(model.clone(), host, *write, joining).await
         }
         Command::Opencode { model, host, write } => {
-            mesh_llm_commands::agent_cli::run_opencode(model.clone(), host, *write).await
+            mesh_llm_commands::agent_cli::run_opencode(model.clone(), host, *write, joining).await
         }
         _ => unreachable!("dispatch_agent_command called for non-agent command"),
     }

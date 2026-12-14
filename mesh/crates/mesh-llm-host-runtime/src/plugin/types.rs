@@ -24,6 +24,8 @@ pub enum PluginMeshEvent {
     },
     IdentityService {
         plugin_id: String,
+        /// The plugin connection that sent the request.
+        generation: u64,
         request: proto::RpcRequest,
         response_tx: oneshot::Sender<Result<proto::RpcResponse, proto::ErrorResponse>>,
     },
@@ -279,6 +281,9 @@ pub struct InferenceEndpointRoute {
     pub protocol: Option<String>,
     pub address: String,
     pub models: Vec<String>,
+    /// Whether this endpoint satisfies the local-inference-observation locality
+    /// and protocol rule (shared with readiness tracking).
+    pub observe_local_inference: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

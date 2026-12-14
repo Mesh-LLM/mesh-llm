@@ -54,7 +54,7 @@ fn settings_spec(settings: &[(&str, serde_json::Value)]) -> ExternalPluginSpec {
         name: "settings-fixture".into(),
         command: String::new(),
         args: Vec::new(),
-        url: None,
+        test_url: None,
         env: BTreeMap::new(),
         settings: settings
             .iter()

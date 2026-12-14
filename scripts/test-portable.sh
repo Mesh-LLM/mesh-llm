@@ -28,8 +28,10 @@ ui_unit_tests() {
 }
 
 website_build() {
-    cd "$ROOT/mesh/website"
-    npm run build
+    # Build the whole public website (Nextra static export under
+    # mesh/docs-site/out), matching `just website-build` without the crate
+    # API docs (covered by the release workflow).
+    npm --prefix "$ROOT/mesh/docs-site" run build
 }
 
 script_and_sdk_tests() {

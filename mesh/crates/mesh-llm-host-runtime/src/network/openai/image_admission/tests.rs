@@ -66,7 +66,11 @@ async fn install_guard(node: &Node, capabilities: &[&str]) -> Arc<StrictGuard> {
 }
 
 async fn request(method: &str, path: &str, model: &str) -> transport::BufferedHttpRequest {
-    let body = serde_json::json!({"model":model,"input":"hello","prompt":"hello","text":"hello","expected_identity":{"model_id":model},"messages":[{"role":"user","content":"hello"}]}).to_string();
+    let body = if path == "/v1/responses" {
+        serde_json::json!({"model":model,"input":"hello"})
+    } else {
+        serde_json::json!({"model":model,"input":"hello","prompt":"hello","text":"hello","expected_identity":{"model_id":model},"messages":[{"role":"user","content":"hello"}]})
+    }.to_string();
     request_with_body(method, path, "application/json", body.as_bytes()).await
 }
 
@@ -155,7 +159,7 @@ async fn missing_image_guard_rejects_candidate_even_when_fallback_is_available()
     .await;
     let outcome = match admission {
         SelectedRouteAdmission::Rejected(outcome) => outcome,
-        SelectedRouteAdmission::Proceed | SelectedRouteAdmission::NextCandidate => {
+        SelectedRouteAdmission::Proceed { .. } | SelectedRouteAdmission::NextCandidate => {
             panic!("missing image guard must reject the request, not try another candidate")
         }
     };
@@ -196,6 +200,7 @@ async fn duplicate_model_is_rejected_even_with_a_selected_text_route() {
     let manager = PluginManager::for_test_summaries(Vec::new());
     manager
         .set_test_inference_endpoints(vec![crate::plugin::InferenceEndpointRoute {
+            observe_local_inference: false,
             plugin_name: "text-provider".into(),
             endpoint_id: "inference".into(),
             protocol: Some("openai_compatible".into()),
@@ -443,6 +448,7 @@ async fn accepted_legacy_text_endpoint_streams_but_vanished_selected_endpoint_is
     let manager = PluginManager::for_test_summaries(Vec::new());
     manager
         .set_test_inference_endpoints(vec![crate::plugin::InferenceEndpointRoute {
+            observe_local_inference: false,
             plugin_name: "text-provider".into(),
             endpoint_id: "inference".into(),
             protocol: Some("openai_compatible".into()),

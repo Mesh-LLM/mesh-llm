@@ -92,6 +92,7 @@ pub struct AffinityRouter {
     prefix: Arc<shared_affinity::AffinityRouter>,
     target_health: TargetHealth,
     reservations: RoutingReservations,
+    responses: Option<Arc<skippy_inference_api::responses::ResponseStore>>,
 }
 
 impl AffinityRouter {
@@ -101,6 +102,8 @@ impl AffinityRouter {
             prefix: Arc::new(shared_affinity::AffinityRouter::new()),
             target_health: TargetHealth::default(),
             reservations: RoutingReservations::default(),
+            responses: skippy_inference_api::responses::configured_response_storage()
+                .then(|| Arc::new(skippy_inference_api::responses::ResponseStore::default())),
         }
     }
 
@@ -122,7 +125,28 @@ impl AffinityRouter {
             )),
             target_health: TargetHealth::default(),
             reservations: RoutingReservations::default(),
+            responses: Some(Arc::new(
+                skippy_inference_api::responses::ResponseStore::default(),
+            )),
         }
+    }
+
+    /// A router with a response store whatever `SKIPPY_RESPONSE_STORAGE`
+    /// says, for tests that continue a stored response.
+    #[cfg(test)]
+    pub(crate) fn with_response_store() -> Self {
+        Self {
+            responses: Some(Arc::new(
+                skippy_inference_api::responses::ResponseStore::default(),
+            )),
+            ..Self::new()
+        }
+    }
+
+    pub(crate) fn response_store(
+        &self,
+    ) -> Option<Arc<skippy_inference_api::responses::ResponseStore>> {
+        self.responses.clone()
     }
 
     /// Learn how many prompt bytes `model` spends per token from a reply's

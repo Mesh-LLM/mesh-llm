@@ -39,6 +39,7 @@ pub enum ManifestEntry {
     MeshEventSubscription(proto::MeshEventSubscriptionManifest),
     WebUi(proto::PluginWebUiManifest),
     OpenAiExchangeHook(proto::OpenAiExchangeHookManifest),
+    PeerEvidenceVerifier(proto::PeerEvidenceVerifierManifest),
     PluginStatus(proto::PluginStatusManifest),
     InferenceObservation(proto::InferenceObservationManifest),
 }
@@ -89,6 +90,9 @@ impl PluginManifestBuilder {
             ManifestEntry::WebUi(web_ui) => self.manifest.web_ui = Some(web_ui),
             ManifestEntry::OpenAiExchangeHook(hook) => {
                 self.manifest.openai_exchange_hook = Some(Box::new(hook))
+            }
+            ManifestEntry::PeerEvidenceVerifier(verifier) => {
+                self.manifest.peer_evidence_verifier = Some(verifier)
             }
             ManifestEntry::PluginStatus(status) => self.manifest.plugin_status = Some(status),
             ManifestEntry::InferenceObservation(observation) => {
@@ -1647,7 +1651,7 @@ mod tests {
         assert_eq!(manifest.capabilities, vec!["demo.v1"]);
         assert_eq!(manifest.config_schema.as_ref().unwrap().plugin_name, "demo");
         assert_eq!(manifest.web_ui.as_ref().unwrap().pages[0].id, "overview");
-        assert_eq!(manifest.operations.len(), 2);
+        assert_eq!(manifest.operations.len(), 1);
         assert_eq!(manifest.http_bindings.len(), 1);
         assert_eq!(manifest.endpoints.len(), 2);
         assert_eq!(manifest.mesh_channels.len(), 1);

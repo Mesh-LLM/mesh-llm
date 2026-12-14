@@ -108,6 +108,8 @@ pub(crate) struct StageLoadRequest {
     pub(crate) native_mtp_enabled: bool,
     /// This stage's part in a split DFlash plan.
     pub(crate) dflash: Option<skippy_serving::split_dflash::SplitDFlashStage>,
+    /// Record this stage's part of the inference receipts stage 0 issues.
+    pub(crate) issue_receipts: bool,
     pub(crate) shutdown_generation: u64,
     pub(crate) coordinator_term: u64,
     pub(crate) coordinator_id: Option<iroh::EndpointId>,
@@ -301,4 +303,13 @@ pub(crate) struct StageStatusSnapshot {
     /// With those layers: the feature-row encodings the stage reads, by name.
     /// Empty from a stage that drafts nothing.
     pub(crate) dflash_feature_encodings: Vec<String>,
+    /// Local-stage receipts attestation: whether this stage's embedded Skippy
+    /// server actually started receipt recording on an auditable backend.
+    /// Remote stages never cross this field over the wire (`false`).
+    pub(crate) issues_receipts: bool,
+    /// Local-stage receipts attestation: whether this stage's receipts keep
+    /// recurrent state (hybrid models, which omit receipts on cached prefixes).
+    /// `None` when the stage runtime does not report its recurrence state
+    /// directly (fail-closed: does not qualify for `EveryTurn`).
+    pub(crate) receipts_keep_recurrent_state: Option<bool>,
 }

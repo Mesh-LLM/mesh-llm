@@ -110,6 +110,7 @@ impl LiveHost {
             install_root: root.path().join("installed"),
             catalog_url: "unused".into(),
             target: PluginTarget::current().unwrap(),
+            host_version: "0.90.0".to_string(),
         };
         let installed = mesh_llm_plugin_manager::install::install_plugin_archive(
             NAME,
@@ -737,7 +738,7 @@ fn fixture_spec(
         name: NAME.into(),
         command: installed.executable_path().display().to_string(),
         args,
-        url: None,
+        test_url: None,
         settings: Default::default(),
         startup: Default::default(),
         web_ui_enabled: None,

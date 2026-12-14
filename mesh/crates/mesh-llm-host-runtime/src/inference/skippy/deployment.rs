@@ -91,6 +91,7 @@ pub(crate) fn remote_stage_load_request(
         runtime_settings: context.runtime_settings,
         native_mtp_enabled: context.native_mtp_enabled,
         dflash: None,
+        issue_receipts: false,
         shutdown_generation: 1,
         coordinator_term: 0,
         coordinator_id: None,
@@ -187,6 +188,9 @@ pub(crate) fn stage0_config(
         native_mtp_enabled: context.native_mtp_enabled,
         load_mode: LoadMode::LayerPackage,
         bind_addr: "127.0.0.1:0".to_string(),
+        // Mesh has no request-tier policy, so a stage caps nothing: it serves
+        // whatever tier its coordinator stamps. None would cap it at `local`.
+        max_request_tier: Some("mesh".to_string()),
         upstream: None,
         downstream: Some(PeerConfig {
             persistent_lane_marker: false,

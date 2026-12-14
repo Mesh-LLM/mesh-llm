@@ -68,6 +68,28 @@ describe('adaptStatusToDashboard', () => {
     expect(dashboard.connect.runCommand).toBe('mesh-llm --auto')
   })
 
+  it('shows visitors how to join the named mesh they are viewing', () => {
+    const dashboard = adaptStatusToDashboard({
+      ...PUBLIC_STATUS_PAYLOAD,
+      publication_state: 'public',
+      mesh_name: 'lab-a'
+    })
+    expect(dashboard.hero.title).toBe('lab-a')
+    expect(dashboard.connect.runCommand).toBe('mesh-llm serve --auto --discover=lab-a')
+  })
+
+  it('uses the live invite for a public mesh without a copyable discovery name', () => {
+    const status: StatusPayload = {
+      ...PUBLIC_STATUS_PAYLOAD,
+      publication_state: 'public',
+      mesh_name: 'lab & staging'
+    }
+    expect(adaptStatusToDashboard({ ...status, token: 'issued-invite' }).connect.runCommand).toBe(
+      'mesh-llm --auto --join issued-invite'
+    )
+    expect(adaptStatusToDashboard(status).connect.runCommand).toBeNull()
+  })
+
   it('keeps publish failures private even when nostr_discovery is enabled', () => {
     const dashboard = adaptStatusToDashboard({
       ...PUBLIC_STATUS_PAYLOAD,
@@ -76,7 +98,7 @@ describe('adaptStatusToDashboard', () => {
     })
 
     expect(dashboard.hero.title).toBe('Your private mesh')
-    expect(dashboard.connect.runCommand).toBe('mesh-llm --auto --join <mesh-invite-token>')
+    expect(dashboard.connect.runCommand).toBeNull()
   })
 
   it('falls back to nostr_discovery when publication_state is absent', () => {
@@ -114,7 +136,12 @@ describe('adaptStatusToDashboard', () => {
       })
     ])
     expect(dashboard.meshNodeSeeds[0]).toEqual(
-      expect.objectContaining({ id: '16ce0bb4de', firstJoinedMeshTs: 1_700_000_000_000 })
+      expect.objectContaining({
+        id: '16ce0bb4de',
+        label: 'public-host',
+        hostname: 'public-host',
+        firstJoinedMeshTs: 1_700_000_000_000
+      })
     )
   })
 

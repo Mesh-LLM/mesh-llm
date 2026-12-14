@@ -442,7 +442,8 @@ describe('ChatPage', () => {
 
     const userHeader = screen.getByText('You').parentElement
 
-    await waitFor(() => expect(userHeader).toHaveTextContent(chatMock.sendCalls[0]?.model ?? ''))
+    expect(userHeader).toHaveTextContent('You')
+    expect(userHeader).not.toHaveTextContent(chatMock.sendCalls[0]?.model ?? 'Mesh')
     expect(userHeader).not.toHaveTextContent('2026-05-06')
     expect(await screen.findByText('Response with measured metadata')).toBeInTheDocument()
     expect(screen.getByText('unsloth/MiniMax-M2.5-GGUF:Q4_K_M')).toBeInTheDocument()

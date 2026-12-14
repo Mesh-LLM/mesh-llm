@@ -10,8 +10,8 @@ mod validation;
 pub use commands::{
     AnalyticsCommand, AuthCommand, BinaryFlavor, Cli, Command, ConfigCommand, DiscoveryScope,
     DoctorCommand, GpuCommand, KvCacheCommand, MeshDiscoveryMode, MeshGuardrailCliMode,
-    PluginCommand, PrivateCommand, ServingStrategyCli, SkillAgentArg, SkillCommand, TrustCommand,
-    TrustPolicy,
+    PluginCommand, PluginSetsCommand, PrivateCommand, ServingStrategyCli, SkillAgentArg,
+    SkillCommand, TrustCommand, TrustPolicy,
 };
 pub use logging_help::logging_help;
 pub use normalization::{
@@ -151,6 +151,18 @@ mod tests {
     #[test]
     fn mesh_requirements_docs_examples_parse() {
         super::assert_mesh_requirements_docs_examples_parse();
+    }
+
+    /// clap validates its argument graph (name uniqueness, relations,
+    /// groups, action and value-parser agreement) only under debug
+    /// assertions, and only when debug_assert is invoked; a
+    /// misconfiguration otherwise surfaces as silently ignored flags or
+    /// impossible requirements, not an error.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn cli_definition_is_internally_consistent() {
+        use clap::CommandFactory;
+        Cli::command().debug_assert();
     }
 
     #[test]

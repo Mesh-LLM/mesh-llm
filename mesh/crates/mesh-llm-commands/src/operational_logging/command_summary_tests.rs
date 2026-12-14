@@ -14,8 +14,18 @@ fn parsed_summary(args: &[&str]) -> String {
 }
 
 #[test]
+fn command_summary_covers_the_completions_command() {
+    let summary = parsed_summary(&["mesh-llm", "completions", "bash"]);
+    assert!(
+        summary.starts_with("mesh-llm completions"),
+        "summary should name the command, got: {summary:?}"
+    );
+}
+
+#[test]
 fn representative_command_summaries_survive_strict_sanitization() {
     let commands: &[&[&str]] = &[
+        &["mesh-llm", "completions", "bash"],
         &["mesh-llm", "setup"],
         &["mesh-llm", "uninstall", "--yes"],
         &["mesh-llm", "gpus", "detect"],
@@ -89,6 +99,23 @@ fn uninstall_boolean_flags_survive_producer_sanitization() {
 }
 
 #[test]
+fn the_setup_plugin_opt_out_survives_producer_sanitization() {
+    let summary = parsed_summary(&[
+        "mesh-llm",
+        "setup",
+        "--skip-runtime",
+        "--skip-plugin-install",
+    ]);
+    assert_eq!(
+        summary,
+        "mesh-llm setup --skip-runtime --skip-plugin-install"
+    );
+    let sanitized = CliCommandSummary::sanitize(&summary)
+        .unwrap_or_else(|| panic!("producer omitted valid summary: {summary}"));
+    assert_eq!(sanitized.as_str(), summary);
+}
+
+#[test]
 fn command_summary_retains_static_prefix_nested_names_and_redacts_plugin_values() {
     let summary = parsed_summary(&[
         "mesh-llm",
@@ -100,6 +127,19 @@ fn command_summary_retains_static_prefix_nested_names_and_redacts_plugin_values(
     assert_eq!(summary, "mesh-llm plugins install reference [REDACTED]");
     assert!(!summary.contains("secret"));
     assert!(!summary.contains("query-secret"));
+}
+
+#[test]
+fn command_summary_records_the_status_json_flag() {
+    assert_eq!(parsed_summary(&["mesh-llm", "status"]), "mesh-llm status");
+    assert_eq!(
+        parsed_summary(&["mesh-llm", "status", "--json"]),
+        "mesh-llm status --json"
+    );
+    assert_eq!(
+        parsed_summary(&["mesh-llm", "status", "--json", "--port", "41731"]),
+        "mesh-llm status --json --port 41731"
+    );
 }
 
 #[test]
@@ -201,6 +241,18 @@ fn command_summary_covers_auth_trust_and_nested_command_families() {
             "/private/trust.json"
         ]),
         "mesh-llm auth trust add owner_id [REDACTED] --trust-store [REDACTED]"
+    );
+    assert_eq!(
+        parsed_summary(&[
+            "mesh-llm",
+            "auth",
+            "trust",
+            "policy",
+            "require-owned",
+            "--trust-store",
+            "/private/trust.json"
+        ]),
+        "mesh-llm auth trust policy require-owned --trust-store [REDACTED]"
     );
     assert!(
         parsed_summary(&["mesh-llm", "models", "show", "private/model"])

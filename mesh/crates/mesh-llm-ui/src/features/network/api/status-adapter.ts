@@ -1,6 +1,12 @@
 import { DASHBOARD_HARNESS } from '@/features/app-tabs/data'
 import type { StatusPayload, PeerInfo, ServingModelEntry } from '@/lib/api/types'
-import { isPublicMesh } from '@/lib/api/mesh-visibility'
+import {
+  isCommunityPublicMesh,
+  isPublicMesh,
+  publicMeshJoinFlag,
+  publicMeshServeCommand,
+  resolveInviteToken
+} from '@/lib/api/mesh-visibility'
 import {
   isClientPeer,
   memoryBreakdownGB,
@@ -35,11 +41,23 @@ const PUBLIC_MESH_CONNECT: DashboardConnectData = {
 }
 
 function adaptHero(payload: StatusPayload): DashboardHarnessData['hero'] {
-  return isPublicMesh(payload) ? PUBLIC_MESH_HERO : DASHBOARD_HARNESS.hero
+  if (isCommunityPublicMesh(payload)) return PUBLIC_MESH_HERO
+  if (!isPublicMesh(payload)) return DASHBOARD_HARNESS.hero
+  return {
+    title: payload.mesh_name?.trim() || 'Public mesh',
+    description: 'Join this mesh to run open models on its shared compute.',
+    actions: DASHBOARD_HERO_ACTIONS
+  }
 }
 
 function adaptConnect(payload: StatusPayload): DashboardConnectData {
-  return isPublicMesh(payload) ? PUBLIC_MESH_CONNECT : DASHBOARD_HARNESS.connect
+  if (isCommunityPublicMesh(payload)) return PUBLIC_MESH_CONNECT
+  const joinFlag = publicMeshJoinFlag(payload)
+  if (joinFlag) {
+    return { ...DASHBOARD_HARNESS.connect, runCommand: publicMeshServeCommand(joinFlag), description: 'join this mesh' }
+  }
+  const token = resolveInviteToken(payload)
+  return { ...DASHBOARD_HARNESS.connect, runCommand: token ? `mesh-llm --auto --join ${token}` : null }
 }
 
 type NodeState = NonNullable<Peer['nodeState']>
@@ -328,14 +346,14 @@ function servingStrategyMetric(payload: StatusPayload): StatusMetric {
 function adaptMeshNodeSeeds(payload: StatusPayload): MeshNode[] {
   const selfNode: MeshNode = {
     id: payload.node_id,
-    label: payload.hostname ?? 'localhost',
+    label: payload.hostname ?? payload.my_hostname ?? 'localhost',
     x: 50,
     y: 50,
     status: mapNodeState(payload.node_state),
     role: 'self',
     meshState: payload.node_state,
     servingModels: payload.serving_models.map(servingModelName),
-    hostname: payload.hostname,
+    hostname: payload.hostname ?? payload.my_hostname,
     vramGB: payload.my_vram_gb,
     firstJoinedMeshTs: payload.first_joined_mesh_ts
   }

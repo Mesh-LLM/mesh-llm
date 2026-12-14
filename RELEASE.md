@@ -6,51 +6,76 @@ the default Skippy runtime for its platform, downloaded from the Skippy release
 this source pins, and the host downloads a GPU runtime from Skippy when a
 machine needs one.
 
+Install plugin binaries from [catalog plugin sets](mesh/docs/plugins/README.md).
+Setup and update can offer the `recommended` set. Catalog installs verify the
+entry's pinned version and per-platform SHA-256. Direct GitHub installs verify
+the digest GitHub reports. A local `--archive` install has no catalog pin.
+
 | Platform | Archive | Bundled runtime |
 |---|---|---|
 | macOS arm64 | `mesh-llm-aarch64-apple-darwin.tar.gz` | Metal |
 | Linux x86_64 | `mesh-llm-x86_64-unknown-linux-gnu.tar.gz` | CPU |
 | Linux arm64 | `mesh-llm-aarch64-unknown-linux-gnu.tar.gz` | CPU |
 | Windows x86_64 | `mesh-llm-x86_64-pc-windows-msvc.zip` | CPU |
+| Windows ARM64 | `mesh-llm-aarch64-pc-windows-msvc.zip` | CPU |
 
 Every archive is also published under a versioned name
 (`mesh-llm-<tag>-<target>`), and each has a `.sha256` file.
 
-## Not ready to release
+## Stable release readiness
 
-`release.yml` refuses a real release in its first job, `release_readiness`,
-while any of the following is open. A canary prints the list and continues.
-An entry is removed in the same change that closes it.
+`release.yml` validates the requested version in its first job, `release_readiness`.
 
-- **Host import check.** `scripts/check-host-imports.sh` refuses a host that
-  links CUDA, ROCm, Vulkan, Metal, ggml or llama, or that needs a newer glibc
-  than the Linux floor, and writes `host-imports.json` into the archive with
-  the SHA-256 of the signed host. A report exists only for a host that passed,
-  so its `rejected_imports` is always empty. Its macOS branch has run on a real host. The
-  Linux branch has run only against stubbed tools. Nothing has run on Windows,
-  including the call from `package-release.ps1`.
-- **Docker images and npm.** The handoff to `Mesh-LLM/mesh-packaging` is off.
-  That repository reads `native-runtimes.json` and the GPU archives from the
-  MeshLLM release, which no longer has them. A replacement contract is
-  drafted in `mesh/docs/design/PACKAGING_HANDOFF.md`, and the receipt wait is
-  back as `scripts/wait-packaging-receipt.sh`, tested against a stub. The
-  dispatch itself is not wired, and mesh-packaging has not adopted the draft.
-- **GPU smoke.** On representative NVIDIA and AMD machines, the MeshLLM host
-  has not yet downloaded and loaded the CUDA and ROCm runtimes from the pinned
-  Skippy release and answered a short request. This checks the MeshLLM
-  integration; Skippy qualifies its own runtimes. Catalog selection has unit
-  tests, and Metal has been exercised on a Mac.
-- **Updating from 0.80.0 on Windows.** The updater swaps in the new runtime
-  and manifest with a PowerShell script that no test runs. The Unix path is
-  covered. See [Compatibility archive names](#compatibility-archive-names).
+- **Docker images and npm.** The December 10, 2026 rehearsal sent an authenticated
+  repository dispatch from MeshLLM `main` to `mesh-packaging` using the published
+  `v0.81.0-rc.2` assets and the Skippy `v0.80.11` catalog. The receiver passed
+  44 validation jobs, including native packages, Docker images, Homebrew and
+  npm install and startup checks. All publication jobs were skipped. The
+  receipt binds the RC2 asset inventory and Skippy catalog digests to both runs
+  via correlation ID `mesh-48476917841-1`.
+  [Producer run](https://github.com/Mesh-LLM/mesh-llm/actions/runs/48476917841) ·
+  [Receiver run](https://github.com/Mesh-LLM/mesh-packaging/actions/runs/48476970914) ·
+  [Receipt](https://github.com/Mesh-LLM/mesh-packaging/actions/runs/48476970914/artifacts/16370261474)
 
-Two more things stop a release before it publishes:
+The release workflow also checks the packaged hosts and pinned runtime before
+publication:
 
+- **Host imports and glibc floor.** `scripts/check-host-imports.sh` refuses a
+  host that links CUDA, ROCm, Vulkan, Metal, ggml or llama, or requires glibc
+  above the Linux floor. The archive's `host-imports.json` records the SHA-256
+  of the signed host and must match the report regenerated from the unpacked
+  binary. The Linux x86_64 and ARM64 checks passed on the packaged hosts in
+  the [v0.81.0-rc.2 release run](https://github.com/Mesh-LLM/mesh-llm/actions/runs/47430924303/attempts/2).
+  The Windows check reads imports with `llvm-objdump` from Rust's
+  `llvm-tools-preview` component.
 - **The pinned Skippy release must remain available.** The build downloads
   the runtime from `https://github.com/Mesh-LLM/skippy/releases` and stops
   when it cannot.
 - **`runtime_download_gate`** runs the runtime download tests, including the
   check that refuses an archive whose runtime differs from its catalog entry.
+
+### GPU host smokes
+
+On Windows with an RTX 4070 Ti, the host downloaded the CUDA 13 runtime of Skippy
+0.80.5 and answered on the GPU. The Windows ROCm runtime lists gfx1100 to gfx1102,
+gfx1151, gfx1200, and gfx1201. Catalog selection has unit tests, and Metal has
+been exercised on a Mac. Skippy qualifies its own runtimes.
+
+#### ROCm smoke receipt
+
+The December 9, 2026 smoke passed on Linux x86_64 with a Radeon 8060S (`gfx1151`)
+and ROCm 7.2.4. The lab built [MeshLLM commit `36b1978054cc10fb58c0cc16495869ed677318a7`](https://github.com/Mesh-LLM/mesh-llm/commit/36b1978054cc10fb58c0cc16495869ed677318a7)
+using `just mesh` and installed the [published Skippy v0.80.13 ROCm archive](https://github.com/Mesh-LLM/skippy/releases/download/v0.80.13/skippy-v0.80.13-linux-x86_64-rocm.tar.gz)
+into an empty runtime cache. The [Skippy pin upgrade](https://github.com/Mesh-LLM/mesh-llm/pull/3327)
+landed on `main` with the same Skippy release. The archive digest matches the
+[published checksum](https://github.com/Mesh-LLM/skippy/releases/download/v0.80.13/skippy-v0.80.13-linux-x86_64-rocm.tar.gz.sha256).
+
+| Evidence | Result |
+| --- | --- |
+| SHA-256 of the tested MeshLLM binary | `785db61c30bbcbd5a5461dc8414940fd53f2e43800e08b5e674468537472d067` |
+| SHA-256 of the Skippy ROCm archive | `638914782897090ef1b901ea1067a0564b37ef34b460c34014a4a20834b9269c` |
+| AMD GPU use | The serving process mapped the installed `libggml-hip.so` and `libamdhip64.so` and held open the AMD compute and render devices. |
+| Completion | One successful chat completion with nonempty text and 12 generated tokens. |
 
 ## Dispatch
 
@@ -62,6 +87,7 @@ With the version already on `main` it has nothing to commit and carries on.
 
 ```bash
 just release v0.81.0            # real release, from main
+just release v0.81.0-rc.1       # publishes as a GitHub prerelease
 just release v0.81.0 --canary   # rehearsal: builds, packages and runs CPU host smokes; publishes nothing
 ```
 
@@ -70,8 +96,9 @@ just release v0.81.0 --canary   # rehearsal: builds, packages and runs CPU host 
 
 1. **Prepares the source.** It sets the version with
    `scripts/release-version.sh`, commits `<tag>: prepare release source`, and
-   pushes it to `main`. After the version pull request above there is nothing
-   to commit. A canary leaves `main` alone.
+   pushes it to `main` if the version update changes tracked files. The
+   version pull request prepares those files before dispatch. A canary leaves
+   `main` alone.
 2. **Builds each platform.** It downloads that platform's default runtime with
    MeshLLM's own installer, builds the host with `just release-build`, signs
    and packages it with `just release-bundle`, then unpacks the archive it will
@@ -99,11 +126,10 @@ rolling preview.
 ## Compatibility archive names
 
 For one transition release only, the Linux and Windows host archives are also
-published under the CUDA and ROCm archive names that 0.80.0 used (`-cuda-12`,
-`-cuda-13`, `-rocm`). A 0.80.0 install on one of those GPU machines asks for
-those names when it updates. The Vulkan alias is withheld because the pinned
-Skippy release publishes no Vulkan runtime. Vulkan users must update manually
-after building or obtaining a compatible runtime.
+published under the CUDA, ROCm and Vulkan archive names that 0.80.0 used
+(`-cuda-12`, `-cuda-13`, `-rocm`, `-vulkan`) where the pinned Skippy release
+publishes the matching runtime. A 0.80.0 install on one of those GPU machines
+asks for those names when it updates.
 
 Each one is a byte-for-byte copy of the plain host archive. It is not a GPU
 build: it bundles the CPU runtime and says so in its manifest. After the
@@ -111,6 +137,20 @@ update, the host downloads the recommended GPU runtime from Skippy when it is
 online. A machine that runs offline or with downloads turned off needs a
 matching GPU runtime installed first (`mesh-llm runtime install`), otherwise it
 runs on CPU. The update does not keep the old GPU runtime.
+
+If your 0.80.0 installation sets `MESH_LLM_VULKAN_AVAILABLE=1` because
+`vulkaninfo` is unavailable, rename the variable to `SKIPPY_VULKAN_AVAILABLE=1`
+in your shell or service environment before restarting the upgraded host.
+
+The [Windows updater tests](https://github.com/Mesh-LLM/mesh-llm/actions/runs/47864729579/job/146788672855)
+exercise the PowerShell handoff while a live process holds the installed host
+open. They verify replacement after that process exits, rollback after a
+partial swap, and preservation of recovery files when rollback fails.
+
+In the [manual end-to-end test](https://github.com/Mesh-LLM/mesh-llm/pull/3239),
+a Windows 11 installation updated from 0.80.0 to a test 0.80.99 release through
+its `-cuda-13` compatibility name and served requests afterward. The test ran
+with and without a running node.
 
 Remove the step `Offer supported 0.80.0 GPU archive names`
 from `release.yml` after that release.
@@ -206,6 +246,11 @@ it. A build without the secret is valid and reports nothing unless someone sets
 `MESH_LLM_POSTHOG_KEY` in the environment at run time, which is the documented
 self-hosting path.
 
+Skippy's engine events (`generation`, `model_load`, `host_profile`) go to
+Skippy's own analytics project, keyed the same way by `SKIPPY_POSTHOG_KEY`
+from the `SKIPPY_POSTHOG_KEY` repository secret. They are sent only when
+mesh-llm's own reporting is on, under its consent and install identifier.
+
 Forks build without the secret and therefore never report. See
-`website/src/docs/pages/analytics.md` for the collected surface and the
+`mesh/docs-site/content/reference/analytics.mdx` for the collected surface and the
 opt-out, and `crates/mesh-llm-analytics/README.md` for the design.

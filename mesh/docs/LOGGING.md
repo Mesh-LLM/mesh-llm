@@ -166,10 +166,57 @@ retention TTL, a terminal-summary cap, and bounded persistence, replay, export,
 and artifact budgets. Check the configuration UI for the constraints accepted
 by the running host instead of copying values between hosts.
 
+Retention keeps the ledger within these limits without manual work. Startup
+runs one bounded batch, so a backlog does not delay readiness; the rest drains
+in the background in further batches, and each periodic run does the same.
+Receipts of manual cleanup operations are the exception: each run removes at
+most 1,000 expired ones and another 1,000 beyond the row limit. At the end of a background or periodic run (not the startup
+batch), if more than a quarter of the database file (and at least 64 MiB) is
+free, the file is rewritten with `VACUUM` to return the space to the
+filesystem, which also shrinks older stores. A busy database defers this to the
+next run. `VACUUM` needs free space for a
+second copy of the remaining records. A file that still holds more than 1 GiB
+of data is not rewritten, so that logging is not stalled; its free pages are
+reused instead.
+
+### Process output
+
+The `event_system_health` line is written at most once every five minutes by
+each of its two producers, so at most twice, and
+per-peer round-trip and inbound-gossip lines are debug output
+(`RUST_LOG=...=debug`). Where the output goes decides who bounds it:
+
+- The macOS launchd service created by `mesh-llm setup` keeps
+  `~/Library/Logs/mesh-llm/stdout.log` and `stderr.log` near 10 MiB each: the
+  node checks them every minute and moves the newest 10 MiB to `stdout.log.1`
+  or `stderr.log.1`. This applies only to the process launchd started. Lines
+  written between that copy and the emptying of the file are lost, so do not
+  treat the backup as a complete record.
+- The Windows service host rotates its own log at 10 MiB, and the systemd
+  service logs to the journal, which applies its own limits.
+- A shell redirect is your file; mesh-llm never truncates it. Bound it with
+  your log rotator, for example `logrotate` with `copytruncate`, and redirect
+  with `>>` so writes continue at the start of the emptied file:
+
+  ```text
+  /path/to/mesh-llm.log {
+      size 10M
+      rotate 3
+      copytruncate
+      compress
+      missingok
+  }
+  ```
+
 The durable ledger shown by the Logs page is distinct from the rotating
 `[logging.audit]` file sink and the CLI `--audit-log-path`, `--audit-log-format`,
 and `--audit-log-level` flags. File-sink controls do not turn ledger capture on
-or off, and ledger retention/maintenance does not edit audit files.
+or off, and ledger retention/maintenance does not edit audit files. One-shot
+`mesh-llm auth` commands write their admin records to the same file sink.
+Writers coordinate rotation through a sibling `.<log-file-name>.lock` file;
+leave that file in place while any writer is running. If an auth change is
+saved but its audit write fails, the command reports the saved change and exits
+with an error.
 
 Use the console's operations deliberately:
 
@@ -208,8 +255,15 @@ TUI presentation stays on stderr. The projection retains only bounded local
 `request_id`, `event_id`, replay `channel` and `sequence`, terminal `outcome`,
 HTTP `status`, `duration`, and numeric `tokens` when present. It excludes
 prompts, completions, artifact bodies, credentials, URLs, and free-form
-payload/error detail. Fatal startup projection redacts credentials and private
-paths selectively, retaining the surrounding diagnostic category. These local correlation IDs do not cross mesh/network or
+payload/error detail. Fatal startup projection redacts credentials and
+URL-embedded secrets selectively in every mode. The operator's local
+paths render verbatim while the event stream is attached to a terminal.
+Pretty events use stderr, and JSON events use stdout. The dashboard's Events
+panel counts as an attached terminal for pretty events. Redirected event
+streams, such as a service journal, container log, or CI capture, redact
+local paths as `[REDACTED_PATH]`. Durable artifacts
+keep the stricter, unconditional path redaction of the host runtime's
+logging policy (`mesh-llm-host-runtime`). These local correlation IDs do not cross mesh/network or
 OTLP telemetry boundaries, and the CLI stream remains a process-observation
 projection rather than a replacement for the trusted-local ledger.
 

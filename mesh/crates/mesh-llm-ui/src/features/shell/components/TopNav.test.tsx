@@ -197,7 +197,7 @@ describe('TopNav', () => {
     installClipboard(writeText)
 
     renderTopNav({
-      apiUrl: 'http://mesh.local:3131/v1',
+      apiUrl: 'http://mesh.local:9337/v1',
       apiAccessLinks: [
         { href: 'https://meshllm.cloud/docs/', label: 'Docs' },
         { href: 'https://meshllm.cloud/#install', label: 'Install' }
@@ -228,8 +228,8 @@ describe('TopNav', () => {
     })
 
     await user.click(screen.getByRole('button', { name: 'API target instructions' }))
-    expect(screen.getByText('http://mesh.local:3131/v1')).toBeInTheDocument()
-    expect(screen.getByText('curl http://mesh.local:3131/v1/models')).toBeInTheDocument()
+    expect(screen.getByText('http://mesh.local:9337/v1')).toBeInTheDocument()
+    expect(screen.getByText('curl http://mesh.local:9337/v1/models')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Mesh join and invite instructions' }))
     expect(screen.getByText('invite-token-123')).toHaveClass('whitespace-nowrap')
@@ -242,7 +242,7 @@ describe('TopNav', () => {
     const user = userEvent.setup()
 
     renderTopNav({
-      apiUrl: 'http://mesh.local:3131/v1',
+      apiUrl: 'http://mesh.local:9337/v1',
       joinCommands: [
         {
           label: 'Invite token',
@@ -529,6 +529,54 @@ describe('TopNav', () => {
     await user.click(screen.getByRole('button', { name: /Preferences/ }))
     expect(onTogglePreferences).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('dialog', { name: 'Navigation actions' })).not.toBeInTheDocument()
+  })
+
+  it('replaces API access with a public mesh connect bar for a hosted public Console', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+    installClipboard(writeText)
+
+    renderTopNav({ apiAccess: 'connect-public-mesh' }, 'live')
+
+    expect(screen.queryByRole('button', { name: 'API target instructions' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open API instructions' })).not.toBeInTheDocument()
+
+    const bar = screen.getByRole('region', { name: 'Connect to the public mesh' })
+    expect(within(bar).getByText('Connect your compute to the public mesh')).toBeInTheDocument()
+    expect(within(bar).getByText('http://127.0.0.1:9337/v1')).toBeInTheDocument()
+
+    const serveCopy = within(bar).getByRole('button', { name: 'Copy public mesh serve command' })
+    await user.click(serveCopy)
+    expect(writeText).toHaveBeenCalledWith('mesh-llm serve --auto')
+    expect(serveCopy).toHaveTextContent('Copied')
+
+    expect(within(bar).getByText('Copied mesh-llm serve --auto')).toHaveAttribute('role', 'status')
+    expect(within(bar).queryByText(/client --auto/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Open navigation actions' }))
+    const menu = await screen.findByRole('dialog', { name: 'Navigation actions' })
+    expect(within(menu).queryByRole('button', { name: /API access/ })).not.toBeInTheDocument()
+    expect(within(menu).getByRole('button', { name: /Join mesh/ })).toBeInTheDocument()
+  })
+
+  it('shows neither API access nor the connect bar when access is none', async () => {
+    const user = userEvent.setup()
+    renderTopNav({ apiAccess: 'none' }, 'live')
+
+    expect(screen.queryByRole('button', { name: 'API target instructions' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open API instructions' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Connect to the public mesh' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Open navigation actions' }))
+    const menu = await screen.findByRole('dialog', { name: 'Navigation actions' })
+    expect(within(menu).queryByRole('button', { name: /API access/ })).not.toBeInTheDocument()
+  })
+
+  it('keeps API access and omits the connect bar when the endpoint is reachable', () => {
+    renderTopNav({}, 'live')
+
+    expect(screen.getByRole('button', { name: 'API target instructions' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Connect to the public mesh' })).not.toBeInTheDocument()
   })
 
   it('hides disabled primary tabs while keeping enabled tabs available', () => {

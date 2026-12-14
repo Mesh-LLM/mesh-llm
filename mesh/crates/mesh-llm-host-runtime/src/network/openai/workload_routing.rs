@@ -8,12 +8,13 @@
 use crate::inference::election::InferenceTarget;
 use crate::mesh::model_identity::descriptor_matches_routable_name;
 use crate::mesh::{self, ModelWorkloadClass, ServedModelDescriptor};
+use crate::network::request_trust::{self, RequestTrust};
 
 #[cfg(test)]
 mod tests;
 
 /// Recognize binary audio-to-text endpoints independently of query parameters.
-pub(super) fn is_audio_upload_path(path: &str) -> bool {
+pub(crate) fn is_audio_upload_path(path: &str) -> bool {
     matches!(
         path.split('?').next().unwrap_or(path),
         "/v1/audio/transcriptions" | "/v1/audio/translations"
@@ -22,17 +23,38 @@ pub(super) fn is_audio_upload_path(path: &str) -> bool {
 
 /// Recognize document OCR uploads independently of query parameters.
 pub(super) fn is_document_ocr_path(path: &str) -> bool {
-    path.split('?').next().unwrap_or(path) == "/mesh/v1/documents/ocr"
+    matches!(
+        path.split('?').next(),
+        Some("/mesh/v1/documents/ocr" | "/skippy/v1/documents/ocr")
+    )
 }
 
 /// Recognize the typed System One endpoints independently of query parameters.
 /// `/v1/systemone` is the canonical Jev interface path; `/systemone` is the
 /// legacy Skippy mount kept for compatibility.
-pub(super) fn is_system_one_path(path: &str) -> bool {
+pub(crate) fn is_system_one_path(path: &str) -> bool {
     matches!(
         path.split('?').next().unwrap_or(path),
         "/v1/systemone" | "/systemone" | "/v1/decisions"
     )
+}
+
+/// Whether `method` + `path` is a known backend route forwarded by the OpenAI
+/// ingress listener (after control-plane routes like `/v1/models` and legacy
+/// lifecycle checks have already run).
+///
+/// Keep in sync with `response::external_endpoint::is_forwardable_external_endpoint_path`,
+/// which intentionally stays narrower (omitting native-only routes such as System One,
+/// tokenizers, and health probes that must not be forwarded to arbitrary external backends).
+pub(super) fn is_openai_ingress_backend_path(method: &str, path: &str) -> bool {
+    let path_only = path.split('?').next().unwrap_or(path);
+    request_workload_class(path_only).is_some()
+        || is_system_one_path(path_only)
+        || matches!(path_only, "/v1/messages/count_tokens" | "/v1/tokenize")
+        // A client opens the receipt of a turn it audits on the node that served it.
+        || crate::network::request_trust::RECEIPT_PATHS.contains(&path_only)
+        || (matches!(method, "GET" | "HEAD")
+            && matches!(path_only, "/health" | "/healthz" | "/readyz"))
 }
 
 /// Map inference endpoints to native workloads; control paths impose no class.
@@ -41,6 +63,7 @@ pub(super) fn request_workload_class(path: &str) -> Option<ModelWorkloadClass> {
         "/v1/chat/completions"
         | "/v1/completions"
         | "/v1/responses"
+        | "/v1/responses/compact"
         | "/v1/messages"
         | "/v1/audio/transcriptions"
         | "/v1/audio/translations" => Some(ModelWorkloadClass::CausalGeneration),
@@ -48,11 +71,48 @@ pub(super) fn request_workload_class(path: &str) -> Option<ModelWorkloadClass> {
         "/v1/rerank" => Some(ModelWorkloadClass::Rerank),
         "/v1/audio/speech" => Some(ModelWorkloadClass::SpeechSynthesis),
         "/v1/realtime" => Some(ModelWorkloadClass::SpeechRecognition),
-        "/mesh/v1/documents/ocr" => Some(ModelWorkloadClass::DocumentOcr),
-        "/mesh/v1/images/similarity" => Some(ModelWorkloadClass::ImageTextSimilarity),
-        "/mesh/v1/images/depth" => Some(ModelWorkloadClass::DepthEstimation),
+        "/mesh/v1/documents/ocr" | "/skippy/v1/documents/ocr" => {
+            Some(ModelWorkloadClass::DocumentOcr)
+        }
+        "/mesh/v1/images/similarity" | "/skippy/v1/images/similarity" => {
+            Some(ModelWorkloadClass::ImageTextSimilarity)
+        }
+        "/mesh/v1/images/depth" | "/skippy/v1/images/depth" => {
+            Some(ModelWorkloadClass::DepthEstimation)
+        }
+        "/skippy/v1/images/classify" => Some(ModelWorkloadClass::ImageClassification),
         _ => None,
     }
+}
+
+/// The dedicated task contract a path belongs to, on either mount.
+///
+/// A task model is served by a declared task protocol, never by chat
+/// compatibility, so this is the single table both plugin dispatch and the
+/// Skippy model listing read: `/mesh/v1/...` is the Mesh mount and
+/// `/skippy/v1/...` the Skippy one, and a provider serves both or neither.
+///
+/// Every task endpoint is listed here, not only the uploaded-document ones:
+/// the in-process task surface dispatches by operation, and a plugin may
+/// declare a contract for a JSON task such as embeddings or decisions.
+pub(crate) fn task_workload_class(path: &str) -> Option<ModelWorkloadClass> {
+    required_request_workload(path)
+}
+
+/// Whether a task class carries an uploaded document or image.
+///
+/// These are the paths whose request body is a binary upload rather than JSON,
+/// so admission needs the media requirements and only the contract that
+/// declares the task may serve them. A JSON task can still be served by chat
+/// compatibility, as embeddings and speech already are.
+pub(crate) fn is_binary_task_class(class: ModelWorkloadClass) -> bool {
+    matches!(
+        class,
+        ModelWorkloadClass::DocumentOcr
+            | ModelWorkloadClass::ImageTextSimilarity
+            | ModelWorkloadClass::DepthEstimation
+            | ModelWorkloadClass::ImageClassification
+    )
 }
 
 /// Workload named in an admission error when an endpoint has no eligible model.
@@ -79,7 +139,7 @@ pub(super) fn unsupported_workload_message(path: &str, workload: ModelWorkloadCl
 pub(super) fn supports_generation_affinity(path: &str) -> bool {
     matches!(
         path.split('?').next().unwrap_or(path),
-        "/v1/chat/completions" | "/v1/completions" | "/v1/responses"
+        "/v1/chat/completions" | "/v1/completions" | "/v1/responses" | "/v1/responses/compact"
     )
 }
 
@@ -94,13 +154,20 @@ pub(super) fn affinity_body(
 
 /// Prefer the elected targets only when at least one supports this request.
 /// A stale/local incompatible copy must not shadow capable remote replicas.
+///
+/// Both pools, the elected one and the fallback read from mesh state, hold
+/// only candidates the request's trust policy permits: the fallback is no
+/// way around the policy to a peer that serves the same name without
+/// qualifying.
 pub(super) async fn ingress_candidates(
     node: &mesh::Node,
     model: &str,
     path: &str,
     targets: &crate::inference::election::ModelTargets,
+    trust: RequestTrust,
 ) -> Vec<InferenceTarget> {
     let local = eligible_targets(node, model, path, &targets.candidates(model)).await;
+    let local = request_trust::permitted(node, trust, model, path, local).await;
     if local
         .iter()
         .any(|target| !matches!(target, InferenceTarget::None))
@@ -113,7 +180,19 @@ pub(super) async fn ingress_candidates(
         .into_iter()
         .map(InferenceTarget::Remote)
         .collect::<Vec<_>>();
-    eligible_targets(node, model, path, &remote).await
+    let remote = eligible_targets(node, model, path, &remote).await;
+    request_trust::permitted(node, trust, model, path, remote).await
+}
+
+/// Whether this one descriptor serves `model` on the endpoint at `path`:
+/// its name routes to the model and its own workload admits the endpoint.
+pub(crate) fn descriptor_serves_request(
+    descriptor: &ServedModelDescriptor,
+    model: &str,
+    path: &str,
+) -> bool {
+    descriptor_matches_routable_name(descriptor, model)
+        && model_satisfies_request(model, path, std::slice::from_ref(descriptor))
 }
 
 /// Every placement of `model` this node may dispatch to: its own eligible
@@ -249,20 +328,28 @@ pub(super) fn model_satisfies_workload_class(
 /// Require verified audio and a known audio-to-text class on the same
 /// descriptor: a generation model with an audio encoder, or a dedicated
 /// speech-recognition model.
-pub(crate) fn descriptor_supports_audio_upload(descriptor: &ServedModelDescriptor) -> bool {
-    descriptor.capabilities_known
-        && descriptor.capabilities.supports_audio_runtime()
-        && matches!(
-            descriptor
-                .metadata
-                .as_ref()
-                .and_then(|metadata| metadata.workload_class),
-            Some(
-                ModelWorkloadClass::CausalGeneration
-                    | ModelWorkloadClass::EncoderDecoder
-                    | ModelWorkloadClass::SpeechRecognition
-            )
-        )
+pub(crate) fn descriptor_supports_audio_upload(
+    descriptor: &ServedModelDescriptor,
+    path: &str,
+) -> bool {
+    if !descriptor.capabilities_known || !descriptor.capabilities.supports_audio_runtime() {
+        return false;
+    }
+    match descriptor
+        .metadata
+        .as_ref()
+        .and_then(|metadata| metadata.workload_class)
+    {
+        Some(ModelWorkloadClass::Transcription) => {
+            path.split('?').next() == Some("/v1/audio/transcriptions")
+        }
+        Some(
+            ModelWorkloadClass::CausalGeneration
+            | ModelWorkloadClass::EncoderDecoder
+            | ModelWorkloadClass::SpeechRecognition,
+        ) => true,
+        _ => false,
+    }
 }
 
 /// System One is a runtime-verified endpoint capability, independent of the
@@ -291,7 +378,7 @@ pub(super) fn model_satisfies_request_workload(
     if is_audio_upload_path(path) {
         descriptors.iter().any(|descriptor| {
             descriptor_matches_routable_name(descriptor, model)
-                && descriptor_supports_audio_upload(descriptor)
+                && descriptor_supports_audio_upload(descriptor, path)
         })
     } else {
         model_satisfies_workload_class(model, workload, descriptors)
@@ -383,10 +470,7 @@ pub(super) fn request_media(
 
 /// Multipart tasks can select an automatic model without a JSON request body.
 pub(super) fn is_binary_task_path(path: &str) -> bool {
-    matches!(
-        path.split('?').next(),
-        Some("/mesh/v1/documents/ocr" | "/mesh/v1/images/similarity" | "/mesh/v1/images/depth")
-    )
+    task_workload_class(path).is_some_and(is_binary_task_class)
 }
 
 /// Pick metadata from a descriptor that supports this request, not whichever

@@ -343,9 +343,9 @@ fn validate_setting_key(key: &str) -> Result<(), String> {
             | "web_ui_primary_tab"
             | "allow_peer_blocks"
             | "allow_inference_observation"
+            | "exclusive_gpu"
             | "command"
             | "args"
-            | "url"
             | "models"
             | "startup"
     ) {

@@ -1,0 +1,15 @@
+export default {
+  index: "Overview",
+  "getting-started": "Getting Started",
+  configuration: "Configuration",
+  "running-models": "Running Models",
+  capabilities: "Capabilities",
+  sdks: "SDKs",
+  plugins: "Plugins",
+  meshes: "Meshes",
+  architecture: "Architecture",
+  catalog: "Catalog",
+  integrations: "Integrations",
+  reference: "Reference",
+  help: "Help",
+};

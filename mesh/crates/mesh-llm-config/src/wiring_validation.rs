@@ -155,12 +155,6 @@ fn severity_of(behavior: WiringBehavior) -> Option<ConfigDiagnosticSeverity> {
 }
 
 fn push_plugin_diagnostics(plugins: &[PluginConfigEntry], diagnostics: &mut Vec<ConfigDiagnostic>) {
-    let Some(url_entry) = WIRING_MANIFEST
-        .iter()
-        .find(|entry| entry.path == "plugin.<name>.url")
-    else {
-        return;
-    };
     let Some(optional_entry) = WIRING_MANIFEST
         .iter()
         .find(|entry| entry.path == "plugin.<name>.startup.optional")
@@ -169,17 +163,6 @@ fn push_plugin_diagnostics(plugins: &[PluginConfigEntry], diagnostics: &mut Vec<
     };
 
     for (index, plugin) in plugins.iter().enumerate() {
-        if plugin.url.is_some()
-            && let Some(diagnostic) = diagnostic_for_behavior(
-                url_entry.behavior,
-                format!("plugin[{index}].url"),
-                url_entry.path,
-                url_entry.owner,
-                url_entry.reason,
-            )
-        {
-            diagnostics.push(diagnostic);
-        }
         if plugin.startup.optional
             && let Some(diagnostic) = diagnostic_for_behavior(
                 optional_entry.behavior,

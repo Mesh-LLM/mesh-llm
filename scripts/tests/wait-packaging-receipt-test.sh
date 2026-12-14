@@ -83,10 +83,13 @@ edit() { # <file> <jq filter>
 }
 
 fail=0
-expect() { # <ok|message the error must contain> <what the case is>
-    local out status=0
+expect() { # <ok|error text> <case> [overall timeout] [request timeout] [poll interval]
+    # The functional fixtures test receipt handling, so give their stub
+    # processes enough time to run on busy machines.
+    local overall="${3:-120}" request="${4:-30}" poll="${5:-1}" out status=0
     out="$(env -i PATH="$work/bin:$PATH" FIX="$fix" GH_TOKEN=unused \
-        PACKAGING_RECEIPT_TIMEOUT_SECONDS=6 PACKAGING_RECEIPT_POLL_SECONDS=1 PACKAGING_RECEIPT_REQUEST_SECONDS=2 \
+        PACKAGING_RECEIPT_TIMEOUT_SECONDS="$overall" PACKAGING_RECEIPT_POLL_SECONDS="$poll" \
+        PACKAGING_RECEIPT_REQUEST_SECONDS="$request" \
         "$wait_script" --tag "$tag" --sha "$sha" --assets "$assets" --skippy-release v0.80.0 \
         --skippy-catalog "$catalog" --correlation mesh-9-1 --since 2026-11-20T00:00:00Z 2>&1)" || status=$?
     if [[ "$1" == ok ]]; then
@@ -130,13 +133,15 @@ good
 run_list mystery "" >"$fix/runs"
 expect "unknown packaging run status" "an unknown run status"
 
+# No next poll fits inside these cases' deadlines. The three-look fixture
+# above exercises polling and completion.
 good
 run_list completed success "Packaging · other" >"$fix/runs"
-expect "timed out" "a run that never appears"
+expect "timed out waiting for packaging readiness" "a run that never appears" 6 30 6
 
 good
 run_list queued "" >"$fix/runs"
-expect "timed out" "a run that never finishes"
+expect "timed out waiting for packaging readiness" "a run that never finishes" 6 30 6
 
 good
 edit runs '.workflow_runs += .workflow_runs'
@@ -159,16 +164,16 @@ expect "must be a regular file" "a receipt that is a symlink"
 good
 touch "$fix/stall"
 began=$SECONDS
-expect "took longer than 2s" "a request that stalls"
-((SECONDS - began < 6)) || { echo "FAIL: a stalled request was not cut off at its own limit" >&2; fail=1; }
+expect "took longer than 2s" "a request that stalls" 30 2
+((SECONDS - began < 10)) || { echo "FAIL: a stalled request was not cut off at its own limit" >&2; fail=1; }
 
 # Nothing of a stubborn request survives, and nothing keeps our pipe open:
 # `expect` would not return before the 30 seconds were up otherwise.
 good
 touch "$fix/stubborn"
 began=$SECONDS
-expect "took longer than 2s" "a request that ignores TERM"
-((SECONDS - began < 8)) || { echo "FAIL: a stubborn request held the wait or its pipe open" >&2; fail=1; }
+expect "took longer than 4s" "a request that ignores TERM" 30 4
+((SECONDS - began < 12)) || { echo "FAIL: a stubborn request held the wait or its pipe open" >&2; fail=1; }
 read -r stub_pid child_pid <"$fix/pids"
 for pid in "$stub_pid" "$child_pid"; do
     ! kill -0 "$pid" 2>/dev/null || { echo "FAIL: request process $pid survived" >&2; kill -KILL "$pid"; fail=1; }

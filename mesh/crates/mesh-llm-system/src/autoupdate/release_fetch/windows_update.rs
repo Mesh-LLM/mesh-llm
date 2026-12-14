@@ -1,0 +1,208 @@
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::process::{Child, Command};
+
+use anyhow::{Context, Result};
+
+use super::{PostInstallAction, UPDATE_RECOVERY_MARKER, UPDATE_SCRIPT_PID_FILE, mesh_binary_name};
+
+const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
+
+/// Windows PowerShell 5.1 reads a script without a byte order mark in the
+/// ANSI code page, which garbles non-ASCII install paths.
+fn write_script(path: &Path, body: &str) -> Result<()> {
+    std::fs::write(path, [UTF8_BOM.as_slice(), body.as_bytes()].concat())
+        .with_context(|| format!("Failed to write {}", path.display()))
+}
+
+pub(super) struct WindowsUpdate<'a> {
+    pub(super) exe: &'a Path,
+    pub(super) install_dir: &'a Path,
+    pub(super) workspace: &'a Path,
+    pub(super) extracted: &'a Path,
+    pub(super) backup: &'a Path,
+    pub(super) staged_files: &'a [String],
+}
+
+impl WindowsUpdate<'_> {
+    pub(super) fn launch(&self, action: PostInstallAction, wait_pid: u32) -> Result<Child> {
+        let script = self.workspace.join("apply-update.ps1");
+        write_script(&script, &self.script(action, wait_pid)?)?;
+
+        let pid_file = self.workspace.join(UPDATE_SCRIPT_PID_FILE);
+        // An empty owner record protects the workspace across a failed PID write.
+        // Create it before spawning the script so a failed creation aborts safely.
+        std::fs::File::create_new(&pid_file)
+            .with_context(|| format!("Failed to reserve {}", pid_file.display()))?;
+        let child = Command::new("powershell")
+            .arg("-NoProfile")
+            .arg("-ExecutionPolicy")
+            .arg("Bypass")
+            .arg("-File")
+            .arg(&script)
+            .spawn()
+            .with_context(|| format!("Failed to launch Windows updater {}", script.display()))?;
+        // The child is the script itself. Recording it here, while this updater
+        // still runs, leaves no moment where a later update's cleanup sees the
+        // workspace unowned; the script writes the same id when it starts.
+        if let Err(error) = std::fs::write(&pid_file, child.id().to_string()) {
+            tracing::warn!(%error, "Failed to record the Windows updater's process id");
+        }
+
+        Ok(child)
+    }
+
+    fn script(&self, action: PostInstallAction, wait_pid: u32) -> Result<String> {
+        let staged_json = serde_json::to_string(self.staged_files)?;
+        let restart_after_update = matches!(action, PostInstallAction::RestartCurrentProcess);
+        let args: Vec<String> = std::env::args_os()
+            .skip(1)
+            .map(|arg| arg.to_string_lossy().to_string())
+            .collect();
+        let args_json = serde_json::to_string(&args)?;
+
+        let managed_names: BTreeSet<String> = BTreeSet::from([mesh_binary_name()]);
+        let managed_json = serde_json::to_string(&managed_names.into_iter().collect::<Vec<_>>())?;
+
+        let quote = |path: &Path| path.to_string_lossy().replace('\'', "''");
+
+        let args_json_ps = args_json.replace('\'', "''");
+        let managed_json_ps = managed_json.replace('\'', "''");
+        let staged_json_ps = staged_json.replace('\'', "''");
+
+        Ok(format!(
+            r#"$ErrorActionPreference = 'Stop'
+$installDir = '{install_dir}'
+$workspace = '{workspace}'
+$stagingDir = '{staging_dir}'
+$backupDir = '{backup_dir}'
+$exePath = '{exe_path}'
+$waitPid = {wait_pid}
+$restartAfterUpdate = {restart_after_update}
+$managedNames = @((ConvertFrom-Json '{managed_json_ps}'))
+$stagedNames = @((ConvertFrom-Json '{staged_json_ps}'))
+$args = @((ConvertFrom-Json '{args_json_ps}'))
+$recoveryMarker = Join-Path $workspace '{recovery_marker}'
+
+# The updater exits before this script finishes, so the script records its
+# own PID: a later update's cleanup leaves this workspace alone while it runs.
+Set-Content -LiteralPath (Join-Path $workspace '{script_pid_file}') -Value $PID -Encoding ascii
+
+function Ensure-Parent([string]$Path) {{
+    $parent = Split-Path -Parent $Path
+    if (-not (Test-Path $parent)) {{
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    }}
+}}
+
+function Move-ToBackup([string]$Name, [System.Collections.Generic.List[string]]$BackedUp) {{
+    $dest = Join-Path $installDir $Name
+    if (-not (Test-Path $dest)) {{
+        return
+    }}
+    $backupPath = Join-Path $backupDir $Name
+    Ensure-Parent $backupPath
+    Move-Item -Force $dest $backupPath
+    $BackedUp.Add($Name) | Out-Null
+}}
+
+function Restore-Backups([string[]]$BackedUpNames, [string[]]$InstalledNames) {{
+    foreach ($name in $InstalledNames) {{
+        $dest = Join-Path $installDir $name
+        if (Test-Path -LiteralPath $dest) {{
+            Remove-Item -LiteralPath $dest -Recurse -Force
+        }}
+    }}
+    foreach ($name in $BackedUpNames) {{
+        $backupPath = Join-Path $backupDir $name
+        $dest = Join-Path $installDir $name
+        Ensure-Parent $dest
+        Move-Item -Force -LiteralPath $backupPath -Destination $dest
+    }}
+}}
+
+if (Get-Process -Id $waitPid -ErrorAction SilentlyContinue) {{
+    [Console]::Out.WriteLine('Waiting for MeshLLM to exit before installing the update.')
+    do {{
+        Start-Sleep -Milliseconds 200
+    }} while (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)
+}}
+
+$backedUp = New-Object System.Collections.Generic.List[string]
+$installed = New-Object System.Collections.Generic.List[string]
+$preserveWorkspace = $false
+
+try {{
+    New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+    # Protect the backups from later cleanup before the first rename.
+    Set-Content -LiteralPath $recoveryMarker -Value 'Update recovery may be required.' -Encoding ascii
+    $preserveWorkspace = $true
+
+    foreach ($name in $managedNames) {{
+        if ($stagedNames -contains $name) {{
+            continue
+        }}
+        Move-ToBackup $name $backedUp
+    }}
+
+    foreach ($name in $stagedNames) {{
+        Move-ToBackup $name $backedUp
+    }}
+
+    foreach ($name in $stagedNames) {{
+        $source = Join-Path $stagingDir $name
+        $dest = Join-Path $installDir $name
+        Ensure-Parent $dest
+        try {{
+            Move-Item -Force -LiteralPath $source -Destination $dest
+        }} catch {{
+            throw "Failed to move staged update entry '$name'. $($_.Exception.Message)"
+        }}
+        $installed.Add($name) | Out-Null
+    }}
+
+    if ($restartAfterUpdate) {{
+        $env:MESH_LLM_SELF_UPDATE_ATTEMPTED = '1'
+        & $exePath @args
+        $preserveWorkspace = $false
+        exit $LASTEXITCODE
+    }}
+    $preserveWorkspace = $false
+    exit 0
+}} catch {{
+    $updateError = $_
+    try {{
+        Restore-Backups $backedUp.ToArray() $installed.ToArray()
+        $preserveWorkspace = $false
+    }} catch {{
+        [Console]::Error.WriteLine("Windows update rollback failed. Recovery files are in '$workspace'. $($_.Exception.Message)")
+    }}
+    throw $updateError
+}} finally {{
+    if (-not $preserveWorkspace) {{
+        Remove-Item -LiteralPath $recoveryMarker -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $workspace -Recurse -Force -ErrorAction SilentlyContinue
+    }}
+}}
+"#,
+            install_dir = quote(self.install_dir),
+            workspace = quote(self.workspace),
+            staging_dir = quote(self.extracted),
+            backup_dir = quote(self.backup),
+            exe_path = quote(self.exe),
+            restart_after_update = if restart_after_update {
+                "$true"
+            } else {
+                "$false"
+            },
+            managed_json_ps = managed_json_ps,
+            staged_json_ps = staged_json_ps,
+            args_json_ps = args_json_ps,
+            script_pid_file = UPDATE_SCRIPT_PID_FILE,
+            recovery_marker = UPDATE_RECOVERY_MARKER
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests;

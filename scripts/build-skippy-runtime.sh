@@ -3,7 +3,7 @@
 # where mesh-llm finds it with no settings.
 #
 #   scripts/build-skippy-runtime.sh [--backend NAME] [--cuda-arch LIST]
-#       [--rocm-arch LIST] [--profile debug|dev|release] [--from-source]
+#       [--rocm-arch LIST] [--profile debug|dev|release] [--target WINDOWS-TRIPLE] [--from-source]
 #
 # When Cargo.toml pins a Skippy release, the runtime that release published is
 # downloaded (scripts/fetch-skippy-runtime.sh). It is built from source
@@ -16,7 +16,7 @@
 # Backend: --backend, else MESH_LLM_RUNTIME_BACKEND, else detected the way the
 # in-tree build did: metal on macOS; on Linux cuda, rocm or vulkan when their
 # tools are installed, else cpu; the same on Windows. Names are Skippy's.
-# Output: target/<debug|release>/native-runtimes. A runtime already there from
+# Output: target/[WINDOWS-TRIPLE/]<debug|release>/native-runtimes. A runtime already there from
 # the same pinned commit and backend is kept; a local checkout always rebuilds.
 # On Windows run this from Git Bash; it hands the build to Skippy's
 # scripts/build-windows.ps1, which sets up MSVC.
@@ -27,6 +27,7 @@ backend="${MESH_LLM_RUNTIME_BACKEND:-}"
 cuda_arch=""
 rocm_arch=""
 profile=debug
+target=""
 from_source="${MESH_LLM_RUNTIME_FROM_SOURCE:-}"
 [[ "$from_source" != 0 ]] || from_source=""
 while (($# > 0)); do
@@ -35,6 +36,7 @@ while (($# > 0)); do
         --cuda-arch) cuda_arch="${2:-}"; shift 2 ;;
         --rocm-arch) rocm_arch="${2:-}"; shift 2 ;;
         --profile) profile="${2:-}"; shift 2 ;;
+        --target) target="${2:-}"; shift 2 ;;
         --from-source) from_source=1; shift ;;
         *) sed -n '2,23s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
     esac
@@ -44,13 +46,18 @@ done
 backend="${backend#backend=}"
 cuda_arch="${cuda_arch#cuda_arch=}"
 rocm_arch="${rocm_arch#rocm_arch=}"
+case "$target" in
+    "" | x86_64-pc-windows-msvc | aarch64-pc-windows-msvc) ;;
+    *) echo "unsupported target: $target" >&2; exit 2 ;;
+esac
 case "$profile" in
-    debug | dev) out="$REPO_ROOT/target/debug/native-runtimes" ;;
-    release) out="$REPO_ROOT/target/release/native-runtimes" ;;
+    debug | dev) out="$REPO_ROOT/target/${target:+$target/}debug/native-runtimes" ;;
+    release) out="$REPO_ROOT/target/${target:+$target/}release/native-runtimes" ;;
     *) echo "unsupported profile: $profile" >&2; exit 2 ;;
 esac
 if [[ -z "$backend" ]]; then
-    case "$(uname -s)" in
+    case "${target:-$(uname -s)}" in
+        aarch64-pc-windows-msvc) backend=cpu ;;
         Darwin) backend=metal ;;
         Linux)
             if command -v nvidia-smi >/dev/null 2>&1 || command -v tegrastats >/dev/null 2>&1 || command -v nvcc >/dev/null 2>&1; then
@@ -65,7 +72,7 @@ if [[ -z "$backend" ]]; then
                 backend=cpu
             fi
             ;;
-        MINGW* | MSYS* | CYGWIN*)
+        x86_64-pc-windows-msvc | MINGW* | MSYS* | CYGWIN*)
             # The checks the in-tree Windows build made, in its order.
             pf="${PROGRAMFILES:-}"
             has_hip_config() { compgen -G "$1/lib/cmake/hip/hip-config.cmake" >/dev/null || compgen -G "$1/*/lib/cmake/hip/hip-config.cmake" >/dev/null; }
@@ -127,7 +134,7 @@ else
             exit 0
         fi
         status=0
-        "$REPO_ROOT/scripts/fetch-skippy-runtime.sh" "$out" "$backend" || status=$?
+        "$REPO_ROOT/scripts/fetch-skippy-runtime.sh" "$out" "$backend" "$target" || status=$?
         if ((status == 0)); then
             echo "$stamp" >"$out/.built-from"
             exit 0
@@ -155,8 +162,14 @@ rm -rf "$out"
 mkdir -p "$out"
 case "$(uname -s)" in
     MINGW* | MSYS* | CYGWIN*)
+        target_args=()
+        if [[ -n "$target" ]]; then
+            target_args=(-Target "$target")
+            # Skippy checks for conflicts between -Target and the environment.
+            export CARGO_BUILD_TARGET="$target"
+        fi
         (cd "$checkout" && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 \
-            -Backend "$backend" -CudaArch "$cuda_arch" -RocmArch "$rocm_arch" -RuntimeOnly)
+            -Backend "$backend" -CudaArch "$cuda_arch" -RocmArch "$rocm_arch" -RuntimeOnly "${target_args[@]}")
         cp -R "$checkout/dist/native-runtimes/." "$out/"
         ;;
     *)

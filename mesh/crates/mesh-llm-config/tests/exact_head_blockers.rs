@@ -1,6 +1,6 @@
 use mesh_llm_config::{
-    ConfigDiagnosticSeverity, MeshConfig, WIRING_MANIFEST, WiringBehavior,
-    validate_config_diagnostics,
+    ConfigDiagnosticSeverity, MeshConfig, PluginSchemaAvailability, WIRING_MANIFEST,
+    WiringBehavior, validate_config_diagnostics, validate_config_diagnostics_with_plugin_schemas,
 };
 use std::collections::BTreeSet;
 
@@ -14,7 +14,7 @@ fn rejected_paths(raw: &str) -> BTreeSet<String> {
 }
 
 #[test]
-fn tcp_plugin_control_is_rejected_case_insensitively_without_echoing_secrets() {
+fn top_level_plugin_url_is_rejected_without_echoing_its_value() {
     for url in [
         "tcp://127.0.0.1:19091",
         "TcP://127.0.0.1:19091",
@@ -22,11 +22,14 @@ fn tcp_plugin_control_is_rejected_case_insensitively_without_echoing_secrets() {
     ] {
         let raw = format!("[[plugin]]\nname = \"demo\"\nurl = {url:?}\n");
         let config: MeshConfig = toml::from_str(&raw).expect("plugin config parses");
-        let diagnostics = validate_config_diagnostics(&config);
+        let diagnostics =
+            validate_config_diagnostics_with_plugin_schemas(&config, Some(&raw), |_| {
+                PluginSchemaAvailability::NotInstalled
+            });
         let diagnostic = diagnostics
             .iter()
             .find(|diagnostic| diagnostic.severity == ConfigDiagnosticSeverity::Error)
-            .expect("tcp plugin control must fail static validation");
+            .expect("old top-level URL must fail validation");
         let rendered = format!("{diagnostic:?}");
 
         assert_eq!(
@@ -37,8 +40,8 @@ fn tcp_plugin_control_is_rejected_case_insensitively_without_echoing_secrets() {
                 .as_deref(),
             Some("plugin[0].url")
         );
-        assert!(rendered.contains("authenticated capability handshake"));
-        assert!(!rendered.contains("user"));
+        assert!(rendered.contains("[plugin.settings]"));
+        assert!(mesh_llm_config::parse_config_toml(&raw).is_err());
         assert!(!rendered.contains("secret"));
         assert!(!rendered.contains("token=private"));
     }

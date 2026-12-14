@@ -34,48 +34,20 @@ env:
   CARGO_TERM_COLOR: always
   # Compiled into release binaries by `mesh-llm-analytics`. Unset in forks and
   # in local builds, which then report no usage data at all. See
-  # website/src/docs/pages/analytics.md.
+  # mesh/docs-site/content/reference/analytics.mdx.
   MESH_LLM_POSTHOG_KEY: ${{ secrets.MESH_LLM_POSTHOG_KEY }}
 
 jobs:
-  # Checks this release still needs. A real release stops here, before
-  # anything is pushed. A canary only prints the list. A
-  # representative MeshLLM GPU smoke is enough; Skippy qualifies its own
-  # runtimes and MeshLLM does not repeat inference tests on every platform.
+  # Stable releases stop here while checks are open. Prereleases and canaries
+  # report the missing checks as warnings. Skippy qualifies its own runtimes.
   release_readiness:
-    name: Refuse a release with known missing checks
+    name: Check release readiness
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    env:
-      CANARY: ${{ inputs.canary }}
-    steps:
-      - name: List the missing checks
-        run: |
-          set -euo pipefail
-          missing=(
-            "Host import check and report: on Linux only stubbed tools have run, and on Windows nothing has, including the call from package-release.ps1."
-            "Docker images and npm: the mesh-packaging handoff is off. Its new contract is only a draft that mesh-packaging has not adopted, and the dispatch is not wired."
-            "GPU smoke: a MeshLLM host has not yet downloaded and loaded the pinned Skippy release's CUDA and ROCm runtimes on representative NVIDIA and AMD machines."
-            "Updating from 0.80.0 on Windows: the step that swaps in the new runtime and manifest is a PowerShell script that no test runs. The Unix path is covered."
-          )
-          for item in "${missing[@]}"; do
-            if [[ "$CANARY" == "true" ]]; then echo "::warning::Not release-ready: $item"; else echo "::error::Not release-ready: $item"; fi
-          done
-          [[ "$CANARY" == "true" || ${#missing[@]} -eq 0 ]]
-
-  metadata:
-    name: Prepare the release source
-    needs: release_readiness
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: write
     outputs:
-      tag: ${{ steps.meta.outputs.tag }}
-      version: ${{ steps.meta.outputs.version }}
-      prerelease: ${{ steps.meta.outputs.prerelease }}
-      source_sha: ${{ steps.source.outputs.sha }}
-      release_notes_base: ${{ steps.source.outputs.release_notes_base }}
+      tag: ${{ steps.check.outputs.tag }}
+      version: ${{ steps.check.outputs.version }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
     steps:
       - name: Require the trusted release ref
         run: |
@@ -86,28 +58,35 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - id: meta
+      - name: Validate the version and report missing checks
+        id: check
         env:
           INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          version="${INPUT_VERSION#v}"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "Invalid release version: $INPUT_VERSION" >&2
-            exit 1
-          fi
-          prerelease=false
-          [[ "$version" != *-* ]] || prerelease=true
-          {
-            echo "tag=v$version"
-            echo "version=$version"
-            echo "prerelease=$prerelease"
-          } >> "$GITHUB_OUTPUT"
+          CANARY: ${{ inputs.canary }}
+        run: scripts/check-release-readiness.sh "$INPUT_VERSION" "$CANARY"
+
+  metadata:
+    name: Prepare the release source
+    needs: release_readiness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ needs.release_readiness.outputs.tag }}
+      version: ${{ needs.release_readiness.outputs.version }}
+      prerelease: ${{ needs.release_readiness.outputs.prerelease }}
+      source_sha: ${{ steps.source.outputs.sha }}
+      release_notes_base: ${{ steps.source.outputs.release_notes_base }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - name: Reject an existing release tag
         if: ${{ !inputs.canary }}
         env:
-          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_TAG: ${{ needs.release_readiness.outputs.tag }}
         run: |
           set -euo pipefail
           existing="$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG")"
@@ -123,7 +102,7 @@ jobs:
         id: source
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_TAG: ${{ needs.release_readiness.outputs.tag }}
           CANARY: ${{ inputs.canary }}
         run: |
           set -euo pipefail
@@ -146,9 +125,9 @@ jobs:
               git config user.name "github-actions[bot]"
               git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
               git commit -m "$RELEASE_TAG: prepare release source"
+              source_sha="$(git rev-parse HEAD)"
+              git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$source_sha:refs/heads/main"
             fi
-            source_sha="$(git rev-parse HEAD)"
-            git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$source_sha:refs/heads/main"
           fi
           # Release notes compare against the newest stable tag below this version.
           release_notes_base="$(
@@ -204,6 +183,11 @@ jobs:
             target: x86_64-pc-windows-msvc
             backend: cpu
             python: python
+          - name: Windows ARM64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            backend: cpu
+            python: python
     defaults:
       run:
         shell: bash
@@ -253,7 +237,13 @@ jobs:
           echo "MESH_LLM_NATIVE_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
 
       - name: Build the host
-        run: just release-build
+        env:
+          SKIPPY_POSTHOG_KEY: ${{ secrets.SKIPPY_POSTHOG_KEY }}
+        run: just release-build ${{ matrix.target == 'aarch64-pc-windows-msvc' && 'arm64' || '' }}
+
+      - name: Select the Windows ARM64 build output
+        if: matrix.target == 'aarch64-pc-windows-msvc'
+        run: echo "MESH_LLM_RELEASE_BIN_DIR=$GITHUB_WORKSPACE/target/aarch64-pc-windows-msvc/release" >> "$GITHUB_ENV"
 
       - name: Write the release signing keys
         env:
@@ -358,7 +348,7 @@ jobs:
           scripts/ci-smoke-test.sh unpacked/mesh-bundle/native-runtimes smoke-model.gguf
 
       - name: Run macOS and Windows CPU host smokes
-        if: matrix.target == 'aarch64-apple-darwin' || matrix.target == 'x86_64-pc-windows-msvc'
+        if: runner.os == 'macOS' || runner.os == 'Windows'
         run: ${{ matrix.python }} scripts/ci-cpu-host-smoke.py ${{ steps.bundle.outputs.host }} smoke-model.gguf
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -526,6 +516,9 @@ jobs:
       contents: write
     outputs:
       tag_commit: ${{ steps.tag.outputs.commit }}
+      assets_sha256: ${{ steps.inventory.outputs.assets_sha256 }}
+      skippy_release: ${{ steps.packaging.outputs.skippy_release }}
+      skippy_catalog_sha256: ${{ steps.packaging.outputs.skippy_catalog_sha256 }}
     env:
       RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
     steps:
@@ -546,16 +539,16 @@ jobs:
             test -s "mesh-llm-$RELEASE_TAG-$target.tar.gz"
             test -s "mesh-llm-$target.tar.gz"
           done
-          test -s "mesh-llm-$RELEASE_TAG-x86_64-pc-windows-msvc.zip"
-          test -s "mesh-llm-x86_64-pc-windows-msvc.zip"
+          for target in x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do
+            test -s "mesh-llm-$RELEASE_TAG-$target.zip"
+            test -s "mesh-llm-$target.zip"
+          done
           for file in *; do
             [[ "$file" == *.sha256 ]] && continue
             test -s "$file.sha256" || { echo "$file has no checksum" >&2; exit 1; }
             sha256sum -c "$file.sha256"
           done
-      # One transition release: Vulkan aliases are withheld until Skippy
-      # publishes a matching runtime. The CUDA and ROCm runtimes exist in the
-      # pinned Skippy catalog.
+      # One transition release for CUDA, ROCm and Vulkan installs on 0.80.0.
       - name: Offer supported 0.80.0 GPU archive names
         run: scripts/create-compatibility-aliases.sh release-artifacts
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -587,6 +580,24 @@ jobs:
           done
           cp ./* ../release-artifacts/
           cp ../sdk-swift/assets/MeshLLMFFI.xcframework.zip ../release-artifacts/
+      - name: Write the release asset inventory
+        id: inventory
+        run: |
+          set -euo pipefail
+          scripts/write-release-asset-inventory.sh release-artifacts
+          digest="$(sha256sum <release-artifacts/release-assets.sha256)"
+          echo "assets_sha256=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - name: Verify the pinned Skippy runtime catalog for packaging
+        id: packaging
+        if: ${{ vars.MESH_PACKAGING_DISPATCH == 'true' && needs.metadata.outputs.prerelease != 'true' }}
+        run: |
+          set -euo pipefail
+          identity="$(scripts/identify-packaging-skippy-release.sh)"
+          read -r skippy_release skippy_catalog_sha256 <<< "$identity"
+          {
+            echo "skippy_release=$skippy_release"
+            echo "skippy_catalog_sha256=$skippy_catalog_sha256"
+          } >> "$GITHUB_OUTPUT"
       # Swift Package Manager and the SDK packages read these files from the
       # tagged source, so the tag is one commit past main: main plus the
       # Package.swift for this XCFramework, its binding, and the console assets.
@@ -620,29 +631,67 @@ jobs:
           overwrite_files: false
           files: release-artifacts/*
 
-  # Mesh-LLM/mesh-packaging publishes the container images, the npm package
-  # and the Homebrew assets from a MeshLLM release.
-  #
-  # OFF until mesh-packaging is updated: its images-release.yml downloads
-  # native-runtimes.json from the MeshLLM release and plans GPU images from
-  # the GPU archives listed there. MeshLLM no longer publishes either (they
-  # are Skippy's), so a dispatch today fails on the mesh-packaging side. Set
-  # the repository variable MESH_PACKAGING_DISPATCH=true once it reads the
-  # runtime catalog from the Skippy release.
+  # Enable the dispatch only after a two-repository dry run verifies the
+  # contract in mesh/docs/design/PACKAGING_HANDOFF.md.
   dispatch_packaging_release:
     name: Dispatch package and image publishing
     needs: [metadata, publish]
-    if: ${{ vars.MESH_PACKAGING_DISPATCH == 'true' && needs.metadata.outputs.prerelease != 'true' }}
+    if: ${{ !inputs.canary && vars.MESH_PACKAGING_DISPATCH == 'true' && needs.metadata.outputs.prerelease != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      correlation_id: ${{ steps.dispatch.outputs.correlation_id }}
     steps:
-      # The old payload named MeshLLM's own runtime catalog, which no longer
-      # exists. Sending it without that identity would publish packages that
-      # nothing ties to this release, so turning the variable on is an error
-      # until the contract in mesh/docs/design/PACKAGING_HANDOFF.md is in
-      # force on both sides and this job sends it and waits with
-      # scripts/wait-packaging-receipt.sh.
-      - name: Refuse to dispatch without the new contract
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.metadata.outputs.source_sha }}
+          persist-credentials: false
+      - name: Dispatch the verified release to mesh-packaging
+        id: dispatch
+        env:
+          GH_TOKEN: ${{ secrets.MESH_AGENT_IMAGES_DISPATCH_TOKEN }}
+          RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
+          TAG_COMMIT: ${{ needs.publish.outputs.tag_commit }}
+          ASSETS_SHA256: ${{ needs.publish.outputs.assets_sha256 }}
+          SKIPPY_RELEASE: ${{ needs.publish.outputs.skippy_release }}
+          SKIPPY_CATALOG_SHA256: ${{ needs.publish.outputs.skippy_catalog_sha256 }}
         run: |
-          echo "The mesh-packaging handoff is not wired. See mesh/docs/design/PACKAGING_HANDOFF.md." >&2
-          exit 1
+          scripts/dispatch-packaging-release.sh "$RELEASE_TAG" "$TAG_COMMIT" "$ASSETS_SHA256" \
+            "$SKIPPY_RELEASE" "$SKIPPY_CATALOG_SHA256"
+
+  await_packaging_release:
+    name: Verify package and image publishing
+    needs: [metadata, publish, dispatch_packaging_release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 125
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.metadata.outputs.source_sha }}
+          persist-credentials: false
+      - name: Resolve the Mesh release run start time
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          started="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)"
+          [[ "$started" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]
+          echo "created_at=$started" >> "$GITHUB_OUTPUT"
+      - name: Wait for a successful receipt bound to this release
+        env:
+          GH_TOKEN: ${{ secrets.MESH_AGENT_IMAGES_DISPATCH_TOKEN }}
+          RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
+          TAG_COMMIT: ${{ needs.publish.outputs.tag_commit }}
+          ASSETS_SHA256: ${{ needs.publish.outputs.assets_sha256 }}
+          SKIPPY_RELEASE: ${{ needs.publish.outputs.skippy_release }}
+          SKIPPY_CATALOG_SHA256: ${{ needs.publish.outputs.skippy_catalog_sha256 }}
+          CORRELATION_ID: ${{ needs.dispatch_packaging_release.outputs.correlation_id }}
+          CREATED_AT: ${{ steps.start.outputs.created_at }}
+        run: |
+          scripts/wait-packaging-receipt.sh --tag "$RELEASE_TAG" --sha "$TAG_COMMIT" --assets "$ASSETS_SHA256" \
+            --skippy-release "$SKIPPY_RELEASE" --skippy-catalog "$SKIPPY_CATALOG_SHA256" \
+            --correlation "$CORRELATION_ID" --since "$CREATED_AT"

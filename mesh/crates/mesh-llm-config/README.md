@@ -146,7 +146,6 @@ store.update(|config| {
     config.upsert_plugin("endpoint-plugin")?
         .enabled(true)
         .web_ui_enabled(Some(false))
-        .url("http://localhost:8000/v1")
         .connect_timeout_secs(75)
         .init_timeout_secs(90)
         .optional(true)

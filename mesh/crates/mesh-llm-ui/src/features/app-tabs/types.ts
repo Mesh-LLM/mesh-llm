@@ -136,6 +136,14 @@ export type TransparencyNode = {
   isLocal?: boolean
 }
 export type TomlValidationWarning = { kind: 'ok' | 'warn' | 'info'; text: string }
+/**
+ * `endpoint`: this browser can reach an OpenAI-compatible endpoint, so the header shows API access.
+ * `connect-public-mesh`: a remote Console on a public mesh, which does not serve `/v1`. The header
+ * invites visitors to run their own node and use its loopback endpoint instead.
+ * `none`: any other remote Console without a reachable endpoint. The header shows no API access.
+ */
+export type TopNavApiAccess = 'endpoint' | 'connect-public-mesh' | 'none'
+
 export type TopNavJoinCommand = {
   label: string
   value: string
@@ -188,7 +196,12 @@ export type ThreadMessage = {
   inspectMessage?: TransparencyMessage
   inspectLabel?: string
 }
-export type DashboardConnectData = { installHref: string; apiStatus: string; runCommand: string; description: string }
+export type DashboardConnectData = {
+  installHref: string
+  apiStatus: string
+  runCommand: string | null
+  description: string
+}
 export type ShellHarnessData = {
   productName: string
   brand: { primary: string; accent: string }
@@ -209,7 +222,6 @@ export type DashboardHarnessData = {
   connect: DashboardConnectData
   wakeableNodes?: WakeableNode[]
 }
-export type ChatActionMetric = { id: string; icon: 'cpu' | 'hard-drive'; label: string }
 export type ConversationGroup = { title: string; conversationIds: string[] }
 export type ChatHarnessData = {
   title: string
@@ -218,7 +230,6 @@ export type ChatHarnessData = {
   transparencyNodes: TransparencyNode[]
   threads: Record<string, ThreadMessage[]>
   models: ModelSummary[]
-  actionMetrics: ChatActionMetric[]
   modelLabel: string
 }
 export type ConfigGpu = {

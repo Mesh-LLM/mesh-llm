@@ -23,6 +23,7 @@ fn config_sync_full_config_roundtrip() {
             check: Some(false),
             ..Default::default()
         },
+        network: Default::default(),
         defaults: None,
         runtime: Default::default(),
         models: vec![ModelConfigEntry {
@@ -50,19 +51,28 @@ fn config_sync_full_config_roundtrip() {
             web_ui_primary_tab: Some(true),
             allow_peer_blocks: Some(true),
             allow_inference_observation: None,
+            exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("mesh-llm".to_string()),
             args: vec!["--plugin".to_string()],
-            url: None,
             models: None,
             settings: Default::default(),
             startup: Default::default(),
         }],
         logging: Default::default(),
+        receipts: mesh_llm_config::ReceiptsConfig {
+            enabled: true,
+            audit: true,
+            require: true,
+            offline: true,
+            audit_one_in: Some(3),
+            audit_threads: Some(4),
+        },
         extra: Default::default(),
     };
     let snapshot = mesh_config_to_proto(&config);
     let restored = proto_config_to_mesh(&snapshot);
+    assert_eq!(restored.receipts, config.receipts);
     assert_eq!(restored.updates.check, Some(false));
     assert_eq!(restored.version, config.version);
     assert_eq!(restored.models.len(), 1);

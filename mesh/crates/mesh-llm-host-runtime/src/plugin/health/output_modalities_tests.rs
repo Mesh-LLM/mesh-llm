@@ -15,6 +15,7 @@ async fn endpoint_outputs_reach_local_discovery_and_gossip_without_input_capabil
     );
     manager
         .set_test_inference_endpoints(vec![InferenceEndpointRoute {
+            observe_local_inference: false,
             plugin_name: "generic-provider".into(),
             endpoint_id: "inference".into(),
             protocol: Some("openai_compatible".into()),

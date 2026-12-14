@@ -331,6 +331,7 @@ impl ResolvedSkippyConfig {
             telemetry_queue_capacity: telemetry.queue_capacity,
             telemetry_level: telemetry.level,
             session_lifecycle_observer: None,
+            receipts: None,
         })
     }
 
@@ -359,6 +360,9 @@ impl ResolvedSkippyConfig {
             generation_queue_capacity: skippy_serving::frontend::default_generation_queue_capacity(
                 self.throughput.parallel,
             ),
+            // Mesh has no request tiers, so no part of the KV budget is reserved
+            // for a `local` tier. See mesh/docs/specs/request-tiers.md.
+            local_kv_reserve_percent: 0,
             generation_admission_timeout_secs:
                 skippy_serving::DEFAULT_GENERATION_ADMISSION_TIMEOUT_SECS,
             prefill_chunk_size: self.skippy.prefill_chunk_size,
@@ -453,6 +457,7 @@ impl ResolvedSkippyConfig {
                 shared_prefix_stride_tokens: 0,
                 shared_prefix_record_limit: 0,
                 l2_max_bytes: 0,
+                l1_checkpoint_max_bytes: None,
                 codec: skippy_protocol::StageKvCacheCodec::Native,
                 prefill_admission: Default::default(),
                 retention: Default::default(),
@@ -467,6 +472,7 @@ impl ResolvedSkippyConfig {
                     shared_prefix_stride_tokens: 128,
                     shared_prefix_record_limit: 2,
                     l2_max_bytes: 0,
+                    l1_checkpoint_max_bytes: None,
                     codec: skippy_protocol::StageKvCacheCodec::Native,
                     prefill_admission: Default::default(),
                     retention: Default::default(),

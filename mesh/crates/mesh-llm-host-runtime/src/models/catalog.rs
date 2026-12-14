@@ -155,15 +155,7 @@ async fn ensure_cached_hf_asset(api: &hf_hub::HFClient, asset: &HfAsset) -> Resu
         .revision(asset.revision.clone())
         .send()
         .await
-        .with_context(|| {
-            format!(
-                "Cache Hugging Face asset {}/{}@{}. {}",
-                asset.repo,
-                asset.file,
-                asset.revision,
-                skippy_model_hf::download_cache_diagnostic(),
-            )
-        })
+        .map_err(|error| hf_file_download_error(error.into(), asset))
 }
 
 async fn mlx_sharded_weight_assets(
@@ -288,7 +280,8 @@ async fn download_hf_assets(
             });
         }
     }
-    download_hf_assets_async(&label, assets, progress).await
+    let api = super::build_hf_tokio_api(false)?;
+    download_hf_assets_async(&api, &label, assets, progress).await
 }
 
 #[derive(Debug)]
@@ -557,13 +550,13 @@ fn emit_or_print_model_progress(
 }
 
 async fn download_hf_assets_async(
+    api: &hf_hub::HFClient,
     label: &str,
     assets: Vec<HfAsset>,
     progress: bool,
 ) -> Result<HfAssetsDownload> {
     let mut console = mesh_llm_events::console_err();
-    let api = super::build_hf_tokio_api(false)?;
-    let download_plan = download_plan_for_assets(&api, assets).await?;
+    let download_plan = download_plan_for_assets(api, assets).await?;
     if progress {
         emit_or_print_model_progress(
             label,
@@ -681,17 +674,7 @@ async fn download_hf_assets_async(
             Err(_) if is_optional_metadata(required, &asset) => {
                 continue;
             }
-            Err(err) => {
-                return Err(err).with_context(|| {
-                    format!(
-                        "Cache Hugging Face asset {}/{}@{}. {}",
-                        asset.repo,
-                        asset.file,
-                        asset.revision,
-                        skippy_model_hf::download_cache_diagnostic(),
-                    )
-                });
-            }
+            Err(err) => return Err(hf_file_download_error(err.into(), &asset)),
         };
         if let Some(tracker) = transfer_tracker
             && let Ok(mut tracker) = tracker.lock()
@@ -719,6 +702,18 @@ async fn download_hf_assets_async(
         paths: primary_paths,
         transfer_stats: DownloadTransferStats::combine(transfer_stats),
     })
+}
+
+fn hf_file_download_error(error: anyhow::Error, asset: &HfAsset) -> anyhow::Error {
+    error
+        .context(format!(
+            "Cache Hugging Face asset {}/{}@{}. {}",
+            asset.repo,
+            asset.file,
+            asset.revision,
+            skippy_model_hf::download_cache_diagnostic(),
+        ))
+        .context(skippy_model_hf::ModelDownloadError)
 }
 
 fn emit_completed_asset_progress(
@@ -910,14 +905,14 @@ fn initial_download_plan_for_assets(
     }
 
     for (repo, revision) in config_repos {
-        download_plan.insert((
-            false,
-            HfAsset {
-                repo,
-                revision,
-                file: "config.json".to_string(),
-            },
-        ));
+        let config = HfAsset {
+            repo,
+            revision,
+            file: "config.json".to_string(),
+        };
+        if !download_plan.contains(&(true, config.clone())) {
+            download_plan.insert((false, config));
+        }
     }
 
     Ok(download_plan)
@@ -950,7 +945,19 @@ pub async fn download_hf_repo_file_with_progress(
     .map(|download| download.path)
 }
 
+/// Every caller that fetches a model file goes through here, for the exact-ref
+/// paths and for `serve --model <catalog name>` alike.
 pub async fn download_hf_repo_file_with_progress_label(
+    repo: &str,
+    revision: Option<&str>,
+    file: &str,
+    label: &str,
+    progress: bool,
+) -> Result<HfDownload> {
+    fetch_hf_repo_file(repo, revision, file, label, progress).await
+}
+
+async fn fetch_hf_repo_file(
     repo: &str,
     revision: Option<&str>,
     file: &str,
@@ -965,6 +972,8 @@ pub async fn download_hf_repo_file_with_progress_label(
     };
     let mut retried_dangling_symlink = false;
     let (path, paths, transfer_stats) = loop {
+        // The file request applies the usage classifier's marker. Planning
+        // and local path resolution preserve their original errors.
         let HfAssetsDownload {
             mut paths,
             transfer_stats,
@@ -1074,6 +1083,70 @@ fn path_suffix_matches_ignore_case(path: &Path, expected: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn required_config_download_stops_when_hub_retry_after_exceeds_budget() {
+        use axum::response::IntoResponse;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let requests = Arc::new(AtomicUsize::new(0));
+        let hub_requests = Arc::clone(&requests);
+        let app = axum::Router::new().route(
+            "/owner/model/resolve/main/config.json",
+            axum::routing::head(move || {
+                let count = hub_requests.fetch_add(1, Ordering::Relaxed);
+                async move {
+                    if count == 0 {
+                        (
+                            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                            [(axum::http::header::RETRY_AFTER, "3600")],
+                        )
+                            .into_response()
+                    } else {
+                        axum::http::StatusCode::NOT_FOUND.into_response()
+                    }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+        let cache = tempfile::tempdir().unwrap();
+        const TEST_USER_AGENT: &str = "mesh-llm-catalog-test";
+        let client = hf_hub::HFClient::builder()
+            .endpoint(endpoint)
+            .token("")
+            .user_agent(TEST_USER_AGENT)
+            .client_builder(|| {
+                mesh_llm_system::local_http::local_http_client_builder().user_agent(TEST_USER_AGENT)
+            })
+            .cache_dir(cache.path())
+            .retry_max_attempts(1)
+            .retry_base_delay(std::time::Duration::from_millis(1))
+            .build()
+            .unwrap();
+        let asset = HfAsset {
+            repo: "owner/model".into(),
+            revision: "main".into(),
+            file: "config.json".into(),
+        };
+
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            download_hf_assets_async(&client, "required-config", vec![asset], false),
+        )
+        .await;
+        server.abort();
+
+        let error = result.unwrap().unwrap_err();
+        assert!(
+            matches!(error.downcast_ref::<hf_hub::HFError>(),
+                Some(hf_hub::HFError::Http { context }) if context.status.as_u16() == 503),
+            "{error:#}"
+        );
+        assert_eq!(requests.load(Ordering::Relaxed), 1);
+        assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
+    }
+
     #[test]
     fn test_split_gguf_detection() {
         let re = regex_lite::Regex::new(r"-00001-of-(\d{5})\.gguf$").unwrap();
@@ -1179,14 +1252,10 @@ mod tests {
 
     #[tokio::test]
     async fn download_hf_repo_file_matches_cache_file_case_insensitively() {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let cached_file = std::env::temp_dir()
-            .join(format!("mesh-llm-hf-case-repo-{unique}"))
+        let cache_dir = tempfile::tempdir().unwrap();
+        let cached_file = cache_dir
+            .path()
             .join("qwen2.5-coder-7b-instruct-q4_k_m.gguf");
-        std::fs::create_dir_all(cached_file.parent().unwrap()).unwrap();
         std::fs::write(&cached_file, b"gguf").unwrap();
 
         {
@@ -1229,12 +1298,9 @@ mod tests {
 
     #[tokio::test]
     async fn download_hf_repo_file_matches_nested_cache_path_case_insensitively() {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let cached_file = std::env::temp_dir()
-            .join(format!("mesh-llm-hf-nested-repo-{unique}"))
+        let cache_dir = tempfile::tempdir().unwrap();
+        let cached_file = cache_dir
+            .path()
             .join("nested")
             .join("Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf");
         std::fs::create_dir_all(cached_file.parent().unwrap()).unwrap();
@@ -1544,15 +1610,10 @@ mod tests {
 
     #[tokio::test]
     async fn download_hf_repo_file_returns_all_split_primary_paths() {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let cache_dir = std::env::temp_dir().join(format!("mesh-llm-hf-split-repo-{unique}"));
-        let shard_one = cache_dir.join("model-00001-of-00003.gguf");
-        let shard_two = cache_dir.join("model-00002-of-00003.gguf");
-        let shard_three = cache_dir.join("model-00003-of-00003.gguf");
-        std::fs::create_dir_all(&cache_dir).unwrap();
+        let cache_dir = tempfile::tempdir().unwrap();
+        let shard_one = cache_dir.path().join("model-00001-of-00003.gguf");
+        let shard_two = cache_dir.path().join("model-00002-of-00003.gguf");
+        let shard_three = cache_dir.path().join("model-00003-of-00003.gguf");
         std::fs::write(&shard_one, b"gguf").unwrap();
         std::fs::write(&shard_two, b"gguf").unwrap();
         std::fs::write(&shard_three, b"gguf").unwrap();
@@ -1705,6 +1766,85 @@ mod tests {
         assert_eq!(
             std::fs::symlink_metadata(&snapshot).unwrap_err().kind(),
             std::io::ErrorKind::NotFound
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_download_plan_is_not_marked_as_a_download_failure() {
+        let label = "catalog-download-plan-failure".to_string();
+        let _guard = DownloadHfAssetsOverrideGuard::set(
+            label.clone(),
+            Arc::new(|_, _| Err(anyhow::anyhow!("cannot determine the download plan"))),
+        );
+
+        let error = download_hf_repo_file_with_progress_label(
+            "org/repo",
+            Some("main"),
+            "model.gguf",
+            &label,
+            false,
+        )
+        .await
+        .unwrap_err();
+
+        assert!(
+            error
+                .downcast_ref::<skippy_model_hf::ModelDownloadError>()
+                .is_none(),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn a_failed_file_request_keeps_its_source_and_is_marked_as_a_download_failure() {
+        let asset = HfAsset {
+            repo: "org/repo".into(),
+            revision: "main".into(),
+            file: "model.gguf".into(),
+        };
+        let error = hf_file_download_error(anyhow::anyhow!("file request failed"), &asset);
+        assert!(error.is::<skippy_model_hf::ModelDownloadError>());
+        assert_eq!(error.root_cause().to_string(), "file request failed");
+    }
+
+    /// A file the cache returned that then cannot be resolved is not a failed
+    /// download: it keeps its io error, so a refused permission there is
+    /// reported as one.
+    #[tokio::test]
+    async fn a_returned_file_that_cannot_be_resolved_is_not_marked_as_a_download_failure() {
+        let cache = tempfile::tempdir().unwrap();
+        let missing = cache.path().join("model.gguf");
+        let label = format!("unresolved-returned-file-{}", cache.path().display());
+        let _guard = DownloadHfAssetsOverrideGuard::set(
+            label.clone(),
+            Arc::new({
+                let missing = missing.clone();
+                move |_, _| Ok(vec![missing.clone()])
+            }),
+        );
+
+        let error = download_hf_repo_file_with_progress_label(
+            "org/repo",
+            Some("main"),
+            "model.gguf",
+            &label,
+            false,
+        )
+        .await
+        .unwrap_err();
+
+        assert!(
+            error
+                .downcast_ref::<skippy_model_hf::ModelDownloadError>()
+                .is_none(),
+            "{error:#}"
+        );
+        assert!(
+            error
+                .chain()
+                .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+                .any(|io| io.kind() == std::io::ErrorKind::NotFound),
+            "{error:#}"
         );
     }
 

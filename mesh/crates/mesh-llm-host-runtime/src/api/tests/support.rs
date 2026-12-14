@@ -278,6 +278,7 @@ async fn build_inference_endpoint_plugin_manager(models: &[&str]) -> plugin::Plu
             protocol: None,
             address: "http://127.0.0.1:8000/v1".into(),
             models: models.iter().map(|model| (*model).to_string()).collect(),
+            observe_local_inference: false,
         }])
         .await;
     plugin_manager
@@ -673,6 +674,7 @@ fn make_test_peer(
         release_attestation_summary: crate::ReleaseAttestationSummary::default(),
         artifact_transfer_supported: false,
         stage_protocol_generation_supported: false,
+        stage_protocol_v17_supported: false,
         stage_status_list_supported: false,
         local_gguf_content_id_supported: false,
         decode_batch_policy_supported: false,
@@ -1112,6 +1114,8 @@ async fn seed_runtime_data_api_state(state: &MeshApi) {
             dflash_target_layers: None,
             dflash_context_window: None,
             dflash_feature_encodings: Vec::new(),
+            issues_receipts: false,
+            receipts_keep_recurrent_state: None,
         },
     )
     .await;

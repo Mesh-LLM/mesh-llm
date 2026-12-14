@@ -142,6 +142,7 @@ pub fn peer_meaningfully_changed(old: &PeerInfo, new: &PeerInfo) -> bool {
         || old.served_model_runtime != new.served_model_runtime
         || old.artifact_transfer_supported != new.artifact_transfer_supported
         || old.stage_protocol_generation_supported != new.stage_protocol_generation_supported
+        || old.stage_protocol_v17_supported != new.stage_protocol_v17_supported
         || old.stage_status_list_supported != new.stage_status_list_supported
         || old.local_gguf_content_id_supported != new.local_gguf_content_id_supported
         || old.decode_batch_policy_supported != new.decode_batch_policy_supported
@@ -241,6 +242,11 @@ pub fn apply_transitive_ann(
     existing.served_model_runtime = ann.served_model_runtime.clone();
     existing.artifact_transfer_supported = ann.artifact_transfer_supported;
     existing.stage_status_list_supported = ann.stage_status_list_supported;
+    // Relay the old bundle for peers we only know through gossip. Once a peer
+    // speaks directly, its capability claim wins even after liveness expires.
+    if !existing.is_admitted() {
+        existing.stage_protocol_v17_supported = ann.stage_protocol_v17_supported;
+    }
     // `stage_protocol_generation_supported` and
     // `local_gguf_content_id_supported` require capability provenance from the
     // peer itself. A transitive announcer is not authoritative in either
@@ -332,6 +338,7 @@ pub fn announcement_from_peer(peer: &PeerInfo) -> PeerAnnouncement {
         direct_admission_proof: None,
         artifact_transfer_supported: peer.artifact_transfer_supported,
         stage_protocol_generation_supported: peer.stage_protocol_generation_supported,
+        stage_protocol_v17_supported: peer.stage_protocol_v17_supported,
         stage_status_list_supported: peer.stage_status_list_supported,
         local_gguf_content_id_supported: peer.local_gguf_content_id_supported,
         decode_batch_policy_supported: peer.decode_batch_policy_supported,
@@ -420,6 +427,7 @@ pub fn update_existing_direct_peer(
     existing.served_model_runtime = ann.served_model_runtime.clone();
     existing.artifact_transfer_supported = ann.artifact_transfer_supported;
     existing.stage_protocol_generation_supported = ann.stage_protocol_generation_supported;
+    existing.stage_protocol_v17_supported = ann.stage_protocol_v17_supported;
     existing.stage_status_list_supported = ann.stage_status_list_supported;
     existing.local_gguf_content_id_supported = ann.local_gguf_content_id_supported;
     existing.decode_batch_policy_supported = ann.decode_batch_policy_supported;

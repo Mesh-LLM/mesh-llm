@@ -81,6 +81,7 @@ async fn assert_chunked_image_preserved(responses: bool) {
                 None,
                 OpenAiRouteObserver::default(),
                 RequestId::new(),
+                Some(super::tests::test_turn()),
             )
             .await
         } else {

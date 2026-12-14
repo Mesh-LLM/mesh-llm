@@ -19,6 +19,8 @@ pub(super) type RuntimeInstanceRegistry =
 pub(super) struct RuntimeInstanceMetadata {
     context_length: Option<u32>,
     thinking_efforts: Option<Vec<String>>,
+    /// The instance issues inference receipts.
+    receipts: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -26,8 +28,15 @@ pub(super) struct RuntimeCapacityTarget<'a> {
     pub(super) compact_meta: Option<&'a models::gguf::GgufCompactMeta>,
     pub(super) pinned_gpu: Option<&'a StartupPinnedGpuTarget>,
     pub(super) device_override: Option<&'a str>,
+    pub(super) cpu_onnx: bool,
     pub(super) node_capacity_bytes: u64,
+    /// The Laya CPU budget: the safe system-RAM share when the global
+    /// host-RAM offload setting is off.
     pub(super) host_ram_capacity_bytes: u64,
+    /// The CPU task-runtime budget: the capped safe system-RAM share,
+    /// independent of the offload setting. Zero where the node budget
+    /// already answers for CPU execution.
+    pub(super) cpu_onnx_capacity_bytes: u64,
 }
 
 pub(super) struct RuntimeModelRegistration<'a> {
@@ -37,9 +46,15 @@ pub(super) struct RuntimeModelRegistration<'a> {
     pub context_length: Option<u32>,
     pub thinking: Option<&'a ThinkingControls>,
     pub backend: Option<Arc<dyn skippy_inference_api::InferenceBackend>>,
+    /// The task families this instance runs outside the backend trait.
+    pub task_executor:
+        Option<Arc<dyn crate::mesh::native_inference::task_executor::NativeTaskExecutor>>,
     pub port: u16,
     pub capabilities: models::ModelCapabilities,
     pub workload_class: mesh::ModelWorkloadClass,
+    pub discovery_metadata: Option<&'a skippy_inference_api::ModelMetadata>,
+    /// The instance issues inference receipts.
+    pub receipts: bool,
 }
 
 pub(super) fn next_runtime_instance_id(next_sequence: &mut u64) -> String {
@@ -60,15 +75,16 @@ pub(super) fn runtime_capacity_pool_for_model(
     compact_meta: Option<&models::gguf::GgufCompactMeta>,
     pinned_gpu: Option<&StartupPinnedGpuTarget>,
     device_override: Option<&str>,
+    cpu_onnx: bool,
     host_ram_capacity_bytes: u64,
+    cpu_onnx_capacity_bytes: u64,
 ) -> RuntimeCapacityPool {
+    if cpu_onnx {
+        return host_ram_pool_or_node(cpu_onnx_capacity_bytes);
+    }
     if super::local_laya::is_laya(compact_meta) {
         if device_override.is_none_or(|device| device.eq_ignore_ascii_case("cpu")) {
-            return if host_ram_capacity_bytes > 0 {
-                RuntimeCapacityPool::HostRam
-            } else {
-                RuntimeCapacityPool::Node
-            };
+            return host_ram_pool_or_node(host_ram_capacity_bytes);
         }
         if pinned_gpu
             .zip(device_override)
@@ -82,13 +98,24 @@ pub(super) fn runtime_capacity_pool_for_model(
     runtime_capacity_pool(pinned_gpu)
 }
 
+fn host_ram_pool_or_node(host_ram_capacity_bytes: u64) -> RuntimeCapacityPool {
+    if host_ram_capacity_bytes > 0 {
+        RuntimeCapacityPool::HostRam
+    } else {
+        RuntimeCapacityPool::Node
+    }
+}
+
 pub(super) fn runtime_capacity_limit_for_model(target: RuntimeCapacityTarget<'_>) -> u64 {
     match runtime_capacity_pool_for_model(
         target.compact_meta,
         target.pinned_gpu,
         target.device_override,
+        target.cpu_onnx,
         target.host_ram_capacity_bytes,
+        target.cpu_onnx_capacity_bytes,
     ) {
+        RuntimeCapacityPool::HostRam if target.cpu_onnx => target.cpu_onnx_capacity_bytes,
         RuntimeCapacityPool::HostRam => target.host_ram_capacity_bytes,
         RuntimeCapacityPool::Node | RuntimeCapacityPool::PinnedGpu(_) => target.node_capacity_bytes,
     }
@@ -104,7 +131,9 @@ pub(super) fn runtime_capacity_request_for_model(
         target.compact_meta,
         target.pinned_gpu,
         target.device_override,
+        target.cpu_onnx,
         target.host_ram_capacity_bytes,
+        target.cpu_onnx_capacity_bytes,
     );
     RuntimeCapacityRequest {
         instance_id: instance_id.to_string(),
@@ -144,19 +173,33 @@ pub(super) async fn register_runtime_instance(
         context_length,
         thinking,
         backend,
+        task_executor,
         port,
         capabilities,
         workload_class,
+        discovery_metadata,
+        receipts,
     } = registration;
+    // Mesh advertises the effort values it observed as strings, so it maps the
+    // runtime's typed efforts once and reuses the result for both the native
+    // backend registration and the runtime-instance metadata below.
+    let thinking_efforts = thinking.map(|controls| {
+        controls
+            .efforts
+            .iter()
+            .map(|effort| effort.as_str().to_string())
+            .collect::<Vec<_>>()
+    });
     node.register_native_backend(
         model_name,
         instance_id,
         port,
         backend,
-        thinking.map(|controls| controls.efforts.clone()),
+        thinking_efforts.clone(),
+        task_executor,
     )
     .await;
-    let (was_empty, context_changed, next_context, next_efforts) = {
+    let (was_empty, context_changed, next_context, next_efforts, model_receipts) = {
         let mut guard = registry.lock().await;
         let instances = guard.entry(model_name.to_string()).or_default();
         let previous_context = runtime_registry_model_context(instances);
@@ -165,7 +208,8 @@ pub(super) async fn register_runtime_instance(
             instance_id.to_string(),
             RuntimeInstanceMetadata {
                 context_length,
-                thinking_efforts: thinking.map(|controls| controls.efforts.clone()),
+                thinking_efforts: thinking_efforts.clone(),
+                receipts,
             },
         );
         let next_context = runtime_registry_model_context(instances);
@@ -176,12 +220,17 @@ pub(super) async fn register_runtime_instance(
             previous_context != next_context,
             next_context,
             model_thinking_efforts(instances),
+            model_issues_receipts(instances),
         )
     };
 
     if context_changed {
         set_advertised_model_context(node, model_name, next_context).await;
     }
+    // Before the model is routable, and again for every later instance: a
+    // second instance without receipts ends the model's advertisement. The
+    // thinking-efforts update below gossips it.
+    node.set_issues_receipts(model_name, model_receipts);
     if was_empty {
         add_serving_assignment(node, primary_model_name, model_name).await;
         set_runtime_verified_served_model_capabilities(
@@ -190,6 +239,7 @@ pub(super) async fn register_runtime_instance(
             model_name,
             capabilities,
             workload_class,
+            discovery_metadata,
         )
         .await;
     }
@@ -205,7 +255,7 @@ pub(super) async fn unregister_runtime_instance(
     model_name: &str,
     instance_id: &str,
 ) -> bool {
-    let (removed, became_empty, context_changed, next_context, next_efforts) = {
+    let (removed, became_empty, context_changed, next_context, next_efforts, next_receipts) = {
         let mut guard = registry.lock().await;
         let Some(instances) = guard.get_mut(model_name) else {
             return false;
@@ -218,6 +268,7 @@ pub(super) async fn unregister_runtime_instance(
         }
         let next_context = runtime_registry_model_context(instances);
         let next_efforts = model_thinking_efforts(instances);
+        let next_receipts = model_issues_receipts(instances);
         let became_empty = instances.is_empty();
         if became_empty {
             guard.remove(model_name);
@@ -228,6 +279,7 @@ pub(super) async fn unregister_runtime_instance(
             previous_context != next_context,
             next_context,
             next_efforts,
+            next_receipts,
         )
     };
 
@@ -236,6 +288,9 @@ pub(super) async fn unregister_runtime_instance(
     }
     node.unregister_native_backend(model_name, instance_id)
         .await;
+    // The instances that remain may all issue receipts now; none remaining
+    // issues none. Either branch below gossips it.
+    node.set_issues_receipts(model_name, next_receipts);
     if became_empty {
         set_advertised_model_context(node, model_name, None).await;
         withdraw_advertised_model(node, model_name, "").await;
@@ -284,6 +339,12 @@ fn model_thinking_efforts(
         .then(|| efforts.clone())
 }
 
+/// Whether the model these instances serve issues inference receipts. The
+/// rule is the receipts advertisement's (`runtime/local/receipts.rs`).
+fn model_issues_receipts(instances: &BTreeMap<String, RuntimeInstanceMetadata>) -> bool {
+    super::local::receipts::model_issues_receipts(instances.values().map(|i| i.receipts))
+}
+
 async fn set_advertised_thinking_efforts(
     node: &mesh::Node,
     model_name: &str,
@@ -318,7 +379,15 @@ mod tests {
         efforts: &[&str],
     ) {
         let thinking = ThinkingControls {
-            efforts: efforts.iter().map(|effort| (*effort).to_string()).collect(),
+            // `ReasoningEffort` is a serde enum with no `FromStr`, so the test
+            // spells each effort the way the wire does.
+            efforts: efforts
+                .iter()
+                .map(|effort| {
+                    serde_json::from_value(serde_json::Value::String((*effort).to_string()))
+                        .expect("named reasoning effort")
+                })
+                .collect(),
             ..Default::default()
         };
         register_runtime_instance(
@@ -331,9 +400,12 @@ mod tests {
                 context_length: Some(8192),
                 thinking: Some(&thinking),
                 backend: None,
+                task_executor: None,
                 port: 0,
                 capabilities: Default::default(),
                 workload_class: mesh::ModelWorkloadClass::CausalGeneration,
+                discovery_metadata: None,
+                receipts: false,
             },
         )
         .await;
@@ -406,6 +478,7 @@ mod tests {
         RuntimeInstanceMetadata {
             context_length: Some(8192),
             thinking_efforts: Some(efforts.iter().map(|effort| (*effort).into()).collect()),
+            receipts: false,
         }
     }
 
@@ -454,6 +527,7 @@ mod tests {
         let laya = metadata("laya");
         let llama_named_laya = metadata("llama");
         let gpu = StartupPinnedGpuTarget {
+            unified_memory: false,
             index: 0,
             stable_id: "gpu-a".to_string(),
             backend_device: "CUDA0".to_string(),
@@ -462,7 +536,7 @@ mod tests {
         };
 
         assert_eq!(
-            runtime_capacity_pool_for_model(Some(&laya), None, None, 800),
+            runtime_capacity_pool_for_model(Some(&laya), None, None, false, 800, 0),
             RuntimeCapacityPool::HostRam
         );
         assert_eq!(
@@ -470,26 +544,28 @@ mod tests {
                 compact_meta: Some(&laya),
                 pinned_gpu: None,
                 device_override: None,
+                cpu_onnx: false,
                 node_capacity_bytes: 1_000,
                 host_ram_capacity_bytes: 800,
+                cpu_onnx_capacity_bytes: 0,
             }),
             800,
         );
         assert_eq!(
-            runtime_capacity_pool_for_model(Some(&laya), None, Some("auto"), 800),
+            runtime_capacity_pool_for_model(Some(&laya), None, Some("auto"), false, 800, 0),
             RuntimeCapacityPool::Node,
             "the resolved accelerator target must use accelerator capacity"
         );
         assert_eq!(
-            runtime_capacity_pool_for_model(Some(&laya), Some(&gpu), Some("CUDA0"), 800),
+            runtime_capacity_pool_for_model(Some(&laya), Some(&gpu), Some("CUDA0"), false, 800, 0),
             RuntimeCapacityPool::PinnedGpu("gpu-a".to_string())
         );
         assert_eq!(
-            runtime_capacity_pool_for_model(Some(&laya), Some(&gpu), Some("CPU"), 800),
+            runtime_capacity_pool_for_model(Some(&laya), Some(&gpu), Some("CPU"), false, 800, 0),
             RuntimeCapacityPool::HostRam
         );
         assert_eq!(
-            runtime_capacity_pool_for_model(Some(&llama_named_laya), None, None, 800),
+            runtime_capacity_pool_for_model(Some(&llama_named_laya), None, None, false, 800, 0),
             RuntimeCapacityPool::Node,
             "a display name cannot turn a non-Laya architecture into a Laya runtime"
         );
@@ -500,15 +576,17 @@ mod tests {
                 compact_meta: Some(&llama_named_laya),
                 pinned_gpu: None,
                 device_override: None,
+                cpu_onnx: false,
                 node_capacity_bytes: 1_000,
                 host_ram_capacity_bytes: 800,
+                cpu_onnx_capacity_bytes: 0,
             },
             700,
         );
         assert_eq!(named_laya_request.pool, RuntimeCapacityPool::Node);
         assert_eq!(named_laya_request.capacity_bytes, 1_000);
         assert_eq!(
-            runtime_capacity_pool_for_model(Some(&laya), None, None, 0),
+            runtime_capacity_pool_for_model(Some(&laya), None, None, false, 0, 0),
             RuntimeCapacityPool::Node,
             "missing host-RAM capacity remains unknown"
         );
@@ -524,13 +602,60 @@ mod tests {
                 compact_meta: Some(&laya),
                 pinned_gpu: None,
                 device_override: None,
+                cpu_onnx: false,
                 node_capacity_bytes: 4_000,
                 host_ram_capacity_bytes: 800,
+                cpu_onnx_capacity_bytes: 0,
             },
             700,
         );
 
         assert_eq!(request.pool, RuntimeCapacityPool::HostRam);
         assert_eq!(request.capacity_bytes, 800);
+    }
+
+    #[test]
+    fn cpu_task_runtime_admits_against_the_capped_host_ram_budget() {
+        // Neither the node budget (device memory a CPU runtime cannot use)
+        // nor an emptied Laya budget answers for CPU execution: the capped
+        // host-RAM share does, whatever the offload setting.
+        let request = runtime_capacity_request_for_model(
+            "cpu-onnx",
+            "minilm",
+            RuntimeCapacityTarget {
+                compact_meta: None,
+                pinned_gpu: None,
+                device_override: Some("CPU"),
+                cpu_onnx: true,
+                node_capacity_bytes: 31_000,
+                host_ram_capacity_bytes: 0,
+                cpu_onnx_capacity_bytes: 18_000,
+            },
+            700,
+        );
+
+        assert_eq!(request.pool, RuntimeCapacityPool::HostRam);
+        assert_eq!(request.capacity_bytes, 18_000);
+        // 700 bytes of bundle plus the 10% admission headroom.
+        assert_eq!(request.required_bytes, 770);
+
+        // Where the node budget already is the RAM budget (unified memory, or
+        // no accelerator memory), CPU execution keeps using it.
+        let unified = runtime_capacity_request_for_model(
+            "cpu-onnx",
+            "minilm",
+            RuntimeCapacityTarget {
+                compact_meta: None,
+                pinned_gpu: None,
+                device_override: Some("CPU"),
+                cpu_onnx: true,
+                node_capacity_bytes: 31_000,
+                host_ram_capacity_bytes: 0,
+                cpu_onnx_capacity_bytes: 0,
+            },
+            700,
+        );
+        assert_eq!(unified.pool, RuntimeCapacityPool::Node);
+        assert_eq!(unified.capacity_bytes, 31_000);
     }
 }

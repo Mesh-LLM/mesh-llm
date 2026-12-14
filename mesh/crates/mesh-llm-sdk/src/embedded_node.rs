@@ -121,6 +121,51 @@ impl MeshNode {
         self.handle.chat_completion_stream(target, request).await
     }
 
+    /// Run one typed task against the model that serves it, in process.
+    ///
+    /// The model is matched against the local runtime first, then against
+    /// discovered peers whose descriptor advertises the operation. A model name
+    /// that no provider can run, or that advertises another operation, fails
+    /// with a typed [`crate::task::TaskError`] naming what it does serve.
+    ///
+    /// Dropping the future cancels the work: no token is needed, and the
+    /// request's slot, in-flight count and on-demand residency are released.
+    pub async fn run_task(
+        &self,
+        model: &str,
+        request: crate::task::TaskRequest,
+    ) -> Result<crate::task::TaskResponse, crate::task::TaskError> {
+        self.require_client_inference()?;
+        self.handle.run_task(model, request).await
+    }
+
+    /// Run one typed task until `cancelled` completes.
+    ///
+    /// Use this to propagate a caller disconnect or a request deadline into
+    /// Mesh. Cancelling stops active inference and releases the resources the
+    /// request held. Dropping the future cancels as well, so a race with
+    /// `tokio::time::timeout` needs no token either.
+    pub async fn run_task_cancellable(
+        &self,
+        model: &str,
+        request: crate::task::TaskRequest,
+        cancelled: impl std::future::Future<Output = ()> + Send,
+    ) -> Result<crate::task::TaskResponse, crate::task::TaskError> {
+        self.require_client_inference()?;
+        self.handle
+            .run_task_cancellable(model, request, cancelled)
+            .await
+    }
+
+    fn require_client_inference(&self) -> Result<(), crate::task::TaskError> {
+        if self.mode.allows_client_inference() {
+            return Ok(());
+        }
+        Err(crate::task::TaskError::unsupported(
+            "client inference is disabled for a serve-only node",
+        ))
+    }
+
     pub async fn join_token(&self, token: impl Into<String>) -> anyhow::Result<()> {
         self.handle.join_token(token).await
     }

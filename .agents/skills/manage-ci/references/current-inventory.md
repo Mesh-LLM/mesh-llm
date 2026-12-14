@@ -8,9 +8,10 @@ runners.
 
 | File | Starts on | What it does |
 |---|---|---|
-| `ci.yml` | pull request (opened, synchronize, reopened, edited), push to `main`, manual with optional `skippy_ref` | Lint, Rust tests, console and public website checks, CPU host smokes on Linux, macOS and Windows |
+| `ci.yml` | pull request (opened, synchronize, reopened, edited), push to `main`, manual with optional `skippy_ref` | Lint, Rust tests, dependency advisories, console and public website checks, CPU host smokes on Linux, macOS and Windows |
 | `release.yml` | manual with `version` and `canary` | Builds, signs, checks and publishes a release |
-| `website-pages.yml` | push to `main` touching the website, installers, crates or build files; manual | Builds the website and deploys it to GitHub Pages |
+| `packaging-inventory.yml` | manual with a published Mesh tag and full tag commit | Uploads an immutable inventory fixture and can dispatch a no-publish rehearsal for a prerelease |
+| `website-pages.yml` | push to `main` touching `mesh/docs-site`, installers, crates or build files; manual | Builds the Nextra docs site (`mesh/docs-site`), retains recently replaced fingerprinted assets from the deployed manifest, adds the crate API docs and deploys it to GitHub Pages |
 | `fly-deploy-console.yml` | manual with optional `ref` | Deploys the console app to Fly |
 | `docker.yml` | manual | Checks `mesh/deploy/docker/Dockerfile.client` with `docker buildx build --check` |
 | `pr_auto_assign.yml` | `pull_request_target` | Assigns pull requests |
@@ -20,52 +21,65 @@ runners.
 
 | Job | Runner | Command |
 |---|---|---|
-| Lint | `ubuntu-24.04` | `just lint` |
-| Test | `ubuntu-24.04`, `macos-15`, `windows-2022` | `just test-rust --locked --no-fail-fast` |
+| Select Skippy revision | `ubuntu-24.04` | Parse/resolve once; share temporary manifest/lockfile for overrides |
+| Lint | `ubuntu-24.04` | `just lint --locked` |
+| Test | `ubuntu-24.04`, `macos-15`, `windows-2022` | `just test-rust --locked --no-fail-fast`; on Windows, also verifies portable ZIP entry names with Windows PowerShell. Windows sets `ORT_CACHE_DIR` under `RUNNER_TEMP` and prepares the ONNX Runtime build script's `examples` and `deps` output directories on the build volume. |
 | Console | `ubuntu-24.04` | `just test-ui` |
+| Dependency advisories | `ubuntu-24.04` | `just deny`: RustSec vulnerabilities and yanked crates in `Cargo.lock`, policy in `deny.toml`; waits for Skippy selection and downloads the exact temporary manifest/lockfile artifact for test-only overrides. `scripts/check-dalek-exception.sh` keeps its curve25519-dalek exception to 4.1.3 |
 | Public website | `ubuntu-24.04` | `scripts/ci-website.sh` |
-| Inference smoke (CPU) | `ubuntu-24.04` | `scripts/ci-resolve-skippy.sh`, `scripts/fetch-skippy-runtime.sh` (pinned release) or `scripts/ci-skippy-runtime.sh` (named ref), `just mesh`, `just smoke`, `just test-with-runtime` |
-| CPU host smoke | `macos-15`, `windows-2022` | `just mesh`, `scripts/ci-cpu-host-smoke.py` (published CPU runtime) |
+| Inference smoke (CPU) | `ubuntu-24.04` | Download release runtime or `scripts/ci-skippy-runtime.sh`; `just mesh`, `just smoke`, `scripts/ci-two-node-client-serving-smoke.sh`, `scripts/ci-host-loss-smoke.py` (two hosts and a client; the host serving a streamed answer is killed mid-stream), `scripts/ci-two-node-split-smoke.py` (a pinned public layer package split across two serving nodes, restored from the Actions cache), `just test-with-runtime --locked` |
+| CPU host smoke | `macos-15`, `windows-2022`, `windows-11-arm` | Pinned runs only: `scripts/ci-cpu-host-smoke.py` installs and uses the published CPU runtime. Windows ARM64 also exercises `just build backend=cpu` and starts with its adjacent runtime and an empty cache. |
+| PR / Quality, Linux, macOS, Windows, Website | `ubuntu-24.04` | All eight prerequisite jobs succeeded, selected pin (no override), and current PR description has no override |
 
 `just lint` is `cargo fmt --all -- --check`, Clippy on the workspace with
 warnings denied, ShellCheck on `scripts/*.sh`, `scripts/tests/*.sh` and
 `mesh/scripts/*.sh`, and the script tests in `scripts/tests/`.
 
-The smoke job downloads the pinned release's CPU runtime, a pinned test model,
-and checks the model SHA-256. A named Skippy ref instead checks source out under
-`.deps/skippy` and builds its CPU runtime. The model is cached; the compiler
-cache is sccache's GitHub backend.
-The macOS and Windows CPU smokes always use the pinned release, including when
-the Linux smoke tests a named Skippy ref. They exercise MeshLLM's runtime
-install and serving boundary with one request.
+For overrides, the selection job freezes a Git SHA plus a temporary root
+`Cargo.toml` and `Cargo.lock` in a three-day artifact. Lint, all OS tests,
+the website CLI generator and Linux smoke download that exact artifact ID
+and retain `--locked`. Ordinary runs use the committed files. Only override smoke checks out `.deps/skippy` and
+builds a CPU runtime; ordinary smoke downloads the pinned release runtime.
+The test model is SHA-256 checked and cached. Compiler caching uses sccache's
+GitHub backend; override runtimes are not placed in a shared runtime cache.
 
-The workflow has `contents: read` and uses no secret or variable. A pull
-request cancels its own earlier run.
-All five required PR checks include the CPU host smoke matrix as well as the
-existing jobs.
+The workflow has `contents: read`; the required-check job also has
+`pull-requests: read` to check the current description using `GITHUB_TOKEN`.
+It uses no configured secret or variable. A PR cancels its earlier run.
+The existing five `PR / ...` names remain the required checks; they deliberately
+fail for test-only overrides even when all tests pass. No ruleset change is
+needed for repositories already requiring those five names.
+
+The macOS and Windows CPU install/serving smokes run only against the pinned
+release: an arbitrary source revision has no published packages to install.
+Override runs skip that matrix rather than compile hosts against a different
+Skippy revision. All five required PR checks still require it, and the public
+website job, to pass in the fresh pinned run before merging.
 
 ## `release.yml` jobs
 
 | Job | Runner | What it does |
 |---|---|---|
-| `release_readiness` | `ubuntu-24.04` | Lists the missing checks; fails a real release, lets a canary continue |
+| `release_readiness` | `ubuntu-24.04` | Validates the dispatch ref and version, blocks stable releases with missing checks, and warns for prereleases and canaries |
 | `metadata` | `ubuntu-24.04` | Prepares the release source and tag (`contents: write`) |
 | `runtime_download_gate` | `ubuntu-24.04` | Refuses runtimes that differ from their catalog entry |
-| `build` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022` | Builds, stamps, packages and checks one host archive per platform |
+| `build` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm` | Builds, stamps, packages and checks one host archive per platform |
 | `swift_sdk` | `macos-15` | Swift SDK artifact |
 | `kotlin_sdk` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm` | Kotlin SDK native libraries |
 | `node_sdk` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022` | Node SDK addons |
 | `publish` | `ubuntu-24.04` | Publishes the GitHub release (`contents: write`); skipped for a canary |
-| `dispatch_packaging_release` | `ubuntu-24.04` | Fails on purpose; runs only if `MESH_PACKAGING_DISPATCH` is `true` and the release is not a prerelease |
+| `dispatch_packaging_release` | `ubuntu-24.04` | For an opted-in stable release, dispatches mesh-packaging with both release identities |
+| `await_packaging_release` | `ubuntu-24.04` | Verifies the resulting packaging receipt against the dispatched identities |
 
 The publish job calls `scripts/create-compatibility-aliases.sh` for the
-0.80.0 CUDA and ROCm archive names. The aliases rely on GPU packages from the
-pinned Skippy release. The Vulkan alias is withheld until a matching Skippy
-runtime is published.
+0.80.0 CUDA, ROCm and Vulkan archive names. The aliases rely on GPU packages
+from the pinned Skippy release.
 The build matrix runs short CPU host smokes on Linux x86_64, macOS and Windows.
 Linux arm64 validates its archive without repeating inference. The macOS and
 Windows smokes install the pinned Skippy CPU package into a private cache.
-Representative CUDA and ROCm host smokes remain a release-readiness item;
+The [GPU host smoke results](../../../../RELEASE.md#gpu-host-smokes) include
+the passing CUDA test and the [ROCm receipt for Skippy v0.80.13](../../../../RELEASE.md#rocm-smoke-receipt),
+the version pinned on `main` by [MeshLLM #3327](https://github.com/Mesh-LLM/mesh-llm/pull/3327).
 Skippy owns runtime backend qualification.
 
 Runs of this workflow do not cancel each other. See `RELEASE.md` for the steps
@@ -92,7 +106,8 @@ Every other checkout sets `persist-credentials: false`, including the two
 
 `.github/actions/setup` installs stable Rust with `rustfmt`, `clippy` and
 `llvm-tools-preview`, sccache v0.16.0, `just`, the Linux build packages
-(including `mold`, `lld`, `jq`), and `lld` on macOS.
+(including `mold`, `lld`, `jq`), and `lld` on macOS. Windows uses the pinned
+Just package for its architecture. Windows ARM64 also verifies the Rust host target.
 
 ## Secrets and variables
 
@@ -101,9 +116,11 @@ Every other checkout sets `persist-credentials: false`, including the two
 | `MESH_RELEASE_ATTESTATION_SIGNING_KEY_FILE` | secret | `release.yml` |
 | `MESH_RELEASE_ATTESTATION_PUBLIC_KEY_FILE` | secret | `release.yml` |
 | `MESH_LLM_POSTHOG_KEY` | secret | `release.yml` (compiled into release binaries) |
+| `SKIPPY_POSTHOG_KEY` | secret | Release host build only |
+| `MESH_AGENT_IMAGES_DISPATCH_TOKEN` | secret | `release.yml`, optional dispatch in `packaging-inventory.yml` (Contents write and Actions read on `Mesh-LLM/mesh-packaging`) |
 | `GITHUB_TOKEN` | built in | `release.yml` |
 | `FLY_API_TOKEN` | secret | `fly-deploy-console.yml` |
-| `MESH_PACKAGING_DISPATCH` | variable | `release.yml` (must stay off) |
+| `MESH_PACKAGING_DISPATCH` | variable | `release.yml` (keep off until the two-repository dry run passes) |
 | `STALE_PR_DAYS`, `STALE_PR_WARNING_DAYS` | variables | `stale-prs.yml` |
 
 Names only. Never record a value here.

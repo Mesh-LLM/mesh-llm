@@ -1499,6 +1499,17 @@ impl OutputManager {
     }
 }
 
+pub(super) fn event_stream_is_terminal(mode: LogFormat) -> bool {
+    use std::io::IsTerminal;
+
+    match mode {
+        LogFormat::Pretty => {
+            io::stderr().is_terminal() || super::console_capture::capture_installed()
+        }
+        LogFormat::Json => io::stdout().is_terminal(),
+    }
+}
+
 pub(super) fn write_rendered_output(mode: LogFormat, rendered: &str) -> io::Result<()> {
     let mut stdout = io::stdout().lock();
     let mut stderr = io::stderr().lock();

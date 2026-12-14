@@ -517,6 +517,13 @@ impl Node {
             .await?;
 
         let active_policy = self.active_mesh_policy_state().await;
+        // #634: a node configured with requirements enforces them through
+        // its installed signed policy. Until that policy exists (before it
+        // originates or joins with a signed token), fail closed instead of
+        // letting the unconstrained evaluator admit every peer.
+        if active_policy.is_none() && !self.local_mesh_requirements.is_unrestricted() {
+            return Err(MeshRequirementRejectReason::DirectProofMissing);
+        }
         let release_attestation = peer_release_attestation_status(ann.release_attestation.as_ref());
         let direct_proof = match &active_policy {
             None => DirectPeerProofStatus::NotChecked,
