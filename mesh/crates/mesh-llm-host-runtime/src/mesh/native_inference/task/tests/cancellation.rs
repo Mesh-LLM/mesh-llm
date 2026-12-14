@@ -74,25 +74,37 @@ async fn cancelling_a_queued_decision_never_enters_the_backend() {
     assert!(futures_util::poll!(Box::pin(probe.started.notified())).is_pending());
 }
 
-#[tokio::test]
-async fn sdk_cancellation_signals_active_decision_and_holds_admission_until_exit() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sdk_cancellation_drains_the_backend_while_the_caller_runtime_is_parked() {
     let probe = Arc::new(DecisionProbe::default());
     let node = task_node(&["system_one"], probe.clone(), None).await;
     let slots = node.native_inference.slots.available_permits();
     let mut inflight = node.inflight_change_rx();
     let (sdk, _shutdown) = crate::sdk::EmbeddedServeHandle::for_native_task_test(node.clone());
     let (cancel, cancelled) = oneshot::channel();
-    let task = tokio::spawn(async move {
-        sdk.run_task_cancellable(MODEL, decide(decision_schema()), async {
-            let _ = cancelled.await;
-        })
-        .await
+    let (outcome, caller_returned) = oneshot::channel();
+    let (finish_caller, caller_finished) = oneshot::channel::<()>();
+    let caller = tokio::task::spawn_blocking(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let result =
+            runtime.block_on(
+                sdk.run_task_cancellable(MODEL, decide(decision_schema()), async {
+                    let _ = cancelled.await;
+                }),
+            );
+        outcome.send(result).unwrap();
+        // Keep the caller runtime alive without polling it again.
+        let _ = caller_finished.blocking_recv();
+        drop(runtime);
     });
 
     wait(probe.started.notified()).await;
     assert_eq!(node.inflight_requests(), 1);
     assert!(cancel.send(()).is_ok());
-    let failure = wait(task).await.unwrap().unwrap_err();
+    let failure = wait(caller_returned).await.unwrap().unwrap_err();
     assert_eq!(failure.kind, TaskErrorKind::Cancelled);
     wait(probe.cancelled.notified()).await;
     assert_eq!(node.native_inference.slots.available_permits(), slots - 1);
@@ -103,6 +115,8 @@ async fn sdk_cancellation_signals_active_decision_and_holds_admission_until_exit
         .await
         .unwrap();
     assert_eq!(node.native_inference.slots.available_permits(), slots);
+    finish_caller.send(()).unwrap();
+    wait(caller).await.unwrap();
 }
 
 #[tokio::test]
