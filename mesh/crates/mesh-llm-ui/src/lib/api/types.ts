@@ -191,6 +191,7 @@ export interface LoggingStatus {
 
 export interface StatusPayload {
   node_id: string
+  mesh_name?: string | null
   node_state: 'client' | 'standby' | 'loading' | 'serving'
   is_client?: boolean
   model_name: string

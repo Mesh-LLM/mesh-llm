@@ -773,6 +773,18 @@ impl ArtifactFileStore {
         &self,
         pointers: &[CascadeArtifactPointer],
     ) -> Result<(), LogStoreError> {
+        self.remove_artifact_files(pointers)?;
+
+        // Also check request dirs are empty after deletion.
+        self.cleanup_empty_request_dirs()
+    }
+
+    /// [`Self::delete_artifact_files`] without the sweep of the whole root,
+    /// for a caller that deletes in many batches and sweeps once.
+    pub(crate) fn remove_artifact_files(
+        &self,
+        pointers: &[CascadeArtifactPointer],
+    ) -> Result<(), LogStoreError> {
         for pointer in pointers {
             let path = artifact_path(&self.root, &pointer.request_id, &pointer.artifact_id)?;
             match safe_metadata(&path)? {
@@ -789,8 +801,7 @@ impl ArtifactFileStore {
             }
         }
 
-        // Also check request dirs are empty after deletion.
-        self.cleanup_empty_request_dirs()
+        Ok(())
     }
 
     /// Remove transaction-selected files and return one typed outcome per

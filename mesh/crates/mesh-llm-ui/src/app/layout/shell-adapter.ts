@@ -2,7 +2,12 @@ import { SHELL_HARNESS } from '@/features/app-tabs/data'
 import type { LinkItem, ShellHarnessData, TopNavApiAccess, TopNavJoinCommand } from '@/features/app-tabs/types'
 import type { StatusPayload } from '@/lib/api/types'
 import { env } from '@/lib/env'
-import { isPublicMesh } from '@/lib/api/mesh-visibility'
+import {
+  isCommunityPublicMesh,
+  publicMeshJoinFlag,
+  publicMeshServeCommand,
+  resolveInviteToken
+} from '@/lib/api/mesh-visibility'
 
 export type TopNavShellData = {
   apiUrl: string
@@ -57,12 +62,8 @@ export function resolveOpenAIBaseUrl(status?: StatusPayload) {
 }
 
 export function resolveTopNavApiAccess(status?: StatusPayload): TopNavApiAccess {
-  if (!status || !isPublicMesh(status)) return 'endpoint'
-  return resolveOpenAIEndpoint(status).reachableFromConsole ? 'endpoint' : 'connect-public-mesh'
-}
-
-function resolveInviteToken(status?: StatusPayload) {
-  return status?.token?.trim() || null
+  if (resolveOpenAIEndpoint(status).reachableFromConsole) return 'endpoint'
+  return status && isCommunityPublicMesh(status) ? 'connect-public-mesh' : 'none'
 }
 
 function buildAvailableJoinCommands(inviteToken: string): TopNavJoinCommand[] {
@@ -83,11 +84,11 @@ function buildAvailableJoinCommands(inviteToken: string): TopNavJoinCommand[] {
   ]
 }
 
-function buildPublicJoinCommands(): TopNavJoinCommand[] {
+function buildPublicJoinCommands(joinFlag: string): TopNavJoinCommand[] {
   return [
     {
       label: 'Public mesh command',
-      value: 'mesh-llm serve --auto',
+      value: publicMeshServeCommand(joinFlag),
       prefix: '$',
       hint: 'Join public discovery, auto-select a model, and serve the local API.'
     }
@@ -132,12 +133,12 @@ export function resolveHarnessTopNavData(data: ShellHarnessData): TopNavShellDat
 
 export function resolveLiveTopNavData(status?: StatusPayload): TopNavShellData {
   const inviteToken = resolveInviteToken(status)
-  const topNavJoinCommands =
-    status && isPublicMesh(status)
-      ? buildPublicJoinCommands()
-      : inviteToken
-        ? buildAvailableJoinCommands(inviteToken)
-        : buildUnavailableJoinCommands()
+  const joinFlag = status ? publicMeshJoinFlag(status) : null
+  const topNavJoinCommands = joinFlag
+    ? buildPublicJoinCommands(joinFlag)
+    : inviteToken
+      ? buildAvailableJoinCommands(inviteToken)
+      : buildUnavailableJoinCommands()
 
   return {
     apiUrl: resolveOpenAIBaseUrl(status),

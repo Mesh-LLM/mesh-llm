@@ -879,15 +879,13 @@ async fn repick_with_response_body_keeps_terminal_and_response_stream_aligned() 
 
 #[test]
 fn only_a_deny_without_a_required_failure_is_a_candidate_deny() {
-    let deny = |required_failure, deny_status| PhaseResult {
+    let deny = |required_failure| PhaseResult {
         denied: true,
         required_failure,
-        deny_status,
         ..Default::default()
     };
-    assert!(deny(false, None).is_candidate_deny());
-    assert!(deny(false, Some(402)).is_candidate_deny());
-    assert!(!deny(true, None).is_candidate_deny());
+    assert!(deny(false).is_candidate_deny());
+    assert!(!deny(true).is_candidate_deny());
     assert!(
         !PhaseResult {
             required_failure: true,

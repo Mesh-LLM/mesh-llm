@@ -9,6 +9,7 @@ export const SETUP_FLAGS = [
   '--service',
   '--no-service',
   '--skip-runtime',
+  '--skip-plugin-install',
   '--verbose'
 ] as const
 export const UNINSTALL_FLAGS = [

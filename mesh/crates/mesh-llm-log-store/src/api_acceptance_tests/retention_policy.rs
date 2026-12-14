@@ -358,6 +358,7 @@ fn retention_policy_uses_summary_ownership_and_per_table_ttl_after_reopen() {
                     max_rows_deleted_count: 0,
                 })
                 .collect(),
+            has_more: false,
         }
     );
 }
@@ -622,4 +623,102 @@ fn per_table_retention_rejects_missing_or_unbounded_table_policies() {
         })
         .collect();
     assert!(RetentionPolicy::new(zero).is_err());
+}
+
+fn insert_audit_backlog(store: &LogStore, count: usize, occurred_at: &str, prefix: &str) {
+    let mut connection = store.conn();
+    let transaction = connection.transaction().expect("backlog transaction");
+    for index in 0..count {
+        transaction
+            .execute(
+                "INSERT INTO audit_entries (entry_id, occurred_at, actor, action) \
+                 VALUES (?, ?, 'system', 'burst')",
+                rusqlite::params![format!("{prefix}-{index:06}"), occurred_at],
+            )
+            .expect("insert audit backlog");
+    }
+    transaction.commit().expect("commit backlog");
+}
+
+/// Repeat bounded passes as the runtime catch-up does, returning the count.
+fn drain(store: &LogStore, cutoff: &str, max_rows: u64) -> usize {
+    let mut passes = 1;
+    while store
+        .apply_retention_policy(cutoff, max_rows)
+        .expect("retention pass")
+        .has_more
+    {
+        passes += 1;
+        assert!(passes < 100, "catch-up must terminate");
+    }
+    passes
+}
+
+#[test]
+fn repeated_passes_drain_a_backlog_to_both_limits() {
+    let (store, _clock, _tmp) = open_store();
+    insert_audit_backlog(&store, 2_500, "2025-01-01T00:00:00Z", "expired");
+    insert_audit_backlog(&store, 3_500, "2025-06-02T00:00:00Z", "current");
+
+    let first = store
+        .apply_retention_policy("2025-06-01T00:00:00Z", 100)
+        .expect("first pass");
+    assert!(first.has_more, "one pass cannot drain 6,000 rows");
+    assert!(store.count_table("audit_entries").unwrap() > 100);
+
+    assert!(drain(&store, "2025-06-01T00:00:00Z", 100) > 1);
+    assert_eq!(store.count_table("audit_entries").unwrap(), 100);
+    let oldest_kept: String = store
+        .conn()
+        .query_row("SELECT MIN(entry_id) FROM audit_entries", [], |row| {
+            row.get(0)
+        })
+        .expect("oldest kept entry");
+    assert_eq!(oldest_kept, "current-003400");
+}
+
+#[test]
+fn deletes_by_another_connection_never_cut_into_the_row_cap() {
+    let (store, _clock, _tmp) = open_store();
+    insert_audit_backlog(&store, 1_300, "2025-06-02T00:00:00Z", "current");
+    let other = store
+        .reopen_for_background_worker()
+        .expect("second connection");
+
+    assert!(
+        store
+            .apply_retention_policy("2025-06-01T00:00:00Z", 100)
+            .expect("first pass")
+            .has_more
+    );
+    other
+        .conn()
+        .execute(
+            "DELETE FROM audit_entries WHERE entry_id IN \
+             (SELECT entry_id FROM audit_entries ORDER BY entry_id LIMIT 150)",
+            [],
+        )
+        .expect("delete between batches");
+    drain(&store, "2025-06-01T00:00:00Z", 100);
+
+    assert_eq!(store.count_table("audit_entries").unwrap(), 100);
+}
+
+#[test]
+fn receipt_trim_rejects_a_zero_cap_and_leaves_other_tables_alone() {
+    let (store, _clock, _tmp) = open_store();
+    insert_audit_backlog(&store, 3, "2025-01-01T00:00:00Z", "old");
+    for run in ["a", "b", "c"] {
+        store
+            .insert_cleanup_run(run, "2025-06-02T00:00:00Z", "ttl:audit", "x", 0, None)
+            .expect("insert receipt");
+    }
+
+    assert!(store.trim_cleanup_runs("2025-06-01T00:00:00Z", 0).is_err());
+    store
+        .trim_cleanup_runs("2025-06-01T00:00:00Z", 1)
+        .expect("trim receipts");
+
+    assert_eq!(store.count_table("cleanup_runs").unwrap(), 1);
+    assert_eq!(store.count_table("audit_entries").unwrap(), 3);
 }

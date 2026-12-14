@@ -53,11 +53,7 @@ pub(crate) fn permits_external_startup(
 
 #[cfg(any(feature = "dynamic-native-runtime", test))]
 fn is_external_startup_candidate(entry: &plugin::PluginConfigEntry) -> bool {
-    entry.enabled.unwrap_or(true)
-        && !matches!(
-            entry.name.as_str(),
-            plugin::BLOBSTORE_PLUGIN_ID | plugin::MOA_PLUGIN_ID
-        )
+    entry.enabled.unwrap_or(true) && entry.name.as_str() != plugin::BLOBSTORE_PLUGIN_ID
 }
 
 pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {

@@ -11,6 +11,10 @@ on:
         description: Full commit SHA the release tag must resolve to
         required: true
         type: string
+      dispatch_rehearsal:
+        description: Send a packaging repository dispatch with all publication disabled
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -63,3 +67,21 @@ jobs:
               dry_run=true validate_native=true validate_homebrew=true validate_npm=true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Dispatch the packaging rehearsal
+        if: ${{ inputs.dispatch_rehearsal }}
+        id: dispatch
+        env:
+          GH_TOKEN: ${{ secrets.MESH_AGENT_IMAGES_DISPATCH_TOKEN }}
+          MESH_REF: ${{ steps.fixture.outputs.mesh_ref }}
+          EXPECTED_MESH_SHA: ${{ steps.fixture.outputs.expected_mesh_sha }}
+          EXPECTED_MESH_ASSETS_SHA256: ${{ steps.fixture.outputs.expected_mesh_assets_sha256 }}
+          SKIPPY_RELEASE: ${{ steps.fixture.outputs.skippy_release }}
+          EXPECTED_SKIPPY_CATALOG_SHA256: ${{ steps.fixture.outputs.expected_skippy_catalog_sha256 }}
+        run: |
+          scripts/dispatch-packaging-release.sh --rehearsal-inventory "$RUNNER_TEMP/packaging-inventory/release-assets.sha256" \
+            "$MESH_REF" "$EXPECTED_MESH_SHA" "$EXPECTED_MESH_ASSETS_SHA256" "$SKIPPY_RELEASE" "$EXPECTED_SKIPPY_CATALOG_SHA256"
+      - name: Report rehearsal correlation ID
+        if: ${{ inputs.dispatch_rehearsal }}
+        env:
+          CORRELATION_ID: ${{ steps.dispatch.outputs.correlation_id }}
+        run: printf '\nPackaging rehearsal correlation ID %s\n' "$CORRELATION_ID" >> "$GITHUB_STEP_SUMMARY"
