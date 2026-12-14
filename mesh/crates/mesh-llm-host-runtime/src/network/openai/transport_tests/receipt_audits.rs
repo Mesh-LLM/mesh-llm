@@ -383,8 +383,12 @@ async fn a_granted_plugin_fetches_the_evidence_of_a_failed_audit() {
     let files = seam::evidence_files(&node_state);
     // a retried request can complete a second failed audit before the block
     // lands, so any kept file will do
-    assert!(!files.is_empty(), "a failed audit kept evidence");
-    let kept = std::fs::read(&files[0]).unwrap();
+    // and one may still be written: take a file that is whole JSON
+    let kept = files
+        .iter()
+        .filter_map(|file| std::fs::read(file).ok())
+        .find(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).is_ok())
+        .expect("a failed audit kept evidence");
     let digest = hex::encode(Sha256::digest(&kept));
 
     let socket = mesh.gateway_state.path().join("evidence.sock");
