@@ -234,18 +234,20 @@ impl Node {
             return prepared.execute(&request).await;
         }
 
-        // A decision backend may already be inside native blocking code. The
-        // caller owns cancellation, while the admitted worker owns its lease.
-        // Carry the original request attributes across the task boundary.
+        // The host runtime drives a decision until the backend exits, even
+        // when a cancelled SDK caller stops polling its own runtime. The worker
+        // keeps the admission lease and the original request attributes.
         let scope = super::current_private_scope();
         let tier = super::request_tier::current_request_tier();
         let execution = prepared.run_decision(request, self.endpoint.closed());
-        tokio::spawn(super::with_private_scope(
-            scope,
-            super::request_tier::with_request_tier(tier, execution),
-        ))
-        .await
-        .map_err(|error| TaskError::backend(format!("decision worker failed: {error}")))?
+        self.native_inference
+            .runtime
+            .spawn(super::with_private_scope(
+                scope,
+                super::request_tier::with_request_tier(tier, execution),
+            ))
+            .await
+            .map_err(|error| TaskError::backend(format!("decision worker failed: {error}")))?
     }
 
     /// Admit one local task and hold the instance that will run it.
@@ -472,8 +474,8 @@ impl Node {
         let tier = self.peer_request_tier(remote).await;
         let outcome = super::request_tier::with_request_tier(tier, async {
             tokio::select! {
-                // The requester closed the stream: stop the work by dropping
-                // the execution future, which releases its admission and lease.
+                // Closing the stream drops the future and signals cancellation.
+                // An admitted decision holds its resources until the backend exits.
                 _ = send.stopped() => Err(TaskError::cancelled()),
                 outcome = self.execute_local_native_task(
                     call.target.serving_id,
