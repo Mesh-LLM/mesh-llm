@@ -210,18 +210,26 @@ impl Node {
         let Ok(endpoints) = plugin_manager.inference_endpoints().await else {
             return Vec::new();
         };
-        endpoints
-            .into_iter()
-            .flat_map(|endpoint| {
-                let protocol = endpoint.protocol;
-                endpoint.models.into_iter().map(move |model_name| {
-                    crate::plugin::inference_routing::plugin_inference_descriptor(
-                        &model_name,
-                        protocol.as_deref(),
-                    )
-                })
-            })
-            .collect()
+        let mut descriptors = Vec::new();
+        for endpoint in endpoints {
+            let outputs = plugin_manager
+                .endpoint_output_modalities(&endpoint.plugin_name, &endpoint.endpoint_id)
+                .await;
+            for model_name in endpoint.models {
+                let mut descriptor = crate::plugin::inference_routing::plugin_inference_descriptor(
+                    &model_name,
+                    endpoint.protocol.as_deref(),
+                );
+                if let Some(modalities) = outputs.get(&model_name) {
+                    descriptor
+                        .metadata
+                        .get_or_insert_default()
+                        .output_modalities = modalities.clone();
+                }
+                descriptors.push(descriptor);
+            }
+        }
+        descriptors
     }
 
     pub(crate) async fn local_descriptors_with_plugins(&self) -> Vec<ServedModelDescriptor> {

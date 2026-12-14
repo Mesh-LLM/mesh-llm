@@ -544,6 +544,36 @@ fn identity_hash_for(input: &str) -> String {
 }
 
 #[cfg(test)]
+mod output_modalities_tests {
+    use super::ServedModelMetadata;
+
+    #[test]
+    fn absent_output_declarations_stay_unknown_for_legacy_json() {
+        let metadata: ServedModelMetadata =
+            serde_json::from_str(r#"{"architecture":"legacy"}"#).unwrap();
+        assert!(metadata.output_modalities.is_empty());
+        assert!(
+            serde_json::to_value(metadata)
+                .unwrap()
+                .get("output_modalities")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn output_only_metadata_is_preserved() {
+        let metadata = ServedModelMetadata {
+            output_modalities: vec!["text".into(), "image".into(), "future_output".into()],
+            ..Default::default()
+        };
+        assert!(!metadata.is_empty());
+        let restored: ServedModelMetadata =
+            serde_json::from_value(serde_json::to_value(&metadata).unwrap()).unwrap();
+        assert_eq!(restored, metadata);
+    }
+}
+
+#[cfg(test)]
 mod routing_context_tests {
     use super::ModelRuntimeDescriptor;
 

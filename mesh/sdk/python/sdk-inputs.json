@@ -37,7 +37,7 @@
     "src/meshllm/client.py": "812b9b55d7006973f7a9674570b1efe901af595814c3c4874cd6214d39f04704",
     "src/meshllm/types.py": "73c84ea78fc3a5bf22e4ac0a2501ff869a4ee21dde3089911450514fc4fc4afc",
     "tests/test_binding.py": "4d7146a0241a38e6ab2b7a47620bb790fc102833cb3339f2a1b6b0d4751b8a2e",
-    "tests/test_client.py": "164eb4088ee4c204a8f4d269ca17245ba818751507fd23400ec52c9bc00546e2",
+    "tests/test_client.py": "0066609c3675b0a5f6d17b5faaeb120622a86f0178769746946e0a04bd03b4c4",
     "uniffi.toml": "1bae43ad0481c024429b2fe21068231f4268f6c3f62e31134f2dbb1f72dfe68d"
   }
 }
