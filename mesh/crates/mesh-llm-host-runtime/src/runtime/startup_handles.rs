@@ -273,6 +273,7 @@ where
     }
 
     let mut peer_rx = node.peer_change_rx.clone();
+    let mut standby_since = None;
     loop {
         let startup_load_guard = startup_load_gate.lock().await;
         let launch_started = Instant::now();
@@ -303,6 +304,15 @@ where
                     context: Some(format!("model={model_ref}")),
                 });
                 startup_reset_model_target(target_tx, model_name, console_state).await;
+                let since = *standby_since.get_or_insert(Instant::now());
+                if return_to_split_standby_expired(restore_local_on_failure, since, Instant::now())
+                {
+                    return Err(anyhow::anyhow!(
+                        "split coordinator {} assigned no stage within {}s",
+                        coordinator.fmt_short(),
+                        RETURN_TO_SPLIT_STANDBY_LIMIT.as_secs()
+                    ));
+                }
             }
             Err(err) if restore_local_on_failure => {
                 drop(startup_load_guard);
@@ -363,6 +373,24 @@ where
             }
         }
     }
+}
+
+/// How long a return to the split may stand by for another coordinator's
+/// stage assignment before the model is served locally again. The local
+/// runtime stopped for the relaunch, so an open-ended wait would leave a
+/// model that was working offline.
+pub(super) const RETURN_TO_SPLIT_STANDBY_LIMIT: Duration = Duration::from_secs(60);
+
+/// True when a return to the split has stood by since `since` for longer than
+/// [`RETURN_TO_SPLIT_STANDBY_LIMIT`]. A first split start has no local model
+/// to restore and keeps standing by.
+pub(super) fn return_to_split_standby_expired(
+    restore_local_on_failure: bool,
+    since: Instant,
+    now: Instant,
+) -> bool {
+    restore_local_on_failure
+        && now.saturating_duration_since(since) >= RETURN_TO_SPLIT_STANDBY_LIMIT
 }
 
 pub(super) async fn startup_start_local_runtime_once<'a, F>(
@@ -1221,6 +1249,47 @@ impl StartupReadyReporter {
 pub(super) async fn record_first_joined_mesh_ts(node: &mesh::Node) {
     let now_ms = current_time_unix_ms();
     node.set_first_joined_mesh_ts_if_absent(now_ms).await;
+}
+
+#[cfg(test)]
+mod return_to_split_standby_tests {
+    use super::{RETURN_TO_SPLIT_STANDBY_LIMIT, return_to_split_standby_expired};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn repeated_standby_on_a_return_restores_local_once_the_limit_passes() {
+        let since = Instant::now();
+        // The loop retries every SPLIT_STANDBY_RETRY_INTERVAL (30 s), or
+        // sooner on peer changes; each retry that stands by again checks the
+        // same start time.
+        for retry_after in [0, 2, 30, 59] {
+            assert!(!return_to_split_standby_expired(
+                true,
+                since,
+                since + Duration::from_secs(retry_after)
+            ));
+        }
+        assert!(return_to_split_standby_expired(
+            true,
+            since,
+            since + RETURN_TO_SPLIT_STANDBY_LIMIT
+        ));
+        assert!(return_to_split_standby_expired(
+            true,
+            since,
+            since + Duration::from_secs(90)
+        ));
+    }
+
+    #[test]
+    fn a_first_split_start_keeps_standing_by() {
+        let since = Instant::now();
+        assert!(!return_to_split_standby_expired(
+            false,
+            since,
+            since + Duration::from_secs(3600)
+        ));
+    }
 }
 
 #[cfg(test)]
