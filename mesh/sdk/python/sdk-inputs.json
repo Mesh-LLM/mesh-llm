@@ -35,10 +35,10 @@
     "src/meshllm/_generated/__init__.py": "eba30075c4d139a19472bcbe1195b1adfd94182b3ee5fd5131fc5865d49a918c",
     "src/meshllm/_generated/mesh_ffi.py": "0684b0bdc3e6ef27bc48a5b98f07e6f57b1b9e9408e406f50a05fa8e8f12edce",
     "src/meshllm/client.py": "e5726ab75f9233907ee0555fda06ec98da81fb27ddb701a78d10007196e6c8e1",
-    "src/meshllm/tasks.py": "9211a7e174aab1b6e19ba51645be1cb3ea40414468a4482f9862ac25f68244c1",
+    "src/meshllm/tasks.py": "ec617d7b574d275dc5c5fe55a6b18714039e7df1388f7fe62b4991f2ae7c6bd6",
     "src/meshllm/types.py": "acc76aca194d0e8e6aa70454f76f3d4b50b11285b500c08a1d338cbdf4cbf054",
-    "tests/test_binding.py": "e3ae5d8a3dabe87d047b5d1cc87b976562c410b649a1e53524f621f5762003ef",
-    "tests/test_client.py": "ac47187b0e31b481f6e58eef0aa090ca6cf642276ec1c47de9b69153d87d929c",
+    "tests/test_binding.py": "bb56cb5405eb54149ea6ca0587ae1b6ceea4dfe89fe11da6a7b1d2b1fcc0f3f1",
+    "tests/test_client.py": "3df6f497c6c51f320bbb83c54b21a11d461b15e1bbc63c87e87bae16eab2179c",
     "uniffi.toml": "1bae43ad0481c024429b2fe21068231f4268f6c3f62e31134f2dbb1f72dfe68d"
   }
 }

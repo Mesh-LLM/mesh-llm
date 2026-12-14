@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "src"))
-from meshllm import Node, TaskError, TaskErrorKind, TaskRequest, TaskRouting, _binding
+from meshllm import Node, TaskError, TaskErrorKind, TaskRequest, TaskRouting, TaskUpload, _binding
 
 
 class BindingAdmissionTests(unittest.TestCase):
@@ -70,6 +70,17 @@ class BindingAdmissionTests(unittest.TestCase):
             self.assertEqual(caught.exception.kind, TaskErrorKind.MODEL_UNAVAILABLE)
             self.assertEqual(caught.exception.model, "embedder")
             self.assertEqual(str(caught.exception), "node is not running")
+
+        asyncio.run(run())
+
+    def test_actual_native_upload_reaches_the_node(self) -> None:
+        async def run() -> None:
+            node = Node.create(mode="combined", api_port=0, console_port=0)
+            request = TaskRequest.ocr(TaskUpload(b"fixture", "scan.pdf", "application/pdf"))
+            with self.assertRaises(TaskError) as caught:
+                await node.run_task("ocr-model", request, routing=TaskRouting.LOCAL_ONLY)
+            self.assertEqual(caught.exception.kind, TaskErrorKind.MODEL_UNAVAILABLE)
+            self.assertEqual(caught.exception.model, "ocr-model")
 
         asyncio.run(run())
 

@@ -449,31 +449,40 @@ impl MeshNodeHandle {
         let dropped = TaskCancellationNative::new();
         let mut dropped_signal = dropped.cancelled.subscribe();
         let stop_on_drop = CancelTaskOnDrop(dropped);
-        let operation = crate::SDK_RUNTIME
-            .spawn_blocking(move || {
-                // Start and stop can hold this lock while running native code.
-                // Keep it off the foreign runtime and release it before inference.
-                let node = self
-                    .node
-                    .lock()
-                    .map_err(|error| TaskError::backend(error.to_string()).for_model(&model))?;
-                let node = node.as_ref().ok_or_else(|| {
-                    TaskError::model_unavailable("node is not running").for_model(&model)
-                })?;
-                Ok::<_, TaskError>(node.task_binding_call(
-                    model,
-                    request,
-                    routing.into(),
-                    async move {
-                        tokio::select! {
-                            _ = cancelled.wait_for(|value| *value) => {}
-                            _ = dropped_signal.wait_for(|value| *value) => {}
-                        }
-                    },
-                ))
-            })
-            .await
-            .map_err(|error| TaskError::backend(format!("task preparation failed: {error}")))??;
+        let mut execution_cancelled = cancelled.clone();
+        let preparing_model = model.clone();
+        let mut preparation = crate::SDK_RUNTIME.spawn_blocking(move || {
+            // Start and stop can hold this lock while running native code.
+            // Keep it off the foreign runtime and release it before inference.
+            let node = self
+                .node
+                .lock()
+                .map_err(|error| TaskError::backend(error.to_string()).for_model(&model))?;
+            if *execution_cancelled.borrow() || *dropped_signal.borrow() {
+                return Err(TaskError::cancelled().for_model(&model));
+            }
+            let node = node.as_ref().ok_or_else(|| {
+                TaskError::model_unavailable("node is not running").for_model(&model)
+            })?;
+            Ok::<_, TaskError>(
+                node.task_binding_call(model, request, routing.into(), async move {
+                    tokio::select! {
+                        _ = execution_cancelled.wait_for(|value| *value) => {}
+                        _ = dropped_signal.wait_for(|value| *value) => {}
+                    }
+                }),
+            )
+        });
+        let operation = tokio::select! {
+            biased;
+            _ = cancelled.wait_for(|value| *value) => {
+                preparation.abort();
+                return Err(TaskError::cancelled().for_model(preparing_model).into());
+            }
+            result = &mut preparation => result.map_err(|error| {
+                TaskError::backend(format!("task preparation failed: {error}")).for_model(preparing_model)
+            })??,
+        };
         let response = crate::SDK_RUNTIME
             .spawn(operation)
             .await
@@ -486,6 +495,46 @@ impl MeshNodeHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cancellation_returns_while_node_transition_holds_the_lock() {
+        let node = crate::create_node("client".into(), vec![], vec![], false, None, 0, 0).unwrap();
+        let (locked, wait_for_lock) = tokio::sync::oneshot::channel();
+        let (release, wait_for_release) = tokio::sync::oneshot::channel::<()>();
+        let lock_owner = node.clone();
+        let transition = tokio::task::spawn_blocking(move || {
+            let _guard = lock_owner.node.lock().unwrap();
+            locked.send(()).unwrap();
+            let _ = wait_for_release.blocking_recv();
+        });
+        wait_for_lock.await.unwrap();
+
+        let cancellation = TaskCancellationNative::new();
+        let operation = node.run_task_native(
+            "embedder".into(),
+            TaskRequestNative::Embed {
+                input: vec!["query".into()],
+            },
+            TaskRoutingNative::LocalOnly,
+            cancellation.clone(),
+        );
+        tokio::pin!(operation);
+        tokio::select! {
+            biased;
+            _ = &mut operation => panic!("task should wait for the node lock"),
+            () = std::future::ready(()) => {}
+        }
+
+        cancellation.cancel();
+        let result = tokio::time::timeout(std::time::Duration::from_secs(5), operation).await;
+        release.send(()).unwrap();
+        transition.await.unwrap();
+        let Err(TaskErrorNative::Failed { kind, model, .. }) = result.unwrap() else {
+            panic!("expected task cancellation");
+        };
+        assert!(matches!(kind, TaskErrorKindNative::Cancelled));
+        assert_eq!(model.as_deref(), Some("embedder"));
+    }
 
     #[test]
     fn uploads_keep_binary_bytes_and_page_selection() {

@@ -22,7 +22,7 @@ async function runTask(handle, createCancellation, model, request, { routing = '
 
   let body
   try {
-    body = JSON.stringify(encodeRequest(request))
+    body = JSON.stringify(encodeRequest(request), requireFiniteNumber)
   } catch (error) {
     throw new TaskError({ kind: 'invalid_request', message: error.message, model })
   }
@@ -39,6 +39,13 @@ async function runTask(handle, createCancellation, model, request, { routing = '
   } finally {
     listener?.[Symbol.dispose]()
   }
+}
+
+function requireFiniteNumber(field, value) {
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    throw new TypeError(`task request field ${field} must be finite`)
+  }
+  return value
 }
 
 function encodeUpload({ bytes, filename, contentType }) {

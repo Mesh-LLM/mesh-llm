@@ -48,7 +48,9 @@ class TaskUpload:
     content_type: str | None = None
 
     def _native(self, binding: Any) -> object:
-        return binding.TaskUploadNative(self.data, self.filename, self.content_type)
+        return binding.TaskUploadNative(
+            bytes=self.data, filename=self.filename, content_type=self.content_type
+        )
 
 
 class TaskRequest:

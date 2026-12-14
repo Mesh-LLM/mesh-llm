@@ -726,7 +726,7 @@ class NativeTaskTests(unittest.IsolatedAsyncioTestCase):
             TaskCancellationNative=object,
             TaskRoutingNative=SimpleNamespace(LOCAL_ONLY="local-only"),
             TaskRequestNative=SimpleNamespace(OCR=dict),
-            TaskUploadNative=lambda *args: args,
+            TaskUploadNative=lambda *, bytes, filename, content_type: (bytes, filename, content_type),
         )
         with patch("meshllm.tasks.native", return_value=binding):
             result = await Node(SimpleNamespace(run_task_native=run)).run_task(

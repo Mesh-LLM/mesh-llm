@@ -153,6 +153,24 @@ test('invalid binary inputs produce a typed error before entering the addon', as
   )
 })
 
+test('non-finite request fields fail before entering the addon', async () => {
+  const requests = [
+    { task: 'synthesize', input: 'speech', speed: NaN },
+    { task: 'rerank', query: 'query', documents: ['text'], topN: Infinity },
+    { task: 'classify', image: { bytes: Buffer.from('image') }, topK: -Infinity },
+    { task: 'ocr', document: { bytes: Buffer.from('scan') }, maxPages: NaN },
+    ...['steps', 'samples', 'think'].map(field => ({
+      task: 'decide', input: 'choice', schema: {}, [field]: Infinity
+    }))
+  ]
+  for (const request of requests) {
+    await assert.rejects(
+      runTask({}, () => assert.fail('invalid number must not create native state'), 'model', request),
+      error => error instanceof TaskError && error.kind === 'invalid_request' && error.model === 'model'
+    )
+  }
+})
+
 test('the native addon accepts a task and preserves typed failures', {
   skip: !process.env.MESHLLM_NODE_NATIVE_PATH
 }, async () => {

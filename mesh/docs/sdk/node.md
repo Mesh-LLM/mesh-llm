@@ -116,9 +116,10 @@ compatible local provider. Use `local_only` to require this node and pass an
 `AbortSignal` for cancellation.
 
 ```js
+const controller = new AbortController()
 const result = await node.runTask('embedder', { task: 'embed', input: ['mesh inference'] }, {
   routing: 'local_only',
-  signal
+  signal: controller.signal
 })
 if (result.task === 'embed') console.log(result.embeddings[0])
 ```

@@ -146,6 +146,8 @@ impl MeshNode {
     /// [`TaskRouting::LocalOnly`] limits execution to this node and returns
     /// [`crate::task::TaskErrorKind::ModelUnavailable`] when no local provider
     /// can run the requested operation. Local on-demand models remain eligible.
+    /// A build without the `onnx-task-runtime` feature reports
+    /// [`crate::task::TaskErrorKind::Unsupported`] for local-only ONNX media tasks.
     pub async fn run_task_with_routing(
         &self,
         model: &str,
