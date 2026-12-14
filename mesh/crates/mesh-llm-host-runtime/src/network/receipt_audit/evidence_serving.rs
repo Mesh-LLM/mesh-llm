@@ -519,7 +519,11 @@ mod tests {
             *record.lock().unwrap() = Some(tokio::time::Instant::now());
             revoker.stop();
         });
-        let stop = serve(store, request, cancel).await.expect_err("stopped");
+        // a generous bound, so a hang fails the test instead of stalling it
+        let stop = tokio::time::timeout(Duration::from_secs(300), serve(store, request, cancel))
+            .await
+            .expect("the transfer never ended")
+            .expect_err("stopped");
         let done = tokio::time::Instant::now();
         assert!(matches!(stop, Stop::Cancelled));
         // measured from the revocation, so a slow lookup cannot fail it
