@@ -234,11 +234,14 @@ pub(super) async fn collect_unless_stage_lost<S, T>(
 
 /// Consecutive failed status round trips per remote stage, and the stages
 /// that failed `STAGE_LIVENESS_FAILURES` in a row. A stage stays lost until
-/// the split falls back or is replaced.
+/// the split falls back, or until its node leaves the mesh, comes back under
+/// the same ID and answers a status round trip again.
 #[derive(Debug)]
 pub(super) struct StageLiveness<K> {
     failures: std::collections::HashMap<K, u32>,
     lost: Vec<K>,
+    /// Lost nodes seen absent from the mesh since they were declared lost.
+    departed: std::collections::HashSet<K>,
 }
 
 impl<K> Default for StageLiveness<K> {
@@ -246,6 +249,7 @@ impl<K> Default for StageLiveness<K> {
         Self {
             failures: std::collections::HashMap::new(),
             lost: Vec::new(),
+            departed: std::collections::HashSet::new(),
         }
     }
 }
@@ -285,9 +289,35 @@ impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
         !self.failures.is_empty()
     }
 
+    /// Takes the currently connected node IDs and returns the lost nodes
+    /// that have left the mesh since they were declared lost and are
+    /// connected again. A lost node that never disconnected is not returned:
+    /// a dead peer can stay connected for a while, and probing it on every
+    /// replan would bring back the wait the probe exists to avoid.
+    pub(super) fn returning(&mut self, connected: &[K]) -> Vec<K> {
+        let mut returning = Vec::new();
+        for node in &self.lost {
+            if !connected.contains(node) {
+                self.departed.insert(*node);
+            } else if self.departed.contains(node) {
+                returning.push(*node);
+            }
+        }
+        returning
+    }
+
+    /// A returning node answered a status round trip: it is a candidate
+    /// again, with a fresh failure count.
+    pub(super) fn restore(&mut self, node: &K) {
+        self.lost.retain(|lost| lost != node);
+        self.departed.remove(node);
+        self.failures.remove(node);
+    }
+
     pub(super) fn clear(&mut self) {
         self.failures.clear();
         self.lost.clear();
+        self.departed.clear();
     }
 }
 
@@ -443,6 +473,35 @@ impl SplitTopologyCoordinator {
         newly_unreachable
     }
 
+    /// Lets a lost node back into the split once it has left the mesh, come
+    /// back under the same ID and answered a status round trip. Without this,
+    /// a split that kept serving on the remaining peers would exclude the
+    /// node from every later plan.
+    async fn revalidate_returning_stages(&mut self) {
+        let connected = split_connected_node_ids(&self.node).await;
+        for node_id in self.stage_liveness.returning(&connected) {
+            let probe = self.node.send_stage_control(
+                node_id,
+                skippy::StageControlRequest::Status(skippy::StageStatusFilter {
+                    topology_id: None,
+                    run_id: None,
+                    stage_id: None,
+                }),
+            );
+            if matches!(
+                tokio::time::timeout(STAGE_LIVENESS_PROBE_TIMEOUT, probe).await,
+                Ok(Ok(_))
+            ) {
+                tracing::info!(
+                    model_ref = self.model_ref,
+                    node = %node_id.fmt_short(),
+                    "lost split stage node is back and answering; it can join the next plan"
+                );
+                self.stage_liveness.restore(&node_id);
+            }
+        }
+    }
+
     /// Collects the replan participants while the liveness probe keeps
     /// running. A peer that died since the last probe would otherwise hold
     /// the collection for its full inventory timeout, and the probe, which
@@ -496,6 +555,7 @@ impl SplitTopologyCoordinator {
         if self.fallen_back {
             return self.evaluate_return_to_split(reason).await;
         }
+        self.revalidate_returning_stages().await;
         self.evaluate_split_replan(reason).await
     }
 

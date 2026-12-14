@@ -55,6 +55,49 @@ fn a_missed_round_trip_makes_a_suspect_until_answered_or_lost() {
     assert!(!liveness.has_suspects());
 }
 
+#[test]
+fn a_lost_node_that_stays_connected_is_not_returning() {
+    let mut liveness = StageLiveness::default();
+    liveness.record(1u8, false);
+    liveness.record(1, false);
+    assert!(liveness.returning(&[0, 1]).is_empty());
+    assert!(liveness.returning(&[0, 1]).is_empty());
+    assert_eq!(liveness.lost(), &[1]);
+}
+
+#[test]
+fn a_lost_node_that_left_and_came_back_is_returning_until_restored() {
+    let mut liveness = StageLiveness::default();
+    liveness.record(1u8, false);
+    liveness.record(1, false);
+    assert!(liveness.returning(&[0]).is_empty());
+    // Back under the same ID; it stays lost until it answers.
+    assert_eq!(liveness.returning(&[0, 1]), vec![1]);
+    assert_eq!(liveness.lost(), &[1]);
+    // It did not answer: still returning on the next replan.
+    assert_eq!(liveness.returning(&[0, 1]), vec![1]);
+    liveness.restore(&1);
+    assert!(liveness.lost().is_empty());
+    assert!(liveness.returning(&[0, 1]).is_empty());
+    // Restored with a fresh count: a single miss does not lose it again.
+    assert_eq!(liveness.record(1, false), None);
+    assert_eq!(liveness.record(1, false), Some(2));
+    // And it has to leave again before it can return again.
+    assert!(liveness.returning(&[0, 1]).is_empty());
+}
+
+#[test]
+fn clear_forgets_departed_nodes() {
+    let mut liveness = StageLiveness::default();
+    liveness.record(1u8, false);
+    liveness.record(1, false);
+    liveness.returning(&[0]);
+    liveness.clear();
+    liveness.record(1, false);
+    liveness.record(1, false);
+    assert!(liveness.returning(&[0, 1]).is_empty());
+}
+
 /// A replan's inventory request to a peer that just died waits out its full
 /// timeout. The probe has to keep going meanwhile and drop the collection as
 /// soon as the stage is declared lost, instead of waiting for it.
