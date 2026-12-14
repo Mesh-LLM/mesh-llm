@@ -37,6 +37,7 @@ Packagers build MeshLLM from source in a clean environment and install them as s
 - The code compiles with the newer compilers distributions ship, not only with CI's: include what you use.
 - Build steps work with read-only inputs, and installed files stay read-only: keep state under the user's or service's directories. Replacing the binary in place is for release-bundle installs only.
 - Every connection to an outside service a packaged node doesn't need (the update check, release and model catalogs, analytics) can be turned off by a setting, and local features work without a CA bundle.
+- A package that ships the native runtimes builds with `MESH_LLM_BUILD_NO_RUNTIME_DOWNLOAD=1`: startup then downloads no runtime unless the user turns `runtime.native_runtime.download` on. Tests pass with and without it.
 - A distribution build can keep the runpaths of native libraries, and compatibility is checked against the libraries the process actually loads.
 - Prefer platform APIs to spawning system tools (`ps`, `sysctl`, `hostname`); a minimal system may not have them.
 - An empty path or endpoint variable counts as unset: service units and environment files produce them. Validated overrides keep rejecting an empty value (`MESH_LLM_NO_RUNTIME_DOWNLOAD=` fails closed), and presence flags keep their meaning.

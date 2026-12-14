@@ -323,10 +323,10 @@ selection = "cuda12"
     #[test]
     fn native_runtime_download_is_on_unless_the_config_turns_it_off() {
         let parse = |toml: &str| parse_config_toml(toml).unwrap();
-        // Unset follows the build default (MESH_LLM_BUILD_NO_RUNTIME_DOWNLOAD).
-        let unset = parse("").runtime.native_runtime;
-        assert!(unset.download_enabled_or(true));
-        assert!(!unset.download_enabled_or(false));
+        assert_eq!(
+            parse("").runtime.native_runtime.download_enabled(),
+            crate::NativeRuntimeConfig::download_by_default()
+        );
         assert!(
             parse("[runtime.native_runtime]\ndownload = true\n")
                 .runtime

@@ -501,12 +501,9 @@ mod dynamic {
             .as_deref()
             .unwrap_or("not configured");
         let downloads = if options.allow_download {
-            String::new()
+            ""
         } else {
-            format!(
-                " ({})",
-                mesh_llm_config::NativeRuntimeConfig::download_off_reason()
-            )
+            " (runtime downloads at startup are off: `runtime.native_runtime.download`, `MESH_LLM_NO_RUNTIME_DOWNLOAD` or this build's default)"
         };
         format!(
             "no compatible MeshLLM native runtime is installed or installable for Skippy runtime {} / ABI {abi}{downloads}; run `mesh-llm runtime install` or inspect available runtimes with `mesh-llm runtime list --available`",
