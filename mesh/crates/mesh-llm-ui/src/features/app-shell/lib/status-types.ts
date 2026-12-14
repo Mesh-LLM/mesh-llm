@@ -1,5 +1,5 @@
 import type { GpuInfo, LatencySource } from '@/lib/api/types'
-import type { PluginSummaryRaw, PluginWebUiStateRaw } from '@/lib/api/plugin-types'
+import type { PluginWebUiStateRaw } from '@/lib/api/plugin-types'
 
 export type LiveNodeState = 'client' | 'standby' | 'loading' | 'serving'
 
@@ -200,7 +200,6 @@ export type RuntimeInfo = {
 }
 
 export type PluginWebUiState = PluginWebUiStateRaw
-export type PluginSummary = PluginSummaryRaw
 
 /** A plugin's snapshot in `GET /api/status`, under `plugins.<name>`. The host
  * owns everything but `data`, which is the plugin's own, in version
