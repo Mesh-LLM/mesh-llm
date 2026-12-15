@@ -177,6 +177,29 @@ async fn the_window_ends_at_its_deadline_despite_further_changes() {
     chatter.await.unwrap();
 }
 
+/// A worker whose lanes were cut reconnects fast under the same ID. It must
+/// not slip back into the generation whose bridge to it is gone; once a new
+/// generation replaces that one, it rejoins and gets fresh lanes.
+#[test]
+fn a_fast_reconnect_rejoins_only_through_a_new_generation() {
+    let mut liveness = StageLiveness::default();
+    liveness.record(1u8, false);
+    liveness.record(1, false);
+    liveness.observe(&[0]);
+    let returning = liveness.returning(&[0, 1]);
+    assert_eq!(returning, vec![1]);
+
+    // The active generation still places a stage on it: not restored.
+    assert!(rejoinable_returning_nodes(returning.clone(), &[0, 1]).is_empty());
+    assert_eq!(liveness.lost(), &[1]);
+
+    // A new generation without it replaced the cut one: it may rejoin.
+    let rejoin = rejoinable_returning_nodes(liveness.returning(&[0, 1]), &[0]);
+    assert_eq!(rejoin, vec![1]);
+    liveness.restore(&1);
+    assert!(liveness.lost().is_empty());
+}
+
 #[test]
 fn clear_forgets_departed_nodes() {
     let mut liveness = StageLiveness::default();

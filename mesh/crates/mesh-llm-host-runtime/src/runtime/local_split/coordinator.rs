@@ -266,6 +266,21 @@ pub(super) fn unreachable_stage_nodes<K: PartialEq + Copy>(
         .collect()
 }
 
+/// The returning nodes that may be restored now. A lost node still hosting
+/// a stage of the active generation had its lanes into that generation cut
+/// when it was declared lost, and a bridge cannot be reopened under the port
+/// stage 0 already uses: it rejoins through a new generation, with fresh
+/// bridges, once the active one no longer includes it.
+pub(super) fn rejoinable_returning_nodes<K: PartialEq>(
+    returning: Vec<K>,
+    active_nodes: &[K],
+) -> Vec<K> {
+    returning
+        .into_iter()
+        .filter(|node| !active_nodes.contains(node))
+        .collect()
+}
+
 pub(super) type MembershipObserveFn<S> =
     for<'a> fn(&'a mut S) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>>;
 
@@ -568,7 +583,9 @@ impl SplitTopologyCoordinator {
     /// node from every later plan.
     async fn revalidate_returning_stages(&mut self) {
         let connected = split_connected_node_ids(&self.node).await;
-        for node_id in self.stage_liveness.returning(&connected) {
+        let active_nodes = split_stage_node_signature(&self.active.stages);
+        let returning = self.stage_liveness.returning(&connected);
+        for node_id in rejoinable_returning_nodes(returning, &active_nodes) {
             let probe = self.node.send_stage_control(
                 node_id,
                 returning_stage_probe(
