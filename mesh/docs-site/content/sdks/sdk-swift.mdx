@@ -230,10 +230,19 @@ let node = try Node.fromConfig([
         "join_tokens": .array([.string(inviteToken)]),
         "enumerate_host": .bool(false)
     ]),
+    "mesh": .object([
+        "gpu": .object(["parallel": .number(2)]),
+        "plugin": .array([.object(["name": .string("telemetry"), "enabled": .bool(false)])])
+    ]),
     "startup_timeout": .object(["secs": .number(30), "nanos": .number(0)])
 ])
 try await node.start()
+try await node.stop()
 ```
+
+Use `mesh` for models, workers, plugins, and other Mesh settings. Configuration
+and owner-control revisions stay in memory. Set `storage.state_dir` for
+application state.
 
 The object preserves snake_case keys and native enum strings. Native defaults
 apply to omitted fields and unknown keys are rejected. Full-config `mode`

@@ -1034,11 +1034,14 @@ gpu_id = "pci:0000:65:00.0"
             "ModelConfigEditor::derived_profile",
             "PluginConfigEditor::name",
         ]);
+        // Installed plugin manifests own the keys written by these mutators.
+        let plugin_schema_mutators = ["PluginConfigEditor::set_setting"];
         let actual = authoring_public_methods();
         let expected = tracked
             .keys()
             .map(|name| (*name).to_string())
             .chain(ignored.iter().map(|name| (*name).to_string()))
+            .chain(plugin_schema_mutators.into_iter().map(str::to_string))
             .collect::<BTreeSet<_>>();
 
         assert_eq!(

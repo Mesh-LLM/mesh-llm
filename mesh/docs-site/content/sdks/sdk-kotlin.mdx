@@ -223,11 +223,17 @@ trust/admission, storage, serving limits and timeout configuration.
 ```kotlin
 val config = Json.parseToJsonElement("""
     {"mode":"client","network":{"enumerate_host":false},
-     "storage":{"isolated_config":true},"startup_timeout":{"secs":30,"nanos":0}}
+     "mesh":{"gpu":{"parallel":2},"plugin":[{"name":"telemetry","enabled":false}]},
+     "startup_timeout":{"secs":30,"nanos":0}}
 """).jsonObject
 val node = Node.fromConfig(config)
 node.start()
+node.stop()
 ```
+
+Use `mesh` for models, workers, plugins, and other Mesh settings. Configuration
+and owner-control revisions stay in memory. Set `storage.state_dir` for
+application state.
 
 The whole object is passed unchanged: keys and enum strings use snake_case,
 omitted fields use native defaults, and unknown keys are rejected by the core.

@@ -9,6 +9,13 @@ The `serve` role serves local models; `combined` also permits mesh inference.
 Client mode starts no native serving runtime. Supply a Mesh LLM owner keystore
 path through `ownerKeyPath`/`owner_key_path` if owner identity is required.
 
+## Configure a node in memory
+
+Start with `Node.from_config()` or pass a mapping with native startup options
+and a `mesh` section. It accepts the full Mesh configuration,
+including models, worker counts, plugins, and nested plugin settings.
+See the [in-memory configuration guide](../../docs/SDK.md#in-memory-node-configuration).
+
 ## Discover every advertised workload
 
 `node.models` reads this node's primary mesh inventory in process, including
@@ -99,7 +106,7 @@ for `mesh_ffi.py`, use the SHA-256 of
 `tools/xtask`; nothing replaces it yet.
 The component tests above use mock handles; the binding tests require the real
 sibling bridge and test checksum refusal and native version readback without
-constructing a node or starting services. Neither test suite qualifies model
+starting services. Neither test suite qualifies model
 serving or a published wheel.
 
 The SDK's source distribution includes the native bridge prepared by

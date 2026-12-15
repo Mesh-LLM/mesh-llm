@@ -2,7 +2,7 @@
 //!
 //! Every operation the native model catalog can advertise is callable as one
 //! typed request, without a loopback HTTP client. A request names only the
-//! model; the provider is resolved from the catalog, preferring this node.
+//! model; the provider is resolved from the catalog using the caller's routing policy.
 //! Cancellation is structural: dropping the returned future abandons the work
 //! and releases the slot, the in-flight count and any on-demand lease.
 
@@ -12,6 +12,18 @@ use std::collections::BTreeMap;
 
 mod decide;
 mod schema;
+
+/// Controls where a native task can execute.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum TaskRouting {
+    /// Prefer a compatible provider on this node and otherwise look for a peer.
+    #[default]
+    LocalFirst,
+    /// Use a compatible provider on this node or return [`TaskErrorKind::ModelUnavailable`].
+    LocalOnly,
+}
 
 /// The task families one typed request can ask for.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
@@ -529,7 +541,7 @@ pub enum TaskErrorKind {
     InvalidRequest,
     /// The model does not serve this operation.
     Unsupported,
-    /// No loaded or configured model by that name.
+    /// No eligible provider has an available model for this task.
     ModelUnavailable,
     /// The node has no room for this work right now.
     Capacity,

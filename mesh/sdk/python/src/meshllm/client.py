@@ -370,6 +370,20 @@ class Node:
         self.models = Models(handle)
 
     @classmethod
+    def from_config(cls, config: Mapping[str, Any] | None = None) -> Node:
+        """Construct a node with native startup options and in-memory Mesh settings.
+
+        Pass models, plugins and other Mesh settings in the mesh mapping.
+        Set storage.state_dir to select the base directory for application state.
+        """
+        encoded = json.dumps(
+            {} if config is None else dict(config),
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        return cls(native().create_node_config_json(encoded))
+
+    @classmethod
     def create(
         cls,
         *,

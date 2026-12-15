@@ -80,6 +80,10 @@ primary mesh; it never combines independent memberships implicitly.
 
 ## Full embedded-node configuration
 
+Use the `mesh` object to configure models, workers, plugins, and other Mesh
+settings in memory. Omit the configuration to use the native startup defaults.
+See the [in-memory configuration guide](../../docs/SDK.md#in-memory-node-configuration).
+
 `Node.fromConfig(JsonObject)` forwards the complete Rust
 `EmbeddedMeshNodeConfig` schema, including relay/bind settings, publication,
 trust/admission, storage, serving limits and timeout configuration.

@@ -82,6 +82,10 @@ catalog queries the primary mesh and does not merge separate memberships.
 
 ## Full embedded-node configuration
 
+Use the `mesh` object to configure models, workers, plugins, and other Mesh
+settings in memory. Omit the configuration to use the native startup defaults.
+See the [in-memory configuration guide](../../docs/SDK.md#in-memory-node-configuration).
+
 `Node.fromConfig` passes a `[String: ModelJSONValue]` object through to the
 complete Rust `EmbeddedMeshNodeConfig` schema. It exposes the same relay, bind,
 publication, trust/admission, storage, serving-limit and timeout settings.
