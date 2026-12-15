@@ -88,7 +88,7 @@ pub async fn run_update(cli: &Cli) -> Result<()> {
 
     // The host upgrade landed. Optional plugin installation never fails it:
     // warn, guide a retry, and report the installation as incomplete.
-    match run_optional_plugin_phase(&plan, &target_version).await {
+    match run_optional_plugin_phase(&plan, &target_version, false).await {
         Ok(_) => {}
         // Preserve the completed host result even if optional work fails.
         Err(error) => {

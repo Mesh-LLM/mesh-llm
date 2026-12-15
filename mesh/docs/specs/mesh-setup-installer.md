@@ -103,14 +103,15 @@ stdin and stderr — has nobody to ask, so it prints the same disclosure
 without a picker. This is the case agents and scripts that follow `install.md`
 are in. `--plugin-set` still selects another set, and `--skip-plugin-install`
 or the legacy `MESH_LLM_NO_DEFAULT_PLUGINS` setting still installs nothing.
-Setup offers the set once per machine. Every offer, attended or not, is
-recorded in the plugin store (`offered-plugins.json`): a plugin that was
-installed, already present, or unchecked in the picker is done, so a later
-unattended run does not put back one the operator removed (`mesh-llm plugins
-sets install <name>` does); a plugin whose install failed is retried by the
-next unattended run. A member the set gains later (or that gains a build for
-this platform) is announced with the install command, not installed. A record
-that cannot be read stops the unattended install with a warning rather than
+Setup's own runs (not `mesh-llm update`) record every offer in the plugin
+store (`offered-plugins.json`). An attended run offers the set every time. An
+unattended run installs every available member on a machine setup has not
+offered on before; afterwards it only retries a member whose install failed,
+and announces a member the set gained later (or that gained a build for this
+platform) with the command to install it. A plugin that was installed, already
+present or unchecked is done, so an unattended run never puts back one the
+operator removed (`mesh-llm plugins sets install <name>` does). A record that
+cannot be read stops the unattended install with a warning rather than
 guessing, and is left as it is.
 `mesh-llm update` is different: an unattended update installs nothing new.
 
@@ -167,9 +168,9 @@ installed.
 
 A member the catalog lists no build for on this platform, or whose
 `compatibility` bounds exclude this host, is unavailable: setup leaves it out
-of the disclosure and warns that it was not installed. An attended run offers the set
-again every time (and records the offer); an unattended run handles only what
-the record allows. An already installed member is reported as installed and
+of the disclosure and warns that it was not installed. Recording does not
+change what an attended run offers; an unattended run handles only what the
+record allows. An already installed member is reported as installed and
 skipped.
 
 Plugin install is optional and never fails setup: an unreachable or slow

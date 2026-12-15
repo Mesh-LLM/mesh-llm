@@ -269,6 +269,7 @@ pub fn handoff_optional_plugin_lines(plan: &OptionalPluginPlan) -> Vec<String> {
 pub async fn run_optional_plugin_phase(
     plan: &OptionalPluginPlan,
     host_version: &str,
+    record_offers: bool,
 ) -> Result<OptionalPluginResult> {
     let mut err = mesh_llm_events::console_err();
     match plan {
@@ -334,18 +335,24 @@ pub async fn run_optional_plugin_phase(
                     return Ok(OptionalPluginResult::Skipped);
                 }
                 let unattended = matches!(plan, OptionalPluginPlan::InstallRecommended(_));
-                let offered = members.clone();
+                // What this run changes in the record: everything offered, or
+                // for an unattended run only what it installs or announces.
+                let mut offered = members.clone();
                 if unattended {
-                    members = match unattended_members(members, name, &options.store_root) {
-                        Some(members) => members,
-                        None => return Ok(OptionalPluginResult::Incomplete(0)),
+                    let Some((install, announce)) =
+                        unattended_members(members, name, &options.store_root)
+                    else {
+                        return Ok(OptionalPluginResult::Incomplete(0));
                     };
+                    offered = install.iter().chain(&announce).cloned().collect();
+                    members = install;
                     if members.is_empty() {
                         let none = std::collections::BTreeSet::new();
                         record_offer(&options.store_root, &offered, &none, None);
                         return Ok(OptionalPluginResult::Skipped);
                     }
                 }
+                let offered = if record_offers { offered } else { Vec::new() };
                 let rows = crate::setup::plugin_disclosure::plugin_rows(&members);
                 let checks = if matches!(plan, OptionalPluginPlan::InstallRecommended(_)) {
                     unattended_selection(&members, &mut err)
@@ -408,13 +415,14 @@ pub async fn run_optional_plugin_phase(
 
 /// Unattended: install once per machine. Members setup offered before are not
 /// put back, a failed one is retried, and a member the set gained since is
-/// announced, not installed. `None` when the record cannot be read: installing
-/// then could put back a plugin the operator removed, so setup leaves it alone.
+/// announced, not installed. Returns the members to install and the ones
+/// announced; `None` when the record cannot be read: installing then could put
+/// back a plugin the operator removed, so setup leaves it alone.
 fn unattended_members(
     members: Vec<mesh_llm_plugin_manager::SetMemberStatus>,
     name: &str,
     store_root: &std::path::Path,
-) -> Option<Vec<mesh_llm_plugin_manager::SetMemberStatus>> {
+) -> Option<UnattendedMembers> {
     let mut err = mesh_llm_events::console_err();
     let record = match crate::setup::offered_plugins::read_offered(store_root) {
         Ok(record) => record,
@@ -432,9 +440,10 @@ fn unattended_members(
         let added: Vec<&str> = plan.announce.iter().map(|m| m.name.as_str()).collect();
         let _ = writeln!(
             err,
-            "ℹ️  The '{name}' set has new plugins since setup last offered it: {}. Install them \
-             with `mesh-llm plugins sets install {name}`.",
-            added.join(", ")
+            "ℹ️  The '{name}' set has new plugins since setup last offered it: {}. Install \
+             them with `mesh-llm plugins install {}`.",
+            added.join(", "),
+            added.join(" ")
         );
     }
     if plan.install.is_empty() {
@@ -444,8 +453,14 @@ fn unattended_members(
              install. `mesh-llm plugins sets install {name}` adds any you removed."
         );
     }
-    Some(plan.install)
+    Some((plan.install, plan.announce))
 }
+
+/// The members an unattended run installs, and the ones it only announces.
+type UnattendedMembers = (
+    Vec<mesh_llm_plugin_manager::SetMemberStatus>,
+    Vec<mesh_llm_plugin_manager::SetMemberStatus>,
+);
 
 /// Remember what this offer did so a later unattended run leaves removed or
 /// declined plugins alone. `result` is `None` when nothing was installed.
@@ -455,6 +470,9 @@ fn record_offer(
     selected: &std::collections::BTreeSet<String>,
     result: Option<&Result<SetInstallResult>>,
 ) {
+    if offered.is_empty() {
+        return;
+    }
     let failed = |name: &str| match result {
         None => false,
         Some(Err(_)) => true,
@@ -870,9 +888,25 @@ mod tests {
     }
 
     fn recommended_members(
-        options: &PluginInstallOptions,
+        root: &std::path::Path,
     ) -> Vec<mesh_llm_plugin_manager::SetMemberStatus> {
-        offered_members(&catalog(), "recommended", options, "0.90.0").unwrap()
+        offered_members(&catalog(), "recommended", &options_in(root), "0.90.0").unwrap()
+    }
+
+    /// The names an unattended run would (install, announce).
+    fn plan_names(
+        members: Vec<mesh_llm_plugin_manager::SetMemberStatus>,
+        root: &std::path::Path,
+    ) -> (Vec<String>, Vec<String>) {
+        let (install, announce) = unattended_members(members, "recommended", root).unwrap();
+        let names = |v: Vec<mesh_llm_plugin_manager::SetMemberStatus>| {
+            v.into_iter().map(|m| m.name).collect::<Vec<_>>()
+        };
+        (names(install), names(announce))
+    }
+
+    fn selected(names: &[&str]) -> std::collections::BTreeSet<String> {
+        names.iter().map(|name| name.to_string()).collect()
     }
 
     fn landed() -> Result<SetInstallResult> {
@@ -883,108 +917,126 @@ mod tests {
         })
     }
 
+    fn extra_member(
+        members: &[mesh_llm_plugin_manager::SetMemberStatus],
+    ) -> mesh_llm_plugin_manager::SetMemberStatus {
+        let mut extra = members[0].clone();
+        extra.name = "later".into();
+        extra
+    }
+
     #[test]
     fn an_unattended_rerun_after_a_removal_does_not_reinstall_the_member() {
         let root = tempfile::tempdir().unwrap();
-        let options = options_in(root.path());
-        let members = recommended_members(&options);
-        let first = unattended_members(members.clone(), "recommended", root.path()).unwrap();
-        assert_eq!(
-            first.len(),
-            1,
-            "nothing recorded: every member is installed"
+        let members = recommended_members(root.path());
+        let (install, _) = plan_names(members.clone(), root.path());
+        assert_eq!(install, vec!["capsules"], "nothing recorded: install all");
+        record_offer(
+            root.path(),
+            &members,
+            &selected(&["capsules"]),
+            Some(&landed()),
         );
-        let selected: std::collections::BTreeSet<String> = ["capsules".to_string()].into();
-        record_offer(root.path(), &members, &selected, Some(&landed()));
         // The operator removes `capsules`; the re-run still has the record.
-        let rerun = unattended_members(members, "recommended", root.path()).unwrap();
-        assert!(rerun.is_empty());
+        assert_eq!(plan_names(members, root.path()), (vec![], vec![]));
     }
 
     #[test]
     fn an_attended_offer_is_recorded_so_unattended_setup_leaves_removed_and_unchecked_alone() {
         let root = tempfile::tempdir().unwrap();
-        let options = options_in(root.path());
-        let members = recommended_members(&options);
+        let members = recommended_members(root.path());
         // Attended: the operator unchecked everything (or installed and later
         // removed it); either way the offer is on record.
-        record_offer(
-            root.path(),
-            &members,
-            &std::collections::BTreeSet::new(),
-            None,
-        );
-        assert!(
-            unattended_members(members, "recommended", root.path())
-                .unwrap()
-                .is_empty()
-        );
+        record_offer(root.path(), &members, &selected(&[]), None);
+        assert_eq!(plan_names(members, root.path()), (vec![], vec![]));
     }
 
     #[test]
-    fn a_failed_member_is_retried_and_one_that_landed_is_not() {
-        let root = tempfile::tempdir().unwrap();
-        let options = options_in(root.path());
-        let members = recommended_members(&options);
-        let selected: std::collections::BTreeSet<String> = ["capsules".to_string()].into();
+    fn a_failed_member_is_retried_and_an_errored_install_call_marks_every_selected_member() {
+        let members = recommended_members(tempfile::tempdir().unwrap().path());
         let failed = Ok(SetInstallResult {
             installed: Vec::new(),
             failed: vec![("capsules".into(), "download failed".into())],
             skipped: Vec::new(),
         });
-        record_offer(root.path(), &members, &selected, Some(&failed));
-        let retry = unattended_members(members.clone(), "recommended", root.path()).unwrap();
-        assert_eq!(retry.len(), 1);
+        let root = tempfile::tempdir().unwrap();
         record_offer(
             root.path(),
             &members,
-            &selected,
+            &selected(&["capsules"]),
+            Some(&failed),
+        );
+        assert_eq!(plan_names(members.clone(), root.path()).0, vec!["capsules"]);
+
+        // The whole install call erroring marks the selected members failed
+        // in a fresh record, and a member that was not selected done.
+        let fresh = tempfile::tempdir().unwrap();
+        let mut both = members.clone();
+        both.push(extra_member(&members));
+        record_offer(
+            fresh.path(),
+            &both,
+            &selected(&["capsules"]),
             Some(&Err(anyhow::anyhow!("catalog unreachable"))),
         );
+        let record = crate::setup::offered_plugins::read_offered(fresh.path()).unwrap();
         assert_eq!(
-            unattended_members(members, "recommended", root.path())
-                .unwrap()
-                .len(),
-            1,
-            "an install call that errored is retried too"
+            record["capsules"],
+            crate::setup::offered_plugins::Standing::Failed
+        );
+        assert_eq!(
+            record["later"],
+            crate::setup::offered_plugins::Standing::Done
         );
     }
 
     #[test]
-    fn a_member_that_becomes_available_or_joins_the_set_later_is_not_installed() {
+    fn a_member_that_joins_or_gains_a_build_later_is_announced_once_not_installed() {
         let root = tempfile::tempdir().unwrap();
-        let options = options_in(root.path());
-        let members = recommended_members(&options);
-        let selected: std::collections::BTreeSet<String> = ["capsules".to_string()].into();
-        record_offer(root.path(), &members, &selected, Some(&landed()));
-        // Unavailable members never reach the offer, so one that gains a build
-        // (or a set that gains a member) shows up here as a new member.
+        let members = recommended_members(root.path());
+        record_offer(
+            root.path(),
+            &members,
+            &selected(&["capsules"]),
+            Some(&landed()),
+        );
         let mut later = members.clone();
-        let mut extra = later[0].clone();
-        extra.name = "later".into();
-        later.push(extra);
-        let install = unattended_members(later, "recommended", root.path()).unwrap();
-        assert!(install.is_empty(), "announced, not installed");
-        // The announcement is recorded: it is made once.
-        let all: Vec<_> = {
-            let mut m = members;
-            let mut extra = m[0].clone();
-            extra.name = "later".into();
-            m.push(extra);
-            m
-        };
-        record_offer(root.path(), &all, &std::collections::BTreeSet::new(), None);
-        let record = crate::setup::offered_plugins::read_offered(root.path()).unwrap();
-        assert!(record.contains_key("later"));
+        later.push(extra_member(&members));
+        assert_eq!(
+            plan_names(later.clone(), root.path()),
+            (vec![], vec!["later".to_string()])
+        );
+        // The announcement is recorded, so it is made once.
+        let announced = vec![extra_member(&members)];
+        record_offer(root.path(), &announced, &selected(&[]), None);
+        assert_eq!(plan_names(later, root.path()), (vec![], vec![]));
+    }
+
+    #[test]
+    fn a_rerun_with_nothing_to_install_or_announce_writes_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let members = recommended_members(root.path());
+        record_offer(
+            root.path(),
+            &members,
+            &selected(&["capsules"]),
+            Some(&Ok(SetInstallResult {
+                installed: Vec::new(),
+                failed: vec![("capsules".into(), "download failed".into())],
+                skipped: Vec::new(),
+            })),
+        );
+        // A run that offers nothing must not turn another process's `failed`
+        // into `done`: an empty offer is a no-op.
+        record_offer(root.path(), &[], &selected(&[]), None);
+        assert_eq!(plan_names(members, root.path()).0, vec!["capsules"]);
     }
 
     #[test]
     fn an_unreadable_record_stops_the_unattended_install() {
         let root = tempfile::tempdir().unwrap();
         std::fs::write(root.path().join("offered-plugins.json"), b"{ not json").unwrap();
-        let options = options_in(root.path());
-        assert!(
-            unattended_members(recommended_members(&options), "recommended", root.path()).is_none()
-        );
+        let members = recommended_members(root.path());
+        assert!(unattended_members(members, "recommended", root.path()).is_none());
     }
 }

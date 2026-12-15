@@ -579,8 +579,8 @@ never enable, disable, or update an installed plugin.
   skipped, disabled state, settings, and data are preserved, and a partial
   failure reports every per-plugin result and exits nonzero.
 - `mesh-llm setup` offers the `recommended` set in a pre-checked list when
-  attended, and installs it (after printing it) when unattended, once per
-  machine; `--plugin-set NAME` selects any catalog set explicitly (and
+  attended, and when unattended installs it (after printing it) the first
+  time, then only retries failures and announces new members; `--plugin-set NAME` selects any catalog set explicitly (and
   suppresses the prompt), and `--skip-plugin-install` skips optional
   installation. An
   optional install that fails never fails setup: it warns and shows the retry
