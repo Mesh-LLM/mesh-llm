@@ -208,7 +208,10 @@ impl Default for EmbeddedMeshConfigDocument {
 
 impl EmbeddedMeshConfigDocument {
     pub fn mesh_mut(&mut self) -> &mut MeshConfig {
-        &mut self.memory.get_or_insert_with(Default::default).mesh
+        let memory = self.memory.get_or_insert_with(Default::default);
+        // The typed configuration becomes authoritative when it can be edited.
+        memory.raw_toml = None;
+        &mut memory.mesh
     }
 
     pub fn edit_mesh(
