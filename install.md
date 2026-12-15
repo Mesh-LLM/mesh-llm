@@ -206,9 +206,9 @@ which keeps a signed record of each exchange on the node's own disk and
 contacts no witness until the operator names one, and `openai-endpoint`, which
 routes inference to an external OpenAI-compatible server). In an interactive
 terminal setup lists the set and shows a picker: space toggles one entry, Enter
-installs the checked ones, Esc keeps none. It never installs optional plugins
-on its own otherwise: with `--yes`, `--no-interactive`, or no terminal it
-installs nothing unless `--plugin-set recommended` names the set, and
+installs the checked ones, Esc keeps none. With `--yes`,
+`--no-interactive`, or no terminal there is nobody to ask, so setup prints the
+same list (its header names the opt-out) and installs the set without a picker;
 `--skip-plugin-install` turns the optional step off.
 
 Tell the user about the set before running setup, and use the flag that matches
@@ -356,11 +356,11 @@ the target shell and never use placeholders in the final block.
 
 The setup line in each block may add the catalog's recommended plugin set
 (`capsules` and `openai-endpoint`) on that machine. Because the block runs
-`setup --yes`, setup installs no optional plugins by itself: add
-`--plugin-set recommended` to the setup line to take the set without a prompt,
-or leave it out to install none, and add `--skip-plugin-install` if that
-release's `mesh-llm setup --help` lists it and the user wants the optional step
-explicitly off.
+`setup --yes`, setup prints the set and installs it without a prompt: add
+`--skip-plugin-install` to the setup line if that release's `mesh-llm setup
+--help` lists it and the user wants the optional step off. Older releases
+install no optional plugins under `--yes`; add `--plugin-set recommended` there
+to take the set.
 
 For macOS or Linux:
 

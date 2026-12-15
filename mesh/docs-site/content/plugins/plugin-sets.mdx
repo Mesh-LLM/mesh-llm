@@ -58,7 +58,7 @@ before it finishes. What happens depends on whether someone is at the keyboard.
 | --- | --- |
 | **Attended** — interactive terminal | Prints the set's members, then a check-list. Space toggles an item, enter installs the checked ones; everything starts checked, so enter alone installs the set. Unchecking everything installs nothing. |
 | **Terminal without a picker** — for example a limited or piped terminal | Prints the same list and installs what setup recommends, saying so. Add `--skip-plugin-install` to prevent that. |
-| **Non-attended** — no terminal, or `--no-interactive` | Installs no optional plugins unless you name a set with `--plugin-set`. |
+| **Non-attended** — `--yes`, `--no-interactive`, or no terminal | Prints the same list and installs the whole set without a picker; `--skip-plugin-install` turns it off, and `--plugin-set` names a different set. |
 
 The flags work on both `mesh-llm setup` and `mesh-llm update`:
 
@@ -66,7 +66,7 @@ The flags work on both `mesh-llm setup` and `mesh-llm update`:
 | --- | --- |
 | `--plugin-set NAME` | Install that set, with no prompt. |
 | `--skip-plugin-install` | Skip optional plugin installation entirely. Required repairs on upgrade still run. |
-| `--no-interactive` | Never prompt; installs no optional plugins unless `--plugin-set` names one. |
+| `--no-interactive` | Never prompt. `setup` installs the recommended set unattended; `update` installs no new optional plugins. |
 
 An optional set install is never allowed to fail the host install. If the
 catalog cannot be read, or a member fails, setup says the installation is

@@ -201,8 +201,12 @@ impl PluginProgressReporter for VerifyingPluginProgress {
 pub enum OptionalPluginPlan {
     /// Install this catalog set without prompting (explicit `--plugin-set`).
     InstallSet(String),
-    /// Offer this set when attended; default No.
+    /// Offer this set in a pre-checked picker when attended.
     Offer(String),
+    /// Disclose this set, then install it without a picker. Only setup builds
+    /// it, for an unattended run; `optional_plugin_plan` never returns it, so
+    /// `mesh-llm update` keeps installing nothing new unattended.
+    InstallRecommended(String),
     /// Skip optional plugin installation and say so.
     Skip(Option<String>),
 }
@@ -246,6 +250,7 @@ pub fn handoff_optional_plugin_lines(plan: &OptionalPluginPlan) -> Vec<String> {
     let (name, action) = match plan {
         OptionalPluginPlan::InstallSet(name) => (name, "was not installed"),
         OptionalPluginPlan::Offer(name) => (name, "was not offered"),
+        OptionalPluginPlan::InstallRecommended(name) => (name, "was not installed"),
         OptionalPluginPlan::Skip(_) => return Vec::new(),
     };
     vec![
@@ -275,7 +280,9 @@ pub async fn run_optional_plugin_phase(
             }
             Ok(OptionalPluginResult::Skipped)
         }
-        OptionalPluginPlan::InstallSet(name) | OptionalPluginPlan::Offer(name) => {
+        OptionalPluginPlan::InstallSet(name)
+        | OptionalPluginPlan::Offer(name)
+        | OptionalPluginPlan::InstallRecommended(name) => {
             let mut options = match PluginInstallOptions::from_env() {
                 Ok(options) => options,
                 Err(error) => {
@@ -306,7 +313,10 @@ pub async fn run_optional_plugin_phase(
                     return Ok(OptionalPluginResult::Incomplete(0));
                 }
             };
-            if matches!(plan, OptionalPluginPlan::Offer(_)) {
+            if matches!(
+                plan,
+                OptionalPluginPlan::Offer(_) | OptionalPluginPlan::InstallRecommended(_)
+            ) {
                 let members = match offered_members(&catalog, name, &options, host_version) {
                     Ok(members) => members,
                     Err(error) => {
@@ -324,30 +334,45 @@ pub async fn run_optional_plugin_phase(
                     return Ok(OptionalPluginResult::Skipped);
                 }
                 let rows = crate::setup::plugin_disclosure::plugin_rows(&members);
-                let checks = match crate::setup::picker::multi_select(
-                    crate::setup::picker::PICKER_MESSAGE,
-                    &rows,
-                ) {
-                    crate::setup::picker::PickerOutcome::Kept(checks) => checks,
-                    crate::setup::picker::PickerOutcome::Aborted => vec![false; rows.len()],
-                    // No picker here: disclose, then install what setup
-                    // recommends — a terminal's limits are not a decline.
-                    crate::setup::picker::PickerOutcome::Unavailable => {
-                        let _ =
-                            writeln!(err, "{}", crate::setup::plugin_disclosure::render(&members));
-                        let _ = writeln!(
-                            err,
-                            "ℹ️  No picker in this terminal; installing what setup recommends. \
-                             Skip with --skip-plugin-install."
-                        );
-                        crate::setup::picker::initial_checks(rows.len())
+                let checks = if matches!(plan, OptionalPluginPlan::InstallRecommended(_)) {
+                    // Unattended: nobody can answer a picker. Disclose, then
+                    // install what setup recommends; the header carries the
+                    // opt-out.
+                    let _ = writeln!(err, "{}", crate::setup::plugin_disclosure::render(&members));
+                    crate::setup::picker::initial_checks(rows.len())
+                } else {
+                    match crate::setup::picker::multi_select(
+                        crate::setup::picker::PICKER_MESSAGE,
+                        &rows,
+                    ) {
+                        crate::setup::picker::PickerOutcome::Kept(checks) => checks,
+                        crate::setup::picker::PickerOutcome::Aborted => vec![false; rows.len()],
+                        // No picker here: disclose, then install what setup
+                        // recommends — a terminal's limits are not a decline.
+                        crate::setup::picker::PickerOutcome::Unavailable => {
+                            let _ = writeln!(
+                                err,
+                                "{}",
+                                crate::setup::plugin_disclosure::render(&members)
+                            );
+                            let _ = writeln!(
+                                err,
+                                "ℹ️  No picker in this terminal; installing what setup \
+                                 recommends. Skip with --skip-plugin-install."
+                            );
+                            crate::setup::picker::initial_checks(rows.len())
+                        }
                     }
                 };
-                let _ = writeln!(
-                    err,
-                    "{}",
-                    crate::setup::plugin_disclosure::render_record(&members, &checks)
-                );
+                // The unattended disclosure above already lists every plugin;
+                // a record of an operator's choice would only repeat it.
+                if !matches!(plan, OptionalPluginPlan::InstallRecommended(_)) {
+                    let _ = writeln!(
+                        err,
+                        "{}",
+                        crate::setup::plugin_disclosure::render_record(&members, &checks)
+                    );
+                }
                 let selected: std::collections::BTreeSet<String> = members
                     .iter()
                     .zip(&checks)
@@ -667,6 +692,11 @@ mod tests {
         let offer = handoff_optional_plugin_lines(&OptionalPluginPlan::Offer("recommended".into()));
         assert!(offer[0].contains("was not offered"));
         assert!(offer[1].ends_with("mesh-llm plugins sets install recommended"));
+        let unattended = handoff_optional_plugin_lines(&OptionalPluginPlan::InstallRecommended(
+            "recommended".into(),
+        ));
+        assert!(unattended[0].contains("'recommended' was not installed"));
+        assert!(unattended[1].ends_with("mesh-llm plugins sets install recommended"));
         assert!(handoff_optional_plugin_lines(&OptionalPluginPlan::Skip(None)).is_empty());
     }
 
@@ -699,5 +729,24 @@ mod tests {
             optional_plugin_plan(None, false, false, true),
             OptionalPluginPlan::Offer(RECOMMENDED_SET.into())
         );
+    }
+
+    #[test]
+    fn the_shared_plan_never_installs_unattended_so_update_installs_nothing_new() {
+        for (set, skip, legacy, attended) in [
+            (None, false, false, false),
+            (None, false, false, true),
+            (None, true, false, false),
+            (None, false, true, true),
+            (Some("extra"), false, false, false),
+        ] {
+            assert!(
+                !matches!(
+                    optional_plugin_plan(set, skip, legacy, attended),
+                    OptionalPluginPlan::InstallRecommended(_)
+                ),
+                "set={set:?} skip={skip} legacy={legacy} attended={attended}"
+            );
+        }
     }
 }

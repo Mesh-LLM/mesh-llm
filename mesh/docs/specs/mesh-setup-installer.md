@@ -96,9 +96,12 @@ description — and then:
   terminal's limits are not a decline.
 
 A run that is not attended — `--yes`, `--no-interactive`, or no terminal on
-stdin and stderr — installs no optional plugins: it prints the set and the
-`--plugin-set`/`--skip-plugin-install` choice instead of choosing on the
-operator's behalf.
+stdin and stderr — has nobody to ask, so it prints the same disclosure
+(whose header names `--skip-plugin-install`) and installs the recommended set
+without a picker. This is the case agents and scripts that follow `install.md`
+are in. `--plugin-set` still selects another set, and `--skip-plugin-install`
+or the legacy `MESH_LLM_NO_DEFAULT_PLUGINS` setting still installs nothing.
+`mesh-llm update` is different: an unattended update installs nothing new.
 
 An install is best-effort: it never fails core setup — a failure warns, shows
 the retry command (`mesh-llm plugins sets install <name>`), and reports the
@@ -139,9 +142,10 @@ prints which plugins it is about to install and how to skip them. An
 interactive terminal shows one check-list where space toggles a plugin, Enter
 installs the kept subset and Esc keeps none; a terminal that cannot run the
 check-list says so and installs the whole set rather than reporting a skip. A
-run that is not attended (`--yes`, `--no-interactive`, or no terminal) installs
-no optional plugins unless `--plugin-set` names a set. `--skip-plugin-install`
-omits only this step and leaves the service question as it is.
+run that is not attended (`--yes`, `--no-interactive`, or no terminal) prints
+the same list and installs the whole set without a picker; `--plugin-set` names
+a different set. `--skip-plugin-install` omits only this step and leaves the
+service question as it is.
 
 The catalog, not the host, owns both the set membership and each plugin's
 repository: membership changes need no mesh-llm release, and setup installs
