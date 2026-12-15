@@ -799,6 +799,10 @@ fn skippy_settings(prefix: &str) -> Vec<ConfigSettingSchema> {
             ConfigValueSchema::Integer,
         ),
         basic_setting(
+            &format!("{prefix}.generation_admission_timeout_secs"),
+            ConfigValueSchema::Integer,
+        ),
+        basic_setting(
             &format!("{prefix}.prefill_chunking"),
             string_enum(["auto", "fixed", "schedule", "adaptive-ramp"]),
         ),

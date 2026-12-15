@@ -134,6 +134,7 @@ pub struct ResolvedSkippyExecutionConfig {
     pub prefill_controls_explicit: bool,
     pub lifecycle_startup_timeout_ms: Option<u64>,
     pub lifecycle_health_interval_ms: Option<u64>,
+    pub generation_admission_timeout_secs: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -802,6 +802,14 @@ fn skippy_multimodal_presentation(rendered: &str) -> Option<SettingPresentation>
         )
         .unit("tokens")
         .hint("range")),
+        "defaults.skippy.generation_admission_timeout_secs" => Some(sp(
+            "Generation admission timeout",
+            "Set how long a request may wait for a free generation lane. Skippy adds it to the prefill budget, so slow hosts can raise it to finish long prompts. 0 waits without limit.",
+            SKIPPY_CATEGORY,
+            65,
+        )
+        .unit("s")
+        .hint("range")),
         "defaults.skippy.prefill_chunk_schedule" => Some(sp(
             "Prefill chunk schedule",
             "Provide a comma-separated schedule for scheduled prefill chunking.",
@@ -1258,6 +1266,7 @@ fn unit_for_path(rendered: &str) -> Option<&'static str> {
         "safety_margin_gb" => Some("GB"),
         "cache_ram_mib" | "fit_target_mib" => Some("MiB"),
         "lifecycle_startup_timeout_ms" | "lifecycle_health_interval_ms" => Some("ms"),
+        "generation_admission_timeout_secs" => Some("s"),
         _ => None,
     }
 }

@@ -712,6 +712,12 @@ pub struct SkippyConfig {
     pub lifecycle_startup_timeout_ms: Option<u64>,
     #[serde(default)]
     pub lifecycle_health_interval_ms: Option<u64>,
+    /// Seconds a generation request may wait for a runtime lane before it
+    /// fails. Skippy adds this wait to the prompt-sized prefill budget, so a
+    /// slow host that cannot prefill 64 tokens a second can raise it to let
+    /// long uncached prompts finish. `0`, the default, waits without limit.
+    #[serde(default)]
+    pub generation_admission_timeout_secs: Option<u64>,
     #[serde(default)]
     pub prefill_chunking: Option<String>,
     #[serde(default)]

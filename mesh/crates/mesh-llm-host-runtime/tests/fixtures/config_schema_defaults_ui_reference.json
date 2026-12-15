@@ -568,6 +568,13 @@
       }
     },
     {
+      "canonical_path": "defaults.skippy.generation_admission_timeout_secs",
+      "support": "supported",
+      "source": {
+        "kind": "built_in"
+      }
+    },
+    {
       "canonical_path": "defaults.skippy.lifecycle_health_interval_ms",
       "support": "supported",
       "source": {
