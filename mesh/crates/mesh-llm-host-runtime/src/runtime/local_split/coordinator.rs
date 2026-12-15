@@ -232,6 +232,36 @@ pub(super) async fn collect_unless_stage_lost<S, T>(
     }
 }
 
+pub(super) type MembershipObserveFn<S> =
+    for<'a> fn(&'a mut S) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>>;
+
+/// Waits out the peer-change stability window, calling `observe` for the
+/// change that started it and again for every change inside it, then drains
+/// the watch. A peer that leaves and rejoins within the window is otherwise
+/// only seen in one snapshot, taken after it is back.
+pub(super) async fn debounce_observing_membership<S, T>(
+    peer_rx: &mut tokio::sync::watch::Receiver<T>,
+    window: Duration,
+    state: &mut S,
+    observe: MembershipObserveFn<S>,
+) {
+    observe(state).await;
+    let deadline = tokio::time::Instant::now() + window;
+    loop {
+        tokio::select! {
+            () = tokio::time::sleep_until(deadline) => break,
+            changed = peer_rx.changed() => {
+                if changed.is_err() {
+                    tokio::time::sleep_until(deadline).await;
+                    break;
+                }
+                observe(state).await;
+            }
+        }
+    }
+    drain_split_peer_changes(peer_rx);
+}
+
 /// Consecutive failed status round trips per remote stage, and the stages
 /// that failed `STAGE_LIVENESS_FAILURES` in a row. A stage stays lost until
 /// the split falls back, or until its node leaves the mesh, comes back under
@@ -295,15 +325,23 @@ impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
     /// a dead peer can stay connected for a while, and probing it on every
     /// replan would bring back the wait the probe exists to avoid.
     pub(super) fn returning(&mut self, connected: &[K]) -> Vec<K> {
-        let mut returning = Vec::new();
+        self.observe(connected);
+        self.lost
+            .iter()
+            .filter(|node| connected.contains(node) && self.departed.contains(node))
+            .copied()
+            .collect()
+    }
+
+    /// Records which lost nodes are absent from `connected`. Called on every
+    /// membership change, so a node that leaves and rejoins between two
+    /// replans is still seen leaving.
+    pub(super) fn observe(&mut self, connected: &[K]) {
         for node in &self.lost {
             if !connected.contains(node) {
                 self.departed.insert(*node);
-            } else if self.departed.contains(node) {
-                returning.push(*node);
             }
         }
-        returning
     }
 
     /// A returning node answered a status round trip: it is a candidate
@@ -379,8 +417,10 @@ impl SplitTopologyCoordinator {
             );
             return false;
         }
-        tokio::time::sleep(SPLIT_PARTICIPANT_STABLE_FOR).await;
-        drain_split_peer_changes(peer_rx);
+        debounce_observing_membership(peer_rx, SPLIT_PARTICIPANT_STABLE_FOR, self, |coordinator| {
+            Box::pin(coordinator.observe_membership())
+        })
+        .await;
         self.evaluate_replan("membership_changed").await
     }
 
@@ -471,6 +511,11 @@ impl SplitTopologyCoordinator {
             }
         }
         newly_unreachable
+    }
+
+    async fn observe_membership(&mut self) {
+        let connected = split_connected_node_ids(&self.node).await;
+        self.stage_liveness.observe(&connected);
     }
 
     /// Lets a lost node back into the split once it has left the mesh, come
