@@ -6,6 +6,7 @@ use trust::{finish_unserved_route_model_request, trust_policy_refuses};
 
 use super::super::exchange_admission::SelectedRouteAdmission;
 use super::*;
+use crate::network::openai::response::stream_resume;
 use crate::network::openai::routing_rank::{RankedCandidates, rank_targets_by_context};
 use crate::network::reservations::RoutingReservation;
 use crate::network::router::PlacementWeight;
@@ -95,10 +96,7 @@ pub async fn route_model_request(
     };
     // Boxed: the resume scope wraps the whole route loop, and that future on
     // the caller's stack overflows a 1 MiB Windows test thread.
-    crate::network::openai::response::stream_resume::with_stream_resume(Box::pin(
-        route_model_request_inner(args),
-    ))
-    .await
+    stream_resume::with_stream_resume(Box::pin(route_model_request_inner(args))).await
 }
 
 /// End a caller's stream that was held open for a resume that did not happen.
@@ -457,10 +455,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
             continue;
         }
         let forwarding_raw = resumed_raw.as_deref().unwrap_or(request.raw.as_slice());
-        crate::network::openai::response::stream_resume::set_allowed(
-            idx + 1 < total_targets,
-            request.raw.as_slice(),
-        );
+        stream_resume::set_allowed(idx + 1 < total_targets, request.raw.as_slice());
         // A prior attempt in this same loop may have probed a response,
         // recorded ITS peer's served-model headers into the sink, and then still
         // been classified retryable (e.g. context overflow) -- drain that
@@ -509,7 +504,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
         // turn an all-timeouts route into a 503 or inflate attempt metrics.
         state.attempts += 1;
         // Read before the attempt: a continuation that commits clears it.
-        let continuing = crate::network::openai::response::stream_resume::continuation().is_some();
+        let continuing = stream_resume::continuation().is_some();
         let attempt_result = route_attempt_for_target(
             &node,
             &mut tcp_stream,
@@ -557,7 +552,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
             target = ?target,
             attempt = state.attempts,
             total_targets = total_targets,
-            outcome = crate::network::openai::response::stream_resume::attempt_label(
+            outcome = stream_resume::attempt_label(
                 continuing,
                 &attempt_result
             ),
@@ -598,7 +593,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
     }
 
     if state.timeout_attempts == 0
-        && crate::network::openai::response::stream_resume::continuation().is_none()
+        && stream_resume::continuation().is_none()
         && let Some(handoff) = automatic_retry
     {
         handoff.retain(tcp_stream);
@@ -619,7 +614,6 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
 /// After a committed stream broke with another target left, the request that
 /// continues it there; `None` to handle the attempt as before.
 fn resume_after_attempt(attempt_result: &RouteAttemptResult, raw: &[u8]) -> Option<Vec<u8>> {
-    use crate::network::openai::response::stream_resume;
     if !matches!(
         attempt_result,
         RouteAttemptResult::CommittedStreamFailure {
@@ -651,7 +645,7 @@ async fn end_rejected_route(
     state: &RouteModelState,
     outcome: RouteDispatchOutcome,
 ) -> RouteDispatchOutcome {
-    if crate::network::openai::response::stream_resume::continuation().is_some() {
+    if stream_resume::continuation().is_some() {
         close_held_stream(tcp_stream).await;
         record_route_model_unavailable(node, model, state.attempts);
     }
@@ -937,8 +931,8 @@ fn handle_delivered_route_model_attempt(
     context.node.record_routed_request(
         Some(context.model),
         context.state.attempts,
-        crate::network::openai::response::stream_resume::request_outcome(
-            crate::network::openai::response::stream_resume::resumed(),
+        stream_resume::request_outcome(
+            stream_resume::resumed(),
             status_code,
             request_service_for_target(context.target),
         ),
