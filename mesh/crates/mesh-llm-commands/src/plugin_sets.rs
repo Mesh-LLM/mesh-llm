@@ -317,7 +317,7 @@ pub async fn run_optional_plugin_phase(
                 plan,
                 OptionalPluginPlan::Offer(_) | OptionalPluginPlan::InstallRecommended(_)
             ) {
-                let members = match offered_members(&catalog, name, &options, host_version) {
+                let mut members = match offered_members(&catalog, name, &options, host_version) {
                     Ok(members) => members,
                     Err(error) => {
                         let _ = writeln!(err, "⚠️  {error:#}");
@@ -332,6 +332,19 @@ pub async fn run_optional_plugin_phase(
                          and host; nothing to offer."
                     );
                     return Ok(OptionalPluginResult::Skipped);
+                }
+                let unattended = matches!(plan, OptionalPluginPlan::InstallRecommended(_));
+                if unattended {
+                    members = without_already_installed_by_setup(members, &options.store_root);
+                    if members.is_empty() {
+                        let _ = writeln!(
+                            err,
+                            "ℹ️  The recommended plugins were already installed by setup on this \
+                             machine; nothing new to install. Use `mesh-llm plugins sets install \
+                             {name}` to add any you removed."
+                        );
+                        return Ok(OptionalPluginResult::Skipped);
+                    }
                 }
                 let rows = crate::setup::plugin_disclosure::plugin_rows(&members);
                 let checks = if matches!(plan, OptionalPluginPlan::InstallRecommended(_)) {
@@ -379,10 +392,11 @@ pub async fn run_optional_plugin_phase(
                     let _ = writeln!(err, "ℹ️  No plugins kept; nothing installed.");
                     return Ok(OptionalPluginResult::Skipped);
                 }
-                return Ok(report_optional_set_result(
-                    name,
-                    install_set_quiet_selected(&catalog, name, &selected, &options).await,
-                ));
+                let result = install_set_quiet_selected(&catalog, name, &selected, &options).await;
+                if unattended {
+                    record_installed_by_setup(&options.store_root, &result);
+                }
+                return Ok(report_optional_set_result(name, result));
             }
             let _ = writeln!(err, "ℹ️  Installing plugin set: {name}");
             Ok(report_optional_set_result(
@@ -390,6 +404,38 @@ pub async fn run_optional_plugin_phase(
                 install_set_quiet(&catalog, name, &options).await,
             ))
         }
+    }
+}
+
+/// Install once per machine: members an earlier unattended setup installed are
+/// not put back after the operator removed them.
+fn without_already_installed_by_setup(
+    members: Vec<mesh_llm_plugin_manager::SetMemberStatus>,
+    store_root: &std::path::Path,
+) -> Vec<mesh_llm_plugin_manager::SetMemberStatus> {
+    let offered = crate::setup::offered_plugins::read_offered(store_root);
+    members
+        .into_iter()
+        .filter(|member| !offered.contains(&member.name))
+        .collect()
+}
+
+/// Remember the members this unattended run installed or found already in
+/// place; a failed member is left out so the next run retries it.
+fn record_installed_by_setup(store_root: &std::path::Path, result: &Result<SetInstallResult>) {
+    let Ok(result) = result else { return };
+    let names: Vec<String> = result
+        .installed
+        .iter()
+        .map(|outcome| outcome.metadata.name.clone())
+        .chain(result.skipped.iter().map(|(name, _)| name.clone()))
+        .collect();
+    if let Err(error) = crate::setup::offered_plugins::record_offered(store_root, &names) {
+        let _ = writeln!(
+            mesh_llm_events::console_err(),
+            "⚠️  Could not record the installed plugins ({error:#}); a later `setup --yes` may \
+             offer them again."
+        );
     }
 }
 
@@ -780,5 +826,44 @@ mod tests {
         assert!(text.contains("capsules"), "{text}");
         assert!(text.contains("installing these plugins now"), "{text}");
         assert!(!text.contains("No picker"), "{text}");
+    }
+
+    #[test]
+    fn an_unattended_rerun_after_a_removal_does_not_reinstall_the_member() {
+        let root = tempfile::tempdir().unwrap();
+        let options = PluginInstallOptions {
+            store_root: root.path().to_path_buf(),
+            install_root: "unused".into(),
+            catalog_url: "unused".into(),
+            target: mesh_llm_plugin_manager::PluginTarget::from_os_arch("linux", "x86_64").unwrap(),
+            host_version: "0.90.0".into(),
+        };
+        let members = || offered_members(&catalog(), "recommended", &options, "0.90.0").unwrap();
+        // First unattended run: nothing recorded, every member is installed.
+        assert_eq!(
+            without_already_installed_by_setup(members(), &options.store_root).len(),
+            1
+        );
+        // It installed `capsules`; the operator later removes it. The re-run
+        // still has the record, so nothing is offered again.
+        crate::setup::offered_plugins::record_offered(&options.store_root, &["capsules".into()])
+            .unwrap();
+        assert!(without_already_installed_by_setup(members(), &options.store_root).is_empty());
+    }
+
+    #[test]
+    fn a_failed_install_is_not_recorded_so_the_next_run_retries_it() {
+        let root = tempfile::tempdir().unwrap();
+        record_installed_by_setup(
+            root.path(),
+            &Ok(SetInstallResult {
+                installed: Vec::new(),
+                failed: vec![("capsules".into(), "download failed".into())],
+                skipped: Vec::new(),
+            }),
+        );
+        assert!(crate::setup::offered_plugins::read_offered(root.path()).is_empty());
+        record_installed_by_setup(root.path(), &Err(anyhow::anyhow!("catalog unreachable")));
+        assert!(crate::setup::offered_plugins::read_offered(root.path()).is_empty());
     }
 }

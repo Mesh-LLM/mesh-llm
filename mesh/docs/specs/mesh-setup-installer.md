@@ -103,6 +103,11 @@ stdin and stderr — has nobody to ask, so it prints the same disclosure
 without a picker. This is the case agents and scripts that follow `install.md`
 are in. `--plugin-set` still selects another set, and `--skip-plugin-install`
 or the legacy `MESH_LLM_NO_DEFAULT_PLUGINS` setting still installs nothing.
+Unattended setup installs once per machine: it records the plugins it
+installed in the plugin store (`offered-plugins.json`), and a later run does
+not put back a member the operator removed (`mesh-llm plugins sets install
+<name>` does). A member whose install failed is not recorded, so the next run
+retries it.
 `mesh-llm update` is different: an unattended update installs nothing new.
 
 An install is best-effort: it never fails core setup — a failure warns, shows

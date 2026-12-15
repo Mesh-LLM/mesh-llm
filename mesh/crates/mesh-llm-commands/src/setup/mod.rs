@@ -3,6 +3,7 @@ mod command;
 mod environment;
 mod github;
 mod github_runner;
+pub(crate) mod offered_plugins;
 pub(crate) mod picker;
 mod plan;
 mod planner;
