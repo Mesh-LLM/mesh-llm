@@ -149,6 +149,10 @@ pub(super) enum SplitCoordinatorAck {
     /// The runtime loop could not carry the request out and has ended: the
     /// coordinator has nothing left to coordinate.
     Failed,
+    /// The runtime loop tried a split relaunch, it did not start, and the
+    /// model is served locally again: the coordinator keeps watching for a
+    /// later chance to return to the split.
+    Declined,
 }
 
 #[derive(Clone, Debug)]

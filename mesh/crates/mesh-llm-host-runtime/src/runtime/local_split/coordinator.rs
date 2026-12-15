@@ -747,16 +747,39 @@ impl SplitTopologyCoordinator {
             participants = ?split_participant_labels(&snapshot.participants),
             "split peers are back after a local fallback; requesting split relaunch"
         );
-        if let Err(err) = self.request_return_to_split(reason).await {
-            // Only a runtime loop that has ended fails this request.
-            tracing::warn!(
-                model_ref = self.model_ref,
-                reason,
-                error = %err,
-                "failed to publish split relaunch request"
-            );
+        let requested = self.request_return_to_split(reason).await;
+        self.keep_watching_after_return_request(reason, requested)
+    }
+
+    /// Whether to keep coordinating after a return-to-split request.
+    fn keep_watching_after_return_request(
+        &self,
+        reason: &'static str,
+        requested: Result<bool>,
+    ) -> bool {
+        match requested {
+            Ok(true) => false,
+            Ok(false) => {
+                // The relaunch did not start and the model is local again;
+                // this coordinator is the only thing watching for peers.
+                tracing::info!(
+                    model_ref = self.model_ref,
+                    reason,
+                    "split relaunch did not start; model served locally again, still watching for split peers"
+                );
+                true
+            }
+            Err(err) => {
+                // Only a runtime loop that has ended fails this request.
+                tracing::warn!(
+                    model_ref = self.model_ref,
+                    reason,
+                    error = %err,
+                    "failed to publish split relaunch request"
+                );
+                false
+            }
         }
-        false
     }
 
     async fn publish_withdrawal(
@@ -935,7 +958,7 @@ impl SplitTopologyCoordinator {
             anyhow::bail!("publish split topology candidate to runtime loop: receiver closed");
         }
         match ack_rx.await {
-            Ok(SplitCoordinatorAck::Failed) => {
+            Ok(SplitCoordinatorAck::Failed | SplitCoordinatorAck::Declined) => {
                 stop_split_generation(&self.node, &candidate, candidate.generation).await;
                 anyhow::bail!("runtime loop ended before the split topology cutover");
             }
@@ -977,12 +1000,14 @@ impl SplitTopologyCoordinator {
         }
         match ack_rx.await {
             Ok(SplitCoordinatorAck::Accepted) => Ok(true),
-            Ok(SplitCoordinatorAck::Failed) => Ok(false),
+            Ok(SplitCoordinatorAck::Failed | SplitCoordinatorAck::Declined) => Ok(false),
             Err(_) => anyhow::bail!("runtime loop dropped split topology local fallback ack"),
         }
     }
 
-    async fn request_return_to_split(&mut self, reason: &'static str) -> Result<()> {
+    /// Returns whether the split started; `false` means the runtime loop
+    /// tried, failed, and serves the model locally again.
+    async fn request_return_to_split(&mut self, reason: &'static str) -> Result<bool> {
         let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
         let event = SplitCoordinatorEvent::ReturnToSplit(SplitCoordinatorReturnEvent {
             reason,
@@ -992,7 +1017,8 @@ impl SplitTopologyCoordinator {
             anyhow::bail!("publish split relaunch to runtime loop: receiver closed");
         }
         match ack_rx.await {
-            Ok(SplitCoordinatorAck::Accepted) => Ok(()),
+            Ok(SplitCoordinatorAck::Accepted) => Ok(true),
+            Ok(SplitCoordinatorAck::Declined) => Ok(false),
             Ok(SplitCoordinatorAck::Failed) => {
                 anyhow::bail!("runtime loop ended before the split relaunch")
             }
@@ -1019,7 +1045,7 @@ impl SplitTopologyCoordinator {
         }
         match ack_rx.await {
             Ok(SplitCoordinatorAck::Accepted) => Ok(()),
-            Ok(SplitCoordinatorAck::Failed) => {
+            Ok(SplitCoordinatorAck::Failed | SplitCoordinatorAck::Declined) => {
                 anyhow::bail!("runtime loop ended before the split topology withdrawal")
             }
             Err(_) => anyhow::bail!("runtime loop dropped split topology withdrawal ack"),
