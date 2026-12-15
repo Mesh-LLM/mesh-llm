@@ -209,7 +209,7 @@ terminal setup lists the set and shows a picker: space toggles one entry, Enter
 installs the checked ones, Esc keeps none. With `--yes`,
 `--no-interactive`, or no terminal there is nobody to ask, so setup prints the
 same list (its header names the opt-out) and installs the set without a picker
-on the first offer in this plugin store (each user has their own; later runs only retry failed installs and announce
+when this plugin store has had no earlier offer or set install (each user has their own; later runs only retry failed installs and announce
 new plugins, so a plugin you remove stays removed; `mesh-llm plugins sets
 install recommended` puts it back); `--skip-plugin-install` turns the optional
 step off.
@@ -359,8 +359,7 @@ the target shell and never use placeholders in the final block.
 
 The setup line in each block may add the catalog's recommended plugin set
 (`capsules` and `openai-endpoint`) on that machine. Because the block runs
-`setup --yes`, setup prints the set and installs it without a prompt on the first
-offer in that plugin store (each user has their own; a later run does not put back a plugin the user removed;
+`setup --yes`, setup prints the set and installs it without a prompt when that plugin store has had no earlier offer or set install (each user has their own; a later run does not put back a plugin the user removed;
 `mesh-llm plugins sets install recommended` does): add
 `--skip-plugin-install` to the setup line if that release's `mesh-llm setup
 --help` lists it and the user wants the optional step off. A release whose

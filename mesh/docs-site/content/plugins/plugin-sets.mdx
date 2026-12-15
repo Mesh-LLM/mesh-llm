@@ -66,7 +66,7 @@ The flags work on both `mesh-llm setup` and `mesh-llm update`:
 | --- | --- |
 | `--plugin-set NAME` | Install that set, with no prompt. |
 | `--skip-plugin-install` | Skip optional plugin installation entirely. Required repairs on upgrade still run. |
-| `--no-interactive` | Never prompt. `setup` installs the recommended set unattended (the whole set on the first offer in this plugin store, which is per user; later runs only retry failed installs and announce new plugins); `update` installs no new optional plugins unless `--plugin-set NAME` names a set, which it installs (on Windows, when the update hands off to the host installer, `update --plugin-set NAME` stops before anything is installed: update without the flag, then run `mesh-llm plugins sets install NAME`). |
+| `--no-interactive` | Never prompt. `setup` installs the recommended set unattended (the whole set when this plugin store has had no earlier offer or set install, which is per user; later runs only retry failed installs and announce new plugins); `update` installs no new optional plugins unless `--plugin-set NAME` names a set, which it installs (on Windows, when the update hands off to the host installer, `update --plugin-set NAME` stops before anything is installed: update without the flag, then run `mesh-llm plugins sets install NAME`). |
 
 An optional set install is never allowed to fail the host install. If the
 catalog cannot be read, or a member fails, setup says the installation is
