@@ -157,6 +157,7 @@ function isBooleanChoiceValue(setting: ConfigurationDefaultsSetting, value: stri
   if (value !== 'on' && value !== 'off') return false
   const optionValues = new Set(setting.control.options.map((option) => option.value))
   if (!optionValues.has('on') || !optionValues.has('off')) return false
+  if (isStringEnumSchema(setting.valueSchema)) return false
   if (hasSchemaKind(setting.valueSchema, 'boolean')) return true
   return 'name' in setting.control && boolOrAutoSettingNames.has(setting.control.name)
 }
