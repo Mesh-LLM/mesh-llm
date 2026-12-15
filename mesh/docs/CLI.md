@@ -106,8 +106,8 @@ mesh-llm setup --verbose
 
 Switches:
 
-- `--yes`: automatically answer yes to setup prompts. This accepts the service prompt and skips the GitHub star prompt.
-- `--no-interactive`: run without prompting. When service is not requested, setup prints guidance to rerun with `--service`.
+- `--yes`: automatically answer yes to setup prompts. This accepts the service prompt, skips the GitHub star prompt, and installs the `recommended` plugin set unless `--skip-plugin-install` is passed.
+- `--no-interactive`: run without prompting. When service is not requested, setup prints guidance to rerun with `--service`. Also installs the `recommended` plugin set unless `--skip-plugin-install` is passed.
 - `--service`: install and enable the background service.
 - `--no-service`: skip installing and enabling the background service.
 - `--skip-runtime`: skip downloading or configuring the native runtime.

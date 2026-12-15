@@ -358,9 +358,9 @@ The setup line in each block may add the catalog's recommended plugin set
 (`capsules` and `openai-endpoint`) on that machine. Because the block runs
 `setup --yes`, setup prints the set and installs it without a prompt: add
 `--skip-plugin-install` to the setup line if that release's `mesh-llm setup
---help` lists it and the user wants the optional step off. Older releases
-install no optional plugins under `--yes`; add `--plugin-set recommended` there
-to take the set.
+--help` lists it and the user wants the optional step off. A release whose
+`setup --help` lists neither plugin flag has no plugin sets; leave the line as
+it is.
 
 For macOS or Linux:
 

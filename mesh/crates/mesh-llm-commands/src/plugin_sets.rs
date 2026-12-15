@@ -400,6 +400,10 @@ fn unattended_selection(
     err: &mut impl Write,
 ) -> Vec<bool> {
     let _ = writeln!(err, "{}", crate::setup::plugin_disclosure::render(members));
+    let _ = writeln!(
+        err,
+        "ℹ️  Setup is unattended; installing these plugins now."
+    );
     crate::setup::picker::initial_checks(members.len())
 }
 
@@ -774,6 +778,7 @@ mod tests {
         assert_eq!(text.matches("Recommended plugins").count(), 1, "{text}");
         assert!(text.contains("--skip-plugin-install"), "{text}");
         assert!(text.contains("capsules"), "{text}");
+        assert!(text.contains("installing these plugins now"), "{text}");
         assert!(!text.contains("No picker"), "{text}");
     }
 }

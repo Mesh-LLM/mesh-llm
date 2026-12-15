@@ -57,8 +57,8 @@ before it finishes. What happens depends on whether someone is at the keyboard.
 | Situation | What setup does |
 | --- | --- |
 | **Attended** — interactive terminal | Prints the set's members, then a check-list. Space toggles an item, enter installs the checked ones; everything starts checked, so enter alone installs the set. Unchecking everything installs nothing. |
-| **Terminal without a picker** — for example a limited or piped terminal | Prints the same list and installs what setup recommends, saying so. Add `--skip-plugin-install` to prevent that. |
-| **Non-attended** — `--yes`, `--no-interactive`, or no terminal | Prints the same list and installs the whole set without a picker; `--skip-plugin-install` turns it off, and `--plugin-set` names a different set. |
+| **Terminal without a picker** — a terminal is present but cannot run the check-list | Prints the same list and installs what setup recommends, saying so. Add `--skip-plugin-install` to prevent that. |
+| **Non-attended** — `--yes`, `--no-interactive`, or no terminal | Prints the same list, says it is installing, and installs the whole set without a picker; `--skip-plugin-install` turns it off, and `--plugin-set` names a different set. |
 
 The flags work on both `mesh-llm setup` and `mesh-llm update`:
 
