@@ -886,7 +886,10 @@ mod tests {
             &Ok(SetInstallResult {
                 installed: Vec::new(),
                 failed: vec![("capsules".into(), "download failed".into())],
-                skipped: vec![("other".into(), "already installed v1.0.0".into())],
+                skipped: vec![
+                    ("other".into(), "already installed v1.0.0".into()),
+                    ("later".into(), "no build for this platform".into()),
+                ],
             }),
         );
         let offered = crate::setup::offered_plugins::read_offered(root.path()).unwrap();
@@ -894,6 +897,10 @@ mod tests {
         assert!(
             offered.contains("other"),
             "a member already in place is recorded"
+        );
+        assert!(
+            !offered.contains("later"),
+            "a member that was unavailable stays installable when it becomes available"
         );
         let fresh = tempfile::tempdir().unwrap();
         record_installed_by_setup(
