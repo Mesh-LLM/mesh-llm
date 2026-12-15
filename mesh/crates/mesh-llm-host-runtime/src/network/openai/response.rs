@@ -24,7 +24,6 @@ mod stream_translation;
 
 pub(super) use cache_cost::CacheCostObservation;
 pub(crate) use captured_responses::{CapturedResponsesOutcome, capture_responses_events};
-pub(crate) use common::{PeerServedModelSink, ServedByNodeIdSink};
 pub(super) use common::{
     CommittedStreamFailureCause, ReceiptAuditAttempt, ResponseRetryPolicy,
     RouteAttemptLoggingContext, RouteAttemptResult, attempt_outcome_for_result,
@@ -32,6 +31,7 @@ pub(super) use common::{
     request_outcome_for_status, request_service_for_target, route_attempt_result_label,
     target_health_outcome_for_attempt,
 };
+pub(crate) use common::{PeerServedModelSink, ServedByNodeIdSink};
 pub(super) use external_endpoint::route_http_endpoint_attempt;
 pub(crate) use models::{
     error_response as model_error_response, models_response, skippy_models_response,
