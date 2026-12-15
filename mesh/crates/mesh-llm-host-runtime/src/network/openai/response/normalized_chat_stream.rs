@@ -129,6 +129,18 @@ impl DeliveredCount {
             None => self.content_frames,
         }
     }
+
+    /// The delivered completion tokens when the count is exact: a usage
+    /// watermark covered all delivered content, with no content frame after
+    /// it. A frame can carry several tokens, so any frame counting is only
+    /// a lower bound and cannot stand in for a capped request's budget
+    /// check.
+    fn exact_tokens(&self) -> Option<u64> {
+        match self.watermark_tokens {
+            Some(tokens) if self.frames_since_watermark == 0 => Some(tokens),
+            _ => None,
+        }
+    }
 }
 
 /// Note the first chunk's identity and count the output it carried.
@@ -202,14 +214,18 @@ async fn read_resumable<R: AsyncRead + Unpin>(
 
 /// Whether this attempt's stream can still be handed to another target:
 /// resume is on, no choice has finished, the caller already received
-/// content, and the request's output cap leaves room to continue. Only such
-/// a stream may convert silence or a broken read into an early end; one that
-/// cannot be handed over keeps its read errors so the failure stays visible.
+/// content, and the request's output budget is established. The budget
+/// needs a count the stream established exactly — a usage watermark that
+/// covers all delivered content; frame counting is a lower bound, and a
+/// lower bound cannot prove budget remains, so a capped request without
+/// one is not handed over. Only such a stream may convert silence or a
+/// broken read into an early end; one that cannot be handed over keeps its
+/// read errors so the failure stays visible.
 fn can_hand_off_stream(assembly: &StreamedChatAssembly, delivered: &DeliveredCount) -> bool {
     stream_resume::allowed()
         && assembly.resumable()
         && !assembly.content().is_empty()
-        && stream_resume::budget_left_after(delivered.tokens())
+        && stream_resume::budget_left_after_reliable(delivered.exact_tokens())
 }
 
 /// With another target left and content already sent, hand what the caller
@@ -652,6 +668,22 @@ mod tests {
     }
 
     #[test]
+    fn only_a_watermark_covering_all_content_is_an_exact_count() {
+        // No watermark yet: every frame count is a lower bound.
+        let mut delivered = DeliveredCount::default();
+        delivered.observe(&chunk("one"));
+        assert_eq!(delivered.exact_tokens(), None);
+        // The watermark covers the content before it — until more comes.
+        delivered.observe(&json!({"choices": [], "usage": {"completion_tokens": 3}}));
+        assert_eq!(delivered.exact_tokens(), Some(3));
+        delivered.observe(&chunk("two"));
+        assert_eq!(delivered.exact_tokens(), None);
+        // A new watermark covering everything is exact again.
+        delivered.observe(&json!({"choices": [], "usage": {"completion_tokens": 4}}));
+        assert_eq!(delivered.exact_tokens(), Some(4));
+    }
+
+    #[test]
     fn a_continuation_digest_covers_the_delivered_prefix() {
         let mut whole = StreamedChatAssembly::default();
         whole.ingest_chunk(&chunk("1\n2\n").to_string());
@@ -744,12 +776,16 @@ mod tests {
     }
 
     fn resume_request(max_tokens: u64) -> Vec<u8> {
-        let body = json!({
+        resume_request_with("max_tokens", max_tokens)
+    }
+
+    fn resume_request_with(field: &str, cap: u64) -> Vec<u8> {
+        let mut body = json!({
             "stream": true,
-            "max_tokens": max_tokens,
             "messages": [{"role": "user", "content": "Count."}]
-        })
-        .to_string();
+        });
+        body[field] = json!(cap);
+        let body = body.to_string();
         format!(
             "POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
@@ -849,9 +885,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_broken_read_after_the_cap_keeps_its_error() {
-        // Two content frames spend the request's `max_tokens: 2` cap, so
-        // nothing can continue this stream: the broken read must surface as
-        // an upstream read error instead of a quiet early end.
+        // Two content frames with `max_tokens: 2`: the frame count is only a
+        // lower bound (a frame can carry several tokens), so it cannot prove
+        // budget remains — and it already reaches the cap. The broken read
+        // must surface as an upstream read error instead of a quiet early
+        // end.
         let body = format!("data: {}\n\ndata: {}\n\n", chunk("one"), chunk("two"));
         let (wire, result) =
             relay_stream(PrefixThenBroken(body.into_bytes()), Some(resume_request(2))).await;
@@ -864,8 +902,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_single_multi_token_frame_without_a_watermark_keeps_its_error() {
+        // One frame can carry several tokens: with `max_tokens: 2` and a
+        // single two-token frame, the frame count (1) is only a lower bound
+        // and cannot establish that budget remains. Resuming on it could
+        // grant the continuation a third token, so the broken read must
+        // surface as an upstream read error instead of a hand-off.
+        let body = format!("data: {}\n\n", chunk("one two"));
+        let (wire, result) =
+            relay_stream(PrefixThenBroken(body.into_bytes()), Some(resume_request(2))).await;
+        assert!(
+            result_is_upstream_read_error(result),
+            "a capped stream without an exact delivered count must keep its read error"
+        );
+        assert!(wire.contains("one two"));
+        assert!(!wire.contains("[DONE]"));
+    }
+
+    #[tokio::test]
+    async fn a_multi_token_frame_after_a_partial_watermark_keeps_its_error() {
+        // A watermark followed by more content does not cover that content,
+        // so with `max_completion_tokens: 2` no exact count exists and the
+        // broken read must keep its error instead of a hand-off.
+        let body = format!(
+            "data: {}\n\ndata: {}\n\n",
+            json!({"choices": [], "usage": {"completion_tokens": 1}}),
+            chunk("two tokens")
+        );
+        let (wire, result) = relay_stream(
+            PrefixThenBroken(body.into_bytes()),
+            Some(resume_request_with("max_completion_tokens", 2)),
+        )
+        .await;
+        assert!(
+            result_is_upstream_read_error(result),
+            "a capped stream whose watermark predates delivered content must keep its read error"
+        );
+        assert!(wire.contains("two tokens"));
+        assert!(!wire.contains("[DONE]"));
+    }
+
+    #[tokio::test]
     async fn a_committed_stream_with_budget_left_is_still_held_for_resume() {
-        let body = format!("data: {}\n\n", chunk("partial"));
+        // The usage watermark is the last frame, so it covers all delivered
+        // content: the exact count (1) stands in for the budget check, cap
+        // 40 leaves room, and the silent end is held for a continuation.
+        let body = format!(
+            "data: {}\n\ndata: {}\n\n",
+            chunk("partial"),
+            json!({"choices": [], "usage": {"completion_tokens": 1}})
+        );
         let (wire, result) = relay_stream(
             std::io::Cursor::new(body.into_bytes()),
             Some(resume_request(40)),

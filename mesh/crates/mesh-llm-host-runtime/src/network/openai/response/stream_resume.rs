@@ -130,6 +130,21 @@ pub(in crate::network::openai) fn budget_left_after(completion_tokens: u64) -> b
     .unwrap_or(false)
 }
 
+/// Whether a hand-off may proceed against the request's output cap, given
+/// the best exact token count the relay could establish. Without a cap any
+/// count works. With a cap the count must be exact: only a usage watermark
+/// that covers all delivered content is — a frame can carry several tokens,
+/// so counting frames is a lower bound, and a lower bound cannot establish
+/// that budget remains. A resume on it could grant the continuation more
+/// than the cap leaves, so a capped request keeps its read error instead.
+pub(in crate::network::openai) fn budget_left_after_reliable(exact_tokens: Option<u64>) -> bool {
+    with(|state| match state.completion_cap {
+        None => true,
+        Some(cap) => exact_tokens.is_some_and(|tokens| tokens < cap),
+    })
+    .unwrap_or(false)
+}
+
 /// Whether another target can continue this request from the text the
 /// caller received. Skippy continues a prefilled assistant turn only for a
 /// plain chat request: with tools, a grammar or a JSON schema it renders the
@@ -542,6 +557,14 @@ mod tests {
             assert!(allowed());
             assert!(budget_left_after(3));
             assert!(!budget_left_after(4));
+            // A capped request needs an exact count for a hand-off: a
+            // lower bound cannot establish that budget remains.
+            assert!(!budget_left_after_reliable(None));
+            assert!(budget_left_after_reliable(Some(3)));
+            assert!(!budget_left_after_reliable(Some(4)));
+            // Without a cap any count works.
+            set_allowed_when(true, &raw(json!({"stream":true,"messages":[]})));
+            assert!(budget_left_after_reliable(None));
             let tools = json!({"stream":true,"tools":[{"type":"function","function":{"name":"f"}}],"messages":[]});
             set_allowed_when(true, &raw(tools));
             assert!(!allowed());
