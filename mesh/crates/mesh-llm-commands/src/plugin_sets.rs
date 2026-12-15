@@ -335,7 +335,21 @@ pub async fn run_optional_plugin_phase(
                 }
                 let unattended = matches!(plan, OptionalPluginPlan::InstallRecommended(_));
                 if unattended {
-                    members = without_already_installed_by_setup(members, &options.store_root);
+                    members = match without_already_installed_by_setup(members, &options.store_root)
+                    {
+                        Ok(members) => members,
+                        Err(error) => {
+                            // Without the record, installing could put back a
+                            // plugin the operator removed: leave it alone.
+                            let _ = writeln!(
+                                err,
+                                "⚠️  Skipping the unattended plugin install: {error:#}. Delete \
+                                 that file to let setup install again, or run `mesh-llm plugins \
+                                 sets install {name}`."
+                            );
+                            return Ok(OptionalPluginResult::Incomplete(0));
+                        }
+                    };
                     if members.is_empty() {
                         let _ = writeln!(
                             err,
@@ -394,7 +408,7 @@ pub async fn run_optional_plugin_phase(
                 }
                 let result = install_set_quiet_selected(&catalog, name, &selected, &options).await;
                 if unattended {
-                    record_installed_by_setup(&options.store_root, &result);
+                    record_installed_by_setup(&options.store_root, &selected, &result);
                 }
                 return Ok(report_optional_set_result(name, result));
             }
@@ -412,23 +426,27 @@ pub async fn run_optional_plugin_phase(
 fn without_already_installed_by_setup(
     members: Vec<mesh_llm_plugin_manager::SetMemberStatus>,
     store_root: &std::path::Path,
-) -> Vec<mesh_llm_plugin_manager::SetMemberStatus> {
-    let offered = crate::setup::offered_plugins::read_offered(store_root);
-    members
+) -> Result<Vec<mesh_llm_plugin_manager::SetMemberStatus>> {
+    let offered = crate::setup::offered_plugins::read_offered(store_root)?;
+    Ok(members
         .into_iter()
         .filter(|member| !offered.contains(&member.name))
-        .collect()
+        .collect())
 }
 
-/// Remember the members this unattended run installed or found already in
-/// place; a failed member is left out so the next run retries it.
-fn record_installed_by_setup(store_root: &std::path::Path, result: &Result<SetInstallResult>) {
+/// Remember the members this unattended run set up: everything it asked for
+/// that did not fail, whether just installed or already in place. A failed
+/// member is left out so the next run retries it.
+fn record_installed_by_setup(
+    store_root: &std::path::Path,
+    selected: &std::collections::BTreeSet<String>,
+    result: &Result<SetInstallResult>,
+) {
     let Ok(result) = result else { return };
-    let names: Vec<String> = result
-        .installed
+    let names: Vec<String> = selected
         .iter()
-        .map(|outcome| outcome.metadata.name.clone())
-        .chain(result.skipped.iter().map(|(name, _)| name.clone()))
+        .filter(|name| !result.failed.iter().any(|(failed, _)| failed == *name))
+        .cloned()
         .collect();
     if let Err(error) = crate::setup::offered_plugins::record_offered(store_root, &names) {
         let _ = writeln!(
@@ -841,29 +859,52 @@ mod tests {
         let members = || offered_members(&catalog(), "recommended", &options, "0.90.0").unwrap();
         // First unattended run: nothing recorded, every member is installed.
         assert_eq!(
-            without_already_installed_by_setup(members(), &options.store_root).len(),
+            without_already_installed_by_setup(members(), &options.store_root)
+                .unwrap()
+                .len(),
             1
         );
         // It installed `capsules`; the operator later removes it. The re-run
         // still has the record, so nothing is offered again.
         crate::setup::offered_plugins::record_offered(&options.store_root, &["capsules".into()])
             .unwrap();
-        assert!(without_already_installed_by_setup(members(), &options.store_root).is_empty());
+        assert!(
+            without_already_installed_by_setup(members(), &options.store_root)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
     fn a_failed_install_is_not_recorded_so_the_next_run_retries_it() {
         let root = tempfile::tempdir().unwrap();
+        let selected: std::collections::BTreeSet<String> =
+            ["capsules".to_string(), "other".to_string()].into();
         record_installed_by_setup(
             root.path(),
+            &selected,
             &Ok(SetInstallResult {
                 installed: Vec::new(),
                 failed: vec![("capsules".into(), "download failed".into())],
-                skipped: Vec::new(),
+                skipped: vec![("other".into(), "already installed v1.0.0".into())],
             }),
         );
-        assert!(crate::setup::offered_plugins::read_offered(root.path()).is_empty());
-        record_installed_by_setup(root.path(), &Err(anyhow::anyhow!("catalog unreachable")));
-        assert!(crate::setup::offered_plugins::read_offered(root.path()).is_empty());
+        let offered = crate::setup::offered_plugins::read_offered(root.path()).unwrap();
+        assert!(!offered.contains("capsules"), "a failed member is retried");
+        assert!(
+            offered.contains("other"),
+            "a member already in place is recorded"
+        );
+        let fresh = tempfile::tempdir().unwrap();
+        record_installed_by_setup(
+            fresh.path(),
+            &selected,
+            &Err(anyhow::anyhow!("catalog unreachable")),
+        );
+        assert!(
+            crate::setup::offered_plugins::read_offered(fresh.path())
+                .unwrap()
+                .is_empty()
+        );
     }
 }

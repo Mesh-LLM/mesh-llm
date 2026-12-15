@@ -107,7 +107,8 @@ Unattended setup installs once per machine: it records the plugins it
 installed in the plugin store (`offered-plugins.json`), and a later run does
 not put back a member the operator removed (`mesh-llm plugins sets install
 <name>` does). A member whose install failed is not recorded, so the next run
-retries it.
+retries it. A record that cannot be read stops the unattended install with a
+warning rather than guessing, and is left as it is.
 `mesh-llm update` is different: an unattended update installs nothing new.
 
 An install is best-effort: it never fails core setup — a failure warns, shows
@@ -163,9 +164,10 @@ installed.
 
 A member the catalog lists no build for on this platform, or whose
 `compatibility` bounds exclude this host, is unavailable: setup leaves it out
-of the disclosure and warns that it was not installed. Nothing is recorded
-about the offer, so a rerun offers the set again; an already installed member
-is reported as installed and skipped.
+of the disclosure and warns that it was not installed. An attended run records
+nothing about the offer, so a rerun offers the set again; an unattended run
+records what it installed and only handles members not yet recorded. An
+already installed member is reported as installed and skipped.
 
 Plugin install is optional and never fails setup: an unreachable or slow
 catalog (reads are bounded), a set or member the catalog no longer lists, or a
