@@ -491,9 +491,14 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::logging::{
+        LoggingService, OpenAiLifecycleAttachment, RawMeshLifecycleOwners, RawMeshRequestLifecycle,
+    };
     use crate::network::openai::response::common::RelayIoError;
     use crate::network::openai::response::stream_resume::with_stream_resume;
+    use mesh_llm_events::logging::events::LifecycleEvent;
     use serde_json::json;
+    use std::sync::Arc;
 
     fn frames(watermarks: bool) -> String {
         let mut events = vec![
@@ -966,5 +971,101 @@ mod tests {
         ));
         assert!(wire.contains("partial"));
         assert!(!wire.contains("[DONE]"));
+    }
+
+    #[tokio::test]
+    async fn a_continuation_reports_stitched_usage_to_the_parent_event() {
+        // The caller's terminal usage frame stitches the prior delivery onto
+        // the continuation's raw count (5 + 3 = 8). The parent completion
+        // event must report the same stitched numbers, while the per-attempt
+        // Delivered result keeps the continuation's raw count for route
+        // accounting.
+        let service = Arc::new(LoggingService::new_disabled(Default::default()));
+        let owners = Arc::new(RawMeshLifecycleOwners::default());
+        let parent = RawMeshRequestLifecycle::register(
+            Arc::clone(&service),
+            Arc::clone(&owners),
+            RequestId::new(),
+        )
+        .expect("lifecycle should register");
+        let attachment = OpenAiLifecycleAttachment::new(Some(parent));
+        let header =
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut caller = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let body = format!(
+            "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+            chunk("more"),
+            json!({"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}})
+        );
+        let continuation = stream_resume::StreamContinuation {
+            id: Some(json!("chatcmpl-first")),
+            created: Some(json!(100)),
+            model: Some(json!("m")),
+            prior_completion_tokens: 5,
+            delivered_content: String::new(),
+        };
+        let result = with_stream_resume(async move {
+            stream_resume::begin_continuation(continuation);
+            // The parent stream was started by the first attempt before it
+            // broke; only the continuation runs here, so replay that started
+            // state the way the production attempt would have.
+            attachment.route_observer().stream_started(None);
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut client = ClientStream::from(socket);
+            let mut reader = std::io::Cursor::new(body.into_bytes());
+            relay_normalized_chat_completion_stream(
+                &mut client,
+                &mut reader,
+                ResponseProbe {
+                    buffered: header.to_vec(),
+                    header_end: header.len(),
+                    status_code: 200,
+                    retryable_context_overflow: false,
+                },
+                ResponseRetryPolicy::next_target_available(false),
+                None,
+                attachment.route_observer(),
+                RequestId::new(),
+            )
+            .await
+        })
+        .await;
+        let RouteAttemptResult::Delivered { usage, .. } = result.unwrap() else {
+            panic!("continuation stream not delivered")
+        };
+        let usage = usage.expect("the continuation's usage frame is observed");
+        assert_eq!(usage.completion_tokens, Some(3));
+        assert_eq!(usage.total_tokens, Some(5));
+        let mut bytes = Vec::new();
+        let _ = caller.read_to_end(&mut bytes).await;
+        let wire = String::from_utf8_lossy(&bytes).into_owned();
+        assert_eq!(wire.matches("\"usage\"").count(), 1);
+        assert!(wire.contains("\"prompt_tokens\":2"));
+        assert!(wire.contains("\"completion_tokens\":8"));
+        assert!(wire.contains("\"total_tokens\":10"));
+        let events: Vec<LifecycleEvent> = service
+            .bus_ref()
+            .replay_window()
+            .records
+            .into_iter()
+            .filter_map(|record| {
+                let envelope =
+                    serde_json::from_str::<serde_json::Value>(&record.entry.payload).ok()?;
+                let payload = envelope.get("payload")?.as_str()?;
+                serde_json::from_str::<LifecycleEvent>(payload).ok()
+            })
+            .collect();
+        let completed = events
+            .into_iter()
+            .find_map(|event| match event {
+                LifecycleEvent::StreamCompleted { usage, .. } => usage,
+                _ => None,
+            })
+            .expect("parent completion event");
+        assert_eq!(completed.prompt_tokens, Some(2));
+        assert_eq!(completed.completion_tokens, Some(8));
+        assert_eq!(completed.total_tokens, Some(10));
     }
 }

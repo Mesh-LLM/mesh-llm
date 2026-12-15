@@ -40,6 +40,11 @@ pub(in crate::network::openai) struct StreamResume {
     /// the continuation completes the same artifact instead of recording the
     /// stitched answer as never assembled.
     response_capture: Option<crate::logging::OpenAiStreamArtifactCapture>,
+    /// The completion tokens the caller received before the continuation
+    /// attempt. The continuation itself is consumed when its relay begins,
+    /// so the prior is kept here for the parent completion event, which must
+    /// match the caller's stitched usage frames.
+    prior_completion_tokens: u64,
 }
 
 /// What the caller received before the stream broke.
@@ -117,17 +122,6 @@ pub(in crate::network::openai) fn set_allowed_when(possible: bool, raw: &[u8]) {
         state.allow = allowed && !state.resumed;
         state.completion_cap = cap;
     });
-}
-
-/// Whether the request's output cap leaves room for more after
-/// `completion_tokens`. With the cap spent there is nothing to continue.
-pub(in crate::network::openai) fn budget_left_after(completion_tokens: u64) -> bool {
-    with(|state| {
-        state
-            .completion_cap
-            .is_none_or(|cap| completion_tokens < cap)
-    })
-    .unwrap_or(false)
 }
 
 /// Whether a hand-off may proceed against the request's output cap, given
@@ -242,9 +236,18 @@ pub(in crate::network::openai) fn take_response_capture()
 
 pub(in crate::network::openai) fn begin_continuation(continuation: StreamContinuation) {
     with(|state| {
+        state.prior_completion_tokens = continuation.prior_completion_tokens;
         state.continuation = Some(continuation);
         state.resumed = true;
     });
+}
+
+/// The completion tokens the caller received before this continuation
+/// attempt, as its `StreamContinuation` carried them. The parent completion
+/// event adds the same prior to the raw per-attempt usage, so it matches the
+/// caller's stitched usage frames. Zero outside a continuation.
+pub(in crate::network::openai) fn prior_completion_tokens() -> u64 {
+    with(|state| state.prior_completion_tokens).unwrap_or(0)
 }
 
 /// The continuation the next relayed attempt must apply, if any. It stays
@@ -386,6 +389,18 @@ pub(in crate::network::openai) fn resumed_request(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Production compares against the request's output cap only with an
+    /// exact count (`budget_left_after_reliable`); this lower-bound variant
+    /// stays here to contrast its semantics in the gate test below.
+    fn budget_left_after(completion_tokens: u64) -> bool {
+        with(|state| {
+            state
+                .completion_cap
+                .is_none_or(|cap| completion_tokens < cap)
+        })
+        .unwrap_or(false)
+    }
 
     fn continuation() -> StreamContinuation {
         StreamContinuation {
