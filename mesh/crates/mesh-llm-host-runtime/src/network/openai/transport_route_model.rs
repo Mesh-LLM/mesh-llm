@@ -502,6 +502,8 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
         // Only a contacted candidate is an attempt: a skipped one must not
         // turn an all-timeouts route into a 503 or inflate attempt metrics.
         state.attempts += 1;
+        // Read before the attempt: a continuation that commits clears it.
+        let continuing = crate::network::openai::response::stream_resume::continuation().is_some();
         let attempt_result = route_attempt_for_target(
             &node,
             &mut tcp_stream,
@@ -529,7 +531,6 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
             },
         )
         .await;
-        let continuing = crate::network::openai::response::stream_resume::continuation().is_some();
         let queue_wait = attempt_started.duration_since(route_started);
         let attempt_time = attempt_started.elapsed();
         record_route_model_attempt(
