@@ -174,7 +174,7 @@ pub(in crate::network::openai) async fn request_for_peer(
     model: &str,
     raw: &[u8],
 ) -> Option<Vec<u8>> {
-    if !model.contains(".gguf") {
+    if !mesh_llm_types::mesh::model_names::is_artifact_id(model) {
         return None;
     }
     let headers = body_headers(raw)?;

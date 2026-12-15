@@ -124,6 +124,54 @@ async fn local_http_can_still_route_to_peer() {
 
 #[tokio::test]
 async fn gateway_sends_the_runtime_name_to_a_legacy_execution_peer() {
+    let full = "org/model:Falcon-Q4_K_M.gguf";
+    let mut descriptor = duplicate_descriptor(INTERNAL);
+    descriptor.identity.canonical_ref = Some(full.into());
+    assert_gateway_wire_model(
+        descriptor,
+        "/v1/chat/completions",
+        full,
+        serde_json::json!({
+            "messages": [{"role": "user", "content": "hello"}],
+            "max_tokens": 1,
+            "stream": true,
+        }),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn gateway_sends_the_onnx_runtime_name_to_a_legacy_embedding_peer() {
+    let descriptor = mesh::ServedModelDescriptor {
+        identity: mesh::ServedModelIdentity {
+            model_name: "encoder".into(),
+            source_kind: mesh::ModelSourceKind::HuggingFace,
+            repository: Some("org/model".into()),
+            revision: Some("v1".into()),
+            artifact: Some("onnx/model.onnx".into()),
+            ..Default::default()
+        },
+        metadata: Some(mesh::ServedModelMetadata {
+            workload_class: Some(mesh::ModelWorkloadClass::Embedding),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert_gateway_wire_model(
+        descriptor,
+        "/v1/embeddings",
+        "org/model@v1:onnx/model.onnx",
+        serde_json::json!({"input": "hello"}),
+    )
+    .await;
+}
+
+async fn assert_gateway_wire_model(
+    descriptor: mesh::ServedModelDescriptor,
+    path: &str,
+    full: &str,
+    mut body: serde_json::Value,
+) {
     use crate::network::openai::transport::{
         ResponseAdapter, RouteTargetContext, read_http_request, route_to_target,
     };
@@ -135,11 +183,16 @@ async fn gateway_sends_the_runtime_name_to_a_legacy_execution_peer() {
         .connect_to_peer(legacy.endpoint_addr_for_advertisement())
         .await
         .unwrap();
-    let full = "org/model:Falcon-Q4_K_M.gguf";
-    let mut peer = duplicate_peer(legacy.id(), INTERNAL);
-    peer.served_model_descriptors[0].identity.canonical_ref = Some(full.into());
+    let runtime = descriptor.identity.model_name.clone();
+    let mut peer = duplicate_peer(legacy.id(), &runtime);
+    peer.served_model_descriptors[0] = descriptor;
     gateway.insert_test_peer(peer).await;
-    let raw = duplicate_request_bytes(full, "", legacy.id());
+    body["model"] = full.into();
+    let payload = body.to_string();
+    let raw = format!(
+        "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{payload}",
+        payload.len()
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let (caller, accepted) = tokio::join!(
         tokio::net::TcpStream::connect(listener.local_addr().unwrap()),
@@ -168,20 +221,23 @@ async fn gateway_sends_the_runtime_name_to_a_legacy_execution_peer() {
             send,
             Vec::new(),
         );
-        let request = read_http_request(&mut stream).await.unwrap();
+        let mut request = read_http_request(&mut stream).await.unwrap();
+        request.ensure_body_json();
+        assert_eq!(request.path, path);
         stream
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
             .await
             .unwrap();
         stream.shutdown().await.unwrap();
-        request.model_name
+        request.body_json
     };
     let (_, received) = tokio::time::timeout(Duration::from_secs(10), async {
         tokio::join!(route, receive)
     })
     .await
     .unwrap();
-    assert_eq!(received.as_deref(), Some(INTERNAL));
+    body["model"] = runtime.into();
+    assert_eq!(received, Some(body));
     gateway.close_endpoint().await;
     legacy.close_endpoint().await;
 }
