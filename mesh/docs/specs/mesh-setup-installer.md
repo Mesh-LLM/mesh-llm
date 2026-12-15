@@ -106,8 +106,8 @@ are in. `--plugin-set` still selects another set, and `--skip-plugin-install`
 or the legacy `MESH_LLM_NO_DEFAULT_PLUGINS` setting still installs nothing.
 Setup and `mesh-llm update` record every offer in the plugin
 store (`offered-plugins.json`). An attended run offers the set every time; Esc counts as the offer, but never changes a plugin already on record. An
-unattended run installs every available member on a machine setup has not
-offered on before; afterwards it only retries a member whose install failed,
+unattended run installs every available member on the first offer in a plugin
+store (the store is per user); afterwards it only retries a member whose install failed,
 and announces a member the set gained later (or that gained a build for this
 platform) with the command to install it. A plugin that was installed, already
 present or unchecked is done, so an unattended run never puts back one the
@@ -158,7 +158,7 @@ installs the kept subset and Esc keeps none; a terminal that cannot run the
 check-list says so and installs the set (when the offer record is empty; afterwards it follows
 the offer record) rather than reporting a skip. A
 run that is not attended (`--yes`, `--no-interactive`, or no terminal) prints
-the same list and installs the available members when the offer record is empty (no plugin set has been offered or installed as a set in that plugin store yet), then only
+the same list and installs the available members when the offer record is empty (the first offer in that plugin store), then only
 retries failures and announces new members; `--plugin-set` names a different
 set. `--skip-plugin-install` omits only this step and leaves the
 service question as it is.

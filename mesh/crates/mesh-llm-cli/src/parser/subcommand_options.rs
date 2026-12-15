@@ -126,7 +126,7 @@ pub struct SetupArgs {
     pub plugin_set: Option<String>,
     /// Skip optional plugin installation and its prompt. Without it, an
     /// unattended setup (--yes, --no-interactive, no terminal) installs the
-    /// recommended plugin set only if no plugin set has been offered or installed as a set in this plugin store yet (the store is per user); a later run does not
+    /// recommended plugin set on the first offer in this plugin store (each user has their own); a later run does not
     /// put back a plugin you removed (`mesh-llm plugins sets install` does).
     #[arg(long = "skip-plugin-install")]
     pub skip_plugin_install: bool,

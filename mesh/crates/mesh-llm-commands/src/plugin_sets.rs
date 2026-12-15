@@ -589,6 +589,31 @@ fn record_explicit_install(
         return;
     };
     let all: std::collections::BTreeSet<String> = members.iter().map(|m| m.name.clone()).collect();
+    if result.is_err() {
+        // The install call failed as a whole (for example one member's
+        // metadata could not be read before anything installed). That says
+        // nothing about members already on record, so their standing stays;
+        // members the record has not seen are marked failed and retried.
+        let failed = members
+            .iter()
+            .map(|member| {
+                (
+                    member.name.clone(),
+                    crate::setup::offered_plugins::Standing::Failed,
+                )
+            })
+            .collect::<Vec<_>>();
+        if let Err(error) =
+            crate::setup::offered_plugins::record_unseen(&options.store_root, &failed)
+        {
+            let _ = writeln!(
+                mesh_llm_events::console_err(),
+                "⚠️  Could not record the offered plugins ({error:#}); a later `setup --yes` may \
+                 offer them again."
+            );
+        }
+        return;
+    }
     record_offer(&options.store_root, &members, &all, Some(result));
 }
 
@@ -1198,19 +1223,24 @@ mod tests {
     }
 
     #[test]
-    fn an_explicit_install_call_that_errors_turns_an_earlier_done_into_failed() {
+    fn an_explicit_install_call_that_errors_leaves_done_alone_and_marks_unseen_members_failed() {
         let root = tempfile::tempdir().unwrap();
         let options = options_in(root.path());
         record_explicit_install(&catalog(), "recommended", &options, &landed());
         let members = recommended_members(root.path());
+        let broken = || Err(anyhow::anyhow!("install metadata unreadable"));
+        // A whole-call failure says nothing about what is on record.
+        record_explicit_install(&catalog(), "recommended", &options, &broken());
         assert_eq!(plan_names(members.clone(), root.path()), (vec![], vec![]));
+        // On a store that has seen nothing the members are retried.
+        let fresh = tempfile::tempdir().unwrap();
         record_explicit_install(
             &catalog(),
             "recommended",
-            &options,
-            &Err(anyhow::anyhow!("install metadata unreadable")),
+            &options_in(fresh.path()),
+            &broken(),
         );
-        assert_eq!(plan_names(members, root.path()).0, vec!["capsules"]);
+        assert_eq!(plan_names(members, fresh.path()).0, vec!["capsules"]);
     }
 
     #[test]
