@@ -182,13 +182,7 @@ async fn apply_selected_route_policy(
     if more_candidates && result.is_candidate_deny() {
         return SelectedRouteAdmission::NextCandidate;
     }
-    // A continuation writes SSE frames under a head the caller already has:
-    // new response metadata would read them as a header to complete.
-    if crate::network::openai::response::stream_resume::continuation().is_none()
-        && let Err(error) = stream.add_response_metadata(result.headers.clone())
-    {
-        tracing::warn!(%error, "plugin response metadata arrived after headers committed");
-    }
+    add_selected_route_metadata(stream, result.headers.clone());
     match result.error_status() {
         Some(status) => {
             let message = result.deny_message(
@@ -259,6 +253,18 @@ fn selected_route_event(
     event["effective_request_wire_digest"] = event["request_wire_digest"].take();
     event.as_object_mut().unwrap().remove("request_wire_digest");
     Ok(Some(event))
+}
+
+/// Add the plugin's response headers. A continuation writes SSE frames under
+/// a head the caller already has: a metadata wrapper would read them as a
+/// head to complete and hold them back, so it gets none.
+fn add_selected_route_metadata(stream: &mut ClientStream, headers: Vec<(String, String)>) {
+    if crate::network::openai::response::stream_resume::continuation().is_some() {
+        return;
+    }
+    if let Err(error) = stream.add_response_metadata(headers) {
+        tracing::warn!(%error, "plugin response metadata arrived after headers committed");
+    }
 }
 
 /// Refuse the selected route. A continuation writes into a stream whose
@@ -358,18 +364,38 @@ mod tests {
         bytes
     }
 
+    fn begin_continuation() {
+        use crate::network::openai::response::stream_resume;
+        stream_resume::begin_continuation(stream_resume::StreamContinuation {
+            id: None,
+            created: None,
+            model: None,
+            prior_completion_tokens: 2,
+            delivered_content: "1\n".into(),
+        });
+    }
+
+    #[tokio::test]
+    async fn a_continuation_frame_passes_admission_metadata_untouched() {
+        use crate::network::openai::response::stream_resume;
+        let frame = b"data: {\"choices\":[]}\n\n";
+        let (mut stream, caller) = client_pair().await;
+        stream_resume::with_stream_resume(async {
+            begin_continuation();
+            add_selected_route_metadata(&mut stream, vec![("x-plugin".into(), "1".into())]);
+            stream.write_all(frame).await.unwrap();
+            stream.flush().await.unwrap();
+        })
+        .await;
+        assert_eq!(caller_bytes(stream, caller).await, frame);
+    }
+
     #[tokio::test]
     async fn a_refused_continuation_writes_no_second_response_head() {
         use crate::network::openai::response::stream_resume;
         let (mut stream, caller) = client_pair().await;
         let outcome = stream_resume::with_stream_resume(async {
-            stream_resume::begin_continuation(stream_resume::StreamContinuation {
-                id: None,
-                created: None,
-                model: None,
-                prior_completion_tokens: 2,
-                delivered_content: "1\n".into(),
-            });
+            begin_continuation();
             deny_selected_route(&mut stream, 403, "denied").await
         })
         .await;
