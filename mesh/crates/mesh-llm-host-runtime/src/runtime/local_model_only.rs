@@ -254,62 +254,27 @@ async fn run_local_model_only_inner(
     // With host-RAM offload on and an explicit `gpu_layers`, the node owner has said how the model
     // splits between the accelerator and system RAM: check each share against its own memory. The
     // whole-model budget below credits RAM only beyond the accelerator memory, which rejects a
-    // large card on a host with less RAM than VRAM even when only a few layers go to the CPU.
-    let explicit_split = if host_ram_offload {
-        offload_split_fit(
-            effective_gpu_layers(&config, model.config_model_id.as_deref())
-                .and_then(|layers| u32::try_from(layers).ok()),
-            &model.resolved_path,
-            required_bytes,
-            accelerator_capacity_bytes(
-                options.max_vram,
-                model.pinned_gpu.as_ref(),
-                &hardware_survey,
-            ),
-            hardware_survey.system_ram_bytes.unwrap_or(0),
-        )
-    } else {
-        None
-    };
-    let capacity_budget_bytes = match explicit_split {
-        // Two independent memories can each hold their share, so their
-        // capacities sum into the budget the load path checks the whole
-        // model against. A unified-memory host serves both shares from the
-        // same physical RAM, so a per-share pass could admit a sum the
-        // machine cannot hold: it keeps its single whole-model budget.
-        Some(fit) if !unified_memory => {
-            anyhow::ensure!(
-                fit.device_bytes <= fit.device_capacity_bytes
-                    && fit.host_bytes <= fit.host_capacity_bytes,
-                "local model with {} of {} layers on the accelerator needs {:.2} GB there (has {:.2} GB) and {:.2} GB of system RAM (has {:.2} GB usable)",
-                fit.gpu_layers,
-                fit.layer_count,
-                fit.device_bytes as f64 / 1e9,
-                fit.device_capacity_bytes as f64 / 1e9,
-                fit.host_bytes as f64 / 1e9,
-                fit.host_capacity_bytes as f64 / 1e9
-            );
-            tracing::info!(
-                gpu_layers = fit.gpu_layers,
-                layer_count = fit.layer_count,
-                device_gb = fit.device_bytes as f64 / 1e9,
-                host_gb = fit.host_bytes as f64 / 1e9,
-                "local model fits split between the accelerator and system RAM"
-            );
-            split_capacity_budget_bytes(&fit, unified_memory, local_capacity_bytes)
-        }
-        // No split, or a unified-memory host whose two shares share one
-        // physical memory: admit against the whole-model budget.
-        _ => {
-            anyhow::ensure!(
-                local_capacity_bytes >= required_bytes,
-                "local model requires {:.2} GB but this process has {:.2} GB; local model-only serving never falls back to a split",
-                required_bytes as f64 / 1e9,
-                local_capacity_bytes as f64 / 1e9
-            );
-            local_capacity_bytes
-        }
-    };
+    // large card on a host with less RAM than VRAM even when only a few layers go to the CPU. A
+    // host without accelerator memory independent of its system RAM (CPU-only, or a unified
+    // memory SoC) has no device share to split onto: both shares land in the same physical RAM,
+    // where per-share checks could admit a model the machine cannot hold, so it keeps the
+    // whole-model check.
+    let explicit_split = explicit_offload_split(
+        host_ram_offload,
+        effective_gpu_layers(&config, model.config_model_id.as_deref())
+            .and_then(|layers| u32::try_from(layers).ok()),
+        &model.resolved_path,
+        required_bytes,
+        options.max_vram,
+        model.pinned_gpu.as_ref(),
+        &hardware_survey,
+    );
+    let capacity_budget_bytes = admission_budget_bytes(
+        explicit_split,
+        unified_memory,
+        local_capacity_bytes,
+        required_bytes,
+    )?;
 
     let bind_addr = local_openai_bind_addr(&options);
     let runtime = acquire_instance_runtime(&options);
@@ -459,6 +424,33 @@ fn accelerator_capacity_bytes(
     mesh_llm_system::capacity::capped_capacity_bytes(detected, max_vram_gb)
 }
 
+/// The explicit layer split admission may use, if one applies: the owner
+/// opted into host-RAM offload, named a layer count, and the host holds
+/// accelerator memory independent of its system RAM. Without independent
+/// accelerator memory there is no device share to split onto — both shares
+/// would land in the same physical RAM, where per-share checks can admit a
+/// sum the machine cannot hold — so the caller keeps the whole-model check.
+fn explicit_offload_split(
+    host_ram_offload: bool,
+    gpu_layers: Option<u32>,
+    model_path: &std::path::Path,
+    required_bytes: u64,
+    max_vram_gb: Option<f64>,
+    pinned_gpu: Option<&super::StartupPinnedGpuTarget>,
+    hw: &hardware::HardwareSurvey,
+) -> Option<OffloadSplitFit> {
+    if !host_ram_offload || !mesh_llm_system::capacity::has_independent_accelerator_memory(hw) {
+        return None;
+    }
+    offload_split_fit(
+        gpu_layers,
+        model_path,
+        required_bytes,
+        accelerator_capacity_bytes(max_vram_gb, pinned_gpu, hw),
+        hw.system_ram_bytes.unwrap_or(0),
+    )
+}
+
 /// Splits `required_bytes` by layer share. `None` when no explicit layer count applies (unset,
 /// `-1`/auto, or at least every layer on the accelerator) or the model's layer count is unknown;
 /// the caller then uses the whole-model budget.
@@ -516,6 +508,63 @@ fn split_capacity_budget_bytes(
         return whole_model_budget_bytes;
     }
     fit.device_capacity_bytes + fit.host_capacity_bytes
+}
+
+/// The budget the load path checks the whole model against, once admission
+/// picked between an explicit layer split and the whole-model check. Two
+/// independent memories can each hold their share, so their capacities sum
+/// into the budget. A unified-memory host serves both shares from the same
+/// physical RAM, and a host without an admitted split keeps its single
+/// whole-model budget, which rejects a model neither memory can hold whole.
+fn admission_budget_bytes(
+    explicit_split: Option<OffloadSplitFit>,
+    unified_memory: bool,
+    local_capacity_bytes: u64,
+    required_bytes: u64,
+) -> Result<u64> {
+    match explicit_split {
+        // Two independent memories can each hold their share, so their
+        // capacities sum into the budget the load path checks the whole
+        // model against. A unified-memory host serves both shares from the
+        // same physical RAM, so a per-share pass could admit a sum the
+        // machine cannot hold: it keeps its single whole-model budget.
+        Some(fit) if !unified_memory => {
+            anyhow::ensure!(
+                fit.device_bytes <= fit.device_capacity_bytes
+                    && fit.host_bytes <= fit.host_capacity_bytes,
+                "local model with {} of {} layers on the accelerator needs {:.2} GB there (has {:.2} GB) and {:.2} GB of system RAM (has {:.2} GB usable)",
+                fit.gpu_layers,
+                fit.layer_count,
+                fit.device_bytes as f64 / 1e9,
+                fit.device_capacity_bytes as f64 / 1e9,
+                fit.host_bytes as f64 / 1e9,
+                fit.host_capacity_bytes as f64 / 1e9
+            );
+            tracing::info!(
+                gpu_layers = fit.gpu_layers,
+                layer_count = fit.layer_count,
+                device_gb = fit.device_bytes as f64 / 1e9,
+                host_gb = fit.host_bytes as f64 / 1e9,
+                "local model fits split between the accelerator and system RAM"
+            );
+            Ok(split_capacity_budget_bytes(
+                &fit,
+                unified_memory,
+                local_capacity_bytes,
+            ))
+        }
+        // No split, or a unified-memory host whose two shares share one
+        // physical memory: admit against the whole-model budget.
+        _ => {
+            anyhow::ensure!(
+                local_capacity_bytes >= required_bytes,
+                "local model requires {:.2} GB but this process has {:.2} GB; local model-only serving never falls back to a split",
+                required_bytes as f64 / 1e9,
+                local_capacity_bytes as f64 / 1e9
+            );
+            Ok(local_capacity_bytes)
+        }
+    }
 }
 
 /// The budget `--local-model-only` admits its model against: the same local
@@ -670,10 +719,12 @@ fn connect_ip(bind_addr: SocketAddr) -> IpAddr {
 #[cfg(test)]
 mod tests {
     use super::{
-        OffloadSplitFit, cleanup_local_model_only_runtime_event_state, effective_gpu_layers,
-        run_local_model_only, split_by_layers, split_capacity_budget_bytes,
+        OffloadSplitFit, admission_budget_bytes, cleanup_local_model_only_runtime_event_state,
+        effective_gpu_layers, explicit_offload_split, local_capacity_bytes, run_local_model_only,
+        split_by_layers, split_capacity_budget_bytes,
     };
     use crate::plugin;
+    use crate::system::hardware;
 
     #[test]
     fn explicit_gpu_layers_split_checks_each_memory_on_its_own() {
@@ -770,6 +821,113 @@ mod tests {
         assert_eq!(
             split_capacity_budget_bytes(&fit, false, 24_000_000_000),
             fit.device_capacity_bytes + fit.host_capacity_bytes
+        );
+    }
+
+    fn cpu_only_survey() -> hardware::HardwareSurvey {
+        // A non-SoC host without enumerated accelerator memory: its whole
+        // budget is the RAM-backed one the survey reports in vram_bytes.
+        hardware::HardwareSurvey {
+            vram_bytes: 32_000_000_000,
+            system_ram_bytes: Some(32_000_000_000),
+            ram_offload_bytes: 32_000_000_000,
+            ..hardware::HardwareSurvey::default()
+        }
+    }
+
+    #[test]
+    fn cpu_only_host_keeps_the_whole_model_check_for_offload_splits() {
+        let hw = cpu_only_survey();
+        // --max-vram 8 caps the CPU-only host's RAM-backed budget at 8 GB.
+        let budget = local_capacity_bytes(Some(8.0), None, &hw, true, false);
+        assert_eq!(budget, 8_000_000_000);
+
+        // Zero layers (nothing on an accelerator) and a partial count (10
+        // of 64) alike must keep the whole-model check: the host has no
+        // accelerator memory to hold a device share, so per-share checks
+        // would count the same RAM twice — an 8 GB device share against the
+        // capped budget plus a 28.8 GB host allowance, both backed by RAM.
+        for gpu_layers in [Some(0), Some(10)] {
+            let split = explicit_offload_split(
+                true,
+                gpu_layers,
+                std::path::Path::new("not-reached-on-a-cpu-only-host.gguf"),
+                12_000_000_000,
+                Some(8.0),
+                None,
+                &hw,
+            );
+            assert_eq!(
+                split, None,
+                "{gpu_layers:?} layers must not admit a split without accelerator memory"
+            );
+            let error = admission_budget_bytes(split, false, budget, 12_000_000_000)
+                .expect_err("a 12 GB model must be rejected against the 8 GB CPU limit");
+            assert!(
+                error.to_string().contains("never falls back to a split"),
+                "the whole-model check must reject it, got: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn offload_opt_out_and_unified_memory_also_keep_the_whole_model_check() {
+        // Without the owner's offload opt-in there is no split to admit,
+        // even on a host with a discrete card.
+        let discrete = hardware::HardwareSurvey {
+            vram_bytes: 12_000_000_000,
+            gpu_vram: vec![12_000_000_000],
+            gpus: vec![hardware::GpuFacts {
+                vram_bytes: 12_000_000_000,
+                ..hardware::GpuFacts::default()
+            }],
+            ..hardware::HardwareSurvey::default()
+        };
+        assert_eq!(
+            explicit_offload_split(
+                false,
+                Some(10),
+                std::path::Path::new("not-reached-without-the-opt-in.gguf"),
+                12_000_000_000,
+                None,
+                None,
+                &discrete
+            ),
+            None
+        );
+
+        // A unified-memory SoC has no device share independent of its RAM,
+        // so an explicit count still keeps the whole-model check.
+        let soc = hardware::HardwareSurvey {
+            vram_bytes: 16_000_000_000,
+            is_soc: true,
+            gpus: vec![hardware::GpuFacts {
+                vram_bytes: 16_000_000_000,
+                unified_memory: true,
+                ..hardware::GpuFacts::default()
+            }],
+            ..hardware::HardwareSurvey::default()
+        };
+        assert_eq!(
+            explicit_offload_split(
+                true,
+                Some(10),
+                std::path::Path::new("not-reached-on-a-soc.gguf"),
+                12_000_000_000,
+                None,
+                None,
+                &soc
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn independent_memories_admit_the_split_budget() {
+        let fit = split_by_layers(56, 64, 38_300_000_000, 34_180_000_000, 15_000_000_000).unwrap();
+        assert_eq!(
+            admission_budget_bytes(Some(fit), false, 12_000_000_000, 38_300_000_000).unwrap(),
+            34_180_000_000 + 13_500_000_000
         );
     }
     use crate::inference::skippy::{SkippyModelHandle, SkippyModelLoadOptions};
