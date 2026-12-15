@@ -66,7 +66,7 @@ The flags work on both `mesh-llm setup` and `mesh-llm update`:
 | --- | --- |
 | `--plugin-set NAME` | Install that set, with no prompt. |
 | `--skip-plugin-install` | Skip optional plugin installation entirely. Required repairs on upgrade still run. |
-| `--no-interactive` | Never prompt. `setup` installs the recommended set unattended (the first time on a machine); `update` installs no new optional plugins unless `--plugin-set NAME` names a set, which it installs. |
+| `--no-interactive` | Never prompt. `setup` installs the recommended set unattended (if no plugin set has been offered or installed on this machine yet); `update` installs no new optional plugins unless `--plugin-set NAME` names a set, which it installs. |
 
 An optional set install is never allowed to fail the host install. If the
 catalog cannot be read, or a member fails, setup says the installation is
@@ -101,7 +101,8 @@ or not it belongs to a set:
    what to do.
 
 After the host upgrade lands, the optional step runs: an attended run offers the
-set, and an unattended one installs no new optional plugins. This differs from
+set, and an unattended one installs no new optional plugins unless `--plugin-set NAME`
+names a set, which it installs. This differs from
 `mesh-llm setup`, which installs the recommended set when unattended.
 
 Set membership never auto-updates anything. Updating one plugin is explicit:
