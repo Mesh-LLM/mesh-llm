@@ -193,7 +193,9 @@ fn native_backend_label(kind: &NativeRuntimeBackendKind) -> &'static str {
         NativeRuntimeBackendKind::Cuda => "CUDA",
         NativeRuntimeBackendKind::Rocm => "ROCm",
         NativeRuntimeBackendKind::Vulkan => "Vulkan",
-        NativeRuntimeBackendKind::Metalium => "Tenstorrent",
+        // The pinned skippy-native-runtime release has no Metalium variant
+        // yet; its flavor string parses to Other("metalium").
+        NativeRuntimeBackendKind::Other(kind) if kind == "metalium" => "Tenstorrent",
         NativeRuntimeBackendKind::Other(_) => "Other",
     }
 }

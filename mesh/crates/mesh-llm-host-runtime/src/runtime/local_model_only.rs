@@ -242,6 +242,7 @@ async fn run_local_model_only_inner(
         false
     };
     let hardware_survey = hardware::survey();
+    let unified_memory = hardware_survey.is_soc;
     let local_capacity_bytes = local_capacity_bytes(
         options.max_vram,
         model.pinned_gpu.as_ref(),
@@ -256,7 +257,8 @@ async fn run_local_model_only_inner(
     // large card on a host with less RAM than VRAM even when only a few layers go to the CPU.
     let explicit_split = if host_ram_offload {
         offload_split_fit(
-            explicit_gpu_layers(&config),
+            effective_gpu_layers(&config, model.config_model_id.as_deref())
+                .and_then(|layers| u32::try_from(layers).ok()),
             &model.resolved_path,
             required_bytes,
             accelerator_capacity_bytes(
@@ -270,7 +272,12 @@ async fn run_local_model_only_inner(
         None
     };
     let capacity_budget_bytes = match explicit_split {
-        Some(fit) => {
+        // Two independent memories can each hold their share, so their
+        // capacities sum into the budget the load path checks the whole
+        // model against. A unified-memory host serves both shares from the
+        // same physical RAM, so a per-share pass could admit a sum the
+        // machine cannot hold: it keeps its single whole-model budget.
+        Some(fit) if !unified_memory => {
             anyhow::ensure!(
                 fit.device_bytes <= fit.device_capacity_bytes
                     && fit.host_bytes <= fit.host_capacity_bytes,
@@ -289,10 +296,11 @@ async fn run_local_model_only_inner(
                 host_gb = fit.host_bytes as f64 / 1e9,
                 "local model fits split between the accelerator and system RAM"
             );
-            // The load path checks the whole model against this budget, so it covers both shares.
-            fit.device_capacity_bytes + fit.host_capacity_bytes
+            split_capacity_budget_bytes(&fit, unified_memory, local_capacity_bytes)
         }
-        None => {
+        // No split, or a unified-memory host whose two shares share one
+        // physical memory: admit against the whole-model budget.
+        _ => {
             anyhow::ensure!(
                 local_capacity_bytes >= required_bytes,
                 "local model requires {:.2} GB but this process has {:.2} GB; local model-only serving never falls back to a split",
@@ -309,7 +317,6 @@ async fn run_local_model_only_inner(
     let _native_log_forwarding = SkippyNativeLogForwardingGuard;
 
     let model_name = model.declared_ref.clone();
-    let unified_memory = hardware_survey.is_soc;
     let survey_telemetry = survey::SurveyTelemetry::start(
         &config,
         hardware_survey,
@@ -404,19 +411,39 @@ struct OffloadSplitFit {
 }
 
 /// `[defaults.hardware] gpu_layers` when it is a plain layer count.
-fn explicit_gpu_layers(config: &plugin::MeshConfig) -> Option<u32> {
-    let layers = config
+/// The `gpu_layers` the loader applies to this model: the config-owned model
+/// entry's `hardware.gpu_layers` when the startup model has one, else the
+/// defaults', with the loader's precedence and parser. `None` when neither
+/// is set, so admission falls back to the whole-model check.
+fn effective_gpu_layers(config: &plugin::MeshConfig, config_model_id: Option<&str>) -> Option<i32> {
+    let model_value = config_model_id
+        .and_then(|id| {
+            config
+                .models
+                .iter()
+                .find(|entry| entry.provider.is_none() && entry.model == id)
+        })
+        .and_then(|entry| entry.hardware.as_ref())
+        .and_then(|hardware| hardware.gpu_layers.as_ref());
+    let global_value = config
         .defaults
-        .as_ref()?
-        .hardware
-        .as_ref()?
-        .gpu_layers
-        .as_ref()?;
-    match layers {
-        mesh_llm_config::IntegerOrString::Integer(n) if *n >= 0 => u32::try_from(*n).ok(),
-        mesh_llm_config::IntegerOrString::String(s) => s.trim().parse::<u32>().ok(),
-        _ => None,
-    }
+        .as_ref()
+        .and_then(|defaults| defaults.hardware.as_ref())
+        .and_then(|hardware| hardware.gpu_layers.as_ref());
+    parse_gpu_layers_value(model_value.or(global_value))
+}
+
+/// The loader's `hardware.gpu_layers` parser: an integer or `auto`, negative
+/// meaning automatic placement. Config validation bounds the integer to
+/// `i32` at `>= -1` and allows only `"auto"`, so an unparseable value still
+/// means automatic here.
+fn parse_gpu_layers_value(value: Option<&mesh_llm_config::IntegerOrString>) -> Option<i32> {
+    let value = value?;
+    Some(match value {
+        mesh_llm_config::IntegerOrString::Integer(n) => i32::try_from(*n).ok()?,
+        mesh_llm_config::IntegerOrString::String(s) if s.trim().eq_ignore_ascii_case("auto") => -1,
+        mesh_llm_config::IntegerOrString::String(s) => s.trim().parse::<i32>().ok()?,
+    })
 }
 
 /// Accelerator memory alone, without any RAM credit.
@@ -474,6 +501,21 @@ fn split_by_layers(
         // Same 90% share the hardware survey grants RAM elsewhere.
         host_capacity_bytes: (system_ram_bytes as f64 * 0.90) as u64,
     })
+}
+
+/// The budget the load path checks the whole model against once admission
+/// picked a split. Independent device and host memories sum their
+/// capacities; a unified-memory host serves both shares from the same
+/// physical RAM, so it keeps its single whole-model budget.
+fn split_capacity_budget_bytes(
+    fit: &OffloadSplitFit,
+    unified_memory: bool,
+    whole_model_budget_bytes: u64,
+) -> u64 {
+    if unified_memory {
+        return whole_model_budget_bytes;
+    }
+    fit.device_capacity_bytes + fit.host_capacity_bytes
 }
 
 /// The budget `--local-model-only` admits its model against: the same local
@@ -628,9 +670,10 @@ fn connect_ip(bind_addr: SocketAddr) -> IpAddr {
 #[cfg(test)]
 mod tests {
     use super::{
-        OffloadSplitFit, cleanup_local_model_only_runtime_event_state, run_local_model_only,
-        split_by_layers,
+        OffloadSplitFit, cleanup_local_model_only_runtime_event_state, effective_gpu_layers,
+        run_local_model_only, split_by_layers, split_capacity_budget_bytes,
     };
+    use crate::plugin;
 
     #[test]
     fn explicit_gpu_layers_split_checks_each_memory_on_its_own() {
@@ -658,6 +701,76 @@ mod tests {
         assert_eq!(split_by_layers(64, 64, 1, 1, 1), None);
         assert_eq!(split_by_layers(99, 64, 1, 1, 1), None);
         assert_eq!(split_by_layers(1, 0, 1, 1, 1), None);
+    }
+
+    #[test]
+    fn model_gpu_layers_take_precedence_over_defaults() {
+        // The loader gives a config-owned model entry's hardware.gpu_layers
+        // precedence over the defaults; admission must split by the same
+        // count or it admits against a split the loader will not use.
+        let config = plugin::MeshConfig {
+            models: vec![plugin::ModelConfigEntry {
+                model: "Qwen3-32B-Q8_0.gguf".to_string(),
+                hardware: Some(mesh_llm_config::HardwareConfig {
+                    gpu_layers: Some(mesh_llm_config::IntegerOrString::Integer(56)),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }],
+            defaults: Some(plugin::ModelConfigDefaults {
+                hardware: Some(mesh_llm_config::HardwareConfig {
+                    gpu_layers: Some(mesh_llm_config::IntegerOrString::Integer(0)),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+
+        assert_eq!(
+            effective_gpu_layers(&config, Some("Qwen3-32B-Q8_0.gguf")),
+            Some(56)
+        );
+        // A model without a config entry falls back to the defaults.
+        assert_eq!(effective_gpu_layers(&config, Some("other.gguf")), Some(0));
+        // An ad-hoc model ref (no config ownership) has no explicit split.
+        assert_eq!(effective_gpu_layers(&config, None), Some(0));
+    }
+
+    #[test]
+    fn auto_gpu_layers_mean_no_explicit_split() {
+        let config = plugin::MeshConfig {
+            models: vec![plugin::ModelConfigEntry {
+                model: "model.gguf".to_string(),
+                hardware: Some(mesh_llm_config::HardwareConfig {
+                    gpu_layers: Some(mesh_llm_config::IntegerOrString::String("auto".to_string())),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        // -1/`auto` is automatic placement, not a layer count: admission
+        // keeps the whole-model check.
+        assert_eq!(effective_gpu_layers(&config, Some("model.gguf")), Some(-1));
+        assert_eq!(u32::try_from(-1).ok(), None);
+    }
+
+    #[test]
+    fn unified_memory_keeps_the_whole_model_budget() {
+        let fit = split_by_layers(32, 64, 40_000_000_000, 24_000_000_000, 32_000_000_000).unwrap();
+        // On a SoC the device and host shares are the same physical RAM, so
+        // the split budget stays at the whole-model budget even though the
+        // two capacities sum to more than the machine holds.
+        assert_eq!(
+            split_capacity_budget_bytes(&fit, true, 24_000_000_000),
+            24_000_000_000
+        );
+        // Independent memories sum their capacities.
+        assert_eq!(
+            split_capacity_budget_bytes(&fit, false, 24_000_000_000),
+            fit.device_capacity_bytes + fit.host_capacity_bytes
+        );
     }
     use crate::inference::skippy::{SkippyModelHandle, SkippyModelLoadOptions};
     use crate::models::local::{huggingface_hub_cache_dir, scan_hf_cache_fast};
