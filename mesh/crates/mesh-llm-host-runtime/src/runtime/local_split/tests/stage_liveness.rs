@@ -238,3 +238,45 @@ async fn a_replan_collection_that_ends_first_is_kept() {
     assert_eq!(collected, Some("snapshot"));
     assert_eq!(rounds, 2);
 }
+
+/// A worker that rejoins under the same ID is outside the active topology.
+/// The node it is asked through refuses an outsider's status query, so the
+/// probe that lets it back in must be one any mesh peer may answer.
+#[tokio::test]
+async fn the_returning_stage_probe_is_admitted_for_a_rejoined_peer() -> anyhow::Result<()> {
+    let node = crate::mesh::Node::new_for_tests(NodeRole::Worker).await?;
+    let rejoined = iroh::SecretKey::from_bytes(&[0x71; 32]).public();
+
+    let status = skippy::StageControlRequest::Status(skippy::StageStatusFilter {
+        topology_id: None,
+        run_id: None,
+        stage_id: None,
+    });
+    assert!(
+        node.authorize_remote_stage_control_request(rejoined, &status)
+            .await
+            .is_err(),
+        "an untargeted status query from an outsider is refused"
+    );
+
+    let probe = returning_stage_probe("model-a", "default", &package(10), false);
+    node.authorize_remote_stage_control_request(rejoined, &probe)
+        .await
+        .map_err(|error| anyhow::anyhow!("the returning probe must be admitted: {error}"))?;
+    Ok(())
+}
+
+/// The fallback skips the stop only for nodes that cannot answer it. A node
+/// that reported a failed stage is still connected and gets its stop.
+#[test]
+fn only_disconnected_or_lost_nodes_skip_the_fallback_stop() {
+    // 1 disconnected, 2 connected but its stage reported failed, 3 connected
+    // but declared lost by the liveness probe.
+    let unavailable = [1u8, 2, 3];
+    let connected = [0, 2, 3];
+    let lost = [3];
+    assert_eq!(
+        unreachable_stage_nodes(&unavailable, &connected, &lost),
+        vec![1, 3]
+    );
+}

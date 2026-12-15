@@ -232,6 +232,40 @@ pub(super) async fn collect_unless_stage_lost<S, T>(
     }
 }
 
+/// The request that asks a returning node whether it answers again. A
+/// rejoined peer is outside the active topology, so it may not be asked for
+/// its stage status; any authenticated peer may answer an inventory request,
+/// which split planning already relies on.
+pub(super) fn returning_stage_probe(
+    model_ref: &str,
+    runtime_profile: &str,
+    package: &skippy::SkippyPackageIdentity,
+    local_source_required: bool,
+) -> skippy::StageControlRequest {
+    skippy::StageControlRequest::Inventory(skippy::StageInventoryRequest {
+        model_id: model_ref.to_string(),
+        runtime_profile: Some(runtime_profile.to_string()),
+        package_ref: package.package_ref.clone(),
+        manifest_sha256: package.manifest_sha256.clone(),
+        expected_source_model_sha256: Some(package.source_model_sha256.clone()),
+        local_source_required,
+    })
+}
+
+/// The unavailable nodes whose control path is gone: no longer connected,
+/// or declared lost. A node that reported a failed stage still answers.
+pub(super) fn unreachable_stage_nodes<K: PartialEq + Copy>(
+    unavailable: &[K],
+    connected: &[K],
+    lost: &[K],
+) -> Vec<K> {
+    unavailable
+        .iter()
+        .copied()
+        .filter(|node| !connected.contains(node) || lost.contains(node))
+        .collect()
+}
+
 pub(super) type MembershipObserveFn<S> =
     for<'a> fn(&'a mut S) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>>;
 
@@ -519,7 +553,7 @@ impl SplitTopologyCoordinator {
     }
 
     /// Lets a lost node back into the split once it has left the mesh, come
-    /// back under the same ID and answered a status round trip. Without this,
+    /// back under the same ID and answered a probe. Without this,
     /// a split that kept serving on the remaining peers would exclude the
     /// node from every later plan.
     async fn revalidate_returning_stages(&mut self) {
@@ -527,11 +561,12 @@ impl SplitTopologyCoordinator {
         for node_id in self.stage_liveness.returning(&connected) {
             let probe = self.node.send_stage_control(
                 node_id,
-                skippy::StageControlRequest::Status(skippy::StageStatusFilter {
-                    topology_id: None,
-                    run_id: None,
-                    stage_id: None,
-                }),
+                returning_stage_probe(
+                    &self.model_ref,
+                    &self.runtime_profile,
+                    &self.package,
+                    self.local_source_required,
+                ),
             );
             if matches!(
                 tokio::time::timeout(STAGE_LIVENESS_PROBE_TIMEOUT, probe).await,
@@ -1036,8 +1071,14 @@ impl SplitTopologyCoordinator {
                 unavailable_stage_nodes.push(*node_id);
             }
         }
+        let connected = split_connected_node_ids(&self.node).await;
+        let unreachable_stage_nodes = unreachable_stage_nodes(
+            &unavailable_stage_nodes,
+            &connected,
+            self.stage_liveness.lost(),
+        );
         match self
-            .request_local_fallback(reason, unavailable_stage_nodes)
+            .request_local_fallback(reason, unavailable_stage_nodes, unreachable_stage_nodes)
             .await
         {
             Err(err) => {
@@ -1341,6 +1382,7 @@ impl SplitTopologyCoordinator {
         &mut self,
         reason: &'static str,
         unavailable_stage_nodes: Vec<iroh::EndpointId>,
+        unreachable_stage_nodes: Vec<iroh::EndpointId>,
     ) -> Result<bool> {
         let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
         let event = SplitCoordinatorEvent::LocalFallback(SplitCoordinatorLocalFallbackEvent {
@@ -1349,6 +1391,7 @@ impl SplitTopologyCoordinator {
             topology_id: self.active.topology_id.clone(),
             run_id: self.active.run_id.clone(),
             unavailable_stage_nodes,
+            unreachable_stage_nodes,
             ack: ack_tx,
         });
         if self.event_tx.send(event).await.is_err() {
