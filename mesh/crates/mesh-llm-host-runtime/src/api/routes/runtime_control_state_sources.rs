@@ -187,16 +187,18 @@ fn mesh_peer_state(peers: &[mesh::PeerInfo]) -> RuntimeOptionsState {
 }
 
 fn native_backend_label(kind: &NativeRuntimeBackendKind) -> &'static str {
-    match kind {
-        NativeRuntimeBackendKind::Cpu => "CPU",
-        NativeRuntimeBackendKind::Metal => "Metal",
-        NativeRuntimeBackendKind::Cuda => "CUDA",
-        NativeRuntimeBackendKind::Rocm => "ROCm",
-        NativeRuntimeBackendKind::Vulkan => "Vulkan",
-        // The pinned skippy-native-runtime release has no Metalium variant
-        // yet; its flavor string parses to Other("metalium").
-        NativeRuntimeBackendKind::Other(kind) if kind == "metalium" => "Tenstorrent",
-        NativeRuntimeBackendKind::Other(_) => "Other",
+    // Match the flavor string instead of the enum shape: the pinned release
+    // parses an unknown flavor to Other("metalium"), while the Skippy source
+    // override documented in docs/TENSTORRENT.md carries a Metalium variant
+    // whose `as_str()` is also "metalium". One match covers both builds.
+    match kind.as_str() {
+        "cpu" => "CPU",
+        "metal" => "Metal",
+        "cuda" => "CUDA",
+        "rocm" => "ROCm",
+        "vulkan" => "Vulkan",
+        "metalium" => "Tenstorrent",
+        _ => "Other",
     }
 }
 
@@ -220,5 +222,42 @@ fn test_override_sources() -> Option<RuntimeControlStateSources> {
 pub(crate) fn set_test_runtime_control_state_sources(sources: Option<RuntimeControlStateSources>) {
     if let Ok(mut guard) = test_runtime_control_state_sources().lock() {
         *guard = sources;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::native_backend_label;
+    use skippy_native_runtime::NativeRuntimeBackendKind;
+
+    #[test]
+    fn metalium_flavors_label_tenstorrent_in_both_builds() {
+        // The Skippy source override (docs/TENSTORRENT.md) parses "metalium"
+        // into its own variant; the pinned release has no such variant and
+        // parses it to Other("metalium"). The label must not depend on which
+        // enum shape this build carries, so both assertions hold under
+        // either build of skippy-native-runtime.
+        let parsed: NativeRuntimeBackendKind = "metalium".parse().unwrap();
+        assert_eq!(native_backend_label(&parsed), "Tenstorrent");
+        assert_eq!(
+            native_backend_label(&NativeRuntimeBackendKind::Other("metalium".to_string())),
+            "Tenstorrent"
+        );
+    }
+
+    #[test]
+    fn known_flavors_keep_their_labels_and_unknown_ones_say_other() {
+        for (flavor, label) in [
+            ("cpu", "CPU"),
+            ("metal", "Metal"),
+            ("cuda", "CUDA"),
+            ("rocm", "ROCm"),
+            ("vulkan", "Vulkan"),
+        ] {
+            let kind: NativeRuntimeBackendKind = flavor.parse().unwrap();
+            assert_eq!(native_backend_label(&kind), label);
+        }
+        let unknown: NativeRuntimeBackendKind = "some-future-backend".parse().unwrap();
+        assert_eq!(native_backend_label(&unknown), "Other");
     }
 }
