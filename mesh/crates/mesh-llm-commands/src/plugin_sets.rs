@@ -358,6 +358,7 @@ pub async fn run_optional_plugin_phase(
                     &choice.selected,
                     Some(&result),
                 );
+                record_unseen_offer(&options.store_root, &choice.announced);
                 return Ok(report_optional_set_result(name, result));
             }
             let _ = writeln!(err, "ℹ️  Installing plugin set: {name}");
@@ -484,6 +485,9 @@ struct Choice {
     /// Esc at the picker: counts as the offer, but changes no standing the
     /// record already holds.
     aborted: bool,
+    /// Members only announced: recorded done when the record has not seen
+    /// them, never over a standing another process wrote since the plan.
+    announced: Vec<mesh_llm_plugin_manager::SetMemberStatus>,
 }
 
 /// Decide what an offer installs. An unattended run, and a terminal that
@@ -533,6 +537,7 @@ fn choose_members(
         selected,
         offered: members,
         aborted,
+        announced: Vec::new(),
     })
 }
 
@@ -557,14 +562,8 @@ fn auto_scope(
     let Some((install, announce)) = unattended_members(members, name, store_root) else {
         return Err(OptionalPluginResult::Incomplete(0));
     };
-    let offered: Vec<_> = install.iter().chain(&announce).cloned().collect();
     if install.is_empty() {
-        record_offer(
-            store_root,
-            &offered,
-            &std::collections::BTreeSet::new(),
-            None,
-        );
+        record_unseen_offer(store_root, &announce);
         return Err(OptionalPluginResult::Skipped);
     }
     let _ = writeln!(err, "{}", crate::setup::plugin_disclosure::render(&install));
@@ -580,8 +579,9 @@ fn auto_scope(
     );
     Ok(Choice {
         selected: install.iter().map(|member| member.name.clone()).collect(),
-        offered,
+        offered: install,
         aborted: false,
+        announced: announce,
     })
 }
 
@@ -1107,7 +1107,7 @@ mod tests {
         );
         // The announcement is recorded, so it is made once.
         let announced = vec![extra_member(&members)];
-        record_offer(root.path(), &announced, &selected(&[]), None);
+        record_unseen_offer(root.path(), &announced);
         assert_eq!(plan_names(later, root.path()), (vec![], vec![]));
     }
 
@@ -1309,6 +1309,31 @@ mod tests {
             crate::setup::offered_plugins::Standing::Done
         );
         assert_eq!(plan_names(both, root.path()), (vec![], vec![]));
+    }
+
+    #[test]
+    fn an_announcement_never_overwrites_a_standing_another_process_recorded_since_the_plan() {
+        let root = tempfile::tempdir().unwrap();
+        let members = recommended_members(root.path());
+        let later = vec![extra_member(&members)];
+        record_offer(
+            root.path(),
+            &members,
+            &selected(&["capsules"]),
+            Some(&landed()),
+        );
+        // This run planned to announce `later`; before it writes, another
+        // process installs it by hand, fails, and records `failed`.
+        let broken = Ok(SetInstallResult {
+            installed: Vec::new(),
+            failed: vec![("later".into(), "download failed".into())],
+            skipped: Vec::new(),
+        });
+        record_offer(root.path(), &later, &selected(&["later"]), Some(&broken));
+        record_unseen_offer(root.path(), &later);
+        let mut with_later = members.clone();
+        with_later.push(extra_member(&members));
+        assert_eq!(plan_names(with_later, root.path()).0, vec!["later"]);
     }
 
     #[test]
