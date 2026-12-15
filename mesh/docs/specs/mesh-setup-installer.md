@@ -94,8 +94,9 @@ description — and then:
 
 - on a terminal with a usable picker, shows one check-list with every member
   kept, where space toggles a member and Enter installs the kept subset;
-- on a terminal without one, says so and installs the whole set, because a
-  terminal's limits are not a decline.
+- on a terminal without one, says so and installs the set the first time, then
+  follows the offer record like an unattended run, because a terminal's limits
+  are not a decline.
 
 A run that is not attended — `--yes`, `--no-interactive`, or no terminal on
 stdin and stderr — has nobody to ask, so it prints the same disclosure
@@ -103,7 +104,7 @@ stdin and stderr — has nobody to ask, so it prints the same disclosure
 without a picker. This is the case agents and scripts that follow `install.md`
 are in. `--plugin-set` still selects another set, and `--skip-plugin-install`
 or the legacy `MESH_LLM_NO_DEFAULT_PLUGINS` setting still installs nothing.
-Setup's own runs (not `mesh-llm update`) record every offer in the plugin
+Setup and `mesh-llm update` record every offer in the plugin
 store (`offered-plugins.json`). An attended run offers the set every time. An
 unattended run installs every available member on a machine setup has not
 offered on before; afterwards it only retries a member whose install failed,
@@ -112,8 +113,7 @@ platform) with the command to install it. A plugin that was installed, already
 present or unchecked is done, so an unattended run never puts back one the
 operator removed (`--plugin-set` and `mesh-llm plugins sets install <name>` do,
 and are recorded too). A terminal that cannot run the picker follows the same
-record. A record that
-cannot be read stops the unattended install with a warning rather than
+record. A record that cannot be read stops the unattended install with a warning rather than
 guessing, and is left as it is.
 `mesh-llm update` is different: an unattended update installs nothing new.
 
@@ -155,7 +155,8 @@ install runs after that question. Before it reads the plugin catalog setup
 prints which plugins it is about to install and how to skip them. An
 interactive terminal shows one check-list where space toggles a plugin, Enter
 installs the kept subset and Esc keeps none; a terminal that cannot run the
-check-list says so and installs the whole set rather than reporting a skip. A
+check-list says so and installs the set (the first time; afterwards it follows
+the offer record) rather than reporting a skip. A
 run that is not attended (`--yes`, `--no-interactive`, or no terminal) prints
 the same list and installs the available members the first time, then only
 retries failures and announces new members; `--plugin-set` names a different

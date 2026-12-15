@@ -340,7 +340,6 @@ impl SetupActions for CliSetupActions<'_> {
             let result = crate::plugin_sets::run_optional_plugin_phase(
                 &optional,
                 mesh_llm_build_info::RELEASE_VERSION,
-                true,
             )
             .await
             .unwrap_or_else(|error| {
