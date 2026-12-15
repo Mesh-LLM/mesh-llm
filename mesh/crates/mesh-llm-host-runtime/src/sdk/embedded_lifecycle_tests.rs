@@ -49,6 +49,153 @@ fn cancelling_startup_releases_runtime_and_restarts() {
 
 #[test]
 #[serial_test::serial]
+fn in_memory_configuration_starts_and_restarts_without_config_files() {
+    isolated(
+        "in_memory_configuration_starts_and_restarts_without_config_files",
+        in_memory_configuration_scenario,
+    );
+}
+
+async fn in_memory_configuration_scenario() {
+    let temp = std::path::PathBuf::from(std::env::var_os(CHILD).unwrap());
+    let legacy_toml = r#"
+        [logging]
+        enabled = false
+        [[plugin]]
+        name = "telemetry"
+        enabled = false
+        [[plugin]]
+        name = "blobstore"
+        enabled = false
+    "#;
+    let mut isolated = isolated_config();
+    isolated.admission.owner_required = true;
+    let owner = crate::crypto::OwnerKeypair::generate();
+    crate::crypto::save_keystore(
+        isolated.admission.owner_key.as_ref().unwrap(),
+        &owner,
+        None,
+        false,
+    )
+    .expect("prepare owner identity");
+    let control_token = crate::api::owner_control_token::load_or_create_owner_control_token(
+        isolated.admission.owner_key.as_deref(),
+    )
+    .expect("prepare owner-control credential");
+    isolated.admission.trust_policy = Some(EmbeddedTrustPolicy::RequireOwned);
+    isolated.admission.trusted_owners = vec![owner.owner_id()];
+    let state_dir = temp.join("profile");
+    for parallel in [1, 2] {
+        let mut editor = crate::plugin::ConfigEditor::new(crate::plugin::MeshConfig::default());
+        for plugin in ["telemetry", "blobstore"] {
+            editor.upsert_plugin(plugin).unwrap().enabled(false);
+        }
+        let mut mesh = editor.into_config();
+        mesh.logging.enabled = false;
+        mesh.gpu.parallel = Some(parallel);
+        let mut document = EmbeddedMeshConfigDocument::default();
+        *document.mesh_mut() = mesh;
+        let mut config = document
+            .into_builder()
+            .client()
+            .state_dir(&state_dir)
+            .build();
+        config.http = isolated.http.clone();
+        config.network = isolated.network.clone();
+        config.admission = isolated.admission.clone();
+        let handle = start_embedded_node(config)
+            .await
+            .expect("start from memory");
+        check_in_memory_owner_config(&handle, &control_token, parallel).await;
+        handle.stop().await.expect("stop the embedded node");
+    }
+    assert!(
+        !state_dir.exists(),
+        "config startup must not create the profile directory"
+    );
+    assert!(!temp.join("config.toml").exists());
+
+    let legacy_path = temp.join("legacy.toml");
+    std::fs::write(&legacy_path, legacy_toml).unwrap();
+    isolated.storage.config_path = Some(legacy_path.clone());
+    let legacy = start_embedded_node(isolated)
+        .await
+        .expect("start with config_path");
+    legacy
+        .status()
+        .await
+        .expect("file-backed node serves requests");
+    legacy.stop().await.expect("stop the file-backed node");
+    assert_eq!(std::fs::read_to_string(legacy_path).unwrap(), legacy_toml);
+}
+
+async fn check_in_memory_owner_config(
+    handle: &EmbeddedServeHandle,
+    control_token: &str,
+    parallel: usize,
+) {
+    let url = handle.console_url();
+    // The management listener handles one request per connection.
+    let client = reqwest::Client::builder()
+        .pool_max_idle_per_host(0)
+        .build()
+        .unwrap();
+    let bootstrap: serde_json::Value = client
+        .get(format!("{url}/api/runtime/control-bootstrap"))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let endpoint = bootstrap["endpoint"]
+        .as_str()
+        .expect("owner control is enabled");
+    let get_config = || async {
+        let reply: serde_json::Value = client
+            .post(format!("{url}/api/runtime/control/get-config"))
+            .bearer_auth(control_token)
+            .json(&serde_json::json!({"endpoint": endpoint}))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        reply["snapshot"].clone()
+    };
+    let mut snapshot = get_config().await;
+    assert_eq!(snapshot["revision"], 0);
+    assert_eq!(snapshot["config"]["gpu"]["parallel"], parallel);
+    snapshot["config"]["gpu"]["parallel"] = serde_json::json!(4);
+    let reply: serde_json::Value = client
+        .post(format!("{url}/api/runtime/control/apply-config"))
+        .bearer_auth(control_token)
+        .json(&serde_json::json!({
+            "endpoint": endpoint,
+            "expected_revision": 0,
+            "config": snapshot["config"],
+        }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(reply["success"], true, "owner apply: {reply}");
+    let updated = get_config().await;
+    assert_eq!(updated["revision"], 1);
+    assert_eq!(updated["config"]["gpu"]["parallel"], 4);
+}
+
+#[test]
+#[serial_test::serial]
 #[ignore = "native inference; requires MESH_EMBEDDED_TEST_GGUF and an installed native runtime"]
 fn cancelled_download_can_restart_and_generate() {
     isolated(
@@ -179,6 +326,9 @@ fn isolated<F: std::future::Future<Output = ()>>(name: &str, scenario: fn() -> F
         .env("HF_HUB_CACHE", temp.path().join("hf/hub"))
         .env("HF_XET_CACHE", temp.path().join("hf/xet"))
         .env("MESH_LLM_RUNTIME_ROOT", temp.path().join("runtime"))
+        .env("MESH_LLM_NODE_KEY_PATH", temp.path().join("node.key"))
+        .env("MESH_LLM_DATA_DIR", temp.path().join("data"))
+        .env("CAPSULES_DATA_DIR", temp.path().join("capsules"))
         .env("XDG_CACHE_HOME", temp.path().join("cache"))
         // The node keeps its state under ~/.mesh-llm; keep it out of the real
         // home, which may also be read-only or missing. `dirs::home_dir()`

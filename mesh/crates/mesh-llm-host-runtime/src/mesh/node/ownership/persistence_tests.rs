@@ -63,6 +63,7 @@ async fn scoped_node(directory: &Path, name: &str, seed: u8) -> Node {
         enumerate_host: false,
         owner_config: Some(owner_config(name, seed)),
         config_path: Some(&directory.join("config.toml")),
+        memory_config_state: None,
         local_mesh_requirements: Default::default(),
         identity: Some(ScopedNodeIdentity {
             key: iroh::SecretKey::generate(),

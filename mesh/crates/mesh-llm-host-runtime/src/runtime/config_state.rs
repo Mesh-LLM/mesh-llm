@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use mesh_llm_config::{
     ConfigDiagnostic, ConfigDiagnosticSeverity, ConfigPath, KvDiskTierConfig, LoggingConfig,
     built_in_config_schema_descriptor, legacy_validation_error_text,
@@ -27,9 +27,9 @@ use super::operational_logging::{
 /// `config_state` does not depend on the generated proto crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ConfigApplyMode {
-    /// Config written to disk and revision counter advanced.
+    /// Config stored for this node and revision counter advanced.
     Staged,
-    /// Config written to disk and the installed runtime accepted the complete
+    /// Config stored and the installed runtime accepted the complete
     /// dynamic change before this result was reported.
     Live,
     /// No-op: the incoming config was identical to the current one.
@@ -74,6 +74,7 @@ pub(crate) enum ConfigApplyPreparation {
 #[derive(Debug)]
 pub(crate) enum ConfigPersistence {
     Persisted,
+    InMemory,
     RevisionTrackingError(String),
     PersistError(String),
 }
@@ -81,7 +82,7 @@ pub(crate) enum ConfigPersistence {
 #[derive(Debug)]
 pub(crate) struct PendingConfigApply {
     config: MeshConfig,
-    config_path: PathBuf,
+    config_path: Option<PathBuf>,
     revision: u64,
     hash: [u8; 32],
     write_hash: [u8; 32],
@@ -113,7 +114,7 @@ pub(crate) struct PendingConfigApply {
     >,
     /// Held until this apply is written and done, so no other writer of the
     /// file edits it between the read in `prepare_apply` and that write.
-    _file_lock: mesh_llm_config::ConfigFileLock,
+    _file_lock: Option<mesh_llm_config::ConfigFileLock>,
     /// The file as `prepare_apply` read it (`None`: missing). A hand edit does
     /// not take the lock, so `persist` refuses to write over a file that has
     /// changed since.
@@ -127,17 +128,20 @@ fn read_config_file(path: &Path) -> Option<Vec<u8>> {
 
 impl PendingConfigApply {
     pub(crate) fn persist(&self) -> ConfigPersistence {
-        if read_config_file(&self.config_path) != self.file_on_read {
+        let Some(path) = &self.config_path else {
+            return ConfigPersistence::InMemory;
+        };
+        if read_config_file(path) != self.file_on_read {
             return ConfigPersistence::PersistError(
                 "the config file changed while this apply was prepared; reload and apply again"
                     .into(),
             );
         }
-        if let Err(error) = ConfigStore::open(self.config_path.clone()).save(&self.config) {
+        if let Err(error) = ConfigStore::open(path).save(&self.config) {
             return ConfigPersistence::PersistError(format!("failed to write config: {error}"));
         }
 
-        let sidecar = revision_sidecar_path(&self.config_path);
+        let sidecar = revision_sidecar_path(path);
         match atomic_write(&sidecar, self.revision.to_string().as_bytes()) {
             Ok(()) => ConfigPersistence::Persisted,
             Err(error) => ConfigPersistence::RevisionTrackingError(format!(
@@ -256,7 +260,7 @@ pub(crate) struct ConfigState {
     revision: u64,
     config_hash: [u8; 32],
     config: MeshConfig,
-    config_path: PathBuf,
+    config_path: Option<PathBuf>,
     last_write_config_hash: [u8; 32],
     apply_serialization_lock: std::sync::Arc<std::sync::Mutex<()>>,
     /// The request-defaults tracker of the node this state belongs to.
@@ -560,7 +564,7 @@ impl Default for ConfigState {
             revision: 0,
             config_hash,
             config,
-            config_path: std::path::PathBuf::from("config.toml"),
+            config_path: Some(PathBuf::from("config.toml")),
             last_write_config_hash: [0xFF; 32],
             apply_serialization_lock: std::sync::Arc::new(std::sync::Mutex::new(())),
             live_request_defaults: std::sync::Arc::new(LiveRequestDefaults::new()),
@@ -583,11 +587,24 @@ impl ConfigState {
             revision,
             config_hash,
             config,
-            config_path: path.to_path_buf(),
+            config_path: Some(path.to_path_buf()),
             last_write_config_hash,
             apply_serialization_lock: std::sync::Arc::new(std::sync::Mutex::new(())),
             live_request_defaults: std::sync::Arc::new(LiveRequestDefaults::new()),
         })
+    }
+
+    pub(crate) fn in_memory(config: MeshConfig) -> Self {
+        let proto = mesh_config_to_proto(&config);
+        Self {
+            revision: 0,
+            config_hash: canonical_config_hash(&proto),
+            last_write_config_hash: local_config_write_hash(&config),
+            config,
+            config_path: None,
+            apply_serialization_lock: std::sync::Arc::new(std::sync::Mutex::new(())),
+            live_request_defaults: std::sync::Arc::new(LiveRequestDefaults::new()),
+        }
     }
 
     pub(crate) fn revision(&self) -> u64 {
@@ -620,6 +637,39 @@ impl ConfigState {
         }
     }
 
+    fn prepare_file_apply(
+        &self,
+        new_config: &mut MeshConfig,
+    ) -> Result<(Option<mesh_llm_config::ConfigFileLock>, Option<Vec<u8>>)> {
+        new_config.source_directory = self.config.source_directory.clone();
+        let Some(path) = self.config_path.as_deref() else {
+            return Ok((None, None));
+        };
+        let lock = mesh_llm_config::lock_config_file(path)?;
+        let file_on_read = read_config_file(path);
+        if new_config.private == self.config.private {
+            new_config.private = if path.exists() {
+                std::fs::read_to_string(path)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|raw| mesh_llm_config::parse_config_toml(&raw))
+                    .map(|on_disk| on_disk.private)
+                    .context("cannot read the current config file")?
+            } else {
+                MeshConfig::default().private
+            };
+        }
+        if new_config.source_directory.is_none() {
+            new_config.source_directory = std::path::absolute(path)
+                .ok()
+                .and_then(|path| path.parent().map(Path::to_path_buf));
+        }
+        Ok((Some(lock), file_on_read))
+    }
+
+    pub(crate) fn is_in_memory(&self) -> bool {
+        self.config_path.is_none()
+    }
+
     pub(crate) fn prepare_apply(
         &self,
         new_config: MeshConfig,
@@ -645,8 +695,8 @@ impl ConfigState {
                 current_revision: self.revision,
             });
         }
-        let file_lock = match mesh_llm_config::lock_config_file(&self.config_path) {
-            Ok(lock) => lock,
+        let (file_lock, file_on_read) = match self.prepare_file_apply(&mut new_config) {
+            Ok(prepared) => prepared,
             Err(error) => {
                 record_config_operational_event(ConfigOperationalEvent::ApplyRejected);
                 return ConfigApplyPreparation::Immediate(ApplyResult::PersistError(format!(
@@ -654,37 +704,6 @@ impl ConfigState {
                 )));
             }
         };
-        let file_on_read = read_config_file(&self.config_path);
-        // An apply that leaves the list as this state knew it keeps the file's
-        // current list, so a stale snapshot cannot bring back a removed node.
-        // A file that cannot be read gives no current list to keep, and
-        // writing this state's could restore a removed node, so the apply is
-        // refused until the file is fixed. Parse structurally here without
-        // probing command plugins so an operator can still remove a broken one.
-        if new_config.private == self.config.private {
-            let on_disk_private = if self.config_path.exists() {
-                std::fs::read_to_string(&self.config_path)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|raw| mesh_llm_config::parse_config_toml(&raw))
-                    .map(|on_disk| on_disk.private)
-            } else {
-                Ok(MeshConfig::default().private)
-            };
-            match on_disk_private {
-                Ok(private) => new_config.private = private,
-                Err(error) => {
-                    record_config_operational_event(ConfigOperationalEvent::ApplyRejected);
-                    return ConfigApplyPreparation::Immediate(ApplyResult::PersistError(format!(
-                        "cannot read the current config file: {error:#}"
-                    )));
-                }
-            }
-        }
-        new_config.source_directory = self.config.source_directory.clone().or_else(|| {
-            std::path::absolute(&self.config_path)
-                .ok()
-                .and_then(|path| path.parent().map(Path::to_path_buf))
-        });
         let serialized_toml = raw_toml_override
             .is_none()
             .then(|| config_to_toml(&new_config).ok())
@@ -779,7 +798,9 @@ impl ConfigState {
                 record_config_operational_event(ConfigOperationalEvent::ApplyRejected);
                 ApplyResult::PersistError(error)
             }
-            ConfigPersistence::Persisted | ConfigPersistence::RevisionTrackingError(_) => {
+            ConfigPersistence::Persisted
+            | ConfigPersistence::InMemory
+            | ConfigPersistence::RevisionTrackingError(_) => {
                 if self.revision.checked_add(1) != Some(pending.revision) {
                     record_config_operational_event(ConfigOperationalEvent::ApplyRejected);
                     return ApplyResult::RevisionConflict {
@@ -795,7 +816,9 @@ impl ConfigState {
 
                 record_config_operational_event(ConfigOperationalEvent::ApplyAccepted);
                 match persistence {
-                    ConfigPersistence::Persisted => pending.applied_result(ConfigApplyMode::Staged),
+                    ConfigPersistence::Persisted | ConfigPersistence::InMemory => {
+                        pending.applied_result(ConfigApplyMode::Staged)
+                    }
                     ConfigPersistence::RevisionTrackingError(error) => {
                         ApplyResult::PersistedWithRevisionTrackingError {
                             revision: self.revision,
