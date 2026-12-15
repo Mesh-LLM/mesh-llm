@@ -84,12 +84,12 @@ pub mod task {
 
 #[cfg(feature = "serving")]
 pub use embedded_node::{
-    MeshMembershipConfig, MeshMembershipStatus, MeshNode, MeshNodeBuilder, MeshNodeStatus,
-    OpenAiClient,
+    MeshMembershipConfig, MeshMembershipStatus, MeshNode, MeshNodeBuilder, MeshNodeConfig,
+    MeshNodeStatus, OpenAiClient,
 };
 
 #[cfg(feature = "serving")]
-pub use mesh_llm_embedded_runtime::initialize_host_runtime;
+pub use mesh_llm_embedded_runtime::{config, initialize_host_runtime};
 
 #[cfg(feature = "console")]
 pub mod console {

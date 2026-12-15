@@ -119,9 +119,11 @@ async fn load_installed_native_runtime(cli: &Cli) {
 /// same local fit budget as `serve`, so they honour `gpu.host_ram_offload`
 /// from the config. An absent config leaves the default, off; an unreadable or
 /// invalid one fails the command, as it fails `serve`, rather than selecting
-/// against a budget the owner did not ask for.
+/// against a budget the owner did not ask for. Only `[gpu]` is read, so the
+/// config is not checked against plugin manifests: that check runs every
+/// configured plugin's executable, which these commands have no reason to start.
 fn apply_config_host_ram_offload(config_path: Option<&std::path::Path>) -> Result<()> {
-    let config = mesh_llm_host_runtime::command_support::plugin::load_config(config_path)?;
+    let config = mesh_llm_config::load_config(config_path)?;
     mesh_llm_system::capacity::set_process_host_ram_offload(
         config.gpu.host_ram_offload.unwrap_or(false),
     );

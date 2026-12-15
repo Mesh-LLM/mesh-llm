@@ -587,6 +587,14 @@ Switches:
 - `--detect-flavor`: re-detect the best host backend flavor before selecting the release bundle. Cannot be combined with `--flavor`.
 - `--auto-update`: available on most commands; when set, mesh-llm checks for a newer bundled release before proceeding.
 
+A mesh-llm installed by a package manager is updated there. When its directory
+isn't writable, the new-version notice says to update it with the package manager, or as the user who installed it, instead of suggesting
+`mesh-llm update` or the install script. Packagers who build from source can
+set `MESH_LLM_UPDATE_HINT` at build time, for example
+`MESH_LLM_UPDATE_HINT="Update mesh-llm with pacman."`: the notice then shows
+that text, and `mesh-llm update` and `--auto-update` refuse to replace the
+binary.
+
 ### `runtime`
 
 Inspect and manage installed native runtimes, or run supported owner-control

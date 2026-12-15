@@ -755,6 +755,16 @@ impl PluginConfigEditor<'_> {
         self
     }
 
+    /// Sets a plugin-owned option. The host validates it against the installed schema.
+    pub fn set_setting(
+        &mut self,
+        key: impl Into<String>,
+        value: impl Into<toml::Value>,
+    ) -> &mut Self {
+        self.plugin.settings.insert(key.into(), value.into());
+        self
+    }
+
     pub fn connect_timeout_secs(&mut self, seconds: u64) -> &mut Self {
         self.plugin.startup.connect_timeout_secs = Some(seconds);
         self

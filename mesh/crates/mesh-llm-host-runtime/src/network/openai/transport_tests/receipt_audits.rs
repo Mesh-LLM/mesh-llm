@@ -88,6 +88,7 @@ async fn start_node(
         enumerate_host: false,
         owner_config: None,
         config_path: None,
+        memory_config_state: None,
         local_mesh_requirements: crate::MeshRequirements::unrestricted(),
         identity: Some(mesh::ScopedNodeIdentity {
             key,
