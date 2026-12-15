@@ -36,6 +36,10 @@ pub(in crate::network::openai) struct StreamResume {
     continuation: Option<StreamContinuation>,
     /// Whether this request already resumed once.
     resumed: bool,
+    /// The response artifact capture of a stream held open for resume, so
+    /// the continuation completes the same artifact instead of recording the
+    /// stitched answer as never assembled.
+    response_capture: Option<crate::logging::OpenAiStreamArtifactCapture>,
 }
 
 /// What the caller received before the stream broke.
@@ -101,7 +105,9 @@ pub(in crate::network::openai) fn set_allowed(another_target: bool, raw: &[u8]) 
     set_allowed_when(another_target && enabled(), raw);
 }
 
-fn set_allowed_when(possible: bool, raw: &[u8]) {
+/// The env-free form of [`set_allowed`]: arm resume for `raw` directly. Used
+/// here and by tests that must not depend on the process environment.
+pub(in crate::network::openai) fn set_allowed_when(possible: bool, raw: &[u8]) {
     let body = possible
         .then(|| request_parts(raw).map(|(_, body)| body))
         .flatten();
@@ -204,6 +210,19 @@ pub(in crate::network::openai) fn record_delivered(delivered: DeliveredStream) {
 
 pub(in crate::network::openai) fn take_delivered() -> Option<DeliveredStream> {
     with(|state| state.delivered.take()).flatten()
+}
+
+/// Keep the held stream's response artifact capture for its continuation.
+pub(in crate::network::openai) fn stash_response_capture(
+    capture: Option<crate::logging::OpenAiStreamArtifactCapture>,
+) {
+    with(|state| state.response_capture = capture);
+}
+
+/// Take the held stream's response artifact capture, if one was stashed.
+pub(in crate::network::openai) fn take_response_capture()
+-> Option<crate::logging::OpenAiStreamArtifactCapture> {
+    with(|state| state.response_capture.take()).flatten()
 }
 
 pub(in crate::network::openai) fn begin_continuation(continuation: StreamContinuation) {

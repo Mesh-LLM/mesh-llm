@@ -166,16 +166,18 @@ fn continue_chunk(
 /// resume this stream (`resumable`), a host silent past the idle limit, or a
 /// broken read, counts as an early end (0): an abruptly killed peer is
 /// otherwise only noticed at the transport's idle timeout, tens of seconds
-/// later. Before the first content the host may still be prefilling, so no
-/// limit applies; a stream that cannot be resumed keeps waiting and keeps
-/// its read errors.
+/// later. A stream that cannot be handed over — nothing delivered yet, a
+/// spent output cap, a finished choice, resume off — keeps waiting and keeps
+/// its read errors, so the caller sees the real failure instead of an early
+/// end nothing could have continued.
 async fn read_resumable<R: AsyncRead + Unpin>(
     reader: &mut R,
     chunk: &mut [u8],
     output_seen: bool,
     resumable: bool,
+    idle_limit: Option<std::time::Duration>,
 ) -> Result<usize> {
-    let idle_limit = stream_resume::idle_limit().filter(|_| output_seen && resumable);
+    let idle_limit = idle_limit.filter(|_| output_seen && resumable);
     let read = match idle_limit {
         Some(limit) => match tokio::time::timeout(limit, reader.read(chunk)).await {
             Ok(read) => read,
@@ -198,6 +200,18 @@ async fn read_resumable<R: AsyncRead + Unpin>(
     }
 }
 
+/// Whether this attempt's stream can still be handed to another target:
+/// resume is on, no choice has finished, the caller already received
+/// content, and the request's output cap leaves room to continue. Only such
+/// a stream may convert silence or a broken read into an early end; one that
+/// cannot be handed over keeps its read errors so the failure stays visible.
+fn can_hand_off_stream(assembly: &StreamedChatAssembly, delivered: &DeliveredCount) -> bool {
+    stream_resume::allowed()
+        && assembly.resumable()
+        && !assembly.content().is_empty()
+        && stream_resume::budget_left_after(delivered.tokens())
+}
+
 /// With another target left and content already sent, hand what the caller
 /// received to the route loop, which continues the stream elsewhere.
 fn hold_for_resume(
@@ -205,14 +219,10 @@ fn hold_for_resume(
     identity: Option<StreamIdentity>,
     delivered: DeliveredCount,
 ) -> bool {
-    if !stream_resume::allowed() || !assembly.resumable() || assembly.content().is_empty() {
+    if !can_hand_off_stream(assembly, &delivered) {
         return false;
     }
     let completion_tokens = delivered.tokens();
-    // A spent output cap leaves nothing to continue: end the stream as before.
-    if !stream_resume::budget_left_after(completion_tokens) {
-        return false;
-    }
     let (id, created, model) = identity.unwrap_or_default();
     stream_resume::record_delivered(stream_resume::DeliveredStream {
         content: assembly.content().to_string(),
@@ -242,6 +252,50 @@ async fn open_client_stream(
     let capture = route_observer.begin_stream_response_capture();
     route_observer.stream_started(None);
     Ok(capture)
+}
+
+/// Build the synthetic 200 header, open the caller's stream for the relayed
+/// events, and pick the response artifact capture: a continuation writes into
+/// the caller's already open stream, so it inherits the capture stashed when
+/// that stream was held for resume; a fresh attempt keeps the one it opened.
+async fn open_relayed_stream(
+    tcp_stream: &mut ClientStream,
+    parsed: &crate::network::openai::response::probe::ParsedResponseHeaders,
+    served_by: Option<&str>,
+    request_id: RequestId,
+    continuing: bool,
+    route_observer: OpenAiRouteObserver<'_>,
+) -> Result<Option<crate::logging::OpenAiStreamArtifactCapture>> {
+    let mut header = String::from(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nCache-Control: no-cache\r\n",
+    );
+    append_capsule_nonce_headers(
+        &mut header,
+        parsed.client_nonce.as_deref(),
+        parsed.nonce_origin.as_deref(),
+    );
+    parsed.served_model.append_to(&mut header);
+    append_mesh_served_by_header(&mut header, served_by);
+    append_mesh_request_id_header(&mut header, request_id);
+    header.push_str("Connection: close\r\n\r\n");
+    let capture = open_client_stream(tcp_stream, &header, continuing, route_observer).await?;
+    Ok(if continuing {
+        stream_resume::take_response_capture()
+    } else {
+        capture
+    })
+}
+
+/// The assembly a streaming attempt starts from: a continuation's digest must
+/// cover what the caller received from the lost host too, not only this
+/// attempt's output.
+fn initial_assembly(
+    continuation: Option<&stream_resume::StreamContinuation>,
+) -> StreamedChatAssembly {
+    match continuation {
+        Some(continuation) => StreamedChatAssembly::continuing(&continuation.delivered_content),
+        None => StreamedChatAssembly::default(),
+    }
 }
 
 /// Relay a streaming chat-completions upstream response, normalizing tool-call ids.
@@ -300,30 +354,19 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
 
     let mut carry = String::from_utf8_lossy(&probe.buffered[parsed.header_end..]).to_string();
     let mut state = ChatStreamNormalizationState::default();
-    // A continuation's digest must cover what the caller received from the
-    // lost host too, not only this attempt's output.
-    let mut assembly = continuation
-        .as_ref()
-        .map_or_else(StreamedChatAssembly::default, |continuation| {
-            StreamedChatAssembly::continuing(&continuation.delivered_content)
-        });
+    let mut assembly = initial_assembly(continuation.as_ref());
     let mut observed_usage = None;
     let mut pending_usage = None;
     let mut observed_cache_cost = None;
-    let mut header = String::from(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nCache-Control: no-cache\r\n",
-    );
-    append_capsule_nonce_headers(
-        &mut header,
-        parsed.client_nonce.as_deref(),
-        parsed.nonce_origin.as_deref(),
-    );
-    parsed.served_model.append_to(&mut header);
-    append_mesh_served_by_header(&mut header, served_by);
-    append_mesh_request_id_header(&mut header, request_id);
-    header.push_str("Connection: close\r\n\r\n");
-    let mut response_capture =
-        open_client_stream(tcp_stream, &header, continuation.is_some(), route_observer).await?;
+    let mut response_capture = open_relayed_stream(
+        tcp_stream,
+        &parsed,
+        served_by,
+        request_id,
+        continuation.is_some(),
+        route_observer,
+    )
+    .await?;
     let mut identity: Option<StreamIdentity> = None;
     let mut delivered = DeliveredCount::default();
 
@@ -379,8 +422,15 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         }
 
         let mut chunk = [0u8; 8192];
-        let resumable = stream_resume::allowed() && assembly.resumable();
-        let n = read_resumable(reader, &mut chunk, delivered.content_frames > 0, resumable).await?;
+        let resumable = can_hand_off_stream(&assembly, &delivered);
+        let n = read_resumable(
+            reader,
+            &mut chunk,
+            delivered.content_frames > 0,
+            resumable,
+            stream_resume::idle_limit(),
+        )
+        .await?;
         if n == 0 {
             break;
         }
@@ -393,8 +443,16 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
 
     // Truncated with another target left: keep the caller's stream open and
     // hand what it received to the route loop, which continues it elsewhere.
+    // No parent stream_error here: the continuation attempt completes the
+    // same lifecycle, and a stream_error would reject its StreamCompleted
+    // event. The transport emits the parent stream error only when no
+    // continuation commits (the exhaustion and admission-rejection close
+    // paths).
     if !done_seen && !upstream_error_seen && hold_for_resume(&assembly, identity, delivered) {
-        route_observer.stream_error("upstream_stream_incomplete");
+        // Keep the response artifact capture so the stitched answer the
+        // continuation produces completes it instead of recording the whole
+        // response as never assembled.
+        stream_resume::stash_response_capture(response_capture.take());
         return Ok(RouteAttemptResult::CommittedStreamFailure {
             status_code: 200,
             cause: CommittedStreamFailureCause::Truncated,
@@ -417,6 +475,8 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::network::openai::response::common::RelayIoError;
+    use crate::network::openai::response::stream_resume::with_stream_resume;
     use serde_json::json;
 
     fn frames(watermarks: bool) -> String {
@@ -630,36 +690,195 @@ mod tests {
 
     #[tokio::test]
     async fn a_stream_that_cannot_resume_keeps_its_read_error() {
+        use std::time::Duration;
         let mut buffer = [0u8; 16];
         assert!(
-            read_resumable(&mut BrokenRead, &mut buffer, true, false)
+            read_resumable(&mut BrokenRead, &mut buffer, true, false, None)
                 .await
                 .is_err()
         );
         assert_eq!(
-            read_resumable(&mut BrokenRead, &mut buffer, true, true)
-                .await
-                .unwrap(),
+            read_resumable(
+                &mut BrokenRead,
+                &mut buffer,
+                true,
+                true,
+                Some(Duration::from_secs(10))
+            )
+            .await
+            .unwrap(),
             0
         );
     }
 
     #[tokio::test(start_paused = true)]
     async fn the_idle_limit_applies_only_to_a_resumable_stream() {
+        use std::time::Duration;
         let (mut silent, _keep_open) = tokio::io::duplex(16);
         let mut buffer = [0u8; 16];
         assert_eq!(
-            read_resumable(&mut silent, &mut buffer, true, true)
-                .await
-                .unwrap(),
+            read_resumable(
+                &mut silent,
+                &mut buffer,
+                true,
+                true,
+                Some(Duration::from_millis(20))
+            )
+            .await
+            .unwrap(),
             0
         );
-        let waiting = read_resumable(&mut silent, &mut buffer, true, false);
+        let waiting = read_resumable(
+            &mut silent,
+            &mut buffer,
+            true,
+            false,
+            Some(Duration::from_millis(20)),
+        );
         assert!(
-            tokio::time::timeout(std::time::Duration::from_secs(60), waiting)
+            tokio::time::timeout(Duration::from_secs(60), waiting)
                 .await
                 .is_err(),
             "a stream that cannot resume waits for its host"
         );
+    }
+
+    fn resume_request(max_tokens: u64) -> Vec<u8> {
+        let body = json!({
+            "stream": true,
+            "max_tokens": max_tokens,
+            "messages": [{"role": "user", "content": "Count."}]
+        })
+        .to_string();
+        format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes()
+    }
+
+    /// An upstream that serves its bytes, then breaks the connection.
+    struct PrefixThenBroken(Vec<u8>);
+
+    impl AsyncRead for PrefixThenBroken {
+        fn poll_read(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            let this = self.get_mut();
+            if this.0.is_empty() {
+                return std::task::Poll::Ready(Err(std::io::Error::from(
+                    std::io::ErrorKind::ConnectionReset,
+                )));
+            }
+            let n = this.0.len().min(buf.remaining());
+            let bytes: Vec<u8> = this.0.drain(..n).collect();
+            buf.put_slice(&bytes);
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    /// Relay `reader` as a streamed chat response with stream-resume armed
+    /// from `resume_raw`, so tests can pin the hand-off eligibility without
+    /// depending on the process environment.
+    async fn relay_stream<R: AsyncRead + Unpin + Send + 'static>(
+        reader: R,
+        resume_raw: Option<Vec<u8>>,
+    ) -> (String, Result<RouteAttemptResult>) {
+        let header =
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            with_stream_resume(async move {
+                if let Some(raw) = resume_raw {
+                    stream_resume::set_allowed_when(true, &raw);
+                }
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut client = ClientStream::from(socket);
+                let mut reader = reader;
+                relay_normalized_chat_completion_stream(
+                    &mut client,
+                    &mut reader,
+                    ResponseProbe {
+                        buffered: header.to_vec(),
+                        header_end: header.len(),
+                        status_code: 200,
+                        retryable_context_overflow: false,
+                    },
+                    ResponseRetryPolicy::next_target_available(false),
+                    None,
+                    OpenAiRouteObserver::default(),
+                    RequestId::new(),
+                )
+                .await
+            })
+            .await
+        });
+        let mut socket = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let mut bytes = Vec::new();
+        let _ = socket.read_to_end(&mut bytes).await;
+        (
+            String::from_utf8_lossy(&bytes).into_owned(),
+            task.await.unwrap(),
+        )
+    }
+
+    fn result_is_upstream_read_error(result: Result<RouteAttemptResult>) -> bool {
+        let Some(error) = result.err() else {
+            return false;
+        };
+        let Some(relay_error) =
+            error.downcast_ref::<crate::network::openai::response::common::RelayIoError>()
+        else {
+            return false;
+        };
+        matches!(relay_error, RelayIoError::UpstreamRead(_))
+    }
+
+    #[tokio::test]
+    async fn a_broken_read_before_first_content_keeps_its_error() {
+        let (wire, result) = relay_stream(PrefixThenBroken(vec![]), Some(resume_request(40))).await;
+        assert!(
+            result_is_upstream_read_error(result),
+            "a broken read before the first content must surface as an upstream read error"
+        );
+        assert!(!wire.contains("[DONE]"));
+    }
+
+    #[tokio::test]
+    async fn a_broken_read_after_the_cap_keeps_its_error() {
+        // Two content frames spend the request's `max_tokens: 2` cap, so
+        // nothing can continue this stream: the broken read must surface as
+        // an upstream read error instead of a quiet early end.
+        let body = format!("data: {}\n\ndata: {}\n\n", chunk("one"), chunk("two"));
+        let (wire, result) =
+            relay_stream(PrefixThenBroken(body.into_bytes()), Some(resume_request(2))).await;
+        assert!(
+            result_is_upstream_read_error(result),
+            "a broken read on a spent cap must surface as an upstream read error"
+        );
+        assert!(wire.contains("one") && wire.contains("two"));
+        assert!(!wire.contains("[DONE]"));
+    }
+
+    #[tokio::test]
+    async fn a_committed_stream_with_budget_left_is_still_held_for_resume() {
+        let body = format!("data: {}\n\n", chunk("partial"));
+        let (wire, result) = relay_stream(
+            std::io::Cursor::new(body.into_bytes()),
+            Some(resume_request(40)),
+        )
+        .await;
+        assert!(matches!(
+            result.unwrap(),
+            RouteAttemptResult::CommittedStreamFailure {
+                cause: CommittedStreamFailureCause::Truncated,
+                ..
+            }
+        ));
+        assert!(wire.contains("partial"));
+        assert!(!wire.contains("[DONE]"));
     }
 }

@@ -496,8 +496,15 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
                 // A plugin said no to this peer, not to the request: try the next.
                 SelectedRouteAdmission::NextCandidate => continue,
                 SelectedRouteAdmission::Rejected(outcome) => {
-                    return end_rejected_route(&node, model, &mut tcp_stream, &state, outcome)
-                        .await;
+                    return end_rejected_route(
+                        &node,
+                        model,
+                        &mut tcp_stream,
+                        &state,
+                        route_observer,
+                        outcome,
+                    )
+                    .await;
                 }
             };
         // Only a contacted candidate is an attempt: a skipped one must not
@@ -521,14 +528,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
                 served_by: served_by_header,
                 peer_served_model_sink,
                 trust: request.trust,
-                receipt_audit: receipt_audit_attempt_id
-                    .zip(request.exchange_observation_id.as_deref())
-                    .map(|(attempt_id, observation_id)| {
-                        super::super::response::ReceiptAuditAttempt {
-                            observation_id,
-                            attempt_id,
-                        }
-                    }),
+                receipt_audit: receipt_audit_attempt(receipt_audit_attempt_id, request),
             },
         )
         .await;
@@ -635,6 +635,22 @@ fn resume_after_attempt(attempt_result: &RouteAttemptResult, raw: &[u8]) -> Opti
     Some(resumed)
 }
 
+/// Pair the admission's receipt-audit attempt id with the request's exchange
+/// observation id, when both are present.
+fn receipt_audit_attempt(
+    attempt_id: Option<uuid::Uuid>,
+    request: &BufferedHttpRequest,
+) -> Option<super::super::response::ReceiptAuditAttempt<'_>> {
+    attempt_id
+        .zip(request.exchange_observation_id.as_deref())
+        .map(
+            |(attempt_id, observation_id)| super::super::response::ReceiptAuditAttempt {
+                observation_id,
+                attempt_id,
+            },
+        )
+}
+
 /// An admission refusal ends the route with `outcome`. During a continuation
 /// the caller already has its 200 head and the refusal wrote nothing into
 /// the stream, so end that stream here, as an exhausted resume does.
@@ -643,9 +659,13 @@ async fn end_rejected_route(
     model: &str,
     tcp_stream: &mut ClientStream,
     state: &RouteModelState,
+    route_observer: OpenAiRouteObserver<'_>,
     outcome: RouteDispatchOutcome,
 ) -> RouteDispatchOutcome {
     if stream_resume::continuation().is_some() {
+        // The held stream ends without completing: record that on the parent
+        // lifecycle, whose stream_error the hand-off deliberately skipped.
+        route_observer.stream_error("upstream_stream_incomplete");
         close_held_stream(tcp_stream).await;
         record_route_model_unavailable(node, model, state.attempts);
     }
