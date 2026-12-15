@@ -174,6 +174,8 @@ pub(super) struct SplitTopologyCoordinator {
     /// The coordinator then only watches for enough eligible peers to plan a
     /// split again, and asks the runtime loop to relaunch it.
     pub(super) fallen_back: bool,
+    /// Holds back a relaunch onto a plan the runtime loop just declined.
+    pub(super) return_retry: super::return_retry::ReturnRetryGate<iroh::EndpointId>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -738,7 +740,16 @@ impl SplitTopologyCoordinator {
             self.local_source_required,
         )
         .await;
-        if self.replan_candidate(reason, &snapshot, &[]).is_none() {
+        let Some(candidate) = self.replan_candidate(reason, &snapshot, &[]) else {
+            return true;
+        };
+        let stage_nodes = split_stage_node_signature(&candidate.generation.stages);
+        if !self.return_retry.allows(&stage_nodes, Instant::now()) {
+            tracing::debug!(
+                model_ref = self.model_ref,
+                reason,
+                "split relaunch onto the plan that was just declined is backing off"
+            );
             return true;
         }
         tracing::info!(
@@ -748,6 +759,10 @@ impl SplitTopologyCoordinator {
             "split peers are back after a local fallback; requesting split relaunch"
         );
         let requested = self.request_return_to_split(reason).await;
+        if matches!(requested, Ok(false)) {
+            self.return_retry
+                .record_decline(stage_nodes, Instant::now());
+        }
         self.keep_watching_after_return_request(reason, requested)
     }
 

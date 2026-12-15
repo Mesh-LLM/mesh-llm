@@ -639,8 +639,14 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
         )
         .await
         else {
+            let stopped_while_returning = pending_return.is_some() && *stop_rx.borrow();
             if let Some(pending) = pending_return.take() {
                 pending.abandon();
+            }
+            if stopped_while_returning {
+                // A stop requested while waiting to return to the split is
+                // the stop the user asked for, not a failed launch.
+                return;
             }
             if let Some(load_op) = load_op.take() {
                 load_op.load_failed(&params.model_ref);

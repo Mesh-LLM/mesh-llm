@@ -6,6 +6,7 @@ mod coordinator;
 mod loading;
 mod receipts;
 mod recovery;
+mod return_retry;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -364,6 +365,7 @@ pub(super) async fn start_runtime_split_model(
         stage_loss_first_seen: None,
         previously_unavailable_stage_nodes: Vec::new(),
         fallen_back: false,
+        return_retry: return_retry::ReturnRetryGate::default(),
         auto_balance: (spec.placement.closed_loop && !topology_locked).then(|| {
             auto_balance::AutoBalanceController::new(
                 auto_balance::AutoBalanceControllerConfig::from_env(),
