@@ -35,6 +35,7 @@ ninja && ninja install
 ## Build the runtime and host
 
 ```bash
+cd <path-to-your-mesh-llm-checkout>      # the tt-metal build above ends in its build/ directory
 export TT_METAL_HOME=~/tenstorrent/tt-metal-jul2026
 scripts/skippy-source.sh --ref pull/469     # see below
 just runtime release metalium           # -> target/release/native-runtimes
@@ -127,7 +128,7 @@ parallel = 1             # one KV cache of ctx_size, not four
 ```
 
 ```bash
-mesh-llm --llama-flavor metalium serve --local-model-only --config config.toml --gguf "$(pwd)/Qwen3-32B-Q8_0.gguf"
+./target/release/mesh-llm --llama-flavor metalium serve --local-model-only --config config.toml --gguf "$(pwd)/Qwen3-32B-Q8_0.gguf"
 ```
 
 With this setup it generates at about 4.3 t/s and reads prompts at about 46 t/s; a 5,000-token
