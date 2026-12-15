@@ -580,9 +580,9 @@ impl StageControlState {
         // A wedged worker can hold shutdown open indefinitely. Waiting for it
         // here would stall every later command on this node, so park the
         // stage and answer; it stays tracked until shutdown completes.
-        match tokio::time::timeout(STAGE_STOP_WAIT, existing.server.join()).await {
-            Ok(result) => result?,
-            Err(_) => {
+        match wait_or_park(&mut existing, STAGE_STOP_WAIT).await {
+            Some(result) => result?,
+            None => {
                 status.error = Some(STAGE_SHUTDOWN_PENDING.to_string());
                 status.shutdown_generation = stop.shutdown_generation;
                 self.draining.push(existing);
@@ -607,23 +607,17 @@ impl StageControlState {
 
     /// Drop parked stages whose shutdown has finished since the last command.
     fn reap_draining(&mut self) {
-        self.draining.retain_mut(|stage| {
-            futures_util::FutureExt::now_or_never(stage.server.join()).is_none()
-        });
+        reap_parked(&mut self.draining);
     }
 
     /// The stall error of any running stage on this node.
     fn local_stall_error(&self) -> Option<String> {
-        if !self.draining.is_empty() {
-            return Some(STAGE_SHUTDOWN_PENDING.to_string());
-        }
-        self.stages.values().find_map(|stage| {
-            with_local_stall(
-                StageRuntimeState::Ready,
-                stage.server.status().local_execution_busy_for,
-            )
-            .1
-        })
+        load_refusal(
+            !self.draining.is_empty(),
+            self.stages
+                .values()
+                .map(|stage| stage.server.status().local_execution_busy_for),
+        )
     }
 
     fn statuses(&self, filter: &StageStatusFilter) -> Vec<StageStatusSnapshot> {
@@ -1004,6 +998,43 @@ const STAGE_LOCAL_STALL_BUDGET: Duration = Duration::from_secs(60);
 
 /// How long a stop waits for its stage to shut down before parking it.
 const STAGE_STOP_WAIT: Duration = Duration::from_secs(5);
+
+/// A stage whose shutdown can be awaited; abstracted so parking is testable.
+trait StageShutdown {
+    async fn join_shutdown(&mut self) -> Result<()>;
+}
+
+impl StageShutdown for RunningStage {
+    async fn join_shutdown(&mut self) -> Result<()> {
+        self.server.join().await
+    }
+}
+
+/// Wait up to `wait` for a stage whose shutdown was requested. `None` means
+/// it is still shutting down and the caller should park it.
+async fn wait_or_park<S: StageShutdown>(stage: &mut S, wait: Duration) -> Option<Result<()>> {
+    tokio::time::timeout(wait, stage.join_shutdown()).await.ok()
+}
+
+/// Drop parked stages whose shutdown has completed.
+fn reap_parked<S: StageShutdown>(parked: &mut Vec<S>) {
+    parked
+        .retain_mut(|stage| futures_util::FutureExt::now_or_never(stage.join_shutdown()).is_none());
+}
+
+/// Why this node must refuse a stage load, if it must: a parked stage still
+/// shutting down, or a running stage stalled in local execution.
+fn load_refusal(
+    parked: bool,
+    busy_fors: impl IntoIterator<Item = Option<Duration>>,
+) -> Option<String> {
+    if parked {
+        return Some(STAGE_SHUTDOWN_PENDING.to_string());
+    }
+    busy_fors
+        .into_iter()
+        .find_map(|busy| with_local_stall(StageRuntimeState::Ready, busy).1)
+}
 
 const STAGE_SHUTDOWN_PENDING: &str = "stage shutdown is still waiting on a stalled worker";
 

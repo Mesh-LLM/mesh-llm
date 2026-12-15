@@ -777,3 +777,52 @@ fn short_local_turns_and_idle_workers_keep_their_lifecycle_state() {
         StageRuntimeState::Stopping
     );
 }
+
+/// Shutdown that completes only once its worker is released.
+struct WedgedShutdown(Option<oneshot::Receiver<()>>);
+
+impl StageShutdown for WedgedShutdown {
+    async fn join_shutdown(&mut self) -> Result<()> {
+        if let Some(release) = self.0.as_mut() {
+            let _ = release.await;
+            self.0 = None;
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_wedged_stop_is_parked_refuses_loads_and_is_reaped_after_release() {
+    let (release, wedged) = oneshot::channel();
+    let mut stage = WedgedShutdown(Some(wedged));
+    assert!(
+        wait_or_park(&mut stage, STAGE_STOP_WAIT).await.is_none(),
+        "must park"
+    );
+    let mut parked = vec![stage];
+
+    reap_parked(&mut parked);
+    assert_eq!(parked.len(), 1, "still wedged");
+    assert_eq!(
+        load_refusal(!parked.is_empty(), [None]).as_deref(),
+        Some(STAGE_SHUTDOWN_PENDING)
+    );
+
+    release.send(()).unwrap();
+    reap_parked(&mut parked);
+    assert!(parked.is_empty(), "reaped once shutdown completes");
+    assert_eq!(
+        load_refusal(false, [None, Some(Duration::from_secs(1))]),
+        None
+    );
+    assert!(load_refusal(false, [Some(STAGE_LOCAL_STALL_BUDGET)]).is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_prompt_stop_is_not_parked() {
+    let mut stage = WedgedShutdown(None);
+    assert!(matches!(
+        wait_or_park(&mut stage, STAGE_STOP_WAIT).await,
+        Some(Ok(()))
+    ));
+}

@@ -1593,6 +1593,13 @@ async fn load_split_runtime_generation_stops_candidate_stages_after_partial_load
         error_chain.contains("injected stage load failure"),
         "unexpected error: {error_chain}"
     );
+    assert!(
+        node.stage_runtime_statuses()
+            .await
+            .iter()
+            .all(|status| status.topology_id != "candidate-topology"),
+        "a failed candidate must not leave stage statuses behind"
+    );
 
     let requests = requests.lock().unwrap();
     let claim_count = requests

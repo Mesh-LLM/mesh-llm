@@ -311,6 +311,11 @@ pub(super) async fn load_split_runtime_generation(
     match &result {
         Ok(_) => topology_op.ready(),
         Err(_) => {
+            // A candidate that never came up must not leave its `starting` or
+            // `failed` stage statuses behind; each retry would add more.
+            spec.node
+                .withdraw_stage_topology(&spec.generation.topology_id, &spec.generation.run_id)
+                .await;
             topology_op.unavailable(mesh_llm_runtime_event_contracts::ReasonCode::StageUnavailable)
         }
     }
