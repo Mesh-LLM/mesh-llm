@@ -177,6 +177,25 @@ async fn the_window_ends_at_its_deadline_despite_further_changes() {
     chatter.await.unwrap();
 }
 
+/// The replan's status refresh skips `lost()`. A worker that reconnects fast
+/// under the same ID and answers again must drop out of that list, or its
+/// status would never be refreshed and it could not be planned again.
+#[test]
+fn a_restored_worker_is_refreshed_again() {
+    let mut liveness = StageLiveness::default();
+    liveness.record(1u8, false);
+    liveness.record(1, false);
+    assert_eq!(liveness.lost(), &[1], "skipped by the refresh while lost");
+
+    liveness.observe(&[0]);
+    assert_eq!(liveness.returning(&[0, 1]), vec![1]);
+    liveness.restore(&1);
+    assert!(
+        liveness.lost().is_empty(),
+        "no longer skipped once it answered"
+    );
+}
+
 #[test]
 fn clear_forgets_departed_nodes() {
     let mut liveness = StageLiveness::default();
