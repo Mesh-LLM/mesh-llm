@@ -93,8 +93,10 @@ pub async fn route_model_request(
         peer_served_model_sink: context.peer_served_model_sink,
         served_by_node_id: context.served_by_node_id,
     };
-    crate::network::openai::response::stream_resume::with_stream_resume(route_model_request_inner(
-        args,
+    // Boxed: the resume scope wraps the whole route loop, and that future on
+    // the caller's stack overflows a 1 MiB Windows test thread.
+    crate::network::openai::response::stream_resume::with_stream_resume(Box::pin(
+        route_model_request_inner(args),
     ))
     .await
 }
