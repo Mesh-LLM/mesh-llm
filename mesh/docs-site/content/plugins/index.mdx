@@ -50,8 +50,9 @@ mesh-llm plugins search database
 
 `mesh-llm setup` offers the catalog's `recommended` set: an interactive terminal
 shows a check-list and installs what you keep, while a non-interactive run
-(`--yes`, `--no-interactive`, or no terminal) installs the whole set unless you
-pass `--skip-plugin-install`. List the sets with
+(`--yes`, `--no-interactive`, or no terminal) installs the whole set the first time on a machine
+unless you pass `--skip-plugin-install` (a later run does not put back a plugin
+you removed; `mesh-llm plugins sets install recommended` does). List the sets with
 `mesh-llm plugins sets list`; [Plugin sets](/docs/plugins/plugin-sets/) covers
 the whole flow, including upgrades. The catalog holds metadata only — archives
 come from GitHub. To add a plugin or a set to it, see

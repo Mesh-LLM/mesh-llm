@@ -42,11 +42,45 @@ pub(crate) fn read_offered(store_root: &Path) -> Result<Record> {
 /// Merge `entries` into the record. The file is replaced by rename so a crash
 /// never leaves a torn record.
 pub(crate) fn record_offered(store_root: &Path, entries: &[(String, Standing)]) -> Result<()> {
-    if entries.is_empty() {
+    update_record(store_root, |record| {
+        record.extend(entries.iter().cloned());
+        !entries.is_empty()
+    })
+}
+
+/// An Esc at the picker is an offer on a machine with no record, so a later
+/// `setup --yes` does not install the set, but it must not erase what the
+/// record already says: a `failed` member stays failed and is retried.
+pub(crate) fn record_unseen(store_root: &Path, entries: &[(String, Standing)]) -> Result<()> {
+    update_record(store_root, |record| {
+        let before = record.len();
+        for (name, standing) in entries {
+            record.entry(name.clone()).or_insert(*standing);
+        }
+        record.len() != before
+    })
+}
+
+/// A plugin installed by hand (`plugins install`) after setup's install of it
+/// failed is no longer failed: without this a later removal would be undone by
+/// the next unattended run. A plugin with no entry, or already done, is left.
+pub(crate) fn mark_installed(store_root: &Path, name: &str) -> Result<()> {
+    update_record(store_root, |record| match record.get_mut(name) {
+        Some(standing @ Standing::Failed) => {
+            *standing = Standing::Done;
+            true
+        }
+        _ => false,
+    })
+}
+
+/// Read the record, let `change` edit it, and replace the file only when it
+/// reports a change.
+fn update_record(store_root: &Path, change: impl FnOnce(&mut Record) -> bool) -> Result<()> {
+    let mut record = read_offered(store_root)?;
+    if !change(&mut record) {
         return Ok(());
     }
-    let mut record = read_offered(store_root)?;
-    record.extend(entries.iter().cloned());
     std::fs::create_dir_all(store_root)
         .with_context(|| format!("create {}", store_root.display()))?;
     let path = store_root.join(OFFERED_FILE);

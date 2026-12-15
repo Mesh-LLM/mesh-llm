@@ -343,7 +343,11 @@ pub async fn run_optional_plugin_phase(
                 };
                 if choice.selected.is_empty() {
                     let _ = writeln!(err, "ℹ️  No plugins kept; nothing installed.");
-                    record_offer(&options.store_root, &choice.offered, &choice.selected, None);
+                    if choice.aborted {
+                        record_unseen_offer(&options.store_root, &choice.offered);
+                    } else {
+                        record_offer(&options.store_root, &choice.offered, &choice.selected, None);
+                    }
                     return Ok(OptionalPluginResult::Skipped);
                 }
                 let result =
@@ -439,11 +443,38 @@ fn record_offer(
     }
 }
 
+/// Record an Esc: members the record has not seen are done (the machine has
+/// been offered the set), every standing already recorded stays as it is.
+fn record_unseen_offer(
+    store_root: &std::path::Path,
+    offered: &[mesh_llm_plugin_manager::SetMemberStatus],
+) {
+    let entries: Vec<_> = offered
+        .iter()
+        .map(|member| {
+            (
+                member.name.clone(),
+                crate::setup::offered_plugins::Standing::Done,
+            )
+        })
+        .collect();
+    if let Err(error) = crate::setup::offered_plugins::record_unseen(store_root, &entries) {
+        let _ = writeln!(
+            mesh_llm_events::console_err(),
+            "⚠️  Could not record the offered plugins ({error:#}); a later `setup --yes` may \
+             offer them again."
+        );
+    }
+}
+
 /// What an offer decided: the members to install, and every member whose
 /// standing in the record this run changes.
 struct Choice {
     selected: std::collections::BTreeSet<String>,
     offered: Vec<mesh_llm_plugin_manager::SetMemberStatus>,
+    /// Esc at the picker: counts as the offer, but changes no standing the
+    /// record already holds.
+    aborted: bool,
 }
 
 /// Decide what an offer installs. An unattended run, and a terminal that
@@ -464,10 +495,14 @@ fn choose_members(
         return auto(members, AutoNote::Unattended, &mut err);
     }
     let rows = crate::setup::plugin_disclosure::plugin_rows(&members);
+    let mut aborted = false;
     let checks =
         match crate::setup::picker::multi_select(crate::setup::picker::PICKER_MESSAGE, &rows) {
             crate::setup::picker::PickerOutcome::Kept(checks) => checks,
-            crate::setup::picker::PickerOutcome::Aborted => vec![false; rows.len()],
+            crate::setup::picker::PickerOutcome::Aborted => {
+                aborted = true;
+                vec![false; rows.len()]
+            }
             // No picker here: a terminal's limits are not a decline, but nobody
             // can answer either, so it follows the unattended rules.
             crate::setup::picker::PickerOutcome::Unavailable => {
@@ -488,6 +523,7 @@ fn choose_members(
     Ok(Choice {
         selected,
         offered: members,
+        aborted,
     })
 }
 
@@ -536,6 +572,7 @@ fn auto_scope(
     Ok(Choice {
         selected: install.iter().map(|member| member.name.clone()).collect(),
         offered,
+        aborted: false,
     })
 }
 
@@ -1174,6 +1211,60 @@ mod tests {
             &Err(anyhow::anyhow!("install metadata unreadable")),
         );
         assert_eq!(plan_names(members, root.path()).0, vec!["capsules"]);
+    }
+
+    #[test]
+    fn esc_keeps_a_failed_member_failed_and_still_counts_as_the_offer_on_a_fresh_machine() {
+        let members = recommended_members(tempfile::tempdir().unwrap().path());
+        // A fresh machine: Esc is the offer, so `setup --yes` installs nothing.
+        let fresh = tempfile::tempdir().unwrap();
+        record_unseen_offer(fresh.path(), &members);
+        assert_eq!(plan_names(members.clone(), fresh.path()), (vec![], vec![]));
+        // An install failed earlier: Esc leaves it failed, so it is retried.
+        let failed = tempfile::tempdir().unwrap();
+        let broken = Ok(SetInstallResult {
+            installed: Vec::new(),
+            failed: vec![("capsules".into(), "download failed".into())],
+            skipped: Vec::new(),
+        });
+        record_offer(
+            failed.path(),
+            &members,
+            &selected(&["capsules"]),
+            Some(&broken),
+        );
+        record_unseen_offer(failed.path(), &members);
+        assert_eq!(plan_names(members, failed.path()).0, vec!["capsules"]);
+    }
+
+    #[test]
+    fn a_failed_member_installed_by_hand_and_then_removed_stays_removed() {
+        let root = tempfile::tempdir().unwrap();
+        let members = recommended_members(root.path());
+        let broken = Ok(SetInstallResult {
+            installed: Vec::new(),
+            failed: vec![("capsules".into(), "download failed".into())],
+            skipped: Vec::new(),
+        });
+        record_offer(
+            root.path(),
+            &members,
+            &selected(&["capsules"]),
+            Some(&broken),
+        );
+        // `plugins install capsules` lands; the operator deletes it later.
+        crate::setup::offered_plugins::mark_installed(root.path(), "capsules").unwrap();
+        assert_eq!(plan_names(members.clone(), root.path()), (vec![], vec![]));
+        // A plugin nobody installed since is still retried.
+        let untouched = tempfile::tempdir().unwrap();
+        record_offer(
+            untouched.path(),
+            &members,
+            &selected(&["capsules"]),
+            Some(&broken),
+        );
+        crate::setup::offered_plugins::mark_installed(untouched.path(), "other").unwrap();
+        assert_eq!(plan_names(members, untouched.path()).0, vec!["capsules"]);
     }
 
     #[test]

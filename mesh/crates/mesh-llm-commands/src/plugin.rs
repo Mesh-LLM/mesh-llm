@@ -303,6 +303,9 @@ async fn install(
     // The package's granted access was disclosed as it landed
     // (`CliPluginProgress`).
     progress.finish();
+    // Best effort: an unreadable record must not fail an install that landed.
+    let _ =
+        crate::setup::offered_plugins::mark_installed(&options.store_root, &outcome.metadata.name);
     if outcome.changed {
         let mut err = mesh_llm_events::console_err();
         writeln!(
