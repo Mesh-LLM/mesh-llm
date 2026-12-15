@@ -38,6 +38,10 @@ struct RunningStage {
 #[derive(Default)]
 struct StageControlState {
     stages: HashMap<String, RunningStage>,
+    /// Stopped stages whose server has not finished shutting down, usually
+    /// because a worker is wedged in local execution. They stay tracked, and
+    /// keep this node refusing new loads, until shutdown actually completes.
+    draining: Vec<RunningStage>,
     coordinator_claims: ClaimFence,
     readiness_probe: Option<StageReadinessProbe>,
     telemetry: super::SkippyTelemetryOptions,
@@ -75,10 +79,15 @@ fn spawn_stage_control_loop_with_state(mut state: StageControlState) -> StageCon
     let (tx, mut rx) = mpsc::unbounded_channel::<StageControlCommand>();
     let (shutdown_tx, mut shutdown_rx) = oneshot::channel();
     let task = tokio::spawn(async move {
+        // Parked stages are reaped on every command and on this tick, so a
+        // node nobody talks to still clears one once its worker lets go.
+        let mut reap = tokio::time::interval(STAGE_STOP_WAIT);
+        reap.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 biased;
                 _ = &mut shutdown_rx => break,
+                _ = reap.tick(), if !state.draining.is_empty() => state.reap_draining(),
                 command = rx.recv() => {
                     let Some(command) = command else { break };
                     match command {
@@ -118,7 +127,8 @@ impl StageControlState {
             probe.cancel_and_join().await;
         }
         let mut first_error = None;
-        for (_, stage) in self.stages.drain() {
+        let draining = std::mem::take(&mut self.draining);
+        for stage in self.stages.drain().map(|(_, stage)| stage).chain(draining) {
             if let Err(error) = stage.server.shutdown().await
                 && first_error.is_none()
             {
@@ -137,6 +147,7 @@ impl StageControlState {
         requester: iroh::EndpointId,
         source_fetch: StageSourceFetch,
     ) -> Result<StageControlResponse> {
+        self.reap_draining();
         match request {
             StageControlRequest::Claim(claim) => self
                 .claim(claim, requester)
@@ -564,7 +575,25 @@ impl StageControlState {
         let stage_op = runtime_events::StageStopOperation::begin(&stop.topology_id, &stop.stage_id);
         let mut status = status_from_running(&existing);
         status.state = StageRuntimeState::Stopping;
-        existing.server.shutdown().await?;
+        let mut existing = existing;
+        existing.server.request_shutdown();
+        // A wedged worker can hold shutdown open indefinitely. Waiting for it
+        // here would stall every later command on this node, so park the
+        // stage and answer; it stays tracked until shutdown completes.
+        match tokio::time::timeout(STAGE_STOP_WAIT, existing.server.join()).await {
+            Ok(result) => result?,
+            Err(_) => {
+                status.error = Some(STAGE_SHUTDOWN_PENDING.to_string());
+                status.shutdown_generation = stop.shutdown_generation;
+                self.draining.push(existing);
+                return Ok(StageReadyResponse {
+                    accepted: true,
+                    removed_running_stage: true,
+                    status,
+                    error: None,
+                });
+            }
+        }
         status.state = StageRuntimeState::Stopped;
         status.shutdown_generation = stop.shutdown_generation;
         stage_op.stopped();
@@ -576,8 +605,18 @@ impl StageControlState {
         })
     }
 
+    /// Drop parked stages whose shutdown has finished since the last command.
+    fn reap_draining(&mut self) {
+        self.draining.retain_mut(|stage| {
+            futures_util::FutureExt::now_or_never(stage.server.join()).is_none()
+        });
+    }
+
     /// The stall error of any running stage on this node.
     fn local_stall_error(&self) -> Option<String> {
+        if !self.draining.is_empty() {
+            return Some(STAGE_SHUTDOWN_PENDING.to_string());
+        }
         self.stages.values().find_map(|stage| {
             with_local_stall(
                 StageRuntimeState::Ready,
@@ -588,10 +627,22 @@ impl StageControlState {
     }
 
     fn statuses(&self, filter: &StageStatusFilter) -> Vec<StageStatusSnapshot> {
-        self.stages
+        let running = self.stages.values().map(status_from_running);
+        let draining = self.draining.iter().map(|stage| {
+            let mut status = status_from_running(stage);
+            status.state = StageRuntimeState::Stopping;
+            status.error = Some(STAGE_SHUTDOWN_PENDING.to_string());
+            status
+        });
+        let loads = self
+            .stages
             .values()
-            .filter(|stage| filter.matches(&stage.load))
-            .map(status_from_running)
+            .chain(&self.draining)
+            .map(|stage| &stage.load);
+        loads
+            .zip(running.chain(draining))
+            .filter(|(load, _)| filter.matches(load))
+            .map(|(_, status)| status)
             .collect()
     }
 
@@ -950,6 +1001,11 @@ fn status_from_running(stage: &RunningStage) -> StageStatusSnapshot {
 /// 30 s stage reply deadline, so a turn this long means the worker is wedged,
 /// not busy. Time spent waiting on another stage is not counted.
 const STAGE_LOCAL_STALL_BUDGET: Duration = Duration::from_secs(60);
+
+/// How long a stop waits for its stage to shut down before parking it.
+const STAGE_STOP_WAIT: Duration = Duration::from_secs(5);
+
+const STAGE_SHUTDOWN_PENDING: &str = "stage shutdown is still waiting on a stalled worker";
 
 /// A stage whose worker has been inside one unit of local work past the
 /// budget reports `Failed`, whatever its lifecycle says. The check reads the
