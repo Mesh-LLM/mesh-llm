@@ -291,11 +291,22 @@ a transport failure, a stream that ended before its body), `timeout` (a 408 or
 504) or `dropped`. `status` cannot say this alone: a stream
 cut after its 200 headers terminates with status 200.
 
-On a `raw_proxy` terminal that carries a `failure_class`, `requested_by_node_id`
-names the asking mesh node (lowercase hex, the encoding
-`serving_provenance.requested_by_node_id` uses), so a plugin can tell who was
-refused or failed; a failed exchange has no serving provenance to carry it. It
-is absent for a request that did not come over the mesh.
+On a `raw_proxy` terminal that carries a `failure_class`, or that a plugin
+endpoint served, `requested_by_node_id` names the asking mesh node (lowercase
+hex, the encoding `serving_provenance.requested_by_node_id` uses), so a plugin
+can tell who was refused, failed or served; neither has serving provenance to
+carry it. It is absent for a request that did not come over the mesh, and for a
+host-served success, which states it inside `serving_provenance`.
+
+On a `raw_proxy` terminal for an exchange that a plugin endpoint served to
+completion (an openai-endpoint backend such as Ollama, vLLM or LM Studio, or
+any other plugin-served model), the optional `served_by_plugin` names the
+plugin whose inference endpoint served it, so an evidence plugin can skip its
+own by name and seal every other plugin-served model. A failed exchange never
+carries it. It is additive: older plugins ignore the key, and a host that
+predates it omits it, so its absence says nothing about who served. The terminal carries no `serving_provenance` on
+this path (the model is the provider's statement, not checked by the host), and
+`usage` is attached only when the backend reported it, never as zeros.
 
 On those two paths an absent `failure_class` means the exchange completed. The
 `typed_frontend` path does not set the field, so there its absence says

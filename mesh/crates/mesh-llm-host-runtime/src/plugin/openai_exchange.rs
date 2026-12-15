@@ -398,13 +398,22 @@ pub struct OpenAiExchangeEnvelope {
     pub failure_class: Option<ExchangeFailureClass>,
     /// The mesh node that asked, as lowercase hex of its endpoint id (the
     /// encoding `serving_provenance.requested_by_node_id` uses), on a
-    /// raw-proxy terminal for an exchange that did not complete. A host-served
-    /// 2xx exchange states it inside `serving_provenance`; a failed one carries no
-    /// provenance, so this is how a plugin learns who was refused or failed.
-    /// Absent for a request that did not come over the mesh and on every
-    /// other envelope.
+    /// raw-proxy terminal for an exchange that did not complete or that a
+    /// plugin endpoint served. A host-served 2xx exchange states it inside
+    /// `serving_provenance`; a failed or plugin-served one carries no
+    /// provenance, so this is how a plugin learns who asked. Absent for a
+    /// request that did not come over the mesh and on every other envelope.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requested_by_node_id: Option<String>,
+    /// The id of the plugin whose inference endpoint served this exchange, on a
+    /// raw-proxy terminal for an exchange a plugin endpoint (an openai-endpoint
+    /// backend or any other plugin-served model) served to completion; a
+    /// failed exchange never carries it. The model is
+    /// the provider's statement, not checked by the host. Absent on every
+    /// other envelope, so a plugin can tell a plugin-served exchange from one
+    /// the host served itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub served_by_plugin: Option<String>,
 }
 
 impl OpenAiExchangeEnvelope {
@@ -427,6 +436,7 @@ impl OpenAiExchangeEnvelope {
             reasoning_digest: None,
             failure_class: None,
             requested_by_node_id: None,
+            served_by_plugin: None,
         }
     }
 
@@ -450,6 +460,7 @@ impl OpenAiExchangeEnvelope {
             reasoning_digest: None,
             failure_class: None,
             requested_by_node_id: None,
+            served_by_plugin: None,
         }
     }
 
@@ -503,6 +514,14 @@ impl OpenAiExchangeEnvelope {
     #[must_use]
     pub fn with_requested_by_node_id(mut self, requested_by_node_id: Option<&str>) -> Self {
         self.requested_by_node_id = requested_by_node_id.map(str::to_string);
+        self
+    }
+
+    /// Attach the serving plugin's id (see
+    /// [`served_by_plugin`](Self::served_by_plugin)); `None` leaves it absent.
+    #[must_use]
+    pub fn with_served_by_plugin(mut self, served_by_plugin: Option<&str>) -> Self {
+        self.served_by_plugin = served_by_plugin.map(str::to_string);
         self
     }
 
