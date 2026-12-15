@@ -117,9 +117,8 @@ turn.
 Receipts are experimental and off by default. An audit checks a sample of
 each turn, and some parts of the design are not built. Read the
 [open limitations](https://github.com/Mesh-LLM/skippy/blob/main/docs/design/RECEIPTS.md#open-limitations)
-before you rely on them. The
-[receipts guide](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/RECEIPTS.md)
-has the procedures.
+before you rely on them. See [Inference receipts](/docs/capabilities/inference-receipts/)
+for setup, supported backends, auditing, and verification.
 
 ```toml
 [receipts]
@@ -141,8 +140,8 @@ it as an unknown key, so run it after you change this table.
 - The node tells its peers that it serves a model with receipts only when the
   loaded runtime does issue them, and all of the model runs on this node. It
   does not for a backend or a model the receipt recorder cannot run on, for a
-  backend no auditor can check (only the CPU and CUDA have rounding
-  profiles; a runtime on Vulkan, Metal or ROCm issues no receipts), for a
+  backend no auditor can check (CPU, CUDA, and ROCm have rounding profiles;
+  Metal, Vulkan, and SYCL are not supported in the current Mesh release), for a
   model that does not serve chat completions, for a model served from a local
   path (its receipts name `local-gguf/sha256-...`, which no client can fetch),
   or for a split with a stage on another node. The log says why once, when
@@ -158,7 +157,7 @@ it as an unknown key, so run it after you change this table.
   forwards to a peer for a local client, and audits about one in ten of the
   receipted turns. An audit reads the claimed model from Hugging Face by
   range and keeps the parts it read in the platform cache directory
-  (`~/.cache/mesh-llm/receipts/` on Linux). When an audit fails in something
+  (`~/.cache/skippy/receipts/claimed/` on Linux). When an audit fails in something
   the peer signed, the node blocks the peer for seven days and keeps the
   evidence under `receipt-evidence/` in its state directory (at most 64 files
   and 1 GiB, readable by the owner only). The node also checks the receipt of
