@@ -355,6 +355,17 @@ impl StageControlState {
                 });
             }
         }
+        // A worker still wedged in local execution holds this node's runtime.
+        // A fresh load would report `Ready` on top of it, so refuse it until
+        // the stalled turn ends.
+        if let Some(error) = self.local_stall_error() {
+            return Ok(StageReadyResponse {
+                accepted: false,
+                removed_running_stage: false,
+                status: failed_status_from_load(&load, error.clone()),
+                error: Some(error),
+            });
+        }
         if let Err(error) =
             crate::system::native_runtime_requirement::ensure_native_runtime_available()
         {
@@ -562,6 +573,17 @@ impl StageControlState {
             removed_running_stage: true,
             status,
             error: None,
+        })
+    }
+
+    /// The stall error of any running stage on this node.
+    fn local_stall_error(&self) -> Option<String> {
+        self.stages.values().find_map(|stage| {
+            with_local_stall(
+                StageRuntimeState::Ready,
+                stage.server.status().local_execution_busy_for,
+            )
+            .1
         })
     }
 
@@ -855,6 +877,7 @@ fn status_from_running(stage: &RunningStage) -> StageStatusSnapshot {
         skippy_serving::EmbeddedState::Stopped => StageRuntimeState::Stopped,
         skippy_serving::EmbeddedState::Failed => StageRuntimeState::Failed,
     };
+    let (state, stall_error) = with_local_stall(state, server.local_execution_busy_for);
     let content_addressed_ref =
         crate::inference::skippy::is_content_addressed_gguf_ref(&stage.load.package_ref);
     StageStatusSnapshot {
@@ -905,7 +928,7 @@ fn status_from_running(stage: &RunningStage) -> StageStatusSnapshot {
         n_batch: stage.load.n_batch,
         n_ubatch: stage.load.n_ubatch,
         flash_attn_type: stage.load.flash_attn_type,
-        error: server.last_error.clone(),
+        error: stall_error.or_else(|| server.last_error.clone()),
         shutdown_generation: stage.load.shutdown_generation,
         coordinator_term: stage.load.coordinator_term,
         coordinator_id: stage.load.coordinator_id,
@@ -919,6 +942,32 @@ fn status_from_running(stage: &RunningStage) -> StageStatusSnapshot {
         dflash_feature_encodings: server.split_dflash_feature_encodings.clone(),
         issues_receipts: local_stage_load_issues_receipts(&stage.load),
         receipts_keep_recurrent_state: None,
+    }
+}
+
+/// Longest one unit of local stage work may run before the stage counts as
+/// hung. Skippy splits prefill into chunks that each finish well inside its
+/// 30 s stage reply deadline, so a turn this long means the worker is wedged,
+/// not busy. Time spent waiting on another stage is not counted.
+const STAGE_LOCAL_STALL_BUDGET: Duration = Duration::from_secs(60);
+
+/// A stage whose worker has been inside one unit of local work past the
+/// budget reports `Failed`, whatever its lifecycle says. The check reads the
+/// live clock on every status query, so a stage cannot look `Ready` again
+/// until the stalled turn actually ends.
+fn with_local_stall(
+    state: StageRuntimeState,
+    busy_for: Option<Duration>,
+) -> (StageRuntimeState, Option<String>) {
+    match busy_for {
+        Some(busy) if busy >= STAGE_LOCAL_STALL_BUDGET && state == StageRuntimeState::Ready => (
+            StageRuntimeState::Failed,
+            Some(format!(
+                "stage worker stalled in local execution for {}s",
+                busy.as_secs()
+            )),
+        ),
+        _ => (state, None),
     }
 }
 

@@ -755,3 +755,25 @@ fn layer_ranges_group_contiguous_layers() {
     assert_eq!(layer_ranges(&layers, false), [range(2, 3), range(4, 6)]);
     assert!(layer_ranges(&[], true).is_empty());
 }
+
+#[test]
+fn a_worker_stalled_in_local_execution_reports_failed_despite_ready_lifecycle() {
+    let (state, error) = with_local_stall(StageRuntimeState::Ready, Some(STAGE_LOCAL_STALL_BUDGET));
+    assert_eq!(state, StageRuntimeState::Failed);
+    assert!(error.unwrap().contains("stalled in local execution"));
+}
+
+#[test]
+fn short_local_turns_and_idle_workers_keep_their_lifecycle_state() {
+    for busy in [None, Some(Duration::from_secs(5))] {
+        assert_eq!(
+            with_local_stall(StageRuntimeState::Ready, busy),
+            (StageRuntimeState::Ready, None)
+        );
+    }
+    // A stopping stage stays stopping; the stall does not rewrite it.
+    assert_eq!(
+        with_local_stall(StageRuntimeState::Stopping, Some(Duration::from_secs(600))).0,
+        StageRuntimeState::Stopping
+    );
+}
