@@ -100,9 +100,9 @@ or not it belongs to a set:
    activated**. The old host keeps running, and the message names the plugin and
    what to do.
 
-After the host upgrade lands, the same optional step as at install time runs,
-with the same rules: an attended run offers the set, an unattended one installs
-no optional plugins.
+After the host upgrade lands, the optional step runs: an attended run offers the
+set, and an unattended one installs no new optional plugins. This differs from
+`mesh-llm setup`, which installs the recommended set when unattended.
 
 Set membership never auto-updates anything. Updating one plugin is explicit:
 

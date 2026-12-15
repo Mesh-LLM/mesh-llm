@@ -335,11 +335,7 @@ pub async fn run_optional_plugin_phase(
                 }
                 let rows = crate::setup::plugin_disclosure::plugin_rows(&members);
                 let checks = if matches!(plan, OptionalPluginPlan::InstallRecommended(_)) {
-                    // Unattended: nobody can answer a picker. Disclose, then
-                    // install what setup recommends; the header carries the
-                    // opt-out.
-                    let _ = writeln!(err, "{}", crate::setup::plugin_disclosure::render(&members));
-                    crate::setup::picker::initial_checks(rows.len())
+                    unattended_selection(&members, &mut err)
                 } else {
                     match crate::setup::picker::multi_select(
                         crate::setup::picker::PICKER_MESSAGE,
@@ -395,6 +391,16 @@ pub async fn run_optional_plugin_phase(
             ))
         }
     }
+}
+
+/// Unattended setup: nobody can answer a picker. Disclose the set once, before
+/// anything downloads (its header carries the opt-out), and keep every member.
+fn unattended_selection(
+    members: &[mesh_llm_plugin_manager::SetMemberStatus],
+    err: &mut impl Write,
+) -> Vec<bool> {
+    let _ = writeln!(err, "{}", crate::setup::plugin_disclosure::render(members));
+    crate::setup::picker::initial_checks(members.len())
 }
 
 /// The installable members of the set setup is about to offer, resolved
@@ -748,5 +754,26 @@ mod tests {
                 "set={set:?} skip={skip} legacy={legacy} attended={attended}"
             );
         }
+    }
+
+    #[test]
+    fn unattended_selection_discloses_once_and_keeps_every_installable_member() {
+        let options = PluginInstallOptions {
+            store_root: "unused".into(),
+            install_root: "unused".into(),
+            catalog_url: "unused".into(),
+            target: mesh_llm_plugin_manager::PluginTarget::from_os_arch("linux", "x86_64").unwrap(),
+            host_version: "0.90.0".into(),
+        };
+        let members = offered_members(&catalog(), "recommended", &options, "0.90.0").unwrap();
+        assert_eq!(members.len(), 1);
+        let mut out = Vec::new();
+        let checks = unattended_selection(&members, &mut out);
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(checks, vec![true; members.len()]);
+        assert_eq!(text.matches("Recommended plugins").count(), 1, "{text}");
+        assert!(text.contains("--skip-plugin-install"), "{text}");
+        assert!(text.contains("capsules"), "{text}");
+        assert!(!text.contains("No picker"), "{text}");
     }
 }

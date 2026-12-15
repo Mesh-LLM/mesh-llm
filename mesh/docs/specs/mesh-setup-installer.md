@@ -56,7 +56,9 @@ orchestration in `mesh/crates/mesh-llm-commands`.
 Supported flags:
 
 - `--yes`: accept recommended core setup defaults without prompting. This
-  accepts the core defaults only: it does not opt in to optional plugins.
+  accepts the core defaults, and because nobody is there to answer the plugin
+  picker, setup installs the recommended plugin set (see below);
+  `--skip-plugin-install` keeps it off.
 - `--no-interactive`: never prompt; use non-interactive defaults.
 - `--plugin-set NAME`: explicitly install this catalog plugin set, skipping
   the recommendation prompt. Conflicts with `--skip-plugin-install`.
