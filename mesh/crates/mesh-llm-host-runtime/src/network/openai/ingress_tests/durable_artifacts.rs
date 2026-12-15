@@ -577,6 +577,32 @@ async fn plugin_endpoint_failure_still_names_the_asker_and_the_failure_class() {
     assert!(wire.get("serving_provenance").is_none());
 }
 
+/// A status that is not a final 2xx (here a recorded informational 103) has no
+/// failure class, yet it must not claim the plugin served the exchange.
+#[tokio::test]
+async fn plugin_endpoint_non_final_status_names_no_serving_plugin() {
+    let node = node_with_hardware_and_descriptor("test-model").await;
+    let channel = RecordingChannel::default();
+
+    publish_raw_proxy_terminal(
+        &node,
+        &channel,
+        "exchange-1",
+        "test-model",
+        &proxy::RouteDispatchOutcome::Responded(103),
+        RawProxyTerminalFacts {
+            served_locally: false,
+            served_by_plugin: Some("ollama"),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    let wire = serde_json::to_value(&channel.events()[0]).expect("serialize envelope");
+    assert!(wire.get("failure_class").is_none());
+    assert!(wire.get("served_by_plugin").is_none());
+}
+
 /// The plugin-endpoint call site hands the publisher the endpoint's plugin
 /// name and the authenticated asker, and never claims local serving.
 #[test]

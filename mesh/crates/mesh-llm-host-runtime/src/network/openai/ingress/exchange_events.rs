@@ -321,9 +321,11 @@ pub(in crate::network::openai) async fn publish_raw_proxy_terminal(
     if envelope.failure_class.is_some() || !served_locally {
         envelope = envelope.with_requested_by_node_id(requested_by_node_id);
     }
-    // Only a completed exchange was served by the plugin; a failure may have
-    // been refused before the request reached it, so it names no server.
-    if envelope.failure_class.is_none() {
+    // Only an exchange that ended in a 2xx was served by the plugin; a failure
+    // may have been refused before the request reached it, and a status the
+    // relay recorded from an informational (1xx) response is not a final
+    // answer, so neither names a server.
+    if outcome_was_served(final_outcome) {
         envelope = envelope.with_served_by_plugin(served_by_plugin);
     }
     // Nothing was served on a 503 / `Failed` / `Dropped` outcome, so there is

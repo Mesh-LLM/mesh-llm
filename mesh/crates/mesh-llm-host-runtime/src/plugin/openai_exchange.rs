@@ -407,7 +407,7 @@ pub struct OpenAiExchangeEnvelope {
     pub requested_by_node_id: Option<String>,
     /// The id of the plugin whose inference endpoint served this exchange, on a
     /// raw-proxy terminal for an exchange a plugin endpoint (an openai-endpoint
-    /// backend or any other plugin-served model) served to completion; a
+    /// backend or any other plugin-served model) served with a 2xx; a
     /// failed exchange never carries it. The model is
     /// the provider's statement, not checked by the host. Absent on every
     /// other envelope, so a plugin can tell a plugin-served exchange from one

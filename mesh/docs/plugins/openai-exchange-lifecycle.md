@@ -298,8 +298,8 @@ can tell who was refused, failed or served; neither has serving provenance to
 carry it. It is absent for a request that did not come over the mesh, and for a
 host-served success, which states it inside `serving_provenance`.
 
-On a `raw_proxy` terminal for an exchange that a plugin endpoint served to
-completion (an openai-endpoint backend such as Ollama, vLLM or LM Studio, or
+On a `raw_proxy` terminal for an exchange that a plugin endpoint served with a 2xx
+response (an openai-endpoint backend such as Ollama, vLLM or LM Studio, or
 any other plugin-served model), the optional `served_by_plugin` names the
 plugin whose inference endpoint served it, so an evidence plugin can skip its
 own by name and seal every other plugin-served model. A failed exchange never
