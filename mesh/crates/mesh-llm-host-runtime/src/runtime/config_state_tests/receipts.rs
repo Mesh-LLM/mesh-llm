@@ -55,6 +55,18 @@ fn prepare_apply_with_raw_toml_surfaces_unknown_receipts_fields() {
 #[serial_test::serial]
 #[test]
 fn receipt_evidence_grants_apply_live_but_a_new_plugin_stays_staged() {
+    // Config loading reads MESH_LLM_* overrides, so this runs in a child process
+    // with every one of them removed (the one set here is a valid value).
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::receipt_evidence_grants_apply_live_but_a_new_plugin_stays_staged"
+        ),
+        mesh_llm_config::MESH_LLM_DNS_FALLBACK_ENV,
+        "never",
+    ) {
+        return;
+    }
     // an empty plugin store: installed plugins on the machine cannot change the result
     with_plugin_store(&[], || {
         let dir = test_dir();

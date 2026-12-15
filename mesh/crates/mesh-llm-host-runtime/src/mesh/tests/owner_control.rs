@@ -1186,6 +1186,15 @@ async fn a_legacy_snapshot_keeps_network_dns_fallback() -> Result<()> {
 
 #[tokio::test]
 async fn a_legacy_snapshot_keeps_plugin_settings_it_cannot_carry() -> Result<()> {
+    // Config loading reads MESH_LLM_* overrides, so this runs in a child process
+    // with every one of them removed (the one set here is a valid value).
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(module_path!(), "::a_legacy_snapshot_keeps_plugin_settings_it_cannot_carry"),
+        mesh_llm_config::MESH_LLM_DNS_FALLBACK_ENV,
+        "never",
+    ) {
+        return Ok(());
+    }
     let node = make_test_node(super::NodeRole::Worker).await?;
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("config.toml");
