@@ -158,7 +158,7 @@ installs the kept subset and Esc keeps none; a terminal that cannot run the
 check-list says so and installs the set (when the offer record is empty; afterwards it follows
 the offer record) rather than reporting a skip. A
 run that is not attended (`--yes`, `--no-interactive`, or no terminal) prints
-the same list and installs the available members when the offer record is empty (nothing has been offered or installed there yet), then only
+the same list and installs the available members when the offer record is empty (no plugin set has been offered or installed as a set in that plugin store yet), then only
 retries failures and announces new members; `--plugin-set` names a different
 set. `--skip-plugin-install` omits only this step and leaves the
 service question as it is.

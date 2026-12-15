@@ -209,7 +209,7 @@ terminal setup lists the set and shows a picker: space toggles one entry, Enter
 installs the checked ones, Esc keeps none. With `--yes`,
 `--no-interactive`, or no terminal there is nobody to ask, so setup prints the
 same list (its header names the opt-out) and installs the set without a picker
-only if no plugin set has been offered or installed on this machine yet (afterwards it only retries failures and announces
+only if no plugin set has been offered or installed as a set in this plugin store yet (the store is per user) (afterwards it only retries failures and announces
 new plugins, so a plugin you remove stays removed; `mesh-llm plugins sets
 install recommended` puts it back); `--skip-plugin-install` turns the optional
 step off.

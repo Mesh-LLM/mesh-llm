@@ -580,7 +580,7 @@ never enable, disable, or update an installed plugin.
   failure reports every per-plugin result and exits nonzero.
 - `mesh-llm setup` offers the `recommended` set in a pre-checked list when
   attended, and when unattended installs it (after printing it) the first
-  time (if no plugin set has been offered or installed on this machine yet; an offer made by an attended `update` counts), then only retries failures and announces new members; `--plugin-set NAME` selects any catalog set explicitly (and
+  time (if no plugin set has been offered or installed as a set in this plugin store yet (the store is per user); an offer made by an attended `update` counts), then only retries failures and announces new members; `--plugin-set NAME` selects any catalog set explicitly (and
   suppresses the prompt), and `--skip-plugin-install` skips optional
   installation. An
   optional install that fails never fails setup: it warns and shows the retry
