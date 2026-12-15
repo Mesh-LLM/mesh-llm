@@ -24,8 +24,11 @@ tokio::task_local! {
 
 #[derive(Debug, Default)]
 pub(in crate::network::openai) struct StreamResume {
-    /// Set by the route loop before each attempt: another target is left.
+    /// Set by the route loop before each attempt: another target is left
+    /// and the request is one another target can continue.
     allow: bool,
+    /// The output cap the request set itself, if any.
+    completion_cap: Option<u64>,
     /// Filled by the relay when a committed stream broke and it held the
     /// caller's stream open instead of ending it.
     delivered: Option<DeliveredStream>,
@@ -39,7 +42,11 @@ pub(in crate::network::openai) struct StreamResume {
 #[derive(Debug, Clone, Default)]
 pub(in crate::network::openai) struct DeliveredStream {
     pub(in crate::network::openai) content: String,
-    pub(in crate::network::openai) content_chunks: u32,
+    /// Completion tokens behind `content`, as far as the stream shows them:
+    /// the last usage watermark plus one per content frame after it, else
+    /// one per content frame. A frame can carry several tokens, so this is
+    /// a lower bound.
+    pub(in crate::network::openai) completion_tokens: u64,
     pub(in crate::network::openai) id: Option<Value>,
     pub(in crate::network::openai) created: Option<Value>,
     pub(in crate::network::openai) model: Option<Value>,
@@ -51,7 +58,10 @@ pub(in crate::network::openai) struct StreamContinuation {
     pub(in crate::network::openai) id: Option<Value>,
     pub(in crate::network::openai) created: Option<Value>,
     pub(in crate::network::openai) model: Option<Value>,
-    pub(in crate::network::openai) prior_completion_chunks: u32,
+    pub(in crate::network::openai) prior_completion_tokens: u64,
+    /// What the caller already received, so the continuation's response
+    /// digest covers the whole stitched answer.
+    pub(in crate::network::openai) delivered_content: String,
 }
 
 /// Run `future` with resume state available to the route loop and relay.
@@ -83,9 +93,84 @@ fn enabled_from(value: Option<&str>) -> bool {
     )
 }
 
-pub(in crate::network::openai) fn set_allowed(allowed: bool) {
-    let allowed = allowed && enabled();
-    with(|state| state.allow = allowed && !state.resumed);
+/// Before each attempt: whether its stream may be held open for a resume.
+/// Needs another target, the node's opt-in, and a request another target
+/// can continue from the delivered text alone (see
+/// [`request_supports_resume`]).
+pub(in crate::network::openai) fn set_allowed(another_target: bool, raw: &[u8]) {
+    set_allowed_when(another_target && enabled(), raw);
+}
+
+fn set_allowed_when(possible: bool, raw: &[u8]) {
+    let body = possible
+        .then(|| request_parts(raw).map(|(_, body)| body))
+        .flatten();
+    let allowed = body.as_ref().is_some_and(request_supports_resume);
+    let cap = body.as_ref().and_then(completion_cap);
+    with(|state| {
+        state.allow = allowed && !state.resumed;
+        state.completion_cap = cap;
+    });
+}
+
+/// Whether the request's output cap leaves room for more after
+/// `completion_tokens`. With the cap spent there is nothing to continue.
+pub(in crate::network::openai) fn budget_left_after(completion_tokens: u64) -> bool {
+    with(|state| {
+        state
+            .completion_cap
+            .is_none_or(|cap| completion_tokens < cap)
+    })
+    .unwrap_or(false)
+}
+
+/// Whether another target can continue this request from the text the
+/// caller received. Skippy continues a prefilled assistant turn only for a
+/// plain chat request: with tools, a grammar or a JSON schema it renders the
+/// prefill as a closed turn (neither the tool-call parser nor the grammar
+/// would see the text already written), so the continuation would start a
+/// new answer. A non-text prefill cannot be extended, and `n > 1` streams
+/// several choices.
+fn request_supports_resume(body: &Value) -> bool {
+    let set = |key: &str| body.get(key).is_some_and(|value| !value.is_null());
+    let tools_requested = body
+        .get("tools")
+        .and_then(Value::as_array)
+        .is_some_and(|tools| !tools.is_empty())
+        && body.get("tool_choice").and_then(Value::as_str) != Some("none");
+    let structured = set("grammar")
+        || set("json_schema")
+        || body.get("response_format").is_some_and(|format| {
+            !format.is_null() && format.get("type").and_then(Value::as_str) != Some("text")
+        });
+    let prefill_extends = body
+        .get("prefill_assistant")
+        .is_none_or(|prefill| prefill.is_null() || prefill.is_string());
+    let one_choice = body.get("n").and_then(Value::as_u64).is_none_or(|n| n <= 1);
+    !tools_requested && !structured && prefill_extends && one_choice
+}
+
+/// The smallest output cap the request set (`max_tokens` or
+/// `max_completion_tokens`).
+fn completion_cap(body: &Value) -> Option<u64> {
+    ["max_tokens", "max_completion_tokens"]
+        .into_iter()
+        .filter_map(|key| body.get(key).and_then(Value::as_u64))
+        .min()
+}
+
+/// The request head and its JSON body; `None` for a chunked or non-JSON body.
+fn request_parts(raw: &[u8]) -> Option<(&str, Value)> {
+    let header_end = raw.windows(4).position(|window| window == b"\r\n\r\n")? + 4;
+    let head = std::str::from_utf8(&raw[..header_end]).ok()?;
+    if head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
+        return None;
+    }
+    let body = serde_json::from_slice(&raw[header_end..]).ok()?;
+    Some((head, body))
 }
 
 pub(in crate::network::openai) fn allowed() -> bool {
@@ -211,7 +296,7 @@ pub(in crate::network::openai) fn rewrite_continuation_chunk(
             }
         }
         if let Some(usage) = object.get_mut("usage").and_then(Value::as_object_mut) {
-            let prior = u64::from(continuation.prior_completion_chunks);
+            let prior = continuation.prior_completion_tokens;
             for key in ["completion_tokens", "total_tokens"] {
                 if let Some(count) = usage.get(key).and_then(Value::as_u64) {
                     usage.insert(key.to_string(), Value::from(count + prior));
@@ -223,31 +308,27 @@ pub(in crate::network::openai) fn rewrite_continuation_chunk(
 }
 
 /// The request to send to the next target: the original one with what the
-/// caller received as `prefill_assistant`, and an output cap reduced by what
-/// was already streamed. `None` when the request can't be rewritten.
+/// caller received appended to its assistant prefill (Skippy streams only
+/// the text it generates after a prefill), and an output cap reduced by what
+/// was already streamed. `None` when the request can't be rewritten or its
+/// cap is spent.
 pub(in crate::network::openai) fn resumed_request(
     raw: &[u8],
     delivered: &DeliveredStream,
 ) -> Option<Vec<u8>> {
-    let header_end = raw.windows(4).position(|window| window == b"\r\n\r\n")? + 4;
-    let head = std::str::from_utf8(&raw[..header_end]).ok()?;
-    if head
-        .to_ascii_lowercase()
-        .contains("transfer-encoding: chunked")
-    {
-        return None;
-    }
-    let mut body: Value = serde_json::from_slice(&raw[header_end..]).ok()?;
+    let (head, mut body) = request_parts(raw)?;
     let object = body.as_object_mut()?;
-    object.insert(
-        "prefill_assistant".to_string(),
-        Value::String(delivered.content.clone()),
-    );
+    let prefill = match object.get("prefill_assistant") {
+        None | Some(Value::Null) => delivered.content.clone(),
+        Some(Value::String(prefill)) => format!("{prefill}{}", delivered.content),
+        Some(_) => return None,
+    };
+    object.insert("prefill_assistant".to_string(), Value::String(prefill));
     for key in ["max_tokens", "max_completion_tokens"] {
         if let Some(cap) = object.get(key).and_then(Value::as_u64) {
             let left = cap
-                .saturating_sub(u64::from(delivered.content_chunks))
-                .max(1);
+                .checked_sub(delivered.completion_tokens)
+                .filter(|left| *left > 0)?;
             object.insert(key.to_string(), Value::from(left));
         }
     }
@@ -277,7 +358,8 @@ mod tests {
             id: Some(json!("chatcmpl-first")),
             created: Some(json!(100)),
             model: Some(json!("m")),
-            prior_completion_chunks: 12,
+            prior_completion_tokens: 12,
+            delivered_content: "1\n2\n".into(),
         }
     }
 
@@ -337,7 +419,7 @@ mod tests {
         );
         let delivered = DeliveredStream {
             content: "1\n2\n".into(),
-            content_chunks: 4,
+            completion_tokens: 4,
             ..DeliveredStream::default()
         };
         let resumed = resumed_request(raw.as_bytes(), &delivered).unwrap();
@@ -347,6 +429,107 @@ mod tests {
         let body: Value = serde_json::from_str(body).unwrap();
         assert_eq!(body["prefill_assistant"], "1\n2\n");
         assert_eq!(body["max_tokens"], 36);
+    }
+
+    fn raw(body: Value) -> Vec<u8> {
+        let body = body.to_string();
+        format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes()
+    }
+
+    fn resumed_body(body: Value, delivered: &DeliveredStream) -> Option<Value> {
+        let resumed = resumed_request(&raw(body), delivered)?;
+        let text = String::from_utf8(resumed).unwrap();
+        Some(serde_json::from_str(text.split_once("\r\n\r\n").unwrap().1).unwrap())
+    }
+
+    #[test]
+    fn the_delivered_text_extends_an_existing_prefill() {
+        let delivered = DeliveredStream {
+            content: "world".into(),
+            completion_tokens: 1,
+            ..DeliveredStream::default()
+        };
+        let body = json!({"stream":true,"prefill_assistant":"Hello ","messages":[{"role":"user","content":"Greet."}]});
+        assert_eq!(
+            resumed_body(body, &delivered).unwrap()["prefill_assistant"],
+            "Hello world"
+        );
+        let message = json!({"stream":true,"prefill_assistant":{"role":"assistant","content":"Hi"},"messages":[]});
+        assert!(resumed_body(message, &delivered).is_none());
+    }
+
+    #[test]
+    fn only_a_plain_chat_request_can_be_continued_from_its_text() {
+        let plain = json!({"stream":true,"messages":[]});
+        assert!(request_supports_resume(&plain));
+        for (key, value) in [
+            ("tool_choice", json!("none")),
+            ("response_format", json!({"type":"text"})),
+            ("prefill_assistant", json!("Sure, ")),
+            ("tools", json!([])),
+            ("n", json!(1)),
+        ] {
+            let mut body = plain.clone();
+            body[key] = value;
+            assert!(request_supports_resume(&body), "{key}");
+        }
+        for (key, value) in [
+            (
+                "tools",
+                json!([{"type":"function","function":{"name":"f"}}]),
+            ),
+            ("grammar", json!("root ::= \"a\"")),
+            ("json_schema", json!({"type":"object"})),
+            ("response_format", json!({"type":"json_object"})),
+            (
+                "prefill_assistant",
+                json!({"role":"assistant","content":"Hi"}),
+            ),
+            ("n", json!(2)),
+        ] {
+            let mut body = plain.clone();
+            body[key] = value;
+            assert!(!request_supports_resume(&body), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_spent_cap_leaves_nothing_to_continue() {
+        let body = json!({"stream":true,"max_tokens":4,"max_completion_tokens":6,"messages":[]});
+        assert_eq!(completion_cap(&body), Some(4));
+        let spent = DeliveredStream {
+            content: "abcd".into(),
+            completion_tokens: 4,
+            ..DeliveredStream::default()
+        };
+        assert!(resumed_body(body.clone(), &spent).is_none());
+        let three = DeliveredStream {
+            completion_tokens: 3,
+            ..spent
+        };
+        let resumed = resumed_body(body, &three).unwrap();
+        assert_eq!(resumed["max_tokens"], 1);
+        assert_eq!(resumed["max_completion_tokens"], 3);
+    }
+
+    #[tokio::test]
+    async fn a_request_outside_the_supported_shape_is_never_held_open() {
+        with_stream_resume(async {
+            set_allowed_when(true, &raw(json!({"stream":true,"max_tokens":4,"messages":[]})));
+            assert!(allowed());
+            assert!(budget_left_after(3));
+            assert!(!budget_left_after(4));
+            let tools = json!({"stream":true,"tools":[{"type":"function","function":{"name":"f"}}],"messages":[]});
+            set_allowed_when(true, &raw(tools));
+            assert!(!allowed());
+            set_allowed_when(false, &raw(json!({"stream":true,"messages":[]})));
+            assert!(!allowed());
+        })
+        .await;
     }
 
     fn delivered(status_code: u16) -> super::super::RouteAttemptResult {

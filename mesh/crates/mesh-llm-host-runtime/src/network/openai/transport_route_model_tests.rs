@@ -978,7 +978,7 @@ async fn only_a_truncated_committed_stream_with_delivered_content_is_resumed() {
         assert!(super::resume_after_attempt(&truncated, raw).is_none());
         let delivered = || stream_resume::DeliveredStream {
             content: "1\n2\n".into(),
-            content_chunks: 4,
+            completion_tokens: 4,
             ..Default::default()
         };
         // An explicit error frame may be deterministic: never resumed.

@@ -88,11 +88,54 @@ fn begin_continuation_relay(probe: &ResponseProbe) -> bool {
     relayable
 }
 
-/// Note the first chunk's identity and count the chunks that carried content.
+/// How much output the caller received, in completion tokens as far as the
+/// stream shows them. A backend reports exact counts only in usage frames;
+/// between two of them each content frame counts as one token, which is a
+/// lower bound (a frame can carry several tokens).
+#[derive(Debug, Default, Clone, Copy)]
+struct DeliveredCount {
+    content_frames: u64,
+    watermark_tokens: Option<u64>,
+    frames_since_watermark: u64,
+}
+
+impl DeliveredCount {
+    fn observe(&mut self, chunk: &Value) {
+        let has_content = chunk
+            .pointer("/choices/0/delta/content")
+            .and_then(Value::as_str)
+            .is_some_and(|content| !content.is_empty());
+        if has_content {
+            self.content_frames += 1;
+            self.frames_since_watermark += 1;
+        }
+        let usage_only = chunk
+            .get("choices")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty);
+        if usage_only
+            && let Some(tokens) = chunk
+                .pointer("/usage/completion_tokens")
+                .and_then(Value::as_u64)
+        {
+            self.watermark_tokens = Some(tokens);
+            self.frames_since_watermark = 0;
+        }
+    }
+
+    fn tokens(&self) -> u64 {
+        match self.watermark_tokens {
+            Some(tokens) => tokens + self.frames_since_watermark,
+            None => self.content_frames,
+        }
+    }
+}
+
+/// Note the first chunk's identity and count the output it carried.
 fn track_stream_identity(
     normalized: &str,
     identity: &mut Option<StreamIdentity>,
-    content_chunks: &mut u32,
+    delivered: &mut DeliveredCount,
 ) {
     let Ok(chunk) = serde_json::from_str::<Value>(normalized) else {
         return;
@@ -104,11 +147,7 @@ fn track_stream_identity(
             chunk.get("model").cloned(),
         ));
     }
-    let has_content = chunk
-        .pointer("/choices/0/delta/content")
-        .and_then(Value::as_str)
-        .is_some_and(|content| !content.is_empty());
-    *content_chunks += u32::from(has_content);
+    delivered.observe(&chunk);
 }
 
 /// The frame as the caller gets it: unchanged, or rewritten into the stream
@@ -124,17 +163,19 @@ fn continue_chunk(
 }
 
 /// Read the next upstream bytes. Once output flows and another target can
-/// resume the stream, a host silent past the idle limit, or a broken read,
-/// counts as an early end (0): an abruptly killed peer is otherwise only
-/// noticed at the transport's idle timeout, tens of seconds later. Before the
-/// first content the host may still be prefilling, so no limit applies.
+/// resume this stream (`resumable`), a host silent past the idle limit, or a
+/// broken read, counts as an early end (0): an abruptly killed peer is
+/// otherwise only noticed at the transport's idle timeout, tens of seconds
+/// later. Before the first content the host may still be prefilling, so no
+/// limit applies; a stream that cannot be resumed keeps waiting and keeps
+/// its read errors.
 async fn read_resumable<R: AsyncRead + Unpin>(
     reader: &mut R,
     chunk: &mut [u8],
-    content_chunks: u32,
+    output_seen: bool,
+    resumable: bool,
 ) -> Result<usize> {
-    let resumable = stream_resume::allowed();
-    let idle_limit = stream_resume::idle_limit().filter(|_| content_chunks > 0 && resumable);
+    let idle_limit = stream_resume::idle_limit().filter(|_| output_seen && resumable);
     let read = match idle_limit {
         Some(limit) => match tokio::time::timeout(limit, reader.read(chunk)).await {
             Ok(read) => read,
@@ -162,15 +203,20 @@ async fn read_resumable<R: AsyncRead + Unpin>(
 fn hold_for_resume(
     assembly: &StreamedChatAssembly,
     identity: Option<StreamIdentity>,
-    content_chunks: u32,
+    delivered: DeliveredCount,
 ) -> bool {
     if !stream_resume::allowed() || !assembly.resumable() || assembly.content().is_empty() {
+        return false;
+    }
+    let completion_tokens = delivered.tokens();
+    // A spent output cap leaves nothing to continue: end the stream as before.
+    if !stream_resume::budget_left_after(completion_tokens) {
         return false;
     }
     let (id, created, model) = identity.unwrap_or_default();
     stream_resume::record_delivered(stream_resume::DeliveredStream {
         content: assembly.content().to_string(),
-        content_chunks,
+        completion_tokens,
         id,
         created,
         model,
@@ -254,7 +300,13 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
 
     let mut carry = String::from_utf8_lossy(&probe.buffered[parsed.header_end..]).to_string();
     let mut state = ChatStreamNormalizationState::default();
-    let mut assembly = StreamedChatAssembly::default();
+    // A continuation's digest must cover what the caller received from the
+    // lost host too, not only this attempt's output.
+    let mut assembly = continuation
+        .as_ref()
+        .map_or_else(StreamedChatAssembly::default, |continuation| {
+            StreamedChatAssembly::continuing(&continuation.delivered_content)
+        });
     let mut observed_usage = None;
     let mut pending_usage = None;
     let mut observed_cache_cost = None;
@@ -273,7 +325,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
     let mut response_capture =
         open_client_stream(tcp_stream, &header, continuation.is_some(), route_observer).await?;
     let mut identity: Option<StreamIdentity> = None;
-    let mut content_chunks = 0u32;
+    let mut delivered = DeliveredCount::default();
 
     let mut done_seen = false;
     let mut first_chunk_seen = false;
@@ -308,7 +360,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
                 observed_cache_cost.or_else(|| parse_cache_cost_from_json_body(data.as_bytes()));
             let normalized = state.normalize_data(&data);
             assembly.ingest_chunk(&normalized);
-            track_stream_identity(&normalized, &mut identity, &mut content_chunks);
+            track_stream_identity(&normalized, &mut identity, &mut delivered);
             let Some(normalized) = continue_chunk(normalized, continuation.as_ref()) else {
                 continue;
             };
@@ -327,7 +379,8 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         }
 
         let mut chunk = [0u8; 8192];
-        let n = read_resumable(reader, &mut chunk, content_chunks).await?;
+        let resumable = stream_resume::allowed() && assembly.resumable();
+        let n = read_resumable(reader, &mut chunk, delivered.content_frames > 0, resumable).await?;
         if n == 0 {
             break;
         }
@@ -340,7 +393,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
 
     // Truncated with another target left: keep the caller's stream open and
     // hand what it received to the route loop, which continues it elsewhere.
-    if !done_seen && !upstream_error_seen && hold_for_resume(&assembly, identity, content_chunks) {
+    if !done_seen && !upstream_error_seen && hold_for_resume(&assembly, identity, delivered) {
         route_observer.stream_error("upstream_stream_incomplete");
         return Ok(RouteAttemptResult::CommittedStreamFailure {
             status_code: 200,
@@ -518,5 +571,95 @@ mod tests {
             assert!(!hold_usage_frame(data, &mut pending));
             assert!(pending.is_none());
         }
+    }
+
+    fn chunk(content: &str) -> Value {
+        json!({"id":"c","choices":[{"index":0,"delta":{"content":content},"finish_reason":null}]})
+    }
+
+    #[test]
+    fn delivered_tokens_count_from_the_last_usage_watermark() {
+        let mut delivered = DeliveredCount::default();
+        delivered.observe(&chunk("1"));
+        delivered.observe(&chunk("2"));
+        assert_eq!(delivered.tokens(), 2);
+        // A frame carried several tokens: the watermark knows.
+        delivered.observe(&json!({"choices":[],"usage":{"completion_tokens":5}}));
+        assert_eq!(delivered.tokens(), 5);
+        delivered.observe(&chunk("3"));
+        assert_eq!(delivered.tokens(), 6);
+        assert_eq!(delivered.content_frames, 3);
+    }
+
+    #[test]
+    fn a_continuation_digest_covers_the_delivered_prefix() {
+        let mut whole = StreamedChatAssembly::default();
+        whole.ingest_chunk(&chunk("1\n2\n").to_string());
+        whole.ingest_chunk(&chunk("3\n").to_string());
+        let mut continued = StreamedChatAssembly::continuing("1\n2\n");
+        continued.ingest_chunk(&chunk("3\n").to_string());
+        assert_eq!(continued.content(), "1\n2\n3\n");
+        assert_eq!(continued.output_digests(), whole.output_digests());
+    }
+
+    #[test]
+    fn a_choice_that_sent_its_finish_frame_is_not_resumed() {
+        let mut assembly = StreamedChatAssembly::default();
+        assembly.ingest_chunk(&chunk("done").to_string());
+        assert!(assembly.resumable());
+        assembly.ingest_chunk(
+            &json!({"id":"c","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]})
+                .to_string(),
+        );
+        assert!(!assembly.resumable());
+    }
+
+    struct BrokenRead;
+
+    impl AsyncRead for BrokenRead {
+        fn poll_read(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            _: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Err(std::io::Error::from(
+                std::io::ErrorKind::ConnectionReset,
+            )))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_cannot_resume_keeps_its_read_error() {
+        let mut buffer = [0u8; 16];
+        assert!(
+            read_resumable(&mut BrokenRead, &mut buffer, true, false)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            read_resumable(&mut BrokenRead, &mut buffer, true, true)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_idle_limit_applies_only_to_a_resumable_stream() {
+        let (mut silent, _keep_open) = tokio::io::duplex(16);
+        let mut buffer = [0u8; 16];
+        assert_eq!(
+            read_resumable(&mut silent, &mut buffer, true, true)
+                .await
+                .unwrap(),
+            0
+        );
+        let waiting = read_resumable(&mut silent, &mut buffer, true, false);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_secs(60), waiting)
+                .await
+                .is_err(),
+            "a stream that cannot resume waits for its host"
+        );
     }
 }

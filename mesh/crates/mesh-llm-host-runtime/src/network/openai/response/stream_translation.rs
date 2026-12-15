@@ -60,18 +60,32 @@ pub(super) struct StreamedChatAssembly {
     /// omit every later choice: a *wrong* digest, which is worse than an
     /// absent one. No digest is published for such a stream at all.
     multi_choice: bool,
+    /// Set once `choices[0]` carried a `finish_reason`: the caller was told
+    /// the answer is over.
+    finished: bool,
 }
 
 impl StreamedChatAssembly {
+    /// The assembly of a stream that continues one the caller already
+    /// received `delivered` from, so its digest covers the whole answer.
+    pub(super) fn continuing(delivered: &str) -> Self {
+        Self {
+            content: delivered.to_string(),
+            saw_content: !delivered.is_empty(),
+            ..Self::default()
+        }
+    }
+
     /// The content the caller received so far.
     fn content(&self) -> &str {
         &self.content
     }
 
     /// Whether another target can continue this stream from its content
-    /// alone: one choice, and no reasoning or tool call already streamed.
-    fn resumable(&self) -> bool {
-        !self.saw_reasoning && self.tool_calls.is_empty() && !self.multi_choice
+    /// alone: one choice, no reasoning or tool call already streamed, and
+    /// no finish frame already sent.
+    pub(super) fn resumable(&self) -> bool {
+        !self.saw_reasoning && self.tool_calls.is_empty() && !self.multi_choice && !self.finished
     }
 
     /// Fold one (already client-facing, i.e. post-normalization) SSE data
@@ -95,6 +109,13 @@ impl StreamedChatAssembly {
             })
         {
             self.multi_choice = true;
+        }
+        if choices
+            .first()
+            .and_then(|choice| choice.get("finish_reason"))
+            .is_some_and(|reason| !reason.is_null())
+        {
+            self.finished = true;
         }
         let Some(delta) = choices.first().and_then(|choice| choice.get("delta")) else {
             return;

@@ -457,7 +457,10 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
             continue;
         }
         let forwarding_raw = resumed_raw.as_deref().unwrap_or(request.raw.as_slice());
-        crate::network::openai::response::stream_resume::set_allowed(idx + 1 < total_targets);
+        crate::network::openai::response::stream_resume::set_allowed(
+            idx + 1 < total_targets,
+            request.raw.as_slice(),
+        );
         // A prior attempt in this same loop may have probed a response,
         // recorded ITS peer's served-model headers into the sink, and then still
         // been classified retryable (e.g. context overflow) -- drain that
@@ -497,7 +500,10 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
                 } => receipt_audit_attempt_id,
                 // A plugin said no to this peer, not to the request: try the next.
                 SelectedRouteAdmission::NextCandidate => continue,
-                SelectedRouteAdmission::Rejected(outcome) => return outcome,
+                SelectedRouteAdmission::Rejected(outcome) => {
+                    return end_rejected_route(&node, model, &mut tcp_stream, &state, outcome)
+                        .await;
+                }
             };
         // Only a contacted candidate is an attempt: a skipped one must not
         // turn an all-timeouts route into a 503 or inflate attempt metrics.
@@ -560,14 +566,16 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
             "openai route_model_request attempt"
         );
         match route_model_attempt_disposition(
-            &node,
-            model,
-            &target,
-            &selection,
-            affinity,
+            AttemptDispositionContext {
+                node: &node,
+                model,
+                target: &target,
+                selection: &selection,
+                affinity,
+                state: &mut state,
+                raw: request.raw.as_slice(),
+            },
             attempt_result,
-            &mut state,
-            request.raw.as_slice(),
         ) {
             RouteModelDisposition::Continue => continue,
             RouteModelDisposition::Resume(raw) => {
@@ -627,9 +635,27 @@ fn resume_after_attempt(attempt_result: &RouteAttemptResult, raw: &[u8]) -> Opti
         id: delivered.id,
         created: delivered.created,
         model: delivered.model,
-        prior_completion_chunks: delivered.content_chunks,
+        prior_completion_tokens: delivered.completion_tokens,
+        delivered_content: delivered.content,
     });
     Some(resumed)
+}
+
+/// An admission refusal ends the route with `outcome`. During a continuation
+/// the caller already has its 200 head and the refusal wrote nothing into
+/// the stream, so end that stream here, as an exhausted resume does.
+async fn end_rejected_route(
+    node: &mesh::Node,
+    model: &str,
+    tcp_stream: &mut ClientStream,
+    state: &RouteModelState,
+    outcome: RouteDispatchOutcome,
+) -> RouteDispatchOutcome {
+    if crate::network::openai::response::stream_resume::continuation().is_some() {
+        close_held_stream(tcp_stream).await;
+        record_route_model_unavailable(node, model, state.attempts);
+    }
+    outcome
 }
 
 struct ReservedModelRoute {
@@ -775,36 +801,41 @@ async fn send_route_model_none_target(
     response_outcome(503, result)
 }
 
+/// What the route loop knows about the attempt that just ended.
+struct AttemptDispositionContext<'a> {
+    node: &'a mesh::Node,
+    model: &'a str,
+    target: &'a election::InferenceTarget,
+    selection: &'a TargetSelection,
+    affinity: &'a AffinityRouter,
+    state: &'a mut RouteModelState,
+    /// The original request, which a resume rewrites.
+    raw: &'a [u8],
+}
+
 /// How the route loop goes on after an attempt: resume a broken committed
 /// stream on the next target when it can, else handle the result as before.
-#[allow(clippy::too_many_arguments)]
 fn route_model_attempt_disposition(
-    node: &mesh::Node,
-    model: &str,
-    target: &election::InferenceTarget,
-    selection: &TargetSelection,
-    affinity: &AffinityRouter,
+    context: AttemptDispositionContext<'_>,
     attempt_result: RouteAttemptResult,
-    state: &mut RouteModelState,
-    raw: &[u8],
 ) -> RouteModelDisposition {
-    if let Some(resumed) = resume_after_attempt(&attempt_result, raw) {
+    if let Some(resumed) = resume_after_attempt(&attempt_result, context.raw) {
         tracing::info!(
-            model = model,
-            target = ?target,
-            attempt = state.attempts,
+            model = context.model,
+            target = ?context.target,
+            attempt = context.state.attempts,
             "openai route_model_request resuming a committed stream on the next target"
         );
         return RouteModelDisposition::Resume(resumed);
     }
     handle_route_model_attempt_result(
-        node,
-        model,
-        target,
-        selection,
-        affinity,
+        context.node,
+        context.model,
+        context.target,
+        context.selection,
+        context.affinity,
         attempt_result,
-        state,
+        context.state,
     )
 }
 
