@@ -110,7 +110,9 @@ offered on before; afterwards it only retries a member whose install failed,
 and announces a member the set gained later (or that gained a build for this
 platform) with the command to install it. A plugin that was installed, already
 present or unchecked is done, so an unattended run never puts back one the
-operator removed (`mesh-llm plugins sets install <name>` does). A record that
+operator removed (`--plugin-set` and `mesh-llm plugins sets install <name>` do,
+and are recorded too). A terminal that cannot run the picker follows the same
+record. A record that
 cannot be read stops the unattended install with a warning rather than
 guessing, and is left as it is.
 `mesh-llm update` is different: an unattended update installs nothing new.
@@ -155,8 +157,9 @@ interactive terminal shows one check-list where space toggles a plugin, Enter
 installs the kept subset and Esc keeps none; a terminal that cannot run the
 check-list says so and installs the whole set rather than reporting a skip. A
 run that is not attended (`--yes`, `--no-interactive`, or no terminal) prints
-the same list and installs the whole set without a picker; `--plugin-set` names
-a different set. `--skip-plugin-install` omits only this step and leaves the
+the same list and installs the available members the first time, then only
+retries failures and announces new members; `--plugin-set` names a different
+set. `--skip-plugin-install` omits only this step and leaves the
 service question as it is.
 
 The catalog, not the host, owns both the set membership and each plugin's

@@ -139,6 +139,7 @@ pub async fn install_set_command(
         &mut VerifyingPluginProgress::default(),
     )
     .await?;
+    record_explicit_install(catalog, set_name, options, &Ok(result.clone()));
     report_set_result(&result);
     if !result.is_complete() {
         let mut err = mesh_llm_events::console_err();
@@ -366,17 +367,7 @@ pub async fn run_optional_plugin_phase(
                         // No picker here: disclose, then install what setup
                         // recommends — a terminal's limits are not a decline.
                         crate::setup::picker::PickerOutcome::Unavailable => {
-                            let _ = writeln!(
-                                err,
-                                "{}",
-                                crate::setup::plugin_disclosure::render(&members)
-                            );
-                            let _ = writeln!(
-                                err,
-                                "ℹ️  No picker in this terminal; installing what setup \
-                                 recommends. Skip with --skip-plugin-install."
-                            );
-                            crate::setup::picker::initial_checks(rows.len())
+                            no_picker_checks(&members, name, &options.store_root, &mut err)
                         }
                     }
                 };
@@ -405,10 +396,11 @@ pub async fn run_optional_plugin_phase(
                 return Ok(report_optional_set_result(name, result));
             }
             let _ = writeln!(err, "ℹ️  Installing plugin set: {name}");
-            Ok(report_optional_set_result(
-                name,
-                install_set_quiet(&catalog, name, &options).await,
-            ))
+            let result = install_set_quiet(&catalog, name, &options).await;
+            if record_offers {
+                record_explicit_install(&catalog, name, &options, &result);
+            }
+            Ok(report_optional_set_result(name, result))
         }
     }
 }
@@ -446,7 +438,7 @@ fn unattended_members(
             added.join(" ")
         );
     }
-    if plan.install.is_empty() {
+    if plan.install.is_empty() && plan.announce.is_empty() {
         let _ = writeln!(
             err,
             "ℹ️  Setup already offered the '{name}' plugins on this machine; nothing new to \
@@ -486,6 +478,48 @@ fn record_offer(
              offer them again."
         );
     }
+}
+
+/// A terminal that cannot run the picker: nobody can answer it, so it follows
+/// the unattended rules (a plugin setup offered before is not put back, a new
+/// member is announced) and installs the rest after disclosing it.
+fn no_picker_checks(
+    members: &[mesh_llm_plugin_manager::SetMemberStatus],
+    name: &str,
+    store_root: &std::path::Path,
+    err: &mut impl Write,
+) -> Vec<bool> {
+    let Some((install, _)) = unattended_members(members.to_vec(), name, store_root) else {
+        return vec![false; members.len()];
+    };
+    if !install.is_empty() {
+        let _ = writeln!(err, "{}", crate::setup::plugin_disclosure::render(&install));
+        let _ = writeln!(
+            err,
+            "ℹ️  No picker in this terminal; installing what setup recommends. Skip with \
+             --skip-plugin-install."
+        );
+    }
+    members
+        .iter()
+        .map(|member| install.iter().any(|chosen| chosen.name == member.name))
+        .collect()
+}
+
+/// Record an explicit set install (`--plugin-set`, `plugins sets install`) so a
+/// plugin it installed and the operator later removes is not put back by an
+/// unattended setup. The record never blocks an explicit install.
+fn record_explicit_install(
+    catalog: &PluginCatalog,
+    name: &str,
+    options: &PluginInstallOptions,
+    result: &Result<SetInstallResult>,
+) {
+    let Ok(members) = offered_members(catalog, name, options, &options.host_version) else {
+        return;
+    };
+    let all: std::collections::BTreeSet<String> = members.iter().map(|m| m.name.clone()).collect();
+    record_offer(&options.store_root, &members, &all, Some(result));
 }
 
 /// Unattended setup: nobody can answer a picker. Disclose the set once, before
@@ -1030,6 +1064,56 @@ mod tests {
         // into `done`: an empty offer is a no-op.
         record_offer(root.path(), &[], &selected(&[]), None);
         assert_eq!(plan_names(members, root.path()).0, vec!["capsules"]);
+    }
+
+    #[test]
+    fn an_explicit_install_is_recorded_so_unattended_setup_does_not_put_a_removed_plugin_back() {
+        let root = tempfile::tempdir().unwrap();
+        let options = options_in(root.path());
+        // `--plugin-set recommended` or `plugins sets install recommended`.
+        record_explicit_install(&catalog(), "recommended", &options, &landed());
+        // The operator removes `capsules`; `setup --yes` finds it on record.
+        let members = recommended_members(root.path());
+        assert_eq!(plan_names(members, root.path()), (vec![], vec![]));
+    }
+
+    #[test]
+    fn an_explicit_install_that_failed_is_retried_and_one_retried_by_hand_is_done() {
+        let root = tempfile::tempdir().unwrap();
+        let options = options_in(root.path());
+        let failed = Ok(SetInstallResult {
+            installed: Vec::new(),
+            failed: vec![("capsules".into(), "download failed".into())],
+            skipped: Vec::new(),
+        });
+        record_explicit_install(&catalog(), "recommended", &options, &failed);
+        let members = recommended_members(root.path());
+        assert_eq!(plan_names(members.clone(), root.path()).0, vec!["capsules"]);
+        // The printed retry command succeeds; the plugin is later removed.
+        record_explicit_install(&catalog(), "recommended", &options, &landed());
+        assert_eq!(plan_names(members, root.path()), (vec![], vec![]));
+    }
+
+    #[test]
+    fn a_terminal_without_a_picker_follows_the_record_after_a_removal() {
+        let root = tempfile::tempdir().unwrap();
+        let members = recommended_members(root.path());
+        let mut out = Vec::new();
+        // First run on a fresh store: everything is installed after the disclosure.
+        let first = no_picker_checks(&members, "recommended", root.path(), &mut out);
+        assert_eq!(first, vec![true]);
+        assert!(String::from_utf8(out).unwrap().contains("No picker"));
+        record_offer(
+            root.path(),
+            &members,
+            &selected(&["capsules"]),
+            Some(&landed()),
+        );
+        // After a removal the re-run installs nothing.
+        let mut out = Vec::new();
+        let rerun = no_picker_checks(&members, "recommended", root.path(), &mut out);
+        assert_eq!(rerun, vec![false]);
+        assert!(!String::from_utf8(out).unwrap().contains("No picker"));
     }
 
     #[test]
