@@ -959,3 +959,35 @@ fn two_choice_keeps_penalized_and_deprioritized_hosts_as_spillover() {
         assert_eq!(route.selection.target, near);
     }
 }
+
+#[tokio::test]
+async fn only_a_truncated_committed_stream_with_delivered_content_is_resumed() {
+    use crate::network::openai::response::stream_resume;
+    use crate::network::openai::response::{CommittedStreamFailureCause, RouteAttemptResult};
+    let raw = b"POST /v1/chat/completions HTTP/1.1\r\nContent-Type: application/json\r\n\r\n{\"model\":\"m\",\"stream\":true,\"max_tokens\":40,\"messages\":[{\"role\":\"user\",\"content\":\"count\"}]}";
+    let truncated = RouteAttemptResult::CommittedStreamFailure {
+        status_code: 200,
+        cause: CommittedStreamFailureCause::Truncated,
+    };
+    let backend_error = RouteAttemptResult::CommittedStreamFailure {
+        status_code: 200,
+        cause: CommittedStreamFailureCause::BackendError,
+    };
+    stream_resume::with_stream_resume(async {
+        // Nothing recorded by the relay: the stream was not held open.
+        assert!(super::resume_after_attempt(&truncated, raw).is_none());
+        let delivered = || stream_resume::DeliveredStream {
+            content: "1\n2\n".into(),
+            content_chunks: 4,
+            ..Default::default()
+        };
+        // An explicit error frame may be deterministic: never resumed.
+        stream_resume::record_delivered(delivered());
+        assert!(super::resume_after_attempt(&backend_error, raw).is_none());
+        stream_resume::record_delivered(delivered());
+        assert!(super::resume_after_attempt(&truncated, raw).is_some());
+        assert!(stream_resume::resumed());
+        assert!(stream_resume::continuation().is_some());
+    })
+    .await;
+}

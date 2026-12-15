@@ -1,7 +1,14 @@
 //! Resuming a committed chat-completion stream on another target (#2998).
 //!
-//! Off unless `MESH_LLM_STREAM_RESUME=1`: a resumed answer is stitched from two
-//! hosts, which a caller should opt into while #2998 settles the default.
+//! Off by default; the routing node turns it on with `MESH_LLM_STREAM_RESUME=1`.
+//! A resumed answer is stitched from two hosts and is not bit-identical to what
+//! the lost host would have produced (#1233), so an operator opts into it.
+//!
+//! A resume is one more attempt of the same request: at most one per request,
+//! through the remaining targets in their usual order (the lost host is not
+//! retried), and the continuation's output cap is what the caller's cap leaves
+//! after what was already streamed. It is counted as `resumed` in the routing
+//! metrics, on its own and as a successful request.
 //!
 //! The state lives in a task-local the route loop scopes around its attempts,
 //! as `private_scope` and `probe` do for theirs: the relay records what the
@@ -126,6 +133,38 @@ pub(in crate::network::openai) fn begin_continuation(continuation: StreamContinu
 /// committing passes it on to the next one.
 pub(in crate::network::openai) fn continuation() -> Option<StreamContinuation> {
     with(|state| state.continuation.clone()).flatten()
+}
+
+/// Whether this request already resumed a committed stream.
+pub(in crate::network::openai) fn resumed() -> bool {
+    with(|state| state.resumed).unwrap_or(false)
+}
+
+/// The request outcome of a delivered answer: `Resumed` when another target
+/// finished a committed stream with a successful status.
+pub(in crate::network::openai) fn request_outcome(
+    resumed: bool,
+    status_code: u16,
+    service: crate::network::metrics::RequestService,
+) -> crate::network::metrics::RequestOutcome {
+    if resumed && (200..300).contains(&status_code) {
+        crate::network::metrics::RequestOutcome::Resumed(service)
+    } else {
+        super::request_outcome_for_status(status_code, service)
+    }
+}
+
+/// The attempt label for the route log: the attempt that continued a
+/// committed stream is `resumed`, whatever it delivered.
+pub(in crate::network::openai) fn attempt_label(
+    continuing: bool,
+    result: &super::RouteAttemptResult,
+) -> &'static str {
+    if continuing && matches!(result, super::RouteAttemptResult::Delivered { .. }) {
+        "resumed"
+    } else {
+        super::route_attempt_result_label(result)
+    }
 }
 
 pub(in crate::network::openai) fn finish_continuation() {
@@ -308,5 +347,43 @@ mod tests {
         let body: Value = serde_json::from_str(body).unwrap();
         assert_eq!(body["prefill_assistant"], "1\n2\n");
         assert_eq!(body["max_tokens"], 36);
+    }
+
+    fn delivered(status_code: u16) -> super::super::RouteAttemptResult {
+        super::super::RouteAttemptResult::Delivered {
+            status_code,
+            usage: None,
+            cache_cost: None,
+            output_digests: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_resumed_answer_counts_as_resumed_only_when_it_succeeded() {
+        use crate::network::metrics::{RequestOutcome, RequestService};
+        let remote = RequestService::Remote;
+        assert_eq!(
+            request_outcome(true, 200, remote),
+            RequestOutcome::Resumed(remote)
+        );
+        assert_eq!(
+            request_outcome(false, 200, remote),
+            RequestOutcome::Success(remote)
+        );
+        assert_eq!(
+            request_outcome(true, 503, remote),
+            RequestOutcome::Rejected(remote)
+        );
+    }
+
+    #[test]
+    fn the_attempt_that_continues_a_stream_is_labelled_resumed() {
+        assert_eq!(attempt_label(true, &delivered(200)), "resumed");
+        assert_eq!(attempt_label(false, &delivered(200)), "delivered");
+        let broke = super::super::RouteAttemptResult::CommittedStreamFailure {
+            status_code: 200,
+            cause: super::super::CommittedStreamFailureCause::Truncated,
+        };
+        assert_eq!(attempt_label(true, &broke), "committed_stream_failure");
     }
 }

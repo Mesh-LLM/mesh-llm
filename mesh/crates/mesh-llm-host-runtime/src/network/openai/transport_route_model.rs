@@ -527,6 +527,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
             },
         )
         .await;
+        let continuing = crate::network::openai::response::stream_resume::continuation().is_some();
         let queue_wait = attempt_started.duration_since(route_started);
         let attempt_time = attempt_started.elapsed();
         record_route_model_attempt(
@@ -547,7 +548,10 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
             target = ?target,
             attempt = state.attempts,
             total_targets = total_targets,
-            outcome = route_attempt_result_label(&attempt_result),
+            outcome = crate::network::openai::response::stream_resume::attempt_label(
+                continuing,
+                &attempt_result
+            ),
             attempt_ms = attempt_started.elapsed().as_millis(),
             total_route_ms = route_started.elapsed().as_millis(),
             "openai route_model_request attempt"
@@ -899,7 +903,11 @@ fn handle_delivered_route_model_attempt(
     context.node.record_routed_request(
         Some(context.model),
         context.state.attempts,
-        request_outcome_for_status(status_code, request_service_for_target(context.target)),
+        crate::network::openai::response::stream_resume::request_outcome(
+            crate::network::openai::response::stream_resume::resumed(),
+            status_code,
+            request_service_for_target(context.target),
+        ),
     );
     tracing::info!(
         model = context.model,
