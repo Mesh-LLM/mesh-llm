@@ -1,4 +1,6 @@
+use super::runtime::default_plugin_policy::recorded_surfaces;
 use super::{PluginSummary, PluginWebUiPreference, proto};
+use mesh_llm_plugin_manager::legacy_defaults::Surface;
 use mesh_llm_plugin_manager::store::{
     InstalledPluginWebUiMetadata, InstalledPluginWebUiValidationStatus,
 };
@@ -265,6 +267,7 @@ impl PluginWebUiDeclaration {
 
 fn plugin_web_ui_declaration(input: &PluginWebUiStateInput<'_>) -> Option<PluginWebUiDeclaration> {
     if let Some(metadata) = input.installed_metadata
+        && web_ui_is_a_recorded_grant(metadata)
         && let Some(web_ui) = metadata
             .manifest
             .as_ref()
@@ -280,6 +283,13 @@ fn plugin_web_ui_declaration(input: &PluginWebUiStateInput<'_>) -> Option<Plugin
         .live_manifest
         .and_then(|manifest| manifest.web_ui.as_ref())
         .map(plugin_web_ui_declaration_from_proto)
+}
+
+/// A record's own web UI is part of what its recorded grants allow. A record
+/// that narrowed them away must not restore the UI its installed package still
+/// declares, or the asset route would serve it anyway.
+fn web_ui_is_a_recorded_grant(metadata: &InstalledPluginMetadata) -> bool {
+    recorded_surfaces(metadata).is_none_or(|allows| allows.contains(&Surface::WebUi))
 }
 
 fn plugin_web_ui_declaration_from_installed(
@@ -464,6 +474,10 @@ pub(super) fn installed_metadata_with_web_ui(
         downloaded_asset_name: "demo.tar.gz".into(),
         install_path,
         enabled: true,
+        default_managed: false,
+        host_compatibility: None,
+        allowed_surfaces: None,
+
         manifest: Some(mesh_llm_plugin_manager::InstalledPluginManifestMetadata {
             openai_exchange_hook: None,
             config_schema: None,

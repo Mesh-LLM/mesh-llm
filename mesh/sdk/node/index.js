@@ -80,7 +80,7 @@ class Node {
   }
 
   /** Pass the complete Rust embedded-node configuration to the native core. */
-  static fromConfig(config) {
+  static fromConfig(config = {}) {
     return new Node(native.Node.createConfig(JSON.stringify(config)))
   }
 

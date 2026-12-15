@@ -11,7 +11,7 @@ pub(crate) use planner::{
     ModelTargetReconciliationInput, ModelTargetReconciliationPolicy,
     plan_model_target_reconciliation,
 };
-pub(crate) use state::{ModelTargetReconciliationState, current_time_secs};
+pub(crate) use state::{ModelLoadFailure, ModelTargetReconciliationState, current_time_secs};
 
 fn model_identity_matches(left: &str, right: &str) -> bool {
     if left == right {

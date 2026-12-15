@@ -12,6 +12,8 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 mod streaming;
+mod task;
+pub(crate) mod task_executor;
 #[cfg(test)]
 mod tests;
 mod transcription;
@@ -35,6 +37,8 @@ struct NativeBackend {
     port: u16,
     backend: Arc<dyn InferenceBackend>,
     efforts: Option<Vec<String>>,
+    /// Answers the task families the backend trait does not carry.
+    task_executor: Option<Arc<dyn task_executor::NativeTaskExecutor>>,
 }
 
 type NativeBackends = HashMap<String, BTreeMap<String, NativeBackend>>;
@@ -85,6 +89,7 @@ impl Node {
         port: u16,
         backend: Option<Arc<dyn InferenceBackend>>,
         efforts: Option<Vec<String>>,
+        task_executor: Option<Arc<dyn task_executor::NativeTaskExecutor>>,
     ) {
         let mut guard = self.native_inference.backends.write().await;
         let instances = guard.entry(model.into()).or_default();
@@ -95,6 +100,7 @@ impl Node {
                     port,
                     backend,
                     efforts,
+                    task_executor,
                 },
             );
         } else {

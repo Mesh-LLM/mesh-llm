@@ -127,6 +127,33 @@ Turn IDs remain opaque and stable within each session.
 The separately versioned Python SDK retains its current transport; its native
 transcription migration is deferred.
 
+## In-memory node configuration
+
+Rust applications can construct `MeshNodeConfig::new()` and edit the complete
+typed Mesh configuration. Platform applications can build a native object and
+pass it to `Node.fromConfig` in Swift, Kotlin, and Node.js, or
+`Node.from_config` in Python. The constructors use the same native schema.
+
+| Key | Settings |
+| --- | --- |
+| `mode` | `client`, `serve_only`, or `serve` (combined) |
+| `http` | API and console ports, console UI |
+| `serving` | Explicit model selection and VRAM limit |
+| `network` | Join tokens, discovery, bind addresses, relays, and publication |
+| `admission` | Owner key, trust, and mesh requirements |
+| `storage` | State directory and optional file-backed config path |
+| `log_format`, `startup_timeout` | Log format and a duration with `secs` and `nanos` |
+| `mesh` | All Mesh settings, including `models` and the `plugin` array |
+
+An empty object uses the Rust startup defaults, including combined mode.
+`mesh` accepts the same keys as standard Mesh configuration. A plugin entry can
+set its name, enablement, command, arguments, startup behavior, and nested
+`settings`. Installed plugin schemas validate those settings at startup.
+`storage.state_dir` selects a directory for durable application state.
+Configuration and revisions stay in memory by default. Use
+`storage.config_path` to select file-backed behavior. A node accepts one
+configuration source.
+
 ## Native Runtime Artifacts
 
 The accepted packaging direction is documented in

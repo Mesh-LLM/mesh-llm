@@ -269,7 +269,7 @@ async fn discover_round(
     if relays.is_empty() {
         anyhow::bail!("Could not connect to any Nostr relay (tried 0)");
     }
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let deadline = tokio::time::Instant::now() + deadline;
     let rounds = futures_util::future::join_all(
         relays

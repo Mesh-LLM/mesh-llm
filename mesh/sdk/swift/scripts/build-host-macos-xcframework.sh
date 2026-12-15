@@ -37,7 +37,7 @@ echo "Using rustc: $RUSTUP_RUSTC"
 echo "Building for $RUST_TARGET..."
 echo "macOS deployment target: $MACOSX_DEPLOYMENT_TARGET"
 RUSTC="$RUSTUP_RUSTC" \
-  cargo build --release -p mesh-llm-ffi --target "$RUST_TARGET" --no-default-features --features embedded-runtime
+  cargo build --release -p mesh-llm-ffi --target "$RUST_TARGET" --no-default-features
 
 LIB_PATH="$TARGET_DIR/$RUST_TARGET/release/libmeshllm_ffi.a"
 
