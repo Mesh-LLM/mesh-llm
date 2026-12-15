@@ -461,7 +461,17 @@ pub(crate) enum StageStatusRefreshFailure {
 pub(crate) struct StageTopologyState {
     pub(crate) topologies: HashMap<String, StageTopologyInstance>,
     pub(crate) statuses: HashMap<String, StageRuntimeStatus>,
+    /// Consecutive transient status-refresh failures per stage status key,
+    /// cleared by any status the stage reports.
+    transient_refresh_failures: HashMap<String, u32>,
 }
+
+/// Consecutive transient status-refresh failures after which a Ready stage is
+/// marked Failed. One miss is tolerated as a blip; a peer that keeps its
+/// connection but stops answering (a frozen or hung process) misses every
+/// refresh and would otherwise stay Ready forever while gossip still shows it
+/// connected.
+pub(crate) const STAGE_UNRESPONSIVE_REFRESH_FAILURES: u32 = 2;
 
 impl StageTopologyState {
     pub(crate) fn record_topology(&mut self, topology: StageTopologyInstance) {
@@ -537,14 +547,15 @@ impl StageTopologyState {
                 stage.endpoint.bind_addr = runtime_status.bind_addr.clone();
             }
         }
-        self.statuses.insert(
-            stage_runtime_status_key(
-                &runtime_status.topology_id,
-                &runtime_status.run_id,
-                &runtime_status.stage_id,
-            ),
-            runtime_status,
+        let key = stage_runtime_status_key(
+            &runtime_status.topology_id,
+            &runtime_status.run_id,
+            &runtime_status.stage_id,
         );
+        if runtime_status.state != crate::inference::skippy::StageRuntimeState::Failed {
+            self.transient_refresh_failures.remove(&key);
+        }
+        self.statuses.insert(key, runtime_status);
     }
 
     pub(crate) fn record_status_refresh_failure(
@@ -558,17 +569,28 @@ impl StageTopologyState {
         // the first status, so retain Starting and retry. Once a stage has been
         // observed Ready, a definitive "missing from runtime" response still
         // marks it Failed.
-        if failure == StageStatusRefreshFailure::Transient
-            || status.state == crate::inference::skippy::StageRuntimeState::Starting
-        {
+        if status.state == crate::inference::skippy::StageRuntimeState::Starting {
             return;
         }
+        let error = match failure {
+            StageStatusRefreshFailure::MissingFromRuntime => "stage status missing from runtime",
+            StageStatusRefreshFailure::Transient => {
+                let key =
+                    stage_runtime_status_key(&status.topology_id, &status.run_id, &status.stage_id);
+                let misses = self.transient_refresh_failures.entry(key).or_default();
+                *misses += 1;
+                if *misses < STAGE_UNRESPONSIVE_REFRESH_FAILURES {
+                    return;
+                }
+                "stage stopped answering status refreshes"
+            }
+        };
         self.record_status(stage_runtime_status_from_snapshot(
             status.node_id,
             stage_snapshot_from_runtime_status(
                 status,
                 crate::inference::skippy::StageRuntimeState::Failed,
-                Some("stage status missing from runtime".to_string()),
+                Some(error.to_string()),
             ),
         ));
     }
