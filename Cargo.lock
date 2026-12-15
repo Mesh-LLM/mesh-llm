@@ -4112,7 +4112,6 @@ dependencies = [
  "skippy-model-ref",
  "skippy-native-runtime",
  "skippy-runtime-install",
- "strum",
  "tempfile",
  "tokio",
  "toml 1.1.6+spec-1.1.0",
