@@ -113,7 +113,7 @@ platform) with the command to install it. A plugin that was installed, already
 present or unchecked is done, so an unattended run never puts back one the
 operator removed (`--plugin-set` and `mesh-llm plugins sets install <name>` do,
 and are recorded too). A terminal that cannot run the picker follows the same
-record. A record that cannot be read stops the unattended install with a warning rather than
+record. Writers take an advisory lock beside the record, so overlapping setup or update runs do not lose each other's entries. A record that cannot be read stops the unattended install with a warning rather than
 guessing, and is left as it is.
 `mesh-llm update` is different: an unattended update installs nothing new.
 

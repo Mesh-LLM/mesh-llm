@@ -428,13 +428,22 @@ fn record_offer(
     if offered.is_empty() {
         return;
     }
-    let failed = |name: &str| match result {
-        None => false,
-        Some(Err(_)) => true,
-        Some(Ok(result)) => result.failed.iter().any(|(failed, _)| failed == name),
+    let recorded = if matches!(result, Some(Err(_))) {
+        // The call failed as a whole: keep standings already on record.
+        let (picked, declined): (Vec<_>, Vec<_>) = offered
+            .iter()
+            .map(|member| member.name.clone())
+            .partition(|name| selected.contains(name));
+        crate::setup::offered_plugins::record_errored_offer(store_root, &picked, &declined)
+    } else {
+        let failed = |name: &str| match result {
+            Some(Ok(result)) => result.failed.iter().any(|(failed, _)| failed == name),
+            _ => false,
+        };
+        let entries = crate::setup::offered_plugins::offer_entries(offered, selected, &failed);
+        crate::setup::offered_plugins::record_offered(store_root, &entries)
     };
-    let entries = crate::setup::offered_plugins::offer_entries(offered, selected, &failed);
-    if let Err(error) = crate::setup::offered_plugins::record_offered(store_root, &entries) {
+    if let Err(error) = recorded {
         let _ = writeln!(
             mesh_llm_events::console_err(),
             "⚠️  Could not record the offered plugins ({error:#}); a later `setup --yes` may \
@@ -589,31 +598,6 @@ fn record_explicit_install(
         return;
     };
     let all: std::collections::BTreeSet<String> = members.iter().map(|m| m.name.clone()).collect();
-    if result.is_err() {
-        // The install call failed as a whole (for example one member's
-        // metadata could not be read before anything installed). That says
-        // nothing about members already on record, so their standing stays;
-        // members the record has not seen are marked failed and retried.
-        let failed = members
-            .iter()
-            .map(|member| {
-                (
-                    member.name.clone(),
-                    crate::setup::offered_plugins::Standing::Failed,
-                )
-            })
-            .collect::<Vec<_>>();
-        if let Err(error) =
-            crate::setup::offered_plugins::record_unseen(&options.store_root, &failed)
-        {
-            let _ = writeln!(
-                mesh_llm_events::console_err(),
-                "⚠️  Could not record the offered plugins ({error:#}); a later `setup --yes` may \
-                 offer them again."
-            );
-        }
-        return;
-    }
     record_offer(&options.store_root, &members, &all, Some(result));
 }
 
@@ -1295,6 +1279,36 @@ mod tests {
         );
         crate::setup::offered_plugins::mark_installed(untouched.path(), "other").unwrap();
         assert_eq!(plan_names(members, untouched.path()).0, vec!["capsules"]);
+    }
+
+    #[test]
+    fn an_attended_install_that_errors_as_a_whole_keeps_done_and_honors_unchecked() {
+        let root = tempfile::tempdir().unwrap();
+        let members = recommended_members(root.path());
+        let mut both = members.clone();
+        both.push(extra_member(&members));
+        // capsules installed earlier and recorded done; `later` is new.
+        record_offer(
+            root.path(),
+            &members,
+            &selected(&["capsules"]),
+            Some(&landed()),
+        );
+        // The operator keeps capsules checked and unchecks `later`, then the
+        // whole install call errors while planning.
+        let broken = Err(anyhow::anyhow!("install metadata unreadable"));
+        record_offer(root.path(), &both, &selected(&["capsules"]), Some(&broken));
+        // capsules stays done (a later removal stays removed); later is declined.
+        let record = crate::setup::offered_plugins::read_offered(root.path()).unwrap();
+        assert_eq!(
+            record["capsules"],
+            crate::setup::offered_plugins::Standing::Done
+        );
+        assert_eq!(
+            record["later"],
+            crate::setup::offered_plugins::Standing::Done
+        );
+        assert_eq!(plan_names(both, root.path()), (vec![], vec![]));
     }
 
     #[test]

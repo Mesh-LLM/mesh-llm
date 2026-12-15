@@ -74,20 +74,106 @@ pub(crate) fn mark_installed(store_root: &Path, name: &str) -> Result<()> {
     })
 }
 
+/// An install call that failed as a whole (for example one member's metadata
+/// could not be read before anything installed) says nothing about members
+/// already on record, so their standing stays. Selected members the record has
+/// not seen are marked failed and retried; members the operator left
+/// unchecked are declined, which is an explicit choice and overwrites.
+pub(crate) fn record_errored_offer(
+    store_root: &Path,
+    selected: &[String],
+    declined: &[String],
+) -> Result<()> {
+    update_record(store_root, |record| {
+        let before = record.clone();
+        for name in declined {
+            record.insert(name.clone(), Standing::Done);
+        }
+        for name in selected {
+            record.entry(name.clone()).or_insert(Standing::Failed);
+        }
+        *record != before
+    })
+}
+
+/// How long a writer waits for another `mesh-llm` process that is editing the
+/// record; the edit is a read, a merge and a small write, so this is generous.
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Read the record, let `change` edit it, and replace the file only when it
-/// reports a change.
+/// reports a change. The whole read, merge and replace holds an exclusive
+/// advisory lock beside the record, so two overlapping setup or update runs
+/// cannot lose each other's entries. The kernel releases the lock when the
+/// process exits. A lock that cannot be taken in time is an error and the
+/// record is left as it is.
 fn update_record(store_root: &Path, change: impl FnOnce(&mut Record) -> bool) -> Result<()> {
+    update_record_within(store_root, LOCK_WAIT, change)
+}
+
+fn update_record_within(
+    store_root: &Path,
+    wait: std::time::Duration,
+    change: impl FnOnce(&mut Record) -> bool,
+) -> Result<()> {
+    std::fs::create_dir_all(store_root)
+        .with_context(|| format!("create {}", store_root.display()))?;
+    let _lock = RecordLock::acquire(store_root, wait)?;
     let mut record = read_offered(store_root)?;
     if !change(&mut record) {
         return Ok(());
     }
-    std::fs::create_dir_all(store_root)
-        .with_context(|| format!("create {}", store_root.display()))?;
     let path = store_root.join(OFFERED_FILE);
     let temp = store_root.join(format!("{OFFERED_FILE}.{}.tmp", std::process::id()));
     std::fs::write(&temp, serde_json::to_vec(&record)?)
         .with_context(|| format!("write {}", temp.display()))?;
     std::fs::rename(&temp, &path).with_context(|| format!("replace {}", path.display()))
+}
+
+/// Exclusive advisory lock on the record, released on drop.
+struct RecordLock {
+    file: std::fs::File,
+}
+
+impl RecordLock {
+    fn acquire(store_root: &Path, wait: std::time::Duration) -> Result<Self> {
+        let path = store_root.join(format!(".{OFFERED_FILE}.lock"));
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&path)
+            .with_context(|| format!("open {}", path.display()))?;
+        let deadline = std::time::Instant::now() + wait;
+        loop {
+            match fs2::FileExt::try_lock_exclusive(&file) {
+                Ok(()) => return Ok(Self { file }),
+                Err(error) if is_contended(&error) && std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(error) if is_contended(&error) => anyhow::bail!(
+                    "another mesh-llm process is updating the plugin offer record ({})",
+                    path.display()
+                ),
+                Err(error) => {
+                    return Err(error).with_context(|| format!("lock {}", path.display()));
+                }
+            }
+        }
+    }
+}
+
+/// Unix reports a held lock as `WouldBlock`; Windows as `ERROR_LOCK_VIOLATION`,
+/// which has no `ErrorKind` and which `fs2` exposes as its contended error.
+fn is_contended(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::WouldBlock
+        || error.raw_os_error() == fs2::lock_contended_error().raw_os_error()
+}
+
+impl Drop for RecordLock {
+    fn drop(&mut self) {
+        let _ = fs2::FileExt::unlock(&self.file);
+    }
 }
 
 /// What an unattended run does with the members the set offers now.
@@ -222,5 +308,76 @@ mod tests {
         // A directory where the file belongs: readable only as an error.
         std::fs::create_dir(dir.path().join(OFFERED_FILE)).unwrap();
         assert!(read_offered(dir.path()).is_err());
+    }
+
+    #[test]
+    fn overlapping_writers_keep_every_entry() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().to_path_buf();
+        let handles: Vec<_> = (0..16)
+            .map(|n| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let standing = if n % 2 == 0 {
+                        Standing::Failed
+                    } else {
+                        Standing::Done
+                    };
+                    record_offered(&path, &[(format!("plugin-{n}"), standing)]).unwrap();
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().unwrap();
+        }
+        let record = read_offered(root.path()).unwrap();
+        assert_eq!(record.len(), 16, "{record:?}");
+        assert_eq!(record["plugin-0"], Standing::Failed);
+        assert_eq!(record["plugin-1"], Standing::Done);
+    }
+
+    #[test]
+    fn a_held_lock_times_out_without_touching_the_record() {
+        let root = tempfile::tempdir().unwrap();
+        record_offered(root.path(), &[("capsules".into(), Standing::Done)]).unwrap();
+        let _held = RecordLock::acquire(root.path(), std::time::Duration::from_secs(1)).unwrap();
+        let error = update_record_within(root.path(), std::time::Duration::from_millis(60), |r| {
+            r.insert("other".into(), Standing::Failed);
+            true
+        })
+        .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("another mesh-llm process"),
+            "{error:#}"
+        );
+        let record = read_offered(root.path()).unwrap();
+        assert_eq!(record.len(), 1);
+    }
+
+    #[test]
+    fn an_errored_offer_keeps_recorded_standings_and_honors_unchecked_members() {
+        let root = tempfile::tempdir().unwrap();
+        record_offered(
+            root.path(),
+            &[
+                ("capsules".into(), Standing::Done),
+                ("old".into(), Standing::Failed),
+            ],
+        )
+        .unwrap();
+        record_errored_offer(
+            root.path(),
+            &["capsules".into(), "fresh".into()],
+            &["old".into()],
+        )
+        .unwrap();
+        let record = read_offered(root.path()).unwrap();
+        assert_eq!(record["capsules"], Standing::Done, "kept");
+        assert_eq!(
+            record["fresh"],
+            Standing::Failed,
+            "unseen selected is retried"
+        );
+        assert_eq!(record["old"], Standing::Done, "unchecked is a decline");
     }
 }
