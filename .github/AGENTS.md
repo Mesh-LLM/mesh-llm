@@ -10,7 +10,8 @@ The workflows are plain. Keep them that way.
 - Each job calls a `just` recipe or a script under `scripts/`. Put logic there,
   where it can be run locally, not in workflow YAML.
 - Skippy is built, tested and released in its own repository. Do not add Skippy
-  builds, GPU runtimes or Skippy tests here. CPU smokes use the pinned release;
-  only the Linux smoke builds a named Skippy ref from source. Test-only overrides
-  skip the macOS/Windows package-install smokes; fresh pinned CI must pass them.
+  source, GPU runtimes or Skippy tests here. The CPU smokes build the runtime
+  from the selected Skippy commit, which normally tracks Skippy `main` and has
+  no published release runtime. Test-only overrides skip the macOS/Windows smokes;
+  fresh pinned CI must pass them.
 - Pin every action to a full commit SHA. Run `actionlint` before pushing.

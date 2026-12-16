@@ -72,42 +72,43 @@ mesh-llm-analytics = { path = "mesh/crates/mesh-llm-analytics", version = "0.81.
 mesh-llm-build-info = { path = "mesh/crates/mesh-llm-build-info", version = "0.81.0" }
 mesh-llm-release-footer = { path = "mesh/crates/mesh-llm-release-footer", version = "0.81.0" }
 mesh-llm-skills = { path = "mesh/crates/mesh-llm-skills", version = "0.81.0" }
-# Skippy crates come from crates.io at one exact release, recorded in Cargo.lock.
-# The matching source revision for runtime fallback is in scripts/skippy-pin.sh.
+# Skippy crates track Skippy's main branch; Cargo.lock pins the resolved commit.
+# scripts/skippy-pin.sh reads the repository, commit and package version from
+# Cargo.toml and Cargo.lock for native-runtime builds.
 # To build against a local Skippy checkout or another branch: scripts/skippy-source.sh.
 # MeshLLM loads Skippy's native runtime at run time and never links llama.cpp:
 # the dynamic features below keep skippy-ffi from compiling it, whichever crate
 # is built.
-# Pinned to Skippy release v0.80.16. It has no request tiers (Mesh-LLM/skippy#113):
+# main has no request tiers (Mesh-LLM/skippy#113):
 # see mesh/docs/specs/request-tiers.md.
-hf_hub = { package = "skippy-hf-hub", version = "=0.80.16", default-features = false }
-skippy-analytics = { version = "=0.80.16" }
-skippy-api = { version = "=0.80.16", features = ["dynamic-native-runtime"] }
-skippy-cache = { version = "=0.80.16" }
-skippy-commands = { version = "=0.80.16", features = ["dynamic-native-runtime"] }
-skippy-config = { version = "=0.80.16" }
-skippy-coordinator = { version = "=0.80.16" }
-skippy-events = { version = "=0.80.16" }
-skippy-ffi = { version = "=0.80.16", default-features = false, features = ["dynamic-runtime"] }
-skippy-gpu-bench = { version = "=0.80.16" }
-skippy-guardrails = { version = "=0.80.16" }
-skippy-hardware-profile = { version = "=0.80.16" }
-skippy-inference-api = { version = "=0.80.16" }
-skippy-model = { version = "=0.80.16" }
-skippy-model-artifact = { version = "=0.80.16" }
-skippy-model-hf = { version = "=0.80.16" }
-skippy-model-ref = { version = "=0.80.16" }
-skippy-model-resolver = { version = "=0.80.16" }
-skippy-native-runtime = { version = "=0.80.16" }
-skippy-package-format = { version = "=0.80.16" }
-skippy-protocol = { version = "=0.80.16" }
-skippy-receipt-audit = { version = "=0.80.16" }
-skippy-receipts = { version = "=0.80.16" }
-skippy-runtime = { version = "=0.80.16", features = ["dynamic-native-runtime"] }
-skippy-runtime-install = { version = "=0.80.16" }
-skippy-serving = { version = "=0.80.16", features = ["dynamic-native-runtime"] }
-skippy-tokenizer = { version = "=0.80.16" }
-skippy-topology = { version = "=0.80.16" }
+hf_hub = { package = "skippy-hf-hub", git = "https://github.com/Mesh-LLM/skippy", branch = "main", default-features = false }
+skippy-analytics = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-api = { git = "https://github.com/Mesh-LLM/skippy", branch = "main", features = ["dynamic-native-runtime"] }
+skippy-cache = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-commands = { git = "https://github.com/Mesh-LLM/skippy", branch = "main", features = ["dynamic-native-runtime"] }
+skippy-config = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-coordinator = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-events = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-ffi = { git = "https://github.com/Mesh-LLM/skippy", branch = "main", default-features = false, features = ["dynamic-runtime"] }
+skippy-gpu-bench = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-guardrails = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-hardware-profile = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-inference-api = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-model = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-model-artifact = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-model-hf = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-model-ref = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-model-resolver = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-native-runtime = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-package-format = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-protocol = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-receipt-audit = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-receipts = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-runtime = { git = "https://github.com/Mesh-LLM/skippy", branch = "main", features = ["dynamic-native-runtime"] }
+skippy-runtime-install = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-serving = { git = "https://github.com/Mesh-LLM/skippy", branch = "main", features = ["dynamic-native-runtime"] }
+skippy-tokenizer = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
+skippy-topology = { git = "https://github.com/Mesh-LLM/skippy", branch = "main" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
