@@ -280,3 +280,70 @@ fn only_disconnected_or_lost_nodes_skip_the_fallback_stop() {
         vec![1, 3]
     );
 }
+
+/// A cutover that drops a suspect stage forgets its miss: the dropped node
+/// is never probed again, so its count would keep every remaining stage on
+/// the 500 ms re-probe for good.
+#[tokio::test(start_paused = true)]
+async fn a_cutover_that_drops_a_suspect_returns_the_probe_to_its_interval() {
+    let started = tokio::time::Instant::now();
+    // (liveness, rounds, round times): stage nodes 1 (A), 2 (B), 3 (C).
+    let mut state = (StageLiveness::<u8>::default(), 0u32, Vec::new());
+    let collected = collect_unless_stage_lost(
+        async {
+            tokio::time::sleep(Duration::from_secs(12)).await;
+            "snapshot"
+        },
+        Duration::from_secs(5),
+        &mut state,
+        |(liveness, rounds, times)| {
+            Box::pin(async move {
+                *rounds += 1;
+                times.push(tokio::time::Instant::now());
+                match *rounds {
+                    // B misses once: a suspect, re-probed soon.
+                    1 => {
+                        liveness.record(1, true);
+                        liveness.record(2, false);
+                        liveness.record(3, true);
+                    }
+                    // A cutover replaced B before this round; A and C answer.
+                    _ => {
+                        liveness.retain_suspects(&[1, 3]);
+                        liveness.record(1, true);
+                        liveness.record(3, true);
+                    }
+                }
+                ProbeRound::Next(liveness.next_probe_delay())
+            })
+        },
+    )
+    .await;
+    assert_eq!(collected, Some("snapshot"));
+    let (liveness, _, times) = state;
+    assert!(!liveness.has_suspects());
+    let offsets: Vec<_> = times.iter().map(|time| *time - started).collect();
+    assert_eq!(
+        offsets,
+        [
+            Duration::from_secs(5),
+            Duration::from_millis(5_500),
+            Duration::from_millis(10_500),
+        ],
+        "after the cutover the next probe waits the regular 5 s"
+    );
+}
+
+#[test]
+fn retain_suspects_keeps_only_the_stages_still_planned() {
+    let mut liveness = StageLiveness::default();
+    liveness.record(1u8, false);
+    liveness.record(2, false);
+    liveness.retain_suspects(&[2, 3]);
+    assert!(liveness.has_suspects());
+    assert_eq!(liveness.next_probe_delay(), Duration::from_millis(500));
+    // The kept count still counts: one more miss makes 2 lost.
+    assert_eq!(liveness.record(2, false), Some(2));
+    assert!(!liveness.has_suspects());
+    assert_eq!(liveness.next_probe_delay(), Duration::from_secs(5));
+}

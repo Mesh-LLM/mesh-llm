@@ -353,6 +353,24 @@ impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
         !self.failures.is_empty()
     }
 
+    /// How long until the next round: soon while a stage is a suspect, at
+    /// the regular interval otherwise.
+    pub(super) fn next_probe_delay(&self) -> Duration {
+        if self.has_suspects() {
+            STAGE_LIVENESS_SUSPECT_REPROBE
+        } else {
+            STAGE_LIVENESS_PROBE_INTERVAL
+        }
+    }
+
+    /// Forgets the missed round trips of nodes that hold no stage in
+    /// `stages`, the plan a cutover just made active. A node the cutover
+    /// dropped is never probed again, so its miss would otherwise keep the
+    /// probe on the suspect re-probe for good.
+    pub(super) fn retain_suspects(&mut self, stages: &[K]) {
+        self.failures.retain(|node, _| stages.contains(node));
+    }
+
     /// Takes the currently connected node IDs and returns the lost nodes
     /// that have left the mesh since they were declared lost and are
     /// connected again. A lost node that never disconnected is not returned:
@@ -624,10 +642,8 @@ impl SplitTopologyCoordinator {
     async fn liveness_round(&mut self) -> ProbeRound {
         if self.probe_stage_liveness().await {
             ProbeRound::Lost
-        } else if self.stage_liveness.has_suspects() {
-            ProbeRound::Next(STAGE_LIVENESS_SUSPECT_REPROBE)
         } else {
-            ProbeRound::Next(STAGE_LIVENESS_PROBE_INTERVAL)
+            ProbeRound::Next(self.stage_liveness.next_probe_delay())
         }
     }
 
@@ -1361,6 +1377,13 @@ impl SplitTopologyCoordinator {
             }
             Ok(SplitCoordinatorAck::Accepted) => {
                 self.active = candidate;
+                let stage_nodes: Vec<_> = self
+                    .active
+                    .stages
+                    .iter()
+                    .map(|stage| stage.node_id)
+                    .collect();
+                self.stage_liveness.retain_suspects(&stage_nodes);
                 stop_split_generation(&self.node, &previous, self.active.generation).await;
                 tracing::info!(
                     model_ref = self.model_ref,
