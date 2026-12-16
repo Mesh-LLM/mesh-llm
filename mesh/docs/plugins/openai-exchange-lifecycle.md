@@ -292,9 +292,10 @@ a transport failure, a stream that ended before its body), `timeout` (a 408 or
 cut after its 200 headers terminates with status 200, and so does a backend
 that answers HTTP 200 with an OpenAI error envelope (a top-level non-null
 `error` member), which is classed `upstream_error` while the client still
-receives the body unchanged. Only a body the host holds whole is inspected;
-a JSON body relayed without buffering (chunked, or over 1 MiB) and a stream are
-not.
+receives the body unchanged. The host inspects a body it holds whole and each
+SSE data frame of a chat completion stream, so a 200 stream that carries an
+error frame is classed `upstream_error` too; a JSON body relayed without
+buffering (chunked, or over 1 MiB) is not inspected.
 
 On a `raw_proxy` terminal that carries a `failure_class`, or that a plugin
 endpoint served, `requested_by_node_id` names the asking mesh node (lowercase
@@ -313,8 +314,12 @@ names the endpoint the host routed the exchange to and saw end in a 2xx it did
 not class as failed, and the host does not inspect every body (see above). A
 consumer that must assert successful inference validates completion itself. The
 response digests identify the response content and let it bind that validation
-to this exchange, but they do not establish completion: a body that parses
-as JSON, a buffered `{"error":null}` included, gets a digest. It is additive:
+to this exchange, but they do not establish completion: a buffered body that
+parses as JSON, `{"error":null}` included, gets a digest, unless it holds an
+integer outside the safe range (beyond 2^53), which the canonicalization
+refuses, so such a body gets none. Floats are stringified before hashing, so
+`{"v":0.7}` and `{"v":"0.7"}` share a digest: a match does not prove identical
+JSON types. It is additive:
 older plugins ignore the key, and a host that predates it omits it, so its
 absence says nothing about who served. The terminal carries no
 `serving_provenance` on this path (the model is the provider's statement, not
