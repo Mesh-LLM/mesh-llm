@@ -59,9 +59,10 @@ impl Backend for Cpu {
 /// Where to mine, named as mesh names its native runtime backends.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BackendChoice {
-    /// The GPU backend this machine has: Metal on macOS. The CPU is never
-    /// picked: it would take weeks.
+    /// The best GPU backend this machine has, in mesh's order: CUDA, then
+    /// Metal. The CPU is never picked: it would take weeks.
     Auto,
+    Cuda,
     Metal,
     /// For development and tests.
     Cpu,
@@ -73,9 +74,12 @@ impl std::str::FromStr for BackendChoice {
     fn from_str(name: &str) -> Result<Self, String> {
         match name {
             "auto" => Ok(Self::Auto),
+            "cuda" => Ok(Self::Cuda),
             "metal" => Ok(Self::Metal),
             "cpu" => Ok(Self::Cpu),
-            other => Err(format!("unknown backend {other} (auto, metal or cpu)")),
+            other => Err(format!(
+                "unknown backend {other} (auto, cuda, metal or cpu)"
+            )),
         }
     }
 }
@@ -84,6 +88,14 @@ impl std::str::FromStr for BackendChoice {
 /// pausing between dispatches holds a share of GPU time finely.
 #[cfg(target_os = "macos")]
 const METAL_GROUPS: usize = 1 << 14;
+/// Blocks per CUDA launch, 134M nonces: about 7 ms on an RTX 4090 and 35 ms
+/// on an RTX 3060.
+const CUDA_GROUPS: u32 = 1 << 14;
+
+fn cuda() -> Result<Box<dyn Backend>, String> {
+    Ok(Box::new(crate::cuda::Cuda::new(CUDA_GROUPS)?))
+}
+
 fn metal() -> Result<Box<dyn Backend>, String> {
     #[cfg(target_os = "macos")]
     return Ok(Box::new(crate::metal::Metal::new(METAL_GROUPS)?));
@@ -93,10 +105,17 @@ fn metal() -> Result<Box<dyn Backend>, String> {
 
 fn backend(choice: BackendChoice) -> Result<Box<dyn Backend>, String> {
     match choice {
+        BackendChoice::Cuda => cuda(),
         BackendChoice::Metal => metal(),
         BackendChoice::Cpu => Ok(Box::new(Cpu)),
-        BackendChoice::Auto => metal()
-            .map_err(|error| format!("no GPU backend: {error} (--backend cpu mines on the CPU)")),
+        BackendChoice::Auto => cuda().or_else(|cuda_error| {
+            metal().map_err(|metal_error| {
+                format!(
+                    "no GPU backend: CUDA: {cuda_error}; Metal: {metal_error} \
+                     (--backend cpu mines on the CPU)"
+                )
+            })
+        }),
     }
 }
 

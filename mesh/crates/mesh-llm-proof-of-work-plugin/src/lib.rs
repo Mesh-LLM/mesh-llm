@@ -11,16 +11,20 @@
 //! to, so every node in a mesh needs the same value: a buyer that requires
 //! more rejects the provider, and only the buyer's log says why.
 //!
-//! Mining runs on the GPU through Metal on macOS, unless
-//! `--backend metal|cpu` names one. Metal is loaded at runtime and compiles
-//! the kernel (`native/`) for the GPU, so neither building nor running needs
-//! a GPU toolchain. It mines until the proof shows `--bits` of work, using
-//! `--gpu-share` of GPU time, then publishes and stops. Each bit doubles the
-//! time: 42 bits take about 30 minutes on an Apple M3 Max, and the log
-//! estimates it as mining runs. The proof is kept next to the node key
+//! Mining runs on one GPU, through CUDA on NVIDIA GPUs (the first one CUDA
+//! lists; set `CUDA_VISIBLE_DEVICES` to pick another) or Metal on macOS,
+//! picked in mesh's backend order unless `--backend cuda|metal|cpu` names
+//! one. AMD and Intel GPUs are not supported. Each driver is loaded at
+//! runtime and compiles the kernel (`native/`) for its GPU, so neither
+//! building nor running needs a GPU toolchain. It mines until the proof shows
+//! `--bits` of work, using `--gpu-share` of GPU time, then publishes and
+//! stops. Each bit doubles the time: 42 bits take about 30 minutes on an
+//! Apple M3 Max and a few minutes on an RTX 4090, and the log estimates it as
+//! mining runs. The proof is kept next to the node key
 //! (`~/.mesh-llm/key.proof-of-work.json`, or beside `MESH_LLM_NODE_KEY_PATH`),
 //! or in `--proof-file`; a restart publishes it at once.
 
+mod cuda;
 #[cfg(target_os = "macos")]
 mod metal;
 mod miner;
@@ -431,14 +435,14 @@ mod tests {
                 "--proof-file",
                 "/srv/proof.json",
                 "--backend",
-                "metal",
+                "cuda",
             ]),
             default_file.clone(),
         )
         .unwrap();
         let mine = custom.mine.unwrap();
         assert_eq!(mine.bits, 30.3125); // the nearest 1/16
-        assert_eq!(mine.backend, BackendChoice::Metal);
+        assert_eq!(mine.backend, BackendChoice::Cuda);
         assert_eq!(mine.proof_file, Some(PathBuf::from("/srv/proof.json")));
         assert!(settings(args(&["--mine", "--gpu-share", "0"]), default_file.clone()).is_err());
         assert!(
@@ -451,7 +455,7 @@ mod tests {
         // `--flag=value` works too, and mining flags need --mine.
         let equals = settings(args(&["--mine", "--bits=40"]), default_file.clone()).unwrap();
         assert_eq!(equals.mine.unwrap().bits, 40.0);
-        let error = settings(args(&["--backend", "metal"]), default_file)
+        let error = settings(args(&["--backend", "cuda"]), default_file)
             .err()
             .unwrap();
         assert_eq!(error.to_string(), "--backend only applies with --mine");
@@ -512,7 +516,6 @@ mod tests {
         std::fs::remove_file(file).unwrap();
     }
 
-    #[cfg(target_os = "macos")]
     fn finds_the_same_best_nonce_as_the_cpu(gpu: &dyn miner::Backend) {
         // The last start wraps past the largest nonce.
         let starts = [0u64, 0xffff_ff00, 1 << 40, u64::MAX - 100];
@@ -535,5 +538,11 @@ mod tests {
     #[ignore = "needs a Metal GPU, and a process sandbox may block Metal"]
     fn metal_finds_the_same_best_nonce_as_the_cpu() {
         finds_the_same_best_nonce_as_the_cpu(&metal::Metal::new(64).unwrap());
+    }
+
+    #[test]
+    #[ignore = "needs an NVIDIA GPU and its driver"]
+    fn cuda_finds_the_same_best_nonce_as_the_cpu() {
+        finds_the_same_best_nonce_as_the_cpu(&cuda::Cuda::new(4).unwrap());
     }
 }
