@@ -1231,19 +1231,15 @@ pub(super) async fn drain_before_return(
 }
 
 /// After a drain, keeps the return going when `recheck` still finds it
-/// viable. When it does not, the drained local model takes requests again,
-/// the way a failed planned cutover resumes its generation, and `None` is
-/// returned.
+/// viable. When it does not, the drained local model takes requests again
+/// with its in-flight count kept, the way a failed planned cutover resumes
+/// its generation, and `None` is returned.
 pub(super) async fn settle_after_drain<T>(
     lifecycle: &DrainAckLifecycle,
     recheck: Option<T>,
 ) -> Option<T> {
     if recheck.is_none() {
-        crate::runtime::startup_handles::rearm_lifecycle_for_cutover(lifecycle).await;
-        let _ = lifecycle
-            .lock()
-            .await
-            .transition_to(crate::runtime::instance_lifecycle::InstanceLifecycleState::Serving);
+        let _ = lifecycle.lock().await.reopen_after_drain();
     }
     recheck
 }
@@ -1489,10 +1485,9 @@ impl SplitTopologyCoordinator {
                     %error,
                     "auto-balance cutover load failed; resuming the current generation"
                 );
-                crate::runtime::startup_handles::rearm_lifecycle_for_cutover(&lifecycle).await;
-                let _ = lifecycle.lock().await.transition_to(
-                    crate::runtime::instance_lifecycle::InstanceLifecycleState::Serving,
-                );
+                // Same generation: keep its in-flight count, so a request
+                // that outlived the drain still holds the next one.
+                let _ = lifecycle.lock().await.reopen_after_drain();
                 false
             }
         }

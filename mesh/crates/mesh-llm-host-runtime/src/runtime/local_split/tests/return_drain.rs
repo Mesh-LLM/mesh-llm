@@ -151,3 +151,50 @@ async fn a_return_still_viable_after_the_drain_goes_ahead() {
     );
     assert!(!lifecycle.lock().await.is_accepting_work());
 }
+
+/// A request that outlives a short drain is still counted after the return
+/// falls through: the reopened model keeps the same in-flight tracker, so a
+/// second drain waits for that request instead of shutting the model down
+/// under it.
+#[tokio::test]
+async fn a_request_that_outlived_the_drain_still_holds_the_next_one() {
+    let lifecycle = Arc::new(tokio::sync::Mutex::new(InstanceLifecycleRecord::new(
+        InstanceLifecycleState::Serving,
+        32,
+    )));
+    // The request's guard holds the tracker, as the serving path does.
+    let guard = lifecycle.lock().await.in_flight_tracker();
+    guard.increment();
+    let (event_tx, event_rx) = tokio::sync::mpsc::channel(4);
+    let _runtime = fake_runtime_loop(event_rx, lifecycle.clone(), true);
+
+    let (drained, result) =
+        drain_before_return(&event_tx, "membership_changed", Duration::from_millis(200))
+            .await
+            .expect("the loop entered draining");
+    assert_eq!(
+        result,
+        DrainResult::ForceCancelled,
+        "the request outlived the deadline"
+    );
+    let recheck: Option<Vec<iroh::EndpointId>> = None;
+    assert!(settle_after_drain(&drained, recheck).await.is_none());
+    assert!(lifecycle.lock().await.is_accepting_work());
+    assert_eq!(lifecycle.lock().await.in_flight_count(), 1, "still counted");
+
+    let second = tokio::spawn(async move {
+        drain_before_return(&event_tx, "membership_changed", Duration::from_secs(30)).await
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        !second.is_finished(),
+        "the second drain waits for the request"
+    );
+    guard.decrement();
+    let (_, result) = tokio::time::timeout(Duration::from_secs(5), second)
+        .await
+        .expect("the second drain ends once the request completes")
+        .unwrap()
+        .expect("the loop entered draining again");
+    assert_eq!(result, DrainResult::Graceful);
+}

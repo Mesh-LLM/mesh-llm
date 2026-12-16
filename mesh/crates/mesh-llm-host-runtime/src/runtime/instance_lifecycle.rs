@@ -402,6 +402,32 @@ impl InstanceLifecycleRecord {
         Ok(())
     }
 
+    /// Reopens a drained instance that goes on serving the same model:
+    /// back to `Serving`, keeping the same in-flight tracker, so a request
+    /// that outlived the drain deadline is still counted by the next drain.
+    /// `Draining` is otherwise one-way; only a drain that was abandoned
+    /// before the model went down may come back this way.
+    pub(crate) fn reopen_after_drain(&mut self) -> Result<(), InstanceLifecycleError> {
+        if self.state != InstanceLifecycleState::Draining {
+            return Err(InstanceLifecycleError::InvalidTransition {
+                from: self.state,
+                to: InstanceLifecycleState::Serving,
+            });
+        }
+        self.history.push_back(TransitionEntry {
+            from: InstanceLifecycleState::Draining,
+            to: InstanceLifecycleState::Serving,
+            at: Instant::now(),
+        });
+        while self.history.len() > self.max_history {
+            self.history.pop_front();
+        }
+        self.state = InstanceLifecycleState::Serving;
+        self.drain_deadline = None;
+        self.draining_initiated = false;
+        Ok(())
+    }
+
     /// Transition to a new state. Validates the transition and records history.
     pub(crate) fn transition_to(
         &mut self,
@@ -1290,5 +1316,29 @@ mod tests {
 
         drop(target_request);
         drop(sibling_request);
+    }
+
+    #[test]
+    fn reopening_a_drain_keeps_the_in_flight_tracker() {
+        let mut record = InstanceLifecycleRecord::new(InstanceLifecycleState::Serving, 20);
+        record.admit_request();
+        let tracker = record.in_flight_tracker();
+        record
+            .mark_draining(Instant::now() + std::time::Duration::from_secs(1))
+            .unwrap();
+        record.reopen_after_drain().unwrap();
+        assert!(record.is_accepting_work());
+        assert!(std::sync::Arc::ptr_eq(
+            &tracker,
+            &record.in_flight_tracker()
+        ));
+        assert_eq!(record.in_flight_count(), 1);
+        // A new drain may start again.
+        record
+            .mark_draining(Instant::now() + std::time::Duration::from_secs(1))
+            .unwrap();
+        // Only a draining instance may reopen.
+        let mut serving = InstanceLifecycleRecord::new(InstanceLifecycleState::Serving, 20);
+        assert!(serving.reopen_after_drain().is_err());
     }
 }
