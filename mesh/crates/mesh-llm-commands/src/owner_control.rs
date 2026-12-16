@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 /// Read the local credential. Set `MESH_LLM_OWNER_CONTROL_TOKEN_FILE` when the
 /// host uses a custom owner keystore path.
 pub async fn owner_control_token(_port: u16) -> Result<String> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-helpers"))]
     if let Ok(token) = tests::TEST_TOKEN.try_with(Clone::clone) {
         return Ok(token);
     }
@@ -34,7 +34,7 @@ fn read_token(path: &std::path::Path) -> Result<String> {
     Ok(token.to_owned())
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-helpers"))]
 pub mod tests {
     use super::*;
     use std::io::{Read, Write};
