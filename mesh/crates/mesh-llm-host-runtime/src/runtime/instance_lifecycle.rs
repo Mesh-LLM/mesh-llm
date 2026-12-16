@@ -230,8 +230,6 @@ pub(crate) struct TransitionEntry {
         expect(dead_code, reason = "transition history is test-observable")
     )]
     pub(crate) to: InstanceLifecycleState,
-    #[expect(dead_code, reason = "transition timestamps support bounded history")]
-    pub(crate) at: Instant,
 }
 
 /// Complete lifecycle record for a single runtime instance.
@@ -261,10 +259,6 @@ pub(crate) struct InstanceLifecycleRecord {
     /// Maximum number of transition entries to retain.
     max_history: usize,
 
-    /// Timestamp when the instance was created.
-    #[expect(dead_code, reason = "instance age is test-observable")]
-    created_at: Instant,
-
     /// Optional error message if state is `Failed`.
     #[cfg_attr(
         not(test),
@@ -283,7 +277,6 @@ impl InstanceLifecycleRecord {
             draining_initiated: false,
             history: VecDeque::with_capacity(max_history.max(1)),
             max_history: max_history.max(1),
-            created_at: Instant::now(),
             last_error: None,
         }
     }
@@ -438,7 +431,6 @@ impl InstanceLifecycleRecord {
                 let entry = TransitionEntry {
                     from: prev,
                     to: next,
-                    at: Instant::now(),
                 };
                 self.history.push_back(entry);
                 while self.history.len() > self.max_history {
@@ -577,10 +569,6 @@ pub(crate) enum InstanceLifecycleError {
         in_flight: u64,
         deadline_expired: bool,
     },
-
-    #[error("instance already terminal (state={state:?})")]
-    #[expect(dead_code, reason = "reserved explicit terminal-state diagnostic")]
-    AlreadyTerminal { state: InstanceLifecycleState },
 
     #[error("model '{0}' has multiple loaded instances; specify instance ID to drain a single one")]
     #[cfg_attr(

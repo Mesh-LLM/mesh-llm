@@ -1,7 +1,7 @@
 //! Full native configuration constructor shared by platform SDKs.
 
 use crate::{FfiError, MeshNodeHandle};
-use mesh_llm_sdk::{MeshNodeBuilder, embedded_node::EmbeddedMeshNodeConfig};
+use mesh_llm_sdk::MeshNodeConfig;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -11,10 +11,10 @@ use std::{
 /// performs the same runtime validation as the Rust builder.
 #[uniffi::export]
 pub fn create_node_config_json(config_json: String) -> Result<Arc<MeshNodeHandle>, FfiError> {
-    let config: EmbeddedMeshNodeConfig = serde_json::from_str(&config_json)
-        .map_err(|error| FfiError::BuildFailed(error.to_string()))?;
+    let config = MeshNodeConfig::from_json(&config_json)
+        .map_err(|error| FfiError::BuildFailed(format!("{error:#}")))?;
     Ok(Arc::new(MeshNodeHandle {
-        builder: MeshNodeBuilder::from_config(config),
+        builder: config.into_builder(),
         node: Mutex::new(None),
         streams: Arc::new(Mutex::new(HashMap::new())),
     }))

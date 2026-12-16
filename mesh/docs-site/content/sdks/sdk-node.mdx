@@ -232,11 +232,16 @@ TypeScript `EmbeddedMeshNodeConfig` type describes these fields.
 const node = Node.fromConfig({
   mode: 'client',
   network: { join_tokens: [inviteToken], enumerate_host: false },
-  storage: { isolated_config: true },
+  mesh: { gpu: { parallel: 2 }, plugin: [{ name: 'telemetry', enabled: false }] },
   startup_timeout: { secs: 30, nanos: 0 }
 })
 await node.start()
+await node.stop()
 ```
+
+Use `mesh` for standard Mesh settings such as models, workers, and plugins.
+Configuration and owner-control revisions stay in memory. Set
+`storage.state_dir` for application state.
 
 Keys and enum values use the Rust schema's snake_case without language-specific
 filtering. Omitted fields use the Rust defaults; unknown fields are rejected by

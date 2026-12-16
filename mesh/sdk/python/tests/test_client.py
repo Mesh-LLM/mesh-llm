@@ -225,6 +225,28 @@ class NodeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "consumer fell behind"):
             await sink.next()
 
+    def test_from_config_forwards_defaults_and_nested_plugin_settings(self) -> None:
+        handle = FakeHandle()
+        calls: list[dict[str, object]] = []
+
+        def create_config(encoded: str) -> FakeHandle:
+            calls.append(json.loads(encoded))
+            return handle
+
+        config = {
+            "mode": "client",
+            "mesh": {
+                "models": [{"model": "org/model:quant", "throughput": {"parallel": 2}}],
+                "plugin": [{"name": "example", "settings": {"nested": {"enabled": True}}}],
+            },
+            "storage": {"state_dir": "/app/mesh"},
+        }
+        binding = SimpleNamespace(create_node_config_json=create_config)
+        with patch("meshllm.client.native", return_value=binding):
+            self.assertIs(Node.from_config()._handle, handle)
+            self.assertIs(Node.from_config(config)._handle, handle)
+        self.assertEqual(calls, [{}, config])
+
     async def test_create_embedded_roles(self) -> None:
         calls: list[tuple[object, ...]] = []
         handle = FakeHandle()

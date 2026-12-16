@@ -53,6 +53,10 @@ impl PrivateNodes {
 
     /// Read the list from the config file now, rather than at the next check:
     /// a config apply does this before it reports the new list as live.
+    pub(crate) fn apply_in_memory(&self, config: &mesh_llm_config::MeshConfig) {
+        self.0.apply_in_memory(config);
+    }
+
     pub(crate) fn reload_now(&self) {
         self.0.reload_now();
     }

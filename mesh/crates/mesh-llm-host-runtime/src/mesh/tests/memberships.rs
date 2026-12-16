@@ -403,6 +403,7 @@ async fn membership_keeps_startup_dns_fallback_after_config_apply() -> Result<()
         enumerate_host: false,
         owner_config: None,
         config_path: Some(&config_path),
+        memory_config_state: None,
         local_mesh_requirements: crate::MeshRequirements::unrestricted(),
         identity: Some(ScopedNodeIdentity {
             key: SecretKey::generate(),

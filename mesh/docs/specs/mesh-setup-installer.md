@@ -56,7 +56,9 @@ orchestration in `mesh/crates/mesh-llm-commands`.
 Supported flags:
 
 - `--yes`: accept recommended core setup defaults without prompting. This
-  accepts the core defaults only: it does not opt in to optional plugins.
+  accepts the core defaults, and because nobody is there to answer the plugin
+  picker, setup installs the recommended plugin set (see below);
+  `--skip-plugin-install` keeps it off.
 - `--no-interactive`: never prompt; use non-interactive defaults.
 - `--plugin-set NAME`: explicitly install this catalog plugin set, skipping
   the recommendation prompt. Conflicts with `--skip-plugin-install`.
@@ -92,13 +94,28 @@ description — and then:
 
 - on a terminal with a usable picker, shows one check-list with every member
   kept, where space toggles a member and Enter installs the kept subset;
-- on a terminal without one, says so and installs the whole set, because a
-  terminal's limits are not a decline.
+- on a terminal without one, says so and installs the set if the offer record is empty, then
+  follows the offer record like an unattended run, because a terminal's limits
+  are not a decline.
 
 A run that is not attended — `--yes`, `--no-interactive`, or no terminal on
-stdin and stderr — installs no optional plugins: it prints the set and the
-`--plugin-set`/`--skip-plugin-install` choice instead of choosing on the
-operator's behalf.
+stdin and stderr — has nobody to ask, so it prints the same disclosure
+(whose header names `--skip-plugin-install`) and installs the recommended set
+without a picker. This is the case agents and scripts that follow `install.md`
+are in. `--plugin-set` still selects another set, and `--skip-plugin-install`
+or the legacy `MESH_LLM_NO_DEFAULT_PLUGINS` setting still installs nothing.
+Setup and `mesh-llm update` record every offer in the plugin
+store (`offered-plugins.json`). An attended run offers the set every time; Esc counts as the offer, but never changes a plugin already on record. An
+unattended run installs every available member when a plugin
+store has had no earlier offer or set install (the store is per user); afterwards it only retries a member whose install failed,
+and announces a member the set gained later (or that gained a build for this
+platform) with the command to install it. A plugin that was installed, already
+present or unchecked is done, so an unattended run never puts back one the
+operator removed (`--plugin-set` and `mesh-llm plugins sets install <name>` do,
+and are recorded too). A terminal that cannot run the picker follows the same
+record. Writers take an advisory lock beside the record, so overlapping setup or update runs do not lose each other's entries. A record that cannot be read stops the unattended install with a warning rather than
+guessing, and is left as it is.
+`mesh-llm update` is different: an unattended update installs nothing new.
 
 An install is best-effort: it never fails core setup — a failure warns, shows
 the retry command (`mesh-llm plugins sets install <name>`), and reports the
@@ -138,10 +155,13 @@ install runs after that question. Before it reads the plugin catalog setup
 prints which plugins it is about to install and how to skip them. An
 interactive terminal shows one check-list where space toggles a plugin, Enter
 installs the kept subset and Esc keeps none; a terminal that cannot run the
-check-list says so and installs the whole set rather than reporting a skip. A
-run that is not attended (`--yes`, `--no-interactive`, or no terminal) installs
-no optional plugins unless `--plugin-set` names a set. `--skip-plugin-install`
-omits only this step and leaves the service question as it is.
+check-list says so and installs the set (when the offer record is empty; afterwards it follows
+the offer record) rather than reporting a skip. A
+run that is not attended (`--yes`, `--no-interactive`, or no terminal) prints
+the same list and installs the available members when the offer record is empty (that plugin store has had no earlier offer or set install), then only
+retries failures and announces new members; `--plugin-set` names a different
+set. `--skip-plugin-install` omits only this step and leaves the
+service question as it is.
 
 The catalog, not the host, owns both the set membership and each plugin's
 repository: membership changes need no mesh-llm release, and setup installs
@@ -152,9 +172,10 @@ installed.
 
 A member the catalog lists no build for on this platform, or whose
 `compatibility` bounds exclude this host, is unavailable: setup leaves it out
-of the disclosure and warns that it was not installed. Nothing is recorded
-about the offer, so a rerun offers the set again; an already installed member
-is reported as installed and skipped.
+of the disclosure and warns that it was not installed. Recording does not
+change what an attended run offers; an unattended run handles only what the
+record allows. An already installed member is reported as installed and
+skipped.
 
 Plugin install is optional and never fails setup: an unreachable or slow
 catalog (reads are bounded), a set or member the catalog no longer lists, or a
