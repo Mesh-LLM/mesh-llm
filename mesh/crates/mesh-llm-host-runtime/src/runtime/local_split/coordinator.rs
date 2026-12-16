@@ -315,8 +315,20 @@ pub(super) struct StageLiveness<K> {
     lost: Vec<K>,
     /// Lost nodes seen absent from the mesh since they were declared lost.
     departed: std::collections::HashSet<K>,
-    /// Retries made so far, and when the next one is due, per lost node.
-    retries: std::collections::HashMap<K, (u32, tokio::time::Instant)>,
+    /// Retries made so far, when the next one is due, and the ID of the
+    /// latest retry probe, per lost node.
+    retries: std::collections::HashMap<K, LostStageRetry>,
+    /// Last retry probe ID handed out. Never reset, so a late answer to a
+    /// probe from an earlier loss can never match the current one.
+    last_probe_id: u64,
+}
+
+/// Retry state of one lost node.
+#[derive(Debug)]
+struct LostStageRetry {
+    attempts: u32,
+    next_at: tokio::time::Instant,
+    probe_id: Option<u64>,
 }
 
 impl<K> Default for StageLiveness<K> {
@@ -326,6 +338,7 @@ impl<K> Default for StageLiveness<K> {
             lost: Vec::new(),
             departed: std::collections::HashSet::new(),
             retries: std::collections::HashMap::new(),
+            last_probe_id: 0,
         }
     }
 }
@@ -359,7 +372,11 @@ impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
         self.lost.push(node);
         self.retries.insert(
             node,
-            (0, tokio::time::Instant::now() + STAGE_LIVENESS_RETRY_FIRST),
+            LostStageRetry {
+                attempts: 0,
+                next_at: tokio::time::Instant::now() + STAGE_LIVENESS_RETRY_FIRST,
+                probe_id: None,
+            },
         );
         Some(failures)
     }
@@ -402,44 +419,47 @@ impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
     }
 
     /// Lost nodes that stayed connected and are due for another try at
-    /// `now`. Each is counted as retried, and its next try waits twice as
-    /// long; after `STAGE_LIVENESS_RETRIES` a node is no longer returned.
+    /// `now`, each with a fresh probe ID. Each is counted as retried, and its
+    /// next try waits twice as long; after `STAGE_LIVENESS_RETRIES` a node is
+    /// no longer returned.
     /// Nodes that left the mesh are not retried here: `returning` takes them
     /// back once they reconnect.
     pub(super) fn due_retries(
         &mut self,
         connected: &[K],
         now: tokio::time::Instant,
-    ) -> Vec<(K, u32)> {
+    ) -> Vec<(K, u64)> {
         self.observe(connected);
         let mut due = Vec::new();
         for node in &self.lost {
             if !connected.contains(node) || self.departed.contains(node) {
                 continue;
             }
-            let Some((attempts, next_at)) = self.retries.get_mut(node) else {
+            let Some(retry) = self.retries.get_mut(node) else {
                 continue;
             };
-            if *attempts >= STAGE_LIVENESS_RETRIES || *next_at > now {
+            if retry.attempts >= STAGE_LIVENESS_RETRIES || retry.next_at > now {
                 continue;
             }
-            *attempts += 1;
-            *next_at = now + STAGE_LIVENESS_RETRY_FIRST * 2u32.pow(*attempts);
-            due.push((*node, *attempts));
+            retry.attempts += 1;
+            retry.next_at = now + STAGE_LIVENESS_RETRY_FIRST * 2u32.pow(retry.attempts);
+            self.last_probe_id += 1;
+            retry.probe_id = Some(self.last_probe_id);
+            due.push((*node, self.last_probe_id));
         }
         due
     }
 
-    /// A background retry `attempt` of `node` answered. Restores the node
-    /// only while that retry is still the current one for a current loss:
-    /// a node restored, lost again, or forgotten by a fallback meanwhile
-    /// ignores the late answer. Returns whether the node was restored.
-    pub(super) fn accept_retry(&mut self, node: &K, attempt: u32) -> bool {
+    /// The background retry `probe_id` of `node` answered. Restores the node
+    /// only while that probe is still the latest one for a current loss: an
+    /// answer from before a restore, a later loss or a fallback carries an
+    /// older ID and is ignored. Returns whether the node was restored.
+    pub(super) fn accept_retry(&mut self, node: &K, probe_id: u64) -> bool {
         let current = self.is_lost(node)
             && self
                 .retries
                 .get(node)
-                .is_some_and(|(attempts, _)| *attempts == attempt);
+                .is_some_and(|retry| retry.probe_id == Some(probe_id));
         if current {
             self.restore(node);
         }
@@ -496,15 +516,15 @@ async fn answers_probe(
     )
 }
 
-/// One background retry of a lost stage: the node, the retry attempt, and
+/// One background retry of a lost stage: the node, the retry probe ID, and
 /// whether it answered.
-pub(super) type LostStageRetryResult<K> = (K, u32, bool);
+pub(super) type LostStageRetryResult<K> = (K, u64, bool);
 
 /// Start one background probe per due retry and return at once. Each result
 /// goes to `results`; the coordinator applies it when it arrives, so a
 /// stalled retry never holds the liveness probe or a replan.
 pub(super) fn spawn_lost_stage_retries<K, P, F>(
-    due: Vec<(K, u32)>,
+    due: Vec<(K, u64)>,
     probe: P,
     results: &tokio::sync::mpsc::UnboundedSender<LostStageRetryResult<K>>,
 ) where
@@ -512,11 +532,11 @@ pub(super) fn spawn_lost_stage_retries<K, P, F>(
     P: Fn(K) -> F,
     F: std::future::Future<Output = bool> + Send + 'static,
 {
-    for (node, attempt) in due {
+    for (node, probe_id) in due {
         let answered = probe(node);
         let results = results.clone();
         tokio::spawn(async move {
-            let _ = results.send((node, attempt, answered.await));
+            let _ = results.send((node, probe_id, answered.await));
         });
     }
 }
@@ -558,9 +578,9 @@ impl SplitTopologyCoordinator {
                         liveness_tick.reset_after(STAGE_LIVENESS_SUSPECT_REPROBE);
                     }
                 }
-                Some((node_id, attempt, answered)) = retry_rx.recv() => {
+                Some((node_id, probe_id, answered)) = retry_rx.recv() => {
                     if answered
-                        && self.accept_lost_stage_retry(node_id, attempt)
+                        && self.accept_lost_stage_retry(node_id, probe_id)
                         && !self.evaluate_replan("stage_answering_again").await
                     {
                         break;
@@ -672,8 +692,8 @@ impl SplitTopologyCoordinator {
     }
 
     /// Apply a background retry that answered, if it still matters.
-    fn accept_lost_stage_retry(&mut self, node_id: iroh::EndpointId, attempt: u32) -> bool {
-        if !self.stage_liveness.accept_retry(&node_id, attempt) {
+    fn accept_lost_stage_retry(&mut self, node_id: iroh::EndpointId, probe_id: u64) -> bool {
+        if !self.stage_liveness.accept_retry(&node_id, probe_id) {
             return false;
         }
         tracing::info!(

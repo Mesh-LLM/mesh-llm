@@ -456,30 +456,42 @@ async fn a_retry_answer_restores_only_a_loss_that_is_still_current() {
     liveness.record(1u8, false);
     liveness.record(1, false);
     tokio::time::advance(Duration::from_secs(30)).await;
-    let due = liveness.due_retries(&[0, 1], tokio::time::Instant::now());
+    let first = liveness.due_retries(&[0, 1], tokio::time::Instant::now());
     let (results, mut answers) = tokio::sync::mpsc::unbounded_channel();
-    spawn_lost_stage_retries(
-        due,
-        |_| async {
-            tokio::time::sleep(Duration::from_secs(2)).await;
-            true
-        },
-        &results,
-    );
+    spawn_lost_stage_retries(first, |_| async { true }, &results);
+    let stale = answers.recv().await.expect("retry result");
 
-    // Before the answer lands, the node comes back and is lost again.
+    // The answer waits in the queue while the node is restored, lost again,
+    // and its first retry of the new loss starts.
     liveness.restore(&1);
     liveness.record(1, false);
     liveness.record(1, false);
-    let (node, attempt, answered) = answers.recv().await.expect("retry result");
-    assert!(answered);
-    assert!(!liveness.accept_retry(&node, attempt));
-    assert!(liveness.is_lost(&1));
-
-    // An answer to the current retry restores the node.
     tokio::time::advance(Duration::from_secs(30)).await;
-    let due = liveness.due_retries(&[0, 1], tokio::time::Instant::now());
-    let (node, attempt) = due[0];
-    assert!(liveness.accept_retry(&node, attempt));
+    let second = liveness.due_retries(&[0, 1], tokio::time::Instant::now());
+    assert_eq!(second.len(), 1);
+    assert_ne!(second[0].1, stale.1, "each probe gets its own ID");
+
+    let (node, probe_id, answered) = stale;
+    assert!(answered);
+    assert!(!liveness.accept_retry(&node, probe_id));
+    assert!(liveness.is_lost(&1), "a stale answer leaves the new loss");
+
+    let (node, probe_id) = second[0];
+    assert!(liveness.accept_retry(&node, probe_id));
     assert!(!liveness.is_lost(&1));
+}
+
+#[test]
+fn a_cleared_liveness_never_reuses_a_probe_id() {
+    let mut liveness = StageLiveness::default();
+    liveness.record(1u8, false);
+    liveness.record(1, false);
+    let later = tokio::time::Instant::now() + Duration::from_secs(30);
+    let (_, before) = liveness.due_retries(&[0, 1], later)[0];
+    liveness.clear();
+    liveness.record(1, false);
+    liveness.record(1, false);
+    let (_, after) = liveness.due_retries(&[0, 1], later + Duration::from_secs(30))[0];
+    assert!(!liveness.accept_retry(&1, before));
+    assert!(liveness.accept_retry(&1, after));
 }
