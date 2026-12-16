@@ -34,10 +34,12 @@ with-lld *COMMAND:
 
 
 # Build everything needed to run a model: the Skippy runtime, then the MeshLLM
-# host and console. The host finds the runtime beside it. The runtime is the
-# one the pinned Skippy release published; it is built from source when that
-# release has none for this machine and backend, when another Skippy source is
-# selected (scripts/skippy-source.sh), or with MESH_LLM_RUNTIME_FROM_SOURCE=1.
+# host and console. The host finds the runtime beside it. The runtime is built
+# from source at the Skippy commit pinned in Cargo.lock; it is downloaded from
+# Skippy's release instead when that commit is a published release with a
+# package for this machine and backend. Another Skippy source is selected with
+# scripts/skippy-source.sh, and MESH_LLM_RUNTIME_FROM_SOURCE=1 forces a source
+# build.
 #   just build                               backend detected for this machine
 #   just build backend=cpu
 #   just build backend=cuda cuda_arch='120;86'

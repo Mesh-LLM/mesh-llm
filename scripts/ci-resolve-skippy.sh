@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Print the Skippy repository and commit a CI run should build against.
 #   scripts/ci-resolve-skippy.sh [ref]
-# With no ref: the release commit pinned in scripts/skippy-pin.sh. A ref is a full commit SHA,
+# With no ref: the commit pinned in Cargo.lock (scripts/skippy-pin.sh). A ref is a full commit SHA,
 # `pull/<number>` for a Skippy pull request, a branch or tag name, or a full
 # `refs/heads/...` or `refs/tags/...` name. A name that is both a branch and a
 # tag is refused; use the full name.
