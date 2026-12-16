@@ -4460,6 +4460,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "mesh-llm-proof-of-work-plugin"
+version = "0.81.0"
+dependencies = [
+ "anyhow",
+ "hex",
+ "mesh-llm-plugin",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "mesh-llm-protocol"
 version = "0.81.0"
 dependencies = [
