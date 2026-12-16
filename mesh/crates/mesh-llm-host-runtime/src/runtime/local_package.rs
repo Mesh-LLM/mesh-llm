@@ -642,31 +642,45 @@ pub(super) async fn collect_split_participants(
 ) -> SplitParticipantSnapshot {
     collect_split_participants_excluding(
         node,
+        SplitParticipantRequest {
+            model_name,
+            model_ref,
+            runtime_profile,
+            package,
+            local_vram_override,
+            local_source_required,
+        },
+        &[],
+    )
+    .await
+}
+
+/// What a split participant collection asks the mesh for.
+pub(super) struct SplitParticipantRequest<'a> {
+    pub(super) model_name: &'a str,
+    pub(super) model_ref: &'a str,
+    pub(super) runtime_profile: &'a str,
+    pub(super) package: &'a skippy::SkippyPackageIdentity,
+    pub(super) local_vram_override: Option<u64>,
+    pub(super) local_source_required: bool,
+}
+
+/// Like `collect_split_participants`, but `unreachable` peers are excluded
+/// without asking for their inventory: that request waits out its full
+/// 30 s stage control timeout on a dead peer.
+pub(super) async fn collect_split_participants_excluding(
+    node: &mesh::Node,
+    request: SplitParticipantRequest<'_>,
+    unreachable: &[iroh::EndpointId],
+) -> SplitParticipantSnapshot {
+    let SplitParticipantRequest {
         model_name,
         model_ref,
         runtime_profile,
         package,
         local_vram_override,
         local_source_required,
-        &[],
-    )
-    .await
-}
-
-/// Like `collect_split_participants`, but `unreachable` peers are excluded
-/// without asking for their inventory: that request waits out its full
-/// 30 s stage control timeout on a dead peer.
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn collect_split_participants_excluding(
-    node: &mesh::Node,
-    model_name: &str,
-    model_ref: &str,
-    runtime_profile: &str,
-    package: &skippy::SkippyPackageIdentity,
-    local_vram_override: Option<u64>,
-    local_source_required: bool,
-    unreachable: &[iroh::EndpointId],
-) -> SplitParticipantSnapshot {
+    } = request;
     let local_bandwidth = node.gpu_mem_bandwidth_gbps.lock().await.clone();
     let mut participants = vec![
         SplitParticipant::local_package(

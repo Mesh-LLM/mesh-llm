@@ -373,6 +373,7 @@ pub(super) async fn start_runtime_split_model(
         fallen_back: false,
         return_retry: return_retry::ReturnRetryGate::default(),
         stage_liveness: coordinator::StageLiveness::default(),
+        retired_cleanups: coordinator::RetiredCleanups::default(),
         auto_balance: (spec.placement.closed_loop && !topology_locked).then(|| {
             auto_balance::AutoBalanceController::new(
                 auto_balance::AutoBalanceControllerConfig::from_env(),

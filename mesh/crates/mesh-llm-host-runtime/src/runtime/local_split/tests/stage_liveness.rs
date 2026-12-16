@@ -495,3 +495,122 @@ fn a_cleared_liveness_never_reuses_a_probe_id() {
     assert!(!liveness.accept_retry(&1, before));
     assert!(liveness.accept_retry(&1, after));
 }
+
+/// A replan collection that starts right after a missed probe keeps the
+/// suspect's quick re-probe: the first round inside the collection comes at
+/// the deadline the loop scheduled, not a full interval later.
+#[tokio::test(start_paused = true)]
+async fn a_collection_started_after_a_miss_keeps_the_quick_reprobe() {
+    let mut liveness = StageLiveness::default();
+    liveness.record(1u8, false);
+    let start = tokio::time::Instant::now();
+    assert_eq!(
+        liveness.schedule_next_round(start),
+        STAGE_LIVENESS_SUSPECT_REPROBE
+    );
+    tokio::time::advance(Duration::from_millis(100)).await;
+
+    let first = liveness.delay_until_next_round(tokio::time::Instant::now());
+    let mut probed_at = None;
+    let collected = collect_unless_stage_lost(
+        std::future::pending::<()>(),
+        first,
+        &mut probed_at,
+        |probed_at| {
+            Box::pin(async move {
+                *probed_at = Some(tokio::time::Instant::now());
+                ProbeRound::Lost
+            })
+        },
+    )
+    .await;
+    assert_eq!(collected, None);
+    assert_eq!(
+        probed_at.map(|at| at - start),
+        Some(STAGE_LIVENESS_SUSPECT_REPROBE)
+    );
+}
+
+/// A deadline that passed while something else ran is due at once, and with
+/// nothing scheduled (or after `clear`) the usual delay applies.
+#[tokio::test(start_paused = true)]
+async fn an_overdue_round_is_due_at_once() {
+    let mut liveness = StageLiveness::default();
+    let start = tokio::time::Instant::now();
+    assert_eq!(
+        liveness.delay_until_next_round(start),
+        STAGE_LIVENESS_PROBE_INTERVAL
+    );
+    liveness.record(1u8, false);
+    liveness.schedule_next_round(start);
+    tokio::time::advance(Duration::from_secs(3)).await;
+    assert_eq!(
+        liveness.delay_until_next_round(tokio::time::Instant::now()),
+        Duration::ZERO
+    );
+    liveness.clear();
+    assert_eq!(
+        liveness.delay_until_next_round(tokio::time::Instant::now()),
+        STAGE_LIVENESS_PROBE_INTERVAL
+    );
+}
+
+/// The pre-recovery refresh skips a stage already known lost (it would only
+/// add one more timeout) and still asks every other stage, so their runtime
+/// failures are still seen.
+#[test]
+fn the_status_refresh_skips_only_lost_stages() {
+    let active = SplitTopologyGeneration::new(
+        "topology-a".into(),
+        "run-a".into(),
+        1,
+        vec![participant(1), participant(2), participant(3)],
+        vec![stage(1, 0, 0, 10), stage(2, 1, 10, 20), stage(3, 2, 20, 30)],
+    );
+    let statuses: Vec<_> = active
+        .stages
+        .iter()
+        .map(|stage| runtime_status_for_stage(&active, stage, skippy::StageRuntimeState::Ready))
+        .collect();
+    let asked: Vec<_> = crate::mesh::statuses_to_refresh(statuses.clone(), &[make_id(2)])
+        .map(|status| status.node_id)
+        .collect();
+    assert_eq!(asked, vec![Some(make_id(1)), Some(make_id(3))]);
+    assert_eq!(
+        crate::mesh::statuses_to_refresh(statuses, &[]).count(),
+        3,
+        "nothing lost, every stage is asked"
+    );
+}
+
+/// A retired generation's Stop that never answers does not hold the caller:
+/// starting it returns at once, and the coordinator only waits for it when
+/// it ends.
+#[tokio::test(start_paused = true)]
+async fn a_hung_retired_stop_runs_beside_the_coordinator() {
+    let mut cleanups = RetiredCleanups::default();
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+    let started = tokio::time::Instant::now();
+    cleanups.start(async move {
+        let _ = release_rx.await;
+    });
+    assert_eq!(started.elapsed(), Duration::ZERO, "start returns at once");
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    cleanups.reap();
+    assert_eq!(
+        cleanups.pending(),
+        1,
+        "the stop is still owned while it runs"
+    );
+
+    let finish = tokio::spawn(async move {
+        cleanups.finish().await;
+        cleanups
+    });
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(!finish.is_finished(), "ending waits for the stop");
+    release_tx.send(()).unwrap();
+    let mut cleanups = finish.await.unwrap();
+    cleanups.reap();
+    assert_eq!(cleanups.pending(), 0);
+}

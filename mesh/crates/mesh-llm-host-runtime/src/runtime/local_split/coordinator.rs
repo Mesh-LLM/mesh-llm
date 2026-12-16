@@ -22,7 +22,8 @@ use crate::inference::{election, skippy};
 use crate::mesh;
 use crate::plugin;
 use crate::runtime::local_package::{
-    SPLIT_DEFAULT_MIN_PARTICIPANTS, SplitParticipantSnapshot, split_node_labels,
+    SPLIT_DEFAULT_MIN_PARTICIPANTS, SplitParticipantRequest, SplitParticipantSnapshot,
+    split_node_labels,
 };
 use crate::runtime::survey;
 use anyhow::Result;
@@ -180,18 +181,22 @@ pub(super) struct SplitTopologyCoordinator {
     /// Remote stages that stopped answering status round trips; replanning
     /// treats them as disconnected.
     pub(super) stage_liveness: StageLiveness<iroh::EndpointId>,
+    /// Stop requests for generations a cutover retired. They run beside the
+    /// coordinator loop, so a retired stage that does not answer cannot hold
+    /// the liveness probe of the generation now serving.
+    pub(super) retired_cleanups: RetiredCleanups,
 }
 
 /// How often the coordinator checks that each remote stage still answers a
 /// status request. Peer eviction alone takes over a minute after a stage
 /// process dies, and every request in between fails.
-const STAGE_LIVENESS_PROBE_INTERVAL: Duration = Duration::from_secs(5);
+pub(super) const STAGE_LIVENESS_PROBE_INTERVAL: Duration = Duration::from_secs(5);
 const STAGE_LIVENESS_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const STAGE_LIVENESS_FAILURES: u32 = 2;
 /// After a stage misses one round trip, the next probe runs this soon
 /// instead of a full interval later, so a dead stage is confirmed lost in
 /// about two probe timeouts rather than a timeout plus an interval.
-const STAGE_LIVENESS_SUSPECT_REPROBE: Duration = Duration::from_millis(500);
+pub(super) const STAGE_LIVENESS_SUSPECT_REPROBE: Duration = Duration::from_millis(500);
 /// First retry of a lost stage whose node stayed connected, doubled after
 /// each miss. Such a node can be alive but busy: its stage-control loop runs
 /// one command at a time, so a long load for another model holds its status
@@ -321,6 +326,10 @@ pub(super) struct StageLiveness<K> {
     /// Last retry probe ID handed out. Never reset, so a late answer to a
     /// probe from an earlier loss can never match the current one.
     last_probe_id: u64,
+    /// When the next liveness round was last scheduled for. A replan
+    /// collection probes on this deadline instead of starting a fresh
+    /// interval, so a suspect's quick re-probe is not pushed back.
+    next_round_at: Option<tokio::time::Instant>,
 }
 
 /// Retry state of one lost node.
@@ -339,6 +348,7 @@ impl<K> Default for StageLiveness<K> {
             departed: std::collections::HashSet::new(),
             retries: std::collections::HashMap::new(),
             last_probe_id: 0,
+            next_round_at: None,
         }
     }
 }
@@ -394,6 +404,22 @@ impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
         } else {
             STAGE_LIVENESS_PROBE_INTERVAL
         }
+    }
+
+    /// Schedules the next round from `now` and returns its delay.
+    pub(super) fn schedule_next_round(&mut self, now: tokio::time::Instant) -> Duration {
+        let delay = self.next_probe_delay();
+        self.next_round_at = Some(now + delay);
+        delay
+    }
+
+    /// Time left from `now` until the scheduled round; zero when it is
+    /// already due, the usual delay when no round was scheduled.
+    pub(super) fn delay_until_next_round(&self, now: tokio::time::Instant) -> Duration {
+        self.next_round_at.map_or_else(
+            || self.next_probe_delay(),
+            |at| at.saturating_duration_since(now),
+        )
     }
 
     /// Forgets the missed round trips of nodes that hold no stage in
@@ -491,6 +517,7 @@ impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
         self.lost.clear();
         self.departed.clear();
         self.retries.clear();
+        self.next_round_at = None;
     }
 }
 
@@ -514,6 +541,39 @@ async fn answers_probe(
         .await,
         Ok(Ok(_))
     )
+}
+
+/// Teardowns of retired generations, owned by the coordinator. Each runs on
+/// its own task; [`RetiredCleanups::finish`] waits for the ones still going
+/// when the coordinator ends, so their Stop requests are not cut short.
+#[derive(Default)]
+pub(super) struct RetiredCleanups(tokio::task::JoinSet<()>);
+
+impl RetiredCleanups {
+    /// Starts `cleanup` and returns at once.
+    pub(super) fn start(
+        &mut self,
+        cleanup: impl std::future::Future<Output = ()> + Send + 'static,
+    ) {
+        self.reap();
+        self.0.spawn(cleanup);
+    }
+
+    /// Forgets the cleanups that are done.
+    pub(super) fn reap(&mut self) {
+        while self.0.try_join_next().is_some() {}
+    }
+
+    /// Cleanups not finished yet.
+    #[cfg(test)]
+    pub(super) fn pending(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Waits for every cleanup still running.
+    pub(super) async fn finish(&mut self) {
+        while self.0.join_next().await.is_some() {}
+    }
 }
 
 /// One background retry of a lost stage: the node, the retry probe ID, and
@@ -574,8 +634,11 @@ impl SplitTopologyCoordinator {
                     if !self.handle_liveness_tick(&retry_tx).await {
                         break;
                     }
+                    let delay = self
+                        .stage_liveness
+                        .schedule_next_round(tokio::time::Instant::now());
                     if self.stage_liveness.has_suspects() {
-                        liveness_tick.reset_after(STAGE_LIVENESS_SUSPECT_REPROBE);
+                        liveness_tick.reset_after(delay);
                     }
                 }
                 Some((node_id, probe_id, answered)) = retry_rx.recv() => {
@@ -587,7 +650,18 @@ impl SplitTopologyCoordinator {
                     }
                 }
             }
+            self.retired_cleanups.reap();
         }
+        self.retired_cleanups.finish().await;
+    }
+
+    /// Stops `generation` beside the coordinator loop: a stage that does not
+    /// answer its Stop then holds neither the liveness probe nor a replan.
+    fn retire_generation(&mut self, generation: SplitTopologyGeneration, shutdown_generation: u64) {
+        let node = self.node.clone();
+        self.retired_cleanups.start(async move {
+            stop_split_generation(&node, &generation, shutdown_generation).await;
+        });
     }
 
     async fn handle_peer_change<T>(
@@ -797,22 +871,24 @@ impl SplitTopologyCoordinator {
         let collect = async move {
             collect_split_participants_excluding(
                 &node,
-                &model_name,
-                &model_ref,
-                &runtime_profile,
-                &package,
-                local_capacity_override,
-                local_source_required,
+                SplitParticipantRequest {
+                    model_name: &model_name,
+                    model_ref: &model_ref,
+                    runtime_profile: &runtime_profile,
+                    package: &package,
+                    local_vram_override: local_capacity_override,
+                    local_source_required,
+                },
                 &lost,
             )
             .await
         };
-        collect_unless_stage_lost(
-            collect,
-            STAGE_LIVENESS_PROBE_INTERVAL,
-            self,
-            |coordinator| Box::pin(coordinator.liveness_round()),
-        )
+        let first = self
+            .stage_liveness
+            .delay_until_next_round(tokio::time::Instant::now());
+        collect_unless_stage_lost(collect, first, self, |coordinator| {
+            Box::pin(coordinator.liveness_round())
+        })
         .await
     }
 
@@ -820,7 +896,10 @@ impl SplitTopologyCoordinator {
         if self.probe_stage_liveness().await {
             ProbeRound::Lost
         } else {
-            ProbeRound::Next(self.stage_liveness.next_probe_delay())
+            ProbeRound::Next(
+                self.stage_liveness
+                    .schedule_next_round(tokio::time::Instant::now()),
+            )
         }
     }
 
@@ -854,7 +933,10 @@ impl SplitTopologyCoordinator {
         let mut connected_node_ids = split_connected_node_ids(&self.node).await;
         connected_node_ids.retain(|id| !self.stage_liveness.is_lost(id));
         self.node
-            .refresh_stage_runtime_statuses(Duration::from_secs(2))
+            .refresh_stage_runtime_statuses_except(
+                Duration::from_secs(2),
+                self.stage_liveness.lost(),
+            )
             .await;
         let runtime_statuses = self.node.stage_runtime_statuses().await;
         let missing_stage_nodes =
@@ -1544,12 +1626,14 @@ impl SplitTopologyCoordinator {
             };
             let event = *event;
             event.loaded.handle.shutdown().await;
-            stop_split_generation(&self.node, &candidate, candidate.generation).await;
+            let generation = candidate.generation;
+            self.retire_generation(candidate, generation);
             anyhow::bail!("publish split topology candidate to runtime loop: receiver closed");
         }
         match ack_rx.await {
             Ok(SplitCoordinatorAck::Failed | SplitCoordinatorAck::Declined) => {
-                stop_split_generation(&self.node, &candidate, candidate.generation).await;
+                let generation = candidate.generation;
+                self.retire_generation(candidate, generation);
                 anyhow::bail!("runtime loop ended before the split topology cutover");
             }
             Ok(SplitCoordinatorAck::Accepted) => {
@@ -1561,7 +1645,7 @@ impl SplitTopologyCoordinator {
                     .map(|stage| stage.node_id)
                     .collect();
                 self.stage_liveness.retain_suspects(&stage_nodes);
-                stop_split_generation(&self.node, &previous, self.active.generation).await;
+                self.retire_generation(previous, self.active.generation);
                 tracing::info!(
                     model_ref = self.model_ref,
                     topology_id = self.active.topology_id,
@@ -1572,7 +1656,8 @@ impl SplitTopologyCoordinator {
                 Ok(())
             }
             Err(_) => {
-                stop_split_generation(&self.node, &candidate, candidate.generation).await;
+                let generation = candidate.generation;
+                self.retire_generation(candidate, generation);
                 anyhow::bail!("runtime loop dropped split topology candidate ack");
             }
         }

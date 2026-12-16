@@ -198,6 +198,8 @@ pub use peer_state::{
     OwnerRuntimeConfig, PeerAnnouncement, PeerInfo, PropagatedLatencyObservation,
 };
 pub(crate) use plugin_mesh::PluginFrameTelemetry;
+#[cfg(test)]
+pub(crate) use stage_transport::statuses_to_refresh;
 pub(crate) use stage_transport::{
     ConnectionCaptureEvent, HttpCaptureEvent, MeshBiStream, PeerLifecycleCaptureEvent,
     SelectedPathObservation, StageTopologyState,
