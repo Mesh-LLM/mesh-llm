@@ -68,7 +68,7 @@ website job, to pass in the fresh pinned run before merging.
 | `build` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm` | Builds, stamps, packages and checks one host archive per platform |
 | `swift_sdk` | `macos-15` | Swift SDK artifact |
 | `kotlin_sdk` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm` | Kotlin SDK native libraries |
-| `node_sdk` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022` | Embedded and client-only Node SDK builds, installed tarball checks, and embedded addon artifacts |
+| `node_sdk` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022` | Both Node SDK builds, installed tarball checks, embedded addon archives and client npm tarballs with per-target checksums |
 | `publish` | `ubuntu-24.04` | Publishes the GitHub release (`contents: write`); skipped for a canary |
 | `dispatch_packaging_release` | `ubuntu-24.04` | For an opted-in stable release, dispatches mesh-packaging with both release identities |
 | `await_packaging_release` | `ubuntu-24.04` | Verifies the resulting packaging receipt against the dispatched identities |

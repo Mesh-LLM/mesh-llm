@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the SDK tarballs with the same module resolution as an npm consumer.
+# Exercise both tarballs as an npm consumer. An optional directory retains the tested client.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
@@ -34,3 +34,9 @@ try {
   await node.stop()
 }
 JS
+if [[ $# -gt 0 ]]; then
+    cd "$root"
+    target=$(node -p "process.platform + '-' + process.arch")
+    mkdir -p "$1"
+    cp "$smoke/tarballs/mesh-llm-sdk-client-$version.tgz" "$1/mesh-llm-sdk-client-$version-$target.tgz"
+fi

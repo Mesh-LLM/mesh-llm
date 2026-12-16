@@ -5,7 +5,7 @@ combined roles. The legacy thin `Client` is removed. See the
 [node usage guide](../../docs/sdk/node.md) for current constructors,
 streaming, role selection, and native runtime requirements.
 
-For an outbound-only native client, use `npm run build:client` and `npm run pack:client` here, then install the generated `@mesh-llm/sdk-client` tarball. See the [client example and compatibility checks](../../docs/sdk/node.md#join-a-mesh-with-the-lightweight-addon).
+For an outbound-only native client, use `npm run build:client` and `npm run pack:client` here, then install the generated `@mesh-llm/sdk-client` tarball. The [runnable client example](example/client.cjs) is included with the client tarball. See the [client API and compatibility checks](../../docs/sdk/node.md#join-a-mesh-with-the-lightweight-addon).
 
 The `serve` role serves local models; `combined` also permits mesh inference.
 Client mode starts no native serving runtime. Supply a Mesh LLM owner keystore

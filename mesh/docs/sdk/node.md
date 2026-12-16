@@ -2,7 +2,26 @@
 
 ## Join a mesh with the lightweight addon
 
-Applications that only call remote models can build a separate native package, `@mesh-llm/sdk-client`. Build and pack it from this checkout with Node.js 24 or later and the repository Rust toolchain.
+Use `@mesh-llm/sdk-client` with Node.js 24 or later to call remote models without installing a local runtime. Each release target has a separate npm tarball. Download the matching `.tgz` and `.tgz.sha256` from the same release. Choose `darwin-arm64`, `linux-x64`, `linux-arm64` or `win32-x64`. For example, on Linux x64, replace VERSION with the numeric release version.
+
+```sh
+sha256sum -c mesh-llm-sdk-client-VERSION-linux-x64.tgz.sha256
+npm install ./mesh-llm-sdk-client-VERSION-linux-x64.tgz
+node node_modules/@mesh-llm/sdk-client/example/client.cjs ./invite.txt
+```
+
+The [client example](../../sdk/node/example/client.cjs) lists available models and streams one chat response. Supply a specific model ID after the path to the invitation file, or omit it for automatic routing.
+
+| Operation | Client API |
+| --- | --- |
+| Join by invitation and manage the connection | `Node.create({ joinTokens })`, `start`, `joinToken`, `status`, `stop` |
+| Query the mesh catalog | `models.list`, `models.get`, `inference.listModels` |
+| Call a remote JSON endpoint, including embeddings or reranking | `inference.request`, `chatCompletions`, `responses` |
+| Receive events or cancel a request | `inference.stream`, `streamChatCompletions`, `streamResponses`, `cancel` |
+
+The serving peer must support the requested operation and media. Local serving, runtime installation, binary document uploads and live microphone sessions require `@mesh-llm/sdk`.
+
+To build the client from source, use the repository Rust toolchain in `mesh/sdk/node`.
 
 ```sh
 cd mesh/sdk/node
@@ -32,7 +51,7 @@ try {
 
 The client reads model advertisements over native mesh gossip and opens inference streams directly to an available provider. Hugging Face model IDs include the exact GGUF filename when the provider advertises it. A quant-only ID such as `org/model:Q4_K_M` also works when it identifies a single artifact. For automatic chat requests, it selects an available advertised LLM and sends its concrete model ID. An invitation may point to a node that does not serve the model. Use `joinToken(token)` on a running client to add an invitation for the same mesh. Signed invitations enforce the mesh's admission policy. Meshes requiring owner credentials or a certified release build need the embedded SDK.
 
-The client supports model queries, JSON inference, streaming and cancellation. It rejects serving and console configuration. Use the embedded `@mesh-llm/sdk` for local serving, private routing, automatic discovery, membership management, native runtime management, document uploads and live transcription. Its API and build command remain available.
+The client rejects serving and console configuration. Use the embedded SDK for private routing, automatic discovery and membership management. Set `MESH_NODE_ONNX_TASK_RUNTIME=1` when running `npm run build:native` to include the embedded ONNX task runtime. The flag has no effect on `build:client`.
 
 To run the real-peer compatibility test, start a separate mesh node serving a model, then set `MESH_NODE_CLIENT_PACKAGE` to the installed client package directory, `MESH_NODE_CLIENT_INVITE_FILE` to a file containing its invitation, and `MESH_NODE_CLIENT_MODEL` to the exact advertised ID. Run `npm run test:client` from `mesh/sdk/node`. The test issues real inference requests.
 

@@ -2,6 +2,16 @@
 
 This native addon joins a mesh by invitation and calls remote inference. It authenticates the invited peer, enforces signed-invite admission requirements and opens an outbound mesh connection and needs no local model, HTTP listener or GPU.
 
+Use Node.js 24 or later. Download the tarball and matching checksum for your platform from the same release. For example, on Apple silicon, replace VERSION with the numeric release version.
+
+```sh
+shasum -a 256 -c mesh-llm-sdk-client-VERSION-darwin-arm64.tgz.sha256
+npm install ./mesh-llm-sdk-client-VERSION-darwin-arm64.tgz
+node node_modules/@mesh-llm/sdk-client/example/client.cjs ./invite.txt
+```
+
+The example sends one chat request. Keep the invitation file private. Supply an exact model ID as a second argument to choose a specific model.
+
 ```js
 import sdk from '@mesh-llm/sdk-client'
 const node = sdk.Node.create({ joinTokens: [process.env.MESH_INVITE] })

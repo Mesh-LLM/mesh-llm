@@ -477,9 +477,12 @@ jobs:
           test -s "$addon"
 
           npm run build:client --prefix mesh/sdk/node
-          bash scripts/check-node-sdk-packages.sh
+          bash scripts/check-node-sdk-packages.sh sdk-node
+          client="mesh-llm-sdk-client-$version-$NODE_SDK_TARGET.tgz"
+          test -s "sdk-node/$client"
+          printf '%s  %s\n' "$(sha256 "sdk-node/$client")" "$client" > "sdk-node/$client.sha256"
 
-          mkdir -p "stage/$NODE_SDK_TARGET" sdk-node
+          mkdir -p "stage/$NODE_SDK_TARGET"
           cp "$addon" "stage/$NODE_SDK_TARGET/mesh_llm_nodejs.node"
           printf '{\n  "schema": "mesh-llm-node-sdk-addon-v1",\n  "version": "%s",\n  "target": "%s",\n  "file": "mesh_llm_nodejs.node",\n  "sha256": "%s"\n}\n' \
             "$version" "$NODE_SDK_TARGET" "$(sha256 "$addon")" > "stage/$NODE_SDK_TARGET/manifest.json"
@@ -555,6 +558,7 @@ jobs:
           cd sdk-artifacts
           for target in darwin-arm64 linux-x64 linux-arm64 win32-x64; do
             test -s "mesh-llm-node-sdk-addon-$version-$target.tar.gz"
+            test -s "mesh-llm-sdk-client-$version-$target.tgz"
           done
           for id in darwin-aarch64-metal linux-x86_64-cpu linux-aarch64-cpu; do
             test -s "meshllm-native-$id.tar.gz"

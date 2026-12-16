@@ -27,6 +27,7 @@ test('repacking for another target ships one addon and rejects other platforms',
     writeFileSync(join(consumer, 'package.json'), '{"private":true}')
     const opts = { cwd: consumer, encoding: 'utf8' }
     const [pack] = JSON.parse(execFileSync(process.execPath, [npm, 'pack', stage, '--json'], opts))
+    assert.ok(pack.files.some(file => file.path === 'example/client.cjs'))
     assert.deepEqual(pack.files.filter(f => f.path.endsWith('.node')).map(f => f.path),
       [`native/${target}/mesh_llm_nodejs.node`])
     const result = spawnSync(process.execPath, [npm, 'install', '--offline', '--ignore-scripts',
