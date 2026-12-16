@@ -590,10 +590,14 @@ jobs:
             sha256sum -c "$file.sha256"
           done
           for file in *; do
-            case " ${expected[*]} " in
-              *" $file "*) ;;
-              *) echo "unexpected SDK artifact file: $file" >&2; exit 1 ;;
-            esac
+            # Compare against each expected name exactly: a membership test
+            # on the space-joined list would also match a crafted file name
+            # made of two expected names.
+            allowed=""
+            for name in "${expected[@]}"; do
+              [[ "$file" == "$name" ]] && { allowed=1; break; }
+            done
+            [[ -n "$allowed" ]] || { echo "unexpected SDK artifact file: $file" >&2; exit 1; }
             [[ -e "../release-artifacts/$file" ]] && { echo "SDK artifact would overwrite a release asset: $file" >&2; exit 1; }
           done
           cp ./* ../release-artifacts/
