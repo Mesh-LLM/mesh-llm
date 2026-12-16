@@ -405,7 +405,9 @@ mod receipt_evidence_dir_tests {
     use mesh_llm_config::env_override_in_child_for_test;
 
     /// An ordinary node keeps evidence where its `peer_blocks.json` is: the
-    /// default state directory, or the one a custom key selects.
+    /// process default state directory (which `identity_state_dir` itself
+    /// moves under `identities/` for a custom key; that is its own logic and
+    /// tests, and this resolver adds none).
     #[test]
     fn an_ordinary_node_resolves_the_default_state_directory() {
         let home = tempfile::tempdir().expect("home");
@@ -427,30 +429,6 @@ mod receipt_evidence_dir_tests {
         // the child made its own `home`: the directory it was given is in the environment
         let given = std::env::var_os("MESH_LLM_TEST_HOME").expect("the child's home");
         assert!(resolved.starts_with(&given), "{}", resolved.display());
-    }
-
-    #[test]
-    fn a_custom_key_selects_its_own_state_directory() {
-        let key_directory = tempfile::tempdir().expect("key directory");
-        let key = key_directory.path().join("node.key");
-        if !env_override_in_child_for_test(
-            concat!(
-                module_path!(),
-                "::a_custom_key_selects_its_own_state_directory"
-            ),
-            "MESH_LLM_NODE_KEY_PATH",
-            key.to_str().expect("utf-8 path"),
-        ) {
-            return;
-        }
-        // only resolved: nothing is written
-        let resolved = receipt_evidence_dir(None).expect("a state directory");
-        assert!(
-            resolved
-                .components()
-                .any(|part| part.as_os_str() == "identities")
-        );
-        assert_eq!(Some(resolved), crate::mesh::identity_state_dir().ok());
     }
 
     /// A home relative to the working directory keeps no evidence: it would
