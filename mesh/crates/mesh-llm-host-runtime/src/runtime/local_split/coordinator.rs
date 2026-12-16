@@ -406,7 +406,11 @@ impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
     /// long; after `STAGE_LIVENESS_RETRIES` a node is no longer returned.
     /// Nodes that left the mesh are not retried here: `returning` takes them
     /// back once they reconnect.
-    pub(super) fn due_retries(&mut self, connected: &[K], now: tokio::time::Instant) -> Vec<K> {
+    pub(super) fn due_retries(
+        &mut self,
+        connected: &[K],
+        now: tokio::time::Instant,
+    ) -> Vec<(K, u32)> {
         self.observe(connected);
         let mut due = Vec::new();
         for node in &self.lost {
@@ -421,9 +425,25 @@ impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
             }
             *attempts += 1;
             *next_at = now + STAGE_LIVENESS_RETRY_FIRST * 2u32.pow(*attempts);
-            due.push(*node);
+            due.push((*node, *attempts));
         }
         due
+    }
+
+    /// A background retry `attempt` of `node` answered. Restores the node
+    /// only while that retry is still the current one for a current loss:
+    /// a node restored, lost again, or forgotten by a fallback meanwhile
+    /// ignores the late answer. Returns whether the node was restored.
+    pub(super) fn accept_retry(&mut self, node: &K, attempt: u32) -> bool {
+        let current = self.is_lost(node)
+            && self
+                .retries
+                .get(node)
+                .is_some_and(|(attempts, _)| *attempts == attempt);
+        if current {
+            self.restore(node);
+        }
+        current
     }
 
     /// Records which lost nodes are absent from `connected`. Called on every
@@ -460,6 +480,47 @@ pub(super) enum SplitReplanDecision {
     Candidate,
 }
 
+/// Whether `node_id` answers `request` within the probe timeout.
+async fn answers_probe(
+    node: mesh::Node,
+    node_id: iroh::EndpointId,
+    request: skippy::StageControlRequest,
+) -> bool {
+    matches!(
+        tokio::time::timeout(
+            STAGE_LIVENESS_PROBE_TIMEOUT,
+            node.send_stage_control(node_id, request)
+        )
+        .await,
+        Ok(Ok(_))
+    )
+}
+
+/// One background retry of a lost stage: the node, the retry attempt, and
+/// whether it answered.
+pub(super) type LostStageRetryResult<K> = (K, u32, bool);
+
+/// Start one background probe per due retry and return at once. Each result
+/// goes to `results`; the coordinator applies it when it arrives, so a
+/// stalled retry never holds the liveness probe or a replan.
+pub(super) fn spawn_lost_stage_retries<K, P, F>(
+    due: Vec<(K, u32)>,
+    probe: P,
+    results: &tokio::sync::mpsc::UnboundedSender<LostStageRetryResult<K>>,
+) where
+    K: Copy + Send + 'static,
+    P: Fn(K) -> F,
+    F: std::future::Future<Output = bool> + Send + 'static,
+{
+    for (node, attempt) in due {
+        let answered = probe(node);
+        let results = results.clone();
+        tokio::spawn(async move {
+            let _ = results.send((node, attempt, answered.await));
+        });
+    }
+}
+
 pub(super) fn spawn_split_topology_coordinator(
     coordinator: SplitTopologyCoordinator,
 ) -> tokio::task::JoinHandle<()> {
@@ -474,6 +535,7 @@ impl SplitTopologyCoordinator {
         let mut liveness_tick = tokio::time::interval(STAGE_LIVENESS_PROBE_INTERVAL);
         liveness_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         liveness_tick.tick().await;
+        let (retry_tx, mut retry_rx) = tokio::sync::mpsc::unbounded_channel();
         self.log_active();
 
         loop {
@@ -489,11 +551,19 @@ impl SplitTopologyCoordinator {
                     }
                 }
                 _ = liveness_tick.tick(), if !self.fallen_back => {
-                    if !self.handle_liveness_tick().await {
+                    if !self.handle_liveness_tick(&retry_tx).await {
                         break;
                     }
                     if self.stage_liveness.has_suspects() {
                         liveness_tick.reset_after(STAGE_LIVENESS_SUSPECT_REPROBE);
+                    }
+                }
+                Some((node_id, attempt, answered)) = retry_rx.recv() => {
+                    if answered
+                        && self.accept_lost_stage_retry(node_id, attempt)
+                        && !self.evaluate_replan("stage_answering_again").await
+                    {
+                        break;
                     }
                 }
             }
@@ -565,42 +635,58 @@ impl SplitTopologyCoordinator {
         true
     }
 
-    async fn handle_liveness_tick(&mut self) -> bool {
+    async fn handle_liveness_tick(
+        &mut self,
+        retries: &tokio::sync::mpsc::UnboundedSender<LostStageRetryResult<iroh::EndpointId>>,
+    ) -> bool {
         if self.probe_stage_liveness().await {
             return self.evaluate_replan("stage_unreachable").await;
         }
-        if self.retry_lost_stages().await {
-            return self.evaluate_replan("stage_answering_again").await;
-        }
+        self.start_lost_stage_retries(retries).await;
         true
     }
 
     /// Gives a lost stage whose node never left the mesh a bounded number of
-    /// spaced retries, so a worker that was only busy can rejoin. Runs on
-    /// the liveness tick, never inside a replan. Returns true when one
-    /// answered.
-    async fn retry_lost_stages(&mut self) -> bool {
+    /// spaced retries, so a worker that was only busy can rejoin. The probes
+    /// run in the background and report through `retries`.
+    async fn start_lost_stage_retries(
+        &mut self,
+        retries: &tokio::sync::mpsc::UnboundedSender<LostStageRetryResult<iroh::EndpointId>>,
+    ) {
         let connected = split_connected_node_ids(&self.node).await;
         let due = self
             .stage_liveness
             .due_retries(&connected, tokio::time::Instant::now());
-        let mut answered = false;
-        for node_id in due {
-            if self.answers_returning_probe(node_id).await {
-                tracing::info!(
-                    model_ref = self.model_ref,
-                    node = %node_id.fmt_short(),
-                    "lost split stage node answers again; it can join the next plan"
-                );
-                self.stage_liveness.restore(&node_id);
-                answered = true;
-            }
+        let node = self.node.clone();
+        let request = returning_stage_probe(
+            &self.model_ref,
+            &self.runtime_profile,
+            &self.package,
+            self.local_source_required,
+        );
+        spawn_lost_stage_retries(
+            due,
+            |node_id| answers_probe(node.clone(), node_id, request.clone()),
+            retries,
+        );
+    }
+
+    /// Apply a background retry that answered, if it still matters.
+    fn accept_lost_stage_retry(&mut self, node_id: iroh::EndpointId, attempt: u32) -> bool {
+        if !self.stage_liveness.accept_retry(&node_id, attempt) {
+            return false;
         }
-        answered
+        tracing::info!(
+            model_ref = self.model_ref,
+            node = %node_id.fmt_short(),
+            "lost split stage node answers again; it can join the next plan"
+        );
+        true
     }
 
     async fn answers_returning_probe(&self, node_id: iroh::EndpointId) -> bool {
-        let probe = self.node.send_stage_control(
+        answers_probe(
+            self.node.clone(),
             node_id,
             returning_stage_probe(
                 &self.model_ref,
@@ -608,11 +694,8 @@ impl SplitTopologyCoordinator {
                 &self.package,
                 self.local_source_required,
             ),
-        );
-        matches!(
-            tokio::time::timeout(STAGE_LIVENESS_PROBE_TIMEOUT, probe).await,
-            Ok(Ok(_))
         )
+        .await
     }
 
     /// Round-trips a status request to every remote stage. Returns true when a

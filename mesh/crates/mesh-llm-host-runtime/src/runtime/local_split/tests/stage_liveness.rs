@@ -74,9 +74,8 @@ async fn a_busy_worker_that_stays_connected_rejoins_after_its_load() {
         tokio::time::advance(Duration::from_secs(5)).await;
         let now = tokio::time::Instant::now();
         assert!(liveness.returning(&connected).is_empty());
-        for node in liveness.due_retries(&connected, now) {
-            if started.elapsed() >= busy_for {
-                liveness.restore(&node);
+        for (node, attempt) in liveness.due_retries(&connected, now) {
+            if started.elapsed() >= busy_for && liveness.accept_retry(&node, attempt) {
                 rejoined_at.get_or_insert(started.elapsed());
             }
         }
@@ -117,7 +116,7 @@ async fn only_lost_nodes_still_connected_are_retried() {
     // 2 left the mesh: it comes back through `returning`, not a retry.
     assert_eq!(
         liveness.due_retries(&[0, 1], tokio::time::Instant::now()),
-        vec![1]
+        vec![(1, 1)]
     );
     liveness.restore(&1);
     tokio::time::advance(Duration::from_secs(600)).await;
@@ -420,4 +419,67 @@ fn retain_suspects_keeps_only_the_stages_still_planned() {
     assert_eq!(liveness.record(2, false), Some(2));
     assert!(!liveness.has_suspects());
     assert_eq!(liveness.next_probe_delay(), Duration::from_secs(5));
+}
+
+/// A retry of a lost worker that never answers must not hold the probe of
+/// the active stages: a stage that just missed a round trip is probed again
+/// 500 ms later, while the retry is still pending.
+#[tokio::test(start_paused = true)]
+async fn a_stalled_retry_does_not_delay_the_reprobe_of_a_new_suspect() {
+    let mut liveness = StageLiveness::default();
+    // Node 1 is lost but still connected; node 2 is an active stage.
+    liveness.record(1u8, false);
+    liveness.record(1, false);
+    tokio::time::advance(Duration::from_secs(30)).await;
+    let due = liveness.due_retries(&[0, 1, 2], tokio::time::Instant::now());
+    assert_eq!(due, vec![(1, 1)]);
+
+    let (results, mut answers) = tokio::sync::mpsc::unbounded_channel();
+    let started = tokio::time::Instant::now();
+    spawn_lost_stage_retries(due, |_| std::future::pending::<bool>(), &results);
+    assert_eq!(started.elapsed(), Duration::ZERO);
+
+    // The same tick finds node 2 silent once.
+    assert_eq!(liveness.record(2, false), None);
+    let reprobe = tokio::time::sleep(liveness.next_probe_delay());
+    tokio::select! {
+        _ = reprobe => {}
+        _ = answers.recv() => panic!("a stalled retry never reports"),
+    }
+    assert_eq!(started.elapsed(), Duration::from_millis(500));
+    assert!(liveness.is_lost(&1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_retry_answer_restores_only_a_loss_that_is_still_current() {
+    let mut liveness = StageLiveness::default();
+    liveness.record(1u8, false);
+    liveness.record(1, false);
+    tokio::time::advance(Duration::from_secs(30)).await;
+    let due = liveness.due_retries(&[0, 1], tokio::time::Instant::now());
+    let (results, mut answers) = tokio::sync::mpsc::unbounded_channel();
+    spawn_lost_stage_retries(
+        due,
+        |_| async {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            true
+        },
+        &results,
+    );
+
+    // Before the answer lands, the node comes back and is lost again.
+    liveness.restore(&1);
+    liveness.record(1, false);
+    liveness.record(1, false);
+    let (node, attempt, answered) = answers.recv().await.expect("retry result");
+    assert!(answered);
+    assert!(!liveness.accept_retry(&node, attempt));
+    assert!(liveness.is_lost(&1));
+
+    // An answer to the current retry restores the node.
+    tokio::time::advance(Duration::from_secs(30)).await;
+    let due = liveness.due_retries(&[0, 1], tokio::time::Instant::now());
+    let (node, attempt) = due[0];
+    assert!(liveness.accept_retry(&node, attempt));
+    assert!(!liveness.is_lost(&1));
 }
