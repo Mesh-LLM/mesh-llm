@@ -48,8 +48,17 @@ pub(crate) fn load(options: &RuntimeOptions) -> Result<(SharedServingConfig, u16
 /// The iroh relays every membership attaches through: `--relay` when given,
 /// otherwise `network.iroh_relays` from the mesh config. A LAN-only manifest
 /// turns relays off, so naming any there is refused rather than ignored.
+/// An explicit `--config` that does not exist is refused: loading it would
+/// read as an empty config and attach through the public relays.
 fn membership_relays(options: &RuntimeOptions, lan_only: bool) -> Result<Vec<String>> {
     let relays = if options.relay.is_empty() {
+        if let Some(path) = options.config.as_deref() {
+            ensure!(
+                path.exists(),
+                "config file {} does not exist",
+                path.display()
+            );
+        }
         crate::plugin::load_config(options.config.as_deref())?
             .network
             .iroh_relays
@@ -140,11 +149,34 @@ mod tests {
         let (_directory, options) = relay_fixture(true);
         let error = membership_relays(&options, true).unwrap_err().to_string();
         assert!(error.contains("LAN-only"), "{error}");
+    }
 
+    #[test]
+    fn a_missing_explicit_config_is_refused_before_attaching() {
+        let (directory, options) = relay_fixture(false);
+        std::fs::write(directory.path().join("work.token"), "TOKEN").unwrap();
+        std::fs::write(
+            options.memberships_config.as_ref().unwrap(),
+            "version=1\nmodel_id='shared'\nstate_dir='state'\nlan_only=false\n\
+             [[memberships]]\nname='work'\njoin_token_file='work.token'\n",
+        )
+        .unwrap();
         let options = RuntimeOptions {
-            config: Some(_directory.path().join("absent.toml")),
+            config: Some(directory.path().join("privte.toml")),
             ..options
         };
-        assert!(membership_relays(&options, true).unwrap().is_empty());
+        let error = format!("{:#}", load(&options).unwrap_err());
+        assert!(error.contains("privte.toml does not exist"), "{error}");
+        assert!(!directory.path().join("state").exists());
+
+        // `--relay` still overrides the config, so it is never read.
+        let options = RuntimeOptions {
+            relay: vec!["https://relay.cli.example/".to_string()],
+            ..options
+        };
+        assert_eq!(
+            membership_relays(&options, false).unwrap(),
+            ["https://relay.cli.example/"]
+        );
     }
 }
