@@ -74,11 +74,12 @@ website job, to pass in the fresh pinned run before merging.
 The publish job calls `scripts/create-compatibility-aliases.sh` for the
 0.80.0 CUDA, ROCm and Vulkan archive names. The aliases rely on GPU packages
 from Skippy.
-The build matrix builds each platform's default runtime from the pinned Skippy
-commit and runs short CPU host smokes on Linux x86_64, macOS and Windows.
-Linux arm64 validates its archive without repeating inference. The macOS smoke
-builds a CPU runtime from the pinned source and installs it from its directory
-into a private cache; Windows uses the runtime in its archive.
+The build matrix uses `scripts/release-skippy-runtime.sh` to build and select
+each platform's default runtime from the pinned Skippy commit. Short CPU host
+smokes run on Linux x86_64, macOS and Windows. Linux arm64 validates its archive
+without repeating inference. The script gives the macOS smoke the CPU bundle
+directory to install into a private cache. Windows uses its adjacent archive
+runtime.
 The [GPU host smoke results](../../../../RELEASE.md#gpu-host-smokes) include
 the passing CUDA test and the [ROCm receipt for Skippy v0.80.13](../../../../RELEASE.md#rocm-smoke-receipt),
 the version pinned on `main` by [MeshLLM #3327](https://github.com/Mesh-LLM/mesh-llm/pull/3327).

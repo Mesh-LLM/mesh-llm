@@ -222,29 +222,10 @@ jobs:
         run: scripts/release-version.sh "$RELEASE_TAG"
 
       - name: Build the default Skippy runtime for this platform
-        id: runtime
         env:
           BACKEND: ${{ matrix.backend }}
           TARGET: ${{ matrix.target }}
-        run: |
-          set -euo pipefail
-          args=(--profile release --backend "$BACKEND")
-          rel="target/release/native-runtimes"
-          if [[ "$TARGET" == "aarch64-pc-windows-msvc" ]]; then
-            args+=(--target "$TARGET")
-            rel="target/$TARGET/release/native-runtimes"
-          fi
-          MESH_LLM_RUNTIME_FROM_SOURCE=1 scripts/build-skippy-runtime.sh "${args[@]}"
-          runtime="$PWD/$rel"
-          shopt -s nullglob
-          manifests=("$runtime"/*/manifest.json)
-          [[ "${#manifests[@]}" == 1 ]] ||
-            { echo "expected one packaged $BACKEND runtime under $runtime" >&2; exit 1; }
-          runtime="$(dirname "${manifests[0]}")"
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            runtime="$(cygpath -w "$runtime")"
-          fi
-          echo "MESH_LLM_NATIVE_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
+        run: scripts/release-skippy-runtime.sh build "$BACKEND" "$TARGET" >> "$GITHUB_ENV"
 
       - name: Build the host
         env:
@@ -357,23 +338,12 @@ jobs:
           set -euo pipefail
           scripts/ci-smoke-test.sh unpacked/mesh-bundle/native-runtimes smoke-model.gguf
 
-      - name: Build a CPU runtime for the macOS smoke
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          MESH_LLM_RUNTIME_FROM_SOURCE=1 scripts/build-skippy-runtime.sh --profile release --backend cpu --from-source
-
       - name: Run macOS and Windows CPU host smokes
         if: runner.os == 'macOS' || runner.os == 'Windows'
-        run: |
-          set -euo pipefail
-          if [[ "$RUNNER_OS" == "macOS" ]]; then
-            ${{ matrix.python }} scripts/ci-cpu-host-smoke.py ${{ steps.bundle.outputs.host }} smoke-model.gguf \
-              --runtime-dir target/release/native-runtimes
-          else
-            ${{ matrix.python }} scripts/ci-cpu-host-smoke.py ${{ steps.bundle.outputs.host }} smoke-model.gguf \
-              --adjacent-runtime
-          fi
+        env:
+          PYTHON: ${{ matrix.python }}
+          HOST: ${{ steps.bundle.outputs.host }}
+        run: scripts/release-skippy-runtime.sh smoke "$PYTHON" "$HOST" smoke-model.gguf
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
