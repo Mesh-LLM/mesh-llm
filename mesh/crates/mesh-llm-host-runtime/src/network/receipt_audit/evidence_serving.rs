@@ -335,6 +335,7 @@ fn busy() -> &'static Mutex<HashSet<String>> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn kept(state: &std::path::Path, payload: &str, time: u64) -> (EvidenceStore, String) {
         let store = EvidenceStore::under(Some(state)).unwrap();
         let peer = iroh::EndpointId::from(iroh::SecretKey::from_bytes(&[1; 32]).public());
