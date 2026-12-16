@@ -339,10 +339,10 @@ async fn the_returning_stage_probe_is_admitted_for_a_rejoined_peer() -> anyhow::
     Ok(())
 }
 
-/// The fallback skips the stop only for nodes that cannot answer it. A node
-/// that reported a failed stage is still connected and gets its stop.
+/// Only nodes that cannot answer get their fallback Stop in the background.
+/// A node that reported a failed stage is still connected and is waited for.
 #[test]
-fn only_disconnected_or_lost_nodes_skip_the_fallback_stop() {
+fn only_disconnected_or_lost_nodes_get_a_background_fallback_stop() {
     // 1 disconnected, 2 connected but its stage reported failed, 3 connected
     // but declared lost by the liveness probe.
     let unavailable = [1u8, 2, 3];
@@ -615,27 +615,236 @@ async fn a_hung_retired_stop_runs_beside_the_coordinator() {
     assert_eq!(cleanups.pending(), 0);
 }
 
-/// A stage on a node declared lost still gets its Stop, sent without waiting,
-/// so a node that was only slow does not keep the retired stage loaded; the
-/// others keep their usual path.
-#[test]
-fn a_lost_stage_still_gets_a_stop_without_holding_the_teardown() {
+/// A stage on a node declared lost still gets its Stop: the call returns at
+/// once, the Stop goes out on its own task, and a Stop that fails is tried
+/// again up to `LOST_STAGE_STOP_ATTEMPTS` times, so a node that comes back
+/// after the first try timed out still drops the stage.
+#[tokio::test(start_paused = true)]
+async fn a_lost_stage_still_gets_its_stop_without_holding_the_teardown() {
+    let local = make_id(1);
+    let lost = make_id(2);
+    let sent = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let send = {
+        let sent = sent.clone();
+        move || {
+            let attempt = sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            async move {
+                // Each try waits out the control timeout; the third is acked.
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                if attempt < 3 {
+                    anyhow::bail!("stage control timed out")
+                }
+                Ok(())
+            }
+        }
+    };
+    let started = tokio::time::Instant::now();
+    let result = dispatch_stage_stop(stage_stop_dispatch(lost, local, &[lost]), send).await;
+    assert!(
+        result.is_none(),
+        "the teardown does not wait for a lost stage"
+    );
+    assert_eq!(started.elapsed(), Duration::ZERO);
+
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert_eq!(
+        sent.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "the Stop is sent"
+    );
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(
+        sent.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "a failed Stop is tried again"
+    );
+    tokio::time::sleep(Duration::from_secs(600)).await;
+    assert_eq!(
+        sent.load(std::sync::atomic::Ordering::SeqCst),
+        3,
+        "an acked Stop is not sent again"
+    );
+}
+
+/// A lost node that never answers gets `LOST_STAGE_STOP_ATTEMPTS` tries, no
+/// more.
+#[tokio::test(start_paused = true)]
+async fn a_lost_stage_stop_gives_up_after_its_attempts() {
+    let sent = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let send = {
+        let sent = sent.clone();
+        move || {
+            sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async { anyhow::bail!("not connected") }
+        }
+    };
+    assert!(
+        dispatch_stage_stop(StageStopDispatch::Background, send)
+            .await
+            .is_none()
+    );
+    tokio::time::sleep(Duration::from_secs(3_600)).await;
+    assert_eq!(
+        sent.load(std::sync::atomic::Ordering::SeqCst),
+        LOST_STAGE_STOP_ATTEMPTS
+    );
+}
+
+/// An answering stage and a local one are waited for, once, and their
+/// result is returned.
+#[tokio::test(start_paused = true)]
+async fn an_answering_stage_stop_is_waited_for() {
     let local = make_id(1);
     let lost = make_id(2);
     let answering = make_id(3);
+    for (stage_node, dispatch) in [
+        (answering, StageStopDispatch::Remote),
+        (local, StageStopDispatch::Local),
+    ] {
+        assert_eq!(
+            stage_stop_dispatch(stage_node, local, &[lost, local]),
+            dispatch
+        );
+        let sent = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let send = {
+            let sent = sent.clone();
+            move || {
+                sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async {
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    anyhow::bail!("refused")
+                }
+            }
+        };
+        let started = tokio::time::Instant::now();
+        let result = dispatch_stage_stop(dispatch, send).await;
+        assert!(matches!(result, Some(Err(_))));
+        assert_eq!(started.elapsed(), Duration::from_secs(3));
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+}
+
+/// A worker loading a second model holds its stage-control loop for about
+/// 4.5 s, past the 2 s status timeout, on every probe while the load runs.
+/// Its node still answers gossip, so it is never counted as a miss, let
+/// alone lost.
+#[tokio::test(start_paused = true)]
+async fn a_worker_busy_loading_another_model_is_not_lost() {
+    let mut liveness = StageLiveness::default();
+    for _ in 0..4 {
+        let round_trip = stage_round_trip(
+            async {
+                tokio::time::sleep(STAGE_LIVENESS_PROBE_TIMEOUT).await;
+                false
+            },
+            || async {
+                tokio::time::sleep(Duration::from_millis(80)).await;
+                true
+            },
+        )
+        .await;
+        assert_eq!(round_trip, StageRoundTrip::NodeAlive);
+        assert_eq!(liveness.record(1u8, round_trip.counts_as_answered()), None);
+        tokio::time::sleep(liveness.next_probe_delay()).await;
+    }
+    assert!(liveness.lost().is_empty());
+    assert!(!liveness.has_suspects());
+}
+
+/// A dead node fails both round trips: missed once the gossip gives up,
+/// and lost after two such rounds.
+#[tokio::test(start_paused = true)]
+async fn a_dead_node_that_fails_status_and_gossip_is_lost() {
+    let mut liveness = StageLiveness::default();
+    let started = tokio::time::Instant::now();
+    let mut lost_after = None;
+    for _ in 0..2 {
+        let round_trip = stage_round_trip(
+            async {
+                tokio::time::sleep(STAGE_LIVENESS_PROBE_TIMEOUT).await;
+                false
+            },
+            || async {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                false
+            },
+        )
+        .await;
+        assert_eq!(round_trip, StageRoundTrip::Missed);
+        if liveness
+            .record(1u8, round_trip.counts_as_answered())
+            .is_some()
+        {
+            lost_after = Some(started.elapsed());
+        }
+        tokio::time::sleep(liveness.next_probe_delay()).await;
+    }
+    // Each round: the gossip starts 500 ms in and gives up 10 s later; the
+    // second round follows the first by the 500 ms suspect re-probe.
+    assert_eq!(lost_after, Some(Duration::from_millis(21_500)));
+}
+
+/// A node with no connection fails the gossip check at once.
+#[tokio::test]
+async fn the_gossip_check_fails_for_a_node_without_a_connection() -> anyhow::Result<()> {
+    let node = crate::mesh::Node::new_for_tests(NodeRole::Worker).await?;
+    let stranger = iroh::SecretKey::from_bytes(&[0x72; 32]).public();
     assert_eq!(
-        stage_stop_dispatch(lost, local, &[lost]),
-        StageStopDispatch::Background
+        node.gossip_proof_of_life(stranger).await,
+        crate::mesh::heartbeat::GossipHealth::Failed
     );
-    assert_eq!(
-        stage_stop_dispatch(answering, local, &[lost]),
-        StageStopDispatch::Remote
-    );
-    assert_eq!(
-        stage_stop_dispatch(local, local, &[local]),
-        StageStopDispatch::Local,
-        "a local stage is stopped in place even if listed"
-    );
+    Ok(())
+}
+
+/// A stage that answers at once costs no gossip.
+#[tokio::test(start_paused = true)]
+async fn a_prompt_answer_sends_no_gossip() {
+    let gossiped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let round_trip = stage_round_trip(
+        async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            true
+        },
+        {
+            let gossiped = gossiped.clone();
+            move || async move {
+                gossiped.store(true, std::sync::atomic::Ordering::SeqCst);
+                true
+            }
+        },
+    )
+    .await;
+    assert_eq!(round_trip, StageRoundTrip::Answered);
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    assert!(!gossiped.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+/// A gossip already under way when the status answers is not cut off: it
+/// runs to its end, so the peer never sees a broken gossip stream.
+#[tokio::test(start_paused = true)]
+async fn a_started_gossip_finishes_after_a_late_status_answer() {
+    let finished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let started = tokio::time::Instant::now();
+    let round_trip = stage_round_trip(
+        async {
+            tokio::time::sleep(Duration::from_millis(1_500)).await;
+            true
+        },
+        {
+            let finished = finished.clone();
+            move || async move {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                finished.store(true, std::sync::atomic::Ordering::SeqCst);
+                true
+            }
+        },
+    )
+    .await;
+    assert_eq!(round_trip, StageRoundTrip::Answered);
+    assert_eq!(started.elapsed(), Duration::from_millis(1_500));
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(finished.load(std::sync::atomic::Ordering::SeqCst));
 }
 
 /// A coordinator aborted while a retired Stop is blocked (a runtime unload)

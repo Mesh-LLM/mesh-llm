@@ -233,8 +233,9 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
     ctx.survey_telemetry
         .record_unload(&state.survey_loaded_model);
     if let Some(cleanup) = state.split_cleanup.take() {
-        // Peers whose control path is gone cannot ack a stop; skipping them
-        // keeps the local model from waiting out the control timeout.
+        // Peers whose control path is gone cannot ack a stop; sending theirs
+        // in the background keeps the local model from waiting out the
+        // control timeout.
         stop_split_generation_cleanup(
             ctx.node,
             cleanup,

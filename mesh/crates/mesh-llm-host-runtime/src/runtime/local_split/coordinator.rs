@@ -178,8 +178,9 @@ pub(super) struct SplitTopologyCoordinator {
     pub(super) fallen_back: bool,
     /// Holds back a relaunch onto a plan the runtime loop just declined.
     pub(super) return_retry: super::return_retry::ReturnRetryGate<iroh::EndpointId>,
-    /// Remote stages that stopped answering status round trips; replanning
-    /// treats them as disconnected.
+    /// Remote stages that stopped answering status round trips while their
+    /// node also failed a gossip round trip; replanning treats them as
+    /// disconnected.
     pub(super) stage_liveness: StageLiveness<iroh::EndpointId>,
     /// Stop requests for generations a cutover retired. They run beside the
     /// coordinator loop, so a retired stage that does not answer cannot hold
@@ -191,11 +192,16 @@ pub(super) struct SplitTopologyCoordinator {
 /// status request. Peer eviction alone takes over a minute after a stage
 /// process dies, and every request in between fails.
 pub(super) const STAGE_LIVENESS_PROBE_INTERVAL: Duration = Duration::from_secs(5);
-const STAGE_LIVENESS_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+pub(super) const STAGE_LIVENESS_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+/// A status request still unanswered after this also starts a gossip round
+/// trip to the stage's node, so a busy node can prove it is alive.
+pub(super) const STAGE_LIVENESS_GOSSIP_AFTER: Duration = Duration::from_millis(500);
 const STAGE_LIVENESS_FAILURES: u32 = 2;
 /// After a stage misses one round trip, the next probe runs this soon
 /// instead of a full interval later, so a dead stage is confirmed lost in
-/// about two probe timeouts rather than a timeout plus an interval.
+/// about two rounds rather than a round plus an interval. A round on a dead
+/// node lasts as long as its gossip check, which uses the heartbeat's 10 s
+/// timeout (see [`stage_round_trip`]).
 pub(super) const STAGE_LIVENESS_SUSPECT_REPROBE: Duration = Duration::from_millis(500);
 /// First retry of a lost stage whose node stayed connected, doubled after
 /// each miss. Such a node can be alive but busy: its stage-control loop runs
@@ -309,8 +315,9 @@ pub(super) async fn debounce_observing_membership<S, T>(
     drain_split_peer_changes(peer_rx);
 }
 
-/// Consecutive failed status round trips per remote stage, and the stages
-/// that failed `STAGE_LIVENESS_FAILURES` in a row. A stage stays lost until
+/// Consecutive missed round trips per remote stage (status and gossip both
+/// failed, see [`stage_round_trip`]), and the stages that missed
+/// `STAGE_LIVENESS_FAILURES` in a row. A stage stays lost until
 /// the split falls back, until its node leaves the mesh, comes back under
 /// the same ID and answers a probe again, or until a node that stayed
 /// connected answers one of its bounded retries.
@@ -525,6 +532,73 @@ impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
 pub(super) enum SplitReplanDecision {
     Keep,
     Candidate,
+}
+
+/// What one liveness round trip to a remote stage found.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum StageRoundTrip {
+    /// The stage answered its status request.
+    Answered,
+    /// The status request failed or timed out, but the node completed a
+    /// gossip round trip: it is alive, its stage-control loop is busy.
+    NodeAlive,
+    /// Neither answered.
+    Missed,
+}
+
+impl StageRoundTrip {
+    /// Only a round trip where neither path answered counts as a miss.
+    pub(super) fn counts_as_answered(self) -> bool {
+        self != Self::Missed
+    }
+}
+
+/// Runs the stage's `status` round trip and, once it has not answered within
+/// [`STAGE_LIVENESS_GOSSIP_AFTER`], a gossip round trip to its node
+/// (`node_alive`) beside it. A node's stage-control loop runs one command at
+/// a time, and a load for another model holds it for seconds, so a status
+/// request alone would count a busy node as lost. Gossip does not go through
+/// that loop. The stage is missed only if both fail.
+///
+/// A stage that answers at once costs no gossip. A gossip that started runs
+/// on its own task to the end, even when the status answers first: dropping
+/// it mid-exchange would leave the peer a broken gossip stream.
+pub(super) async fn stage_round_trip<F>(
+    status: impl std::future::Future<Output = bool>,
+    node_alive: impl FnOnce() -> F,
+) -> StageRoundTrip
+where
+    F: std::future::Future<Output = bool> + Send + 'static,
+{
+    tokio::pin!(status);
+    let alive = match tokio::time::timeout(STAGE_LIVENESS_GOSSIP_AFTER, &mut status).await {
+        Ok(true) => return StageRoundTrip::Answered,
+        // Failed at once (no connection, refused): the gossip alone decides.
+        Ok(false) => node_alive().await,
+        Err(_) => {
+            let gossip = tokio::spawn(node_alive());
+            if status.await {
+                return StageRoundTrip::Answered;
+            }
+            // A gossip task that died tells nothing; unknown is not lost.
+            gossip.await.unwrap_or(true)
+        }
+    };
+    if alive {
+        StageRoundTrip::NodeAlive
+    } else {
+        StageRoundTrip::Missed
+    }
+}
+
+/// Whether `node_id` completes a gossip round trip. A deferred gossip (this
+/// node's own frame over budget) proves nothing either way, and an unknown
+/// is not a loss, so only a failed exchange counts against the node.
+async fn node_answers_gossip(node: mesh::Node, node_id: iroh::EndpointId) -> bool {
+    !matches!(
+        node.gossip_proof_of_life(node_id).await,
+        crate::mesh::heartbeat::GossipHealth::Failed
+    )
 }
 
 /// Whether `node_id` answers `request` within the probe timeout.
@@ -800,35 +874,67 @@ impl SplitTopologyCoordinator {
         .await
     }
 
-    /// Round-trips a status request to every remote stage. Returns true when a
-    /// stage newly crossed the failure threshold.
+    /// Round-trips a status request to every remote stage, with a gossip
+    /// round trip to its node beside it (see [`stage_round_trip`]). The
+    /// stages are probed at once, so a dead one does not delay the others.
+    /// Returns true when a stage newly crossed the failure threshold.
     async fn probe_stage_liveness(&mut self) -> bool {
         let local_id = self.node.id();
-        let mut newly_unreachable = false;
-        for stage in self.active.stages.clone() {
-            if stage.node_id == local_id || self.stage_liveness.is_lost(&stage.node_id) {
-                continue;
-            }
+        let stages: Vec<_> = self
+            .active
+            .stages
+            .iter()
+            .filter(|stage| {
+                stage.node_id != local_id && !self.stage_liveness.is_lost(&stage.node_id)
+            })
+            .cloned()
+            .collect();
+        let node = &self.node;
+        let active = &self.active;
+        let round_trips = futures_util::future::join_all(stages.iter().map(|stage| {
             let filter = skippy::StageStatusFilter {
-                topology_id: Some(self.active.topology_id.clone()),
-                run_id: Some(self.active.run_id.clone()),
+                topology_id: Some(active.topology_id.clone()),
+                run_id: Some(active.run_id.clone()),
                 stage_id: Some(stage.stage_id.clone()),
             };
-            let probe = self
-                .node
-                .send_stage_control(stage.node_id, skippy::StageControlRequest::Status(filter));
-            let answered = matches!(
-                tokio::time::timeout(STAGE_LIVENESS_PROBE_TIMEOUT, probe).await,
-                Ok(Ok(_))
-            );
-            if let Some(failures) = self.stage_liveness.record(stage.node_id, answered) {
+            let status = async move {
+                matches!(
+                    tokio::time::timeout(
+                        STAGE_LIVENESS_PROBE_TIMEOUT,
+                        node.send_stage_control(
+                            stage.node_id,
+                            skippy::StageControlRequest::Status(filter)
+                        )
+                    )
+                    .await,
+                    Ok(Ok(_))
+                )
+            };
+            let peer = stage.node_id;
+            stage_round_trip(status, move || node_answers_gossip(node.clone(), peer))
+        }))
+        .await;
+        let mut newly_unreachable = false;
+        for (stage, round_trip) in stages.into_iter().zip(round_trips) {
+            if round_trip == StageRoundTrip::NodeAlive {
+                tracing::debug!(
+                    model_ref = self.model_ref,
+                    stage_id = stage.stage_id,
+                    node = %stage.node_id.fmt_short(),
+                    "split stage did not answer its status request but its node answers gossip; not counted as a miss"
+                );
+            }
+            if let Some(failures) = self
+                .stage_liveness
+                .record(stage.node_id, round_trip.counts_as_answered())
+            {
                 tracing::warn!(
                     model_ref = self.model_ref,
                     topology_id = self.active.topology_id,
                     stage_id = stage.stage_id,
                     node = %stage.node_id.fmt_short(),
                     failures,
-                    "split stage stopped answering status requests; treating it as lost"
+                    "split stage and its node stopped answering status and gossip round trips; treating it as lost"
                 );
                 newly_unreachable = true;
             }
@@ -1347,8 +1453,8 @@ impl SplitTopologyCoordinator {
         mut unavailable_stage_nodes: Vec<iroh::EndpointId>,
     ) -> bool {
         // Stages the liveness probe declared lost count as missing rather than
-        // unavailable; the runtime loop must know them too so it skips their
-        // stop request instead of waiting out the control timeout.
+        // unavailable; the runtime loop must know them too so it sends their
+        // Stop in the background instead of waiting out the control timeout.
         for node_id in self.stage_liveness.lost() {
             if !unavailable_stage_nodes.contains(node_id) {
                 unavailable_stage_nodes.push(*node_id);
@@ -2208,10 +2314,11 @@ pub(super) async fn stop_split_generation(
     stop_split_generation_except(node, generation, shutdown_generation, &[]).await;
 }
 
-/// Stops every stage of `generation`, skipping the stop request (but not the
-/// bridge teardown) for stages on `unreachable` nodes: a dead peer cannot ack
-/// it, and waiting out the stage control timeout would hold a local fallback
-/// for that long.
+/// Stops every stage of `generation`. Stages on `unreachable` nodes get
+/// their Stop on a background task (see [`dispatch_stage_stop`]) instead of
+/// being waited for: a dead peer cannot ack it, and waiting out the stage
+/// control timeout would hold a local fallback for that long. Their bridge
+/// is still torn down here.
 pub(super) async fn stop_split_generation_except(
     node: &mesh::Node,
     generation: &SplitTopologyGeneration,
@@ -2241,37 +2348,27 @@ pub(super) async fn stop_split_generation_except(
             shutdown_generation,
             coordinator_term: generation.coordinator_term,
         };
-        let result = match stage_stop_dispatch(stage.node_id, node.id(), unreachable) {
-            StageStopDispatch::Local => Some(
-                node.send_local_stage_control(skippy::StageControlRequest::Stop(stop))
-                    .await,
-            ),
-            StageStopDispatch::Background => {
-                // A node declared lost may only have been slow to answer and
-                // still run this stage. Send its Stop without waiting: a dead
-                // node lets it time out on its own, a live one removes the
-                // stage instead of keeping it loaded.
+        let send = {
+            let node = node.clone();
+            let peer = stage.node_id;
+            move || {
                 let node = node.clone();
-                let peer = stage.node_id;
-                tokio::spawn(async move {
-                    if let Err(err) = node
-                        .send_stage_control(peer, skippy::StageControlRequest::Stop(stop))
-                        .await
-                    {
-                        tracing::debug!(
-                            node = %peer.fmt_short(),
-                            error = %err,
-                            "background stop of a lost split stage did not complete"
-                        );
+                let request = skippy::StageControlRequest::Stop(stop.clone());
+                async move {
+                    if peer == node.id() {
+                        node.send_local_stage_control(request).await
+                    } else {
+                        node.send_stage_control(peer, request).await
                     }
-                });
-                None
+                    .map(drop)
+                }
             }
-            StageStopDispatch::Remote => Some(
-                node.send_stage_control(stage.node_id, skippy::StageControlRequest::Stop(stop))
-                    .await,
-            ),
         };
+        let result = dispatch_stage_stop(
+            stage_stop_dispatch(stage.node_id, node.id(), unreachable),
+            send,
+        )
+        .await;
         if let Some(Err(err)) = result {
             tracing::warn!(
                 topology_id = %generation.topology_id,
@@ -2289,6 +2386,50 @@ pub(super) async fn stop_split_generation_except(
                 &stage.stage_id,
             )
             .await;
+        }
+    }
+}
+
+/// Tries of a lost stage's background Stop.
+pub(super) const LOST_STAGE_STOP_ATTEMPTS: u32 = 3;
+/// Wait between two tries of a lost stage's background Stop. Each try can
+/// itself wait out the 30 s stage control timeout, so the last one goes out
+/// one to two minutes after the first.
+pub(super) const LOST_STAGE_STOP_RETRY_AFTER: Duration = Duration::from_secs(30);
+
+/// Sends one retired stage's Stop through `send` as `dispatch` says. Local
+/// and answering stages are waited for and their result returned. A stage
+/// on a lost node gets its Stop on its own task, tried up to
+/// [`LOST_STAGE_STOP_ATTEMPTS`] times, and `None` is returned at once: a
+/// node that was only slow, or that comes back after the first try timed
+/// out, still removes the stage instead of keeping it loaded.
+pub(super) async fn dispatch_stage_stop<S, F>(
+    dispatch: StageStopDispatch,
+    send: S,
+) -> Option<Result<()>>
+where
+    S: Fn() -> F + Send + 'static,
+    F: std::future::Future<Output = Result<()>> + Send + 'static,
+{
+    match dispatch {
+        StageStopDispatch::Local | StageStopDispatch::Remote => Some(send().await),
+        StageStopDispatch::Background => {
+            tokio::spawn(async move {
+                for attempt in 1..=LOST_STAGE_STOP_ATTEMPTS {
+                    match send().await {
+                        Ok(()) => return,
+                        Err(err) => tracing::debug!(
+                            attempt,
+                            error = %err,
+                            "background stop of a lost split stage did not complete"
+                        ),
+                    }
+                    if attempt < LOST_STAGE_STOP_ATTEMPTS {
+                        tokio::time::sleep(LOST_STAGE_STOP_RETRY_AFTER).await;
+                    }
+                }
+            });
+            None
         }
     }
 }

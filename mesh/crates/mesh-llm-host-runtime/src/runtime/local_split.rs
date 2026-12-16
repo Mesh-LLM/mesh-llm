@@ -129,9 +129,10 @@ pub(super) struct SplitCoordinatorLocalFallbackEvent {
     pub(super) run_id: String,
     pub(super) unavailable_stage_nodes: Vec<iroh::EndpointId>,
     /// The unavailable nodes whose control path is gone: disconnected, or
-    /// declared lost by the liveness probe. A stop to them cannot be acked,
-    /// so the fallback skips it; a stage that answered with a failed state
-    /// is still reachable and is stopped as before.
+    /// declared lost by the liveness probe. A stop to them may never be
+    /// acked, so the fallback sends it in the background without waiting;
+    /// a stage that answered with a failed state is still reachable and is
+    /// stopped as before.
     pub(super) unreachable_stage_nodes: Vec<iroh::EndpointId>,
     pub(super) ack: tokio::sync::oneshot::Sender<SplitCoordinatorAck>,
 }

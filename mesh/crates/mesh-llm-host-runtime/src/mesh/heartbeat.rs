@@ -570,6 +570,21 @@ impl Node {
         outcome
     }
 
+    /// One heartbeat gossip round trip to `peer_id` on its current
+    /// connection, without reconnecting: a proof of life that does not go
+    /// through the peer's stage-control loop. A peer with no connection
+    /// fails.
+    pub(crate) async fn gossip_proof_of_life(&self, peer_id: EndpointId) -> GossipHealth {
+        let conn = self.state.lock().await.connections.get(&peer_id).cloned();
+        match conn {
+            Some(conn) => {
+                self.gossip_existing_heartbeat_connection(peer_id, conn)
+                    .await
+            }
+            None => GossipHealth::Failed,
+        }
+    }
+
     pub(crate) async fn reconnect_heartbeat_peer(&self, peer_id: EndpointId) -> GossipHealth {
         let Some(addr) = self.heartbeat_peer_addr(peer_id).await else {
             return GossipHealth::Failed;
