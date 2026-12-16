@@ -614,3 +614,26 @@ async fn a_hung_retired_stop_runs_beside_the_coordinator() {
     cleanups.reap();
     assert_eq!(cleanups.pending(), 0);
 }
+
+/// A stage on a node declared lost still gets its Stop, sent without waiting,
+/// so a node that was only slow does not keep the retired stage loaded; the
+/// others keep their usual path.
+#[test]
+fn a_lost_stage_still_gets_a_stop_without_holding_the_teardown() {
+    let local = make_id(1);
+    let lost = make_id(2);
+    let answering = make_id(3);
+    assert_eq!(
+        stage_stop_dispatch(lost, local, &[lost]),
+        StageStopDispatch::Background
+    );
+    assert_eq!(
+        stage_stop_dispatch(answering, local, &[lost]),
+        StageStopDispatch::Remote
+    );
+    assert_eq!(
+        stage_stop_dispatch(local, local, &[local]),
+        StageStopDispatch::Local,
+        "a local stage is stopped in place even if listed"
+    );
+}

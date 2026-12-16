@@ -2233,18 +2233,36 @@ pub(super) async fn stop_split_generation_except(
             shutdown_generation,
             coordinator_term: generation.coordinator_term,
         };
-        let result = if stage.node_id == node.id() {
-            Some(
+        let result = match stage_stop_dispatch(stage.node_id, node.id(), unreachable) {
+            StageStopDispatch::Local => Some(
                 node.send_local_stage_control(skippy::StageControlRequest::Stop(stop))
                     .await,
-            )
-        } else if unreachable.contains(&stage.node_id) {
-            None
-        } else {
-            Some(
+            ),
+            StageStopDispatch::Background => {
+                // A node declared lost may only have been slow to answer and
+                // still run this stage. Send its Stop without waiting: a dead
+                // node lets it time out on its own, a live one removes the
+                // stage instead of keeping it loaded.
+                let node = node.clone();
+                let peer = stage.node_id;
+                tokio::spawn(async move {
+                    if let Err(err) = node
+                        .send_stage_control(peer, skippy::StageControlRequest::Stop(stop))
+                        .await
+                    {
+                        tracing::debug!(
+                            node = %peer.fmt_short(),
+                            error = %err,
+                            "background stop of a lost split stage did not complete"
+                        );
+                    }
+                });
+                None
+            }
+            StageStopDispatch::Remote => Some(
                 node.send_stage_control(stage.node_id, skippy::StageControlRequest::Stop(stop))
                     .await,
-            )
+            ),
         };
         if let Some(Err(err)) = result {
             tracing::warn!(
@@ -2264,6 +2282,31 @@ pub(super) async fn stop_split_generation_except(
             )
             .await;
         }
+    }
+}
+
+/// How a retired stage's Stop is sent.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum StageStopDispatch {
+    /// The stage runs on this node.
+    Local,
+    /// A peer that answers: wait for its Stop.
+    Remote,
+    /// A peer declared lost: send its Stop without waiting for it.
+    Background,
+}
+
+pub(super) fn stage_stop_dispatch(
+    stage_node: iroh::EndpointId,
+    local: iroh::EndpointId,
+    unreachable: &[iroh::EndpointId],
+) -> StageStopDispatch {
+    if stage_node == local {
+        StageStopDispatch::Local
+    } else if unreachable.contains(&stage_node) {
+        StageStopDispatch::Background
+    } else {
+        StageStopDispatch::Remote
     }
 }
 
