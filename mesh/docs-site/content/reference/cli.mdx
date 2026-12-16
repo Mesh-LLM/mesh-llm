@@ -799,6 +799,122 @@ Validation checks built-in settings and installed plugin config schemas. Warning
 diagnostics are printed but do not make the command fail; error diagnostics and
 TOML load/parse failures exit nonzero.
 
+### `kv-cache`
+
+Use this to inspect and maintain the node-local durable prompt cache. See
+[KV Caching](/docs/capabilities/kv-caching/) for cache configuration and
+behavior.
+
+Subcommands:
+
+- `status`
+- `prune`
+- `clear`
+
+### `kv-cache status`
+
+Use this to show the configured and effective cache state, root, and usage.
+
+Usage:
+
+```bash
+mesh-llm kv-cache status
+mesh-llm kv-cache status --json
+```
+
+Switches:
+
+- `--endpoint <ENDPOINT>`: authenticated owner-control endpoint; repeat for
+  multiple owned nodes.
+- `--port <PORT>`: management API port on the local node (default `3131`).
+- `--json`: print a machine-readable report.
+
+### `kv-cache prune`
+
+Use this to evict least-recently-used inactive disk cache entries. Only
+inactive entries are removed.
+
+Usage:
+
+```bash
+mesh-llm kv-cache prune --target 16GiB --yes
+mesh-llm kv-cache prune --model-identity <ID> --yes
+```
+
+Switches:
+
+- `--target <SIZE>`: optional target size with an IEC suffix, for example
+  `16GiB`.
+- `--model-identity <ID>`: limit the operation to an exact numerical model
+  identity; display names are not accepted.
+- `--yes`: skip the confirmation prompt. Required when stdin is not
+  interactive.
+- `--endpoint <ENDPOINT>`: authenticated owner-control endpoint; repeat for
+  multiple owned nodes.
+- `--port <PORT>`: management API port on the local node (default `3131`).
+- `--json`: print a machine-readable report.
+
+### `kv-cache clear`
+
+Use this to clear inactive disk cache entries while inference falls back to
+cold prefill. Only inactive entries are removed.
+
+Usage:
+
+```bash
+mesh-llm kv-cache clear --yes
+mesh-llm kv-cache clear --model-identity <ID> --yes
+```
+
+Switches:
+
+- `--model-identity <ID>`: limit the operation to an exact numerical model
+  identity; omit to clear the full root. Display names are not accepted.
+- `--yes`: skip the confirmation prompt. Required when stdin is not
+  interactive.
+- `--endpoint <ENDPOINT>`: authenticated owner-control endpoint; repeat for
+  multiple owned nodes.
+- `--port <PORT>`: management API port on the local node (default `3131`).
+- `--json`: print a machine-readable report.
+
+### `analytics`
+
+Use this to inspect or change anonymous usage reporting. See
+[Analytics](/docs/reference/analytics/) for what is collected and all opt-out
+controls.
+
+Subcommands:
+
+- `status`
+- `enable`
+- `disable`
+
+### `analytics status`
+
+Use this to show whether anonymous usage reporting is on, why, and what is
+sent, without creating an install ID.
+
+Usage:
+
+```bash
+mesh-llm analytics status
+mesh-llm analytics status --json
+```
+
+Switches:
+
+- `--json`: print machine-readable JSON output.
+
+### `analytics enable`
+
+Use this to turn anonymous usage reporting on by writing
+`[analytics] enabled = true` to the configured `config.toml`.
+
+### `analytics disable`
+
+Use this to turn anonymous usage reporting off by writing
+`[analytics] enabled = false` to the configured `config.toml`. Already running
+nodes keep reporting until they restart.
 
 ### `load`
 

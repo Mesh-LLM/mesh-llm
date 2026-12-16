@@ -540,6 +540,172 @@ With a dynamically loaded native runtime (`dynamic-native-runtime` is a default 
 
 On an integrated GPU outside Metal, the device memory shown is already capped at its dedicated memory plus the RAM free when the node starts, so it moves with what other programs use at that moment. After the per-device lines, `gpus` prints what this host would advertise to a mesh and where each byte went: the enumerated device memory, the driver reserve, a platform reserve on unified-memory hosts, the configured safety margin (`defaults.hardware.safety_margin_gb`, or the built-in 2 GB when unset), and the share left for mesh placement. On a host with accelerator memory the local fit plans on that memory only, unless `gpu.host_ram_offload = true` lets it also count system RAM; `gpus` then lists the RAM-backed budget, and otherwise says what the setting would add. Either way that budget feeds the local fit only and is never advertised as accelerator capacity. A CPU-only host keeps its RAM-backed budget regardless. `--json` carries the same figures under `advertised_memory`, with `host_ram_offload` stating the setting. A `serve --max-vram` ceiling is not applied here, so the usable share shown is the uncapped one.
 
+### `config validate`
+
+Use this to validate a mesh-llm config file before starting a node or applying
+the file through owner-control. A `hardware.model_path` that `serve` would
+refuse on this machine (relative, missing, or a symlink) is reported as a
+warning rather than an error, because the file may be applied to a different
+node, where that path can exist.
+
+Usage:
+
+```bash
+mesh-llm config validate
+mesh-llm config validate --config-path ~/.mesh-llm/config.toml
+mesh-llm config validate --config-path ./mesh.toml --json
+mesh-llm config validate --memberships-config ./memberships.toml
+```
+
+Switches:
+
+- `--config-path <CONFIG_PATH>`: config TOML file to validate. If omitted,
+  mesh-llm uses the global `--config` path, then `MESH_LLM_CONFIG`, then
+  `~/.mesh-llm/config.toml`.
+- `--json`: print a machine-readable validation report.
+- `--memberships-config <PATH>`: validate a local memberships manifest instead
+  of the ordinary configuration. Cannot be combined with `--config-path`.
+  Checks schema and limits without reading token/trust files or loading a model.
+
+The JSON report uses this shape:
+
+```json
+{
+  "ok": false,
+  "path": "./mesh.toml",
+  "diagnostics": [
+    {
+      "code": "missing_required_value",
+      "severity": "error",
+      "source": "schema",
+      "path": "plugin[\"example\"].settings.api_key",
+      "message": "required plugin setting is missing"
+    }
+  ]
+}
+```
+
+Validation checks built-in settings and installed plugin config schemas. Warning
+diagnostics are printed but do not make the command fail; error diagnostics and
+TOML load/parse failures exit nonzero.
+
+### `kv-cache`
+
+Use this to inspect and maintain the node-local durable prompt cache. See
+[KV Caching](../docs-site/content/capabilities/kv-caching.mdx) for cache
+configuration and behavior.
+
+Subcommands:
+
+- `status`
+- `prune`
+- `clear`
+
+### `kv-cache status`
+
+Use this to show the configured and effective cache state, root, and usage.
+
+Usage:
+
+```bash
+mesh-llm kv-cache status
+mesh-llm kv-cache status --json
+```
+
+Switches:
+
+- `--endpoint <ENDPOINT>`: authenticated owner-control endpoint; repeat for
+  multiple owned nodes.
+- `--port <PORT>`: management API port on the local node (default `3131`).
+- `--json`: print a machine-readable report.
+
+### `kv-cache prune`
+
+Use this to evict least-recently-used inactive disk cache entries. Only
+inactive entries are removed.
+
+Usage:
+
+```bash
+mesh-llm kv-cache prune --target 16GiB --yes
+mesh-llm kv-cache prune --model-identity <ID> --yes
+```
+
+Switches:
+
+- `--target <SIZE>`: optional target size with an IEC suffix, for example
+  `16GiB`.
+- `--model-identity <ID>`: limit the operation to an exact numerical model
+  identity; display names are not accepted.
+- `--yes`: skip the confirmation prompt. Required when stdin is not
+  interactive.
+- `--endpoint <ENDPOINT>`: authenticated owner-control endpoint; repeat for
+  multiple owned nodes.
+- `--port <PORT>`: management API port on the local node (default `3131`).
+- `--json`: print a machine-readable report.
+
+### `kv-cache clear`
+
+Use this to clear inactive disk cache entries while inference falls back to
+cold prefill. Only inactive entries are removed.
+
+Usage:
+
+```bash
+mesh-llm kv-cache clear --yes
+mesh-llm kv-cache clear --model-identity <ID> --yes
+```
+
+Switches:
+
+- `--model-identity <ID>`: limit the operation to an exact numerical model
+  identity; omit to clear the full root. Display names are not accepted.
+- `--yes`: skip the confirmation prompt. Required when stdin is not
+  interactive.
+- `--endpoint <ENDPOINT>`: authenticated owner-control endpoint; repeat for
+  multiple owned nodes.
+- `--port <PORT>`: management API port on the local node (default `3131`).
+- `--json`: print a machine-readable report.
+
+### `analytics`
+
+Use this to inspect or change anonymous usage reporting. See
+[Analytics](../docs-site/content/reference/analytics.mdx) for what is
+collected and all opt-out controls.
+
+Subcommands:
+
+- `status`
+- `enable`
+- `disable`
+
+### `analytics status`
+
+Use this to show whether anonymous usage reporting is on, why, and what is
+sent, without creating an install ID.
+
+Usage:
+
+```bash
+mesh-llm analytics status
+mesh-llm analytics status --json
+```
+
+Switches:
+
+- `--json`: print machine-readable JSON output.
+
+### `analytics enable`
+
+Use this to turn anonymous usage reporting on by writing
+`[analytics] enabled = true` to the configured `config.toml`.
+
+### `analytics disable`
+
+Use this to turn anonymous usage reporting off by writing
+`[analytics] enabled = false` to the configured `config.toml`. Already running
+nodes keep reporting until they restart.
+
 ### `benchmark tune`
 
 Use this to benchmark model-serving throughput for already-downloaded local models. It resolves local targets, plans safe startup settings, then starts isolated trial `mesh-llm serve` children from temporary configs and reports per-candidate decode tok/s.
