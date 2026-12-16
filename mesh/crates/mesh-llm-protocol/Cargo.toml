@@ -5,7 +5,6 @@ license.workspace = true
 version.workspace = true
 description = "Mesh LLM wire protocol types, constants, and frame helpers"
 repository = "https://github.com/Mesh-LLM/mesh-llm"
-homepage = "https://github.com/Mesh-LLM/mesh-llm"
 readme = "README.md"
 
 [dependencies]
@@ -18,3 +17,6 @@ sha2.workspace = true
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

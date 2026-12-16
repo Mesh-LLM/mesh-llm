@@ -5,7 +5,6 @@ edition.workspace = true
 license.workspace = true
 description = "Node.js native addon for the Mesh LLM SDK"
 repository = "https://github.com/Mesh-LLM/mesh-llm"
-homepage = "https://github.com/Mesh-LLM/mesh-llm"
 
 [lib]
 name = "mesh_llm_nodejs"
@@ -25,3 +24,6 @@ uuid = { version = "1", features = ["v4"] }
 
 [build-dependencies]
 napi-build = "2.4.1"
+
+[lints]
+workspace = true

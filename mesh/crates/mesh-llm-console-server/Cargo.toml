@@ -5,7 +5,6 @@ edition = "2021"
 description = "Static file server for embedded Mesh LLM console assets"
 license.workspace = true
 repository = "https://github.com/Mesh-LLM/mesh-llm"
-homepage = "https://github.com/Mesh-LLM/mesh-llm"
 readme = "README.md"
 
 [lints]

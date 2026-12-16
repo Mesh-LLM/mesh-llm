@@ -12,3 +12,6 @@ async-trait = "0.1"
 iroh = { version = "1.6.0", default-features = false, features = ["metrics", "fast-apple-datapath", "portmapper", "tls-aws-lc-rs"] }
 tokio = { version = "1", features = ["io-util", "net", "time", "rt", "macros"] }
 tracing = "0.1"
+
+[lints]
+workspace = true

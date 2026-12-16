@@ -5,7 +5,6 @@ edition = "2024"
 description = "Embedded Mesh LLM web console assets"
 license = "Apache-2.0"
 repository = "https://github.com/Mesh-LLM/mesh-llm"
-homepage = "https://github.com/Mesh-LLM/mesh-llm"
 readme = "README.md"
 
 [features]
@@ -18,3 +17,6 @@ embed-assets = ["dep:include_dir"]
 
 [dependencies]
 include_dir = { version = "0.7", optional = true }
+
+[lints]
+workspace = true

@@ -5,7 +5,6 @@ license.workspace = true
 version.workspace = true
 description = "Shared owner identity, signing, and envelope crypto for Mesh LLM crates"
 repository = "https://github.com/Mesh-LLM/mesh-llm"
-homepage = "https://github.com/Mesh-LLM/mesh-llm"
 readme = "README.md"
 
 [features]
@@ -35,3 +34,6 @@ apple-native-keyring-store = { version = "1", features = ["protected"] }
 
 [dev-dependencies]
 serial_test = "4"
+
+[lints]
+workspace = true
