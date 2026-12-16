@@ -36,6 +36,7 @@ fn read_token(path: &std::path::Path) -> Result<String> {
 
 #[cfg(any(test, feature = "test-helpers"))]
 pub mod tests {
+    #[cfg(test)]
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
