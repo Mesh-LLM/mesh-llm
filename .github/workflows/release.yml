@@ -1,8 +1,8 @@
 name: Release
 
 # One MeshLLM host per platform. Each archive carries that platform's default
-# Skippy runtime (Metal on macOS, CPU on Linux and Windows), downloaded from
-# the Skippy release this source pins. GPU runtimes are not built or shipped
+# Skippy runtime (Metal on macOS, CPU on Linux and Windows), built from source
+# at the Skippy commit this source pins. GPU runtimes are not built or shipped
 # here: MeshLLM downloads them from Skippy when a machine needs one.
 #
 # Dispatch from main:  just release v0.81.0
@@ -238,20 +238,11 @@ jobs:
       - name: Apply the release version
         run: scripts/release-version.sh "$RELEASE_TAG"
 
-      - name: Download the default Skippy runtime for this platform
-        id: runtime
+      - name: Build the default Skippy runtime for this platform
         env:
           BACKEND: ${{ matrix.backend }}
-        run: |
-          set -euo pipefail
-          runtime="$(cargo run --locked --quiet -p mesh-llm-system --example fetch-native-runtime -- "$RUNNER_TEMP/skippy-runtime-cache" | tail -n 1)"
-          [[ -f "$runtime/manifest.json" ]] || { echo "no runtime manifest at $runtime" >&2; exit 1; }
-          kind="$(jq -r '.runtime.backend.kind' "$runtime/manifest.json")"
-          if [[ "$kind" != "$BACKEND" ]]; then
-            echo "The installer chose a $kind runtime; this platform ships $BACKEND." >&2
-            exit 1
-          fi
-          echo "MESH_LLM_NATIVE_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
+          TARGET: ${{ matrix.target }}
+        run: scripts/release-skippy-runtime.sh build "$BACKEND" "$TARGET" >> "$GITHUB_ENV"
 
       - name: Build the host
         env:
@@ -366,7 +357,10 @@ jobs:
 
       - name: Run macOS and Windows CPU host smokes
         if: runner.os == 'macOS' || runner.os == 'Windows'
-        run: ${{ matrix.python }} scripts/ci-cpu-host-smoke.py ${{ steps.bundle.outputs.host }} smoke-model.gguf
+        env:
+          PYTHON: ${{ matrix.python }}
+          HOST: ${{ steps.bundle.outputs.host }}
+        run: scripts/release-skippy-runtime.sh smoke "$PYTHON" "$HOST" smoke-model.gguf
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:

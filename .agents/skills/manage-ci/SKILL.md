@@ -72,8 +72,9 @@ skill and the inventory in the same change.
 
 Lint, all three OS Rust test jobs, the website CLI generator and Linux smoke
 use the same Skippy revision.
-By default it is the crates.io release in `Cargo.toml`/`Cargo.lock`, with
-the matching runtime source commit in `scripts/skippy-pin.sh`. For test-only
+By default it is the Skippy git dependency pinned in `Cargo.toml`/`Cargo.lock`
+(Skippy's `main` branch at a locked commit), with `scripts/skippy-pin.sh`
+reading that repository, commit and package version. For test-only
 cross-repository work, select another one:
 
 - In a pull request, add a line `Skippy-Ref: pull/123` (or a branch, tag or
@@ -86,11 +87,11 @@ resolves it once with `scripts/ci-resolve-skippy.sh`. For an override,
 with exact Git revisions (dropping the old release version constraints). Cargo
 resolves one lockfile. The exact manifest/lockfile artifact is shared by lint,
 tests, website and smoke, which still use `--locked`. Do not commit these
-temporary CI files. Only smoke
-builds the native CPU runtime, from that same SHA. The macOS/Windows CPU
-install smokes are skipped for overrides because they need published packages;
-they must pass in the fresh pinned run before merging. Ordinary runs download the
-pinned release runtime and use the committed manifest and lockfile unchanged.
+temporary CI files. Smoke builds the native CPU runtime from that same SHA;
+the macOS/Windows smokes are skipped for overrides and must pass in the fresh
+pinned run before merging. Ordinary runs use the committed manifest and lockfile
+unchanged; their runtime is built from the locked Skippy commit (or downloaded
+only if that commit is a published release).
 
 A branch or PR is resolved once per run; start a fresh full run after a new
 Skippy push. A failed-jobs rerun can reuse the previous selection and artifact;

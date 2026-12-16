@@ -294,6 +294,11 @@ plugin reads in `receipt_no_audit_reason` (see the
 - A file with `{"refused_receipt": ...}` holds a signed receipt that the
   audit refused before a challenge. `skippy recheck-receipt` does not read
   that form.
+- A plugin the operator granted can fetch a kept file by the
+  `receipt_evidence_digest` of its `exchange_finished` event; see
+  [Receipt evidence](plugins/README.md#receipt-evidence). Only a failed audit
+  that kept a file has a digest: a strike, a node without a state directory
+  and a failed write keep nothing, and their events carry none.
 
 **The workers.** If an audit worker ends unexpectedly, the node logs an
 error and starts it again, at most three times. Then the log has `receipt

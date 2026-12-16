@@ -581,20 +581,21 @@ fn a_receipt_is_for_the_attempts_id_or_an_older_peers_request_id() {
 fn a_receipt_that_states_what_no_audit_covers_is_unauditable() {
     let key = client_key();
     let quantized = toy_turn_with(&key, |r| r.stages[0].cache_types = vec!["q8_0".into()]);
-    let metal = toy_turn_with(&key, |r| r.stages[0].backend = "Metal".into());
-    for (turn, reason) in [(quantized, "q8_0"), (metal, "Metal")] {
+    let vulkan = toy_turn_with(&key, |r| r.stages[0].backend = "Vulkan0".into());
+    for (turn, reason) in [(quantized, "q8_0"), (vulkan, "Vulkan0")] {
         for rate in [ALWAYS, NEVER] {
             let why = unauditable(sort(&asked(), &no_catalog, carried(&turn), false, rate));
             assert!(why.contains(reason), "{why}");
         }
     }
-    // the cache types an audit covers, and a numbered CUDA device
-    let covered = toy_turn_with(&key, |r| {
-        r.stages[0].cache_types = vec!["f16".into(), "f32".into()];
-        r.stages[0].backend = "CUDA1".into();
-    });
-    let sorted = sort(&asked(), &no_catalog, carried(&covered), false, ALWAYS);
-    assert!(matches!(sorted, Sorted::Drawn { .. }));
+    for backend in ["CUDA1", "Metal", "MTL0"] {
+        let covered = toy_turn_with(&key, |r| {
+            r.stages[0].cache_types = vec!["f16".into(), "f32".into()];
+            r.stages[0].backend = backend.into();
+        });
+        let sorted = sort(&asked(), &no_catalog, carried(&covered), false, ALWAYS);
+        assert!(matches!(sorted, Sorted::Drawn { .. }), "{backend}");
+    }
 }
 
 /// A name that pins no bytes may stand for another repo's file on the

@@ -1,7 +1,7 @@
 use super::{
     SetupConfirmPrompt, SetupEnvironment, SetupGitHubStarPlan, SetupGitHubStarSkipReason,
-    SetupOptions, SetupPlatform, SetupPrompter, SetupRuntimePlan, SetupServicePlan, SetupStep,
-    plan_setup,
+    SetupOptions, SetupPlatform, SetupPluginPlan, SetupPrompter, SetupRuntimePlan,
+    SetupServicePlan, SetupStep, plan_setup,
 };
 use std::collections::VecDeque;
 
@@ -236,4 +236,85 @@ fn yes_and_no_service_keeps_explicit_service_skip_without_prompt() {
         vec![SetupStep::InstallRuntime, SetupStep::PruneInactiveRuntimes]
     );
     assert!(prompter.prompts.is_empty());
+}
+
+fn plugin_plan_for(options: SetupOptions, interactive: bool) -> SetupPluginPlan {
+    let environment = SetupEnvironment {
+        platform: SetupPlatform::Linux,
+        interactive,
+    };
+    let mut prompter = FakePrompter::with_replies([Some(false)]);
+    plan_setup(&options, &environment, &mut prompter)
+        .expect("plan should succeed")
+        .plugins
+}
+
+#[test]
+fn unattended_setup_installs_the_recommended_set_by_default() {
+    for options in [
+        SetupOptions {
+            no_interactive: true,
+            ..SetupOptions::default()
+        },
+        SetupOptions {
+            yes: true,
+            ..SetupOptions::default()
+        },
+        SetupOptions::default(),
+    ] {
+        // `interactive: false` is a run with no terminal; the first two are
+        // flags on a terminal.
+        let interactive = options.yes || options.no_interactive;
+        assert_eq!(
+            plugin_plan_for(options.clone(), interactive),
+            SetupPluginPlan::InstallRecommended,
+            "{options:?}"
+        );
+    }
+}
+
+#[test]
+fn unattended_setup_honours_every_plugin_opt_out_and_explicit_selection() {
+    let unattended = SetupOptions {
+        yes: true,
+        ..SetupOptions::default()
+    };
+    assert_eq!(
+        plugin_plan_for(
+            SetupOptions {
+                skip_plugin_install: true,
+                ..unattended.clone()
+            },
+            false
+        ),
+        SetupPluginPlan::Skip
+    );
+    assert_eq!(
+        plugin_plan_for(
+            SetupOptions {
+                legacy_no_default_plugins: true,
+                ..unattended.clone()
+            },
+            false
+        ),
+        SetupPluginPlan::Skip
+    );
+    assert_eq!(
+        plugin_plan_for(
+            SetupOptions {
+                plugin_set: Some("extra".into()),
+                ..unattended
+            },
+            false
+        ),
+        SetupPluginPlan::Install("extra".into())
+    );
+}
+
+#[test]
+fn attended_setup_still_offers_the_picker() {
+    assert_eq!(
+        plugin_plan_for(SetupOptions::default(), true),
+        SetupPluginPlan::Offer
+    );
 }

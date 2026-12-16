@@ -56,20 +56,14 @@ pub enum SetupGitHubStarSkipReason {
 pub enum SetupPluginPlan {
     /// Install this catalog set without prompting (`--plugin-set NAME`).
     Install(String),
-    /// Offer the recommended set when attended, defaulting to No.
+    /// Offer the recommended set when attended, with a pre-checked picker.
     Offer,
-    /// Skip optional plugin installation: explicitly, or because no prompt
-    /// may be asked and no set was selected.
-    Skip(SetupPluginSkipReason),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SetupPluginSkipReason {
+    /// Unattended (`--yes`, `--no-interactive` or no terminal) with no set
+    /// selected and no opt-out: print the disclosure, then install the
+    /// recommended set without a picker.
+    InstallRecommended,
     /// `--skip-plugin-install` or the legacy environment default.
-    ExplicitSkip,
-    /// No prompt may be asked and no set was selected: nothing optional is
-    /// installed.
-    HiddenPrompt,
+    Skip,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

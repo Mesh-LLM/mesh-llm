@@ -212,13 +212,13 @@ mesh-llm setup --verbose
 
 Switches:
 
-- `--yes`: automatically answer yes to setup prompts. This accepts the service prompt and skips the GitHub star prompt.
-- `--no-interactive`: run without prompting. When service is not requested, setup prints guidance to rerun with `--service`.
+- `--yes`: automatically answer yes to setup prompts. This accepts the service prompt, skips the GitHub star prompt, and installs the `recommended` plugin set unless `--skip-plugin-install` is passed.
+- `--no-interactive`: run without prompting. When service is not requested, setup prints guidance to rerun with `--service`. Also installs the `recommended` plugin set unless `--skip-plugin-install` is passed.
 - `--service`: install and enable the background service.
 - `--no-service`: skip installing and enabling the background service.
 - `--skip-runtime`: skip downloading or configuring the native runtime.
 - `--plugin-set NAME`: install that catalog plugin set without prompting instead of offering the `recommended` set.
-- `--skip-plugin-install`: skip the optional plugin step. Without it, setup offers the catalog's `recommended` set (today `capsules` and `openai-endpoint`): an interactive terminal shows a check-list (space toggles, Enter installs, Esc keeps none) and installs the ones you keep, while `--yes`, `--no-interactive`, and a run with no terminal install nothing unless `--plugin-set` names a set. Each member is installed at the release the catalog pins for it; the plugins guide has the details. The flag does not affect the background-service question.
+- `--skip-plugin-install`: skip the optional plugin step. Without it, setup offers the catalog's `recommended` set (today `capsules` and `openai-endpoint`): an interactive terminal shows a check-list (space toggles, Enter installs, Esc keeps none) and installs the ones you keep, while `--yes`, `--no-interactive`, and a run with no terminal print the same list and install the whole set without a prompt when this plugin store has had no earlier offer or set install (each user has their own); later runs only retry failed installs and announce new plugins, so a plugin you removed stays removed (`mesh-llm plugins sets install recommended` puts it back). `--plugin-set` names a different set instead. Each member is installed at the release the catalog pins for it; the plugins guide has the details. The flag does not affect the background-service question.
 - `--verbose`: print detailed service paths, commands, log locations, and setup status.
 
 On Windows, the background service is a per-user scheduled task that starts at

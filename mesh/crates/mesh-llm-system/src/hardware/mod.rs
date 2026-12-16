@@ -360,27 +360,61 @@ fn try_tegrastats_ram() -> Option<u64> {
     parse_tegrastats_ram(std::str::from_utf8(&output).ok()?)
 }
 
-#[cfg(target_os = "windows")]
+/// Windows PowerShell from the system directory, not from `PATH`: a node
+/// started as a service or a scheduled task can run with a `PATH` that does
+/// not reach System32, and a bare `powershell` then fails to start.
+#[cfg(all(
+    target_os = "windows",
+    any(not(feature = "skippy-devices"), feature = "dynamic-native-runtime")
+))]
+fn windows_powershell_path() -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+
+    let mut directory = vec![0u16; 32_768];
+    let capacity = u32::try_from(directory.len()).ok()?;
+    // SAFETY: the buffer is writable and holds `capacity` UTF-16 code units.
+    let length = unsafe { GetSystemDirectoryW(directory.as_mut_ptr(), capacity) };
+    let length = usize::try_from(length).ok()?;
+    if length == 0 || length >= directory.len() {
+        return None;
+    }
+    let directory = std::ffi::OsString::from_wide(&directory[..length]);
+    Some(
+        std::path::PathBuf::from(directory)
+            .join("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe"),
+    )
+}
+
+#[cfg(all(
+    target_os = "windows",
+    any(not(feature = "skippy-devices"), feature = "dynamic-native-runtime")
+))]
 fn powershell_output(script: &str) -> Option<String> {
-    let output =
-        skippy_hardware_profile::probe::output(std::process::Command::new("powershell").args([
+    let output = skippy_hardware_profile::probe::output(
+        std::process::Command::new(windows_powershell_path()?).args([
             "-NoProfile",
             "-Command",
             script,
-        ]))
-        .ok()?;
+        ]),
+    )
+    .ok()?;
     if !output.status.success() {
         return None;
     }
     String::from_utf8(output.stdout).ok()
 }
 
+/// Physical memory the OS can use, the same figure CIM reports as
+/// `Win32_ComputerSystem.TotalPhysicalMemory`, read without starting a
+/// process.
 #[cfg(target_os = "windows")]
 fn read_windows_total_ram_bytes() -> Option<u64> {
-    let output = powershell_output(
-        "Get-CimInstance Win32_ComputerSystem | Select-Object -ExpandProperty TotalPhysicalMemory",
-    )?;
-    parse_windows_total_physical_memory(&output)
+    windows_memory_status()
+        .map(|status| status.ullTotalPhys)
+        .filter(|bytes| *bytes > 0)
 }
 
 /// Per-GPU VRAM in adapter order.
@@ -696,7 +730,7 @@ fn read_dedicated_graphics_memory_bytes() -> Option<u64> {
     total
 }
 
-#[cfg(all(target_os = "windows", any(feature = "skippy-devices", test)))]
+#[cfg(target_os = "windows")]
 fn windows_memory_status() -> Option<windows_sys::Win32::System::SystemInformation::MEMORYSTATUSEX>
 {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
