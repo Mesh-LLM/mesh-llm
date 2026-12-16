@@ -11,7 +11,7 @@ the package manager stays in charge of what is installed.
 
 A package has two parts: the `mesh-llm` host binary from this repository, and
 at least one native runtime from [Skippy](https://github.com/Mesh-LLM/skippy).
-They are built and versioned separately.
+They are built separately.
 
 ## Shortest build
 
@@ -25,8 +25,11 @@ cargo build --frozen --release --package mesh-llm --bin mesh-llm
 ```
 
 `just mesh release` runs the same host-only build. Plain `just build` also
-downloads or builds a Skippy runtime next to the binary, which a package does
+builds or downloads a Skippy runtime next to the binary, which a package does
 not want.
+
+The Skippy crates are a git dependency: `cargo fetch` (or `cargo vendor`)
+clones the Skippy repository at the commit in `Cargo.lock`.
 
 The repository's Cargo configuration compiles through `sccache` and its own
 linker scripts. To use the plain compiler and linker:
@@ -39,8 +42,10 @@ export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=cc
 ## What mesh-llm does with the runtime
 
 mesh-llm loads a native runtime at startup and serves models through it. Each
-release works with one Skippy release, which `scripts/skippy-pin.sh` prints
-(repository, commit and version). Package that Skippy release and make the
+mesh-llm version works with the Skippy it was built against:
+`scripts/skippy-pin.sh` prints that Skippy's repository, commit and package
+version. mesh-llm follows Skippy's `main` branch, so the commit is not always
+a tagged Skippy release. Build the runtime from that commit and make the
 mesh-llm package depend on it.
 
 Runtimes are looked up in the order listed in the
@@ -63,10 +68,11 @@ over a downloaded one.
 |---|---|---|
 | Startup downloads a missing runtime, for example a GPU runtime the package did not install | on | `MESH_LLM_NO_RUNTIME_DOWNLOAD=1` or `runtime.native_runtime.download = false` |
 | Startup checks for a newer release | on | `MESH_LLM_NO_UPDATE_CHECK=1` or `updates.check = false` |
+| The new-version notice and `mesh-llm update` | suggest and run a self-update | build with `MESH_LLM_UPDATE_HINT="Update mesh-llm with <your tool>."`: the notice shows that text, and `mesh-llm update` refuses to replace the binary |
 | Anonymous analytics | off in a source build | nothing to do: only builds with a compiled-in key report, see [Analytics](/docs/reference/analytics/) |
 
-Both variables are read at run time, so a package sets them in its service
-unit or a wrapper.
+The two `MESH_LLM_NO_*` variables are read at run time, so a package sets them
+in its service unit or a wrapper. `MESH_LLM_UPDATE_HINT` is read at build time.
 
 ## Running as a system service
 
@@ -90,8 +96,9 @@ ExecStart=/usr/bin/mesh-llm serve
 - **A GPU is present but unused.** mesh-llm warns when a GPU has no matching
   runtime installed. Ship one runtime package per backend and let users pick.
 - **Users run `mesh-llm update` or `mesh-llm runtime install`.** Both write
-  outside the package manager. Say in the package's install notes to update
-  through the package manager.
+  outside the package manager. `MESH_LLM_UPDATE_HINT` (above) stops the first;
+  `runtime install` downloads into the user's runtime cache, so say in the
+  package's install notes to get runtimes from the package manager.
 - **The runtime is slow on CPU.** A runtime built from source with
   `SOURCE_DATE_EPOCH` set loses its x86 SIMD code paths
   ([Mesh-LLM/skippy#467](https://github.com/Mesh-LLM/skippy/pull/467)).
