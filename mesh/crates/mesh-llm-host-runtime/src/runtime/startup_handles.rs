@@ -306,7 +306,7 @@ where
                 startup_reset_model_target(target_tx, model_name, console_state).await;
                 let since = *standby_since.get_or_insert(Instant::now());
                 if return_to_split_standby_expired(restore_local_on_failure, since, Instant::now())
-                    && standby_gives_up(stage_assigned_by(node, model_ref, coordinator).await)
+                    && standby_gives_up(stage_assigned_by(node, model_ref, Some(coordinator)).await)
                 {
                     return Err(anyhow::anyhow!(
                         "split coordinator {} assigned no stage within {}s",
@@ -317,7 +317,19 @@ where
             }
             Err(err) if restore_local_on_failure => {
                 drop(startup_load_guard);
-                return Err(err);
+                // A start superseded by another coordinator can leave this
+                // node running that coordinator's stage: a full local copy
+                // beside it may not fit. Stand by while any stage of the
+                // model runs here, or while that is unknown.
+                if standby_gives_up(stage_assigned_by(node, model_ref, None).await) {
+                    return Err(err);
+                }
+                let _ = emit_event(OutputEvent::Info {
+                    message: format!(
+                        "Split relaunch failed but this node runs a stage of model '{model_name}'; standing by instead of loading it locally"
+                    ),
+                    context: Some(format!("error={err:#}")),
+                });
             }
             Err(err) => {
                 drop(startup_load_guard);
@@ -394,8 +406,8 @@ pub(super) fn return_to_split_standby_expired(
         && now.saturating_duration_since(since) >= RETURN_TO_SPLIT_STANDBY_LIMIT
 }
 
-/// Whether this node runs a stage of `model_ref` that `coordinator` assigned,
-/// still starting or ready. A participant keeps getting `Standby` after its
+/// Whether this node runs a stage of `model_ref` that `coordinator` assigned
+/// (any coordinator when `None`), still starting or ready. A participant keeps getting `Standby` after its
 /// stage was assigned, so the return-to-split deadline must not restore a
 /// full local copy next to that stage. The stage-control loop is asked, not
 /// the status cache: a newer coordinator's claim shuts down the older stages
@@ -403,7 +415,7 @@ pub(super) fn return_to_split_standby_expired(
 async fn stage_assigned_by(
     node: &mesh::Node,
     model_ref: &str,
-    coordinator: iroh::EndpointId,
+    coordinator: Option<iroh::EndpointId>,
 ) -> StageAssignment {
     let statuses = match node
         .query_local_stage_status(crate::inference::skippy::StageStatusFilter::default())
@@ -459,7 +471,7 @@ fn standby_gives_up(assignment: StageAssignment) -> bool {
 }
 
 /// The decision of [`stage_assigned_by`] over `(model, assigning
-/// coordinator, state)` triples.
+/// coordinator, state)` triples; `None` accepts any coordinator.
 fn holds_stage_assigned_by<'s>(
     stages: impl IntoIterator<
         Item = (
@@ -469,11 +481,11 @@ fn holds_stage_assigned_by<'s>(
         ),
     >,
     model_ref: &str,
-    coordinator: iroh::EndpointId,
+    coordinator: Option<iroh::EndpointId>,
 ) -> bool {
     stages.into_iter().any(|(model, assigned_by, state)| {
         model == model_ref
-            && assigned_by == Some(coordinator)
+            && coordinator.is_none_or(|coordinator| assigned_by == Some(coordinator))
             && matches!(
                 state,
                 crate::inference::skippy::StageRuntimeState::Starting
@@ -1052,6 +1064,7 @@ pub(super) async fn startup_launch_runtime(
     };
     match runtime_plan {
         StartupRuntimePlan::Split { reason } => {
+            let stop_watch = stop_rx.clone();
             let split = startup_start_split_runtime_loop(StartupSplitRuntimeLoopParams {
                 make_start_spec: &make_start_spec,
                 model_ref,
@@ -1075,6 +1088,11 @@ pub(super) async fn startup_launch_runtime(
             match split {
                 Ok(started) => started,
                 Err(err) => {
+                    if *stop_watch.borrow() {
+                        // Stopping: restoring a model about to be unloaded
+                        // would only delay the stop.
+                        return None;
+                    }
                     let _ = emit_event(OutputEvent::Warning {
                         message: format!(
                             "Split relaunch for model '{model_name}' failed; serving it locally again"
@@ -1409,10 +1427,10 @@ mod return_to_split_standby_tests {
         });
         *node.stage_control_tx.lock().await = Some(tx);
 
-        let first = super::stage_assigned_by(&node, "model-a", coordinator).await;
+        let first = super::stage_assigned_by(&node, "model-a", Some(coordinator)).await;
         assert_eq!(first, super::StageAssignment::Unknown);
         assert!(!super::standby_gives_up(first));
-        let second = super::stage_assigned_by(&node, "model-a", coordinator).await;
+        let second = super::stage_assigned_by(&node, "model-a", Some(coordinator)).await;
         assert_eq!(second, super::StageAssignment::Held);
         assert!(!super::standby_gives_up(second));
         assert!(super::standby_gives_up(super::StageAssignment::None));
@@ -1428,17 +1446,17 @@ mod return_to_split_standby_tests {
         assert!(super::holds_stage_assigned_by(
             [(model, Some(current), Ready)],
             model,
-            current
+            Some(current)
         ));
         assert!(super::holds_stage_assigned_by(
             [(model, Some(old), Ready), (model, Some(current), Starting)],
             model,
-            current
+            Some(current)
         ));
         assert!(!super::holds_stage_assigned_by(
             [(model, Some(old), Ready)],
             model,
-            current
+            Some(current)
         ));
         assert!(!super::holds_stage_assigned_by(
             [
@@ -1446,9 +1464,20 @@ mod return_to_split_standby_tests {
                 ("model-b", Some(current), Ready)
             ],
             model,
-            current
+            Some(current)
         ));
-        assert!(!super::holds_stage_assigned_by([], model, current));
+        assert!(!super::holds_stage_assigned_by([], model, Some(current)));
+        // With no coordinator named, a stage from any coordinator counts.
+        assert!(super::holds_stage_assigned_by(
+            [(model, Some(old), Ready)],
+            model,
+            None
+        ));
+        assert!(!super::holds_stage_assigned_by(
+            [(model, Some(old), Failed), ("model-b", Some(old), Ready)],
+            model,
+            None
+        ));
     }
 
     #[test]
