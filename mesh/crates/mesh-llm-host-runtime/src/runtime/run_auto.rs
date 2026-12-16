@@ -339,7 +339,7 @@ pub(super) async fn run_runtime_cli(
     })
     .await?;
 
-    let mut config = plugin::load_config(options.config.as_deref())?;
+    let mut config = super::network_config::load_mesh_config(&options)?;
 
     super::startup_update_check::announce_newer_release(&options, checked_updates, &config).await;
 

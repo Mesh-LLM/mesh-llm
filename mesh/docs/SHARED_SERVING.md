@@ -155,6 +155,12 @@ in memory; it does not fall back to the global certificate file.
 
 `lan_only = true` disables public relay and STUN; otherwise the usual
 public relay transport is used, **without publishing the mesh to discovery**.
+Without `lan_only`, every attachment uses `--relay` when given, otherwise
+`network.iroh_relays` from the mesh `config.toml`, otherwise the managed
+relays. A config named with `--config` or `MESH_LLM_CONFIG` must exist; a
+missing one is an error, not the managed relays. With `lan_only = true`,
+`--relay` is refused and the configured relay lists are ignored, as with
+`--mesh-discovery-mode mdns`.
 Use `bind_ip` to select a local QUIC interface for all attachments, each on
 its own ephemeral port. `lan_only = true` with `bind_ip = "127.0.0.1"` keeps a same-machine
 test entirely on loopback; use an actual LAN address for other machines.

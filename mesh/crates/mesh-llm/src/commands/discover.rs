@@ -2,7 +2,7 @@ use std::io::Write;
 
 use anyhow::Result;
 
-use mesh_llm_host_runtime::command_support::config::load_config;
+use mesh_llm_host_runtime::command_support::config::{ensure_explicit_config_exists, load_config};
 use mesh_llm_host_runtime::command_support::discovery::{self, nostr};
 use mesh_llm_system::backend;
 
@@ -44,19 +44,16 @@ pub(crate) async fn run_discover(options: DiscoverOptions) -> Result<()> {
 }
 
 /// The Nostr relays to search. `--relay` wins without reading the config.
-/// A missing implicit config falls back to the defaults, but a `--config`
-/// path that does not exist is an error: discovery would otherwise search
-/// the built-in relays when the file name has a typo.
+/// A missing default config falls back to the built-in relays, but a config
+/// named with `--config` or `MESH_LLM_CONFIG` that does not exist is an
+/// error: discovery would otherwise search the built-in relays when the file
+/// name has a typo.
 fn discover_relays(
     cli_relays: Vec<String>,
     config_path: Option<&std::path::Path>,
 ) -> Result<Vec<String>> {
     discovery::discover_relays(cli_relays, || {
-        if let Some(path) = config_path
-            && !path.exists()
-        {
-            anyhow::bail!("config file {} does not exist", path.display());
-        }
+        ensure_explicit_config_exists(config_path)?;
         load_config(config_path)
     })
 }
@@ -600,6 +597,27 @@ mod relay_tests {
         assert_eq!(
             discover_relays(named.clone(), Some(&missing)).unwrap(),
             named
+        );
+    }
+
+    #[test]
+    fn a_missing_mesh_llm_config_file_is_an_error() {
+        let missing = std::env::temp_dir().join("mesh-llm-3306-no-such-discover-config.toml");
+        if !mesh_llm_config::env_override_in_child_for_test(
+            concat!(
+                module_path!(),
+                "::a_missing_mesh_llm_config_file_is_an_error"
+            ),
+            "MESH_LLM_CONFIG",
+            &missing.to_string_lossy(),
+        ) {
+            return;
+        }
+        let error = discover_relays(Vec::new(), None).unwrap_err();
+        let chain = format!("{error:#}");
+        assert!(
+            chain.contains("no-such-discover-config.toml (from MESH_LLM_CONFIG) does not exist"),
+            "{chain}"
         );
     }
 

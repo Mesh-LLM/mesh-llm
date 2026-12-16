@@ -86,7 +86,7 @@ topology, and GPU settings do not configure this host.
 | `membership_queue_capacity` | `16`; 0–4096 waiting requests per membership |
 | `gpu_layers` | `-1` for all supported layers; `0` for CPU |
 | `management_port` | `0` to choose an available loopback port |
-| `lan_only` | `false`; `true` disables public relay and STUN |
+| `lan_only` | `false`; `true` disables public relay and STUN. Otherwise attachments use `--relay`, or `network.iroh_relays` from the mesh config, or the managed relays. With `true`, `--relay` is refused and `network.iroh_relays` is ignored |
 | `bind_ip` | Unset; optionally select a local QUIC interface |
 
 Concurrency is a host-wide limit. Do not multiply it by the membership count.

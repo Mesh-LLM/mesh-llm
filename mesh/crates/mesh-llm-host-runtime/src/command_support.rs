@@ -67,6 +67,9 @@ pub mod plugin {
 
 pub mod config {
     pub use crate::plugin::{config_path, validate_config_file};
+    /// A config named with `--config` or `MESH_LLM_CONFIG` must exist:
+    /// `load_config` reads a missing file as the defaults.
+    pub use mesh_llm_config::ensure_explicit_config_exists;
     /// Loads and validates the config without running plugin commands, for
     /// read-only commands such as `discover`. `plugin::load_config` also
     /// checks plugin settings, which runs each configured plugin command.
